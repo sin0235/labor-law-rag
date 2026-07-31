@@ -1,0 +1,44 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Virtual environments and secrets
+.venv/
+venv/
+.env
+
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Local datasets (keep directory README/.gitkeep files)
+data/raw/**
+!data/raw/.gitkeep
+data/external/**
+!data/external/.gitkeep
+data/interim/**
+!data/interim/.gitkeep
+data/processed/**
+!data/processed/.gitkeep
+
+# Generated artifacts
+artifacts/indexes/**
+!artifacts/indexes/.gitkeep
+artifacts/models/**
+!artifacts/models/.gitkeep
+artifacts/reports/**
+!artifacts/reports/.gitkeep
+artifacts/runs/**
+!artifacts/runs/.gitkeep
+
+# Notebook checkpoints
+.ipynb_checkpoints/
+
