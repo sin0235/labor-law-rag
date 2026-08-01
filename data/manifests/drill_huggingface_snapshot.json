@@ -1,0 +1,39 @@
+{
+  "downloaded_at": "2026-07-31",
+  "datasets": [
+    {
+      "id": "WeDev-VLSP/legal-corpus",
+      "source": "https://huggingface.co/datasets/WeDev-VLSP/legal-corpus",
+      "revision": "db59d5aa5b673ed0da006749d91bfa46c9e68121",
+      "access": "public_ungated",
+      "license_declared_in_dataset_card": null,
+      "split": "train",
+      "records": 2157,
+      "schema": {
+        "id": "int64",
+        "law_id": "string",
+        "content": "list<struct<aid:int64,content_Article:string>>"
+      },
+      "file": "data/external/drill/legal-corpus/data/train-00000-of-00001.parquet",
+      "bytes": 32990866,
+      "sha256": "abd2a112955ae9552c3cc0165f8117e138fb35ef52797456afdb36740dace501"
+    },
+    {
+      "id": "WeDev-VLSP/train",
+      "source": "https://huggingface.co/datasets/WeDev-VLSP/train",
+      "revision": "b1de69a3ef9c2e420e535d42f1cc7f6499b72383",
+      "access": "public_ungated",
+      "license_declared_in_dataset_card": null,
+      "split": "train",
+      "records": 2190,
+      "schema": {
+        "qid": "int64",
+        "question": "string",
+        "relevant_laws": "list<int64>"
+      },
+      "file": "data/external/drill/train/data/train-00000-of-00001.parquet",
+      "bytes": 158368,
+      "sha256": "eda60aa24d6237e86052cb0150540bd8b46771d0dce080589936ac4256f9ff0e"
+    }
+  ]
+}

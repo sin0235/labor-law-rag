@@ -12,6 +12,7 @@ htmlcov/
 .venv/
 venv/
 .env
+.env-hf
 
 # IDE / OS
 .idea/
@@ -41,4 +42,3 @@ artifacts/runs/**
 
 # Notebook checkpoints
 .ipynb_checkpoints/
-

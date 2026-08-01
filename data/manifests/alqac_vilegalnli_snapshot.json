@@ -1,0 +1,48 @@
+{
+  "downloaded_at": "2026-07-31",
+  "datasets": [
+    {
+      "id": "nguyenlab/ALQAC",
+      "source": "https://huggingface.co/datasets/nguyenlab/ALQAC",
+      "revision": "699e0d080b010672c2231546a2f4b57bb97b308d",
+      "access": "gated_granted",
+      "license_declared_in_dataset_card": null,
+      "path": "data/external/alqac",
+      "bytes": 125466654,
+      "contents": {
+        "ALQAC_2022": { "laws": 4, "questions": 520 },
+        "ALQAC_2023": { "laws": 17, "train": 100, "public_test": 100, "private_test": 110 },
+        "ALQAC_2024": { "laws": 17, "train": 100, "unverified_train": 430, "public_test": 208, "private_test": 100 },
+        "ALQAC_2025": { "laws": 28, "train": 729, "private_test": 82 },
+        "ZALO": { "corpus": 3271, "questions": 3196 }
+      },
+      "validation": "All downloaded JSON files parsed successfully."
+    },
+    {
+      "id": "ntphuc149/ViLegalNLI",
+      "source": "https://huggingface.co/datasets/ntphuc149/ViLegalNLI",
+      "revision": "8608bb110c0b317ba6223c00a2f2c145c6a8d468",
+      "access": "gated_granted",
+      "license": "Apache-2.0",
+      "path": "data/external/vilegalnli",
+      "bytes": 14808053,
+      "schema": {
+        "context": "string",
+        "question": "string",
+        "label": "int64"
+      },
+      "splits": {
+        "train": {
+          "records": 7660,
+          "labels": { "1": 3978, "0": 3682 },
+          "sha256": "7de0b7e951206bbd6e98e7c272a3c3a74bba21b0d724cffdd190dc5cc67b944c"
+        },
+        "validation": {
+          "records": 150,
+          "labels": { "1": 75, "0": 75 },
+          "sha256": "7bb88219039fbb9c122bbd9f136d0b206550124b3aeddd5170d589e7f52e3a29"
+        }
+      }
+    }
+  ]
+}
