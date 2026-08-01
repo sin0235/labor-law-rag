@@ -16,6 +16,8 @@ TLCN/
 │   ├── experiments/             # Thiết kế/thuyết minh thí nghiệm
 │   └── references/
 │       └── papers/              # Paper và tài liệu tham khảo phục vụ nghiên cứu
+│           ├── pdf/             # Bản PDF nguồn
+│           └── markdown/        # Bản trích xuất/chuyển ngữ để tra cứu
 ├── notebooks/                   # EDA và thử nghiệm có đánh số
 ├── scripts/                     # Điểm chạy cho các tác vụ offline/CLI
 ├── src/labor_law_rag/

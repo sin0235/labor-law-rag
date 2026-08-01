@@ -230,6 +230,8 @@ Một retriever chỉ dựa trên semantic similarity có thể ưu tiên quy đ
 
 Ba hệ thống truy cập cùng nội dung trong snapshot đã khóa; B0 vẫn giữ liên kết nội bộ từ chunk đến version để chấm điểm nhưng không được dùng metadata thời gian hoặc graph khi truy xuất. Reranker và generator không được fine-tune riêng cho P1 trong thực nghiệm chính. Thiết kế này làm cho chênh lệch B0→C1 phản ánh corpus/retrieval nhận biết pháp lý, còn chênh lệch C1→P1 phản ánh fine-tuning retriever, thay vì gộp nhiều thay đổi vào một kết quả.
 
+LoRA/full fine-tune là hai cách cài đặt candidate của **cùng P1**, được chọn bằng resource/dev gate tại Mục 4.6.5 trước sealed test; chúng không tạo mức so sánh thứ tư. B0 dùng exhaustive structure-blind windows để phủ hết Điều dài, vì vậy P1 không được hưởng lợi giả tạo từ việc baseline bị truncation.
+
 # 3. DỮ LIỆU SỬ DỤNG
 
 
@@ -423,6 +425,7 @@ Chương này bắt đầu từ snapshot corpus, version graph và benchmark đ�
 | LegalSearch-R1 [36] | Query analysis; temporal filtering trước exact/dense/BM25; weighted RRF | Phạm vi 16 đạo luật Trung Quốc, đơn vị cấp Điều; không xử lý Khoản/Điểm, điều khoản chuyển tiếp và relation graph; GRPO làm tăng chi phí và khó cô lập đóng góp retrieval | Dùng query compiler có schema, hard filter và RRF; không dùng agentic RL trong phương pháp chính |
 | VLQA và DRILL [5], [39] | Candidate retrieval rồi reranking; BM25 hard-negative mining; F2 ưu tiên recall | Dữ liệu chủ yếu article-level, không có version/interval; câu hỏi nhiều Điều và amendment chain vẫn là nhóm khó | Giữ pipeline hai tầng và cross-encoder cố định; bổ sung evidence-set selection, typed graph và hard negatives theo version |
 | Vietnamese synthetic legal retrieval [40] | Aspect-guided query generation, InfoNCE, in-batch/mined negatives và lọc query tổng hợp | Quy mô huấn luyện lớn; CoT-MAE/ColBERT tăng độ phức tạp index và không trực tiếp giải quyết hiệu lực | Kế thừa query synthesis và contrastive fine-tuning cho bi-encoder; để continual pretraining và ColBERT ngoài thực nghiệm chính |
+| PEFT/GradCache cho embedding [51]–[53], [59] | LoRA giảm tham số cập nhật; GradCache tạo contrastive batch lớn với activation memory gần hằng; adapter có thể merge khi inference | Kết quả công bố chủ yếu trên backbone/dữ liệu khác, không chứng minh LoRA bảo toàn temporal legal geometry của BGE-M3; cached loss chuẩn chưa có multi-positive mask của đề tài | Dùng LoRA như mặc định tài nguyên, full-FT là pilot có gate; triển khai masked cached loss và chọn update strategy chỉ trên dev |
 | SBV-LawGraph [42] | BM25+dense+RRF, graph expansion từ seed và cross-encoder reranking trên văn bản pháp luật Việt Nam | Graph do LLM trích chưa được đánh giá precision/recall; trạng thái chủ yếu ở cấp văn bản; chưa có version selection và ablation đầy đủ | Graph chỉ sinh candidate; endpoint được resolve lại sang version eligible; traversal có kiểu, có budget và lưu evidence path |
 | AQuAECHR [37] | Retrieve-then-generate, claim–citation mapping và đánh giá support ở mức claim | Không có hiệu lực thời gian, thẩm quyền nguồn hoặc version pháp lý | Generator chỉ chọn evidence ID; citation chuẩn được render từ corpus và kiểm tra ở cấp claim |
 | Correctness is not Faithfulness [38] | Phân biệt citation support với việc model thực sự dựa vào nguồn; kiểm thử phản thực | Citation đúng bề mặt vẫn có thể là hậu nghiệm | Bổ sung phép thử xóa evidence, tráo version và chèn evidence gây nhiễu; chỉ gọi đây là faithfulness dựa trên perturbation |
@@ -438,8 +441,8 @@ Khoảng trống mà đề tài trực tiếp xử lý là: chưa có cách ti�
 
 Ba giả thuyết chính được kiểm chứng bằng các cấu hình tại Mục 2.7:
 
-- **H1 — Legal-aware retrieval:** C1 cải thiện `Correct-Version Accuracy`, temporal precision và Complete-Evidence Recall so với B0, đặc biệt ở nhóm historical, transition và inter-document.
-- **H2 — Retriever adaptation:** P1 cải thiện Recall@k, macro-F2 và khả năng phân biệt đúng/sai version so với C1 nhờ contrastive fine-tuning với typed hard negatives.
+- **H1 — Legal-aware retrieval:** C1 cải thiện `Correct-Version Accuracy`, temporal precision, Article-normalized và span-grounded Complete-Evidence Recall so với B0, đặc biệt ở nhóm historical, transition và inter-document.
+- **H2 — Retriever adaptation:** P1 cải thiện Article-normalized/span-grounded Recall@k và macro-F2 so với C1 nhờ contrastive fine-tuning với typed hard negatives; đóng góp riêng của temporal negatives được kết luận từ paired-sibling diagnostic nơi hard filter bị tắt có kiểm soát, không từ Correct-Version end-to-end đã được hard filter quyết định.
 - **H3 — Grounded answer:** claim planning, canonical citation và verification làm giảm Unsupported Claim Rate và citation sai version so với one-shot retrieve-then-generate, với đánh đổi được đo bằng coverage/abstention.
 
 Phương pháp tuân theo bốn nguyên tắc:
@@ -541,6 +544,12 @@ Với `CHANGE_HISTORY`, hệ thống không áp một `t` duy nhất: candidate 
 
 Không cắt văn bản theo số ký tự tùy ý. Khoản/Điểm là unit độc lập nhưng giữ ancestor header; Điều không có node con được giữ ở cấp Điều. Nếu một node vẫn vượt giới hạn model, các đoạn con giữ chung `version_id` và được aggregate về version khi chấm evidence. `text_raw` được giữ cho BM25, citation và hiển thị; `retrieval_text` là biểu diễn có header dùng cho dense/reranking.
 
+#### Kiểm soát tài liệu dài và công bằng giữa các granularity
+
+Độ dài đầu vào được đo bằng đúng tokenizer của backbone trước khi khóa `L_query` và `L_passage`; không lấy giới hạn 8.192 token của BGE-M3 làm chiều dài huấn luyện mặc định. B0 vẫn dùng **Điều-version như một logical unit**, nhưng Điều dài được biểu diễn đầy đủ bằng các cửa sổ liên tiếp không nhận biết nhãn Khoản/Điểm, cùng `L_passage` và overlap đã khóa. BM25 có thể chấm toàn văn Điều; dense score của logical unit là điểm lớn nhất trên các cửa sổ, sau đó mới fusion và áp top-k logical units. Với các Điều được chọn, những cửa sổ có first-stage score cao nhất được đưa vào cross-encoder cho đến khi hết global reranker-call budget; sau rerank, một hoặc nhiều cửa sổ của cùng Điều có thể vào context nếu còn final token budget. Như vậy B0 không được hưởng cấu trúc dưới Điều nhưng cũng không bị mất phần cuối hoặc căn cứ thứ hai trong cùng Điều chỉ vì truncation.
+
+C1/P1 truy xuất logical provision ở cấp Điều/Khoản/Điểm. Provision vượt `L_passage` cũng được phủ hết bằng các cửa sổ giữ chung `version_id` và ancestor header rồi aggregate trước top-k. Ba hệ thống dùng cùng tokenizer, giới hạn chiều dài, số logical candidates sau fusion, số lượt rerank và final context token budget. So sánh chéo first-stage được chuẩn hóa về **parent Article-version** cho cả ba hệ thống: score Article của C1/P1 là max score của các child provisions và được aggregate **trước** khi cắt top-k; native provision ranking chỉ là diagnostic riêng, không đặt trực tiếp cạnh Article ranking của B0. Ở tầng evidence/answer, cửa sổ thực tế được đưa vào context phải giao với gold source span. Báo cáo thêm token-coverage và kết quả theo các bin độ dài để tách lợi ích cấu trúc khỏi lỗi truncation. Cấu hình chỉ lấy một đoạn đầu của Điều (`B0-truncate`) được giữ như diagnostic, không phải baseline chính, vì DRILL đã ghi nhận các Điều dài có thông tin quyết định ở phần sau [39].
+
 ### 4.5.2. Seed retrieval và fusion
 
 Sau hard filter, ba kênh chạy song song:
@@ -573,11 +582,11 @@ $$
 S_G(u)=\max_{p:s\leadsto u}S_{RRF}(s)\gamma^{|p|},\quad 0<\gamma<1
 $$
 
-`\gamma`, seed budget và node budget được chọn trên dev. Relation type được dùng như allow-list theo intent, không thêm một mô hình học graph riêng. Candidate graph sau đó vẫn phải qua cross-encoder; một edge không tự chứng minh endpoint liên quan đến câu hỏi.
+$\gamma$, seed budget và node budget được chọn trên dev. Relation type được dùng như allow-list theo intent, không thêm một mô hình học graph riêng. Candidate graph sau đó vẫn phải qua cross-encoder; một edge không tự chứng minh endpoint liên quan đến câu hỏi.
 
 ### 4.5.4. Reranking và evidence-set selection
 
-`BAAI/bge-reranker-v2-m3` được dùng làm cross-encoder cố định vì model card xác định đây là reranker đa ngôn ngữ nhận đồng thời query–passage và trả relevance score [46]. Input gồm query plan rút gọn, context header, provision text, interval và relation path. Temporal eligibility không xuất hiện như một soft bonus: version sai đã bị loại trước tầng này.
+`BAAI/bge-reranker-v2-m3` được dùng làm cross-encoder cố định vì model card xác định đây là reranker đa ngôn ngữ nhận đồng thời query–passage và trả relevance score [46]. Với C1/P1, input gồm query plan rút gọn, context header, provision text, interval và relation path. B0 chỉ nhận raw question, document/Article header và structure-blind window; `interval`, relation path, query-plan fields và mọi temporal/graph-derived field bị mask khỏi cả reranker lẫn generator. `version_id` chỉ được giữ ngoài prompt để audit, canonical rendering và chấm điểm. Verifier vẫn được phép phát hiện citation sai version và buộc B0 sửa/abstain, nhưng không đưa metadata đó trở lại quá trình ranking. Temporal eligibility không xuất hiện như một soft bonus ở C1/P1: version sai đã bị loại trước tầng này.
 
 Thay vì luôn lấy top-k độc lập, hệ thống chọn tập evidence theo coverage. Mỗi candidate được gán một hoặc nhiều vai trò từ query plan/graph: `DIRECT_RULE`, `DEFINITION_SCOPE`, `CONDITION_EXCEPTION`, `TRANSITION`, `DETAIL_GUIDANCE` hoặc `PROCEDURE_SANCTION`. Tại mỗi bước, chọn unit có gain lớn nhất:
 
@@ -598,6 +607,16 @@ Thuật toán dừng khi hết token budget, không còn gain dương hoặc m�
 ### 4.6.1. Tạo truy vấn huấn luyện
 
 Gold/seed questions từ corpus của đề tài, DRILL và ALQAC chỉ được dùng sau entity linking và kiểm tra license. Vì DRILL/ALQAC không cung cấp interval đầy đủ, mẫu chỉ được ánh xạ thành positive ở cấp `provision_version` khi thời điểm tham chiếu có thể xác minh từ question/release context và nguồn chính thức; các mẫu còn lại chỉ dùng cho identity-level auxiliary training, không được tạo temporal label hoặc temporal negative. Synthetic queries chỉ sinh từ train split sau khi toàn bộ version/action family đã được chia nhóm. Split áp dụng cho query, labels và quy trình sinh/mine dữ liệu; corpus văn bản vẫn được index đầy đủ để mô phỏng retrieval thực tế. Mỗi positive tạo các nhóm query theo aspect: chủ thể, quyền/nghĩa vụ, điều kiện, ngoại lệ, hậu quả, mốc thời gian và quan hệ hướng dẫn/dẫn chiếu. Với provision có nhiều version, generator phải tạo cặp truy vấn có `legal_as_of` ở hai phía mốc thay đổi.
+
+Không nối toàn bộ nguồn thành một tập rồi shuffle vì synthetic/identity-level samples có thể áp đảo tín hiệu temporal đã xác minh. Mỗi mẫu mang `label_level`, `source`, `quality_status`, `version_family_id` và `sample_weight`, thuộc một trong ba strata:
+
+| Stratum | Điều kiện | Vai trò huấn luyện |
+|---|---|---|
+| `VERIFIED_VERSION` (V) | Query có thời điểm/tình tiết và positive version đã đối soát | Nguồn chính cho temporal, structural và relational contrast |
+| `IDENTITY_AUX` (I) | DRILL/ALQAC hoặc câu thật chỉ xác minh được provision identity | Học ngữ nghĩa pháp lý; không tạo nhãn version/temporal negative |
+| `SYNTHETIC_VERSION` (S) | Sinh từ train-only version/action family và qua quality gate | Bổ sung coverage cho historical, transition và scope-confusion |
+
+Sampler khởi tạo theo tỷ lệ `V:I:S = 2:1:1`, một epoch được neo theo số mẫu V, giới hạn số lần lặp cho mỗi provision/document và cân bằng các subtype `current/historical/transition/scope`. Tỷ lệ này là pilot value: so `V-only` với `2:1:1` trên dev rồi khóa trước test; dữ liệu tổng hợp không được tự động xem ngang độ tin cậy với nhãn đã đối soát.
 
 Query tổng hợp được giữ khi:
 
@@ -623,6 +642,8 @@ Mỗi query giữ toàn bộ known positives và tối đa bảy explicit negati
 
 Temporal negative chỉ được tạo từ interval/Action `VERIFIED`. Miner loại toàn bộ positive sets, descendant/ancestor cần thiết, definition/guidance bắt buộc và alternative evidence paths trước khi gán negative. Các candidate còn mơ hồ được đưa vào audit, không ép thành negative. Trong batch, mọi positive khác của cùng query cũng được mask để tránh false negative; điều này đặc biệt cần thiết vì DRILL có câu hỏi yêu cầu nhiều Điều [39].
 
+Main run dùng **static mining** bằng BGE-M3 đóng băng trên top-100 sau khi khóa snapshot. Pool candidate, model revision và hash index được lưu trong manifest để ba seed nhận cùng không gian negative. Một phép thử `refresh-once` được phép trên dev: train một epoch từ static pool, mine lại đúng một lần, rồi huấn luyện lại từ cùng base checkpoint và cùng số query exposures; không tiếp tục từ checkpoint đã dùng để mine. Chỉ giữ refreshed pool nếu audit precision của negative đạt ngưỡng đã khóa, span-grounded Complete-Evidence Recall@50 tăng và pairwise temporal discrimination không giảm. Không dùng per-step dynamic mining vì vừa tốn tài nguyên vừa làm thay đổi dữ liệu giữa các seed. Trong ablation bỏ một negative type, số negative được giữ cố định bằng type còn lại để không trộn hiệu ứng loại negative với hiệu ứng kích thước candidate set.
+
 Biểu diễn đầu vào:
 
 ```text
@@ -632,7 +653,23 @@ Passage: [DOCUMENT] ... [STRUCTURE] ... [VALIDITY] ... [TEXT] ...
 
 Metadata thời gian giúp encoder học phân biệt các temporal siblings, nhưng không thay thế hard filter trong production.
 
-### 4.6.3. Mục tiêu tối ưu và cấu hình huấn luyện
+### 4.6.3. Batch construction và multi-positive mask
+
+Với câu hỏi có nhiều alternative gold evidence sets $\mathcal{G}_q$, mỗi query occurrence chọn một tập $A\in\mathcal{G}_q$; các phần tử của $A$ là positives bắt buộc trong occurrence đó. Evidence thuộc alternative set khác không bị ép thành positive nhưng luôn được mask, không bao giờ trở thành negative. In-batch document $d$ chỉ được dùng làm negative cho $q$ khi:
+
+$$
+SafeNeg(q,d)=VERIFIED\_NEGATIVE
+\land d\notin\bigcup_{A\in\mathcal{G}_q}A
+\land d\notin Protected(q),
+$$
+
+trong đó `Protected(q)` gồm ancestor/descendant cần thiết, definition/guidance bắt buộc, endpoint trên alternative verified paths và mọi candidate có trạng thái `UNKNOWN/CONFLICT`. Batch loại trùng `version_id` và dùng dynamic padding/length bucketing; query được encode một lần, passage matrix gồm positive set và explicit negatives đã lấy từ pool bảy phần tử. Cấu hình khởi tạo lấy ba negative cho mỗi occurrence — một temporal, một structural và một semantic/relational negative luân phiên — để không phải mã hóa cả bảy ở mọi step.
+
+Contrastive batch logic khởi tạo gồm tám query occurrences trên mỗi device. `CachedMultipleNegativesRankingLoss`/GradCache mã hóa batch logic theo cached mini-batch 1–2, nhờ đó tập negative không bị giới hạn bởi activation memory của một forward pass [53]. Gradient accumulation tám bước tạo per-device optimizer batch 64 query occurrences; global optimizer batch bằng giá trị này nhân `world_size`. Accumulation **không** tự làm passage của các micro-batch trước thành in-batch negatives; số valid negatives/query phải được log riêng. Stock CachedMNRL chưa thực hiện positive-averaged loss và mask ở trên. Vì vậy final P1 dùng score mask trong cached loss; một prototype chỉ xoay một positive qua các epoch phải được ghi là single-positive pilot, không được báo cáo như implementation đầy đủ của phương pháp.
+
+Cached loss thực hiện một lượt encode không graph rồi replay forward để backpropagate. Vì transformer và LoRA đều có dropout, custom implementation phải capture/restore RNG state cho từng cached mini-batch để lượt replay dùng đúng mask; nếu không, cached gradient không còn tương ứng với embedding đã dùng tính loss. Test tối thiểu so gradient/loss của cached và non-cached path trên một batch nhỏ với cùng seed trong tolerance đã khóa; không cho phép “sửa” sai khác bằng cách tắt assertion. Nếu thư viện không bảo toàn RNG, dropout phải được đặt 0 cho cả pilot và final run thay vì giữ `0,05` chỉ trên danh nghĩa.
+
+### 4.6.4. Mục tiêu tối ưu và cấu hình huấn luyện
 
 Với tập positive `P_q` và negative `N_q`, dùng positive-averaged InfoNCE:
 
@@ -646,15 +683,27 @@ $$
 \sum_{n\in N_q}\exp(s(q,n)/\tau)}
 $$
 
-Loss được tính riêng rồi lấy trung bình trên từng positive, vì tổng xác suất positive có thể bị chi phối bởi một căn cứ dễ và không phù hợp mục tiêu lấy đủ evidence. Mọi positive khác của `q` bị mask khỏi tập negative. Đây là mở rộng tối thiểu từ Multiple Negatives Ranking Loss để hỗ trợ explicit/in-batch negatives và multi-article supervision [47]. Backbone khởi tạo là dense branch của `BAAI/bge-m3`: model hỗ trợ hơn 100 ngôn ngữ, văn bản đến 8.192 token và đã có cả dense/sparse/multi-vector capability [45]. P1 chỉ fine-tune dense branch để không gộp thêm một thay đổi kiến trúc.
+Loss được tính riêng rồi lấy trung bình trên từng positive, vì tổng xác suất positive có thể bị chi phối bởi một căn cứ dễ và không phù hợp mục tiêu lấy đủ evidence. Mọi positive khác của `q` bị mask khỏi tập negative. Đây là mở rộng tối thiểu từ Multiple Negatives Ranking Loss để hỗ trợ explicit/in-batch negatives và multi-article supervision [47]. Backbone khởi tạo là `BAAI/bge-m3`: model hỗ trợ hơn 100 ngôn ngữ, văn bản đến 8.192 token và có dense/sparse/multi-vector capability [45]. P1 chỉ tối ưu shared encoder theo dense CLS output; sparse/multi-vector losses và heads không được huấn luyện hoặc dùng trong index P1, để không gộp thêm một thay đổi kiến trúc.
 
-Cấu hình ban đầu là `\tau=0,05`, một positive set + tối đa bảy negatives, AdamW, learning rate trong `{1e-5, 2e-5}`, warmup `5%`, effective batch 64 và tối đa 5 epoch. Early stopping theo dev Complete-Evidence Recall@50; chạy ba seed và báo cáo mean±standard deviation. Đây là không gian pilot, không phải các giá trị được tuyên bố tối ưu trước thực nghiệm. Checkpoint, tokenizer, seed, hyperparameters và data hash được ghi trong run manifest.
+Cấu hình khởi tạo dùng cosine similarity trên CLS embedding đã L2-normalize, $\tau=0{,}05$ (`scale=20`), AdamW, warmup `5%`, tối đa ba epoch và early stopping theo dev span-grounded Complete-Evidence Recall@50. `0,02` — mặc định của BGE fine-tuning — là giá trị dev candidate duy nhất còn lại [54]. Learning rate khởi tạo là `1e-5` cho full-parameter pilot và `2e-5` cho LoRA; chỉ tăng LoRA lên `5e-5` nếu loss/gradient audit cho thấy underfitting. Chiều dài pilot là `L_query=128`, `L_passage=384`, sau đó chỉ tăng đến 256/512 khi token-coverage tăng đáng kể và resource gate vẫn đạt. Input dùng literal như `[LEGAL_AS_OF]`, không thêm special token ngẫu nhiên vào vocabulary đã đóng băng.
 
-Reranker được giữ nguyên trong B0/C1/P1. Ngoài chế độ end-to-end an toàn có hard filter, P1 được đánh giá thêm trên **temporal-contrast diagnostic**: correct version và obsolete/future sibling cùng nằm trong candidate set, đo tỷ lệ `score(correct)>score(wrong)`. Phép đo này kiểm tra retriever đã học temporal contrast hay chưa mà không đề xuất bỏ hard filter khỏi hệ thống thật.
+Trên T4, training dùng FP16, `bf16=false`, `tf32=false`, dynamic padding và fixed data order giữa các cấu hình. Với LoRA + GradCache, gradient checkpointing chỉ bật khi peak reserved vượt 90% hoặc OOM; với full fine-tune, bật từ đầu. Mỗi run lưu peak allocated/reserved VRAM, tokens/s, valid negatives/query, loss, gradient norm, model/tokenizer revision, adapter config, matched-module list, seed, data/index hash và hardware image. Final checkpoint chạy ba seed và báo cáo mean±standard deviation.
+
+### 4.6.5. Chiến lược cập nhật tham số và resource gate
+
+BGE-M3 có kiến trúc XLM-R 24 lớp, hidden size 1.024 và khoảng 568 triệu tham số; riêng word/position embedding chiếm khoảng 264 triệu tham số [45], [50]. Với mixed-precision AdamW, full fine-tune cần khoảng 9,1–10,2 GB model/gradient/optimizer state trước activation và CUDA workspace. Vì một training occurrence còn phải mã hóa query, positive và hard negatives, full fine-tune trên mỗi GPU 16 GB là cấu hình biên, không được mặc định là khả thi chỉ từ kích thước checkpoint.
+
+P1 mặc định dùng LoRA `FEATURE_EXTRACTION`, `r=32`, `alpha=64`, dropout `0,05`, bias `none`, giữ CLS pooling và L2 normalization [52]. Adapter chỉ gắn vào đúng sáu linear transformations của mỗi XLM-R block: `attention.self.{query,key,value}`, `attention.output.dense`, `intermediate.dense` và `output.dense`; implementation phải assert đúng 144 modules. Cấu hình này có 14.155.776 tham số trainable (khoảng 2,49% toàn model); `r=16` có 7.077.888 tham số và là candidate tiết kiệm. Không target suffix `dense` mơ hồ, pooler hoặc sparse/ColBERT head không dùng. LoRA cho embedding đã có đối chứng gần full fine-tune trong Sentence Transformers, nhưng bằng chứng không thuộc BGE-M3/pháp luật Việt Nam nên chỉ là cơ sở cho pilot, không phải giả định kết quả [51]. Nghiên cứu compute-optimal embedding cũng cho thấy full fine-tune và LoRA có miền ngân sách tối ưu khác nhau, song dùng decoder-only backbone; do đó đề tài vẫn chọn bằng dev protocol [59].
+
+Pilot dùng 10% train phân tầng, cùng seed/data order/query exposures và tối thiểu 500 optimizer steps để so LoRA `r=16`, `r=32` và full fine-tune. Cấu hình bị loại nếu OOM, NaN/Inf, gradient adapter bằng 0, peak reserved VRAM vượt 90% `total_memory` được probe tại runtime, save/load làm thay đổi fixture embedding hoặc thời gian dự phóng vượt tám giờ cho một resumable run. Trong các cấu hình khả thi, chọn span-grounded Complete-Evidence Recall@50 cao nhất với điều kiện Article-normalized Recall@50 và pairwise temporal discrimination không giảm; nếu chênh lệch dưới một điểm phần trăm hoặc paired-bootstrap 95% CI trên dev chứa 0 thì chọn cấu hình ít VRAM/wall-time hơn. Lựa chọn được khóa trước sealed test và trở thành **một P1 duy nhất**, không tạo hệ thống so sánh thứ tư. Full fine-tune chỉ thay LoRA khi qua gate và cải thiện dev có ý nghĩa thực dụng; QLoRA chỉ là fallback nếu FP16 LoRA vẫn OOM sau cached mini-batch 1, cap chiều dài và checkpointing. QLoRA bổ sung nhiễu lượng tử hóa cần được đo lại bằng Recall, top-k overlap và temporal-pair ordering; tài liệu [58] chỉ chứng minh cơ chế/hỗ trợ phần cứng, không chứng minh tương đương retrieval cho BGE-M3.
+
+Adapter được merge hoặc load cố định cho inference; mỗi checkpoint P1 phải mã hóa lại toàn corpus và sinh index hash mới, không tái sử dụng dense index của C1. Reranker vẫn đóng băng trong toàn bộ pilot và main runs.
+
+Reranker được giữ nguyên trong B0/C1/P1. Ngoài chế độ end-to-end an toàn có hard filter, P1 được đánh giá thêm trên **temporal-contrast diagnostic**: correct version và obsolete/future sibling cùng nằm trong candidate set, hard filter tạm tắt chỉ trong diagnostic, đo tỷ lệ `score(correct)>score(wrong)` và margin điểm. P1 được so trực tiếp với C1, `P1-no-temporal-neg` và cặp query trước/sau mốc sửa đổi. Chỉ diagnostic này được dùng để quy tác động cho temporal contrastive signal; Correct-Version end-to-end chủ yếu kiểm tra eligibility/filter và không đủ để chứng minh retriever đã học thời gian. Việc tắt filter không được đề xuất cho hệ thống thật.
 
 ## 4.7. Sinh câu trả lời, canonical citation và verification
 
-Generator tham chiếu là `Qwen3-8B` cố định cho cả ba hệ thống. Model có giấy phép Apache 2.0, hỗ trợ đa ngôn ngữ và context gốc 32.768 token; lựa chọn này nhằm tái lập và phù hợp lớp tài nguyên 8B, không hàm ý model đã tối ưu cho pháp luật Việt Nam [49]. Model revision, quantization, prompt, decoding config và seed được khóa trước test.
+Generator tham chiếu là `Qwen3-8B-AWQ` 4-bit cố định cho cả ba hệ thống. Bản gốc có 8,2 tỷ tham số và context gốc 32.768 token; riêng checkpoint AWQ chính thức khoảng 6,11 GB, phù hợp inference trên một T4 16 GB hơn bản BF16 nhưng không hàm ý chất lượng đã tối ưu cho pháp luật Việt Nam [49], [57]. Context thực nghiệm được cap 8.192 token, batch 1 và generator chạy tách pha sau khi đã lưu `EvidencePacket`; không đặt đồng thời generator, retriever và reranker vào cùng một GPU. Model revision, quantization, prompt, thinking mode, decoding config và seed được khóa trước test. Generator không được fine-tune.
 
 Generator không nhận danh sách tài liệu tùy ý mà nhận `EvidencePacket` và phải xuất schema:
 
@@ -687,23 +736,26 @@ Thiết kế này là retrieve-then-generate có ràng buộc claim, không ph�
 
 ### 4.8.1. So sánh chính và ablation
 
-Ba so sánh chính dùng đúng thiết lập tại Mục 2.7. B0 index một article chunk cho mỗi article version có trong cùng snapshot; mọi version lịch sử đều có thể được truy xuất, nhưng interval, cấu trúc dưới Điều và graph bị ẩn khỏi thuật toán. Exact-reference của B0 ánh xạ locator tường minh về article chứa nó, còn C1/P1 ánh xạ đến đúng provision unit. B0 và C1 dùng cùng checkpoint dense chưa fine-tune; P1 mới thay checkpoint này. Cả ba khóa cùng top-k mỗi kênh, pre-rerank candidate budget, reranker limit và final context token budget; khác biệt số unit do granularity là chính yếu tố H1 cần đo. Vì vậy B0 không bị tước nội dung cần cho historical query, còn C1/P1 chỉ hơn ở cách biểu diễn và sử dụng ràng buộc. B0→C1 kiểm tra H1; C1→P1 kiểm tra H2. Để kiểm tra H3 mà không lẫn lỗi retrieval và generation, mô-đun sinh được chạy ở hai chế độ: **oracle evidence** dùng gold evidence và **end-to-end evidence** dùng output retriever.
+Ba so sánh chính dùng đúng thiết lập tại Mục 2.7. B0 index mỗi Article version như một logical unit được phủ đầy đủ bằng structure-blind windows; mọi version lịch sử đều có thể được truy xuất, nhưng interval, cấu trúc dưới Điều và graph bị ẩn khỏi thuật toán. Exact-reference của B0 ánh xạ locator tường minh về Article chứa nó, còn C1/P1 ánh xạ đến đúng provision unit. B0 và C1 dùng cùng checkpoint dense chưa fine-tune; P1 mới thay checkpoint này. Cả ba khóa cùng tokenizer/length cap, top-k logical units mỗi kênh, pre-rerank candidate budget, reranker limit và final context token budget; khác biệt granularity là chính yếu tố H1 cần đo. Vì vậy B0 không bị tước nội dung cần cho historical query hoặc bị truncate bất lợi, còn C1/P1 chỉ hơn ở cách biểu diễn và sử dụng ràng buộc. B0→C1 kiểm tra H1; C1→P1 kiểm tra H2. Để kiểm tra H3 mà không lẫn lỗi retrieval và generation, mô-đun sinh được chạy ở hai chế độ: **oracle evidence** dùng gold evidence và **end-to-end evidence** dùng output retriever.
 
 Các ablation một-biến-mỗi-lần:
 
 | Mã | Thay đổi so với hệ thống đầy đủ | Câu hỏi được kiểm chứng |
 |---|---|---|
+| `B0-truncate` | Chỉ giữ cửa sổ đầu thay exhaustive windows | Fixed truncation làm baseline yếu đi bao nhiêu trên Điều dài |
 | `C1-no-pre-filter` | Lọc temporal sau top-k thay vì trước scoring | Pre-filter có ngăn gold bị rơi khỏi candidate pool hay không |
 | `C1-no-graph` | Bỏ graph expansion | Graph đóng góp bao nhiêu cho inter-document/multi-hop |
 | `C1-untyped-1hop` | Mở mọi edge một hop thay typed policy tối đa hai hop | Edge typing và hop policy có giảm nhiễu không |
 | `C1-no-structure` | Bỏ ancestor header và unit Khoản/Điểm | Cấu trúc giúp phân biệt phạm vi đến đâu |
 | `C1-topk` | Lấy top-k thay evidence-set coverage | Selector có cải thiện Complete-Evidence Recall/citation completeness không |
 | `P1-semantic-only` | Bỏ structural, temporal và relational negatives | Domain adaptation thông thường so với typed negatives |
-| `P1-no-temporal-neg` | Bỏ riêng temporal siblings | Temporal contrastive signal có tác động độc lập không |
+| `P1-no-temporal-neg` | Bỏ riêng temporal siblings; kết luận trên paired diagnostic không hard filter | Temporal contrastive signal có tác động độc lập không |
 | `P1-no-synthetic` | Chỉ dùng query gold/seed | Lợi ích của aspect-guided synthetic queries |
+| `P1-no-inbatch` | Chỉ giữ explicit negatives | Safe in-batch negatives đóng góp bao nhiêu ngoài typed pool |
+| `P1-refresh1` | Mine lại đúng một lần theo protocol dev | Refresh có lợi hơn static pool đủ để bù chi phí hay không |
 | `G0/G1/G2` | One-shot citation / claim+canonical citation / G1+verification | Đóng góp của ràng buộc sinh và verifier |
 
-Không chạy full factorial vì không cần để trả lời ba giả thuyết chính. Các ablation dùng cùng split, candidate/context budget, model revision và seed set.
+Không chạy full factorial vì không cần để trả lời ba giả thuyết chính. Các ablation dùng cùng split, candidate/context budget, model revision và seed set. Với ablation negative type, type bị bỏ được thay bằng negative an toàn từ type còn lại để tổng số negatives/query không đổi. `B0-truncate`, `P1-no-inbatch` và `P1-refresh1` là diagnostic runs; không tạo thêm mức hệ thống chính.
 
 ### 4.8.2. Chỉ số theo từng tầng
 
@@ -711,8 +763,8 @@ Không chạy full factorial vì không cần để trả lời ba giả thuyế
 |---|---|---|
 | Query compiler | Intent macro-F1; exact/F1 cho date, legal reference và case-fact spans; unsupported-field rate | Có trích đúng trường từ câu hỏi và tránh tự sinh thời gian/tình tiết hay không |
 | Eligibility evaluator | Accuracy theo predicate; boundary-date accuracy; `UNKNOWN` precision/recall | Rule chuyển tiếp có đánh giá đúng và biết dừng ngoài miền hỗ trợ hay không |
-| First-stage retrieval | Recall@10/50/100, MRR@10, nDCG@10 | Có thu hồi và xếp hạng được evidence hay không |
-| Evidence set | Complete-Evidence Recall@k, exact/alternative-set match, macro-F2 tại cutoff dev | Có lấy đủ toàn bộ căn cứ thay vì chỉ một Điều gần nghĩa hay không |
+| First-stage retrieval | Article-normalized Recall@10/50/100, MRR@10, nDCG@10; native-granularity metrics báo riêng | Có thu hồi/xếp hạng evidence trên cùng không gian so sánh hay không |
+| Evidence set | Article-normalized và span-grounded Complete-Evidence Recall@k; native provision exact/alternative-set match; macro-F2 tại cutoff dev | Có lấy đủ toàn bộ căn cứ thay vì chỉ một Điều gần nghĩa hay không |
 | Role assignment | Role macro-F1, required-role recall | Có nhận ra đủ definition/exception/transition/guidance cần thiết hay không |
 | Temporal | Correct-Version@1, temporal precision/recall, Wrong-Version@k, pairwise temporal discrimination | Chọn đúng version và chống obsolete/future sibling |
 | Graph | Required-Path Recall, relation/Action F1, causal-chain completeness | Edge/path cần thiết có được lấy đúng và đủ hay không |
@@ -720,17 +772,19 @@ Không chạy full factorial vì không cần để trả lời ba giả thuyế
 | Answer | claim-level correctness/recall, Unsupported Claim Rate | Câu trả lời đúng và có căn cứ đến mức nào |
 | Citation | correctness, completeness, canonical accuracy, Temporal Citation Validity | Citation hỗ trợ claim, đủ, đúng locator và đúng version hay không |
 | Selective answer | Abstention F1, risk–coverage | Hệ thống có biết dừng ở mẫu thiếu thời gian/facts/evidence hay không |
-| Hiệu năng | P50/P95 latency, candidate count, index size, peak VRAM | Chi phí của từng cải tiến |
+| Hiệu năng | P50/P95 latency, candidate count, index size, trainable parameters, peak VRAM, tokens/s và wall-time/seed | Chi phí của từng cải tiến và khả năng tái lập trên tài nguyên giới hạn |
 
-Với `\mathcal{G}_i` là các alternative gold evidence sets và `R_i^k` là top-k đã aggregate theo version:
+Mọi bảng **so sánh B0/C1/P1** trước hết ánh xạ hit và gold về `parent_article_version_id`, lấy max child score cho mỗi Article, sắp hạng lại rồi mới cắt top-k và tính Recall/MRR/nDCG cùng Article-normalized Complete-Evidence Recall. Native provision metrics của C1/P1 và window/span coverage của B0 được báo ở bảng thứ hai để phân tích granularity, không được dùng thay bảng chuẩn hóa. Ở tầng end-to-end, một evidence chỉ tính là usable khi text span thực sự đưa vào `EvidencePacket` phủ gold source span; việc lấy đúng Article nhưng chọn sai cửa sổ không được tính là lấy đủ căn cứ.
+
+Với $\mathcal{G}_i^{A}$ là các alternative gold evidence sets đã ánh xạ về Article-version và $R_i^{A,k}$ là top-k đã chuẩn hóa:
 
 $$
-CompleteEvidenceRecall@k=
+ArticleCompleteEvidenceRecall@k=
 \frac{1}{N}\sum_{i=1}^{N}
-\mathbb{1}\left[\exists A\in\mathcal{G}_i:\;A\subseteq R_i^k\right]
+\mathbb{1}\left[\exists A\in\mathcal{G}_i^{A}:\;A\subseteq R_i^{A,k}\right]
 $$
 
-Chỉ số này chỉ bằng 1 khi ít nhất một tập căn cứ hợp lệ được lấy đủ. `Temporal Citation Validity` được tính trên citation đã xuất hiện trong answer, bằng tỷ lệ cited versions thỏa `Eligible(v,legal_as_of,case_facts)`; vì vậy nó không được thay thế bằng document-level status.
+Chỉ số này chỉ bằng 1 khi ít nhất một tập Article-version căn cứ hợp lệ được lấy đủ. Biến thể span-grounded giữ gold source spans và kiểm tra text thực tế trong packet, dùng cho evidence/answer quality. `Temporal Citation Validity` được tính trên citation đã xuất hiện trong answer, bằng tỷ lệ cited versions thỏa `Eligible(v,legal_as_of,case_facts)`; vì vậy nó không được thay thế bằng document-level status.
 
 F2 được dùng ở selector vì legal retrieval ưu tiên recall và phù hợp protocol DRILL [39], nhưng không thay thế precision hoặc Complete-Evidence Recall. ROUGE-L/BERTScore chỉ là chỉ số phụ; đánh giá chính ở cấp claim và evidence vì similarity bề mặt không phát hiện sai version hoặc citation. Query compiler, eligibility evaluator, role assignment và semantic verifier được chấm trên tập dev/test gán nhãn riêng; mọi date/reference/fact không truy ngược được về input span đều tính là unsupported extraction. Threshold verifier ưu tiên giảm false-support acceptance và được khóa trên dev, không tối ưu trực tiếp trên câu trả lời test.
 
@@ -756,11 +810,30 @@ Các phép thử này đánh giá hành vi nhạy với evidence, không đượ
 | Giai đoạn | Đầu vào | Xử lý/thuật toán | Đầu ra và quality gate | Công cụ dự kiến |
 |---|---|---|---|---|
 | 1. Khóa protocol | Processed snapshot, graph, benchmark draft | Freeze split theo version/action family; khóa metrics, run manifest, query-plan labels và temporal-rule fixtures | `snapshot_id`, split hash, test sealed; không có family leakage; mỗi predicate có boundary/`UNKNOWN` cases | Python, DuckDB/Parquet, JSON manifest |
-| 2. Dựng B0 | Flat article units và câu hỏi | BM25 + pretrained dense + RRF + fixed reranker | Baseline tái lập; mỗi hit truy ngược được version ID để chấm nhưng B0 không dùng temporal metadata | BM25 implementation, SentenceTransformers/FlagEmbedding, NumPy hoặc FAISS [48] |
-| 3. Dựng C1 | Version units, intervals, verified graph, query plan | Query compilation; hard eligibility; exact/BM25/dense; RRF; typed BFS; fixed cross-encoder; coverage selector | Báo cáo compiler/rule/role metrics; mọi normative evidence eligible; mọi graph hit có verified path; H1/ablation report | DuckDB filter, adjacency lists/recursive SQL, `bge-reranker-v2-m3` [46] |
-| 4. Huấn luyện P1 | Train-only gold/seed/synthetic queries và typed negatives | Multi-positive InfoNCE, early stopping, three seeds | Checkpoint + model/data hash; không có dev/test query leakage; H2 report | PyTorch, SentenceTransformers hoặc FlagEmbedding [45], [47] |
-| 5. Sinh và kiểm chứng | EvidencePacket, fixed generator, clean claim–evidence labels | Claim planning, canonical renderer, deterministic/NLI verification, một repair pass | 100% citation ID tồn tại và đúng packet; báo cáo verifier precision/recall/calibration; unsupported claim bị loại/abstain | Transformers, Qwen3-8B [49], rule/date/number checks |
-| 6. Đánh giá cuối | Frozen B0/C1/P1 và sealed test | Main comparisons, one-factor ablations, oracle/end-to-end QA, perturbation tests, error analysis | Metric table, confidence intervals, annotation agreement và failure taxonomy | IR metrics library + custom temporal/path/citation metrics |
+| 2. Resource pilot | Train subset phân tầng, frozen dev, model revisions | Token profile; LoRA rank/full-FT gate; AWQ load/generation smoke test; đo VRAM/throughput/save-load | Khóa `L_query/L_passage`, update strategy, batch, generator context và run length; peak reserved ≤90% runtime `total_memory`; không dùng sealed test | PyTorch profiler, SentenceTransformers/PEFT, run manifest [51], [54], [57] |
+| 3. Dựng B0 | Flat Article logical units và câu hỏi | Exhaustive structure-blind windows; BM25 + pretrained dense + RRF + fixed reranker | Baseline tái lập, không truncation; mỗi hit truy ngược được version/window nhưng B0 không dùng temporal metadata | BM25 implementation, SentenceTransformers/FlagEmbedding, NumPy hoặc FAISS [48] |
+| 4. Dựng C1 | Version units, intervals, verified graph, query plan | Query compilation; hard eligibility; exact/BM25/dense; RRF; typed BFS; fixed cross-encoder; coverage selector | Báo cáo compiler/rule/role metrics; mọi normative evidence eligible; mọi graph hit có verified path; H1/ablation report | DuckDB filter, adjacency lists/recursive SQL, `bge-reranker-v2-m3` [46] |
+| 5. Huấn luyện P1 | Train-only V/I/S samples và typed-negative pools | Masked cached multi-positive InfoNCE; selected LoRA/full-FT strategy; early stopping; three seeds | Checkpoint + model/data/index hash; save-load fixture pass; không leakage; H2/resource report | PyTorch, SentenceTransformers, PEFT/GradCache [51]–[54] |
+| 6. Sinh và kiểm chứng | EvidencePacket, fixed generator, clean claim–evidence labels | Qwen3-8B-AWQ inference; claim planning, canonical renderer, deterministic/NLI verification, một repair pass | 100% citation ID tồn tại và đúng packet; báo cáo verifier precision/recall/calibration; unsupported claim bị loại/abstain | Transformers, Qwen3-8B-AWQ [49], [57], rule/date/number checks |
+| 7. Đánh giá cuối | Frozen B0/C1/P1 và sealed test | Main comparisons, one-factor ablations, oracle/end-to-end QA, perturbation tests, error analysis | Metric table, confidence intervals, annotation agreement và failure taxonomy | IR metrics library + custom temporal/path/citation metrics |
+
+### 4.9.1. Phân tích tính khả thi trên Kaggle
+
+Kaggle công bố quota GPU khoảng 30 giờ/tuần và có thể thay đổi theo nhu cầu/tài nguyên. Tài liệu CLI hiện liệt kê P100/T4 nhưng cảnh báo P100 không chạy CUDA với default image PyTorch mới; vì vậy môi trường mục tiêu là T4 và notebook phải probe GPU, CUDA, RAM, disk cùng package versions ở đầu mỗi run [55]. Một T4 có 16 GB GDDR6 [56]. Nếu giao diện cấp T4×2, DDP tăng throughput nhưng mỗi process vẫn có một model replica; hai card không tạo thành 32 GB VRAM hợp nhất [60]. DDP chỉ đồng bộ gradient, không tự chia sẻ negatives. Main run mặc định dùng local cached batch trên mỗi GPU; chỉ bật cross-device negatives khi implementation có explicit all-gather, áp lại `SafeNeg`/multi-positive mask sau gather và vượt qua cached-vs-noncached parity test [54].
+
+| Workload | Ước lượng bảo thủ | Phán quyết |
+|---|---|---|
+| ETL, temporal filter, BM25, adjacency graph | Chủ yếu CPU/RAM; không cần GraphDB | **Đủ**; tắt GPU trong pha này |
+| BGE-M3 embedding/index | Model FP16 khoảng 1,14 GB; exact FP32 index là $N\times1024\times4$ byte, ngay cả 500.000 units cũng khoảng 1,91 GiB | **Đủ rõ ràng** trên một T4 |
+| `bge-reranker-v2-m3` | Cùng lớp backbone khoảng 0,6B; rerank top-50/100 theo batch nhỏ | **Đủ rõ ràng**, chạy tách pha |
+| P1 LoRA BGE-M3 | Static state ước lượng khoảng 1,3 GB với `r=32`; activation được khống chế bằng cached mini-batch và cap 384/512 token | **Đủ**; đây là phương án mặc định |
+| P1 full fine-tune | Khoảng 9,1–10,2 GB state trước activation/workspace | **Có điều kiện**; chỉ giữ khi resource gate đạt |
+| Qwen3-8B generation | BF16/FP16 không vừa an toàn trên 16 GB; AWQ 4-bit có checkpoint khoảng 6,11 GB | **Đủ cho inference** với batch 1, context ≤8.192; không fine-tune |
+| Ba seed và ablations | Quota nổi, availability không có SLA | **Đủ nếu chia resumable runs qua nhiều tuần**; không hứa hoàn tất trong một quota week |
+
+Mỗi job được thiết kế không quá tám giờ, checkpoint/resume, `save_total_limit=1`; corpus, model weights và mined-negative pool được gắn như immutable input để không phụ thuộc Internet runtime. Resource pilot còn phải load đúng AWQ revision, sinh thử EvidencePacket ở context 4.096/8.192 token và kiểm tra peak VRAM/schema trước khi khóa context cap. Retrieval/reranking tạo `EvidencePacket` trước, sau đó giải phóng GPU và mới chạy generator. Cách bố trí này đủ cho B0/C1/P1 và đánh giá chính, nhưng **không đủ để tái lập nguyên quy mô** pretraining 500.000 query của [40], vốn dùng TPU v4-8 và batch rất lớn; continual pretraining đó không thuộc phương pháp chính của đề tài.
+
+Kết luận tài nguyên là **khả thi có điều kiện, không phải dư dả**: khi được cấp T4, B0, C1, P1-LoRA và Qwen3-8B-AWQ inference đều nằm trong ceiling; P1 full fine-tune là optional pilot. Nếu chỉ còn default P100 hiện tại, LoRA không tự giải quyết lỗi CUDA của image: run phải chờ T4, chuyển sang accelerator khác hoặc dùng một Pascal-compatible image/PyTorch build đã qua smoke test. Đây là điều kiện hạ tầng cần ghi trong risk log, không được báo cáo như model failure.
 
 Reference implementation ưu tiên cấu phần tối thiểu: Parquet/DuckDB cho snapshot và filter; BM25; normalized embedding matrix với exact cosine hoặc FAISS khi cần tăng tốc; adjacency tables cho graph; PyTorch/Transformers cho model. Neo4j, distributed vector database và experiment server không phải dependency bắt buộc. Chỉ bổ sung chúng khi corpus/latency đo được vượt khả năng của implementation đơn máy; lựa chọn backend không làm thay đổi định nghĩa thuật toán hoặc protocol.
 
@@ -877,3 +950,25 @@ Phương pháp chính không bao gồm full legal ontology, GraphDB chuyên dụ
 [48] M. Douze et al., “The Faiss Library,” arXiv:2401.08281, 2024. [https://arxiv.org/abs/2401.08281](https://arxiv.org/abs/2401.08281)
 
 [49] Qwen Team, “Qwen3 Technical Report,” arXiv:2505.09388, 2025; “Qwen/Qwen3-8B — Model Card,” Hugging Face, truy cập ngày 01/08/2026. [https://arxiv.org/abs/2505.09388](https://arxiv.org/abs/2505.09388) ; [https://huggingface.co/Qwen/Qwen3-8B](https://huggingface.co/Qwen/Qwen3-8B)
+
+[50] Beijing Academy of Artificial Intelligence, “BAAI/bge-m3 — XLM-R configuration,” Hugging Face, truy cập ngày 02/08/2026. [https://huggingface.co/BAAI/bge-m3/blob/main/config.json](https://huggingface.co/BAAI/bge-m3/blob/main/config.json)
+
+[51] Sentence Transformers, “Training with PEFT Adapters,” documentation, truy cập ngày 02/08/2026. [https://www.sbert.net/examples/sentence_transformer/training/peft/README.html](https://www.sbert.net/examples/sentence_transformer/training/peft/README.html)
+
+[52] E. J. Hu et al., “LoRA: Low-Rank Adaptation of Large Language Models,” *Proceedings of ICLR*, 2022. [https://arxiv.org/abs/2106.09685](https://arxiv.org/abs/2106.09685)
+
+[53] L. Gao, Y. Zhang, J. Han, and J. Callan, “Scaling Deep Contrastive Learning Batch Size under Memory Limited Setup,” *Proceedings of RepL4NLP*, 2021. [https://arxiv.org/abs/2101.06983](https://arxiv.org/abs/2101.06983)
+
+[54] FlagEmbedding, “Encoder-only M3 fine-tuning arguments and tutorial,” documentation, truy cập ngày 02/08/2026. [https://bge-model.com/API/finetune/embedder/encoder_only/m3/arguments.html](https://bge-model.com/API/finetune/embedder/encoder_only/m3/arguments.html) ; [https://bge-model.com/tutorial/7_Finetuning/7.1.2.html](https://bge-model.com/tutorial/7_Finetuning/7.1.2.html)
+
+[55] Kaggle, “Efficient GPU Usage Tips”; Kaggle CLI, “Kernels: accelerator availability and P100 compatibility,” tài liệu chính thức, truy cập ngày 02/08/2026. [https://www.kaggle.com/docs/efficient-gpu-usage](https://www.kaggle.com/docs/efficient-gpu-usage) ; [https://github.com/Kaggle/kaggle-cli/blob/main/docs/kernels.md](https://github.com/Kaggle/kaggle-cli/blob/main/docs/kernels.md)
+
+[56] NVIDIA, “NVIDIA T4 Tensor Core GPU — Datasheet,” 2019. [https://www.nvidia.com/content/dam/en-zz/Solutions/Data-Center/tesla-t4/t4-tensor-core-datasheet-951643.pdf](https://www.nvidia.com/content/dam/en-zz/Solutions/Data-Center/tesla-t4/t4-tensor-core-datasheet-951643.pdf)
+
+[57] Qwen Team, “Qwen/Qwen3-8B-AWQ — Model Card and Files,” Hugging Face, truy cập ngày 02/08/2026. [https://huggingface.co/Qwen/Qwen3-8B-AWQ](https://huggingface.co/Qwen/Qwen3-8B-AWQ) ; [https://huggingface.co/Qwen/Qwen3-8B-AWQ/tree/main](https://huggingface.co/Qwen/Qwen3-8B-AWQ/tree/main)
+
+[58] Hugging Face Transformers, “Bitsandbytes quantization,” documentation, truy cập ngày 02/08/2026. [https://huggingface.co/docs/transformers/quantization/bitsandbytes](https://huggingface.co/docs/transformers/quantization/bitsandbytes)
+
+[59] A. Q. Jiang, A. Ziarko, B. Piotrowski, W. Li, M. Jamnik, and P. Miłoś, “Repurposing Language Models into Embedding Models: Finding the Compute-Optimal Recipe,” *Advances in Neural Information Processing Systems 37*, 2024. [https://proceedings.neurips.cc/paper_files/paper/2024/hash/707a2d58641b2192203b4bf4c532cfe1-Abstract-Conference.html](https://proceedings.neurips.cc/paper_files/paper/2024/hash/707a2d58641b2192203b4bf4c532cfe1-Abstract-Conference.html)
+
+[60] PyTorch, “Getting Started with Distributed Data Parallel,” official tutorial, truy cập ngày 02/08/2026. [https://docs.pytorch.org/tutorials/intermediate/ddp_tutorial.html](https://docs.pytorch.org/tutorials/intermediate/ddp_tutorial.html)
