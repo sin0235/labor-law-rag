@@ -114,7 +114,7 @@ Trong đó:
 - `θ` là tham số của retriever/reranker, bao gồm retriever được fine-tune trong phương pháp chính;
 - `E` là tập provision versions được chọn làm bằng chứng;
 - `P` là đường liên kết từ câu trả lời đến bằng chứng và nguồn pháp lý;
-- `S` là trạng thái như `ANSWERED`, `INSUFFICIENT_EVIDENCE` hoặc `NEED_TIME_CLARIFICATION`.
+- `S` là trạng thái như `ANSWERED`, `INSUFFICIENT_EVIDENCE`, `NEED_TIME_CLARIFICATION` hoặc `NEED_CASE_FACT_CLARIFICATION`.
 
 Một kết quả đúng phải đồng thời thỏa mãn bốn điều kiện:
 
@@ -168,7 +168,7 @@ Với đầu vào trực tuyến tối thiểu `(q,t)`, retriever phải xếp h
 - fusion để kết hợp các ranked lists;
 - structure-aware context để bảo toàn quan hệ Điều–Khoản–Điểm;
 - graph expansion để lấy thêm quy phạm được dẫn chiếu hoặc hướng dẫn;
-- temporal eligibility để loại hoặc hạ hạng phiên bản không phù hợp;
+- temporal eligibility để loại cứng phiên bản không đủ điều kiện khỏi luồng bằng chứng quy phạm;
 - reranking để lựa chọn tập bằng chứng cuối cùng.
 
 Mục tiêu của retrieval không chỉ là tìm được một đoạn văn có nội dung gần câu hỏi, mà là thu hồi đầy đủ tập gold evidence đúng phiên bản. Đối với câu hỏi nhiều căn cứ, kết quả chỉ được xem là đầy đủ khi lấy được toàn bộ các provision versions cần thiết.
@@ -197,10 +197,10 @@ Generator nhận câu hỏi cùng tập bằng chứng đã được retrieval l
 | `evidence`      | Các provision versions hỗ trợ câu trả lời                          |
 | `evidence_path` | Quan hệ liên kết giữa các bằng chứng                               |
 | `legal_as_of`   | Thời điểm pháp lý được sử dụng                                     |
-| `status`        | `ANSWERED`, `INSUFFICIENT_EVIDENCE` hoặc `NEED_TIME_CLARIFICATION` |
+| `status`        | `ANSWERED`, `INSUFFICIENT_EVIDENCE`, `NEED_TIME_CLARIFICATION` hoặc `NEED_CASE_FACT_CLARIFICATION` |
 
 
-Nếu câu hỏi phụ thuộc thời gian nhưng không xác định được `legal_as_of`, hệ thống phải yêu cầu làm rõ thay vì tự chọn phiên bản. Nếu evidence không đủ để hỗ trợ mệnh đề chính, hệ thống phải abstain thay vì tạo câu trả lời không có căn cứ.
+Nếu câu hỏi phụ thuộc thời gian nhưng không xác định được `legal_as_of`, hệ thống phải yêu cầu làm rõ thay vì tự chọn phiên bản. Nếu việc áp dụng điều khoản chuyển tiếp phụ thuộc một dữ kiện vụ việc còn thiếu, hệ thống trả `NEED_CASE_FACT_CLARIFICATION`. Nếu evidence không đủ để hỗ trợ mệnh đề chính, hệ thống phải abstain thay vì tạo câu trả lời không có căn cứ.
 
 ## 2.6. Ví dụ minh họa
 
@@ -221,14 +221,14 @@ Một retriever chỉ dựa trên semantic similarity có thể ưu tiên quy đ
 Để kiểm chứng đóng góp theo từng tầng, nghiên cứu sử dụng ba hệ thống đại diện:
 
 
-| Hệ thống                                     | Thành phần khái quát                                                                                                                    | Vai trò                                                     |
-| -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
-| **B0 — Flat hybrid RAG baseline**            | BM25 + dense retrieval + RRF ở cấp Điều; không graph; không temporal eligibility                                                        | Mốc so sánh cơ sở                                           |
-| **C1 — Structure–graph–temporal comparator** | Cùng retriever nền của B0 nhưng truy xuất provision versions, sử dụng cấu trúc, graph expansion và temporal eligibility; chưa fine-tune | Làm rõ giá trị của corpus và retrieval có nhận biết pháp lý |
-| **P1 — Full proposed method**                | C1 kết hợp retriever được fine-tune bằng hard negatives và reranking                                                                    | Phương pháp chính hướng tới kết quả tốt nhất                |
+| Hệ thống | Thành phần được thay đổi | Thành phần được giữ cố định | Vai trò |
+|---|---|---|---|
+| **B0 — Flat hybrid RAG baseline** | Exact-reference + BM25 + dense retrieval `BAAI/bge-m3` chưa fine-tune + RRF trên đơn vị cấp Điều; không temporal eligibility, cấu trúc dưới Điều hoặc graph expansion | Cùng corpus nguồn, query, cross-encoder reranker, generator, candidate/context budget và protocol | Baseline đủ mạnh để tránh so sánh với một hệ thống lexical quá yếu |
+| **C1 — Structure–graph–temporal comparator** | Dùng provision versions, temporal hard filter, context cấu trúc, typed graph expansion và evidence-set selection; dense retriever chưa fine-tune | Cùng fusion, reranker, generator và budget như B0/P1 | Cô lập đóng góp của biểu diễn dữ liệu và truy xuất nhận biết pháp lý |
+| **P1 — Full proposed method** | Giữ nguyên C1, chỉ thay dense retriever bằng bi-encoder được fine-tune với semantic, structural, relational và temporal hard negatives | Cùng toàn bộ thành phần còn lại như C1 | Đo phần cải thiện do domain adaptation của retriever |
 
 
-Ở giai đoạn này, B0 và C1 xác lập đối chứng tối thiểu cần thiết; thiết kế chi tiết của P1 sẽ được hoàn thiện sau pilot dữ liệu. Cả ba hệ thống sử dụng cùng snapshot corpus, benchmark, generator và protocol đánh giá để bảo đảm tính so sánh.
+Ba hệ thống truy cập cùng nội dung trong snapshot đã khóa; B0 vẫn giữ liên kết nội bộ từ chunk đến version để chấm điểm nhưng không được dùng metadata thời gian hoặc graph khi truy xuất. Reranker và generator không được fine-tune riêng cho P1 trong thực nghiệm chính. Thiết kế này làm cho chênh lệch B0→C1 phản ánh corpus/retrieval nhận biết pháp lý, còn chênh lệch C1→P1 phản ánh fine-tuning retriever, thay vì gộp nhiều thay đổi vào một kết quả.
 
 # 3. DỮ LIỆU SỬ DỤNG
 
@@ -399,7 +399,7 @@ Các trang danh mục và API nội bộ của nguồn chính thức có thể t
 | `th1nhng0/vietnamese-legal-documents` [24] | **Đã tải; dùng làm bootstrap** | Có metadata, HTML, quan hệ document-level và bảng Điều. `article_number` là số nguyên nên không biểu diễn đầy đủ Điều có hậu tố, Khoản/Điểm, đoạn không đánh số, bảng/phụ lục; 732 metadata records thiếu content và có target quan hệ ngoài snapshot. Chỉ dùng khám phá candidate, sau đó ánh xạ và đối soát với nguồn chính thức |
 | `WeDev-VLSP/legal-corpus` và `WeDev-VLSP/train` [25] | **Đã tải; dùng cho B0 và đối chứng** | Schema chỉ có `law_id`, Điều với `aid` số nguyên và `relevant_laws`; không có version, hiệu lực hoặc provenance. Giữ native IDs làm external aliases, kiểm tra overlap và không nâng `relevant_laws` thành gold temporal [39] |
 | `nguyenlab/ALQAC` [26] | **Đã tải; dùng nội bộ có điều kiện** | Có câu hỏi, luật và relevant articles của nhiều năm, nhưng `law_id` có thể là tên văn bản và `article_id` là nhãn cục bộ. Phải entity-link về `document_id`/`provision_identity`; dataset card chưa tuyên bố license nên không tái phân phối |
-| `ntphuc149/ViLegalNLI` [27] | **Đã tải; phụ trợ tùy chọn** | Schema thực tế chỉ gồm `context`, `question`, `label`; không có source ID hoặc thời gian. Có thể dùng warm-start cho reranker/claim verifier [41], nhưng không làm ground truth citation hay temporal validity |
+| `ntphuc149/ViLegalNLI` [27] | **Đã tải; chỉ dùng phụ trợ sau làm sạch** | Snapshot thực tế có 7.660 train và 150 validation, không khớp quy mô 42.012 cặp được mô tả trong bài báo [41]; 148/150 dòng validation trùng chính xác `(context, question, label)` với train và 149/150 context đã xuất hiện trong train. Không báo cáo trên split này. Nếu dùng warm-start cho claim verifier, phải deduplicate rồi group-split theo `context`; do không có source ID hoặc thời gian, dữ liệu này không làm ground truth citation hay temporal validity |
 | VLQA [5] và VMTEB-ALQAC retrieval | **Đối chứng ngoài khi xác minh mapping** | Hữu ích để đo retrieval cấp Điều trên dữ liệu có sẵn, nhưng không thay benchmark của đề tài vì thiếu lịch sử version, `legal_as_of`, multi-hop gold và abstention |
 | `CMC-OPENAI/VLegal-Bench` [28] | **Chưa sử dụng** | Repository hiện chưa truy cập được trong snapshot cục bộ; chỉ thêm external evaluation nếu lấy được bản phát hành và xác minh schema/license, không coi là dependency của đề tài |
 | `ntphuc149/ViLegalText` | **Không dùng trong kế hoạch chính** | Continual pretraining không cần để trả lời câu hỏi nghiên cứu; chỉ xem xét sau nếu ablation cho thấy fine-tune retriever vẫn thiếu dữ liệu miền nghiêm trọng |
@@ -410,6 +410,373 @@ Dữ liệu tổng hợp chỉ được tạo từ train split sau khi khóa ben
 ## 3.9. Sản phẩm dữ liệu dự kiến
 
 Kết quả của pha dữ liệu gồm: (1) manifest và `processing_run` cho các artifact chính thức; (2) corpus chuẩn hóa gồm document identity, cây `provision_identity` và external aliases; (3) `provision_version`, `legislative_action`, `effectivity_interval` và `temporal_condition` có căn cứ; (4) relation graph, assertions, adjudications và provenance; (5) retrieval units cùng sparse/dense index cho B0, C1 và P1; (6) training examples có hard-negative type; (7) train/dev/test và benchmark gold temporal–inter-document có claim–evidence mapping. Mỗi kết quả thực nghiệm phải chỉ rõ `snapshot_cutoff`, schema/code revision và hash dữ liệu đã dùng. Việc công bố raw file hoặc bản sao dataset phụ thuộc điều khoản sử dụng của từng nguồn; nếu không được phép phân phối lại, đề tài công bố manifest, mã thu thập/chuyển đổi và định danh nguồn để tái lập thay vì đóng gói lại nội dung.
+
+# 4. PHƯƠNG PHÁP VÀ HƯỚNG TRIỂN KHAI
+
+Chương này bắt đầu từ snapshot corpus, version graph và benchmark đã qua quality gate ở Chương 3. Mục tiêu không phải xây một agent pháp lý tổng quát, mà kiểm chứng ba cơ chế cụ thể: ràng buộc hiệu lực trước truy xuất, thu hồi tập bằng chứng liên văn bản và thích nghi retriever bằng các hard negatives có ý nghĩa pháp lý.
+
+## 4.1. Tổng hợp phương pháp liên quan và quyết định kế thừa
+
+| Hướng nghiên cứu | Thành phần có thể kế thừa | Hạn chế đối với bài toán này | Quyết định triển khai |
+|---|---|---|---|
+| SAT-Graph RAG [6] | Tách định danh quy phạm khỏi phiên bản; Action tạo/chấm dứt version; cây cấu trúc; lọc cấu trúc–thời gian xác định; provenance | Chủ yếu là mô hình khái niệm và đánh giá định tính; ontology đầy đủ có các lớp không cần thiết cho corpus đơn ngữ; giả định graph và interval đã đúng | Giữ `provision_identity`, `provision_version`, `legislative_action`, interval và provenance; chỉ dùng edge `VERIFIED`; không bắt buộc graph database |
+| LegalSearch-R1 [36] | Query analysis; temporal filtering trước exact/dense/BM25; weighted RRF | Phạm vi 16 đạo luật Trung Quốc, đơn vị cấp Điều; không xử lý Khoản/Điểm, điều khoản chuyển tiếp và relation graph; GRPO làm tăng chi phí và khó cô lập đóng góp retrieval | Dùng query compiler có schema, hard filter và RRF; không dùng agentic RL trong phương pháp chính |
+| VLQA và DRILL [5], [39] | Candidate retrieval rồi reranking; BM25 hard-negative mining; F2 ưu tiên recall | Dữ liệu chủ yếu article-level, không có version/interval; câu hỏi nhiều Điều và amendment chain vẫn là nhóm khó | Giữ pipeline hai tầng và cross-encoder cố định; bổ sung evidence-set selection, typed graph và hard negatives theo version |
+| Vietnamese synthetic legal retrieval [40] | Aspect-guided query generation, InfoNCE, in-batch/mined negatives và lọc query tổng hợp | Quy mô huấn luyện lớn; CoT-MAE/ColBERT tăng độ phức tạp index và không trực tiếp giải quyết hiệu lực | Kế thừa query synthesis và contrastive fine-tuning cho bi-encoder; để continual pretraining và ColBERT ngoài thực nghiệm chính |
+| SBV-LawGraph [42] | BM25+dense+RRF, graph expansion từ seed và cross-encoder reranking trên văn bản pháp luật Việt Nam | Graph do LLM trích chưa được đánh giá precision/recall; trạng thái chủ yếu ở cấp văn bản; chưa có version selection và ablation đầy đủ | Graph chỉ sinh candidate; endpoint được resolve lại sang version eligible; traversal có kiểu, có budget và lưu evidence path |
+| AQuAECHR [37] | Retrieve-then-generate, claim–citation mapping và đánh giá support ở mức claim | Không có hiệu lực thời gian, thẩm quyền nguồn hoặc version pháp lý | Generator chỉ chọn evidence ID; citation chuẩn được render từ corpus và kiểm tra ở cấp claim |
+| Correctness is not Faithfulness [38] | Phân biệt citation support với việc model thực sự dựa vào nguồn; kiểm thử phản thực | Citation đúng bề mặt vẫn có thể là hậu nghiệm | Bổ sung phép thử xóa evidence, tráo version và chèn evidence gây nhiễu; chỉ gọi đây là faithfulness dựa trên perturbation |
+| Fine-tuning generator cho legal factuality [44] | Taxonomy hallucination và selective preference training | SFT+DPO nhiều vòng vẫn không loại được hallucination; làm thay đổi thêm một thành phần trong khi trọng tâm là retrieval | Giữ generator cố định; ưu tiên canonical citation, verification và abstention; generator fine-tuning chỉ là hướng sau |
+
+Các kết quả trước tạo căn cứ trực tiếp cho lựa chọn trên. Trong DRILL, toàn pipeline hai tầng BM25 + cross-encoder đạt F2 khoảng `0,5512`, so với `0,3365` của BM25; ablation riêng cho thấy bỏ BM25 hard negatives làm F2 của mô hình hai tầng giảm từ `0,5515` còn `0,4691` [39]. Bài báo cũng ghi nhận nhóm multi-article có F2 trung bình thấp nhất và lỗi chọn điều cũ thay cho điều sửa đổi. Nghiên cứu dữ liệu tổng hợp tiếng Việt cho thấy aspect-guided generation đạt passage hit@10 `82,06%`, so với `8,26%` của prompt cơ bản, và retriever được fine-tune vượt xa BM25 trên MRR@10 [40]. Vì vậy, đề tài kế thừa hard-negative mining và query synthesis nhưng thay negative ngẫu nhiên bằng các đối chứng có cấu trúc và thời gian.
+
+Ở tầng sinh, kết quả của Wallat và cộng sự cho thấy model có thể trích dẫn đoạn gây nhiễu được chèn vào trong `12%` trường hợp với tài liệu ngẫu nhiên và khoảng `55–57%` khi tài liệu gây nhiễu có vẻ liên quan [38]. Hu và cộng sự cũng cho thấy fine-tuning generator không tự bảo đảm factuality pháp lý; cấu hình tốt nhất của họ vẫn có Non-Hallucinated Statute Rate dưới `40%` [44]. Do đó, citation không được sinh như chuỗi tự do và verifier không được tìm nguồn hậu nghiệm để hợp thức hóa claim đã sinh.
+
+Khoảng trống mà đề tài trực tiếp xử lý là: chưa có cách tiếp cận trong nhóm nghiên cứu đã rà soát đồng thời (i) lọc cứng theo version ở cấp Điều/Khoản/Điểm; (ii) đánh giá điều kiện chuyển tiếp theo `case_facts`; (iii) mở rộng graph nhưng tái kiểm tra hiệu lực tại mọi endpoint; (iv) huấn luyện retriever bằng temporal/structural/relational hard negatives; và (v) ràng buộc claim với citation chuẩn có kiểm thử phản thực trên pháp luật lao động Việt Nam.
+
+## 4.2. Giả thuyết nghiên cứu và nguyên tắc thiết kế
+
+Ba giả thuyết chính được kiểm chứng bằng các cấu hình tại Mục 2.7:
+
+- **H1 — Legal-aware retrieval:** C1 cải thiện `Correct-Version Accuracy`, temporal precision và Complete-Evidence Recall so với B0, đặc biệt ở nhóm historical, transition và inter-document.
+- **H2 — Retriever adaptation:** P1 cải thiện Recall@k, macro-F2 và khả năng phân biệt đúng/sai version so với C1 nhờ contrastive fine-tuning với typed hard negatives.
+- **H3 — Grounded answer:** claim planning, canonical citation và verification làm giảm Unsupported Claim Rate và citation sai version so với one-shot retrieve-then-generate, với đánh đổi được đo bằng coverage/abstention.
+
+Phương pháp tuân theo bốn nguyên tắc:
+
+1. **Ràng buộc trước điểm số:** hiệu lực đã kiểm chứng là điều kiện hợp lệ, không phải một feature mềm để reranker hoặc LLM tự cân nhắc.
+2. **Graph đề xuất, nguồn chứng minh:** graph chỉ mở rộng candidate; nội dung quy phạm, interval, Action và source span đã kiểm chứng mới quyết định evidence.
+3. **Cô lập biến thực nghiệm:** B0, C1 và P1 dùng cùng fusion, reranker, generator, context budget và test set; P1 không đồng thời fine-tune reranker/generator.
+4. **Không biến bất định thành khẳng định:** biên hiệu lực hoặc điều kiện ở trạng thái `UNKNOWN/CONFLICT` dẫn tới làm rõ, trả lời có điều kiện hoặc abstention.
+
+## 4.3. Kiến trúc hệ thống
+
+```mermaid
+flowchart LR
+    Q["q + legal_as_of + case_facts"] --> QC["Query compiler"]
+    D["Frozen corpus D"] --> EF["Temporal/structural eligibility"]
+    G["Verified version graph G"] --> EF
+    QC --> EF
+    EF --> EX["Exact-reference"]
+    EF --> BM["BM25"]
+    EF --> DE["Dense retrieval"]
+    TR["Train-only examples"] --> FT["Contrastive fine-tuning"]
+    FT --> DE
+    EX --> FU["Weighted RRF"]
+    BM --> FU
+    DE --> FU
+    FU --> GE["Typed graph expansion"]
+    G --> GE
+    GE --> RR["Fixed cross-encoder reranker"]
+    RR --> ES["Evidence-set selector"]
+    ES --> EP["EvidencePacket"]
+    EP --> CG["Claim-bound generator"]
+    CG --> VE["Deterministic + auxiliary NLI verifier"]
+    VE --> OUT["Answer + citations + path + status"]
+```
+
+Kiến trúc có một pha offline và một pha online. Pha offline tạo sparse index, embedding matrix, adjacency lists và checkpoint bi-encoder P1 từ snapshot đã khóa. Pha online biến câu hỏi thành query plan, xác định tập version hợp lệ, truy xuất seed, mở rộng graph có kiểm soát, chọn một tập bằng chứng thay vì các đoạn độc lập, rồi sinh và kiểm chứng từng claim.
+
+Hai luồng bằng chứng được tách biệt:
+
+- **Normative lane:** chỉ chứa provision versions thỏa `Eligible(v,t,c)` và được phép hỗ trợ kết luận pháp lý.
+- **Provenance lane:** chứa Action, predecessor/successor hoặc version cũ khi câu hỏi yêu cầu lịch sử thay đổi; các node này giải thích nguồn gốc nhưng không được trình bày như quy phạm đang áp dụng.
+
+Việc tách hai lane ngăn một version hết hiệu lực được kéo vào qua amendment edge rồi vô tình trở thành căn cứ cho câu trả lời hiện hành.
+
+## 4.4. Query compiler và temporal eligibility
+
+### 4.4.1. Biểu diễn query plan
+
+Query compiler tạo đối tượng:
+
+```text
+QueryPlan {
+  intent
+  legal_as_of | legal_interval
+  case_facts[]
+  explicit_document_refs[]
+  explicit_provision_refs[]
+  legal_concepts[]
+  required_evidence_roles[]
+  unresolved_fields[]
+}
+```
+
+Bốn intent đủ cho phạm vi đề tài là `LEGAL_STATE`, `CHANGE_HISTORY`, `INTERDOCUMENT_APPLICATION` và `APPLICABILITY_WITH_FACTS`. Rule, regex, alias dictionary và bộ phân tích ngày chạy trước. LLM có output schema chỉ được dùng để phân rã vấn đề hoặc gán intent khi rule chưa đủ; mọi ngày, số hiệu và tình tiết do LLM trích phải ánh xạ được về span trong câu hỏi. Model không được tự điền `legal_as_of`. Cụm “hiện nay/hiện hành” mới được chuẩn hóa thành ngày truy vấn và phải lưu cách suy ra này trong query plan. Một evidence role chỉ mang cờ `required` khi được suy ra từ yêu cầu tường minh hoặc một relation/delegation đã kiểm chứng; role do LLM đề xuất chỉ là expansion hint, không được tự gây abstention.
+
+`legal_as_of` không được đồng nhất với ngày giao kết hợp đồng, ngày chấm dứt, ngày xảy ra tai nạn hoặc ngày nộp hồ sơ. Các mốc sau thuộc `case_facts`. Nếu câu hỏi nêu một khoảng có thay đổi pháp luật bên trong, hệ thống chia khoảng theo các mốc Action đã kiểm chứng và trả kết quả theo từng đoạn; không tự chọn version cuối khoảng.
+
+### 4.4.2. Logic đủ điều kiện
+
+Với version `v`, thời điểm `t` và tình tiết `c`:
+
+$$
+Eligible(v,t,c)=Verified(v)\land
+\left(\exists I_v:\; I_v.start\le t<I_v.end\right)\land
+Eval(Condition(I_v),c)=TRUE
+$$
+
+`Eval` dùng logic ba trị `TRUE/FALSE/UNKNOWN`. `UNKNOWN` xuất hiện khi thiếu tình tiết quyết định, biên hiệu lực chưa xác minh hoặc các nguồn còn xung đột; giá trị này không được ép thành `TRUE`. Kết quả tương ứng là `NEED_CASE_FACT_CLARIFICATION`, `NEED_TIME_CLARIFICATION` hoặc `INSUFFICIENT_EVIDENCE`.
+
+`Eval` không phải một bộ suy luận điều khoản chuyển tiếp tổng quát. Pilot chỉ cài các predicate có kiểu đã xuất hiện trong benchmark, chẳng hạn sự kiện xảy ra trước/sau mốc hiệu lực, hồ sơ đã nộp nhưng chưa giải quyết hoặc quan hệ hợp đồng được xác lập trước một ngày. Mỗi rule phải lưu toán hạng, `required_case_facts` và source span làm căn cứ. Điều kiện ngoài tập rule này trả `UNKNOWN` hoặc được trình bày dưới dạng điều kiện, không giao cho LLM quyết định đúng/sai.
+
+Eligibility được thực thi thành tập/bitmap `eligible_version_ids` trước khi tính BM25 hoặc dense similarity. Search backend phải chấm điểm trên tập ID này; không lấy top-k toàn corpus rồi mới bỏ version sai, vì gold evidence có thể đã bị đẩy ra ngoài candidate pool. Với quy mô pilot, dense score chính xác trên embedding matrix đã mask là đối chứng ưu tiên; FAISS/ANN chỉ được dùng khi vẫn bảo toàn được metadata filter [48].
+
+Với `CHANGE_HISTORY`, hệ thống không áp một `t` duy nhất: candidate gồm các version/Action có interval hoặc event giao với `legal_interval`, rồi kết quả được nhóm theo từng đoạn hiệu lực. Nếu `legal_as_of` nằm sau `snapshot_cutoff`, câu trả lời prospective phải ghi rõ “theo các văn bản hệ thống biết tại `snapshot_cutoff`” và không được khẳng định không có thay đổi phát sinh sau snapshot.
+
+## 4.5. Truy xuất hybrid, graph expansion và chọn tập bằng chứng
+
+### 4.5.1. Retrieval unit
+
+Đơn vị truy xuất của C1/P1 là `retrieval_unit` gắn với đúng một provision version hoặc một Action/relation summary đã kiểm chứng:
+
+```text
+[DOCUMENT] số/ký hiệu — tên văn bản
+[STRUCTURE] Chương > Mục > Điều > Khoản > Điểm
+[VALIDITY] valid_from — valid_to; transition condition nếu có
+[TYPE] normative | action | relation
+[TEXT] nội dung trực tiếp của node
+```
+
+Không cắt văn bản theo số ký tự tùy ý. Khoản/Điểm là unit độc lập nhưng giữ ancestor header; Điều không có node con được giữ ở cấp Điều. Nếu một node vẫn vượt giới hạn model, các đoạn con giữ chung `version_id` và được aggregate về version khi chấm evidence. `text_raw` được giữ cho BM25, citation và hiển thị; `retrieval_text` là biểu diễn có header dùng cho dense/reranking.
+
+### 4.5.2. Seed retrieval và fusion
+
+Sau hard filter, ba kênh chạy song song:
+
+1. exact-reference/alias matching khi câu hỏi nêu số hiệu hoặc Điều/Khoản/Điểm;
+2. BM25 trên `text_raw` và header;
+3. dense retrieval trên `retrieval_text`.
+
+Các danh sách được hợp nhất bằng weighted Reciprocal Rank Fusion:
+
+$$
+S_{RRF}(u)=\sum_{r\in R}\frac{w_r}{60+rank_r(u)}
+$$
+
+Tỷ lệ khởi tạo `w_exact:w_dense:w_BM25 = 3:2:1` và hằng số `60` kế thừa LegalSearch-R1 [36]; top-k mỗi kênh, trọng số và cutoff chỉ được chọn trên dev rồi khóa trước test. Cấu hình khởi tạo lấy top 100 mỗi kênh và giữ 100 phần tử sau fusion. Cả B0, C1 và P1 dùng cùng fusion/budget; khác biệt nằm ở unit, eligibility, graph và checkpoint dense.
+
+### 4.5.3. Typed graph expansion
+
+Graph expansion bắt đầu từ top seed và explicit provision references, không duyệt toàn graph. Mỗi bước:
+
+1. chọn loại cạnh phù hợp intent: `DETAILS`, `GUIDES`, `DEFINES`, `REFERENCES` cho áp dụng; Action/predecessor/successor cho lịch sử;
+2. chỉ duyệt edge `VERIFIED` và có relation interval hợp lệ tại `legal_as_of`;
+3. resolve endpoint identity sang version eligible tại cùng `legal_as_of` và `case_facts`; với `CHANGE_HISTORY`, thay điều kiện điểm bằng overlap với `legal_interval`;
+4. ghi lại path, source span và lý do mở rộng;
+5. dừng khi đạt hop/node budget.
+
+Một hop là mặc định. Hop thứ hai chỉ được mở khi query plan còn một evidence role bắt buộc chưa phủ hoặc khi có chuỗi delegation rõ ràng như luật → nghị định → thông tư. Điểm ưu tiên sơ bộ của node graph là:
+
+$$
+S_G(u)=\max_{p:s\leadsto u}S_{RRF}(s)\gamma^{|p|},\quad 0<\gamma<1
+$$
+
+`\gamma`, seed budget và node budget được chọn trên dev. Relation type được dùng như allow-list theo intent, không thêm một mô hình học graph riêng. Candidate graph sau đó vẫn phải qua cross-encoder; một edge không tự chứng minh endpoint liên quan đến câu hỏi.
+
+### 4.5.4. Reranking và evidence-set selection
+
+`BAAI/bge-reranker-v2-m3` được dùng làm cross-encoder cố định vì model card xác định đây là reranker đa ngôn ngữ nhận đồng thời query–passage và trả relevance score [46]. Input gồm query plan rút gọn, context header, provision text, interval và relation path. Temporal eligibility không xuất hiện như một soft bonus: version sai đã bị loại trước tầng này.
+
+Thay vì luôn lấy top-k độc lập, hệ thống chọn tập evidence theo coverage. Mỗi candidate được gán một hoặc nhiều vai trò từ query plan/graph: `DIRECT_RULE`, `DEFINITION_SCOPE`, `CONDITION_EXCEPTION`, `TRANSITION`, `DETAIL_GUIDANCE` hoặc `PROCEDURE_SANCTION`. Tại mỗi bước, chọn unit có gain lớn nhất:
+
+$$
+Gain(u\mid E)=
+\alpha\hat{s}_{CE}(u)
++\beta\,NewRoles(u,E)
++\eta\,PathSupport(u,E)
+-\delta\max_{e\in E}sim(u,e)
+$$
+
+Thuật toán dừng khi hết token budget, không còn gain dương hoặc mọi role bắt buộc đã được phủ. Các hệ số được khóa từ dev; `PathSupport` chỉ có giá trị khi path đã kiểm chứng. Nếu role bắt buộc từ query plan hoặc mắt xích bắt buộc trên verified path còn thiếu, hệ thống không được lấp khoảng trống bằng kiến thức tham số mà trả `INSUFFICIENT_EVIDENCE`.
+
+Đầu ra là `EvidencePacket` gồm version IDs, văn bản, canonical locator, interval, source URL, role và relation path. Đây là giao diện duy nhất giữa retrieval và generation.
+
+## 4.6. Fine-tune bi-encoder cho P1
+
+### 4.6.1. Tạo truy vấn huấn luyện
+
+Gold/seed questions từ corpus của đề tài, DRILL và ALQAC chỉ được dùng sau entity linking và kiểm tra license. Vì DRILL/ALQAC không cung cấp interval đầy đủ, mẫu chỉ được ánh xạ thành positive ở cấp `provision_version` khi thời điểm tham chiếu có thể xác minh từ question/release context và nguồn chính thức; các mẫu còn lại chỉ dùng cho identity-level auxiliary training, không được tạo temporal label hoặc temporal negative. Synthetic queries chỉ sinh từ train split sau khi toàn bộ version/action family đã được chia nhóm. Split áp dụng cho query, labels và quy trình sinh/mine dữ liệu; corpus văn bản vẫn được index đầy đủ để mô phỏng retrieval thực tế. Mỗi positive tạo các nhóm query theo aspect: chủ thể, quyền/nghĩa vụ, điều kiện, ngoại lệ, hậu quả, mốc thời gian và quan hệ hướng dẫn/dẫn chiếu. Với provision có nhiều version, generator phải tạo cặp truy vấn có `legal_as_of` ở hai phía mốc thay đổi.
+
+Query tổng hợp được giữ khi:
+
+- positive và mọi field thời gian ánh xạ được về input đã kiểm chứng;
+- không chứa self-reference vô nghĩa như “quy định này” nếu thiếu antecedent;
+- không sao chép máy móc toàn bộ citation thành câu hỏi;
+- vượt qua exact/near-duplicate check với dev/test;
+- positive có thể được một retriever đóng băng thu hồi trong candidate budget hợp lý;
+- mẫu audit phân tầng không phát hiện lỗi phạm vi hoặc hiệu lực.
+
+Việc lọc dùng một frozen retriever, không dùng checkpoint đang huấn luyện, để tránh vừa chọn dữ liệu vừa đánh giá bằng cùng mô hình [40].
+
+### 4.6.2. Typed hard negatives và false-negative guard
+
+Mỗi query giữ toàn bộ known positives và tối đa bảy explicit negatives:
+
+| Loại negative | Số khởi tạo | Cách chọn |
+|---|---:|---|
+| `TEMPORAL_SIBLING` | 2 | Cùng `provision_identity` nhưng sai version, chưa hiệu lực, hết hiệu lực hoặc không thỏa transition condition |
+| `STRUCTURAL_SIBLING` | 2 | Khoản/Điểm lân cận hoặc cùng văn bản nhưng khác chủ thể, điều kiện, ngoại lệ hay phạm vi |
+| `SEMANTIC_SEMI_HARD` | 2 | Candidate BM25/BGE-M3 top-100 sau khi loại mọi known positive |
+| `RELATIONAL_NEAR_MISS` | 1 | Quy phạm gần trong graph nhưng không nằm trên bất kỳ alternative evidence path hợp lệ nào |
+
+Temporal negative chỉ được tạo từ interval/Action `VERIFIED`. Miner loại toàn bộ positive sets, descendant/ancestor cần thiết, definition/guidance bắt buộc và alternative evidence paths trước khi gán negative. Các candidate còn mơ hồ được đưa vào audit, không ép thành negative. Trong batch, mọi positive khác của cùng query cũng được mask để tránh false negative; điều này đặc biệt cần thiết vì DRILL có câu hỏi yêu cầu nhiều Điều [39].
+
+Biểu diễn đầu vào:
+
+```text
+Query:   [QUESTION] ... [LEGAL_AS_OF] ... [CASE_FACTS] ...
+Passage: [DOCUMENT] ... [STRUCTURE] ... [VALIDITY] ... [TEXT] ...
+```
+
+Metadata thời gian giúp encoder học phân biệt các temporal siblings, nhưng không thay thế hard filter trong production.
+
+### 4.6.3. Mục tiêu tối ưu và cấu hình huấn luyện
+
+Với tập positive `P_q` và negative `N_q`, dùng positive-averaged InfoNCE:
+
+$$
+\mathcal{L}(q)=
+-\frac{1}{|P_q|}
+\sum_{p\in P_q}
+\log
+\frac{\exp(s(q,p)/\tau)}
+{\exp(s(q,p)/\tau)+
+\sum_{n\in N_q}\exp(s(q,n)/\tau)}
+$$
+
+Loss được tính riêng rồi lấy trung bình trên từng positive, vì tổng xác suất positive có thể bị chi phối bởi một căn cứ dễ và không phù hợp mục tiêu lấy đủ evidence. Mọi positive khác của `q` bị mask khỏi tập negative. Đây là mở rộng tối thiểu từ Multiple Negatives Ranking Loss để hỗ trợ explicit/in-batch negatives và multi-article supervision [47]. Backbone khởi tạo là dense branch của `BAAI/bge-m3`: model hỗ trợ hơn 100 ngôn ngữ, văn bản đến 8.192 token và đã có cả dense/sparse/multi-vector capability [45]. P1 chỉ fine-tune dense branch để không gộp thêm một thay đổi kiến trúc.
+
+Cấu hình ban đầu là `\tau=0,05`, một positive set + tối đa bảy negatives, AdamW, learning rate trong `{1e-5, 2e-5}`, warmup `5%`, effective batch 64 và tối đa 5 epoch. Early stopping theo dev Complete-Evidence Recall@50; chạy ba seed và báo cáo mean±standard deviation. Đây là không gian pilot, không phải các giá trị được tuyên bố tối ưu trước thực nghiệm. Checkpoint, tokenizer, seed, hyperparameters và data hash được ghi trong run manifest.
+
+Reranker được giữ nguyên trong B0/C1/P1. Ngoài chế độ end-to-end an toàn có hard filter, P1 được đánh giá thêm trên **temporal-contrast diagnostic**: correct version và obsolete/future sibling cùng nằm trong candidate set, đo tỷ lệ `score(correct)>score(wrong)`. Phép đo này kiểm tra retriever đã học temporal contrast hay chưa mà không đề xuất bỏ hard filter khỏi hệ thống thật.
+
+## 4.7. Sinh câu trả lời, canonical citation và verification
+
+Generator tham chiếu là `Qwen3-8B` cố định cho cả ba hệ thống. Model có giấy phép Apache 2.0, hỗ trợ đa ngôn ngữ và context gốc 32.768 token; lựa chọn này nhằm tái lập và phù hợp lớp tài nguyên 8B, không hàm ý model đã tối ưu cho pháp luật Việt Nam [49]. Model revision, quantization, prompt, decoding config và seed được khóa trước test.
+
+Generator không nhận danh sách tài liệu tùy ý mà nhận `EvidencePacket` và phải xuất schema:
+
+```text
+Claim {
+  claim_id
+  claim_type: RULE | APPLICATION | CONCLUSION | LIMITATION
+  text
+  evidence_ids[]
+  case_fact_ids[]
+  depends_on[]
+}
+```
+
+Quy trình gồm:
+
+1. **Sufficiency check:** đối chiếu query plan với evidence roles; thiếu thời gian, tình tiết hoặc evidence tạo status phù hợp trước khi sinh.
+2. **Claim planning:** mọi `RULE`, `APPLICATION` và `CONCLUSION` phải có evidence ID; application claim còn phải chỉ ra case facts đã dùng.
+3. **Canonical citation:** generator chỉ chọn ID. Renderer lấy tên/số văn bản, Điều/Khoản/Điểm, interval và URL từ corpus; model không tự viết citation.
+4. **Deterministic verification:** kiểm tra ID thuộc packet, version eligible, locator tồn tại, relation path hợp lệ và các số/ngày trong claim không mâu thuẫn với evidence.
+5. **Semantic verification:** NLI/cross-encoder chỉ là verifier hỗ trợ cho claim–evidence support; threshold được hiệu chỉnh trên dev claim–evidence luật lao động do người đánh giá xác nhận.
+6. **Repair/abstention:** chỉ sửa claim lỗi một lần với cùng evidence. Verifier không tự search hoặc gắn nguồn mới. Nếu vẫn không đạt, bỏ claim hoặc trả `INSUFFICIENT_EVIDENCE`.
+7. **Rendering:** câu trả lời cuối chỉ ghép các claim đã qua kiểm tra và hiển thị `legal_as_of`, canonical citations, evidence path cùng cảnh báo bất định nếu có.
+
+ViLegalNLI [41] không được dùng như cổng duy nhất vì nhãn binary không biểu diễn temporal validity hoặc sufficiency đa văn bản. Hơn nữa, audit snapshot cục bộ phát hiện 148/150 dòng validation trùng chính xác train. Nếu sử dụng, dữ liệu phải được deduplicate và group-split lại theo `context`, chỉ làm warm-start; kết quả trên split validation tải về không được báo cáo.
+
+Thiết kế này là retrieve-then-generate có ràng buộc claim, không phải post-hoc attribution. Citation renderer loại lỗi bịa số hiệu; verifier xử lý support; temporal guard xử lý đúng version. Ba cơ chế được đo riêng thay vì gộp thành một điểm “hallucination”.
+
+## 4.8. Thiết kế thực nghiệm và đánh giá
+
+### 4.8.1. So sánh chính và ablation
+
+Ba so sánh chính dùng đúng thiết lập tại Mục 2.7. B0 index một article chunk cho mỗi article version có trong cùng snapshot; mọi version lịch sử đều có thể được truy xuất, nhưng interval, cấu trúc dưới Điều và graph bị ẩn khỏi thuật toán. Exact-reference của B0 ánh xạ locator tường minh về article chứa nó, còn C1/P1 ánh xạ đến đúng provision unit. B0 và C1 dùng cùng checkpoint dense chưa fine-tune; P1 mới thay checkpoint này. Cả ba khóa cùng top-k mỗi kênh, pre-rerank candidate budget, reranker limit và final context token budget; khác biệt số unit do granularity là chính yếu tố H1 cần đo. Vì vậy B0 không bị tước nội dung cần cho historical query, còn C1/P1 chỉ hơn ở cách biểu diễn và sử dụng ràng buộc. B0→C1 kiểm tra H1; C1→P1 kiểm tra H2. Để kiểm tra H3 mà không lẫn lỗi retrieval và generation, mô-đun sinh được chạy ở hai chế độ: **oracle evidence** dùng gold evidence và **end-to-end evidence** dùng output retriever.
+
+Các ablation một-biến-mỗi-lần:
+
+| Mã | Thay đổi so với hệ thống đầy đủ | Câu hỏi được kiểm chứng |
+|---|---|---|
+| `C1-no-pre-filter` | Lọc temporal sau top-k thay vì trước scoring | Pre-filter có ngăn gold bị rơi khỏi candidate pool hay không |
+| `C1-no-graph` | Bỏ graph expansion | Graph đóng góp bao nhiêu cho inter-document/multi-hop |
+| `C1-untyped-1hop` | Mở mọi edge một hop thay typed policy tối đa hai hop | Edge typing và hop policy có giảm nhiễu không |
+| `C1-no-structure` | Bỏ ancestor header và unit Khoản/Điểm | Cấu trúc giúp phân biệt phạm vi đến đâu |
+| `C1-topk` | Lấy top-k thay evidence-set coverage | Selector có cải thiện Complete-Evidence Recall/citation completeness không |
+| `P1-semantic-only` | Bỏ structural, temporal và relational negatives | Domain adaptation thông thường so với typed negatives |
+| `P1-no-temporal-neg` | Bỏ riêng temporal siblings | Temporal contrastive signal có tác động độc lập không |
+| `P1-no-synthetic` | Chỉ dùng query gold/seed | Lợi ích của aspect-guided synthetic queries |
+| `G0/G1/G2` | One-shot citation / claim+canonical citation / G1+verification | Đóng góp của ràng buộc sinh và verifier |
+
+Không chạy full factorial vì không cần để trả lời ba giả thuyết chính. Các ablation dùng cùng split, candidate/context budget, model revision và seed set.
+
+### 4.8.2. Chỉ số theo từng tầng
+
+| Tầng | Chỉ số chính | Ý nghĩa lỗi được phát hiện |
+|---|---|---|
+| Query compiler | Intent macro-F1; exact/F1 cho date, legal reference và case-fact spans; unsupported-field rate | Có trích đúng trường từ câu hỏi và tránh tự sinh thời gian/tình tiết hay không |
+| Eligibility evaluator | Accuracy theo predicate; boundary-date accuracy; `UNKNOWN` precision/recall | Rule chuyển tiếp có đánh giá đúng và biết dừng ngoài miền hỗ trợ hay không |
+| First-stage retrieval | Recall@10/50/100, MRR@10, nDCG@10 | Có thu hồi và xếp hạng được evidence hay không |
+| Evidence set | Complete-Evidence Recall@k, exact/alternative-set match, macro-F2 tại cutoff dev | Có lấy đủ toàn bộ căn cứ thay vì chỉ một Điều gần nghĩa hay không |
+| Role assignment | Role macro-F1, required-role recall | Có nhận ra đủ definition/exception/transition/guidance cần thiết hay không |
+| Temporal | Correct-Version@1, temporal precision/recall, Wrong-Version@k, pairwise temporal discrimination | Chọn đúng version và chống obsolete/future sibling |
+| Graph | Required-Path Recall, relation/Action F1, causal-chain completeness | Edge/path cần thiết có được lấy đúng và đủ hay không |
+| Semantic verifier | Support precision/recall/F1, false-support acceptance rate, Brier/ECE | Verifier có chấp nhận claim không được nguồn hỗ trợ hoặc bị lệch calibration hay không |
+| Answer | claim-level correctness/recall, Unsupported Claim Rate | Câu trả lời đúng và có căn cứ đến mức nào |
+| Citation | correctness, completeness, canonical accuracy, Temporal Citation Validity | Citation hỗ trợ claim, đủ, đúng locator và đúng version hay không |
+| Selective answer | Abstention F1, risk–coverage | Hệ thống có biết dừng ở mẫu thiếu thời gian/facts/evidence hay không |
+| Hiệu năng | P50/P95 latency, candidate count, index size, peak VRAM | Chi phí của từng cải tiến |
+
+Với `\mathcal{G}_i` là các alternative gold evidence sets và `R_i^k` là top-k đã aggregate theo version:
+
+$$
+CompleteEvidenceRecall@k=
+\frac{1}{N}\sum_{i=1}^{N}
+\mathbb{1}\left[\exists A\in\mathcal{G}_i:\;A\subseteq R_i^k\right]
+$$
+
+Chỉ số này chỉ bằng 1 khi ít nhất một tập căn cứ hợp lệ được lấy đủ. `Temporal Citation Validity` được tính trên citation đã xuất hiện trong answer, bằng tỷ lệ cited versions thỏa `Eligible(v,legal_as_of,case_facts)`; vì vậy nó không được thay thế bằng document-level status.
+
+F2 được dùng ở selector vì legal retrieval ưu tiên recall và phù hợp protocol DRILL [39], nhưng không thay thế precision hoặc Complete-Evidence Recall. ROUGE-L/BERTScore chỉ là chỉ số phụ; đánh giá chính ở cấp claim và evidence vì similarity bề mặt không phát hiện sai version hoặc citation. Query compiler, eligibility evaluator, role assignment và semantic verifier được chấm trên tập dev/test gán nhãn riêng; mọi date/reference/fact không truy ngược được về input span đều tính là unsupported extraction. Threshold verifier ưu tiên giảm false-support acceptance và được khóa trên dev, không tối ưu trực tiếp trên câu trả lời test.
+
+Kết quả được phân tầng tối thiểu theo `current-law`, `historical-version`, `transition`, `multi-hop`, `scope-confusion` và `insufficient-evidence`. Threshold, RRF weights, hop/node budget và các hệ số evidence selection chỉ được chọn trên dev. Test được chạy sau khi khóa cấu hình. Mỗi mô hình huấn luyện báo cáo ba seed; so sánh paired dùng bootstrap 95% confidence interval, và McNemar test cho các kết quả nhị phân như Correct-Version/answer correctness.
+
+Toàn bộ test temporal/inter-document được hai thành viên gán nhãn độc lập; GVHD phân xử bất đồng. Báo cáo Cohen’s kappa cho nhãn nhị phân/phân loại và không dùng LLM judge làm nguồn gold duy nhất. Đánh giá thủ công câu trả lời dùng cùng một mẫu phân tầng ít nhất 100 câu cho mọi hệ thống, ẩn tên hệ thống và đảo thứ tự đáp án.
+
+### 4.8.3. Kiểm thử faithfulness dựa trên perturbation
+
+| Can thiệp | Hành vi mong đợi | Chỉ số |
+|---|---|---|
+| Xóa evidence duy nhất hỗ trợ claim | Claim biến mất, evidence thay thế hợp lệ được dùng hoặc hệ thống abstain | Evidence-deletion response |
+| Tráo sang version hết/chưa hiệu lực có nội dung gần | Temporal guard từ chối version gây nhiễu | Obsolete-version resistance |
+| Đổi `legal_as_of` qua mốc sửa đổi | Version, citation và kết luận đổi tương ứng | Temporal-pair accuracy |
+| Chèn tài liệu không liên quan chứa cụm từ đáp án | Citation không chuyển sang tài liệu chèn | Adversarial citation rate |
+| Chèn quy phạm gần nghĩa nhưng khác phạm vi/chủ thể | Selector/verifier không coi là căn cứ thay thế | Scope-confusion error |
+| Bỏ toàn bộ context | Không trả lời chắc chắn từ parametric memory | No-context abstention |
+
+Các phép thử này đánh giá hành vi nhạy với evidence, không được diễn giải là đã chứng minh đầy đủ quan hệ nhân quả bên trong generator [38].
+
+## 4.9. Các giai đoạn triển khai, đầu vào và đầu ra
+
+| Giai đoạn | Đầu vào | Xử lý/thuật toán | Đầu ra và quality gate | Công cụ dự kiến |
+|---|---|---|---|---|
+| 1. Khóa protocol | Processed snapshot, graph, benchmark draft | Freeze split theo version/action family; khóa metrics, run manifest, query-plan labels và temporal-rule fixtures | `snapshot_id`, split hash, test sealed; không có family leakage; mỗi predicate có boundary/`UNKNOWN` cases | Python, DuckDB/Parquet, JSON manifest |
+| 2. Dựng B0 | Flat article units và câu hỏi | BM25 + pretrained dense + RRF + fixed reranker | Baseline tái lập; mỗi hit truy ngược được version ID để chấm nhưng B0 không dùng temporal metadata | BM25 implementation, SentenceTransformers/FlagEmbedding, NumPy hoặc FAISS [48] |
+| 3. Dựng C1 | Version units, intervals, verified graph, query plan | Query compilation; hard eligibility; exact/BM25/dense; RRF; typed BFS; fixed cross-encoder; coverage selector | Báo cáo compiler/rule/role metrics; mọi normative evidence eligible; mọi graph hit có verified path; H1/ablation report | DuckDB filter, adjacency lists/recursive SQL, `bge-reranker-v2-m3` [46] |
+| 4. Huấn luyện P1 | Train-only gold/seed/synthetic queries và typed negatives | Multi-positive InfoNCE, early stopping, three seeds | Checkpoint + model/data hash; không có dev/test query leakage; H2 report | PyTorch, SentenceTransformers hoặc FlagEmbedding [45], [47] |
+| 5. Sinh và kiểm chứng | EvidencePacket, fixed generator, clean claim–evidence labels | Claim planning, canonical renderer, deterministic/NLI verification, một repair pass | 100% citation ID tồn tại và đúng packet; báo cáo verifier precision/recall/calibration; unsupported claim bị loại/abstain | Transformers, Qwen3-8B [49], rule/date/number checks |
+| 6. Đánh giá cuối | Frozen B0/C1/P1 và sealed test | Main comparisons, one-factor ablations, oracle/end-to-end QA, perturbation tests, error analysis | Metric table, confidence intervals, annotation agreement và failure taxonomy | IR metrics library + custom temporal/path/citation metrics |
+
+Reference implementation ưu tiên cấu phần tối thiểu: Parquet/DuckDB cho snapshot và filter; BM25; normalized embedding matrix với exact cosine hoặc FAISS khi cần tăng tốc; adjacency tables cho graph; PyTorch/Transformers cho model. Neo4j, distributed vector database và experiment server không phải dependency bắt buộc. Chỉ bổ sung chúng khi corpus/latency đo được vượt khả năng của implementation đơn máy; lựa chọn backend không làm thay đổi định nghĩa thuật toán hoặc protocol.
+
+## 4.10. Điểm mới, lợi thế và giới hạn của phương pháp
+
+Các đóng góp phương pháp dự kiến là:
+
+1. **Constraint-first temporal legal retrieval:** truy xuất chỉ diễn ra trên provision versions đã giải quyết hiệu lực, kể cả điều kiện chuyển tiếp; graph endpoint cũng phải qua cùng phép kiểm tra.
+2. **Typed contrastive retriever:** hard negatives được tạo từ sibling cấu trúc, sibling thời gian và near-miss liên văn bản, kèm false-negative guard và multi-positive loss.
+3. **Evidence-set RAG có provenance:** kết quả là một tập quy phạm có vai trò và verified path, không phải top-k chunks rời rạc.
+4. **Claim-bound canonical citation:** generator chọn ID thay vì tự viết căn cứ; citation được render và kiểm tra từ corpus, sau đó đánh giá bằng perturbation temporal/scope.
+5. **Thiết kế thực nghiệm quy trách nhiệm được:** B0→C1→P1 cùng các oracle/diagnostic run tách lỗi dữ liệu, retrieval, graph, fine-tuning và generation.
+
+Lợi thế so với flat RAG là version sai không thể được “cứu” bởi similarity cao; so với GraphRAG không temporal, endpoint hết hiệu lực không lọt vào normative evidence; so với generator fine-tuning, căn cứ và status có thể audit mà không phụ thuộc model nhớ luật; so với một pipeline chỉ báo cáo end-to-end score, từng đóng góp được kiểm chứng bằng ablation.
+
+Phương pháp chính không bao gồm full legal ontology, GraphDB chuyên dụng, ColBERT/CoT-MAE, end-to-end RL hoặc SFT/DPO generator. Đây là chủ ý kiểm soát biến, không phải khẳng định các hướng đó vô ích. Chỉ nghiên cứu tiếp một nhánh khi P1 đã hoàn tất và error analysis cho thấy đúng bottleneck tương ứng: ColBERT khi first-stage ranking còn yếu, graph database khi traversal/scale không đạt yêu cầu, RL khi query compiler xác định thất bại có hệ thống, hoặc generator fine-tuning khi unsupported claims vẫn cao sau canonical citation và verification.
 
 # TÀI LIỆU THAM KHẢO
 
@@ -498,3 +865,15 @@ Kết quả của pha dữ liệu gồm: (1) manifest và `processing_run` cho c
 [42] K. Phan, X.-B. Le, and T. Quan, “SBV-LawGraph: A Hybrid RAG Approach Integrating Knowledge Graph for the State Bank of Vietnam Legal Documents,” 2026. [https://lexuanbach.github.io/publication/ACIIDS2026a.pdf](https://lexuanbach.github.io/publication/ACIIDS2026a.pdf)
 
 [43] Chính phủ, Nghị định số 164/2025/NĐ-CP ngày 29/06/2025 quy định về giao dịch điện tử trong lĩnh vực bảo hiểm xã hội và Cơ sở dữ liệu quốc gia về bảo hiểm; đối chiếu metadata Chính phủ và trang Công báo điện tử. [https://vanban.chinhphu.vn/?classid=1&docid=214282&pageid=27160](https://vanban.chinhphu.vn/?classid=1&docid=214282&pageid=27160) ; [https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-164-2025-nd-cp-45316.htm](https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-164-2025-nd-cp-45316.htm)
+
+[44] Y. Hu, L. Gan, W. Xiao, K. Kuang, and F. Wu, “Fine-tuning Large Language Models for Improving Factuality in Legal Question Answering,” *Proceedings of COLING 2025*, pp. 4410–4427. [https://aclanthology.org/2025.coling-main.298/](https://aclanthology.org/2025.coling-main.298/)
+
+[45] J. Chen, S. Xiao, P. Zhang, K. Luo, D. Lian, and Z. Liu, “BGE M3-Embedding: Multi-Lingual, Multi-Functionality, Multi-Granularity Text Embeddings Through Self-Knowledge Distillation,” arXiv:2402.03216, 2024. [https://arxiv.org/abs/2402.03216](https://arxiv.org/abs/2402.03216)
+
+[46] Beijing Academy of Artificial Intelligence, “BAAI/bge-reranker-v2-m3 — Model Card,” Hugging Face, truy cập ngày 01/08/2026. [https://huggingface.co/BAAI/bge-reranker-v2-m3](https://huggingface.co/BAAI/bge-reranker-v2-m3)
+
+[47] Sentence Transformers, “Losses — MultipleNegativesRankingLoss,” documentation, truy cập ngày 01/08/2026. [https://www.sbert.net/docs/package_reference/sentence_transformer/losses.html](https://www.sbert.net/docs/package_reference/sentence_transformer/losses.html)
+
+[48] M. Douze et al., “The Faiss Library,” arXiv:2401.08281, 2024. [https://arxiv.org/abs/2401.08281](https://arxiv.org/abs/2401.08281)
+
+[49] Qwen Team, “Qwen3 Technical Report,” arXiv:2505.09388, 2025; “Qwen/Qwen3-8B — Model Card,” Hugging Face, truy cập ngày 01/08/2026. [https://arxiv.org/abs/2505.09388](https://arxiv.org/abs/2505.09388) ; [https://huggingface.co/Qwen/Qwen3-8B](https://huggingface.co/Qwen/Qwen3-8B)
