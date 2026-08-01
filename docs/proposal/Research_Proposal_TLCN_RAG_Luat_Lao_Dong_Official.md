@@ -79,7 +79,7 @@ Về nội dung pháp luật, đề tài tập trung vào các quy phạm điề
 
 Về loại văn bản và thẩm quyền, corpus cốt lõi giới hạn ở văn bản quy phạm pháp luật do cơ quan trung ương ban hành và có phạm vi áp dụng toàn quốc. Văn bản địa phương, án lệ, bản án, quyết định giải quyết vụ việc cá biệt, hợp đồng lao động và tài liệu tư vấn không thuộc corpus cốt lõi. Khi một quy phạm lao động dẫn chiếu sang miền pháp luật khác, quy phạm đích và quan hệ dẫn chiếu vẫn được lưu như một nút biên của graph; toàn văn văn bản ngoài miền chỉ được đưa vào retrieval index nếu cần thiết để trả lời câu hỏi hoặc hoàn chỉnh chuỗi căn cứ.
 
-Về thời gian, giai đoạn đánh giá chính được xác định từ ngày 01/01/2013 đến ngày chốt snapshot corpus. Mốc này bao quát các thế hệ pháp luật quan trọng đối với bài toán, gồm Bộ luật Lao động năm 2012 và năm 2019, Luật Việc làm năm 2013 và năm 2025, Luật Bảo hiểm xã hội năm 2014 và năm 2024, cùng các văn bản hướng dẫn tương ứng. Những văn bản có hiệu lực trước ngày 01/01/2013 vẫn được thu thập khi chúng là tiền nhiệm trong chuỗi sửa đổi–thay thế, còn hiệu lực trong một phần giai đoạn nghiên cứu hoặc cần thiết để giải thích điều khoản chuyển tiếp. Mỗi snapshot và mỗi provision version được gắn ngày chốt dữ liệu, `valid_from`, `valid_to` và nguồn kiểm chứng.
+Về thời gian, giai đoạn đánh giá chính được xác định từ ngày 01/01/2013 đến ngày chốt snapshot corpus. Mốc này bao quát các thế hệ pháp luật quan trọng đối với bài toán, gồm Bộ luật Lao động năm 2012 và năm 2019, Luật Việc làm năm 2013 và năm 2025, Luật Bảo hiểm xã hội năm 2014 và năm 2024, cùng các văn bản hướng dẫn tương ứng. Những văn bản có hiệu lực trước ngày 01/01/2013 vẫn được thu thập khi chúng là tiền nhiệm trong chuỗi sửa đổi–thay thế, còn hiệu lực trong một phần giai đoạn nghiên cứu hoặc cần thiết để giải thích điều khoản chuyển tiếp. Văn bản đã ban hành trước ngày chốt snapshot nhưng chưa có hiệu lực vẫn được lưu để biểu diễn trạng thái tương lai và tạo temporal hard negatives. Mỗi snapshot và mỗi provision version được gắn ngày chốt dữ liệu, các khoảng hiệu lực, trạng thái biên thời gian và nguồn kiểm chứng.
 
 Về nguồn dữ liệu, VBPL là nguồn thu thập chính cho toàn văn máy đọc, metadata và quan hệ ứng viên; Công báo điện tử được dùng để kiểm chứng publication trail và lưu bản phát hành chính thức; Bộ Pháp điển được dùng để đối chiếu cấu trúc và trạng thái quy phạm ở những đề mục có dữ liệu đầy đủ, đã được cập nhật. Không nguồn nào trong ba nguồn được mặc định là ground truth cho mọi trường dữ liệu. Hiệu lực và quan hệ pháp lý chỉ được xác lập sau khi đối soát điều khoản hiệu lực, văn bản sửa đổi và bằng chứng nguồn. Các dataset công khai như DRiLL, VLQA, ALQAC hoặc các corpus tổng hợp có thể được dùng làm dữ liệu seed, baseline hoặc external evaluation, nhưng không được dùng thay nguồn chính thức để kết luận hiệu lực pháp lý.
 
@@ -91,7 +91,7 @@ Tóm lại, một mẫu dữ liệu hoặc câu hỏi chỉ thuộc phạm vi đ
 
 Về khoa học, đề tài cung cấp một thiết lập thực nghiệm để phân tích riêng tác động của cấu trúc quy phạm, quan hệ liên văn bản, hiệu lực thời gian và domain adaptation đối với Vietnamese Legal Retrieval. Việc sử dụng cùng corpus, benchmark và generator giữa các phương pháp giúp hạn chế biến nhiễu và cho phép quy chênh lệch kết quả về đúng thành phần được nghiên cứu.
 
-Về tài nguyên, đề tài hướng tới một corpus pháp luật lao động có thể truy vết từ provision version về nguồn chính thức, cùng benchmark có `query_time`, exact citations và gold evidence paths. Các tài nguyên này tạo nền tảng cho những nghiên cứu tiếp theo về temporal legal retrieval, legal entailment và citation verification.
+Về tài nguyên, đề tài hướng tới một corpus pháp luật lao động có thể truy vết từ provision version về nguồn chính thức, cùng benchmark có `legal_as_of`, case facts có tên, exact citations và gold evidence paths. Các tài nguyên này tạo nền tảng cho những nghiên cứu tiếp theo về temporal legal retrieval, legal entailment và citation verification.
 
 Về ứng dụng, prototype dự kiến trả lời câu hỏi kèm căn cứ pháp lý, thời điểm áp dụng và trạng thái xử lý khi chưa đủ bằng chứng hoặc thiếu thông tin thời gian. Hệ thống là sản phẩm nghiên cứu hỗ trợ tra cứu, không thay thế ý kiến của chuyên gia pháp lý.
 
@@ -101,10 +101,10 @@ Về ứng dụng, prototype dự kiến trả lời câu hỏi kèm căn cứ p
 
 ## 2.1. Phát biểu bài toán tổng quát
 
-Cho một câu hỏi pháp luật lao động bằng tiếng Việt `q`, thời điểm pháp lý cần xem xét `t`, thời điểm phát sinh sự kiện `e` nếu có, corpus pháp luật `D` và biểu diễn cấu trúc–liên văn bản–thời gian `G`, hệ thống cần truy xuất tập bằng chứng `E`, xác định đường provenance `P`, sinh câu trả lời `A` và trả về trạng thái xử lý `S`:
+Cho một câu hỏi pháp luật lao động bằng tiếng Việt `q`, thời điểm pháp lý cần xem xét `t` (`legal_as_of`), tập dữ kiện vụ việc có tên `c` (`case_facts`), corpus pháp luật `D` và biểu diễn cấu trúc–liên văn bản–thời gian `G`, hệ thống cần truy xuất tập bằng chứng `E`, xác định đường provenance `P`, sinh câu trả lời `A` và trả về trạng thái xử lý `S`:
 
 $$
-F_{\theta}(q,t,e,D,G) \rightarrow (A,E,P,S)
+F_{\theta}(q,t,c,D,G) \rightarrow (A,E,P,S)
 $$
 
 Trong đó:
@@ -121,44 +121,47 @@ Một kết quả đúng phải đồng thời thỏa mãn bốn điều kiện:
 1. **Relevant:** bằng chứng liên quan trực tiếp đến vấn đề được hỏi.
 2. **Structurally appropriate:** bằng chứng được chọn ở cấp Điều/Khoản/Điểm phù hợp và giữ được ngữ cảnh phân cấp cần thiết.
 3. **Relationally complete:** chuỗi bằng chứng bao gồm các quy phạm được dẫn chiếu hoặc văn bản hướng dẫn cần thiết.
-4. **Temporally eligible:** phiên bản quy phạm có thể áp dụng tại `t`, đồng thời thỏa mãn điều kiện chuyển tiếp gắn với `e` nếu trường hợp pháp lý yêu cầu.
+4. **Temporally eligible:** phiên bản quy phạm có thể áp dụng tại `t`, đồng thời thỏa mãn điều kiện chuyển tiếp gắn với `c` nếu trường hợp pháp lý yêu cầu.
 
 Với các trường hợp thông thường, hiệu lực của một provision version `v` có thể biểu diễn bằng khoảng nửa kín:
 
 $$
-Active(v,t)=1 \iff validfrom(v) \leq t < validto(v)
+Active(v,t)=1 \iff \mathrm{valid\_from}(v) \leq t < \mathrm{valid\_to}(v)
 $$
 
-Với phiên bản chưa xác định ngày kết thúc hiệu lực, `valid_to` được xem là dương vô cùng trong phép kiểm tra trên.
+`Active` chỉ được tính trên interval đã kiểm chứng và có `start_bound_state=KNOWN`. `valid_to` chỉ được xem là dương vô cùng khi `end_bound_state=OPEN_ENDED`; nếu một biên ở trạng thái `UNKNOWN` hoặc `CONFLICT`, hệ thống phải chuyển sang thẩm tra hoặc abstain thay vì tự suy diễn hiệu lực.
 
 Tuy nhiên, `Active(v,t)` chưa đủ cho các quy định chuyển tiếp, hồi tố, tạm ngưng hiệu lực hoặc trường hợp phụ thuộc thời điểm phát sinh sự kiện. Vì vậy, đề tài sử dụng khái niệm tổng quát hơn:
 
 $$
-Eligible(v,t,e)=Active(v,t) \land TransitionSatisfied(v,t,e)
+Eligible(v,t,c)=Active(v,t) \land TransitionSatisfied(v,t,c)
 $$
 
-Trong đó `TransitionSatisfied` được xác định bằng dữ liệu/rule đã được kiểm chứng cho từng nhóm trường hợp chuyển tiếp. Việc tách `query_time` và `event_time` giúp phân biệt thời điểm cần tra cứu pháp luật với thời điểm phát sinh sự kiện pháp lý.
+Trong đó `TransitionSatisfied` được xác định bằng dữ liệu/rule đã được kiểm chứng cho từng nhóm trường hợp chuyển tiếp. `case_facts` có thể chứa nhiều mốc như ngày giao kết, chấm dứt hợp đồng, xảy ra tai nạn hoặc nộp hồ sơ; cách biểu diễn này tránh ép mọi tình huống vào một mốc sự kiện duy nhất.
 
 ## 2.2. Bài toán xây dựng corpus
 
 Đầu vào của pha xây dựng corpus là các văn bản pháp luật chính thức thuộc phạm vi xác định tại Mục 1.5 cùng metadata, lịch sử và các văn bản có liên quan. Đầu ra là một snapshot corpus có provenance và các đối tượng chính sau:
 
 
-| Đối tượng            | Nội dung chính                                                                  | Vai trò                          |
-| -------------------- | ------------------------------------------------------------------------------- | -------------------------------- |
-| `document`           | Số ký hiệu, loại văn bản, cơ quan ban hành, ngày ban hành, ngày hiệu lực, nguồn | Quản lý provenance cấp văn bản   |
-| `provision_identity` | Định danh và đường cấu trúc Điều/Khoản/Điểm                                     | Biểu diễn vị trí pháp lý ổn định |
-| `provision_version`  | Nội dung, `valid_from`, `valid_to`, source span, trạng thái kiểm chứng          | Đơn vị truy xuất theo thời gian  |
-| `relation`           | Nguồn, đích, loại quan hệ, khoảng hiệu lực, căn cứ xác lập                      | Biểu diễn liên kết pháp lý       |
+| Đối tượng | Nội dung chính | Vai trò |
+|---|---|---|
+| `source_artifact` | File gốc, URL, thời điểm tải, checksum và locator | Chứng minh provenance |
+| `document` | Định danh ổn định, số/ký hiệu, loại, cơ quan và các ngày riêng biệt | Nhận diện văn bản qua nhiều nguồn |
+| `provision_identity` | Nhãn raw, loại node, thứ tự và đường cấu trúc | Biểu diễn vị trí pháp lý ổn định |
+| `provision_version` | Nội dung trực tiếp, hash, artifact/source span và trạng thái kiểm chứng | Đơn vị nội dung có phiên bản |
+| `effectivity_interval` | Khoảng hiệu lực và trạng thái của từng biên | Lọc version theo thời gian |
+| `legislative_action` | Hành vi thêm, sửa, thay thế, bãi bỏ, tạm ngưng, khôi phục hoặc đính chính | Giải thích việc tạo/chấm dứt version |
+| `relation` | Dẫn chiếu, quy định chi tiết, hướng dẫn, định nghĩa và hợp nhất | Biểu diễn liên kết không phải hành vi sửa đổi |
 
 
-Các quan hệ trọng tâm gồm `REFERENCES`, `GUIDES`, `AMENDS`, `REPLACES` và `REPEALS`. Candidate relations có thể được phát hiện bằng metadata, rule/regex và mô hình hỗ trợ, nhưng relation dùng trong gold benchmark phải có source span và được kiểm chứng.
+Candidate Action/relation có thể được phát hiện bằng metadata, rule/regex và mô hình hỗ trợ, nhưng đối tượng dùng trong gold benchmark phải có source span và được kiểm chứng. Các hành vi `AMEND`, `REPLACE`, `REPEAL` được mô hình hóa bằng `legislative_action`, không trộn với quan hệ dẫn chiếu.
 
 Việc tách `provision_identity` khỏi `provision_version` là yêu cầu cốt lõi. Một Điều hoặc Khoản có thể giữ cùng vị trí pháp lý nhưng thay đổi nội dung qua nhiều lần sửa đổi. Nếu mỗi vị trí chỉ được lưu thành một đoạn văn duy nhất, hệ thống không thể trả lời nhất quán cho các câu hỏi tại các thời điểm khác nhau.
 
 ## 2.3. Bài toán truy xuất bằng chứng
 
-Với đầu vào trực tuyến tối thiểu `(q,t)`, retriever phải xếp hạng các provision versions theo mức độ phù hợp. `event_time` được bổ sung khi câu hỏi liên quan đến điều khoản chuyển tiếp. Quá trình truy xuất có thể sử dụng:
+Với đầu vào trực tuyến tối thiểu `(q,t)`, retriever phải xếp hạng các provision versions theo mức độ phù hợp. `case_facts` được bổ sung khi câu hỏi liên quan đến điều khoản chuyển tiếp hoặc nhiều mốc sự kiện. Quá trình truy xuất có thể sử dụng:
 
 - sparse retrieval để nhận diện thuật ngữ và định danh pháp lý chính xác;
 - dense retrieval để khớp các cách diễn đạt tương đương về ngữ nghĩa;
@@ -193,11 +196,11 @@ Generator nhận câu hỏi cùng tập bằng chứng đã được retrieval l
 | `citations`     | Số hiệu văn bản, Điều/Khoản/Điểm và version tương ứng              |
 | `evidence`      | Các provision versions hỗ trợ câu trả lời                          |
 | `evidence_path` | Quan hệ liên kết giữa các bằng chứng                               |
-| `as_of_date`    | Thời điểm pháp lý được sử dụng                                     |
+| `legal_as_of`   | Thời điểm pháp lý được sử dụng                                     |
 | `status`        | `ANSWERED`, `INSUFFICIENT_EVIDENCE` hoặc `NEED_TIME_CLARIFICATION` |
 
 
-Nếu câu hỏi phụ thuộc thời gian nhưng không xác định được `query_time`, hệ thống phải yêu cầu làm rõ thay vì tự chọn phiên bản. Nếu evidence không đủ để hỗ trợ mệnh đề chính, hệ thống phải abstain thay vì tạo câu trả lời không có căn cứ.
+Nếu câu hỏi phụ thuộc thời gian nhưng không xác định được `legal_as_of`, hệ thống phải yêu cầu làm rõ thay vì tự chọn phiên bản. Nếu evidence không đủ để hỗ trợ mệnh đề chính, hệ thống phải abstain thay vì tạo câu trả lời không có căn cứ.
 
 ## 2.6. Ví dụ minh họa
 
@@ -205,8 +208,8 @@ Xét câu hỏi: “Một hồ sơ hưởng bảo hiểm thất nghiệp đượ
 
 Câu hỏi này không thể được giải quyết chỉ bằng cách truy xuất văn bản đang có hiệu lực tại ngày hệ thống trả lời. Hệ thống phải xác định ít nhất:
 
-1. thời điểm nộp hồ sơ (`event_time`);
-2. thời điểm pháp lý cần xem xét (`query_time`);
+1. thời điểm nộp hồ sơ (`case_facts.submission_date`);
+2. thời điểm pháp lý cần xem xét (`legal_as_of`);
 3. phiên bản Luật Việc làm tương ứng;
 4. điều khoản hiệu lực và chuyển tiếp;
 5. văn bản được dẫn chiếu hoặc hướng dẫn nếu cần.
@@ -265,6 +268,8 @@ Snapshot `th1nhng0/vietnamese-legal-documents` đã tải được dùng làm d�
 
 Trang chi tiết Công báo cung cấp số Công báo, ngày đăng, metadata văn bản và file PDF/DOC/DOCX. Bản PDF Công báo được chọn làm bản chứng cứ phát hành ưu tiên; DOC/DOCX chỉ hỗ trợ trích xuất máy đọc và phải được so sánh với PDF. Với mỗi tệp, hệ thống lưu URL nguồn, thời điểm tải, loại nội dung, kích thước và SHA-256 để có thể kiểm tra thay đổi.
 
+Ngày trên giao diện không được parse chỉ bằng vị trí tháng/ngày. Chẳng hạn, trang Công báo của Nghị định số 164/2025/NĐ-CP hiển thị ngày hiệu lực `07/01/2025`, sớm hơn ngày ban hành 29/06/2025, trong khi metadata Chính phủ và văn bản ký xác định ngày hiệu lực là 01/07/2025 [43]. Pipeline phải giữ `date_raw`, chuẩn hóa sang ISO sau khi xác định định dạng, kiểm tra bất biến thời gian và đối chiếu văn bản ký khi phát hiện ngày bất hợp lý.
+
 Văn bản hợp nhất được dùng để hỗ trợ dựng nội dung dễ đọc và lần theo chú thích sửa đổi, nhưng không được coi là một văn bản quy phạm mới. `consolidation_date` hoặc ngày xác thực văn bản hợp nhất phải tách khỏi `effective_from`; các giá trị mặc định hoặc bất hợp lý, chẳng hạn ngày 01/01/1900, được lưu như lỗi nguồn chứ không đi vào temporal filter. Số văn bản hợp nhất cũng không đủ làm khóa duy nhất vì có thể lặp giữa năm hoặc cơ quan; khóa phải kèm cơ quan và ngày ban hành/xác thực.
 
 ### 3.2.3. Bộ Pháp điển điện tử
@@ -285,87 +290,126 @@ Danh mục không được xây dựng bằng một whitelist tên văn bản c�
 | Bảo hiểm xã hội                                         | Luật số 58/2014/QH13; Luật Bảo hiểm xã hội số 41/2024/QH15 [10], [18], [19]  | Nghị định số 158/2025/NĐ-CP, 159/2025/NĐ-CP, 164/2025/NĐ-CP và hướng dẫn trực tiếp                                     | Xử lý hiệu lực ở cấp quy phạm; mọi xung đột metadata phải được thẩm tra thủ công trước khi tạo gold label                                                     |
 | Công đoàn                                               | Luật Công đoàn số 12/2012/QH13; Luật Công đoàn số 50/2024/QH15 [20]          | Văn bản về tài chính công đoàn, đại diện và tổ chức của người lao động có liên quan trực tiếp                          | Không dựa vào trường “lĩnh vực” vì luật hiện hành có thể bị gắn “Chưa phân loại”                                                                              |
 | An toàn, vệ sinh lao động                               | Luật số 84/2015/QH13 [21] và các luật sửa đổi có liên quan                   | Văn bản về tai nạn lao động, bệnh nghề nghiệp, kiểm định và bảo hiểm tai nạn lao động                                  | Mở rộng sang văn bản ngành y tế hoặc bảo hiểm khi quy phạm lao động dẫn chiếu trực tiếp                                                                       |
+| Thanh tra, xử phạt và khắc phục hậu quả                 | Luật Xử lý vi phạm hành chính và các điều khoản xử lý vi phạm trong luật chuyên ngành | Các mốc cần rà soát gồm Nghị định số 95/2013/NĐ-CP, 28/2020/NĐ-CP, 12/2022/NĐ-CP và 283/2026/NĐ-CP [31], [32] | Đây là nhánh cốt lõi vì câu hỏi về mức phạt, truy đóng và biện pháp khắc phục thường cần đồng thời quy phạm nội dung và quy phạm xử phạt |
 | Người lao động Việt Nam đi làm việc ở nước ngoài        | Luật số 72/2006/QH11; Luật số 69/2020/QH14 [22]                              | Nghị định số 112/2021/NĐ-CP, 372/2025/NĐ-CP và hướng dẫn trực tiếp                                                     | Giữ dữ liệu cấp phép và nghĩa vụ liên quan; loại quyết định xử lý từng doanh nghiệp khỏi corpus cốt lõi                                                       |
 | Học nghề và giáo dục nghề nghiệp liên quan đến lao động | Luật Giáo dục nghề nghiệp số 74/2014/QH13; Luật số 124/2025/QH15 [23]        | Văn bản trực tiếp điều chỉnh học nghề, tập nghề, đào tạo lại hoặc kỹ năng nghề gắn với việc làm                        | Lưu toàn văn văn bản trụ cột để bảo toàn ngữ cảnh, nhưng chỉ index các quy phạm trực tiếp thuộc phạm vi nghiên cứu và các quy phạm biên cần cho evidence path |
 
 
 Danh mục trên là seed catalog, không phải danh mục đóng. Cụm “pháp luật lao động” trong đề tài được xác định theo nội dung quy phạm và đường quan hệ pháp lý, không chỉ theo tên luật, trường lĩnh vực hoặc cơ quan quản lý. Điều này cần thiết vì luật mới có thể sửa Bộ luật Lao động dù tên luật thuộc một miền khác, và việc sắp xếp lại cơ quan nhà nước làm thay đổi nơi công bố/quản lý hồ sơ. Khi tìm kiếm phải dùng đồng thời số, ký hiệu; biến thể tên; toàn văn; cơ quan cũ và mới; danh mục văn bản còn hiệu lực theo từng thời kỳ; cùng incoming/outgoing relations.
 
+Phạm vi được quản lý theo ba tầng để tránh đồng nhất “đã lưu văn bản” với “được dùng làm căn cứ trả lời”:
+
+| Tầng | Nội dung | Chính sách lưu và index |
+|---|---|---|
+| **A — Core normative closure** | Các họ văn bản trong bảng trên; mọi văn bản làm thay đổi nội dung/hiệu lực; văn bản quy định chi tiết và hướng dẫn trực tiếp | Lưu raw toàn văn; chuẩn hóa các provision versions trong phạm vi; bắt buộc giải quyết quan hệ hiệu lực trước khi tạo benchmark gold |
+| **B — Boundary evidence** | Quy phạm ngoài miền nhưng bắt buộc cho evidence path, như một số quy định về BHYT, tố tụng dân sự, phá sản, bình đẳng giới, trẻ em, người khuyết tật, xuất nhập cảnh, thuế hoặc điều ước quốc tế | Lưu raw toàn văn để truy vết; chỉ index quy phạm đích, ngữ cảnh cấu trúc cần thiết và ghi `inclusion_reason` |
+| **C — Auxiliary/non-gold** | Văn bản địa phương, công văn, Q&A, án lệ/bản án, quyết định cá biệt, hợp đồng, thỏa ước và tài liệu giải thích | Không dùng làm normative gold; chỉ sử dụng cho phân tích truy vấn hoặc external evaluation nếu được công bố rõ |
+
+Phạm vi không mặc nhiên bao gồm toàn bộ chế độ của cán bộ, công chức, viên chức, lực lượng vũ trang hoặc mọi văn bản có từ khóa “lao động”. Các quy phạm này chỉ được đưa vào Tầng B khi một câu hỏi hoặc đường dẫn pháp lý trong Tầng A bắt buộc phải sử dụng; quy tắc này giữ corpus đủ rộng theo quan hệ pháp lý nhưng có biên kiểm soát được.
+
 ## 3.4. Quy tắc mở rộng và lựa chọn corpus
 
 Quy trình lựa chọn văn bản được cố định trước khi gán nhãn benchmark:
 
 1. Khởi tạo bằng các thế hệ luật trụ cột trong Mục 3.3 và các văn bản tiền nhiệm còn hiệu lực trong hoặc cần cho giai đoạn từ 01/01/2013.
-2. Mở rộng đệ quy theo các quan hệ làm thay đổi hiệu lực/nội dung: sửa đổi, bổ sung, thay thế, bãi bỏ, tạm ngưng, đình chỉ, đính chính và hợp nhất. Cả quan hệ đi và đến đều được kiểm tra.
-3. Bổ sung văn bản quy định chi tiết/hướng dẫn có quy phạm cần thiết để trả lời câu hỏi; kiểm tra bằng điều khoản giao Chính phủ/Bộ trưởng quy định và điều khoản phạm vi của văn bản đích.
-4. Mở rộng qua dẫn chiếu khi quy phạm đích là một phần bắt buộc của câu trả lời hoặc evidence path. Quan hệ “căn cứ” chung không tự động kéo toàn bộ văn bản đích vào index vì sẽ làm corpus lan sang mọi miền pháp luật.
-5. Đối chiếu lại bằng tìm kiếm chính xác số, ký hiệu, tên biến thể và toàn văn trên VBPL, Công báo, Bộ Pháp điển và danh mục văn bản của cơ quan quản lý cũ/mới [30].
-6. Chấp nhận ở cấp quy phạm: toàn bộ raw document được lưu để truy vết, nhưng chỉ `provision_version` thuộc phạm vi hoặc cần cho chuỗi căn cứ mới đi vào retrieval index chính.
+2. Thực hiện **legal-effect closure** theo cả chiều đi và đến đối với sửa đổi, bổ sung, thay thế, bãi bỏ, tạm ngưng, đình chỉ và đính chính. Closure này tiếp tục đến khi mọi target liên quan Tầng A đã được phân loại và có căn cứ nguồn.
+3. Thực hiện **delegation closure** đối với văn bản quy định chi tiết/hướng dẫn trực tiếp; phải xác định được điều khoản giao quy định và điều khoản thực hiện tương ứng.
+4. Chỉ mở rộng quan hệ dẫn chiếu khi quy phạm đích là thành phần bắt buộc của câu trả lời hoặc evidence path. Quan hệ “căn cứ” chung không tự động kéo toàn bộ văn bản đích vào index.
+5. Tìm kiếm không phụ thuộc loại/tên: bao quát luật, pháp lệnh, nghị quyết QPPL, nghị định, quyết định QPPL, thông tư, thông tư liên tịch và phụ lục ban hành kèm theo; đối chiếu số/ký hiệu, tên biến thể, toàn văn và cơ quan cũ/mới trên ba nguồn chính thống [30].
+6. Với văn bản omnibus chỉ có một phần thuộc miền, lưu toàn bộ artifact raw nhưng chỉ chuẩn hóa/index điều sửa đổi liên quan, điều khoản hiệu lực–chuyển tiếp, quy phạm đích và ngữ cảnh cấu trúc cần thiết.
+7. Văn bản đã ban hành trước `snapshot_cutoff` nhưng có hiệu lực sau mốc này vẫn được lưu và liên kết graph. Ví dụ, Nghị định số 283/2026/NĐ-CP ban hành ngày 15/07/2026 nhưng có hiệu lực từ ngày 10/09/2026 [32]; tại snapshot 01/08/2026, văn bản này chưa eligible để áp dụng nhưng là temporal hard negative hợp lệ.
 
-Corpus cốt lõi chỉ gồm văn bản quy phạm pháp luật trung ương có phạm vi toàn quốc. Văn bản địa phương, dự thảo, tin giải thích, hỏi–đáp hành chính, bản án, án lệ, hợp đồng, quyết định cá biệt và văn bản nội bộ không được dùng làm quy phạm trả lời. Chúng chỉ có thể được lưu ngoài corpus để phân tích truy vấn, không được trộn với gold evidence.
+Văn bản hợp nhất được lưu như artifact và relation provenance `CONSOLIDATES`; nó không tạo một quy phạm mới và không tham gia legal-effect closure như hành vi sửa đổi. Chuỗi tiền nhiệm dừng tại văn bản/phiên bản còn hiệu lực ở mốc 01/01/2013, trừ khi điều khoản chuyển tiếp buộc truy ngược xa hơn. Corpus được coi là đóng cho một snapshot khi không còn candidate relation chưa phân loại có khả năng thay đổi nội dung, hiệu lực hoặc phạm vi áp dụng của quy phạm Tầng A; trường hợp `CONFLICT` vẫn được lưu nhưng bị loại khỏi benchmark gold.
 
 ## 3.5. Mô hình dữ liệu chuẩn hóa
 
+Kiểm tra dữ liệu đã tải cho thấy không thể dùng trực tiếp schema của dataset bên ngoài làm schema đích. `content_articles.parquet` hiện chỉ có `doc_id`, `article_number:int64`, `article_header` và `article_text`, nên không biểu diễn được Điều 154a, đoạn không đánh số, Khoản/Điểm hoặc phụ lục. DRiLL dùng `law_id`, `aid:int64` và `relevant_laws`; ALQAC chủ yếu định danh luật bằng tên và số Điều; ViLegalNLI chỉ có `context`, `question`, `label`. Các ID này được giữ như `external_alias`, không được nâng thành định danh pháp lý chuẩn.
 
-| Đối tượng            | Trường tối thiểu                                                                                                         | Quy tắc chính                                                                                                                                                |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `source_artifact`    | `source`, `source_url`, `retrieved_at`, `media_type`, `byte_size`, `sha256`, `local_path`                                | Raw file bất biến; mỗi lần nguồn thay đổi tạo artifact mới                                                                                                   |
-| `document`           | `document_key`, số/ký hiệu raw và normalized, loại, cơ quan, ngày ban hành, tiêu đề, source aliases                      | Không định danh bằng tiêu đề. Khóa được tạo từ số/ký hiệu chuẩn hóa, cơ quan, ngày ban hành và loại; giữ VBPL ID, Công báo ID/URL và mã nguồn khác như alias |
-| `provision_identity` | `document_key`, đường Phần/Chương/Mục/Điều/Khoản/Điểm, nhãn raw                                                          | Giữ nguyên số/chữ được ban hành, kể cả Điều/Khoản chèn thêm; không đánh số lại để “làm sạch”                                                                 |
-| `provision_version`  | `provision_identity`, nội dung chuẩn hóa, `valid_from`, `valid_to`, `content_hash`, `source_span`, `verification_status` | Một vị trí pháp lý có thể có nhiều phiên bản; khoảng hiệu lực dùng dạng nửa kín `[valid_from, valid_to)`                                                     |
-| `relation`           | nguồn, đích, loại, `valid_from`, `valid_to`, `legal_basis`, `source_span`, provenance, trạng thái                        | Tách `CANDIDATE`, `VERIFIED`, `CONFLICT`, `REJECTED`; relation gold bắt buộc có căn cứ kiểm tra được                                                         |
-| `source_assertion`   | nguồn, đối tượng, trường, giá trị, thời điểm lấy, artifact                                                               | Lưu riêng khẳng định của từng nguồn trước khi hợp nhất để không che mất mâu thuẫn                                                                            |
-| `benchmark_item`     | câu hỏi, `query_time`, `event_time`, đáp án, gold versions, evidence path, annotator/adjudication                        | Chỉ lấy từ dữ liệu đã `VERIFIED`; dữ liệu tổng hợp không xuất hiện trong test gold                                                                           |
+Thiết kế đích kế thừa có chọn lọc phân lớp Work–Expression–Manifestation của Akoma Ntoso/ELI [33], [34] và mô hình identity–version–Action của SAT-Graph RAG [6], nhưng không triển khai toàn bộ ontology. Trong đề tài, `document` là định danh văn bản pháp lý, `provision_identity` là thành phần cấu trúc ổn định, `provision_version` là biểu hiện nội dung theo thời gian và `source_artifact` là bản thể hiện thu được từ nguồn.
 
+| Lớp | Đối tượng và trường tối thiểu | Quy tắc chính |
+|---|---|---|
+| Provenance | `corpus_snapshot(snapshot_id, snapshot_cutoff, schema_version, created_at, status)` | Một snapshot chỉ được khóa sau khi đạt tiêu chí closure; mọi dataset/index thực nghiệm phải quy chiếu về snapshot này |
+| Provenance | `processing_run(run_id, snapshot_id, code_commit, config_hash, tool_versions, started_at, ended_at)` | Ghi lại hoạt động đã tạo hoặc biến đổi dữ liệu; đủ để tái lập mà không cần triển khai đầy đủ PROV-O [35] |
+| Provenance | `source_artifact(artifact_id, source, source_url, retrieved_at, media_type, byte_size, sha256, storage_path, derived_from_artifact_id, run_id)` | Raw file bất biến; `storage_path` là đường dẫn tương đối; mỗi thay đổi nguồn tạo artifact mới |
+| Normative core | `issuing_authority(authority_id, canonical_name, authority_type, valid_from, valid_to)` | Quản lý cơ quan đổi tên, sáp nhập hoặc chuyển chức năng; tên theo từng nguồn được giữ ở `external_alias` |
+| Normative core | `document(document_id, canonical_key, number_raw, number_normalized, type_raw, type_normalized, issuer_id, issuer_name_raw, issue_date, publication_date, consolidation_date, title, legal_rank, jurisdiction, scope_tier, inclusion_reason, scope_status)` | `document_id` là khóa nội bộ ổn định; `canonical_key` chỉ được xác lập sau đối soát; không dùng tiêu đề hoặc ID của một portal làm khóa duy nhất |
+| Normative core | `external_alias(alias_id, entity_type, entity_id, source, external_id, external_label, artifact_id)` | Giữ nguyên ID/tên từ VBPL, Công báo, Pháp điển và dataset phụ; unique theo nguồn–ID nhưng không dùng làm khóa pháp lý |
+| Normative core | `provision_identity(provision_id, document_id, parent_id, node_type, label_raw, display_order, path_raw)` | Cây adjacency biểu diễn Phần/Chương/Mục/Tiểu mục/Điều/Khoản/Điểm, đoạn không đánh số, bảng và phụ lục; giữ nguyên nhãn ban hành, không ép về số nguyên |
+| Normative core | `provision_version(version_id, provision_id, text_raw, text_normalized, content_hash, language, version_kind, artifact_id, artifact_locator, verification_status)` | Chỉ lưu nội dung trực tiếp của node; nội dung kèm ancestor context được dựng ở lớp retrieval để tránh sao chép toàn cây |
+| Temporal | `effectivity_interval(interval_id, version_id, valid_from, valid_to, start_bound_state, end_bound_state, legal_basis_provision_id, verification_status)` | Dùng khoảng nửa kín `[valid_from, valid_to)`; biên đầu có `KNOWN/UNKNOWN/CONFLICT`, biên cuối có thêm `OPEN_ENDED`. Một version có thể có nhiều khoảng rời nhau khi tạm ngưng/khôi phục |
+| Temporal | `temporal_condition(condition_id, interval_id, condition_type, condition_text, required_case_facts, legal_basis_provision_id)` | Lưu điều khoản chuyển tiếp, hồi tố hoặc phụ thuộc sự kiện; giai đoạn đầu chỉ cần biểu diễn có kiểu và văn bản điều kiện, chưa xây rule language tổng quát |
+| Causal graph | `legislative_action(action_id, action_type, asserted_by_provision_id, target_entity_type, target_entity_id, affected_span, event_date, effective_date, creates_version_id, ends_version_id, artifact_id, artifact_locator, verification_status)` | Tách hành vi `ADD`, `AMEND`, `REPEAL`, `REPLACE`, `SUSPEND`, `RESUME`, `CORRECT` khỏi quan hệ tham chiếu; Action giải thích vì sao một version được tạo/chấm dứt |
+| Relational graph | `relation(relation_id, source_entity_type, source_entity_id, target_entity_type, target_entity_id, relation_type, legal_basis_provision_id, valid_from, valid_to, artifact_id, artifact_locator, verification_status)` | Dùng cho `REFERENCES`, `DETAILS`, `GUIDES`, `DEFINES`, `CONSOLIDATES`; endpoint phải chỉ rõ cấp document, provision hay version |
+| Reconciliation | `source_assertion(assertion_id, subject_type, subject_id, field, raw_value, normalized_value, artifact_id, artifact_locator, observed_at)` | Lưu từng khẳng định của nguồn trước khi hợp nhất để không che mất mâu thuẫn |
+| Reconciliation | `adjudication(adjudication_id, subject_type, subject_id, assertion_ids, decision, legal_basis, reviewer, decided_at)` | Mọi quyết định thủ công có thể truy ngược về assertion và artifact |
+| Derived retrieval | `retrieval_unit(unit_id, source_entity_type, source_entity_id, unit_type, context_header, retrieval_text, token_count, chunker_version, index_status)` | Một unit phải gắn đúng version/Action/relation; `unit_type` phân biệt normative text, structural context, action summary và relation context |
+| Evaluation | `benchmark_item(item_id, question, legal_as_of, case_facts, reference_answer, answerable, question_types, split, origin)` và `benchmark_evidence(item_id, alternative_set_id, claim_id, version_id, relation_ids, required)` | Cho phép nhiều tập bằng chứng hợp lệ và ánh xạ claim–citation; chỉ dùng đối tượng đã `VERIFIED` |
+| Training | `training_example(example_id, query, legal_as_of, case_facts, positive_unit_ids, negative_unit_ids, negative_types, generator, quality_status, split)` | Tách hoàn toàn synthetic queries/hard negatives khỏi benchmark gold |
 
-Các ngày `issue_date`, `publication_date`, `effective_from`, `effective_to`, `consolidation_date` và `retrieved_at` phải được lưu riêng. Trạng thái “hết hiệu lực một phần” không được gán một `effective_to` duy nhất cho toàn văn bản nếu các Điều/Khoản có lịch sử khác nhau. Chú thích của văn bản hợp nhất, tiêu đề, chữ ký và header/footer Công báo cũng phải tách khỏi normative text để tránh đưa provenance note vào embedding như nội dung quy phạm.
+Các ngày `issue_date`, `publication_date`, `effective_from`, `effective_to`, `consolidation_date`, `retrieved_at` và `observed_at` phải được lưu riêng. `snapshot_cutoff` mô tả trạng thái dữ liệu hệ thống đã biết; `legal_as_of` mô tả thời điểm pháp luật cần áp dụng; `case_facts` chứa các sự kiện pháp lý của tình huống. Trạng thái “hết hiệu lực một phần” chỉ được suy ra ở cấp quy phạm, không gán một `effective_to` duy nhất cho toàn văn bản.
 
-## 3.6. Đối soát hiệu lực và quan hệ pháp lý
+Không cần thêm bảng `document_version`: snapshot văn bản tại thời điểm `t` được dựng xác định từ cây `provision_identity` và các `provision_version` có interval eligible. Cũng không bắt buộc dùng graph database; các bảng Action/relation và adjacency list đủ cho pilot, sau đó mới đánh giá nhu cầu materialized graph.
 
-Đề tài không áp dụng một thứ tự ưu tiên duy nhất cho mọi trường dữ liệu. Nguồn được chọn theo loại thông tin:
+## 3.6. Quy trình xử lý, phiên bản hóa và đối soát
 
-- nội dung đã công bố và publication trail: ưu tiên PDF Công báo/bản gốc có xác thực;
-- nội dung máy đọc: dùng HTML/DOC của VBPL sau khi so sánh với bản phát hành;
-- cấu trúc và nhóm quy phạm: dùng cấu trúc văn bản gốc, đối chiếu mã/cây Pháp điển ở đề mục đã cập nhật;
-- hiệu lực và sửa đổi: xác lập từ điều khoản hiệu lực, điều khoản sửa đổi/bãi bỏ, ghi chú văn bản hợp nhất và lịch sử văn bản; metadata trạng thái chỉ là một assertion;
-- quan hệ liên văn bản: chỉ nâng lên `VERIFIED` khi xác định được nguồn, đích, loại quan hệ và source span hoặc điều khoản làm căn cứ.
+| Giai đoạn | Xử lý | Đầu ra/quality gate |
+|---|---|---|
+| 1. Freeze snapshot | Chốt `snapshot_cutoff`, tải artifact từ ba nguồn, ghi HTTP metadata, kích thước và SHA-256 | Artifact lỗi hoặc thiếu không bị ghi đè; đưa vào quarantine và tạo lỗi có thể chạy lại |
+| 2. Extract assertions | Trích metadata từng nguồn mà chưa hợp nhất; chuẩn hóa ngày, số/ký hiệu, loại và cơ quan nhưng giữ giá trị raw | Mỗi normalized value truy ngược được tới `artifact_id` và locator |
+| 3. Resolve identity | Ghép alias VBPL, Công báo, Pháp điển và dataset ngoài vào `document_id`; xử lý cơ quan đổi tên/sáp nhập | Match không chắc chắn ở trạng thái `CANDIDATE`; không merge chỉ vì tiêu đề giống nhau |
+| 4. Parse structure | Tách cây văn bản và node trực tiếp; fallback từ HTML/DOC sang PDF/OCR khi cần; tách header/footer, chữ ký và chú thích VBHN | Kiểm tra parent, thứ tự, nhãn trùng/khuyết, Điều có hậu tố, bảng và phụ lục trên mẫu gán nhãn |
+| 5. Extract graph | Từ metadata và toàn văn, tạo candidate Action/relation; xác định asserting provision, target và affected span | Không có source span thì không nâng thành `VERIFIED`; deduplicate edge nhưng giữ assertion khác nguồn |
+| 6. Reconstruct versions | Áp dụng Action đã kiểm chứng để tạo/chấm dứt provision versions, intervals và temporal conditions | Dựng được snapshot trước/sau thay đổi; không có hai version cùng identity đồng thời eligible nếu không có căn cứ |
+| 7. Reconcile | Đối chiếu bản gốc, Công báo, VBHN và Pháp điển; ghi adjudication cho xung đột | `UNKNOWN`/`CONFLICT` không bị suy thành open-ended và không vào gold |
+| 8. Close scope | Chạy legal-effect closure/delegation closure, gán `scope_tier`, `inclusion_reason`, `scope_status` | Chỉ đóng snapshot khi thỏa tiêu chí ở Mục 3.4 |
+| 9. Build derived data | Tạo retrieval units có ancestor header; lập sparse/dense index; temporal hard filter trước scoring, sau đó fusion, graph expansion và reranking [36], [42] | Mỗi hit trả được version, interval, provenance và reason/path; `eligible_at(t)` được tính khi truy vấn, không lưu như boolean tĩnh |
+| 10. Build train/benchmark | Khóa corpus; chia theo họ vấn đề và họ phiên bản; sau đó mới sinh query và mine semantic/structural/temporal negatives [40] | Synthetic chỉ vào train; test gold được gán nhãn độc lập và kiểm tra leakage |
 
-Nếu các nguồn mâu thuẫn, hệ thống giữ nguyên các `source_assertion`, gắn `CONFLICT`, ghi lý do và đưa vào hàng đợi thẩm tra. Không tạo `valid_to`, không loại văn bản khỏi index lịch sử và không đưa trường hợp đó vào benchmark gold trước khi giải quyết. Quyết định thủ công phải lưu người kiểm tra, thời điểm, căn cứ và artifact được dùng để có thể tái lập.
+Đề tài không áp dụng một thứ tự ưu tiên duy nhất cho mọi trường dữ liệu. Nội dung đã công bố và publication trail ưu tiên PDF Công báo/bản gốc có xác thực; nội dung máy đọc dùng HTML/DOC sau khi so với bản phát hành; cấu trúc dùng văn bản gốc và đối chiếu Pháp điển ở đề mục đã cập nhật; hiệu lực được xác lập từ điều khoản hiệu lực, Action sửa đổi/bãi bỏ và ghi chú VBHN. Metadata trạng thái chỉ là một `source_assertion`.
+
+Nếu các nguồn mâu thuẫn, hệ thống giữ nguyên assertions, gắn `CONFLICT` và tạo `adjudication`. Không tự tạo `valid_to`, không loại văn bản khỏi index lịch sử và không đưa trường hợp đó vào benchmark gold trước khi giải quyết. Khi cập nhật snapshot, pipeline so sánh hash/identity, chỉ tái xử lý artifact và subgraph bị ảnh hưởng; raw cũ và audit trail được giữ nguyên để rollback.
 
 ## 3.7. Kiểm soát chất lượng và phòng ngừa phát sinh
 
-Các kiểm tra tối thiểu được thực hiện ở mỗi snapshot gồm:
+Kiểm soát chất lượng được thực hiện theo từng lớp, thay vì chỉ kiểm tra file cuối:
 
-- kiểm tra đủ tệp và checksum; phát hiện HTML lỗi, PDF/DOC thiếu hoặc source URL không còn truy cập được;
-- so sánh số, ký hiệu, cơ quan, ngày và tiêu đề giữa ít nhất hai nguồn đối với văn bản trụ cột;
-- kiểm tra thứ tự cấu trúc, Điều/Khoản/Điểm trùng hoặc khuyết, hậu tố như Điều 154a và nội dung bị dính header/footer;
-- deduplicate relation theo nguồn–đích–loại–căn cứ, nhưng giữ các assertion khác nguồn;
-- kiểm tra temporal consistency: `effective_from` không sau `effective_to`, phiên bản không chồng lấn nếu không có căn cứ và điều khoản chuyển tiếp không bị ép vào mô hình thời gian đơn giản;
-- audit thủ công toàn bộ câu hỏi temporal/inter-document trong test set; dùng hai người gán nhãn và GVHD phân xử mẫu bất đồng quan trọng;
-- ghi manifest gồm ngày chốt, phiên bản code/schema, số lượng văn bản/quy phạm/quan hệ, lỗi còn mở và hash của các tập dữ liệu;
-- kiểm tra trùng lặp theo câu hỏi, quy phạm và họ phiên bản trước khi chia train/dev/test để tránh temporal leakage.
+| Lớp kiểm tra | Tiêu chí tối thiểu |
+|---|---|
+| Artifact và provenance | Kiểm tra đủ tệp, HTTP metadata, SHA-256, lỗi HTML, PDF/DOC thiếu trang và locator; không ghi đè artifact cũ khi nguồn thay đổi |
+| Document identity | Đo độ chính xác ghép định danh trên mẫu gán nhãn; không merge khi chỉ trùng tiêu đề; lưu alias và các candidate chưa phân xử |
+| Cấu trúc | Đo precision/recall cho loại node và quan hệ cha–con trên mẫu đại diện; kiểm tra Điều có hậu tố, đoạn không đánh số, bảng, biểu mẫu, phụ lục, header/footer và chú thích VBHN |
+| Action và relation | Đo precision/recall theo loại, endpoint, affected span và source span; deduplicate edge nhưng giữ mọi `source_assertion` |
+| Hiệu lực thời gian | Kiểm tra `valid_from <= valid_to`, overlap/gap, trạng thái biên và căn cứ tạo/chấm dứt; `UNKNOWN`/`CONFLICT` không được coi là `OPEN_ENDED` |
+| Tái dựng snapshot | Với mỗi thay đổi đã gán nhãn, so sánh cây quy phạm ngay trước và sau mốc hiệu lực; kiểm tra tình huống tạm ngưng, khôi phục và điều khoản chuyển tiếp |
+| Retrieval và benchmark | Báo cáo Recall@k, MRR/nDCG, F2 khi ưu tiên recall [39], accuracy chọn đúng version, temporal precision/recall [6], [36], citation correctness và citation faithfulness [37], [38] |
+| Tái lập | Manifest ghi `snapshot_cutoff`, revision của code/schema, `processing_run_id`, số bản ghi theo trạng thái, lỗi còn mở và hash của raw/processed/split/index |
+
+Toàn bộ câu hỏi temporal/inter-document trong test set được hai thành viên gán nhãn độc lập; bất đồng được adjudicate và lưu lý do. Mỗi claim trong đáp án tham chiếu phải ánh xạ tới một hoặc nhiều `provision_version` hợp lệ, đồng thời cho phép nhiều tập bằng chứng thay thế khi pháp luật có các căn cứ tương đương [37]. Độ tin cậy trích dẫn còn được kiểm tra bằng can thiệp phản thực: bỏ evidence, thay bằng version cũ có nội dung gần, thay đổi `legal_as_of` hoặc chèn evidence không liên quan; hệ thống phải giảm mức tin cậy, từ chối hoặc thay đổi đáp án tương ứng, thay vì giữ nguyên kết luận rồi gắn citation hậu nghiệm [38].
+
+Trước khi chia train/dev/test, dữ liệu được nhóm theo câu hỏi, `provision_identity`, họ văn bản và họ phiên bản. Các nhóm liên quan phải nằm trọn trong một split để tránh paraphrase leakage, document leakage và temporal leakage. Synthetic queries chỉ sinh sau khi khóa test set, chỉ đi vào train, và phải lưu generator, prompt/rule, positive, hard-negative type và trạng thái kiểm duyệt [40].
 
 Các trang danh mục và API nội bộ của nguồn chính thức có thể thay đổi mà không báo trước. Vì vậy, bộ thu thập phải dựa trên artifact đã lưu và kiểm tra schema ở mỗi lần chạy; không hard-code giả định rằng một trường luôn tồn tại hoặc một endpoint giao diện là API ổn định. Proposal này chỉ xác lập dữ liệu và quy tắc; chi tiết crawler sẽ được triển khai tối thiểu sau khi chốt snapshot pilot.
 
 ## 3.8. Dataset thứ cấp dùng trong thực nghiệm
 
 
-| Dataset                                              | Quyết định sử dụng                      | Vai trò và giới hạn                                                                                                                                                           |
-| ---------------------------------------------------- | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `th1nhng0/vietnamese-legal-documents` [24]           | **Sử dụng làm bootstrap**               | Khám phá văn bản và candidate relations; phải đối soát lại với nguồn chính thức, không dùng trực tiếp làm ground truth hiệu lực                                               |
-| `WeDev-VLSP/legal-corpus` và `WeDev-VLSP/train` [25] | **Sử dụng**                             | Dựng B0/đối chứng retrieval và tạo dữ liệu bổ trợ; cần ánh xạ lại số hiệu, loại bỏ overlap với test chính và không coi `relevant_laws` là gold temporal                       |
-| VLQA [5]                                             | **Sử dụng để so sánh ngoài miền chính** | Đánh giá khả năng legal retrieval/QA ở cấp Điều; không thay benchmark temporal–inter-document của đề tài                                                                      |
-| `nguyenlab/ALQAC` [26]                               | **Sử dụng có điều kiện**                | Benchmark bổ sung nếu quyền truy cập và điều kiện sử dụng cho phép; không đưa vào bản phát hành công khai khi chưa rõ quyền phân phối                                         |
-| `ntphuc149/ViLegalNLI` [27]                          | **Tùy chọn**                            | Dữ liệu phụ cho reranking/verification nếu pilot cho thấy có lợi; không phải thành phần bắt buộc của B0 hoặc C1                                                               |
-| `CMC-OPENAI/VLegal-Bench` [28]                       | **Đánh giá ngoài bổ sung**              | Kiểm tra năng lực hiểu/suy luận của mô hình sinh; không dùng làm retrieval gold cho corpus lao động                                                                           |
-| `ntphuc149/ViLegalText`                              | **Không dùng trong kế hoạch chính**     | Continual pretraining vượt khỏi câu hỏi nghiên cứu cốt lõi và không cần cho baseline RAG; chỉ xem xét nếu thí nghiệm sau chứng minh retriever thiếu dữ liệu miền nghiêm trọng |
+| Dataset                                              | Trạng thái/Quyết định | Vai trò và giới hạn đã xác minh |
+| ---------------------------------------------------- | --------------------- | ------------------------------- |
+| `th1nhng0/vietnamese-legal-documents` [24] | **Đã tải; dùng làm bootstrap** | Có metadata, HTML, quan hệ document-level và bảng Điều. `article_number` là số nguyên nên không biểu diễn đầy đủ Điều có hậu tố, Khoản/Điểm, đoạn không đánh số, bảng/phụ lục; 732 metadata records thiếu content và có target quan hệ ngoài snapshot. Chỉ dùng khám phá candidate, sau đó ánh xạ và đối soát với nguồn chính thức |
+| `WeDev-VLSP/legal-corpus` và `WeDev-VLSP/train` [25] | **Đã tải; dùng cho B0 và đối chứng** | Schema chỉ có `law_id`, Điều với `aid` số nguyên và `relevant_laws`; không có version, hiệu lực hoặc provenance. Giữ native IDs làm external aliases, kiểm tra overlap và không nâng `relevant_laws` thành gold temporal [39] |
+| `nguyenlab/ALQAC` [26] | **Đã tải; dùng nội bộ có điều kiện** | Có câu hỏi, luật và relevant articles của nhiều năm, nhưng `law_id` có thể là tên văn bản và `article_id` là nhãn cục bộ. Phải entity-link về `document_id`/`provision_identity`; dataset card chưa tuyên bố license nên không tái phân phối |
+| `ntphuc149/ViLegalNLI` [27] | **Đã tải; phụ trợ tùy chọn** | Schema thực tế chỉ gồm `context`, `question`, `label`; không có source ID hoặc thời gian. Có thể dùng warm-start cho reranker/claim verifier [41], nhưng không làm ground truth citation hay temporal validity |
+| VLQA [5] và VMTEB-ALQAC retrieval | **Đối chứng ngoài khi xác minh mapping** | Hữu ích để đo retrieval cấp Điều trên dữ liệu có sẵn, nhưng không thay benchmark của đề tài vì thiếu lịch sử version, `legal_as_of`, multi-hop gold và abstention |
+| `CMC-OPENAI/VLegal-Bench` [28] | **Chưa sử dụng** | Repository hiện chưa truy cập được trong snapshot cục bộ; chỉ thêm external evaluation nếu lấy được bản phát hành và xác minh schema/license, không coi là dependency của đề tài |
+| `ntphuc149/ViLegalText` | **Không dùng trong kế hoạch chính** | Continual pretraining không cần để trả lời câu hỏi nghiên cứu; chỉ xem xét sau nếu ablation cho thấy fine-tune retriever vẫn thiếu dữ liệu miền nghiêm trọng |
 
 
 Dữ liệu tổng hợp chỉ được tạo từ train split sau khi khóa benchmark. Các hard negatives theo phiên bản phải được chọn từ cùng `provision_identity` hoặc cùng vấn đề pháp lý nhưng sai thời điểm, đồng thời giữ nguồn tạo và rule lựa chọn. Mọi dữ liệu gated hoặc không tuyên bố license rõ ràng chỉ được dùng nội bộ theo điều kiện của chủ sở hữu.
 
 ## 3.9. Sản phẩm dữ liệu dự kiến
 
-Kết quả của pha dữ liệu gồm: (1) manifest các nguồn và artifact chính thức; (2) corpus văn bản và quy phạm chuẩn hóa; (3) tập `provision_version` có khoảng hiệu lực; (4) graph quan hệ có provenance và trạng thái kiểm chứng; (5) retrieval index cho B0, C1 và P1; (6) train/dev/test cùng benchmark gold temporal–inter-document. Mỗi kết quả thực nghiệm phải chỉ rõ `snapshot_cutoff` và hash dữ liệu đã dùng. Việc công bố raw file hoặc bản sao dataset phụ thuộc điều khoản sử dụng của từng nguồn; nếu không được phép phân phối lại, đề tài công bố manifest, mã thu thập/chuyển đổi và định danh nguồn để tái lập thay vì đóng gói lại nội dung.
+Kết quả của pha dữ liệu gồm: (1) manifest và `processing_run` cho các artifact chính thức; (2) corpus chuẩn hóa gồm document identity, cây `provision_identity` và external aliases; (3) `provision_version`, `legislative_action`, `effectivity_interval` và `temporal_condition` có căn cứ; (4) relation graph, assertions, adjudications và provenance; (5) retrieval units cùng sparse/dense index cho B0, C1 và P1; (6) training examples có hard-negative type; (7) train/dev/test và benchmark gold temporal–inter-document có claim–evidence mapping. Mỗi kết quả thực nghiệm phải chỉ rõ `snapshot_cutoff`, schema/code revision và hash dữ liệu đã dùng. Việc công bố raw file hoặc bản sao dataset phụ thuộc điều khoản sử dụng của từng nguồn; nếu không được phép phân phối lại, đề tài công bố manifest, mã thu thập/chuyển đổi và định danh nguồn để tái lập thay vì đóng gói lại nội dung.
 
 # TÀI LIỆU THAM KHẢO
 
@@ -428,3 +472,29 @@ Kết quả của pha dữ liệu gồm: (1) manifest các nguồn và artifact 
 [29] Chính phủ, Nghị định số 37/2025/NĐ-CP ngày 26/02/2025 quy định chức năng, nhiệm vụ, quyền hạn và cơ cấu tổ chức của Bộ Giáo dục và Đào tạo. [https://chinhphu.vn/?classid=1&docid=212917&pageid=27160](https://chinhphu.vn/?classid=1&docid=212917&pageid=27160)
 
 [30] Bộ Lao động - Thương binh và Xã hội, “Danh mục văn bản quy phạm pháp luật còn hiệu lực thuộc lĩnh vực quản lý nhà nước của Bộ,” bản ký số lưu tại Cơ sở dữ liệu quốc gia về pháp luật. [https://vbpl.vn/TW/Lists/HHTDanhMuc/Attachments/645/1._%28b%E1%BA%A3n_cu%E1%BB%91i%29_Danh_muc_VB_con_hieu_luc_%28B%E1%BB%99_L%C4%90TBXH%29_%281%29.signed.pdf](https://vbpl.vn/TW/Lists/HHTDanhMuc/Attachments/645/1._%28b%E1%BA%A3n_cu%E1%BB%91i%29_Danh_muc_VB_con_hieu_luc_%28B%E1%BB%99_L%C4%90TBXH%29_%281%29.signed.pdf)
+
+[31] Chính phủ, Nghị định số 12/2022/NĐ-CP ngày 17/01/2022 quy định xử phạt vi phạm hành chính trong lĩnh vực lao động, bảo hiểm xã hội và người lao động Việt Nam đi làm việc ở nước ngoài theo hợp đồng. [https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-12-2022-nd-cp-36716.htm](https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-12-2022-nd-cp-36716.htm)
+
+[32] Chính phủ, Nghị định số 283/2026/NĐ-CP ngày 15/07/2026 quy định xử phạt vi phạm hành chính trong lĩnh vực lao động, bảo hiểm xã hội và người lao động Việt Nam đi làm việc ở nước ngoài theo hợp đồng, hiệu lực từ ngày 10/09/2026. [https://chinhphu.vn/?classid=1&docid=218871&orggroupid=2&pageid=27160](https://chinhphu.vn/?classid=1&docid=218871&orggroupid=2&pageid=27160)
+
+[33] OASIS, “Akoma Ntoso Version 1.0 — Part 1: XML Vocabulary,” OASIS Standard, 2018. [https://docs.oasis-open.org/legaldocml/akn-core/v1.0/akn-core-v1.0-part1-vocabulary.html](https://docs.oasis-open.org/legaldocml/akn-core/v1.0/akn-core-v1.0-part1-vocabulary.html)
+
+[34] Publications Office of the European Union, “European Legislation Identifier (ELI).” [https://op.europa.eu/en/web/eu-vocabularies/eli](https://op.europa.eu/en/web/eu-vocabularies/eli)
+
+[35] W3C, “PROV-O: The PROV Ontology,” W3C Recommendation, 2013. [https://www.w3.org/TR/prov-o/](https://www.w3.org/TR/prov-o/)
+
+[36] W. Fan et al., “Can LLMs Time Travel? Enhancing Temporal Consistency in Legal Agentic Search through Reinforcement Learning,” arXiv:2605.25920, 2026. [https://arxiv.org/abs/2605.25920](https://arxiv.org/abs/2605.25920)
+
+[37] K. Q. Weidinger, S. T.Y.S.S, O. Ichim, and M. Grabmair, “AQuAECHR: Attributed Question Answering for European Court of Human Rights,” *Findings of ACL 2025*, pp. 1418–1447. [https://aclanthology.org/2025.findings-acl.74/](https://aclanthology.org/2025.findings-acl.74/)
+
+[38] J. Wallat, M. Heuss, M. de Rijke, and A. Anand, “Correctness is not Faithfulness in RAG Attributions,” arXiv:2412.18004, 2024. [https://arxiv.org/abs/2412.18004](https://arxiv.org/abs/2412.18004)
+
+[39] T.-H.-Y. Vuong et al., “DRILL Shared Task 2025: The Challenge of Deep Retrieval in the Expansive Legal Landscape,” *VNU Journal of Science: Computer Science and Communication Engineering*, 2026. [https://doi.org/10.25073/2588-1086/vnucsce.6463](https://doi.org/10.25073/2588-1086/vnucsce.6463)
+
+[40] P. T. Son, N. D. Hieu, N. D. An, and D. V. Sang, “Improving Vietnamese Legal Document Retrieval Using Synthetic Data,” arXiv:2412.00657, 2024. [https://arxiv.org/abs/2412.00657](https://arxiv.org/abs/2412.00657)
+
+[41] N. T.-H. Duong, M. N. Ho, T. V. Huynh, and K. V. Nguyen, “ViLegalNLI: Natural Language Inference for Vietnamese Legal Texts,” arXiv:2605.00116, 2026. [https://arxiv.org/abs/2605.00116](https://arxiv.org/abs/2605.00116)
+
+[42] K. Phan, X.-B. Le, and T. Quan, “SBV-LawGraph: A Hybrid RAG Approach Integrating Knowledge Graph for the State Bank of Vietnam Legal Documents,” 2026. [https://lexuanbach.github.io/publication/ACIIDS2026a.pdf](https://lexuanbach.github.io/publication/ACIIDS2026a.pdf)
+
+[43] Chính phủ, Nghị định số 164/2025/NĐ-CP ngày 29/06/2025 quy định về giao dịch điện tử trong lĩnh vực bảo hiểm xã hội và Cơ sở dữ liệu quốc gia về bảo hiểm; đối chiếu metadata Chính phủ và trang Công báo điện tử. [https://vanban.chinhphu.vn/?classid=1&docid=214282&pageid=27160](https://vanban.chinhphu.vn/?classid=1&docid=214282&pageid=27160) ; [https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-164-2025-nd-cp-45316.htm](https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-164-2025-nd-cp-45316.htm)
