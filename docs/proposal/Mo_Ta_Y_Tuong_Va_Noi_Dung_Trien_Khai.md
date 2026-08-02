@@ -105,7 +105,7 @@ Giai đoạn đánh giá chính: từ ngày 01/01/2013 đến `snapshot_cutoff`.
 2. Version graph chứa quan hệ cấu trúc, hiệu lực và liên văn bản.
 3. Pipeline truy xuất hybrid nhận biết cấu trúc–quan hệ–thời gian.
 4. Bi-encoder retriever được fine-tune cho pháp luật lao động tiếng Việt.
-5. Benchmark temporal/inter-document legal QA có gold evidence theo phiên bản.
+5. Benchmark temporal/inter-document legal QA có gold retrieval units theo version/Action/relation.
 6. Mô-đun sinh câu trả lời có canonical citation, verification và abstention.
 7. Prototype hỏi–đáp và bộ kết quả thực nghiệm B0–C1–P1.
 
@@ -113,13 +113,16 @@ Giai đoạn đánh giá chính: từ ngày 01/01/2013 đến `snapshot_cutoff`.
 
 ```mermaid
 flowchart LR
-    Q["Question + legal_as_of + case_facts"] --> QC["Query compiler"]
-    D["Frozen versioned corpus"] --> EF["Temporal eligibility"]
-    G["Verified version graph"] --> EF
-    QC --> EF
+    Q["Question"] --> QC["Query compiler"]
+    QC --> QP["QueryPlan: legal_as_of XOR legal_interval + case_facts"]
+    D["Frozen versioned corpus"] --> EF["Typed temporal eligibility"]
+    G["Verified typed graph: version/Action/relation"] --> EF
+    QP --> EF
     EF --> EX["Exact-reference"]
     EF --> BM["BM25"]
     EF --> DE["Dense retrieval"]
+    TR["Train-only examples"] --> FT["Contrastive fine-tuning"]
+    FT --> DE
     EX --> FU["Weighted RRF"]
     BM --> FU
     DE --> FU
@@ -127,13 +130,22 @@ flowchart LR
     G --> GE
     GE --> RR["Cross-encoder reranker"]
     RR --> ES["Evidence-set selector"]
-    ES --> EP["EvidencePacket"]
-    EP --> GEN["Claim-bound generator"]
+    ES --> NL["Normative lane: eligible versions"]
+    ES --> PL["Provenance/history lane: Action/relation/history versions"]
+    Q --> B0["B0: flat retrieval + RRF"]
+    D --> B0
+    B0 --> BR["Fixed reranker + top-k"]
+    NL --> EP["EvidencePacketInternal"]
+    PL --> EP
+    BR --> EP
+    EP --> GC["System-specific GeneratorContext"]
+    GC --> GEN["Claim-bound generator"]
     GEN --> VER["Citation and semantic verifier"]
+    EP --> VER
     VER --> OUT["Answer + citations + path + status"]
 ```
 
-Hệ thống gồm hai pha:
+Đây là kiến trúc đích; repository hiện tại mới là skeleton nghiên cứu, chưa có các mô-đun runtime trong sơ đồ. Hệ thống gồm hai pha:
 
 - **Offline:** thu thập dữ liệu, chuẩn hóa, dựng phiên bản, tạo graph, lập chỉ mục và fine-tune retriever.
 - **Online:** phân tích câu hỏi, lọc phiên bản, truy xuất, mở rộng graph, rerank, chọn bằng chứng, sinh và kiểm chứng câu trả lời.
@@ -144,7 +156,7 @@ Hệ thống gồm hai pha:
 |---|---|---|---|
 | Corpus builder | Artifact từ ba nguồn chính thức | Parse cấu trúc, chuẩn hóa metadata, đối soát | Documents và provision identities |
 | Version builder | Quy phạm và legislative actions | Tạo/chấm dứt version, dựng interval | Provision versions và temporal conditions |
-| Graph builder | Cấu trúc, actions và relations | Resolve endpoint, kiểm chứng source span | Verified version graph |
+| Graph builder | Cấu trúc, actions và relations | Resolve endpoint, kiểm chứng source span | Verified typed graph |
 | Query compiler | Câu hỏi người dùng | Trích thời gian, dữ kiện, intent và tham chiếu tường minh | `QueryPlan` |
 | Eligibility evaluator | Query plan và version intervals | Lọc theo thời gian và điều kiện chuyển tiếp | Tập version đủ điều kiện |
 | Hybrid retriever | Query và tập version đủ điều kiện | Exact matching, BM25, dense retrieval và RRF | Seed candidates |
@@ -332,7 +344,7 @@ Nếu thiếu một role bắt buộc hoặc một endpoint trên verified path,
 
 - Backbone: `BAAI/bge-m3`.
 - Chỉ sử dụng dense CLS output, cosine similarity và L2 normalization.
-- Query gồm câu hỏi, `legal_as_of` và `case_facts`.
+- Query gồm câu hỏi, `legal_as_of` hoặc `legal_interval`, và `case_facts`.
 - Passage gồm văn bản, cấu trúc, interval và nội dung quy phạm.
 
 ### 8.2. Dữ liệu huấn luyện
@@ -474,7 +486,7 @@ Với câu hỏi: “Hồ sơ hưởng bảo hiểm thất nghiệp đã nộp t
 - `scope-confusion`;
 - `insufficient-evidence`.
 
-Mỗi benchmark item gồm câu hỏi, `legal_as_of`, `case_facts`, reference answer, answerability, question type và một hoặc nhiều alternative gold evidence sets.
+Mỗi benchmark item gồm câu hỏi, `legal_as_of` hoặc `legal_interval`, `case_facts`, reference answer, answerability, question type và một hoặc nhiều alternative gold evidence sets.
 
 ### 12.2. Chỉ số
 

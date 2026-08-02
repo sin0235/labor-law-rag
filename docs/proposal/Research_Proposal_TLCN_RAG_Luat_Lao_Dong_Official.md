@@ -90,9 +90,9 @@ $$
 Trong đó:
 
 - `D` chứa văn bản pháp luật gốc cùng metadata và source span;
-- `G` chứa cấu trúc phân cấp, các provision identities, provision versions và quan hệ giữa chúng;
+- `G` chứa cấu trúc phân cấp, provision identities, provision versions, legislative Actions và typed relations giữa chúng;
 - `θ` là tham số của retriever/reranker, bao gồm retriever được fine-tune trong phương pháp chính;
-- `E` là tập provision versions được chọn làm bằng chứng;
+- `E` là tập retrieval units từ version/Action/relation được chọn làm bằng chứng theo loại query;
 - `P` là đường liên kết từ câu trả lời đến bằng chứng và nguồn pháp lý;
 - `S` là trạng thái như `ANSWERED`, `INSUFFICIENT_EVIDENCE`, `NEED_TIME_CLARIFICATION` hoặc `NEED_CASE_FACT_CLARIFICATION`.
 
@@ -444,10 +444,11 @@ Phương pháp tuân theo bốn nguyên tắc:
 
 ```mermaid
 flowchart LR
-    Q["q + legal_as_of + case_facts"] --> QC["Query compiler"]
-    D["Frozen corpus D"] --> EF["Temporal/structural eligibility"]
-    G["Verified version graph G"] --> EF
-    QC --> EF
+    Q["Question q"] --> QC["Query compiler"]
+    QC --> QP["QueryPlan: legal_as_of XOR legal_interval + case_facts"]
+    D["Frozen corpus D"] --> EF["Typed temporal/structural eligibility"]
+    G["Verified typed graph G: version/Action/relation"] --> EF
+    QP --> EF
     EF --> EX["Exact-reference"]
     EF --> BM["BM25"]
     EF --> DE["Dense retrieval"]
@@ -460,10 +461,13 @@ flowchart LR
     G --> GE
     GE --> RR["Fixed cross-encoder reranker"]
     RR --> ES["Evidence-set selector"]
+    ES --> NL["Normative lane: eligible versions"]
+    ES --> PL["Provenance/history lane: Action/relation/history versions"]
     Q --> B0["B0: flat exact/BM25/dense + RRF"]
     D --> B0
     B0 --> BR["Fixed reranker + top-k"]
-    ES --> EP["EvidencePacketInternal"]
+    NL --> EP["EvidencePacketInternal"]
+    PL --> EP
     BR --> EP
     EP --> GV["System-specific GeneratorContext"]
     GV --> CG["Claim-bound generator"]
@@ -472,12 +476,12 @@ flowchart LR
     VE --> OUT["Answer + citations + path + status"]
 ```
 
-Kiến trúc có một pha offline và một pha online. Pha offline tạo sparse index, embedding matrix, adjacency lists và checkpoint bi-encoder P1 từ snapshot đã khóa. Nhánh đầy đủ C1/P1 biến câu hỏi thành query plan, xác định tập version hợp lệ, truy xuất seed, mở rộng graph có kiểm soát và chọn evidence theo coverage. Nhánh B0 bỏ qua temporal eligibility, graph và evidence-set selector: B0 lấy top-k sau fixed reranker theo cùng candidate/context budget. Hai nhánh cùng tạo packet nội bộ để audit, rendering và verifier; chỉ view được phép của packet mới được đưa cho generator.
+Sơ đồ mô tả **kiến trúc đích**, không phải các mô-đun đã tồn tại trong repository skeleton hiện tại. Kiến trúc có một pha offline và một pha online. Pha offline tạo sparse index, embedding matrix, adjacency lists và checkpoint bi-encoder P1 từ snapshot đã khóa. Nhánh đầy đủ C1/P1 biến câu hỏi thành query plan, xác định tập retrieval unit hợp lệ theo loại query, truy xuất seed, mở rộng graph có kiểm soát và chọn evidence theo coverage. Nhánh B0 bỏ qua temporal eligibility, graph và evidence-set selector: B0 lấy top-k sau fixed reranker theo cùng candidate/context budget. Hai nhánh cùng tạo packet nội bộ để audit, rendering và verifier; chỉ view được phép của packet mới được đưa cho generator.
 
 Hai luồng bằng chứng được tách biệt:
 
 - **Normative lane:** chỉ chứa provision versions thỏa `Eligible(v,t,c)` và được phép hỗ trợ kết luận pháp lý.
-- **Provenance lane:** chứa Action, predecessor/successor hoặc version cũ khi câu hỏi yêu cầu lịch sử thay đổi; các node này giải thích nguồn gốc nhưng không được trình bày như quy phạm đang áp dụng.
+- **Provenance/history lane:** chứa Action, relation, predecessor/successor hoặc version cũ; Action/relation chỉ là direct evidence khi query yêu cầu chính lịch sử hay quan hệ đó, và không được trình bày như quy phạm đang áp dụng.
 
 Việc tách hai lane ngăn một version hết hiệu lực được kéo vào qua amendment edge rồi vô tình trở thành căn cứ cho câu trả lời hiện hành.
 
