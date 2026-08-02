@@ -42,3 +42,8 @@ artifacts/runs/**
 
 # Notebook checkpoints
 .ipynb_checkpoints/
+
+
+# Agent rules
+AGENTS.md
+CLAUDE.md
