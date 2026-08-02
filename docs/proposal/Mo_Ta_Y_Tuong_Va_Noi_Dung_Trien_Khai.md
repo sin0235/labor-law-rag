@@ -169,9 +169,9 @@ Hệ thống gồm hai pha:
 | `relation` | `REFERENCES`, `DETAILS`, `GUIDES`, `DEFINES`, `CONSOLIDATES` |
 | `source_assertion` | Giá trị do từng nguồn cung cấp trước khi hợp nhất |
 | `adjudication` | Quyết định xử lý xung đột kèm căn cứ và người kiểm tra |
-| `retrieval_unit` | Đơn vị được lập chỉ mục và liên kết về đúng version |
+| `retrieval_unit` | Đơn vị được lập chỉ mục và liên kết về đúng version/Action/relation |
 | `benchmark_item` | Câu hỏi, thời điểm, dữ kiện, đáp án và loại câu hỏi |
-| `benchmark_evidence` | Gold version, evidence path và alternative evidence set |
+| `benchmark_evidence` | Gold retrieval unit (version/Action/relation), evidence path và alternative evidence set |
 | `training_example` | Query, positive units, typed negatives và nguồn tạo |
 
 Các đối tượng được liên kết theo chuỗi:
