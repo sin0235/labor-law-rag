@@ -1,0 +1,123 @@
+import pytest
+
+from labor_law_rag.temporal.domain_boundary import (
+    _document_expiry_decision,
+    _require_disjoint,
+    _require_exact,
+    _temporal_status,
+    _unique_index,
+    _validate_action,
+    _version_has_direct_source,
+)
+
+
+def test_domain_boundary_materialization_fails_closed():
+    action = {
+        "action_id": "action-1",
+        "action_type": "AMEND",
+        "creates_version_id": "version-2",
+        "ends_version_id": "version-1",
+        "verification_status": "VERIFIED_LEGISLATIVE_TRANSITION",
+        "normative_graph_eligible": True,
+        "normative_gold_eligible": False,
+        "effective_date": "2025-01-01",
+        "effective_date_bound_state": "KNOWN",
+        "artifact_id": "artifact-1",
+        "artifact_locator": "$.data[0]",
+    }
+    _validate_action(action)
+    assert _version_has_direct_source(
+        {
+            "evidence": [
+                {
+                    "artifact_id": "artifact-1",
+                    "artifact_locator": "$.data[0]",
+                    "source_content_sha256": "sha256",
+                }
+            ]
+        }
+    )
+    assert not _version_has_direct_source({"evidence": []})
+    assert _temporal_status(
+        {
+            "valid_from": "2024-01-01",
+            "valid_to": "2025-01-01",
+            "start_bound_state": "KNOWN",
+            "end_bound_state": "KNOWN",
+            "verification_status": "VERIFIED_BOUNDED",
+        }
+    ) == ("VERIFIED_BOUNDED", True)
+    assert _temporal_status(
+        {
+            "valid_from": "2025-01-01",
+            "valid_to": None,
+            "start_bound_state": "KNOWN",
+            "end_bound_state": "UNKNOWN",
+            "verification_status": "VERIFIED_START_END_UNKNOWN",
+        }
+    ) == ("UNKNOWN_END_BOUND", False)
+
+    with pytest.raises(ValueError, match="missing or duplicate"):
+        _unique_index([{"id": "same"}, {"id": "same"}], "id", "rows")
+    with pytest.raises(ValueError, match="not closed"):
+        _require_exact({"a"}, {"a", "orphan"}, "references")
+    with pytest.raises(ValueError, match="overlaps"):
+        _require_disjoint({"duplicate"}, {"duplicate"}, "overlay")
+    with pytest.raises(ValueError, match="unsafe start"):
+        _temporal_status(
+            {
+                "valid_from": None,
+                "valid_to": None,
+                "start_bound_state": "UNKNOWN",
+                "end_bound_state": "UNKNOWN",
+                "verification_status": "UNKNOWN",
+            }
+        )
+    with pytest.raises(ValueError, match="not safe"):
+        _validate_action(action | {"effective_date_bound_state": "UNKNOWN"})
+
+
+def test_document_expiry_requires_matching_official_assertions():
+    document = {
+        "document_id": "document-1",
+        "document_candidate_id": "vbpl:1",
+        "artifact_id": "artifact-1",
+        "effectivity_status_raw": "Hết hiệu lực toàn bộ",
+        "effective_to": "2026-03-01",
+    }
+    assertions = [
+        {
+            "assertion_id": "status-1",
+            "subject_id": "vbpl:1",
+            "artifact_id": "artifact-1",
+            "artifact_locator": "$.data.effStatus.name",
+            "field": "effectivity_status",
+            "normalized_value": "Hết hiệu lực toàn bộ",
+        },
+        {
+            "assertion_id": "date-1",
+            "subject_id": "vbpl:1",
+            "artifact_id": "artifact-1",
+            "artifact_locator": "$.data.effTo",
+            "field": "effective_to",
+            "normalized_value": "2026-03-01",
+        },
+    ]
+
+    bound, reason = _document_expiry_decision(document, assertions, "2025-01-01")
+
+    assert reason is None
+    assert bound["valid_to"] == "2026-03-01"
+    assert bound["end_bound_artifact_locator"] == "$.data.effTo"
+    assert bound["verification_status"] == "VERIFIED_BOUNDED_OFFICIAL_DOCUMENT_EXPIRY"
+    assert _document_expiry_decision(
+        document
+        | {
+            "effectivity_status_raw": "Hết hiệu lực một phần",
+            "effective_to": None,
+        },
+        [assertions[0] | {"normalized_value": "Hết hiệu lực một phần"}],
+        "2025-01-01",
+    ) == (None, "PARTIAL_EXPIRY_REQUIRES_PROVISION_ACTION")
+    with pytest.raises(ValueError, match="inconsistent"):
+        _document_expiry_decision(document, assertions, "2027-01-01")

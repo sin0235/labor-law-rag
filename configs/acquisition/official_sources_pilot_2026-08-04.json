@@ -1,0 +1,123 @@
+{
+  "schema_version": 1,
+  "snapshot_cutoff": "2026-08-04",
+  "sources": {
+    "vbpl": {
+      "source_url": "https://vbpl-bientap-gateway.moj.gov.vn/",
+      "access": "public_ungated",
+      "license": "not_declared",
+      "revision": null,
+      "limitations": [
+        "Portal metadata and relations are candidate assertions and require official-source reconciliation.",
+        "The public interface and endpoint schema may change without notice."
+      ],
+      "allowed_hosts": [
+        "vbpl-bientap-gateway.moj.gov.vn",
+        "vbpl.vn"
+      ],
+      "max_bytes": 20971520,
+      "timeout": 30,
+      "request_delay_seconds": 0.5
+    },
+    "congbao": {
+      "source_url": "https://congbao.chinhphu.vn/",
+      "access": "public_ungated",
+      "license": "not_declared",
+      "revision": null,
+      "limitations": [
+        "Detail-page labels and dates must be checked against the signed publication artifact.",
+        "Download URLs may change; the source detail page remains the locator."
+      ],
+      "allowed_hosts": [
+        "congbao.chinhphu.vn",
+        "congbaocdn.chinhphu.vn",
+        "*.cdnchinhphu.vn"
+      ],
+      "max_bytes": 104857600,
+      "timeout": 30,
+      "request_delay_seconds": 0.5
+    },
+    "phapdien": {
+      "source_url": "https://phapdien.moj.gov.vn/",
+      "access": "public_ungated",
+      "license": "not_declared",
+      "revision": "2026-06-30",
+      "limitations": [
+        "Some topic files are empty or lag newer legal documents.",
+        "This source is structural corroboration, not the sole authority for effectivity."
+      ],
+      "allowed_hosts": [
+        "phapdien.moj.gov.vn"
+      ],
+      "max_bytes": 104857600,
+      "timeout": 60,
+      "request_delay_seconds": 0.5
+    }
+  },
+  "artifacts": [
+    {
+      "artifact_key": "vbpl-175027-metadata",
+      "source": "vbpl",
+      "document_key": "41/2024/QH15",
+      "role": "metadata",
+      "url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/175027",
+      "expected_media_types": [
+        "application/json"
+      ],
+      "min_bytes": 1000,
+      "required_json_paths": [
+        "success",
+        "statusCode",
+        "data.id",
+        "data.docNum",
+        "data.title",
+        "data.documentContent",
+        "data.documentRelatedList"
+      ]
+    },
+    {
+      "artifact_key": "congbao-30232-29070-detail",
+      "source": "congbao",
+      "document_key": "45/2019/QH14",
+      "role": "publication_detail",
+      "url": "https://congbao.chinhphu.vn/van-ban/nghi-quyet-so-45-2019-qh14-30232/29070.htm",
+      "expected_media_types": [
+        "text/html"
+      ],
+      "min_bytes": 1000,
+      "required_text": [
+        "45/2019/QH14",
+        "2019_993",
+        "01/01/2021"
+      ]
+    },
+    {
+      "artifact_key": "phapdien-snapshot-2026-06-30",
+      "source": "phapdien",
+      "role": "structure_snapshot",
+      "url": "https://phapdien.moj.gov.vn/TraCuuPhapDien/Files/BoPhapDienDienTu.zip",
+      "expected_media_types": [
+        "application/zip",
+        "application/x-zip-compressed",
+        "application/octet-stream"
+      ],
+      "expected_sha256": "11d2eb304f551e80c7ee8c0a2e601a59a6c284ec8e7188db6aa6e22580c647f5",
+      "expected_magic_hex": "504b",
+      "min_bytes": 1048576
+    },
+    {
+      "artifact_key": "congbao-30232-29070-pdf",
+      "source": "congbao",
+      "document_key": "45/2019/QH14",
+      "role": "signed_publication_pdf",
+      "locator": "https://congbao.chinhphu.vn/van-ban/nghi-quyet-so-45-2019-qh14-30232/29070.htm",
+      "url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2019/11/30232/29070-1-2019993-99445-2019-qh14.pdf",
+      "expected_media_types": [
+        "application/pdf"
+      ],
+      "expected_sha256": "3c865f3d92ba23604e316360b902297ddbc0d1c394d3c08a466029a9d43b5b6c",
+      "expected_magic_hex": "255044462d",
+      "min_bytes": 100000
+    }
+  ]
+}

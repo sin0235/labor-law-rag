@@ -1,0 +1,342 @@
+"""Extract auditable VBPL assertions from a verified raw snapshot."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import tempfile
+import unicodedata
+import uuid
+from datetime import UTC, datetime
+from pathlib import Path
+
+from labor_law_rag.ingestion.acquire import load_catalog
+
+
+class ExtractionValidationError(ValueError):
+    """The raw snapshot is not ready for deterministic extraction."""
+
+
+def _utc_now() -> str:
+    return datetime.now(UTC).isoformat()
+
+
+def _sha256(path: Path) -> str:
+    with path.open("rb") as file:
+        return hashlib.file_digest(file, "sha256").hexdigest()
+
+
+def _stable_id(prefix: str, *parts: object) -> str:
+    value = "\x1f".join("" if part is None else str(part) for part in parts)
+    return f"{prefix}:{hashlib.sha256(value.encode()).hexdigest()}"
+
+
+def _text(value: object) -> str | None:
+    if not isinstance(value, str):
+        return None
+    normalized = " ".join(unicodedata.normalize("NFKC", value).split())
+    return normalized or None
+
+
+def _number(value: object) -> str | None:
+    normalized = _text(value)
+    return normalized.upper() if normalized else None
+
+
+def _date(value: object) -> str | None:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        return datetime.fromisoformat(value).date().isoformat()
+    except ValueError:
+        return None
+
+
+def _name(value: object) -> str | None:
+    return _text(value.get("name")) if isinstance(value, dict) else None
+
+
+def _write_line(file, value: dict) -> None:
+    file.write(json.dumps(value, ensure_ascii=False, separators=(",", ":")))
+    file.write("\n")
+
+
+def _verified_artifacts(
+    catalog: dict, manifest: dict, catalog_sha256: str
+) -> list[tuple[dict, dict]]:
+    runs = manifest.get("processing_runs")
+    if not isinstance(runs, list) or not runs:
+        raise ExtractionValidationError("manifest has no processing run")
+    run = runs[-1]
+    completed = run.get("succeeded", 0) + run.get("skipped", 0)
+    if (
+        run.get("status") != "SUCCEEDED"
+        or run.get("catalog_sha256") != catalog_sha256
+        or run.get("requested") != len(catalog["artifacts"])
+        or completed != run.get("requested")
+    ):
+        raise ExtractionValidationError("latest processing run did not verify the whole catalog")
+
+    latest = {
+        (item.get("artifact_key"), item.get("source_url")): item
+        for item in manifest.get("artifacts", [])
+    }
+    verified = []
+    for artifact in catalog["artifacts"]:
+        if artifact["source"] != "vbpl":
+            continue
+        record = latest.get((artifact["artifact_key"], artifact["url"]))
+        if not record or record.get("quality_status") != "PASSED":
+            raise ExtractionValidationError(f"artifact is not verified: {artifact['artifact_key']}")
+        if not Path(record.get("storage_path", "")).is_file():
+            raise ExtractionValidationError(f"artifact file is missing: {artifact['artifact_key']}")
+        verified.append((artifact, record))
+    return verified
+
+
+def extract_vbpl(
+    catalog_path: str | Path,
+    manifest_path: str | Path,
+    output_dir: str | Path,
+    *,
+    artifact_keys: set[str] | None = None,
+) -> dict:
+    """Extract source assertions without resolving identity or legal effect."""
+
+    catalog, catalog_sha256 = load_catalog(catalog_path)
+    manifest_path = Path(manifest_path)
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    if manifest.get("snapshot_cutoff") != catalog["snapshot_cutoff"]:
+        raise ExtractionValidationError("catalog and manifest snapshot_cutoff differ")
+
+    verified = _verified_artifacts(catalog, manifest, catalog_sha256)
+    available_keys = {artifact["artifact_key"] for artifact, _ in verified}
+    if unknown := set(artifact_keys or ()) - available_keys:
+        raise ExtractionValidationError(f"unknown VBPL artifact keys: {sorted(unknown)}")
+    selected = [
+        pair for pair in verified if not artifact_keys or pair[0]["artifact_key"] in artifact_keys
+    ]
+
+    output_dir = Path(output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    output_names = (
+        "documents.jsonl",
+        "source_assertions.jsonl",
+        "relation_assertions.jsonl",
+        "attachment_assertions.jsonl",
+    )
+    temporary_paths: dict[str, Path] = {}
+    files = {}
+    counts = {"documents": 0, "source_assertions": 0, "relations": 0, "attachments": 0}
+    started_at = _utc_now()
+    extraction_run_id = str(uuid.uuid4())
+
+    try:
+        for name in output_names:
+            file = tempfile.NamedTemporaryFile(  # noqa: SIM115 - closed by the finally block
+                "w", encoding="utf-8", dir=output_dir, delete=False
+            )
+            files[name] = file
+            temporary_paths[name] = Path(file.name)
+
+        for artifact, record in selected:
+            payload = json.loads(Path(record["storage_path"]).read_text(encoding="utf-8"))
+            data = payload.get("data")
+            if not isinstance(data, dict) or not data.get("id") or not data.get("title"):
+                raise ExtractionValidationError(f"invalid VBPL payload: {artifact['artifact_key']}")
+
+            external_id = str(data["id"])
+            subject_id = f"vbpl:{external_id}"
+            content = (data.get("documentContent") or {}).get("content")
+            has_fulltext = isinstance(content, str) and bool(content.strip())
+            issuer_raw = data.get("agencyName") or _name(data.get("organization"))
+            issuer_locator = (
+                "$.data.agencyName" if data.get("agencyName") else "$.data.organization.name"
+            )
+            document = {
+                "document_candidate_id": subject_id,
+                "source": "vbpl",
+                "external_id": external_id,
+                "artifact_id": record["artifact_id"],
+                "artifact_locator": "$.data",
+                "number_raw": data.get("docNum"),
+                "number_normalized": _number(data.get("docNum")),
+                "title": _text(data.get("title")),
+                "type_raw": _name(data.get("docType")),
+                "issuer_name_raw": issuer_raw,
+                "issue_date_raw": data.get("issueDate"),
+                "issue_date": _date(data.get("issueDate")),
+                "publication_date_raw": data.get("publicDate"),
+                "publication_date": _date(data.get("publicDate")),
+                "effective_from_raw": data.get("effFrom"),
+                "effective_from": _date(data.get("effFrom")),
+                "effective_to_raw": data.get("effTo"),
+                "effective_to": _date(data.get("effTo")),
+                "effectivity_status_raw": _name(data.get("effStatus")),
+                "language": _text(data.get("lang")),
+                "has_embedded_fulltext": has_fulltext,
+                "content_sha256": hashlib.sha256(content.encode()).hexdigest()
+                if has_fulltext
+                else None,
+                "content_locator": "$.data.documentContent.content" if has_fulltext else None,
+            }
+            _write_line(files["documents.jsonl"], document)
+            counts["documents"] += 1
+
+            fields = (
+                ("number", data.get("docNum"), _number(data.get("docNum")), "$.data.docNum"),
+                ("title", data.get("title"), _text(data.get("title")), "$.data.title"),
+                (
+                    "document_type",
+                    _name(data.get("docType")),
+                    _name(data.get("docType")),
+                    "$.data.docType.name",
+                ),
+                ("issuer_name", issuer_raw, _text(issuer_raw), issuer_locator),
+                (
+                    "issue_date",
+                    data.get("issueDate"),
+                    _date(data.get("issueDate")),
+                    "$.data.issueDate",
+                ),
+                (
+                    "publication_date",
+                    data.get("publicDate"),
+                    _date(data.get("publicDate")),
+                    "$.data.publicDate",
+                ),
+                (
+                    "effective_from",
+                    data.get("effFrom"),
+                    _date(data.get("effFrom")),
+                    "$.data.effFrom",
+                ),
+                ("effective_to", data.get("effTo"), _date(data.get("effTo")), "$.data.effTo"),
+                (
+                    "effectivity_status",
+                    _name(data.get("effStatus")),
+                    _name(data.get("effStatus")),
+                    "$.data.effStatus.name",
+                ),
+            )
+            for field, raw_value, normalized_value, locator in fields:
+                if raw_value is None:
+                    continue
+                assertion = {
+                    "assertion_id": _stable_id("assertion", record["artifact_id"], locator),
+                    "subject_type": "external_document",
+                    "subject_id": subject_id,
+                    "field": field,
+                    "raw_value": raw_value,
+                    "normalized_value": normalized_value,
+                    "artifact_id": record["artifact_id"],
+                    "artifact_locator": locator,
+                    "observed_at": record["retrieved_at"],
+                }
+                _write_line(files["source_assertions.jsonl"], assertion)
+                counts["source_assertions"] += 1
+
+            for index, reference in enumerate(data.get("references") or []):
+                target = reference.get("targetDocument") or {}
+                relation = {
+                    "assertion_id": _stable_id(
+                        "relation", record["artifact_id"], reference.get("id"), index
+                    ),
+                    "source_subject_id": subject_id,
+                    "target_subject_id": f"vbpl:{target['id']}" if target.get("id") else None,
+                    "relation_type_raw": reference.get("referenceType"),
+                    "reference_provisions_raw": reference.get("referenceProvisions"),
+                    "is_root_document_raw": reference.get("isRootDocument"),
+                    "is_consolidated_document_raw": reference.get("isConsolidatedDocument"),
+                    "target_number_raw": target.get("docNum"),
+                    "target_title_raw": target.get("title"),
+                    "artifact_id": record["artifact_id"],
+                    "artifact_locator": f"$.data.references[{index}]",
+                    "verification_status": "SOURCE_ASSERTION",
+                }
+                _write_line(files["relation_assertions.jsonl"], relation)
+                counts["relations"] += 1
+
+            for index, attachment in enumerate(data.get("documentRelatedList") or []):
+                assertion = {
+                    "assertion_id": _stable_id(
+                        "attachment", record["artifact_id"], attachment.get("id"), index
+                    ),
+                    "subject_id": subject_id,
+                    "external_id": attachment.get("id"),
+                    "file_name_raw": attachment.get("fileName"),
+                    "file_title_raw": attachment.get("fileTitle"),
+                    "attachment_type_raw": attachment.get("relatedType"),
+                    "display_order_raw": attachment.get("fileOrder"),
+                    "artifact_id": record["artifact_id"],
+                    "artifact_locator": f"$.data.documentRelatedList[{index}]",
+                    "verification_status": "SOURCE_ASSERTION",
+                }
+                _write_line(files["attachment_assertions.jsonl"], assertion)
+                counts["attachments"] += 1
+
+        for file in files.values():
+            file.flush()
+            os.fsync(file.fileno())
+            file.close()
+        files.clear()
+        for name, temporary_path in temporary_paths.items():
+            temporary_path.replace(output_dir / name)
+    finally:
+        for file in files.values():
+            file.close()
+        for path in temporary_paths.values():
+            if path.exists():
+                path.unlink()
+
+    outputs = {name: _sha256(output_dir / name) for name in output_names}
+    run = {
+        "schema_version": 1,
+        "extraction_run_id": extraction_run_id,
+        "snapshot_cutoff": catalog["snapshot_cutoff"],
+        "catalog_path": Path(catalog_path).as_posix(),
+        "catalog_sha256": catalog_sha256,
+        "manifest_path": manifest_path.as_posix(),
+        "manifest_sha256": _sha256(manifest_path),
+        "input_processing_run_id": manifest["processing_runs"][-1]["processing_run_id"],
+        "started_at": started_at,
+        "ended_at": _utc_now(),
+        "status": "SUCCEEDED",
+        "selected_artifacts": len(selected),
+        "counts": counts,
+        "output_sha256": outputs,
+    }
+    run_path = output_dir / "run.json"
+    with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=output_dir, delete=False) as file:
+        json.dump(run, file, ensure_ascii=False, indent=2)
+        file.write("\n")
+        file.flush()
+        os.fsync(file.fileno())
+        temporary_run = Path(file.name)
+    temporary_run.replace(run_path)
+    return run
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("catalog")
+    parser.add_argument("manifest")
+    parser.add_argument("output_dir")
+    parser.add_argument("--artifact", action="append", dest="artifact_keys")
+    args = parser.parse_args(argv)
+    try:
+        result = extract_vbpl(
+            args.catalog,
+            args.manifest,
+            args.output_dir,
+            artifact_keys=set(args.artifact_keys or []),
+        )
+    except (OSError, ValueError) as error:
+        parser.exit(1, f"error: {error}\n")
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+
+
+if __name__ == "__main__":
+    main()

@@ -10,10 +10,31 @@ readme = "README.md"
 requires-python = ">=3.11"
 dependencies = []
 
+[project.scripts]
+labor-law-acquire = "labor_law_rag.ingestion.acquire:main"
+labor-law-build-catalog = "labor_law_rag.ingestion.catalog:main"
+labor-law-extract-vbpl = "labor_law_rag.parsing.vbpl:main"
+labor-law-resolve-identity = "labor_law_rag.parsing.identity:main"
+labor-law-parse-structure = "labor_law_rag.parsing.structure:main"
+labor-law-build-relation-candidates = "labor_law_rag.cross_document.relation_candidates:main"
+labor-law-extract-legal-candidates = "labor_law_rag.cross_document.legal_candidates:main"
+labor-law-resolve-action-targets = "labor_law_rag.cross_document.action_targets:main"
+labor-law-resolve-provision-targets = "labor_law_rag.cross_document.provision_targets:main"
+labor-law-adjudication = "labor_law_rag.cross_document.adjudication:main"
+labor-law-check-reconciliation = "labor_law_rag.temporal.reconciliation_gate:main"
+labor-law-build-transition-candidates = "labor_law_rag.temporal.transitions:main"
+labor-law-promote-transitions = "labor_law_rag.temporal.promotion:main"
+labor-law-build-domain-scope = "labor_law_rag.cross_document.domain_scope:main"
+labor-law-review-domain-relations = "labor_law_rag.cross_document.domain_relations:main"
+labor-law-promote-domain-boundary = "labor_law_rag.temporal.domain_boundary:main"
+
 [project.optional-dependencies]
 dev = [
   "pytest>=8.0",
   "ruff>=0.5",
+]
+acquisition = [
+  "duckdb>=1.4,<2",
 ]
 
 [tool.setuptools.packages.find]
@@ -25,4 +46,3 @@ testpaths = ["tests"]
 [tool.ruff]
 line-length = 100
 target-version = "py311"
-

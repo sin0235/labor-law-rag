@@ -1,0 +1,400 @@
+"""Materialize candidate legal versions without promoting unresolved legal effect."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import tempfile
+import uuid
+from collections import Counter, defaultdict
+from datetime import UTC, datetime
+from pathlib import Path
+
+from labor_law_rag.parsing.vbpl import _sha256, _stable_id, _write_line
+from labor_law_rag.temporal.reconciliation_gate import reconciliation_gate
+
+
+class ReconstructionError(ValueError):
+    """The adjudicated candidate snapshot cannot be reconstructed safely."""
+
+
+_OUTPUTS = (
+    "provision_identities.jsonl",
+    "provision_versions.jsonl",
+    "document_effectivity.jsonl",
+    "effectivity_intervals.jsonl",
+    "legislative_actions.jsonl",
+    "relations.jsonl",
+)
+
+
+def _utc_now() -> str:
+    return datetime.now(UTC).isoformat()
+
+
+def _provision_id(node_candidate_id: str | None) -> str | None:
+    return _stable_id("provision", node_candidate_id) if node_candidate_id else None
+
+
+def _summarize_effectivity(bucket: dict) -> dict:
+    decisions = Counter(bucket["decisions"])
+    verified_dates = sorted(bucket["verified_dates"])
+    unresolved = decisions["CONFLICT"] + decisions["NEEDS_SOURCE"]
+    if len(verified_dates) > 1:
+        status = "CONFLICT_MULTIPLE_VERIFIED_DATES"
+    elif len(verified_dates) == 1 and not unresolved:
+        status = "VERIFIED_UNIQUE_SOURCE_DATE"
+    elif len(verified_dates) == 1:
+        status = "PARTIAL_VERIFIED_SOURCE_DATE"
+    else:
+        status = "UNRESOLVED"
+    return {
+        "reconciliation_status": status,
+        "decisions": dict(sorted(decisions.items())),
+        "verified_dates": verified_dates,
+        "candidate_count": sum(decisions.values()),
+    }
+
+
+def _load_adjudicated_candidates(adjudication_dir: Path) -> tuple[dict, list[dict], dict]:
+    decisions = {}
+    with (adjudication_dir / "adjudications.jsonl").open(encoding="utf-8") as file:
+        for line in file:
+            item = json.loads(line)
+            decisions[item["subject_id"]] = item
+
+    effectivity: dict[str, dict] = defaultdict(
+        lambda: {"decisions": [], "verified_dates": set(), "evidence": []}
+    )
+    actions = []
+    with (adjudication_dir / "priority_review_queue.jsonl").open(encoding="utf-8") as file:
+        for line in file:
+            item = json.loads(line)
+            decision = decisions.get(item["subject_id"])
+            if decision is None:
+                raise ReconstructionError(f"missing adjudication: {item['subject_id']}")
+            if item["subject_type"] == "EFFECTIVITY_CANDIDATE":
+                document_id = item["asserting_document"]["document_id"]
+                bucket = effectivity[document_id]
+                bucket["decisions"].append(decision["decision"])
+                if decision["decision"] == "VERIFIED":
+                    normalized = item.get("date_normalized_candidate")
+                    if not normalized:
+                        raise ReconstructionError(
+                            f"VERIFIED effectivity has no source date: {item['subject_id']}"
+                        )
+                    bucket["verified_dates"].add(normalized)
+                    bucket["evidence"].append(
+                        {
+                            "adjudication_id": decision["adjudication_id"],
+                            "asserting_node_candidate_id": item["asserting_node_candidate_id"],
+                            "date": normalized,
+                            "review_rule": decision.get("review_rule"),
+                            "artifact_id": decision["review_evidence"]["artifact_id"],
+                            "artifact_locator": decision["review_evidence"]["artifact_locator"],
+                            "source_span_start": decision["review_evidence"]["source_span_start"],
+                            "source_span_end": decision["review_evidence"]["source_span_end"],
+                        }
+                    )
+            elif (
+                item["subject_type"] == "LEGISLATIVE_ACTION_CANDIDATE"
+                and decision["decision"] == "VERIFIED"
+            ):
+                actions.append((item, decision))
+    return effectivity, actions, decisions
+
+
+def reconstruct(
+    catalog_path: str | Path,
+    identity_dir: str | Path,
+    structure_dir: str | Path,
+    relations_dir: str | Path,
+    legal_candidates_dir: str | Path,
+    action_targets_dir: str | Path,
+    adjudication_dir: str | Path,
+    output_dir: str | Path,
+) -> dict:
+    """Build candidate-only normative tables; no unresolved bound becomes open-ended."""
+
+    output_dir = Path(output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    input_gate = reconciliation_gate(
+        catalog_path,
+        identity_dir,
+        structure_dir,
+        relations_dir,
+        legal_candidates_dir,
+        action_targets_dir,
+        output_dir / "input_gate.json",
+        adjudication_dir,
+    )
+    catalog_sha256 = input_gate["catalog_sha256"]
+    adjudication_dir = Path(adjudication_dir)
+    effectivity, actions, decisions = _load_adjudicated_candidates(adjudication_dir)
+    effectivity_summary = {
+        document_id: _summarize_effectivity(bucket)
+        | {"evidence": sorted(bucket["evidence"], key=lambda item: item["adjudication_id"])}
+        for document_id, bucket in effectivity.items()
+    }
+
+    temporary_paths = {}
+    files = {}
+    counts = Counter()
+    started_at = _utc_now()
+    try:
+        for name in _OUTPUTS:
+            file = tempfile.NamedTemporaryFile(  # noqa: SIM115 - one atomic output set
+                "w", encoding="utf-8", dir=output_dir, delete=False
+            )
+            files[name] = file
+            temporary_paths[name] = Path(file.name)
+
+        for document_id, summary in sorted(effectivity_summary.items()):
+            _write_line(
+                files["document_effectivity.jsonl"],
+                {
+                    "document_id": document_id,
+                    **summary,
+                    "verification_status": "CANDIDATE_RECONCILED",
+                    "normative_gold_eligible": False,
+                },
+            )
+            counts[f"document_effectivity:{summary['reconciliation_status']}"] += 1
+
+        structure_path = Path(structure_dir) / "structure_candidates.jsonl"
+        with structure_path.open(encoding="utf-8") as source:
+            for line in source:
+                node = json.loads(line)
+                provision_id = _provision_id(node["node_candidate_id"])
+                parent_id = _provision_id(node.get("parent_node_candidate_id"))
+                _write_line(
+                    files["provision_identities.jsonl"],
+                    {
+                        "provision_id": provision_id,
+                        "document_id": node["document_id"],
+                        "parent_id": parent_id,
+                        "node_type": node["node_type"],
+                        "label_raw": node.get("label_raw"),
+                        "display_order": node["node_order"],
+                        "path_raw": node["structure_path"],
+                        "source_node_candidate_id": node["node_candidate_id"],
+                        "identity_status": "CANDIDATE_SOURCE_STRUCTURE",
+                        "normative_gold_eligible": False,
+                    },
+                )
+                counts["provision_identities"] += 1
+                text = node.get("direct_content")
+                if not text:
+                    counts["provision_identities_without_direct_content"] += 1
+                    continue
+                content_hash = (
+                    node.get("direct_content_sha256") or hashlib.sha256(text.encode()).hexdigest()
+                )
+                version_id = _stable_id("provision-version", provision_id, content_hash)
+                _write_line(
+                    files["provision_versions.jsonl"],
+                    {
+                        "version_id": version_id,
+                        "provision_id": provision_id,
+                        "text_raw": None,
+                        "text_normalized": text,
+                        "content_hash": content_hash,
+                        "language": "vi",
+                        "version_kind": "SOURCE_SNAPSHOT_CANDIDATE",
+                        "artifact_id": node["artifact_id"],
+                        "artifact_locator": node["source_locator"],
+                        "source_element_indexes": node["direct_content_element_indexes"],
+                        "source_content_sha256": node["source_content_sha256"],
+                        "verification_status": "CANDIDATE_TRANSITION_UNRESOLVED",
+                        "normative_gold_eligible": False,
+                    },
+                )
+                summary = effectivity_summary.get(node["document_id"])
+                if summary and summary["reconciliation_status"] == "VERIFIED_UNIQUE_SOURCE_DATE":
+                    valid_from = summary["verified_dates"][0]
+                    start_state = "KNOWN"
+                    basis = _provision_id(summary["evidence"][0]["asserting_node_candidate_id"])
+                    interval_status = "PARTIAL_START_VERIFIED_END_UNKNOWN"
+                elif summary and summary["reconciliation_status"].startswith("CONFLICT"):
+                    valid_from = None
+                    start_state = "CONFLICT"
+                    basis = None
+                    interval_status = "CONFLICT"
+                else:
+                    valid_from = None
+                    start_state = "UNKNOWN"
+                    basis = None
+                    interval_status = "UNKNOWN"
+                _write_line(
+                    files["effectivity_intervals.jsonl"],
+                    {
+                        "interval_id": _stable_id("effectivity-interval", version_id, 0),
+                        "version_id": version_id,
+                        "valid_from": valid_from,
+                        "valid_to": None,
+                        "start_bound_state": start_state,
+                        "end_bound_state": "UNKNOWN",
+                        "legal_basis_provision_id": basis,
+                        "verification_status": interval_status,
+                        "normative_gold_eligible": False,
+                    },
+                )
+                counts["provision_versions"] += 1
+                counts[f"effectivity_intervals:{interval_status}"] += 1
+
+        for item, decision in actions:
+            asserting_document_id = item["asserting_document"]["document_id"]
+            summary = effectivity_summary.get(asserting_document_id)
+            effective_date = (
+                summary["verified_dates"][0]
+                if summary and summary["reconciliation_status"] == "VERIFIED_UNIQUE_SOURCE_DATE"
+                else None
+            )
+            effective_date_state = "KNOWN" if effective_date else "UNKNOWN"
+            for target in item["candidate_target_documents"]:
+                action_id = _stable_id(
+                    "legislative-action", item["subject_id"], target["document_id"]
+                )
+                _write_line(
+                    files["legislative_actions.jsonl"],
+                    {
+                        "action_id": action_id,
+                        "source_action_candidate_id": item["subject_id"],
+                        "source_adjudication_id": decision["adjudication_id"],
+                        "action_type": item["action_type"],
+                        "asserted_by_provision_id": _provision_id(
+                            item["asserting_node_candidate_id"]
+                        ),
+                        "target_entity_type": "DOCUMENT",
+                        "target_entity_id": target["document_id"],
+                        "affected_span": item.get("target_references_raw"),
+                        "event_date": None,
+                        "effective_date": effective_date,
+                        "effective_date_bound_state": effective_date_state,
+                        "creates_version_id": None,
+                        "ends_version_id": None,
+                        "artifact_id": decision["review_evidence"]["artifact_id"],
+                        "artifact_locator": decision["review_evidence"]["artifact_locator"],
+                        "source_span_start": decision["review_evidence"]["source_span_start"],
+                        "source_span_end": decision["review_evidence"]["source_span_end"],
+                        "verification_status": "EVIDENCE_VERIFIED_TRANSITION_UNRESOLVED",
+                        "normative_graph_eligible": False,
+                        "normative_gold_eligible": False,
+                    },
+                )
+                counts["legislative_actions"] += 1
+                counts[f"legislative_actions_effective_date:{effective_date_state}"] += 1
+
+        with (Path(relations_dir) / "document_relation_candidates.jsonl").open(
+            encoding="utf-8"
+        ) as source:
+            for line in source:
+                candidate = json.loads(line)
+                target_document_id = candidate.get("target_document_id")
+                _write_line(
+                    files["relations.jsonl"],
+                    {
+                        "relation_id": _stable_id("relation", candidate["relation_candidate_id"]),
+                        "source_relation_candidate_id": candidate["relation_candidate_id"],
+                        "source_entity_type": "DOCUMENT",
+                        "source_entity_id": candidate["source_document_id"],
+                        "target_entity_type": (
+                            "DOCUMENT" if target_document_id else "UNRESOLVED_EXTERNAL_ALIAS"
+                        ),
+                        "target_entity_id": target_document_id
+                        or candidate.get("target_external_id"),
+                        "relation_type": f"VBPL_REFERENCE_TYPE_{candidate['relation_type_raw']}",
+                        "legal_basis_provision_id": None,
+                        "valid_from": None,
+                        "valid_to": None,
+                        "start_bound_state": "UNKNOWN",
+                        "end_bound_state": "UNKNOWN",
+                        "artifact_id": candidate.get("artifact_id"),
+                        "artifact_locator": candidate.get("artifact_locator"),
+                        "verification_status": "CANDIDATE",
+                        "normative_graph_eligible": False,
+                        "normative_gold_eligible": False,
+                    },
+                )
+                counts["relations"] += 1
+
+        for file in files.values():
+            file.flush()
+            os.fsync(file.fileno())
+            file.close()
+        for name, temporary_path in temporary_paths.items():
+            temporary_path.replace(output_dir / name)
+    finally:
+        for file in files.values():
+            if not file.closed:
+                file.close()
+        for temporary_path in temporary_paths.values():
+            temporary_path.unlink(missing_ok=True)
+
+    output_sha256 = {name: _sha256(output_dir / name) for name in _OUTPUTS}
+    run = {
+        "schema_version": 1,
+        "reconstruction_run_id": str(uuid.uuid4()),
+        "snapshot_cutoff": input_gate["snapshot_cutoff"],
+        "catalog_path": Path(catalog_path).as_posix(),
+        "catalog_sha256": catalog_sha256,
+        "input_gate_run_id": input_gate["reconciliation_gate_run_id"],
+        "inputs": input_gate["output_sha256"],
+        "status": "SUCCEEDED",
+        "normative_snapshot_status": "NOT_READY",
+        "verified_normative_versions": 0,
+        "verified_effectivity_intervals": 0,
+        "verified_graph_edges": 0,
+        "counts": dict(sorted(counts.items())),
+        "adjudication_subjects": len(decisions),
+        "blockers": [
+            "PROVISION_TRANSITIONS_UNRESOLVED",
+            "EFFECTIVITY_END_BOUNDS_UNKNOWN",
+            "RELATIONS_UNADJUDICATED",
+        ],
+        "started_at": started_at,
+        "ended_at": _utc_now(),
+        "output_sha256": output_sha256,
+    }
+    run_path = output_dir / "run.json"
+    with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=output_dir, delete=False) as file:
+        json.dump(run, file, ensure_ascii=False, indent=2)
+        file.write("\n")
+        file.flush()
+        os.fsync(file.fileno())
+        temporary_run = Path(file.name)
+    temporary_run.replace(run_path)
+    return run
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("catalog")
+    parser.add_argument("identity_dir")
+    parser.add_argument("structure_dir")
+    parser.add_argument("relations_dir")
+    parser.add_argument("legal_candidates_dir")
+    parser.add_argument("action_targets_dir")
+    parser.add_argument("adjudication_dir")
+    parser.add_argument("output_dir")
+    args = parser.parse_args(argv)
+    try:
+        result = reconstruct(
+            args.catalog,
+            args.identity_dir,
+            args.structure_dir,
+            args.relations_dir,
+            args.legal_candidates_dir,
+            args.action_targets_dir,
+            args.adjudication_dir,
+            args.output_dir,
+        )
+    except (OSError, ValueError) as error:
+        parser.exit(1, f"error: {error}\n")
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+
+
+if __name__ == "__main__":
+    main()

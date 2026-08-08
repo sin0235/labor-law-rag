@@ -1,0 +1,1676 @@
+"""Report whether candidate-only corpus outputs are ready for legal reconciliation."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import tempfile
+import uuid
+from collections import Counter
+from datetime import UTC, datetime
+from pathlib import Path
+
+from labor_law_rag.ingestion.acquire import load_catalog
+from labor_law_rag.parsing.vbpl import _sha256
+
+
+class ReconciliationGateError(ValueError):
+    """A required upstream output is not verified against the current catalog."""
+
+
+_RECONSTRUCTION_OUTPUTS = (
+    "provision_identities.jsonl",
+    "provision_versions.jsonl",
+    "document_effectivity.jsonl",
+    "effectivity_intervals.jsonl",
+    "legislative_actions.jsonl",
+    "relations.jsonl",
+)
+_TRANSITION_OUTPUTS = (
+    "provision_transition_candidates.jsonl",
+    "successor_version_candidates.jsonl",
+    "interval_adjustment_candidates.jsonl",
+)
+_PROMOTION_OUTPUTS = (
+    "transition_promotion_decisions.jsonl",
+    "normative_provision_versions.jsonl",
+    "normative_effectivity_intervals.jsonl",
+    "normative_legislative_actions.jsonl",
+)
+_DOMAIN_SCOPE_OUTPUTS = (
+    "domain_documents.jsonl",
+    "verified_action_domain_decisions.jsonl",
+    "promoted_transition_domain_decisions.jsonl",
+    "provision_domain_decisions.jsonl",
+    "domain_normative_provision_versions.jsonl",
+    "domain_normative_effectivity_intervals.jsonl",
+    "domain_normative_legislative_actions.jsonl",
+)
+_DOMAIN_RELATION_OUTPUTS = (
+    "domain_relation_decisions.jsonl",
+    "source_verified_domain_relations.jsonl",
+    "priority_relation_review_queue.jsonl",
+    "deferred_transition_relation_decisions.jsonl",
+)
+_DOMAIN_BOUNDARY_OUTPUTS = (
+    "boundary_transition_domain_decisions.jsonl",
+    "boundary_domain_documents.jsonl",
+    "boundary_provision_domain_decisions.jsonl",
+    "boundary_normative_legislative_actions.jsonl",
+    "boundary_normative_provision_versions.jsonl",
+    "boundary_normative_effectivity_intervals.jsonl",
+    "boundary_temporal_review_queue.jsonl",
+)
+
+
+def _utc_now() -> str:
+    return datetime.now(UTC).isoformat()
+
+
+def _run(directory: Path, label: str) -> dict:
+    path = directory / "run.json"
+    try:
+        run = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as error:
+        raise ReconciliationGateError(f"invalid {label} run: {path}") from error
+    if not isinstance(run, dict):
+        raise ReconciliationGateError(f"invalid {label} run: {path}")
+    return run
+
+
+def _verified_output(run: dict, directory: Path, name: str, catalog_sha256: str, label: str) -> str:
+    path = directory / name
+    expected_sha256 = run.get("output_sha256", {}).get(name)
+    if (
+        run.get("status") != "SUCCEEDED"
+        or run.get("catalog_sha256") != catalog_sha256
+        or not isinstance(expected_sha256, str)
+        or not path.is_file()
+        or _sha256(path) != expected_sha256
+    ):
+        raise ReconciliationGateError(f"{label} is not a verified catalog-matching output")
+    return expected_sha256
+
+
+def _adjudication_counts(
+    directory: Path,
+    catalog_sha256: str,
+    upstream_checksums: dict[str, str],
+) -> tuple[dict, dict[str, str]]:
+    queue_run = _run(directory, "adjudication queue")
+    decision_path = directory / "decision_run.json"
+    try:
+        decision_run = json.loads(decision_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as error:
+        raise ReconciliationGateError(
+            f"invalid adjudication decision run: {decision_path}"
+        ) from error
+    expected_inputs = {
+        "identity_documents_sha256": upstream_checksums["identity_documents"],
+        "action_candidates_sha256": upstream_checksums["actions"],
+        "effectivity_candidates_sha256": upstream_checksums["effectivity"],
+        "action_targets_sha256": upstream_checksums["action_targets"],
+    }
+    if (
+        queue_run.get("status") != "SUCCEEDED"
+        or queue_run.get("catalog_sha256") != catalog_sha256
+        or queue_run.get("inputs") != expected_inputs
+        or not isinstance(decision_run, dict)
+        or decision_run.get("status") != "SUCCEEDED"
+        or decision_run.get("validation", {}).get("status") != "SUCCEEDED"
+    ):
+        raise ReconciliationGateError("adjudication is not verified against current inputs")
+
+    queue_sha256 = _verified_output(
+        queue_run,
+        directory,
+        "priority_review_queue.jsonl",
+        catalog_sha256,
+        "adjudication queue",
+    )
+    if decision_run.get("queue_sha256") != queue_sha256:
+        raise ReconciliationGateError("adjudication decisions do not match the current queue")
+
+    output_checksums = {}
+    for name in ("rule_assisted_decisions.jsonl", "adjudications.jsonl"):
+        path = directory / name
+        expected = decision_run.get("output_sha256", {}).get(name)
+        if not isinstance(expected, str) or not path.is_file() or _sha256(path) != expected:
+            raise ReconciliationGateError(f"adjudication output is not verified: {path}")
+        output_checksums[name] = expected
+
+    by_subject_and_decision: Counter[tuple[str, str]] = Counter()
+    actual_decisions: Counter[str] = Counter()
+    gold_eligible = 0
+    not_blocked = 0
+    with (directory / "adjudications.jsonl").open(encoding="utf-8") as file:
+        for line in file:
+            item = json.loads(line)
+            by_subject_and_decision[(item["subject_type"], item["decision"])] += 1
+            actual_decisions[item["decision"]] += 1
+            gold_eligible += item.get("normative_gold_eligible") is True
+            not_blocked += (
+                item.get("normative_use_status")
+                != "BLOCKED_PENDING_VERSION_RELATION_EFFECTIVITY_RECONCILIATION"
+            )
+    if dict(actual_decisions) != decision_run.get("counts") or sum(
+        queue_run["counts"]["subjects"].values()
+    ) != sum(actual_decisions.values()):
+        raise ReconciliationGateError("adjudication counts do not match reviewed subjects")
+
+    counts = {
+        "subjects": queue_run["counts"]["subjects"],
+        "decisions": decision_run["counts"],
+        "by_subject_and_decision": {
+            f"{subject}:{decision}": count
+            for (subject, decision), count in sorted(by_subject_and_decision.items())
+        },
+        "normative_gold_eligible": gold_eligible,
+        "normative_use_not_blocked": not_blocked,
+    }
+    return counts, {"queue": queue_sha256, **output_checksums}
+
+
+def _verified_reconstruction(
+    directory: Path, catalog_sha256: str, upstream_checksums: dict[str, str]
+) -> tuple[dict, dict[str, str]]:
+    run = _run(directory, "reconstruction")
+    if (
+        run.get("status") != "SUCCEEDED"
+        or run.get("catalog_sha256") != catalog_sha256
+        or run.get("inputs") != upstream_checksums
+        or run.get("normative_snapshot_status") != "NOT_READY"
+    ):
+        raise ReconciliationGateError("reconstruction is not verified against current inputs")
+    checksums = {}
+    for name in _RECONSTRUCTION_OUTPUTS:
+        path = directory / name
+        expected = run.get("output_sha256", {}).get(name)
+        if not isinstance(expected, str) or not path.is_file() or _sha256(path) != expected:
+            raise ReconciliationGateError(f"reconstruction output is not verified: {path}")
+        checksums[name] = expected
+    return run, checksums
+
+
+def _verified_provision_targets(
+    directory: Path, catalog_sha256: str, upstream_checksums: dict[str, str]
+) -> tuple[dict, str]:
+    run = _run(directory, "provision targets")
+    output_name = "action_provision_targets.jsonl"
+    output_path = directory / output_name
+    expected = run.get("output_sha256", {}).get(output_name)
+    if (
+        run.get("status") != "SUCCEEDED"
+        or run.get("catalog_sha256") != catalog_sha256
+        or run.get("inputs") != upstream_checksums
+        or not isinstance(expected, str)
+        or not output_path.is_file()
+        or _sha256(output_path) != expected
+    ):
+        raise ReconciliationGateError("provision targets are not verified against current inputs")
+    statuses = Counter()
+    normative_eligible = 0
+    with output_path.open(encoding="utf-8") as file:
+        for line in file:
+            item = json.loads(line)
+            statuses[item["resolution_status"]] += 1
+            normative_eligible += item.get("normative_transition_eligible") is True
+    expected_counts = run.get("counts", {})
+    if (
+        sum(statuses.values()) != expected_counts.get("action_document_targets")
+        or any(
+            count != expected_counts.get(f"resolution_status:{status}")
+            for status, count in statuses.items()
+        )
+        or normative_eligible
+    ):
+        raise ReconciliationGateError("provision target counts or normative boundary are invalid")
+    return run, expected
+
+
+def _verified_transitions(
+    directory: Path, catalog_sha256: str, upstream_checksums: dict[str, str]
+) -> tuple[dict, dict[str, str]]:
+    run = _run(directory, "transition candidates")
+    if (
+        run.get("status") != "SUCCEEDED"
+        or run.get("catalog_sha256") != catalog_sha256
+        or run.get("inputs") != upstream_checksums
+    ):
+        raise ReconciliationGateError("transition candidates do not match current inputs")
+    checksums = {}
+    normative_eligible = 0
+    actual_counts = Counter()
+    for name in _TRANSITION_OUTPUTS:
+        path = directory / name
+        expected = run.get("output_sha256", {}).get(name)
+        if not isinstance(expected, str) or not path.is_file() or _sha256(path) != expected:
+            raise ReconciliationGateError(f"transition candidate output is not verified: {path}")
+        checksums[name] = expected
+        with path.open(encoding="utf-8") as file:
+            for line in file:
+                item = json.loads(line)
+                normative_eligible += item.get("normative_transition_eligible") is True
+                normative_eligible += item.get("normative_gold_eligible") is True
+                actual_counts[name] += 1
+                if name == "provision_transition_candidates.jsonl":
+                    actual_counts[f"chain_status:{item['chain_status']}"] += 1
+    expected_counts = run.get("counts", {})
+    if (
+        normative_eligible
+        or actual_counts["provision_transition_candidates.jsonl"]
+        != expected_counts.get("transition_candidates")
+        or actual_counts["successor_version_candidates.jsonl"]
+        != expected_counts.get("successor_version_candidates")
+        or actual_counts["interval_adjustment_candidates.jsonl"]
+        != expected_counts.get("interval_adjustment_candidates")
+        or any(
+            count != expected_counts.get(status)
+            for status, count in actual_counts.items()
+            if status.startswith("chain_status:")
+        )
+    ):
+        raise ReconciliationGateError("transition counts or normative boundary are invalid")
+    return run, checksums
+
+
+def _verified_promotion(
+    directory: Path, catalog_sha256: str, upstream_checksums: dict[str, str]
+) -> tuple[dict, dict[str, str]]:
+    run = _run(directory, "transition promotion")
+    if (
+        run.get("status") != "SUCCEEDED"
+        or run.get("catalog_sha256") != catalog_sha256
+        or run.get("inputs") != upstream_checksums
+    ):
+        raise ReconciliationGateError("transition promotion does not match current inputs")
+    checksums = {}
+    actual = Counter()
+    for name in _PROMOTION_OUTPUTS:
+        path = directory / name
+        expected = run.get("output_sha256", {}).get(name)
+        if not isinstance(expected, str) or not path.is_file() or _sha256(path) != expected:
+            raise ReconciliationGateError(f"transition promotion output is not verified: {path}")
+        checksums[name] = expected
+        with path.open(encoding="utf-8") as file:
+            for line in file:
+                item = json.loads(line)
+                if item.get("normative_gold_eligible") is not False:
+                    raise ReconciliationGateError("transition promotion crossed the gold boundary")
+                actual[name] += 1
+                if name == "transition_promotion_decisions.jsonl":
+                    decision = item.get("legal_transition_decision")
+                    actual[f"legal_transition_decision:{decision}"] += 1
+                    if item.get("normative_transition_eligible") is not (decision == "VERIFIED"):
+                        raise ReconciliationGateError("invalid transition promotion eligibility")
+                elif name == "normative_legislative_actions.jsonl":
+                    if item.get("normative_graph_eligible") is not True:
+                        raise ReconciliationGateError("promoted action is not graph eligible")
+                elif item.get("normative_transition_eligible") is not True:
+                    raise ReconciliationGateError("promoted normative row is not eligible")
+    counts = run.get("counts", {})
+    expected_counts = {
+        "transition_promotion_decisions.jsonl": "transition_promotion_decisions",
+        "normative_provision_versions.jsonl": "normative_provision_versions",
+        "normative_effectivity_intervals.jsonl": "normative_effectivity_intervals",
+        "normative_legislative_actions.jsonl": "normative_legislative_actions",
+    }
+    if any(actual[name] != counts.get(key) for name, key in expected_counts.items()) or any(
+        count != counts.get(status)
+        for status, count in actual.items()
+        if status.startswith("legal_transition_decision:")
+    ):
+        raise ReconciliationGateError("transition promotion counts are invalid")
+    return run, checksums
+
+
+def _verified_domain_scope(
+    directory: Path, catalog_sha256: str, upstream_checksums: dict[str, str]
+) -> tuple[dict, dict[str, str]]:
+    run = _run(directory, "domain scope")
+    if (
+        run.get("status") != "SUCCEEDED"
+        or run.get("catalog_sha256") != catalog_sha256
+        or run.get("inputs") != upstream_checksums
+    ):
+        raise ReconciliationGateError("domain scope does not match current inputs")
+    checksums = {}
+    actual = Counter()
+    for name in _DOMAIN_SCOPE_OUTPUTS:
+        path = directory / name
+        expected = run.get("output_sha256", {}).get(name)
+        if not isinstance(expected, str) or not path.is_file() or _sha256(path) != expected:
+            raise ReconciliationGateError(f"domain scope output is not verified: {path}")
+        checksums[name] = expected
+        with path.open(encoding="utf-8") as file:
+            for line in file:
+                item = json.loads(line)
+                if item.get("normative_gold_eligible") is not False:
+                    raise ReconciliationGateError("domain scope crossed the gold boundary")
+                actual[name] += 1
+                if name == "domain_documents.jsonl":
+                    if item.get("labor_domain_eligible") is not True:
+                        raise ReconciliationGateError("domain document is not labor eligible")
+                    continue
+                decision = item.get("domain_decision")
+                if name == "provision_domain_decisions.jsonl":
+                    allowed = {
+                        "IN_SCOPE_VERIFIED_ACTION_PATH",
+                        "IN_SCOPE_WHOLE_DOCUMENT_ANCHOR",
+                        "IN_SCOPE_PROVISION_TEXT_SOURCE",
+                        "IN_SCOPE_STRUCTURAL_CONTEXT",
+                        "OUT_OF_SCOPE_PROVISION_REVIEWED",
+                    }
+                    in_scope = decision != "OUT_OF_SCOPE_PROVISION_REVIEWED"
+                    if decision not in allowed or item.get("labor_domain_eligible") is not (
+                        in_scope
+                    ):
+                        raise ReconciliationGateError("invalid provision-domain decision")
+                    actual[f"provision_domain:{decision}"] += 1
+                    continue
+                if name.startswith("domain_normative_"):
+                    if (
+                        decision != "IN_SCOPE_VERIFIED_ACTION_PATH"
+                        or item.get("labor_domain_eligible") is not True
+                    ):
+                        raise ReconciliationGateError("invalid domain normative row")
+                    if name == "domain_normative_legislative_actions.jsonl":
+                        if item.get("normative_graph_eligible") is not True:
+                            raise ReconciliationGateError("domain action is not graph eligible")
+                    elif item.get("normative_transition_eligible") is not True:
+                        raise ReconciliationGateError(
+                            "domain normative row is not transition eligible"
+                        )
+                    continue
+                eligible_decisions = {
+                    "IN_SCOPE_SOURCE_BACKED",
+                    "IN_SCOPE_TARGET_PROVISION_SOURCE",
+                }
+                allowed_decisions = eligible_decisions | {
+                    "DEFERRED_BOUNDARY_PENDING_VERIFIED_RELATION",
+                    "OUT_OF_SCOPE_TARGET_PROVISION_REVIEWED",
+                    "UNRESOLVED_NO_SOURCE_PATH",
+                }
+                if decision not in allowed_decisions:
+                    raise ReconciliationGateError("invalid labor-domain decision")
+                if item.get("labor_domain_eligible") is not (decision in eligible_decisions):
+                    raise ReconciliationGateError("invalid labor-domain eligibility")
+                if name == "promoted_transition_domain_decisions.jsonl":
+                    if item.get("normative_transition_eligible") is not True:
+                        raise ReconciliationGateError("domain transition was not promoted")
+                    actual[f"promoted_transition_domain:{decision}"] += 1
+    counts = run.get("counts", {})
+    expected_counts = {
+        "domain_documents.jsonl": "domain_documents",
+        "verified_action_domain_decisions.jsonl": "verified_action_domain_decisions",
+        "promoted_transition_domain_decisions.jsonl": ("promoted_transition_domain_decisions"),
+        "provision_domain_decisions.jsonl": "provision_domain_decisions",
+        "domain_normative_provision_versions.jsonl": "domain_normative_provision_versions",
+        "domain_normative_effectivity_intervals.jsonl": ("domain_normative_effectivity_intervals"),
+        "domain_normative_legislative_actions.jsonl": ("domain_normative_legislative_actions"),
+    }
+    if any(actual[name] != counts.get(key) for name, key in expected_counts.items()) or any(
+        count != counts.get(status)
+        for status, count in actual.items()
+        if status.startswith(("promoted_transition_domain:", "provision_domain:"))
+    ):
+        raise ReconciliationGateError("domain scope counts are invalid")
+    return run, checksums
+
+
+def _verified_domain_relations(
+    directory: Path, catalog_sha256: str, upstream_checksums: dict[str, str]
+) -> tuple[dict, dict[str, str]]:
+    run = _run(directory, "domain relation review")
+    if (
+        run.get("status") != "SUCCEEDED"
+        or run.get("catalog_sha256") != catalog_sha256
+        or run.get("inputs") != upstream_checksums
+        or run.get("normative_graph_status") != "BLOCKED_PENDING_TEMPORAL_RELATION_RECONCILIATION"
+        or run.get("normative_gold_status") != "BLOCKED_PENDING_BENCHMARK_ADJUDICATION"
+    ):
+        raise ReconciliationGateError("domain relation review does not match current inputs")
+
+    checksums = {}
+    actual = Counter()
+    allowed_decisions = {
+        "NEEDS_ENDPOINT",
+        "VERIFIED_ACTION_BACKED",
+        "VERIFIED_SOURCE_SPAN",
+        "CONFLICT_SOURCE_SPAN_TYPE",
+        "NEEDS_ACTION_OR_TYPE_SOURCE",
+        "NEEDS_SOURCE_SPAN",
+    }
+    for name in _DOMAIN_RELATION_OUTPUTS:
+        path = directory / name
+        expected = run.get("output_sha256", {}).get(name)
+        if not isinstance(expected, str) or not path.is_file() or _sha256(path) != expected:
+            raise ReconciliationGateError(f"domain relation output is not verified: {path}")
+        checksums[name] = expected
+        with path.open(encoding="utf-8") as file:
+            for line in file:
+                item = json.loads(line)
+                if (
+                    item.get("normative_graph_eligible") is not False
+                    or item.get("normative_gold_eligible") is not False
+                ):
+                    raise ReconciliationGateError(
+                        "domain relation review crossed a normative boundary"
+                    )
+                actual[name] += 1
+                if name == "domain_relation_decisions.jsonl":
+                    decision = item.get("relation_review_decision")
+                    domain_slice = item.get("domain_slice")
+                    source_verified = decision in {
+                        "VERIFIED_ACTION_BACKED",
+                        "VERIFIED_SOURCE_SPAN",
+                    }
+                    if (
+                        decision not in allowed_decisions
+                        or item.get("source_relation_verified") is not source_verified
+                        or domain_slice
+                        not in {
+                            "DOMAIN_INTERNAL",
+                            "DOMAIN_OTHER_BOUNDARY",
+                            "DOMAIN_PRIORITY_BOUNDARY",
+                        }
+                    ):
+                        raise ReconciliationGateError("invalid domain relation decision")
+                    actual[f"relation_review:{decision}"] += 1
+                    actual[f"domain_slice:{domain_slice}"] += 1
+                    if domain_slice == "DOMAIN_PRIORITY_BOUNDARY":
+                        actual[
+                            "priority_boundary_source_verified"
+                            if source_verified
+                            else "priority_boundary_unresolved"
+                        ] += 1
+                elif name == "source_verified_domain_relations.jsonl":
+                    if (
+                        item.get("verification_status")
+                        not in {
+                            "VERIFIED_ACTION_BACKED_RELATION",
+                            "SOURCE_SPAN_VERIFIED_TEMPORAL_UNRESOLVED",
+                        }
+                        or item.get("valid_from") is not None
+                        or item.get("valid_to") is not None
+                        or item.get("start_bound_state") != "UNKNOWN"
+                        or item.get("end_bound_state") != "UNKNOWN"
+                    ):
+                        raise ReconciliationGateError("domain relation temporal state is invalid")
+                elif name == "priority_relation_review_queue.jsonl":
+                    domain_slice = item.get("domain_slice")
+                    if (
+                        item.get("source_relation_verified") is not False
+                        or domain_slice not in {"DOMAIN_INTERNAL", "DOMAIN_PRIORITY_BOUNDARY"}
+                        or item.get("review_priority")
+                        != ("CRITICAL" if domain_slice == "DOMAIN_PRIORITY_BOUNDARY" else "HIGH")
+                    ):
+                        raise ReconciliationGateError("invalid domain relation review queue row")
+                else:
+                    metadata_status = item.get("relation_metadata_status")
+                    if (
+                        item.get("relation_path_verification_status")
+                        != "VERIFIED_ACTION_BACKED_RELATION_PATH"
+                        or item.get("labor_domain_relation_path_eligible") is not True
+                        or item.get("effective_date_bound_state") != "KNOWN"
+                        or not isinstance(item.get("effective_date"), str)
+                        or metadata_status
+                        not in {
+                            "ACTION_AND_METADATA_RELATION_VERIFIED",
+                            "ACTION_RELATION_VERIFIED_METADATA_ABSENT",
+                        }
+                    ):
+                        raise ReconciliationGateError(
+                            "invalid deferred transition relation decision"
+                        )
+                    actual[f"deferred_transition_relation:{metadata_status}"] += 1
+
+    counts = run.get("counts", {})
+    output_count_keys = {
+        "domain_relation_decisions.jsonl": "domain_relation_decisions",
+        "source_verified_domain_relations.jsonl": "source_verified_domain_relations",
+        "priority_relation_review_queue.jsonl": "priority_relation_review_queue",
+        "deferred_transition_relation_decisions.jsonl": ("deferred_transition_relation_decisions"),
+    }
+    if any(actual[name] != counts.get(key) for name, key in output_count_keys.items()) or any(
+        count != counts.get(key)
+        for key, count in actual.items()
+        if key.startswith(
+            (
+                "relation_review:",
+                "domain_slice:",
+                "priority_boundary_",
+                "deferred_transition_relation:",
+            )
+        )
+    ):
+        raise ReconciliationGateError("domain relation review counts are invalid")
+    return run, checksums
+
+
+def _verified_domain_boundary(
+    directory: Path, catalog_sha256: str, upstream_checksums: dict[str, str]
+) -> tuple[dict, dict[str, str]]:
+    run = _run(directory, "domain boundary promotion")
+    if (
+        run.get("status") != "SUCCEEDED"
+        or run.get("catalog_sha256") != catalog_sha256
+        or run.get("inputs") != upstream_checksums
+        or run.get("normative_overlay_status")
+        not in {"PARTIAL_TEMPORAL_CLOSURE", "TEMPORAL_CLOSURE_VERIFIED"}
+        or run.get("normative_gold_status") != "BLOCKED_PENDING_BENCHMARK_ADJUDICATION"
+    ):
+        raise ReconciliationGateError("domain boundary promotion does not match current inputs")
+
+    checksums = {}
+    rows: dict[str, list[dict]] = {}
+    for name in _DOMAIN_BOUNDARY_OUTPUTS:
+        path = directory / name
+        expected = run.get("output_sha256", {}).get(name)
+        if not isinstance(expected, str) or not path.is_file() or _sha256(path) != expected:
+            raise ReconciliationGateError(f"domain boundary output is not verified: {path}")
+        checksums[name] = expected
+        with path.open(encoding="utf-8") as file:
+            rows[name] = [json.loads(line) for line in file]
+        if any(item.get("normative_gold_eligible") is not False for item in rows[name]):
+            raise ReconciliationGateError("domain boundary output crossed the gold boundary")
+
+    transitions = rows["boundary_transition_domain_decisions.jsonl"]
+    actions = rows["boundary_normative_legislative_actions.jsonl"]
+    versions = rows["boundary_normative_provision_versions.jsonl"]
+    intervals = rows["boundary_normative_effectivity_intervals.jsonl"]
+    queue = rows["boundary_temporal_review_queue.jsonl"]
+
+    def unique_ids(items: list[dict], key: str, label: str) -> set[str]:
+        values = [item.get(key) for item in items]
+        if any(not isinstance(value, str) for value in values) or len(values) != len(set(values)):
+            raise ReconciliationGateError(f"domain boundary {label} IDs are missing or duplicated")
+        return set(values)
+
+    transition_ids = unique_ids(transitions, "action_id", "transition")
+    action_ids = unique_ids(actions, "action_id", "action")
+    version_ids = unique_ids(versions, "version_id", "version")
+    interval_ids = unique_ids(intervals, "version_id", "interval")
+    queue_ids = unique_ids(queue, "version_id", "temporal review")
+    unique_ids(rows["boundary_domain_documents.jsonl"], "document_id", "document")
+    unique_ids(rows["boundary_provision_domain_decisions.jsonl"], "provision_id", "provision")
+    if transition_ids != action_ids or version_ids != interval_ids:
+        raise ReconciliationGateError("domain boundary references are not closed")
+
+    for item in transitions:
+        if (
+            item.get("domain_decision") != "IN_SCOPE_VERIFIED_RELATION_PATH"
+            or item.get("labor_domain_eligible") is not True
+            or item.get("normative_transition_eligible") is not True
+            or not isinstance(item.get("verified_relation_id"), str)
+        ):
+            raise ReconciliationGateError("invalid domain boundary transition")
+    for item in actions:
+        if (
+            item.get("domain_decision") != "IN_SCOPE_VERIFIED_RELATION_PATH"
+            or item.get("labor_domain_eligible") is not True
+            or item.get("normative_graph_eligible") is not True
+            or not isinstance(item.get("verified_relation_id"), str)
+        ):
+            raise ReconciliationGateError("invalid domain boundary action")
+    if {(item["action_id"], item["verified_relation_id"]) for item in transitions} != {
+        (item["action_id"], item["verified_relation_id"]) for item in actions
+    }:
+        raise ReconciliationGateError("domain boundary transition relation IDs disagree")
+
+    for name in ("boundary_domain_documents.jsonl", "boundary_provision_domain_decisions.jsonl"):
+        for item in rows[name]:
+            if (
+                item.get("domain_decision") != "IN_SCOPE_VERIFIED_RELATION_PATH"
+                or item.get("labor_domain_eligible") is not True
+                or (
+                    name == "boundary_domain_documents.jsonl"
+                    and item.get("whole_document_normative_eligible") is not False
+                )
+            ):
+                raise ReconciliationGateError("invalid domain boundary entity")
+
+    version_by_id = {item["version_id"]: item for item in versions}
+    unknown_ids = set()
+    for interval in intervals:
+        version = version_by_id[interval["version_id"]]
+        status = interval.get("boundary_temporal_status")
+        query_eligible = interval.get("normative_temporal_query_eligible")
+        common_valid = (
+            interval.get("domain_decision") == "IN_SCOPE_VERIFIED_RELATION_PATH"
+            and interval.get("labor_domain_eligible") is True
+            and interval.get("normative_transition_eligible") is True
+            and version.get("boundary_temporal_status") == status
+            and version.get("normative_temporal_query_eligible") is query_eligible
+            and version.get("domain_action_ids") == interval.get("domain_action_ids")
+            and isinstance(interval.get("domain_action_ids"), list)
+            and bool(interval["domain_action_ids"])
+            and set(interval["domain_action_ids"]) <= action_ids
+            and isinstance(interval.get("valid_from"), str)
+            and interval.get("start_bound_state") == "KNOWN"
+        )
+        bounded = (
+            status == "VERIFIED_BOUNDED"
+            and query_eligible is True
+            and isinstance(interval.get("valid_to"), str)
+            and interval.get("end_bound_state") == "KNOWN"
+            and interval["valid_from"] < interval["valid_to"]
+            and interval.get("verification_status")
+            in {"VERIFIED_BOUNDED", "VERIFIED_BOUNDED_OFFICIAL_DOCUMENT_EXPIRY"}
+        )
+        unknown = (
+            status == "UNKNOWN_END_BOUND"
+            and query_eligible is False
+            and interval.get("valid_to") is None
+            and interval.get("end_bound_state") == "UNKNOWN"
+            and interval.get("verification_status") == "VERIFIED_START_END_UNKNOWN"
+        )
+        if not common_valid or not (bounded or unknown):
+            raise ReconciliationGateError("invalid domain boundary temporal state")
+        if interval.get("verification_status") == "VERIFIED_BOUNDED_OFFICIAL_DOCUMENT_EXPIRY" and (
+            interval.get("end_bound_source") != "VBPL_OFFICIAL_EFFECTIVE_TO_ASSERTION"
+            or not isinstance(interval.get("end_bound_assertion_id"), str)
+            or not isinstance(interval.get("end_bound_artifact_id"), str)
+            or not isinstance(interval.get("end_bound_artifact_locator"), str)
+            or not isinstance(interval.get("end_bound_status_assertion_id"), str)
+            or not isinstance(interval.get("end_bound_status_artifact_locator"), str)
+        ):
+            raise ReconciliationGateError("official document expiry evidence is incomplete")
+        if unknown:
+            unknown_ids.add(interval["version_id"])
+
+    allowed_review_reasons = {
+        "UNKNOWN_END_BOUND",
+        "PARTIAL_EXPIRY_REQUIRES_PROVISION_ACTION",
+        "CURRENT_NO_LATER_END_ASSERTION",
+        "FULL_EXPIRY_DATE_MISSING",
+        "DOCUMENT_EFFECTIVITY_STATUS_ASSERTION_UNRESOLVED",
+        "DOCUMENT_EFFECTIVITY_STATUS_UNRESOLVED",
+    }
+    if queue_ids != unknown_ids or any(
+        item.get("review_reason") not in allowed_review_reasons
+        or item.get("end_bound_state") != "UNKNOWN"
+        or item.get("valid_to") is not None
+        or item.get("normative_temporal_query_eligible") is not False
+        for item in queue
+    ):
+        raise ReconciliationGateError("domain boundary temporal queue is not closed")
+
+    counts = run.get("counts", {})
+    expected_counts = {
+        "boundary_transition_domain_decisions": len(transitions),
+        "boundary_domain_documents": len(rows["boundary_domain_documents.jsonl"]),
+        "boundary_provision_domain_decisions": len(
+            rows["boundary_provision_domain_decisions.jsonl"]
+        ),
+        "boundary_normative_legislative_actions": len(actions),
+        "boundary_normative_provision_versions": len(versions),
+        "boundary_normative_effectivity_intervals": len(intervals),
+        "boundary_temporal_review_queue": len(queue),
+        "boundary_temporal:VERIFIED_BOUNDED": len(intervals) - len(unknown_ids),
+        "boundary_temporal:UNKNOWN_END_BOUND": len(unknown_ids),
+        "boundary_temporal_official_document_expiry": sum(
+            interval.get("verification_status") == "VERIFIED_BOUNDED_OFFICIAL_DOCUMENT_EXPIRY"
+            for interval in intervals
+        ),
+    }
+    if any(counts.get(key, 0) != value for key, value in expected_counts.items()):
+        raise ReconciliationGateError("domain boundary counts are invalid")
+    actual_review_counts = Counter(item["review_reason"] for item in queue)
+    run_review_counts = {
+        key.removeprefix("boundary_temporal_review:"): value
+        for key, value in counts.items()
+        if key.startswith("boundary_temporal_review:")
+    }
+    if dict(actual_review_counts) != run_review_counts:
+        raise ReconciliationGateError("domain boundary review reason counts are invalid")
+    if any(
+        not isinstance(counts.get(key), int) or counts[key] < 0
+        for key in (
+            "boundary_existing_documents_reused",
+            "boundary_existing_provisions_reused",
+        )
+    ):
+        raise ReconciliationGateError("domain boundary reuse counts are invalid")
+    expected_status = "PARTIAL_TEMPORAL_CLOSURE" if unknown_ids else "TEMPORAL_CLOSURE_VERIFIED"
+    if run.get("normative_overlay_status") != expected_status:
+        raise ReconciliationGateError("domain boundary temporal closure status is invalid")
+    return run, checksums
+
+
+def _promotion_report_fields(run: dict, chain_ready: int) -> tuple[dict, list[dict]]:
+    counts = run["counts"]
+    verified = counts.get("legal_transition_decision:VERIFIED", 0)
+    needs_review = counts.get("legal_transition_decision:NEEDS_REVIEW", 0)
+    if verified + needs_review != chain_ready:
+        raise ReconciliationGateError("promotion decisions do not cover chain-ready transitions")
+    return (
+        {
+            "verified_normative_versions": counts["normative_provision_versions"],
+            "verified_effectivity_intervals": counts["normative_effectivity_intervals"],
+            "verified_graph_edges": counts["normative_legislative_actions"],
+        },
+        [
+            {
+                "code": "CHAIN_READY_TRANSITIONS_NEED_REVIEW",
+                "count": needs_review,
+                "next_step": "Review only source/effectivity inconsistencies; do not infer missing evidence.",
+            },
+            {
+                "code": "PROMOTED_TRANSITIONS_BLOCKED_FROM_NORMATIVE_GOLD",
+                "count": verified,
+                "next_step": (
+                    "Adjudicate labor-domain relevance from source-backed relations; catalog selection "
+                    "and bootstrap closure are not gold evidence."
+                ),
+            },
+        ],
+    )
+
+
+def _domain_report_fields(run: dict, promoted_count: int) -> tuple[dict, list[dict]]:
+    counts = run["counts"]
+    eligible = counts.get("promoted_transition_domain:IN_SCOPE_SOURCE_BACKED", 0) + counts.get(
+        "promoted_transition_domain:IN_SCOPE_TARGET_PROVISION_SOURCE", 0
+    )
+    unresolved = counts.get("promoted_transition_domain:UNRESOLVED_NO_SOURCE_PATH", 0)
+    deferred = counts.get(
+        "promoted_transition_domain:DEFERRED_BOUNDARY_PENDING_VERIFIED_RELATION", 0
+    )
+    reviewed_out = counts.get(
+        "promoted_transition_domain:OUT_OF_SCOPE_TARGET_PROVISION_REVIEWED", 0
+    )
+    if eligible + unresolved + deferred + reviewed_out != promoted_count:
+        raise ReconciliationGateError("domain decisions do not cover promoted transitions")
+    provision_total = counts.get("provision_domain_decisions", 0)
+    provision_unresolved = counts.get("provision_domain:UNRESOLVED_PROVISION_SCOPE", 0)
+    provision_reviewed_out = counts.get("provision_domain:OUT_OF_SCOPE_PROVISION_REVIEWED", 0)
+    provision_status_total = sum(
+        count for key, count in counts.items() if key.startswith("provision_domain:")
+    )
+    if (
+        provision_status_total != provision_total
+        or counts.get("domain_normative_legislative_actions", 0) != eligible
+    ):
+        raise ReconciliationGateError("domain provision coverage is invalid")
+    return (
+        {
+            "labor_domain_eligible_transitions": eligible,
+            "labor_domain_deferred_boundary_transitions": deferred,
+            "labor_domain_reviewed_out_transitions": reviewed_out,
+            "labor_domain_eligible_provisions": (
+                provision_total - provision_unresolved - provision_reviewed_out
+            ),
+            "labor_domain_reviewed_out_provisions": provision_reviewed_out,
+            "domain_normative_versions": counts.get("domain_normative_provision_versions", 0),
+            "domain_effectivity_intervals": counts.get("domain_normative_effectivity_intervals", 0),
+            "domain_graph_edges": counts.get("domain_normative_legislative_actions", 0),
+        },
+        [
+            {
+                "code": "PROMOTED_TRANSITIONS_DOMAIN_UNRESOLVED",
+                "count": unresolved,
+                "next_step": (
+                    "Acquire or verify a source-backed path; absence of a path is not evidence "
+                    "that a transition is outside the labor domain."
+                ),
+            },
+            {
+                "code": "DOMAIN_BOUNDARY_TRANSITIONS_DEFERRED",
+                "count": deferred,
+                "next_step": (
+                    "Verify typed relations before admitting boundary provisions; direct terms in "
+                    "an outside-domain target do not establish a normative domain path."
+                ),
+            },
+            {
+                "code": "DOMAIN_ELIGIBLE_TRANSITIONS_BLOCKED_FROM_NORMATIVE_GOLD",
+                "count": eligible,
+                "next_step": (
+                    "Adjudicate benchmark evidence separately; domain eligibility never implies "
+                    "normative or benchmark gold."
+                ),
+            },
+            {
+                "code": "DOMAIN_PROVISIONS_UNRESOLVED",
+                "count": provision_unresolved,
+                "next_step": (
+                    "Review mixed-domain provisions that remain without a direct term, verified "
+                    "action path, or strong structural context."
+                ),
+            },
+        ],
+    )
+
+
+def _domain_relation_report_fields(run: dict) -> tuple[dict, list[dict]]:
+    counts = run["counts"]
+    reviewed = counts["domain_relation_decisions"]
+    verified = counts.get("relation_review:VERIFIED_ACTION_BACKED", 0) + counts.get(
+        "relation_review:VERIFIED_SOURCE_SPAN", 0
+    )
+    unresolved = reviewed - verified
+    priority_verified = counts.get("priority_boundary_source_verified", 0)
+    priority_unresolved = counts.get("priority_boundary_unresolved", 0)
+    deferred_with_metadata = counts.get(
+        "deferred_transition_relation:ACTION_AND_METADATA_RELATION_VERIFIED", 0
+    )
+    deferred_action_only = counts.get(
+        "deferred_transition_relation:ACTION_RELATION_VERIFIED_METADATA_ABSENT", 0
+    )
+    deferred_verified = deferred_with_metadata + deferred_action_only
+    if deferred_verified != counts.get("deferred_transition_relation_decisions", 0):
+        raise ReconciliationGateError("deferred transition relation coverage is invalid")
+    if priority_verified + priority_unresolved != counts.get(
+        "domain_slice:DOMAIN_PRIORITY_BOUNDARY", 0
+    ):
+        raise ReconciliationGateError("priority boundary relation coverage is invalid")
+    return (
+        {
+            "domain_relation_candidates_reviewed": reviewed,
+            "domain_relation_decisions_source_verified": verified,
+            "domain_source_verified_relations": counts["source_verified_domain_relations"],
+            "domain_priority_boundary_relations_source_verified": priority_verified,
+            "domain_priority_boundary_relations_unresolved": priority_unresolved,
+            "domain_deferred_transition_relation_paths_verified": deferred_verified,
+            "domain_deferred_transition_relations_with_metadata": deferred_with_metadata,
+            "domain_deferred_transition_relations_action_only": deferred_action_only,
+        },
+        [
+            {
+                "code": "DOMAIN_RELATIONS_NOT_SOURCE_VERIFIED",
+                "count": unresolved,
+                "next_step": "Review direct official source spans; metadata relation types remain candidates.",
+            },
+            {
+                "code": "DOMAIN_RELATION_PRIORITY_QUEUE",
+                "count": counts["priority_relation_review_queue"],
+                "next_step": "Review unresolved internal and priority-boundary relations first.",
+            },
+            {
+                "code": "DOMAIN_PRIORITY_BOUNDARY_RELATIONS_UNRESOLVED",
+                "count": priority_unresolved,
+                "next_step": "Keep affected boundary transitions deferred until the relation path is verified.",
+            },
+            {
+                "code": "DOMAIN_SOURCE_VERIFIED_RELATIONS_TEMPORAL_UNRESOLVED",
+                "count": counts["source_verified_domain_relations"],
+                "next_step": (
+                    "Reconcile valid_from and valid_to before enabling graph traversal; source-span "
+                    "verification alone is not temporal verification."
+                ),
+            },
+            {
+                "code": "DOMAIN_BOUNDARY_TRANSITIONS_RELATION_VERIFIED_NOT_MATERIALIZED",
+                "count": deferred_verified,
+                "next_step": (
+                    "Apply verified action-backed relation decisions to the domain slice; "
+                    "relation verification alone does not rewrite normative outputs."
+                ),
+            },
+        ],
+    )
+
+
+def _blocked_transition_count(counts: dict) -> int:
+    resolved = (
+        counts.get("chain_status:CHAIN_READY_REPLACEMENT", 0)
+        + counts.get("chain_status:CHAIN_READY_REPEAL", 0)
+        + counts.get("chain_status:CHAIN_NO_CONTENT_CHANGE", 0)
+    )
+    return counts["transition_candidates"] - resolved
+
+
+def reconciliation_gate(
+    catalog_path: str | Path,
+    identity_dir: str | Path,
+    structure_dir: str | Path,
+    relations_dir: str | Path,
+    legal_candidates_dir: str | Path,
+    action_targets_dir: str | Path,
+    output_path: str | Path,
+    adjudication_dir: str | Path | None = None,
+    reconstruction_dir: str | Path | None = None,
+    provision_targets_dir: str | Path | None = None,
+    transitions_dir: str | Path | None = None,
+    promotion_dir: str | Path | None = None,
+    domain_scope_dir: str | Path | None = None,
+    domain_relation_review_dir: str | Path | None = None,
+    domain_boundary_dir: str | Path | None = None,
+    vbpl_dir: str | Path | None = None,
+) -> dict:
+    """Write a blocking report; this gate never promotes candidates to verified legal data."""
+
+    catalog, catalog_sha256 = load_catalog(catalog_path)
+    directories = {
+        "identity": Path(identity_dir),
+        "structure": Path(structure_dir),
+        "relations": Path(relations_dir),
+        "legal_candidates": Path(legal_candidates_dir),
+        "action_targets": Path(action_targets_dir),
+    }
+    runs = {label: _run(directory, label) for label, directory in directories.items()}
+    checksums = {
+        "identity_documents": _verified_output(
+            runs["identity"],
+            directories["identity"],
+            "documents.jsonl",
+            catalog_sha256,
+            "identity documents",
+        ),
+        "identity_conflicts": _verified_output(
+            runs["identity"],
+            directories["identity"],
+            "identity_conflicts.jsonl",
+            catalog_sha256,
+            "identity conflicts",
+        ),
+        "structure_status": _verified_output(
+            runs["structure"],
+            directories["structure"],
+            "document_parse_status.jsonl",
+            catalog_sha256,
+            "structure status",
+        ),
+        "structure_candidates": _verified_output(
+            runs["structure"],
+            directories["structure"],
+            "structure_candidates.jsonl",
+            catalog_sha256,
+            "structure candidates",
+        ),
+        "relations": _verified_output(
+            runs["relations"],
+            directories["relations"],
+            "document_relation_candidates.jsonl",
+            catalog_sha256,
+            "relation candidates",
+        ),
+        "actions": _verified_output(
+            runs["legal_candidates"],
+            directories["legal_candidates"],
+            "legislative_action_candidates.jsonl",
+            catalog_sha256,
+            "action candidates",
+        ),
+        "effectivity": _verified_output(
+            runs["legal_candidates"],
+            directories["legal_candidates"],
+            "effectivity_candidates.jsonl",
+            catalog_sha256,
+            "effectivity candidates",
+        ),
+        "action_targets": _verified_output(
+            runs["action_targets"],
+            directories["action_targets"],
+            "action_target_candidates.jsonl",
+            catalog_sha256,
+            "action target candidates",
+        ),
+    }
+    vbpl_run = None
+    if vbpl_dir is not None:
+        vbpl_directory = Path(vbpl_dir)
+        vbpl_run = _run(vbpl_directory, "VBPL parsing")
+        checksums["vbpl_source_assertions"] = _verified_output(
+            vbpl_run,
+            vbpl_directory,
+            "source_assertions.jsonl",
+            catalog_sha256,
+            "VBPL source assertions",
+        )
+    adjudication_counts = None
+    if adjudication_dir is not None:
+        adjudication_counts, adjudication_checksums = _adjudication_counts(
+            Path(adjudication_dir), catalog_sha256, checksums
+        )
+        checksums.update(
+            {f"adjudication_{name}": checksum for name, checksum in adjudication_checksums.items()}
+        )
+    provision_targets_run = None
+    provision_targets_checksum = None
+    if provision_targets_dir is not None:
+        if adjudication_counts is None:
+            raise ReconciliationGateError("provision targets require current adjudication input")
+        provision_targets_run, provision_targets_checksum = _verified_provision_targets(
+            Path(provision_targets_dir), catalog_sha256, checksums
+        )
+    reconstruction_run = None
+    if reconstruction_dir is not None:
+        if adjudication_counts is None:
+            raise ReconciliationGateError("reconstruction requires current adjudication input")
+        reconstruction_run, reconstruction_checksums = _verified_reconstruction(
+            Path(reconstruction_dir), catalog_sha256, checksums
+        )
+        checksums.update(
+            {
+                f"reconstruction_{name}": checksum
+                for name, checksum in reconstruction_checksums.items()
+            }
+        )
+    if provision_targets_checksum is not None:
+        checksums["action_provision_targets"] = provision_targets_checksum
+    transitions_run = None
+    transition_checksums = None
+    if transitions_dir is not None:
+        if reconstruction_run is None or provision_targets_run is None:
+            raise ReconciliationGateError(
+                "transition candidates require reconstruction and provision targets"
+            )
+        transitions_run, transition_checksums = _verified_transitions(
+            Path(transitions_dir), catalog_sha256, checksums
+        )
+        checksums.update(
+            {f"transition_{name}": checksum for name, checksum in transition_checksums.items()}
+        )
+    promotion_run = None
+    if promotion_dir is not None:
+        if transitions_run is None:
+            raise ReconciliationGateError("transition promotion requires transition candidates")
+        promotion_inputs = {
+            "adjudication_queue": adjudication_checksums["queue"],
+            "adjudication_adjudications.jsonl": adjudication_checksums["adjudications.jsonl"],
+            **{
+                f"reconstruction_{name}": reconstruction_checksums[name]
+                for name in (
+                    "document_effectivity.jsonl",
+                    "effectivity_intervals.jsonl",
+                    "legislative_actions.jsonl",
+                )
+            },
+            **{f"transition_{name}": transition_checksums[name] for name in _TRANSITION_OUTPUTS},
+        }
+        promotion_run, promotion_checksums = _verified_promotion(
+            Path(promotion_dir), catalog_sha256, dict(sorted(promotion_inputs.items()))
+        )
+        checksums.update(
+            {f"promotion_{name}": checksum for name, checksum in promotion_checksums.items()}
+        )
+    domain_scope_run = None
+    if domain_scope_dir is not None:
+        if promotion_run is None:
+            raise ReconciliationGateError("domain scope requires transition promotion")
+        domain_inputs = {
+            "identity_documents": checksums["identity_documents"],
+            "adjudication_queue": adjudication_checksums["queue"],
+            "reconstruction_legislative_actions.jsonl": reconstruction_checksums[
+                "legislative_actions.jsonl"
+            ],
+            "reconstruction_provision_identities.jsonl": reconstruction_checksums[
+                "provision_identities.jsonl"
+            ],
+            "reconstruction_provision_versions.jsonl": reconstruction_checksums[
+                "provision_versions.jsonl"
+            ],
+            "promotion_normative_legislative_actions.jsonl": promotion_checksums[
+                "normative_legislative_actions.jsonl"
+            ],
+            "promotion_normative_provision_versions.jsonl": promotion_checksums[
+                "normative_provision_versions.jsonl"
+            ],
+            "promotion_normative_effectivity_intervals.jsonl": promotion_checksums[
+                "normative_effectivity_intervals.jsonl"
+            ],
+            "promotion_transition_promotion_decisions.jsonl": promotion_checksums[
+                "transition_promotion_decisions.jsonl"
+            ],
+        }
+        domain_scope_run, domain_scope_checksums = _verified_domain_scope(
+            Path(domain_scope_dir), catalog_sha256, dict(sorted(domain_inputs.items()))
+        )
+        checksums.update(
+            {f"domain_{name}": checksum for name, checksum in domain_scope_checksums.items()}
+        )
+    domain_relation_run = None
+    if domain_relation_review_dir is not None:
+        if domain_scope_run is None or promotion_run is None or reconstruction_run is None:
+            raise ReconciliationGateError(
+                "domain relation review requires reconstruction, promotion and domain scope"
+            )
+        domain_relation_inputs = {
+            "document_relation_candidates.jsonl": checksums["relations"],
+            "domain_documents.jsonl": domain_scope_checksums["domain_documents.jsonl"],
+            "domain_normative_legislative_actions.jsonl": domain_scope_checksums[
+                "domain_normative_legislative_actions.jsonl"
+            ],
+            "identity_documents.jsonl": checksums["identity_documents"],
+            "promoted_transition_domain_decisions.jsonl": domain_scope_checksums[
+                "promoted_transition_domain_decisions.jsonl"
+            ],
+            "promotion_normative_legislative_actions.jsonl": promotion_checksums[
+                "normative_legislative_actions.jsonl"
+            ],
+            "reconstruction_provision_identities.jsonl": reconstruction_checksums[
+                "provision_identities.jsonl"
+            ],
+            "reconstruction_provision_versions.jsonl": reconstruction_checksums[
+                "provision_versions.jsonl"
+            ],
+        }
+        domain_relation_run, domain_relation_checksums = _verified_domain_relations(
+            Path(domain_relation_review_dir),
+            catalog_sha256,
+            dict(sorted(domain_relation_inputs.items())),
+        )
+        checksums.update(
+            {
+                f"domain_relation_{name}": checksum
+                for name, checksum in domain_relation_checksums.items()
+            }
+        )
+    domain_boundary_run = None
+    if domain_boundary_dir is not None:
+        if (
+            domain_relation_run is None
+            or domain_scope_run is None
+            or promotion_run is None
+            or reconstruction_run is None
+        ):
+            raise ReconciliationGateError(
+                "domain boundary promotion requires reconstruction, promotion, domain scope "
+                "and domain relation review"
+            )
+        domain_boundary_inputs = {
+            "identity_documents.jsonl": checksums["identity_documents"],
+            "reconstruction_provision_identities.jsonl": reconstruction_checksums[
+                "provision_identities.jsonl"
+            ],
+            "reconstruction_provision_versions.jsonl": reconstruction_checksums[
+                "provision_versions.jsonl"
+            ],
+            "promotion_normative_legislative_actions.jsonl": promotion_checksums[
+                "normative_legislative_actions.jsonl"
+            ],
+            "promotion_normative_provision_versions.jsonl": promotion_checksums[
+                "normative_provision_versions.jsonl"
+            ],
+            "promotion_normative_effectivity_intervals.jsonl": promotion_checksums[
+                "normative_effectivity_intervals.jsonl"
+            ],
+            "domain_scope_transition_decisions.jsonl": domain_scope_checksums[
+                "promoted_transition_domain_decisions.jsonl"
+            ],
+            "domain_scope_documents.jsonl": domain_scope_checksums["domain_documents.jsonl"],
+            "domain_scope_provision_decisions.jsonl": domain_scope_checksums[
+                "provision_domain_decisions.jsonl"
+            ],
+            "domain_scope_normative_actions.jsonl": domain_scope_checksums[
+                "domain_normative_legislative_actions.jsonl"
+            ],
+            "domain_scope_normative_versions.jsonl": domain_scope_checksums[
+                "domain_normative_provision_versions.jsonl"
+            ],
+            "domain_scope_normative_intervals.jsonl": domain_scope_checksums[
+                "domain_normative_effectivity_intervals.jsonl"
+            ],
+            "domain_relation_decisions.jsonl": domain_relation_checksums[
+                "deferred_transition_relation_decisions.jsonl"
+            ],
+            "domain_source_verified_relations.jsonl": domain_relation_checksums[
+                "source_verified_domain_relations.jsonl"
+            ],
+        }
+        if vbpl_run is not None:
+            domain_boundary_inputs["vbpl_source_assertions.jsonl"] = checksums[
+                "vbpl_source_assertions"
+            ]
+        domain_boundary_run, domain_boundary_checksums = _verified_domain_boundary(
+            Path(domain_boundary_dir),
+            catalog_sha256,
+            dict(sorted(domain_boundary_inputs.items())),
+        )
+        checksums.update(
+            {
+                f"domain_boundary_{name}": checksum
+                for name, checksum in domain_boundary_checksums.items()
+            }
+        )
+    identity_counts = runs["identity"]["counts"]
+    structure_counts = runs["structure"]["counts"]
+    relation_counts = runs["relations"]["counts"]
+    legal_counts = runs["legal_candidates"]["counts"]
+    target_counts = runs["action_targets"]["counts"]
+    bootstrap_scope_candidates = sum(
+        1
+        for artifact in catalog.get("artifacts", [])
+        if artifact.get("source") == "vbpl"
+        and artifact.get("selection_reason") in {"scope_metadata", "relation_candidate"}
+    )
+    blockers = [
+        {
+            "code": "BOOTSTRAP_SCOPE_SELECTION_CANDIDATES",
+            "count": bootstrap_scope_candidates,
+            "next_step": (
+                "Verify in-scope official source paths; bootstrap metadata and relations are "
+                "discovery candidates, never normative or benchmark gold."
+            ),
+        },
+        {
+            "code": "IDENTITY_CONFLICTS",
+            "count": identity_counts["identity_conflicts"],
+            "next_step": "Adjudicate document aliases; never merge candidate groups automatically.",
+        },
+        {
+            "code": "STRUCTURE_GAPS",
+            "count": structure_counts["documents_without_structure"]
+            + structure_counts["documents_without_embedded_fulltext"],
+            "next_step": "Review original/PDF/OCR fallback before using the document in structural gold.",
+        },
+        {
+            "code": "UNRESOLVED_RELATION_ENDPOINTS",
+            "count": relation_counts["unresolved_target"],
+            "next_step": "Acquire or adjudicate the external target; do not infer from title text.",
+        },
+    ]
+    if adjudication_counts is None:
+        blockers.extend(
+            [
+                {
+                    "code": "UNADJUDICATED_ACTION_CANDIDATES",
+                    "count": sum(legal_counts["action_candidates"].values()),
+                    "next_step": "Review action type, target, affected span and legal basis source span.",
+                },
+                {
+                    "code": "UNADJUDICATED_EFFECTIVITY_CANDIDATES",
+                    "count": legal_counts["effectivity_candidates"],
+                    "next_step": "Confirm legal basis and interval bounds; never use a candidate date as valid_from/valid_to.",
+                },
+                {
+                    "code": "ACTION_TARGETS_NEED_REVIEW",
+                    "count": target_counts["action_candidates"],
+                    "next_step": "Resolve only with legal source spans and record an adjudication decision.",
+                },
+            ]
+        )
+    else:
+        blockers.extend(
+            [
+                {
+                    "code": "ADJUDICATION_NEEDS_SOURCE",
+                    "count": adjudication_counts["decisions"].get("NEEDS_SOURCE", 0),
+                    "next_step": "Acquire direct official evidence; do not promote bootstrap-derived assertions.",
+                },
+                {
+                    "code": "ADJUDICATION_CONFLICTS",
+                    "count": adjudication_counts["decisions"].get("CONFLICT", 0),
+                    "next_step": "Resolve conflicts manually against official source spans.",
+                },
+                {
+                    "code": "ADJUDICATIONS_BLOCKED_FROM_NORMATIVE_GOLD",
+                    "count": sum(adjudication_counts["decisions"].values()),
+                    "next_step": (
+                        "Build and reconcile provision versions, effectivity intervals and graph edges; "
+                        "review decisions alone are not normative or benchmark gold."
+                    ),
+                },
+            ]
+        )
+    if reconstruction_run is not None:
+        reconstruction_counts = reconstruction_run["counts"]
+        blockers.extend(
+            [
+                {
+                    "code": "PROVISION_TRANSITIONS_UNRESOLVED",
+                    "count": reconstruction_counts["provision_versions"],
+                    "next_step": "Map verified Actions to affected provisions and explicit predecessor/successor versions.",
+                },
+                {
+                    "code": "EFFECTIVITY_END_BOUNDS_UNKNOWN",
+                    "count": reconstruction_counts["provision_versions"],
+                    "next_step": "Resolve repeal, replacement, suspension and resumption bounds; UNKNOWN is not open-ended.",
+                },
+                {
+                    "code": "RELATIONS_UNADJUDICATED",
+                    "count": reconstruction_counts["relations"],
+                    "next_step": "Verify typed relation source spans and temporal bounds before graph traversal.",
+                },
+            ]
+        )
+    if provision_targets_run is not None:
+        target_resolution_counts = provision_targets_run["counts"]
+        blockers.append(
+            {
+                "code": "ACTION_PROVISION_TARGETS_UNRESOLVED",
+                "count": target_resolution_counts["action_document_targets"]
+                - target_resolution_counts.get("resolution_status:EXACT_UNIQUE", 0),
+                "next_step": (
+                    "Review only unresolved or ambiguous structural paths; exact candidates still "
+                    "require predecessor/successor content and temporal bounds before promotion."
+                ),
+            }
+        )
+    chain_ready = 0
+    promotion_fields = {
+        "verified_normative_versions": (
+            reconstruction_run.get("verified_normative_versions", 0) if reconstruction_run else 0
+        ),
+        "verified_effectivity_intervals": (
+            reconstruction_run.get("verified_effectivity_intervals", 0) if reconstruction_run else 0
+        ),
+        "verified_graph_edges": (
+            reconstruction_run.get("verified_graph_edges", 0) if reconstruction_run else 0
+        ),
+    }
+    if transitions_run is not None:
+        transition_counts = transitions_run["counts"]
+        chain_ready = transition_counts.get("chain_status:CHAIN_READY_REPLACEMENT", 0) + (
+            transition_counts.get("chain_status:CHAIN_READY_REPEAL", 0)
+        )
+        blockers.extend(
+            [
+                {
+                    "code": "VERSION_TRANSITION_CANDIDATES_BLOCKED",
+                    "count": _blocked_transition_count(transition_counts),
+                    "next_step": (
+                        "Resolve missing base content/intervals, action dates, duplicate-date actions "
+                        "and partial structural edits before chaining later versions."
+                    ),
+                },
+            ]
+        )
+        if promotion_run is None:
+            blockers.append(
+                {
+                    "code": "CHAIN_READY_TRANSITIONS_NOT_PROMOTED",
+                    "count": chain_ready,
+                    "next_step": (
+                        "Review action-specific effectivity and completeness, then materialize verified "
+                        "versions and half-open intervals; candidates remain non-normative."
+                    ),
+                }
+            )
+        else:
+            promotion_fields, promotion_blockers = _promotion_report_fields(
+                promotion_run, chain_ready
+            )
+            blockers.extend(promotion_blockers)
+    domain_fields = {
+        "labor_domain_eligible_transitions": 0,
+        "labor_domain_deferred_boundary_transitions": 0,
+        "labor_domain_eligible_provisions": 0,
+        "domain_normative_versions": 0,
+        "domain_effectivity_intervals": 0,
+        "domain_graph_edges": 0,
+    }
+    if domain_scope_run is not None:
+        blockers = [
+            item
+            for item in blockers
+            if item["code"] != "PROMOTED_TRANSITIONS_BLOCKED_FROM_NORMATIVE_GOLD"
+        ]
+        domain_fields, domain_blockers = _domain_report_fields(
+            domain_scope_run,
+            promotion_run["counts"]["normative_legislative_actions"],
+        )
+        blockers.extend(domain_blockers)
+    domain_relation_fields = {
+        "domain_relation_candidates_reviewed": 0,
+        "domain_relation_decisions_source_verified": 0,
+        "domain_source_verified_relations": 0,
+        "domain_priority_boundary_relations_source_verified": 0,
+        "domain_priority_boundary_relations_unresolved": 0,
+        "domain_deferred_transition_relation_paths_verified": 0,
+        "domain_deferred_transition_relations_with_metadata": 0,
+        "domain_deferred_transition_relations_action_only": 0,
+    }
+    if domain_relation_run is not None:
+        domain_relation_fields, domain_relation_blockers = _domain_relation_report_fields(
+            domain_relation_run
+        )
+        if domain_relation_fields[
+            "domain_deferred_transition_relation_paths_verified"
+        ] == domain_fields.get("labor_domain_deferred_boundary_transitions"):
+            blockers = [
+                item for item in blockers if item["code"] != "DOMAIN_BOUNDARY_TRANSITIONS_DEFERRED"
+            ]
+        blockers.extend(domain_relation_blockers)
+    boundary_fields = {
+        "labor_domain_boundary_transitions_materialized": 0,
+        "domain_boundary_new_documents": 0,
+        "domain_boundary_reused_documents": 0,
+        "domain_boundary_new_provisions": 0,
+        "domain_boundary_reused_provisions": 0,
+        "domain_boundary_temporal_query_eligible_intervals": 0,
+        "domain_boundary_temporal_unresolved_intervals": 0,
+        "domain_boundary_temporal_official_document_expiry_intervals": 0,
+        "domain_boundary_temporal_partial_expiry_unresolved": 0,
+        "domain_boundary_temporal_current_without_later_end": 0,
+        "domain_boundary_temporal_full_expiry_date_missing": 0,
+    }
+    if domain_boundary_run is not None:
+        boundary_counts = domain_boundary_run["counts"]
+        materialized = boundary_counts["boundary_normative_legislative_actions"]
+        if materialized != domain_fields["labor_domain_deferred_boundary_transitions"] or (
+            materialized
+            != domain_relation_fields["domain_deferred_transition_relation_paths_verified"]
+        ):
+            raise ReconciliationGateError(
+                "domain boundary promotion does not cover the verified deferred transitions"
+            )
+        bounded = boundary_counts.get("boundary_temporal:VERIFIED_BOUNDED", 0)
+        temporal_unresolved = boundary_counts.get("boundary_temporal:UNKNOWN_END_BOUND", 0)
+        boundary_fields = {
+            "labor_domain_boundary_transitions_materialized": materialized,
+            "domain_boundary_new_documents": boundary_counts["boundary_domain_documents"],
+            "domain_boundary_reused_documents": boundary_counts[
+                "boundary_existing_documents_reused"
+            ],
+            "domain_boundary_new_provisions": boundary_counts[
+                "boundary_provision_domain_decisions"
+            ],
+            "domain_boundary_reused_provisions": boundary_counts[
+                "boundary_existing_provisions_reused"
+            ],
+            "domain_boundary_temporal_query_eligible_intervals": bounded,
+            "domain_boundary_temporal_unresolved_intervals": temporal_unresolved,
+            "domain_boundary_temporal_official_document_expiry_intervals": boundary_counts.get(
+                "boundary_temporal_official_document_expiry", 0
+            ),
+            "domain_boundary_temporal_partial_expiry_unresolved": boundary_counts.get(
+                "boundary_temporal_review:PARTIAL_EXPIRY_REQUIRES_PROVISION_ACTION", 0
+            ),
+            "domain_boundary_temporal_current_without_later_end": boundary_counts.get(
+                "boundary_temporal_review:CURRENT_NO_LATER_END_ASSERTION", 0
+            ),
+            "domain_boundary_temporal_full_expiry_date_missing": boundary_counts.get(
+                "boundary_temporal_review:FULL_EXPIRY_DATE_MISSING", 0
+            ),
+        }
+        domain_fields |= {
+            "domain_scope_labor_domain_eligible_transitions": domain_fields[
+                "labor_domain_eligible_transitions"
+            ],
+            "domain_scope_normative_versions": domain_fields["domain_normative_versions"],
+            "domain_scope_effectivity_intervals": domain_fields["domain_effectivity_intervals"],
+            "domain_scope_graph_edges": domain_fields["domain_graph_edges"],
+            "labor_domain_eligible_transitions": domain_fields["labor_domain_eligible_transitions"]
+            + materialized,
+            "labor_domain_deferred_boundary_transitions": 0,
+            "labor_domain_eligible_provisions": domain_fields["labor_domain_eligible_provisions"]
+            + boundary_counts["boundary_provision_domain_decisions"],
+            "domain_normative_versions": domain_fields["domain_normative_versions"]
+            + boundary_counts["boundary_normative_provision_versions"],
+            "domain_effectivity_intervals": domain_fields["domain_effectivity_intervals"]
+            + boundary_counts["boundary_normative_effectivity_intervals"],
+            "domain_graph_edges": domain_fields["domain_graph_edges"] + materialized,
+        }
+        blockers = [
+            item
+            for item in blockers
+            if item["code"]
+            not in {
+                "DOMAIN_BOUNDARY_TRANSITIONS_DEFERRED",
+                "DOMAIN_BOUNDARY_TRANSITIONS_RELATION_VERIFIED_NOT_MATERIALIZED",
+            }
+        ]
+        for item in blockers:
+            if item["code"] == "DOMAIN_ELIGIBLE_TRANSITIONS_BLOCKED_FROM_NORMATIVE_GOLD":
+                item["count"] = domain_fields["labor_domain_eligible_transitions"]
+        blockers.append(
+            {
+                "code": "DOMAIN_BOUNDARY_TEMPORAL_END_BOUNDS_UNKNOWN",
+                "count": temporal_unresolved,
+                "next_step": (
+                    "Resolve direct repeal, replacement, suspension or resumption bounds; these "
+                    "versions remain excluded from temporal retrieval and benchmark gold."
+                ),
+            }
+        )
+    report = {
+        "schema_version": 1,
+        "reconciliation_gate_run_id": str(uuid.uuid4()),
+        "snapshot_cutoff": catalog["snapshot_cutoff"],
+        "catalog_path": Path(catalog_path).as_posix(),
+        "catalog_sha256": catalog_sha256,
+        "status": "BLOCKED_FOR_RECONCILIATION",
+        "normative_snapshot_status": "NOT_READY",
+        **promotion_fields,
+        **domain_fields,
+        **domain_relation_fields,
+        **boundary_fields,
+        "inputs": {
+            label: {
+                "path": directory.as_posix(),
+                "run_id": runs[label].get(
+                    {
+                        "identity": "identity_run_id",
+                        "structure": "structure_run_id",
+                        "relations": "relation_candidates_run_id",
+                        "legal_candidates": "legal_candidates_run_id",
+                        "action_targets": "action_targets_run_id",
+                    }[label]
+                ),
+            }
+            for label, directory in directories.items()
+        },
+        "output_sha256": checksums,
+        "counts": {
+            "bootstrap_scope_selection_candidates": bootstrap_scope_candidates,
+            "identity": identity_counts,
+            "structure": structure_counts,
+            "relations": relation_counts,
+            "legal_candidates": legal_counts,
+            "action_targets": target_counts,
+            "adjudication": adjudication_counts,
+            "reconstruction": reconstruction_run.get("counts") if reconstruction_run else None,
+            "provision_targets": (
+                provision_targets_run.get("counts") if provision_targets_run else None
+            ),
+            "transitions": transitions_run.get("counts") if transitions_run else None,
+            "promotion": promotion_run.get("counts") if promotion_run else None,
+            "domain_scope": domain_scope_run.get("counts") if domain_scope_run else None,
+            "domain_relations": (
+                domain_relation_run.get("counts") if domain_relation_run else None
+            ),
+            "domain_boundary": (domain_boundary_run.get("counts") if domain_boundary_run else None),
+        },
+        "blockers": blockers,
+        "generated_at": _utc_now(),
+    }
+    if adjudication_dir is not None:
+        report["inputs"]["adjudication"] = {
+            "path": Path(adjudication_dir).as_posix(),
+            "run_id": _run(Path(adjudication_dir), "adjudication queue").get(
+                "adjudication_queue_run_id"
+            ),
+        }
+    if reconstruction_dir is not None:
+        report["inputs"]["reconstruction"] = {
+            "path": Path(reconstruction_dir).as_posix(),
+            "run_id": reconstruction_run.get("reconstruction_run_id"),
+        }
+    if provision_targets_dir is not None:
+        report["inputs"]["provision_targets"] = {
+            "path": Path(provision_targets_dir).as_posix(),
+            "run_id": provision_targets_run.get("provision_targets_run_id"),
+        }
+    if transitions_dir is not None:
+        report["inputs"]["transitions"] = {
+            "path": Path(transitions_dir).as_posix(),
+            "run_id": transitions_run.get("transition_candidates_run_id"),
+        }
+    if promotion_dir is not None:
+        report["inputs"]["promotion"] = {
+            "path": Path(promotion_dir).as_posix(),
+            "run_id": promotion_run.get("transition_promotion_run_id"),
+        }
+    if domain_scope_dir is not None:
+        report["inputs"]["domain_scope"] = {
+            "path": Path(domain_scope_dir).as_posix(),
+            "run_id": domain_scope_run.get("domain_scope_run_id"),
+        }
+    if domain_relation_review_dir is not None:
+        report["inputs"]["domain_relations"] = {
+            "path": Path(domain_relation_review_dir).as_posix(),
+            "run_id": domain_relation_run.get("domain_relation_review_run_id"),
+        }
+    if domain_boundary_dir is not None:
+        report["inputs"]["domain_boundary"] = {
+            "path": Path(domain_boundary_dir).as_posix(),
+            "run_id": domain_boundary_run.get("domain_boundary_promotion_run_id"),
+        }
+    if vbpl_dir is not None:
+        report["inputs"]["vbpl"] = {
+            "path": Path(vbpl_dir).as_posix(),
+            "run_id": vbpl_run.get("extraction_run_id"),
+        }
+    output_path = Path(output_path)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(
+        "w", encoding="utf-8", dir=output_path.parent, delete=False
+    ) as file:
+        json.dump(report, file, ensure_ascii=False, indent=2)
+        file.write("\n")
+        file.flush()
+        os.fsync(file.fileno())
+        temporary_path = Path(file.name)
+    temporary_path.replace(output_path)
+    return report
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("catalog")
+    parser.add_argument("identity_dir")
+    parser.add_argument("structure_dir")
+    parser.add_argument("relations_dir")
+    parser.add_argument("legal_candidates_dir")
+    parser.add_argument("action_targets_dir")
+    parser.add_argument("output")
+    parser.add_argument("--adjudication-dir")
+    parser.add_argument("--reconstruction-dir")
+    parser.add_argument("--provision-targets-dir")
+    parser.add_argument("--transitions-dir")
+    parser.add_argument("--promotion-dir")
+    parser.add_argument("--domain-scope-dir")
+    parser.add_argument("--domain-relation-review-dir")
+    parser.add_argument("--domain-boundary-dir")
+    parser.add_argument("--vbpl-dir")
+    args = parser.parse_args(argv)
+    try:
+        result = reconciliation_gate(
+            args.catalog,
+            args.identity_dir,
+            args.structure_dir,
+            args.relations_dir,
+            args.legal_candidates_dir,
+            args.action_targets_dir,
+            args.output,
+            args.adjudication_dir,
+            args.reconstruction_dir,
+            args.provision_targets_dir,
+            args.transitions_dir,
+            args.promotion_dir,
+            args.domain_scope_dir,
+            args.domain_relation_review_dir,
+            args.domain_boundary_dir,
+            args.vbpl_dir,
+        )
+    except (OSError, ValueError) as error:
+        parser.exit(1, f"error: {error}\n")
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+
+
+if __name__ == "__main__":
+    main()

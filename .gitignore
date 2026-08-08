@@ -1,4 +1,4 @@
-# Python
+# Tệp Python
 __pycache__/
 *.py[cod]
 *.egg-info/
@@ -8,19 +8,19 @@ __pycache__/
 .coverage
 htmlcov/
 
-# Virtual environments and secrets
+# Môi trường ảo và bí mật
 .venv/
 venv/
 .env
 .env-hf
 
-# IDE / OS
+# IDE / hệ điều hành
 .idea/
 .vscode/
 .DS_Store
 Thumbs.db
 
-# Local datasets (keep directory README/.gitkeep files)
+# Dữ liệu cục bộ (giữ lại README/.gitkeep của thư mục)
 data/raw/**
 !data/raw/.gitkeep
 data/external/**
@@ -30,7 +30,7 @@ data/interim/**
 data/processed/**
 !data/processed/.gitkeep
 
-# Generated artifacts
+# Artifact sinh tự động
 artifacts/indexes/**
 !artifacts/indexes/.gitkeep
 artifacts/models/**
@@ -40,10 +40,18 @@ artifacts/reports/**
 artifacts/runs/**
 !artifacts/runs/.gitkeep
 
-# Notebook checkpoints
+# Điểm kiểm tra Notebook
 .ipynb_checkpoints/
 
 
-# Agent rules
+# Quy tắc agent
 AGENTS.md
 CLAUDE.md
+
+# Trạng thái agent cục bộ
+.tokensave/
+.serena/
+
+
+
+docs/superpowers/*

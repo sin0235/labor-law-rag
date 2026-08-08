@@ -1,0 +1,172 @@
+import hashlib
+import json
+from pathlib import Path
+
+import pytest
+
+from labor_law_rag.parsing.vbpl import ExtractionValidationError, extract_vbpl
+
+
+def _fixture(tmp_path):
+    cutoff = "2026-08-04"
+    source = {
+        "source_url": "https://vbpl.example.test/",
+        "access": "public_ungated",
+        "license": "not_declared",
+        "revision": None,
+        "limitations": ["Test source."],
+        "allowed_hosts": ["vbpl.example.test"],
+    }
+    artifacts = []
+    manifest_artifacts = []
+    payloads = [
+        {
+            "id": "100",
+            "docNum": " 45/2019/qh14 ",
+            "title": "Bộ luật Lao động",
+            "docType": {"name": "Bộ luật"},
+            "agencyName": "Quốc hội",
+            "issueDate": "2019-11-20T00:00:00",
+            "publicDate": None,
+            "effFrom": "2021-01-01T00:00:00",
+            "effTo": None,
+            "effStatus": {"name": "Còn hiệu lực"},
+            "lang": "vi",
+            "documentContent": {"content": "<p>Điều 1. Phạm vi điều chỉnh</p>"},
+            "references": [
+                {
+                    "id": "relation-1",
+                    "referenceType": 3,
+                    "targetDocument": {
+                        "id": "200",
+                        "docNum": "10/2012/QH13",
+                        "title": "Bộ luật Lao động cũ",
+                    },
+                    "referenceProvisions": None,
+                    "isRootDocument": False,
+                    "isConsolidatedDocument": None,
+                }
+            ],
+            "documentRelatedList": [
+                {
+                    "id": "file-1",
+                    "fileName": "signed.pdf",
+                    "fileTitle": "",
+                    "relatedType": "ORIGINAL",
+                    "fileOrder": 1,
+                }
+            ],
+        },
+        {
+            "id": "200",
+            "docNum": "10/2012/QH13",
+            "title": "Bộ luật Lao động cũ",
+            "docType": {"name": "Bộ luật"},
+            "organization": {"name": "Quốc hội"},
+            "issueDate": "2012-06-18T00:00:00",
+            "effFrom": "2013-05-01T00:00:00",
+            "effTo": "2021-01-01T00:00:00",
+            "effStatus": {"name": "Hết hiệu lực toàn bộ"},
+            "lang": "vi",
+            "documentContent": None,
+            "references": [],
+            "documentRelatedList": [],
+        },
+    ]
+    for index, data in enumerate(payloads):
+        key = f"vbpl-{data['id']}-record"
+        url = f"https://vbpl.example.test/api/doc/{data['id']}"
+        raw_path = tmp_path / f"{key}.json"
+        raw_path.write_text(json.dumps({"success": True, "data": data}), encoding="utf-8")
+        artifacts.append(
+            {
+                "artifact_key": key,
+                "source": "vbpl",
+                "url": url,
+                "expected_media_types": ["application/json"],
+                "required_json_paths": ["success", "data.id", "data.title"],
+            }
+        )
+        manifest_artifacts.append(
+            {
+                "artifact_id": f"artifact-{index}",
+                "artifact_key": key,
+                "source": "vbpl",
+                "source_url": url,
+                "retrieved_at": "2026-08-04T00:00:00+00:00",
+                "storage_path": raw_path.as_posix(),
+                "quality_status": "PASSED",
+            }
+        )
+
+    catalog_path = tmp_path / "catalog.json"
+    catalog_path.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "snapshot_cutoff": cutoff,
+                "sources": {"vbpl": source},
+                "artifacts": artifacts,
+            }
+        ),
+        encoding="utf-8",
+    )
+    catalog_sha256 = hashlib.sha256(catalog_path.read_bytes()).hexdigest()
+    manifest = {
+        "schema_version": 2,
+        "snapshot_cutoff": cutoff,
+        "status": "ACQUIRING",
+        "processing_runs": [
+            {
+                "processing_run_id": "verified-run",
+                "catalog_sha256": catalog_sha256,
+                "status": "SUCCEEDED",
+                "requested": 2,
+                "succeeded": 2,
+                "failed": 0,
+                "skipped": 0,
+            }
+        ],
+        "fetch_runs": [],
+        "artifacts": manifest_artifacts,
+    }
+    manifest_path = tmp_path / "manifest.json"
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    return catalog_path, manifest_path, manifest
+
+
+def _jsonl(path: Path) -> list[dict]:
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+
+
+def test_extract_vbpl_preserves_assertion_provenance_and_raw_fulltext_status(tmp_path):
+    catalog_path, manifest_path, _ = _fixture(tmp_path)
+    output_dir = tmp_path / "interim"
+
+    result = extract_vbpl(catalog_path, manifest_path, output_dir)
+
+    documents = _jsonl(output_dir / "documents.jsonl")
+    assertions = _jsonl(output_dir / "source_assertions.jsonl")
+    relations = _jsonl(output_dir / "relation_assertions.jsonl")
+    attachments = _jsonl(output_dir / "attachment_assertions.jsonl")
+    assert result["status"] == "SUCCEEDED"
+    assert result["counts"]["documents"] == 2
+    assert documents[0]["number_normalized"] == "45/2019/QH14"
+    assert documents[0]["issue_date"] == "2019-11-20"
+    assert documents[0]["has_embedded_fulltext"] is True
+    assert documents[1]["has_embedded_fulltext"] is False
+    assert {item["artifact_id"] for item in assertions} == {"artifact-0", "artifact-1"}
+    assert relations[0]["source_subject_id"] == "vbpl:100"
+    assert relations[0]["target_subject_id"] == "vbpl:200"
+    assert relations[0]["verification_status"] == "SOURCE_ASSERTION"
+    assert attachments[0]["file_name_raw"] == "signed.pdf"
+    assert json.loads((output_dir / "run.json").read_text())["output_sha256"]
+
+
+def test_extract_vbpl_requires_a_whole_catalog_verification_run(tmp_path):
+    catalog_path, manifest_path, manifest = _fixture(tmp_path)
+    manifest["processing_runs"][-1]["status"] = "PARTIAL"
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    with pytest.raises(ExtractionValidationError, match="whole catalog"):
+        extract_vbpl(catalog_path, manifest_path, tmp_path / "interim")

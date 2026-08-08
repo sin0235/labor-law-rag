@@ -1,0 +1,366 @@
+import hashlib
+import io
+import json
+import threading
+import time
+from datetime import UTC, datetime
+from urllib.error import URLError
+
+import pytest
+
+from labor_law_rag.ingestion.acquire import (
+    AcquisitionValidationError,
+    _write_manifest,
+    acquire,
+    run_catalog,
+    validate_catalog,
+)
+
+
+class Headers(dict):
+    def get_content_type(self):
+        return self["Content-Type"]
+
+
+class Response:
+    status = 200
+
+    def __init__(self, payload, media_type, url):
+        self.body = io.BytesIO(payload)
+        self.headers = Headers({"Content-Type": media_type})
+        self.url = url
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        self.body.close()
+
+    def geturl(self):
+        return self.url
+
+    def read(self, size):
+        return self.body.read(size)
+
+
+def source_policy(host):
+    return {
+        "source_url": f"https://{host}/",
+        "access": "public_ungated",
+        "license": "not_declared",
+        "revision": None,
+        "limitations": ["Test source."],
+        "allowed_hosts": [host],
+    }
+
+
+def test_acquire_quarantines_partial_download_and_preserves_existing_artifact(
+    tmp_path, monkeypatch
+):
+    payload = b"official legal artifact"
+    url = "https://example.test/artifact.pdf"
+    monkeypatch.setattr(
+        "labor_law_rag.ingestion.acquire.urlopen",
+        lambda *args, **kwargs: Response(payload, "application/pdf", url),
+    )
+    cutoff = datetime.now(UTC).date().isoformat()
+    raw_root = tmp_path / "raw"
+    manifest_root = tmp_path / "manifests"
+
+    with pytest.raises(AcquisitionValidationError, match="max_bytes"):
+        acquire(
+            "vbpl",
+            url,
+            cutoff,
+            raw_root=raw_root,
+            manifest_root=manifest_root,
+            max_bytes=len(payload) - 1,
+        )
+    artifact = acquire(
+        "vbpl",
+        url,
+        cutoff,
+        raw_root=raw_root,
+        manifest_root=manifest_root,
+    )
+
+    artifact_path = raw_root / "vbpl" / cutoff / f"{hashlib.sha256(payload).hexdigest()}.pdf"
+    modified_at = artifact_path.stat().st_mtime_ns
+    duplicate = acquire(
+        "vbpl",
+        url,
+        cutoff,
+        raw_root=raw_root,
+        manifest_root=manifest_root,
+    )
+
+    assert artifact_path.read_bytes() == payload
+    assert artifact_path.stat().st_mtime_ns == modified_at
+    assert artifact["storage_path"] == artifact_path.as_posix()
+    assert duplicate["storage_path"] == artifact_path.as_posix()
+
+    manifest = json.loads(
+        (manifest_root / f"official_sources_{cutoff}.json").read_text(encoding="utf-8")
+    )
+    assert [run["status"] for run in manifest["fetch_runs"]] == [
+        "FAILED",
+        "SUCCEEDED",
+        "SUCCEEDED",
+    ]
+    assert manifest["artifacts"] == [artifact, duplicate]
+    assert len(list((raw_root / "quarantine" / "vbpl" / cutoff).glob("*.part"))) == 1
+
+
+def test_catalog_retries_validates_json_and_resumes_completed_artifact(tmp_path, monkeypatch):
+    cutoff = datetime.now(UTC).date().isoformat()
+    url = "https://example.test/document.json"
+    payload = json.dumps({"success": True, "data": {"id": "175027"}}).encode()
+    catalog = {
+        "schema_version": 1,
+        "snapshot_cutoff": cutoff,
+        "sources": {"vbpl": source_policy("example.test")},
+        "artifacts": [
+            {
+                "artifact_key": "vbpl-175027-metadata",
+                "source": "vbpl",
+                "url": url,
+                "expected_media_types": ["application/json"],
+                "required_json_paths": ["success", "data.id"],
+            }
+        ],
+    }
+    catalog_path = tmp_path / "catalog.json"
+    catalog_path.write_text(json.dumps(catalog), encoding="utf-8")
+    raw_root = tmp_path / "raw"
+    manifest_root = tmp_path / "manifests"
+
+    dry_run = run_catalog(catalog_path, dry_run=True)
+    assert dry_run["status"] == "VALID"
+    assert not manifest_root.exists()
+
+    calls = 0
+
+    def flaky_urlopen(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise URLError("temporary failure")
+        return Response(payload, "application/json", url)
+
+    monkeypatch.setattr("labor_law_rag.ingestion.acquire.urlopen", flaky_urlopen)
+    result = run_catalog(
+        catalog_path,
+        raw_root=raw_root,
+        manifest_root=manifest_root,
+        retries=1,
+        retry_backoff=0,
+    )
+    assert result["status"] == "SUCCEEDED"
+    assert result["succeeded"] == 1
+    assert calls == 2
+
+    def unexpected_urlopen(*args, **kwargs):
+        raise AssertionError("completed artifact must be resumed without a network request")
+
+    monkeypatch.setattr("labor_law_rag.ingestion.acquire.urlopen", unexpected_urlopen)
+    resumed = run_catalog(catalog_path, raw_root=raw_root, manifest_root=manifest_root)
+    assert resumed["status"] == "SUCCEEDED"
+    assert resumed["skipped"] == 1
+
+    manifest = json.loads(
+        (manifest_root / f"official_sources_{cutoff}.json").read_text(encoding="utf-8")
+    )
+    assert [attempt["status"] for attempt in manifest["fetch_runs"][0]["attempts"]] == [
+        "FAILED",
+        "SUCCEEDED",
+    ]
+    assert manifest["artifacts"][0]["quality_status"] == "PASSED"
+
+
+def test_catalog_parallel_workers_download_concurrently_and_write_manifest_on_main_thread(
+    tmp_path, monkeypatch
+):
+    cutoff = datetime.now(UTC).date().isoformat()
+    payload = json.dumps({"success": True, "data": {"id": "parallel"}}).encode()
+    catalog = {
+        "schema_version": 1,
+        "snapshot_cutoff": cutoff,
+        "sources": {"vbpl": source_policy("example.test")},
+        "artifacts": [
+            {
+                "artifact_key": f"parallel-{index}",
+                "source": "vbpl",
+                "url": f"https://example.test/{index}.json",
+                "expected_media_types": ["application/json"],
+                "required_json_paths": ["success", "data.id"],
+            }
+            for index in range(4)
+        ],
+    }
+    catalog_path = tmp_path / "catalog.json"
+    catalog_path.write_text(json.dumps(catalog), encoding="utf-8")
+    lock = threading.Lock()
+    active = 0
+    max_active = 0
+
+    def delayed_urlopen(request, **kwargs):
+        nonlocal active, max_active
+        with lock:
+            active += 1
+            max_active = max(max_active, active)
+        time.sleep(0.02)
+        with lock:
+            active -= 1
+        return Response(payload, "application/json", request.full_url)
+
+    write_threads = []
+    main_thread = threading.get_ident()
+
+    def recording_write(path, manifest):
+        write_threads.append(threading.get_ident())
+        _write_manifest(path, manifest)
+
+    monkeypatch.setattr("labor_law_rag.ingestion.acquire.urlopen", delayed_urlopen)
+    monkeypatch.setattr("labor_law_rag.ingestion.acquire._write_manifest", recording_write)
+
+    result = run_catalog(
+        catalog_path,
+        raw_root=tmp_path / "raw",
+        manifest_root=tmp_path / "manifests",
+        workers=2,
+    )
+
+    manifest = json.loads(
+        (tmp_path / "manifests" / f"official_sources_{cutoff}.json").read_text(encoding="utf-8")
+    )
+    assert result["status"] == "SUCCEEDED"
+    assert max_active == 2
+    assert set(write_threads) == {main_thread}
+    assert len(manifest["artifacts"]) == 4
+    assert len(manifest["fetch_runs"]) == 4
+
+
+def test_catalog_checkpoints_large_run_and_flushes_on_interrupt(tmp_path, monkeypatch):
+    cutoff = datetime.now(UTC).date().isoformat()
+    payload = json.dumps({"success": True, "data": {"id": "test"}}).encode()
+    catalog = {
+        "schema_version": 1,
+        "snapshot_cutoff": cutoff,
+        "sources": {"vbpl": source_policy("example.test")},
+        "artifacts": [
+            {
+                "artifact_key": f"artifact-{index}",
+                "source": "vbpl",
+                "url": f"https://example.test/{index}.json",
+                "expected_media_types": ["application/json"],
+                "required_json_paths": ["success", "data.id"],
+            }
+            for index in range(102)
+        ],
+    }
+    catalog_path = tmp_path / "catalog.json"
+    catalog_path.write_text(json.dumps(catalog), encoding="utf-8")
+    manifest_root = tmp_path / "manifests"
+    calls = 0
+
+    class InterruptingResponse(Response):
+        def __init__(self, payload, media_type, url):
+            super().__init__(payload, media_type, url)
+            self.read_once = False
+
+        def read(self, size):
+            if self.read_once:
+                raise KeyboardInterrupt
+            self.read_once = True
+            return super().read(size)
+
+    def interrupting_urlopen(request, **kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 102:
+            return InterruptingResponse(payload, "application/json", request.full_url)
+        return Response(payload, "application/json", request.full_url)
+
+    writes = 0
+
+    def counting_write(path, manifest):
+        nonlocal writes
+        writes += 1
+        _write_manifest(path, manifest)
+
+    monkeypatch.setattr("labor_law_rag.ingestion.acquire.urlopen", interrupting_urlopen)
+    monkeypatch.setattr("labor_law_rag.ingestion.acquire._write_manifest", counting_write)
+
+    with pytest.raises(KeyboardInterrupt):
+        run_catalog(
+            catalog_path,
+            raw_root=tmp_path / "raw",
+            manifest_root=manifest_root,
+        )
+
+    manifest = json.loads(
+        (manifest_root / f"official_sources_{cutoff}.json").read_text(encoding="utf-8")
+    )
+    assert writes == 3
+    assert len(manifest["artifacts"]) == 101
+    assert len(manifest["fetch_runs"]) == 102
+    assert manifest["fetch_runs"][-1]["error_type"] == "KeyboardInterrupt"
+    assert manifest["processing_runs"][-1]["succeeded"] == 101
+    assert manifest["processing_runs"][-1]["status"] == "INTERRUPTED"
+    assert manifest["processing_runs"][-1]["ended_at"]
+    assert len(list((tmp_path / "raw" / "quarantine" / "vbpl" / cutoff).glob("*.part"))) == 1
+
+
+def test_catalog_rejects_urls_outside_source_policy():
+    catalog = {
+        "schema_version": 1,
+        "snapshot_cutoff": datetime.now(UTC).date().isoformat(),
+        "sources": {"vbpl": source_policy("vbpl.vn")},
+        "artifacts": [
+            {
+                "artifact_key": "wrong-host",
+                "source": "vbpl",
+                "url": "https://example.test/document.json",
+            }
+        ],
+    }
+    with pytest.raises(AcquisitionValidationError, match="host is not allowed"):
+        validate_catalog(catalog)
+
+
+def test_redirect_policy_and_magic_validation_are_enforced(tmp_path, monkeypatch):
+    cutoff = datetime.now(UTC).date().isoformat()
+    url = "https://example.test/document.pdf"
+    manifest_root = tmp_path / "manifests"
+
+    monkeypatch.setattr(
+        "labor_law_rag.ingestion.acquire.urlopen",
+        lambda *args, **kwargs: Response(b"%PDF-valid", "application/pdf", "https://evil.test/x"),
+    )
+    with pytest.raises(AcquisitionValidationError, match="host is not allowed"):
+        acquire(
+            "congbao",
+            url,
+            cutoff,
+            raw_root=tmp_path / "redirect-raw",
+            manifest_root=manifest_root,
+            allowed_hosts=["example.test"],
+        )
+
+    monkeypatch.setattr(
+        "labor_law_rag.ingestion.acquire.urlopen",
+        lambda *args, **kwargs: Response(b"<html>error</html>", "application/pdf", url),
+    )
+    raw_root = tmp_path / "magic-raw"
+    with pytest.raises(AcquisitionValidationError, match="magic bytes"):
+        acquire(
+            "congbao",
+            url,
+            cutoff,
+            raw_root=raw_root,
+            manifest_root=manifest_root,
+            allowed_hosts=["example.test"],
+            expected_media_types=["application/pdf"],
+            expected_magic_hex="255044462d",
+        )
+    assert len(list((raw_root / "quarantine" / "congbao" / cutoff).glob("*.part"))) == 1
