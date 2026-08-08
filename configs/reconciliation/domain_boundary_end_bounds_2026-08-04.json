@@ -1,0 +1,50 @@
+{
+  "schema_version": 1,
+  "snapshot_cutoff": "2026-08-04",
+  "catalog_sha256": "4b44065d2d2231a81e4c45c43d2354cace581cd570c8b9e122c4067213302303",
+  "normative_gold_eligible": false,
+  "decisions": [
+    {
+      "decision_id": "boundary-end-bound:46-2017-nd-cp",
+      "decision_status": "VERIFIED_DIRECT_OFFICIAL_SOURCE",
+      "version_id": "provision-version:6f01c8dc6cc11b87dd0e9b9f6268743d4a633929d5f07dd03e67c2bea11ceadb",
+      "target_document_id": "document:0bb86dd3c36f7637cb3840045a300b77a86483d140d8b698bba3db7e22848612",
+      "source_document_id": "document:1fde6cab80120931212b460aae9b2944f126aacd69fefd2640c23af4cc1fec92",
+      "source_document_number": "125/2024/NĐ-CP",
+      "relation_type": "REPLACES_DOCUMENT",
+      "valid_to": "2024-11-20",
+      "target_version_content_hash": "c3beb7a1a930017806e6a3eda096cd311db94464cefbe0263931b8808235ad1b",
+      "source_node_candidate_id": "provision-candidate:cc9ed91b3083a8278245b267c7a57eed7c2d767dc275afbe30ca1f73baef65a6",
+      "source_artifact_id": "d9386fca-d86d-4e3b-97fe-137ccbb2b849",
+      "source_artifact_locator": "$.data.documentContent.content.html_elements[1620]",
+      "source_content_sha256": "298595058c0cf0b452d0d08c1fdb054f64e15ae902b0255ea117ee2859a5a4ae",
+      "source_direct_content_sha256": "b7868c2aaa87638f26372f29f82d292ac1f24afdcb130ec5a20dba2ed8b4f57d",
+      "effective_from_assertion_id": "assertion:f6654653cb0d3447f9e91ed34ce1367ee338a21534ca4422c54c71665b6cc793",
+      "effective_from_artifact_locator": "$.data.effFrom",
+      "source_url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/170780",
+      "reviewed_at": "2026-08-08"
+    },
+    {
+      "decision_id": "boundary-end-bound:36-2014-tt-nhnn",
+      "decision_status": "VERIFIED_DIRECT_OFFICIAL_SOURCE",
+      "version_id": "provision-version:8e9d1bc17c82ed4817f3ff9d79b7e19ac717144b6a38caf369dc4644f2b7cceb",
+      "target_document_id": "document:cbd1ab530cdde7999bb0801b28e64c3683cb79a690dec86d60fe06d861e7ef6f",
+      "source_document_id": "document:4cad3ba67ca981b5c397f05475c0d39091e00b7baed31a44e2b1a19132615e4b",
+      "source_document_number": "22/2019/TT-NHNN",
+      "relation_type": "CEASES_EFFECT_FOR_PROVISION_SCOPE",
+      "valid_to": "2020-01-01",
+      "target_version_content_hash": "eb42696a352720dfe15232ded80c261994a42539da37e83e362da9b204dc091c",
+      "source_scope_text": "đối với ngân hàng, chi nhánh ngân hàng nước ngoài",
+      "target_scope_text": "Ngân hàng thương mại",
+      "source_node_candidate_id": "provision-candidate:9268b480a52ec99ab72ac4de7101f9ca9c8761dc547892bae2661d53fe320fa6",
+      "source_artifact_id": "f3d4356f-834a-46d9-a976-1fcbfe5bf1b9",
+      "source_artifact_locator": "$.data.documentContent.content.html_elements[411]",
+      "source_content_sha256": "d281351b5abc9e8f8dabfe6faf5bcb484107280007ed1b966dd7541b5e1f9577",
+      "source_direct_content_sha256": "49f3b13c42de3f9096c8def118855972668f9d55421ed027dd1eed0fe984b135",
+      "effective_from_assertion_id": "assertion:39110e62496dcbd2a4db75347fcdde7f79367a1b6fca11f60efa8fa005693166",
+      "effective_from_artifact_locator": "$.data.effFrom",
+      "source_url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/138989",
+      "reviewed_at": "2026-08-08"
+    }
+  ]
+}

@@ -550,7 +550,11 @@ def _verified_domain_relations(
 
 
 def _verified_domain_boundary(
-    directory: Path, catalog_sha256: str, upstream_checksums: dict[str, str]
+    directory: Path,
+    catalog_sha256: str,
+    upstream_checksums: dict[str, str],
+    source_assertions_path: Path | None = None,
+    structure_candidates_path: Path | None = None,
 ) -> tuple[dict, dict[str, str]]:
     run = _run(directory, "domain boundary promotion")
     if (
@@ -633,6 +637,8 @@ def _verified_domain_boundary(
 
     version_by_id = {item["version_id"]: item for item in versions}
     unknown_ids = set()
+    official_intervals = []
+    reviewed_intervals = []
     for interval in intervals:
         version = version_by_id[interval["version_id"]]
         status = interval.get("boundary_temporal_status")
@@ -657,7 +663,11 @@ def _verified_domain_boundary(
             and interval.get("end_bound_state") == "KNOWN"
             and interval["valid_from"] < interval["valid_to"]
             and interval.get("verification_status")
-            in {"VERIFIED_BOUNDED", "VERIFIED_BOUNDED_OFFICIAL_DOCUMENT_EXPIRY"}
+            in {
+                "VERIFIED_BOUNDED",
+                "VERIFIED_BOUNDED_OFFICIAL_DOCUMENT_EXPIRY",
+                "VERIFIED_BOUNDED_REVIEWED_SOURCE_REPLACEMENT",
+            }
         )
         unknown = (
             status == "UNKNOWN_END_BOUND"
@@ -677,6 +687,40 @@ def _verified_domain_boundary(
             or not isinstance(interval.get("end_bound_status_artifact_locator"), str)
         ):
             raise ReconciliationGateError("official document expiry evidence is incomplete")
+        if interval.get("verification_status") == "VERIFIED_BOUNDED_OFFICIAL_DOCUMENT_EXPIRY":
+            official_intervals.append(interval)
+        if interval.get("verification_status") == "VERIFIED_BOUNDED_REVIEWED_SOURCE_REPLACEMENT":
+            required = (
+                "end_bound_decision_id",
+                "end_bound_relation_type",
+                "end_bound_target_content_hash",
+                "end_bound_source_document_id",
+                "end_bound_source_node_candidate_id",
+                "end_bound_artifact_id",
+                "end_bound_artifact_locator",
+                "end_bound_source_content_sha256",
+                "end_bound_source_direct_content_sha256",
+                "end_bound_assertion_id",
+                "end_bound_assertion_artifact_locator",
+            )
+            if (
+                interval.get("end_bound_source") != "REVIEWED_OFFICIAL_REPLACEMENT_CLAUSE"
+                or interval.get("end_bound_relation_type")
+                not in {"REPLACES_DOCUMENT", "CEASES_EFFECT_FOR_PROVISION_SCOPE"}
+                or any(not isinstance(interval.get(key), str) for key in required)
+                or interval.get("end_bound_target_content_hash") != version.get("content_hash")
+                or (
+                    interval.get("end_bound_relation_type") == "CEASES_EFFECT_FOR_PROVISION_SCOPE"
+                    and (
+                        not isinstance(interval.get("end_bound_source_scope_text"), str)
+                        or not isinstance(interval.get("end_bound_target_scope_text"), str)
+                        or interval["end_bound_target_scope_text"]
+                        not in (version.get("text_normalized") or "")
+                    )
+                )
+            ):
+                raise ReconciliationGateError("reviewed source replacement evidence is incomplete")
+            reviewed_intervals.append(interval)
         if unknown:
             unknown_ids.add(interval["version_id"])
 
@@ -697,6 +741,89 @@ def _verified_domain_boundary(
     ):
         raise ReconciliationGateError("domain boundary temporal queue is not closed")
 
+    if official_intervals or reviewed_intervals:
+        if source_assertions_path is None:
+            raise ReconciliationGateError("official end-bound assertions were not supplied")
+        wanted_assertion_ids = {
+            interval[key]
+            for interval in official_intervals
+            for key in ("end_bound_assertion_id", "end_bound_status_assertion_id")
+        } | {interval["end_bound_assertion_id"] for interval in reviewed_intervals}
+        assertions = {}
+        with source_assertions_path.open(encoding="utf-8") as file:
+            for line in file:
+                assertion = json.loads(line)
+                assertion_id = assertion.get("assertion_id")
+                if assertion_id in wanted_assertion_ids:
+                    if assertion_id in assertions:
+                        raise ReconciliationGateError("official expiry assertion ID is duplicated")
+                    assertions[assertion_id] = assertion
+        if set(assertions) != wanted_assertion_ids:
+            raise ReconciliationGateError("official expiry assertion is missing")
+        for interval in official_intervals:
+            date_assertion = assertions[interval["end_bound_assertion_id"]]
+            status_assertion = assertions[interval["end_bound_status_assertion_id"]]
+            if (
+                date_assertion.get("field") != "effective_to"
+                or date_assertion.get("normalized_value") != interval.get("valid_to")
+                or date_assertion.get("artifact_id") != interval.get("end_bound_artifact_id")
+                or date_assertion.get("artifact_locator")
+                != interval.get("end_bound_artifact_locator")
+                or status_assertion.get("field") != "effectivity_status"
+                or status_assertion.get("normalized_value") != "Hết hiệu lực toàn bộ"
+                or status_assertion.get("artifact_id") != date_assertion.get("artifact_id")
+                or status_assertion.get("artifact_locator")
+                != interval.get("end_bound_status_artifact_locator")
+                or status_assertion.get("subject_id") != date_assertion.get("subject_id")
+            ):
+                raise ReconciliationGateError("official expiry assertion disagrees with interval")
+
+        if reviewed_intervals:
+            if structure_candidates_path is None:
+                raise ReconciliationGateError("reviewed end-bound source nodes were not supplied")
+            wanted_node_ids = {
+                interval["end_bound_source_node_candidate_id"] for interval in reviewed_intervals
+            }
+            nodes = {}
+            with structure_candidates_path.open(encoding="utf-8") as file:
+                for line in file:
+                    node = json.loads(line)
+                    node_id = node.get("node_candidate_id")
+                    if node_id in wanted_node_ids:
+                        if node_id in nodes:
+                            raise ReconciliationGateError(
+                                "reviewed end-bound node ID is duplicated"
+                            )
+                        nodes[node_id] = node
+            if set(nodes) != wanted_node_ids:
+                raise ReconciliationGateError("reviewed end-bound source node is missing")
+            for interval in reviewed_intervals:
+                assertion = assertions[interval["end_bound_assertion_id"]]
+                node = nodes[interval["end_bound_source_node_candidate_id"]]
+                if (
+                    assertion.get("field") != "effective_from"
+                    or assertion.get("normalized_value") != interval.get("valid_to")
+                    or assertion.get("artifact_id") != interval.get("end_bound_artifact_id")
+                    or assertion.get("artifact_locator")
+                    != interval.get("end_bound_assertion_artifact_locator")
+                    or node.get("document_id") != interval.get("end_bound_source_document_id")
+                    or node.get("artifact_id") != interval.get("end_bound_artifact_id")
+                    or node.get("source_locator") != interval.get("end_bound_artifact_locator")
+                    or node.get("source_content_sha256")
+                    != interval.get("end_bound_source_content_sha256")
+                    or node.get("direct_content_sha256")
+                    != interval.get("end_bound_source_direct_content_sha256")
+                    or (
+                        interval.get("end_bound_relation_type")
+                        == "CEASES_EFFECT_FOR_PROVISION_SCOPE"
+                        and interval["end_bound_source_scope_text"]
+                        not in (node.get("direct_content") or "")
+                    )
+                ):
+                    raise ReconciliationGateError(
+                        "reviewed end-bound evidence disagrees with source"
+                    )
+
     counts = run.get("counts", {})
     expected_counts = {
         "boundary_transition_domain_decisions": len(transitions),
@@ -714,6 +841,7 @@ def _verified_domain_boundary(
             interval.get("verification_status") == "VERIFIED_BOUNDED_OFFICIAL_DOCUMENT_EXPIRY"
             for interval in intervals
         ),
+        "boundary_temporal_reviewed_source_replacement": len(reviewed_intervals),
     }
     if any(counts.get(key, 0) != value for key, value in expected_counts.items()):
         raise ReconciliationGateError("domain boundary counts are invalid")
@@ -939,6 +1067,7 @@ def reconciliation_gate(
     domain_relation_review_dir: str | Path | None = None,
     domain_boundary_dir: str | Path | None = None,
     vbpl_dir: str | Path | None = None,
+    domain_boundary_temporal_decisions: str | Path | None = None,
 ) -> dict:
     """Write a blocking report; this gate never promotes candidates to verified legal data."""
 
@@ -1010,10 +1139,11 @@ def reconciliation_gate(
         ),
     }
     vbpl_run = None
+    vbpl_source_assertions_checksum = None
     if vbpl_dir is not None:
         vbpl_directory = Path(vbpl_dir)
         vbpl_run = _run(vbpl_directory, "VBPL parsing")
-        checksums["vbpl_source_assertions"] = _verified_output(
+        vbpl_source_assertions_checksum = _verified_output(
             vbpl_run,
             vbpl_directory,
             "source_assertions.jsonl",
@@ -1212,13 +1342,18 @@ def reconciliation_gate(
             ],
         }
         if vbpl_run is not None:
-            domain_boundary_inputs["vbpl_source_assertions.jsonl"] = checksums[
-                "vbpl_source_assertions"
-            ]
+            domain_boundary_inputs["vbpl_source_assertions.jsonl"] = vbpl_source_assertions_checksum
+        if domain_boundary_temporal_decisions is not None:
+            domain_boundary_inputs["structure_candidates.jsonl"] = checksums["structure_candidates"]
+            domain_boundary_inputs["temporal_end_bound_decisions.json"] = _sha256(
+                Path(domain_boundary_temporal_decisions)
+            )
         domain_boundary_run, domain_boundary_checksums = _verified_domain_boundary(
             Path(domain_boundary_dir),
             catalog_sha256,
             dict(sorted(domain_boundary_inputs.items())),
+            Path(vbpl_dir) / "source_assertions.jsonl" if vbpl_dir is not None else None,
+            directories["structure"] / "structure_candidates.jsonl",
         )
         checksums.update(
             {
@@ -1226,6 +1361,8 @@ def reconciliation_gate(
                 for name, checksum in domain_boundary_checksums.items()
             }
         )
+        if vbpl_source_assertions_checksum is not None:
+            checksums["vbpl_source_assertions"] = vbpl_source_assertions_checksum
     identity_counts = runs["identity"]["counts"]
     structure_counts = runs["structure"]["counts"]
     relation_counts = runs["relations"]["counts"]
@@ -1434,6 +1571,7 @@ def reconciliation_gate(
         "domain_boundary_temporal_query_eligible_intervals": 0,
         "domain_boundary_temporal_unresolved_intervals": 0,
         "domain_boundary_temporal_official_document_expiry_intervals": 0,
+        "domain_boundary_temporal_reviewed_source_replacement_intervals": 0,
         "domain_boundary_temporal_partial_expiry_unresolved": 0,
         "domain_boundary_temporal_current_without_later_end": 0,
         "domain_boundary_temporal_full_expiry_date_missing": 0,
@@ -1466,6 +1604,9 @@ def reconciliation_gate(
             "domain_boundary_temporal_unresolved_intervals": temporal_unresolved,
             "domain_boundary_temporal_official_document_expiry_intervals": boundary_counts.get(
                 "boundary_temporal_official_document_expiry", 0
+            ),
+            "domain_boundary_temporal_reviewed_source_replacement_intervals": (
+                boundary_counts.get("boundary_temporal_reviewed_source_replacement", 0)
             ),
             "domain_boundary_temporal_partial_expiry_unresolved": boundary_counts.get(
                 "boundary_temporal_review:PARTIAL_EXPIRY_REQUIRES_PROVISION_ACTION", 0
@@ -1615,6 +1756,11 @@ def reconciliation_gate(
             "path": Path(vbpl_dir).as_posix(),
             "run_id": vbpl_run.get("extraction_run_id"),
         }
+    if domain_boundary_temporal_decisions is not None:
+        report["inputs"]["domain_boundary_temporal_decisions"] = {
+            "path": Path(domain_boundary_temporal_decisions).as_posix(),
+            "sha256": _sha256(Path(domain_boundary_temporal_decisions)),
+        }
     output_path = Path(output_path)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(
@@ -1647,6 +1793,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--domain-relation-review-dir")
     parser.add_argument("--domain-boundary-dir")
     parser.add_argument("--vbpl-dir")
+    parser.add_argument("--domain-boundary-temporal-decisions")
     args = parser.parse_args(argv)
     try:
         result = reconciliation_gate(
@@ -1666,6 +1813,7 @@ def main(argv: list[str] | None = None) -> None:
             args.domain_relation_review_dir,
             args.domain_boundary_dir,
             args.vbpl_dir,
+            args.domain_boundary_temporal_decisions,
         )
     except (OSError, ValueError) as error:
         parser.exit(1, f"error: {error}\n")

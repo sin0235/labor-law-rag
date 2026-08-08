@@ -88,6 +88,7 @@ def _temporal_status(interval: dict) -> tuple[str, bool]:
         not in {
             "VERIFIED_BOUNDED",
             "VERIFIED_BOUNDED_OFFICIAL_DOCUMENT_EXPIRY",
+            "VERIFIED_BOUNDED_REVIEWED_SOURCE_REPLACEMENT",
             "VERIFIED_START_END_UNKNOWN",
         }
     ):
@@ -175,6 +176,140 @@ def _document_expiry_decision(
     )
 
 
+def _load_end_bound_decisions(
+    path: Path, catalog_sha256: str, snapshot_cutoff: str
+) -> dict[str, dict]:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if (
+        not isinstance(data, dict)
+        or data.get("schema_version") != 1
+        or data.get("catalog_sha256") != catalog_sha256
+        or data.get("snapshot_cutoff") != snapshot_cutoff
+        or data.get("normative_gold_eligible") is not False
+        or not isinstance(data.get("decisions"), list)
+    ):
+        raise ValueError("temporal end-bound decisions do not match the snapshot")
+    decisions = _unique_index(data["decisions"], "version_id", "temporal end-bound decisions")
+    decision_ids = set()
+    for version_id, decision in decisions.items():
+        decision_id = decision.get("decision_id")
+        required_strings = (
+            "target_document_id",
+            "source_document_id",
+            "source_document_number",
+            "valid_to",
+            "target_version_content_hash",
+            "source_node_candidate_id",
+            "source_artifact_id",
+            "source_artifact_locator",
+            "source_content_sha256",
+            "source_direct_content_sha256",
+            "effective_from_assertion_id",
+            "effective_from_artifact_locator",
+            "source_url",
+        )
+        if (
+            not isinstance(decision_id, str)
+            or decision_id in decision_ids
+            or decision.get("decision_status") != "VERIFIED_DIRECT_OFFICIAL_SOURCE"
+            or decision.get("relation_type")
+            not in {"REPLACES_DOCUMENT", "CEASES_EFFECT_FOR_PROVISION_SCOPE"}
+            or any(
+                not isinstance(decision.get(key), str) or not decision[key]
+                for key in required_strings
+            )
+            or (
+                decision.get("relation_type") == "CEASES_EFFECT_FOR_PROVISION_SCOPE"
+                and (
+                    not isinstance(decision.get("source_scope_text"), str)
+                    or not decision["source_scope_text"]
+                    or not isinstance(decision.get("target_scope_text"), str)
+                    or not decision["target_scope_text"]
+                )
+            )
+        ):
+            raise ValueError(f"invalid temporal end-bound decision: {version_id}")
+        decision_ids.add(decision_id)
+    return decisions
+
+
+def _reviewed_end_bound(
+    decision: dict,
+    interval: dict,
+    version: dict,
+    actions: dict[str, dict],
+    documents: dict[str, dict],
+    nodes: dict[str, dict],
+    assertions: dict[str, dict],
+) -> dict:
+    creating_actions = [
+        action
+        for action in actions.values()
+        if action.get("creates_version_id") == version["version_id"]
+    ]
+    target = documents.get(decision["target_document_id"])
+    source = documents.get(decision["source_document_id"])
+    node = nodes.get(decision["source_node_candidate_id"])
+    assertion = assertions.get(decision["effective_from_assertion_id"])
+    valid_to = decision["valid_to"]
+    if (
+        len(creating_actions) != 1
+        or creating_actions[0].get("target_entity_id") != decision["target_document_id"]
+        or target is None
+        or target.get("effectivity_status_raw") != "Hết hiệu lực toàn bộ"
+        or target.get("effective_to") is not None
+        or version.get("content_hash") != decision["target_version_content_hash"]
+        or source is None
+        or source.get("number_normalized") != decision["source_document_number"]
+        or source.get("artifact_id") != decision["source_artifact_id"]
+        or node is None
+        or node.get("document_id") != decision["source_document_id"]
+        or node.get("artifact_id") != decision["source_artifact_id"]
+        or node.get("source_locator") != decision["source_artifact_locator"]
+        or node.get("source_content_sha256") != decision["source_content_sha256"]
+        or node.get("direct_content_sha256") != decision["source_direct_content_sha256"]
+        or target.get("number_normalized") not in (node.get("direct_content") or "")
+        or assertion is None
+        or assertion.get("subject_id") != source.get("document_candidate_id")
+        or assertion.get("artifact_id") != decision["source_artifact_id"]
+        or assertion.get("artifact_locator") != decision["effective_from_artifact_locator"]
+        or assertion.get("field") != "effective_from"
+        or assertion.get("normalized_value") != valid_to
+        or valid_to <= interval["valid_from"]
+        or (
+            decision["relation_type"] == "CEASES_EFFECT_FOR_PROVISION_SCOPE"
+            and (
+                decision["source_scope_text"] not in (node.get("direct_content") or "")
+                or decision["target_scope_text"] not in (version.get("text_normalized") or "")
+            )
+        )
+    ):
+        raise ValueError(
+            f"reviewed end bound disagrees with direct source: {version['version_id']}"
+        )
+    return {
+        "valid_to": valid_to,
+        "end_bound_state": "KNOWN",
+        "verification_status": "VERIFIED_BOUNDED_REVIEWED_SOURCE_REPLACEMENT",
+        "end_bound_source": "REVIEWED_OFFICIAL_REPLACEMENT_CLAUSE",
+        "end_bound_decision_id": decision["decision_id"],
+        "end_bound_relation_type": decision["relation_type"],
+        "end_bound_target_content_hash": decision["target_version_content_hash"],
+        "end_bound_source_document_id": decision["source_document_id"],
+        "end_bound_source_node_candidate_id": decision["source_node_candidate_id"],
+        "end_bound_artifact_id": decision["source_artifact_id"],
+        "end_bound_artifact_locator": decision["source_artifact_locator"],
+        "end_bound_source_content_sha256": decision["source_content_sha256"],
+        "end_bound_source_direct_content_sha256": decision["source_direct_content_sha256"],
+        "end_bound_assertion_id": decision["effective_from_assertion_id"],
+        "end_bound_assertion_artifact_locator": decision["effective_from_artifact_locator"],
+    } | {
+        f"end_bound_{key}": decision[key]
+        for key in ("source_scope_text", "target_scope_text")
+        if key in decision
+    }
+
+
 def materialize_domain_boundary(
     catalog_path: str | Path,
     identity_dir: str | Path,
@@ -184,6 +319,8 @@ def materialize_domain_boundary(
     domain_relations_dir: str | Path,
     output_dir: str | Path,
     vbpl_dir: str | Path | None = None,
+    structure_dir: str | Path | None = None,
+    temporal_decisions_path: str | Path | None = None,
 ) -> dict:
     """Write an additive overlay; unresolved temporal bounds remain non-queryable."""
 
@@ -194,6 +331,10 @@ def materialize_domain_boundary(
     domain_scope_dir = Path(domain_scope_dir)
     domain_relations_dir = Path(domain_relations_dir)
     vbpl_dir = Path(vbpl_dir) if vbpl_dir is not None else None
+    structure_dir = Path(structure_dir) if structure_dir is not None else None
+    temporal_decisions_path = (
+        Path(temporal_decisions_path) if temporal_decisions_path is not None else None
+    )
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
     catalog, catalog_sha256 = load_catalog(catalog_path)
@@ -206,6 +347,8 @@ def materialize_domain_boundary(
     }
     if vbpl_dir is not None:
         runs["vbpl"] = _run(vbpl_dir / "run.json", "VBPL parsing run")
+    if structure_dir is not None:
+        runs["structure"] = _run(structure_dir / "run.json", "structure run")
     if {run.get("catalog_sha256") for run in runs.values()} != {catalog_sha256}:
         raise ValueError("domain boundary inputs do not share one catalog snapshot")
     inputs = {
@@ -266,6 +409,18 @@ def materialize_domain_boundary(
         inputs["vbpl_source_assertions.jsonl"] = _verified_output(
             vbpl_dir, runs["vbpl"], "source_assertions.jsonl"
         )
+    if structure_dir is not None:
+        inputs["structure_candidates.jsonl"] = _verified_output(
+            structure_dir, runs["structure"], "structure_candidates.jsonl"
+        )
+    temporal_decisions = {}
+    if temporal_decisions_path is not None:
+        if vbpl_dir is None or structure_dir is None:
+            raise ValueError("temporal decisions require VBPL assertions and structure inputs")
+        temporal_decisions = _load_end_bound_decisions(
+            temporal_decisions_path, catalog_sha256, catalog["snapshot_cutoff"]
+        )
+        inputs["temporal_end_bound_decisions.json"] = _sha256(temporal_decisions_path)
     relation_inputs = runs["domain_relations"].get("inputs", {})
     compatibility = {
         "identity_documents.jsonl": inputs["identity_documents.jsonl"],
@@ -468,9 +623,11 @@ def materialize_domain_boundary(
         if source_document_id != relation_paths[action_id].get("source_document_id"):
             raise ValueError(f"relation source document is orphaned: {action_id}")
 
-    document_ids = {row["document_id"] for row in provision_by_id.values()} | {
-        action["target_entity_id"] for action in action_by_id.values()
-    }
+    document_ids = (
+        {row["document_id"] for row in provision_by_id.values()}
+        | {action["target_entity_id"] for action in action_by_id.values()}
+        | {decision["source_document_id"] for decision in temporal_decisions.values()}
+    )
     document_by_id = _unique_index(
         _load_selected(identity_dir / "documents.jsonl", "document_id", document_ids),
         "document_id",
@@ -497,13 +654,51 @@ def materialize_domain_boundary(
             vbpl_dir / "source_assertions.jsonl", "artifact_id", boundary_artifact_ids
         ):
             assertions_by_artifact[assertion["artifact_id"]].append(assertion)
+    assertions_by_id = {
+        assertion["assertion_id"]: assertion
+        for rows in assertions_by_artifact.values()
+        for assertion in rows
+        if isinstance(assertion.get("assertion_id"), str)
+    }
+    end_bound_nodes = {}
+    if temporal_decisions:
+        node_ids = {
+            decision["source_node_candidate_id"] for decision in temporal_decisions.values()
+        }
+        end_bound_nodes = _unique_index(
+            _load_selected(
+                structure_dir / "structure_candidates.jsonl", "node_candidate_id", node_ids
+            ),
+            "node_candidate_id",
+            "temporal end-bound source nodes",
+        )
+        _require_exact(set(end_bound_nodes), node_ids, "temporal end-bound source nodes")
+        _require_exact(
+            set(temporal_decisions) & set(interval_by_version),
+            set(temporal_decisions),
+            "temporal end-bound versions",
+        )
     temporal_review_reason = {}
     official_expiry_version_ids = set()
+    reviewed_end_bound_version_ids = set()
     for version_id, interval in interval_by_version.items():
         temporal_status, _ = _temporal_status(interval)
         if temporal_status != "UNKNOWN_END_BOUND" or vbpl_dir is None:
             if temporal_status == "UNKNOWN_END_BOUND":
                 temporal_review_reason[version_id] = "UNKNOWN_END_BOUND"
+            continue
+        decision = temporal_decisions.get(version_id)
+        if decision is not None:
+            interval_by_version[version_id] = interval | _reviewed_end_bound(
+                decision,
+                interval,
+                version_by_id[version_id],
+                action_by_id,
+                document_by_id,
+                end_bound_nodes,
+                assertions_by_id,
+            )
+            reviewed_end_bound_version_ids.add(version_id)
             continue
         creating_actions = [
             action
@@ -550,6 +745,9 @@ def materialize_domain_boundary(
         document_action_ids[target_id].add(action_id)
         document_roles[source_id].add("RELATION_SOURCE")
         document_roles[target_id].add("RELATION_TARGET")
+    for decision in temporal_decisions.values():
+        document_roles[decision["source_document_id"]].add("TEMPORAL_END_BOUND_SOURCE")
+        document_roles[decision["target_document_id"]].add("TEMPORAL_END_BOUND_TARGET")
 
     transition_rows = []
     action_rows = []
@@ -658,6 +856,7 @@ def materialize_domain_boundary(
             "boundary_normative_effectivity_intervals": len(interval_rows),
             "boundary_temporal_review_queue": len(temporal_queue),
             "boundary_temporal_official_document_expiry": len(official_expiry_version_ids),
+            "boundary_temporal_reviewed_source_replacement": len(reviewed_end_bound_version_ids),
         }
     )
     run = {
@@ -697,6 +896,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("domain_relations_dir")
     parser.add_argument("output_dir")
     parser.add_argument("--vbpl-dir")
+    parser.add_argument("--structure-dir")
+    parser.add_argument("--temporal-decisions")
     args = parser.parse_args(argv)
     try:
         result = materialize_domain_boundary(
@@ -708,6 +909,8 @@ def main(argv: list[str] | None = None) -> None:
             args.domain_relations_dir,
             args.output_dir,
             args.vbpl_dir,
+            args.structure_dir,
+            args.temporal_decisions,
         )
     except (OSError, ValueError) as error:
         parser.exit(1, f"error: {error}\n")

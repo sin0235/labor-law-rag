@@ -4,6 +4,7 @@ from labor_law_rag.temporal.domain_boundary import (
     _document_expiry_decision,
     _require_disjoint,
     _require_exact,
+    _reviewed_end_bound,
     _temporal_status,
     _unique_index,
     _validate_action,
@@ -121,3 +122,84 @@ def test_document_expiry_requires_matching_official_assertions():
     ) == (None, "PARTIAL_EXPIRY_REQUIRES_PROVISION_ACTION")
     with pytest.raises(ValueError, match="inconsistent"):
         _document_expiry_decision(document, assertions, "2027-01-01")
+
+
+def test_reviewed_end_bound_is_locked_to_source_node_and_effective_date_assertion():
+    decision = {
+        "decision_id": "decision-1",
+        "version_id": "version-1",
+        "target_document_id": "target-document",
+        "source_document_id": "source-document",
+        "source_document_number": "22/2019/TT-NHNN",
+        "relation_type": "CEASES_EFFECT_FOR_PROVISION_SCOPE",
+        "valid_to": "2020-01-01",
+        "target_version_content_hash": "version-sha",
+        "source_scope_text": "đối với ngân hàng",
+        "target_scope_text": "Ngân hàng thương mại",
+        "source_node_candidate_id": "node-1",
+        "source_artifact_id": "artifact-1",
+        "source_artifact_locator": "$.data.content[1]",
+        "source_content_sha256": "content-sha",
+        "source_direct_content_sha256": "direct-sha",
+        "effective_from_assertion_id": "assertion-1",
+        "effective_from_artifact_locator": "$.data.effFrom",
+    }
+    bound = _reviewed_end_bound(
+        decision,
+        {"valid_from": "2016-01-01"},
+        {
+            "version_id": "version-1",
+            "content_hash": "version-sha",
+            "text_normalized": "Ngân hàng thương mại không được cấp tín dụng.",
+        },
+        {
+            "action-1": {
+                "creates_version_id": "version-1",
+                "target_entity_id": "target-document",
+            }
+        },
+        {
+            "target-document": {
+                "number_normalized": "36/2014/TT-NHNN",
+                "effectivity_status_raw": "Hết hiệu lực toàn bộ",
+                "effective_to": None,
+            },
+            "source-document": {
+                "number_normalized": "22/2019/TT-NHNN",
+                "document_candidate_id": "vbpl:1",
+                "artifact_id": "artifact-1",
+            },
+        },
+        {
+            "node-1": {
+                "document_id": "source-document",
+                "artifact_id": "artifact-1",
+                "source_locator": "$.data.content[1]",
+                "source_content_sha256": "content-sha",
+                "direct_content": ("Thông tư số 36/2014/TT-NHNN hết hiệu lực đối với ngân hàng."),
+                "direct_content_sha256": "direct-sha",
+            }
+        },
+        {
+            "assertion-1": {
+                "subject_id": "vbpl:1",
+                "artifact_id": "artifact-1",
+                "artifact_locator": "$.data.effFrom",
+                "field": "effective_from",
+                "normalized_value": "2020-01-01",
+            }
+        },
+    )
+
+    assert bound["valid_to"] == "2020-01-01"
+    assert bound["verification_status"] == "VERIFIED_BOUNDED_REVIEWED_SOURCE_REPLACEMENT"
+    with pytest.raises(ValueError, match="disagrees"):
+        _reviewed_end_bound(
+            decision | {"valid_to": "2020-01-02"},
+            {"valid_from": "2016-01-01"},
+            {"version_id": "version-1"},
+            {},
+            {},
+            {},
+            {},
+        )

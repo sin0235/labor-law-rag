@@ -757,8 +757,30 @@ def test_domain_boundary_gate_keeps_unknown_end_out_of_temporal_retrieval(tmp_pa
             }
         )
     )
+    source_assertions = tmp_path / "source_assertions.jsonl"
+    _write_json_lines(
+        source_assertions,
+        [
+            {
+                "assertion_id": "date-1",
+                "subject_id": "vbpl:1",
+                "field": "effective_to",
+                "normalized_value": "2025-01-01",
+                "artifact_id": "artifact-1",
+                "artifact_locator": "$.data.effTo",
+            },
+            {
+                "assertion_id": "status-1",
+                "subject_id": "vbpl:1",
+                "field": "effectivity_status",
+                "normalized_value": "Hết hiệu lực toàn bộ",
+                "artifact_id": "artifact-1",
+                "artifact_locator": "$.data.effStatus.name",
+            },
+        ],
+    )
 
-    run, checksums = _verified_domain_boundary(directory, "catalog-sha", inputs)
+    run, checksums = _verified_domain_boundary(directory, "catalog-sha", inputs, source_assertions)
 
     assert run["counts"]["boundary_temporal_review_queue"] == 1
     assert checksums == output_sha256
@@ -766,4 +788,4 @@ def test_domain_boundary_gate_keeps_unknown_end_out_of_temporal_retrieval(tmp_pa
     with (directory / "boundary_temporal_review_queue.jsonl").open("a") as file:
         file.write("{}\n")
     with pytest.raises(ReconciliationGateError, match="not verified"):
-        _verified_domain_boundary(directory, "catalog-sha", inputs)
+        _verified_domain_boundary(directory, "catalog-sha", inputs, source_assertions)
