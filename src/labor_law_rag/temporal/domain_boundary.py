@@ -310,6 +310,40 @@ def _reviewed_end_bound(
     }
 
 
+def _partial_expiry_review_context(
+    interval: dict,
+    creating_action: dict,
+    candidates: list[dict],
+    asserting_documents: dict[str, dict],
+) -> dict:
+    later = []
+    for candidate in candidates:
+        document = asserting_documents.get(candidate["asserting_document_id"])
+        effective_from = document.get("effective_from") if document is not None else None
+        if (
+            candidate["source_action_candidate_id"]
+            == creating_action.get("source_action_candidate_id")
+            or candidate["target_document_id"] != creating_action.get("target_entity_id")
+            or not isinstance(effective_from, str)
+            or effective_from <= interval["valid_from"]
+        ):
+            continue
+        later.append(candidate)
+    return {
+        "review_reason": (
+            "PARTIAL_EXPIRY_LATER_ACTION_MAPPING_UNRESOLVED"
+            if later
+            else "PARTIAL_EXPIRY_NO_MAPPED_LATER_PROVISION_ACTION"
+        ),
+        "candidate_action_ids": sorted(
+            {candidate["source_action_candidate_id"] for candidate in later}
+        ),
+        "candidate_resolution_statuses": sorted(
+            {candidate["resolution_status"] for candidate in later}
+        ),
+    }
+
+
 def materialize_domain_boundary(
     catalog_path: str | Path,
     identity_dir: str | Path,
@@ -321,6 +355,7 @@ def materialize_domain_boundary(
     vbpl_dir: str | Path | None = None,
     structure_dir: str | Path | None = None,
     temporal_decisions_path: str | Path | None = None,
+    provision_targets_dir: str | Path | None = None,
 ) -> dict:
     """Write an additive overlay; unresolved temporal bounds remain non-queryable."""
 
@@ -332,6 +367,9 @@ def materialize_domain_boundary(
     domain_relations_dir = Path(domain_relations_dir)
     vbpl_dir = Path(vbpl_dir) if vbpl_dir is not None else None
     structure_dir = Path(structure_dir) if structure_dir is not None else None
+    provision_targets_dir = (
+        Path(provision_targets_dir) if provision_targets_dir is not None else None
+    )
     temporal_decisions_path = (
         Path(temporal_decisions_path) if temporal_decisions_path is not None else None
     )
@@ -349,6 +387,10 @@ def materialize_domain_boundary(
         runs["vbpl"] = _run(vbpl_dir / "run.json", "VBPL parsing run")
     if structure_dir is not None:
         runs["structure"] = _run(structure_dir / "run.json", "structure run")
+    if provision_targets_dir is not None:
+        runs["provision_targets"] = _run(
+            provision_targets_dir / "run.json", "provision targets run"
+        )
     if {run.get("catalog_sha256") for run in runs.values()} != {catalog_sha256}:
         raise ValueError("domain boundary inputs do not share one catalog snapshot")
     inputs = {
@@ -412,6 +454,12 @@ def materialize_domain_boundary(
     if structure_dir is not None:
         inputs["structure_candidates.jsonl"] = _verified_output(
             structure_dir, runs["structure"], "structure_candidates.jsonl"
+        )
+    if provision_targets_dir is not None:
+        inputs["action_provision_targets.jsonl"] = _verified_output(
+            provision_targets_dir,
+            runs["provision_targets"],
+            "action_provision_targets.jsonl",
         )
     temporal_decisions = {}
     if temporal_decisions_path is not None:
@@ -623,6 +671,62 @@ def materialize_domain_boundary(
         if source_document_id != relation_paths[action_id].get("source_document_id"):
             raise ValueError(f"relation source document is orphaned: {action_id}")
 
+    partial_candidates_by_provision: dict[str, list[dict]] = defaultdict(list)
+    candidate_asserting_document_ids = set()
+    if provision_targets_dir is not None:
+        path = provision_targets_dir / "action_provision_targets.jsonl"
+        with path.open(encoding="utf-8") as file:
+            for line_number, line in enumerate(file, 1):
+                try:
+                    candidate = json.loads(line)
+                except json.JSONDecodeError as error:
+                    raise ValueError(
+                        f"invalid provision target JSON at {path}:{line_number}"
+                    ) from error
+                candidate_provision_ids = candidate.get("candidate_provision_ids")
+                matched = (
+                    set(candidate_provision_ids) & provision_ids
+                    if isinstance(candidate_provision_ids, list)
+                    and all(isinstance(item, str) for item in candidate_provision_ids)
+                    else set()
+                )
+                if not matched:
+                    continue
+                if (
+                    len(candidate_provision_ids) != len(set(candidate_provision_ids))
+                    or any(
+                        not isinstance(candidate.get(key), str)
+                        for key in (
+                            "source_action_candidate_id",
+                            "asserting_document_id",
+                            "target_document_id",
+                            "resolution_status",
+                        )
+                    )
+                    or candidate.get("verification_status") != "CANDIDATE_TRANSITION_MAPPING"
+                    or candidate.get("normative_transition_eligible") is not False
+                    or candidate.get("normative_gold_eligible") is not False
+                ):
+                    raise ValueError(f"unsafe provision target candidate at {path}:{line_number}")
+                candidate_asserting_document_ids.add(candidate["asserting_document_id"])
+                for provision_id in matched:
+                    partial_candidates_by_provision[provision_id].append(candidate)
+
+    candidate_asserting_documents = _unique_index(
+        _load_selected(
+            identity_dir / "documents.jsonl",
+            "document_id",
+            candidate_asserting_document_ids,
+        ),
+        "document_id",
+        "partial-expiry candidate asserting documents",
+    )
+    _require_exact(
+        set(candidate_asserting_documents),
+        candidate_asserting_document_ids,
+        "partial-expiry candidate asserting documents",
+    )
+
     document_ids = (
         {row["document_id"] for row in provision_by_id.values()}
         | {action["target_entity_id"] for action in action_by_id.values()}
@@ -679,6 +783,7 @@ def materialize_domain_boundary(
             "temporal end-bound versions",
         )
     temporal_review_reason = {}
+    temporal_review_context = {}
     official_expiry_version_ids = set()
     reviewed_end_bound_version_ids = set()
     for version_id, interval in interval_by_version.items():
@@ -714,7 +819,19 @@ def materialize_domain_boundary(
             interval["valid_from"],
         )
         if end_bound is None:
-            temporal_review_reason[version_id] = review_reason
+            if review_reason == "PARTIAL_EXPIRY_REQUIRES_PROVISION_ACTION":
+                if provision_targets_dir is None:
+                    raise ValueError("partial expiry classification requires provision targets")
+                context = _partial_expiry_review_context(
+                    interval,
+                    creating_actions[0],
+                    partial_candidates_by_provision[version_by_id[version_id]["provision_id"]],
+                    candidate_asserting_documents,
+                )
+                temporal_review_reason[version_id] = context["review_reason"]
+                temporal_review_context[version_id] = context
+            else:
+                temporal_review_reason[version_id] = review_reason
         else:
             interval_by_version[version_id] = interval | end_bound
             official_expiry_version_ids.add(version_id)
@@ -815,12 +932,20 @@ def materialize_domain_boundary(
         version_rows.append(version_by_id[version_id] | common)
         interval_rows.append(interval_by_version[version_id] | common)
         if not query_eligible:
+            review_context = temporal_review_context.get(
+                version_id,
+                {"candidate_action_ids": [], "candidate_resolution_statuses": []},
+            )
             temporal_queue.append(
                 {
                     "version_id": version_id,
                     "provision_id": version_by_id[version_id]["provision_id"],
                     "domain_action_ids": action_refs,
                     "review_reason": temporal_review_reason[version_id],
+                    "candidate_action_ids": review_context["candidate_action_ids"],
+                    "candidate_resolution_statuses": review_context[
+                        "candidate_resolution_statuses"
+                    ],
                     "valid_from": interval_by_version[version_id]["valid_from"],
                     "valid_to": None,
                     "start_bound_state": "KNOWN",
@@ -898,6 +1023,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--vbpl-dir")
     parser.add_argument("--structure-dir")
     parser.add_argument("--temporal-decisions")
+    parser.add_argument("--provision-targets-dir")
     args = parser.parse_args(argv)
     try:
         result = materialize_domain_boundary(
@@ -911,6 +1037,7 @@ def main(argv: list[str] | None = None) -> None:
             args.vbpl_dir,
             args.structure_dir,
             args.temporal_decisions,
+            args.provision_targets_dir,
         )
     except (OSError, ValueError) as error:
         parser.exit(1, f"error: {error}\n")

@@ -28,6 +28,23 @@ def test_full_replacement_requires_the_exact_leaf_label():
     )
 
 
+def test_full_article_quote_extracts_each_exact_clause_replacement():
+    source = (
+        'Sửa đổi khoản 1, khoản 2, khoản 3 Điều 10 như sau: "Điều 10. Tên điều '
+        '1. Nội dung khoản một. 2. Nội dung khoản hai. 3. Nội dung khoản ba."'
+    )
+
+    assert _replacement_content(source, ["ARTICLE:10", "CLAUSE:1"])[
+        "text_normalized"
+    ] == "Nội dung khoản một."
+    assert _replacement_content(source, ["ARTICLE:10", "CLAUSE:2"])[
+        "text_normalized"
+    ] == "Nội dung khoản hai."
+    assert _replacement_content(source, ["ARTICLE:10", "CLAUSE:3"])[
+        "text_normalized"
+    ] == "Nội dung khoản ba."
+
+
 def test_reenacting_identical_content_is_not_a_version_transition():
     assert _is_no_content_change(
         "version-current",

@@ -47,6 +47,14 @@ _UNSAFE_REFERENCE = re.compile(
     re.IGNORECASE,
 )
 _NEW_CONTENT = re.compile(r"\bnhư\s+sau\b|[\"“]", re.IGNORECASE)
+_HISTORICAL_AMENDMENT = re.compile(
+    r",?\s*(?:đã\s+)?được\s+sửa\s+đổi(?:,\s*bổ\s+sung)?\s+tại\b",
+    re.IGNORECASE,
+)
+_EDITORIAL_TARGET_PREFIX = re.compile(
+    r"^điều\s+và\s+sửa\s+đổi(?:,\s*bổ\s+sung)?\s+",
+    re.IGNORECASE,
+)
 
 
 def _utc_now() -> str:
@@ -72,6 +80,8 @@ def _reference_paths(values: list[str]) -> tuple[list[dict], bool]:
     complete = bool(values)
     for raw in values:
         prefix = _NEW_CONTENT.split(raw, maxsplit=1)[0].strip(" :,;")
+        prefix = _HISTORICAL_AMENDMENT.split(prefix, maxsplit=1)[0].strip(" :,;(")
+        prefix = _EDITORIAL_TARGET_PREFIX.sub("", prefix, count=1).strip(" :,;")
         if not prefix or _UNSAFE_REFERENCE.search(prefix):
             complete = False
             continue

@@ -726,7 +726,8 @@ def _verified_domain_boundary(
 
     allowed_review_reasons = {
         "UNKNOWN_END_BOUND",
-        "PARTIAL_EXPIRY_REQUIRES_PROVISION_ACTION",
+        "PARTIAL_EXPIRY_LATER_ACTION_MAPPING_UNRESOLVED",
+        "PARTIAL_EXPIRY_NO_MAPPED_LATER_PROVISION_ACTION",
         "CURRENT_NO_LATER_END_ASSERTION",
         "FULL_EXPIRY_DATE_MISSING",
         "DOCUMENT_EFFECTIVITY_STATUS_ASSERTION_UNRESOLVED",
@@ -740,6 +741,26 @@ def _verified_domain_boundary(
         for item in queue
     ):
         raise ReconciliationGateError("domain boundary temporal queue is not closed")
+    for item in queue:
+        candidate_action_ids = item.get("candidate_action_ids")
+        candidate_statuses = item.get("candidate_resolution_statuses")
+        if (
+            not isinstance(candidate_action_ids, list)
+            or not isinstance(candidate_statuses, list)
+            or any(not isinstance(value, str) for value in candidate_action_ids)
+            or any(not isinstance(value, str) for value in candidate_statuses)
+            or candidate_action_ids != sorted(set(candidate_action_ids))
+            or candidate_statuses != sorted(set(candidate_statuses))
+            or (
+                item["review_reason"] == "PARTIAL_EXPIRY_LATER_ACTION_MAPPING_UNRESOLVED"
+                and (not candidate_action_ids or not candidate_statuses)
+            )
+            or (
+                item["review_reason"] != "PARTIAL_EXPIRY_LATER_ACTION_MAPPING_UNRESOLVED"
+                and (candidate_action_ids or candidate_statuses)
+            )
+        ):
+            raise ReconciliationGateError("domain boundary review candidates are invalid")
 
     if official_intervals or reviewed_intervals:
         if source_assertions_path is None:
@@ -1343,6 +1364,8 @@ def reconciliation_gate(
         }
         if vbpl_run is not None:
             domain_boundary_inputs["vbpl_source_assertions.jsonl"] = vbpl_source_assertions_checksum
+        if provision_targets_checksum is not None:
+            domain_boundary_inputs["action_provision_targets.jsonl"] = provision_targets_checksum
         if domain_boundary_temporal_decisions is not None:
             domain_boundary_inputs["structure_candidates.jsonl"] = checksums["structure_candidates"]
             domain_boundary_inputs["temporal_end_bound_decisions.json"] = _sha256(
@@ -1573,6 +1596,8 @@ def reconciliation_gate(
         "domain_boundary_temporal_official_document_expiry_intervals": 0,
         "domain_boundary_temporal_reviewed_source_replacement_intervals": 0,
         "domain_boundary_temporal_partial_expiry_unresolved": 0,
+        "domain_boundary_temporal_partial_expiry_later_action_mapping_unresolved": 0,
+        "domain_boundary_temporal_partial_expiry_no_mapped_later_action": 0,
         "domain_boundary_temporal_current_without_later_end": 0,
         "domain_boundary_temporal_full_expiry_date_missing": 0,
     }
@@ -1608,8 +1633,27 @@ def reconciliation_gate(
             "domain_boundary_temporal_reviewed_source_replacement_intervals": (
                 boundary_counts.get("boundary_temporal_reviewed_source_replacement", 0)
             ),
-            "domain_boundary_temporal_partial_expiry_unresolved": boundary_counts.get(
-                "boundary_temporal_review:PARTIAL_EXPIRY_REQUIRES_PROVISION_ACTION", 0
+            "domain_boundary_temporal_partial_expiry_unresolved": (
+                boundary_counts.get(
+                    "boundary_temporal_review:PARTIAL_EXPIRY_LATER_ACTION_MAPPING_UNRESOLVED",
+                    0,
+                )
+                + boundary_counts.get(
+                    "boundary_temporal_review:PARTIAL_EXPIRY_NO_MAPPED_LATER_PROVISION_ACTION",
+                    0,
+                )
+            ),
+            "domain_boundary_temporal_partial_expiry_later_action_mapping_unresolved": (
+                boundary_counts.get(
+                    "boundary_temporal_review:PARTIAL_EXPIRY_LATER_ACTION_MAPPING_UNRESOLVED",
+                    0,
+                )
+            ),
+            "domain_boundary_temporal_partial_expiry_no_mapped_later_action": (
+                boundary_counts.get(
+                    "boundary_temporal_review:PARTIAL_EXPIRY_NO_MAPPED_LATER_PROVISION_ACTION",
+                    0,
+                )
             ),
             "domain_boundary_temporal_current_without_later_end": boundary_counts.get(
                 "boundary_temporal_review:CURRENT_NO_LATER_END_ASSERTION", 0

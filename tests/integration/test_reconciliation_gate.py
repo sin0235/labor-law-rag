@@ -719,6 +719,8 @@ def test_domain_boundary_gate_keeps_unknown_end_out_of_temporal_retrieval(tmp_pa
             {
                 "version_id": "version-2",
                 "review_reason": "CURRENT_NO_LATER_END_ASSERTION",
+                "candidate_action_ids": [],
+                "candidate_resolution_statuses": [],
                 "valid_to": None,
                 "end_bound_state": "UNKNOWN",
                 "normative_temporal_query_eligible": False,

@@ -2,6 +2,7 @@ import pytest
 
 from labor_law_rag.temporal.domain_boundary import (
     _document_expiry_decision,
+    _partial_expiry_review_context,
     _require_disjoint,
     _require_exact,
     _reviewed_end_bound,
@@ -122,6 +123,53 @@ def test_document_expiry_requires_matching_official_assertions():
     ) == (None, "PARTIAL_EXPIRY_REQUIRES_PROVISION_ACTION")
     with pytest.raises(ValueError, match="inconsistent"):
         _document_expiry_decision(document, assertions, "2027-01-01")
+
+
+def test_partial_expiry_context_only_reports_later_non_creator_actions():
+    creator = {
+        "source_action_candidate_id": "creator",
+        "target_entity_id": "target-document",
+    }
+    candidates = [
+        {
+            "source_action_candidate_id": "creator",
+            "asserting_document_id": "creator-document",
+            "target_document_id": "target-document",
+            "resolution_status": "EXACT_UNIQUE",
+        },
+        {
+            "source_action_candidate_id": "later",
+            "asserting_document_id": "later-document",
+            "target_document_id": "target-document",
+            "resolution_status": "NO_STRUCTURE_MATCH",
+        },
+    ]
+    documents = {
+        "creator-document": {"effective_from": "2025-03-23"},
+        "later-document": {"effective_from": "2025-08-07"},
+    }
+
+    context = _partial_expiry_review_context(
+        {"valid_from": "2025-03-23"},
+        creator,
+        candidates,
+        documents,
+    )
+
+    assert context == {
+        "review_reason": "PARTIAL_EXPIRY_LATER_ACTION_MAPPING_UNRESOLVED",
+        "candidate_action_ids": ["later"],
+        "candidate_resolution_statuses": ["NO_STRUCTURE_MATCH"],
+    }
+    assert (
+        _partial_expiry_review_context(
+            {"valid_from": "2025-03-23"},
+            creator,
+            candidates[:1],
+            documents,
+        )["review_reason"]
+        == "PARTIAL_EXPIRY_NO_MAPPED_LATER_PROVISION_ACTION"
+    )
 
 
 def test_reviewed_end_bound_is_locked_to_source_node_and_effective_date_assertion():

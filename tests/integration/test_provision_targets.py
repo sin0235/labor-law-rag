@@ -25,3 +25,22 @@ def test_exact_reference_paths_are_hierarchical_and_reject_unsafe_ranges():
     ]
     assert _reference_paths(["Bãi bỏ Điều 1 đến 5"])[1] is False
     assert _reference_paths(["Sửa đổi tiết 1 điểm a khoản 2 Điều 4"])[1] is False
+
+
+def test_reference_paths_ignore_editorial_and_historical_amendment_citations():
+    references, complete = _reference_paths(
+        [
+            (
+                "điều và sửa đổi, bổ sung khoản 1, khoản 2, khoản 3 Điều 10 "
+                "Nghị định số 72/2020/NĐ-CP, được sửa đổi tại khoản 3 Điều 1 "
+                "Nghị định số 16/2025/NĐ-CP như sau: “Điều 10"
+            )
+        ]
+    )
+
+    assert complete is True
+    assert [item["structure_key"] for item in references] == [
+        ["ARTICLE:10", "CLAUSE:1"],
+        ["ARTICLE:10", "CLAUSE:2"],
+        ["ARTICLE:10", "CLAUSE:3"],
+    ]

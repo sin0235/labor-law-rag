@@ -31,6 +31,7 @@ _CLAUSE_LABEL = re.compile(
     r"^(?P<label>\d+[a-zđ]?)\s*[.)]\s*(?P<text>.+)$", re.IGNORECASE | re.DOTALL
 )
 _POINT_LABEL = re.compile(r"^(?P<label>[a-zđ])\s*[.)]\s*(?P<text>.+)$", re.IGNORECASE | re.DOTALL)
+_CLAUSE_MARKER = re.compile(r"(?<!\S)(?P<label>\d+[a-zđ]?)\.\s+", re.IGNORECASE)
 _OUTPUTS = (
     "provision_transition_candidates.jsonl",
     "successor_version_candidates.jsonl",
@@ -51,17 +52,43 @@ def _replacement_content(direct_content: str, structure_key: list[str]) -> dict:
     body = " ".join(match["body"].strip().split()).rstrip(";").strip()
     label_match = (_POINT_LABEL if len(structure_key) == 3 else _CLAUSE_LABEL).match(body)
     expected = structure_key[-1].split(":", 1)[1].casefold()
+    source_span_start = match.start("body")
+    source_span_end = match.end("body")
     if not label_match or label_match["label"].casefold() != expected:
-        return {"status": "REPLACEMENT_LABEL_MISMATCH"}
-    text = " ".join(label_match["text"].strip().split())
+        if len(structure_key) != 2:
+            return {"status": "REPLACEMENT_LABEL_MISMATCH"}
+        raw_body = match["body"]
+        markers = [
+            marker
+            for marker in _CLAUSE_MARKER.finditer(raw_body)
+            if raw_body[: marker.start()].strip().casefold() != "điều"
+        ]
+        selected = next(
+            (marker for marker in markers if marker["label"].casefold() == expected),
+            None,
+        )
+        if selected is None:
+            return {"status": "REPLACEMENT_LABEL_MISMATCH"}
+        next_marker = next(
+            (marker for marker in markers if marker.start() > selected.start()),
+            None,
+        )
+        text = raw_body[selected.end() : next_marker.start() if next_marker else None]
+        source_span_start += selected.start()
+        source_span_end = match.start("body") + (
+            next_marker.start() if next_marker else len(raw_body)
+        )
+    else:
+        text = label_match["text"]
+    text = " ".join(text.strip().split()).rstrip(";").strip()
     if not text:
         return {"status": "EMPTY_REPLACEMENT_CONTENT"}
     return {
         "status": "FULL_REPLACEMENT_EXTRACTED",
         "text_normalized": text,
         "content_hash": hashlib.sha256(text.encode()).hexdigest(),
-        "source_span_start": match.start("body"),
-        "source_span_end": match.end("body"),
+        "source_span_start": source_span_start,
+        "source_span_end": source_span_end,
     }
 
 
@@ -205,7 +232,7 @@ def build_transition_candidates(
             content = {"status": "TARGET_NOT_EXACT"}
             if row["resolution_status"] != "EXACT_UNIQUE":
                 content = {"status": f"TARGET_{row['resolution_status']}"}
-            elif len(row["candidate_provision_ids"]) != 1 or len(keys) != 1:
+            elif len(keys) != 1:
                 content = {"status": "MULTI_PROVISION_ACTION"}
             elif any(node_id in target_nodes_with_children for node_id in node_ids):
                 content = {"status": "TARGET_HAS_CHILDREN_REQUIRES_STRUCTURAL_REPARSE"}
