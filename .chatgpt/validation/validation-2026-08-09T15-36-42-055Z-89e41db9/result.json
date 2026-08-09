@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "validation_id": "validation-2026-08-09T15-36-42-055Z-89e41db9",
+  "repo_id": "tlcn",
+  "profile": "test",
+  "status": "passed",
+  "head_sha": "fcb0ab613b992daf1a5578176cc91f36e10ec8a1",
+  "worktree_fingerprint": "10c39e4e425a2112b8d538dc67cca1dcceff70567c63006d691abdc1bfd40271",
+  "timestamp": "2026-08-09T15:36:42.140Z",
+  "commands": [
+    {
+      "profile": "test",
+      "script": "pytest",
+      "command": "python3 -m pytest",
+      "status": "passed",
+      "exit_code": 0,
+      "duration_ms": 2619,
+      "stdout_tail": "============================= test session starts ==============================\nplatform linux -- Python 3.14.6, pytest-9.1.1, pluggy-1.6.0\nrootdir: /run/media/sin235/ShareData/Projects/TLCN\nconfigfile: pyproject.toml\ntestpaths: tests\nplugins: anyio-4.14.2\ncollected 82 items\n\ntests/integration/test_acquire.py ......                                 [  7%]\ntests/integration/test_action_targets.py ....                            [ 12%]\ntests/integration/test_adjudication.py .....                             [ 18%]\ntests/integration/test_catalog.py .                                      [ 19%]\ntests/integration/test_domain_boundary.py ......                         [ 26%]\ntests/integration/test_domain_relations.py ..........                    [ 39%]\ntests/integration/test_domain_scope.py ...                               [ 42%]\ntests/integration/test_identity_resolution.py ..                         [ 45%]\ntests/integration/test_legal_candidates.py ..........                    [ 57%]\ntests/integration/test_manual_review_master.py ..                        [ 59%]\ntests/integration/test_provision_targets.py ..                           [ 62%]\ntests/integration/test_reconciliation_gate.py ..........                 [ 74%]\ntests/integration/test_reconstruct.py .                                  [ 75%]\ntests/integration/test_relation_candidates.py ..                         [ 78%]\ntests/integration/test_relation_intervals.py ....                        [ 82%]\ntests/integration/test_structure_parsing.py ...                          [ 86%]\ntests/integration/test_transition_promotion.py .....                     [ 92%]\ntests/integration/test_transitions.py ....                               [ 97%]\ntests/integration/test_vbpl_extraction.py ..                             [100%]\n\n============================== 82 passed in 1.89s =============================="
+    }
+  ],
+  "counts": {
+    "total": 1,
+    "passed": 1,
+    "failed": 0,
+    "skipped": 0
+  },
+  "warnings": []
+}

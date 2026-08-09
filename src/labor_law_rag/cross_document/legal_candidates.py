@@ -1,4 +1,4 @@
-"""Extract reviewable legal-action and effectivity candidates from parsed source spans."""
+"""Trích xuất ứng viên hành vi pháp lý và hiệu lực có thể rà soát từ các đoạn nguồn đã phân tích."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from labor_law_rag.parsing.vbpl import _sha256, _stable_id, _write_line
 
 
 class LegalCandidateError(ValueError):
-    """The parsed structure input is not a verified catalog-matching output."""
+    """Đầu vào cấu trúc đã phân tích chưa phải đầu ra đã xác minh khớp danh mục."""
 
 
 _ACTION_PATTERNS = {
@@ -472,7 +472,7 @@ def _source(
 def extract_legal_candidates(
     catalog_path: str | Path, structure_dir: str | Path, output_dir: str | Path
 ) -> dict:
-    """Extract candidates only; do not create versions, intervals, or verified graph edges."""
+    """Chỉ trích xuất ứng viên; không tạo phiên bản, khoảng hiệu lực hoặc cạnh đồ thị đã xác minh."""
 
     catalog, catalog_sha256 = load_catalog(catalog_path)
     vbhn_documents = _vbhn_document_candidates(catalog)
@@ -498,7 +498,7 @@ def extract_legal_candidates(
 
     try:
         for name in names:
-            file = tempfile.NamedTemporaryFile(  # noqa: SIM115 - closed by the finally block
+            file = tempfile.NamedTemporaryFile(  # noqa: SIM115 - được đóng trong khối finally
                 "w", encoding="utf-8", dir=output_dir, delete=False
             )
             files[name] = file

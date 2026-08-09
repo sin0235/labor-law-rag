@@ -8,7 +8,9 @@ version = "0.1.0"
 description = "Structure-, cross-document-, and temporality-aware RAG for Vietnamese labor law"
 readme = "README.md"
 requires-python = ">=3.11"
-dependencies = []
+dependencies = [
+    "pytest>=9.1.1",
+]
 
 [project.scripts]
 labor-law-acquire = "labor_law_rag.ingestion.acquire:main"
@@ -27,6 +29,8 @@ labor-law-promote-transitions = "labor_law_rag.temporal.promotion:main"
 labor-law-build-domain-scope = "labor_law_rag.cross_document.domain_scope:main"
 labor-law-review-domain-relations = "labor_law_rag.cross_document.domain_relations:main"
 labor-law-promote-domain-boundary = "labor_law_rag.temporal.domain_boundary:main"
+labor-law-build-relation-intervals = "labor_law_rag.temporal.relation_intervals:main"
+labor-law-build-manual-review-master = "labor_law_rag.temporal.manual_review_master:main"
 
 [project.optional-dependencies]
 dev = [

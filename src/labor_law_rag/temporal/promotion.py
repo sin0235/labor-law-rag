@@ -1,4 +1,4 @@
-"""Promote source-verified provision transitions without inferring domain or gold status."""
+"""Thăng hạng các chuyển tiếp quy định đã xác minh nguồn mà không suy diễn miền hoặc trạng thái vàng."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from labor_law_rag.parsing.vbpl import _sha256, _stable_id, _write_line
 
 
 class TransitionPromotionError(ValueError):
-    """Promotion inputs are inconsistent or lack required verified evidence."""
+    """Đầu vào thăng hạng không nhất quán hoặc thiếu bằng chứng đã xác minh bắt buộc."""
 
 
 _TRANSITION_OUTPUTS = (
@@ -80,7 +80,7 @@ def _review_transition(
     effectivity: dict,
     adjustments: list[dict],
 ) -> dict:
-    """Return a conservative legal decision independent of catalog scope selection."""
+    """Trả về quyết định pháp lý thận trọng, độc lập với lựa chọn phạm vi của danh mục."""
 
     reasons = []
     replacement = transition.get("chain_status") == "CHAIN_READY_REPLACEMENT"
@@ -206,7 +206,7 @@ def _materialize(
     base_intervals: list[dict],
     legislative_actions: list[dict],
 ) -> tuple[list[dict], list[dict], list[dict]]:
-    """Materialize verified versions, half-open intervals and legal actions."""
+    """Hiện thực hóa các phiên bản đã xác minh, khoảng nửa mở và hành vi pháp lý."""
 
     transition_by_id = _unique_by(transitions, "transition_candidate_id")
     successors = _unique_by(successor_candidates, "version_id")
@@ -379,7 +379,7 @@ def promote_transitions(
     transitions_dir: str | Path,
     output_dir: str | Path,
 ) -> dict:
-    """Review every chain-ready transition and write source-verified materializations."""
+    """Rà soát mọi chuyển tiếp sẵn sàng theo chuỗi và ghi các kết quả hiện thực hóa đã xác minh nguồn."""
 
     started_at = _utc_now()
     adjudication_dir = Path(adjudication_dir)

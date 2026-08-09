@@ -1,2 +1,2 @@
-"""Structure-aware legal-document parsing."""
+"""Phân tích văn bản pháp luật có nhận biết cấu trúc."""
 

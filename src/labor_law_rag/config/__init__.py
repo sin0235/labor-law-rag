@@ -1,2 +1,2 @@
-"""Configuration loading and validation."""
+"""Nạp và xác thực cấu hình."""
 

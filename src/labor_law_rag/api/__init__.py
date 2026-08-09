@@ -1,2 +1,2 @@
-"""Application-facing API layer."""
+"""Lớp API phục vụ ứng dụng."""
 

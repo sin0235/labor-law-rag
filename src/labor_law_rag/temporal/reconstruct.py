@@ -1,4 +1,4 @@
-"""Materialize candidate legal versions without promoting unresolved legal effect."""
+"""Hiện thực hóa các phiên bản pháp lý ứng viên mà không thăng hạng hiệu lực pháp lý chưa phân giải."""
 
 from __future__ import annotations
 
@@ -12,12 +12,13 @@ from collections import Counter, defaultdict
 from datetime import UTC, datetime
 from pathlib import Path
 
+from labor_law_rag.cross_document.adjudication import _disk_jsonl_index
 from labor_law_rag.parsing.vbpl import _sha256, _stable_id, _write_line
 from labor_law_rag.temporal.reconciliation_gate import reconciliation_gate
 
 
 class ReconstructionError(ValueError):
-    """The adjudicated candidate snapshot cannot be reconstructed safely."""
+    """Không thể tái dựng an toàn ảnh chụp ứng viên đã được phán quyết."""
 
 
 _OUTPUTS = (
@@ -58,21 +59,25 @@ def _summarize_effectivity(bucket: dict) -> dict:
     }
 
 
-def _load_adjudicated_candidates(adjudication_dir: Path) -> tuple[dict, list[dict], dict]:
-    decisions = {}
-    with (adjudication_dir / "adjudications.jsonl").open(encoding="utf-8") as file:
-        for line in file:
-            item = json.loads(line)
-            decisions[item["subject_id"]] = item
-
+def _load_adjudicated_candidates(adjudication_dir: Path) -> tuple[dict, list[dict], int]:
     effectivity: dict[str, dict] = defaultdict(
         lambda: {"decisions": [], "verified_dates": set(), "evidence": []}
     )
     actions = []
-    with (adjudication_dir / "priority_review_queue.jsonl").open(encoding="utf-8") as file:
+    decisions_path = adjudication_dir / "adjudications.jsonl"
+    with (
+        _disk_jsonl_index(decisions_path, "adjudication", "subject_id", ReconstructionError) as (
+            decisions,
+            decision_count,
+        ),
+        (adjudication_dir / "priority_review_queue.jsonl").open(encoding="utf-8") as file,
+    ):
         for line in file:
             item = json.loads(line)
-            decision = decisions.get(item["subject_id"])
+            indexed = decisions.execute(
+                "SELECT payload FROM records WHERE key = ?", (item["subject_id"],)
+            ).fetchone()
+            decision = json.loads(indexed[0]) if indexed is not None else None
             if decision is None:
                 raise ReconstructionError(f"missing adjudication: {item['subject_id']}")
             if item["subject_type"] == "EFFECTIVITY_CANDIDATE":
@@ -103,7 +108,7 @@ def _load_adjudicated_candidates(adjudication_dir: Path) -> tuple[dict, list[dic
                 and decision["decision"] == "VERIFIED"
             ):
                 actions.append((item, decision))
-    return effectivity, actions, decisions
+    return effectivity, actions, decision_count
 
 
 def reconstruct(
@@ -116,7 +121,7 @@ def reconstruct(
     adjudication_dir: str | Path,
     output_dir: str | Path,
 ) -> dict:
-    """Build candidate-only normative tables; no unresolved bound becomes open-ended."""
+    """Tạo các bảng quy phạm chỉ chứa ứng viên; không biến biên chưa phân giải thành biên mở."""
 
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -132,7 +137,7 @@ def reconstruct(
     )
     catalog_sha256 = input_gate["catalog_sha256"]
     adjudication_dir = Path(adjudication_dir)
-    effectivity, actions, decisions = _load_adjudicated_candidates(adjudication_dir)
+    effectivity, actions, decision_count = _load_adjudicated_candidates(adjudication_dir)
     effectivity_summary = {
         document_id: _summarize_effectivity(bucket)
         | {"evidence": sorted(bucket["evidence"], key=lambda item: item["adjudication_id"])}
@@ -145,7 +150,7 @@ def reconstruct(
     started_at = _utc_now()
     try:
         for name in _OUTPUTS:
-            file = tempfile.NamedTemporaryFile(  # noqa: SIM115 - one atomic output set
+            file = tempfile.NamedTemporaryFile(  # noqa: SIM115 - một bộ đầu ra nguyên tử
                 "w", encoding="utf-8", dir=output_dir, delete=False
             )
             files[name] = file
@@ -348,7 +353,7 @@ def reconstruct(
         "verified_effectivity_intervals": 0,
         "verified_graph_edges": 0,
         "counts": dict(sorted(counts.items())),
-        "adjudication_subjects": len(decisions),
+        "adjudication_subjects": decision_count,
         "blockers": [
             "PROVISION_TRANSITIONS_UNRESOLVED",
             "EFFECTIVITY_END_BOUNDS_UNKNOWN",

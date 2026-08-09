@@ -1,2 +1,2 @@
-"""Grounded answer generation and citation verification."""
+"""Sinh câu trả lời có căn cứ và xác minh trích dẫn."""
 
