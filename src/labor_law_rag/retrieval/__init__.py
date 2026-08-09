@@ -1,1 +1,1 @@
-"""Retrieval, temporal filtering, and reranking."""
+"""Truy xuất, lọc theo thời gian và xếp hạng lại."""

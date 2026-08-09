@@ -1,0 +1,206 @@
+import csv
+import hashlib
+import json
+from pathlib import Path
+
+import pytest
+
+from labor_law_rag.temporal.manual_review_master import build_manual_review_master
+
+
+def _write_json(path: Path, value: object) -> str:
+    path.write_text(json.dumps(value, ensure_ascii=False) + "\n", encoding="utf-8")
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _write_jsonl(path: Path, rows: list[dict]) -> str:
+    path.write_text(
+        "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows), encoding="utf-8"
+    )
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _run(directory: Path, name: str, checksum: str, run_name: str = "run.json") -> None:
+    _write_json(
+        directory / run_name,
+        {"status": "SUCCEEDED", "output_sha256": {name: checksum}},
+    )
+
+
+def _fixture(tmp_path: Path) -> tuple[Path, Path]:
+    directories = {
+        name: tmp_path / name
+        for name in ("identity", "adjudication", "relations", "boundary", "temporal")
+    }
+    for directory in directories.values():
+        directory.mkdir()
+
+    documents = [
+        {
+            "document_id": "document-source",
+            "number_normalized": "01/2025/TT-X",
+            "title": "Văn bản nguồn",
+        },
+        {
+            "document_id": "document-target",
+            "number_normalized": "02/2025/TT-X",
+            "title": "Văn bản đích",
+        },
+    ]
+    checksum = _write_jsonl(directories["identity"] / "documents.jsonl", documents)
+    _run(directories["identity"], "documents.jsonl", checksum)
+
+    adjudication = [
+        {
+            "review_item_id": "review-1",
+            "subject_id": "action-1",
+            "asserting_document": {
+                "document_id": "document-source",
+                "number": "01/2025/TT-X",
+                "title": "Văn bản nguồn",
+            },
+            "candidate_target_documents": [
+                {
+                    "document_id": "document-target",
+                    "number": "02/2025/TT-X",
+                    "title": "Văn bản đích",
+                }
+            ],
+            "action_type": "AMEND",
+            "target_resolution_status": "AMBIGUOUS_EXACT_NUMBER",
+            "artifact_id": "artifact-adjudication",
+            "artifact_locator": "$.items[1]",
+            "source_span_start": 0,
+            "source_span_end": 4,
+            "source_span_text": "Sửa",
+            "source_context": "Sửa văn bản đích",
+            "adjudication": {"decision": "CONFLICT", "notes": "Chưa rõ đích."},
+        }
+    ]
+    checksum = _write_jsonl(
+        directories["adjudication"] / "manual_review_required.jsonl", adjudication
+    )
+    _run(
+        directories["adjudication"],
+        "manual_review_required.jsonl",
+        checksum,
+        "decision_run.json",
+    )
+
+    relations = [
+        {
+            "relation_candidate_id": "relation-candidate-1",
+            "source_document_id": "document-source",
+            "target_document_id": "document-target",
+            "relation_type_candidate": "REFERENCES",
+            "relation_review_decision": "NEEDS_SOURCE_SPAN",
+            "review_status": "UNREVIEWED",
+            "artifact_id": "artifact-relation",
+            "artifact_locator": "$.references[1]",
+        }
+    ]
+    checksum = _write_jsonl(directories["relations"] / "domain_relation_decisions.jsonl", relations)
+    _run(directories["relations"], "domain_relation_decisions.jsonl", checksum)
+
+    boundary = [
+        {
+            "version_id": "version-1",
+            "provision_id": "provision-1",
+            "target_document_id": "document-source",
+            "target_document_number": "01/2025/TT-X",
+            "target_document_title": "Văn bản nguồn",
+            "review_status": "REVIEWED_UNRESOLVED",
+            "review_reason": "UNKNOWN_END_BOUND",
+            "version_content_hash": "hash-1",
+            "source_artifact_id": "artifact-boundary",
+            "source_artifact_locator": "$.items[2]",
+            "unresolved_review": {
+                "decision_status": "REVIEWED_NO_DIRECT_END_BOUND_FOUND",
+                "review_basis": "Không thấy căn cứ trực tiếp.",
+            },
+        }
+    ]
+    checksum = _write_jsonl(
+        directories["boundary"] / "boundary_temporal_review_queue.jsonl", boundary
+    )
+    _run(directories["boundary"], "boundary_temporal_review_queue.jsonl", checksum)
+
+    temporal = [
+        {
+            "relation_id": "relation-1",
+            "source_entity_id": "document-source",
+            "target_entity_id": "document-target",
+            "relation_type": "REFERENCES",
+            "relation_temporal_decision": "SOURCE_VERSION_INTERVAL_CONFLICT",
+            "review_status": "UNREVIEWED",
+            "manual_review_priority": "CRITICAL",
+            "manual_review_focus": "CONFLICTING_SOURCE_INTERVALS",
+            "artifact_id": "artifact-temporal",
+            "artifact_locator": "$.items[3]",
+            "source_span_text": "Dẫn chiếu văn bản đích",
+        }
+    ]
+    checksum = _write_jsonl(
+        directories["temporal"] / "relation_temporal_review_queue.jsonl", temporal
+    )
+    _run(directories["temporal"], "relation_temporal_review_queue.jsonl", checksum)
+
+    artifacts = []
+    for suffix in ("adjudication", "relation", "boundary", "temporal"):
+        artifacts.append(
+            {
+                "artifact_id": f"artifact-{suffix}",
+                "artifact_key": f"vbpl-{suffix}",
+                "sha256": f"sha-{suffix}",
+                "source_url": f"https://vbpl.vn/{suffix}",
+                "storage_path": f"data/raw/{suffix}.json",
+            }
+        )
+    manifest = tmp_path / "manifest.json"
+    manifest_sha = _write_json(manifest, {"artifacts": artifacts})
+    report = tmp_path / "reconciliation.json"
+    _write_json(
+        report,
+        {
+            "status": "BLOCKED_FOR_RECONCILIATION",
+            "snapshot_cutoff": "2026-08-04",
+            "inputs": {
+                "identity": {"path": str(directories["identity"])},
+                "adjudication": {"path": str(directories["adjudication"])},
+                "domain_relations": {"path": str(directories["relations"])},
+                "domain_boundary": {"path": str(directories["boundary"])},
+                "relation_intervals": {"path": str(directories["temporal"])},
+                "source_manifest": {"path": str(manifest), "sha256": manifest_sha},
+            },
+        },
+    )
+    return report, directories["temporal"] / "relation_temporal_review_queue.jsonl"
+
+
+def test_manual_review_master_is_one_fail_closed_table(tmp_path):
+    report, _ = _fixture(tmp_path)
+    output = tmp_path / "master.csv"
+
+    result = build_manual_review_master(report, output, tmp_path)
+    with output.open(encoding="utf-8") as handle:
+        rows = list(csv.DictReader(handle))
+
+    assert result["rows"] == 4
+    assert result["requires_user_decision"] == 2
+    assert {row["case_type"] for row in rows} == {
+        "ADJUDICATION_CONFLICT",
+        "BOUNDARY_END_BOUND",
+        "DOMAIN_RELATION_SOURCE",
+        "RELATION_TEMPORAL",
+    }
+    assert all(row["normative_graph_eligible"] == "false" for row in rows)
+    assert all(row["normative_gold_eligible"] == "false" for row in rows)
+    assert [row["priority"] for row in rows[:2]] == ["CRITICAL", "CRITICAL"]
+
+
+def test_manual_review_master_rejects_stale_queue(tmp_path):
+    report, temporal_path = _fixture(tmp_path)
+    temporal_path.write_text(temporal_path.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="checksum output không khớp"):
+        build_manual_review_master(report, tmp_path / "master.csv", tmp_path)

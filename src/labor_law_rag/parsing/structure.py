@@ -1,4 +1,4 @@
-"""Extract conservative structural candidates from verified VBPL HTML fulltext."""
+"""Trích ứng viên cấu trúc bảo thủ từ toàn văn HTML VBPL đã xác minh."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ from labor_law_rag.parsing.vbpl import _sha256, _stable_id, _text, _verified_art
 
 
 class StructureParsingError(ValueError):
-    """The resolved candidates or their source fulltext are not verifiable."""
+    """Ứng viên đã giải quyết hoặc toàn văn nguồn không thể xác minh."""
 
 
 _CLASS_TYPES = {
@@ -54,7 +54,7 @@ _HEADING_PATTERNS = {
 
 
 class _HtmlElements(HTMLParser):
-    """Keep only paragraph-like HTML elements and their VBPL structural classes."""
+    """Chỉ giữ phần tử dạng đoạn và lớp cấu trúc VBPL của chúng."""
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
@@ -184,8 +184,13 @@ def _parse_html(document: dict, content: str) -> tuple[list[dict], dict]:
     unattached = 0
     class_nodes = 0
     fallback_nodes = 0
+    corrupt_tail_start = None
 
     for element in parser.elements:
+        text = element["text"]
+        if text.count("�") >= 3 and re.search(r"['\"]>", text[:80]):
+            corrupt_tail_start = element["index"]
+            break
         kind = _class_type(element["classes"])
         source = "VBPL_HTML_CLASS" if kind else None
         label = trailing = None
@@ -282,6 +287,10 @@ def _parse_html(document: dict, content: str) -> tuple[list[dict], dict]:
         "elements": len(parser.elements),
         "nodes": len(output),
         "unattached_elements": unattached,
+        "corrupt_tail_start_element": corrupt_tail_start,
+        "discarded_corrupt_tail_elements": (
+            len(parser.elements) - corrupt_tail_start if corrupt_tail_start is not None else 0
+        ),
     }
 
 
@@ -291,7 +300,7 @@ def parse_structure(
     identity_dir: str | Path,
     output_dir: str | Path,
 ) -> dict:
-    """Extract structure candidates without asserting provision identity or legal effect."""
+    """Trích ứng viên cấu trúc mà không khẳng định định danh hoặc hiệu lực pháp lý."""
 
     catalog, catalog_sha256 = load_catalog(catalog_path)
     identity_dir = Path(identity_dir)
@@ -323,7 +332,7 @@ def parse_structure(
 
     try:
         for name in names:
-            file = tempfile.NamedTemporaryFile(  # noqa: SIM115 - closed by the finally block
+            file = tempfile.NamedTemporaryFile(  # noqa: SIM115 - được đóng trong khối finally
                 "w", encoding="utf-8", dir=output_dir, delete=False
             )
             files[name] = file

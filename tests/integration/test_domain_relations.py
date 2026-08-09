@@ -4,6 +4,7 @@ import json
 import pytest
 
 from labor_law_rag.cross_document.domain_relations import (
+    _bind_source_version,
     _decision,
     _elements_and_preamble,
     _inherited_element_contexts,
@@ -15,6 +16,36 @@ from labor_law_rag.cross_document.domain_relations import (
     _title_guidance_evidence,
     _title_reference_evidence,
 )
+
+
+def test_source_span_binds_only_to_one_exact_provision_version():
+    evidence = {
+        "artifact_id": "artifact-1",
+        "artifact_locator": "$.data.documentContent.content.html_elements[7]",
+        "source_version_id": None,
+    }
+    version = {
+        "provision_id": "provision-1",
+        "version_id": "version-1",
+        "content_hash": "hash-1",
+    }
+
+    bound = _bind_source_version(
+        evidence,
+        "document-1",
+        {("document-1", "artifact-1", 7): [version]},
+    )
+
+    assert bound["source_version_id"] == "version-1"
+    assert bound["source_version_content_hash"] == "hash-1"
+    assert bound["source_version_binding_status"] == "EXACT_UNIQUE_SOURCE_ELEMENT"
+    ambiguous = _bind_source_version(
+        evidence,
+        "document-1",
+        {("document-1", "artifact-1", 7): [version, version | {"version_id": "version-2"}]},
+    )
+    assert ambiguous["source_version_id"] is None
+    assert ambiguous["source_version_binding_status"] == "AMBIGUOUS_SOURCE_VERSION_MATCH"
 
 
 def test_domain_relation_review_requires_exact_endpoint_span_and_type():
@@ -240,6 +271,7 @@ def test_positive_domain_relation_review_verifies_locked_source_span(tmp_path):
         "matched_text": "Căn cứ Hiến pháp",
         "source_span_text": span,
         "source_span_sha256": hashlib.sha256(span.encode()).hexdigest(),
+        "verified_relation_type": "REFERENCES",
     }
     records = {
         "vbpl-1-record": {
@@ -253,7 +285,7 @@ def test_positive_domain_relation_review_verifies_locked_source_span(tmp_path):
     review["evidence_artifact_sha256"] = records["vbpl-1-record"]["sha256"]
     evidence = _manual_source_evidence(review, records)
 
-    assert evidence["context_relation_type"] == "LEGAL_BASIS"
+    assert evidence["context_relation_type"] == "REFERENCES"
     assert evidence["source_evidence_kind"] == "MANUAL_DIRECT_OFFICIAL_SOURCE"
     with pytest.raises(ValueError, match="stale relation evidence span"):
         _manual_source_evidence(review | {"source_span_text": "sai"}, records)
@@ -324,3 +356,74 @@ def test_positive_domain_relation_review_requires_schema_v2(tmp_path):
     path.write_text(json.dumps(root | {"schema_version": 1}), encoding="utf-8")
     with pytest.raises(ValueError, match="invalid positive"):
         _load_relation_review_decisions(path, "catalog-sha", "2026-08-04")
+
+
+def test_schema_v3_review_requires_complete_locked_source_queue(tmp_path):
+    queue_dir = tmp_path / "domain-relations-v22"
+    queue_dir.mkdir()
+    queue_path = queue_dir / "priority_relation_review_queue.jsonl"
+    queue_row = {
+        "relation_candidate_id": "candidate-1",
+        "source_external_id": "1",
+        "target_external_id": "2",
+        "relation_type_raw": 9,
+        "relation_review_decision": "NEEDS_SOURCE_SPAN",
+    }
+    queue_path.write_text(json.dumps(queue_row) + "\n", encoding="utf-8")
+    queue_sha256 = hashlib.sha256(queue_path.read_bytes()).hexdigest()
+    (queue_dir / "run.json").write_text(
+        json.dumps(
+            {
+                "status": "SUCCEEDED",
+                "catalog_sha256": "catalog-sha",
+                "snapshot_cutoff": "2026-08-04",
+                "counts": {"priority_relation_review_queue": 1},
+                "output_sha256": {"priority_relation_review_queue.jsonl": queue_sha256},
+            }
+        ),
+        encoding="utf-8",
+    )
+    decision = {
+        "relation_candidate_id": "candidate-1",
+        "decision_status": "REVIEWED_NO_DIRECT_SOURCE_FOUND",
+        "prior_relation_review_decision": "NEEDS_SOURCE_SPAN",
+        "source_external_id": "1",
+        "target_external_id": "2",
+        "relation_type_raw": 9,
+        "source_artifact_sha256": "source-sha",
+        "target_artifact_sha256": "target-sha",
+        "checked_source_scope": "FULL_OFFICIAL_SOURCE_DOCUMENT_AND_ENDPOINT",
+        "review_reason_code": "NO_DIRECT_SOURCE_SPAN_FOUND",
+        "review_basis": "Đã kiểm tra toàn văn nguồn và endpoint nhưng không có span trực tiếp.",
+        "official_source_url": "https://vbpl.vn/source",
+        "reviewed_at": "2026-08-09T00:00:00+00:00",
+    }
+    root = {
+        "schema_version": 3,
+        "snapshot_cutoff": "2026-08-04",
+        "catalog_sha256": "catalog-sha",
+        "review_source_queue_sha256": queue_sha256,
+        "review_source_queue_count": 1,
+        "normative_graph_eligible": False,
+        "normative_gold_eligible": False,
+        "decisions": [decision],
+    }
+    path = tmp_path / "reviews.json"
+    path.write_text(json.dumps(root), encoding="utf-8")
+
+    assert _load_relation_review_decisions(path, "catalog-sha", "2026-08-04", queue_path) == {
+        "candidate-1": decision
+    }
+
+    path.write_text(json.dumps(root | {"decisions": []}), encoding="utf-8")
+    with pytest.raises(ValueError, match="batch is incomplete"):
+        _load_relation_review_decisions(path, "catalog-sha", "2026-08-04", queue_path)
+
+    path.write_text(json.dumps(root | {"review_source_queue_sha256": "stale"}), encoding="utf-8")
+    with pytest.raises(ValueError, match="source queue is stale"):
+        _load_relation_review_decisions(path, "catalog-sha", "2026-08-04", queue_path)
+
+    stale_decision = decision | {"target_external_id": "3"}
+    path.write_text(json.dumps(root | {"decisions": [stale_decision]}), encoding="utf-8")
+    with pytest.raises(ValueError, match="stale review batch decision"):
+        _load_relation_review_decisions(path, "catalog-sha", "2026-08-04", queue_path)

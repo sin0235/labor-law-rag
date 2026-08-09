@@ -1,1 +1,1 @@
-"""Legal-document ingestion pipelines."""
+"""Các quy trình nạp dữ liệu văn bản pháp luật."""

@@ -1,4 +1,4 @@
-"""Resolve verified legislative actions to exact affected provision candidates."""
+"""Phân giải các hành vi lập pháp đã xác minh tới đúng ứng viên quy định bị tác động."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ from labor_law_rag.temporal.reconstruct import _load_adjudicated_candidates, _pr
 
 
 class ProvisionTargetError(ValueError):
-    """The verified action or structural snapshot cannot be resolved safely."""
+    """Không thể phân giải an toàn hành vi đã xác minh hoặc ảnh chụp cấu trúc."""
 
 
 _LABEL = r"\d+[a-zđ]?"
@@ -176,7 +176,7 @@ def resolve_provision_targets(
     adjudication_dir: str | Path,
     output_dir: str | Path,
 ) -> dict:
-    """Resolve exact structural candidates without creating normative transitions."""
+    """Phân giải chính xác ứng viên cấu trúc mà không tạo chuyển tiếp quy phạm."""
 
     started_at = _utc_now()
     output_dir = Path(output_dir)

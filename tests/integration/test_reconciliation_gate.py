@@ -10,10 +10,12 @@ from labor_law_rag.temporal.reconciliation_gate import (
     _domain_relation_report_fields,
     _domain_report_fields,
     _promotion_report_fields,
+    _relation_interval_report_fields,
     _verified_domain_boundary,
     _verified_domain_relations,
     _verified_domain_scope,
     _verified_promotion,
+    _verified_relation_intervals,
     reconciliation_gate,
 )
 
@@ -527,6 +529,7 @@ def test_domain_relation_gate_keeps_source_verification_out_of_graph(tmp_path):
         {
             "domain_slice": "DOMAIN_PRIORITY_BOUNDARY",
             "relation_review_decision": "VERIFIED_ACTION_BACKED",
+            "review_status": "AUTO_VERIFIED",
             "source_relation_verified": True,
             "normative_graph_eligible": False,
             "normative_gold_eligible": False,
@@ -534,6 +537,7 @@ def test_domain_relation_gate_keeps_source_verification_out_of_graph(tmp_path):
         {
             "domain_slice": "DOMAIN_INTERNAL",
             "relation_review_decision": "VERIFIED_SOURCE_SPAN",
+            "review_status": "AUTO_VERIFIED",
             "source_relation_verified": True,
             "normative_graph_eligible": False,
             "normative_gold_eligible": False,
@@ -541,6 +545,7 @@ def test_domain_relation_gate_keeps_source_verification_out_of_graph(tmp_path):
         {
             "domain_slice": "DOMAIN_INTERNAL",
             "relation_review_decision": "VERIFIED_SOURCE_SPAN_TYPE_CORRECTED",
+            "review_status": "AUTO_VERIFIED",
             "source_relation_verified": True,
             "normative_graph_eligible": False,
             "normative_gold_eligible": False,
@@ -548,6 +553,7 @@ def test_domain_relation_gate_keeps_source_verification_out_of_graph(tmp_path):
         {
             "domain_slice": "DOMAIN_INTERNAL",
             "relation_review_decision": "VERIFIED_DIRECT_OFFICIAL_SOURCE",
+            "review_status": "REVIEWED_VERIFIED",
             "source_relation_verified": True,
             "normative_graph_eligible": False,
             "normative_gold_eligible": False,
@@ -555,6 +561,7 @@ def test_domain_relation_gate_keeps_source_verification_out_of_graph(tmp_path):
         {
             "domain_slice": "DOMAIN_PRIORITY_BOUNDARY",
             "relation_review_decision": "NEEDS_SOURCE_SPAN",
+            "review_status": "UNREVIEWED",
             "source_relation_verified": False,
             "normative_graph_eligible": False,
             "normative_gold_eligible": False,
@@ -562,6 +569,15 @@ def test_domain_relation_gate_keeps_source_verification_out_of_graph(tmp_path):
         {
             "domain_slice": "DOMAIN_PRIORITY_BOUNDARY",
             "relation_review_decision": "REVIEWED_OUT_RELATION_TYPE_FALSE_POSITIVE",
+            "review_status": "REVIEWED_OUT",
+            "source_relation_verified": False,
+            "normative_graph_eligible": False,
+            "normative_gold_eligible": False,
+        },
+        {
+            "domain_slice": "DOMAIN_INTERNAL",
+            "relation_review_decision": "REVIEWED_NO_DIRECT_SOURCE_FOUND",
+            "review_status": "REVIEWED_UNRESOLVED",
             "source_relation_verified": False,
             "normative_graph_eligible": False,
             "normative_gold_eligible": False,
@@ -611,18 +627,24 @@ def test_domain_relation_gate_keeps_source_verification_out_of_graph(tmp_path):
     }
     inputs = {"domain_documents.jsonl": "domain-sha"}
     counts = {
-        "domain_relation_decisions": 6,
+        "domain_relation_decisions": 7,
         "source_verified_domain_relations": 4,
         "priority_relation_review_queue": 1,
         "deferred_transition_relation_decisions": 1,
         "domain_slice:DOMAIN_PRIORITY_BOUNDARY": 3,
-        "domain_slice:DOMAIN_INTERNAL": 3,
+        "domain_slice:DOMAIN_INTERNAL": 4,
         "relation_review:VERIFIED_ACTION_BACKED": 1,
         "relation_review:VERIFIED_SOURCE_SPAN": 1,
         "relation_review:VERIFIED_SOURCE_SPAN_TYPE_CORRECTED": 1,
         "relation_review:VERIFIED_DIRECT_OFFICIAL_SOURCE": 1,
         "relation_review:NEEDS_SOURCE_SPAN": 1,
         "relation_review:REVIEWED_OUT_RELATION_TYPE_FALSE_POSITIVE": 1,
+        "relation_review:REVIEWED_NO_DIRECT_SOURCE_FOUND": 1,
+        "review_status:AUTO_VERIFIED": 3,
+        "review_status:REVIEWED_VERIFIED": 1,
+        "review_status:UNREVIEWED": 1,
+        "review_status:REVIEWED_OUT": 1,
+        "review_status:REVIEWED_UNRESOLVED": 1,
         "priority_boundary_source_verified": 1,
         "priority_boundary_unresolved": 1,
         "priority_boundary_reviewed_out": 1,
@@ -647,9 +669,11 @@ def test_domain_relation_gate_keeps_source_verification_out_of_graph(tmp_path):
 
     assert checksums == output_sha256
     assert fields == {
-        "domain_relation_candidates_reviewed": 6,
+        "domain_relation_candidates_reviewed": 7,
         "domain_relation_decisions_source_verified": 4,
         "domain_relation_candidates_reviewed_out": 1,
+        "domain_relation_candidates_reviewed_unresolved": 1,
+        "domain_relation_candidates_unreviewed": 1,
         "domain_source_verified_relations": 4,
         "domain_priority_boundary_relations_source_verified": 1,
         "domain_priority_boundary_relations_unresolved": 1,
@@ -659,12 +683,146 @@ def test_domain_relation_gate_keeps_source_verification_out_of_graph(tmp_path):
         "domain_deferred_transition_relations_action_only": 1,
     }
     assert {item["code"]: item["count"] for item in blockers} == {
-        "DOMAIN_RELATIONS_NOT_SOURCE_VERIFIED": 1,
+        "DOMAIN_RELATIONS_NOT_SOURCE_VERIFIED": 2,
         "DOMAIN_RELATION_PRIORITY_QUEUE": 1,
+        "DOMAIN_RELATION_SOURCE_REVIEWED_UNRESOLVED": 1,
         "DOMAIN_PRIORITY_BOUNDARY_RELATIONS_UNRESOLVED": 1,
         "DOMAIN_SOURCE_VERIFIED_RELATIONS_TEMPORAL_UNRESOLVED": 4,
         "DOMAIN_BOUNDARY_TRANSITIONS_RELATION_VERIFIED_NOT_MATERIALIZED": 1,
     }
+
+
+def test_relation_interval_gate_verifies_partition_and_rejects_eligibility_leak(tmp_path):
+    directory = tmp_path / "relation-intervals"
+    directory.mkdir()
+    source_path = tmp_path / "source-relations.jsonl"
+    source_rows = [{"relation_id": f"relation-{index}"} for index in range(1, 4)]
+    source_sha = _write_json_lines(source_path, source_rows)
+    common = {
+        "source_interval_start_bound_state": "UNKNOWN",
+        "source_interval_end_bound_state": "UNKNOWN",
+        "normative_gold_eligible": False,
+    }
+    decisions = [
+        common
+        | {
+            "relation_id": "relation-1",
+            "relation_temporal_decision": "VERIFIED_SOURCE_VERSION_INTERVAL",
+            "valid_from": "2020-01-01",
+            "valid_to": "2025-01-01",
+            "start_bound_state": "KNOWN",
+            "end_bound_state": "KNOWN",
+            "review_status": "NOT_APPLICABLE",
+            "normative_graph_eligible": True,
+        },
+        common
+        | {
+            "relation_id": "relation-2",
+            "relation_temporal_decision": "ACTION_PATH_ONLY",
+            "valid_from": None,
+            "valid_to": None,
+            "start_bound_state": "UNKNOWN",
+            "end_bound_state": "UNKNOWN",
+            "review_status": "NOT_APPLICABLE",
+            "normative_graph_eligible": False,
+        },
+        common
+        | {
+            "relation_id": "relation-3",
+            "relation_temporal_decision": "SOURCE_VERSION_END_UNKNOWN",
+            "valid_from": None,
+            "valid_to": None,
+            "start_bound_state": "UNKNOWN",
+            "end_bound_state": "UNKNOWN",
+            "review_status": "REVIEWED_UNRESOLVED",
+            "normative_graph_eligible": False,
+        },
+    ]
+    normative = [
+        decisions[0]
+        | {
+            "temporal_verification_status": "VERIFIED_SOURCE_VERSION_INTERVAL",
+        }
+    ]
+    queue = [decisions[2]]
+    output_sha256 = {
+        "relation_interval_decisions.jsonl": _write_json_lines(
+            directory / "relation_interval_decisions.jsonl", decisions
+        ),
+        "normative_domain_relations.jsonl": _write_json_lines(
+            directory / "normative_domain_relations.jsonl", normative
+        ),
+        "relation_temporal_review_queue.jsonl": _write_json_lines(
+            directory / "relation_temporal_review_queue.jsonl", queue
+        ),
+    }
+    inputs = {"source_verified_relations": source_sha}
+    counts = {
+        "source_verified_relations": 3,
+        "relation_interval_decisions": 3,
+        "normative_domain_relations": 1,
+        "relation_temporal_review_queue": 1,
+        "relation_temporal_decision:VERIFIED_SOURCE_VERSION_INTERVAL": 1,
+        "relation_temporal_decision:ACTION_PATH_ONLY": 1,
+        "relation_temporal_decision:SOURCE_VERSION_END_UNKNOWN": 1,
+        "review_status:NOT_APPLICABLE": 2,
+        "review_status:REVIEWED_UNRESOLVED": 1,
+        "reviewed_unresolved": 1,
+        "unreviewed": 0,
+        "relations_with_source_version": 2,
+        "relations_without_source_version": 1,
+    }
+    run_path = directory / "run.json"
+    run_path.write_text(
+        json.dumps(
+            {
+                "status": "SUCCEEDED",
+                "catalog_sha256": "catalog-sha",
+                "inputs": inputs,
+                "normative_graph_status": "PARTIAL_TEMPORAL_CLOSURE",
+                "normative_gold_status": "BLOCKED_PENDING_BENCHMARK_ADJUDICATION",
+                "counts": counts,
+                "output_sha256": output_sha256,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    run, checksums = _verified_relation_intervals(directory, "catalog-sha", inputs, source_path)
+    fields, blockers = _relation_interval_report_fields(run)
+
+    assert checksums == output_sha256
+    assert fields == {
+        "domain_relation_temporal_audited": 3,
+        "domain_relation_temporal_action_only": 1,
+        "domain_relations_with_source_version": 2,
+        "domain_relations_without_source_version": 1,
+        "domain_relation_temporal_known": 1,
+        "domain_relation_temporal_conflict": 0,
+        "domain_relation_temporal_reviewed_unknown": 1,
+        "domain_relation_temporal_unreviewed": 0,
+        "domain_relation_normative_graph_eligible": 1,
+        "details_or_guides_review_batch_total": 0,
+        "details_or_guides_review_batch_reviewed_or_verified": 0,
+        "details_or_guides_review_batch_unreviewed": 0,
+    }
+    assert {item["code"]: item["count"] for item in blockers} == {
+        "DOMAIN_RELATION_TEMPORAL_REVIEW_UNRESOLVED": 1,
+        "DOMAIN_RELATION_TEMPORAL_REVIEW_PENDING": 0,
+        "DOMAIN_RELATION_INTERVAL_CONFLICT": 0,
+        "DOMAIN_RELATION_ACTION_PATH_ONLY": 1,
+        "DOMAIN_RELATIONS_BLOCKED_FROM_NORMATIVE_GOLD": 1,
+    }
+
+    decisions[2]["normative_graph_eligible"] = True
+    output_sha256["relation_interval_decisions.jsonl"] = _write_json_lines(
+        directory / "relation_interval_decisions.jsonl", decisions
+    )
+    run_data = json.loads(run_path.read_text(encoding="utf-8"))
+    run_data["output_sha256"] = output_sha256
+    run_path.write_text(json.dumps(run_data), encoding="utf-8")
+    with pytest.raises(ReconciliationGateError, match="invalid relation temporal decision"):
+        _verified_relation_intervals(directory, "catalog-sha", inputs, source_path)
 
 
 def test_domain_boundary_gate_keeps_unknown_end_out_of_temporal_retrieval(tmp_path):

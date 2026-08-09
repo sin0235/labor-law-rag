@@ -1,4 +1,4 @@
-"""Resolve conservative document targets for legislative-action candidates."""
+"""Phân giải đích văn bản theo hướng thận trọng cho ứng viên hành vi lập pháp."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ from labor_law_rag.parsing.vbpl import _sha256, _stable_id, _write_line
 
 
 class ActionTargetError(ValueError):
-    """Action candidates or identity records are not verified catalog-matching outputs."""
+    """Ứng viên hành vi hoặc bản ghi định danh chưa phải đầu ra đã xác minh khớp danh mục."""
 
 
 _DOCUMENT_NUMBER = re.compile(
@@ -39,6 +39,10 @@ _CONJOINED_DOCUMENT = re.compile(
 _ISSUE_DATE_AFTER_NUMBER = re.compile(
     r"^\s*,?\s*ngày\s+(\d{1,2})(?:\s+tháng\s+|[/.-])(\d{1,2})(?:\s+năm\s+|[/.-])(\d{4})",
     re.IGNORECASE,
+)
+_DOCUMENT_TYPE_MENTION = re.compile(
+    r"\b(?:thông\s+tư\s+liên\s+tịch|văn\s+bản\s+hợp\s+nhất|bộ\s+luật|nghị\s+quyết|"
+    r"nghị\s+định|thông\s+tư|quyết\s+định|pháp\s+lệnh|chỉ\s+thị|luật)\b"
 )
 
 
@@ -75,9 +79,21 @@ def _verified_file(run: dict, path: Path, catalog_sha256: str, label: str) -> No
         raise ActionTargetError(f"{label} is not a verified catalog-matching output")
 
 
-def _document_numbers(path: Path) -> tuple[dict[str, list[str]], dict[str, str | None]]:
+def _normalized_text(value: object) -> str:
+    if not isinstance(value, str):
+        return ""
+    value = unicodedata.normalize("NFKC", value).casefold()
+    return " ".join(
+        "".join(character if character.isalnum() else " " for character in value).split()
+    )
+
+
+def _document_numbers(
+    path: Path,
+) -> tuple[dict[str, list[str]], dict[str, str | None], dict[str, dict]]:
     numbers: dict[str, set[str]] = defaultdict(set)
     issue_dates = {}
+    documents = {}
     with path.open(encoding="utf-8") as file:
         for line_number, line in enumerate(file, 1):
             try:
@@ -91,7 +107,8 @@ def _document_numbers(path: Path) -> tuple[dict[str, list[str]], dict[str, str |
             if number:
                 numbers[number].add(document_id)
             issue_dates[document_id] = document.get("issue_date")
-    return {number: sorted(ids) for number, ids in numbers.items()}, issue_dates
+            documents[document_id] = document
+    return {number: sorted(ids) for number, ids in numbers.items()}, issue_dates, documents
 
 
 def _modification_relations(path: Path) -> dict[str, dict[str, list[str]]]:
@@ -137,10 +154,44 @@ def _source_issue_date(context: str, number_end: int) -> str | None:
         return None
 
 
+def _identity_anchor_matches(
+    context: str,
+    number_start: int,
+    document_ids: list[str],
+    documents: dict[str, dict],
+) -> tuple[list[str], str | None]:
+    """Chỉ phân giải khi tiêu đề hoặc loại văn bản trong nguồn chọn đúng một định danh."""
+
+    normalized_context = _normalized_text(context)
+    title_matches = [
+        document_id
+        for document_id in document_ids
+        if (title := _normalized_text(documents.get(document_id, {}).get("title")))
+        and title in normalized_context
+    ]
+    if len(title_matches) == 1:
+        return title_matches, "EXACT_NUMBER_AND_SOURCE_TITLE"
+
+    prefix = _normalized_text(context[max(0, number_start - 240) : number_start])
+    mentions = list(_DOCUMENT_TYPE_MENTION.finditer(prefix))
+    if not mentions:
+        return document_ids, None
+    source_type = mentions[-1].group()
+    type_matches = [
+        document_id
+        for document_id in document_ids
+        if _normalized_text(documents.get(document_id, {}).get("type_raw")) == source_type
+    ]
+    if len(type_matches) == 1:
+        return type_matches, "EXACT_NUMBER_AND_SOURCE_DOCUMENT_TYPE"
+    return document_ids, None
+
+
 def _matches(
     context: str,
     numbers: dict[str, list[str]],
     issue_dates: dict[str, str | None],
+    documents: dict[str, dict],
     action_type: str,
 ) -> list[dict]:
     matches = []
@@ -170,6 +221,14 @@ def _matches(
         ]
         if len(date_matches) == 1:
             document_ids = date_matches
+        identity_basis = None
+        if len(document_ids) > 1:
+            document_ids, identity_basis = _identity_anchor_matches(
+                direct_context,
+                number_match.start(),
+                document_ids,
+                documents,
+            )
         matches.append(
             {
                 "number_raw": raw,
@@ -179,6 +238,8 @@ def _matches(
                 "match_basis": (
                     "EXACT_NUMBER_AND_SOURCE_ISSUE_DATE"
                     if len(date_matches) == 1
+                    else identity_basis
+                    if identity_basis is not None
                     else "EXACT_NUMBER"
                 ),
                 "match_status": (
@@ -200,7 +261,7 @@ def resolve_action_targets(
     output_dir: str | Path,
     relations_dir: str | Path | None = None,
 ) -> dict:
-    """Write target candidates without title/semantic matching or verification promotion."""
+    """Ghi ứng viên đích bằng số hiệu, ngày và điểm neo định danh trực tiếp trong nguồn."""
 
     catalog, catalog_sha256 = load_catalog(catalog_path)
     legal_candidates_dir = Path(legal_candidates_dir)
@@ -211,7 +272,7 @@ def resolve_action_targets(
     documents_path = identity_dir / "documents.jsonl"
     identity_run = _run(identity_dir / "run.json", "identity")
     _verified_file(identity_run, documents_path, catalog_sha256, "identity documents")
-    numbers, issue_dates = _document_numbers(documents_path)
+    numbers, issue_dates, documents = _document_numbers(documents_path)
     modification_relations = {}
     relations_run = None
     relations_path = None
@@ -278,6 +339,7 @@ def resolve_action_targets(
                                     candidate_context,
                                     numbers,
                                     issue_dates,
+                                    documents,
                                     str(action.get("action_type") or ""),
                                 )
                             )

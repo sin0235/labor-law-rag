@@ -1,0 +1,426 @@
+"""Hợp nhất các hàng đợi hiện hành thành một bảng rà soát thủ công duy nhất."""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import hashlib
+import json
+import os
+import tempfile
+from collections import Counter
+from pathlib import Path
+
+_FIELDS = (
+    "snapshot_cutoff",
+    "reconciliation_sha256",
+    "input_bundle_sha256",
+    "review_case_id",
+    "case_type",
+    "requires_user_decision",
+    "review_status",
+    "priority",
+    "reason_code",
+    "workflow_action",
+    "source_document_id",
+    "source_document_number",
+    "source_document_title",
+    "target_document_id",
+    "target_document_number",
+    "target_document_title",
+    "subject_id",
+    "legal_object_type",
+    "source_version_id",
+    "source_version_content_hash",
+    "artifact_id",
+    "artifact_key",
+    "artifact_sha256",
+    "official_source_url",
+    "storage_path",
+    "artifact_locator",
+    "source_span_start",
+    "source_span_end",
+    "source_span_text",
+    "existing_decision",
+    "existing_basis",
+    "allowed_decisions",
+    "normative_graph_eligible",
+    "normative_gold_eligible",
+    "final_decision",
+    "decision_basis",
+    "decided_at",
+)
+_PRIORITY = {"CRITICAL": 0, "HIGH": 1, "NORMAL": 2, "AUDITED": 3, "DEFERRED": 4}
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for block in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def _load_json(path: Path) -> dict:
+    value = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(value, dict):
+        raise TypeError(f"JSON không phải object: {path}")
+    return value
+
+
+def _load_jsonl(path: Path) -> list[dict]:
+    with path.open(encoding="utf-8") as handle:
+        rows = [json.loads(line) for line in handle if line.strip()]
+    if any(not isinstance(row, dict) for row in rows):
+        raise ValueError(f"JSONL chứa row không hợp lệ: {path}")
+    return rows
+
+
+def _resolve(root: Path, value: str) -> Path:
+    path = Path(value)
+    return path if path.is_absolute() else root / path
+
+
+def _verified_output(directory: Path, name: str, run_name: str = "run.json") -> tuple[Path, str]:
+    run = _load_json(directory / run_name)
+    if run.get("status") != "SUCCEEDED":
+        raise ValueError(f"run chưa SUCCEEDED: {directory / run_name}")
+    expected = run.get("output_sha256", {}).get(name)
+    path = directory / name
+    if not isinstance(expected, str) or _sha256(path) != expected:
+        raise ValueError(f"checksum output không khớp: {path}")
+    return path, expected
+
+
+def _artifact_fields(artifacts: dict[str, dict], artifact_id: str | None) -> dict:
+    artifact = artifacts.get(artifact_id)
+    if artifact is None:
+        raise ValueError(f"artifact không thuộc manifest: {artifact_id}")
+    return {
+        "artifact_id": artifact_id,
+        "artifact_key": artifact.get("artifact_key"),
+        "artifact_sha256": artifact.get("sha256"),
+        "official_source_url": artifact.get("source_url"),
+        "storage_path": artifact.get("storage_path"),
+    }
+
+
+def _document_fields(prefix: str, document: dict | None) -> dict:
+    document = document or {}
+    return {
+        f"{prefix}_document_id": document.get("document_id"),
+        f"{prefix}_document_number": document.get("number_normalized") or document.get("number"),
+        f"{prefix}_document_title": document.get("title"),
+    }
+
+
+def _base(
+    *,
+    snapshot_cutoff: str,
+    reconciliation_sha256: str,
+    input_bundle_sha256: str,
+    case_id: str,
+    case_type: str,
+    requires_user_decision: bool,
+    review_status: str,
+    priority: str,
+    reason_code: str,
+    workflow_action: str,
+) -> dict:
+    return {field: "" for field in _FIELDS} | {
+        "snapshot_cutoff": snapshot_cutoff,
+        "reconciliation_sha256": reconciliation_sha256,
+        "input_bundle_sha256": input_bundle_sha256,
+        "review_case_id": case_id,
+        "case_type": case_type,
+        "requires_user_decision": "true" if requires_user_decision else "false",
+        "review_status": review_status,
+        "priority": priority,
+        "reason_code": reason_code,
+        "workflow_action": workflow_action,
+        "normative_graph_eligible": "false",
+        "normative_gold_eligible": "false",
+    }
+
+
+def _joined(values: list[str | None]) -> str:
+    return " | ".join(value for value in values if isinstance(value, str) and value)
+
+
+def build_manual_review_master(
+    reconciliation_report: str | Path,
+    output_csv: str | Path,
+    project_root: str | Path = ".",
+) -> dict:
+    """Tạo một CSV duy nhất; các hàng đợi kỹ thuật chỉ còn là thông tin truy nguyên nội bộ."""
+
+    root = Path(project_root).resolve()
+    report_path = _resolve(root, str(reconciliation_report))
+    output_path = _resolve(root, str(output_csv))
+    report = _load_json(report_path)
+    if report.get("status") != "BLOCKED_FOR_RECONCILIATION":
+        raise ValueError("reconciliation report không ở trạng thái cần review")
+    inputs = report.get("inputs", {})
+    required_inputs = {
+        "identity",
+        "adjudication",
+        "domain_relations",
+        "domain_boundary",
+        "relation_intervals",
+        "source_manifest",
+    }
+    if not required_inputs <= inputs.keys():
+        raise ValueError("reconciliation report thiếu input cho master review")
+
+    identity_dir = _resolve(root, inputs["identity"]["path"])
+    adjudication_dir = _resolve(root, inputs["adjudication"]["path"])
+    domain_relations_dir = _resolve(root, inputs["domain_relations"]["path"])
+    domain_boundary_dir = _resolve(root, inputs["domain_boundary"]["path"])
+    relation_intervals_dir = _resolve(root, inputs["relation_intervals"]["path"])
+    manifest_path = _resolve(root, inputs["source_manifest"]["path"])
+    if _sha256(manifest_path) != inputs["source_manifest"]["sha256"]:
+        raise ValueError("source manifest không khớp reconciliation report")
+
+    documents_path, documents_sha = _verified_output(identity_dir, "documents.jsonl")
+    adjudication_path, adjudication_sha = _verified_output(
+        adjudication_dir, "manual_review_required.jsonl", "decision_run.json"
+    )
+    relation_path, relation_sha = _verified_output(
+        domain_relations_dir, "domain_relation_decisions.jsonl"
+    )
+    boundary_path, boundary_sha = _verified_output(
+        domain_boundary_dir, "boundary_temporal_review_queue.jsonl"
+    )
+    temporal_path, temporal_sha = _verified_output(
+        relation_intervals_dir, "relation_temporal_review_queue.jsonl"
+    )
+    reconciliation_sha = _sha256(report_path)
+    input_hashes = {
+        "adjudication": adjudication_sha,
+        "boundary": boundary_sha,
+        "documents": documents_sha,
+        "domain_relations": relation_sha,
+        "manifest": inputs["source_manifest"]["sha256"],
+        "reconciliation": reconciliation_sha,
+        "relation_temporal": temporal_sha,
+    }
+    input_bundle_sha = hashlib.sha256(
+        json.dumps(input_hashes, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    snapshot_cutoff = report["snapshot_cutoff"]
+    documents = {row["document_id"]: row for row in _load_jsonl(documents_path)}
+    manifest = _load_json(manifest_path)
+    artifacts = {row["artifact_id"]: row for row in manifest.get("artifacts", [])}
+    rows = []
+
+    for item in _load_jsonl(adjudication_path):
+        source = item["asserting_document"]
+        targets = item.get("candidate_target_documents") or []
+        target_references = _joined(item.get("target_references_raw") or [])
+        row = _base(
+            snapshot_cutoff=snapshot_cutoff,
+            reconciliation_sha256=reconciliation_sha,
+            input_bundle_sha256=input_bundle_sha,
+            case_id=f"ADJUDICATION_CONFLICT:{item['review_item_id']}",
+            case_type="ADJUDICATION_CONFLICT",
+            requires_user_decision=True,
+            review_status="UNREVIEWED_CONFLICT",
+            priority="CRITICAL",
+            reason_code=item.get("target_resolution_status") or "AMBIGUOUS_TARGET",
+            workflow_action="CHOOSE_EXACT_TARGET_OR_KEEP_CONFLICT",
+        )
+        row |= _document_fields("source", source)
+        row |= {
+            "target_document_id": _joined([target.get("document_id") for target in targets]),
+            "target_document_number": _joined([target.get("number") for target in targets]),
+            "target_document_title": _joined([target.get("title") for target in targets]),
+            "subject_id": item.get("subject_id"),
+            "legal_object_type": item.get("action_type"),
+            "artifact_locator": item.get("artifact_locator"),
+            "source_span_start": item.get("source_span_start"),
+            "source_span_end": item.get("source_span_end"),
+            "source_span_text": _joined(
+                [
+                    item.get("asserting_heading_text"),
+                    item.get("source_context") or item.get("source_span_text"),
+                    f"Target reference: {target_references}" if target_references else None,
+                ]
+            ),
+            "existing_decision": item.get("adjudication", {}).get("decision"),
+            "existing_basis": item.get("adjudication", {}).get("notes"),
+            "allowed_decisions": "VERIFIED_TARGET | REVIEWED_OUT | NEEDS_SOURCE",
+        }
+        row |= _artifact_fields(artifacts, item.get("artifact_id"))
+        rows.append(row)
+
+    for item in _load_jsonl(relation_path):
+        if item.get("review_status") not in {"UNREVIEWED", "REVIEWED_UNRESOLVED"}:
+            continue
+        reviewed = item["review_status"] == "REVIEWED_UNRESOLVED"
+        review = item.get("reviewed_unresolved_decision") or {}
+        row = _base(
+            snapshot_cutoff=snapshot_cutoff,
+            reconciliation_sha256=reconciliation_sha,
+            input_bundle_sha256=input_bundle_sha,
+            case_id=f"DOMAIN_RELATION_SOURCE:{item['relation_candidate_id']}",
+            case_type="DOMAIN_RELATION_SOURCE",
+            requires_user_decision=False,
+            review_status=item["review_status"],
+            priority="AUDITED" if reviewed else "DEFERRED",
+            reason_code=item.get("relation_review_decision"),
+            workflow_action=(
+                "KEEP_FAIL_CLOSED"
+                if reviewed
+                else "ACQUIRE_ENDPOINT"
+                if item.get("relation_review_decision") == "NEEDS_ENDPOINT"
+                else "DEFERRED_OUTSIDE_PRIORITY_SLICE"
+            ),
+        )
+        row |= _document_fields("source", documents.get(item.get("source_document_id")))
+        target = documents.get(item.get("target_document_id")) or {
+            "document_id": item.get("target_document_id"),
+            "number": item.get("target_number_raw"),
+            "title": item.get("target_title_raw"),
+        }
+        row |= _document_fields("target", target)
+        row |= {
+            "subject_id": item.get("relation_candidate_id"),
+            "legal_object_type": item.get("relation_type_candidate"),
+            "artifact_locator": item.get("artifact_locator"),
+            "existing_decision": item.get("relation_review_decision"),
+            "existing_basis": review.get("review_basis"),
+            "allowed_decisions": (
+                "VERIFIED_DIRECT_OFFICIAL_SOURCE | REVIEWED_OUT | REVIEWED_NO_DIRECT_SOURCE_FOUND"
+            ),
+        }
+        row |= _artifact_fields(artifacts, item.get("artifact_id"))
+        rows.append(row)
+
+    for item in _load_jsonl(boundary_path):
+        review = item.get("unresolved_review") or {}
+        source = {
+            "document_id": item.get("target_document_id"),
+            "number": item.get("target_document_number"),
+            "title": item.get("target_document_title"),
+        }
+        row = _base(
+            snapshot_cutoff=snapshot_cutoff,
+            reconciliation_sha256=reconciliation_sha,
+            input_bundle_sha256=input_bundle_sha,
+            case_id=f"BOUNDARY_END_BOUND:{item['version_id']}",
+            case_type="BOUNDARY_END_BOUND",
+            requires_user_decision=False,
+            review_status=item.get("review_status"),
+            priority="AUDITED",
+            reason_code=item.get("review_reason"),
+            workflow_action="KEEP_FAIL_CLOSED",
+        )
+        row |= _document_fields("source", source)
+        row |= {
+            "subject_id": item.get("provision_id"),
+            "legal_object_type": "PROVISION_VERSION",
+            "source_version_id": item.get("version_id"),
+            "source_version_content_hash": item.get("version_content_hash"),
+            "artifact_locator": item.get("source_artifact_locator"),
+            "existing_decision": review.get("decision_status") or item.get("review_status"),
+            "existing_basis": review.get("review_basis"),
+            "allowed_decisions": "VERIFIED_END_BOUND | REVIEWED_NO_DIRECT_END_BOUND_FOUND",
+        }
+        row |= _artifact_fields(artifacts, item.get("source_artifact_id"))
+        rows.append(row)
+
+    for item in _load_jsonl(temporal_path):
+        reviewed = item.get("review_status") != "UNREVIEWED"
+        review = item.get("unresolved_review") or item.get("temporal_review") or {}
+        row = _base(
+            snapshot_cutoff=snapshot_cutoff,
+            reconciliation_sha256=reconciliation_sha,
+            input_bundle_sha256=input_bundle_sha,
+            case_id=f"RELATION_TEMPORAL:{item['relation_id']}",
+            case_type="RELATION_TEMPORAL",
+            requires_user_decision=not reviewed,
+            review_status=item.get("review_status"),
+            priority="AUDITED" if reviewed else item.get("manual_review_priority", "NORMAL"),
+            reason_code=item.get("relation_temporal_decision"),
+            workflow_action="KEEP_FAIL_CLOSED" if reviewed else item.get("manual_review_focus"),
+        )
+        row |= _document_fields("source", documents.get(item.get("source_entity_id")))
+        row |= _document_fields("target", documents.get(item.get("target_entity_id")))
+        row |= {
+            "subject_id": item.get("relation_id"),
+            "legal_object_type": item.get("relation_type"),
+            "source_version_id": item.get("source_version_id"),
+            "source_version_content_hash": item.get("source_version_content_hash"),
+            "artifact_locator": item.get("artifact_locator"),
+            "source_span_start": item.get("normalized_text_span_start"),
+            "source_span_end": item.get("normalized_text_span_end"),
+            "source_span_text": item.get("source_span_text"),
+            "existing_decision": item.get("relation_temporal_decision"),
+            "existing_basis": review.get("review_basis"),
+            "allowed_decisions": (
+                "VERIFIED_INTERVAL_OR_ACTION | REVIEWED_NO_DIRECT_INTERVAL_FOUND | "
+                "PARSER_OR_BINDING_BUG"
+            ),
+        }
+        row |= _artifact_fields(artifacts, item.get("artifact_id"))
+        rows.append(row)
+
+    case_ids = [row["review_case_id"] for row in rows]
+    if len(case_ids) != len(set(case_ids)):
+        raise ValueError("master review chứa review_case_id trùng")
+    if any(
+        row["normative_graph_eligible"] != "false" or row["normative_gold_eligible"] != "false"
+        for row in rows
+    ):
+        raise ValueError("master review chứa case đủ điều kiện normative")
+    rows.sort(key=lambda row: (_PRIORITY[row["priority"]], row["review_case_id"]))
+
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    temporary_path = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            "w", encoding="utf-8", newline="", dir=output_path.parent, delete=False
+        ) as temporary:
+            temporary_path = Path(temporary.name)
+            writer = csv.DictWriter(temporary, fieldnames=_FIELDS)
+            writer.writeheader()
+            writer.writerows(rows)
+        os.replace(temporary_path, output_path)
+    finally:
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
+
+    counts = Counter(row["case_type"] for row in rows)
+    priorities = Counter(row["priority"] for row in rows)
+    result = {
+        "status": "SUCCEEDED",
+        "output_path": str(output_path),
+        "output_sha256": _sha256(output_path),
+        "rows": len(rows),
+        "requires_user_decision": sum(row["requires_user_decision"] == "true" for row in rows),
+        "by_case_type": dict(sorted(counts.items())),
+        "by_priority": dict(sorted(priorities.items(), key=lambda item: _PRIORITY[item[0]])),
+        "input_bundle_sha256": input_bundle_sha,
+    }
+    return result
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(
+        description="Hợp nhất mọi case review hiện hành thành một CSV duy nhất."
+    )
+    parser.add_argument("reconciliation_report")
+    parser.add_argument("output_csv")
+    parser.add_argument("--project-root", default=".")
+    args = parser.parse_args(argv)
+    try:
+        result = build_manual_review_master(
+            args.reconciliation_report, args.output_csv, args.project_root
+        )
+    except (OSError, TypeError, ValueError) as error:
+        parser.exit(1, f"error: {error}\n")
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+
+
+if __name__ == "__main__":
+    main()

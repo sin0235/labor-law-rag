@@ -1,4 +1,4 @@
-"""Materialize candidate legal versions without promoting unresolved legal effect."""
+"""Hiện thực hóa các phiên bản pháp lý ứng viên mà không thăng hạng hiệu lực pháp lý chưa phân giải."""
 
 from __future__ import annotations
 
@@ -6,18 +6,70 @@ import argparse
 import hashlib
 import json
 import os
+import sqlite3
 import tempfile
 import uuid
 from collections import Counter, defaultdict
 from datetime import UTC, datetime
 from pathlib import Path
 
+from labor_law_rag.cross_document.adjudication import _disk_jsonl_index
 from labor_law_rag.parsing.vbpl import _sha256, _stable_id, _write_line
 from labor_law_rag.temporal.reconciliation_gate import reconciliation_gate
 
 
 class ReconstructionError(ValueError):
-    """The adjudicated candidate snapshot cannot be reconstructed safely."""
+    """Không thể tái dựng an toàn ảnh chụp ứng viên đã được phán quyết."""
+
+
+class _DiskActionRows:
+    """Giữ action đã join trên đĩa và giải mã từng dòng khi consumer duyệt."""
+
+    def __init__(self, directory: Path) -> None:
+        self._directory = tempfile.TemporaryDirectory(
+            prefix="labor-law-rag-actions-", dir=directory
+        )
+        self._path = Path(self._directory.name) / "actions.sqlite3"
+        self._writer = sqlite3.connect(self._path)
+        self._writer.execute("PRAGMA journal_mode = OFF")
+        self._writer.execute("PRAGMA synchronous = OFF")
+        self._writer.execute("PRAGMA temp_store = FILE")
+        self._writer.execute("PRAGMA cache_size = -8192")
+        self._writer.execute("PRAGMA mmap_size = 0")
+        self._writer.execute(
+            "CREATE TABLE actions ("
+            "sequence INTEGER PRIMARY KEY, item TEXT NOT NULL, decision TEXT NOT NULL"
+            ")"
+        )
+        self._count = 0
+
+    def append(self, item: str, decision: str) -> None:
+        self._writer.execute("INSERT INTO actions(item, decision) VALUES (?, ?)", (item, decision))
+        self._count += 1
+
+    def __len__(self) -> int:
+        return self._count
+
+    def __iter__(self):
+        self._finish()
+        connection = sqlite3.connect(self._path)
+        try:
+            for item, decision in connection.execute(
+                "SELECT item, decision FROM actions ORDER BY sequence"
+            ):
+                yield json.loads(item), json.loads(decision)
+        finally:
+            connection.close()
+
+    def _finish(self) -> None:
+        if self._writer is not None:
+            self._writer.commit()
+            self._writer.close()
+            self._writer = None
+
+    def close(self) -> None:
+        self._finish()
+        self._directory.cleanup()
 
 
 _OUTPUTS = (
@@ -58,52 +110,61 @@ def _summarize_effectivity(bucket: dict) -> dict:
     }
 
 
-def _load_adjudicated_candidates(adjudication_dir: Path) -> tuple[dict, list[dict], dict]:
-    decisions = {}
-    with (adjudication_dir / "adjudications.jsonl").open(encoding="utf-8") as file:
-        for line in file:
-            item = json.loads(line)
-            decisions[item["subject_id"]] = item
-
+def _load_adjudicated_candidates(adjudication_dir: Path) -> tuple[dict, _DiskActionRows, int]:
     effectivity: dict[str, dict] = defaultdict(
         lambda: {"decisions": [], "verified_dates": set(), "evidence": []}
     )
-    actions = []
-    with (adjudication_dir / "priority_review_queue.jsonl").open(encoding="utf-8") as file:
-        for line in file:
-            item = json.loads(line)
-            decision = decisions.get(item["subject_id"])
-            if decision is None:
-                raise ReconstructionError(f"missing adjudication: {item['subject_id']}")
-            if item["subject_type"] == "EFFECTIVITY_CANDIDATE":
-                document_id = item["asserting_document"]["document_id"]
-                bucket = effectivity[document_id]
-                bucket["decisions"].append(decision["decision"])
-                if decision["decision"] == "VERIFIED":
-                    normalized = item.get("date_normalized_candidate")
-                    if not normalized:
-                        raise ReconstructionError(
-                            f"VERIFIED effectivity has no source date: {item['subject_id']}"
+    actions = _DiskActionRows(adjudication_dir)
+    decisions_path = adjudication_dir / "adjudications.jsonl"
+    try:
+        with (
+            _disk_jsonl_index(
+                decisions_path, "adjudication", "subject_id", ReconstructionError
+            ) as (decisions, decision_count),
+            (adjudication_dir / "priority_review_queue.jsonl").open(encoding="utf-8") as file,
+        ):
+            for line in file:
+                item = json.loads(line)
+                indexed = decisions.execute(
+                    "SELECT payload FROM records WHERE key = ?", (item["subject_id"],)
+                ).fetchone()
+                decision = json.loads(indexed[0]) if indexed is not None else None
+                if decision is None:
+                    raise ReconstructionError(f"missing adjudication: {item['subject_id']}")
+                if item["subject_type"] == "EFFECTIVITY_CANDIDATE":
+                    document_id = item["asserting_document"]["document_id"]
+                    bucket = effectivity[document_id]
+                    bucket["decisions"].append(decision["decision"])
+                    if decision["decision"] == "VERIFIED":
+                        normalized = item.get("date_normalized_candidate")
+                        if not normalized:
+                            raise ReconstructionError(
+                                f"VERIFIED effectivity has no source date: {item['subject_id']}"
+                            )
+                        bucket["verified_dates"].add(normalized)
+                        bucket["evidence"].append(
+                            {
+                                "adjudication_id": decision["adjudication_id"],
+                                "asserting_node_candidate_id": item["asserting_node_candidate_id"],
+                                "date": normalized,
+                                "review_rule": decision.get("review_rule"),
+                                "artifact_id": decision["review_evidence"]["artifact_id"],
+                                "artifact_locator": decision["review_evidence"]["artifact_locator"],
+                                "source_span_start": decision["review_evidence"][
+                                    "source_span_start"
+                                ],
+                                "source_span_end": decision["review_evidence"]["source_span_end"],
+                            }
                         )
-                    bucket["verified_dates"].add(normalized)
-                    bucket["evidence"].append(
-                        {
-                            "adjudication_id": decision["adjudication_id"],
-                            "asserting_node_candidate_id": item["asserting_node_candidate_id"],
-                            "date": normalized,
-                            "review_rule": decision.get("review_rule"),
-                            "artifact_id": decision["review_evidence"]["artifact_id"],
-                            "artifact_locator": decision["review_evidence"]["artifact_locator"],
-                            "source_span_start": decision["review_evidence"]["source_span_start"],
-                            "source_span_end": decision["review_evidence"]["source_span_end"],
-                        }
-                    )
-            elif (
-                item["subject_type"] == "LEGISLATIVE_ACTION_CANDIDATE"
-                and decision["decision"] == "VERIFIED"
-            ):
-                actions.append((item, decision))
-    return effectivity, actions, decisions
+                elif (
+                    item["subject_type"] == "LEGISLATIVE_ACTION_CANDIDATE"
+                    and decision["decision"] == "VERIFIED"
+                ):
+                    actions.append(line, indexed[0])
+    except BaseException:
+        actions.close()
+        raise
+    return effectivity, actions, decision_count
 
 
 def reconstruct(
@@ -116,7 +177,7 @@ def reconstruct(
     adjudication_dir: str | Path,
     output_dir: str | Path,
 ) -> dict:
-    """Build candidate-only normative tables; no unresolved bound becomes open-ended."""
+    """Tạo các bảng quy phạm chỉ chứa ứng viên; không biến biên chưa phân giải thành biên mở."""
 
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -132,7 +193,7 @@ def reconstruct(
     )
     catalog_sha256 = input_gate["catalog_sha256"]
     adjudication_dir = Path(adjudication_dir)
-    effectivity, actions, decisions = _load_adjudicated_candidates(adjudication_dir)
+    effectivity, actions, decision_count = _load_adjudicated_candidates(adjudication_dir)
     effectivity_summary = {
         document_id: _summarize_effectivity(bucket)
         | {"evidence": sorted(bucket["evidence"], key=lambda item: item["adjudication_id"])}
@@ -145,7 +206,7 @@ def reconstruct(
     started_at = _utc_now()
     try:
         for name in _OUTPUTS:
-            file = tempfile.NamedTemporaryFile(  # noqa: SIM115 - one atomic output set
+            file = tempfile.NamedTemporaryFile(  # noqa: SIM115 - một bộ đầu ra nguyên tử
                 "w", encoding="utf-8", dir=output_dir, delete=False
             )
             files[name] = file
@@ -348,7 +409,7 @@ def reconstruct(
         "verified_effectivity_intervals": 0,
         "verified_graph_edges": 0,
         "counts": dict(sorted(counts.items())),
-        "adjudication_subjects": len(decisions),
+        "adjudication_subjects": decision_count,
         "blockers": [
             "PROVISION_TRANSITIONS_UNRESOLVED",
             "EFFECTIVITY_END_BOUNDS_UNKNOWN",

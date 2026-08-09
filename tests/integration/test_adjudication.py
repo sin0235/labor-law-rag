@@ -218,6 +218,31 @@ def test_build_queue_and_validate_complete_pilot(tmp_path):
     assert all(item["normative_gold_eligible"] is False for item in verified)
 
 
+def test_validate_keeps_previous_output_when_a_decision_is_missing(tmp_path):
+    catalog, identity, legal, targets = _fixture(tmp_path)
+    queue_dir = tmp_path / "adjudication"
+    build_review_queue(catalog, identity, legal, targets, queue_dir, 1)
+    decisions = [
+        json.loads(line)
+        for line in (queue_dir / "adjudication_template.jsonl").read_text().splitlines()
+    ]
+    decisions[0].update(
+        decision="REJECTED",
+        legal_basis="official:1, Điều 1",
+        reviewer="reviewer@example.test",
+        decided_at="2026-08-06T12:00:00+07:00",
+    )
+    decisions_path = tmp_path / "incomplete.jsonl"
+    _write_jsonl(decisions_path, decisions[:1])
+    output_path = tmp_path / "verified.jsonl"
+    output_path.write_text("previous output\n", encoding="utf-8")
+
+    with pytest.raises(AdjudicationError, match="1 review items have no decision"):
+        validate_adjudications(queue_dir / "pilot_review_sample.jsonl", decisions_path, output_path)
+
+    assert output_path.read_text(encoding="utf-8") == "previous output\n"
+
+
 def test_validate_rejects_stale_candidate_hash(tmp_path):
     catalog, identity, legal, targets = _fixture(tmp_path)
     output = tmp_path / "adjudication"

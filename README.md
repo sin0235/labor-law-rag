@@ -220,3 +220,63 @@ labor-law-check-reconciliation \
   data/interim/action-targets/2026-08-04 \
   data/interim/reconciliation/2026-08-04/readiness.json
 ```
+
+## Temporal hóa relation đã xác minh
+
+Với snapshot local hiện tại, dùng `data/interim/CURRENT_RUNS.json` làm con trỏ tới chain mới nhất;
+không chọn run chỉ dựa trên số version trong tên thư mục.
+
+Batch review schema v3 khóa cả queue nguồn, artifact nguồn và endpoint. Candidate đã review nhưng
+chưa có căn cứ trực tiếp vẫn giữ `UNKNOWN`:
+
+```bash
+labor-law-review-domain-relations \
+  configs/acquisition/official_sources_comprehensive_2026-08-04-v3.json \
+  data/interim/identity/2026-08-04-v4 \
+  data/interim/relations/2026-08-04-v4 \
+  data/interim/reconstruction/2026-08-04-v8 \
+  data/interim/transition-promotion/2026-08-04-v11 \
+  data/interim/domain-scope/2026-08-04-v14 \
+  data/interim/domain-relations/2026-08-04-v27 \
+  --source-manifest \
+    data/manifests/official_sources_2026-08-04-v2/official_sources_2026-08-04.json \
+  --review-decisions configs/reconciliation/domain_relation_reviews_2026-08-04-v2.json \
+  --review-source-queue \
+    data/interim/domain-relations/2026-08-04-v22/priority_relation_review_queue.jsonl
+```
+
+Stage này phân loại mỗi relation đúng một lần. Chỉ `REFERENCES` hoặc
+`DETAILS_OR_GUIDES` có interval nguồn `KNOWN/KNOWN` mới vào graph; relation causal chỉ đi qua
+`legislative_action`, còn `UNKNOWN`/`CONFLICT` luôn fail-closed:
+
+```bash
+labor-law-build-relation-intervals \
+  configs/acquisition/official_sources_comprehensive_2026-08-04-v3.json \
+  data/interim/domain-relations/2026-08-04-v27 \
+  data/interim/reconstruction/2026-08-04-v8 \
+  data/interim/transition-promotion/2026-08-04-v11 \
+  data/interim/domain-scope/2026-08-04-v14 \
+  data/interim/domain-boundary/2026-08-04-v15 \
+  data/interim/relation-intervals/2026-08-04-v7 \
+  --review-decisions configs/reconciliation/relation_temporal_reviews_2026-08-04.json \
+  --source-manifest \
+    data/manifests/official_sources_2026-08-04-v2/official_sources_2026-08-04.json
+```
+
+`relation_interval_decisions.jsonl` là partition đầy đủ; chỉ
+`normative_domain_relations.jsonl` được phép cấp edge cho normative graph. Review không tìm được
+căn cứ trực tiếp vẫn giữ interval `UNKNOWN` và không đủ điều kiện graph/gold.
+
+Chỉ có một bảng người dùng cần mở:
+`artifacts/reports/manual_review_master_2026-08-04-v2.csv`. Bảng này hợp nhất conflict Action,
+relation source, end-bound và relation temporal; mỗi dòng tự mang checksum bundle và provenance.
+Chỉ review dòng `requires_user_decision=true` theo thứ tự `CRITICAL`, `HIGH`, rồi `NORMAL`, sau đó
+điền `final_decision`, `decision_basis` và `decided_at`. Các dòng `AUDITED` hoặc `DEFERRED` chỉ để
+đối soát, không yêu cầu quyết định. Không dùng worksheet như normative evidence trước khi quyết
+định được nạp lại và xác minh.
+
+```bash
+labor-law-build-manual-review-master \
+  artifacts/reports/reconciliation_2026-08-04-v32.json \
+  artifacts/reports/manual_review_master_2026-08-04-v2.csv
+```
