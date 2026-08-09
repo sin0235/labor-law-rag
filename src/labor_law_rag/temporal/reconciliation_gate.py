@@ -437,6 +437,7 @@ def _verified_domain_relations(
     allowed_decisions = {
         "NEEDS_ENDPOINT",
         "VERIFIED_ACTION_BACKED",
+        "VERIFIED_DIRECT_OFFICIAL_SOURCE",
         "VERIFIED_SOURCE_SPAN",
         "VERIFIED_SOURCE_SPAN_TYPE_CORRECTED",
         "CONFLICT_SOURCE_SPAN_TYPE",
@@ -473,6 +474,7 @@ def _verified_domain_relations(
                     domain_slice = item.get("domain_slice")
                     source_verified = decision in {
                         "VERIFIED_ACTION_BACKED",
+                        "VERIFIED_DIRECT_OFFICIAL_SOURCE",
                         "VERIFIED_SOURCE_SPAN",
                         "VERIFIED_SOURCE_SPAN_TYPE_CORRECTED",
                     }
@@ -748,6 +750,7 @@ def _verified_domain_boundary(
     }
     if queue_ids != unknown_ids or any(
         item.get("review_reason") not in allowed_review_reasons
+        or item.get("review_status") not in {"UNREVIEWED", "REVIEWED_UNRESOLVED"}
         or item.get("end_bound_state") != "UNKNOWN"
         or item.get("valid_to") is not None
         or item.get("normative_temporal_query_eligible") is not False
@@ -755,6 +758,20 @@ def _verified_domain_boundary(
     ):
         raise ReconciliationGateError("domain boundary temporal queue is not closed")
     for item in queue:
+        unresolved_review = item.get("unresolved_review")
+        if item["review_status"] == "REVIEWED_UNRESOLVED":
+            if (
+                not isinstance(unresolved_review, dict)
+                or unresolved_review.get("decision_status") != "REVIEWED_NO_DIRECT_END_BOUND_FOUND"
+                or unresolved_review.get("version_id") != item["version_id"]
+                or unresolved_review.get("target_document_id") != item["target_document_id"]
+                or unresolved_review.get("target_version_content_hash")
+                != item.get("version_content_hash")
+                or unresolved_review.get("review_reason") != item["review_reason"]
+            ):
+                raise ReconciliationGateError("reviewed unknown end-bound evidence is invalid")
+        elif unresolved_review is not None:
+            raise ReconciliationGateError("unreviewed end-bound contains a review decision")
         candidate_action_ids = item.get("candidate_action_ids")
         candidate_statuses = item.get("candidate_resolution_statuses")
         candidate_actions = item.get("candidate_actions")
@@ -984,6 +1001,12 @@ def _verified_domain_boundary(
         "boundary_normative_effectivity_intervals": len(intervals),
         "boundary_temporal_review_queue": len(queue),
         "boundary_temporal_review_documents": len({item["target_document_id"] for item in queue}),
+        "boundary_temporal_reviewed_unknown": sum(
+            item["review_status"] == "REVIEWED_UNRESOLVED" for item in queue
+        ),
+        "boundary_temporal_unreviewed": sum(
+            item["review_status"] == "UNREVIEWED" for item in queue
+        ),
         "boundary_temporal:VERIFIED_BOUNDED": len(intervals) - len(unknown_ids),
         "boundary_temporal:UNKNOWN_END_BOUND": len(unknown_ids),
         "boundary_temporal_official_document_expiry": sum(
@@ -1002,6 +1025,14 @@ def _verified_domain_boundary(
     }
     if dict(actual_review_counts) != run_review_counts:
         raise ReconciliationGateError("domain boundary review reason counts are invalid")
+    actual_review_status_counts = Counter(item["review_status"] for item in queue)
+    run_review_status_counts = {
+        key.removeprefix("boundary_temporal_review_status:"): value
+        for key, value in counts.items()
+        if key.startswith("boundary_temporal_review_status:")
+    }
+    if dict(actual_review_status_counts) != run_review_status_counts:
+        raise ReconciliationGateError("domain boundary review status counts are invalid")
     if any(
         not isinstance(counts.get(key), int) or counts[key] < 0
         for key in (
@@ -1126,6 +1157,7 @@ def _domain_relation_report_fields(run: dict) -> tuple[dict, list[dict]]:
     reviewed = counts["domain_relation_decisions"]
     verified = (
         counts.get("relation_review:VERIFIED_ACTION_BACKED", 0)
+        + counts.get("relation_review:VERIFIED_DIRECT_OFFICIAL_SOURCE", 0)
         + counts.get("relation_review:VERIFIED_SOURCE_SPAN", 0)
         + counts.get("relation_review:VERIFIED_SOURCE_SPAN_TYPE_CORRECTED", 0)
     )
@@ -1753,6 +1785,8 @@ def reconciliation_gate(
         "domain_boundary_temporal_current_without_later_end": 0,
         "domain_boundary_temporal_full_expiry_date_missing": 0,
         "domain_boundary_temporal_review_documents": 0,
+        "domain_boundary_temporal_reviewed_unknown": 0,
+        "domain_boundary_temporal_unreviewed": 0,
     }
     if domain_boundary_run is not None:
         boundary_counts = domain_boundary_run["counts"]
@@ -1817,6 +1851,12 @@ def reconciliation_gate(
             "domain_boundary_temporal_review_documents": boundary_counts[
                 "boundary_temporal_review_documents"
             ],
+            "domain_boundary_temporal_reviewed_unknown": boundary_counts.get(
+                "boundary_temporal_reviewed_unknown", 0
+            ),
+            "domain_boundary_temporal_unreviewed": boundary_counts.get(
+                "boundary_temporal_unreviewed", 0
+            ),
         }
         domain_fields |= {
             "domain_scope_labor_domain_eligible_transitions": domain_fields[

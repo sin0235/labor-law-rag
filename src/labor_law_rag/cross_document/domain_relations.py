@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -11,6 +12,7 @@ import unicodedata
 import uuid
 from collections import Counter, defaultdict
 from datetime import UTC, datetime
+from html import unescape
 from pathlib import Path
 
 from labor_law_rag.cross_document.action_targets import _DOCUMENT_NUMBER, _normalized_number
@@ -50,6 +52,7 @@ _REVIEWED_OUT_DECISIONS = {
     "REVIEWED_OUT_UNSUPPORTED_IMPLEMENTATION_RELATION",
     "REVIEWED_OUT_ANACHRONISTIC_TARGET_IDENTITY",
 }
+_MANUAL_VERIFIED_DECISION = "VERIFIED_DIRECT_OFFICIAL_SOURCE"
 _PREAMBLE_END = re.compile(
     r"^(?:phần|chương|mục|tiểu\s+mục|điều)\s+(?:[ivxlcdm]+|\d+)\b",
     re.IGNORECASE,
@@ -71,7 +74,7 @@ def _load_relation_review_decisions(
     data = json.loads(path.read_text(encoding="utf-8"))
     if (
         not isinstance(data, dict)
-        or data.get("schema_version") != 1
+        or data.get("schema_version") not in {1, 2}
         or data.get("catalog_sha256") != catalog_sha256
         or data.get("snapshot_cutoff") != snapshot_cutoff
         or data.get("normative_graph_eligible") is not False
@@ -85,7 +88,8 @@ def _load_relation_review_decisions(
         if (
             not isinstance(candidate_id, str)
             or candidate_id in decisions
-            or decision.get("decision_status") not in _REVIEWED_OUT_DECISIONS
+            or decision.get("decision_status")
+            not in _REVIEWED_OUT_DECISIONS | {_MANUAL_VERIFIED_DECISION}
             or not isinstance(decision.get("source_external_id"), str)
             or not isinstance(decision.get("target_external_id"), str)
             or not isinstance(decision.get("relation_type_raw"), int)
@@ -93,11 +97,88 @@ def _load_relation_review_decisions(
             or not isinstance(decision.get("review_basis"), str)
             or not decision["review_basis"]
             or not isinstance(decision.get("official_source_url"), str)
-            or not decision["official_source_url"].startswith("https://vbpl.vn/")
+            or not decision["official_source_url"].startswith(
+                ("https://vbpl.vn/", "https://congbao.chinhphu.vn/")
+            )
         ):
             raise ValueError(f"invalid domain relation review decision: {candidate_id}")
+        if decision["decision_status"] == _MANUAL_VERIFIED_DECISION:
+            required = (
+                "evidence_artifact_key",
+                "evidence_artifact_sha256",
+                "evidence_locator",
+                "matched_text",
+                "source_span_text",
+                "source_span_sha256",
+                "target_artifact_sha256",
+                "reviewed_at",
+            )
+            if data["schema_version"] != 2 or any(
+                not isinstance(decision.get(key), str) or not decision[key] for key in required
+            ):
+                raise ValueError(f"invalid positive domain relation review: {candidate_id}")
         decisions[candidate_id] = decision
     return decisions
+
+
+def _manual_source_evidence(review: dict, records_by_key: dict[str, dict]) -> dict:
+    record = records_by_key.get(review["evidence_artifact_key"])
+    if record is None or record.get("sha256") != review["evidence_artifact_sha256"]:
+        raise ValueError(f"stale relation evidence artifact: {review['relation_candidate_id']}")
+    source_path = Path(record["storage_path"])
+    if _sha256(source_path) != record["sha256"]:
+        raise ValueError(f"relation evidence checksum mismatch: {review['relation_candidate_id']}")
+    if source_path.suffix == ".json":
+        payload = json.loads(source_path.read_text(encoding="utf-8"))
+        content = ((payload.get("data") or {}).get("documentContent") or {}).get("content")
+    else:
+        content = source_path.read_text(encoding="utf-8")
+    if not isinstance(content, str) or not content.strip():
+        raise ValueError(f"relation evidence has no text: {review['relation_candidate_id']}")
+    locator = review["evidence_locator"]
+    if locator == "html.title":
+        title = re.search(r"<title(?:\s[^>]*)?>(.*?)</title>", content, re.IGNORECASE | re.DOTALL)
+        source_span = (
+            " ".join(re.sub(r"<[^>]+>", "", unescape(title.group(1))).split())
+            if title is not None
+            else None
+        )
+    else:
+        match = re.search(r"html_elements\[(\d+)\]$", locator)
+        if match is None:
+            raise ValueError(
+                f"invalid relation evidence locator: {review['relation_candidate_id']}"
+            )
+        elements = _elements_and_preamble(content)[0]
+        element = next(
+            (item for item in elements if item["index"] == int(match.group(1))),
+            None,
+        )
+        source_span = element["text"] if element is not None else None
+    if source_span != review["source_span_text"]:
+        raise ValueError(f"stale relation evidence span: {review['relation_candidate_id']}")
+    if hashlib.sha256(source_span.encode()).hexdigest() != review["source_span_sha256"]:
+        raise ValueError(
+            f"relation evidence span checksum mismatch: {review['relation_candidate_id']}"
+        )
+    normalized_text = " ".join(unicodedata.normalize("NFKC", source_span).casefold().split())
+    normalized_match = " ".join(
+        unicodedata.normalize("NFKC", review["matched_text"]).casefold().split()
+    )
+    start = normalized_text.find(normalized_match)
+    if start < 0:
+        raise ValueError(f"relation matched text is absent: {review['relation_candidate_id']}")
+    return {
+        "legal_basis_provision_id": None,
+        "source_version_id": None,
+        "artifact_id": record["artifact_id"],
+        "artifact_locator": review["evidence_locator"],
+        "normalized_text_span_start": start,
+        "normalized_text_span_end": start + len(normalized_match),
+        "source_span_text": source_span,
+        "context_relation_type": _RAW_CONTEXT_TYPES[review["relation_type_raw"]],
+        "source_evidence_kind": "MANUAL_DIRECT_OFFICIAL_SOURCE",
+    }
 
 
 def _elements_and_preamble(content: str) -> tuple[list[dict], set[int]]:
@@ -461,14 +542,30 @@ def review_domain_relations(
         ),
     }
     source_records = {}
+    source_records_by_key = {}
     if source_manifest_path is not None:
         source_manifest_path = Path(source_manifest_path)
         manifest = json.loads(source_manifest_path.read_text(encoding="utf-8"))
         if manifest.get("snapshot_cutoff") != catalog["snapshot_cutoff"]:
             raise ValueError("source manifest and catalog snapshot_cutoff differ")
-        source_records = {
-            record["artifact_id"]: record
-            for _, record in _verified_artifacts(catalog, manifest, catalog_sha256)
+        _verified_artifacts(catalog, manifest, catalog_sha256)
+        latest_records = {
+            (record.get("artifact_key"), record.get("source_url")): record
+            for record in manifest.get("artifacts", [])
+        }
+        verified_artifacts = []
+        for artifact in catalog["artifacts"]:
+            record = latest_records.get((artifact["artifact_key"], artifact["url"]))
+            if (
+                record is None
+                or record.get("quality_status") != "PASSED"
+                or not Path(record.get("storage_path", "")).is_file()
+            ):
+                raise ValueError(f"source artifact is not verified: {artifact['artifact_key']}")
+            verified_artifacts.append((artifact, record))
+        source_records = {record["artifact_id"]: record for _, record in verified_artifacts}
+        source_records_by_key = {
+            artifact["artifact_key"]: record for artifact, record in verified_artifacts
         }
         input_checksums["source_manifest.json"] = _sha256(source_manifest_path)
     review_decisions = {}
@@ -542,6 +639,15 @@ def review_domain_relations(
             or record.get("sha256") != review["source_artifact_sha256"]
         ):
             raise ValueError(f"stale domain relation review decision: {candidate_id}")
+        if review["decision_status"] == _MANUAL_VERIFIED_DECISION:
+            target_record = source_records_by_key.get(
+                f"vbpl-{candidate['target_external_id']}-record"
+            )
+            if (
+                target_record is None
+                or target_record.get("sha256") != review["target_artifact_sha256"]
+            ):
+                raise ValueError(f"stale relation endpoint artifact: {candidate_id}")
     deferred_actions = [promoted_actions[action_id] for action_id in sorted(deferred_action_ids)]
     relation_actions = _load_jsonl(reconstruction_dir / "legislative_actions.jsonl")
     if any(
@@ -764,9 +870,15 @@ def review_domain_relations(
         evidence = evidence_by_candidate.get(candidate["relation_candidate_id"], [])
         decision, source_verified, selected_evidence = _decision(candidate, evidence, action_ids)
         review = review_decisions.get(candidate["relation_candidate_id"])
+        reviewed_out = review is not None and review["decision_status"] in _REVIEWED_OUT_DECISIONS
         if review is not None:
             decision = review["decision_status"]
-            source_verified = False
+            if reviewed_out:
+                source_verified = False
+                selected_evidence = None
+            else:
+                selected_evidence = _manual_source_evidence(review, source_records_by_key)
+                source_verified = True
         row = candidate | {
             "relation_type_candidate": _RAW_CONTEXT_TYPES.get(candidate.get("relation_type_raw")),
             "relation_review_decision": decision,
@@ -793,7 +905,8 @@ def review_domain_relations(
                 else None
             ),
             "selected_source_evidence": selected_evidence,
-            "reviewed_out_decision": review,
+            "manual_review_decision": review,
+            "reviewed_out_decision": review if reviewed_out else None,
             "source_relation_verified": source_verified,
             "normative_graph_eligible": False,
             "normative_gold_eligible": False,
@@ -804,7 +917,7 @@ def review_domain_relations(
         if candidate["domain_slice"] == "DOMAIN_PRIORITY_BOUNDARY":
             counts[
                 "priority_boundary_reviewed_out"
-                if review is not None
+                if reviewed_out
                 else "priority_boundary_source_verified"
                 if source_verified
                 else "priority_boundary_unresolved"

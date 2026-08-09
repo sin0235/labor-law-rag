@@ -1,10 +1,14 @@
+import hashlib
 import json
+
+import pytest
 
 from labor_law_rag.cross_document.domain_relations import (
     _decision,
     _elements_and_preamble,
     _inherited_element_contexts,
     _load_relation_review_decisions,
+    _manual_source_evidence,
     _preamble_title_date_evidence,
     _relation_context_kind,
     _slice_name,
@@ -218,3 +222,105 @@ def test_domain_relation_review_decisions_are_snapshot_locked(tmp_path):
     decisions = _load_relation_review_decisions(path, "catalog-sha", "2026-08-04")
 
     assert decisions["candidate-1"]["relation_type_raw"] == 9
+
+
+def test_positive_domain_relation_review_verifies_locked_source_span(tmp_path):
+    span = "Căn cứ Hiến pháp nước Cộng hòa xã hội chủ nghĩa Việt Nam;"
+    source = tmp_path / "source.json"
+    source.write_text(
+        json.dumps({"data": {"documentContent": {"content": f"<p>{span}</p>"}}}),
+        encoding="utf-8",
+    )
+    review = {
+        "relation_candidate_id": "candidate-1",
+        "relation_type_raw": 3,
+        "evidence_artifact_key": "vbpl-1-record",
+        "evidence_artifact_sha256": "artifact-sha",
+        "evidence_locator": "$.data.documentContent.content.html_elements[0]",
+        "matched_text": "Căn cứ Hiến pháp",
+        "source_span_text": span,
+        "source_span_sha256": hashlib.sha256(span.encode()).hexdigest(),
+    }
+    records = {
+        "vbpl-1-record": {
+            "artifact_id": "artifact-1",
+            "sha256": "artifact-sha",
+            "storage_path": source.as_posix(),
+        }
+    }
+
+    records["vbpl-1-record"]["sha256"] = hashlib.sha256(source.read_bytes()).hexdigest()
+    review["evidence_artifact_sha256"] = records["vbpl-1-record"]["sha256"]
+    evidence = _manual_source_evidence(review, records)
+
+    assert evidence["context_relation_type"] == "LEGAL_BASIS"
+    assert evidence["source_evidence_kind"] == "MANUAL_DIRECT_OFFICIAL_SOURCE"
+    with pytest.raises(ValueError, match="stale relation evidence span"):
+        _manual_source_evidence(review | {"source_span_text": "sai"}, records)
+
+
+def test_positive_domain_relation_review_accepts_locked_html_title(tmp_path):
+    span = "Văn bản hợp nhất số 11/VBHN-VPQH hợp nhất Bộ luật Tố tụng dân sự."
+    source = tmp_path / "source.htm"
+    source.write_text(f"<html><head><title>{span}</title></head></html>", encoding="utf-8")
+    checksum = hashlib.sha256(source.read_bytes()).hexdigest()
+    review = {
+        "relation_candidate_id": "candidate-1",
+        "relation_type_raw": 7,
+        "evidence_artifact_key": "congbao-11-detail",
+        "evidence_artifact_sha256": checksum,
+        "evidence_locator": "html.title",
+        "matched_text": "hợp nhất Bộ luật Tố tụng dân sự",
+        "source_span_text": span,
+        "source_span_sha256": hashlib.sha256(span.encode()).hexdigest(),
+    }
+    records = {
+        "congbao-11-detail": {
+            "artifact_id": "artifact-1",
+            "sha256": checksum,
+            "storage_path": source.as_posix(),
+        }
+    }
+
+    evidence = _manual_source_evidence(review, records)
+
+    assert evidence["artifact_locator"] == "html.title"
+    assert evidence["context_relation_type"] == "CONSOLIDATES"
+
+
+def test_positive_domain_relation_review_requires_schema_v2(tmp_path):
+    decision = {
+        "relation_candidate_id": "candidate-1",
+        "decision_status": "VERIFIED_DIRECT_OFFICIAL_SOURCE",
+        "source_external_id": "1",
+        "target_external_id": "2",
+        "relation_type_raw": 3,
+        "source_artifact_sha256": "source-sha",
+        "evidence_artifact_key": "vbpl-1-record",
+        "evidence_artifact_sha256": "evidence-sha",
+        "evidence_locator": "$.data.documentContent.content.html_elements[0]",
+        "matched_text": "Hiến pháp",
+        "source_span_text": "Căn cứ Hiến pháp;",
+        "source_span_sha256": "span-sha",
+        "target_artifact_sha256": "target-sha",
+        "review_basis": "Nguồn trực tiếp và endpoint đã được khóa checksum.",
+        "official_source_url": "https://vbpl.vn/source",
+        "reviewed_at": "2026-08-09",
+    }
+    path = tmp_path / "reviews.json"
+    root = {
+        "schema_version": 2,
+        "snapshot_cutoff": "2026-08-04",
+        "catalog_sha256": "catalog-sha",
+        "normative_graph_eligible": False,
+        "normative_gold_eligible": False,
+        "decisions": [decision],
+    }
+    path.write_text(json.dumps(root), encoding="utf-8")
+
+    assert _load_relation_review_decisions(path, "catalog-sha", "2026-08-04") == {
+        "candidate-1": decision
+    }
+    path.write_text(json.dumps(root | {"schema_version": 1}), encoding="utf-8")
+    with pytest.raises(ValueError, match="invalid positive"):
+        _load_relation_review_decisions(path, "catalog-sha", "2026-08-04")
