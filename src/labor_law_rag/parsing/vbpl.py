@@ -36,6 +36,21 @@ class _HtmlText(HTMLParser):
         self.parts.append(data)
 
 
+_VIETNAMESE_DATE = re.compile(
+    r"\bngày\s+(\d{1,2})\s+tháng\s+(\d{1,2})\s+năm\s+(\d{4})\b",
+    re.IGNORECASE,
+)
+
+
+class _HtmlText(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.parts: list[str] = []
+
+    def handle_data(self, data: str) -> None:
+        self.parts.append(data)
+
+
 def _utc_now() -> str:
     return datetime.now(UTC).isoformat()
 
