@@ -1,4 +1,4 @@
-"""Build a review queue and validate human adjudications for legal candidates."""
+"""Tạo hàng đợi rà soát và xác thực phán quyết thủ công cho các ứng viên pháp lý."""
 
 from __future__ import annotations
 
@@ -9,9 +9,11 @@ import json
 import os
 import re
 import shutil
+import sqlite3
 import tempfile
 import uuid
 from collections import Counter, defaultdict
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -20,7 +22,7 @@ from labor_law_rag.parsing.vbpl import _sha256, _stable_id, _write_line
 
 
 class AdjudicationError(ValueError):
-    """An input is stale, incomplete, or violates the adjudication contract."""
+    """Đầu vào đã cũ, chưa đầy đủ hoặc vi phạm hợp đồng phán quyết."""
 
 
 _CORE_REASONS = {"required_seed", "scope_metadata", "candidate_seed"}
@@ -126,6 +128,50 @@ def _json_lines(path: Path, label: str):
             if not isinstance(row, dict):
                 raise AdjudicationError(f"invalid {label} row at {path}:{line_number}")
             yield row
+
+
+@contextmanager
+def _disk_jsonl_index(
+    path: Path,
+    label: str,
+    key_name: str,
+    error_type: type[ValueError] = AdjudicationError,
+):
+    """Lập chỉ mục JSONL tạm trên đĩa để join theo khóa với RAM hữu hạn."""
+
+    with tempfile.TemporaryDirectory(prefix="labor-law-rag-index-", dir=path.parent) as directory:
+        connection = sqlite3.connect(Path(directory) / "records.sqlite3")
+        try:
+            connection.execute("PRAGMA journal_mode = OFF")
+            connection.execute("PRAGMA synchronous = OFF")
+            connection.execute("PRAGMA temp_store = FILE")
+            connection.execute("PRAGMA cache_size = -8192")
+            connection.execute("PRAGMA mmap_size = 0")
+            connection.execute(
+                "CREATE TABLE records ("
+                "key TEXT PRIMARY KEY, payload TEXT NOT NULL, seen INTEGER NOT NULL DEFAULT 0"
+                ") WITHOUT ROWID"
+            )
+            count = 0
+            with path.open(encoding="utf-8") as file, connection:
+                for line_number, line in enumerate(file, 1):
+                    try:
+                        item = json.loads(line)
+                    except json.JSONDecodeError as error:
+                        raise error_type(f"invalid {label} JSON at {path}:{line_number}") from error
+                    key = item.get(key_name) if isinstance(item, dict) else None
+                    if not isinstance(key, str):
+                        raise error_type(f"duplicate or missing {key_name}: {key!r}")
+                    try:
+                        connection.execute(
+                            "INSERT INTO records(key, payload) VALUES (?, ?)", (key, line)
+                        )
+                    except sqlite3.IntegrityError as error:
+                        raise error_type(f"duplicate or missing {key_name}: {key!r}") from error
+                    count += 1
+            yield connection, count
+        finally:
+            connection.close()
 
 
 def _documents(path: Path, source_urls: dict[str, str]) -> tuple[dict[str, dict], dict[str, str]]:
@@ -406,7 +452,7 @@ def build_review_queue(
     output_dir: str | Path,
     pilot_per_stratum: int = 10,
 ) -> dict:
-    """Build a priority queue and deterministic pilot; never promote a candidate."""
+    """Tạo hàng đợi ưu tiên và mẫu thử xác định; không bao giờ thăng hạng ứng viên."""
 
     if pilot_per_stratum < 1:
         raise AdjudicationError("pilot_per_stratum must be positive")
@@ -462,7 +508,7 @@ def build_review_queue(
     started_at = _utc_now()
     try:
         for priority in ("P0", "P1", "P2", "P3", "P4"):
-            file = tempfile.NamedTemporaryFile(  # noqa: SIM115 - closed below
+            file = tempfile.NamedTemporaryFile(  # noqa: SIM115 - được đóng ở bên dưới
                 "w", encoding="utf-8", dir=output_dir, delete=False
             )
             buckets[priority] = (file, Path(file.name))
@@ -899,7 +945,7 @@ def review_queue(
     reviewer: str,
     decided_at: str | None = None,
 ) -> dict:
-    """Apply conservative review rules to every item, then validate the complete decision set."""
+    """Áp dụng quy tắc rà soát thận trọng cho mọi mục rồi xác thực toàn bộ tập quyết định."""
 
     if not _nonempty(reviewer):
         raise AdjudicationError("reviewer is required")
@@ -1035,79 +1081,85 @@ def _decisions(path: Path):
 def validate_adjudications(
     queue_path: str | Path, decisions_path: str | Path, output_path: str | Path
 ) -> dict:
-    """Validate complete decisions against an immutable review queue or sample."""
+    """Xác thực các quyết định đầy đủ dựa trên hàng đợi hoặc mẫu rà soát bất biến."""
 
     queue_path = Path(queue_path)
     decisions_path = Path(decisions_path)
     output_path = Path(output_path)
-    queue = {}
-    for item in _json_lines(queue_path, "review queue"):
-        review_id = item.get("review_item_id")
-        if not isinstance(review_id, str) or review_id in queue:
-            raise AdjudicationError(f"duplicate or missing review_item_id: {review_id!r}")
-        queue[review_id] = item
-    normalized = []
     decision_counts = Counter()
     stratum_counts: dict[str, Counter] = defaultdict(Counter)
-    seen = set()
-    for decision in _decisions(decisions_path):
-        review_id = decision.get("review_item_id")
-        if review_id in seen:
-            raise AdjudicationError(f"duplicate decision for {review_id!r}")
-        item = queue.get(review_id)
-        if item is None:
-            raise AdjudicationError(f"decision references unknown review item: {review_id!r}")
-        seen.add(review_id)
-        subject_type = item["subject_type"]
-        subject_id = item["subject_id"]
-        if (
-            decision.get("subject_type") != subject_type
-            or decision.get("subject_id") != subject_id
-            or decision.get("assertion_ids") != [subject_id]
-            or decision.get("candidate_sha256") != item["candidate_sha256"]
-        ):
-            raise AdjudicationError(f"stale or altered decision subject: {review_id}")
-        verdict = decision.get("decision")
-        if verdict not in _DECISIONS:
-            raise AdjudicationError(f"invalid or pending decision for {review_id}: {verdict!r}")
-        if not _nonempty(decision.get("legal_basis")):
-            raise AdjudicationError(f"legal_basis is required for {review_id}")
-        if not _nonempty(decision.get("reviewer")):
-            raise AdjudicationError(f"reviewer is required for {review_id}")
-        if not _aware_iso8601(decision.get("decided_at")):
-            raise AdjudicationError(f"timezone-aware decided_at is required for {review_id}")
-        if verdict == "VERIFIED" and (reason := _verified_evidence_error(item)):
-            raise AdjudicationError(
-                f"VERIFIED lacks direct official evidence for {review_id}: {reason}"
-            )
-        decision_counts[verdict] += 1
-        stratum_counts[item["review_stratum"]][verdict] += 1
-        normalized.append(
-            {
-                "adjudication_id": _stable_id("adjudication", subject_type, subject_id),
-                "subject_type": subject_type,
-                "subject_id": subject_id,
-                "assertion_ids": [subject_id],
-                "decision": verdict,
-                "legal_basis": decision["legal_basis"],
-                "reviewer": decision["reviewer"],
-                "decided_at": decision["decided_at"],
-                "candidate_sha256": item["candidate_sha256"],
-                "review_rule": decision.get("review_rule"),
-                "review_evidence": decision.get("review_evidence"),
-                "notes": decision.get("notes"),
-                "catalog_selection_reason": item.get("selection_reason"),
-                "catalog_selection_basis": item.get("selection_basis"),
-                "normative_gold_eligible": False,
-                "normative_use_status": (
-                    "BLOCKED_PENDING_VERSION_RELATION_EFFECTIVITY_RECONCILIATION"
-                ),
-            }
-        )
-    missing = set(queue) - seen
-    if missing:
-        raise AdjudicationError(f"{len(missing)} review items have no decision")
-    _atomic_jsonl(output_path, normalized)
+    with _disk_jsonl_index(queue_path, "review queue", "review_item_id") as (
+        queue,
+        _queue_count,
+    ):
+
+        def normalized():
+            for decision in _decisions(decisions_path):
+                review_id = decision.get("review_item_id")
+                indexed = queue.execute(
+                    "SELECT payload, seen FROM records WHERE key = ?", (review_id,)
+                ).fetchone()
+                if indexed is None:
+                    raise AdjudicationError(
+                        f"decision references unknown review item: {review_id!r}"
+                    )
+                if indexed[1]:
+                    raise AdjudicationError(f"duplicate decision for {review_id!r}")
+                queue.execute("UPDATE records SET seen = 1 WHERE key = ?", (review_id,))
+                item = json.loads(indexed[0])
+                subject_type = item["subject_type"]
+                subject_id = item["subject_id"]
+                if (
+                    decision.get("subject_type") != subject_type
+                    or decision.get("subject_id") != subject_id
+                    or decision.get("assertion_ids") != [subject_id]
+                    or decision.get("candidate_sha256") != item["candidate_sha256"]
+                ):
+                    raise AdjudicationError(f"stale or altered decision subject: {review_id}")
+                verdict = decision.get("decision")
+                if verdict not in _DECISIONS:
+                    raise AdjudicationError(
+                        f"invalid or pending decision for {review_id}: {verdict!r}"
+                    )
+                if not _nonempty(decision.get("legal_basis")):
+                    raise AdjudicationError(f"legal_basis is required for {review_id}")
+                if not _nonempty(decision.get("reviewer")):
+                    raise AdjudicationError(f"reviewer is required for {review_id}")
+                if not _aware_iso8601(decision.get("decided_at")):
+                    raise AdjudicationError(
+                        f"timezone-aware decided_at is required for {review_id}"
+                    )
+                if verdict == "VERIFIED" and (reason := _verified_evidence_error(item)):
+                    raise AdjudicationError(
+                        f"VERIFIED lacks direct official evidence for {review_id}: {reason}"
+                    )
+                decision_counts[verdict] += 1
+                stratum_counts[item["review_stratum"]][verdict] += 1
+                yield {
+                    "adjudication_id": _stable_id("adjudication", subject_type, subject_id),
+                    "subject_type": subject_type,
+                    "subject_id": subject_id,
+                    "assertion_ids": [subject_id],
+                    "decision": verdict,
+                    "legal_basis": decision["legal_basis"],
+                    "reviewer": decision["reviewer"],
+                    "decided_at": decision["decided_at"],
+                    "candidate_sha256": item["candidate_sha256"],
+                    "review_rule": decision.get("review_rule"),
+                    "review_evidence": decision.get("review_evidence"),
+                    "notes": decision.get("notes"),
+                    "catalog_selection_reason": item.get("selection_reason"),
+                    "catalog_selection_basis": item.get("selection_basis"),
+                    "normative_gold_eligible": False,
+                    "normative_use_status": (
+                        "BLOCKED_PENDING_VERSION_RELATION_EFFECTIVITY_RECONCILIATION"
+                    ),
+                }
+            missing = queue.execute("SELECT COUNT(*) FROM records WHERE seen = 0").fetchone()[0]
+            if missing:
+                raise AdjudicationError(f"{missing} review items have no decision")
+
+        _atomic_jsonl(output_path, normalized())
     denominator = decision_counts["VERIFIED"] + decision_counts["REJECTED"]
     return {
         "status": "SUCCEEDED",

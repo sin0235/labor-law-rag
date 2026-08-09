@@ -4,7 +4,55 @@ from pathlib import Path
 
 import pytest
 
-from labor_law_rag.cross_document.action_targets import ActionTargetError, resolve_action_targets
+from labor_law_rag.cross_document.action_targets import (
+    ActionTargetError,
+    _matches,
+    resolve_action_targets,
+)
+
+
+def test_action_target_identity_anchor_requires_one_exact_title_or_type():
+    numbers = {"03/2007/QH12": ["document:law", "document:resolution"]}
+    issue_dates = {"document:law": None, "document:resolution": None}
+    documents = {
+        "document:law": {
+            "title": "Luật Phòng, chống bệnh truyền nhiễm số 03/2007/QH12",
+            "type_raw": "Luật",
+        },
+        "document:resolution": {
+            "title": "Nghị quyết số 03/2007/QH12 về quốc phòng và an ninh",
+            "type_raw": "Nghị quyết",
+        },
+    }
+
+    exact_title = _matches(
+        "Sửa đổi Luật Phòng, chống bệnh truyền nhiễm số 03/2007/QH12.",
+        numbers,
+        issue_dates,
+        documents,
+        "AMEND",
+    )[0]
+    exact_type = _matches(
+        "Sửa đổi Luật số 03/2007/QH12.",
+        numbers,
+        issue_dates,
+        documents,
+        "AMEND",
+    )[0]
+
+    assert exact_title["candidate_document_ids"] == ["document:law"]
+    assert exact_title["match_basis"] == "EXACT_NUMBER_AND_SOURCE_TITLE"
+    assert exact_type["candidate_document_ids"] == ["document:law"]
+    assert exact_type["match_basis"] == "EXACT_NUMBER_AND_SOURCE_DOCUMENT_TYPE"
+
+    ambiguous = _matches(
+        "Sửa đổi văn bản số 03/2007/QH12.",
+        numbers,
+        issue_dates,
+        documents,
+        "AMEND",
+    )[0]
+    assert ambiguous["match_status"] == "AMBIGUOUS_EXACT_NUMBER"
 
 
 def _fixture(tmp_path: Path) -> tuple[Path, Path, Path]:

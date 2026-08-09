@@ -1,4 +1,4 @@
-"""Resolve conservative document identities from verified VBPL document candidates."""
+"""Phân giải định danh văn bản theo hướng thận trọng từ các ứng viên VBPL đã xác minh."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from labor_law_rag.parsing.vbpl import _sha256, _stable_id, _text, _write_line
 
 
 class IdentityResolutionError(ValueError):
-    """The extracted candidates cannot be resolved against their verified snapshot."""
+    """Không thể phân giải các ứng viên đã trích xuất theo ảnh chụp đã xác minh."""
 
 
 def _utc_now() -> str:
@@ -112,7 +112,7 @@ def _conflict_candidate(document: dict, document_id: str) -> dict:
 def resolve_identity(
     catalog_path: str | Path, extraction_dir: str | Path, output_dir: str | Path
 ) -> dict:
-    """Write deterministic document IDs, source aliases, and unresolved collisions."""
+    """Ghi mã định danh văn bản xác định, bí danh nguồn và các xung đột chưa được phân giải."""
 
     catalog, catalog_sha256 = load_catalog(catalog_path)
     extraction_dir = Path(extraction_dir)
@@ -193,7 +193,7 @@ def resolve_identity(
 
     try:
         for name in names:
-            file = tempfile.NamedTemporaryFile(  # noqa: SIM115 - closed by the finally block
+            file = tempfile.NamedTemporaryFile(  # noqa: SIM115 - được đóng trong khối finally
                 "w", encoding="utf-8", dir=output_dir, delete=False
             )
             files[name] = file

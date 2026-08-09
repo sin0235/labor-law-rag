@@ -1,2 +1,2 @@
-"""Lexical, vector, and graph indexing."""
+"""Lập chỉ mục từ vựng, vectơ và đồ thị."""
 

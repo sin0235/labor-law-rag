@@ -1,4 +1,4 @@
-"""Materialize verified labor-domain boundary transitions as a fail-closed overlay."""
+"""Hiện thực hóa các chuyển tiếp biên miền lao động đã xác minh thành lớp phủ đóng khi lỗi."""
 
 from __future__ import annotations
 
@@ -414,7 +414,7 @@ def materialize_domain_boundary(
     temporal_decisions_path: str | Path | None = None,
     provision_targets_dir: str | Path | None = None,
 ) -> dict:
-    """Write an additive overlay; unresolved temporal bounds remain non-queryable."""
+    """Ghi lớp phủ bổ sung; các biên thời gian chưa phân giải vẫn không được phép truy vấn."""
 
     started_at = _utc_now()
     identity_dir = Path(identity_dir)

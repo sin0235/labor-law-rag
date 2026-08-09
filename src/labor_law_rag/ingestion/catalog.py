@@ -1,4 +1,4 @@
-"""Build an auditable official-source acquisition catalog from the bootstrap snapshot."""
+"""Tạo danh mục thu thập nguồn chính thức có thể kiểm toán từ ảnh chụp khởi tạo."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from pathlib import Path
 
 
 class CatalogBuildError(ValueError):
-    """Raised when the scope config or bootstrap snapshot is invalid."""
+    """Được phát sinh khi cấu hình phạm vi hoặc ảnh chụp khởi tạo không hợp lệ."""
 
 
 def _required(config: dict, name: str, expected_type: type):

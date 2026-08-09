@@ -1,4 +1,4 @@
-"""Resolve VBPL metadata references to conservative document relation candidates."""
+"""Phân giải tham chiếu siêu dữ liệu VBPL thành ứng viên quan hệ văn bản theo hướng thận trọng."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from labor_law_rag.parsing.vbpl import _sha256, _stable_id, _write_line
 
 
 class RelationCandidateError(ValueError):
-    """The assertion or identity input is not a verified catalog-matching output."""
+    """Đầu vào khẳng định hoặc định danh chưa phải đầu ra đã xác minh khớp danh mục."""
 
 
 def _utc_now() -> str:
@@ -80,7 +80,7 @@ def build_relation_candidates(
     identity_dir: str | Path,
     output_dir: str | Path,
 ) -> dict:
-    """Resolve endpoints only; raw relation types stay source assertions/candidates."""
+    """Chỉ phân giải điểm cuối; loại quan hệ thô vẫn là khẳng định hoặc ứng viên từ nguồn."""
 
     catalog, catalog_sha256 = load_catalog(catalog_path)
     extraction_dir = Path(extraction_dir)
