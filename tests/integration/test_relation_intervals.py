@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from labor_law_rag.temporal import relation_intervals
 from labor_law_rag.temporal.relation_intervals import (
     _classify,
     build_relation_intervals,
@@ -316,6 +317,27 @@ def test_relation_intervals_reject_stale_source_version_binding(tmp_path):
 
     with pytest.raises(ValueError, match="source version binding không khớp"):
         _build(paths)
+
+
+def test_relation_intervals_only_retain_bound_versions(tmp_path, monkeypatch):
+    paths = _fixture(tmp_path)
+    calls = []
+    original = relation_intervals._load_selected
+
+    def tracked_load(path, key, selected=None):
+        calls.append((Path(path).name, key, selected))
+        return original(path, key, selected)
+
+    monkeypatch.setattr(relation_intervals, "_load_selected", tracked_load)
+    _build(paths)
+
+    selected_calls = [
+        selected
+        for name, key, selected in calls
+        if key == "version_id" and name.endswith("effectivity_intervals.jsonl")
+    ]
+    assert selected_calls
+    assert all(selected == {"version-known", "version-unknown"} for selected in selected_calls)
 
 
 def test_multiple_or_conflicting_source_intervals_remain_ineligible():
