@@ -72,6 +72,26 @@ def _fixture(tmp_path):
             "references": [],
             "documentRelatedList": [],
         },
+        {
+            "id": "127767",
+            "docNum": "03/2017/TT- BVHTTDL",
+            "title": "Thông tư về an toàn, vệ sinh lao động",
+            "docType": {"name": "Thông tư"},
+            "agencyName": "Bộ Văn hóa, Thể thao và Du lịch",
+            "issueDate": None,
+            "effFrom": None,
+            "effTo": None,
+            "effStatus": {"name": "Còn hiệu lực"},
+            "lang": "vi",
+            "documentContent": {
+                "content": (
+                    "<p>Số: 03/2017/TT-BVHTTDL</p>"
+                    "<p><em>Hà Nội, ngày 15 tháng 0</em><em>8 năm 2017</em></p>"
+                )
+            },
+            "references": [],
+            "documentRelatedList": [],
+        },
     ]
     for index, data in enumerate(payloads):
         key = f"vbpl-{data['id']}-record"
@@ -121,8 +141,8 @@ def _fixture(tmp_path):
                 "processing_run_id": "verified-run",
                 "catalog_sha256": catalog_sha256,
                 "status": "SUCCEEDED",
-                "requested": 2,
-                "succeeded": 2,
+                "requested": len(payloads),
+                "succeeded": len(payloads),
                 "failed": 0,
                 "skipped": 0,
             }
@@ -150,12 +170,24 @@ def test_extract_vbpl_preserves_assertion_provenance_and_raw_fulltext_status(tmp
     relations = _jsonl(output_dir / "relation_assertions.jsonl")
     attachments = _jsonl(output_dir / "attachment_assertions.jsonl")
     assert result["status"] == "SUCCEEDED"
-    assert result["counts"]["documents"] == 2
+    assert result["counts"]["documents"] == 3
     assert documents[0]["number_normalized"] == "45/2019/QH14"
     assert documents[0]["issue_date"] == "2019-11-20"
     assert documents[0]["has_embedded_fulltext"] is True
     assert documents[1]["has_embedded_fulltext"] is False
-    assert {item["artifact_id"] for item in assertions} == {"artifact-0", "artifact-1"}
+    assert documents[2]["issue_date_raw"] == "ngày 15 tháng 08 năm 2017"
+    assert documents[2]["issue_date"] == "2017-08-15"
+    recovered_issue_date = next(
+        item
+        for item in assertions
+        if item["subject_id"] == "vbpl:127767" and item["field"] == "issue_date"
+    )
+    assert recovered_issue_date["artifact_locator"] == "$.data.documentContent.content"
+    assert {item["artifact_id"] for item in assertions} == {
+        "artifact-0",
+        "artifact-1",
+        "artifact-2",
+    }
     assert relations[0]["source_subject_id"] == "vbpl:100"
     assert relations[0]["target_subject_id"] == "vbpl:200"
     assert relations[0]["verification_status"] == "SOURCE_ASSERTION"

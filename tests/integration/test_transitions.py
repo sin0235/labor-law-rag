@@ -2,6 +2,7 @@ from labor_law_rag.temporal.transitions import (
     _is_no_content_change,
     _predecessor_effectivity_status,
     _replacement_content,
+    _supports_multi_clause_replacement,
 )
 
 
@@ -34,15 +35,33 @@ def test_full_article_quote_extracts_each_exact_clause_replacement():
         '1. Nội dung khoản một. 2. Nội dung khoản hai. 3. Nội dung khoản ba."'
     )
 
-    assert _replacement_content(source, ["ARTICLE:10", "CLAUSE:1"])[
-        "text_normalized"
-    ] == "Nội dung khoản một."
-    assert _replacement_content(source, ["ARTICLE:10", "CLAUSE:2"])[
-        "text_normalized"
-    ] == "Nội dung khoản hai."
-    assert _replacement_content(source, ["ARTICLE:10", "CLAUSE:3"])[
-        "text_normalized"
-    ] == "Nội dung khoản ba."
+    assert (
+        _replacement_content(source, ["ARTICLE:10", "CLAUSE:1"])["text_normalized"]
+        == "Nội dung khoản một."
+    )
+    assert (
+        _replacement_content(source, ["ARTICLE:10", "CLAUSE:2"])["text_normalized"]
+        == "Nội dung khoản hai."
+    )
+    assert (
+        _replacement_content(source, ["ARTICLE:10", "CLAUSE:3"])["text_normalized"]
+        == "Nội dung khoản ba."
+    )
+    assert _supports_multi_clause_replacement(
+        source,
+        {
+            "provision-1": {("ARTICLE:10", "CLAUSE:1")},
+            "provision-2": {("ARTICLE:10", "CLAUSE:2")},
+            "provision-3": {("ARTICLE:10", "CLAUSE:3")},
+        },
+    )
+    assert not _supports_multi_clause_replacement(
+        source,
+        {
+            "provision-1": {("ARTICLE:10", "CLAUSE:1")},
+            "provision-2": {("ARTICLE:11", "CLAUSE:2")},
+        },
+    )
 
 
 def test_reenacting_identical_content_is_not_a_version_transition():

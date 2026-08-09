@@ -92,6 +92,29 @@ def _replacement_content(direct_content: str, structure_key: list[str]) -> dict:
     }
 
 
+def _supports_multi_clause_replacement(
+    direct_content: str, provision_keys: dict[str, set[tuple[str, ...]]]
+) -> bool:
+    keys = [next(iter(keys)) for keys in provision_keys.values() if len(keys) == 1]
+    if (
+        len(keys) != len(provision_keys)
+        or len(keys) < 2
+        or any(len(key) != 2 for key in keys)
+        or len({key[0] for key in keys}) != 1
+    ):
+        return False
+    match = _FULL_REPLACEMENT.search(direct_content)
+    article = keys[0][0].split(":", 1)[1]
+    if match is None or not re.match(
+        rf"\s*Điều\s+{re.escape(article)}\s*[.]", match["body"], re.IGNORECASE
+    ):
+        return False
+    return all(
+        _replacement_content(direct_content, list(key))["status"] == "FULL_REPLACEMENT_EXTRACTED"
+        for key in keys
+    )
+
+
 def _is_no_content_change(current_version_id: str, event: dict) -> bool:
     return (
         event.get("content_status") == "FULL_REPLACEMENT_EXTRACTED"
@@ -226,13 +249,22 @@ def build_transition_candidates(
                 provision_id = _provision_id(node_id)
                 provision_keys[provision_id].add(key)
                 provision_nodes[provision_id].add(node_id)
+        multi_clause_replacement = (
+            row["resolution_status"] == "EXACT_UNIQUE"
+            and row["action_type"] in {"AMEND", "REPLACE"}
+            and isinstance(source_node, dict)
+            and isinstance(source_node.get("direct_content"), str)
+            and _supports_multi_clause_replacement(source_node["direct_content"], provision_keys)
+        )
         for provision_id in row["candidate_provision_ids"]:
             keys = provision_keys[provision_id]
             node_ids = provision_nodes[provision_id]
             content = {"status": "TARGET_NOT_EXACT"}
             if row["resolution_status"] != "EXACT_UNIQUE":
                 content = {"status": f"TARGET_{row['resolution_status']}"}
-            elif len(keys) != 1:
+            elif len(keys) != 1 or (
+                len(row["candidate_provision_ids"]) != 1 and not multi_clause_replacement
+            ):
                 content = {"status": "MULTI_PROVISION_ACTION"}
             elif any(node_id in target_nodes_with_children for node_id in node_ids):
                 content = {"status": "TARGET_HAS_CHILDREN_REQUIRES_STRUCTURAL_REPARSE"}

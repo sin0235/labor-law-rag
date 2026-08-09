@@ -438,9 +438,18 @@ def _verified_domain_relations(
         "NEEDS_ENDPOINT",
         "VERIFIED_ACTION_BACKED",
         "VERIFIED_SOURCE_SPAN",
+        "VERIFIED_SOURCE_SPAN_TYPE_CORRECTED",
         "CONFLICT_SOURCE_SPAN_TYPE",
         "NEEDS_ACTION_OR_TYPE_SOURCE",
         "NEEDS_SOURCE_SPAN",
+        "REVIEWED_OUT_RELATION_TYPE_FALSE_POSITIVE",
+        "REVIEWED_OUT_UNSUPPORTED_IMPLEMENTATION_RELATION",
+        "REVIEWED_OUT_ANACHRONISTIC_TARGET_IDENTITY",
+    }
+    reviewed_out_decisions = {
+        "REVIEWED_OUT_RELATION_TYPE_FALSE_POSITIVE",
+        "REVIEWED_OUT_UNSUPPORTED_IMPLEMENTATION_RELATION",
+        "REVIEWED_OUT_ANACHRONISTIC_TARGET_IDENTITY",
     }
     for name in _DOMAIN_RELATION_OUTPUTS:
         path = directory / name
@@ -465,7 +474,9 @@ def _verified_domain_relations(
                     source_verified = decision in {
                         "VERIFIED_ACTION_BACKED",
                         "VERIFIED_SOURCE_SPAN",
+                        "VERIFIED_SOURCE_SPAN_TYPE_CORRECTED",
                     }
+                    reviewed_out = decision in reviewed_out_decisions
                     if (
                         decision not in allowed_decisions
                         or item.get("source_relation_verified") is not source_verified
@@ -481,7 +492,9 @@ def _verified_domain_relations(
                     actual[f"domain_slice:{domain_slice}"] += 1
                     if domain_slice == "DOMAIN_PRIORITY_BOUNDARY":
                         actual[
-                            "priority_boundary_source_verified"
+                            "priority_boundary_reviewed_out"
+                            if reviewed_out
+                            else "priority_boundary_source_verified"
                             if source_verified
                             else "priority_boundary_unresolved"
                         ] += 1
@@ -744,16 +757,103 @@ def _verified_domain_boundary(
     for item in queue:
         candidate_action_ids = item.get("candidate_action_ids")
         candidate_statuses = item.get("candidate_resolution_statuses")
+        candidate_actions = item.get("candidate_actions")
+        document_later_actions = item.get("document_later_actions")
+        if (
+            not isinstance(document_later_actions, list)
+            or any(not isinstance(candidate, dict) for candidate in document_later_actions)
+            or any(
+                any(
+                    not isinstance(candidate.get(key), str) or not candidate[key]
+                    for key in (
+                        "candidate_action_id",
+                        "action_type",
+                        "resolution_status",
+                        "asserting_document_id",
+                        "asserting_document_number",
+                        "asserting_document_effective_from",
+                        "official_source_url",
+                        "artifact_id",
+                        "artifact_locator",
+                    )
+                )
+                or not isinstance(candidate.get("maps_current_provision"), bool)
+                or not isinstance(candidate.get("target_references_raw"), list)
+                or not isinstance(candidate.get("parsed_references"), list)
+                for candidate in document_later_actions
+            )
+            or document_later_actions
+            != sorted(
+                document_later_actions,
+                key=lambda candidate: (
+                    candidate["asserting_document_effective_from"],
+                    candidate["candidate_action_id"],
+                ),
+            )
+        ):
+            raise ReconciliationGateError("domain boundary later-action packet is invalid")
+        mapped_later_action_ids = [
+            candidate["candidate_action_id"]
+            for candidate in document_later_actions
+            if candidate["maps_current_provision"]
+        ]
         if (
             not isinstance(candidate_action_ids, list)
             or not isinstance(candidate_statuses, list)
+            or not isinstance(candidate_actions, list)
             or any(not isinstance(value, str) for value in candidate_action_ids)
             or any(not isinstance(value, str) for value in candidate_statuses)
             or candidate_action_ids != sorted(set(candidate_action_ids))
             or candidate_statuses != sorted(set(candidate_statuses))
+            or any(not isinstance(candidate, dict) for candidate in candidate_actions)
+            or [candidate.get("candidate_action_id") for candidate in candidate_actions]
+            != candidate_action_ids
+            or sorted({candidate.get("resolution_status") for candidate in candidate_actions})
+            != candidate_statuses
+            or any(
+                any(
+                    not isinstance(candidate.get(key), str) or not candidate[key]
+                    for key in (
+                        "candidate_action_id",
+                        "resolution_status",
+                        "asserting_document_id",
+                        "asserting_document_number",
+                        "asserting_document_effective_from",
+                        "official_source_url",
+                        "artifact_id",
+                        "artifact_locator",
+                    )
+                )
+                or not isinstance(candidate.get("target_references_raw"), list)
+                for candidate in candidate_actions
+            )
+            or any(
+                not isinstance(item.get(key), str) or not item[key]
+                for key in (
+                    "target_document_id",
+                    "target_document_number",
+                    "target_document_title",
+                    "target_document_issue_date",
+                    "target_document_effectivity_status",
+                    "official_source_url",
+                    "source_node_candidate_id",
+                    "source_artifact_id",
+                    "source_artifact_locator",
+                    "source_content_sha256",
+                    "version_content_hash",
+                )
+            )
+            or not isinstance(item.get("provision_path"), list)
+            or not item["provision_path"]
+            or any(not isinstance(part, str) or not part for part in item["provision_path"])
+            or item["version_content_hash"] != version_by_id[item["version_id"]].get("content_hash")
             or (
                 item["review_reason"] == "PARTIAL_EXPIRY_LATER_ACTION_MAPPING_UNRESOLVED"
                 and (not candidate_action_ids or not candidate_statuses)
+            )
+            or (
+                item["review_reason"].startswith("PARTIAL_EXPIRY_")
+                and sorted(mapped_later_action_ids) != candidate_action_ids
             )
             or (
                 item["review_reason"] != "PARTIAL_EXPIRY_LATER_ACTION_MAPPING_UNRESOLVED"
@@ -761,6 +861,33 @@ def _verified_domain_boundary(
             )
         ):
             raise ReconciliationGateError("domain boundary review candidates are invalid")
+
+    if queue:
+        if structure_candidates_path is None:
+            raise ReconciliationGateError("boundary review source nodes were not supplied")
+        wanted_node_ids = {item["source_node_candidate_id"] for item in queue}
+        nodes = {}
+        with structure_candidates_path.open(encoding="utf-8") as file:
+            for line in file:
+                node = json.loads(line)
+                node_id = node.get("node_candidate_id")
+                if node_id in wanted_node_ids:
+                    if node_id in nodes:
+                        raise ReconciliationGateError(
+                            "boundary review source node ID is duplicated"
+                        )
+                    nodes[node_id] = node
+        if set(nodes) != wanted_node_ids:
+            raise ReconciliationGateError("boundary review source node is missing")
+        for item in queue:
+            node = nodes[item["source_node_candidate_id"]]
+            if (
+                node.get("document_id") != item["target_document_id"]
+                or node.get("artifact_id") != item["source_artifact_id"]
+                or node.get("source_locator") != item["source_artifact_locator"]
+                or node.get("source_content_sha256") != item["source_content_sha256"]
+            ):
+                raise ReconciliationGateError("boundary review packet disagrees with source node")
 
     if official_intervals or reviewed_intervals:
         if source_assertions_path is None:
@@ -856,6 +983,7 @@ def _verified_domain_boundary(
         "boundary_normative_provision_versions": len(versions),
         "boundary_normative_effectivity_intervals": len(intervals),
         "boundary_temporal_review_queue": len(queue),
+        "boundary_temporal_review_documents": len({item["target_document_id"] for item in queue}),
         "boundary_temporal:VERIFIED_BOUNDED": len(intervals) - len(unknown_ids),
         "boundary_temporal:UNKNOWN_END_BOUND": len(unknown_ids),
         "boundary_temporal_official_document_expiry": sum(
@@ -996,12 +1124,23 @@ def _domain_report_fields(run: dict, promoted_count: int) -> tuple[dict, list[di
 def _domain_relation_report_fields(run: dict) -> tuple[dict, list[dict]]:
     counts = run["counts"]
     reviewed = counts["domain_relation_decisions"]
-    verified = counts.get("relation_review:VERIFIED_ACTION_BACKED", 0) + counts.get(
-        "relation_review:VERIFIED_SOURCE_SPAN", 0
+    verified = (
+        counts.get("relation_review:VERIFIED_ACTION_BACKED", 0)
+        + counts.get("relation_review:VERIFIED_SOURCE_SPAN", 0)
+        + counts.get("relation_review:VERIFIED_SOURCE_SPAN_TYPE_CORRECTED", 0)
     )
     unresolved = reviewed - verified
     priority_verified = counts.get("priority_boundary_source_verified", 0)
     priority_unresolved = counts.get("priority_boundary_unresolved", 0)
+    reviewed_out = sum(
+        counts.get(f"relation_review:{decision}", 0)
+        for decision in (
+            "REVIEWED_OUT_RELATION_TYPE_FALSE_POSITIVE",
+            "REVIEWED_OUT_UNSUPPORTED_IMPLEMENTATION_RELATION",
+            "REVIEWED_OUT_ANACHRONISTIC_TARGET_IDENTITY",
+        )
+    )
+    priority_reviewed_out = counts.get("priority_boundary_reviewed_out", 0)
     deferred_with_metadata = counts.get(
         "deferred_transition_relation:ACTION_AND_METADATA_RELATION_VERIFIED", 0
     )
@@ -1011,7 +1150,7 @@ def _domain_relation_report_fields(run: dict) -> tuple[dict, list[dict]]:
     deferred_verified = deferred_with_metadata + deferred_action_only
     if deferred_verified != counts.get("deferred_transition_relation_decisions", 0):
         raise ReconciliationGateError("deferred transition relation coverage is invalid")
-    if priority_verified + priority_unresolved != counts.get(
+    if priority_verified + priority_unresolved + priority_reviewed_out != counts.get(
         "domain_slice:DOMAIN_PRIORITY_BOUNDARY", 0
     ):
         raise ReconciliationGateError("priority boundary relation coverage is invalid")
@@ -1019,9 +1158,11 @@ def _domain_relation_report_fields(run: dict) -> tuple[dict, list[dict]]:
         {
             "domain_relation_candidates_reviewed": reviewed,
             "domain_relation_decisions_source_verified": verified,
+            "domain_relation_candidates_reviewed_out": reviewed_out,
             "domain_source_verified_relations": counts["source_verified_domain_relations"],
             "domain_priority_boundary_relations_source_verified": priority_verified,
             "domain_priority_boundary_relations_unresolved": priority_unresolved,
+            "domain_priority_boundary_relations_reviewed_out": priority_reviewed_out,
             "domain_deferred_transition_relation_paths_verified": deferred_verified,
             "domain_deferred_transition_relations_with_metadata": deferred_with_metadata,
             "domain_deferred_transition_relations_action_only": deferred_action_only,
@@ -1029,7 +1170,7 @@ def _domain_relation_report_fields(run: dict) -> tuple[dict, list[dict]]:
         [
             {
                 "code": "DOMAIN_RELATIONS_NOT_SOURCE_VERIFIED",
-                "count": unresolved,
+                "count": unresolved - reviewed_out,
                 "next_step": "Review direct official source spans; metadata relation types remain candidates.",
             },
             {
@@ -1089,6 +1230,8 @@ def reconciliation_gate(
     domain_boundary_dir: str | Path | None = None,
     vbpl_dir: str | Path | None = None,
     domain_boundary_temporal_decisions: str | Path | None = None,
+    source_manifest_path: str | Path | None = None,
+    domain_relation_decisions_path: str | Path | None = None,
 ) -> dict:
     """Write a blocking report; this gate never promotes candidates to verified legal data."""
 
@@ -1298,7 +1441,16 @@ def reconciliation_gate(
             "reconstruction_provision_versions.jsonl": reconstruction_checksums[
                 "provision_versions.jsonl"
             ],
+            "reconstruction_legislative_actions.jsonl": reconstruction_checksums[
+                "legislative_actions.jsonl"
+            ],
         }
+        if source_manifest_path is not None:
+            domain_relation_inputs["source_manifest.json"] = _sha256(Path(source_manifest_path))
+        if domain_relation_decisions_path is not None:
+            domain_relation_inputs["domain_relation_review_decisions.json"] = _sha256(
+                Path(domain_relation_decisions_path)
+            )
         domain_relation_run, domain_relation_checksums = _verified_domain_relations(
             Path(domain_relation_review_dir),
             catalog_sha256,
@@ -1600,6 +1752,7 @@ def reconciliation_gate(
         "domain_boundary_temporal_partial_expiry_no_mapped_later_action": 0,
         "domain_boundary_temporal_current_without_later_end": 0,
         "domain_boundary_temporal_full_expiry_date_missing": 0,
+        "domain_boundary_temporal_review_documents": 0,
     }
     if domain_boundary_run is not None:
         boundary_counts = domain_boundary_run["counts"]
@@ -1661,6 +1814,9 @@ def reconciliation_gate(
             "domain_boundary_temporal_full_expiry_date_missing": boundary_counts.get(
                 "boundary_temporal_review:FULL_EXPIRY_DATE_MISSING", 0
             ),
+            "domain_boundary_temporal_review_documents": boundary_counts[
+                "boundary_temporal_review_documents"
+            ],
         }
         domain_fields |= {
             "domain_scope_labor_domain_eligible_transitions": domain_fields[
@@ -1805,6 +1961,16 @@ def reconciliation_gate(
             "path": Path(domain_boundary_temporal_decisions).as_posix(),
             "sha256": _sha256(Path(domain_boundary_temporal_decisions)),
         }
+    if source_manifest_path is not None:
+        report["inputs"]["source_manifest"] = {
+            "path": Path(source_manifest_path).as_posix(),
+            "sha256": _sha256(Path(source_manifest_path)),
+        }
+    if domain_relation_decisions_path is not None:
+        report["inputs"]["domain_relation_review_decisions"] = {
+            "path": Path(domain_relation_decisions_path).as_posix(),
+            "sha256": _sha256(Path(domain_relation_decisions_path)),
+        }
     output_path = Path(output_path)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(
@@ -1838,6 +2004,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--domain-boundary-dir")
     parser.add_argument("--vbpl-dir")
     parser.add_argument("--domain-boundary-temporal-decisions")
+    parser.add_argument("--source-manifest")
+    parser.add_argument("--domain-relation-decisions")
     args = parser.parse_args(argv)
     try:
         result = reconciliation_gate(
@@ -1858,6 +2026,8 @@ def main(argv: list[str] | None = None) -> None:
             args.domain_boundary_dir,
             args.vbpl_dir,
             args.domain_boundary_temporal_decisions,
+            args.source_manifest,
+            args.domain_relation_decisions,
         )
     except (OSError, ValueError) as error:
         parser.exit(1, f"error: {error}\n")
