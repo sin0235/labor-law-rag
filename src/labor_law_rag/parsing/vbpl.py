@@ -6,10 +6,12 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import tempfile
 import unicodedata
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
+from html.parser import HTMLParser
 from pathlib import Path
 
 from labor_law_rag.ingestion.acquire import load_catalog
@@ -17,6 +19,21 @@ from labor_law_rag.ingestion.acquire import load_catalog
 
 class ExtractionValidationError(ValueError):
     """The raw snapshot is not ready for deterministic extraction."""
+
+
+_VIETNAMESE_DATE = re.compile(
+    r"\bngày\s+(\d{1,2})\s+tháng\s+(\d{1,2})\s+năm\s+(\d{4})\b",
+    re.IGNORECASE,
+)
+
+
+class _HtmlText(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.parts: list[str] = []
+
+    def handle_data(self, data: str) -> None:
+        self.parts.append(data)
 
 
 def _utc_now() -> str:
@@ -52,6 +69,22 @@ def _date(value: object) -> str | None:
         return datetime.fromisoformat(value).date().isoformat()
     except ValueError:
         return None
+
+
+def _header_issue_date(content: str) -> tuple[str, str] | None:
+    parser = _HtmlText()
+    parser.feed(content)
+    parser.close()
+    header = _text("".join(parser.parts))
+    match = _VIETNAMESE_DATE.search((header or "")[:2000])
+    if not match:
+        return None
+    day, month, year = map(int, match.groups())
+    try:
+        normalized = date(year, month, day).isoformat()
+    except ValueError:
+        return None
+    return match.group(), normalized
 
 
 def _name(value: object) -> str | None:
@@ -151,6 +184,14 @@ def extract_vbpl(
             subject_id = f"vbpl:{external_id}"
             content = (data.get("documentContent") or {}).get("content")
             has_fulltext = isinstance(content, str) and bool(content.strip())
+            issue_date_raw = data.get("issueDate")
+            issue_date = _date(issue_date_raw)
+            issue_date_locator = "$.data.issueDate"
+            if issue_date_raw is None and has_fulltext:
+                header_date = _header_issue_date(content)
+                if header_date is not None:
+                    issue_date_raw, issue_date = header_date
+                    issue_date_locator = "$.data.documentContent.content"
             issuer_raw = data.get("agencyName") or _name(data.get("organization"))
             issuer_locator = (
                 "$.data.agencyName" if data.get("agencyName") else "$.data.organization.name"
@@ -166,8 +207,8 @@ def extract_vbpl(
                 "title": _text(data.get("title")),
                 "type_raw": _name(data.get("docType")),
                 "issuer_name_raw": issuer_raw,
-                "issue_date_raw": data.get("issueDate"),
-                "issue_date": _date(data.get("issueDate")),
+                "issue_date_raw": issue_date_raw,
+                "issue_date": issue_date,
                 "publication_date_raw": data.get("publicDate"),
                 "publication_date": _date(data.get("publicDate")),
                 "effective_from_raw": data.get("effFrom"),
@@ -197,9 +238,9 @@ def extract_vbpl(
                 ("issuer_name", issuer_raw, _text(issuer_raw), issuer_locator),
                 (
                     "issue_date",
-                    data.get("issueDate"),
-                    _date(data.get("issueDate")),
-                    "$.data.issueDate",
+                    issue_date_raw,
+                    issue_date,
+                    issue_date_locator,
                 ),
                 (
                     "publication_date",

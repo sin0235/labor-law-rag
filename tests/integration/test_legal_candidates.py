@@ -373,7 +373,9 @@ def test_extract_legal_candidates_rejects_operational_policy_and_meta_rules(tmp_
         "Sửa đổi các nội dung sau đây của phép bay: đường hàng không. "
         "Bổ sung nội dung đổi giấy chứng nhận vào máy vi tính. "
         "Sửa đổi, bổ sung các quy định để đẩy nhanh tiến độ thực hiện. "
-        "Bãi bỏ những quy định không phản ánh đúng thực tiễn, có chi phí thực hiện cao."
+        "Bãi bỏ những quy định không phản ánh đúng thực tiễn, có chi phí thực hiện cao. "
+        "b) Mẫu đơn tại khoản 2 Điều 30 có các thông tin đã có trong cơ sở dữ liệu thì "
+        "các thông tin này được thay thế bằng mã số định danh cá nhân."
     )
     meta_content = "Bãi bỏ toàn bộ hoặc một phần văn bản."
     true_content = 'Sửa đổi, bổ sung điểm a khoản 1 như sau: "a) Nội dung mới".'

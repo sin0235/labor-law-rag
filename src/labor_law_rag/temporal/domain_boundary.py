@@ -123,6 +123,18 @@ def _version_has_direct_source(version: dict) -> bool:
     return bool(_version_direct_source_artifact_ids(version))
 
 
+def _official_source_url(catalog: dict, document: dict) -> str:
+    artifact_key = f"{document.get('source')}-{document.get('external_id')}-record"
+    urls = {
+        artifact.get("url")
+        for artifact in catalog.get("artifacts", [])
+        if artifact.get("artifact_key") == artifact_key and isinstance(artifact.get("url"), str)
+    }
+    if len(urls) != 1:
+        raise ValueError(f"official source URL is not unique: {artifact_key}")
+    return urls.pop()
+
+
 def _document_expiry_decision(
     document: dict, assertions: list[dict], valid_from: str
 ) -> tuple[dict | None, str | None]:
@@ -176,19 +188,27 @@ def _document_expiry_decision(
     )
 
 
-def _load_end_bound_decisions(
-    path: Path, catalog_sha256: str, snapshot_cutoff: str
-) -> dict[str, dict]:
+def _load_end_bound_review_data(path: Path, catalog_sha256: str, snapshot_cutoff: str) -> dict:
     data = json.loads(path.read_text(encoding="utf-8"))
     if (
         not isinstance(data, dict)
-        or data.get("schema_version") != 1
+        or data.get("schema_version") not in {1, 2}
         or data.get("catalog_sha256") != catalog_sha256
         or data.get("snapshot_cutoff") != snapshot_cutoff
         or data.get("normative_gold_eligible") is not False
         or not isinstance(data.get("decisions"), list)
+        or (
+            data.get("schema_version") == 2 and not isinstance(data.get("unresolved_reviews"), list)
+        )
     ):
         raise ValueError("temporal end-bound decisions do not match the snapshot")
+    return data
+
+
+def _load_end_bound_decisions(
+    path: Path, catalog_sha256: str, snapshot_cutoff: str
+) -> dict[str, dict]:
+    data = _load_end_bound_review_data(path, catalog_sha256, snapshot_cutoff)
     decisions = _unique_index(data["decisions"], "version_id", "temporal end-bound decisions")
     decision_ids = set()
     for version_id, decision in decisions.items():
@@ -231,6 +251,43 @@ def _load_end_bound_decisions(
             raise ValueError(f"invalid temporal end-bound decision: {version_id}")
         decision_ids.add(decision_id)
     return decisions
+
+
+def _load_unresolved_end_bound_reviews(
+    path: Path, catalog_sha256: str, snapshot_cutoff: str
+) -> dict[str, dict]:
+    data = _load_end_bound_review_data(path, catalog_sha256, snapshot_cutoff)
+    reviews = _unique_index(
+        data.get("unresolved_reviews", []),
+        "version_id",
+        "unresolved temporal end-bound reviews",
+    )
+    review_ids = set()
+    required = (
+        "review_id",
+        "target_document_id",
+        "target_version_content_hash",
+        "review_reason",
+        "reviewed_artifact_id",
+        "reviewed_content_sha256",
+        "official_source_url",
+        "review_basis",
+        "reviewed_at",
+    )
+    for version_id, review in reviews.items():
+        if (
+            review.get("decision_status") != "REVIEWED_NO_DIRECT_END_BOUND_FOUND"
+            or any(not isinstance(review.get(key), str) or not review[key] for key in required)
+            or review["review_id"] in review_ids
+            or not review["official_source_url"].startswith(
+                "https://vbpl-bientap-gateway.moj.gov.vn/"
+            )
+        ):
+            raise ValueError(f"invalid unresolved temporal end-bound review: {version_id}")
+        review_ids.add(review["review_id"])
+    if set(reviews) & set(_load_end_bound_decisions(path, catalog_sha256, snapshot_cutoff)):
+        raise ValueError("resolved and unresolved temporal reviews overlap")
+    return reviews
 
 
 def _reviewed_end_bound(
@@ -462,10 +519,14 @@ def materialize_domain_boundary(
             "action_provision_targets.jsonl",
         )
     temporal_decisions = {}
+    unresolved_temporal_reviews = {}
     if temporal_decisions_path is not None:
         if vbpl_dir is None or structure_dir is None:
             raise ValueError("temporal decisions require VBPL assertions and structure inputs")
         temporal_decisions = _load_end_bound_decisions(
+            temporal_decisions_path, catalog_sha256, catalog["snapshot_cutoff"]
+        )
+        unresolved_temporal_reviews = _load_unresolved_end_bound_reviews(
             temporal_decisions_path, catalog_sha256, catalog["snapshot_cutoff"]
         )
         inputs["temporal_end_bound_decisions.json"] = _sha256(temporal_decisions_path)
@@ -666,12 +727,35 @@ def materialize_domain_boundary(
         "boundary provisions",
     )
     _require_exact(set(provision_by_id), provision_ids, "boundary provisions")
+    if provision_targets_dir is not None and structure_dir is None:
+        raise ValueError("partial-expiry review packets require structure inputs")
+    review_source_nodes = {}
+    if structure_dir is not None:
+        review_source_node_ids = {
+            provision["source_node_candidate_id"] for provision in provision_by_id.values()
+        }
+        review_source_nodes = _unique_index(
+            _load_selected(
+                structure_dir / "structure_candidates.jsonl",
+                "node_candidate_id",
+                review_source_node_ids,
+            ),
+            "node_candidate_id",
+            "boundary review source nodes",
+        )
+        _require_exact(
+            set(review_source_nodes), review_source_node_ids, "boundary review source nodes"
+        )
     for action_id, action in action_by_id.items():
         source_document_id = provision_by_id[action["asserted_by_provision_id"]]["document_id"]
         if source_document_id != relation_paths[action_id].get("source_document_id"):
             raise ValueError(f"relation source document is orphaned: {action_id}")
 
+    boundary_provision_document_ids = {
+        provision["document_id"] for provision in provision_by_id.values()
+    }
     partial_candidates_by_provision: dict[str, list[dict]] = defaultdict(list)
+    document_candidates_by_target: dict[str, list[dict]] = defaultdict(list)
     candidate_asserting_document_ids = set()
     if provision_targets_dir is not None:
         path = provision_targets_dir / "action_provision_targets.jsonl"
@@ -690,7 +774,8 @@ def materialize_domain_boundary(
                     and all(isinstance(item, str) for item in candidate_provision_ids)
                     else set()
                 )
-                if not matched:
+                target_document_id = candidate.get("target_document_id")
+                if not matched and target_document_id not in boundary_provision_document_ids:
                     continue
                 if (
                     len(candidate_provision_ids) != len(set(candidate_provision_ids))
@@ -709,6 +794,8 @@ def materialize_domain_boundary(
                 ):
                     raise ValueError(f"unsafe provision target candidate at {path}:{line_number}")
                 candidate_asserting_document_ids.add(candidate["asserting_document_id"])
+                if target_document_id in boundary_provision_document_ids:
+                    document_candidates_by_target[target_document_id].append(candidate)
                 for provision_id in matched:
                     partial_candidates_by_provision[provision_id].append(candidate)
 
@@ -738,6 +825,20 @@ def materialize_domain_boundary(
         "boundary documents",
     )
     _require_exact(set(document_by_id), document_ids, "boundary documents")
+    for version_id, review in unresolved_temporal_reviews.items():
+        version = version_by_id.get(version_id)
+        provision = provision_by_id.get((version or {}).get("provision_id"))
+        document = document_by_id.get((provision or {}).get("document_id"))
+        if (
+            version is None
+            or document is None
+            or review["target_document_id"] != document["document_id"]
+            or review["target_version_content_hash"] != version.get("content_hash")
+            or review["reviewed_artifact_id"] != document.get("artifact_id")
+            or review["reviewed_content_sha256"] != document.get("content_sha256")
+            or review["official_source_url"] != _official_source_url(catalog, document)
+        ):
+            raise ValueError(f"stale unresolved temporal end-bound review: {version_id}")
     boundary_artifact_ids = {document.get("artifact_id") for document in document_by_id.values()}
     if None in boundary_artifact_ids:
         raise ValueError("boundary document lacks artifact provenance")
@@ -784,6 +885,7 @@ def materialize_domain_boundary(
         )
     temporal_review_reason = {}
     temporal_review_context = {}
+    creating_action_by_version = {}
     official_expiry_version_ids = set()
     reviewed_end_bound_version_ids = set()
     for version_id, interval in interval_by_version.items():
@@ -812,6 +914,7 @@ def materialize_domain_boundary(
         ]
         if len(creating_actions) != 1:
             raise ValueError(f"unknown-end version lacks one creating action: {version_id}")
+        creating_action_by_version[version_id] = creating_actions[0]
         document = document_by_id[creating_actions[0]["target_entity_id"]]
         end_bound, review_reason = _document_expiry_decision(
             document,
@@ -932,20 +1035,110 @@ def materialize_domain_boundary(
         version_rows.append(version_by_id[version_id] | common)
         interval_rows.append(interval_by_version[version_id] | common)
         if not query_eligible:
+            provision = provision_by_id[version_by_id[version_id]["provision_id"]]
+            document = document_by_id[provision["document_id"]]
+            source_node = review_source_nodes.get(provision["source_node_candidate_id"])
+            if source_node is None:
+                raise ValueError(f"boundary review source node is missing: {version_id}")
             review_context = temporal_review_context.get(
                 version_id,
                 {"candidate_action_ids": [], "candidate_resolution_statuses": []},
             )
+            candidate_action_ids = review_context["candidate_action_ids"]
+            candidate_actions = []
+            for candidate in partial_candidates_by_provision[provision["provision_id"]]:
+                if candidate["source_action_candidate_id"] not in candidate_action_ids:
+                    continue
+                asserting_document = candidate_asserting_documents[
+                    candidate["asserting_document_id"]
+                ]
+                candidate_actions.append(
+                    {
+                        "candidate_action_id": candidate["source_action_candidate_id"],
+                        "resolution_status": candidate["resolution_status"],
+                        "asserting_document_id": candidate["asserting_document_id"],
+                        "asserting_document_number": asserting_document["number_normalized"],
+                        "asserting_document_effective_from": asserting_document["effective_from"],
+                        "official_source_url": _official_source_url(catalog, asserting_document),
+                        "artifact_id": candidate["artifact_id"],
+                        "artifact_locator": candidate["artifact_locator"],
+                        "target_references_raw": candidate["target_references_raw"],
+                    }
+                )
+            candidate_actions.sort(key=lambda item: item["candidate_action_id"])
+            document_later_actions = []
+            creator_candidate_id = creating_action_by_version[version_id].get(
+                "source_action_candidate_id"
+            )
+            for candidate in document_candidates_by_target[document["document_id"]]:
+                asserting_document = candidate_asserting_documents[
+                    candidate["asserting_document_id"]
+                ]
+                candidate_id = candidate["source_action_candidate_id"]
+                if (
+                    candidate_id == creator_candidate_id
+                    or asserting_document.get("effective_from") is None
+                    or asserting_document["effective_from"]
+                    <= interval_by_version[version_id]["valid_from"]
+                ):
+                    continue
+                document_later_actions.append(
+                    {
+                        "candidate_action_id": candidate_id,
+                        "action_type": candidate["action_type"],
+                        "resolution_status": candidate["resolution_status"],
+                        "maps_current_provision": provision["provision_id"]
+                        in candidate["candidate_provision_ids"],
+                        "asserting_document_id": candidate["asserting_document_id"],
+                        "asserting_document_number": asserting_document["number_normalized"],
+                        "asserting_document_effective_from": asserting_document["effective_from"],
+                        "official_source_url": _official_source_url(catalog, asserting_document),
+                        "artifact_id": candidate["artifact_id"],
+                        "artifact_locator": candidate["artifact_locator"],
+                        "target_references_raw": candidate["target_references_raw"],
+                        "parsed_references": candidate["parsed_references"],
+                    }
+                )
+            document_later_actions.sort(
+                key=lambda item: (
+                    item["asserting_document_effective_from"],
+                    item["candidate_action_id"],
+                )
+            )
+            unresolved_review = unresolved_temporal_reviews.get(version_id)
+            if (
+                unresolved_review is not None
+                and unresolved_review["review_reason"] != (temporal_review_reason[version_id])
+            ):
+                raise ValueError(f"stale unresolved review reason: {version_id}")
             temporal_queue.append(
                 {
                     "version_id": version_id,
-                    "provision_id": version_by_id[version_id]["provision_id"],
+                    "provision_id": provision["provision_id"],
                     "domain_action_ids": action_refs,
                     "review_reason": temporal_review_reason[version_id],
-                    "candidate_action_ids": review_context["candidate_action_ids"],
+                    "review_status": (
+                        "REVIEWED_UNRESOLVED" if unresolved_review is not None else "UNREVIEWED"
+                    ),
+                    "unresolved_review": unresolved_review,
+                    "candidate_action_ids": candidate_action_ids,
                     "candidate_resolution_statuses": review_context[
                         "candidate_resolution_statuses"
                     ],
+                    "candidate_actions": candidate_actions,
+                    "document_later_actions": document_later_actions,
+                    "target_document_id": document["document_id"],
+                    "target_document_number": document["number_normalized"],
+                    "target_document_title": document["title"],
+                    "target_document_issue_date": document["issue_date"],
+                    "target_document_effectivity_status": document["effectivity_status_raw"],
+                    "official_source_url": _official_source_url(catalog, document),
+                    "provision_path": provision["path_raw"],
+                    "source_node_candidate_id": source_node["node_candidate_id"],
+                    "source_artifact_id": source_node["artifact_id"],
+                    "source_artifact_locator": source_node["source_locator"],
+                    "source_content_sha256": source_node["source_content_sha256"],
+                    "version_content_hash": version_by_id[version_id]["content_hash"],
                     "valid_from": interval_by_version[version_id]["valid_from"],
                     "valid_to": None,
                     "start_bound_state": "KNOWN",
@@ -954,6 +1147,16 @@ def materialize_domain_boundary(
                     "normative_gold_eligible": False,
                 }
             )
+
+    _require_exact(
+        set(unresolved_temporal_reviews),
+        {
+            row["version_id"]
+            for row in temporal_queue
+            if row["review_status"] == "REVIEWED_UNRESOLVED"
+        },
+        "unresolved temporal end-bound reviews",
+    )
 
     output_rows = {
         "boundary_transition_domain_decisions.jsonl": transition_rows,
@@ -970,6 +1173,9 @@ def materialize_domain_boundary(
     )
     counts.update(f"boundary_temporal_review:{row['review_reason']}" for row in temporal_queue)
     counts.update(
+        f"boundary_temporal_review_status:{row['review_status']}" for row in temporal_queue
+    )
+    counts.update(
         {
             "boundary_transition_domain_decisions": len(transition_rows),
             "boundary_domain_documents": len(document_rows),
@@ -980,6 +1186,15 @@ def materialize_domain_boundary(
             "boundary_normative_provision_versions": len(version_rows),
             "boundary_normative_effectivity_intervals": len(interval_rows),
             "boundary_temporal_review_queue": len(temporal_queue),
+            "boundary_temporal_review_documents": len(
+                {row["target_document_id"] for row in temporal_queue}
+            ),
+            "boundary_temporal_reviewed_unknown": sum(
+                row["review_status"] == "REVIEWED_UNRESOLVED" for row in temporal_queue
+            ),
+            "boundary_temporal_unreviewed": sum(
+                row["review_status"] == "UNREVIEWED" for row in temporal_queue
+            ),
             "boundary_temporal_official_document_expiry": len(official_expiry_version_ids),
             "boundary_temporal_reviewed_source_replacement": len(reviewed_end_bound_version_ids),
         }

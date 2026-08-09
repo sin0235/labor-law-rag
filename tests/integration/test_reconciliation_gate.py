@@ -539,8 +539,29 @@ def test_domain_relation_gate_keeps_source_verification_out_of_graph(tmp_path):
             "normative_gold_eligible": False,
         },
         {
+            "domain_slice": "DOMAIN_INTERNAL",
+            "relation_review_decision": "VERIFIED_SOURCE_SPAN_TYPE_CORRECTED",
+            "source_relation_verified": True,
+            "normative_graph_eligible": False,
+            "normative_gold_eligible": False,
+        },
+        {
+            "domain_slice": "DOMAIN_INTERNAL",
+            "relation_review_decision": "VERIFIED_DIRECT_OFFICIAL_SOURCE",
+            "source_relation_verified": True,
+            "normative_graph_eligible": False,
+            "normative_gold_eligible": False,
+        },
+        {
             "domain_slice": "DOMAIN_PRIORITY_BOUNDARY",
             "relation_review_decision": "NEEDS_SOURCE_SPAN",
+            "source_relation_verified": False,
+            "normative_graph_eligible": False,
+            "normative_gold_eligible": False,
+        },
+        {
+            "domain_slice": "DOMAIN_PRIORITY_BOUNDARY",
+            "relation_review_decision": "REVIEWED_OUT_RELATION_TYPE_FALSE_POSITIVE",
             "source_relation_verified": False,
             "normative_graph_eligible": False,
             "normative_gold_eligible": False,
@@ -559,10 +580,12 @@ def test_domain_relation_gate_keeps_source_verification_out_of_graph(tmp_path):
         for status in (
             "VERIFIED_ACTION_BACKED_RELATION",
             "SOURCE_SPAN_VERIFIED_TEMPORAL_UNRESOLVED",
+            "SOURCE_SPAN_VERIFIED_TEMPORAL_UNRESOLVED",
+            "SOURCE_SPAN_VERIFIED_TEMPORAL_UNRESOLVED",
         )
     ]
     queue = [
-        decisions[2]
+        decisions[4]
         | {
             "review_priority": "CRITICAL",
         }
@@ -588,17 +611,21 @@ def test_domain_relation_gate_keeps_source_verification_out_of_graph(tmp_path):
     }
     inputs = {"domain_documents.jsonl": "domain-sha"}
     counts = {
-        "domain_relation_decisions": 3,
-        "source_verified_domain_relations": 2,
+        "domain_relation_decisions": 6,
+        "source_verified_domain_relations": 4,
         "priority_relation_review_queue": 1,
         "deferred_transition_relation_decisions": 1,
-        "domain_slice:DOMAIN_PRIORITY_BOUNDARY": 2,
-        "domain_slice:DOMAIN_INTERNAL": 1,
+        "domain_slice:DOMAIN_PRIORITY_BOUNDARY": 3,
+        "domain_slice:DOMAIN_INTERNAL": 3,
         "relation_review:VERIFIED_ACTION_BACKED": 1,
         "relation_review:VERIFIED_SOURCE_SPAN": 1,
+        "relation_review:VERIFIED_SOURCE_SPAN_TYPE_CORRECTED": 1,
+        "relation_review:VERIFIED_DIRECT_OFFICIAL_SOURCE": 1,
         "relation_review:NEEDS_SOURCE_SPAN": 1,
+        "relation_review:REVIEWED_OUT_RELATION_TYPE_FALSE_POSITIVE": 1,
         "priority_boundary_source_verified": 1,
         "priority_boundary_unresolved": 1,
+        "priority_boundary_reviewed_out": 1,
         "deferred_transition_relation:ACTION_RELATION_VERIFIED_METADATA_ABSENT": 1,
     }
     (directory / "run.json").write_text(
@@ -620,11 +647,13 @@ def test_domain_relation_gate_keeps_source_verification_out_of_graph(tmp_path):
 
     assert checksums == output_sha256
     assert fields == {
-        "domain_relation_candidates_reviewed": 3,
-        "domain_relation_decisions_source_verified": 2,
-        "domain_source_verified_relations": 2,
+        "domain_relation_candidates_reviewed": 6,
+        "domain_relation_decisions_source_verified": 4,
+        "domain_relation_candidates_reviewed_out": 1,
+        "domain_source_verified_relations": 4,
         "domain_priority_boundary_relations_source_verified": 1,
         "domain_priority_boundary_relations_unresolved": 1,
+        "domain_priority_boundary_relations_reviewed_out": 1,
         "domain_deferred_transition_relation_paths_verified": 1,
         "domain_deferred_transition_relations_with_metadata": 0,
         "domain_deferred_transition_relations_action_only": 1,
@@ -633,7 +662,7 @@ def test_domain_relation_gate_keeps_source_verification_out_of_graph(tmp_path):
         "DOMAIN_RELATIONS_NOT_SOURCE_VERIFIED": 1,
         "DOMAIN_RELATION_PRIORITY_QUEUE": 1,
         "DOMAIN_PRIORITY_BOUNDARY_RELATIONS_UNRESOLVED": 1,
-        "DOMAIN_SOURCE_VERIFIED_RELATIONS_TEMPORAL_UNRESOLVED": 2,
+        "DOMAIN_SOURCE_VERIFIED_RELATIONS_TEMPORAL_UNRESOLVED": 4,
         "DOMAIN_BOUNDARY_TRANSITIONS_RELATION_VERIFIED_NOT_MATERIALIZED": 1,
     }
 
@@ -671,6 +700,7 @@ def test_domain_boundary_gate_keeps_unknown_end_out_of_temporal_retrieval(tmp_pa
             common
             | {
                 "version_id": version_id,
+                "content_hash": f"hash-{version_id}",
                 "domain_action_ids": ["action-1"],
                 "normative_transition_eligible": True,
                 "boundary_temporal_status": status,
@@ -719,8 +749,31 @@ def test_domain_boundary_gate_keeps_unknown_end_out_of_temporal_retrieval(tmp_pa
             {
                 "version_id": "version-2",
                 "review_reason": "CURRENT_NO_LATER_END_ASSERTION",
+                "review_status": "REVIEWED_UNRESOLVED",
+                "unresolved_review": {
+                    "review_id": "review-1",
+                    "decision_status": "REVIEWED_NO_DIRECT_END_BOUND_FOUND",
+                    "version_id": "version-2",
+                    "target_document_id": "document-1",
+                    "target_version_content_hash": "hash-version-2",
+                    "review_reason": "CURRENT_NO_LATER_END_ASSERTION",
+                },
                 "candidate_action_ids": [],
                 "candidate_resolution_statuses": [],
+                "candidate_actions": [],
+                "document_later_actions": [],
+                "target_document_id": "document-1",
+                "target_document_number": "1/2025/NĐ-CP",
+                "target_document_title": "Nghị định thử nghiệm",
+                "target_document_issue_date": "2025-01-01",
+                "target_document_effectivity_status": "Còn hiệu lực",
+                "official_source_url": "https://vbpl.example.test/1",
+                "provision_path": ["ARTICLE:1"],
+                "source_node_candidate_id": "node-1",
+                "source_artifact_id": "artifact-1",
+                "source_artifact_locator": "$.data.content[1]",
+                "source_content_sha256": "source-sha",
+                "version_content_hash": "hash-version-2",
                 "valid_to": None,
                 "end_bound_state": "UNKNOWN",
                 "normative_temporal_query_eligible": False,
@@ -750,10 +803,14 @@ def test_domain_boundary_gate_keeps_unknown_end_out_of_temporal_retrieval(tmp_pa
                     "boundary_normative_provision_versions": 2,
                     "boundary_normative_effectivity_intervals": 2,
                     "boundary_temporal_review_queue": 1,
+                    "boundary_temporal_review_documents": 1,
+                    "boundary_temporal_reviewed_unknown": 1,
+                    "boundary_temporal_unreviewed": 0,
                     "boundary_temporal:VERIFIED_BOUNDED": 1,
                     "boundary_temporal:UNKNOWN_END_BOUND": 1,
                     "boundary_temporal_official_document_expiry": 1,
                     "boundary_temporal_review:CURRENT_NO_LATER_END_ASSERTION": 1,
+                    "boundary_temporal_review_status:REVIEWED_UNRESOLVED": 1,
                 },
                 "output_sha256": output_sha256,
             }
@@ -781,8 +838,27 @@ def test_domain_boundary_gate_keeps_unknown_end_out_of_temporal_retrieval(tmp_pa
             },
         ],
     )
+    structure_candidates = tmp_path / "structure_candidates.jsonl"
+    _write_json_lines(
+        structure_candidates,
+        [
+            {
+                "node_candidate_id": "node-1",
+                "document_id": "document-1",
+                "artifact_id": "artifact-1",
+                "source_locator": "$.data.content[1]",
+                "source_content_sha256": "source-sha",
+            }
+        ],
+    )
 
-    run, checksums = _verified_domain_boundary(directory, "catalog-sha", inputs, source_assertions)
+    run, checksums = _verified_domain_boundary(
+        directory,
+        "catalog-sha",
+        inputs,
+        source_assertions,
+        structure_candidates,
+    )
 
     assert run["counts"]["boundary_temporal_review_queue"] == 1
     assert checksums == output_sha256
@@ -790,4 +866,10 @@ def test_domain_boundary_gate_keeps_unknown_end_out_of_temporal_retrieval(tmp_pa
     with (directory / "boundary_temporal_review_queue.jsonl").open("a") as file:
         file.write("{}\n")
     with pytest.raises(ReconciliationGateError, match="not verified"):
-        _verified_domain_boundary(directory, "catalog-sha", inputs, source_assertions)
+        _verified_domain_boundary(
+            directory,
+            "catalog-sha",
+            inputs,
+            source_assertions,
+            structure_candidates,
+        )
