@@ -8,9 +8,7 @@ version = "0.1.0"
 description = "Structure-, cross-document-, and temporality-aware RAG for Vietnamese labor law"
 readme = "README.md"
 requires-python = ">=3.11"
-dependencies = [
-    "pytest>=9.1.1",
-]
+dependencies = []
 
 [project.scripts]
 labor-law-acquire = "labor_law_rag.ingestion.acquire:main"
@@ -23,6 +21,7 @@ labor-law-extract-legal-candidates = "labor_law_rag.cross_document.legal_candida
 labor-law-resolve-action-targets = "labor_law_rag.cross_document.action_targets:main"
 labor-law-resolve-provision-targets = "labor_law_rag.cross_document.provision_targets:main"
 labor-law-adjudication = "labor_law_rag.cross_document.adjudication:main"
+labor-law-reconstruct = "labor_law_rag.temporal.reconstruct:main"
 labor-law-check-reconciliation = "labor_law_rag.temporal.reconciliation_gate:main"
 labor-law-build-transition-candidates = "labor_law_rag.temporal.transitions:main"
 labor-law-promote-transitions = "labor_law_rag.temporal.promotion:main"
@@ -50,3 +49,6 @@ testpaths = ["tests"]
 [tool.ruff]
 line-length = 100
 target-version = "py311"
+
+[tool.ruff.lint]
+ignore = ["EXE002"]
