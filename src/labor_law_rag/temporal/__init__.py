@@ -1,1 +1,1 @@
-"""Temporal validity modeling and reasoning."""
+"""Mô hình hóa và suy luận hiệu lực theo thời gian."""

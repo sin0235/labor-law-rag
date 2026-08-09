@@ -1,4 +1,4 @@
-"""Extract auditable VBPL assertions from a verified raw snapshot."""
+"""Trích xuất các khẳng định VBPL có thể kiểm toán từ ảnh chụp thô đã xác minh."""
 
 from __future__ import annotations
 
@@ -18,7 +18,22 @@ from labor_law_rag.ingestion.acquire import load_catalog
 
 
 class ExtractionValidationError(ValueError):
-    """The raw snapshot is not ready for deterministic extraction."""
+    """Ảnh chụp thô chưa sẵn sàng cho quá trình trích xuất xác định."""
+
+
+_VIETNAMESE_DATE = re.compile(
+    r"\bngày\s+(\d{1,2})\s+tháng\s+(\d{1,2})\s+năm\s+(\d{4})\b",
+    re.IGNORECASE,
+)
+
+
+class _HtmlText(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.parts: list[str] = []
+
+    def handle_data(self, data: str) -> None:
+        self.parts.append(data)
 
 
 _VIETNAMESE_DATE = re.compile(
@@ -136,7 +151,7 @@ def extract_vbpl(
     *,
     artifact_keys: set[str] | None = None,
 ) -> dict:
-    """Extract source assertions without resolving identity or legal effect."""
+    """Trích xuất các khẳng định nguồn mà không phân giải định danh hoặc hiệu lực pháp lý."""
 
     catalog, catalog_sha256 = load_catalog(catalog_path)
     manifest_path = Path(manifest_path)
@@ -168,7 +183,7 @@ def extract_vbpl(
 
     try:
         for name in output_names:
-            file = tempfile.NamedTemporaryFile(  # noqa: SIM115 - closed by the finally block
+            file = tempfile.NamedTemporaryFile(  # noqa: SIM115 - được đóng trong khối finally
                 "w", encoding="utf-8", dir=output_dir, delete=False
             )
             files[name] = file

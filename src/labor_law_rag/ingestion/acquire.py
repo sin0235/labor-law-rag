@@ -1,4 +1,4 @@
-"""Acquire immutable official-source artifacts from a versioned JSON catalog."""
+"""Thu thập các tệp nguồn chính thức bất biến từ danh mục JSON có phiên bản."""
 
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ _USER_AGENT = "vietnamese-labor-law-rag-acquisition/1"
 
 
 class AcquisitionValidationError(ValueError):
-    """An artifact or catalog violated its declared acquisition contract."""
+    """Một tệp nguồn hoặc danh mục vi phạm hợp đồng thu thập đã khai báo."""
 
 
 class _AttemptFailure(Exception):
@@ -97,7 +97,7 @@ def _positive_integer(value: object, field: str, *, allow_zero: bool = False) ->
 
 
 def validate_catalog(catalog: dict) -> dict:
-    """Validate and return a catalog without performing network or disk writes."""
+    """Xác thực và trả về danh mục mà không thực hiện thao tác ghi mạng hoặc ghi đĩa."""
 
     if not isinstance(catalog, dict) or catalog.get("schema_version") != 1:
         raise AcquisitionValidationError("catalog schema_version must be 1")
@@ -256,7 +256,7 @@ def _load_manifest(path: Path, snapshot_cutoff: str) -> dict:
 
 def _write_manifest(path: Path, manifest: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    # ponytail: single-process update; add a lock only if concurrent workers are introduced.
+    # Chỉ cập nhật trong một tiến trình; chỉ thêm khóa khi đưa vào các tác vụ chạy đồng thời.
     with tempfile.NamedTemporaryFile("w", dir=path.parent, encoding="utf-8", delete=False) as file:
         json.dump(manifest, file, ensure_ascii=False, indent=2)
         file.write("\n")
@@ -622,7 +622,7 @@ def acquire(
     required_json_paths: list[str] | None = None,
     required_text: list[str] | None = None,
 ) -> dict:
-    """Download one public artifact while preserving the catalog-level guarantees."""
+    """Tải một tệp nguồn công khai trong khi vẫn bảo toàn các bảo đảm ở cấp danh mục."""
 
     _validate_cutoff(snapshot_cutoff)
     _positive_integer(retries, "retries", allow_zero=True)
@@ -750,7 +750,7 @@ def run_catalog(
     fail_fast: bool = False,
     dry_run: bool = False,
 ) -> dict:
-    """Validate and acquire a catalog with resumable manifest state."""
+    """Xác thực và thu thập danh mục với trạng thái bản kê khai có thể tiếp tục."""
 
     _positive_integer(retries, "retries", allow_zero=True)
     _positive_integer(max_bytes, "max_bytes")

@@ -1,1 +1,1 @@
-"""Cross-document reference extraction and traversal."""
+"""Trích xuất và duyệt các tham chiếu liên văn bản."""

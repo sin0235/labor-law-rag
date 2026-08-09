@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from labor_law_rag.parsing.structure import StructureParsingError, parse_structure
+from labor_law_rag.parsing.structure import StructureParsingError, _parse_html, parse_structure
 
 
 def _jsonl(path: Path) -> list[dict]:
@@ -155,3 +155,32 @@ def test_parse_structure_rejects_changed_embedded_fulltext(tmp_path):
 
     with pytest.raises(StructureParsingError, match="hash differs"):
         parse_structure(catalog_path, manifest_path, identity_dir, tmp_path / "structure")
+
+
+def test_parse_html_discards_tail_after_mojibake_markup_boundary():
+    content = """
+        <p><strong>Điều 4. Hiệu lực thi hành</strong></p>
+        <p>1. Thông tư này có hiệu lực thi hành kể từ ngày 15 tháng 9 năm 2013.</p>
+        <p>"pt;�A-a�v � l'>b) Nội dung của văn bản khác.</p>
+        <p><strong>Điều 13. Hiệu lực thi hành</strong></p>
+        <p>Thông tư này có hiệu lực thi hành kể từ ngày 10 tháng 8 năm 2013.</p>
+    """
+
+    nodes, detail = _parse_html(
+        {
+            "document_id": "document:test",
+            "document_candidate_id": "vbpl:test",
+            "artifact_id": "artifact:test",
+            "content_sha256": hashlib.sha256(content.encode()).hexdigest(),
+            "content_locator": "$.data.documentContent.content",
+        },
+        content,
+    )
+
+    assert [node["structure_path"] for node in nodes] == [
+        ["ARTICLE:4"],
+        ["ARTICLE:4", "CLAUSE:1"],
+    ]
+    assert nodes[1]["direct_content"].endswith("ngày 15 tháng 9 năm 2013.")
+    assert detail["corrupt_tail_start_element"] == 2
+    assert detail["discarded_corrupt_tail_elements"] == 3

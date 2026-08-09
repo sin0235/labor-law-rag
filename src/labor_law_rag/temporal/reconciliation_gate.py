@@ -1,4 +1,4 @@
-"""Report whether candidate-only corpus outputs are ready for legal reconciliation."""
+"""Báo cáo liệu các đầu ra tập dữ liệu chỉ chứa ứng viên đã sẵn sàng để đối soát pháp lý hay chưa."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from labor_law_rag.parsing.vbpl import _sha256
 
 
 class ReconciliationGateError(ValueError):
-    """A required upstream output is not verified against the current catalog."""
+    """Một đầu ra thượng nguồn bắt buộc chưa được xác minh theo danh mục hiện tại."""
 
 
 _RECONSTRUCTION_OUTPUTS = (
@@ -61,6 +61,11 @@ _DOMAIN_BOUNDARY_OUTPUTS = (
     "boundary_normative_provision_versions.jsonl",
     "boundary_normative_effectivity_intervals.jsonl",
     "boundary_temporal_review_queue.jsonl",
+)
+_RELATION_INTERVAL_OUTPUTS = (
+    "relation_interval_decisions.jsonl",
+    "normative_domain_relations.jsonl",
+    "relation_temporal_review_queue.jsonl",
 )
 
 
@@ -446,6 +451,7 @@ def _verified_domain_relations(
         "REVIEWED_OUT_RELATION_TYPE_FALSE_POSITIVE",
         "REVIEWED_OUT_UNSUPPORTED_IMPLEMENTATION_RELATION",
         "REVIEWED_OUT_ANACHRONISTIC_TARGET_IDENTITY",
+        "REVIEWED_NO_DIRECT_SOURCE_FOUND",
     }
     reviewed_out_decisions = {
         "REVIEWED_OUT_RELATION_TYPE_FALSE_POSITIVE",
@@ -479,9 +485,23 @@ def _verified_domain_relations(
                         "VERIFIED_SOURCE_SPAN_TYPE_CORRECTED",
                     }
                     reviewed_out = decision in reviewed_out_decisions
+                    reviewed_unresolved = decision == "REVIEWED_NO_DIRECT_SOURCE_FOUND"
+                    review_status = item.get("review_status")
+                    expected_review_status = (
+                        "REVIEWED_OUT"
+                        if reviewed_out
+                        else "REVIEWED_UNRESOLVED"
+                        if reviewed_unresolved
+                        else "REVIEWED_VERIFIED"
+                        if decision == "VERIFIED_DIRECT_OFFICIAL_SOURCE"
+                        else "AUTO_VERIFIED"
+                        if source_verified
+                        else "UNREVIEWED"
+                    )
                     if (
                         decision not in allowed_decisions
                         or item.get("source_relation_verified") is not source_verified
+                        or review_status != expected_review_status
                         or domain_slice
                         not in {
                             "DOMAIN_INTERNAL",
@@ -491,6 +511,7 @@ def _verified_domain_relations(
                     ):
                         raise ReconciliationGateError("invalid domain relation decision")
                     actual[f"relation_review:{decision}"] += 1
+                    actual[f"review_status:{review_status}"] += 1
                     actual[f"domain_slice:{domain_slice}"] += 1
                     if domain_slice == "DOMAIN_PRIORITY_BOUNDARY":
                         actual[
@@ -557,6 +578,7 @@ def _verified_domain_relations(
                 "domain_slice:",
                 "priority_boundary_",
                 "deferred_transition_relation:",
+                "review_status:",
             )
         )
     ):
@@ -1047,6 +1069,140 @@ def _verified_domain_boundary(
     return run, checksums
 
 
+def _verified_relation_intervals(
+    directory: Path,
+    catalog_sha256: str,
+    upstream_checksums: dict[str, str],
+    source_relations_path: Path,
+) -> tuple[dict, dict[str, str]]:
+    run = _run(directory, "relation intervals")
+    if (
+        run.get("status") != "SUCCEEDED"
+        or run.get("catalog_sha256") != catalog_sha256
+        or run.get("inputs") != upstream_checksums
+        or run.get("normative_graph_status") != "PARTIAL_TEMPORAL_CLOSURE"
+        or run.get("normative_gold_status") != "BLOCKED_PENDING_BENCHMARK_ADJUDICATION"
+    ):
+        raise ReconciliationGateError("relation intervals do not match current inputs")
+
+    checksums = {}
+    rows = {}
+    for name in _RELATION_INTERVAL_OUTPUTS:
+        path = directory / name
+        expected = run.get("output_sha256", {}).get(name)
+        if not isinstance(expected, str) or not path.is_file() or _sha256(path) != expected:
+            raise ReconciliationGateError(f"relation interval output is not verified: {path}")
+        checksums[name] = expected
+        with path.open(encoding="utf-8") as file:
+            rows[name] = [json.loads(line) for line in file]
+
+    def relation_ids(items: list[dict], label: str) -> set[str]:
+        values = [item.get("relation_id") for item in items]
+        if any(not isinstance(value, str) for value in values) or len(values) != len(set(values)):
+            raise ReconciliationGateError(f"{label} relation IDs are missing or duplicated")
+        return set(values)
+
+    with source_relations_path.open(encoding="utf-8") as file:
+        source_rows = [json.loads(line) for line in file]
+    source_ids = relation_ids(source_rows, "source")
+    decisions = rows["relation_interval_decisions.jsonl"]
+    normative = rows["normative_domain_relations.jsonl"]
+    queue = rows["relation_temporal_review_queue.jsonl"]
+    decision_ids = relation_ids(decisions, "decision")
+    normative_ids = relation_ids(normative, "normative")
+    queue_ids = relation_ids(queue, "review queue")
+    if decision_ids != source_ids:
+        raise ReconciliationGateError("relation interval decisions do not cover source relations")
+
+    allowed = {
+        "VERIFIED_SOURCE_VERSION_INTERVAL",
+        "ACTION_PATH_ONLY",
+        "NEEDS_VERIFIED_ACTION_BINDING",
+        "SOURCE_VERSION_END_UNKNOWN",
+        "SOURCE_VERSION_START_UNKNOWN",
+        "SOURCE_VERSION_INTERVAL_CONFLICT",
+        "NO_SOURCE_VERSION_BINDING",
+        "NON_OPERATIVE_PROVENANCE_RELATION",
+    }
+    reviewable = {
+        "NEEDS_VERIFIED_ACTION_BINDING",
+        "SOURCE_VERSION_END_UNKNOWN",
+        "SOURCE_VERSION_START_UNKNOWN",
+        "SOURCE_VERSION_INTERVAL_CONFLICT",
+        "NO_SOURCE_VERSION_BINDING",
+    }
+    actual = Counter()
+    expected_normative_ids = set()
+    expected_queue_ids = set()
+    for item in decisions:
+        decision = item.get("relation_temporal_decision")
+        eligible = decision == "VERIFIED_SOURCE_VERSION_INTERVAL"
+        if (
+            decision not in allowed
+            or item.get("normative_graph_eligible") is not eligible
+            or item.get("normative_gold_eligible") is not False
+        ):
+            raise ReconciliationGateError("invalid relation temporal decision")
+        if eligible:
+            if (
+                item.get("start_bound_state") != "KNOWN"
+                or item.get("end_bound_state") != "KNOWN"
+                or not isinstance(item.get("valid_from"), str)
+                or not isinstance(item.get("valid_to"), str)
+                or item["valid_from"] >= item["valid_to"]
+            ):
+                raise ReconciliationGateError("eligible relation has an unsafe interval")
+            expected_normative_ids.add(item["relation_id"])
+        elif (
+            item.get("valid_from") is not None
+            or item.get("valid_to") is not None
+            or item.get("start_bound_state") != "UNKNOWN"
+            or item.get("end_bound_state") != "UNKNOWN"
+        ):
+            raise ReconciliationGateError("ineligible relation leaked a temporal interval")
+        if decision in reviewable:
+            expected_queue_ids.add(item["relation_id"])
+            if item.get("review_status") not in {"UNREVIEWED", "REVIEWED_UNRESOLVED"}:
+                raise ReconciliationGateError("reviewable relation has an invalid review status")
+        elif eligible and item.get("review_status") in {"NOT_APPLICABLE", "REVIEWED_VERIFIED"}:
+            pass
+        elif item.get("review_status") != "NOT_APPLICABLE":
+            raise ReconciliationGateError("non-reviewable relation has a review status")
+        actual[f"relation_temporal_decision:{decision}"] += 1
+        actual[f"review_status:{item.get('review_status')}"] += 1
+
+    if normative_ids != expected_normative_ids or queue_ids != expected_queue_ids:
+        raise ReconciliationGateError("relation interval outputs are not a closed partition")
+    for item in normative:
+        if (
+            item.get("relation_temporal_decision") != "VERIFIED_SOURCE_VERSION_INTERVAL"
+            or item.get("temporal_verification_status") != "VERIFIED_SOURCE_VERSION_INTERVAL"
+            or item.get("normative_graph_eligible") is not True
+            or item.get("normative_gold_eligible") is not False
+        ):
+            raise ReconciliationGateError("invalid normative relation")
+    for item in queue:
+        if (
+            item.get("relation_temporal_decision") not in reviewable
+            or item.get("normative_graph_eligible") is not False
+            or item.get("normative_gold_eligible") is not False
+        ):
+            raise ReconciliationGateError("invalid relation temporal review queue")
+
+    counts = run.get("counts", {})
+    if (
+        len(decisions) != counts.get("relation_interval_decisions")
+        or len(decisions) != counts.get("source_verified_relations")
+        or len(normative) != counts.get("normative_domain_relations")
+        or len(queue) != counts.get("relation_temporal_review_queue")
+        or any(count != counts.get(key) for key, count in actual.items())
+        or counts.get("reviewed_unresolved") != actual["review_status:REVIEWED_UNRESOLVED"]
+        or counts.get("unreviewed") != actual["review_status:UNREVIEWED"]
+    ):
+        raise ReconciliationGateError("relation interval counts are invalid")
+    return run, checksums
+
+
 def _promotion_report_fields(run: dict, chain_ready: int) -> tuple[dict, list[dict]]:
     counts = run["counts"]
     verified = counts.get("legal_transition_decision:VERIFIED", 0)
@@ -1172,6 +1328,8 @@ def _domain_relation_report_fields(run: dict) -> tuple[dict, list[dict]]:
             "REVIEWED_OUT_ANACHRONISTIC_TARGET_IDENTITY",
         )
     )
+    reviewed_unresolved = counts.get("review_status:REVIEWED_UNRESOLVED", 0)
+    unreviewed = counts.get("review_status:UNREVIEWED", 0)
     priority_reviewed_out = counts.get("priority_boundary_reviewed_out", 0)
     deferred_with_metadata = counts.get(
         "deferred_transition_relation:ACTION_AND_METADATA_RELATION_VERIFIED", 0
@@ -1191,6 +1349,8 @@ def _domain_relation_report_fields(run: dict) -> tuple[dict, list[dict]]:
             "domain_relation_candidates_reviewed": reviewed,
             "domain_relation_decisions_source_verified": verified,
             "domain_relation_candidates_reviewed_out": reviewed_out,
+            "domain_relation_candidates_reviewed_unresolved": reviewed_unresolved,
+            "domain_relation_candidates_unreviewed": unreviewed,
             "domain_source_verified_relations": counts["source_verified_domain_relations"],
             "domain_priority_boundary_relations_source_verified": priority_verified,
             "domain_priority_boundary_relations_unresolved": priority_unresolved,
@@ -1209,6 +1369,14 @@ def _domain_relation_report_fields(run: dict) -> tuple[dict, list[dict]]:
                 "code": "DOMAIN_RELATION_PRIORITY_QUEUE",
                 "count": counts["priority_relation_review_queue"],
                 "next_step": "Review unresolved internal and priority-boundary relations first.",
+            },
+            {
+                "code": "DOMAIN_RELATION_SOURCE_REVIEWED_UNRESOLVED",
+                "count": reviewed_unresolved,
+                "next_step": (
+                    "Keep reviewed candidates outside the graph until a direct official source "
+                    "span or verified action path is found."
+                ),
             },
             {
                 "code": "DOMAIN_PRIORITY_BOUNDARY_RELATIONS_UNRESOLVED",
@@ -1230,6 +1398,85 @@ def _domain_relation_report_fields(run: dict) -> tuple[dict, list[dict]]:
                     "Apply verified action-backed relation decisions to the domain slice; "
                     "relation verification alone does not rewrite normative outputs."
                 ),
+            },
+        ],
+    )
+
+
+def _relation_interval_report_fields(run: dict) -> tuple[dict, list[dict]]:
+    counts = run["counts"]
+    total = counts["relation_interval_decisions"]
+    eligible = counts.get("relation_temporal_decision:VERIFIED_SOURCE_VERSION_INTERVAL", 0)
+    action_only = counts.get("relation_temporal_decision:ACTION_PATH_ONLY", 0)
+    conflict = counts.get("relation_temporal_decision:SOURCE_VERSION_INTERVAL_CONFLICT", 0)
+    reviewed = counts.get("reviewed_unresolved", 0)
+    unreviewed = counts.get("unreviewed", 0)
+    if total != counts.get("source_verified_relations") or eligible != counts.get(
+        "normative_domain_relations"
+    ):
+        raise ReconciliationGateError("relation temporal coverage is invalid")
+    batch_total = counts.get("details_or_guides_review_batch_total", 0)
+    batch_reviewed = counts.get("details_or_guides_review_batch_reviewed_or_verified", 0)
+    batch_unreviewed = counts.get("details_or_guides_review_batch_unreviewed", 0)
+    if batch_reviewed + batch_unreviewed != batch_total:
+        raise ReconciliationGateError("DETAILS_OR_GUIDES review batch coverage is invalid")
+    return (
+        {
+            "domain_relation_temporal_audited": total,
+            "domain_relation_temporal_action_only": action_only,
+            "domain_relations_with_source_version": counts.get("relations_with_source_version", 0),
+            "domain_relations_without_source_version": counts.get(
+                "relations_without_source_version", 0
+            ),
+            "domain_relation_temporal_known": eligible,
+            "domain_relation_temporal_conflict": conflict,
+            "domain_relation_temporal_reviewed_unknown": reviewed,
+            "domain_relation_temporal_unreviewed": unreviewed,
+            "domain_relation_normative_graph_eligible": eligible,
+            "details_or_guides_review_batch_total": counts.get(
+                "details_or_guides_review_batch_total", 0
+            ),
+            "details_or_guides_review_batch_reviewed_or_verified": counts.get(
+                "details_or_guides_review_batch_reviewed_or_verified", 0
+            ),
+            "details_or_guides_review_batch_unreviewed": counts.get(
+                "details_or_guides_review_batch_unreviewed", 0
+            ),
+        },
+        [
+            {
+                "code": "DOMAIN_RELATION_TEMPORAL_REVIEW_UNRESOLVED",
+                "count": reviewed,
+                "next_step": (
+                    "Keep reviewed UNKNOWN relations outside graph traversal until a direct official "
+                    "action or bounded source-version interval is verified."
+                ),
+            },
+            {
+                "code": "DOMAIN_RELATION_TEMPORAL_REVIEW_PENDING",
+                "count": unreviewed,
+                "next_step": (
+                    "Review direct official interval or action evidence; missing evidence is not an "
+                    "open-ended interval."
+                ),
+            },
+            {
+                "code": "DOMAIN_RELATION_INTERVAL_CONFLICT",
+                "count": conflict,
+                "next_step": "Resolve conflicting or multiple source-version intervals before graph use.",
+            },
+            {
+                "code": "DOMAIN_RELATION_ACTION_PATH_ONLY",
+                "count": action_only,
+                "next_step": (
+                    "Traverse the verified legislative_action path; do not duplicate it as a "
+                    "persistent relation edge."
+                ),
+            },
+            {
+                "code": "DOMAIN_RELATIONS_BLOCKED_FROM_NORMATIVE_GOLD",
+                "count": eligible,
+                "next_step": "Benchmark adjudication remains separate from temporal graph eligibility.",
             },
         ],
     )
@@ -1264,8 +1511,10 @@ def reconciliation_gate(
     domain_boundary_temporal_decisions: str | Path | None = None,
     source_manifest_path: str | Path | None = None,
     domain_relation_decisions_path: str | Path | None = None,
+    relation_intervals_dir: str | Path | None = None,
+    relation_temporal_reviews_path: str | Path | None = None,
 ) -> dict:
-    """Write a blocking report; this gate never promotes candidates to verified legal data."""
+    """Ghi báo cáo chặn; cổng này không bao giờ thăng hạng ứng viên thành dữ liệu pháp lý đã xác minh."""
 
     catalog, catalog_sha256 = load_catalog(catalog_path)
     directories = {
@@ -1480,9 +1729,18 @@ def reconciliation_gate(
         if source_manifest_path is not None:
             domain_relation_inputs["source_manifest.json"] = _sha256(Path(source_manifest_path))
         if domain_relation_decisions_path is not None:
+            domain_relation_decisions_path = Path(domain_relation_decisions_path)
             domain_relation_inputs["domain_relation_review_decisions.json"] = _sha256(
-                Path(domain_relation_decisions_path)
+                domain_relation_decisions_path
             )
+            relation_reviews = json.loads(
+                domain_relation_decisions_path.read_text(encoding="utf-8")
+            )
+            if relation_reviews.get("schema_version") == 3:
+                review_queue_sha256 = relation_reviews.get("review_source_queue_sha256")
+                if not isinstance(review_queue_sha256, str):
+                    raise ReconciliationGateError("schema v3 relation review queue is not locked")
+                domain_relation_inputs["review_source_queue.jsonl"] = review_queue_sha256
         domain_relation_run, domain_relation_checksums = _verified_domain_relations(
             Path(domain_relation_review_dir),
             catalog_sha256,
@@ -1570,6 +1828,54 @@ def reconciliation_gate(
         )
         if vbpl_source_assertions_checksum is not None:
             checksums["vbpl_source_assertions"] = vbpl_source_assertions_checksum
+    relation_interval_run = None
+    if relation_intervals_dir is not None:
+        if (
+            domain_boundary_run is None
+            or domain_relation_run is None
+            or domain_scope_run is None
+            or promotion_run is None
+            or reconstruction_run is None
+        ):
+            raise ReconciliationGateError(
+                "relation intervals require reconstruction, promotion, domain scope, "
+                "domain relations and domain boundary"
+            )
+        relation_interval_inputs = {
+            "source_verified_relations": domain_relation_checksums[
+                "source_verified_domain_relations.jsonl"
+            ],
+            "reconstruction_intervals": reconstruction_checksums["effectivity_intervals.jsonl"],
+            "reconstruction_versions": reconstruction_checksums["provision_versions.jsonl"],
+            "promotion_intervals": promotion_checksums["normative_effectivity_intervals.jsonl"],
+            "domain_scope_intervals": domain_scope_checksums[
+                "domain_normative_effectivity_intervals.jsonl"
+            ],
+            "domain_boundary_intervals": domain_boundary_checksums[
+                "boundary_normative_effectivity_intervals.jsonl"
+            ],
+        }
+        if relation_temporal_reviews_path is not None:
+            if source_manifest_path is None:
+                raise ReconciliationGateError(
+                    "relation temporal reviews require the current source manifest"
+                )
+            relation_interval_inputs["relation_temporal_reviews.json"] = _sha256(
+                Path(relation_temporal_reviews_path)
+            )
+            relation_interval_inputs["source_manifest.json"] = _sha256(Path(source_manifest_path))
+        relation_interval_run, relation_interval_checksums = _verified_relation_intervals(
+            Path(relation_intervals_dir),
+            catalog_sha256,
+            dict(sorted(relation_interval_inputs.items())),
+            Path(domain_relation_review_dir) / "source_verified_domain_relations.jsonl",
+        )
+        checksums.update(
+            {
+                f"relation_interval_{name}": checksum
+                for name, checksum in relation_interval_checksums.items()
+            }
+        )
     identity_counts = runs["identity"]["counts"]
     structure_counts = runs["structure"]["counts"]
     relation_counts = runs["relations"]["counts"]
@@ -1898,6 +2204,30 @@ def reconciliation_gate(
                 ),
             }
         )
+    relation_interval_fields = {
+        "domain_relation_temporal_audited": 0,
+        "domain_relation_temporal_action_only": 0,
+        "domain_relations_with_source_version": 0,
+        "domain_relations_without_source_version": 0,
+        "domain_relation_temporal_known": 0,
+        "domain_relation_temporal_conflict": 0,
+        "domain_relation_temporal_reviewed_unknown": 0,
+        "domain_relation_temporal_unreviewed": 0,
+        "domain_relation_normative_graph_eligible": 0,
+        "details_or_guides_review_batch_total": 0,
+        "details_or_guides_review_batch_reviewed_or_verified": 0,
+        "details_or_guides_review_batch_unreviewed": 0,
+    }
+    if relation_interval_run is not None:
+        relation_interval_fields, relation_interval_blockers = _relation_interval_report_fields(
+            relation_interval_run
+        )
+        blockers = [
+            item
+            for item in blockers
+            if item["code"] != "DOMAIN_SOURCE_VERIFIED_RELATIONS_TEMPORAL_UNRESOLVED"
+        ]
+        blockers.extend(relation_interval_blockers)
     report = {
         "schema_version": 1,
         "reconciliation_gate_run_id": str(uuid.uuid4()),
@@ -1910,6 +2240,7 @@ def reconciliation_gate(
         **domain_fields,
         **domain_relation_fields,
         **boundary_fields,
+        **relation_interval_fields,
         "inputs": {
             label: {
                 "path": directory.as_posix(),
@@ -1945,6 +2276,9 @@ def reconciliation_gate(
                 domain_relation_run.get("counts") if domain_relation_run else None
             ),
             "domain_boundary": (domain_boundary_run.get("counts") if domain_boundary_run else None),
+            "relation_intervals": (
+                relation_interval_run.get("counts") if relation_interval_run else None
+            ),
         },
         "blockers": blockers,
         "generated_at": _utc_now(),
@@ -1991,6 +2325,11 @@ def reconciliation_gate(
             "path": Path(domain_boundary_dir).as_posix(),
             "run_id": domain_boundary_run.get("domain_boundary_promotion_run_id"),
         }
+    if relation_intervals_dir is not None:
+        report["inputs"]["relation_intervals"] = {
+            "path": Path(relation_intervals_dir).as_posix(),
+            "run_id": relation_interval_run.get("relation_interval_run_id"),
+        }
     if vbpl_dir is not None:
         report["inputs"]["vbpl"] = {
             "path": Path(vbpl_dir).as_posix(),
@@ -2010,6 +2349,11 @@ def reconciliation_gate(
         report["inputs"]["domain_relation_review_decisions"] = {
             "path": Path(domain_relation_decisions_path).as_posix(),
             "sha256": _sha256(Path(domain_relation_decisions_path)),
+        }
+    if relation_temporal_reviews_path is not None:
+        report["inputs"]["relation_temporal_reviews"] = {
+            "path": Path(relation_temporal_reviews_path).as_posix(),
+            "sha256": _sha256(Path(relation_temporal_reviews_path)),
         }
     output_path = Path(output_path)
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -2046,6 +2390,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--domain-boundary-temporal-decisions")
     parser.add_argument("--source-manifest")
     parser.add_argument("--domain-relation-decisions")
+    parser.add_argument("--relation-intervals-dir")
+    parser.add_argument("--relation-temporal-reviews")
     args = parser.parse_args(argv)
     try:
         result = reconciliation_gate(
@@ -2068,6 +2414,8 @@ def main(argv: list[str] | None = None) -> None:
             args.domain_boundary_temporal_decisions,
             args.source_manifest,
             args.domain_relation_decisions,
+            args.relation_intervals_dir,
+            args.relation_temporal_reviews,
         )
     except (OSError, ValueError) as error:
         parser.exit(1, f"error: {error}\n")

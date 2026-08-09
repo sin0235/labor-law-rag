@@ -1,4 +1,4 @@
-"""Derive labor-domain scope from official titles and verified legislative actions."""
+"""Suy ra phạm vi miền lao động từ tiêu đề chính thức và hành vi lập pháp đã xác minh."""
 
 from __future__ import annotations
 
@@ -192,7 +192,7 @@ def _transition_domain_decision(
 def _source_backed_closure(
     anchors: dict[str, dict], actions: list[dict]
 ) -> tuple[dict[str, dict], set[str]]:
-    """Include only actions directly targeting a trusted domain document."""
+    """Chỉ đưa vào các hành vi tác động trực tiếp đến văn bản miền đáng tin cậy."""
 
     documents = {document_id: evidence | {"hop": 0} for document_id, evidence in anchors.items()}
     included_actions = set()
@@ -231,7 +231,7 @@ def build_domain_scope(
     promotion_dir: str | Path,
     output_dir: str | Path,
 ) -> dict:
-    """Write labor-domain decisions without using bootstrap relation closure as evidence."""
+    """Ghi quyết định miền lao động mà không dùng bao đóng quan hệ khởi tạo làm bằng chứng."""
 
     started_at = _utc_now()
     identity_dir = Path(identity_dir)

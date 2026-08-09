@@ -1,4 +1,4 @@
-"""Build conservative predecessor/successor and interval-adjustment candidates."""
+"""Tạo ứng viên tiền nhiệm/kế nhiệm và ứng viên điều chỉnh khoảng theo hướng thận trọng."""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ from labor_law_rag.temporal.reconstruct import _load_adjudicated_candidates, _pr
 
 
 class TransitionCandidateError(ValueError):
-    """Transition inputs are inconsistent with their verified upstream runs."""
+    """Đầu vào chuyển tiếp không nhất quán với các lượt chạy thượng nguồn đã xác minh."""
 
 
 _FULL_REPLACEMENT = re.compile(
@@ -156,7 +156,7 @@ def build_transition_candidates(
     provision_targets_dir: str | Path,
     output_dir: str | Path,
 ) -> dict:
-    """Write transition candidates; no candidate is promoted to normative use."""
+    """Ghi các ứng viên chuyển tiếp; không ứng viên nào được thăng hạng để dùng làm quy phạm."""
 
     started_at = _utc_now()
     output_dir = Path(output_dir)
