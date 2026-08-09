@@ -1,2 +1,1 @@
 """Legal-document ingestion pipelines."""
-
