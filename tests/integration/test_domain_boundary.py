@@ -1,7 +1,12 @@
+import json
+
 import pytest
 
 from labor_law_rag.temporal.domain_boundary import (
     _document_expiry_decision,
+    _load_end_bound_decisions,
+    _load_unresolved_end_bound_reviews,
+    _official_source_url,
     _partial_expiry_review_context,
     _require_disjoint,
     _require_exact,
@@ -11,6 +16,56 @@ from labor_law_rag.temporal.domain_boundary import (
     _validate_action,
     _version_has_direct_source,
 )
+
+
+def test_official_source_url_is_locked_to_catalog_record():
+    catalog = {
+        "artifacts": [
+            {
+                "artifact_key": "vbpl-123-record",
+                "url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/123",
+            }
+        ]
+    }
+    document = {"source": "vbpl", "external_id": "123"}
+
+    assert _official_source_url(catalog, document).endswith("/123")
+    with pytest.raises(ValueError, match="not unique"):
+        _official_source_url(catalog, document | {"external_id": "missing"})
+
+
+def test_unresolved_end_bound_reviews_are_snapshot_locked_and_non_normative(tmp_path):
+    path = tmp_path / "end-bounds.json"
+    review = {
+        "review_id": "review-1",
+        "decision_status": "REVIEWED_NO_DIRECT_END_BOUND_FOUND",
+        "version_id": "version-1",
+        "target_document_id": "document-1",
+        "target_version_content_hash": "version-sha",
+        "review_reason": "CURRENT_NO_LATER_END_ASSERTION",
+        "reviewed_artifact_id": "artifact-1",
+        "reviewed_content_sha256": "content-sha",
+        "official_source_url": ("https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/1"),
+        "review_basis": "Không có căn cứ trực tiếp để đóng biên trong nguồn đã khóa.",
+        "reviewed_at": "2026-08-09",
+    }
+    root = {
+        "schema_version": 2,
+        "snapshot_cutoff": "2026-08-04",
+        "catalog_sha256": "catalog-sha",
+        "normative_gold_eligible": False,
+        "decisions": [],
+        "unresolved_reviews": [review],
+    }
+    path.write_text(json.dumps(root), encoding="utf-8")
+
+    assert _load_end_bound_decisions(path, "catalog-sha", "2026-08-04") == {}
+    assert _load_unresolved_end_bound_reviews(path, "catalog-sha", "2026-08-04") == {
+        "version-1": review
+    }
+    path.write_text(json.dumps(root | {"catalog_sha256": "stale"}), encoding="utf-8")
+    with pytest.raises(ValueError, match="do not match"):
+        _load_unresolved_end_bound_reviews(path, "catalog-sha", "2026-08-04")
 
 
 def test_domain_boundary_materialization_fails_closed():

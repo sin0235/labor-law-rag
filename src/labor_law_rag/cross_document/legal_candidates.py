@@ -230,6 +230,10 @@ _NON_EXECUTED_PASSIVE_REPEAL = re.compile(
     re.IGNORECASE,
 )
 _NON_NORMATIVE_PASSIVE_ACTION = re.compile(r"^Từ\s+khi\b", re.IGNORECASE)
+_NON_NORMATIVE_PASSIVE_REPLACE = re.compile(
+    r"\b(?:các\s+)?thông\s+tin\s+này\s+được\s+thay\s+thế\s+bằng\b",
+    re.IGNORECASE,
+)
 _LEADING_ITEM_LABEL = re.compile(
     r"^(?:(?:\(?[a-zđ]\)?|\d{1,3})[.)-])\s+",
     re.IGNORECASE,
@@ -333,6 +337,7 @@ def _is_direct_action(
         or _NON_NORMATIVE_POLICY_ACTION.search(action_context)
         or _META_ACTION_CONTEXT.search(action_context)
         or _NON_NORMATIVE_PASSIVE_ACTION.search(action_context)
+        or (action_type == "REPLACE" and _NON_NORMATIVE_PASSIVE_REPLACE.search(action_context))
         or any(_META_ACTION_HEADING.search(heading) for heading in heading_context)
         or (action_type == "REPEAL" and _NON_EXECUTED_PASSIVE_REPEAL.search(context))
         or direct_match is None
