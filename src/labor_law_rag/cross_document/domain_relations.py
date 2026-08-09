@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Rà soát quan hệ trong miền lao động bằng toàn văn nguồn chính thức."""
 
 from __future__ import annotations
