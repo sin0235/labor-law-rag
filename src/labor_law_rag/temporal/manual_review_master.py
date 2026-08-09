@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Hợp nhất các hàng đợi hiện hành thành một bảng rà soát thủ công duy nhất."""
 
 from __future__ import annotations

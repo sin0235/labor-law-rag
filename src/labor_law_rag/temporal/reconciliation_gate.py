@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Báo cáo liệu các đầu ra tập dữ liệu chỉ chứa ứng viên đã sẵn sàng để đối soát pháp lý hay chưa."""
 
 from __future__ import annotations

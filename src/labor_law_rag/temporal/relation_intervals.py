@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Gắn chiều thời gian cho quan hệ đã xác minh nguồn mà không suy diễn khoảng hiệu lực."""
 
 from __future__ import annotations
