@@ -2,6 +2,7 @@ import pytest
 
 from labor_law_rag.temporal.domain_boundary import (
     _document_expiry_decision,
+    _official_source_url,
     _partial_expiry_review_context,
     _require_disjoint,
     _require_exact,
@@ -11,6 +12,22 @@ from labor_law_rag.temporal.domain_boundary import (
     _validate_action,
     _version_has_direct_source,
 )
+
+
+def test_official_source_url_is_locked_to_catalog_record():
+    catalog = {
+        "artifacts": [
+            {
+                "artifact_key": "vbpl-123-record",
+                "url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/123",
+            }
+        ]
+    }
+    document = {"source": "vbpl", "external_id": "123"}
+
+    assert _official_source_url(catalog, document).endswith("/123")
+    with pytest.raises(ValueError, match="not unique"):
+        _official_source_url(catalog, document | {"external_id": "missing"})
 
 
 def test_domain_boundary_materialization_fails_closed():

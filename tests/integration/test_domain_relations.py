@@ -1,7 +1,15 @@
+import json
+
 from labor_law_rag.cross_document.domain_relations import (
     _decision,
+    _elements_and_preamble,
+    _inherited_element_contexts,
+    _load_relation_review_decisions,
+    _preamble_title_date_evidence,
     _relation_context_kind,
     _slice_name,
+    _title_guidance_evidence,
+    _title_reference_evidence,
 )
 
 
@@ -58,3 +66,155 @@ def test_domain_relation_review_requires_exact_endpoint_span_and_type():
         False,
         None,
     )
+
+
+def test_domain_relation_review_can_read_legal_basis_only_from_document_preamble():
+    content = (
+        "<p>Căn cứ Nghị định số <em>145/2020/NĐ-CP</em>;</p>"
+        '<p class="prov-article">Điều 1. Phạm vi điều chỉnh</p>'
+        "<p>Căn cứ Nghị định số 115/2020/NĐ-CP.</p>"
+    )
+
+    elements, preamble_indexes = _elements_and_preamble(content)
+
+    assert [item["text"] for item in elements] == [
+        "Căn cứ Nghị định số 145/2020/NĐ-CP;",
+        "Điều 1. Phạm vi điều chỉnh",
+        "Căn cứ Nghị định số 115/2020/NĐ-CP.",
+    ]
+    assert preamble_indexes == {0}
+
+    evidence = _preamble_title_date_evidence(
+        {"relation_type_raw": 3},
+        {
+            "title": "Bộ luật Tố tụng dân sự số 92/2015/QH13",
+            "number_normalized": "92/2015/QH13",
+            "issue_date": "2015-11-25",
+        },
+        *_elements_and_preamble("<p>Căn cứ Bộ luật Tố tụng dân sự ngày 25 tháng 11 năm 2015;</p>"),
+        {"artifact_id": "artifact-1"},
+    )
+    assert evidence is not None
+    assert evidence["context_relation_type"] == "LEGAL_BASIS"
+    assert evidence["source_evidence_kind"] == "DOCUMENT_PREAMBLE_TITLE_AND_ISSUE_DATE"
+
+    title_evidence = _title_reference_evidence(
+        {"relation_type_raw": 4},
+        {
+            "title": "Bộ luật Lao động số 45/2019/QH14",
+            "number_normalized": "45/2019/QH14",
+        },
+        _elements_and_preamble(
+            '<p class="prov-content">Thực hiện theo quy định của Bộ luật Lao động.</p>'
+        )[0],
+        {"artifact_id": "artifact-1"},
+    )
+    assert len(title_evidence) == 1
+    assert title_evidence[0]["context_relation_type"] == "REFERENCES"
+
+    guidance_evidence = _title_guidance_evidence(
+        {"relation_type_raw": 9},
+        {
+            "title": "Bộ luật Tố tụng dân sự số 92/2015/QH13",
+            "number_normalized": "92/2015/QH13",
+        },
+        _elements_and_preamble("<p>Nghị quyết này hướng dẫn thi hành Bộ luật Tố tụng dân sự.</p>")[
+            0
+        ],
+        {"artifact_id": "artifact-1"},
+    )
+    assert len(guidance_evidence) == 1
+    assert guidance_evidence[0]["context_relation_type"] == "DETAILS_OR_GUIDES"
+
+
+def test_domain_relation_review_recognizes_direct_actions_without_historical_false_positives():
+    amendment = (
+        "Điều 74. Sửa đổi, bổ sung khoản 1 Điều 398 của Bộ luật Tố tụng dân sự số 92/2015/QH13"
+    )
+    start = amendment.index("92/2015/QH13")
+    assert _relation_context_kind(amendment, start, start + 13)[0] == "AMENDS"
+
+    enactment = (
+        "Quốc hội ban hành Luật sửa đổi, bổ sung một số điều của Bộ luật Tố tụng "
+        "dân sự số 92/2015/QH13 đã được sửa đổi theo Luật số 45/2019/QH14"
+    )
+    start = enactment.index("92/2015/QH13")
+    assert _relation_context_kind(enactment, start, start + 13)[0] == "AMENDS"
+    historical = enactment.index("45/2019/QH14")
+    assert _relation_context_kind(enactment, historical, historical + 13)[0] == "REFERENCES"
+    legal_basis = (
+        "Căn cứ Luật Bảo hiểm xã hội số 58/2014/QH13 đã được sửa đổi, bổ sung "
+        "một số điều theo Luật số 35/2018/QH14;"
+    )
+    start = legal_basis.index("35/2018/QH14")
+    assert _relation_context_kind(legal_basis, start, start + 13)[0] == "LEGAL_BASIS"
+    directive = (
+        "Rà soát để bãi bỏ, sửa đổi, bổ sung, ban hành văn bản mới phù hợp với quy định "
+        "của Bộ luật Tố tụng dân sự số 92/2015/QH13."
+    )
+    start = directive.index("92/2015/QH13")
+    assert _relation_context_kind(directive, start, start + 13)[0] == "REFERENCES"
+
+    repeal = "Nghị định số 82/2018/NĐ-CP hết hiệu lực kể từ ngày Nghị định này có hiệu lực."
+    start = repeal.index("82/2018/NĐ-CP")
+    end = start + len("82/2018/NĐ-CP")
+    evidence = [{"context_relation_type": _relation_context_kind(repeal, start, end)[0]}]
+    assert _decision(
+        {
+            "endpoint_resolution_status": "RESOLVED_EXTERNAL_ALIAS",
+            "relation_type_raw": 12,
+        },
+        evidence,
+        [],
+    ) == ("VERIFIED_SOURCE_SPAN_TYPE_CORRECTED", True, evidence[0])
+
+    guidance = "Hướng dẫn thi hành Bộ luật Tố tụng dân sự số 92/2015/QH13"
+    start = guidance.index("92/2015/QH13")
+    assert _relation_context_kind(guidance, start, start + 13)[0] == "DETAILS_OR_GUIDES"
+    resolution = "Nghị quyết này hướng dẫn một số quy định tại Bộ luật số 92/2015/QH13."
+    start = resolution.index("92/2015/QH13")
+    assert _relation_context_kind(resolution, start, start + 13)[0] == "DETAILS_OR_GUIDES"
+
+
+def test_domain_relation_review_inherits_repeal_only_to_direct_list_items():
+    content = (
+        '<p class="prov-clause">2. Các quy định sau đây hết hiệu lực thi hành:</p>'
+        '<p class="prov-item">a) Điều 7 Nghị định số 104/2022/NĐ-CP;</p>'
+        '<p class="prov-clause">3. Điều khoản chuyển tiếp.</p>'
+        '<p class="prov-item">a) Thực hiện theo Nghị định số 104/2022/NĐ-CP.</p>'
+    )
+    elements, _ = _elements_and_preamble(content)
+
+    assert _inherited_element_contexts(elements) == {1: "REPEALS"}
+
+
+def test_domain_relation_review_decisions_are_snapshot_locked(tmp_path):
+    path = tmp_path / "reviews.json"
+    path.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "snapshot_cutoff": "2026-08-04",
+                "catalog_sha256": "catalog-sha",
+                "normative_graph_eligible": False,
+                "normative_gold_eligible": False,
+                "decisions": [
+                    {
+                        "relation_candidate_id": "candidate-1",
+                        "decision_status": "REVIEWED_OUT_RELATION_TYPE_FALSE_POSITIVE",
+                        "source_external_id": "1",
+                        "target_external_id": "2",
+                        "relation_type_raw": 9,
+                        "source_artifact_sha256": "artifact-sha",
+                        "review_basis": "Toàn văn chỉ hỗ trợ quan hệ dẫn chiếu.",
+                        "official_source_url": "https://vbpl.vn/source",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    decisions = _load_relation_review_decisions(path, "catalog-sha", "2026-08-04")
+
+    assert decisions["candidate-1"]["relation_type_raw"] == 9
