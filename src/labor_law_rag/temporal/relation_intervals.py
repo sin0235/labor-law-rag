@@ -390,17 +390,40 @@ def build_relation_intervals(
         relation_dir / "source_verified_domain_relations.jsonl", "relation_id"
     )
     relation_by_id = _unique_index(relations, "relation_id", "source relation")
+    source_version_ids = {
+        version_id
+        for relation in relations
+        if isinstance(version_id := relation.get("source_version_id"), str)
+    }
     versions = _unique_index(
-        _load_selected(reconstruction_dir / "provision_versions.jsonl", "version_id"),
+        _load_selected(
+            reconstruction_dir / "provision_versions.jsonl",
+            "version_id",
+            source_version_ids,
+        ),
         "version_id",
         "provision version",
     )
     intervals = _merge_intervals(
-        _load_selected(reconstruction_dir / "effectivity_intervals.jsonl", "version_id"),
-        _load_selected(promotion_dir / "normative_effectivity_intervals.jsonl", "version_id"),
-        _load_selected(scope_dir / "domain_normative_effectivity_intervals.jsonl", "version_id"),
         _load_selected(
-            boundary_dir / "boundary_normative_effectivity_intervals.jsonl", "version_id"
+            reconstruction_dir / "effectivity_intervals.jsonl",
+            "version_id",
+            source_version_ids,
+        ),
+        _load_selected(
+            promotion_dir / "normative_effectivity_intervals.jsonl",
+            "version_id",
+            source_version_ids,
+        ),
+        _load_selected(
+            scope_dir / "domain_normative_effectivity_intervals.jsonl",
+            "version_id",
+            source_version_ids,
+        ),
+        _load_selected(
+            boundary_dir / "boundary_normative_effectivity_intervals.jsonl",
+            "version_id",
+            source_version_ids,
         ),
     )
 
