@@ -92,6 +92,45 @@ def _replacement_content(direct_content: str, structure_key: list[str]) -> dict:
     }
 
 
+_MAX_ASSEMBLED_CHILDREN = 20
+
+
+def _assembled_direct_content(
+    node: dict, children_by_parent: dict[str, list[dict]]
+) -> tuple[str, int]:
+    """Nối thêm nội dung các node con liền sau khi trích dẫn thay thế bị cắt cụt.
+
+    Structural parser đôi khi tách một danh sách (a), b), c)... nằm BÊN TRONG
+    trích dẫn thay thế thành các node con riêng thay vì giữ trong direct_content
+    của node cha, khiến _FULL_REPLACEMENT không tìm thấy dấu đóng ngoặc kép.
+    Hàm này thử nối thêm nội dung các node con theo đúng thứ tự node_order cho
+    tới khi _FULL_REPLACEMENT khớp được hoặc hết node con (giới hạn
+    _MAX_ASSEMBLED_CHILDREN để tránh nối tràn lan node không liên quan).
+    Không thay đổi hành vi với các node đã trích dẫn đầy đủ trong direct_content
+    gốc, vì chỉ được gọi sau khi _FULL_REPLACEMENT thất bại trên văn bản gốc.
+    """
+    text = node.get("direct_content")
+    if not isinstance(text, str):
+        return text, 0
+    if _FULL_REPLACEMENT.search(text):
+        return text, 0
+    node_id = node.get("node_candidate_id")
+    children = sorted(
+        children_by_parent.get(node_id, []),
+        key=lambda child: child.get("node_order", 0),
+    )
+    used = 0
+    for child in children[:_MAX_ASSEMBLED_CHILDREN]:
+        child_content = child.get("direct_content")
+        if not isinstance(child_content, str):
+            break
+        text = text + " " + child_content
+        used += 1
+        if _FULL_REPLACEMENT.search(text):
+            break
+    return text, used
+
+
 def _supports_multi_clause_replacement(
     direct_content: str, provision_keys: dict[str, set[tuple[str, ...]]]
 ) -> bool:
@@ -190,6 +229,7 @@ def build_transition_candidates(
     }
     action_nodes = {}
     target_nodes_with_children = set()
+    action_node_children: dict[str, list[dict]] = defaultdict(list)
     structure_path = Path(structure_dir) / "structure_candidates.jsonl"
     with structure_path.open(encoding="utf-8") as file:
         for line_number, line in enumerate(file, 1):
@@ -205,6 +245,8 @@ def build_transition_candidates(
             parent_id = node.get("parent_node_candidate_id")
             if parent_id in target_node_ids:
                 target_nodes_with_children.add(parent_id)
+            if parent_id in action_nodes_needed:
+                action_node_children[parent_id].append(node)
 
     reconstruction_dir = Path(reconstruction_dir)
     reconstructed_actions = {
@@ -278,6 +320,17 @@ def build_transition_candidates(
                 content = _replacement_content(
                     source_node["direct_content"], list(next(iter(keys)))
                 )
+                if content["status"] != "FULL_REPLACEMENT_EXTRACTED":
+                    assembled_text, assembled_child_count = _assembled_direct_content(
+                        source_node, action_node_children
+                    )
+                    if assembled_child_count:
+                        assembled_content = _replacement_content(
+                            assembled_text, list(next(iter(keys)))
+                        )
+                        if assembled_content["status"] == "FULL_REPLACEMENT_EXTRACTED":
+                            assembled_content["assembled_child_count"] = assembled_child_count
+                            content = assembled_content
             successor_id = None
             if content["status"] == "FULL_REPLACEMENT_EXTRACTED":
                 successor_id = _stable_id(
@@ -292,6 +345,7 @@ def build_transition_candidates(
                     "source_content_sha256": source_node["source_content_sha256"],
                     "replacement_span_start": content["source_span_start"],
                     "replacement_span_end": content["source_span_end"],
+                    "assembled_child_count": content.get("assembled_child_count", 0),
                 }
                 existing = successors.get(successor_id)
                 if existing is None:
