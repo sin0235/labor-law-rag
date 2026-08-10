@@ -16,7 +16,11 @@ from pathlib import Path
 
 from labor_law_rag.parsing.vbpl import _sha256, _stable_id, _write_line
 from labor_law_rag.temporal.reconciliation_gate import reconciliation_gate
-from labor_law_rag.temporal.reconstruct import _load_adjudicated_candidates, _provision_id
+from labor_law_rag.temporal.reconstruct import (
+    _COMPOSED_VERSION_KIND,
+    _load_adjudicated_candidates,
+    _provision_id,
+)
 
 
 class TransitionCandidateError(ValueError):
@@ -39,21 +43,56 @@ _OUTPUTS = (
 )
 
 
+_ARTICLE_LABEL = re.compile(r"^Điều\s+(?P<label>\d+[a-zđ]?)\s*[.:]", re.IGNORECASE)
+
+
+def _has_composed_base_version(base_versions: dict, provision_id: str) -> bool:
+    """Cho biết phiên bản nền của provision được tổng hợp từ hậu duệ hay không.
+
+    Chỉ khi phiên bản nền đã bao phủ toàn bộ cây con thì việc thay thế toàn văn mới
+    so sánh được với trích dẫn trong văn bản sửa đổi. Nếu phiên bản nền chỉ là
+    direct_content của node cha thì node con vẫn nằm ngoài phạm vi và phải giữ
+    nguyên rào TARGET_HAS_CHILDREN_REQUIRES_STRUCTURAL_REPARSE.
+    """
+    versions = base_versions.get(provision_id) or []
+    return len(versions) == 1 and versions[0].get("version_kind") == _COMPOSED_VERSION_KIND
+
+
+def _extracted(text: str, source_span_start: int, source_span_end: int) -> dict:
+    text = " ".join(text.strip().split()).rstrip(";").strip()
+    if not text:
+        return {"status": "EMPTY_REPLACEMENT_CONTENT"}
+    return {
+        "status": "FULL_REPLACEMENT_EXTRACTED",
+        "text_normalized": text,
+        "content_hash": hashlib.sha256(text.encode()).hexdigest(),
+        "source_span_start": source_span_start,
+        "source_span_end": source_span_end,
+    }
+
+
 def _utc_now() -> str:
     return datetime.now(UTC).isoformat()
 
 
-def _replacement_content(direct_content: str, structure_key: list[str]) -> dict:
-    if len(structure_key) == 1:
+def _replacement_content(
+    direct_content: str, structure_key: list[str], *, allow_article: bool = False
+) -> dict:
+    if len(structure_key) == 1 and not allow_article:
         return {"status": "ARTICLE_REQUIRES_STRUCTURAL_REPARSE"}
     match = _FULL_REPLACEMENT.search(direct_content)
     if not match:
         return {"status": "NO_FULL_REPLACEMENT_QUOTE"}
     body = " ".join(match["body"].strip().split()).rstrip(";").strip()
-    label_match = (_POINT_LABEL if len(structure_key) == 3 else _CLAUSE_LABEL).match(body)
     expected = structure_key[-1].split(":", 1)[1].casefold()
     source_span_start = match.start("body")
     source_span_end = match.end("body")
+    if len(structure_key) == 1:
+        article_match = _ARTICLE_LABEL.match(body)
+        if not article_match or article_match["label"].casefold() != expected:
+            return {"status": "REPLACEMENT_LABEL_MISMATCH"}
+        return _extracted(body, source_span_start, source_span_end)
+    label_match = (_POINT_LABEL if len(structure_key) == 3 else _CLAUSE_LABEL).match(body)
     if not label_match or label_match["label"].casefold() != expected:
         if len(structure_key) != 2:
             return {"status": "REPLACEMENT_LABEL_MISMATCH"}
@@ -80,16 +119,7 @@ def _replacement_content(direct_content: str, structure_key: list[str]) -> dict:
         )
     else:
         text = label_match["text"]
-    text = " ".join(text.strip().split()).rstrip(";").strip()
-    if not text:
-        return {"status": "EMPTY_REPLACEMENT_CONTENT"}
-    return {
-        "status": "FULL_REPLACEMENT_EXTRACTED",
-        "text_normalized": text,
-        "content_hash": hashlib.sha256(text.encode()).hexdigest(),
-        "source_span_start": source_span_start,
-        "source_span_end": source_span_end,
-    }
+    return _extracted(text, source_span_start, source_span_end)
 
 
 _MAX_ASSEMBLED_CHILDREN = 20
@@ -301,6 +331,7 @@ def build_transition_candidates(
         for provision_id in row["candidate_provision_ids"]:
             keys = provision_keys[provision_id]
             node_ids = provision_nodes[provision_id]
+            composed_base = _has_composed_base_version(base_versions, provision_id)
             content = {"status": "TARGET_NOT_EXACT"}
             if row["resolution_status"] != "EXACT_UNIQUE":
                 content = {"status": f"TARGET_{row['resolution_status']}"}
@@ -308,7 +339,10 @@ def build_transition_candidates(
                 len(row["candidate_provision_ids"]) != 1 and not multi_clause_replacement
             ):
                 content = {"status": "MULTI_PROVISION_ACTION"}
-            elif any(node_id in target_nodes_with_children for node_id in node_ids):
+            elif (
+                any(node_id in target_nodes_with_children for node_id in node_ids)
+                and not composed_base
+            ):
                 content = {"status": "TARGET_HAS_CHILDREN_REQUIRES_STRUCTURAL_REPARSE"}
             elif row["action_type"] == "REPEAL":
                 content = {"status": "REPEAL_END_ONLY"}
@@ -318,7 +352,9 @@ def build_transition_candidates(
                 content = {"status": "SOURCE_CONTENT_MISSING"}
             else:
                 content = _replacement_content(
-                    source_node["direct_content"], list(next(iter(keys)))
+                    source_node["direct_content"],
+                    list(next(iter(keys))),
+                    allow_article=composed_base,
                 )
                 if content["status"] != "FULL_REPLACEMENT_EXTRACTED":
                     assembled_text, assembled_child_count = _assembled_direct_content(
@@ -326,7 +362,9 @@ def build_transition_candidates(
                     )
                     if assembled_child_count:
                         assembled_content = _replacement_content(
-                            assembled_text, list(next(iter(keys)))
+                            assembled_text,
+                            list(next(iter(keys))),
+                            allow_article=composed_base,
                         )
                         if assembled_content["status"] == "FULL_REPLACEMENT_EXTRACTED":
                             assembled_content["assembled_child_count"] = assembled_child_count
@@ -391,6 +429,8 @@ def build_transition_candidates(
             }
             events_by_provision[provision_id].append(event)
             counts[f"content_status:{content['status']}"] += 1
+            if composed_base and content["status"] == "FULL_REPLACEMENT_EXTRACTED":
+                counts["composed_base_version_unlocked"] += 1
 
     interval_adjustments = []
     for provision_id, events in events_by_provision.items():
