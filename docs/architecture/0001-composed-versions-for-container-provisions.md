@@ -99,3 +99,33 @@ Chi phí và rủi ro:
 | `content_status:TARGET_HAS_CHILDREN_REQUIRES_STRUCTURAL_REPARSE` | 5.758 |
 | `chain_status:CHAIN_READY_REPLACEMENT` | 3.399 |
 | `chain_status:CHAIN_READY_REPEAL` | 542 |
+
+## Bổ sung sau khi chạy thử E2E (2026-08-10)
+
+Bản ADR đầu tiên giả định sai rằng chỉ cần có phiên bản nền tổng hợp là gỡ được
+`BLOCKED_BASE_VERSION_MISSING_OR_MULTIPLE`. Chạy thử đầu – cuối cho thấy không phải:
+trạng thái nội dung được quyết định **trước** trạng thái chuỗi, nên các sự kiện đó
+đơn giản chuyển sang `BLOCKED_UNSUPPORTED_EVENT` với lý do
+`TARGET_HAS_CHILDREN_REQUIRES_STRUCTURAL_REPARSE`, lợi ích ròng gần bằng không.
+
+Hai điều chỉnh bắt buộc đi kèm:
+
+1. **Gỡ hai rào nội dung, nhưng có điều kiện.**
+   `TARGET_HAS_CHILDREN_REQUIRES_STRUCTURAL_REPARSE` và
+   `ARTICLE_REQUIRES_STRUCTURAL_REPARSE` chỉ được bỏ khi provision đích có đúng một
+   phiên bản nền và phiên bản đó thuộc loại tổng hợp. Khi phiên bản nền chỉ là
+   `direct_content` của node cha (ví dụ khoản có câu dẫn riêng rồi mới tới các điểm),
+   các node con vẫn nằm ngoài phạm vi và rào được giữ nguyên.
+
+2. **Văn bản tổng hợp của Điều phải kèm tiêu đề.**
+   Trích dẫn thay thế toàn điều luôn bắt đầu bằng `Điều N. <tiêu đề>`. Nếu văn bản
+   tổng hợp chỉ gồm hậu duệ thì hai bên không cùng thang đo và
+   `CHAIN_NO_CONTENT_CHANGE` sẽ không bao giờ kích hoạt được. Vì vậy ARTICLE được
+   tổng hợp kèm `heading_text`, còn CLAUSE/POINT thì không – đúng với việc nhánh thay
+   thế khoản/điểm đã cắt bỏ nhãn đầu dòng.
+
+Rủi ro phải canh: **không bao giờ** tổng hợp cho node đã có `direct_content` riêng.
+Làm vậy sẽ tạo hai phiên bản cho cùng một provision, khiến nhánh `MULTIPLE` lần đầu
+tiên trở nên khả thi và chặn toàn bộ chuỗi. Đã có test hồi quy cho ràng buộc này.
+
+Chỉ số đo lường mới: `composed_base_version_unlocked` trong `run.json` của transitions.

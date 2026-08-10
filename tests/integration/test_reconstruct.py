@@ -13,6 +13,7 @@ _OUTPUT_NAMES = (
     "provision_versions.jsonl",
     "effectivity_intervals.jsonl",
 )
+_COMPOSED = "SOURCE_COMPOSED_FROM_DESCENDANTS_CANDIDATE"
 
 
 def _node(
@@ -21,6 +22,7 @@ def _node(
     *,
     parent=None,
     label=None,
+    heading=None,
     direct_content="",
     order=1,
     element_index=0,
@@ -32,7 +34,7 @@ def _node(
         "parent_node_candidate_id": parent,
         "node_type": node_type,
         "label_raw": label,
-        "heading_text": f"{node_type} {label or ''}".strip(),
+        "heading_text": heading or f"{node_type} {label or ''}".strip(),
         "node_order": order,
         "structure_path": [f"{node_type}:{label or order}"],
         "artifact_id": "artifact-1",
@@ -99,7 +101,14 @@ def test_article_holding_only_clauses_still_gets_a_base_version(tmp_path):
     written, counts = _walk(
         tmp_path,
         [
-            _node("article", "ARTICLE", label="5", order=1, element_index=10),
+            _node(
+                "article",
+                "ARTICLE",
+                label="5",
+                heading="Điều 5. Hợp đồng",
+                order=1,
+                element_index=10,
+            ),
             _node(
                 "clause-1",
                 "CLAUSE",
@@ -122,15 +131,11 @@ def test_article_holding_only_clauses_still_gets_a_base_version(tmp_path):
     )
 
     versions = written["provision_versions.jsonl"]
-    composed = [
-        version
-        for version in versions
-        if version["version_kind"] == "SOURCE_COMPOSED_FROM_DESCENDANTS_CANDIDATE"
-    ]
+    composed = [version for version in versions if version["version_kind"] == _COMPOSED]
 
     assert len(versions) == 3
     assert len(composed) == 1
-    assert composed[0]["text_normalized"] == "1. Khoản một. 2. Khoản hai."
+    assert composed[0]["text_normalized"] == "Điều 5. Hợp đồng 1. Khoản một. 2. Khoản hai."
     assert composed[0]["composed_descendant_count"] == 2
     assert composed[0]["source_element_indexes"] == [11, 12]
     assert composed[0]["normative_gold_eligible"] is False
@@ -143,7 +148,7 @@ def test_composition_reaches_points_nested_under_clauses(tmp_path):
     written, _ = _walk(
         tmp_path,
         [
-            _node("article", "ARTICLE", label="6", order=1, element_index=20),
+            _node("article", "ARTICLE", label="6", heading="Điều 6.", order=1, element_index=20),
             _node("clause", "CLAUSE", parent="article", label="1", order=2, element_index=21),
             _node(
                 "point",
@@ -160,11 +165,46 @@ def test_composition_reaches_points_nested_under_clauses(tmp_path):
     composed = {
         version["provision_id"]: version["text_normalized"]
         for version in written["provision_versions.jsonl"]
-        if version["version_kind"] == "SOURCE_COMPOSED_FROM_DESCENDANTS_CANDIDATE"
+        if version["version_kind"] == _COMPOSED
     }
 
     assert len(composed) == 2
-    assert set(composed.values()) == {"a) Điểm a."}
+    assert set(composed.values()) == {"a) Điểm a.", "Điều 6. a) Điểm a."}
+
+
+def test_a_node_with_its_own_content_never_gets_a_second_version(tmp_path):
+    written, counts = _walk(
+        tmp_path,
+        [
+            _node(
+                "clause",
+                "CLAUSE",
+                label="1",
+                direct_content="Người lao động có các quyền sau đây:",
+                order=1,
+                element_index=1,
+            ),
+            _node(
+                "point",
+                "POINT",
+                parent="clause",
+                label="a",
+                direct_content="Làm việc.",
+                order=2,
+                element_index=2,
+            ),
+        ],
+    )
+
+    versions = written["provision_versions.jsonl"]
+    provision_ids = [version["provision_id"] for version in versions]
+
+    assert len(provision_ids) == len(set(provision_ids))
+    assert [version["version_kind"] for version in versions] == [
+        "SOURCE_SNAPSHOT_CANDIDATE",
+        "SOURCE_SNAPSHOT_CANDIDATE",
+    ]
+    assert counts["provision_versions_composed"] == 0
 
 
 def test_chapters_are_not_composed_so_article_text_is_never_duplicated_upward(tmp_path):
@@ -192,7 +232,7 @@ def test_chapters_are_not_composed_so_article_text_is_never_duplicated_upward(tm
 
 
 def test_a_new_document_closes_the_previous_open_path(tmp_path):
-    first = _node("article-a", "ARTICLE", label="1", order=1, element_index=40)
+    first = _node("article-a", "ARTICLE", label="1", heading="Điều 1.", order=1, element_index=40)
     clause = _node(
         "clause-a",
         "CLAUSE",
@@ -211,6 +251,6 @@ def test_a_new_document_closes_the_previous_open_path(tmp_path):
 
     kinds = Counter(version["version_kind"] for version in written["provision_versions.jsonl"])
 
-    assert kinds["SOURCE_COMPOSED_FROM_DESCENDANTS_CANDIDATE"] == 1
+    assert kinds[_COMPOSED] == 1
     assert kinds["SOURCE_SNAPSHOT_CANDIDATE"] == 2
     assert counts["provision_identities"] == 3

@@ -265,7 +265,11 @@ def _flush_composed(
     """
     if not entry["composable"] or not entry["parts"]:
         return
-    text = " ".join(entry["parts"])
+    parts = entry["parts"]
+    heading = entry["node"].get("heading_text")
+    if entry["node"]["node_type"] == "ARTICLE" and heading:
+        parts = [heading, *parts]
+    text = " ".join(parts)
     if len(text) > _MAX_COMPOSED_CHARACTERS:
         counts["provision_versions_composed_skipped_too_large"] += 1
         return
