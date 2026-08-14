@@ -48,6 +48,7 @@ artifacts/runs/**
 AGENTS.md
 CLAUDE.md
 .chatgpt/
+.claude/
 
 # Trạng thái agent cục bộ
 .tokensave/
