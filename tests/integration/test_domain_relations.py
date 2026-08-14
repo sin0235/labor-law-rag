@@ -427,3 +427,26 @@ def test_schema_v3_review_requires_complete_locked_source_queue(tmp_path):
     path.write_text(json.dumps(root | {"decisions": [stale_decision]}), encoding="utf-8")
     with pytest.raises(ValueError, match="stale review batch decision"):
         _load_relation_review_decisions(path, "catalog-sha", "2026-08-04", queue_path)
+
+    endpoint_queue_row = queue_row | {"relation_review_decision": "NEEDS_ENDPOINT"}
+    queue_path.write_text(json.dumps(endpoint_queue_row) + "\n", encoding="utf-8")
+    queue_sha256 = hashlib.sha256(queue_path.read_bytes()).hexdigest()
+    run = json.loads((queue_dir / "run.json").read_text(encoding="utf-8"))
+    run["output_sha256"]["priority_relation_review_queue.jsonl"] = queue_sha256
+    (queue_dir / "run.json").write_text(json.dumps(run), encoding="utf-8")
+    endpoint_decision = decision | {
+        "prior_relation_review_decision": "NEEDS_ENDPOINT",
+        "target_artifact_sha256": None,
+        "checked_source_scope": "FULL_OFFICIAL_SOURCE_DOCUMENT_ENDPOINT_UNAVAILABLE",
+        "review_reason_code": "MISSING_VERIFIED_ENDPOINT",
+    }
+    endpoint_root = root | {
+        "schema_version": 4,
+        "review_source_queue_sha256": queue_sha256,
+        "decisions": [endpoint_decision],
+    }
+    path.write_text(json.dumps(endpoint_root), encoding="utf-8")
+
+    assert _load_relation_review_decisions(path, "catalog-sha", "2026-08-04", queue_path) == {
+        "candidate-1": endpoint_decision
+    }

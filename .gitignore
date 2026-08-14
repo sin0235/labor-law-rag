@@ -47,11 +47,20 @@ artifacts/runs/**
 # Quy tắc agent
 AGENTS.md
 CLAUDE.md
+.chatgpt/
 
 # Trạng thái agent cục bộ
 .tokensave/
 .serena/
 
+# Cache và output Python cục bộ
+.tox/
+.nox/
+.hypothesis/
+build/
+dist/
+site/
+*.egg
 
-
+# Tài liệu sinh trong workflow cục bộ
 docs/superpowers/*

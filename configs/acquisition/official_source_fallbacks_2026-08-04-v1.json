@@ -1,0 +1,233 @@
+{
+  "schema_version": 1,
+  "snapshot_cutoff": "2026-08-04",
+  "sources": {
+    "congbao": {
+      "source_url": "https://congbao.chinhphu.vn/",
+      "access": "public_ungated",
+      "license": "not_declared",
+      "revision": null,
+      "limitations": [
+        "PDF Công báo dùng để đối soát nguồn công bố; metadata hiệu lực vẫn phải qua gate riêng."
+      ],
+      "allowed_hosts": [
+        "congbao.chinhphu.vn",
+        "congbaocdn.chinhphu.vn",
+        "*.cdnchinhphu.vn"
+      ],
+      "max_bytes": 104857600,
+      "timeout": 60,
+      "request_delay_seconds": 0.1
+    },
+    "phapluat": {
+      "source_url": "https://phapluat.gov.vn/",
+      "access": "public_ungated",
+      "license": "not_declared",
+      "revision": null,
+      "limitations": [
+        "Chỉ dùng khi snapshot Pháp điển không có citation và không tìm thấy artifact Công báo trực tiếp.",
+        "Đối soát identity hoặc nội dung; không tự xác lập hiệu lực hay benchmark gold."
+      ],
+      "allowed_hosts": [
+        "phapluat.gov.vn"
+      ],
+      "max_bytes": 104857600,
+      "timeout": 60,
+      "request_delay_seconds": 0.1
+    }
+  },
+  "artifacts": [
+    {
+      "artifact_key": "phapluat-12-2012-qh13-detail",
+      "source": "phapluat",
+      "document_key": "12/2012/QH13",
+      "role": "official_fallback_record",
+      "locator": "https://phapluat.gov.vn/legal-documents/27625?tabName=noidung",
+      "selection_reason": "required_seed_missing_phapdien_congbao",
+      "selection_verification_status": "CANDIDATE",
+      "url": "https://phapluat.gov.vn/api/legal-documents/detail?docGUId=27625&tabName=tomtat",
+      "expected_media_types": [
+        "application/json"
+      ],
+      "min_bytes": 1000,
+      "required_json_paths": [
+        "success",
+        "data.docGUId",
+        "data.docIdentity",
+        "data.docName",
+        "data.docContent"
+      ],
+      "required_text": [
+        "12/2012/QH13",
+        "Luật Công đoàn"
+      ]
+    },
+    {
+      "artifact_key": "phapluat-74-2014-qh13-detail",
+      "source": "phapluat",
+      "document_key": "74/2014/QH13",
+      "role": "official_fallback_record",
+      "locator": "https://phapluat.gov.vn/legal-documents/46822?tabName=noidung",
+      "selection_reason": "required_seed_missing_phapdien_congbao",
+      "selection_verification_status": "CANDIDATE",
+      "url": "https://phapluat.gov.vn/api/legal-documents/detail?docGUId=46822&tabName=tomtat",
+      "expected_media_types": [
+        "application/json"
+      ],
+      "min_bytes": 1000,
+      "required_json_paths": [
+        "success",
+        "data.docGUId",
+        "data.docIdentity",
+        "data.docName",
+        "data.docContent"
+      ],
+      "required_text": [
+        "74/2014/QH13",
+        "Luật Giáo dục nghề nghiệp"
+      ]
+    },
+    {
+      "artifact_key": "congbao-158-2025-nd-cp-pdf",
+      "source": "congbao",
+      "document_key": "158/2025/NĐ-CP",
+      "role": "official_publication_pdf",
+      "locator": "https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-158-2025-nd-cp-45240.htm",
+      "selection_reason": "required_seed_missing_phapdien",
+      "selection_verification_status": "CANDIDATE",
+      "url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2025/6/45240/57069-1-2025851-852158-2025-nd-cp.pdf",
+      "expected_media_types": [
+        "application/pdf"
+      ],
+      "expected_magic_hex": "255044462d",
+      "min_bytes": 100000
+    },
+    {
+      "artifact_key": "congbao-159-2025-nd-cp-pdf",
+      "source": "congbao",
+      "document_key": "159/2025/NĐ-CP",
+      "role": "official_publication_pdf",
+      "locator": "https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-159-2025-nd-cp-45253.htm",
+      "selection_reason": "required_seed_missing_phapdien",
+      "selection_verification_status": "CANDIDATE",
+      "url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2025/6/45253/57094-1-2025853-854159-2025-nd-cp.pdf",
+      "expected_media_types": [
+        "application/pdf"
+      ],
+      "expected_magic_hex": "255044462d",
+      "min_bytes": 100000
+    },
+    {
+      "artifact_key": "congbao-164-2025-nd-cp-pdf",
+      "source": "congbao",
+      "document_key": "164/2025/NĐ-CP",
+      "role": "official_publication_pdf",
+      "locator": "https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-164-2025-nd-cp-45316.htm",
+      "selection_reason": "required_seed_missing_phapdien",
+      "selection_verification_status": "CANDIDATE",
+      "url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2025/6/45316/57224-1-2025863-864164-2025-nd-cp.pdf",
+      "expected_media_types": [
+        "application/pdf"
+      ],
+      "expected_magic_hex": "255044462d",
+      "min_bytes": 100000
+    },
+    {
+      "artifact_key": "congbao-219-2025-nd-cp-pdf",
+      "source": "congbao",
+      "document_key": "219/2025/NĐ-CP",
+      "role": "official_publication_pdf",
+      "locator": "https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-219-2025-nd-cp-45798.htm",
+      "selection_reason": "required_seed_missing_phapdien",
+      "selection_verification_status": "CANDIDATE",
+      "url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2025/8/45798/58141-1-20251073-1074219-2025-nd-cp.pdf",
+      "expected_media_types": [
+        "application/pdf"
+      ],
+      "expected_magic_hex": "255044462d",
+      "min_bytes": 100000
+    },
+    {
+      "artifact_key": "phapluat-372-2025-nd-cp-detail",
+      "source": "phapluat",
+      "document_key": "372/2025/NĐ-CP",
+      "role": "official_fallback_record",
+      "locator": "https://phapluat.gov.vn/legal-documents/186453?tabName=noidung",
+      "selection_reason": "required_seed_missing_phapdien_congbao",
+      "selection_verification_status": "CANDIDATE",
+      "url": "https://phapluat.gov.vn/api/legal-documents/detail?docGUId=186453&tabName=tomtat",
+      "expected_media_types": [
+        "application/json"
+      ],
+      "min_bytes": 1000,
+      "required_json_paths": [
+        "success",
+        "data.docGUId",
+        "data.docIdentity",
+        "data.docName",
+        "data.docContent"
+      ],
+      "required_text": [
+        "372/2025/NĐ-CP",
+        "112/2021/NĐ-CP"
+      ]
+    },
+    {
+      "artifact_key": "phapluat-28-2020-nd-cp-detail",
+      "source": "phapluat",
+      "document_key": "28/2020/NĐ-CP",
+      "role": "official_fallback_record",
+      "locator": "https://phapluat.gov.vn/legal-documents/141147?tabName=noidung",
+      "selection_reason": "required_seed_missing_phapdien_congbao",
+      "selection_verification_status": "CANDIDATE",
+      "url": "https://phapluat.gov.vn/api/legal-documents/detail?docGUId=141147&tabName=tomtat",
+      "expected_media_types": [
+        "application/json"
+      ],
+      "min_bytes": 1000,
+      "required_json_paths": [
+        "success",
+        "data.docGUId",
+        "data.docIdentity",
+        "data.docName",
+        "data.docContent"
+      ],
+      "required_text": [
+        "28/2020/NĐ-CP",
+        "xử phạt vi phạm hành chính"
+      ]
+    },
+    {
+      "artifact_key": "phapluat-72-2006-qh11-detail",
+      "source": "phapluat",
+      "document_key": "72/2006/QH11",
+      "role": "official_fallback_record",
+      "locator": "https://phapluat.gov.vn/legal-documents/14276?tabName=noidung",
+      "selection_reason": "required_seed_missing_phapdien_congbao",
+      "selection_verification_status": "CANDIDATE",
+      "url": "https://phapluat.gov.vn/api/legal-documents/detail?docGUId=14276&tabName=tomtat",
+      "expected_media_types": [
+        "application/json"
+      ],
+      "min_bytes": 1000,
+      "required_json_paths": [
+        "success",
+        "data.docGUId",
+        "data.docIdentity",
+        "data.docName",
+        "data.docContent"
+      ],
+      "required_text": [
+        "72/2006/QH11",
+        "Người lao động Việt Nam đi làm việc ở nước ngoài"
+      ]
+    }
+  ],
+  "selection_provenance": {
+    "primary_catalog": "configs/acquisition/official_sources_comprehensive_2026-08-04-v3.json",
+    "phapdien_snapshot_artifact_key": "phapdien-snapshot-2026-06-30",
+    "policy": "Ưu tiên citation trong 8 đề mục Pháp điển và artifact Công báo; chỉ dùng Cổng Pháp luật quốc gia cho required seed còn thiếu.",
+    "verification_status": "CANDIDATE_ONLY",
+    "normative_gold_eligible": false
+  }
+}

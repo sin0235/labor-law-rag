@@ -48,7 +48,7 @@ _UNSAFE_REFERENCE = re.compile(
 )
 _NEW_CONTENT = re.compile(r"\bnhư\s+sau\b|[\"“]", re.IGNORECASE)
 _HISTORICAL_AMENDMENT = re.compile(
-    r",?\s*(?:đã\s+)?được\s+sửa\s+đổi(?:,\s*bổ\s+sung)?\s+tại\b",
+    r",?\s*(?:đã\s+)?được\s+sửa\s+đổi(?:,\s*bổ\s+sung)?\s+(?:tại|bởi)\b",
     re.IGNORECASE,
 )
 _EDITORIAL_TARGET_PREFIX = re.compile(

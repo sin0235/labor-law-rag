@@ -85,6 +85,66 @@ coverage của snapshot hiện tại nằm tại
 `data/manifests/official_sources_coverage_2026-08-04.json`. Hoàn tất raw acquisition không
 đồng nghĩa corpus đã đạt legal-effect/delegation closure.
 
+Đối soát nguồn theo đúng 8 nhóm đề tài dùng citation trong snapshot Pháp điển trước, sau đó
+artifact Công báo/Chính phủ đã tải. Catalog bổ sung chỉ chứa các `required_seed` mà hai nguồn này
+không phủ; Cổng Pháp luật quốc gia là fallback chính thống và không làm dữ liệu đủ điều kiện gold:
+
+```bash
+labor-law-acquire run \
+  configs/acquisition/official_source_fallbacks_2026-08-04-v1.json \
+  --workers 4 \
+  --manifest-root data/manifests/official_source_fallbacks_2026-08-04-v1
+
+labor-law-build-source-coverage \
+  configs/acquisition/official_sources_comprehensive_2026-08-04-v3.json \
+  data/manifests/official_sources_2026-08-04-v2/official_sources_2026-08-04.json \
+  data/interim/source-coverage/2026-08-04-v1 \
+  --supplemental-catalog \
+    configs/acquisition/official_source_fallbacks_2026-08-04-v1.json \
+  --supplemental-manifest \
+    data/manifests/official_source_fallbacks_2026-08-04-v1/official_sources_2026-08-04.json
+```
+
+`document_source_coverage.jsonl` phân biệt `DIRECT_OFFICIAL_CORROBORATION`,
+`OFFICIAL_FALLBACK_ONLY` và `UNRESOLVED`; `official_source_gap_queue.jsonl` xếp ưu tiên phần còn
+thiếu. `selection_verification_status` vẫn là `CANDIDATE_ONLY` và mọi dòng vẫn có
+`normative_gold_eligible=false` cho đến khi qua các gate pháp lý downstream.
+
+Lượt coverage đầu sinh `official_fallback_catalog.json` cho gap `CRITICAL/HIGH`; không tự đưa
+closure `relation_candidate` mức `NORMAL` vào lượt tải. Thu thập catalog sinh ra rồi chạy lại
+coverage với chính catalog đó để chốt báo cáo:
+
+```bash
+labor-law-acquire run \
+  data/interim/source-coverage/2026-08-04-v1/official_fallback_catalog.json \
+  --workers 8 \
+  --manifest-root data/manifests/official_source_fallbacks_2026-08-04-v1
+
+labor-law-build-source-coverage \
+  configs/acquisition/official_sources_comprehensive_2026-08-04-v3.json \
+  data/manifests/official_sources_2026-08-04-v2/official_sources_2026-08-04.json \
+  data/interim/source-coverage/2026-08-04-v1 \
+  --supplemental-catalog \
+    data/interim/source-coverage/2026-08-04-v1/official_fallback_catalog.json \
+  --supplemental-manifest \
+    data/manifests/official_source_fallbacks_2026-08-04-v1/official_sources_2026-08-04.json
+```
+
+Khi đã quyết định tải cả closure quan hệ, sinh catalog đầy đủ ở một output mới bằng cờ tường minh
+`--include-relation-fallbacks`; cờ này chỉ mở rộng acquisition, không xác minh relation:
+
+```bash
+labor-law-build-source-coverage \
+  configs/acquisition/official_sources_comprehensive_2026-08-04-v3.json \
+  data/manifests/official_sources_2026-08-04-v2/official_sources_2026-08-04.json \
+  data/interim/source-coverage/2026-08-04-v2 \
+  --supplemental-catalog \
+    data/interim/source-coverage/2026-08-04-v1/official_fallback_catalog.json \
+  --supplemental-manifest \
+    data/manifests/official_source_fallbacks_2026-08-04-v1/official_sources_2026-08-04.json \
+  --include-relation-fallbacks
+```
+
 ## Trích xuất source assertion
 
 Chỉ chạy extraction sau khi manifest có một lượt xác nhận toàn catalog `SUCCEEDED`:
@@ -232,17 +292,17 @@ chưa có căn cứ trực tiếp vẫn giữ `UNKNOWN`:
 ```bash
 labor-law-review-domain-relations \
   configs/acquisition/official_sources_comprehensive_2026-08-04-v3.json \
-  data/interim/identity/2026-08-04-v4 \
-  data/interim/relations/2026-08-04-v4 \
-  data/interim/reconstruction/2026-08-04-v8 \
-  data/interim/transition-promotion/2026-08-04-v11 \
-  data/interim/domain-scope/2026-08-04-v14 \
-  data/interim/domain-relations/2026-08-04-v27 \
+  data/interim/identity/2026-08-04-v5 \
+  data/interim/relations/2026-08-04-v5 \
+  data/interim/reconstruction/2026-08-04-v10 \
+  data/interim/transition-promotion/2026-08-04-v14 \
+  data/interim/domain-scope/2026-08-04-v17 \
+  data/interim/domain-relations/2026-08-04-v32 \
   --source-manifest \
     data/manifests/official_sources_2026-08-04-v2/official_sources_2026-08-04.json \
-  --review-decisions configs/reconciliation/domain_relation_reviews_2026-08-04-v2.json \
+  --review-decisions configs/reconciliation/domain_relation_reviews_2026-08-04-v3.json \
   --review-source-queue \
-    data/interim/domain-relations/2026-08-04-v22/priority_relation_review_queue.jsonl
+    data/interim/domain-relations/2026-08-04-v29/priority_relation_review_queue.jsonl
 ```
 
 Stage này phân loại mỗi relation đúng một lần. Chỉ `REFERENCES` hoặc
@@ -252,13 +312,13 @@ Stage này phân loại mỗi relation đúng một lần. Chỉ `REFERENCES` ho
 ```bash
 labor-law-build-relation-intervals \
   configs/acquisition/official_sources_comprehensive_2026-08-04-v3.json \
-  data/interim/domain-relations/2026-08-04-v27 \
-  data/interim/reconstruction/2026-08-04-v8 \
-  data/interim/transition-promotion/2026-08-04-v11 \
-  data/interim/domain-scope/2026-08-04-v14 \
-  data/interim/domain-boundary/2026-08-04-v15 \
-  data/interim/relation-intervals/2026-08-04-v7 \
-  --review-decisions configs/reconciliation/relation_temporal_reviews_2026-08-04.json \
+  data/interim/domain-relations/2026-08-04-v32 \
+  data/interim/reconstruction/2026-08-04-v10 \
+  data/interim/transition-promotion/2026-08-04-v14 \
+  data/interim/domain-scope/2026-08-04-v17 \
+  data/interim/domain-boundary/2026-08-04-v22 \
+  data/interim/relation-intervals/2026-08-04-v11 \
+  --review-decisions configs/reconciliation/relation_temporal_reviews_2026-08-04-v2.json \
   --source-manifest \
     data/manifests/official_sources_2026-08-04-v2/official_sources_2026-08-04.json
 ```
@@ -267,8 +327,8 @@ labor-law-build-relation-intervals \
 `normative_domain_relations.jsonl` được phép cấp edge cho normative graph. Review không tìm được
 căn cứ trực tiếp vẫn giữ interval `UNKNOWN` và không đủ điều kiện graph/gold.
 
-Chỉ có một bảng người dùng cần mở:
-`artifacts/reports/manual_review_master_2026-08-04-v2.csv`. Bảng này hợp nhất conflict Action,
+Nguồn review đầy đủ nằm tại
+`artifacts/reports/manual_review_master_2026-08-04-v5.csv`. Bảng này hợp nhất conflict Action,
 relation source, end-bound và relation temporal; mỗi dòng tự mang checksum bundle và provenance.
 Chỉ review dòng `requires_user_decision=true` theo thứ tự `CRITICAL`, `HIGH`, rồi `NORMAL`, sau đó
 điền `final_decision`, `decision_basis` và `decided_at`. Các dòng `AUDITED` hoặc `DEFERRED` chỉ để
@@ -277,6 +337,93 @@ Chỉ review dòng `requires_user_decision=true` theo thứ tự `CRITICAL`, `HI
 
 ```bash
 labor-law-build-manual-review-master \
-  artifacts/reports/reconciliation_2026-08-04-v32.json \
-  artifacts/reports/manual_review_master_2026-08-04-v2.csv
+  artifacts/reports/reconciliation_2026-08-04-v35.json \
+  artifacts/reports/manual_review_master_2026-08-04-v5.csv
+```
+
+Để kiểm tra chéo, hai thành viên chỉ mở worksheet tương ứng trong
+`artifacts/reports/double_review_2026-08-04-v3/`. Mỗi file chứa cùng 248 case nhưng khác thứ tự:
+6 case `CRITICAL`, 26 mẫu audit queue và 216 mẫu mù từ 53 stratum base-rule. Nếu một mẫu sai, phải
+mở rộng review toàn bộ stratum tương ứng. Không xem file của người còn lại trước khi hoàn tất;
+quy trình nằm trong `REVIEW_PROTOCOL.md`.
+
+```bash
+labor-law-build-base-rule-review \
+  artifacts/reports/reconciliation_2026-08-04-v35.json \
+  data/processed/retrieval-units/2026-08-04-v2 \
+  artifacts/reports/base_rule_review_2026-08-04-v1 \
+  --per-stratum 5
+
+labor-law-build-double-review \
+  artifacts/reports/manual_review_master_2026-08-04-v5.csv \
+  artifacts/reports/reconciliation_2026-08-04-v35.json \
+  artifacts/reports/double_review_2026-08-04-v3 \
+  --base-rule-review-dir artifacts/reports/base_rule_review_2026-08-04-v1
+```
+
+Trước khi giao worksheet, chạy preflight để kiểm tra checksum/locator và sinh catalog endpoint
+còn thiếu. Acquisition chỉ bổ sung evidence candidate; không điền quyết định reviewer:
+
+```bash
+labor-law-build-pre-review-audit \
+  artifacts/reports/double_review_2026-08-04-v3 \
+  data/interim/domain-relations/2026-08-04-v32 \
+  artifacts/reports/pre_review_2026-08-04-v1 \
+  --endpoint-resolutions \
+    configs/reconciliation/relation_endpoint_resolutions_2026-08-04-v1.json
+
+labor-law-acquire run \
+  artifacts/reports/pre_review_2026-08-04-v1/official_endpoint_fallback_catalog.json \
+  --artifact phapluat-endpoint-12898-detail \
+  --artifact phapluat-endpoint-168687-detail \
+  --artifact phapluat-endpoint-25793-detail \
+  --workers 3 \
+  --manifest-root data/manifests/official_relation_endpoints_2026-08-04-v1
+
+labor-law-build-pre-review-audit \
+  artifacts/reports/double_review_2026-08-04-v3 \
+  data/interim/domain-relations/2026-08-04-v32 \
+  artifacts/reports/pre_review_2026-08-04-v1 \
+  --endpoint-manifest \
+    data/manifests/official_relation_endpoints_2026-08-04-v1/official_sources_2026-08-04.json \
+  --endpoint-resolutions \
+    configs/reconciliation/relation_endpoint_resolutions_2026-08-04-v1.json
+```
+
+Resolution config giữ legacy `target_external_id` nhưng cho phép tải ID hiện hành hoặc trang Công báo. Alias chỉ bổ sung evidence candidate; không xác minh relation, không mở normative graph hoặc benchmark gold. Reviewer giữ nguyên worksheet đã khóa checksum và dùng `pre_review_cases.jsonl` làm sidecar trung lập cho checksum/locator cùng endpoint identity mới tìm được; sidecar không chứa quyết định gợi ý.
+
+AI advisory review chạy blind trên cùng case set, không đọc decision A/B trước khi hoàn tất pass và không giả làm reviewer con người. `submit` là external paid action; API credential chỉ đọc từ environment qua official Anthropic SDK. A/B phải hoàn tất trước khi `comparison.csv` có ý nghĩa; agreement không tự mở graph/gold hoặc tạo final decision:
+
+```bash
+.venv/bin/python -m pip install -e '.[ai-review]'
+
+labor-law-ai-advisory-review submit \
+  artifacts/reports/double_review_2026-08-04-v3 \
+  artifacts/reports/ai_advisory_review_2026-08-04-v1
+
+labor-law-ai-advisory-review collect \
+  artifacts/reports/double_review_2026-08-04-v3 \
+  artifacts/reports/ai_advisory_review_2026-08-04-v1
+
+labor-law-ai-advisory-review compare \
+  artifacts/reports/double_review_2026-08-04-v3 \
+  artifacts/reports/ai_advisory_review_2026-08-04-v1
+```
+
+Dùng `submit --limit 5` với output directory riêng cho smoke test; không trộn smoke result vào full batch. `run.json` giữ provider/model làm technical provenance, còn decision row chỉ mang `review_role=ADVISORY` và luôn fail-closed chờ human reconciliation.
+
+Retrieval unit logic hiện chỉ được dựng từ subset đã qua gate `KNOWN/KNOWN`; version temporal
+`UNKNOWN` chỉ có decision loại trừ. Token count và index vẫn chờ model pilot, nên output này chưa
+phải index hoặc benchmark gold:
+
+```bash
+labor-law-build-logical-units \
+  configs/acquisition/official_sources_comprehensive_2026-08-04-v3.json \
+  data/manifests/official_sources_2026-08-04-v2/official_sources_2026-08-04.json \
+  data/interim/identity/2026-08-04-v5 \
+  data/interim/reconstruction/2026-08-04-v10 \
+  data/interim/domain-scope/2026-08-04-v17 \
+  data/interim/domain-boundary/2026-08-04-v22 \
+  data/interim/relation-intervals/2026-08-04-v11 \
+  data/processed/retrieval-units/2026-08-04-v2
 ```

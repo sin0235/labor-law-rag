@@ -188,8 +188,8 @@ def build_manual_review_master(
     relation_path, relation_sha = _verified_output(
         domain_relations_dir, "domain_relation_decisions.jsonl"
     )
-    boundary_path, boundary_sha = _verified_output(
-        domain_boundary_dir, "boundary_temporal_review_queue.jsonl"
+    domain_temporal_path, domain_temporal_sha = _verified_output(
+        domain_boundary_dir, "domain_temporal_review_queue.jsonl"
     )
     temporal_path, temporal_sha = _verified_output(
         relation_intervals_dir, "relation_temporal_review_queue.jsonl"
@@ -197,7 +197,7 @@ def build_manual_review_master(
     reconciliation_sha = _sha256(report_path)
     input_hashes = {
         "adjudication": adjudication_sha,
-        "boundary": boundary_sha,
+        "domain_temporal": domain_temporal_sha,
         "documents": documents_sha,
         "domain_relations": relation_sha,
         "manifest": inputs["source_manifest"]["sha256"],
@@ -296,8 +296,17 @@ def build_manual_review_master(
         row |= _artifact_fields(artifacts, item.get("artifact_id"))
         rows.append(row)
 
-    for item in _load_jsonl(boundary_path):
+    for item in _load_jsonl(domain_temporal_path):
         review = item.get("unresolved_review") or {}
+        origin = item.get("domain_origin")
+        if origin not in {"DOMAIN_SCOPE", "DOMAIN_BOUNDARY"}:
+            raise ValueError("domain temporal review thiếu domain_origin hợp lệ")
+        serious_conflict = (
+            item.get("review_reason") == "DOCUMENT_EXPIRY_DATE_NOT_AFTER_VERSION_START"
+        )
+        case_type = (
+            "BOUNDARY_END_BOUND" if origin == "DOMAIN_BOUNDARY" else "DOMAIN_SCOPE_END_BOUND"
+        )
         source = {
             "document_id": item.get("target_document_id"),
             "number": item.get("target_document_number"),
@@ -307,13 +316,17 @@ def build_manual_review_master(
             snapshot_cutoff=snapshot_cutoff,
             reconciliation_sha256=reconciliation_sha,
             input_bundle_sha256=input_bundle_sha,
-            case_id=f"BOUNDARY_END_BOUND:{item['version_id']}",
-            case_type="BOUNDARY_END_BOUND",
-            requires_user_decision=False,
-            review_status=item.get("review_status"),
-            priority="AUDITED",
+            case_id=f"{case_type}:{item['version_id']}",
+            case_type=case_type,
+            requires_user_decision=serious_conflict,
+            review_status=(
+                "UNREVIEWED_CONFLICT" if serious_conflict else item.get("review_status")
+            ),
+            priority="CRITICAL" if serious_conflict else "AUDITED",
             reason_code=item.get("review_reason"),
-            workflow_action="KEEP_FAIL_CLOSED",
+            workflow_action=(
+                "REVIEW_OFFICIAL_TEMPORAL_CONFLICT" if serious_conflict else "KEEP_FAIL_CLOSED"
+            ),
         )
         row |= _document_fields("source", source)
         row |= {
@@ -324,7 +337,11 @@ def build_manual_review_master(
             "artifact_locator": item.get("source_artifact_locator"),
             "existing_decision": review.get("decision_status") or item.get("review_status"),
             "existing_basis": review.get("review_basis"),
-            "allowed_decisions": "VERIFIED_END_BOUND | REVIEWED_NO_DIRECT_END_BOUND_FOUND",
+            "allowed_decisions": (
+                "KEEP_CONFLICT | VERIFIED_END_BOUND | FIX_UPSTREAM_TRANSITION"
+                if serious_conflict
+                else "VERIFIED_END_BOUND | REVIEWED_NO_DIRECT_END_BOUND_FOUND"
+            ),
         }
         row |= _artifact_fields(artifacts, item.get("source_artifact_id"))
         rows.append(row)

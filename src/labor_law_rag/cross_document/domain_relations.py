@@ -80,7 +80,7 @@ def _load_relation_review_decisions(
     data = json.loads(path.read_text(encoding="utf-8"))
     if (
         not isinstance(data, dict)
-        or data.get("schema_version") not in {1, 2, 3}
+        or data.get("schema_version") not in {1, 2, 3, 4}
         or data.get("catalog_sha256") != catalog_sha256
         or data.get("snapshot_cutoff") != snapshot_cutoff
         or data.get("normative_graph_eligible") is not False
@@ -109,7 +109,7 @@ def _load_relation_review_decisions(
             )
         ):
             raise ValueError(f"invalid domain relation review decision: {candidate_id}")
-        if data["schema_version"] == 3 and (
+        if data["schema_version"] in {3, 4} and (
             not isinstance(decision.get("reviewed_at"), str)
             or not decision["reviewed_at"]
             or (
@@ -123,7 +123,14 @@ def _load_relation_review_decisions(
                 decision.get("checked_source_scope") == _CHECKED_SOURCE_ONLY_SCOPE
                 and (
                     decision.get("target_artifact_sha256") is not None
-                    or decision.get("decision_status") not in _REVIEWED_OUT_DECISIONS
+                    or (
+                        decision.get("decision_status") not in _REVIEWED_OUT_DECISIONS
+                        and not (
+                            data["schema_version"] == 4
+                            and decision.get("decision_status") == _REVIEWED_UNRESOLVED_DECISION
+                            and decision.get("review_reason_code") == "MISSING_VERIFIED_ENDPOINT"
+                        )
+                    )
                 )
             )
             or decision.get("checked_source_scope")
@@ -141,27 +148,28 @@ def _load_relation_review_decisions(
                 "target_artifact_sha256",
                 "reviewed_at",
             )
-            if data["schema_version"] not in {2, 3} or any(
+            if data["schema_version"] not in {2, 3, 4} or any(
                 not isinstance(decision.get(key), str) or not decision[key] for key in required
             ):
                 raise ValueError(f"invalid positive domain relation review: {candidate_id}")
-            if data["schema_version"] == 3 and decision.get("verified_relation_type") not in set(
-                _RAW_CONTEXT_TYPES.values()
-            ):
+            if data["schema_version"] in {3, 4} and decision.get(
+                "verified_relation_type"
+            ) not in set(_RAW_CONTEXT_TYPES.values()):
                 raise ValueError(f"invalid verified relation type: {candidate_id}")
         if decision["decision_status"] == _REVIEWED_UNRESOLVED_DECISION and (
-            data["schema_version"] != 3
+            data["schema_version"] not in {3, 4}
             or decision.get("review_reason_code")
             not in {
                 "NO_DIRECT_SOURCE_SPAN_FOUND",
                 "SOURCE_SPAN_TYPE_CONFLICT",
                 "ACTION_OR_TYPE_SOURCE_MISSING",
                 "MISSING_VERIFIED_ACTION_PATH",
+                *({"MISSING_VERIFIED_ENDPOINT"} if data["schema_version"] == 4 else set()),
             }
         ):
             raise ValueError(f"invalid unresolved domain relation review: {candidate_id}")
         decisions[candidate_id] = decision
-    if data["schema_version"] == 3:
+    if data["schema_version"] in {3, 4}:
         if review_source_queue_path is None:
             raise ValueError("schema v3 relation reviews require a source review queue")
         queue_sha256 = _sha256(review_source_queue_path)
@@ -195,7 +203,15 @@ def _load_relation_review_decisions(
                 or decision.get("relation_type_raw") != row.get("relation_type_raw")
                 or decision.get("prior_relation_review_decision")
                 != row.get("relation_review_decision")
-                or decision.get("checked_source_scope") != _CHECKED_SOURCE_SCOPE
+                or (
+                    decision.get("checked_source_scope") != _CHECKED_SOURCE_SCOPE
+                    and not (
+                        data["schema_version"] == 4
+                        and row.get("relation_review_decision") == "NEEDS_ENDPOINT"
+                        and decision.get("checked_source_scope") == _CHECKED_SOURCE_ONLY_SCOPE
+                        and decision.get("review_reason_code") == "MISSING_VERIFIED_ENDPOINT"
+                    )
+                )
             ):
                 raise ValueError(f"stale review batch decision: {candidate_id}")
     return decisions
@@ -1133,10 +1149,7 @@ def review_domain_relations(
                 verified_row["source_relation_candidate_ids"].append(
                     candidate["relation_candidate_id"]
                 )
-        elif review is None and candidate["domain_slice"] in {
-            "DOMAIN_INTERNAL",
-            "DOMAIN_PRIORITY_BOUNDARY",
-        }:
+        elif review is None:
             queue.append(
                 row
                 | {
@@ -1144,6 +1157,8 @@ def review_domain_relations(
                         "CRITICAL"
                         if candidate["domain_slice"] == "DOMAIN_PRIORITY_BOUNDARY"
                         else "HIGH"
+                        if candidate["domain_slice"] == "DOMAIN_INTERNAL"
+                        else "LOW"
                     )
                 }
             )

@@ -167,6 +167,199 @@ def _load_adjudicated_candidates(adjudication_dir: Path) -> tuple[dict, _DiskAct
     return effectivity, actions, decision_count
 
 
+_COMPOSED_VERSION_KIND = "SOURCE_COMPOSED_FROM_DESCENDANTS_CANDIDATE"
+_COMPOSABLE_NODE_TYPES = frozenset({"ARTICLE", "CLAUSE", "POINT"})
+_MAX_COMPOSED_CHARACTERS = 200_000
+
+
+def _labelled_content(node: dict) -> str:
+    """Khôi phục nhãn khoản/điểm mà structural parser đã tách khỏi direct_content."""
+    text = node.get("direct_content") or ""
+    label = node.get("label_raw")
+    if not text or not label:
+        return text
+    if node["node_type"] == "CLAUSE":
+        return f"{label}. {text}"
+    if node["node_type"] == "POINT":
+        return f"{label}) {text}"
+    return text
+
+
+def _effectivity_bounds(summary: dict | None) -> tuple[str | None, str, str | None, str]:
+    if summary and summary["reconciliation_status"] == "VERIFIED_UNIQUE_SOURCE_DATE":
+        return (
+            summary["verified_dates"][0],
+            "KNOWN",
+            _provision_id(summary["evidence"][0]["asserting_node_candidate_id"]),
+            "PARTIAL_START_VERIFIED_END_UNKNOWN",
+        )
+    if summary and summary["reconciliation_status"].startswith("CONFLICT"):
+        return None, "CONFLICT", None, "CONFLICT"
+    return None, "UNKNOWN", None, "UNKNOWN"
+
+
+def _write_version(
+    files: dict,
+    counts: Counter,
+    effectivity_summary: dict,
+    node: dict,
+    provision_id: str,
+    text: str,
+    content_hash: str,
+    version_kind: str,
+    source_element_indexes: list,
+    extra: dict | None = None,
+) -> None:
+    """Ghi một phiên bản ứng viên kèm interval hiệu lực tương ứng."""
+    version_id = _stable_id("provision-version", provision_id, content_hash)
+    _write_line(
+        files["provision_versions.jsonl"],
+        {
+            "version_id": version_id,
+            "provision_id": provision_id,
+            "text_raw": None,
+            "text_normalized": text,
+            "content_hash": content_hash,
+            "language": "vi",
+            "version_kind": version_kind,
+            "artifact_id": node["artifact_id"],
+            "artifact_locator": node["source_locator"],
+            "source_element_indexes": source_element_indexes,
+            "source_content_sha256": node["source_content_sha256"],
+            "verification_status": "CANDIDATE_TRANSITION_UNRESOLVED",
+            "normative_gold_eligible": False,
+        }
+        | (extra or {}),
+    )
+    valid_from, start_state, basis, interval_status = _effectivity_bounds(
+        effectivity_summary.get(node["document_id"])
+    )
+    _write_line(
+        files["effectivity_intervals.jsonl"],
+        {
+            "interval_id": _stable_id("effectivity-interval", version_id, 0),
+            "version_id": version_id,
+            "valid_from": valid_from,
+            "valid_to": None,
+            "start_bound_state": start_state,
+            "end_bound_state": "UNKNOWN",
+            "legal_basis_provision_id": basis,
+            "verification_status": interval_status,
+            "normative_gold_eligible": False,
+        },
+    )
+    counts["provision_versions"] += 1
+    counts[f"effectivity_intervals:{interval_status}"] += 1
+
+
+def _flush_composed(files: dict, counts: Counter, effectivity_summary: dict, entry: dict) -> None:
+    """Phát sinh phiên bản tổng hợp cho node container theo ADR-0001.
+
+    Structural parser chỉ gắn direct_content cho node lá, nên một Điều có toàn bộ
+    nội dung nằm ở các khoản con sẽ không có phiên bản nào. Khi đó tầng chuyển
+    tiếp báo BLOCKED_BASE_VERSION_MISSING_OR_MULTIPLE dù văn bản thực sự tồn tại.
+    Hàm này ghép lại nội dung hậu duệ đã parse từ cùng một artifact, không suy
+    diễn thêm nội dung mới, và giữ nguyên nguyên tắc fail-closed.
+    """
+    if not entry["composable"] or not entry["parts"]:
+        return
+    parts = entry["parts"]
+    heading = entry["node"].get("heading_text")
+    if entry["node"]["node_type"] == "ARTICLE" and heading:
+        parts = [heading, *parts]
+    text = " ".join(parts)
+    if len(text) > _MAX_COMPOSED_CHARACTERS:
+        counts["provision_versions_composed_skipped_too_large"] += 1
+        return
+    _write_version(
+        files,
+        counts,
+        effectivity_summary,
+        entry["node"],
+        entry["provision_id"],
+        text,
+        hashlib.sha256(text.encode()).hexdigest(),
+        _COMPOSED_VERSION_KIND,
+        entry["element_indexes"],
+        {
+            "composed_from_provision_ids": entry["provision_ids"],
+            "composed_descendant_count": len(entry["provision_ids"]),
+        },
+    )
+    counts["provision_versions_composed"] += 1
+
+
+def _write_structure_snapshot(
+    files: dict, counts: Counter, effectivity_summary: dict, structure_path: Path
+) -> None:
+    """Duyệt tiền thứ tự cây cấu trúc và ghi identity, phiên bản, interval.
+
+    structure_candidates.jsonl được ghi theo tiền thứ tự trong từng văn bản, nên
+    một ngăn xếp tổ tiên là đủ để tổng hợp nội dung con mà không phải nạp toàn bộ
+    hai triệu node vào bộ nhớ.
+    """
+    open_path: list[dict] = []
+    with structure_path.open(encoding="utf-8") as source:
+        for line in source:
+            node = json.loads(line)
+            provision_id = _provision_id(node["node_candidate_id"])
+            parent_candidate_id = node.get("parent_node_candidate_id")
+            parent_id = _provision_id(parent_candidate_id)
+            while open_path and open_path[-1]["node_candidate_id"] != parent_candidate_id:
+                _flush_composed(files, counts, effectivity_summary, open_path.pop())
+            _write_line(
+                files["provision_identities.jsonl"],
+                {
+                    "provision_id": provision_id,
+                    "document_id": node["document_id"],
+                    "parent_id": parent_id,
+                    "node_type": node["node_type"],
+                    "label_raw": node.get("label_raw"),
+                    "display_order": node["node_order"],
+                    "path_raw": node["structure_path"],
+                    "source_node_candidate_id": node["node_candidate_id"],
+                    "identity_status": "CANDIDATE_SOURCE_STRUCTURE",
+                    "normative_gold_eligible": False,
+                },
+            )
+            counts["provision_identities"] += 1
+            text = node.get("direct_content")
+            if text:
+                labelled = _labelled_content(node)
+                indexes = node["direct_content_element_indexes"]
+                for ancestor in open_path:
+                    if ancestor["composable"]:
+                        ancestor["parts"].append(labelled)
+                        ancestor["provision_ids"].append(provision_id)
+                        ancestor["element_indexes"].extend(indexes)
+                _write_version(
+                    files,
+                    counts,
+                    effectivity_summary,
+                    node,
+                    provision_id,
+                    text,
+                    node.get("direct_content_sha256") or hashlib.sha256(text.encode()).hexdigest(),
+                    "SOURCE_SNAPSHOT_CANDIDATE",
+                    indexes,
+                )
+            else:
+                counts["provision_identities_without_direct_content"] += 1
+            open_path.append(
+                {
+                    "node_candidate_id": node["node_candidate_id"],
+                    "node": node,
+                    "provision_id": provision_id,
+                    "composable": not text and node["node_type"] in _COMPOSABLE_NODE_TYPES,
+                    "parts": [],
+                    "provision_ids": [],
+                    "element_indexes": [],
+                }
+            )
+    while open_path:
+        _flush_composed(files, counts, effectivity_summary, open_path.pop())
+
+
 def reconstruct(
     catalog_path: str | Path,
     identity_dir: str | Path,
@@ -224,86 +417,12 @@ def reconstruct(
             )
             counts[f"document_effectivity:{summary['reconciliation_status']}"] += 1
 
-        structure_path = Path(structure_dir) / "structure_candidates.jsonl"
-        with structure_path.open(encoding="utf-8") as source:
-            for line in source:
-                node = json.loads(line)
-                provision_id = _provision_id(node["node_candidate_id"])
-                parent_id = _provision_id(node.get("parent_node_candidate_id"))
-                _write_line(
-                    files["provision_identities.jsonl"],
-                    {
-                        "provision_id": provision_id,
-                        "document_id": node["document_id"],
-                        "parent_id": parent_id,
-                        "node_type": node["node_type"],
-                        "label_raw": node.get("label_raw"),
-                        "display_order": node["node_order"],
-                        "path_raw": node["structure_path"],
-                        "source_node_candidate_id": node["node_candidate_id"],
-                        "identity_status": "CANDIDATE_SOURCE_STRUCTURE",
-                        "normative_gold_eligible": False,
-                    },
-                )
-                counts["provision_identities"] += 1
-                text = node.get("direct_content")
-                if not text:
-                    counts["provision_identities_without_direct_content"] += 1
-                    continue
-                content_hash = (
-                    node.get("direct_content_sha256") or hashlib.sha256(text.encode()).hexdigest()
-                )
-                version_id = _stable_id("provision-version", provision_id, content_hash)
-                _write_line(
-                    files["provision_versions.jsonl"],
-                    {
-                        "version_id": version_id,
-                        "provision_id": provision_id,
-                        "text_raw": None,
-                        "text_normalized": text,
-                        "content_hash": content_hash,
-                        "language": "vi",
-                        "version_kind": "SOURCE_SNAPSHOT_CANDIDATE",
-                        "artifact_id": node["artifact_id"],
-                        "artifact_locator": node["source_locator"],
-                        "source_element_indexes": node["direct_content_element_indexes"],
-                        "source_content_sha256": node["source_content_sha256"],
-                        "verification_status": "CANDIDATE_TRANSITION_UNRESOLVED",
-                        "normative_gold_eligible": False,
-                    },
-                )
-                summary = effectivity_summary.get(node["document_id"])
-                if summary and summary["reconciliation_status"] == "VERIFIED_UNIQUE_SOURCE_DATE":
-                    valid_from = summary["verified_dates"][0]
-                    start_state = "KNOWN"
-                    basis = _provision_id(summary["evidence"][0]["asserting_node_candidate_id"])
-                    interval_status = "PARTIAL_START_VERIFIED_END_UNKNOWN"
-                elif summary and summary["reconciliation_status"].startswith("CONFLICT"):
-                    valid_from = None
-                    start_state = "CONFLICT"
-                    basis = None
-                    interval_status = "CONFLICT"
-                else:
-                    valid_from = None
-                    start_state = "UNKNOWN"
-                    basis = None
-                    interval_status = "UNKNOWN"
-                _write_line(
-                    files["effectivity_intervals.jsonl"],
-                    {
-                        "interval_id": _stable_id("effectivity-interval", version_id, 0),
-                        "version_id": version_id,
-                        "valid_from": valid_from,
-                        "valid_to": None,
-                        "start_bound_state": start_state,
-                        "end_bound_state": "UNKNOWN",
-                        "legal_basis_provision_id": basis,
-                        "verification_status": interval_status,
-                        "normative_gold_eligible": False,
-                    },
-                )
-                counts["provision_versions"] += 1
-                counts[f"effectivity_intervals:{interval_status}"] += 1
+        _write_structure_snapshot(
+            files,
+            counts,
+            effectivity_summary,
+            Path(structure_dir) / "structure_candidates.jsonl",
+        )
 
         for item, decision in actions:
             asserting_document_id = item["asserting_document"]["document_id"]

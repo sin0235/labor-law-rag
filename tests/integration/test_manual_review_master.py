@@ -105,6 +105,7 @@ def _fixture(tmp_path: Path) -> tuple[Path, Path]:
     boundary = [
         {
             "version_id": "version-1",
+            "domain_origin": "DOMAIN_BOUNDARY",
             "provision_id": "provision-1",
             "target_document_id": "document-source",
             "target_document_number": "01/2025/TT-X",
@@ -118,12 +119,29 @@ def _fixture(tmp_path: Path) -> tuple[Path, Path]:
                 "decision_status": "REVIEWED_NO_DIRECT_END_BOUND_FOUND",
                 "review_basis": "Không thấy căn cứ trực tiếp.",
             },
-        }
+        },
+        {
+            "version_id": "version-2",
+            "domain_origin": "DOMAIN_SCOPE",
+            "provision_id": "provision-2",
+            "target_document_id": "document-source",
+            "target_document_number": "01/2025/TT-X",
+            "target_document_title": "Văn bản nguồn",
+            "review_status": "REVIEWED_UNRESOLVED",
+            "review_reason": "DOCUMENT_EXPIRY_DATE_NOT_AFTER_VERSION_START",
+            "version_content_hash": "hash-2",
+            "source_artifact_id": "artifact-boundary",
+            "source_artifact_locator": "$.items[2]",
+            "unresolved_review": {
+                "decision_status": "REVIEWED_NO_DIRECT_END_BOUND_FOUND",
+                "review_basis": "Metadata hiệu lực mâu thuẫn với transition muộn hơn.",
+            },
+        },
     ]
     checksum = _write_jsonl(
-        directories["boundary"] / "boundary_temporal_review_queue.jsonl", boundary
+        directories["boundary"] / "domain_temporal_review_queue.jsonl", boundary
     )
-    _run(directories["boundary"], "boundary_temporal_review_queue.jsonl", checksum)
+    _run(directories["boundary"], "domain_temporal_review_queue.jsonl", checksum)
 
     temporal = [
         {
@@ -185,17 +203,20 @@ def test_manual_review_master_is_one_fail_closed_table(tmp_path):
     with output.open(encoding="utf-8") as handle:
         rows = list(csv.DictReader(handle))
 
-    assert result["rows"] == 4
-    assert result["requires_user_decision"] == 2
+    assert result["rows"] == 5
+    assert result["requires_user_decision"] == 3
     assert {row["case_type"] for row in rows} == {
         "ADJUDICATION_CONFLICT",
         "BOUNDARY_END_BOUND",
+        "DOMAIN_SCOPE_END_BOUND",
         "DOMAIN_RELATION_SOURCE",
         "RELATION_TEMPORAL",
     }
     assert all(row["normative_graph_eligible"] == "false" for row in rows)
     assert all(row["normative_gold_eligible"] == "false" for row in rows)
-    assert [row["priority"] for row in rows[:2]] == ["CRITICAL", "CRITICAL"]
+    assert [row["priority"] for row in rows[:3]] == ["CRITICAL", "CRITICAL", "CRITICAL"]
+    conflict = next(row for row in rows if row["case_type"] == "DOMAIN_SCOPE_END_BOUND")
+    assert conflict["workflow_action"] == "REVIEW_OFFICIAL_TEMPORAL_CONFLICT"
 
 
 def test_manual_review_master_rejects_stale_queue(tmp_path):
