@@ -252,9 +252,7 @@ def _write_version(
     counts[f"effectivity_intervals:{interval_status}"] += 1
 
 
-def _flush_composed(
-    files: dict, counts: Counter, effectivity_summary: dict, entry: dict
-) -> None:
+def _flush_composed(files: dict, counts: Counter, effectivity_summary: dict, entry: dict) -> None:
     """Phát sinh phiên bản tổng hợp cho node container theo ADR-0001.
 
     Structural parser chỉ gắn direct_content cho node lá, nên một Điều có toàn bộ
@@ -341,8 +339,7 @@ def _write_structure_snapshot(
                     node,
                     provision_id,
                     text,
-                    node.get("direct_content_sha256")
-                    or hashlib.sha256(text.encode()).hexdigest(),
+                    node.get("direct_content_sha256") or hashlib.sha256(text.encode()).hexdigest(),
                     "SOURCE_SNAPSHOT_CANDIDATE",
                     indexes,
                 )
