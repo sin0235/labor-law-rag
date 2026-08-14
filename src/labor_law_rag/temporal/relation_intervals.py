@@ -120,8 +120,7 @@ def _interval_bounds(interval: dict) -> tuple:
 def _merge_intervals(
     reconstruction: list[dict],
     promotion: list[dict],
-    scope: list[dict],
-    boundary: list[dict],
+    domain_temporal: list[dict],
 ) -> dict[str, tuple[list[dict], str]]:
     merged = {
         version_id: (intervals, "RECONSTRUCTION")
@@ -133,14 +132,9 @@ def _merge_intervals(
     for version_id, intervals in promotion_by_version.items():
         merged[version_id] = (intervals, "TRANSITION_PROMOTION")
 
-    for version_id, intervals in _group_intervals(scope, "domain scope intervals").items():
-        promoted = promotion_by_version.get(version_id)
-        if promoted is None or {_interval_bounds(row) for row in intervals} != {
-            _interval_bounds(row) for row in promoted
-        }:
-            raise ValueError(f"domain scope interval không khớp promotion: {version_id}")
-
-    for version_id, intervals in _group_intervals(boundary, "domain boundary intervals").items():
+    for version_id, intervals in _group_intervals(
+        domain_temporal, "domain temporal intervals"
+    ).items():
         previous = merged.get(version_id)
         if previous is not None and len(previous[0]) == len(intervals) == 1:
             old, new = previous[0][0], intervals[0]
@@ -148,12 +142,12 @@ def _merge_intervals(
                 new.get("start_bound_state") != "KNOWN"
                 or old.get("valid_from") != new.get("valid_from")
             ):
-                raise ValueError(f"domain boundary làm hạ cấp start bound: {version_id}")
+                raise ValueError(f"domain temporal làm hạ cấp start bound: {version_id}")
             if old.get("end_bound_state") == "KNOWN" and (
                 new.get("end_bound_state") != "KNOWN" or old.get("valid_to") != new.get("valid_to")
             ):
-                raise ValueError(f"domain boundary làm hạ cấp end bound: {version_id}")
-        merged[version_id] = (intervals, "DOMAIN_BOUNDARY")
+                raise ValueError(f"domain temporal làm hạ cấp end bound: {version_id}")
+        merged[version_id] = (intervals, "DOMAIN_TEMPORAL")
     return merged
 
 
@@ -191,7 +185,7 @@ def _load_reviews(
     data = json.loads(path.read_text(encoding="utf-8"))
     if (
         not isinstance(data, dict)
-        or data.get("schema_version") != 1
+        or data.get("schema_version") not in {1, 2}
         or data.get("catalog_sha256") != catalog_sha256
         or data.get("snapshot_cutoff") != catalog.get("snapshot_cutoff")
         or data.get("normative_graph_eligible") is not False
@@ -214,14 +208,24 @@ def _load_reviews(
         relation = relations.get(relation_id)
         decision_status = review.get("decision_status")
         reviewed_at = review.get("reviewed_at", data.get("reviewed_at"))
+        unbound_source_version = (
+            data["schema_version"] == 2
+            and version_id is None
+            and review.get("source_version_content_hash") is None
+        )
         if (
             not isinstance(relation_id, str)
             or relation_id in reviews
             or relation is None
             or decision_status not in {_UNRESOLVED_REVIEW_DECISION, _POSITIVE_REVIEW_DECISION}
-            or not isinstance(version_id, str)
-            or version is None
-            or review.get("source_version_content_hash") != version.get("content_hash")
+            or (
+                not unbound_source_version
+                and (
+                    not isinstance(version_id, str)
+                    or version is None
+                    or review.get("source_version_content_hash") != version.get("content_hash")
+                )
+            )
             or review.get("relation_temporal_decision") not in _REVIEWABLE_DECISIONS
             or not isinstance(review.get("review_basis"), str)
             or not review["review_basis"]
@@ -259,6 +263,8 @@ def _load_reviews(
         ):
             raise ValueError(f"review chưa kiểm tra artifact nguồn: {relation_id}")
         if decision_status == _POSITIVE_REVIEW_DECISION:
+            if unbound_source_version:
+                raise ValueError(f"positive interval thiếu source version: {relation_id}")
             artifact_key = review.get("interval_artifact_key")
             record = manifest.get(artifact_key)
             valid_from = review.get("valid_from")
@@ -372,8 +378,8 @@ def build_relation_intervals(
         "domain_scope_intervals": _verified_output(
             scope_dir, scope_run, "domain_normative_effectivity_intervals.jsonl"
         ),
-        "domain_boundary_intervals": _verified_output(
-            boundary_dir, boundary_run, "boundary_normative_effectivity_intervals.jsonl"
+        "domain_temporal_intervals": _verified_output(
+            boundary_dir, boundary_run, "domain_temporal_effectivity_intervals.jsonl"
         ),
     }
     _validate_dependencies(
@@ -415,12 +421,7 @@ def build_relation_intervals(
             source_version_ids,
         ),
         _load_selected(
-            scope_dir / "domain_normative_effectivity_intervals.jsonl",
-            "version_id",
-            source_version_ids,
-        ),
-        _load_selected(
-            boundary_dir / "boundary_normative_effectivity_intervals.jsonl",
+            boundary_dir / "domain_temporal_effectivity_intervals.jsonl",
             "version_id",
             source_version_ids,
         ),
@@ -524,9 +525,9 @@ def build_relation_intervals(
         counts[f"relation_type:{relation.get('relation_type')}"] += 1
         counts[f"review_status:{review_status}"] += 1
         counts["relations_with_source_version"] += isinstance(version_id, str)
-        if relation.get("relation_type") == "DETAILS_OR_GUIDES" and isinstance(version_id, str):
+        if relation.get("relation_type") == "DETAILS_OR_GUIDES":
             counts["details_or_guides_review_batch_total"] += 1
-            if eligible or review_status == "REVIEWED_UNRESOLVED":
+            if eligible or review_status in {"REVIEWED_VERIFIED", "REVIEWED_UNRESOLVED"}:
                 counts["details_or_guides_review_batch_reviewed_or_verified"] += 1
             else:
                 counts["details_or_guides_review_batch_unreviewed"] += 1

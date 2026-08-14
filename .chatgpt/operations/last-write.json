@@ -1,58 +1,36 @@
 {
   "schema_version": 1,
-  "operation_id": "write-2026-08-09T15-36-15-999Z-a46a3a35",
-  "tool": "repo_write_changes",
+  "operation_id": "write-2026-08-10T03-30-09-129Z-29127324",
+  "tool": "repo_write_file",
   "repo_id": "tlcn",
-  "timestamp": "2026-08-09T15:36:15.999Z",
-  "head_sha_before": "fcb0ab613b992daf1a5578176cc91f36e10ec8a1",
-  "head_sha_after": "fcb0ab613b992daf1a5578176cc91f36e10ec8a1",
+  "timestamp": "2026-08-10T03:30:09.129Z",
+  "head_sha_before": "8eddec8c998730db7edace939dcb8710bb23341a",
+  "head_sha_after": "8eddec8c998730db7edace939dcb8710bb23341a",
   "touched_paths": [
-    "src/labor_law_rag/ingestion/acquire.py",
-    "src/labor_law_rag/parsing/identity.py",
-    "src/labor_law_rag/temporal/reconciliation_gate.py"
+    "docs/architecture/0001-composed-versions-for-container-provisions.md"
   ],
   "changed_paths": [
-    "src/labor_law_rag/ingestion/acquire.py",
-    "src/labor_law_rag/parsing/identity.py",
-    "src/labor_law_rag/temporal/reconciliation_gate.py"
+    "docs/architecture/0001-composed-versions-for-container-provisions.md"
   ],
   "created_paths": [],
   "modified_paths": [
-    "src/labor_law_rag/ingestion/acquire.py",
-    "src/labor_law_rag/parsing/identity.py",
-    "src/labor_law_rag/temporal/reconciliation_gate.py"
+    "docs/architecture/0001-composed-versions-for-container-provisions.md"
   ],
   "counts": {
-    "requested": 3,
-    "changed": 3,
+    "requested": 1,
+    "changed": 1,
     "created": 0,
     "unchanged": 0
   },
-  "summary": "Applied 3 changes across 3 files.",
+  "summary": "Updated docs/architecture/0001-composed-versions-for-container-provisions.md.",
   "files": [
     {
-      "path": "src/labor_law_rag/ingestion/acquire.py",
-      "action": "edit",
+      "path": "docs/architecture/0001-composed-versions-for-container-provisions.md",
+      "action": "append",
       "changed": true,
       "created": false,
-      "old_sha256": "6ae6d3c2be32fc24d328c738e43f7cc62d76bfbeb02a16a69832f9cda9b4014d",
-      "new_sha256": "d5407189072f8efd4e68204f2b22a19a196fca5ac28fc1cd4eaca1d99b25ed0a"
-    },
-    {
-      "path": "src/labor_law_rag/parsing/identity.py",
-      "action": "edit",
-      "changed": true,
-      "created": false,
-      "old_sha256": "c0fac347ac211747ae0bb928def3016df1431bf4091b37865b2e0e3a6ab286be",
-      "new_sha256": "e5fd437f71e6eed25d864322fb3c1cf5fe6430276597de13470f6b2a0394e305"
-    },
-    {
-      "path": "src/labor_law_rag/temporal/reconciliation_gate.py",
-      "action": "edit",
-      "changed": true,
-      "created": false,
-      "old_sha256": "da2f48b40843fe95c820abe20f1b2b963d48f4a73d229f3f9a1e97e7e38ef20c",
-      "new_sha256": "a2d3e52d120f64590f654ada34116e7086693aca0e99d9fa3de76d0059933703"
+      "old_sha256": "1398b182221b132c78131a2b320bf13b6ecfdec385ca4e8a3345aab89bedca82",
+      "new_sha256": "d85e97519e0dc29f18b93e47955adaef2df1216d02e67a08efd0f79f3bd2d2fd"
     }
   ],
   "rollback_hint": {
@@ -60,17 +38,7 @@
     "reason": "First-class rollback is not implemented yet; use reviewed git restore or cleanup workflows.",
     "paths": [
       {
-        "path": "src/labor_law_rag/ingestion/acquire.py",
-        "strategy": "restore_tracked",
-        "reason": "Modified tracked path can be restored through reviewed git restore workflow."
-      },
-      {
-        "path": "src/labor_law_rag/parsing/identity.py",
-        "strategy": "restore_tracked",
-        "reason": "Modified tracked path can be restored through reviewed git restore workflow."
-      },
-      {
-        "path": "src/labor_law_rag/temporal/reconciliation_gate.py",
+        "path": "docs/architecture/0001-composed-versions-for-container-provisions.md",
         "strategy": "restore_tracked",
         "reason": "Modified tracked path can be restored through reviewed git restore workflow."
       }

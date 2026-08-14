@@ -7,6 +7,7 @@ import pytest
 from labor_law_rag.temporal import relation_intervals
 from labor_law_rag.temporal.relation_intervals import (
     _classify,
+    _load_reviews,
     build_relation_intervals,
 )
 
@@ -215,6 +216,9 @@ def _fixture(tmp_path: Path) -> dict[str, Path]:
     boundary_sha = _write_jsonl(
         directories["boundary"] / "boundary_normative_effectivity_intervals.jsonl", []
     )
+    domain_temporal_sha = _write_jsonl(
+        directories["boundary"] / "domain_temporal_effectivity_intervals.jsonl", promoted
+    )
     _write_json(
         directories["boundary"] / "run.json",
         {
@@ -226,7 +230,10 @@ def _fixture(tmp_path: Path) -> dict[str, Path]:
                 "domain_scope_normative_intervals.jsonl": scope_sha,
                 "domain_source_verified_relations.jsonl": relation_sha,
             },
-            "output_sha256": {"boundary_normative_effectivity_intervals.jsonl": boundary_sha},
+            "output_sha256": {
+                "boundary_normative_effectivity_intervals.jsonl": boundary_sha,
+                "domain_temporal_effectivity_intervals.jsonl": domain_temporal_sha,
+            },
         },
     )
     return {"catalog": catalog, **directories}
@@ -377,3 +384,64 @@ def test_multiple_or_conflicting_source_intervals_remain_ineligible():
 
     assert _classify(relation, multiple) == "SOURCE_VERSION_INTERVAL_CONFLICT"
     assert _classify(relation, conflict) == "SOURCE_VERSION_INTERVAL_CONFLICT"
+
+
+def test_schema_v2_can_audit_relation_without_source_version(tmp_path, monkeypatch):
+    artifact = tmp_path / "source.json"
+    artifact.write_text("{}", encoding="utf-8")
+    artifact_sha = hashlib.sha256(artifact.read_bytes()).hexdigest()
+    monkeypatch.setattr(
+        relation_intervals,
+        "_manifest_records",
+        lambda *_: {
+            "vbpl-source-record": {
+                "artifact_id": "artifact-source",
+                "storage_path": str(artifact),
+                "sha256": artifact_sha,
+                "source_url": "https://vbpl.vn/source",
+                "locator": "$.data",
+            }
+        },
+    )
+    reviews = tmp_path / "reviews.json"
+    _write_json(
+        reviews,
+        {
+            "schema_version": 2,
+            "snapshot_cutoff": "2026-08-04",
+            "catalog_sha256": "catalog-sha",
+            "reviewed_at": "2026-08-10T00:00:00+00:00",
+            "normative_graph_eligible": False,
+            "normative_gold_eligible": False,
+            "reviews": [
+                {
+                    "relation_id": "relation-no-version",
+                    "source_version_id": None,
+                    "source_version_content_hash": None,
+                    "relation_temporal_decision": "NO_SOURCE_VERSION_BINDING",
+                    "decision_status": "REVIEWED_NO_DIRECT_INTERVAL_FOUND",
+                    "checked_artifact_keys": ["vbpl-source-record"],
+                    "review_basis": "Đã kiểm tra nguồn nhưng chưa có binding duy nhất.",
+                }
+            ],
+        },
+    )
+
+    loaded = _load_reviews(
+        reviews,
+        tmp_path / "manifest.json",
+        {
+            "snapshot_cutoff": "2026-08-04",
+            "artifacts": [
+                {
+                    "artifact_key": "vbpl-source-record",
+                    "url": "https://vbpl.vn/source",
+                }
+            ],
+        },
+        "catalog-sha",
+        {},
+        {"relation-no-version": {"artifact_id": "artifact-source"}},
+    )
+
+    assert loaded["relation-no-version"]["source_version_id"] is None

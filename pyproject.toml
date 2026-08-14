@@ -13,6 +13,7 @@ dependencies = []
 [project.scripts]
 labor-law-acquire = "labor_law_rag.ingestion.acquire:main"
 labor-law-build-catalog = "labor_law_rag.ingestion.catalog:main"
+labor-law-build-source-coverage = "labor_law_rag.cross_document.source_coverage:main"
 labor-law-extract-vbpl = "labor_law_rag.parsing.vbpl:main"
 labor-law-resolve-identity = "labor_law_rag.parsing.identity:main"
 labor-law-parse-structure = "labor_law_rag.parsing.structure:main"
@@ -30,6 +31,11 @@ labor-law-review-domain-relations = "labor_law_rag.cross_document.domain_relatio
 labor-law-promote-domain-boundary = "labor_law_rag.temporal.domain_boundary:main"
 labor-law-build-relation-intervals = "labor_law_rag.temporal.relation_intervals:main"
 labor-law-build-manual-review-master = "labor_law_rag.temporal.manual_review_master:main"
+labor-law-build-base-rule-review = "labor_law_rag.temporal.base_rule_review:main"
+labor-law-build-double-review = "labor_law_rag.temporal.manual_double_review:main"
+labor-law-build-pre-review-audit = "labor_law_rag.temporal.pre_review:main"
+labor-law-ai-advisory-review = "labor_law_rag.temporal.ai_advisory_review:main"
+labor-law-build-logical-units = "labor_law_rag.chunking.logical_units:main"
 
 [project.optional-dependencies]
 dev = [
@@ -38,6 +44,9 @@ dev = [
 ]
 acquisition = [
   "duckdb>=1.4,<2",
+]
+ai-review = [
+  "anthropic>=0.121,<1",
 ]
 
 [tool.setuptools.packages.find]

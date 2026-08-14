@@ -18,10 +18,12 @@ def test_action_target_identity_anchor_requires_one_exact_title_or_type():
         "document:law": {
             "title": "Luật Phòng, chống bệnh truyền nhiễm số 03/2007/QH12",
             "type_raw": "Luật",
+            "issuer_name_raw": "Quốc hội",
         },
         "document:resolution": {
             "title": "Nghị quyết số 03/2007/QH12 về quốc phòng và an ninh",
             "type_raw": "Nghị quyết",
+            "issuer_name_raw": "Ủy ban Thường vụ Quốc hội",
         },
     }
 
@@ -44,6 +46,16 @@ def test_action_target_identity_anchor_requires_one_exact_title_or_type():
     assert exact_title["match_basis"] == "EXACT_NUMBER_AND_SOURCE_TITLE"
     assert exact_type["candidate_document_ids"] == ["document:law"]
     assert exact_type["match_basis"] == "EXACT_NUMBER_AND_SOURCE_DOCUMENT_TYPE"
+
+    exact_issuer = _matches(
+        "Sửa đổi văn bản số 03/2007/QH12 của Quốc hội.",
+        numbers,
+        issue_dates,
+        documents,
+        "AMEND",
+    )[0]
+    assert exact_issuer["candidate_document_ids"] == ["document:law"]
+    assert exact_issuer["match_basis"] == "EXACT_NUMBER_AND_SOURCE_ISSUER"
 
     ambiguous = _matches(
         "Sửa đổi văn bản số 03/2007/QH12.",
@@ -96,7 +108,15 @@ def _fixture(tmp_path: Path) -> tuple[Path, Path, Path]:
             "action_candidate_id": "action-2",
             "action_type": "AMEND",
             "asserting_document_id": "document:source",
-            "source_context": ("Sửa đổi Luật số 45/2019/QH14 ngày 20 tháng 11 năm 2019."),
+            "source_context": "Sửa đổi Luật số 45/2019/QH14.",
+            "ancestor_context": [
+                {
+                    "node_candidate_id": "node:dated-parent",
+                    "heading_text": (
+                        "Điều 1. Sửa đổi Luật số 45/2019/QH14 ngày 20 tháng 11 năm 2019"
+                    ),
+                }
+            ],
         },
         {
             "action_candidate_id": "action-3",

@@ -44,3 +44,14 @@ def test_reference_paths_ignore_editorial_and_historical_amendment_citations():
         ["ARTICLE:10", "CLAUSE:2"],
         ["ARTICLE:10", "CLAUSE:3"],
     ]
+
+    references, complete = _reference_paths(
+        [
+            (
+                "Điều 34 Nghị định số 27/2019/NĐ-CP (được sửa đổi, bổ sung bởi "
+                "khoản 9 Điều 1 Nghị định số 136/2021/NĐ-CP)"
+            )
+        ]
+    )
+    assert complete is True
+    assert [item["structure_key"] for item in references] == [["ARTICLE:34"]]

@@ -1,0 +1,13 @@
+{
+  "skillOverrides": {
+    "aki-article-writer": "off",
+    "akidevsync-notes": "off",
+    "akiflow": "off",
+    "akigitcommit": "off",
+    "akihelp": "off",
+    "akihtmlreport": "off",
+    "akilint": "off",
+    "akirule": "off",
+    "akithink": "off"
+  }
+}

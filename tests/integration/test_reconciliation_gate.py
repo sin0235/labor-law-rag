@@ -296,7 +296,12 @@ def test_reconciliation_gate_reports_verified_current_adjudication(tmp_path):
                 "verified_normative_versions": 0,
                 "verified_effectivity_intervals": 0,
                 "verified_graph_edges": 0,
-                "counts": {"provision_versions": 1, "relations": 1},
+                "counts": {
+                    "provision_versions": 1,
+                    "relations": 1,
+                    "effectivity_intervals:UNKNOWN": 1,
+                    "effectivity_intervals:PARTIAL_START_VERIFIED_END_UNKNOWN": 1,
+                },
                 "output_sha256": output_sha256,
             }
         )
@@ -314,7 +319,9 @@ def test_reconciliation_gate_reports_verified_current_adjudication(tmp_path):
     )
 
     reconstructed_codes = {item["code"] for item in reconstructed_report["blockers"]}
-    assert "PROVISION_TRANSITIONS_UNRESOLVED" in reconstructed_codes
+    assert "RECONSTRUCTION_EFFECTIVITY_START_UNKNOWN" in reconstructed_codes
+    assert "RECONSTRUCTION_EFFECTIVITY_END_UNKNOWN" in reconstructed_codes
+    assert "RECONSTRUCTION_RELATIONS_CANDIDATE_ONLY" in reconstructed_codes
     assert reconstructed_report["inputs"]["reconstruction"]["run_id"] == ("reconstruction-test")
 
 
@@ -939,6 +946,26 @@ def test_domain_boundary_gate_keeps_unknown_end_out_of_temporal_retrieval(tmp_pa
             }
         ],
     }
+    rows["domain_temporal_provision_versions.jsonl"] = [
+        item
+        | {
+            "domain_origin": "DOMAIN_BOUNDARY",
+            "domain_temporal_status": item["boundary_temporal_status"],
+        }
+        for item in rows["boundary_normative_provision_versions.jsonl"]
+    ]
+    rows["domain_temporal_effectivity_intervals.jsonl"] = [
+        item
+        | {
+            "domain_origin": "DOMAIN_BOUNDARY",
+            "domain_temporal_status": item["boundary_temporal_status"],
+        }
+        for item in rows["boundary_normative_effectivity_intervals.jsonl"]
+    ]
+    rows["domain_temporal_review_queue.jsonl"] = [
+        item | {"domain_origin": "DOMAIN_BOUNDARY"}
+        for item in rows["boundary_temporal_review_queue.jsonl"]
+    ]
     output_sha256 = {
         name: _write_json_lines(directory / name, content) for name, content in rows.items()
     }
@@ -969,6 +996,17 @@ def test_domain_boundary_gate_keeps_unknown_end_out_of_temporal_retrieval(tmp_pa
                     "boundary_temporal_official_document_expiry": 1,
                     "boundary_temporal_review:CURRENT_NO_LATER_END_ASSERTION": 1,
                     "boundary_temporal_review_status:REVIEWED_UNRESOLVED": 1,
+                    "domain_temporal_provision_versions": 2,
+                    "domain_temporal_effectivity_intervals": 2,
+                    "domain_temporal_review_queue": 1,
+                    "domain_temporal_review_documents": 1,
+                    "domain_temporal_query_eligible": 1,
+                    "domain_temporal_reviewed_unknown": 1,
+                    "domain_temporal_unreviewed": 0,
+                    "domain_temporal:VERIFIED_BOUNDED": 1,
+                    "domain_temporal:UNKNOWN_END_BOUND": 1,
+                    "domain_temporal_review:CURRENT_NO_LATER_END_ASSERTION": 1,
+                    "domain_temporal_review_status:REVIEWED_UNRESOLVED": 1,
                 },
                 "output_sha256": output_sha256,
             }
