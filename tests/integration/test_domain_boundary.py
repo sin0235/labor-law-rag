@@ -34,7 +34,10 @@ def test_official_source_url_is_locked_to_catalog_record():
         _official_source_url(catalog, document | {"external_id": "missing"})
 
 
-def test_unresolved_end_bound_reviews_are_snapshot_locked_and_non_normative(tmp_path):
+@pytest.mark.parametrize("schema_version", [2, 3])
+def test_unresolved_end_bound_reviews_are_snapshot_locked_and_non_normative(
+    tmp_path, schema_version
+):
     path = tmp_path / "end-bounds.json"
     review = {
         "review_id": "review-1",
@@ -50,7 +53,7 @@ def test_unresolved_end_bound_reviews_are_snapshot_locked_and_non_normative(tmp_
         "reviewed_at": "2026-08-09",
     }
     root = {
-        "schema_version": 2,
+        "schema_version": schema_version,
         "snapshot_cutoff": "2026-08-04",
         "catalog_sha256": "catalog-sha",
         "normative_gold_eligible": False,
@@ -176,8 +179,10 @@ def test_document_expiry_requires_matching_official_assertions():
         [assertions[0] | {"normalized_value": "Hết hiệu lực một phần"}],
         "2025-01-01",
     ) == (None, "PARTIAL_EXPIRY_REQUIRES_PROVISION_ACTION")
-    with pytest.raises(ValueError, match="inconsistent"):
-        _document_expiry_decision(document, assertions, "2027-01-01")
+    assert _document_expiry_decision(document, assertions, "2027-01-01") == (
+        None,
+        "DOCUMENT_EXPIRY_DATE_NOT_AFTER_VERSION_START",
+    )
 
 
 def test_partial_expiry_context_only_reports_later_non_creator_actions():
@@ -216,6 +221,13 @@ def test_partial_expiry_context_only_reports_later_non_creator_actions():
         "candidate_action_ids": ["later"],
         "candidate_resolution_statuses": ["NO_STRUCTURE_MATCH"],
     }
+    candidates[1]["resolution_status"] = "EXACT_UNIQUE"
+    assert (
+        _partial_expiry_review_context(
+            {"valid_from": "2025-03-23"}, creator, candidates, documents
+        )["review_reason"]
+        == "PARTIAL_EXPIRY_LATER_ACTION_TRANSITION_UNRESOLVED"
+    )
     assert (
         _partial_expiry_review_context(
             {"valid_from": "2025-03-23"},

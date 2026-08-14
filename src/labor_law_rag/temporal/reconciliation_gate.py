@@ -61,6 +61,9 @@ _DOMAIN_BOUNDARY_OUTPUTS = (
     "boundary_normative_provision_versions.jsonl",
     "boundary_normative_effectivity_intervals.jsonl",
     "boundary_temporal_review_queue.jsonl",
+    "domain_temporal_provision_versions.jsonl",
+    "domain_temporal_effectivity_intervals.jsonl",
+    "domain_temporal_review_queue.jsonl",
 )
 _RELATION_INTERVAL_OUTPUTS = (
     "relation_interval_decisions.jsonl",
@@ -592,6 +595,8 @@ def _verified_domain_boundary(
     upstream_checksums: dict[str, str],
     source_assertions_path: Path | None = None,
     structure_candidates_path: Path | None = None,
+    domain_scope_versions_path: Path | None = None,
+    domain_scope_intervals_path: Path | None = None,
 ) -> tuple[dict, dict[str, str]]:
     run = _run(directory, "domain boundary promotion")
     if (
@@ -622,6 +627,9 @@ def _verified_domain_boundary(
     versions = rows["boundary_normative_provision_versions.jsonl"]
     intervals = rows["boundary_normative_effectivity_intervals.jsonl"]
     queue = rows["boundary_temporal_review_queue.jsonl"]
+    domain_versions = rows["domain_temporal_provision_versions.jsonl"]
+    domain_intervals = rows["domain_temporal_effectivity_intervals.jsonl"]
+    domain_queue = rows["domain_temporal_review_queue.jsonl"]
 
     def unique_ids(items: list[dict], key: str, label: str) -> set[str]:
         values = [item.get(key) for item in items]
@@ -634,10 +642,34 @@ def _verified_domain_boundary(
     version_ids = unique_ids(versions, "version_id", "version")
     interval_ids = unique_ids(intervals, "version_id", "interval")
     queue_ids = unique_ids(queue, "version_id", "temporal review")
+    domain_version_ids = unique_ids(domain_versions, "version_id", "unified version")
+    domain_interval_ids = unique_ids(domain_intervals, "version_id", "unified interval")
+    domain_queue_ids = unique_ids(domain_queue, "version_id", "unified temporal review")
     unique_ids(rows["boundary_domain_documents.jsonl"], "document_id", "document")
     unique_ids(rows["boundary_provision_domain_decisions.jsonl"], "provision_id", "provision")
     if transition_ids != action_ids or version_ids != interval_ids:
         raise ReconciliationGateError("domain boundary references are not closed")
+
+    if (domain_scope_versions_path is None) != (domain_scope_intervals_path is None):
+        raise ReconciliationGateError("domain scope temporal inputs must be supplied together")
+    scope_version_ids: set[str] = set()
+    scope_interval_ids: set[str] = set()
+    if domain_scope_versions_path is not None and domain_scope_intervals_path is not None:
+        with domain_scope_versions_path.open(encoding="utf-8") as file:
+            scope_version_rows = [json.loads(line) for line in file]
+        with domain_scope_intervals_path.open(encoding="utf-8") as file:
+            scope_interval_rows = [json.loads(line) for line in file]
+        scope_version_ids = unique_ids(scope_version_rows, "version_id", "scope version")
+        scope_interval_ids = unique_ids(scope_interval_rows, "version_id", "scope interval")
+        if scope_version_ids != scope_interval_ids:
+            raise ReconciliationGateError("domain scope temporal references are not closed")
+    expected_domain_ids = version_ids | scope_version_ids
+    if (
+        version_ids & scope_version_ids
+        or domain_version_ids != expected_domain_ids
+        or domain_interval_ids != expected_domain_ids
+    ):
+        raise ReconciliationGateError("unified domain temporal IDs are not an exact union")
 
     for item in transitions:
         if (
@@ -764,11 +796,13 @@ def _verified_domain_boundary(
     allowed_review_reasons = {
         "UNKNOWN_END_BOUND",
         "PARTIAL_EXPIRY_LATER_ACTION_MAPPING_UNRESOLVED",
+        "PARTIAL_EXPIRY_LATER_ACTION_TRANSITION_UNRESOLVED",
         "PARTIAL_EXPIRY_NO_MAPPED_LATER_PROVISION_ACTION",
         "CURRENT_NO_LATER_END_ASSERTION",
         "FULL_EXPIRY_DATE_MISSING",
         "DOCUMENT_EFFECTIVITY_STATUS_ASSERTION_UNRESOLVED",
         "DOCUMENT_EFFECTIVITY_STATUS_UNRESOLVED",
+        "DOCUMENT_EXPIRY_DATE_NOT_AFTER_VERSION_START",
     }
     if queue_ids != unknown_ids or any(
         item.get("review_reason") not in allowed_review_reasons
@@ -779,6 +813,60 @@ def _verified_domain_boundary(
         for item in queue
     ):
         raise ReconciliationGateError("domain boundary temporal queue is not closed")
+
+    domain_version_by_id = {item["version_id"]: item for item in domain_versions}
+    domain_unknown_ids = {
+        item["version_id"]
+        for item in domain_intervals
+        if item.get("domain_temporal_status") == "UNKNOWN_END_BOUND"
+    }
+    if domain_queue_ids != domain_unknown_ids or any(
+        item.get("domain_origin")
+        != ("DOMAIN_BOUNDARY" if item["version_id"] in version_ids else "DOMAIN_SCOPE")
+        or item.get("review_status") not in {"UNREVIEWED", "REVIEWED_UNRESOLVED"}
+        or item.get("normative_temporal_query_eligible") is not False
+        or item.get("normative_gold_eligible") is not False
+        for item in domain_queue
+    ):
+        raise ReconciliationGateError("unified domain temporal queue is not closed")
+    for interval in domain_intervals:
+        version = domain_version_by_id[interval["version_id"]]
+        expected_origin = (
+            "DOMAIN_BOUNDARY" if interval["version_id"] in version_ids else "DOMAIN_SCOPE"
+        )
+        status = interval.get("domain_temporal_status")
+        eligible = interval.get("normative_temporal_query_eligible")
+        bounded = (
+            status == "VERIFIED_BOUNDED"
+            and eligible is True
+            and interval.get("start_bound_state") == "KNOWN"
+            and interval.get("end_bound_state") == "KNOWN"
+            and isinstance(interval.get("valid_from"), str)
+            and isinstance(interval.get("valid_to"), str)
+            and interval["valid_from"] < interval["valid_to"]
+        )
+        unknown = (
+            status == "UNKNOWN_END_BOUND"
+            and eligible is False
+            and interval.get("start_bound_state") == "KNOWN"
+            and interval.get("end_bound_state") == "UNKNOWN"
+            and isinstance(interval.get("valid_from"), str)
+            and interval.get("valid_to") is None
+        )
+        if (
+            interval.get("domain_origin") != expected_origin
+            or version.get("domain_origin") != expected_origin
+            or version.get("domain_temporal_status") != status
+            or version.get("normative_temporal_query_eligible") is not eligible
+            or interval.get("normative_gold_eligible") is not False
+            or version.get("normative_gold_eligible") is not False
+            or not (bounded or unknown)
+        ):
+            raise ReconciliationGateError("invalid unified domain temporal state")
+    candidate_review_reasons = {
+        "PARTIAL_EXPIRY_LATER_ACTION_MAPPING_UNRESOLVED",
+        "PARTIAL_EXPIRY_LATER_ACTION_TRANSITION_UNRESOLVED",
+    }
     for item in queue:
         unresolved_review = item.get("unresolved_review")
         if item["review_status"] == "REVIEWED_UNRESOLVED":
@@ -887,7 +975,7 @@ def _verified_domain_boundary(
             or any(not isinstance(part, str) or not part for part in item["provision_path"])
             or item["version_content_hash"] != version_by_id[item["version_id"]].get("content_hash")
             or (
-                item["review_reason"] == "PARTIAL_EXPIRY_LATER_ACTION_MAPPING_UNRESOLVED"
+                item["review_reason"] in candidate_review_reasons
                 and (not candidate_action_ids or not candidate_statuses)
             )
             or (
@@ -895,7 +983,7 @@ def _verified_domain_boundary(
                 and sorted(mapped_later_action_ids) != candidate_action_ids
             )
             or (
-                item["review_reason"] != "PARTIAL_EXPIRY_LATER_ACTION_MAPPING_UNRESOLVED"
+                item["review_reason"] not in candidate_review_reasons
                 and (candidate_action_ids or candidate_statuses)
             )
         ):
@@ -1036,6 +1124,21 @@ def _verified_domain_boundary(
             for interval in intervals
         ),
         "boundary_temporal_reviewed_source_replacement": len(reviewed_intervals),
+        "domain_temporal_provision_versions": len(domain_versions),
+        "domain_temporal_effectivity_intervals": len(domain_intervals),
+        "domain_temporal_review_queue": len(domain_queue),
+        "domain_temporal_review_documents": len(
+            {item["target_document_id"] for item in domain_queue}
+        ),
+        "domain_temporal_query_eligible": len(domain_intervals) - len(domain_unknown_ids),
+        "domain_temporal_reviewed_unknown": sum(
+            item["review_status"] == "REVIEWED_UNRESOLVED" for item in domain_queue
+        ),
+        "domain_temporal_unreviewed": sum(
+            item["review_status"] == "UNREVIEWED" for item in domain_queue
+        ),
+        "domain_temporal:VERIFIED_BOUNDED": len(domain_intervals) - len(domain_unknown_ids),
+        "domain_temporal:UNKNOWN_END_BOUND": len(domain_unknown_ids),
     }
     if any(counts.get(key, 0) != value for key, value in expected_counts.items()):
         raise ReconciliationGateError("domain boundary counts are invalid")
@@ -1055,6 +1158,22 @@ def _verified_domain_boundary(
     }
     if dict(actual_review_status_counts) != run_review_status_counts:
         raise ReconciliationGateError("domain boundary review status counts are invalid")
+    actual_domain_review_counts = Counter(item["review_reason"] for item in domain_queue)
+    run_domain_review_counts = {
+        key.removeprefix("domain_temporal_review:"): value
+        for key, value in counts.items()
+        if key.startswith("domain_temporal_review:")
+    }
+    if dict(actual_domain_review_counts) != run_domain_review_counts:
+        raise ReconciliationGateError("unified domain temporal review reason counts are invalid")
+    actual_domain_review_status_counts = Counter(item["review_status"] for item in domain_queue)
+    run_domain_review_status_counts = {
+        key.removeprefix("domain_temporal_review_status:"): value
+        for key, value in counts.items()
+        if key.startswith("domain_temporal_review_status:")
+    }
+    if dict(actual_domain_review_status_counts) != run_domain_review_status_counts:
+        raise ReconciliationGateError("unified domain temporal review status counts are invalid")
     if any(
         not isinstance(counts.get(key), int) or counts[key] < 0
         for key in (
@@ -1736,10 +1855,12 @@ def reconciliation_gate(
             relation_reviews = json.loads(
                 domain_relation_decisions_path.read_text(encoding="utf-8")
             )
-            if relation_reviews.get("schema_version") == 3:
+            if relation_reviews.get("schema_version") in {3, 4}:
                 review_queue_sha256 = relation_reviews.get("review_source_queue_sha256")
                 if not isinstance(review_queue_sha256, str):
-                    raise ReconciliationGateError("schema v3 relation review queue is not locked")
+                    raise ReconciliationGateError(
+                        "schema v3/v4 relation review queue is not locked"
+                    )
                 domain_relation_inputs["review_source_queue.jsonl"] = review_queue_sha256
         domain_relation_run, domain_relation_checksums = _verified_domain_relations(
             Path(domain_relation_review_dir),
@@ -1819,6 +1940,8 @@ def reconciliation_gate(
             dict(sorted(domain_boundary_inputs.items())),
             Path(vbpl_dir) / "source_assertions.jsonl" if vbpl_dir is not None else None,
             directories["structure"] / "structure_candidates.jsonl",
+            Path(domain_scope_dir) / "domain_normative_provision_versions.jsonl",
+            Path(domain_scope_dir) / "domain_normative_effectivity_intervals.jsonl",
         )
         checksums.update(
             {
@@ -1851,8 +1974,8 @@ def reconciliation_gate(
             "domain_scope_intervals": domain_scope_checksums[
                 "domain_normative_effectivity_intervals.jsonl"
             ],
-            "domain_boundary_intervals": domain_boundary_checksums[
-                "boundary_normative_effectivity_intervals.jsonl"
+            "domain_temporal_intervals": domain_boundary_checksums[
+                "domain_temporal_effectivity_intervals.jsonl"
             ],
         }
         if relation_temporal_reviews_path is not None:
@@ -1961,19 +2084,21 @@ def reconciliation_gate(
         blockers.extend(
             [
                 {
-                    "code": "PROVISION_TRANSITIONS_UNRESOLVED",
-                    "count": reconstruction_counts["provision_versions"],
-                    "next_step": "Map verified Actions to affected provisions and explicit predecessor/successor versions.",
+                    "code": "RECONSTRUCTION_EFFECTIVITY_START_UNKNOWN",
+                    "count": reconstruction_counts.get("effectivity_intervals:UNKNOWN", 0),
+                    "next_step": "Verify a direct official start bound before temporal use.",
                 },
                 {
-                    "code": "EFFECTIVITY_END_BOUNDS_UNKNOWN",
-                    "count": reconstruction_counts["provision_versions"],
-                    "next_step": "Resolve repeal, replacement, suspension and resumption bounds; UNKNOWN is not open-ended.",
+                    "code": "RECONSTRUCTION_EFFECTIVITY_END_UNKNOWN",
+                    "count": reconstruction_counts.get(
+                        "effectivity_intervals:PARTIAL_START_VERIFIED_END_UNKNOWN", 0
+                    ),
+                    "next_step": "Resolve direct end bounds; UNKNOWN is not open-ended.",
                 },
                 {
-                    "code": "RELATIONS_UNADJUDICATED",
+                    "code": "RECONSTRUCTION_RELATIONS_CANDIDATE_ONLY",
                     "count": reconstruction_counts["relations"],
-                    "next_step": "Verify typed relation source spans and temporal bounds before graph traversal.",
+                    "next_step": "Promote only source-verified and temporally eligible domain relations.",
                 },
             ]
         )
@@ -2093,6 +2218,12 @@ def reconciliation_gate(
         "domain_boundary_temporal_review_documents": 0,
         "domain_boundary_temporal_reviewed_unknown": 0,
         "domain_boundary_temporal_unreviewed": 0,
+        "domain_temporal_total": 0,
+        "domain_temporal_query_eligible": 0,
+        "domain_temporal_unknown": 0,
+        "domain_temporal_reviewed_unknown": 0,
+        "domain_temporal_unreviewed": 0,
+        "domain_temporal_serious_conflicts": 0,
     }
     if domain_boundary_run is not None:
         boundary_counts = domain_boundary_run["counts"]
@@ -2163,6 +2294,16 @@ def reconciliation_gate(
             "domain_boundary_temporal_unreviewed": boundary_counts.get(
                 "boundary_temporal_unreviewed", 0
             ),
+            "domain_temporal_total": boundary_counts["domain_temporal_effectivity_intervals"],
+            "domain_temporal_query_eligible": boundary_counts["domain_temporal_query_eligible"],
+            "domain_temporal_unknown": boundary_counts.get("domain_temporal:UNKNOWN_END_BOUND", 0),
+            "domain_temporal_reviewed_unknown": boundary_counts.get(
+                "domain_temporal_reviewed_unknown", 0
+            ),
+            "domain_temporal_unreviewed": boundary_counts.get("domain_temporal_unreviewed", 0),
+            "domain_temporal_serious_conflicts": boundary_counts.get(
+                "domain_temporal_review:DOCUMENT_EXPIRY_DATE_NOT_AFTER_VERSION_START", 0
+            ),
         }
         domain_fields |= {
             "domain_scope_labor_domain_eligible_transitions": domain_fields[
@@ -2196,11 +2337,21 @@ def reconciliation_gate(
                 item["count"] = domain_fields["labor_domain_eligible_transitions"]
         blockers.append(
             {
-                "code": "DOMAIN_BOUNDARY_TEMPORAL_END_BOUNDS_UNKNOWN",
-                "count": temporal_unresolved,
+                "code": "DOMAIN_TEMPORAL_END_BOUNDS_UNKNOWN",
+                "count": boundary_counts.get("domain_temporal:UNKNOWN_END_BOUND", 0),
                 "next_step": (
                     "Resolve direct repeal, replacement, suspension or resumption bounds; these "
                     "versions remain excluded from temporal retrieval and benchmark gold."
+                ),
+            }
+        )
+        blockers.append(
+            {
+                "code": "DOMAIN_TEMPORAL_SOURCE_CONFLICT_REQUIRES_USER_REVIEW",
+                "count": boundary_fields["domain_temporal_serious_conflicts"],
+                "next_step": (
+                    "Review official document expiry metadata against later amending actions; "
+                    "the affected versions remain UNKNOWN meanwhile."
                 ),
             }
         )
@@ -2228,8 +2379,9 @@ def reconciliation_gate(
             if item["code"] != "DOMAIN_SOURCE_VERIFIED_RELATIONS_TEMPORAL_UNRESOLVED"
         ]
         blockers.extend(relation_interval_blockers)
+    blockers = [item for item in blockers if item["count"] > 0]
     report = {
-        "schema_version": 1,
+        "schema_version": 2,
         "reconciliation_gate_run_id": str(uuid.uuid4()),
         "snapshot_cutoff": catalog["snapshot_cutoff"],
         "catalog_path": Path(catalog_path).as_posix(),

@@ -157,10 +157,21 @@ def _source_issue_date(context: str, number_end: int) -> str | None:
 def _identity_anchor_matches(
     context: str,
     number_start: int,
+    number_end: int,
     document_ids: list[str],
     documents: dict[str, dict],
 ) -> tuple[list[str], str | None]:
-    """Chỉ phân giải khi tiêu đề hoặc loại văn bản trong nguồn chọn đúng một định danh."""
+    """Chỉ phân giải khi issuer, tiêu đề hoặc loại trong nguồn chọn đúng một định danh."""
+
+    suffix = _normalized_text(context[number_end : number_end + 240])
+    issuer_matches = [
+        document_id
+        for document_id in document_ids
+        if (issuer := _normalized_text(documents.get(document_id, {}).get("issuer_name_raw")))
+        and issuer in suffix
+    ]
+    if len(issuer_matches) == 1:
+        return issuer_matches, "EXACT_NUMBER_AND_SOURCE_ISSUER"
 
     normalized_context = _normalized_text(context)
     title_matches = [
@@ -226,6 +237,7 @@ def _matches(
             document_ids, identity_basis = _identity_anchor_matches(
                 direct_context,
                 number_match.start(),
+                number_match.end(),
                 document_ids,
                 documents,
             )
@@ -330,22 +342,34 @@ def resolve_action_targets(
                             f"invalid action candidate at {actions_path}:{line_number}"
                         )
                     contexts = [context, *(item["heading_text"] for item in ancestor_context[::-1])]
-                    matches = next(
-                        (
-                            found
-                            for candidate_context in contexts
-                            if (
-                                found := _matches(
-                                    candidate_context,
-                                    numbers,
-                                    issue_dates,
-                                    documents,
-                                    str(action.get("action_type") or ""),
-                                )
+                    match_groups = [
+                        found
+                        for candidate_context in contexts
+                        if (
+                            found := _matches(
+                                candidate_context,
+                                numbers,
+                                issue_dates,
+                                documents,
+                                str(action.get("action_type") or ""),
                             )
-                        ),
-                        [],
-                    )
+                        )
+                    ]
+                    matches = match_groups[0] if match_groups else []
+                    direct_numbers = {match["number_normalized"] for match in matches}
+                    if any(match["match_status"] == "AMBIGUOUS_EXACT_NUMBER" for match in matches):
+                        matches = next(
+                            (
+                                found
+                                for found in match_groups[1:]
+                                if {match["number_normalized"] for match in found} == direct_numbers
+                                and all(
+                                    match["match_status"] != "AMBIGUOUS_EXACT_NUMBER"
+                                    for match in found
+                                )
+                            ),
+                            matches,
+                        )
                     candidate_ids = sorted(
                         {
                             document_id
