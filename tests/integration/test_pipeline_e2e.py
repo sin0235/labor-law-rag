@@ -21,9 +21,7 @@ _BASE_ARTICLE = (
     '<p class="prov-clause">1. Nội dung cũ khoản một.</p>'
     '<p class="prov-clause">2. Nội dung cũ khoản hai.</p>'
 )
-_BASE_ARTICLE_TEXT = (
-    "Điều 5. Hợp đồng lao động 1. Nội dung cũ khoản một. 2. Nội dung cũ khoản hai."
-)
+_BASE_ARTICLE_TEXT = "Điều 5. Hợp đồng lao động 1. Nội dung cũ khoản một. 2. Nội dung cũ khoản hai."
 
 
 def _document(document_id, content):
@@ -70,7 +68,9 @@ def _base_versions(tmp_path):
 
 def _composed(tmp_path):
     versions, _ = _base_versions(tmp_path)
-    return next(version for version in versions if version["version_kind"] == _COMPOSED_VERSION_KIND)
+    return next(
+        version for version in versions if version["version_kind"] == _COMPOSED_VERSION_KIND
+    )
 
 
 def test_parsed_article_gets_a_base_version_composed_from_its_clauses(tmp_path):
@@ -99,7 +99,9 @@ def test_whole_article_replacement_extracts_once_a_composed_base_exists(tmp_path
     quoted = "Điều 5. Hợp đồng lao động 1. Nội dung mới khoản một. 2. Nội dung cũ khoản hai."
     clause = _amending_clause(quoted)
 
-    assert _has_composed_base_version({composed["provision_id"]: [composed]}, composed["provision_id"])
+    assert _has_composed_base_version(
+        {composed["provision_id"]: [composed]}, composed["provision_id"]
+    )
 
     result = _replacement_content(clause["direct_content"], ["ARTICLE:5"], allow_article=True)
 
@@ -113,9 +115,7 @@ def test_reenacting_the_article_verbatim_lands_on_the_same_version_id(tmp_path):
     clause = _amending_clause(_BASE_ARTICLE_TEXT)
 
     result = _replacement_content(clause["direct_content"], ["ARTICLE:5"], allow_article=True)
-    successor_id = _stable_id(
-        "provision-version", composed["provision_id"], result["content_hash"]
-    )
+    successor_id = _stable_id("provision-version", composed["provision_id"], result["content_hash"])
 
     assert result["content_hash"] == composed["content_hash"]
     assert successor_id == composed["version_id"]
