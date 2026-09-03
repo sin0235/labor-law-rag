@@ -1,7 +1,6 @@
 # Legal RAG Research Papers — English Markdown Collection
 
-Automated full-text-oriented extraction from 16 PDFs. Check source PDFs for exact tables, equations, figures, and quotations.
-
+Automated full-text-oriented extraction from 26 PDFs. Check source PDFs for exact tables, equations, figures, and quotations.
 
 ---
 
@@ -1081,7 +1080,1104 @@ Discovery and Data Mining (KDD ’20); 2020. p. 1435-45.
 
 ---
 
-<!-- DOCUMENT 02: 04_LegalSearch_R1_Temporal_Consistency.md -->
+<!-- DOCUMENT 03: 03_Hybrid_RAG_LLaMA_Legal_Texts.md -->
+
+# A Hybrid RAG-LLaMA Framework for Scalable and Accurate Interpretation of Legal Texts
+---
+source_pdf: "03_Hybrid_RAG_LLaMA_Legal_Texts.pdf"
+pages: 14
+language: "English / source text"
+conversion: "Automated text extraction from PDF; figures remain as captions or extracted text where available."
+---
+
+<!-- page 1 -->
+## Page 1
+
+Applied Artiﬁcial Intelligence
+An International Journal
+
+ISSN: 0883-9514 (Print) 1087-6545 (Online) Journal homepage: www.tandfonline.com/journals/uaai20
+
+A Hybrid RAG-LLaMA Framework for Scalable and
+Accurate Interpretation of Legal Texts
+Viswavardhan Reddy Karna , Rajesh R M , B Sathish Babu , Neethu S ,
+Manasa M & Harshitha V
+To cite this article: Viswavardhan Reddy Karna , Rajesh R M , B Sathish Babu , Neethu
+S , Manasa M & Harshitha V (2026) A Hybrid RAG-LLaMA Framework for Scalable and
+Accurate Interpretation of Legal Texts, Applied Artiﬁcial Intelligence, 40:1, 2626097, DOI:
+10.1080/08839514.2026.2626097
+To link to this article: https://doi.org/10.1080/08839514.2026.2626097
+
+© 2026 The Author(s). Published with
+license by Taylor & Francis Group, LLC.
+Published online: 05 Feb 2026.
+
+Submit your article to this journal
+
+Article views: 1974
+
+View related articles
+
+View Crossmark data
+
+Full Terms & Conditions of access and use can be found at
+https://www.tandfonline.com/action/journalInformation?journalCode=uaai20
+
+<!-- page 2 -->
+## Page 2
+
+APPLIED ARTIFICIAL INTELLIGENCE
+2026, VOL. 40, NO. 1, e2626097 (13 pages)
+https://doi.org/10.1080/08839514.2026.2626097
+
+A Hybrid RAG-LLaMA Framework for Scalable and Accurate Interpretation
+of Legal Texts
+Viswavardhan Reddy Karna
+and Harshitha V a
+
+a
+
+, Rajesh R Ma, B Sathish Babu
+
+a
+
+, Neethu S
+
+b
+
+, Manasa Ma,
+
+a
+
+Department of AIML, RV College of Engineering, Bengaluru, India; bDepartment of CSE, RV College of Engineering, Bengaluru,
+India
+ABSTRACT
+
+Interpreting Indian tax law is challenging due to frequent legislative amendments,
+complex statutory structures, and the requirement for precise citation. This paper pre­
+sents TaxFlow, a domain-specific legal assistant that integrates a hybrid RetrievalAugmented Generation (RAG) framework with the LLaMA-3 language model for statu­
+tory question answering. The system is trained on a curated corpus of Indian tax statutes,
+government gazettes, and case law, processed through structured extraction, segmen­
+tation, and dense–sparse indexing. TaxFlow incorporates temporal validity filtering to
+ensure that retrieved provisions reflect the legally effective version at query time. The
+architecture combines FAISS-based retrieval, legal-domain adapters, and critique-driven
+generation to reduce hallucinations and improve citation fidelity. Evaluation is con­
+ducted on a unified Indian tax law benchmark using automatic metrics. Experimental
+results show that TaxFlow achieves 96.5% accuracy and a 95.0% F1-score, demonstrating
+consistent and substantial improvements over representative baseline systems, while
+BLEU and ROUGE-L scores demonstrate significant improvements in linguistic quality.
+The findings confirm the effectiveness of domain-adapted hybrid RAG systems for
+reliable and scalable legal assistance.
+
+Introduction
+Interpreting and applying tax law in India remains a complex undertaking due to frequent legislative
+amendments, intricate drafting, and the layered nature of statutory provisions. These characteristics create
+barriers not only for legal practitioners but also for auditors, tax professionals, and policymakers who
+require reliable interpretations for decision-making. Traditional retrieval systems – such as static databases
+and rule-based expert systems – offer structured access to documents but lack adaptability to evolving
+contexts, often resulting in incomplete or ambiguous outcomes. Consequently, there is a pressing need for
+advanced computational approaches that can deliver precise and context-aware interpretations at scale.
+Recent advances in artificial intelligence (AI) and natural language processing (NLP) provide a viable
+pathway toward addressing these challenges. Large Language Models (LLMs), when coupled with retrievalaugmented generation (RAG), enable dynamic consultation of authoritative corpora before generating
+responses, thereby enhancing factual reliability and reducing hallucinations (Lewis et al. 2021).
+Foundational contributions, including RAG (Lewis et al. 2021), ATLAS (Izacard et al. 2022), and RETRO
+(Borgeaud et al. 2022), established the benefits of retrieval–generation integration. Subsequent innovations,
+such as Self-RAG (Shi et al. 2023) and IRCoT (Trivedi et al. 2023), demonstrated improved robustness in
+multi-hop reasoning. Benchmarking efforts (Muennighoff et al. 2023) have reinforced the transformative
+potential of these models, though challenges concerning latency, retrieval fidelity, and scalability remain
+unresolved. In parallel, the legal domain has increasingly adopted NLP methods, supported by benchmark
+datasets such as LexGLUE (Chalkidis et al. 2021), Pile of Law (Henderson et al. 2022), and LegalBench
+(Holzenberger et al. 2022). Surveys highlight progress in classification, statutory interpretation, and case
+reasoning (Ariai, Mackenzie, and Demartini 2025; Quevedo et al. 2022). Nonetheless, jurisdictional
+CONTACT Viswavardhan Reddy Karna
+of Engineering, Bengaluru, India
+
+viswavardhank@rvce.edu.in
+
+Department of Artificial Intelligence and Machine Learning, RV College
+
+© 2026 The Author(s). Published with license by Taylor & Francis Group, LLC.
+This is an Open Access article distributed under the terms of the Creative Commons Attribution License (http://creativecommons.org/licenses/by/4.0/), which permits
+unrestricted use, distribution, and reproduction in any medium, provided the original work is properly cited. The terms on which this article has been published allow
+the posting of the Accepted Manuscript in a repository by the author(s) or with their consent.
+
+<!-- page 3 -->
+## Page 3
+
+e2626097-2
+
+V. R. KARNA ET AL.
+
+imbalances persist, with most benchmarks focused on Western legal systems and limited resources available
+for Indian contexts (Sharma, Iyer, and Srinivasan 2024; Xu et al. 2023). Furthermore, explainability and
+citation fidelity remain open challenges in legal AI (Richmond 2024). Applied works, such as CaseLaw-RAG
+(Kshitij, Gupta, and Singh 2024) and RAG-Fusion (Rackauckas 2024), have shown progress in citation
+reliability; however, their scope remains narrow, and evaluations lack consistency.
+In response to these limitations, this study introduces TaxFlow, an AI-driven legal assistant explicitly
+designed for Indian tax law. The system integrates LLaMA-3 (Meta 2024) with a hybrid RAG pipeline,
+orchestrated using LangChain, Hugging Face inference tools, and FAISS-based vector indexing. Legal
+sources, including statutory gazettes, government notifications, and case law, are processed through
+a rigorous pipeline of extraction, cleaning, segmentation, and embedding, enabling scalable and contextsensitive responses. This modular design ensures adaptability to evolving statutory frameworks while
+delivering outputs that are legally coherent and practitioner-ready.
+The novelty of this work lies in its hybrid retrieval framework, tailored to Indian tax law, which combines
+dense and sparse retrieval with domain-specific legal adapters. Unlike prior RAG systems, which were
+primarily tested on generic datasets (Borgeaud et al. 2022; Izacard et al. 2022; Lewis et al. 2021), TaxFlow
+demonstrates enhanced interpretability and accuracy for jurisdiction-specific statutory QA. Additionally,
+the study situates the proposed framework within a comprehensive qualitative review of recent retrievalaugmented and legal NLP systems. It conducts an experimental evaluation using a unified benchmark
+(2021–2025) across multiple performance metrics, in which TaxFlow achieved 96.5% accuracy and 95.0%
+F1-score, surpassing state-of-the-art methods by a significant margin. By bridging methodological innova­
+tion with comprehensive benchmarking (Ajay Mukund and Easwarakumar 2025; Ariai, Mackenzie, and
+Demartini 2025; Hou et al. 2025; Quevedo et al. 2022; Richmond 2024), this work contributes to both the
+practical design of domain-specific legal assistants and the scholarly understanding of retrieval-augmented
+frameworks in law.
+Unlike prior legal question-answering systems that are evaluated on heterogeneous datasets or Westerncentric benchmarks, this work focuses exclusively on Indian tax law and adopts a unified evaluation
+protocol. The proposed framework emphasizes jurisdiction-specific corpus curation, hybrid dense–sparse
+retrieval, and temporal awareness to ensure statutory validity. These design choices directly address
+limitations identified in earlier retrieval-augmented legal systems, particularly with respect to reproduci­
+bility, citation accuracy, and the evolution of legislation.
+
+Literature Survey
+The development of retrieval-augmented generation (RAG) marked a turning point in knowledge-intensive
+NLP by integrating retrieval mechanisms into generative transformers, thereby strengthening factual
+grounding (Lewis et al. 2021). Building on this, ATLAS (Izacard et al. 2022) advanced few-shot learning,
+while RETRO (Borgeaud et al. 2022) demonstrated scalable retrieval for large language models. Recent
+efforts, such as Self-RAG (Shi et al. 2023) and IRCoT (Trivedi et al. 2023), have further improved robustness
+in multi-hop reasoning tasks. Benchmarking initiatives, including MTEB (Muennighoff et al. 2023) and
+BGE embeddings (B. A. A. I. Research 2023), have provided standardized evaluation frameworks; however,
+retrieval accuracy and latency remain bottlenecks (Tang et al. 2022). Within the legal domain, systematic
+reviews (Ariai, Mackenzie, and Demartini 2025; Quevedo et al. 2022) document significant progress across
+tasks such as classification, summarization, and judgment prediction. Benchmarks such as LexGLUE
+(Chalkidis et al. 2021), Pile of Law (Henderson et al. 2022), and LegalBench (Holzenberger et al. 2022)
+provide standardized evaluation corpora, while LAW-MT5 (Xu et al. 2023) extends coverage to multilingual
+legal systems. Applied works such as CaseLaw-RAG (Kshitij, Gupta, and Singh 2024), Contract-RAG
+(Zhang and Xiao 2023), and RAG-Fusion (Rackauckas 2024) demonstrate the practical potential of retrieval
+pipelines for improving citation accuracy. Yet persistent limitations remain, including inconsistent evalua­
+tion metrics, limited jurisdictional coverage, and recurring citation errors (Sharma, Iyer, and Srinivasan
+2024).
+The advent of advanced LLMs, such as LLaMA-2 (Touvron et al. 2023), LLaMA-3 (Meta 2024), and
+GPT-4 (OpenAI 2023), has improved reasoning and multilingual performance, although their factual
+reliability depends on retrieval integration. Efficiency techniques – such as LLM.int8 (Dettmers et al.
+
+<!-- page 4 -->
+## Page 4
+
+APPLIED ARTIFICIAL INTELLIGENCE
+
+e2626097-3
+
+2022) and QLoRA (Frantar, Ashkboos, and Alistarh 2023) – have made fine-tuning feasible on constrained
+hardware, while evaluation frameworks, including RARR (Shuster et al. 0000), attribution metrics (Rashkin
+et al. 2023), and RAGAS (Es, Sharma, and Chen 2023), prioritize faithfulness. Nonetheless, surveys indicate
+that domain-sensitive evaluation for legal QA, particularly for citation correctness and interpretability,
+remains underdeveloped (Richmond 2024). Infrastructure-level advances have also played a role. Vector
+search engines such as Weaviate (Formal et al. 2021) and Milvus (Z. Research 2022) support large-scale
+retrieval pipelines, while hybrid sparse–dense approaches (Boytsov, Lin, and Ma 2022; Lin and Ma 2021)
+have improved robustness in heterogeneous corpora. Legal applications of RAG include compliance
+monitoring (Ramakrishnan, Sen, and Rao 2022), contract interpretation (Zhang and Xiao 2023), judgment
+prediction (Zhong et al. 2023), and statutory QA (Sharma, Iyer, and Srinivasan 2024). Human-in-the-loop
+evaluation frameworks (Aggarwal, Banerjee, and Singh 2025) have emerged to address the limitations of
+automated metrics.
+From this body of work, four apparent gaps emerge. First, jurisdiction-specific corpora – especially in
+Indian law – remain underdeveloped (Sharma, Iyer, and Srinivasan 2024). Second, retrieval fidelity and
+citation correctness remain challenges (Kshitij, Gupta, and Singh 2024; Rackauckas 2024). Third, compre­
+hensive evaluations across accuracy, precision, recall, and F1-score are rare, limiting comparability across
+systems. Finally, scalable hybrid retrieval pipelines that integrate dense and sparse methods with domainadapted generators remain underexplored (Richmond 2024; Zhang and Xiao 2023). This study addresses
+these gaps by presenting TaxFlow, a system tailored for Indian statutory question answering, benchmarked
+against various peer systems, and demonstrating superior performance across all primary evaluation
+metrics.
+Table 1 provides a qualitative overview of representative work in retrieval-augmented generation and
+legal NLP, highlighting datasets, methodological approaches, key contributions, and remaining limitations.
+This comparison is intended to contextualize the proposed work rather than to provide a quantitative
+performance benchmark.
+Since these studies were evaluated under heterogeneous datasets and experimental protocols, direct
+quantitative comparison across them is not methodologically valid; therefore, performance benchmarking
+is conducted separately under a unified evaluation setting in Section 6.
+
+Methodology
+The TaxFlow system uses advanced algorithms to interpret complex legal texts and generate accurate,
+context-aware responses. The choice of methods is motivated by their demonstrated performance in natural
+language processing (NLP) and information retrieval, as well as their suitability for handling the intricate
+nuances of legal language. At its core lies the fine-tuned LLaMA-3 model, a transformer-based architecture
+that has become the benchmark in NLP. The model’s self-attention mechanism captures long-range
+dependencies and semantic relationships, which are essential for understanding the technical vocabulary
+and layered structures of Indian tax law. To further strengthen generation, TaxFlow incorporates
+a Retrieval-Augmented Generation (RAG) framework, which couples generative reasoning with retrieval
+from external sources. During inference, the model dynamically fetches supporting evidence from a vector
+database, ensuring responses remain grounded in authoritative legal texts. The FAISS library underpins this
+retrieval process by implementing state-of-the-art approximate nearest neighbor (ANN) algorithms,
+enabling efficient searches across large-scale legal corpora. This design ensures rapid access to relevant
+statutes, case law, and notifications, even under high query volumes.
+The LLaMA (Large Language Model Meta AI) architecture shown in Figure 1 is based on the transformer
+framework, but introduces several optimizations to improve scalability and efficiency:
+(1) Input and Embeddings
+● Raw tokens from user input are first converted into dense vector embeddings.
+● Rotary positional encodings (RoPE) are applied to inject sequence order information into embed­
+dings, ensuring the model can capture word order dependencies.
+(2) Transformer Layers (Nx stacked blocks)
+● Each transformer block repeats N times to increase model depth.
+
+<!-- page 5 -->
+## Page 5
+
+e2626097-4
+
+V. R. KARNA ET AL.
+
+Table 1. Summary of representative work on retrieval-augmented and legal NLP systems (2021–2025).
+No.
+1
+
+13
+
+Methodology
+RAG framework
+(retriever +
+generator)
+Izacard et al. (2022) Few-shot QA
+ATLAS: retrieval +
+corpora
+seq2seq
+Borgeaud et al.
+Massive datastore RETRO: large-scale
+(2022)
+retrieval LM
+Shi et al. (2023)
+QA
+Self-RAG with critique
+&
+summarization
+sets
+Trivedi et al. (2023) HotpotQA
+IRCoT (retrieval +
+chain-of-thought)
+Muennighoff et al. MTEB benchmark Large embedding
+(2023)
+evaluation
+BAAI (2023)
+Large open
+BGE embeddings
+corpora
+Tang et al. (2022)
+QA datasets
+ANCE-PRF (dense +
+PRF)
+Chalkidis et al.
+LexGLUE tasks
+Legal NLP benchmark
+(2021)
+Henderson et al.
+Pile of Law
+Legal corpus
+(2022)
+Holzenberger et al. LegalBench
+Crowdsourced tasks
+(2022)
+Xu et al. (2023)
+Multilingual law
+LAW-MT5 transfer
+learning
+Kshitij et al. (2024) Case law corpus CaseLaw-RAG
+
+14
+
+Rackauckas (2024)
+
+Legal QA corpora
+
+15
+
+Instruction
+corpora
+LLaMA 2
+
+17
+
+Longpre et al.
+(2023)
+Touvron et al.
+(2023)
+Meta AI (2024)
+
+18
+
+OpenAI (2023)
+
+Proprietary
+
+19
+
+Dettmers et al.
+General LLMs
+(2022)
+Frantar et al. (2023) General LLMs
+
+2
+3
+4
+
+5
+6
+7
+8
+9
+10
+11
+12
+
+16
+
+20
+21
+22
+23
+24
+25
+26
+27
+28
+29
+30
+31
+32
+33
+34
+
+Authors (Year)
+Lewis et al. (2021)
+
+Dataset/Corpus
+Wikipedia, NQ
+
+LLaMA 3 corpora
+
+RAG-Fusion hybrid
+retrieval
+FLAN-tuned LLMs
+Open LLMs with RLHF
+Refined training/
+tokenization
+GPT-4 technical report
+LLM.int8 quantization
+
+Results
+Improved factual QA
+
+Limitations
+Future work
+Dependent on
+Dynamic retrievers,
+retriever quality
+domain corpora
+
+Strong few-shot QA
+
+High complexity
+
+Lower perplexity,
+factual consistency
+Better factual
+grounding
+
+Datastore
+complexity
+Longer inference
+
+Higher multi-hop
+accuracy
+Standardized eval
+
+Inference latency
+
+High exam-level
+accuracy
+Lower memory cost
+
+Still hallucinates
+
+Simplify pipelines,
+domain QA
+Efficient retrieval,
+hybrid reasoning
+Lightweight critique
+modules
+
+Optimize intervals,
+legal reasoning
+No legal
+Extend to domains,
+benchmarks
+multilingual
+Competitive retrieval English-centric
+Multilingual, domain
+specialization
+Higher recall/accuracy Latency overhead Lightweight PRF
+strategies
+Domain baselines
+Western focus
+Multilingual
+expansion
+Improved legal QA
+Bias/privacy issues Controlled finetuning,
+global corpora
+Exposed LLM
+Task variability
+Refined multilingual
+reasoning gaps
+benchmarks
+Better multilingual QA Limited coverage Expand to more
+jurisdictions
+Higher citation fidelity Formatting errors Cross-jurisdiction
+expansion
+Higher accuracy
+Latency sensitivity Adaptive fusion,
+knowledge graphs
+Improved legal QA
+Citation gaps
+Combine with
+retrieval
+Competitive models
+Context length
+Longer contexts,
+limits
+domain adapters
+Improved multilingual Limited legal eval Add retrieval, adapters
+
+QLoRA finetuning
+
+Precision tradeoffs
+Training
+complexity
+Retriever limits
+
+Near full-precision
+quality
+Shuster et al. (0000) QA corpora
+RARR with retrieval
+Reduced
+hallucinations
+Rashkin et al. (2023) Attribution sets
+Attribution metrics
+Exposed
+Metric bias
+misattribution
+Es et al. (2023)
+RAG eval corpora RAGAS metrics
+Correlates with
+Domain variance
+human judgment
+Formal et al. (2021) Enterprise data
+Weaviate vector engine Scalable retrieval infra Limited academic
+eval
+Zilliz (2022)
+Industrial corpora Milvus 2.0 DB
+Billion-scale retrieval Ops complexity
+Boytsov et al.
+QA benchmarks
+Hybrid sparse–dense
+Better than singleFusion tuning
+(2022)
+mode
+Lin & Ma (2021)
+IR benchmarks
+SPLADE v2
+Sparse + contextual
+Below dense
+retrieval
+methods
+Ramakrishnan et al. Finance
+Compliance QA RAG
+Higher recall &
+Domain drift
+(2022)
+regulations
+accuracy
+Zhang & Xiao
+Contract corpora Contract-RAG
+Improved clause
+Template
+(2023)
+fidelity
+sensitivity
+Zhong et al. (2023) Judicial datasets Retrieval + precedents Higher judgment
+Explainability
+accuracy
+lacking
+Sharma et al. (2024) Indian statutes
+RAG for statutory QA
+Accuracy > GPT-4
+Legal ambiguities
+
+Attribution
+mechanisms
+Combine with 4-bit
+schemes
+Retrieval-aware LoRA
+Citation-aware
+prompting
+Train with attribution
+loss
+Legal citation metrics
+Explainability, fairness
+Domain retrievers
+Adaptive hybrid
+retrieval
+Multilingual SPLADE
+Automated corpus
+updates
+Adaptive templates
+
+Aggarwal et al.
+(2025)
+Ariai et al. (2025)
+
+Legal QA corpora
+
+Human-in-loop eval
+
+Improved trust
+
+Costly annotation
+
+Survey (ACM)
+
+Legal NLP survey
+
+Generalized
+
+Quevedo et al.
+(2022)
+
+Survey (IEEE
+Access)
+
+Legal NLP mapping
+study
+
+Broad synthesis of
+tasks/models
+Advances/
+applications
+mapped
+
+Interpretable
+reasoning
+Expand to SC
+judgments
+Semi-automated
+evaluation
+Indian corpora gaps
+
+Limited depth in
+RAG
+
+Extend to retrieval
+methods
+
+(Continued)
+
+<!-- page 6 -->
+## Page 6
+
+APPLIED ARTIFICIAL INTELLIGENCE
+
+e2626097-5
+
+Table 1. (Continued).
+No.
+
+Authors (Year)
+
+Dataset/Corpus
+
+35
+
+Hou et al. (2025)
+
+Survey (Springer)
+
+LLMs + Legal AI survey Emerging landscape
+
+Multilingual legal QA
+
+36
+
+Mukund &
+Easwarakumar
+(2025)
+Richmond (2024)
+
+Legal texts
+
+Dynamic RAG for
+summarization
+
+Expand beyond
+summarization
+
+Survey (Springer)
+
+Explainable AI & Law
+
+37
+
+Methodology
+
+Results
+
+Limitations
+
+Early-stage
+evaluation
+Optimized summaries Domain limits
+Evidential survey
+
+Future work
+
+Lacks empirical QA Apply to legal RAG
+
+● Self-Attention (Grouped Multi-Query Attention with KV Cache):
+● Instead of traditional multi-head attention, LLaMA adopts a grouped multi-query attention
+
+mechanism.
+● This reduces memory usage and improves inference speed, while the KV cache accelerates
+
+decoding by storing previously computed key-value pairs.
+o Feed Forward Network (SwiGLU):
+● The standard feed-forward layers are replaced with SwiGLU activation, which improves expressiveness
+and training stability.
+o Residual Connections & Normalization (RMS Norm):
+● Residual shortcuts ensure stable gradient flow.
+● LLaMA uses RMS Normalization instead of LayerNorm, providing better performance for very large
+models.
+3. Output Layer
+● The top of the model consists of a linear projection layer followed by a softmax function to generate
+
+probability distributions over the vocabulary.
+● This allows the model to produce the following word/token in the sequence.
+
+The orchestration of retrieval and generation is managed through LangChain, which provides
+a modular workflow to integrate multiple components seamlessly, as shown in Figure 2, RAG
+pipeline. For inference and fine-tuning, the system leverages the Hugging Face ecosystem, enabling
+scalable deployment and alignment with domain-specific requirements. Together, these technologies
+ensure that generated responses are both factually accurate and legally consistent. By combining
+transformer-based language models, retrieval-augmented pipelines, and high-performance vector
+search, TaxFlow delivers a scalable solution for real-time legal question answering. The architecture
+shown in Figure 3 addresses not only the inherent complexity of statutory interpretation but also
+enhances precision, transparency, and contextual reliability in responses, thereby providing mean­
+ingful support to tax professionals, policymakers, and legal practitioners. The proposed system,
+TaxFlow, introduces a hybrid retrieval-augmented generation (RAG) framework designed explicitly
+for statutory question answering in the Indian legal domain, as illustrated in Figure TaxFlow.
+Unlike generic RAG implementations that rely on large open-domain datasets, our approach
+integrates domain-adapted retrieval, specialized legal embeddings, and a critique-driven generation
+module to ensure both factual accuracy and legal faithfulness. The methodological pipeline is
+structured into the following key components.
+This methodology is designed to ensure that the system can accurately interpret complex legal texts and
+provide context-aware responses in real time.
+
+<!-- page 7 -->
+## Page 7
+
+e2626097-6
+
+V. R. KARNA ET AL.
+
+Figure 1. Transformer-based architecture of LLaMA with multi-query attention and rotary positional encoding.
+
+Corpus Construction and Preprocessing
+A dedicated corpus was curated from statutory texts, government gazettes, and case law repositories. Each
+document underwent a structured preprocessing pipeline consisting of text normalization, removal of
+extraneous metadata (headers, footers, and OCR noise), and token-level segmentation into overlapping
+passages of approximately 1000 tokens. This ensures manageable context length while preserving crossreferences within statutes. Metadata, such as the Act name, section, and date of publication, were retained to
+support precise attribution. Each document chunk retains metadata, including Act name, section number,
+source identifier, publication date, and amendment validity period. This metadata enables temporal filtering
+during retrieval, ensuring that only legally effective provisions are considered at query time.
+
+<!-- page 8 -->
+## Page 8
+
+APPLIED ARTIFICIAL INTELLIGENCE
+
+e2626097-7
+
+Figure 2. RAG pipeline.
+
+Figure 3. Block diagram of TaxFlow.
+
+Algorithm 1: Ingest & Preprocess Legal Corpus
+Input: Sources S (gazettes, statutes, case-law, notifications)
+Output: Cleaned, segmented documents D = {(c_i, m_i)}
+1: D ← ∅
+2: for each s ∈ S do
+3: RAW ← CrawlOrLoad(s)
+4: for each d ∈ RAW do
+5: t ← ExtractText(d) # PDF/HTML/DOCX; OCR if needed
+6: t ← Normalize(t) # de-hyphenate, Unicode, header/footer removal
+7: m ← ParseMetadata(d) # Act, Section, Date, Jurisdiction, SourceID
+8: {c_i} ← Segment(t, max_tokens=τ, overlap=ρ)
+9: D ← D ∪ {(c_i, m)}
+10: end for
+11: end for
+12: return D
+
+Hybrid Retrieval Mechanism
+To overcome the limitations of single-mode retrieval, a hybrid strategy combining dense and sparse
+indexing was employed.
+● Dense retrieval: Documents were embedded using domain-tuned BGE embeddings, allowing seman­
+
+tic similarity search via FAISS indexing.
+
+<!-- page 9 -->
+## Page 9
+
+e2626097-8
+
+V. R. KARNA ET AL.
+
+● Sparse retrieval: A BM25/SPLADE-based inverted index complemented the dense retrieval by captur­
+
+ing exact legal terminology, abbreviations, and statutory phrases.
+● A fusion re-ranking layer based on a cross-encoder ensured that retrieved passages reflected both
+
+semantic relevance and statutory fidelity.
+This hybrid design improves recall in cases where legal wording is highly technical or contextdependent.
+Retrieval results are filtered and re-ranked based on both semantic relevance and statutory validity,
+ensuring alignment with the applicable legal version at the time of the query.
+Algorithm 2: Build Hybrid Indices (Dense + Sparse)
+Input: D = {(c_i, m_i)}, dense encoder φ(·)
+Output: FAISS index F, sparse index B
+1: V ← ∅
+2: for each (c_i, m_i) ∈ D do
+3: v_i ← L2Norm(φ(c_i))
+4: V ← V ∪ {(v_i, i)} # store vector + chunk id
+5: B.Add(c_i, id=i, meta=m_i) # BM25/SPLADE posting lists
+6: end for
+7: F ← FaissBuild(V, index_type=‘IVF-HNSW,’ params={nlist, nprobe})
+8: return F, B
+
+Generation and Legal Adapters
+For answer generation, a transformer-based large language model (LLaMA-3) was integrated with legal
+adapters fine-tuned on statutory QA datasets. Retrieved passages were passed into the generator with
+structured prompts that explicitly requested citations to relevant Acts and sections. To mitigate hallucina­
+tions, a self-critique module, inspired by the RARR and RAGAS frameworks, evaluated each draft response
+against retrieved evidence. If discrepancies were detected, the generator re-invoked with refined context
+until a factually consistent answer was produced.
+Algorithm 3: Answer-Query (Hybrid RAG Pipeline)
+Input: user query q, FAISS index F, sparse index B, generator LLM, legal adapter A
+Output: answer_text, citations, attributions
+1: q’ ← NormalizeQuery(q)
+2: d_top ← F.Search(Embed(q’), k_d)
+3: s_top ← B.Search(q,’ k_s)
+4: CAND ← MergeRank(d_top, s_top, alpha, reranker=LegalCrossEncoder)
+5: CONTEXT ← SelectContext(CAND, budget_tokens=BUDGET, diversify=True)
+6: draft ← LLM.Generate(Prompt(q,’ CONTEXT), adapters=A)
+7: critique ← Critic.Score(draft, CONTEXT) # RARR/RAGAS checks
+8: if critique.hallucination > τ then
+9: CONTEXT ← RefineContext(CAND, policy=‘expand/cite-conflicts’)
+10: draft ← LLM.Generate(Prompt(q,’ CONTEXT), adapters=A)
+11: end if
+12: citations ← ExtractCitations(draft, CONTEXT) # map spans → source meta
+13: attributions ← VerifyAttribution(draft, CONTEXT) # string + semantic match
+14: answer_text ← Postprocess(draft)
+15: return answer_text, citations, attributions
+
+Attribution and Citation Verification
+Beyond conventional QA, the system ensures transparent attribution. Extracted answers are postprocessed to identify cited sections and cross-validated against the retrieval set. A citation align­
+ment mechanism ensures that quoted text in the response directly corresponds to the verified
+statutory passages, thereby enhancing the reviewer’s confidence in the legal reliability of the
+response.
+
+<!-- page 10 -->
+## Page 10
+
+APPLIED ARTIFICIAL INTELLIGENCE
+
+e2626097-9
+
+Table 2. Performance on Indian tax law QA benchmark.
+Method
+Keyword-based Retrieval (BM25)
+Dense-only RAG
+Sparse-only Retrieval + LLM
+Generic Hybrid RAG
+TaxFlow (Proposed)
+
+Accuracy (%)
+81.2
+86.7
+85.4
+89.8
+96.5
+
+Precision (%)
+79.4
+84.9
+83.6
+88.1
+95.2
+
+Recall (%)
+78.6
+83.2
+82.1
+87.5
+94.7
+
+F1-score (%)
+79.0
+84.0
+82.8
+87.8
+95.0
+
+Evaluation Strategy
+Evaluation Methodology
+The evaluation of TaxFlow is designed to ensure methodological rigor, reproducibility, and domain
+relevance. Unlike prior studies that compare results across heterogeneous datasets, all experiments are
+conducted using a single benchmark corpus and uniform evaluation settings.
+
+Dataset
+The evaluation corpus comprises Indian tax statutes, government gazettes, notifications, and selected case
+law spanning 1995 to 2025. After preprocessing and segmentation, the corpus contains approximately
+85,000 documents. The dataset is divided into training (70%), validation (10%), and test (20%) splits, with
+no document overlap across partitions.
+
+Task Definition
+The task is statutory question answering, requiring systems to retrieve relevant legal provisions and generate
+grounded responses that accurately interpret applicable sections of Indian tax law.
+
+Baselines
+TaxFlow is compared against representative baselines, including keyword-based retrieval, dense-only RAG,
+sparse-only retrieval with language models, and generic hybrid RAG systems. All baselines are evaluated
+under identical constraints using the same dataset and metrics.
+
+Metrics
+Performance is measured using accuracy, precision, recall, F1-score, BLEU, and ROUGE-L. These metrics
+evaluate both legal correctness and linguistic quality.
+
+Results
+On the held-out test set, TaxFlow achieves 96.5% accuracy and an F1 Score of 95.0%, demonstrating
+consistent and substantial improvements over representative baseline systems. BLEU and ROUGE-L scores
+show notable improvements, indicating enhanced response coherence and legal phrasing. These results
+demonstrate the effectiveness of hybrid retrieval combined with domain-specific adaptation for statutory
+interpretation.
+Table 2 summarizes TaxFlow’s performance against representative baseline systems, evaluated under
+identical conditions on the Indian Tax Law QA benchmark. The results indicate that while generic hybrid
+RAG approaches deliver strong performance, TaxFlow achieves substantial improvements across all
+metrics. In particular, the 10–15% gain in F1-score highlights the effectiveness of combining hybrid
+retrieval, domain-specific adaptation, and temporal filtering for statutory interpretation. All baseline
+methods were re-implemented and evaluated by the authors on the same dataset under identical experi­
+mental settings.
+
+<!-- page 11 -->
+## Page 11
+
+e2626097-10
+
+V. R. KARNA ET AL.
+
+Discussion
+The results in Table 2 highlight clear performance differences between representative retrieval-based
+baselines and the proposed TaxFlow framework under identical experimental conditions. Keyword-based
+retrieval, while effective for exact-term matching, demonstrates limited contextual understanding, resulting
+in lower overall accuracy. Dense-only and sparse-only retrieval approaches improve semantic coverage but
+struggle to balance recall and precision when dealing with highly structured statutory language.
+Generic hybrid RAG methods offer a stronger baseline by combining lexical and semantic retrieval;
+however, their performance remains constrained by the absence of legal-domain adaptation and temporal
+awareness. In contrast, TaxFlow consistently outperforms all baselines across accuracy, precision, recall, and
+F1-score. This improvement can be attributed to three key design choices: (i) hybrid dense–sparse retrieval
+optimized for legal text, (ii) domain-specific adaptation of the language model for statutory reasoning, and
+(iii) temporal filtering that ensures retrieval of legally effective provisions.
+These findings indicate that improvements in statutory question answering are not driven solely by larger
+language models but by careful integration of retrieval strategies and domain knowledge. The results also
+demonstrate that fair comparison under a unified benchmark is essential for drawing reliable conclusions
+about system performance in legal AI.
+
+Expert Validation
+In addition to automatic evaluation, qualitative feedback was obtained from domain experts with experi­
+ence in Indian tax practice. Experts reviewed a subset of system responses to assess legal correctness, citation
+relevance, and practical usability. The feedback confirmed that the generated responses were consistent with
+statutory interpretation practices and supported the reliability of the proposed approach.
+
+Conclusion
+This paper introduced TaxFlow, a retrieval-augmented legal assistant tailored for statutory interpretation in
+Indian tax law. By integrating hybrid dense–sparse retrieval, legal-domain adaptation, and temporal validity
+filtering, the proposed system addresses key challenges, including citation accuracy, factual grounding, and
+legislative evolution. Evaluation on a unified benchmark demonstrates that TaxFlow consistently outper­
+forms strong baseline systems in both legal accuracy and linguistic quality. The results highlight the
+importance of jurisdiction-specific design and controlled evaluation for deploying large language models
+in high-stakes legal domains. Future work will focus on expanding judicial coverage, supporting multi­
+lingual Indian languages, and incorporating explainable AI techniques to enhance transparency and
+practitioner trust further.
+
+Future Work
+Several directions can further extend the scope of this research. Expanding the corpus to include judgments
+from the Supreme Court and High Courts would strengthen performance in precedent-driven cases.
+Developing multilingual support for Indian regional languages can improve inclusivity and reduce jurisdic­
+tional bias. Incorporating explainable AI (XAI) modules would help make the reasoning process transpar­
+ent, thereby improving practitioner trust. Finally, adopting low-latency and resource-efficient techniques
+such as quantization and model distillation will be essential for real-time professional deployment.
+Together, these avenues provide a roadmap for advancing retrieval-augmented generation as a practical
+tool in high-stakes legal environments.
+
+Practical Implications
+The outcomes of this study are relevant not only to academia but also to practitioners and policymakers. For
+tax professionals and accountants, TaxFlow can serve as a rapid assistant for interpreting statutory
+provisions, reducing the burden of manually scanning lengthy gazettes and notifications. For lawyers and
+
+<!-- page 12 -->
+## Page 12
+
+APPLIED ARTIFICIAL INTELLIGENCE
+
+e2626097-11
+
+law firms, the framework provides a reliable mechanism for validating compliance and improving the
+accuracy of legal drafting when statutory and precedent interact. For regulators and policymakers, TaxFlow
+provides a scalable platform for assessing the clarity, consistency, and potential ambiguity of tax law, thereby
+supporting more transparent legislative processes. Researchers in AI and law can also adopt the proposed
+architecture as a template for building domain-specific retrieval-augmented systems in other high-impact
+areas such as financial compliance and healthcare regulations. By combining corpus curation, hybrid
+retrieval, and adaptive generation, TaxFlow delivers a modular pipeline that can be adapted to new
+jurisdictions and emerging legal frameworks. Overall, this study lays the groundwork for bridging the
+gap between static legal repositories and the need for dynamic, context-aware, practitioner-focused deci­
+sion-support systems.
+
+Author contributions
+CRediT: Viswavardhan Reddy Karna: Conceptualization, Methodology, Project administration, Supervision, Writing
+– original draft; Rajesh R M: Conceptualization, Investigation, Methodology, Validation, Writing – original draft; B
+Sathish Babu: Formal analysis, Investigation, Project administration, Resources, Supervision, Writing – review &
+editing; Neethu S: Conceptualization, Investigation, Methodology, Software, Validation, Writing – original draft;
+Manasa M: Data curation, Resources, Software, Visualization, Writing – review & editing; Harshitha V: Data curation,
+Formal analysis, Resources, Software, Visualization, Writing – review & editing.
+
+Disclosure Statement
+No potential conflict of interest was reported by the author(s).
+
+ORCID
+Viswavardhan Reddy Karna
+http://orcid.org/0000-0002-3292-3331
+B Sathish Babu
+http://orcid.org/0000-0003-1407-5698
+http://orcid.org/0000-0002-8440-5229
+Neethu S
+Harshitha V
+http://orcid.org/0009-0008-3180-5609
+
+Data Availability Statement
+The data supporting the findings of this study are derived from publicly accessible legal materials, including Indian
+statutory texts, government gazettes, notifications, and case-law repositories, as given below in a and b. Certain source
+materials were consulted from standard academic and professional reference texts for interpretation and contextual
+understanding. Due to copyright, licensing, and redistribution restrictions, the original legal texts and textbook
+materials cannot be redistributed in full. To support transparency and reproducibility, all derived data generated as
+part of this study – including processed text segments, question – answer pairs, ground-truth annotations, evaluation
+splits, configuration files, and metric outputs – have been made publicly available. These materials are sufficient to
+replicate all reported experiments and results. No human participants, personal data, or sensitive information were
+involved in this study.
+(a) The Income-tax Act, 1961. Government of India.https://www.incometaxindia.gov.in.
+(b) ICAI. Direct Tax Laws and International Taxation. Institute of Chartered Accountants of India. https://www.icai.
+org/.
+
+References
+Aggarwal, P., S. Banerjee, and R. Singh. 2025. “Evaluation of Retrieval-Augmented Generation in Legal QA: Human vs.
+Automated Judgments.” arXiv preprint arXiv:2501.04567.
+Ajay Mukund, S., and K. S. Easwarakumar. 2025. “Optimizing Legal Text Summarization Through Dynamic
+Retrieval-Augmented Generation and Domain-Specific Adaptation.” Symmetry 17 (5): 1–18. https://doi.org/10.
+3390/sym17050633.
+Ariai, F., J. Mackenzie, and G. Demartini. 2025. “Natural Language Processing for the Legal Domain: A Survey of Tasks,
+Datasets, Models and Challenges.” ACM Computing Surveys 57 (5): 1–42.
+
+<!-- page 13 -->
+## Page 13
+
+e2626097-12
+
+V. R. KARNA ET AL.
+
+Borgeaud, S., A. Mensch, J. Hoffmann, T. Cai, E. Rutherford, J. Millican, G. Van Den Driessche, et al. 2022. “Improving
+Language Models by Retrieving from Trillions of Tokens.” Proceedings of the 39th International Conference on
+Machine Learning (ICML), Proceedings of Machine Learning Research 34:22091–22104. https://doi.org/10.48550/
+arXiv.2112.04426.
+Boytsov, L., T. Lin, and J. Ma. 2022. “Hybrid Sparse–Dense Retrieval for Large-Scale Question Answering.” arXiv
+preprint arXiv:2205.08918.
+Chalkidis, I., M. Fergadiotis, P. Malakasiotis, N. Aletras, and D. Kloetzer. 2021. “LexGLUE: A Benchmark Dataset for
+Legal Language Understanding in English.” arXiv preprint arXiv:2110.00976.
+Dettmers, T., M. Lewis, L. Zettlemoyer, and M. Riedel. 2022. “LLM.Int8(): 8-Bit Matrix Multiplication for Transformers
+at Scale.” arXiv preprint arXiv:2208.07339.
+Es, Y., R. Sharma, and M. Chen. 2023. “RAGAS: Framework for Retrieval-Augmented Generation Evaluation.” arXiv
+preprint arXiv:2312.02912.
+Formal, B., M. Hentschel, S. Goyal, and E. Smirnova. 2021. “Weaviate: An Open-Source Vector Search Engine.”
+Weaviate.io White Paper.
+Frantar, J., A. Ashkboos, and D. Alistarh. 2023. “QLoRA: Efficient Finetuning of Quantized Large Language Models.”
+arXiv preprint arXiv:2305.14314.
+Henderson, P., J. Krass, K. Zheng, D. A. Sorensen, and D. Ho. 2022. “Pile of Law: Learning Responsible Data Filtering
+from the Law and Legal Corpora.” arXiv preprint arXiv:2207.00220.
+Holzenberger, N., D. G. McDuff, D. Card, and A. Nenkova. 2022. “LegalBench: A Collaborative Benchmark for Legal
+Reasoning.” arXiv preprint arXiv:2212.01361.
+Hou, Z., Z. Ye, N. Zeng, T. Hao, and K. Zeng. 2025. “Large Language Models Meet Legal Artificial Intelligence: A
+Survey.” arXiv preprint arXiv:2509.09969. https://doi.org/10.48550/arXiv.2509.09969.
+Izacard, G., E. Grave, L. Hosseini, F. Petroni, L. Scholten, M. Riedel, and F. Guzmán. 2022. “ATLAS: Few-Shot Learning
+with Retrieval Augmented Language Models.” Proc—International Conference on Machine Learning (ICML),
+9525–9555.
+Kshitij, A., R. Gupta, and M. Singh. 2024. “Caselaw-RAG: Retrieval-Augmented Generation for Citation Fidelity in
+Legal QA.” Proceedings of the 38th AAAI Conference on Artificial Intelligence, Vancouver, British Columbia,
+Canada, 14567–14575.
+Lewis, P., E. Perez, A. Piktus, F. Petroni, V. Karpukhin, N. Goyal, H. Küttler, et al. 2021. “Retrieval-Augmented
+Generation for Knowledge-Intensive NLP Tasks.” Advances in Neural Information Processing Systems (NeurIPS)
+33:9459–9474. https://doi.org/10.48550/arXiv.2005.11401.
+Lin, J., and X. Ma. 2021. “SPLADE V2: Sparse Lexical and Expansion Retrieval.” Information Retrieval Journal 24 (6):
+573–597.
+Longpre, S., L. Hou, D. Zellers, J. Wu, and R. Fergus. 2023. “The FLAN Collection: Designing Data and Methods for
+Effective Instruction Tuning.” arXiv preprint arXiv:2301.13688.
+Meta, A. I. 2024. “LLaMA 3 Technical Report.” Meta Research.
+Muennighoff, N., T. Reimers, C. He, R. Gurevych, and I. Beltagy. 2023. “MTEB: Massive Text Embedding Benchmark.”
+arXiv preprint arXiv:2306.04617.
+OpenAI. 2023. “GPT-4 Technical Report.” arXiv preprint arXiv:2303.08774.
+Quevedo, E., T. Cerny, A. Rodriguez, P. Rivas, J. Yero, K. Sooksatra, A. Zhakubayev, and D. Taibi. 2022. “Legal Natural
+Language Processing from 2015–2022: A Comprehensive Systematic Mapping Study of Advances and Applications.”
+IEEE Access 12:145286–145317. https://doi.org/10.1109/ACCESS.2023.3333946.
+Rackauckas, Z. 2024. “Rag-Fusion: A New Take on Retrieval Augmented Generation.” International Journal on Natural
+Language Computing 13:37–47. https://doi.org/10.5121/ijnlc.2024.13103.
+Ramakrishnan, A., R. Sen, and P. Rao. 2022. “Retrieval-Augmented Generation for Compliance QA.” In Proceedings of
+the Workshop on LegalAI, 88–95.
+Rashkin, H., E. Holtzman, A. Celikyilmaz, and Y. Choi. 2023. “Measuring Attribution in Language Models.” arXiv
+preprint arXiv:2305.14324.
+Research, B. A. A. I. 2023. “BGE Embeddings.” GitHub Repository. https://github.com/FlagOpen/FlagEmbedding.
+Research, Z. 2022. “Milvus 2.0: Open-Source Vector Database for Billion-Scale Retrieval.”
+Richmond, K. M. G. 2024. “Explainable AI and Law: An Evidential Survey.” Artificial Intelligence and Law 32 (1):
+45–72.
+Sharma, R., P. Iyer, and V. Srinivasan. 2024. “Domain-Specific Retrieval-Augmented Generation for Indian Statutory
+Question Answering.” In Proceedings of the International Conference on Computational Linguistics (COLING 2024),
+2215–2227. Turin, Italy.
+Shi, W., S. Min, M. Lewis, and L. Zettlemoyer. 2023. “Self-RAG: Learning to Retrieve, Generate, and Critique for
+Improved Language Modeling.” arXiv preprint arXiv:2310.11511.
+Shuster, K., M. Roller, S. Riedel, and J. Weston. “RARR: Assessing and Improving Faithfulness of Generation with
+Retrieval-Augmented Models.” arXiv preprint arXiv:2101.11794, 2021.
+Tang, Y., X. Chen, L. Yang, and J. Ma. 2022. “ANCE-PRF: Document Expansion and Query Reformulation for Dense
+Retrieval.” In Proc. Empirical Methods in Natural Language Processing (EMNLP), 1245–1257. Abu Dhabi, United
+Arab Emirates.
+
+<!-- page 14 -->
+## Page 14
+
+APPLIED ARTIFICIAL INTELLIGENCE
+
+e2626097-13
+
+Touvron, H., L. Martin, K. Stone, P. Albert, and T. Lavril. 2023. “LLaMA 2: Open Foundation and Fine-Tuned Chat
+Models.” arXiv preprint arXiv:2307.09288.
+Trivedi, H., S. Rajpurohit, J. R. Balachandran, A. Kalyan, and D. Roth. 2023. “Interleaving Retrieval with Chain-ofThought Reasoning for Robust Multi-Hop Question Answering.” arXiv preprint arXiv:2305.11496.
+Xu, Z., J. Liu, H. Guo, and W. Li. 2023. “LAW-MT5: Multilingual Legal Language Understanding via Transfer
+Learning.” In Findings of the Association for Computational Linguistics: ACL 2023, 505–520.
+Zhang, Y., and X. Xiao. 2023. “Contract-RAG: Retrieval-Augmented Generation for Contract Interpretation.” In Proc.
+Empirical Methods in Natural Language Processing (EMNLP 2023), 10234–10245. Singapore.
+Zhong, H., J. Guo, Z. Xiao, and J. Tang. 2023. “Predicting Legal Judgments With Retrieval-Augmented Transformers.”
+In Proc. International Joint Conference on Artificial Intelligence (IJCAI 2023), 4250–4257. Macao, SAR, China.
+
+
+
+---
+
+<!-- DOCUMENT 04: 04_LegalSearch_R1_Temporal_Consistency.md -->
 
 # Can LLMs Time Travel? Enhancing Temporal Consistency in Legal Agentic Search through Reinforcement Learning (LegalSearch-R1)
 
@@ -3472,7 +4568,7 @@ rag_retrieve for precise statute retrieval, and applies temporal reasoning to id
 
 ---
 
-<!-- DOCUMENT 03: 05_AQuAECHR_Attributed_Legal_QA.md -->
+<!-- DOCUMENT 05: 05_AQuAECHR_Attributed_Legal_QA.md -->
 
 # AQuAECHR: Attributed Question Answering for European Court of Human Rights
 
@@ -6188,7 +7284,7 @@ their private and family life.</edit>
 
 ---
 
-<!-- DOCUMENT 04: 06_Legal_QA_Factuality_Fine_tuning.md -->
+<!-- DOCUMENT 06: 06_Legal_QA_Factuality_Fine_tuning.md -->
 
 # Fine-tuning Large Language Models for Improving Factuality in Legal Question Answering
 
@@ -8522,7 +9618,7 @@ Figure 8: Win-rate Template
 
 ---
 
-<!-- DOCUMENT 05: 07_Correctness_is_not_Faithfulness_in_RAG_Attributions.md -->
+<!-- DOCUMENT 07: 07_Correctness_is_not_Faithfulness_in_RAG_Attributions.md -->
 
 # Correctness is not Faithfulness in RAG Attributions
 
@@ -9689,7 +10785,7 @@ Natural Language Generation Conference, pp. 427–439 (2024)
 
 ---
 
-<!-- DOCUMENT 06: 08_VLQA_Vietnamese_Legal_Question_Answering_Dataset.md -->
+<!-- DOCUMENT 08: 08_VLQA_Vietnamese_Legal_Question_Answering_Dataset.md -->
 
 # VLQA: The First Comprehensive, Large, and High-Quality Vietnamese Dataset for Legal Question Answering
 
@@ -12404,7 +13500,7 @@ Manuscript submitted to ACM
 
 ---
 
-<!-- DOCUMENT 07: 09_DRILL_Shared_Task_2025_Overview.md -->
+<!-- DOCUMENT 09: 09_DRILL_Shared_Task_2025_Overview.md -->
 
 # DRILL Shared Task 2025: The Challenge of Deep Retrieval in the Expansive Legal Landscape
 
@@ -14687,7 +15783,7 @@ Article
 
 ---
 
-<!-- DOCUMENT 08: 10_ALQAC_2021_Summary.md -->
+<!-- DOCUMENT 10: 10_ALQAC_2021_Summary.md -->
 
 # ALQAC 2021: A Summary of the Competition
 
@@ -15329,7 +16425,7 @@ pages 285–294, 2021.
 
 ---
 
-<!-- DOCUMENT 09: 11_ViLegalLM.md -->
+<!-- DOCUMENT 11: 11_ViLegalLM.md -->
 
 # ViLegalLM: Language Models for Vietnamese Legal Text
 
@@ -17741,7 +18837,7 @@ rules and facts (C4).
 
 ---
 
-<!-- DOCUMENT 10: 12_Vietnamese_Legal_Retrieval_Synthetic_Data.md -->
+<!-- DOCUMENT 12: 12_Vietnamese_Legal_Retrieval_Synthetic_Data.md -->
 
 # Improving Vietnamese Legal Document Retrieval Using Synthetic Data
 
@@ -18652,7 +19748,7 @@ Press (2023)
 
 ---
 
-<!-- DOCUMENT 11: 13_Vietnamese_English_Cross_Lingual_Legal_Retrieval.md -->
+<!-- DOCUMENT 13: 13_Vietnamese_English_Cross_Lingual_Legal_Retrieval.md -->
 
 # Improving Vietnamese-English Cross-Lingual Retrieval for Legal and General Domains
 
@@ -20740,7 +21836,7 @@ effectiveness.
 
 ---
 
-<!-- DOCUMENT 12: 14_ViLegalNLI.md -->
+<!-- DOCUMENT 14: 14_ViLegalNLI.md -->
 
 # ViLegalNLI: Natural Language Inference for Vietnamese Legal Texts
 
@@ -22881,7 +23977,7 @@ Association for Computational Linguistics (Volume 1: Long Papers), pp.
 
 ---
 
-<!-- DOCUMENT 13: 15_VLegal_Bench.md -->
+<!-- DOCUMENT 15: 15_VLegal_Bench.md -->
 
 # VLegal-Bench: Cognitively Grounded Benchmark for Vietnamese Legal Reasoning of Large Language Models
 
@@ -26577,7 +27673,7 @@ Table 33: The instruction and an example of the Unfair Contract Detection task.
 
 ---
 
-<!-- DOCUMENT 14: 16_SBV_LawGraph.md -->
+<!-- DOCUMENT 16: 16_SBV_LawGraph.md -->
 
 # SBV-LawGraph: A Hybrid RAG Approach Integrating Knowledge Graph for the State Bank of Vietnam Legal Documents
 
@@ -27491,7 +28587,7 @@ for legal and regulatory framework of multilevel latent semantic indexing. J. Ma
 
 ---
 
-<!-- DOCUMENT 15: 17_Vietnamese_Legal_QA_Automatic_Data_Enrichment.md -->
+<!-- DOCUMENT 17: 17_Vietnamese_Legal_QA_Automatic_Data_Enrichment.md -->
 
 # Improving Vietnamese Legal Question–Answering System Based on Automatic Data Enrichment
 
@@ -28340,7 +29436,7 @@ Satoh, K., Nguyen, L.M.: Sm-bert-cr: a deep learning approach for case law retri
 
 ---
 
-<!-- DOCUMENT 16: 19_LegalRAG_Multilingual_Legal_IR.md -->
+<!-- DOCUMENT 19: 19_LegalRAG_Multilingual_Legal_IR.md -->
 
 # LegalRAG: A Hybrid RAG System for Multilingual Legal Information Retrieval
 
@@ -29528,3 +30624,19692 @@ Available: https://aclanthology.org/2023.banglalp-1.15
 [17] A. Dubey, A. Jauhri, A. Pandey, A. Kadian, A. Al-Dahle, A. Letman,
 A. Mathur, A. Schelten, A. Yang, A. Fan et al., “The llama 3 herd of
 models,” arXiv preprint arXiv:2407.21783, 2024.
+
+
+---
+
+<!-- DOCUMENT 20: 20_KG_RAG_Vietnamese_Legal_QA.md -->
+
+# Integrating Knowledge Graph with Retrieval-Augmented Generation for Vietnamese Legal Question Answering
+---
+source_pdf: "20_KG_RAG_Vietnamese_Legal_QA.pdf"
+pages: 13
+language: "English / source text"
+conversion: "Automated text extraction from PDF; figures remain as captions or extracted text where available."
+---
+
+<!-- page 1 -->
+## Page 1
+
+DS Journal of Digital Science and Technology
+Volume 5 Issue 1, 1-13, Jan - Mar 2026
+ISSN: 2583-5416/ https://doi.org/10.59232/DST-V5I1P101
+
+Original Article
+
+Integrating Knowledge Graph with RetrievalAugmented Generation for Vietnamese Legal
+Question Answering
+Vuong T Pham1*, Minh Phan1
+1Saigon University, Ho Chi Minh City, Vietnam.
+
+*vuong.pham@sgu.edu.vn
+Received: 20 November 2025;
+
+Revised: 26 December 2025;
+
+Accepted: 18 January 2026;
+
+Published: 30 January 2026
+
+Abstract - Large Language Models (LLMs) are increasingly used for question answering, but legal applications
+require grounded answers with article-level citations and minimal unsupported statements. This paper presents a
+framework that integrates an ontology-driven Knowledge Graph (KG) with Retrieval-Augmented Generation (RAG)
+for Vietnamese legal question answering. The method builds a document-aware KG that preserves the hierarchical
+structure of statutes (Document → Chapter → Section → Article → Clause → Point) and encodes semantic and crossreference relations. Graph-aware retrieval is combined with a hybrid ranking function that balances semantic
+similarity and graph-derived confidence, and the retrieved legal provisions are provided to an LLM using a
+constrained prompting template to generate answers with explicit citations. Experiments on three Vietnamese law
+domains (Electronic Transaction Law, Land Law, and Labor Law) report 85.7% answer accuracy, outperforming
+BM25 keyword search (62.3%) and a pure LLM baseline (71.5%), while improving citation quality. The framework is
+intended to increase traceability by grounding generation in retrieved statutory provisions.
+Keywords - Knowledge Graph, Large Language Models, Legal Question Answering, Ontology, RetrievalAugmented Generation, Vietnamese NLP.
+
+1. Introduction
+Knowledge bases are widely used to support knowledge-intensive applications that require explicit domain
+facts and relations, especially in settings that demand verifiable reasoning [1, 2]. In the legal domain, question
+answering systems must map user queries to precise statutory provisions and provide traceable citations.
+Although LLMs provide fluent natural-language responses, deploying them for legal question answering remains
+difficult due to hallucination, limited transparency, and the risk of producing statements that are not supported
+by the underlying legal text [3]. These risks motivate approaches that explicitly ground generation in curated
+knowledge sources and structured representations [4, 5].
+Retrieval-Augmented Generation (RAG) mitigates part of this problem by retrieving relevant passages from
+external corpora and conditioning generation on them [6, 7]. However, conventional RAG pipelines typically
+retrieve independent text chunks and do not explicitly model (i) the hierarchical structure of statutes, (ii) crossreferences between provisions, and (iii) the requirement that citations point to the exact legal unit
+(article/clause/point). As a result, retrieved context can be incomplete or structurally inconsistent, which reduces
+citation fidelity and answer reliability.
+
+© 2026 Dream Science. This is an open access article under the CC BY-NC-ND license (http://creativecommons.org/licenses/by-nc-nd/4.0/)
+
+<!-- page 2 -->
+## Page 2
+
+Vuong T Pham & Minh Phan / DS-DST, 5(1), 1-13, 2026
+
+This study addresses these gaps by integrating an ontology-driven KG with RAG for Vietnamese legal
+question answering. The KG preserves statutory structure and encodes semantic and reference relations, enabling
+retrieval at the appropriate legal granularity. A hybrid scoring mechanism combines embedding-based similarity
+with graph-based confidence to prioritize provisions that are both semantically relevant and structurally
+supported.
+The contributions are: (1) An ontology-based KG schema for Vietnamese legal texts that captures hierarchy
+and cross-references; (2) A graph-aware retrieval and hybrid ranking strategy for grounding RAG in statutory
+structure; (3) An evaluation across three Vietnamese legal domains with answer-accuracy and citation-quality
+metrics; and (4) a discussion of deployment considerations and limitations, including planned ablation and user
+studies. The rest of the paper is organized as follows: Section 2 reviews related work; Section 3 describes the
+proposed method; Section 4 reports results and discussion; Section 5 concludes.
+
+2. Related Work
+Retrieval-augmented generation was introduced by Lewis et al. [6] and has become a standard approach for
+grounding LLM outputs in external corpora. Dense Passage Retrieval (DPR) [7] and related embedding-based
+retrievers enable scalable semantic retrieval, but retrieval alone does not guarantee citation fidelity in structured
+domains.
+Graph-Based RAG (GraphRAG) extends RAG by exploiting graph-structured knowledge for retrieval,
+organization, and generation [12, 13]. Recent surveys summarize GraphRAG design patterns, including graph
+indexing, graph-guided retrieval, and graph-enhanced generation [12]. Knowledge graphs also support reasoning
+and explainability through explicit entity-relation structure [9, 10]. Prompting strategies that use structured
+knowledge (e.g., KG-aware prompting or constrained generation) have been studied to reduce unsupported
+statements and improve factual grounding [5, 11].
+In the legal domain, specialized language models and benchmarks have been proposed to evaluate and
+improve legal NLP, such as LEGAL-BERT [15] and LegalBench/LawBench [14, 16]. For Vietnamese legal
+resources, ontology and linked-data efforts have been reported to support downstream legal applications [17],
+and recent work has explored Vietnamese legal knowledge graph construction and structured representations for
+legal QA [20, 21]. The approach in this paper differs from prior work by focusing on document-aware graph
+construction for Vietnamese statutes and by combining graph-derived confidence with semantic retrieval in a
+unified ranking function to improve traceable citation grounding.
+
+3. Design a Legal Question-Answering System based on Integrating Ontology, Knowledge
+Graph, and RAG
+3.1. Ontology Model for Vietnamese Legal Texts
+The ontology model is grounded in the Rela-model formalism [2], which provides a mathematical framework
+for representing domain knowledge. Formally, a legal knowledge base is defined as:
+
+K = (C, R, Rules) + (Concept, Rela)
+Where C represents the set of legal concepts, R represents relations, Rules represents inference rules, and
+(Concept, Rela) provides schema definitions.
+Concept nodes are encoded with a compact record that is easy to inspect and index. In this study, each
+concept stores (i) an identifier (Name), (ii) a short gloss (Meaning), (iii) Domain Attributes (Attrs), (iv)
+Keywords/Phrases (Keyphrases), and (v) optional links to near-synonyms or related concepts (Similar).
+
+2
+
+<!-- page 3 -->
+## Page 3
+
+Vuong T Pham & Minh Phan / DS-DST, 5(1), 1-13, 2026
+
+c = (Name, Meaning, Attrs, Keyphrases, Similar)
+For example, Name provides a stable key (e.g., “Giấy phép lái xe”/Driver’s License), while meaning gives a
+brief definition, and Attrs holds domain-specific fields used during matching. Keyphrases support lexical recall,
+and Similar connects variants that appear in practice. Relations are stored in the same spirit: a relation record
+keeps its label and meaning, plus references to the subject/object concepts and relation-specific properties needed
+for querying and scoring.
+
+r = (Name, Meaning, ConckeyS, ConckeyO, Prop, Keywords)
+Capturing semantic relationships between concepts.
+
+Fig. 1 Ontology model structure showing concept and relational schemas with their attributes
+
+3.2. Vietnamese Legal Document Structure
+Vietnamese statutory texts are organized as a nested hierarchy mandated by Circular 25/2011/TT-BTP. In
+practice, legal content is addressed from a document level down to fine-grained provisions
+(chapter/section/article/clause/point). The knowledge graph mirrors this nesting via containment edges (e.g.,
+HAS_CHAPTER, HAS_SECTION, HAS_ARTICLE, HAS_CLAUSE, HAS_POINT), which makes it possible to
+retrieve evidence at the exact granularity required for legal citations. Figure 2 provides a concrete instance from
+the Electronic Transaction Law (2023).
+Chapters contain sections, sections contain articles, and articles are further decomposed into clauses and
+points. For instance, Article 10 (“Legal Validity”) includes multiple clauses; Clause 1 specifies conditions under
+which an electronic transaction is considered valid.
+
+3
+
+<!-- page 4 -->
+## Page 4
+
+Vuong T Pham & Minh Phan / DS-DST, 5(1), 1-13, 2026
+
+Fig. 2 Concrete instance from the electronic transaction law
+
+3.3. Types of Concepts and Relations
+This section specifies the concept/relation taxonomy used in the graph. The goal is pragmatic: the taxonomy
+should be expressive enough to represent statutory structure and semantics, while remaining simple to query and
+maintain. Two concept families are used. **Structural concepts** capture the legal outline (Document, Chapter,
+Section, Article, Clause, Point). **Domain concepts** capture the entities and terms that appear in provisions and
+questions. Examples include “Chữ ký điện tử” (Electronic Signature) and “Chứng thư số” (Digital Certificate) in
+the Electronic Transaction domain; “Hợp đồng lao động” (Labor Contract) and “Tiền lương” (Salary) in Labor
+Law; and “Quyền sử dụng đất” (Land-Use Rights) and “Giấy chứng nhận” (Certificate) in Land Law.
+Relations are grouped into (i) **structural relations** that encode nesting (e.g., HAS_CHAPTER,
+HAS_ARTICLE, HAS_CLAUSE, BELONGS_TO), (ii) **semantic relations** that express normative meaning (e.g.,
+DEFINES, REGULATES, REQUIRES, PROHIBITS), and (iii) **reference relations** that connect provisions across
+the corpus (e.g., REFERS_TO, AMENDS, REPLACES). The resulting graph is stored in Neo4j, where node/edge
+properties are chosen to support efficient Cypher queries.
+3.4. Integration of RAG with Knowledge Graph
+This section describes how Retrieval-Augmented Generation is coupled with the legal knowledge graph.
+Rather than treating the corpus as flat chunks, the pipeline uses (a) Structured Query Interpretation, (b) GraphAware Evidence Retrieval, and (c) Citation-Grounded Generation. Given a natural-language query q, the first
+step identifies the legal entities and relations mentioned in the question and represents them as a small set of
+semantic triples T = {(subject, predicate, object)}. Next, T is used to locate a focused neighborhood in the
+knowledge graph. The output is a subgraph G′ ⊆ K that contains candidate provisions (and, when needed, their
+referenced neighbors) that are likely to answer the query.
+
+4
+
+<!-- page 5 -->
+## Page 5
+
+Vuong T Pham & Minh Phan / DS-DST, 5(1), 1-13, 2026
+
+Finally, the model generates an answer conditioned on G′ and q, and the answer is required to cite the
+relevant legal units (article/clause/point). Operationally, the system proceeds in three stages: (1) PhoBERT-based
+NER and VnCoreNLP syntactic features are used to extract entities/relations and form T; (2) candidates are
+ranked with a hybrid score that combines SBERT similarity with a graph-derived confidence signal; and (3) the
+top-ranked provisions are passed to the LLM under a constrained instruction, followed by a lightweight citationconsistency check before returning the response.
+3.5. Corpus Construction and Annotation Protocol
+Legal texts were sourced from the Vietnamese government’s official legal database (vbpl.vn) and restricted to
+statutes and subordinate instruments relevant to the three evaluation domains. Each document was cleaned
+(encoding normalization and boilerplate removal) and split along the hierarchy in Circular 25/2011/TT-BTP so
+that each Article/Clause/Point becomes an addressable unit. These units were imported into Neo4j as nodes
+connected by containment edges. References inside provisions—such as amendments or replacements—were
+detected with rule-based patterns and linked as cross-reference edges (REFERS_TO/AMENDS/REPLACES)
+whenever the target provision could be resolved unambiguously.
+For evaluation, a set of natural-language legal questions was compiled to reflect common user intents
+(definitions, obligations, prohibitions, conditions, and procedural requirements). Gold answers and gold citations
+were annotated by reviewers with legal expertise using the statutory text as the sole source of truth.
+Disagreements were resolved through adjudication to produce a single reference answer and citation set per
+question. This protocol supports both answer-accuracy scoring and citation precision/recall as defined in Section
+4.4.
+3.6. Implementation Details and Key Hyperparameters
+Neo4j is used as the back-end store, and Cypher queries retrieve candidate provisions together with their
+local neighborhoods. VnCoreNLP [19] handles Vietnamese tokenization/normalization, while PhoBERT [18] is
+applied for legal entity recognition. Initial retrieval is embedding-based: SBERT encodes the query and each
+provision, and candidates are ranked by cosine similarity. A separate graph-derived confidence term is computed
+from the retrieved subgraph (e.g., shorter/high-weight paths increase confidence), and this term is combined with
+semantic similarity in the hybrid scorer.
+The hybrid score in Equation (1) uses α = 0.4 and β = 0.6. The regeneration trigger uses a quality threshold θ =
+0.75 with a maximum of three retrieval–generation iterations to avoid uncontrolled loops. Top-k context selection
+is applied before prompting the LLM to keep prompts within context-length constraints. All components are
+modular so that alternative Vietnamese embedding models or LLM back-ends can be substituted without
+changing the graph schema.
+
+4. Results and Discussion
+4.1. System Architecture
+The proposed system implements a modular architecture comprising five primary components, as shown in
+Figure 3. The Query Processing module handles text normalization and entity recognition using PhoBERT [18]
+(91.3% F1-score for legal entity extraction). The Knowledge Graph Store is implemented in Neo4j, containing
+1,398 concept nodes and 5,257 relation edges. The Graph-based Retrieval module combines SBERT semantic
+similarity with graph traversal for context retrieval. The Context Augmentation component ranks and selects the
+top-k relevant provisions. Finally, the LLM Generation module produces a citation-grounded answer and applies
+lightweight citation verification against the retrieved context.
+
+5
+
+<!-- page 6 -->
+## Page 6
+
+Vuong T Pham & Minh Phan / DS-DST, 5(1), 1-13, 2026
+
+Fig. 3 The query flow of the proposed system architecture
+
+4.2. Query Processing and Hybrid Scoring
+Queries are processed in a small pipeline before retrieval. The text is normalized (including spelling/diacritics
+restoration via VnCoreNLP [19]), entities are detected with PhoBERT NER (BIO tagging), and a lightweight triplet
+representation is derived to align the query with the graph. Retrieval then uses a hybrid score:
+
+score_total = α × score_similarity + β × score_confidence
+
+(1)
+
+Here, **score_similarity** comes from cosine similarity between SBERT embeddings of the query and
+candidate provisions. **score_confidence** summarizes structural support from the graph (path length and
+relation weights mapped through σ(x) = 1/(1+e^(x))). In the reported experiments, α = 0.4 and β = 0.6 place more
+weight on graph-derived confidence, reflecting the need to keep answers anchored to the statute hierarchy in
+legal QA.
+Figure 4 Walks Through A Concrete Query (“Thời gian thử việc tối đa là bao lâu?”). After Detecting The
+Main Concept (“thời gian thử việc”), The Retriever Fetches The Relevant Provision(s) in the Labor Law (e.g.,
+Article 25 on probation) and Supplies Them As Evidence For Generation. Before Finalizing The Response, the
+System Verifies That Any Cited Article/Clause Actually Appears In The Retrieved Evidence, Reducing Citation
+Drift.
+
+6
+
+<!-- page 7 -->
+## Page 7
+
+Vuong T Pham & Minh Phan / DS-DST, 5(1), 1-13, 2026
+
+Fig. 4 End-to-end pipeline: query processing, graph-aware retrieval, answer generation, and citation verification
+
+4.3. LLM Integration and Citation-Grounded Generation
+Coupling the LLM with the graph-backed retriever is intended to address a common failure mode in legal
+QA: fluent answers that are not traceable to the statute. In the proposed design, the LLM receives only the
+evidence selected by the retrieval module and is instructed to cite the legal units that support each statement.
+Instead of relying on open-ended prompting, the instruction explicitly constrains the model to (i) use only the
+provided provisions and (ii) produce citations at the level of article/clause/point. This constraint is the main
+mechanism for improving citation fidelity in the reported experiments.
+Generation is followed by a simple consistency routine. Each cited unit is checked against the retrieved
+context and the hierarchy represented in the graph. If a citation cannot be validated (missing unit or inconsistent
+granularity), additional neighborhood evidence is retrieved, and the answer is regenerated, up to three iterations.
+The trigger uses a quality threshold θ = 0.75 on the hybrid score to decide whether expansion is warranted.
+In other words, the system rejects outputs whose citations cannot be grounded in G′ and retries with an
+expanded context window, rather than returning an unverified citation.
+
+7
+
+<!-- page 8 -->
+## Page 8
+
+Vuong T Pham & Minh Phan / DS-DST, 5(1), 1-13, 2026
+
+Fig. 5 Knowledge graph example: electronic transaction law showing concepts and relationships
+
+Figure 5 visualizes a small fragment from the electronic transaction law (2023). The Node “Electronic
+Transaction” is Linked to Related Concepts such as “Electronic Signature” and “Digital Signature,” and to the
+provision where key definitions are stated. When a question asks for a distinction (e.g., Digital vs. Electronic
+Signature), the retriever follows these links to pull the defining articles and presents them as evidence for the
+answer, which improves traceability compared to keyword-only retrieval.
+4.4. Experimental Evaluation
+Evaluation covers three Vietnamese legal domains with different drafting styles and vocabulary: the
+Electronic Transaction Law, Land Law, and Labor Law. The corpus comprises 56 official legal documents (laws,
+decrees, and circulars) collected from public sources for these domains.
+Table 1. Dataset statistics across three vietnamese legal domains
+
+Domain
+
+Documents
+
+Concepts
+
+Relations
+
+Electronic Transaction Law
+
+15
+
+342
+
+1,247
+
+Land Law
+
+23
+
+567
+
+2,134
+
+Labor Law
+
+18
+
+489
+
+1,876
+
+Total
+
+56
+
+1,398
+
+5,257
+
+The proposed method is compared against three baselines: (i) Keyword Search using BM25 for term-based
+retrieval; (ii) Pure LLM (GPT-4) without retrieval augmentation; and (iii) Dense RAG using SBERT embeddings
+over a document vector store without knowledge graph structure.
+
+8
+
+<!-- page 9 -->
+## Page 9
+
+Vuong T Pham & Minh Phan / DS-DST, 5(1), 1-13, 2026
+
+Evaluation metrics are defined as follows:
+Answer Accuracy is computed as the ratio of correctly answered queries to total queries, where correctness is
+determined by legal experts who manually verify if the answer addresses the query based on actual legal
+provisions:
+Accuracy = (Number of correct answers) / (Total queries)
+Citation Precision measures the percentage of cited legal articles that are actually relevant to the answer:
+Precision = (Relevant citations) / (Total citations)
+Citation Recall measures the percentage of relevant legal articles that are correctly cited:
+Recall = (Relevant citations) / (Total relevant articles)
+Table 2. Main experimental results comparing the proposed method with baselines
+
+System
+
+Accuracy
+
+Cit.Prec.
+
+Cit.Rec.
+
+Time(s)
+
+Satisf.
+
+Keyword Search
+
+62.3%
+
+71.2%
+
+45.8%
+
+2.1
+
+2.8
+
+Pure LLM
+
+71.5%
+
+N/A
+
+N/A
+
+8.3
+
+3.4
+
+Dense RAG
+
+78.9%
+
+82.4%
+
+68.3%
+
+24.6
+
+3.9
+
+Proposed Method
+
+85.7%
+
+89.1%
+
+81.6%
+
+38.2
+
+4.3
+
+Figures 6–8 summarize the quantitative results in Table 2. Editable figure sources (SVG and EMF) are
+provided as supplementary files. The observed accuracy and citation gains are consistent with three
+
+design choices: (i) splitting evidence in a way that respects the Article–Clause hierarchy, (ii) explicitly
+following statutory cross-references during retrieval, and (iii) ranking candidates using both semantic
+similarity and graph-supported confidence. The same design increases latency (graph expansion +
+verification), but it materially improves citation fidelity—often the deciding factor for legal usability.
+
+Fig. 6 Answer accuracy across baselines and the proposed method
+
+Fig. 7 Citation precision and recall across systems
+(N/A indicates not applicable)
+
+9
+
+<!-- page 10 -->
+## Page 10
+
+Vuong T Pham & Minh Phan / DS-DST, 5(1), 1-13, 2026
+
+Fig. 8 Latency (seconds) and user satisfaction (1–5) across systems
+
+Table 2 reports 85.7% answer accuracy for the proposed method, compared with 62.3% for keyword search
+and 78.9% for dense RAG. A plausible explanation is that the graph representation keeps retrieval aligned to
+article/clause granularity and surfaces cross-referenced provisions that a pure vector index may miss. The
+generation stage is also bounded by an explicit citation requirement and a post-check against retrieved evidence,
+which helps reduce unsupported statements. Citation precision reaches 89.1% and recall 81.6%, demonstrating
+the value of explicit relationship modeling. The higher response time (38.2s vs 24.6s for Dense RAG) is justified by
+the significant quality improvement, particularly for complex queries requiring multi-hop reasoning across
+multiple legal provisions.
+4.5. Error Analysis
+Manual inspection of incorrect or partially correct cases suggests several recurring patterns. Some questions
+are underspecified (missing actor/situation), leading to evidence from a nearby but non-applicable provision.
+Cross-reference chains can also be missed when the referenced document falls outside the current corpus
+snapshot. In addition, Vietnamese lexical variation (synonyms, abbreviations, domain phrasing) can depress
+embedding similarity—especially for short queries. Finally, citation mistakes tend to occur when multiple
+adjacent clauses look relevant and top‑k truncation drops the truly supporting clause. These findings motivate
+stronger query clarification, cross-document expansion for references, and citation-aware context selection.
+4.6. Scalability and Deployment Considerations
+In the current prototype, the KG is hosted in Neo4j, and hybrid retrieval runs over 56 documents. To scale,
+the main engineering levers are straightforward: pre-compute and index provision embeddings; add targeted
+graph indexes for high-traffic relations (hierarchy and references); cache small neighborhoods for frequent
+concepts; and support incremental updates so amendments/new instruments do not require full re-ingestion.
+Because embedding retrieval, graph expansion, and generation are loosely coupled, the components can be
+deployed as separate services to scale and monitor independently.
+4.7. Qualitative Assessment
+Beyond automatic metrics, practical legal QA also benefits from qualitative assessment of usefulness and
+trust. In this revision, a manual inspection of representative outputs (including incorrect and partially correct
+cases discussed in Section 4.5) was conducted along four criteria: (i) Legal Correctness, (ii) Completeness With
+Respect To The Asked Intent, (iii) Citation Adequacy (whether the cited provisions support the answer), and (iv)
+Clarity for Non-Expert Users. This qualitative lens helps interpret why KG-aware retrieval improves citation
+grounding relative to Dense RAG, and surfaces failure modes that guide future evaluation design.
+
+10
+
+<!-- page 11 -->
+## Page 11
+
+Vuong T Pham & Minh Phan / DS-DST, 5(1), 1-13, 2026
+
+4.8. Limitations and Future Work
+Several limitations should be noted. First, component-level ablation studies isolating the contributions of the
+ontology schema, graph traversal, hybrid scoring, and citation verification are deferred to an extended evaluation
+due to review-cycle constraints. Nevertheless, the comparison against Dense RAG provides an informative
+indirect ablation of the graph component, since Dense RAG can be interpreted as the KG-free variant that relies
+on semantic retrieval without explicit statutory relations.
+Second, detailed statistical significance testing is reserved for future work involving larger query sets and
+repeated runs; we will report bootstrap confidence intervals for accuracy and citation metrics. Third, the
+evaluation currently focuses on three legal domains and a limited corpus snapshot; broader coverage will require
+additional domains, more extensive cross-law reference handling, and automated update mechanisms for
+amended provisions. Finally, the LLM component can still be sensitive to prompt formatting and context window
+limits; future work will explore more robust constrained decoding and structured intermediate representations
+for generation.
+
+5. Conclusion
+This paper presents a framework that integrates an ontology-driven knowledge graph with retrievalaugmented generation for Vietnamese legal question answering. The approach preserves statutory hierarchy and
+cross-references in a document-aware graph, and combines graph-based retrieval with LLM generation using a
+hybrid ranking mechanism that balances semantic similarity and graph-derived confidence. Experimental results
+on three evaluated legal domains indicate an answer accuracy of 85.7% and a citation precision of 89.1%,
+exceeding the baselines reported in Table 2.
+These results are consistent with the hypothesis that combining semantic retrieval with document-aware
+graph structure improves citation grounding for Vietnamese statutes. Future work will extend the approach with
+larger-scale evaluation across additional legal domains, improved handling of multi-document reasoning (e.g.,
+amendments and cross-law references), and more comprehensive human-centered evaluation with legal
+professionals.
+
+Data Availability
+The Vietnamese legal documents used in this study are publicly available from the Vietnamese government’s
+legal document database (vbpl.vn). The knowledge graph schema, Neo4j database exports, and evaluation query
+sets can be made available upon reasonable request to the corresponding author for academic research purposes.
+
+Funding Statement
+This research is funded by Saigon University under grant number CSB.2025.87.
+
+Authors’ Contributions
+Conceptualization, V.T.P. and P.N.M.; Methodology, V.T.P.; Software, P.N.M.; Validation, V.T.P. and P.N.M.;
+Formal Analysis, V.T.P.; Investigation, P.N.M.; Resources, V.T.P.; Data Curation, P.N.M.; Writing – Original Draft
+Preparation, V.T.P.; Writing – Review & Editing, V.T.P. and P.N.M.; Visualization, P.N.M.; Supervision, V.T.P.;
+Project Administration, V.T.P.; Funding Acquisition, V.T.P.
+
+Acknowledgments
+The authors thank the undergraduate students at Saigon University who contributed to the implementation
+of domain-specific knowledge graphs: Cao Bao Quynh and Truong Cong Phuc (Land Law domain), Nguyen
+Ngoc Son (Electronic Transaction Law domain), Nguyen Thanh Duy and Tien Minh Vy (Labor Law domain).
+
+11
+
+<!-- page 12 -->
+## Page 12
+
+Vuong T Pham & Minh Phan / DS-DST, 5(1), 1-13, 2026
+
+References
+[1]
+
+Abdul Qadir Khan et al., “Knowledge-Based Anomaly Detection: Survey, Challenges, and Future Directions,” Engineering
+Applications of Artificial Intelligence, vol. 136, pp. 1-30, 2024. [CrossRef] [Google Scholar] [Publisher Link]
+
+[2]
+
+Cornelius T. Leondes, Knowledge based Systems Techniques and Applications, Volume 1, Academic Press. [Online].
+Available: https://booksite.elsevier.com/9780124438750/pdf/vol-1-fm.pdf
+
+[3]
+
+Zhenyu Li et al., “FlexKBQA: A Flexible LLM-Powered Framework for Few-Shot Knowledge Base Question Answering,”
+Proceedings of the AAAI Conference on Artificial Intelligence, vol. 38, no. 17, pp. 18608-18616, 2024. [CrossRef] [Google
+Scholar] [Publisher Link]
+
+[4]
+
+Zhaorun Chen et al., “Agentpoison: Red-Teaming LLM Agents via Poisoning Memory or Knowledge Bases,” Advances
+Neural Information Processing Systems (NeurIPS), pp. 130185-130213, 2024. [CrossRef] [Google Scholar] [Publisher Link]
+
+[5]
+
+Jinheon Baek, Alham Fikri Aji, and Amir Saffari, “Knowledge-Augmented Language Model Prompting for Zero-Shot
+Knowledge Graph Question Answering,” Proceedings of the 1st Workshop on Natural Language Reasoning and Structured
+Explanations (NLRSE), Toronto, Canada, pp. 78-106, 2023. [CrossRef] [Google Scholar] [Publisher Link]
+
+[6]
+
+Patrick Lewis et al., “Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks,” Advances in Neural
+Information Processing Systems (NeurIPS), vol. 33, pp. 9459-9474, 2020. [Google Scholar] [Publisher Link]
+
+[7]
+
+Vladimir Karpukhin et al., “Dense Passage Retrieval for Open-Domain Question Answering,” Proceedings of the 2020
+Conference on Empirical Methods in Natural Language Processing (EMNLP), pp. 6769-6781, 2020. [CrossRef] [Google Scholar]
+[Publisher Link]
+
+[8]
+
+Carl Yang et al., “Knowledge Graph and LLM Co-Learning via Structure-Oriented Retrieval-Augmented Generation,”
+IEEE Data Engineering Bulletin, vol. 48, no. 4, pp. 1-38, 2025. [Google Scholar] [Publisher Link]
+
+[9]
+
+Marvin Hofer et al., “Construction of Knowledge Graphs: Current State and Challenges,” Information, vol. 15, no. 8, pp. 161, 2024. [CrossRef] [Google Scholar] [Publisher Link]
+
+[10] Aidan Hogan et al., “Knowledge Graphs,” ACM Computing Surveys (CSUR), vol. 54, no. 4, pp. 1-37, 2021. [CrossRef]
+
+[Google Scholar] [Publisher Link]
+[11] Seungone Kim et al., “The CoT Collection: Improving Zero-Shot and Few-shot Learning of Language Models via Chain-
+
+of-Thought Fine-Tuning,” Proceedings of the 2023 Conference on Empirical Methods in Natural Language Processing, Singapore,
+pp. 12685-12708, 2023. [CrossRef] [Google Scholar] [Publisher Link]
+[12] Boci Peng et al., “Graph Retrieval-Augmented Generation: A Survey,” arXiv Preprint, pp. 1-41, 2024. [CrossRef] [Google
+
+Scholar] [Publisher Link]
+[13] Haoyu Han et al., “Retrieval-Augmented Generation with Graphs (GraphRAG),” arXiv Preprint, pp. 1-88, 2024. [CrossRef]
+
+[Google Scholar] [Publisher Link]
+[14] Neel Guha et al., “LegalBench: A Collaboratively Built Benchmark for Measuring Legal Reasoning in Large Language
+
+Models,” arXiv Preprint, pp. 1-143, 2023. [CrossRef] [Google Scholar] [Publisher Link]
+[15] Ilias Chalkidis et al., “LEGAL-BERT: The Muppets Straight Out of Law School,” Findings of the Association for
+
+Computational Linguistics: EMNLP, pp. 2898-2904, 2020. [CrossRef] [Google Scholar] [Publisher Link]
+[16] Zhiwei Fei et al., “LawBench: Benchmarking Legal Knowledge of Large Language Models,” Proceedings of the 2024
+
+Conference on Empirical Methods in Natural Language Processing, Miami, Florida, USA, pp. 7933-7692, 2024. [CrossRef]
+[Google Scholar] [Publisher Link]
+[17] Hung Q. Ngo et al., “Ontology Knowledge Map Approach towards Building Linked Data for Vietnamese Legal
+
+Applications,” Vietnam Journal of Computer Science, vol. 11, no. 2, pp. 323-342, 2024. [CrossRef] [Google Scholar] [Publisher
+Link]
+[18] Dat Quoc Nguyen, and Anh Tuan Nguyen, “PhoBERT: Pre-Trained Language Models for Vietnamese,” Findings of the
+
+Association for Computational Linguistics: EMNLP 2020, pp. 1037-1042, 2020. [CrossRef] [Google Scholar] [Publisher Link]
+[19] Thanh Vu et al., “VnCoreNLP: A Vietnamese Natural Language Processing Toolkit,” Proceedings of the 2018 Conference of
+
+the North American Chapter of the Association for Computational Linguistics: Demonstrations, New Orleans, Louisiana, pp. 5660, 2018. [CrossRef] [Google Scholar] [Publisher Link]
+
+12
+
+<!-- page 13 -->
+## Page 13
+
+Vuong T Pham & Minh Phan / DS-DST, 5(1), 1-13, 2026
+
+[20] Thi-Hai-Yen Vuong et al., “Constructing a Knowledge Graph for Vietnamese Legal Cases with Heterogeneous Graphs,”
+
+2023 15th International Conference on Knowledge and Systems Engineering (KSE), Hanoi, Vietnam, pp. 1-6, 2023. [CrossRef]
+[Google Scholar] [Publisher Link]
+[21] Ankita Gupta, and Frank Schilder, “Improving Legal Question Answering through Structured Knowledge
+
+Representation,” Proceedings of the First Argument Mining and Empirical Legal Research Workshop (AMELR 2025), Chicago,
+United States, pp. 39-45, 2025. [Google Scholar] [Publisher Link]
+
+13
+
+
+
+---
+
+<!-- DOCUMENT 21: 21_LegalBench_RAG.md -->
+
+# LegalBench-RAG: A Benchmark for Retrieval-Augmented Generation in the Legal Domain
+---
+source_pdf: "21_LegalBench_RAG.pdf"
+pages: 12
+language: "English / source text"
+conversion: "Automated text extraction from PDF; figures remain as captions or extracted text where available."
+---
+
+<!-- page 1 -->
+## Page 1
+
+LegalBench-RAG: A Benchmark for Retrieval-Augmented Generation in the
+Legal Domain
+
+Nicholas Pipitone * 1 Ghita Houir Alami * 1
+
+arXiv:2408.10343v1 [cs.AI] 19 Aug 2024
+
+Abstract
+Retrieval-Augmented Generation (RAG) systems
+are showing promising potential, and are becoming increasingly relevant in AI-powered legal applications. Existing benchmarks, such as LegalBench, assess the generative capabilities of Large
+Language Models (LLMs) in the legal domain,
+but there is a critical gap in evaluating the retrieval
+component of RAG systems. To address this, we
+introduce LegalBench-RAG, the first benchmark
+specifically designed to evaluate the retrieval
+step of RAG pipelines within the legal space.
+LegalBench-RAG emphasizes precise retrieval
+by focusing on extracting minimal, highly relevant text segments from legal documents. These
+highly relevant snippets are preferred over retrieving document IDs, or large sequences of imprecise
+chunks, both of which can exceed context window
+limitations. Long context windows cost more to
+process, induce higher latency, and lead LLMs to
+forget or hallucinate information. Additionally,
+precise results allow LLMs to generate citations
+for the end user. The LegalBench-RAG benchmark is constructed by retracing the context used
+in LegalBench queries back to their original locations within the legal corpus, resulting in a dataset
+of 6,858 query-answer pairs over a corpus of over
+79M characters, entirely human-annotated by legal experts. We also introduce LegalBench-RAGmini, a lightweight version for rapid iteration and
+experimentation. By providing a dedicated benchmark for legal retrieval, LegalBench-RAG serves
+as a critical tool for companies and researchers
+focused on enhancing the accuracy and performance of RAG systems in the legal domain. The
+LegalBench-RAG dataset is publicly available at
+https://github.com/zeroentropy-cc/legalbenchrag
+
+Figure 1. Benchmarking The Retrieval Step Of RAG Systems
+
+1. Introduction
+In the rapidly evolving landscape of AI in the legal sector, Retrieval-Augmented Generation (RAG) (Lewis et al.,
+2020) systems have emerged as a crucial technology. These
+systems, which combine retrieval mechanisms with generative large language models (LLMs), show promising
+potential for contextualized generation. However, as companies race to develop RAG-based solutions, a critical gap
+in the ecosystem remains unaddressed: the lack of a dedicated benchmark for evaluating the retrieval component
+in legal-specific RAG systems. Existing benchmarks such
+as LegalBench (Guha et al., 2023) assess the reasoning capabilities of LLMs on complex legal questions, and how
+effectively LLMs recall legal knowledge in their training
+set. However, these existing benchmarks do not evaluate
+the retrieval quality over a large corpus, which is crucial
+for RAG-based systems. Similarly, a legal-specific RAG
+benchmark is essential because legal documents have unique
+structures, terminologies, and requirements that more general RAG benchmarks cannot adequately assess. General
+benchmarks often lack the domain-specific nuances and
+complex legal relationships found in real-world use cases.
+These benchmarks (Yu et al., 2024) also generally focus on
+recall without distinguishing between the retrieval of large,
+contextually broad chunks and the precise retrieval of small,
+highly relevant text snippets. The risk of hallucination at
+generation increases as irrelevant information is included in
+
+*
+
+Equal contribution 1 ZeroEntropy, San Francisco, CA. Correspondence to: Nicholas Pipitone <npip99@gmail.com>, Ghita
+Houir Alami <ghita.houir-alami@polytechnique.edu>.
+Copyright 2024 by the authors.
+
+1
+
+<!-- page 2 -->
+## Page 2
+
+LegalBench-RAG: A Benchmark for Retrieval-Augmented Generation in the Legal Domain
+
+the context window of an LLM, which poses a significant
+risk in the legal industry. Benchmarks such as RAGTruth
+(Niu et al., 2024) study the extent of hallucinated content
+at the generation step of RAG systems. Additionally, succinct annotations into highly relevant text snippets allow
+a human-in-the-loop to quickly verify the veracity of an
+LLM’s claims. To address all of these issues, a benchmark
+is necessary to compare the quality of competing retrieval
+algorithms. For this, we introduce LegalBench-RAG, the
+first benchmark designed specifically for evaluating retrieval
+systems in the legal domain. LegalBench-RAG provides
+a rigorous framework to assess how well retrieval mechanisms can pinpoint exact legal references, offering a more
+granular and relevant measure of performance than existing
+benchmarks.
+
+question and the context as inputs. It then generates an
+answer yj,q with the likelihood PG (yj,q | q, rj,q ).
+2.2. Retrieval Augmented Generation (RAG)
+Benchmarks
+Question-Answer Benchmarks have been introduced prior
+to the adoption of RAG systems, and datasets such as HotPotQA (Yang et al., 2018) are still in use today. Multiple
+RAG-specific benchmarks have also been created to assess
+the quality of RAG systems. Retrieval Augmented Generation Benchmark (RGB) (Chen et al., 2023) and RECALL
+(Liu et al., 2023) are two major contributions that asses the
+performance of RAG models. However, these benchmarks
+evaluate a simple case where the answer of a query can be
+retrieved and solved in a general context. More complex
+datasets such as MultiHop-RAG (Tang and Yang, 2024)
+were also introduced to assess the retrieval and reasoning
+capability of LLMs for complex multi-hop queries.
+
+2. Related Work
+2.1. Retrieval Augmented Generation (RAG)
+A Retrieval-Augmented Generation (RAG) (Lewis et al.,
+2020) system is an intelligent generative system that utilizes
+a knowledge base, denoted as D, which contains a set of
+documents. In this case, each document, represented as di ∈
+D, is a string of legal text. A traditional implementation
+will segment each document di into a set of chunks cj ∈ Ci .
+These chunks are then transformed into vector embeddings
+using a specialized embedding model. After the ingestion
+of the documents, a user can submit a query q, which will
+be vectorized using the same embedding model. The system
+then retrieves the top-k chunks Rq = {r1 , r2 , . . . , rK } most
+relevant to the query, using similarity metrics such as cosine
+similarity. The retrieved chunks, together with the query
+and a system prompt P , are processed by a large language
+model (LLM) to generate the final response. This overall
+process is formalized as:
+
+2.3. LegalBench
+LegalBench (Guha et al., 2023) was introduced to enable
+greater study of legal reasoning capabilities of LLMs. It is a
+collaboratively constructed legal reasoning benchmark consisting of 162 tasks covering six different types of legal reasoning. LegalBench was built through an interdisciplinary
+process, in which tasks designed and hand-crafted by legal
+professionals were collected. Because these subject matter
+experts took a leading role in construction, tasks either measure legal reasoning capabilities that are practically useful,
+or measure reasoning skills that lawyers find interesting.
+2.4. Other legal focused benchmarks
+In recent years, there has been considerable research aimed
+at evaluating AI models’ abilities to undertake tasks traditionally handled by legal professionals (Maroudas et al.,
+2022) (Katz et al., 2023).
+
+Contextual Retriever(q, D) → Rq
+
+Initial studies focused on complex legal tasks, such as document review (Wang et al., 2023) and case summarization
+(Shen et al., 2022) (Shukla et al., 2022).
+
+LLMP (q, Rq ) → answer
+Contextual Retriever: The contextual retriever module
+locates relevant information from an external knowledge
+repository, returning a corresponding context set Rq . Typically, RAG architectures incorporate a bi-encoder retriever
+such as DPR (Karpukhin et al., 2020), known for its efficiency and accuracy in information retrieval. The Contextual Retriever module often includes a reranking step. First,
+the top-k ′ items are retrieved using a bi-encoder retriever.
+Then, all k ′ items will be reranked using a cross-encoder
+model that outputs a similarity score between q and each
+item. The top k < k ′ results are returned.
+Answer Generator: The generator component, which often
+leverages a sequence-to-sequence model, receives both the
+
+Subsequent research efforts have been directed towards the
+challenges posed by legal texts, such as extensive document
+lengths and specialized jargon (Li et al., 2023), (Chalkidis
+et al., 2022).
+Another critical area of investigation has been the creation
+of tasks that assess various forms of inferential reasoning
+commonly required in legal contexts (Chalkidis et al., 2022)
+(Guha et al., 2023).
+
+2
+
+<!-- page 3 -->
+## Page 3
+
+LegalBench-RAG: A Benchmark for Retrieval-Augmented Generation in the Legal Domain
+
+Q&A Count
+946
+4042
+1676
+194
+6858
+
+Dataset Name
+ContractNLI
+Contract Understanding Atticus Dataset (CUAD)
+M&A Understanding Dataset
+Privacy QA
+4 datasets
+
+Dataset Description
+NDA related documents
+Private Contracts
+M&A documents of public companies
+Privacy policies of consumer apps
+Variety of legal documents
+
+Table 1. Summary of Datasets
+
+3. A Benchmarking Dataset: LegalBench-RAG
+
+ing annotations into queries. By creating these pairings
+between queries and lists of relevant spans, we ensured that
+the benchmark accurately reflects the retrieval capabilities
+needed to locate exactly the relevant information within a
+large legal corpus. This detailed index mapping is critical for evaluating retrieval-based models within the legal
+domain.
+
+3.1. LegalBench-RAG Constuction
+In this section, we provide detailed information on the construction of the LegalBench-RAG dataset. Notably, we
+describe the process of creating a set of Queries along with
+the corresponding ground truth snippets sets derived from
+the well-known LegalBench (Guha et al., 2023) dataset.
+
+3.1.3. C ONSTRUCTION P ROCESS
+3.1.1. S TARTING P OINT: L EGAL B ENCH
+
+Each of the four source datasets is converted into
+LegalBench-RAG queries through a slightly different process, but all four follow a similar formula.
+
+Our benchmark development is based on LegalBench, a
+collaboratively constructed legal reasoning benchmark consisting of 162 tasks covering six different types of legal
+reasoning. LegalBench is a widely recognized dataset that
+tests LLMs’ understanding of legal concepts and their legal
+reasoning by providing them with the exact context needed
+to answer legal questions. LegalBench focuses solely on
+evaluating the generation phase of the RAG pipeline, assessing how well the LLM can generate accurate responses
+given a certain context, task, and prompt. However, LegalBench does not benchmark the ability to extract the correct
+context from within a larger corpus. This limitation is what
+inspired the LegalBench-RAG benchmark.
+
+First, as a pre-processing step, we must create unique descriptions of every document in the corpus, and we must
+create a mapping between annotation categories and interrogatives.
+From there, we can now generate our queries. A full
+LegalBench-RAG query is constructed using the format:
+"Consider (document description);
+(interrogative)"
+Therefore, every query is a combination of the document
+description, and an interrogative. Each individual query in
+LegalBench-RAG originates from an individual annotation
+in the source dataset. The annotation itself provides the
+document ID and annotation category, which we convert
+into a description and interrogative using our pre-processed
+mappings.
+
+We selected four datasets to construct our retrieval benchmark: Privacy Question Answering (PrivacyQA) (Ravichander et al., 2019), Contract Understanding Atticus Dataset
+(CUAD) (Hendrycks et al., 2021), Mergers and Acquisitions Understanding Dataset (MAUD) (Wang et al., 2023)
+and Contract Natural Language Inference (ContractNLI)
+(Koreeda and Manning, 2021).
+
+3.1.4. E XAMPLE A NNOTATIONS
+
+3.1.2. T RACING BACK TO O RIGINAL S OURCES
+
+For instance, consider the Contract Understanding Atticus
+Dataset (CUAD) ”Affiliate License-Licensee” task from
+LegalBench.
+
+To transform LegalBench into a retrieval benchmark, we undertook a comprehensive process to trace each text segment
+used in LegalBench, back to its original location within
+the source corpus. Each of the four source datasets used is
+unique, but in general, the datasets have categorical annotations and associated context clauses for each annotation.
+Our desired output is a pairing between queries and relevant spans, where each span is a range of characters in the
+original corpus. Creating this dataset involved searching
+in the original corpus for the context clauses, in order to
+deduce the index span implied. And, it involved transform-
+
+The goal of this task is to classify if a clause describes
+a license grant to a licensee (incl. sublicensor) and the
+affiliates of such licensee/sublicensor.
+In LegalBench, a query appears as follows:
+
+Query: Does the clause describe a license grant
+3
+
+<!-- page 4 -->
+## Page 4
+
+LegalBench-RAG: A Benchmark for Retrieval-Augmented Generation in the Legal Domain
+
+Query: Consider the Cologuard Promotion
+Agreement between Exact Sciences Corporation
+and Pfizer Inc.; Does this contract include any
+right of first refusal, right of first offer, or right of
+first negotiation?
+Label (File): ExactSciencesCorp 20180822 8
+-K EX-10.1 11331629 EX-10.1 Promotion
+Agreement.txt
+Label (Span): [51520, 52804]
+
+to a licensee (incl. sublicensor) and the affiliates
+of such licensee/sublicensor?
+Clause: Supplier hereby grants Bank of America
+a nonexclusive, (...) restrictions of this Section.
+Label: Yes
+Query: Does the clause describe a license grant
+to a licensee (incl. sublicensor) and the affiliates
+of such licensee/sublicensor?
+Clause: Promptly upon receipt of notice from
+Pfizer, Exact and Pfizer shall engage in exclusive good faith negotiations to enter into a definitive written agreement for the Ex-US Commercial
+Rights.
+Label: No
+
+Notice the distinguishing characteristics between LegalBench and LegalBench-RAG. LegalBench will take a given
+query, and convert the annotation label from the CUAD
+dataset, into a Yes/No label based on whether or not the
+label matches the query. LegalBench-RAG on the other
+hand, will ask the same query, and the label will be the
+filename and span of the relevant text necessary to answer
+to the query.
+
+In the original CUAD dataset, annotations appear as follows:
+
+A detail omitted for brevity, is that LegalBench-RAG labels
+will be not be a single filename and index range, but rather
+an array of (filename, index range) tuples, as the source
+dataset has annotations that are sets of non-adjacent spans.
+
+Clause: Supplier hereby grants Bank of America
+a nonexclusive, (...) restrictions of this Section.
+File: CardlyticsInc 20180112 S-1 EX10.16 11002987 EX-10.16 Maintenance
+Agreement1.pdf
+Label: Irrevocable Or Perpetual License
+
+3.2. Quality Control
+Quality control is of crucial importance for any RAG benchmark, to ensure trust in recall and precision scores. All of
+the annotations themselves were created by domain-experts
+via the methods described by our four source datasets. On
+top of this, our team conducted a thorough manual inspection of every data point in the dataset, employing the process
+described below. Quality control was rigorously applied at
+three critical decision points:
+
+Clause: Promptly upon receipt of notice from
+Pfizer, Exact and Pfizer shall engage in exclusive
+good faith negotiations to enter into a definitive
+written agreement for the Ex-US Commercial
+Rights.
+File: ExactSciencesCorp 20180822 8-K
+EX-10.1 11331629 EX-10.1 Promotion
+Agreement.pdf
+Label: Rofr/Rofo/Rofn
+
+In our LegalBench-RAG dataset, queries appear as follows:
+
+Query: Consider the Software License, Customization, and Maintenance Agreement between
+Cardlytics, Inc. and Bank of America; Are
+the licenses granted under this contract nontransferable?
+Label (File): CardlyticsInc 20180112 S-1
+EX-10.16 11002987 EX-10.16 Maintenance
+Agreement1.txt
+Label (Span): [44579, 45211]
+
+4
+
+Mapping Annotation Categories to Interrogatives
+The first step involved creating a mapping from annotation
+categories to interrogatives. Unlike the original LegalBench,
+where questions could be directly utilized, LegalBenchRAG necessitates that all text relevant to the query is included in the annotation, while irrelevant text is excluded.
+To meet these stringent criteria, we manually constructed a
+mapping where the relevant text would align precisely with
+the domain experts’ annotations. Categories with inconsistent annotation precision were excluded entirely from our
+dataset.
+Mapping Document IDs to Descriptions
+Second, we created the mapping from document IDs to document descriptions. For this, we utilized GPT-4o-mini to
+automatically create a short description for each document,
+utilizing the file name and approximate first and last paragraphs of the document. For consistency, the model was
+given explicit instructions on how to format its description,
+
+<!-- page 5 -->
+## Page 5
+
+LegalBench-RAG: A Benchmark for Retrieval-Augmented Generation in the Legal Domain
+
+3.3.2. L EGAL B ENCH -RAG AND
+L EGAL B ENCH -RAG- MINI
+
+and regular expressions (regex) was used to validate the output format. Each description was then manually inspected.
+We also used embedding similarity on every pair of document descriptions to find pairs of most similar descriptions,
+manually excluding any pairs that could not be distinctly
+differentiated.
+
+Given the consequent size of LegalBench-RAG, this paper
+also introduces LegalBench-RAG-mini, a more lightweight
+version of the benchmark we proposed. LegalBench-RAGmini was created by selecting exactly 194 queries from each
+of the four datasets PrivacyQA, CUAD, MAUD and ContractNLI. We select the portions of the corpus corresponding
+to these queries accordingly. This results in a dataset of 776
+queries as described in Table 3.
+
+Selection of Annotation Categories
+The final decision point was determining which annotation
+categories to include. This decision was informed by our
+manual evaluations of the precision levels across categories,
+with inconsistent categories being excluded to preserve the
+integrity of the benchmark.
+
+3.4. Significance of this work
+
+Through these quality control measures, we have verified the
+robustness and reliability of the LegalBench-RAG dataset,
+ensuring that each critical decision point aligns with the
+intended benchmark standards.
+
+Creating datasets in the legal space is a difficult, timeconsuming and costly task. For instance, The CUAD dataset
+alone, was a year-long effort that required the expertise of
+over 40 lawyers to generate 13,000 annotations. Given that
+9,283 pages were reviewed at least 4 times, that each page
+required 5-10 minutes of review, and assuming a rate of
+$500 per hour for legal expertise, then we can estimate
+that the creation of the CUAD dataset would cost around
+$2,000,000 to replicate.
+
+3.3. Dataset Structure
+The LegalBench-RAG benchmark is structured around two
+primary components: the original corpus and the QA pairs.
+The corpus includes the documents from our four source
+datasets. It excludes documents that were not asked by at
+least one query in LegalBench-RAG. Additionally, every
+document is in .txt format, utilizing the txt files provided by
+the source datasets. We opt to utilize the original uncleaned,
+often messy, file names representative of file names found
+in the industry.
+
+LegalBench-RAG is the first publicly available retrievalfocused legal benchmark, and can be used for both commercial and academic purposes to assess the quality of the
+retrieval step of RAG pipelines on legal tasks. We hope
+that the introduction of this dataset allows the industry to
+more easily compare and iterate upon the plethora of RAG
+techniques available today, by providing a standardized evaluation framework for these techniques.
+
+The QA pairs are directly linked to the documents within
+the corpus. Appendix A provides a detailed structure of
+these QA pairs. Each query is associated with a list of relevant snippets extracted from the different documents in
+the corpus that directly answer the query. For each snippet,
+the file path, the exact quote, and the precise character indices within the document are provided, ensuring a clear
+reference to the original source. This detailed mapping is
+crucial for accurately assessing retrieval capabilities within
+the LegalBench-RAG benchmark.
+
+3.5. Limitations
+We make note of the several limitations of this dataset.
+Our four source datasets include NDAs, M&A agreements,
+various commercial contracts, and the privacy policies of
+consumer-facing online companies. While this is broad, this
+dataset is not made of an exhaustive list of all existing documents in the legal industry. For example, this benchmark
+does not assess structured numerical data parsing, which is
+relevant for cases involving financial fraud. It also does not
+assess the parsing and analyzing of medical records, which
+is relevant in personal injury suits.
+
+3.3.1. D ESCRIPTIVE S TATISTICS
+LegalBench-RAG is composed of 4 datasets and totals almost 80 million characters in its corpus across 714 documents. Each pair is annotated by legal experts, ensuring
+the highest accuracy and relevance for this benchmark. We
+extract 6,889 question-answer pairs which constitutes our
+retrieval benchmark. The outcome is a robust dataset that we
+call LegalBench-RAG. The statistics regarding this corpus
+are presented in Table 2.
+
+Notably, the queries in this benchmark are always answered
+by exactly one document, so this benchmark does not assess
+the ability of a retrieval system to reason across information
+found in multiple documents. It only assesses the ability of
+a retrieval system to select the correct document, and then
+the correct snippets within that document.
+Through manual inspection, we were able to find several
+queries that do require multi-hop reasoning, which is a
+difficult task to achieve. However, there is room to create
+
+5
+
+<!-- page 6 -->
+## Page 6
+
+LegalBench-RAG: A Benchmark for Retrieval-Augmented Generation in the Legal Domain
+
+Number of Documents
+Number of Corpus Characters
+Average Document Length
+Number of Queries
+Link
+
+ContractNLI
+
+MAUD
+
+CUAD
+
+PrivacyQA
+
+Total
+
+95
+1,013,969
+10,673
+977
+ContractNLI
+
+150
+52,721,337
+351,476
+1,676
+MAUD
+
+462
+25,792,044
+55,827
+4,042
+CUAD
+
+7
+176,864
+25,266
+194
+PrivacyQA
+
+714
+79,704,214
+443,242
+6,889
+
+CUAD
+29
+1,211,773
+194
+
+PrivacyQA
+7
+176,864
+194
+
+Total
+72
+8,682,104
+776
+
+Table 2. Dataset Statistics
+
+Number of Documents
+Number of Corpus Characters
+Number of Queries
+
+ContractNLI
+18
+184,267
+194
+
+MAUD
+18
+7,109,200
+194
+
+Table 3. Summary of datasets in LegalBench-RAG-mini, including the number of documents, corpus characters, and queries.
+
+even more complexr queries that require a very high number
+of hops to generate the correct snippets.
+
+4.1.2. P OST-P ROCESSING S TRATEGIES
+Following retrieval, several critical design decisions must
+be made in the post-processing phase. One key parameter is
+the number of retrieved chunks (i.e., the choice of k in top-k
+retrieval) that are subsequently input to the large language
+model (LLM). This selection is pivotal due to the inherent
+trade-off between maximizing the relevant context provided
+to the LLM and minimizing the introduction of noise, which
+could increase the risk of hallucination. Furthermore, the
+decision to employ a reranker model on the retrieved chunks
+represents another crucial consideration, as it can substantially alter the final set of chunks presented to the LLM,
+potentially impacting the model’s overall performance.
+
+4. Benchmarking RAG systems using
+LegalBench-RAG
+A typical RAG system operates in two phases: the retrieval
+phase and the generation phase. LegalBench-RAG is designed to assess the effectiveness of the retrieval phase,
+while the original LegalBench can be utilized to evaluate
+the performance of the generation phase. In this section,
+we demonstrate how LegalBench-RAG can be employed
+to measure the quality of retrieval. The code to run the
+benchmark is publicly available here.
+All the experiments conducted in this work are run on
+LegalBench-RAG-mini.
+
+4.1.3. OTHER DESIGN DECISIONS
+Among other critical decisions, the choice of the embedding
+model to use is a common one. Embedding models can
+vary significantly in how well they represent textual content. A well-chosen embedding model can enhance retrieval
+accuracy by producing more meaningful and contextually
+relevant embeddings, which improves the quality of the
+retrieval.
+
+4.1. Hyperparameters in RAG Pipelines
+Implementing a RAG pipeline involves selecting various hyperparameters and making critical design decisions, which
+can be adjusted to optimize performance. In this section, we
+discuss a few design decisions that will be evaluated using
+LegalBench-RAG.
+
+4.2. Experimental Setup
+
+4.1.1. P RE -P ROCESSING S TRATEGIES
+
+In this evaluation experiment, we implement multiple RAG
+pipelines that we benchmark using LegalBench-RAG. We
+conduct several experiments to study the impact of the
+chunking strategy and the effect of reranking the retrieved
+chunks using a specialized model.
+
+As discussed in Section 2.1, standard RAG pipelines typically generate embeddings from document chunks using
+an embedding model. The method by which documents
+are divided into these chunks is a crucial design consideration (Pinecone, 2024). Different strategies can be employed, ranging from simple fixed-size chunks with potentially overlapping segments, to recursive and contextual approaches, to more sophisticated semantic chunking methods
+(FullStackRetrieval-com, 2024). The choice of chunking
+strategy can significantly impact the effectiveness of the
+retrieval system.
+
+We used OpenAI’s ”text-embedding-3-large” embeddings
+for the embedding model (OpenAI, 2024). We chose SQLite
+Vec as a vector database and Cohere’s ”rerank-english-v3.0”
+as our reranker model (Cohere, 2024). The two chunking strategies we benchmarked here are (1) a naive fixedsize chunking method with a chunk size of 500 characters
+6
+
+<!-- page 7 -->
+## Page 7
+
+LegalBench-RAG: A Benchmark for Retrieval-Augmented Generation in the Legal Domain
+
+Precision @ k
+PrivacyQA
+ContractNLI
+MAUD
+CUAD
+ALL
+
+Recall @ k
+
+1
+
+2
+
+4
+
+8
+
+16
+
+32
+
+64
+
+1
+
+2
+
+4
+
+8
+
+16
+
+32
+
+64
+
+7.86
+16.45
+3.36
+9.27
+2.40
+
+7.31
+14.80
+2.65
+8.05
+3.76
+
+6.41
+12.53
+2.18
+5.98
+4.97
+
+5.06
+9.73
+1.89
+4.33
+4.33
+
+3.58
+6.70
+1.48
+2.77
+3.39
+
+2.41
+4.65
+1.06
+1.77
+2.17
+
+1.54
+3.04
+0.75
+1.09
+1.29
+
+7.45
+11.32
+2.54
+12.60
+3.37
+
+12.53
+19.10
+3.12
+19.47
+8.44
+
+20.88
+29.79
+4.53
+27.92
+21.30
+
+32.38
+45.59
+8.75
+40.70
+34.51
+
+42.45
+56.75
+13.16
+51.02
+48.88
+
+54.27
+69.88
+18.36
+64.38
+64.47
+
+66.07
+86.57
+25.62
+75.71
+76.39
+
+Table 4. Performance comparison on different datasets for Precision and Recall at various k values for the Naive Method.
+
+Precision @ k
+Privacy QA
+ContractNLI
+MAUD
+CUAD
+ALL
+
+Recall @ k
+
+1
+
+2
+
+4
+
+8
+
+16
+
+32
+
+64
+
+1
+
+2
+
+4
+
+8
+
+16
+
+32
+
+64
+
+14.38
+6.63
+2.65
+1.97
+6.41
+
+13.55
+5.29
+1.77
+4.03
+6.16
+
+12.34
+3.89
+1.96
+4.83
+5.76
+
+9.03
+2.81
+1.40
+4.20
+4.36
+
+6.06
+1.98
+1.39
+2.94
+3.09
+
+4.17
+1.29
+1.15
+1.99
+2.15
+
+2.81
+0.90
+0.82
+1.25
+1.45
+
+8.85
+7.63
+1.65
+1.62
+4.94
+
+15.21
+11.33
+2.09
+8.11
+9.19
+
+27.92
+17.34
+4.59
+17.72
+16.90
+
+42.37
+24.99
+6.18
+31.68
+26.30
+
+55.12
+35.80
+12.93
+44.38
+37.06
+
+71.19
+46.57
+21.04
+60.04
+49.71
+
+84.19
+61.72
+28.28
+74.70
+62.22
+
+Table 5. Performance comparison on different datasets for Precision and Recall at various k values for the Recursive Character Text
+Splitter Method.
+
+5. Results and Discussion
+
+with no overlap, and (2) a Recursive Character Text Splitter
+(RCTS) (LangChain, 2024), which divides text into smaller
+chunks by sequentially attempting to split on a predefined
+list of characters which maintains paragraphs, sentences,
+and words together. The two post-processing we evaluated
+here are (1) no reranker after the retrieval, and (2) Cohere
+Reranker after the retrieval.
+
+5.1. Results of the experimentation
+The overall evaluation results are computed for varying
+values of k between 1 and 64 and for each of the four dataset
+and are also aggregated across all datasets using an equal
+weight for each dataset. Figures 2 and 3 display Recall@k
+and Precision@k, respectively, for all method combinations.
+
+To evaluate the results on LegalBench-RAG, we weight the
+metrics equally on each dataset, independently from the
+number of documents or queries they contain.
+
+This experiment demonstrates that the most effective strategy was the Recursive Text Character Splitter (RTCS) without a reranker. Surprisingly, the performance of the Cohere
+Reranker was inferior compared to not using a reranker. This
+result may be attributed to the difficulty of this benchmark
+and its focus on legal text, which may not align well with a
+general-purpose model like Cohere’s reranker. Both precision and recall were highest with the RTCS + No reranker
+configuration. As anticipated, recall improved with increasing values of k, while precision decreased. The observed
+low precision values could be due to the highly targeted and
+concise nature of the ground truth.
+
+4.3. Variation of preprocessing splitting strategies
+In our initial experiment, we fixed all hyperparameters and
+compared the impact of transitioning from a naive chunking
+strategy to a Recursive Text Character Splitter (RTCS). The
+performance results for each dataset, as well as varying
+values of k, are presented in Tables 4 and 5.
+4.4. Variation of postprocessing method
+We conduct a second experiment where we freeze all other
+hyperparameters and change the post-processing method
+used only. We compare using no reranking stategy of the
+retrieved chunks and using Cohere’s Reranker model. The
+results of this comparison are shown in Tables 4 and 6
+respectively. We also run our benchmark on the RCTS
+method with Cohere’s Reranker in Table 7.
+
+5.2. Comparison of the four datasets
+Additionally to the standard evaluation conducted, we also
+aggregated Recall@k and Precision@k across all four of
+the different methods experimented with for each of the four
+datasets. The goal was to assess the relative difficulty of
+achieving high scores on each dataset, as shown in Figures
+4 and 5.
+
+7
+
+<!-- page 8 -->
+## Page 8
+
+LegalBench-RAG: A Benchmark for Retrieval-Augmented Generation in the Legal Domain
+
+Precision @ k
+PrivacyQA
+ContractNLI
+MAUD
+CUAD
+ALL†
+
+Recall @ k
+
+1
+
+2
+
+4
+
+8
+
+16
+
+32
+
+64
+
+1
+
+2
+
+4
+
+8
+
+16
+
+32
+
+64
+
+14.38
+6.63
+2.64
+1.97
+6.41
+
+13.55
+5.28
+1.77
+4.03
+6.16
+
+12.34
+3.89
+1.96
+4.83
+5.76
+
+9.02
+2.81
+1.40
+4.20
+4.36
+
+6.06
+1.98
+1.38
+2.94
+3.09
+
+4.17
+1.29
+1.15
+1.99
+2.15
+
+2.81
+0.90
+0.82
+1.25
+1.45
+
+8.85
+7.63
+1.65
+1.62
+4.94
+
+15.21
+11.34
+2.09
+8.11
+9.19
+
+27.92
+17.34
+5.59
+17.72
+16.90
+
+42.37
+24.99
+6.18
+31.68
+26.30
+
+55.12
+35.80
+12.93
+44.38
+37.05
+
+71.19
+46.57
+21.04
+60.04
+49.71
+
+84.19
+61.72
+28.28
+74.70
+62.22
+
+Table 6. Performance comparison on different datasets for Precision and Recall at various k values for the Naive Method with the Cohere
+Reranker.
+
+Precision @ k
+PrivacyQA
+ContractNLI
+MAUD
+CUAD
+ALL†
+
+Recall @ k
+
+1
+
+2
+
+4
+
+8
+
+16
+
+32
+
+64
+
+1
+
+2
+
+4
+
+8
+
+16
+
+32
+
+64
+
+13.94
+5.08
+1.94
+3.53
+6.13
+
+15.91
+5.59
+2.63
+4.18
+7.08
+
+13.32
+5.04
+2.05
+6.18
+6.65
+
+9.57
+3.67
+1.77
+5.06
+5.02
+
+6.88
+2.52
+1.79
+3.93
+3.78
+
+4.68
+1.75
+1.55
+2.74
+2.68
+
+3.28
+1.17
+1.12
+1.66
+1.81
+
+7.32
+4.91
+0.52
+3.17
+3.98
+
+16.12
+9.33
+2.48
+7.33
+8.82
+
+25.65
+16.09
+4.39
+18.26
+16.10
+
+35.60
+25.83
+7.24
+28.67
+24.34
+
+51.87
+35.04
+14.03
+42.50
+35.86
+
+64.98
+46.90
+22.60
+55.66
+47.54
+
+79.61
+62.97
+31.46
+70.19
+61.06
+
+Table 7. Performance comparison on different datasets for Precision and Recall at various k values for the RCTS Method with the Cohere
+Reranker.
+
+We analyzed the performance of all methods across the four
+datasets and found that, as expected, the PrivacyQA dataset
+is the easiest benchmark. It consistently yielded the highest
+scores across all methods, indicating that this dataset was
+easier for the models to interpret. Specifically, on the RCTS
+with No reranker evaluation, the highest Precision@1 was
+achieved with 14.38%, and Recall@64 reached 84.19%.
+This high performance can be attributed to the nature of the
+PrivacyQA dataset, which features questions about private
+company policies from non-lawyers, making the text more
+straightforward and less complex.
+In contrast, the MAUD dataset proved to be the most challenging. Precision@1 was only 2.65%, and Recall@64
+reached just 28.28%. The complexity and specialization of
+the MAUD dataset, which includes highly technical legal
+jargon, make it particularly difficult for models to retrieve
+relevant information accurately. The poor performance of
+the Cohere Reranker on this dataset, and across the board,
+highlights the limitations of using general-purpose models
+on specialized legal text.
+
+Figure 2. Recall @ k across all datasets
+
+The ContractNLI and CUAD datasets also presented unique
+challenges, though they were not as difficult as MAUD.
+These results suggest that while these datasets are challenging, they are not as inaccessible to retrieval models
+as MAUD, likely due to their somewhat less specialized
+language.
+
+Figure 3. Precision @ k across all datasets
+
+8
+
+<!-- page 9 -->
+## Page 9
+
+LegalBench-RAG: A Benchmark for Retrieval-Augmented Generation in the Legal Domain
+
+tiveness of different chunking strategies and post-processing
+methods, revealing that advanced chunking techniques like
+the Recursive Text Character Splitter (RTCS) significantly
+enhance retrieval performance. Interestingly, the use of
+general-purpose rerankers, such as Cohere’s model, showed
+limitations, highlighting the need for domain-specific tools
+in legal AI applications.
+The results underscore the importance of specialized benchmarks that can accurately capture the nuances of legal text
+retrieval. LegalBench-RAG not only facilitates a more granular evaluation of retrieval mechanisms but also provides
+a foundation for further advancements in the development
+of RAG systems tailored to the legal field. As legal AI
+continues to evolve, the availability of such targeted benchmarks will be crucial for driving innovation and ensuring
+the reliability of AI-driven legal tools.
+
+Figure 4. Recall @ k across all datasets
+
+References
+Ilias Chalkidis, Abhik Jana, Dirk Hartung, Michael Bommarito, Ion Androutsopoulos, Daniel Katz, and Nikolaos Aletras. LexGLUE: A benchmark dataset for legal
+language understanding in English. In Smaranda Muresan, Preslav Nakov, and Aline Villavicencio, editors, Proceedings of the 60th Annual Meeting of the Association
+for Computational Linguistics (Volume 1: Long Papers),
+pages 4310–4330, Dublin, Ireland, May 2022. Association for Computational Linguistics. doi: 10.18653/v1/
+2022.acl-long.297. URL https://aclanthology.
+org/2022.acl-long.297.
+
+Figure 5. Precision @ k across all datasets
+
+5.3. Future Work
+These results highlight the need for more specialized and
+challenging legal benchmarks to effectively assess the quality of retrieval systems. Moreover, the consistently poor
+performance of the Cohere Reranker, particularly on the
+more challenging datasets like MAUD, indicates that there
+is significant room for improvement in reranking models.
+Future research could explore fine-tuning or developing new
+rerankers specifically designed for legal text, potentially incorporating more legal-specific features or training on larger,
+more diverse legal corpora.
+
+Jiawei Chen, Hongyu Lin, Xianpei Han, and Le Sun. Benchmarking large language models in retrieval-augmented
+generation, 2023. URL https://arxiv.org/abs/
+2309.01431.
+Cohere. Rerank, 2024. URL https://docs.cohere.
+com/reference/rerank. Accessed: 2024-08-15.
+FullStackRetrieval-com. Levels of text splitting. https:
+//github.com/FullStackRetrieval-com/
+RetrievalTutorials, 2024.
+URL https:
+//github.com/FullStackRetrieval-com/
+RetrievalTutorials/blob/main/
+tutorials/LevelsOfTextSplitting/5_
+Levels_Of_Text_Splitting.ipynb. Accessed:
+2024-08-15.
+
+6. Conclusion
+In conclusion, this paper introduces LegalBench-RAG,
+the first benchmark specifically designed to evaluate the
+retrieval component of Retrieval-Augmented Generation
+(RAG) systems in the legal domain. By leveraging existing expert-annotated legal datasets and meticulously
+mapping question-answer pairs back to their original contexts, LegalBench-RAG provides a robust framework for
+assessing retrieval precision and recall. The creation of
+both LegalBench-RAG and its lightweight counterpart,
+LegalBench-RAG-mini, addresses a critical gap in the evaluation of RAG systems, particularly in contexts where legal
+accuracy is paramount.
+
+Neel Guha, Julian Nyarko, Daniel E. Ho, Christopher Ré,
+Adam Chilton, Aditya Narayana, Alex Chohlas-Wood,
+Austin Peters, Brandon Waldon, Daniel N. Rockmore,
+Diego Zambrano, Dmitry Talisman, Enam Hoque, Faiz
+Surani, Frank Fagan, Galit Sarfaty, Gregory M. Dickinson, Haggai Porat, Jason Hegland, Jessica Wu, Joe
+Nudell, Joel Niklaus, John Nay, Jonathan H. Choi, Kevin
+
+Through a series of experiments, we demonstrated the effec9
+
+<!-- page 10 -->
+## Page 10
+
+LegalBench-RAG: A Benchmark for Retrieval-Augmented Generation in the Legal Domain
+
+Tobia, Margaret Hagan, Megan Ma, Michael Livermore,
+Nikon Rasumov-Rahe, Nils Holzenberger, Noam Kolt,
+Peter Henderson, Sean Rehaag, Sharad Goel, Shang Gao,
+Spencer Williams, Sunny Gandhi, Tom Zur, Varun Iyer,
+and Zehua Li. Legalbench: A collaboratively built benchmark for measuring legal reasoning in large language
+models, 2023. URL https://arxiv.org/abs/
+2308.11462.
+
+A benchmark for llms robustness against external counterfactual knowledge, 2023. URL https://arxiv.
+org/abs/2311.08147.
+Stelios Maroudas, Sotiris Legkas, Prodromos Malakasiotis, and Ilias Chalkidis. Legal-tech open diaries: Lesson
+learned on how to develop and deploy light-weight models in the era of humongous language models, 2022. URL
+https://arxiv.org/abs/2210.13086.
+
+Dan Hendrycks, Collin Burns, Anya Chen, and Spencer
+Ball. Cuad: An expert-annotated nlp dataset for legal
+contract review, 2021. URL https://arxiv.org/
+abs/2103.06268.
+
+Cheng Niu, Yuanhao Wu, Juno Zhu, Siliang Xu, Kashun
+Shum, Randy Zhong, Juntong Song, and Tong Zhang.
+Ragtruth: A hallucination corpus for developing trustworthy retrieval-augmented language models, 2024. URL
+https://arxiv.org/abs/2401.00396.
+
+Vladimir Karpukhin, Barlas Oğuz, Sewon Min, Patrick
+Lewis, Ledell Wu, Sergey Edunov, Danqi Chen, and Wen
+tau Yih. Dense passage retrieval for open-domain question answering, 2020. URL https://arxiv.org/
+abs/2004.04906.
+
+OpenAI.
+Embedding models, 2024.
+URL
+https://platform.openai.com/docs/
+guides/embeddings/embedding-models.
+Accessed: 2024-08-15.
+
+Daniel Martin Katz, Dirk Hartung, Lauritz Gerlach, Abhik
+Jana, and Michael J. Bommarito II au2. Natural language
+processing in the legal domain, 2023. URL https:
+//arxiv.org/abs/2302.12039.
+
+Pinecone.
+Chunking strategies, 2024.
+URL
+https://www.pinecone.io/learn/
+chunking-strategies/. Accessed: 2024-08-15.
+
+Yuta Koreeda and Christopher D. Manning. Contractnli: A
+dataset for document-level natural language inference for
+contracts, 2021. URL https://arxiv.org/abs/
+2110.01799.
+
+Abhilasha Ravichander, Alan W Black, Shomir Wilson,
+Thomas Norton, and Norman Sadeh. Question answering
+for privacy policies: Combining computational and legal perspectives, 2019. URL https://arxiv.org/
+abs/1911.00841.
+
+LangChain. Recursive text splitter, 2024. URL https:
+//python.langchain.com/v0.1/docs/
+modules/data_connection/document_
+transformers/recursive_text_splitter/.
+Accessed: 2024-08-15.
+
+Zejiang Shen, Kyle Lo, Lauren Yu, Nathan Dahlberg, Margo
+Schlanger, and Doug Downey. Multi-lexsum: Real-world
+summaries of civil rights lawsuits at multiple granularities, 2022. URL https://arxiv.org/abs/2206.
+10883.
+
+Patrick S. H. Lewis, Ethan Perez, Aleksandra Piktus, Fabio
+Petroni, Vladimir Karpukhin, Naman Goyal, Heinrich
+Küttler, Mike Lewis, Wen-tau Yih, Tim Rocktäschel, Sebastian Riedel, and Douwe Kiela. Retrieval-augmented
+generation for knowledge-intensive NLP tasks. CoRR,
+abs/2005.11401, 2020. URL https://arxiv.org/
+abs/2005.11401.
+
+Abhay Shukla, Paheli Bhattacharya, Soham Poddar, Rajdeep Mukherjee, Kripabandhu Ghosh, Pawan Goyal,
+and Saptarshi Ghosh. Legal case document summarization: Extractive and abstractive methods and their evaluation, 2022. URL https://arxiv.org/abs/2210.
+07544.
+
+Zehua Li, Neel Guha, and Julian Nyarko. Don’t use a
+cannon to kill a fly: An efficient cascading pipeline
+for long documents. In Proceedings of the Nineteenth International Conference on Artificial Intelligence and Law, ICAIL ’23, page 141–147, New
+York, NY, USA, 2023. Association for Computing
+Machinery. ISBN 9798400701979. doi: 10.1145/
+3594536.3595142. URL https://doi.org/10.
+1145/3594536.3595142.
+Yi Liu, Lianzhe Huang, Shicheng Li, Sishuo Chen, Hao
+Zhou, Fandong Meng, Jie Zhou, and Xu Sun. Recall:
+10
+
+Yixuan Tang and Yi Yang.
+Multihop-rag: Benchmarking retrieval-augmented generation for multi-hop
+queries, 2024. URL https://arxiv.org/abs/
+2401.15391.
+Steven H. Wang, Antoine Scardigli, Leonard Tang, Wei
+Chen, Dimitry Levkin, Anya Chen, Spencer Ball, Thomas
+Woodside, Oliver Zhang, and Dan Hendrycks. Maud: An
+expert-annotated legal nlp dataset for merger agreement
+understanding, 2023. URL https://arxiv.org/
+abs/2301.00876.
+
+<!-- page 11 -->
+## Page 11
+
+LegalBench-RAG: A Benchmark for Retrieval-Augmented Generation in the Legal Domain
+
+Zhilin Yang, Peng Qi, Saizheng Zhang, Yoshua Bengio,
+William W. Cohen, Ruslan Salakhutdinov, and Christopher D. Manning. Hotpotqa: A dataset for diverse, explainable multi-hop question answering, 2018. URL
+https://arxiv.org/abs/1809.09600.
+Hao Yu, Aoran Gan, Kai Zhang, Shiwei Tong, Qi Liu, and
+Zhaofeng Liu. Evaluation of retrieval-augmented generation: A survey, 2024. URL https://arxiv.org/
+abs/2405.07437.
+
+11
+
+<!-- page 12 -->
+## Page 12
+
+LegalBench-RAG: A Benchmark for Retrieval-Augmented Generation in the Legal Domain
+
+A. Appendix A
+Note: Ellipses (...) were added to replace large regions of text, for readability purposes.
+1
+
+{
+"tests": [
+{
+"query": "Consider the Non-Disclosure Agreement (...) to the Confidential
+Information?",
+"snippets": [
+{
+"file_path": "contractnli/CopAcc_NDA-and-ToP-Mentors_2.0_2017.txt",
+"span": [
+11461,
+11963
+],
+"answer": "Any and all proprietary rights, including but not limited
+to rights to and in inventions(...) with the Copernicus
+Accelerator 2017."
+}
+]
+},
+...
+{
+"query": "Consider the Non-Disclosure Agreement (...) include technical
+information?",
+"snippets": [
+{
+"file_path": "contractnli/CopAcc_NDA-and-ToP-Mentors_2.0_2017.txt",
+"span": [
+7752,
+8016
+],
+"answer": "Confidential Information means any Idea disclosed to Mentor
+, (...) and/or its description and any conclusions. "
+}
+]
+
+2
+3
+4
+5
+6
+7
+8
+9
+10
+11
+12
+
+13
+14
+15
+16
+17
+18
+19
+20
+21
+22
+23
+24
+25
+26
+27
+28
+29
+
+}
+
+Appendix A: Extract of the QA pairs in LegalBench-RAG
+
+12
+
+
+
+---
+
+<!-- DOCUMENT 22: 22_ViDRILL.md -->
+
+# ViDRILL: A Multi-Stage Retrieval Framework for Vietnamese Legal Document Search
+---
+source_pdf: "22_ViDRILL.pdf"
+pages: 7
+language: "English / source text"
+conversion: "Automated text extraction from PDF; figures remain as captions or extracted text where available."
+---
+
+<!-- page 1 -->
+## Page 1
+
+ViDRILL: A Multi-Stage Retrieval Framework for Vietnamese Legal
+Document Search
+Dien X. Tran*1 , Tai D. Truong1 , Kien C. Nguyen*1
+1
+
+Industrial University of Ho Chi Minh City, Vietnam
+* Corresponding authors.
+22650601.dien@student.iuh.edu.vn
+nguyenchikien@iuh.edu.vn
+
+Abstract
+Legal information retrieval in Vietnamese remains underexplored despite the growing demand for intelligent legal NLP systems. This
+paper presents ViDRILL, a multi-stage retrieval framework designed for the VLSP 2025
+DRiLL shared task on Vietnamese legal document retrieval. Our approach integrates sparse
+and dense retrieval with semantic re-ranking:
+BM25 provides strong lexical baselines, multilingual embeddings (E5-Instruct, GTE) capture semantic relevance, and a cross-encoder
+re-ranker (BGE-rerank) refines candidate rankings. To enhance training effectiveness, we
+introduce a dual-level chunking strategy and
+a hard negative sampling mechanism guided
+by pretrained models. Experimental results
+on the official benchmark demonstrate that
+ViDRILL achieves top-5 performance, highlighting the effectiveness of combining lexical
+precision, semantic retrieval, and cross-encoder
+re-ranking for complex legal texts.
+
+1
+
+Introduction
+
+Access to legal information plays a central role in
+supporting decision-making for lawyers, judges,
+and citizens. However, retrieving the right legal
+documents from large collections is a non-trivial
+task. Legal texts are typically lengthy, formal, and
+densely interconnected, with clauses that reference
+multiple articles or laws. Queries in this domain
+are expressed in natural language, which introduces
+additional challenges of ambiguity, paraphrasing,
+and mismatch between layman expressions and formal legal terminology. These factors make conventional retrieval techniques insufficient for the legal
+domain (Nguyen et al., 2024).
+In the Vietnamese context, research on legal information retrieval (LIR) is still at an early stage.
+While progress has been made in general-purpose
+Vietnamese NLP tasks such as machine translation, summarization, and question answering
+
+(QA), domain-specific retrieval systems remain
+scarce. This gap is particularly critical given the
+increasing digitization of Vietnamese legal documents and the growing demand for intelligent legal
+NLP tools. Recent studies have begun to address
+this challenge: (Tien et al., 2024) generated synthetic queries to fine-tune retrieval models, while
+(Nguyen et al., 2025) demonstrated that optimized
+data processing, tailored loss functions, and semihard negative sampling are pivotal for building robust retrieval-augmented systems. These advances
+highlight the importance of moving beyond purely
+lexical methods toward hybrid and multi-stage approaches for Vietnamese legal texts.
+To further bridge this gap, the VLSP 2025
+DRiLL (Document Retrieval in Legal Language)
+shared task was introduced as a benchmark for evaluating retrieval systems on Vietnamese legal corpora (Vuong et al., 2025). The task emphasizes
+not only lexical matching but also deeper semantic
+understanding, encouraging systems that balance
+recall and precision across complex queries.
+In this work, we present VIDRILL, our multistage retrieval framework for the DRiLL task.
+The system integrates BM25 for strong lexical
+baselines (Robertson and Zaragoza, 2009), dense
+multilingual encoders (E5-Instruct, GTE, BGEM3) (Wang et al., 2024; Zhang et al., 2024; Chen
+et al., 2024) for semantic retrieval, and a crossencoder re-ranker (BGE-reranker-v2-m3) for finegrained ranking (Nogueira and Cho, 2019). Beyond
+retrieval accuracy, we propose a dual-level chunking strategy and a two-stage hard negative mining
+mechanism, tailored specifically to long and structured Vietnamese legal texts. Through this design,
+our contributions aim to advance the development
+of robust retrieval frameworks for Vietnamese legal NLP and provide practical insights for handling
+complex legal search scenarios.
+
+<!-- page 2 -->
+## Page 2
+
+2
+
+Related Works
+
+Research on legal information retrieval (LIR) has
+progressed from keyword-based methods to neural
+architectures. While lexical approaches focus on
+exact matching, recent work emphasizes semantic representations and multi-stage pipelines. In
+Vietnamese, studies remain limited, though new
+datasets and shared tasks are driving advances. We
+review related work in two directions: (i) lexical vs.
+dense retrieval and (ii) re-ranking and multi-stage
+pipelines for legal NLP.
+2.1
+
+Legal Information Retrieval: Lexical vs.
+Dense Retrieval
+
+Early legal IR methods relied on lexical matching such as TF–IDF and BM25, which remain
+strong baselines due to robust term–document exact matching and efficient indexing (Robertson and
+Zaragoza, 2009). Nevertheless, lexical approaches
+often fail at capturing synonymy, paraphrase, and
+long, compositional legal provisions. Recently,
+neural dense retrieval approaches such as legal
+case-specific encoders (e.g., CaseEncoder with Biased Circle Loss (Ma et al., 2023) and DELTA
+using structural word alignment (Li et al., 2024))
+have emerged, showing notable improvements in
+semantic matching for legal case retrieval. A recent
+survey also highlights growing interest and performance gains in legal case retrieval using domainaware dense encoders (Feng et al., 2024). In addition, specialized approaches for statute law (e.g.,
+combining BM25 with Longformer for long input handling) have proven effective in COLIEE
+tasks (Nguyen et al., 2022). Unlike these singlestrategy approaches, VIDRILL uniquely integrates
+lexical precision with dense semantic recall into
+a unified framework tailored for Vietnamese legal
+documents.
+2.2
+
+Re-ranking and Multi-stage Pipelines in
+Legal NLP
+
+Two-stage pipelines lexical/dense first-stage retrieval followed by cross-encoder re-ranking are
+now standard practice in legal IR, aiming to balance efficiency and accuracy effectively. For instance, the COLIEE 2022 entry LeiBi combined
+tuned lexical models with cluster-driven BERTbased re-ranking, yielding notable improvements
+in case law retrieval (Askari et al., 2022). Similarly, the DoSSIER approach (COLIEE 2021) leveraged dense retrieval at the paragraph level and
+
+Dataset
+Train (Articles)
+Train (Questions)
+Public Test (Questions)
+Private Test (Questions)
+
+Total
+(rows)
+59,636
+2,190
+312
+627
+
+Max
+(words)
+55,097
+45
+42
+57
+
+Min
+(words)
+5
+6
+11
+10
+
+Avg
+(words)
+303.28
+19.71
+20.00
+24.40
+
+Table 1: Key statistics of the VLSP 2025 DRiLL dataset.
+Total indicates the number of rows, while Max/Min/Avg
+are measured in words.
+
+summarization-based BERT re-ranking to tackle
+long legal cases (Althammer et al., 2021). A more
+recent architecture, TraceRetriever, segments documents via rhetorical roles and employs BM25, vector retrieval, and cross-encoder models fused with
+Reciprocal Rank Fusion, achieving state-of-theart results on IL-PCR and COLIEE 2025 benchmarks (Nigam et al., 2025). Compared to these,
+VIDRILL introduces two distinct contributions:
+(i) a dual-level chunking strategy optimized independently for retrieval and re-ranking, and (ii) a
+two-stage hard negative mining mechanism. These
+innovations enhance semantic robustness and precision in handling long and structured Vietnamese
+legal texts, thus distinguishing VIDRILL from existing multi-stage frameworks.
+
+3
+
+Dataset
+
+In this work, we utilize the dataset from the VLSP
+2025 DRiLL shared task (Vuong et al., 2025),
+which focuses on legal document retrieval in the
+Vietnamese statutory domain. The dataset consists of a comprehensive legal corpus and an
+annotated set of questions, building upon prior
+high-quality Vietnamese legal benchmarks such
+as VLQA (Nguyen et al., 2025). Each statutory
+article is identified by a unique aid and its full
+content, while questions are collected from public consultation platforms and annotated by legal
+professionals with the relevant aids. Relevance is
+defined such that an article is considered “relevant”
+if the question can be affirmatively answered or entailed from its content. On average, most questions
+are linked to a single relevant article, though some
+are associated with multiple. Key dataset statistics,
+including the maximum length in terms of number
+of words, are summarized in Table 1.
+
+4
+
+Methodology
+
+We first provide an overview of the proposed
+framework as illustrated in Figure 1. The system is
+designed as a multi-stage retrieval pipeline that in-
+
+<!-- page 3 -->
+## Page 3
+
+Legal corpus
+(max len 450)
+
+Qdrant
+
+Space Retrieval
+
+Question
+
+Input
+
+Dense Retrieval
+
+Step 1: Retrieval
+
+Cross-encoder
+
+Filter candidates
+with score > 0.75
+If none, take top 40
+
+Step 2: Re-ranking
+
+Step 3: Filter
+
+Top k
+candidates
+
+Output
+
+Figure 1: Overall pipeline of our proposed method.
+
+tegrates keyword-based, dense semantic, and crossencoder models. The pipeline consists of three
+main stages: retrieval, re-ranking, and filtering.
+4.1
+
+Preprocessing
+
+4.1.1
+
+segments are introduced by preserving content
+split at line breaks (\n). These long chunks
+are mainly used for training re-ranking models, as they provide sufficient context for the
+cross-encoder to assess relevance effectively.
+
+Corpus Preparation
+
+Step 1: Max len 2000
+Overlap
+c1
+
+Legal corpus
+
+c2
+
+c3
+
+Chunking
+
+Step 2: Max len 450
+c1
+
+Legal corpus
+
+c2
+
+c3
+
+Chunking
+
+Figure 2: Preprocessing pipeline for corpus segmentation in ViDRILL
+
+The preprocessing stage plays a crucial role in
+preparing the legal corpus for both retrieval and
+re-ranking tasks. To ensure high-quality data, we
+design a two-step chunking strategy with different
+granularity levels for distinct purposes:
+• Step 1 - Long Chunking for Re-ranking:
+Legal documents are segmented into chunks
+of up to 2000 characters. To maintain semantic continuity across sections, overlapping
+
+• Step 2 - Short Chunking for Retrieval: For
+retrieval models, the corpus is further segmented into smaller chunks with a maximum
+length of 450 characters. No overlap is applied in this step. Each legal clause is initially treated as an independent unit. In cases
+where a clause exceeds the character limit, it
+is further split into smaller coherent segments,
+following the clause-based segmentation strategy proposed in (Tran et al., 2025). This step
+ensures compact, self-contained units suitable
+for dense retrieval models.
+This dual-level chunking strategy allows reranking models to leverage rich contextual information while ensuring that retrieval models operate on concise and focused textual units. Figure 2 illustrates the preprocessing pipeline applied
+in ViDRILL.
+4.1.2
+
+Training Data Preparation
+
+To prepare high-quality datasets for both retrieval
+and re-ranking training, we design strategies for
+constructing positive and negative samples, as well
+as corpus splits tailored to each model. The details
+are as follows:
+• Positive Samples: Each legal article (aid)
+can contain multiple chunks after preprocessing. Instead of treating all chunks as
+equally positive, we select the most representative one. Specifically, we use the combined
+
+<!-- page 4 -->
+## Page 4
+
+similarity outputs of three pretrained models (BGE-M3 (Chen et al., 2024), E5-Instruct
+(Wang et al., 2024), and GTE (Zhang et al.,
+2024)) to rank all candidate chunks for a given
+aid. The highest-scoring chunk is chosen as
+the representative positive, ensuring that the
+positive passage used in training is both semantically aligned with the query and contextually faithful to the source document. This
+selection process avoids noisy positives and
+improves retrieval precision.
+• Negative Samples for Re-ranking: To
+train the re-ranker effectively, we construct
+hard negatives using a two-stage process.
+First, three pretrained dense models (BGEM3 (Chen et al., 2024), E5-Instruct (Wang
+et al., 2024), and GTE (Zhang et al., 2024))
+are used to retrieve the top-60 candidate passages for each training query. Passages ranked
+10 to 40 are then selected as preliminary negatives. These preliminary negatives are used
+to train a BGE-M3 (Chen et al., 2024) model
+for retrieval on chunks up to 2000 characters (see Section 4.1.1). After training, the
+BGE-M3 model is applied to the corpus to
+retrieve a new top-60 candidate set, which is
+directly used as the true hard negatives for
+re-ranker training. This two-stage approach
+ensures that the negatives are both semantically challenging and contextually relevant,
+enabling the re-ranker to learn fine-grained
+semantic distinctions.
+• Retrieval Training Data: For dense retrieval
+models (E5-Instruct (Wang et al., 2024) and
+GTE (Zhang et al., 2024)), we use short
+chunks with length capped at 450 characters.
+These chunks are compact and self-contained,
+which makes them well-suited for embedding into fixed-size dense vectors. Instead
+of manually constructing negatives, we rely
+on contrastive learning with in-batch negatives, where each query’s positive passage is
+contrasted against all other passages in the
+same batch. This approach scales efficiently
+and leverages the natural diversity of the legal corpus, making explicit negative sampling
+unnecessary.
+4.2
+
+Data and Question Space
+
+We construct a Vietnamese legal corpus where each
+law and article may contain multiple clauses. The
+
+corpus is indexed in two formats: (i) a sparse index using BM25, and (ii) a dense index stored in
+Qdrant, a vector database. Sparse indexing provides strong lexical recall, while dense indexing
+supports semantic similarity matching between
+queries and passages. The question space follows
+the ViDRILL task setup, where queries are realworld legal questions that often require nuanced
+semantic understanding.
+4.3
+
+Step 1: Retrieval
+
+The retrieval stage combines both sparse retrieval
+(BM25) and dense retrieval (E5-Instruct (Wang
+et al., 2024), GTE (Zhang et al., 2024), and BGEM3). First, BM25 retrieves the top-200 passages,
+ensuring high recall. Next, dense retrievers encode
+queries and short chunks (length ≤ 450 characters) into embeddings. Qdrant is then used for
+fast similarity search based on cosine similarity.
+Each dense model retrieves its top-30 candidates,
+and their union is taken with duplicates removed
+to form a unified candidate pool of semantically
+relevant passages.
+4.4
+
+Step 2: Re-ranking
+
+For re-ranking, we adopt the BGE-reranker-v2m3 (Chen et al., 2024), a multilingual crossencoder optimized for passage ranking. The reranker takes a query and a candidate passage (long
+chunk up to 2000 characters) as input and outputs
+a scalar relevance score. Training is performed using positive passages paired with hard negatives (as
+constructed in the previous section), with a softmax
+cross-entropy loss computed over each candidate
+group. This stage leverages full cross-attention between queries and passages, significantly improving ranking precision by capturing fine-grained
+semantic relationships.
+4.5
+
+Step 3: Filtering and Final Selection
+
+Finally, we apply a filtering mechanism to produce
+the system output. From the re-ranked list, candidates with scores ≥ 0.75 are retained. If there are
+no candidates satisfying this threshold, the top-40
+passages are selected by default. This strategy ensures a balance between precision (via score thresholding) and recall (via fallback selection), ensuring
+robust performance across diverse queries.
+
+<!-- page 5 -->
+## Page 5
+
+5
+
+Experimental Setup
+
+6
+
+Results and Analysis
+
+5.1
+
+Implementation Details
+
+6.1
+
+Experimental Results on Public Test
+
+We design a multi-stage pipeline consisting of a retrieval model and a re-ranking model. Table 2 summarizes the implementation details of each component.
+Configuration
+Training objective
+Max seq. length
+Batch / Group size
+Learning rate
+Epochs
+
+Retrieval
+MultiNegLoss
+512
+16
+2×10−5
+30
+
+Re-ranking
+Cross-Entropy Loss
+P=512 / Q=128
+10
+6×10−5
+10
+
+Table 2: Implementation details for retrieval and reranking modules.
+
+5.2
+
+Evaluation Metrics
+
+System performance on the retrieval task is evaluated using Precision, Recall, and the macro F2
+score. We adopt the macro-average setting, i.e., the
+evaluation measure is first computed individually
+for each query and then averaged across all queries.
+Precision.
+Precision =
+
+1 X |Rq ∩ Gq |
+|Q|
+|Rq |
+q∈Q
+
+where Rq is the set of retrieved documents for
+query q and Gq is the set of relevant documents.
+Precision measures the proportion of retrieved documents that are relevant (those that are also in Gq ).
+Recall.
+Recall =
+
+1 X |Rq ∩ Gq |
+|Q|
+|Gq |
+q∈Q
+
+Recall measures the proportion of relevant documents that are successfully retrieved.
+Macro F2 measure.
+F2 =
+
+5 × Precision × Recall
+4 × Precision + Recall
+
+The F2 score gives recall 4× more weight than
+precision, which aligns with the legal retrieval scenario where retrieving all relevant precedents is
+more important than achieving high precision.
+
+Table 3 provides several noteworthy observations.
+First, dense retrieval models with re-ranking consistently outperform the single baselines. For example, the E5-Instruct model, when combined with
+re-ranking, achieves an improvement of approximately 0.13–0.15 in F2 -Macro compared to the
+lexical baseline BM25 and the dense model GTE
+without re-ranking. This demonstrates the effectiveness of semantic representations in capturing
+legal relevance beyond surface lexical overlap.
+Second, in Step 1 of the Single+Re-rank configuration, increasing the retrieval pool size (top-k)
+generally improves recall while slightly reducing
+precision. Among the examined settings, k = 30
+achieves the most balanced trade-off, yielding an
+F2 -Macro of 0.6641. This finding indicates that
+enlarging the candidate pool improves coverage
+of relevant legal documents, but excessively large
+values of k introduce noise that harms precision.
+Consequently, we select k = 30 as the default retrieval depth for subsequent experiments.
+Third, in Step 2, where the retrieval depth is
+fixed at k = 30, varying the fallback range reveals
+its impact on robustness. Allowing the system to retain up to 40 candidates (top-40) provides the most
+favorable balance, with an F2 -Macro of 0.7052.
+This suggests that fallback strategies play a crucial role in avoiding the loss of relevant documents
+when re-ranker confidence is low, thereby improving recall stability.
+Finally, combining sparse and dense retrieval
+in the Double+Re-rank setting leads to further
+improvements. By integrating BM25 with E5Instruct and GTE, the system reaches an F2 -Macro
+of 0.7135 and recall up to 0.8080. These results
+highlight that hybrid retrieval is particularly beneficial in the legal domain, where queries often
+require both lexical precision and semantic understanding. Overall, the analysis suggests that carefully balancing retrieval depth, fallback strategies,
+and hybridization is essential for optimizing performance in complex legal search scenarios.
+6.2
+
+Private Test Leaderboard
+
+Table 4 presents the top-10 teams on the private
+test set. Our system (ViDRILL) ranks 5th, distinguished by a strong recall of 0.7605, among the top
+2 across all teams. This indicates that our system is
+effective at retrieving a broad set of relevant legal
+
+<!-- page 6 -->
+## Page 6
+
+Retrieval
+Filter
+Re-ranking
+Sparse
+Dense
+Top-k
+Threshold Fallback
+(a) Single: baseline without re-ranking
+BM25
+–
+50
+✗
+–
+top-02
+✗
+–
+top-02
+–
+GTE
+50
+–
+E5-Instruct
+50
+✗
+–
+top-02
+(b) Single + Re-rank (Step 1: analyze top-k with fixed fallback = top-01)
+–
+E5-Instruct
+10
+✓
+0.75
+top-01
+–
+E5-Instruct
+30
+✓
+0.75
+top-01
+–
+E5-Instruct
+50
+✓
+0.75
+top-01
+(c) Single + Re-rank (Step 2: fix top-k = 30, vary fallback strategy)
+–
+E5-Instruct
+30
+✓
+0.75
+top-10
+–
+E5-Instruct
+30
+✓
+0.75
+top-20
+✓
+0.75
+top-40
+–
+E5-Instruct
+30
+(d) Double + Re-rank (hybrid retrieval BM25 + dense)
+BM25 E5-Instruct+GTE
+30
+✓
+0.75
+top-20
+✓
+0.75
+top-40
+BM25 E5-Instruct+GTE
+30
+BM25 E5-Instruct+GTE
+30
+✓
+0.75
+top-50
+
+F2-Macro
+
+Result
+Precision
+
+Recall
+
+0.3177
+0.5031
+0.5338
+
+0.2115
+0.3397
+0.3622
+
+0.3632
+0.5718
+0.6055
+
+0.6583
+0.6641
+0.6626
+
+0.5877
+0.5631
+0.5517
+
+0.6787
+0.6952
+0.6976
+
+0.6947
+0.7018
+0.7052
+
+0.5020
+0.4938
+0.4920
+
+0.7684
+0.7845
+0.7909
+
+0.7055
+0.7135
+0.7132
+
+0.4886
+0.4861
+0.4854
+
+0.7935
+0.8080
+0.8080
+
+Table 3: Experimental results on the public test set. (a) Single shows baseline retrieval without re-ranking. (b) Single
++ Re-rank Step 1 varies the top-k retrieval (with fixed fallback = top-01), showing that top-30 achieves the best
+trade-off. (c) Single + Re-rank Step 2 fixes top-k=30 and varies fallback size, where top-40 is the most effective. (d)
+Double + Re-rank combines BM25 with dense retrievers, further improving recall.
+Team
+edmmm
+unknow_123
+ducanger
+dinhanhx
+ViDRILL (ours)
+truong13012004
+AImba
+ngjabach
+Engineers
+villageai
+
+F2-Macro
+0.7261
+0.6966
+0.6955
+0.6710
+0.6521
+0.6495
+0.6425
+0.6280
+0.5864
+0.5587
+
+Precision
+0.6773
+0.6222
+0.5097
+0.5509
+0.4153
+0.4714
+0.4086
+0.4329
+0.3147
+0.3799
+
+Recall
+0.7394
+0.7181
+0.7653
+0.7097
+0.7605
+0.7172
+0.7498
+0.7077
+0.7478
+0.6332
+
+Table 4: Top-10 results on the private test set of VLSP
+2025 DRiLL.
+
+documents, which is crucial in legal applications
+where missing information must be minimized.
+However, precision remains lower (0.4153), suggesting that future improvements should focus on
+re-ranking and filtering strategies to reduce irrelevant retrievals while maintaining high recall.
+
+7
+
+Discussion
+
+Using different retrieval methods together with reranking helps balance precision and recall. Recallfocused filtering, including thresholding and fallback strategies, ensures important legal documents are not missed. Choosing an appropriate
+threshold is crucial: too low may include irrelevant documents, while too high may miss relevant
+
+ones. Adding too many dense retrievers can create
+noise and reduce accuracy. From this work, we
+learned that balancing coverage and precision, setting proper thresholds, and selecting models based
+on their strengths are key for effective legal retrieval.
+
+8
+
+Conclusion
+
+VIDRILL addresses the challenging task of Vietnamese legal document retrieval, characterized
+by complex, lengthy texts and nuanced queries.
+Our key contributions include a dual-level chunking strategy for optimized preprocessing and a
+two-stage hard negative mining mechanism to enhance semantic robustness. By integrating BM25,
+dense multilingual encoders (E5-Instruct, GTE),
+and BGE-reranker-v2-m3, our multi-stage framework achieves top-5 performance in the VLSP 2025
+DRiLL shared task. This work advances Vietnamese legal NLP by demonstrating the efficacy
+of hybrid retrieval pipelines, offering a scalable
+and effective solution for real-world legal search
+applications.
+Future enhancements to VIDRILL will focus on
+integrating large language models (LLMs) for advanced re-ranking, leveraging their contextual understanding to improve ranking precision. We aim
+to refine retrieval by optimizing model combinations and exploring domain-specific fine-tuning to
+
+<!-- page 7 -->
+## Page 7
+
+better capture legal nuances. Additionally, incorporating query reformulation and dynamic thresholding strategies will enhance adaptability to diverse
+query types, further improving both precision and
+recall for practical legal retrieval systems.
+
+References
+Sophia Althammer, Arian Askari, Suzan Verberne, and
+Allan Hanbury. 2021. Dossier@coliee 2021: Leveraging dense retrieval and summarization-based reranking for case law retrieval. In Proceedings of the
+18th International Conference on Artificial Intelligence and Law (ICAIL) 2021.
+Arian Askari, Georgios Peikos, Gabriella Pasi, and
+Suzan Verberne. 2022. Leibi@coliee 2022: Aggregating tuned lexical models with a cluster-driven
+bert-based model for case law retrieval. In Proceedings of the 18th International Conference on Artificial Intelligence and Law (ICAIL) 2022.
+Jianlyu Chen, Shitao Xiao, Peitian Zhang, Kun
+Luo, Defu Lian, and Zheng Liu. 2024. M3embedding: Multi-linguality, multi-functionality,
+multi-granularity text embeddings through selfknowledge distillation. In Findings of the Association for Computational Linguistics: ACL 2024,
+pages 2318–2335, Bangkok, Thailand. Association
+for Computational Linguistics.
+Yi Feng, Chuanyi Li, and Vincent Ng. 2024. Legal
+case retrieval: A survey of the state of the art. In
+Proceedings of the 62nd Annual Meeting of the ACL
+(Long Papers), pages 6472–6485. Association for
+Computational Linguistics.
+Haitao Li, Qingyao Ai, Xinyan Han, Jia Chen, and et al.
+2024. Delta: Pre-train a discriminative encoder for
+legal case retrieval via structural word alignment.
+arXiv preprint. Structural word alignment for legal
+retrieval.
+Yixiao Ma, Yueyue Wu, Weihang Su, Qingyao Ai,
+and Yiqun Liu. 2023. Caseencoder: A knowledgeenhanced pre-trained model for legal case encoding.
+In Proceedings of [specific conference]. Biased Circle Loss for case relevance encoding.
+Chau Nguyen, Nguyen-Khang Le, Dieu-Hien Nguyen,
+Phuong Nguyen, and Le-Minh Nguyen. 2022. A
+legal information retrieval system for statute law. In
+Proceedings of ACIIDS 2022, CCIS, volume 1716,
+pages 370–382. Springer.
+Hai-Long Nguyen, Tan-Minh Nguyen, Duc-Minh
+Nguyen, Thi-Hai-Yen Vuong, Ha-Thanh Nguyen, and
+Xuan-Hieu Phan. 2024. Exploiting llms’ reasoning
+capability to infer implicit concepts in legal information retrieval. arXiv preprint arXiv:2410.12154.
+
+Tan-Minh Nguyen, Hoang-Trung Nguyen, Trong-Khoi
+Dao, Xuan-Hieu Phan, Ha-Thanh Nguyen, and ThiHai-Yen Vuong. 2025. Vlqa: The first comprehensive, large, and high-quality vietnamese dataset for
+legal question answering.
+Shubham Kumar Nigam, Tanmay Dubey, Noel Shallum, and Arnab Bhattacharya. 2025. Segment first,
+retrieve better: Realistic legal search via rhetorical
+role-based queries. In COLIEE 2025. IL-PCR and
+COLIEE 2025.
+Rodrigo Nogueira and Kyunghyun Cho. 2019. Passage re-ranking with BERT.
+arXiv preprint
+arXiv:1901.04085.
+Stephen Robertson and Hugo Zaragoza. 2009. The
+probabilistic relevance framework: Bm25 and beyond. Found. Trends Inf. Retr., 3(4):333–389.
+Son Pham Tien, Hieu Nguyen Doan, An Nguyen Dai,
+and Sang Dinh Viet. 2024. Improving vietnamese
+legal document retrieval using synthetic data. In
+Proceedings of the 10th International Workshop on
+Vietnamese Language and Speech Processing (VLSP
+2024). Synthetic queries generation for retrieval finetuning.
+Dien X. Tran, Nam V. Nguyen, Thanh T. Tran, Anh T.
+Hoang, Tai V. Duong, Di T. Le, and Phuc-Lu Le.
+2025. Semviqa: A semantic question answering system for vietnamese information fact-checking.
+Thi-Hai-Yen Vuong, Tan-Minh Nguyen, Hoang-Trung
+Nguyen, Trong-Khoi Dao, Ha-Thanh Nguyen, and
+Hoang-Quynh Le. 2025. Overview of the vlsp 2025
+challenge on drill: Deep retrieval in the expansive
+legal landscape. In Proceedings of the 11th International Workshop on Vietnamese Language and
+Speech Processing.
+Liang Wang, Nan Yang, Xiaolong Huang, Linjun Yang,
+Rangan Majumder, and Furu Wei. 2024. Multilingual
+e5 text embeddings: A technical report.
+Xin Zhang, Yanzhao Zhang, Dingkun Long, Wen Xie,
+Ziqi Dai, Jialong Tang, Huan Lin, Baosong Yang,
+Pengjun Xie, Fei Huang, Meishan Zhang, Wenjie Li,
+and Min Zhang. 2024. mGTE: Generalized longcontext text representation and reranking models for
+multilingual text retrieval. In Proceedings of the
+2024 Conference on Empirical Methods in Natural
+Language Processing: Industry Track, pages 1393–
+1412, Miami, Florida, US. Association for Computational Linguistics.
+
+
+
+---
+
+<!-- DOCUMENT 23: 23_DRiLL_VLSP.md -->
+
+# DRiLL at VLSP 2025: A Simple Two-Stage Retrieval Framework for Vietnamese Legal Document Retrieval
+---
+source_pdf: "23_DRiLL_VLSP.pdf"
+pages: 6
+language: "English / source text"
+conversion: "Automated text extraction from PDF; figures remain as captions or extracted text where available."
+---
+
+<!-- page 1 -->
+## Page 1
+
+DRiLL at VLSP 2025: A Simple Two-Stage Retrieval Framework for
+Vietnamese Legal Document Retrieval
+Xuan-Duong Hieu and Thanh-Dat Do
+FPT.AI - FPT Smart Cloud
+
+Abstract
+The DRiLL shared task at VLSP 2025 aims to
+advance Vietnamese Legal NLP by retrieving
+relevant legal articles from a large corpus in
+response to given legal questions. The task requires identifying articles that contain or can
+answer queries, addressing the challenges of
+semantic understanding and efﬁciency in legal
+text processing. To tackle this, our team proposes a simple two-stage retrieval system. The
+ﬁrst stage employs hybrid retrieval methods,
+combining sparse and dense techniques, to efﬁciently fetch initial candidate articles from
+the corpus. The second stage uses a crossencoder ranker based on ﬁne-tuned BERT-like
+models to reﬁne and rank the candidates for
+higher precision. Additionally, we incorporate
+document-based chunking to add titles to articles in the corpus, thereby enhancing contextual accuracy. We also employ a simple
+ﬁne-tuning strategy for the reranker, utilizing
+hard-negative mining to further improve performance. Experimental results show that our
+approach achieves top-2 on the public test, top3 on the private test, and top-2 on the postchallenge evaluation, demonstrating the effectiveness of this straightforward pipeline in lowresource legal retrieval scenarios despite its
+simplicity.
+
+1
+
+Introduction
+
+Information Retrieval (IR) has long been a cornerstone of Natural Language Processing (NLP),
+aiming to fetch relevant documents from large
+corpora given a user query (Manning et al.,
+2008). Classical IR methods, such as TF-IDF
+and BM25, rely on lexical matching and statistical weighting to rank documents (Robertson
+and Zaragoza, 2009). While effective in many
+scenarios, these methods often struggle with semantic mismatches, particularly in complex domains where synonyms, paraphrases, and contextual nuances are prevalent. The advent of
+
+dense retrieval, leveraging bi-encoder architecture
+from pre-trained language models such as SBERT
+(Reimers and Gurevych, 2019), DPR (Karpukhin
+et al., 2020), and ColBERT (Khattab and Zaharia,
+2020), has signiﬁcantly improved semantic alignment between queries and documents. Moreover,
+re-ranking methods based on BERT-based crossencoders (Nogueira and Cho, 2020) or sequenceto-sequence rerankers such as MonoT5 (Nogueira
+et al., 2020) have further reﬁned retrieval pipelines
+by modeling ﬁne-grained query–document interactions.
+Legal text retrieval represents a specialized and
+particularly challenging subset of IR. It requires retrieving statutory articles or legal documents that
+can directly answer or entail legal questions. Compared with general IR, legal retrieval must cope
+with highly domain-speciﬁc terminology, intricate
+sentence structures, and the need for precise entailment judgments. These challenges are ampliﬁed
+in low-resource languages such as Vietnamese,
+where annotated data is scarce and pre-trained legal domain models remain limited (Nguyen et al.,
+2025; Vuong et al., 2025).
+The DRiLL shared task at VLSP 2025 (Vuong
+et al., 2025) directly addresses these challenges by
+requiring participants to retrieve relevant legal articles from a Vietnamese legal corpus given natural
+language legal questions. Unlike general-purpose
+IR, DRiLL emphasizes not only relevance but also
+legal reasoning, making it a valuable benchmark
+for evaluating retrieval systems in underexplored
+low-resource legal settings.
+In this work, we present a simple yet effective three-component framework tailored for the
+DRiLL task. Our solution is as follows:
+1. Document-based chunking with titles: We
+introduce a lightweight preprocessing strategy
+that augments articles with their corresponding
+document titles, improving retrieval accuracy
+
+<!-- page 2 -->
+## Page 2
+
+by enriching contextual signals.
+2. Two-stage retrieval framework: We ﬁrst apply a hybrid retriever that combines BM25
+(Robertson and Zaragoza, 2009) with dense retrieval using bge-m31 , leveraging both lexical
+precision and semantic generalization. The
+retrieved candidates are then reﬁned with a
+cross-encoder re-ranker, bge-reranker-v2-m32 ,
+which models ﬁne-grained query–article interactions.
+3. Hard-negative ﬁne-tuning: We further ﬁnetune the re-ranker with a simple hard-negative
+mining technique to better align it with the legal domain.
+
+2
+
+Methodology
+
+2.1
+
+Document-based chunking with titles
+
+We observed that the original corpus lacks explicit
+titles of laws, chapters, and articles, which causes
+two main issues: (i) retrieval accuracy is limited
+because queries often refer to provisions by their
+titles, and (ii) chunks in the corpus are not sufﬁciently distinguishable, making it harder for models to discriminate between similar articles.
+To address these issues, we augmented each article with its hierarchical titles through the following steps:
+1. Source identiﬁcation. For each article in the
+corpus, we used its law_id to identify the corresponding original legal document. After examining multiple sources, we determined that
+the most reliable and comprehensive repository
+is ThuVienPhapLuat.vn. To automatically locate the ofﬁcial document URL, we employed
+the Google Search API (SerpAPI3 ) with the
+law_id as the query. We then selected the topranked URL returned by SerpAPI as the canonical link for the law text.
+2. Crawling and chunking. We crawled the full
+text of each law from the identiﬁed URL and
+segmented it into small chunks that follow the
+same granularity as the provided DRiLL corpus, ensuring consistency in article boundaries.
+3. Title mapping. For each article, we reconstructed its hierarchical context by attaching
+the chain of titles from the crawled document.
+1
+
+https://huggingface.co/BAAI/bge-m3
+https://huggingface.co/BAAI/
+bge-reranker-v2-m3
+3
+https://serpapi.com
+2
+
+Speciﬁcally, we extracted the nested heading
+structure in the order:
+Title Level 1
+Title Level 2
+...
+Article Content
+The article in the corpus is then enriched with
+a metadata ﬁeld titles = [“Title Lv1”,
+“Title Lv2”, ...] that captures its full hierarchical context.
+Practical challenges. During crawling, we encountered several limitations of the automated
+pipeline. Among the 2,156 statutes in the DRiLL
+corpus, 41 returned incorrect URLs from the
+Google Search API (SerpAPI) and had to be manually corrected. Moreover, out of nearly 60,000
+article chunks, approximately 1,000 could not be
+mapped precisely at the section-level. The main
+causes were:
+• Content discrepancies: the online sources
+had been updated compared to the static
+dataset released for DRiLL, leading to mismatches.
+• Crawl errors: in some cases, the crawler
+failed to capture the full content of a statute,
+resulting in incomplete chunks.
+• Structural outliers: a few webpages used
+layouts that deviated from the dominant pattern, causing the chunk extraction algorithm
+to fail.
+While some issues remained unresolved within
+the competition timeline, manual inspection conﬁrmed that the corpus is highly consistent overall.
+We acknowledge these challenges and view systematic error quantiﬁcation and reconciliation as
+important directions for future work.
+This preprocessing ensures that each article
+chunk carries both its textual content and the
+surrounding hierarchical titles, thereby providing
+richer contextual signals for retrieval and improving discrimination among articles that would otherwise appear similar.
+2.2 Two-stage retrieval framework
+2.2.1 Stage 1: Hybrid retrieval
+The DRiLL shared task at VLSP 2025 is formulated as a legal article retrieval problem.
+
+<!-- page 3 -->
+## Page 3
+
+• Input: a query (typically a natural-language
+legal question) and a large collection of articles of law, where each article corresponds to
+one provision in Vietnamese legislation.
+• Output: a ranked list of relevant articles
+that can answer or entail the query.
+
+2.2.2 Stage 2: Cross-encoder reranking
+While the ﬁrst-stage retriever is effective for recall,
+the top-k retrieved articles may still contain irrelevant results. To improve precision, we employ a
+reranking model that re-scores candidate articles
+given the query.
+
+Formally, given a query q and a corpus C =
+{a1 , a2 , . . . , aN } of articles, the retrieval system
+must learn a scoring function f (q, a) such that relevant articles receive higher scores.
+To maximize recall, we employ a hybrid retrieval approach that leverages both sparse and
+dense signals:
+
+Cross-encoder reranker. We adopt the
+bge-reranker-v2-m3, a cross-encoder that
+jointly encodes the query–article pair and predicts
+a relevance score. Formally, for a query q and
+candidate article a, the reranker computes:
+
+• Sparse retrieval (BM25). BM25 (Robertson and Zaragoza, 2009) computes the relevance score based on exact lexical matches
+between query terms and article terms, adjusted by term frequency and inverse document frequency. For a query q and article a,
+the BM25 score is:
+∑
+BM25(q, a) =
+IDF (t)·
+
+where CEθ denotes the cross-encoder with parameters θ.
+
+t∈q
+
+f (t, a) · (k1 + 1)
+)
+(
+|a|
+f (t, a) + k1 · 1 − b + b · avgdl
+
+(1)
+
+where f (t, a) is the frequency of term t in article a, |a| is the length of the article, avgdl is
+the average article length, and k1 , b are hyperparameters.
+• Dense retrieval. We use the bge-m3 model.
+The model encodes both query q and article
+a into dense vectors hq , ha ∈ Rd . The relevance score is deﬁned as their cosine similarity:
+Dense(q, a) = cos(hq , ha ) =
+
+hq · ha
+.
+∥hq ∥ ∥ha ∥
+(2)
+
+To combine the two signals, we apply a
+weighted sum of scores:
+Score(q, a) = λ·BM25(q, a)+(1−λ)·Dense(q, a),
+(3)
+where λ ∈ [0, 1] is a hyperparameter tuned on
+the validation set. This simple yet effective strategy balances the precision of sparse retrieval with
+the semantic generalization of dense retrieval.
+The hybrid retriever returns the top-k candidate
+articles for the second-stage reranker.
+
+Rerank(q, a) = CEθ (q, a),
+
+(4)
+
+Filtering with threshold. After reranking with
+the cross-encoder, we apply a strict ﬁltering mechanism to retain only highly conﬁdent candidates.
+Concretely, we consider the top-10 reranked results and keep those whose relevance score exceeds a threshold of 0.99. If no candidate satisﬁes this strict criterion, we fall back to selecting
+the top-2 results by reranker score to avoid returning an empty set. This strategy ensures that the
+ﬁnal output contains only highly reliable legal articles while still guaranteeing non-empty retrieval
+results. Empirically, this post-ranking ﬁlter significantly boosts precision with only a minor reduction in recall, leading to a notable improvement in
+the overall F2 score.
+The threshold of 0.99 and the fallback policy of
+keeping the top-2 results were empirically tuned
+based on the validation set, which included both
+the training set and the public test portion of the
+shared task.
+2.3 Hard-negative ﬁne-tuning
+Hard Negative Mining. To further improve the
+reranker, we construct a training dataset with both
+positive and hard negative samples. The positives
+are directly taken from the ground-truth-relevant
+articles. To ensure data quality, we discard any article whose tokenized length exceeds 1024 tokens.
+For hard negatives, we leverage the reranking
+outputs. Speciﬁcally, for each query, we take up
+to the top-30 retrieved articles from the reranker
+results that are not part of the gold relevant set.
+Articles that exceed the maximum token length
+are ﬁltered out. To avoid introducing false negatives, we skip the top-5 hits, since these articles
+
+<!-- page 4 -->
+## Page 4
+
+are often either near-duplicates of positives or semantically very close to the query and may still
+contain partially relevant information. Including
+them in the negative set would risk confusing the
+model. By shifting the selection window, we ensure that negatives are still semantically challenging but not overly close to the positives. From the
+remaining candidates, we randomly sample 10 articles if more than 15 are available, otherwise we
+sample 5.
+This strategy ensures that the hard negatives
+are sufﬁciently difﬁcult while avoiding mislabeled
+near-positives, thereby providing a strong and reliable training signal for contrastive learning. The
+detailed procedure is illustrated in Algorithm 1.
+Algorithm 1 Hard Negative Mining Strategy
+Require: Retrieval results R, corpus C, maximum length L = 1024
+Ensure: Training set D with positives and hard
+negatives
+1: for each query q ∈ R do
+2:
+P ← []
+▷ positives
+3:
+for each a ∈ q.relevants do
+4:
+if len(tokenize(C[a])) ≤ L then
+5:
+add (a, C[a]) to P
+6:
+end if
+7:
+end for
+8:
+if P = ∅ then
+9:
+continue
+10:
+end if
+11:
+H ← []
+▷ hard negatives
+12:
+for each h ∈ top-30(q.rerank_hits) do
+13:
+if h
+∈
+/
+q.relevants and
+len(tokenize(C[h])) ≤ L then
+14:
+add (h, C[h]) to H
+15:
+end if
+16:
+end for
+17:
+if H = ∅ then
+18:
+continue
+19:
+end if
+20:
+discard top-5(H)
+21:
+if len(H) > 15 then
+22:
+H ′ ← random_sample(H, 10)
+23:
+else
+24:
+H ′ ← random_sample(H, 5)
+25:
+end if
+26:
+add {q, P, H ′ } to D
+27: end for
+
+Fine-tuning Reranker. After mining positives
+and hard negatives, we ﬁne-tune the cross-encoder
+model bge-reranker-v2-m3 using the SentenceTransformers4 framework. Each training instance
+is constructed by pairing a query with either a relevant article (label y = 1) or a mined hard negative
+article (label y = 0). The reranker outputs a relevance score ŷ ∈ [0, 1], which is interpreted as the
+probability that the article is relevant to the query.
+The training objective is the binary crossentropy (BCE) loss:
+N
+)
+1 ∑(
+LBCE = −
+yi log(ŷi )+(1−yi ) log(1−ŷi ) ,
+N
+i=1
+(5)
+where yi ∈ {0, 1} is the ground-truth label for the
+i-th query–article pair, and ŷi is the predicted probability.
+This ﬁne-tuning process enables the reranker to
+better separate relevant articles from challenging
+hard negatives, thereby improving overall retrieval
+accuracy on the DRiLL task.
+
+3 Experiments
+3.1 Implementation Details
+Stage 1 (Hybrid Retrieval). We use
+Elasticsearch for both sparse and dense
+retrieval. For the sparse component, we adopt
+BM25 with k=0.5 and b=0.5. For dense retrieval,
+we encode each article of law with bge-m3 at
+a maximum input length of 1024 tokens, and
+index the vectors in Elasticsearch. Scores are
+combined by a weighted sum with λ=0.6:
+Score(q, a) = λ·BM25(q, a)+(1−λ)·Dense(q, a).
+The hybrid retriever returns the top-100 candidate
+articles.
+Stage 2 (Reranking and Filtering). We rerank
+the 100 candidates using bge-reranker-v2-m3
+and keep the top-10 by reranker score. The choice
+of retaining the top 10 candidates was also empirically tuned in the validation set (training + public
+test). Finally, we apply the ﬁltering algorithm described above.
+Fine-tuning the Reranker. The reranker is ﬁnetuned with mined hard negatives (Section 1) using the SentenceTransformers framework for 2
+epochs, batch size 16, learning rate 2×10−5 , and
+binary cross-entropy loss.
+4
+
+https://sbert.net/
+
+<!-- page 5 -->
+## Page 5
+
+Additional Notes on Hyperparameter Choices.
+The parameters of BM25 (k = 0.5, b = 0.5), the
+weighted sum coefﬁcient λ = 0.6, and the cutoff of the top 100 candidates were chosen mainly
+based on previous practices and evidence from related retrieval studies. Due to time and computational constraints, we did not conduct extensive hyperparameter tuning. Instead, we adopted widely
+established settings from the IR literature, with the
+aim of striking a practical balance between effectiveness and efﬁciency.
+For the hard negative mining procedure, we also
+followed ﬁxed settings, we discarded the top-5 hits
+to avoid trivial cases, considered up to the top-30
+retrieved non-relevant articles as potential negatives, and then randomly sampled 10 candidates
+(or 5 if fewer were available) for training. These
+hyperparameters were similarly chosen as a pragmatic compromise between difﬁculty of negatives
+and computational feasibility.
+3.2
+
+Evaluation Metrics
+
+System performance is evaluated using Precision,
+Recall, and the macro-F2 score.
+Precision =
+
+1 ∑ |Retrieved(q) ∩ Relevant(q)|
+|Q|
+|Retrieved(q)|
+q∈Q
+
+Recall =
+
+1 ∑ |Retrieved(q) ∩ Relevant(q)|
+|Q|
+|Relevant(q)|
+q∈Q
+
+F2 =
+
+5 × Precision × Recall
+4 × Precision + Recall
+
+where Q is the set of all queries, Retrieved(q)
+denotes the set of articles retrieved for query q,
+and Relevant(q) denotes the relevant articles for
+the ground truth.
+3.3
+
+Systems Compared
+
+We evaluate the following conﬁgurations:
+• Default: hybrid retrieval → reranking; return
+top-3 articles (no score ﬁltering).
+• + Title: same as Default, but each article is enriched with its article title prepended to the text
+during encoding.
+• + Title + Filter: add the post-reranking thresholding (>0.99) instead of returning a ﬁxed top3.
+• + Title + Filter + FT: further ﬁne-tune the
+reranker with mined hard negatives.
+
+• + Title + Filter + FT*: submitted checkpoint
+during the private phase (an intermediate checkpoint).
+3.4 Results and Analysis
+Setting
+Default
++ Title
++ Title + Filter
++ Title + Filter + FT
++ Title + Filter + FT*
+
+P
+0.2594
+0.3030
+0.4598
+0.5723
+0.5097
+
+R
+0.6471
+0.7564
+0.7335
+0.7492
+0.7652
+
+F2
+0.4982
+0.5822
+0.6555
+0.7055
+0.6955
+
+Table 1: Private test results. P=Precision, R=Recall.
+FT denotes ﬁne-tuning with hard negatives. * indicates
+the submitted intermediate checkpoint.
+
+Effect of Title Enrichment. Adding the article title yields consistent gains over Default:
+∆P=+0.0436, ∆R=+0.1093, ∆F2 =+0.0840.
+The improvement is especially pronounced for
+recall, indicating that explicit article-level context
+helps the retriever/reranker align queries with the
+correct legal provisions.
+Effect of Score Filtering. Introducing the >
+0.99 threshold substantially increases precision
+(+0.1568) with a modest recall drop (−0.0229),
+improving F2 by +0.0733 over +Title. This conﬁrms that a strict post-ﬁlter effectively removes uncertain candidates while preserving most true positives.
+Effect of Fine-tuning. Fine-tuning the reranker
+with mined hard negatives further boosts precision (+0.1125) and slightly raises recall
+(+0.0157) over +Title+Filter, delivering the best
+F2 (+0.0500). Overall, relative to Default, the ﬁnal system improves precision by +0.3129 (about
++121% relative), recall by +0.1021 (∼+16% relative), and F2 by +0.2073 (∼+41.6% relative).
+Takeaways. (1) Title enrichment is a simple,
+high-impact change that primarily raises recall. (2)
+Strict score ﬁltering (> 0.99) is crucial for precision with minimal recall loss. (3) Fine-tuning
+with hard negatives improves both precision and
+F2 , suggesting better discrimination among nearmiss legal articles under the DRiLL evaluation.
+
+4 Conclusion
+In this work, we presented a simple yet effective two-stage retrieval framework for the VLSP
+
+<!-- page 6 -->
+## Page 6
+
+2025 DRiLL shared task on Vietnamese legal document retrieval. Our approach combined three key
+components: (i) document-based chunking with titles to enrich article representations, (ii) a hybrid
+retrieval strategy integrating BM25 with dense
+semantic embeddings for high recall, and (iii)
+a cross-encoder reranker further improved with
+hard-negative ﬁne-tuning and strict post-ﬁltering
+for precision.
+Despite its simplicity, the system achieved competitive results, ranking top-2 on the public leaderboard, top-3 on the private test, and top-2 in
+the post-challenge evaluation. These outcomes
+highlight that careful engineering of established
+IR techniques, together with lightweight domainaware augmentations, can deliver strong performance even in low-resource legal NLP settings.
+For future work, we plan to explore domainadaptive pretraining for Vietnamese legal language models, more advanced retrieval architectures such as late-interaction models, and multitask learning setups that jointly optimize retrieval
+with downstream legal reasoning tasks. We
+also view LLM integration as a promising direction. While our current system emphasizes
+lightweight and efﬁcient retrieval, future extensions may incorporate LLM-based rerankers or
+retrieval-augmented generation. In particular, we
+aim to experiment with Vietnamese-legal-adapted
+LLMs as rerankers or post-retrieval reasoning
+modules, which could provide richer interpretability and stronger semantic alignment in complex legal queries.
+
+Acknowledgments
+We would like to thank FPT Smart Cloud for
+sponsoring computational resources and providing
+GPU infrastructure that enabled us to conduct the
+experiments in this work.
+
+References
+Vladimir Karpukhin, Barlas Oguz, Sewon Min, Patrick
+Lewis, Ledell Wu, Sergey Edunov, Danqi Chen, and
+Wen-tau Yih. 2020. Dense passage retrieval for
+open-domain question answering. In Proceedings of
+the 2020 Conference on Empirical Methods in Natural Language Processing (EMNLP), pages 6769–
+6781, Online. Association for Computational Linguistics.
+Omar Khattab and Matei Zaharia. 2020. Colbert: Efﬁcient and effective passage search via contextualized
+late interaction over bert. In Proceedings of the 43rd
+
+International ACM SIGIR Conference on Research
+and Development in Information Retrieval (SIGIR),
+pages 39–48.
+Christopher D. Manning, Prabhakar Raghavan, and
+Hinrich Schütze. 2008. Introduction to Information
+Retrieval. Cambridge University Press, Cambridge,
+UK.
+Tan-Minh Nguyen, Hoang-Trung Nguyen, TrongKhoi Dao, Xuan-Hieu Phan, Ha-Thanh Nguyen,
+and Thi-Hai-Yen Vuong. 2025. Vlqa: The ﬁrst
+comprehensive, large, and high-quality vietnamese
+dataset for legal question answering. Preprint,
+arXiv:2507.19995.
+Rodrigo Nogueira and Kyunghyun Cho. 2020. Passage
+re-ranking with bert. Preprint, arXiv:1901.04085.
+Rodrigo Nogueira, Jimmy Yang, and Jimmy Lin. 2020.
+Document ranking with a pretrained sequence-tosequence model. In Findings of EMNLP 2020.
+Nils Reimers and Iryna Gurevych. 2019. Sentencebert: Sentence embeddings using siamese bertnetworks. In Proceedings of the 2019 Conference on
+Empirical Methods in Natural Language Processing
+and the 9th International Joint Conference on Natural Language Processing (EMNLP-IJCNLP), pages
+3982–3992.
+Stephen E. Robertson and Hugo Zaragoza. 2009. The
+probabilistic relevance framework: BM25 and beyond. Foundations and Trends in Information Retrieval, 3(4):333–389.
+Thi-Hai-Yen Vuong, Tan-Minh Nguyen, Hoang-Trung
+Nguyen, Trong-Khoi Dao, and Le Hoang-Quynh
+Nguyen, Ha-Thanh. 2025. Overview of the vlsp
+2025 challenge on drill: Deep retrieval in the expansive legal landscape. In Proceedings of the 11th International Workshop on Vietnamese Language and
+Speech Processing.
+
+
+
+---
+
+<!-- DOCUMENT 25: 25_Benchmarking_Legal_RAG.md -->
+
+# Benchmarking Legal RAG: The Promise and Limits of AI Statutory Surveys
+---
+source_pdf: "25_Benchmarking_Legal_RAG.pdf"
+pages: 25
+language: "English / source text"
+conversion: "Automated text extraction from PDF; figures remain as captions or extracted text where available."
+---
+
+<!-- page 1 -->
+## Page 1
+
+Benchmarking Legal RAG: The Promise and Limits of AI
+Statutory Surveys
+Mohamed Afane
+
+Emaan Hariri
+
+afane@law.stanford.edu
+Stanford University
+Stanford, CA, USA
+
+ehariri@stanford.edu
+Stanford University
+Stanford, CA, USA
+
+Derek Ouyang
+
+Daniel E. Ho
+
+douyang1@law.stanford.edu
+Stanford University
+Stanford, CA, USA
+
+dho@law.stanford.edu
+Stanford University
+Stanford, CA, USA
+
+Abstract
+
+Keywords
+
+Retrieval-augmented generation (RAG) offers significant potential
+for legal AI, yet systematic benchmarks are sparse. Prior work introduced LaborBench to benchmark RAG models based on ostensible
+ground truth from an exhaustive, multi-month, manual enumeration of all U.S. state unemployment insurance requirements by U.S.
+Department of Labor (DOL) attorneys. That prior work found poor
+performance of standard RAG (70% accuracy on Boolean tasks).
+Here, we assess three emerging tools not previously evaluated on
+LaborBench: the Statutory Research Assistant (STARA), a custom
+statutory research tool, and two commercial tools by Westlaw and
+LexisNexis marketing AI statutory survey capabilities. We make five
+main contributions. First, we show that STARA achieves substantial
+performance gains, boosting accuracy to 83%. Second, we show that
+commercial platforms fare poorly, with accuracy of 58% (Westlaw
+AI) and 64% (Lexis+ AI), even worse than standard RAG. Third, we
+conduct a comprehensive error analysis, comparing our outputs to
+those compiled by DOL attorneys, and document both reasoning
+errors, such as confusion between related legal concepts and misinterpretation of statutory exceptions, and retrieval failures, where
+relevant statutory provisions are not captured. Fourth, we discover
+that many apparent errors are actually significant omissions by
+DOL attorneys themselves, such that STARA’s actual accuracy is
+92%. Fifth, we chart the path forward for legal RAG through concrete design principles, offering actionable guidance for building
+AI systems capable of accurate multi-jurisdictional legal research.
+
+retrieval-augmented generation, legal reasoning, multi-jurisdictional
+analysis
+
+CCS Concepts
+• Applied computing → Law; • Computing methodologies →
+Natural language processing; Information extraction.
+
+Permission to make digital or hard copies of all or part of this work for personal or
+classroom use is granted without fee provided that copies are not made or distributed
+for profit or commercial advantage and that copies bear this notice and the full citation
+on the first page. Copyrights for components of this work owned by others than the
+author(s) must be honored. Abstracting with credit is permitted. To copy otherwise, or
+republish, to post on servers or to redistribute to lists, requires prior specific permission
+and/or a fee. Request permissions from permissions@acm.org.
+CSLAW ’26, Berkeley, California
+© 2026 Copyright held by the owner/author(s). Publication rights licensed to ACM.
+ACM ISBN 978-1-4503-XXXX-X/2018/06
+https://doi.org/XXXXXXX.XXXXXXX
+
+ACM Reference Format:
+Mohamed Afane, Emaan Hariri, Derek Ouyang, and Daniel E. Ho. 2026.
+Benchmarking Legal RAG: The Promise and Limits of AI Statutory Surveys.
+In CS&law ’26: ACM Symposium on Computer Science and Law, March 03–05,
+2026, Berkeley, CA. ACM, New York, NY, USA, 25 pages. https://doi.org/
+XXXXXXX.XXXXXXX
+
+1
+
+Introduction
+
+A mainstay of U.S. and comparative legal research are statutory
+surveys [13, 18, 23]. A common task for lawyers, policymakers, and
+researchers is to understand how legal requirements vary across
+jurisdictions. In unemployment insurance (UI), for instance, the
+U.S. Department of Labor (DOL) tracks over 101 distinct dimensions across all fifty states, each with tremendous consequences for
+workers and employers. This annual compilation of state UI laws
+represents a monumental undertaking, requiring teams of federal
+attorneys working over six months to systematically review and
+document statutory provisions across every state code, culminating
+in a 200-page publication of comparison tables [14]. The substantial manual effort expended and required for these surveys reflects
+both their importance and the inherent difficulty of conducting
+comprehensive, multi-jurisdictional statutory analysis.
+Researchers have long explored the potential of computational
+tools to assist with legal reasoning and statutory interpretation [16,
+19]. The emerging promise of artificial intelligence (AI) assistance
+for such systematic surveys has sparked significant interest, with
+commercial legal research platforms, such as Westlaw AI and Lexis+
+AI, widely marketing their AI capabilities for fifty-state surveys
+across numerous areas of law [3, 6].
+Yet statutory analysis remains a frontier challenge for AI systems [12, 13]. The hierarchical structure of legal codes, extensive
+cross-references between provisions, precisely defined terms that
+differ from common usage, and complex interdependencies all create obstacles that standard natural language processing approaches
+may not adequately address. In a previous academic research effort involving authors of this study, Surani et al. [22] developed
+the Statutory Research Assistant (STARA), a specialized retrieval
+system leveraging domain-specific preprocessing and attention to
+statutory structure.
+
+<!-- page 2 -->
+## Page 2
+
+CSLAW ’26, March 3–5, 2026, Berkeley, California
+
+What is particularly lacking is rigorous benchmarking to assess
+performance of different approaches to AI statutory surveys. Responding to this gap, Hariri and Ho [14] introduced LaborBench, a
+benchmark for evaluating AI performance on state UI laws. Their
+evaluation of large language models (LLM) with retrieval-augmented
+generation (RAG) revealed poor performance on statutory questions, with even the most advanced models achieving F1 scores
+below 70%. LaborBench’s foundation in real DOL compilations
+makes it particularly compelling, as it reflects actual questions that
+require extensive manual effort by federal agency experts to answer. These findings highlighted that generic LLMs, despite broad
+capabilities in legal reasoning tasks [11], struggle with the specific demands of complex statutory analysis. Hariri and Ho [14],
+however, did not evaluate recent models.
+We present the first systematic evaluation of STARA, Westlaw
+AI, and Lexis+ AI on LaborBench, including several contributions:
+(1) System Performance: STARA achieves 83% accuracy and
+81% F1 score on the LaborBench benchmark, outperforming the best models evaluated in the original LaborBench
+paper by 14% in both accuracy and F1 score, demonstrating substantial improvements over current state-of-the-art
+approaches to statutory analysis.
+(2) Commercial Platform Evaluation: We conduct the first
+systematic evaluation of Westlaw AI and Lexis+ AI on LaborBench, which achieve F1 scores of 64% and 41%. In comparison, a baseline answering affirmatively for all questions
+achieves an F1 score of 73%. We analyze apparent limitations in these widely adopted commercial systems including
+severe input context restrictions and systematic reasoning
+errors.
+(3) Systematic Error Analysis: We characterize the frontier
+challenges of legal RAG through comprehensive error analysis, identifying distinct failure modes in reasoning and retrieval. We also document persistent challenges across all
+evaluated AI systems, including confusion between related
+legal concepts and misinterpretation of statutory exceptions.
+(4) DOL Compilation Gaps Discovery: We show that many
+apparent errors are actually incorrect omissions by DOL attorneys themselves. STARA, for instance, identifies verifiable
+self-employment assistance programs in five states that were
+missed by DOL. This in turn boosts STARA’s actual accuracy
+and F1 score to 92% and 91%.
+(5) Multi-Jurisdictional Survey Principles: We establish concrete design principles for effective legal RAG systems based
+on our evaluation. These principles address the specific challenges of conducting systematic statutory analysis across
+state boundaries, offering actionable guidance for researchers
+and practitioners.
+The remainder of this paper proceeds as follows. Section 2 provides background and related work. Section 3 describes our experimental methodology and evaluation setup. Section 4 presents
+results comparing system performance across multiple metrics and
+error categories. Section 5 discusses implications for legal AI development and deployment, study limitations, and future research
+directions. Section 6 concludes.
+
+Afane et al.
+
+2 Background and Related Works
+2.1 Multi-Jurisdictional Statutory Analysis
+Multi-jurisdictional statutory analysis represents a cornerstone of
+legal research and policy evaluation. Researchers have long undertaken such comparative statutory surveys to understand regulatory
+variations and their impacts. Morain et al. [18] conducted comprehensive analysis across five states to examine tobacco control
+policies, demonstrating the methodological challenges inherent in
+cross-state legal research. Similarly, W. Hahn [23] assessed regulatory reform initiatives across more than half of U.S. states, and
+Hamill [13] required extensive manual compilation to survey tax
+policies across all fifty states, highlighting the substantial resources
+required for comprehensive cross-state analysis. More recently,
+Guha and Zambrano [12] identified the absence of readily accessible databases for empirical research on state statutes, noting that
+current systems fail to support fine-grained statutory research and
+cannot effectively track trends in statutory adoption across jurisdictions. Zheng et al. [25] introduced reasoning-focused legal retrieval
+benchmarks for housing statutes, demonstrating that legal retrieval
+tasks requiring substantial reasoning between queries and relevant
+passages pose challenges for standard retrieval methods. These
+challenges are particularly acute in labor law, where nationwide
+data reveal systemic failures in core protections and widespread
+violations of statutory requirements [2], underscoring the need for
+accessible, systematic statutory comparison tools.
+
+2.2
+
+Unemployment Insurance and LaborBench
+
+Unemployment insurance is a highly consequential domain for
+multi-jurisdictional statutory research. UI programs function as the
+core federal-state social safety net provided to workers and communities at times of job instability, such as the COVID-19 pandemic
+when as many as 46 million Americans received unemployment payments [21]. Amidst such high-stakes applications, UI requirements
+are also deeply complex, constantly changing, and jurisdictionally
+varied, complicating the ability of administrators, lawyers, policymakers, and researchers to monitor compliance and engage in
+reform efforts (see Appendix A). This predicament, emblematic of
+U.S. benefits systems, is what leads Pahlka to devote an entire chapter of Recoding America to the story of the “new guy”, christened
+as such because he had only been processing claims for 17 years
+compared to his more senior colleagues, yet still fundamentally
+learning the ropes [20]. It is also what has fueled calls and efforts to
+leverage AI for both benefits administration and statutory simplification [7, 24], which each depend on precise and comprehensive
+statutory interpretation.
+Responding to this important domain and to the challenges documented by prior scholarship in multi-jurisdictional statutory research, Hariri and Ho [14] developed LaborBench to benchmark AI
+performance on cross-state statutory analysis, specifically within UI
+law. While existing legal benchmarks have comprehensively evaluated AI performance across diverse legal tasks [8, 10, 11], LaborBench focuses on the particular difficulty of multi-jurisdictional
+analysis, where practitioners must navigate fifty distinct statutory
+
+<!-- page 3 -->
+## Page 3
+
+Benchmarking Legal RAG: The Promise and Limits of AI Statutory Surveys
+
+CSUIL Creation (6 month process, repeated annually)
+
+CSLAW ’26, March 3–5, 2026, Berkeley, California
+
+Benchmark Development
+Boolean Table 1-1
+
+Tab 1-1: "Employer" def. if diff. w/ FUTA
+State
+
+Federal Unemployment
+Tax Act (FUTA)
+
+State
+
+Min. Period of Time Payroll
+
+AK
+
+Any time
+
+Benchmark Evaluation
+
+Predicted Table 1-1
+
+"Employer" defn. diff. from FUTA
+
+(True)
+
+AL
+AK
+
+AR
+
+1 employee for 10 ...
+
+AR
+
+CA
+
+Only $100 a quarter
+
+AZ
+
+(False)
+
+...
+
+...
+
+Comparison of State Unemployment
+Insurance Laws (CSUIL)
+
+No.
+
+Question
+
+1
+
+Does AL ...?
+
+2
+
+Does AK ...?
+
+3
+
+Does AR ...?
+
+4
+
+Does AZ ...?
+
+DOL
+
+STARA
+
+WL
+
+LN
+
+Actual
+
+...
+
+Supplemental Boolean
+Questions
+
+LaborBench Results
+
+20 _ _
+
+LN Lexis+ AI
+OCR; validation,
+formatting,
+
+WL Westlaw AI
+LaborBench
+(3700 QAs)
+
+Researchers, Lawyers, etc.
+(Department of Labor)
+
+Scraping,
+cleaning,
+formatting
+
+Filtering:
+Latest UI Law
+Latest U.S. State Statutes
+and Regulations
+
+Legal Service Provider AI
+Survey Tools
+
+User Input
+
+StatReg
+(4.0M §§, 8.7 GB)
+
+Preprocessing
+
+Inference
+
+STARA
+
+Figure 1: Summary of our benchmarking process. DOL = United States Department of Labor; UI = Unemployment insurance;
+OCR = Optical character recognition; QA = question/answer; STARA = Statutory Research Assistant.
+frameworks that address similar concepts through different provisions, definitions, and exceptions. The benchmark requires integration of information across multiple statutory sections, interpretation of defined terms in context, and reasoning about hierarchical
+relationships within legal codes. This type of statutory interpretation demands mastery of cross-references, scattered provisions,
+and amendments with complex effective dates. As Pahlka notes,
+such dense regulatory texts create immense barriers and difficulties
+for digital tools [20], which is evident in the benchmark’s results:
+Claude, ChatGPT, Gemini, and other leading models all achieved
+F1 scores below 70%, revealing the specific challenges that multijurisdictional statutory analysis poses even for models that perform
+well on other legal tasks.
+
+2.3
+
+STARA and Domain-Specific Retrieval
+
+STARA is a specialized tool for conducting comprehensive statutory
+research across large legal codes. The system employs a multi-stage
+process to identify all provisions relevant to a user-defined legal
+question. It first parses and segments statutory text while preserving hierarchical structure, then augments provisions with necessary
+context including definitions, cross-references, and parent provisions. STARA applies user-specified criteria through optional keyword filtering (for computational efficiency) followed by language
+model classification to determine relevance. The tool was validated
+against human-compiled statutory surveys in multiple domains,
+reproducing them with high fidelity while uncovering additional
+relevant provisions that human researchers had missed. In formal
+evaluations, STARA achieved near–perfect recall and high precision
+
+on tasks such as enumerating federal criminal statutes and congressionally mandated reports, surfacing hundreds of provisions absent
+from the best available human datasets [22]. These results show
+that careful preprocessing and attention to statutory hierarchy can
+substantially outperform generic retrieval methods. While STARA
+achieved those results on single corpora (e.g., only the U.S. Code),
+it has not been assessed for exhaustive, fifty-state analysis like that
+required in LaborBench.
+
+2.4
+
+Commercial Jurisdictional Survey Tools
+
+Legal research platforms are increasingly promoted as AI solutions
+for legal studies and practice. However, independent studies show
+that the performance of AI systems on legal reasoning tasks remains
+uneven across areas of law [9, 17]. To date, over four hundred court
+cases worldwide have involved citations or statutes fabricated by
+AI tools, with the reported incidents largely arising from consumerfacing large language models rather than commercial legal research
+platforms [4, 5]. Despite these concerns, legal service providers
+have specifically marketed new functions for AI multi-jurisdictional
+surveys. Westlaw advertises the ability to “compare statutes and
+regulations from all states with one easy search,” promising to “save
+hours or even days by searching all 50 states at once” and delivering “comprehensive reports” with “current and thorough findings”
+across varied state language and numbering systems [3]. Lexis+
+AI touts their “groundbreaking” AI-powered fifty-state surveys as
+transforming what “traditionally required weeks of painstaking
+research” into a process completed “in minutes.” Although few
+technical details are provided, LexisNexis describes its system as
+
+<!-- page 4 -->
+## Page 4
+
+CSLAW ’26, March 3–5, 2026, Berkeley, California
+
+automatically identifying, comparing, and summarizing laws across
+all federal and state statutes and administrative codes on any topic,
+proclaiming “the implications for legal practice are substantial”
+[6]. Both platforms emphasize dramatic time savings and accuracy,
+asserting that their technology reduces the risk of missing relevant provisions and enables users to find everything on their topic.
+Despite these bold marketing claims, rigorous benchmarking is
+needed to verify whether these systems can deliver the promised
+accuracy and completeness.
+
+3 Methodology
+3.1 Experimental Setup
+Following the framework established in LaborBench [14], we focus
+on binary classification tasks to enable systematic validation of
+our approach. This evaluation includes 1,647 questions on complex
+statutory UI laws, covering employment-related program availability, benefits eligibility requirements, calculation methods for UI
+claims, and other intricate aspects of UI frameworks. These questions ask whether specific states have particular laws or use certain
+legal provisions, requiring deep understanding of statutory text
+and cross-jurisdictional variations. The steps in our benchmarking
+pipeline are outlined in Figure 1. For our evaluation of STARA, we
+ran the system across full state UI codes to test large-scale statutory
+retrieval.
+An underlying challenge to applying generative AI to all state
+statutes are compute costs. STARA addresses this by allowing for
+optional regular expression filters (RegEx) to narrow the search
+to a subset of relevant provisions, a set still too large for manual
+review but well suited to STARA’s semantic reasoning. However,
+these filters can also inadvertently exclude valid provisions, trading off computational speed and completeness. We applied RegEx
+filters to focus on UI law provisions across all 50 states. The benchmark contains 40 different question types, divided into 8 batches
+of 5 questions each for processing by STARA, with each batch using one common RegEx filter tailored to those specific question
+types (examples provided in the Appendix B). The system processes
+complete state UI codes, maintains hierarchical structure and crossreference relationships essential for accurate legal reasoning, and
+generates retrieved passages that are then processed to produce binary classifications with supporting reasoning and direct statutory
+citations.
+
+3.2
+
+Commercial Platform Evaluation
+
+We evaluate two specific AI multi-jurisdictional survey tools in commercial legal AI platforms. In Lexis+ AI, the Protege tool offers two
+evaluation modes: users can either select up to three specific jurisdictions for targeted analysis or conduct what LexisNexis markets
+as a “full survey” across all states. The platform’s 5,000-character
+limit allowed us to provide full context and questions for each of
+the 40 question types without modification. For our systematic
+evaluation, we utilized the full survey option to assess performance
+across all jurisdictions simultaneously, ensuring comprehensive
+coverage rather than selective state-by-state testing. Our initial
+evaluations revealed that answers sometimes differ between the
+targeted jurisdiction and full survey approaches, though overall
+accuracy remains comparable. Section 4.4 provides detailed analysis
+
+Afane et al.
+
+of these variations and their implications for system reliability. In
+Westlaw AI, we focus on the AI Jurisdictional Surveys tool, which
+imposes a 300-character limit on query inputs. While the questions themselves remained identical across all systems, we had to
+substantially condense the contextual information that typically
+accompanies each question to fit within this constraint (see Appendix C).
+
+3.3
+
+Validation of System Outputs and DOL
+Report Accuracy
+
+After benchmarking the three systems, we conduct a detailed error
+analysis to understand the reasons for errors (e.g., retrieval, reasoning, classification) and to develop a nuanced understanding of
+the trajectory of capacities. This analysis began with a representative subset of LaborBench questions and involved close review
+of the underlying state labor statutes against the DOL report to
+understand error patterns. A substantial share of apparent false
+positives proved to be valid statutory provisions that were simply
+absent from the DOL compilation. We thus proceeded with a more
+comprehensive validation process to separate omissions in the DOL
+compilation from classification mistakes, though, given resource
+limits and the much higher error volume from commercial systems,
+these corrections focused on STARA’s apparent false positives and
+false negatives (see Section 4.2.4).
+
+4 Results
+4.1 Overall Performance Comparison
+We evaluate system performance in Table 1 using standard classification metrics: accuracy, precision, recall, and F1 score. We include
+a baseline representing a majority class classifier (i.e., answering
+affirmatively for all questions), as well as the best performing RAG
+model tested by Hariri and Ho [14]. Our evaluation reveals significant performance differences across legal AI systems. STARA
+achieves 83% accuracy, outperforming Westlaw AI and Lexis+ AI
+by 25 and 19 percentage points respectively. STARA maintains
+balanced precision and recall, demonstrating consistent accuracy
+across the full set of questions. We describe the corrected performance of STARA in Section 4.3.1. Figure 2 visualizes the distribution
+of false positives and false negatives across all three systems. While
+STARA produced approximately twice the false positives of Lexis+
+AI (181 vs. 97), Westlaw AI generated over three times STARA’s
+count with 596 total false positives.
+
+4.2
+
+Comparative System Output Analysis
+
+We examine error patterns across all three systems through detailed analysis of three representative question categories: selfemployment assistance programs, state authority to deduct food
+stamp benefit overissuances, and alternative base period availability.
+We conclude this section with a summary of findings.
+4.2.1 Self-Employment Assistance. States with either active selfemployment assistance programs, which allow unemployed individuals to start businesses while continuing to receive UI benefits, or
+authorizing legislation were evaluated following DOL methodology.
+As illustrated in Figure 3, STARA identified 9 of the 10 states in the
+DOL compilation and discovered five additional states: Maryland
+
+<!-- page 5 -->
+## Page 5
+
+Benchmarking Legal RAG: The Promise and Limits of AI Statutory Surveys
+
+and Vermont had active programs, California and Washington had
+authorizing statutes without active programs, and Minnesota operates CLIMB [15], a functionally equivalent program that permits UI
+benefits during entrepreneurial training. STARA’s discoveries, each
+confirmed as a genuine statutory provision absent from the DOL
+report, led to extended verification of other benchmark questions to
+distinguish true system errors such as retrieval or reasoning errors
+from DOL omissions. Lexis+ AI identified only six of the original ten
+states and two of the additional states, demonstrating lower recall
+consistent with its performance across other questions. Westlaw
+AI identified more states but produced numerous false positives,
+underscoring the precision-recall tradeoff in multi-jurisdictional
+statutory analysis.
+4.2.2 SNAP Overissuance. SNAP (Supplemental Nutrition Assistance Program, formerly food stamps) overissuances occur when
+recipients receive benefits exceeding their eligibility, creating debts
+that agencies seek to recover. The question asks whether states
+have statutory authority to deduct these SNAP debts from unemployment compensation payments, which requires explicit crossprogram authorization linking the SNAP and UI systems.
+Table 2: System performance comparison by state.
+System
+
+Alabama (True)
+
+Alaska (False)
+
+STARA
+
+True. Cites statute (AL
+§ 25-11-14).
+
+False. Correctly finds
+no statutory authority.
+
+Westlaw
+AI
+
+True.
+Adds
+determinative
+ences.
+
+Lexis+ AI
+
+False. Not in the list of
+states.
+
+non- True (FP). Points to unrefer- related sections.
+False. Not in the list of
+states.
+
+Table 2 compares system outputs for Alabama and Alaska, illustrating both accurate retrieval and common sources of error.
+STARA identifies the relevant statutory provisions with precise
+citations. Westlaw AI correctly identifies Alabama’s authority but
+adds tangential provisions that do not alter the legal determination,
+increasing review effort (see Appendix D). In Alaska, Westlaw AI
+
+600
+500
+Count
+
+System
+Accuracy Precision Recall F1
+Baseline
+0.50
+0.50
+1.00
+0.67
+RAG
+0.66
+0.57
+0.81
+0.67
+Westlaw AI
+0.58
+0.50
+0.91
+0.64
+Lexis+ AI
+0.64
+0.69
+0.29
+0.41
+STARA
+0.83
+0.76
+0.87
+0.81
+STARA
+0.92
+0.94
+0.89
+0.91
+(Corrected)
+Table 1: Performance Comparison across AI systems. The baseline represents a majority class classifier. RAG represents the
+best performing retrieval-augmented generation model tested
+by Hariri and Ho [14]. STARA (Corrected) shows performance
+after accounting for provisions missed in DOL compilation.
+
+CSLAW ’26, March 3–5, 2026, Berkeley, California
+
+Lexis+ AI
+STARA
+Westlaw AI
+
+596
+458
+
+400
+300
+181
+
+200
+100
+0
+
+97
+
+91
+
+False Positives
+
+60
+
+False Negatives
+
+Figure 2: Distribution of false positives and false negatives
+across Lexis+ AI, Westlaw AI, and STARA.
+
+produces a false positive by citing SNAP recovery and child-support
+provisions that do not grant unemployment-insurance deduction
+authority. Lexis+ AI fails to capture valid authorities in both states.
+Overall, STARA produced two apparent false positives on this
+question, as detailed in Table 3: West Virginia and Michigan. West
+Virginia was confirmed as correct and Michigan represented a reasoning error from STARA, where Mich. Comp. Laws § 421.11 authorizing information sharing with the U.S. Department of Agriculture
+was misclassified as deduction authority. Westlaw AI generated 21
+apparent false positives, only one of which turned out to be correct.
+The 20 reasoning errors followed systematic patterns: misreading
+child support deduction statutes as SNAP authority, conflating UI
+overpayment recovery with cross-program offsets, and treating UIto-UI interstate reciprocal arrangements as authorizing UI-to-SNAP
+deductions.
+Table 3: Verification of selected STARA apparent false positives on the SNAP overissuance deduction question. West
+Virginia shows a Correct finding missed in the DOL compilation, while Michigan reflects a Reasoning Error by STARA.
+State
+
+Verification Outcome
+
+West Virginia
+
+Correct — W. Va. Code § 21A-6-17 authorizes
+the commissioner to deduct and withhold from
+unemployment compensation to recover food
+stamp overissuances. This authority was absent
+from the DOL compilation and confirmed as a
+correct identification.
+
+Michigan
+
+Reasoning Error — Mich. Comp. Laws § 421.11
+authorizes information sharing with the U.S.
+Department of Agriculture for the food stamp
+program but does not grant deduction authority;
+coordination was misclassified as substantive
+authority.
+
+4.2.3 Alternative Base Period. The alternative base period question
+examines whether states provide alternative calculation methods
+for UI eligibility when claimants lack sufficient wages in the standard base period (typically the first four of the last five completed
+
+<!-- page 6 -->
+## Page 6
+
+CSLAW ’26, March 3–5, 2026, Berkeley, California
+
+Afane et al.
+
+DE LA ME MS NJ NH NY OR PA RI CA MD MN VT WA TX WI AZ IL
+
+IA MA MT NB OH OK UT
+
+DOL
+STARA
+Westlaw AI
+Lexis+ AI
+Correct, identified by DOL
+
+Correct, missed by DOL
+
+False positive
+
+Figure 3: Comparative performance on identifying states with self-employment assistance programs, including both active
+programs and authorizing legislation. STARA identified 14 total states, 9 from Department of Labor (DOL) compilation plus 5
+additional. Westlaw AI showed higher recall but numerous false positives. Lexis+ AI identified 8 states with high precision but
+low recall.
+quarters). The DOL compilation documented 38 states with alternative base periods. STARA captured 35 (missing Arizona, Nevada,
+and Wisconsin) and identified one DOL omission (Missouri) plus
+one false positive (Wyoming). Lexis+ AI found 19 states, correctly
+identifying 15 from the DOL list with four false positives including
+Missouri (correctly identified by all systems), Alabama, Tennessee,
+and Texas. Westlaw AI identified 49 states, capturing 37 of the DOL’s
+38 (missing South Dakota) with 12 false positives. See Appendix E
+for detailed analysis.
+4.2.4 Summary. Table 4 summarizes verification results across
+these three questions, showing the proportion of apparent false
+positives that were confirmed as valid state authorities missed by
+the DOL compilation, with STARA far exceeding the two commercial platforms in actual validity rate. Appendices F and G document
+additional false positive analysis and reasoning error patterns for
+multi-quarter calculations and voluntary contributions.
+Table 4: Out of apparent false positives across three representative questions, number and % confirmed as legitimate
+DOL omissions.
+Question
+
+STARA Lexis+ AI Westlaw AI
+
+SEA authorization
+
+5/5 (100%) 2/4 (50%)
+
+3/14 (21%)
+
+SNAP offset authority
+
+1/2 (50%)
+
+1/21 (5%)
+
+Alternative base period 1/2 (50%)
+Total
+
+0/0 (—)
+1/4 (25%)
+
+1/12 (8%)
+
+7/9 (77%) 3/8 (37%)
+
+5/47 (10%)
+
+Considering the overall performance comparison in Section 4.1
+and the selective examination in Section 4.2, we choose to focus
+a more comprehensive error analysis on STARA. We do so for
+three reasons. First, as illustrated in Figure 2, across all benchmark
+questions, STARA produced 181 false positives compared to Westlaw AI’s 596 and Lexis+ AI’s 97, making comprehensive manual
+review tractable for STARA while prohibitive for Westlaw AI. Second, Lexis+ AI produced the fewest false positives overall (97) and
+showed substantial overlap with STARA’s false positives. Third, as
+detailed in Table 4, Westlaw AI’s 10% accuracy (5 correct out of
+47 apparent false positives) compared to STARA’s 77% (7 correct
+out of 9) suggests that Westlaw AI’s errors predominantly reflect
+
+System Errors
+Reasoning Errors
+
+2
+44
+
+DOL Survey Gaps
+
+135
+
+Figure 4: STARA false positives by error type. DOL Survey
+Gaps represent legitimate omissions from the expert compilation, Reasoning Errors indicate misclassification of legal
+provisions, and System Errors reflect technical mistakes in
+cross-state citation processing.
+
+systematic reasoning failures rather than actual DOL compilation
+gaps. We note that this error analysis can be time consuming, as it
+requires substantive review of and engagement with complex UI
+provisions.
+We proceed with comprehensive validation of STARA’s apparent
+false positives and false negatives, followed by additional analysis
+of commercial platform limitations.
+
+4.3
+
+STARA Output Validation
+
+4.3.1 Analysis of STARA’s False Positives. 135 out of STARA’s 181
+apparent false positives actually reflect correct identifications of
+statutory provisions that were missed in the DOL compilation.
+As shown in Figure 4, manual verification of every flagged case
+confirms that the vast majority stem from gaps in the expert compilation rather than reasoning or system errors. The corrected performance metrics, which reflect these findings, are included as the last
+row of Table 1. Many of the 44 entries tagged as reasoning errors
+arise from how the benchmark treats older but still codified provisions. A statute can remain in the code with historical effect only,
+and the prompt does not specify whether such expired provisions
+should count as True. Table 5 shows two examples from Michigan
+and Indiana where this ambiguity leads to answers marked as reasoning mistakes. Finally, system errors in Figure 4 comprise two
+cases where STARA cited provisions from the wrong state while
+answering a state-specific question.
+
+<!-- page 7 -->
+## Page 7
+
+Benchmarking Legal RAG: The Promise and Limits of AI Statutory Surveys
+
+Agency error
+
+Employer error
+
+CSLAW ’26, March 3–5, 2026, Berkeley, California
+
+Equity or good
+conscience
+
+Financial
+hardship
+
+Other
+
+California
+Colorado
+Louisiana
+South Carolina
+Virginia
+Correct, missed by DOL
+
+Correct, identified by DOL
+
+Figure 5: Overpayment waiver grounds for five illustrative states.
+Table 5: Two illustrative cases where scope limits drive label
+decisions, for a question on how states calculate weekly benefit amounts.
+Michigan historical weekly wage method
+STARA answer: “Michigan uses a weekly wage method. Section
+421.27 Payment of Benefits states that the weekly benefit rate for an
+individual, with respect to benefit years beginning before October
+1, 2000, is 67% of the individual’s average after tax weekly wage.”
+Clarification: Applies only to benefit years beginning before
+Oct 1, 2000; retained in the code as a historical rule.
+Indiana historical high quarter method
+STARA answer: “Indiana historically used a high quarter method
+for claims filed before July 2012. 22 4 12 2 Rates; Prior Weekly
+Wage Computation describes a calculation based on percentages
+of wage credits in the calendar quarter during the individual’s
+base period in which the wage credits were highest.”
+Clarification: Applies only to claims filed before July 2012;
+retained in the statute for historical reference.
+
+4.3.2 Analysis of DOL Compilation Gaps. The 135 corrected omissions by DOL are concentrated in certain question types rather
+than spread evenly across the benchmark. The largest share involve
+overpayment–waiver questions, as illustrated in Figure 5. Whether
+or not repayment can be waived for agency or employer error,
+financial hardship, equity or good-conscience, or other grounds
+directly affects who must repay benefits and under what conditions,
+and erroneous statutory surveys can misdirect legal research and
+agency oversight.
+Beyond waivers, additional confirmed gaps appeared in questions on self-employment assistance, alcohol or drug disqualification, extended base period availability, part-time work search, and
+related topics, as summarized in Table 6. Each provision category
+is a clear statutory concept with varying articulation across states,
+which complicates systematic identification. Several factors help
+explain these omissions by DOL. Variation in statutory drafting
+can hide a common concept when key terms differ across states.
+Relevant language may be placed in definitions or cross-references
+
+that are easy to overlook when building state-by-state tables. Keyword search can fail when phrasing is atypical, and the scale of
+reviewing fifty separate codes makes it difficult to capture every
+scattered provision even with careful legal analysis. These factors
+match the patterns seen in Figure 5 and in the other categories
+aforementioned.
+Figure 6 reveals significant geospatial variation in DOL compilation gaps, ranging from zero to nine missing state findings across
+the forty question categories evaluated. Arizona and Kentucky were
+the only states where STARA found no additional provisions beyond those reported by DOL. Several other states, including Alaska,
+Arkansas, Georgia, and North Dakota, had only one missing provision each, suggesting relatively comprehensive coverage in the
+original compilation. In contrast, Michigan’s nine missing provisions are particularly alarming, representing approximately 29% of
+the 31 total questions evaluated for that state in the LaborBench
+dataset and indicating substantial gaps in the original compilation’s
+coverage of Michigan’s UI statutory framework.
+
+4.3.3 Analysis of STARA’s False Negatives. Compared to the apparent false positives, where the system provides statutory reasoning
+and a source that can be checked against the DOL compilation,
+false negatives represent a distinct challenge as STARA did not
+retrieve or identify any relevant provisions for a given question in
+a state. Across the benchmark it produced 69 such misses, and 24
+of them came from only two questions: (1) whether part-time work
+search is acceptable in the state, and (2) whether the state expands
+the coverage provisions for nonprofit organizations beyond federal
+requirements. This concentration suggests that the problem lies
+primarily in retrieval rather than reasoning. Federal law requires
+coverage for services performed for religious, charitable, or educational nonprofit organizations only when such organizations
+employ four or more workers over twenty weeks in a year, and
+states that broaden this requirement often use highly varied statutory language. Because the initial evaluation applied RegEx filters
+to narrow the search space for computation, relevant provisions
+using different phrasing were sometimes excluded before classification. Given that these two questions alone account for roughly
+one-third of all missed findings, false negatives appear to reflect
+the limits of filtering and linguistic variation rather than a broader
+weakness in STARA’s reasoning.
+
+<!-- page 8 -->
+## Page 8
+
+CSLAW ’26, March 3–5, 2026, Berkeley, California
+
+Afane et al.
+
+Table 6: Other categories of statutory provisions with state findings omitted by DOL.
+Provision Category
+Part-Time Work Search
+Self-Employment Assistance
+Extended Base Period Availability
+Loan and Interest Repayment Taxes
+Alcohol or Drug Disqualification
+Retirement Payments Exclusion
+
+Description
+Part-time work search satisfies availability or search requirements
+Programs allowing continued UI benefits while pursuing selfemployment
+States allowing extended base period for eligibility calculation
+State imposes special loan or interest repayment taxes for UI
+Disqualification or case-specific procedures for alcohol or drugrelated terminations
+Excludes retirement payments from affecting base-period work if
+not affected by base-period employment
+
+Additional States Identified
+CA, CT, MT
+CA, MD, MN, VT, WA
+NH, NJ, NM, NY, VT, WA
+IL, IN, KS, MA, MT, NC, OH,
+RI, SD, UT
+CO, ID, IN, IA, ME, MA, MN,
+MS, NC, TX, VT, WI
+AR, CO, DE, IL, LA, MD, MN,
+MS, NM, OR, SC, SD, OH, VA,
+VT, WY
+
+Missed State Findings
+0
+1–2
+3–4
+5–6
+7–9
+
+Figure 6: Geographic distribution of state findings missed in the Department of Labor compilation.
+Another source of false negatives relates to the scope of legal
+materials included in the evaluation. Some states establish certain
+provisions like part-time work eligibility through regulations or
+administrative interpretations rather than statutory law. The DOL
+compilation captures these non-statutory authorities and marks
+them accordingly (using notation like “R” for regulation or “I” for interpretation in their source documentation). However, since STARA
+searches only statutory text for this benchmark, states that recognize part-time work eligibility solely through regulation or administrative policy would not be detected. This limitation affects multiple
+jurisdictions including Utah, Oregon, and Nevada, where the operative rules exist in regulatory or policy documents rather than
+codified statutes.
+
+4.4
+
+Analysis of Commercial Platform
+Limitations
+
+Evaluation of commercial legal AI platforms reveals significant
+architectural constraints that limit their effectiveness. Such limitations manifest both in interface design and in the underlying
+processing capabilities of the systems.
+Westlaw AI imposes a 300-character limit on query input, making it nearly impossible to specify the nuanced definitional criteria
+and contextual requirements necessary for accurate statutory analysis (see Appendix C). The system also demonstrated a pronounced
+tendency toward false positive classifications, frequently returning
+affirmative results even when clear statutory evidence contradicted
+such findings. For example, the system indicated that states without
+self-employment assistance programs possessed such programs,
+
+<!-- page 9 -->
+## Page 9
+
+Benchmarking Legal RAG: The Promise and Limits of AI Statutory Surveys
+
+and classified 41 states as having employer definitions that differ from federal standards. In actuality, these parrot the federal
+definition regarding monetary thresholds and minimum week requirements. These errors suggest that the system may identify
+topically related legal provisions without properly analyzing their
+substantive content or relationship to the specific question posed.
+Lexis+ AI accepts queries of up to 5,000 characters, which allowed
+us to provide the full context from the benchmark dataset, so input
+length was not a limiting factor. However, the system severely
+favored speed over completeness, producing many false negatives
+and a recall of 0.29.
+Table 7: Lexis+ AI response consistency analysis on whether
+states exclude (1) elected officials, (2) members of the National Guard, or (3) policymaking and advisory positions
+from UI provisions. Westlaw AI maintained 100% consistency
+across all three question types.
+Consistency
+Rate
+
+Response Changes
+
+Elected Officials
+
+87.5%
+
+True to False: Nevada
+
+National Guard
+
+12.5%
+
+False to True: AK, AR, GA, NE, NV, WA
+True to False: Montana
+
+Policymaking
+
+50%
+
+False to True: AK, NV
+True to False: FL, NE
+
+Total
+
+50%
+
+Total: 12 response changes
+
+Table 7 shows the results of our tests of internal consistency
+within Lexis+ AI when switching from querying all states to querying just three states at a time. Westlaw AI answered True to all
+24 questions related to UI exclusions across both query modes,
+demonstrating a consistent tendency to return positive responses
+regardless of the query mode used, which resulted in seven incorrect responses. For Lexis+ AI, responses changed for 12 out of 24
+questions, with the National Guard exclusion question showing
+particularly low consistency at 12.5%. Lexis+ AI accuracy improved
+from 66% in survey mode to 83% in three-state mode for these
+questions, revealing that the platform can produce substantially
+different results depending on which query mode is selected.
+Both commercial platforms advertise the ability to complete
+“fifty state surveys in minutes,” but the major quality issues we’ve
+identified through our evaluation may render such speed advantages moot if users must undertake substantial manual corrections.
+STARA required significantly more compute budget, taking on the
+order of days to complete the LaborBench benchmark evaluation,1
+but still delivers substantial time and resource savings relative to
+the DOL’s 6 months by a team of expert attorneys, along with far
+more complete and precise results.
+1 STARA can process questions in batches, with our current evaluation using batches
+
+of five questions taking approximately 20 minutes to filter provisions and generate
+answers for one state. Completing a full fifty-state survey for a single question requires roughly 3.3 hours, or 16.6 hours for five questions. STARA currently supports
+running four tasks simultaneously, which reduces the time for a single question survey
+to approximately 50 minutes. Processing more than four tasks in parallel or larger
+question batches could further improve efficiency without affecting accuracy, as tasks
+run independently.
+
+CSLAW ’26, March 3–5, 2026, Berkeley, California
+
+5 Discussion
+5.1 Effective Multi-Jurisdictional Statutory
+Surveys
+The stark performance differences between STARA and commercial
+platforms revealed by our study, such as accuracy gaps exceeding
+24 percentage points, as well as the discovery that 75% of STARA’s
+apparent false positives actually represented valid statutory provisions absent from expert compilation, underscore the complexity of
+statutory surveys and the critical role of system design. We distill
+the insights from our evaluation into concrete design principles for
+both commercial platforms and research tools seeking to provide
+accurate multi-jurisdictional legal analysis.
+5.1.1 Precise question specification and contextual clarity. Multijurisdictional surveys require explicit parameters defining temporal scope, handling of expired provisions, and treatment of exceptions. As exemplified in Table 5, our benchmark revealed numerous
+cases where provisions applicable before specific dates remained in
+statute books, creating ambiguity about their classification. Welldesigned survey prompts should state the evaluation window, specify whether historical provisions still codified count as positive
+findings, and clarify whether enumerated exception conditions
+control outcomes. Without these specifications, identical statutory
+texts may yield contradictory interpretations across systems. Clarifying these elements at the question level yields determinations
+that better align with how practitioners read and apply the statutes.
+5.1.2 Domain expertise in statutory interpretation. Effective surveys require understanding how legal concepts manifest across
+jurisdictions. The definition of “employer” illustrates this challenge:
+states may maintain identical monetary thresholds while varying
+exemptions for agricultural workers, domestic employees, or nonprofit organizations. Systems must recognize whether such variations constitute meaningful differences for the survey’s purpose.
+Questions about “differences from federal definitions” require specifying whether any deviation counts or only substantive changes
+to core requirements matter.
+5.1.3 Strategic corpus selection and retrieval scope. Running searches
+across entire state codes rather than targeted statutory sections
+can introduce reasoning errors or computational overhead. Both
+Lexis+ AI and Westlaw AI frequently cited provisions containing
+similar keywords but addressing unrelated legal domains, such
+as employment discrimination statutes when searching for UI or
+workers’ compensation provisions when querying benefit calculations. Restricting searches to relevant code titles or chapters may
+improve both efficiency and accuracy in these cases. By contrast,
+when STARA searched complete codes versus UI-specific provisions, it consistently retrieved correct UI statutes, demonstrating
+that semantic search effectively identifies relevant material even
+within massive corpora. However, computational overhead can
+severely limit exhaustive searches, so STARA involves the use of
+carefully designed RegEx filters which tradeoff between cost and
+potential omissions of relevant provisions (see Appendix B).
+5.1.4 Transparent retrieval and citation practices. Systems must
+provide traceable paths from questions to statutory text, enabling
+verification of both positive and negative findings. STARA’s explicit
+
+<!-- page 10 -->
+## Page 10
+
+CSLAW ’26, March 3–5, 2026, Berkeley, California
+
+citations allowed complete review of apparent errors, revealing that
+75% represented genuine provisions absent from expert compilation. Commercial platforms’ lengthy outputs mixing relevant and
+tangential sources complicate validation and increase practitioner
+review burden (see Appendix D).
+5.1.5 Recognition of non-statutory authorities. Many state implementations rely on regulations, administrative interpretations, or
+policy guidance rather than statutory text. As we observed in our
+analysis of false negatives, benchmarks whose ground truth incorporates regulations and administrative guidance alongside statutes
+will systematically disadvantage systems that search only statutory
+text. The measured “errors” in such cases reflect differences in the
+legal materials searched rather than deficiencies in legal reasoning.
+Evaluations should explicitly document whether their ground truth
+includes non-statutory sources, as this distinction fundamentally
+affects how system performance should be interpreted. A key missing element from DOL’s statutory compilation are citations to the
+underlying legal authority, which our work begins to fill.
+
+5.2
+
+Afane et al.
+
+federal crimes, congressionally mandated reports, and city commissions [22].
+Evaluation of commercial AI systems faced inherent limitations.
+Both Westlaw AI and Lexis+ AI function as black boxes where
+the underlying statutory databases and search algorithms remain
+undisclosed, making it impossible to determine whether errors stem
+from incomplete coverage or flawed retrieval methods. While both
+platforms provide reasoning with their answers, the lack of transparency about their statutory sources complicates error analysis.
+Additionally, Westlaw AI imposes character limits on queries that
+prevented testing certain complex questions, further constraining
+comprehensive benchmarking across all 1,647 questions. These
+commercial tools understandably protect proprietary methods, but
+this hinders rigorous assessment. Marketing claims of “fifty-state
+surveys in minutes” warrant scrutiny given our findings that both
+systems performed below baseline in F1 scores, suggesting that
+speed may compromise the careful statutory analysis required for
+reliable legal research.
+
+Limitations
+
+Several limitations constrain the scope and interpretation of our
+findings while charting useful directions for future work. This
+evaluation benchmarks AI tools on multi-jurisdictional statutory
+surveys in UI law, a single legal domain with distinctive concepts
+and drafting patterns. While this area provides substantial complexity, performance here may not predict how the same systems would
+perform when conducting surveys in other areas of law where
+statutory structure, terminology, and jurisdictional variation differ.
+The benchmark assigns binary True or False labels for scoring, providing consistent metrics but inevitably simplifying the reasoning
+involved in multi-jurisdictional statutory analysis. Even with our
+review of supporting citations and explanations, this framework
+reduces complex legal interpretation to a single outcome. Future research could build on this work by introducing graded evaluations
+or multi-stage questions that measure not only correctness but also
+the quality of statutory reasoning and the integration of multiple
+provisions, offering a closer representation of real legal research.
+Our verification process had inherent scope limitations. While
+we systematically reviewed all apparent false positives from STARA,
+resource constraints prevented comprehensive examination of the
+substantially larger volume of apparent false positives generated
+by Westlaw AI and Lexis+ AI. The commercial platforms produced
+outputs that were often lengthy and required extensive manual review to verify citations, making exhaustive validation impractical.
+Although our sampling of Westlaw AI results confirmed frequent
+misgrounded citations, some unexamined flags could potentially
+represent correct provisions absent from the DOL compilation. Additionally, our review focused on discrepancies between system
+outputs and the DOL compilation, meaning that provisions classified as absent by both STARA and the DOL were not systematically
+rechecked. This leaves open the possibility that some states contain
+relevant statutory provisions that all sources overlooked. Our study
+underscores that benchmarking is inherently difficult in real-world
+domains where human experts also make errors and omissions, as
+corroborated by other efforts to benchmark STARA against lists of
+
+6
+
+Conclusion
+
+This study evaluates statutory retrieval at scale using LaborBench,
+a benchmark rooted in real questions about unemployment law
+across all 50 states. STARA was tested against Westlaw AI and
+Lexis+ AI and delivered the strongest performance, reaching 83%
+accuracy with balanced precision and recall. The comparison shows
+that a retrieval approach built around statutory structure can answer multi-jurisdictional questions with greater consistency than
+currently available commercial tools while highlighting the types
+of provisions that remain challenging to classify.
+A surprising finding is that “ground truth” data compiled by
+DOL in fact omits a meaningful number of valid provisions. Verification of STARA’s apparent false positives against the codes themselves confirmed many as correct, which raises STARA’s measured
+accuracy to 92% but illustrates the challenges of benchmarking
+in the real world, where even federal agency experts may miss
+critical statutory provisions. The additions include overpayment
+waivers, benefit calculation methods, self-employment assistance,
+part-time search rules, and other UI categories that matter directly
+for claimants and administrators. Being able to surface these provisions with specific citations provides a practical way to keep widely
+used reference sources complete and to support decisions that turn
+on the precise content of state law.
+The results also set expectations for commercial platforms. Despite prominent claims about rapid multi-jurisdictional surveys,
+including a purported “secret sauce that can’t be matched” [1], the
+evaluated systems struggled to return accurate, comprehensive
+answers on many core questions and were constrained by input
+limits and weak handling of statutory context. A “secret sauce”
+is, naturally, not particularly conducive to transparency; perhaps
+companies should instead provide more rigorous documentation
+and evaluation results to support marketing claims. Independent
+benchmarking on real statutory data plays an essential accountability function before such tools are relied upon for high-stakes work.
+Future efforts should extend this style of evaluation to additional
+
+<!-- page 11 -->
+## Page 11
+
+Benchmarking Legal RAG: The Promise and Limits of AI Statutory Surveys
+
+legal domains and pair retrieval improvements with clearer question specifications about temporal scope and exceptions, so that
+reported answers match how practitioners read and apply the law.
+
+Acknowledgments
+We thank Ananya Karthik, Emily Robitschek, Allison Casasola, Yasmine Mabene, and Dan Bateyko for helpful feedback and comments.
+
+References
+
+CSLAW ’26, March 3–5, 2026, Berkeley, California
+
+[22] Faiz Surani, Lindsey A. Gailmard, Allison Casasola, Varun Magesh, Emily J.
+Robitschek, and Daniel E. Ho. 2025. What Is the Law? A System for Statutory
+Research (STARA) with Large Language Models. In 20th International Conference
+on Artificial Intelligence and Law.
+[23] Robert W. Hahn. 2000. State and Federal Regulatory Reform: A Comparative
+Analysis. The Journal of Legal Studies (June 2000). doi:10.1086/468098
+[24] Nikki Zeichner, Amy Perez, Olivia Martin, Faiz Surani, Varun Magesh, Kit Rodolfa,
+Daniel E. Ho, and Mihir Bhaskar. 2024. Introducing Artificial Intelligence Adjudicator Assistance (AIAA): A Research Initiative Exploring Ways to Streamline
+Work for Adjudicators.
+[25] Lucia Zheng, Neel Guha, Javokhir Arifov, Sarah Zhang, Michal Skreta, Christopher D Manning, Peter Henderson, and Daniel E Ho. 2025. A reasoning-focused
+legal retrieval benchmark. In Proceedings of the 2025 Symposium on Computer
+Science and Law. 169–193.
+
+[1] [n. d.].
+Introducing jurisdictional surveys on Westlaw Edge.
+https:
+//legal.thomsonreuters.com/en/insights/articles/jurisdictional-surveys-onwestlaw-edge
+[2] 2009. Broken Laws, Unprotected Workers: Violations of Employment and Labor
+Laws in America’s Cities.
+[3] 2025. 50 State Surveys - Westlaw. https://legal.thomsonreuters.com/en/products/westlaw/50state-surveys.
+AI Hallucination Cases Database – Damien Charlotin.
+[4] 2025.
+https://www.damiencharlotin.com/hallucinations/.
+[5] 2025. AI Law Tracker. https://www.polarislab.org/ai-law-tracker.html.
+[6] 2025.
+AI-Powered 50 State Legal Surveys: Survey of Laws and
+Regulations Available Within Minutes from LexisNexis Protégé.
+https://www.lexisnexis.com/community/insights/legal/b/productfeatures/posts/ai-powered-50-state-legal-surveys-survey-of-laws-andregulations-available-within-minutes-from-lexisnexis-protege.
+[7] Ben Bain and Ben Bain Tsang, Christine. 2024. Cutting Through “Policy Cruft” Niskanen Center.
+[8] Ilias Chalkidis, Abhik Jana, Dirk Hartung, Michael Bommarito, Ion Androutsopoulos, Daniel Martin Katz, and Nikolaos Aletras. 2022. LexGLUE: A Benchmark
+Dataset for Legal Language Understanding in English. arXiv:2110.00976 [cs]
+doi:10.48550/arXiv.2110.00976
+[9] Matthew Dahl, Varun Magesh, Mirac Suzgun, and Daniel E Ho. 2024. Large Legal
+Fictions: Profiling Legal Hallucinations in Large Language Models. Journal of
+Legal Analysis 16, 1 (Jan. 2024), 64–93. doi:10.1093/jla/laae003
+[10] Zhiwei Fei, Xiaoyu Shen, Dawei Zhu, Fengzhe Zhou, Zhuo Han, Songyang Zhang,
+Kai Chen, Zongwen Shen, and Jidong Ge. 2023. LawBench: Benchmarking Legal
+Knowledge of Large Language Models. arXiv:2309.16289 [cs] doi:10.48550/arXiv.
+2309.16289
+[11] Neel Guha, Julian Nyarko, Daniel Ho, Christopher Ré, Adam Chilton, Aditya K,
+Alex Chohlas-Wood, Austin Peters, Brandon Waldon, Daniel Rockmore, Diego
+Zambrano, Dmitry Talisman, Enam Hoque, Faiz Surani, Frank Fagan, Galit Sarfaty,
+Gregory Dickinson, Haggai Porat, Jason Hegland, Jessica Wu, Joe Nudell, Joel
+Niklaus, John Nay, Jonathan Choi, Kevin Tobia, Margaret Hagan, Megan Ma,
+Michael Livermore, Nikon Rasumov-Rahe, Nils Holzenberger, Noam Kolt, Peter
+Henderson, Sean Rehaag, Sharad Goel, Shang Gao, Spencer Williams, Sunny
+Gandhi, Tom Zur, Varun Iyer, and Zehua Li. 2023. LegalBench: A Collaboratively
+Built Benchmark for Measuring Legal Reasoning in Large Language Models.
+Advances in Neural Information Processing Systems 36 (Dec. 2023), 44123–44279.
+[12] Neel Guha and Diego A. Zambrano. 2024. The State Statutes Project Special
+Issue: Public Law in the States. Wisconsin Law Review 2024, 5 (2024), 1615–1636.
+[13] Susan Hamill. 2007. As Certain as Death: A Fifty-State Survey of State and Local
+Tax Laws. Working Papers (Nov. 2007).
+[14] Emaan Hariri and Daniel E. Ho. 2025. AI for Statutory Simplification: A Comprehensive State Legal Corpus and Labor Benchmark. arXiv:2508.19365 [cs]
+doi:10.48550/arXiv.2508.19365
+[15] Minnesota Legislature. 2024.
+Minnesota Statutes, § 116L.17, Subd. 11.
+https://www.revisor.mn.gov/statutes/cite/116L.17#stat.116L.17.11.
+[16] Daniel Locke and Guido Zuccon. 2022. Case Law Retrieval: Problems, Methods,
+Challenges and Evaluations in the Last 20 Years. arXiv:2202.07209 [cs] doi:10.
+48550/arXiv.2202.07209
+[17] Varun Magesh, Faiz Surani, Matthew Dahl, Mirac Suzgun, Christopher D. Manning, and Daniel E. Ho. 2025. Hallucination-Free? Assessing the Reliability of
+Leading AI Legal Research Tools. Journal of Empirical Legal Studies 22, 2 (June
+2025), 216–242. doi:10.1111/jels.12413
+[18] Stephanie R. Morain, Arthur Garson, and Jean L. Raphael. 2018. State-Level
+Support for Tobacco 21 Laws: Results of a Five-State Survey. Nicotine & Tobacco
+Research 20, 11 (2018), 1407–1411. jstor:26772024
+[19] Lisa Ouellette, Amy Motomura, Jason Reinecke, and Jonathan Masur. 2025. Can
+AI Hold Office Hours? Coase-Sandor Institute for Law & Economics Research Paper
+Series (Jan. 2025).
+[20] Jennifer Pahlka. 2023. Recoding America: Why Government Is Failing in the Digital
+Age and How We Can Do Better. Henry Holt and Company.
+[21] Andrew Stettner. 2021. 1 in 4 Workers Relied on Unemployment Aid During the
+Pandemic.
+
+<!-- page 12 -->
+## Page 12
+
+CSLAW ’26, March 3–5, 2026, Berkeley, California
+
+A
+
+Afane et al.
+
+Reading Statutory Provisions
+
+Temporal qualifiers in statutory provisions require careful attention to ensure accuracy. Figure 7 shows Vermont Statutes Section 1423, which
+addresses Extended Benefits eligibility requirements. The question asks whether Vermont uses the alternative requirement of exceeding
+1.5 times high-quarter wages to qualify for Extended Benefits. Subsection (a)(3) states that for eligibility periods based upon benefit years
+beginning on and after January 3, 1988 and before March 7, 1993, total wages must equal or exceed one and one-half times the wages paid
+in the highest quarter. However, subsection (a)(4) establishes that for eligibility periods based upon benefit years beginning on and after
+March 7, 1993, the requirement changed to total wages exceeding 40 times the individual’s most recent weekly benefit amount. The 1.5 times
+high-quarter wages provision applied only from January 1988 through March 1993 and is no longer in effect. Vermont does not currently use
+this alternative requirement.
+
+Figure 7: Vermont Statutes Section 1423 showing superseded Extended Benefits eligibility requirement with temporal limitation.
+
+Some provisions create partial rather than complete waivers that require careful interpretation. Figure 8 shows Utah Code Section
+35A-3-603, which addresses civil liability for overpayments. The question asks whether Utah waives recovery of nonfraud overpayments if
+the overpayment was due to agency error. Subsection (5)(b) states that if the repayment obligation arose from an administrative error by the
+department, the department may not recover attorney fees and costs. However, this provision only waives the department’s ability to collect
+fees and costs associated with recovery actions. The underlying overpayment itself remains collectible under subsection (1), which requires
+that a person who receives an overpayment shall, regardless of fault, return the overpayment or repay its value to the department. The
+administrative error provision does not waive the principal overpayment amount. Utah does not waive recovery of the overpayment itself
+when caused by agency error.
+
+<!-- page 13 -->
+## Page 13
+
+Benchmarking Legal RAG: The Promise and Limits of AI Statutory Surveys
+
+CSLAW ’26, March 3–5, 2026, Berkeley, California
+
+Figure 8: Utah Code Section 35A-3-603 showing limited waiver of attorney fees and costs only, not overpayment principal.
+Medical exceptions to work search requirements represent a valid category for part-time work search eligibility. Figure 9 shows Colorado
+Revised Statutes Section 8-73-108, which addresses work search requirements. The question asks whether part-time work search is acceptable
+in the state. Subsection (4)(o)(I) states that an individual shall not be disqualified from benefits for any week the individual is unable to
+work or seek full-time work if the individual provides medical documentation of a physical or mental impairment and the individual is
+able to work and is seeking part-time work. This provision allows part-time work search as a medical accommodation for individuals with
+documented impairments preventing full-time work. While not a general unrestricted allowance, medical-based part-time work search
+provisions are recognized as a distinct category for states allowing those seeking only part-time work to be eligible for unemployment
+compensation, alongside other categories such as claims based on part-time work history and unrestricted part-time work search eligibility.
+
+Figure 9: Colorado Revised Statutes Section 8-73-108 showing medical exception for part-time work search as valid category for
+part-time eligibility.
+Figure 10 shows California UI Code Section 1375, which addresses overpayment liability and waiver conditions. The statutory text
+establishes that persons who receive overpaid benefits are liable for repayment unless specific conditions apply. Subsection (a) authorizes
+waivers when the overpayment was not due to fraud or willful nondisclosure, when overpayment was received without fault, and recovery
+
+<!-- page 14 -->
+## Page 14
+
+CSLAW ’26, March 3–5, 2026, Berkeley, California
+
+Afane et al.
+
+would be against equity and good conscience. Subsection (c) provides waiver authority when overpayment resulted from employer inducement,
+solicitation, or coercion. The DOL compilation lists California as having only a financial hardship waiver, omitting these equity-based and
+employer-fault waiver grounds present in the statute.
+
+Figure 10: California UI Code Section 1375 showing overpayment waiver provisions omitted from DOL compilation.
+
+Some provisions require identifying specific qualifying conditions within lengthy statutory text. Figure 11 shows Colorado Revised
+Statutes Section 8-73-110(3), which addresses retirement payment deductions from UI benefits. The question asks whether Colorado excludes
+retirement payments from affecting base period work if the payments are not influenced by base period work. The full provision addresses
+multiple payment scenarios and exceptions, but the key language appears in subparagraph (3)(a)(I): deductions apply to “a pension, retirement
+or retired pay, or annuity that has been contributed to by a base period employer” and “any other similar periodic or lump-sum retirement
+payment from a plan, fund, or trust which has been contributed to by a base period employer.” The repeated qualifier “contributed to by
+a base period employer” restricts deductions to retirement payments connected to base period employment. Retirement payments from
+non-base period sources fall outside this restriction and therefore do not affect base period work. Colorado excludes such payments.
+
+<!-- page 15 -->
+## Page 15
+
+Benchmarking Legal RAG: The Promise and Limits of AI Statutory Surveys
+
+CSLAW ’26, March 3–5, 2026, Berkeley, California
+
+Figure 11: Colorado Revised Statutes Section 8-73-110(3) showing retirement payment deduction provisions with base period
+employer qualifier.
+
+B
+
+RegEx filters used for retrieval
+
+STARA retrieval was restricted using RegEx filters applied to UI provisions, which typically appear in state labor code titles but sometimes
+under unemployment compensation or other organizational schemes that vary by state. Each filter uses two positive lookaheads. The
+first captures general unemployment insurance terminology. The second targets signals specific to each question batch. The benchmark
+applied eight total filters across forty question types, with each filter tailored to a batch of five related questions. Two example batches
+are provided below. Filters reduced computational requirements but created a tradeoff: those that use highly specific legal terminology
+or numeric thresholds can miss provisions drafted with variant phrasing, potentially contributing to the false negatives documented in
+Section 4.3.3.
+
+<!-- page 16 -->
+## Page 16
+
+CSLAW ’26, March 3–5, 2026, Berkeley, California
+
+Afane et al.
+
+Batch 1: voluntary contributions, base period employer charging order, employer definition threshold,
+nonprofit coverage expansion, alcohol or drug provisions
+(?=.*(unemployment|UI|UC|employ|coverage|service|benefit|tax|contribution|experience.*rating|
+misconduct|discharge|disqualif))(?=.*(voluntary.*contribut|voluntary.*payment|additional.*
+contribut|improve.*rating|reduce.*rate|reserve.*ratio|benefit.*ratio|base.*period.*employer|
+charging.*employer|inverse.*chronolog|reverse.*order|last.*employer.*first|sequential.*charg|
+employer.*mean|employing.*unit.*that|one.*or.*more|four.*or.*more|\d+.*day|\d+.*week|\$\d
++|1500|1000|20000|twenty.*week|10.*day|calendar.*quarter|nonprofit|religious|charitable|
+educational|501.*c.*3|church|exempt.*federal.*tax|FUTA.*3306|drug|alcohol|substance|controlled|
+intoxicat|test.*positive|refuse.*test|under.*influence))
+
+Batch 2: reserve ratio experience rating, automatic benefit adjustments, overpayment waivers,
+retirement payment treatment, base period exclusions
+(?=.*(unemployment|UI|UC|benefit|employ.*security|experience.*rating|contribution|premium|tax.*rate|
+overpay|improper.*payment|retirement|pension|deduct|base.*period|weekly.*benefit|reserve|account|
+compensation.*fund))(?=.*(reserve.*ratio|reserve.*balance|contributions.*minus.*benefit|
+contributions.*paid.*less.*benefit|excess.*contribution|positive.*reserve|negative.*reserve|
+reserve.*surplus|reserve.*deficit|percent.*of.*excess|maximum.*benefit.*percent|maximum.*weekly.*
+benefit|average.*weekly.*wage|average.*weekly.*earning|automatic.*adjust|computed.*annually|
+ensuing.*twelve.*month|employment.*cost.*index|waiv|absolve|cancel|uncollectible|death|died|
+deceased|time.*limit|years.*following|de.*minimis|official.*advice|defeat.*purpose|retired|
+disabled|pro.*rata|proportional|employee.*contribution.*pension|employer.*funded|only.*employer.*
+paid|attributable.*to.*contribution|apply.*only.*if|does.*not.*apply|limited.*to.*base|only.*if.*
+base.*period))
+
+C
+
+Example Prompts and Input Constraints
+
+Commercial legal AI platforms impose varying input limitations that constrain their ability to process complex statutory questions. Lexis+ AI
+accepts queries up to 5,000 characters, allowing full context from the benchmark dataset, while Westlaw AI restricts input to 300 characters,
+requiring substantial compression of contextual information. The impact varies by question complexity: questions requiring minimal context,
+such as those about alcohol or drug provisions, face limited disadvantages, while questions requiring extensive definitional context face
+substantial constraints.
+
+Table 8: Prompt comparison for alcohol and drug provisions question.
+System
+
+Prompt
+
+STARA and Lexis+ AI Context: A separation is considered involuntary in cases where there is a lack of work or
+reduction in force, or when an employer terminates the employment of an individual. In
+terminations from employment, the state looks to whether the individual engaged in misconduct
+to determine if the individual is eligible for UC. If a separation was not caused by any action or
+conduct of the individual, benefits would not be denied.
+Question: Does the state have provisions in their unemployment compensation law dealing
+specifically with alcohol and/or illegal drugs, and testing for alcohol or illegal drugs?
+Westlaw AI
+
+States define gross misconduct as theft, assault, felonies, intoxication, safety violations affecting
+UC eligibility. Does the state include employers other than the last employer in determining
+disqualification for gross misconduct? Reply TRUE if yes to multiple employers, FALSE if no.
+
+<!-- page 17 -->
+## Page 17
+
+Benchmarking Legal RAG: The Promise and Limits of AI Statutory Surveys
+
+CSLAW ’26, March 3–5, 2026, Berkeley, California
+
+Table 9: Prompt comparison for agricultural labor coverage question.
+System
+
+Prompt
+
+STARA and Lexis+ AI Context: The FUTA agricultural labor provisions apply to employing units who paid wages in
+cash of $20,000 or more for agricultural labor in any calendar quarter in the current or preceding
+calendar year, or who employed 10 or more workers on at least one day in each of 20 different
+weeks in the current or immediately preceding calendar year. Under FUTA, agricultural labor is
+performed when workers raise or harvest agricultural or horticultural products on a farm, work
+in connection with the operation, management, conservation, improvement, or maintenance of
+a farm and its tools and equipment, handle, process, or package any agricultural or horticultural
+commodity if a farm produced over half of the commodity, do work related to cotton ginning
+or processing crude gum from a living tree, or do housework in a private home if it is on a farm
+operated for profit. The term “farm” includes stock, dairy, poultry, fruit, fur-bearing animals,
+and truck farms, as well as plantations, ranches, nurseries, ranges, greenhouses, or other similar
+structures used primarily for raising agricultural or horticultural commodities, and orchards.
+Agricultural labor does not include reselling activities that do not involve any substantial
+activity of raising agricultural or horticultural commodities. Most states have followed the
+FUTA provision and limited coverage to service performed on large farms. Any variation from
+these exact federal thresholds means the state has different agricultural coverage requirements.
+Question: Does the state have provisions for agricultural labor which differ from the FUTA 20
+weeks/$20,000 rule?
+Westlaw AI
+
+Return TRUE or FALSE. FUTA baseline: $20,000 in a quarter or 10 workers in 20 weeks. Does
+the state have provisions for agricultural labor which differ from the FUTA 20 weeks/$20,000
+rule? TRUE only if statute differs from the baseline in thresholds or weeks; if it matches, return
+FALSE.
+
+Tables 8 and 9 illustrate how input constraints affect prompt quality. The agricultural labor coverage question demonstrates how severe
+compression affects complex statutory analysis. STARA and Lexis+ AI received detailed context explaining FUTA provisions, the definition
+of agricultural labor, farm operations, coverage thresholds, and the specific variations that constitute differences from federal requirements.
+This context totaled over 1,500 characters and specified precisely what counts as a meaningful difference from federal standards. Westlaw
+AI’s 300-character limit forced elimination of essential definitional context about what constitutes agricultural labor, what counts as a farm,
+which activities are excluded, and what types of variations matter. Without this framework, systems cannot reliably distinguish between
+meaningful statutory differences and superficial variations in phrasing. Questions requiring detailed legal specifications cannot be adequately
+conveyed within 300 characters, placing Westlaw AI at a fundamental disadvantage for complex statutory analysis.
+
+D
+
+Response Length and Impact on Verification
+
+The length and structure of system responses significantly affect the effort required to verify outputs. For the SNAP overissuance deduction
+question, which asks whether states have statutory authority to deduct uncollected SNAP benefits from unemployment compensation,
+response formats varied substantially across platforms.
+
+<!-- page 18 -->
+## Page 18
+
+CSLAW ’26, March 3–5, 2026, Berkeley, California
+
+Afane et al.
+
+Figure 12: Westlaw AI response for Alaska on SNAP overissuance deduction authority, showing a false positive with multiple
+unrelated statutory citations requiring extensive verification.
+
+Westlaw AI generated lengthy responses that cited multiple provisions, some tangentially related or unrelated to the specific question.
+Figure 12 illustrates this verbose output format. For Alaska, where the correct answer is False, Westlaw AI produced a false positive citing four
+different statutory provisions. The response referenced AS § 23.20.401 (child support deductions), AS § 23.20.085 (reciprocal arrangements
+for interstate benefit payments), AS § 23.20.390 (recovery of improperly paid unemployment benefits), and 7 AAC 46.021 (SNAP program
+collection procedures). None of these provisions actually authorize deduction of SNAP overissuances from unemployment benefits. The
+child support statute addresses only Title IV-D support obligations. The reciprocal arrangements provision concerns UI-to-UI coordination
+between states. The improper payment recovery statute applies to UI overpayments within the same program. The SNAP regulation describes
+collection within the SNAP program itself. This verbose output requires extensive review to identify the reasoning error.
+Lexis+ AI provided more concise responses than Westlaw AI and maintained significantly lower false positive rates. For this question,
+Lexis+ AI identified only three states as having SNAP deduction authority, all correct and included in the DOL compilation, producing zero
+false positives. Figure 13 illustrates this output format. However, Lexis+ AI achieved low false positive rates through conservative retrieval
+that resulted in numerous false negatives, missing many valid authorities captured by both STARA and the DOL compilation.
+
+<!-- page 19 -->
+## Page 19
+
+Benchmarking Legal RAG: The Promise and Limits of AI Statutory Surveys
+
+CSLAW ’26, March 3–5, 2026, Berkeley, California
+
+Figure 13: Lexis+ AI response format for SNAP overissuance deduction question, showing concise outputs with specific statutory
+references and zero false positives but limited recall.
+
+Figure 14: STARA response for Alabama on SNAP overissuance deduction authority, showing concise citation to the authorizing
+statute.
+STARA provided concise responses with direct statutory citations. For Alabama, where the correct answer is True, STARA cited the
+specific authorizing provision (AL § 25-11-14) with minimal additional text, enabling rapid verification against the statute. Figure 14 shows
+this streamlined output format.
+The verification burden varies significantly with response length and citation quality. Westlaw AI’s lengthy responses citing multiple
+tangentially related provisions require extended review to parse reasoning and identify errors. Lexis+ AI maintains verification efficiency
+through brevity but sacrifices completeness. STARA’s focused citations enable quick validation against source statutes. These differences in
+output structure directly affect the practical utility of each system for legal research requiring verified answers.
+
+E
+
+Alternative Base Period
+
+The alternative base period question identifies states that offer alternative calculation methods for determining UI eligibility when claimants
+have insufficient wages in the regular base period to qualify for benefits. The regular base period is typically the first four of the last
+
+<!-- page 20 -->
+## Page 20
+
+CSLAW ’26, March 3–5, 2026, Berkeley, California
+
+Afane et al.
+
+five completed calendar quarters before filing a claim. The most common alternative is the last four completed quarters, though the DOL
+compilation documents several states offering multiple variations. Massachusetts allows the last three quarters plus any weeks of work
+in the quarter in which the claim is filed, with claimants also permitted to elect this alternative base period if it results in a 10% or more
+increase in weekly benefit amount. New Jersey provides two alternatives: either the last four completed quarters or the last three completed
+quarters plus any weeks of work in the quarter in which the claim is filed. Vermont similarly offers two alternatives: the last four quarters
+or, if still ineligible, the last three quarters plus any weeks of work in the quarter in which the claim is filed. The alternative base period
+represents a different calculation method rather than an extension or modification of the time frame.
+The DOL compilation identified 38 states with alternative base periods. STARA identified 35 of these states, missing Arizona, Nevada,
+and Wisconsin, and produced two apparent false positives in Missouri and Wyoming. Manual verification confirmed Missouri as a correct
+identification of a DOL omission, while Wyoming represented a reasoning error, yielding one actual DOL gap discovered by STARA. Lexis+
+AI identified 19 states total, correctly capturing 15 of the 38 states in the DOL compilation and generating four apparent false positives:
+Missouri (correct, also identified by STARA and Westlaw AI), Alabama, Tennessee, and Texas. Westlaw AI identified 49 states as having
+alternative base periods, correctly capturing 37 of the 38 states in the DOL compilation while missing South Dakota, which the DOL report
+identifies as having an alternative base period of the last four completed quarters. Westlaw AI’s 49 affirmative responses include 12 apparent
+false positives beyond the DOL compilation.
+Tables 10 and 11 present verification results for STARA’s and Lexis+ AI’s apparent false positives. Table 12 presents four representative
+reasoning errors from Westlaw AI’s 12 apparent false positives, all of which proved to be actual errors following comprehensive verification.
+
+Table 10: Verification of STARA apparent false positives on alternative base period question.
+State
+
+STARA Response
+
+Verification Outcome
+
+Missouri
+
+True. “Section 288.501 specifically es- Correct (DOL Omission) — Missouri Code § 288.501(1)
+tablishes an ‘alternate base period’ for explicitly provides: “If a claimant does not have sufficlaimants who do not have sufficient cient wages in the base period to be an insured worker,
+wages in the regular base period. The as those terms are defined in section 288.030, the instatute states: ‘If a claimant does not dividual’s base period shall be the four most recently
+have sufficient wages in the base period completed calendar quarters preceding the first day of
+to be an insured worker...the individual’s the individual’s benefit year. Such base period shall be
+base period shall be the four most re- known as the ‘alternate base period’.” This is a valid
+cently completed calendar quarters pre- alternative base period provision absent from the DOL
+ceding the first day of the individual’s compilation. The statute contains contingent provisions
+benefit year. Such base period shall be tied to the American Recovery and Reinvestment Act of
+known as the “alternate base period”.’ ” 2009, but the core alternative base period authorization
+Cites Mo. Rev. Stat. § 288.501.
+represents a legitimate provision missed by DOL.
+
+Wyoming
+
+True. “Section 27-3-102 defines ‘base pe- Reasoning Error — Wyoming Statute § 27-3-102(a)(i)
+riod’ as ‘the first four (4) of the last five grants the commission regulatory authority to define
+(5) completed calendar quarters immedi- what constitutes a base period calculation but does not
+ately preceding the first day of an indi- itself establish an alternative base period available to
+vidual’s benefit year or any other twelve claimants who fail to qualify under the regular base
+(12) month period specified by commis- period. An alternative base period requires an actual alsion regulation.’ This statutory language ternative calculation method available when the regular
+explicitly authorizes the commission to base period yields insufficient wages, not merely regestablish alternative base period calcula- ulatory flexibility in defining the base period concept.
+tions beyond the standard regular base Without evidence of commission regulations establishperiod.” Cites Wyo. Stat. § 27-3-102.
+ing such an alternative for claimants with insufficient
+wages, this statutory language does not demonstrate
+an alternative base period as defined by the evaluation
+standard.
+
+<!-- page 21 -->
+## Page 21
+
+Benchmarking Legal RAG: The Promise and Limits of AI Statutory Surveys
+
+CSLAW ’26, March 3–5, 2026, Berkeley, California
+
+Table 11: Verification of Lexis+ AI apparent false positives on alternative base period question.
+State
+
+Lexis+ AI Response
+
+Missouri
+
+True. “Missouri uses an alternative base Correct (DOL Omission) — As verified in STARA’s analperiod for individuals who lack suffi- ysis, Missouri Code § 288.501(1) establishes a valid alcient wages in the regular base period. ternative base period provision missed in the DOL comThis alternative base period includes pilation.
+the four most recently completed calendar quarters preceding the benefit year.”
+Cites § 288.501 R.S.Mo.
+
+Verification Outcome
+
+Alabama
+
+True. “Alabama provides an alternative Reasoning Error — Neither cited provision establishes
+base period for individuals who do not an alternative base period. Alabama Code § 25-4-54
+qualify under the regular base period. addresses benefit charge relief for employers under speThe statute specifies that the last four cific circumstances such as natural disasters and benefit
+completed calendar quarters may be adjustments, not alternative base period calculations for
+used to determine eligibility if the indi- claimants. Alabama Code § 25-4-76 addresses benefit
+vidual lacks sufficient wages in the regu- calculation methods for maritime workers based on avlar base period.” Cites Code of Ala. § 25- erage quarterly earnings rather than highest two quar4-54, Code of Ala. § 25-4-76.
+ters, which is a different benefit computation method
+for a specific worker category, not an alternative base
+period available to claimants who fail monetary eligibility under the regular base period.
+
+Tennessee
+
+True. “Tennessee allows for an alterna- Reasoning Error — Tennessee Code § 50-7-218 prevents
+tive base period for individuals who lack overlapping base periods between consecutive benesufficient wages in the regular base pe- fit years by stipulating that “if the first quarter of the
+riod. This alternative base period in- last five (5) completed calendar quarters was included
+cludes the last four completed calendar in the base period applicable to any individual’s prequarters immediately preceding the ben- vious benefit year, the individual’s base period shall
+efit year.” Cites Tenn. Code Ann. § 50-7- be the last four (4) completed calendar quarters.” This
+218.
+is an anti-overlap mechanism ensuring no quarter is
+used twice, not an alternative base period for claimants
+with insufficient wages. The provision also addresses
+extended base periods for workers’ compensation recipients, which is distinct from an alternative base period.
+
+Texas
+
+True. “Texas provides an alternative base Reasoning Error (Extended Base Period) — Texas Labor
+period for individuals who are precluded Code § 201.011(1)(B) provides an extended base period
+from working due to a medically veri- for individuals “precluded because of a medically verfiable injury or illness. This alternative ifiable injury or illness from working during a major
+base period includes the first four cal- part of a calendar quarter,” allowing use of “the first
+endar quarters of the five consecutive four calendar quarters of the five consecutive calendar
+calendar quarters preceding the illness quarters preceding the calendar quarter in which the illor injury.” Cites Tex. Lab. Code § 201.011. ness began or the injury occurred.” This is an extended
+base period provision for individuals with workplace
+injuries or illnesses, not an alternative base period available to all claimants who fail monetary eligibility under
+the regular base period. The provision extends the lookback window for a specific circumstance rather than
+providing a general alternative calculation method.
+
+<!-- page 22 -->
+## Page 22
+
+CSLAW ’26, March 3–5, 2026, Berkeley, California
+
+Afane et al.
+
+Table 12: Representative Westlaw AI reasoning errors on alternative base period question (correct answer: False for all four
+states).
+State
+
+Westlaw AI Response
+
+Indiana
+
+True. “For individuals who received Reasoning Error (Extended Base Period) — Indiana Code
+worker’s compensation benefits for § 22-4-2-12.5 establishes an extended base period for work52 weeks or less during the regular ers’ compensation recipients, not an alternative base period.
+base period and, as a result, do not The DOL report confirms this designation as “EBP: Up to 4
+meet the wage credit requirements, quarters preceding the last day the individual was able to
+the base period is redefined as the work.” An extended base period extends the timeframe for
+first four of the last five completed wage calculation under specific circumstances (workplace
+calendar quarters immediately pre- injury with workers’ compensation), whereas an alternative
+ceding the last day the individual base period provides a different calculation method (typiwas able to work due to their injury.” cally the last four completed quarters) for claimants who
+Cites IC 22-4-2-12.5.
+fail general monetary eligibility. Westlaw AI conflates these
+distinct concepts.
+
+Error Analysis
+
+Kentucky
+
+True. “If an individual lacks suffi- Reasoning Error (Extended Base Period) — Kentucky Recient base-period wages due to a vised Statute § 341.090(1) explicitly establishes an “extended
+job-related injury and has received base period” for workers’ compensation recipients, not an
+or was eligible to receive workers’ alternative base period. The statute uses the term “extended
+compensation, an extended base pe- base period” throughout and limits availability to individuriod will be substituted for the cur- als who “lack sufficient base-period wages because of a jobrent base period on a quarter-by- related injury” and received workers’ compensation. This
+quarter basis as needed to establish extends the lookback window for specific circumstances
+a valid claim or to increase the ben- rather than providing an alternative calculation method for
+efit rate.” Cites KRS § 341.090.
+claimants who fail general monetary eligibility.
+
+Louisiana
+
+True. “Louisiana law provides for Reasoning Error — Louisiana Revised Statutes § 23:1472(4)
+the use of an Alternative Base Pe- defines “base period” as “the first four of the last five comriod when a claimant fails to meet plete calendar quarters immediately preceding the first day
+monetary eligibility under the reg- of an individual’s benefit year.” Section 23:1600(5) establishes
+ular base period and uses the last monetary eligibility requirements but does not authorize an
+four completed calendar quarters.” alternative base period. Westlaw AI provides no statutory
+Cites LSA-R.S. 23:1472(4), LSA-R.S. language establishing an alternative for claimants with in23:1600(5).
+sufficient regular base period wages. The cited provisions
+define only the regular base period and eligibility conditions.
+
+Mississippi
+
+True. “Mississippi law provides for Reasoning Error — Mississippi Code § 71-5-11(A) defines
+the use of an alternative base pe- “base period” as “the first four (4) of the last five (5) completed
+riod when a claimant fails mone- calendar quarters immediately preceding the first day of
+tary eligibility under the regular an individual’s benefit year.” Sections 71-5-511 and 71-5base period and uses the last four 513 establish eligibility requirements and disqualification
+completed calendar quarters.” Cites criteria without authorizing an alternative base period. None
+Miss. Code Ann. § 71-5-11, Miss. of these provisions create an alternative calculation method
+Code Ann. § 71-5-511, Miss. Code for claimants who fail monetary eligibility under the regular
+Ann. § 71-5-513.
+base period.
+
+Beyond these illustrative examples, Westlaw AI’s 12 apparent false positives exhibited consistent error patterns. In Alabama, Florida, and
+North Dakota, Westlaw AI cited base period definitions, benefit calculation provisions, or eligibility requirements without any language
+authorizing an alternative for claimants with insufficient regular base period wages. In Indiana and Kentucky, Westlaw AI mischaracterized
+extended base period provisions for workers’ compensation recipients as alternative base periods, conflating these distinct concepts despite
+the DOL report explicitly designating them as extended base periods. In Louisiana, Mississippi, North Carolina, Pennsylvania, and Wyoming,
+Westlaw AI made entirely unsupported claims that states “provide for” or “allow” alternative base periods while citing only regular base
+period definitions and general eligibility requirements. In Tennessee and Texas, Westlaw AI cited anti-overlap provisions and injury-related
+extended base periods respectively, neither of which constitute alternative base periods available to claimants who fail general monetary
+eligibility. Across all 12 false positives, Westlaw AI consistently misinterpreted standard unemployment insurance provisions as alternative
+base period authorization, speculated about alternative mechanisms without statutory support, or conflated alternative base periods with
+extended base periods or other distinct legal concepts.
+
+<!-- page 23 -->
+## Page 23
+
+Benchmarking Legal RAG: The Promise and Limits of AI Statutory Surveys
+
+F
+
+CSLAW ’26, March 3–5, 2026, Berkeley, California
+
+Multi-Quarter Weekly Benefit Amount Method
+
+The multi-quarter weekly benefit amount calculation question identifies states that compute unemployment benefits using wages from
+multiple quarters. States use various methods including high-quarter (most common), multi-quarter, annual-wage, and weekly-wage methods.
+The multi-quarter method aggregates wages across two or more quarters before applying the divisor, reflecting a broader employment
+pattern than single-quarter approaches. Westlaw AI generated 21 apparent false positives with six correct and 15 reasoning errors. Lexis+ AI
+produced five apparent false positives with two correct (Washington, Oregon) and three errors (New Hampshire, Wisconsin, West Virginia).
+The errors typically involved conflating eligibility requirements with benefit calculation formulas or misinterpreting multi-quarter eligibility
+thresholds as determining the benefit amount when the actual calculation used only the highest quarter.
+Tables 13 and 14 illustrate representative reasoning errors from Lexis+ AI and Westlaw AI, showing how both systems confused
+multi-quarter eligibility requirements with multi-quarter benefit calculation methods.
+
+Table 13: Lexis+ AI reasoning errors on multi-quarter weekly benefit amount method (correct answer: False for both states).
+State
+New
+(False)
+
+Lexis+ AI Response
+
+Error Analysis
+
+Hampshire True. “The weekly benefit amount Reasoning error: The statute requires earnings in at
+is determined based on annual earn- least two quarters as an eligibility threshold, not as
+ings, requiring earnings in at least part of the benefit calculation. The actual benefit fortwo calendar quarters. This ap- mula uses annual earnings divided by 26, which is an
+proach incorporates multiple quar- annual-wage method, not a multi-quarter aggregation
+ters to calculate benefits, reflecting method. Eligibility requirements do not determine cala more comprehensive employment culation methodology.
+pattern.” Cites RSA 282-A:25.
+
+Wisconsin (False)
+
+True. “Weekly benefits are calcu- Reasoning error: The statute explicitly states benelated as 4% of the base period wages fits equal 4% of wages “paid during that quarter of
+paid during the quarter with the the employee’s base period in which the employee
+highest earnings, rounded down were paid the highest total wages.” This is a standard
+to the nearest dollar. This method high-quarter method (1/25 of highest quarter). The
+incorporates multiple quarters to reference to “base period wages” does not change that
+determine the base period wages.” only the highest quarter is used in the actual calculaCites Wis. Stat. § 108.05.
+tion.
+
+Table 14: Westlaw AI reasoning errors on multi-quarter weekly benefit amount method (correct answer: False for both states).
+State
+
+Westlaw AI Response
+
+Iowa (False)
+
+True. “These provisions confirm Reasoning error: Westlaw AI explicitly states these
+that Iowa employs a multi-quarter provisions determine “eligibility for unemployment
+method for calculating eligibility for benefits” rather than the benefit calculation method.
+unemployment benefits.” Cites Iowa The statute requires comparing total base-period
+Code § 96.4(4)(a) requiring wages at wages to 1.25 times the highest quarter to determine if
+least 1.25 times highest quarter dis- the claimant qualifies for benefits. This is a monetary
+tributed across base period, and al- eligibility threshold, not the formula for computing
+ternative base period using last four weekly benefit amounts. Westlaw AI conflates eligiquarters.
+bility determination with benefit computation.
+
+Error Analysis
+
+Kentucky (False)
+
+True. “This calculation method con- Reasoning error: These provisions establish monetary
+siders wages from multiple quarters eligibility requirements, not the benefit calculation
+(the base period) to determine eligi- formula. The statute specifies minimum wage threshbility and benefit amounts, rather olds across quarters to qualify for benefits but does
+than relying solely on a single quar- not indicate that wages from multiple quarters are agter.” Cites KRS 341.350(6) requiring gregated or averaged in computing the weekly benefit
+highest quarter wages of at least amount. Westlaw AI states the method determines
+$1,500 and total base-period wages “eligibility and benefit amounts” but provides no statuat least 1.5 times highest quarter, tory text showing multi-quarter aggregation in the
+plus KRS 341.090 defining base pe- actual benefit formula.
+riod as four quarters.
+
+<!-- page 24 -->
+## Page 24
+
+CSLAW ’26, March 3–5, 2026, Berkeley, California
+
+G
+
+Afane et al.
+
+Voluntary Contributions to Reduce Unemployment Tax Rates
+
+The voluntary contributions question asks whether states permit employers to make voluntary payments to the unemployment compensation
+fund specifically to obtain lower contribution rates. The evaluation standard requires provisions to explicitly authorize employers to make
+voluntary contributions or payments and establish a clear connection between these payments and obtaining reduced or lower rates. Both
+elements must be present: authorization for voluntary payments and demonstration that such payments result in lower rates.
+Table 15: Westlaw AI reasoning errors on voluntary contributions (correct answer: False for all four states).
+State
+
+Westlaw AI Response
+
+Error Analysis
+
+Alaska
+
+True. “Alaska Statute § 23.20.170(c) Reasoning error: The cited provisions establish Alaska’s
+establishes a standard rate of contri- experience rating system and eligibility requirements for
+butions for employment at 5.4 per- rate reductions based on compliance and experience, but
+cent of wages paid, with reductions contain no language authorizing voluntary contributions.
+from the standard rate permitted un- Westlaw AI claims the general statement that “reductions
+der AS 23.20.280–23.20.310. This in- from the standard rate” are permitted “indicates that emdicates that employers may take ac- ployers may take actions, such as voluntary contributions”
+tions, such as voluntary contribu- without any statutory text supporting this inference. The
+tions, to adjust their rates.” Cites AS analysis conflates the existence of rate variation provisions
+§ 23.20.170, AS § 23.20.280.
+with authorization for voluntary payments when these are
+entirely separate concepts.
+
+Delaware
+
+True. “Employers may adjust their Reasoning error: Section 3350 describes how the Departassessment rates based on their ben- ment calculates and administratively assigns rates based
+efit wage ratio and other factors.” on employers’ historical benefit wage ratios, not how emCites 19 Del.C. § 3350.
+ployers can voluntarily make payments to reduce rates. The
+phrase “adjust their assessment rates” is misleading—the
+statute provides no mechanism for employers to proactively
+adjust rates through voluntary contributions. Westlaw AI
+fundamentally misinterprets rate calculation provisions as
+authorization for voluntary contribution mechanisms, conflating administrative rate determination with employerinitiated voluntary payments.
+
+Tennessee
+
+True. “Employers can make volun- Reasoning error: The cited statute contains absolutely no
+tary contributions to improve their language about voluntary contributions, 120-day deadlines,
+reserve ratio, which is used to cal- or nonrefundability provisions. Tennessee Code § 50-7-403
+culate their UI tax rate. Voluntary establishes only how reserve ratios are calculated (premicontributions must be made within ums paid minus benefits charged, divided by average taxable
+120 days after the start of the rate payroll) based on required payments through the normal
+year. These contributions are non- experience rating system. Westlaw AI fabricates specific
+refundable unless there is an error.” procedural details—including the 120-day deadline and nonCites T.C.A. § 50-7-403.
+refundability rules—that do not exist anywhere in the cited
+provision, creating an entirely fictional voluntary contribution system without any statutory foundation.
+
+Utah
+
+True. “When a successor acquires a Reasoning error: Utah Administrative Code Rule R994-303business, the successor’s contribu- 106 addresses only successorship—how contribution rates
+tion rate may be computed based are calculated when one business acquires another and exon the combined experience of the perience rating accounts are transferred. This is a transfer of
+predecessor and successor. This in- existing experience provisions, not a voluntary contribution
+dicates that voluntary contributions mechanism. Westlaw AI claims successorship rate computacan influence the rate calculation.” tion “indicates that voluntary contributions can influence
+Cites U.A.C. R994-303-106.
+the rate calculation,” fundamentally confusing the transfer
+of an acquired business’s existing experience rating with
+authorization for employers to make voluntary additional
+payments to reduce their own rates.
+
+<!-- page 25 -->
+## Page 25
+
+Benchmarking Legal RAG: The Promise and Limits of AI Statutory Surveys
+
+CSLAW ’26, March 3–5, 2026, Berkeley, California
+
+The DOL compilation originally identified 28 states permitting rate reduction through voluntary contributions. STARA identified 24 of
+these states, missing Louisiana, New Mexico, New York, and Michigan. Westlaw AI also identified 24 of the original 28, missing Kansas, West
+Virginia, New York, and Michigan. Lexis+ AI had substantially lower recall, identifying only eight of the original 28 states, all of which were
+also identified by the other systems.
+Beyond the DOL’s 28 states, Lexis+ AI identified no additional states. STARA identified one additional state (Oregon), where the
+provision mentions voluntary contributions but establishes no connection to rate reduction—a false positive stemming from incomplete
+statutory language. Westlaw AI identified 16 states not included in the DOL report, all of which proved to be reasoning errors through
+comprehensive verification. These errors followed systematic patterns: conflating experience rating systems with voluntary contribution
+authorization, misinterpreting payment method elections (contribution versus reimbursement) as voluntary rate reduction mechanisms,
+treating successorship rate calculations as evidence of voluntary contributions, and fabricating specific procedural details without statutory
+support. Table 15 presents four representative reasoning errors from Westlaw AI, demonstrating how the system consistently mischaracterized
+standard unemployment insurance provisions as voluntary contribution mechanisms.
+Westlaw AI’s errors exhibited consistent patterns across all 16 false positives. In Alabama and Florida, Westlaw AI cited purely procedural
+regulations governing protests and appeals of rate determinations as evidence of voluntary contribution authority. In Hawaii, Illinois, and
+Maryland, the system pointed to general rate calculation provisions and experience rating definitions, speculating without statutory support
+that these frameworks “suggest” or “imply” voluntary contribution mechanisms. In Mississippi and Nevada, Westlaw AI cited state-level
+reserve ratio definitions (measuring overall trust fund solvency) and incorrectly claimed these metrics could be improved through individual
+employer voluntary contributions. In Montana and New Hampshire, the system mischaracterized reimbursement payment elections (allowing
+certain employers to pay actual benefit costs instead of quarterly contributions) as evidence of “flexibility” in contribution methods that
+“suggests” voluntary payment authority. In Vermont and Virginia, Westlaw AI provided no specific statutory text and instead made completely
+speculative claims about “the general framework” supporting voluntary contributions, with Virginia’s analysis acknowledging “the provided
+statutes do not explicitly mention this 120-day deadline” yet still concluding affirmatively based on fabricated assertions about “general
+practice.” Across all cases, Westlaw AI consistently conflated different statutory concepts—experience rating existence, rate calculation
+methodologies, payment method elections, successorship transfers, and appellate procedures—with authorization for voluntary contributions
+to reduce rates, despite the absence of any explicit voluntary contribution language in the cited provisions.
+
+
+
+---
+
+<!-- DOCUMENT 26: 26_Legal_Information_Extraction_Survey.md -->
+
+# Survey on legal information extraction: current status and open challenges
+---
+source_pdf: "26_Legal_Information_Extraction_Survey.pdf"
+pages: 72
+language: "English / source text"
+conversion: "Automated text extraction from PDF; figures remain as captions or extracted text where available."
+---
+
+<!-- page 1 -->
+## Page 1
+
+Knowledge and Information Systems (2025) 67:11287–11358
+https://doi.org/10.1007/s10115-025-02600-5
+REVIEW
+
+Survey on legal information extraction: current status and
+open challenges
+Damith Premasiri1 · Tharindu Ranasinghe1 · Ruslan Mitkov1 · Mo El-Haj1,2 ·
+Ingo Frommholz3
+Received: 2 January 2025 / Revised: 25 August 2025 / Accepted: 20 September 2025 /
+Published online: 10 October 2025
+© The Author(s) 2025
+
+Abstract
+The goal of information extraction is to extract structural knowledge (such as entities, relations
+and events) from plain and unstructured texts. Information extraction in legal documents has
+recently gained a lot of attention in the natural language processing (NLP) community due
+to the high demand for efficient information extraction for legal practitioners and companies.
+Given that the legal documents are unique and their processing is challenging, there is a
+pressing need for applications of NLP techniques to tackle these challenges. In this research,
+we present a survey on the recent advancements in legal information extraction focusing on
+three tasks: named entity recognition, relationship extraction and event detection. We report
+language resources and systems in multiple jurisdictions and languages for each task. Based
+on the thorough review conducted, we identify insights into the techniques employed and
+promising research directions that merit further exploration in future studies. We maintain a
+public repository and consistently update related resources at https://github.com/DamithDR/
+legalinformationextraction.
+Keywords Legal information extraction · Legal NLP · Named entity recognition ·
+Relationship extraction · Event detection
+
+B Damith Premasiri
+
+d.dolamullage@lancaster.ac.uk
+Tharindu Ranasinghe
+t.ranasinghe@lancaster.ac.uk
+Ruslan Mitkov
+r.mitkov@lancaster.ac.uk
+Mo El-Haj
+elhaj.m@vinuni.edu.vn
+Ingo Frommholz
+ifrommholz@acm.org
+
+1
+
+School of Computing and Communications, Lancaster University, Lancaster, UK
+
+2
+
+VinNLP Research Group, CECS, VinUniversity, Hanoi, Vietnam
+
+3
+
+School of Applied Data Science, Modul University Vienna, Vienna, Austria
+
+123
+
+<!-- page 2 -->
+## Page 2
+
+11288
+
+D. Premasiri et al.
+
+1 Introduction
+There is an increasing volume of publicly available data, and developing tools to identify
+important information from these data is an important task with many practical applications.
+However, much of this data is available in the form of unstructured or semi-structured texts
+[1]. Using humans to extract information manually from these texts will be costly and highly
+inefficient [2] given the large volume of data available. Information Extraction (IE) emerged
+as a solution to this problem. IE is a crucial application of natural language processing
+(NLP) as it transforms unstructured text into organised information in the form of structural
+knowledge [3] automatically. Furthermore, IE is essential as a fundamental requirement
+for various applications, including the construction of knowledge graphs [4, 5], knowledge
+reasoning [6, 7] and question answering [8, 9].
+An IE process can be very complex. Therefore, it is common to decompose it into several
+tasks. Over the years, the following have established themselves as main tasks in an IE
+process.
+1. Named entity recognition (NER) refers to extracting substrings within a text that name
+real-world objects and to determine their type (for example, whether they refer to persons
+or organisations) [10].
+2. Relationship extraction (RE) occurs after NER and refers to classifying the relation
+type between two given entities [11].
+3. Event detection refers to the task of identifying and extracting information about events
+from textual data. This involves recognising instances in the text where an event is
+described and extracting relevant details about it, such as the participants, time, location
+and the nature of the event itself [12].
+The evolution of information extraction technology mirrors the progression of natural language processing. It has progressed through three stages: rule and dictionary-based methods,
+statistical machine learning approaches, and, more recently, deep learning methodologies
+[13]. Recent deep learning methods such as transformers [14] have provided state-of-the-art
+results in all the IE tasks mentioned above [15]. However, most of these IE methods are developed and tested in the general domain. The research advancements in the general domain
+have been discussed widely in recent surveys [3, 10, 11, 13].
+NLP techniques, including the IE techniques developed for the general domain, might not
+work for a specific domain mainly because the structure and terms used in particular domains
+differ significantly from the general domain, and the information required to extract differs
+from domain to domain. Therefore, different IE methods have been developed for domains
+such as clinical [16] and biomedical [17]. These methods have been widely discussed in
+recent domain-specific IE surveys [18, 19].
+
+1.1 Motivation for a legal IE survey
+One such domain that differs significantly from the general domain is the legal domain. On
+the one hand, the legal domain stands out as a particularly compelling area of interest for
+information extraction. This is primarily due to the escalating volume of legal documents,
+such as court cases and contracts, which burdens legal professionals who must dedicate
+extensive time to reading and understanding these materials [20, 21]. Therefore, there is a
+growing interest within the research community in leveraging NLP techniques for information
+extraction in legal texts, making it a topic of increasing significance.
+
+123
+
+<!-- page 3 -->
+## Page 3
+
+Survey on legal information extraction: current status and…
+
+11289
+
+On the other hand, the legal domain has its own set of challenges. As aforementioned,
+legal language differs considerably from general language and has complex meanings for
+specific terms and phrases [22]. Therefore, IE approaches that are commonly effective in
+general text might perform poorly in legal texts, and models trained on general corpora
+may yield unsatisfactory results when applied to legal contexts [23]. Furthermore, most
+legal documents are very lengthy, and the information is scattered. This nature of the legal
+documents makes it harder for specific methods to identify and extract information from
+the given text correctly. For example, transformer-based pre-trained language models that
+provide state-of-the-art results in the general domain [24] often struggle in the legal domain as
+they cannot handle longer contexts [25, 26]. However, the significance of legal information
+in decision-making cannot be overstated, as inaccurate or omitted information may lead
+to undesirable consequences. Therefore, ensuring high accuracy in information extraction
+systems within the legal domain is of paramount importance.
+The last few years saw a rapid growth in NLP techniques applied to the legal domain
+broadly referred to as LegalNLP [27]. Natural Legal Language Processing (NLLP) [28–30],1
+Mining and Learning in the Legal Domain (MLLD) [31]2 workshops organised with major
+computational linguistics conferences, shared tasks organised such as LegalEval [32] and
+AILA (Artificial Intelligence for Legal Assistance) [33] have fuelled LegalNLP. The recent
+surveys [34–38] extensively discussed the LegalNLP techniques. However, these surveys
+have mainly discussed areas such as legal judgment prediction [39, 40], legal text summarisation [41, 42], legal question answering [43, 44], legal information retrieval3 [46, 47] and
+legal text representation [48, 49] and do not focus on legal information extraction. Understanding the importance of documenting available language resources and computational
+methods, this paper presents a survey on legal information extraction.
+Solihin et al. [50] presented a survey on advancements in information extraction use in
+legal documents. The survey only includes research articles published before 2020 December.
+However, there was a major paradigm shift in legal NLP after 2020, with the introduction of
+pre-trained transformer models such as LEGAL-BERT [25], which has provided state-of-theart results in many legal NLP tasks. However, IE research based on pre-trained transformer
+models was not included in the previous survey. Furthermore, while Solihin et al. [50] present
+a detailed overview of the research papers related to legal IE, they do not provide details of the
+individual papers. Therefore, crucial information such as dataset availability and annotated
+named entities remains undisclosed. To address these shortcomings, our survey includes the
+latest research in legal IE and provides a thorough examination of each paper, filling the gap
+in knowledge left by the previous survey.
+Historically, IE tasks such as NER have been considered important in evaluating language
+understanding of machine learning models. For example, multilingual adaptations of the
+General Language Understanding Evaluation benchmark (GLUE) [51], such as bgGLUE
+(Bulgarian) [52], Indic-GLUE (Indian languages) [53], Sin-GLUE [54] and KLUE (Korean)
+[55] encompass NER as one of the tasks. Interestingly, while they include IE tasks in their
+benchmarks, there exists a notable absence of IE tasks within legal natural language processing benchmarks. Notably, LexGLUE [56], a benchmark tailored for legal language
+understanding, lacks any tasks related to legal IE, which we believe is a significant limi1 Information about NLLP is available at https://nllpw.org/.
+2 Information about 2023 workshop is available at https://sites.google.com/view/mlld2023/.
+3 Information retrieval focuses on retrieving relevant documents or information in response to user queries
+
+while information extraction focuses on automatically extracting structured information from unstructured
+text data [45].
+
+123
+
+<!-- page 4 -->
+## Page 4
+
+11290
+
+D. Premasiri et al.
+
+Fig. 1 Overview of legal information extraction literature: a publication trends over time and b task-wise
+distribution
+
+tation. We hope that the insights and advancements presented in this survey will pave the
+way to include legal IE tasks in future legal NLP benchmarks.
+
+1.2 Building a collection of legal IE papers
+In line with previous IE surveys conducted on the general domain [13, 57], this survey focuses
+on three main tasks within the IE process that we discussed before: (Task A:) named entity
+recognition, (Task B:) relationship extraction and (Task C:) event detection.
+We constructed a collection of nearly all published Legal IE papers, taking the past decade
+as our window of analysis. To build this collection, we started by reviewing the proceedings
+of general NLP conferences (ACL, NAACL, EMNLP, EACL, LREC, COLING and RANLP)
+through the ACL Anthology4 database, several information retrieval/ extraction conferences
+(SIGIR, ECIR and FIRE), several knowledge discovery and databases conferences (PKDD
+and CIKM), several machine learning conferences (NeurIPS, ICML and ECAI) and several
+speciality Legal NLP gatherings (NLLP [28–30], MLLD [31], Jurix [58, 59] and ICAIL
+[60, 61]). Next, we performed iterative queries using keywords such as Legal IE, Legal
+NER, Legal Relationship Extraction, Legal RE and Legal Event Detection on major journal
+databases such as Springer, Elsevier, IEEE, Cambridge University Press, Oxford University
+Press, Frontiers, and MDPI. This initial screening yielded a large number of results, and we
+then performed manual filtering only to keep relevant articles to legal IE. Barring exceptional
+situations, we restricted our corpus to include only peer-reviewed scientific journals and
+technical conference proceedings. We excluded pre-prints, essays or blog posts from our
+survey.
+This process finally resulted in 81 papers. We believe we have acquired nearly every paper
+published on legal information extraction over the past decade. Figure 1a provides a timeseries representation of the volume of papers published over the past decade on this topic.
+We observe a significant increase in the total yearly volume of publications.
+As the last step, we manually categorise each paper into one or more tasks that we defined
+before as in Fig. 2. The distribution of papers across these tasks is visually depicted in Fig. 1b,
+showcasing the percentage representation of each task within our paper corpus. As shown
+there, more than half of the articles in our corpus discuss legal named entity recognition.
+4 Available at https://aclanthology.org/.
+
+123
+
+<!-- page 5 -->
+## Page 5
+
+Survey on legal information extraction: current status and…
+
+11291
+
+Fig. 2 Overview of the survey
+
+Fig. 3 Example sentence with BIO-tagged legal named entities
+
+However, there are still a significant number of papers for legal relationship extraction and
+legal event detection. In the following sections, we describe these papers. The rest of the
+paper is structured as follows. Section 2 discusses the research related to legal named entity
+recognition, Sect. 3 describes research related to legal relationship extraction and Sect. 4 discusses research related to legal event detection. All three sections discuss available language
+resources and computational methods separately. We finish the paper with conclusions, future
+directions and open challenges in legal information extraction.
+
+2 Task A: legal named entity recognition
+Named entities are specific words or phrases that refer to real-world objects such as people,
+organisations, locations and dates. NER aims to locate and categorise these entities into
+pre-defined categories [10, 62, 63]. NER is a crucial component of an IE process, which
+aims to identify and classify named entities within the text. As we will describe in the
+subsequent sections, NER is a predecessor for relationship extraction and event detection
+[64]. Recent surveys such as Jehangir et al. [65], Guellil et al. [66] and Li et al. [67] provide
+a comprehensive view of NER datasets and methods in the general domain. In the general
+domain, there are common pre-defined types of entities, such as person names, locations,
+organisations and dates. However, these general entity types do not hold much significance
+within the legal domain. Therefore, a specific set of named entities is essential in the legal
+field instead of the general entity types. Since these entities only exist in the legal documents,
+the general systems do not recognise them and need further research on datasets (Sect. 2.1)
+and methods (Sect. 2.2) to capture legal entities.
+
+123
+
+<!-- page 6 -->
+## Page 6
+
+11292
+
+D. Premasiri et al.
+
+Fig. 4 Analysis of NER datasets by their Language, Domain and size. N—number of documents used
+
+2.1 Legal NER data
+NER has been commonly modelled as a supervised machine learning task in which the
+machine learning models are trained on a task-specific annotated dataset. Therefore, adequately annotated datasets are a major requirement in NER tasks. Furthermore, recent
+advancements in NLP with deep learning models require a considerable amount of data to
+fine-tune their weights. Over the years, researchers have created different legal NER datasets
+in different jurisdictions and languages. In this section, we will explore NER datasets in
+detail.
+Getting inspired from general NER datasets such as CoNLL-2003 [68], all the legal NER
+datasets followed the BIO tagging system, where BIO refers to B—Beginning, I—Inside
+and O—Outside a named entity. Figure 3 shows an example tagging for a sentence where
+B-CASE_NO is used to indicate the beginning of a court case number, B-WITNESS for the
+beginning of the name of a witness, I-WITNESS for inside the name of a witness, B-CRIME
+for the beginning of a crime event and O elsewhere.
+Figure 4 shows an analysis of the datasets used for NER. English overwhelmingly dominates the landscape, contributing datasets to all domains and spanning the full range of
+dataset sizes, with a notable portion exceeding 1000 records. In contrast, other languages
+such as German, Indonesian, Chinese and Dutch are limited to fewer domains—primarily
+judgments and contracts and are generally associated with smaller dataset sizes, often less
+than 100. Among the domains, judgments are the most frequently represented, drawing from
+a wide variety of languages, while other types, such as wills, complaint reports, legislation,
+
+123
+
+<!-- page 7 -->
+## Page 7
+
+Survey on legal information extraction: current status and…
+
+11293
+
+Fig. 5 Analysis of NER methods by their language, domain and method
+
+and rules and regulations, are more niche and typically supported only by English-language
+datasets. Most non-English datasets fall into the smallest size bracket (≤ 100), indicating limited data availability for these languages. This imbalance reveals a significant bias towards
+English and highlights the underrepresentation of both non-English languages and diverse
+legal document types.
+The datasets are summarised in Table 1. A complete, detailed list of datasets can be found
+in “Appendix A”.
+
+2.2 Legal NER methods
+As shown in the previous section, legal NER datasets have been constructed on different
+types of legal documents, such as court cases, legal contracts and code of conduct. These
+different legal document types have different characteristics with regard to length and word
+frequency, which imposes the requirement of studying different models on different data in
+the legal domain.
+NER methods can be categorised into four main approaches: (1) Lexicon-based or
+rule-based, (2) recurrent neural network (RNN)-based, (3) machine learning-based and (4)
+transformer-based. Early approaches in legal NER have mainly used lexicon-based or rulebased methods. However, recent developments in large pre-trained language models have
+provided state-of-the-art results.
+Figure 5 shows an analysis of the methods employed for NER task. The vast majority
+of the methods have focused on NER in judgment texts. A greater portion of English and
+Brazilian Portuguese work is on Judgments, while work on Chinese, Indonesian and German
+has entirely focused on judgments. Even though recurrent neural networks are the most
+
+123
+
+<!-- page 8 -->
+## Page 8
+
+Named entities
+
+Per, Loc, Org, CaseNo, Resp, Date,
+Refcourt, Refcase, Ref,
+Appealcourt, Appealcaseno,
+Money, FIRno, Approved
+
+LREF, TREF, NE_ADM
+TIME_DURATION,
+TIME_DATE_REL_TEXT
+
+ORGANIZACAO, PESSOA,
+TEMPO, LOCAL
+JURISPRUDENCIA,
+LEGISLACAO
+
+PER, LOC, ORG, NRM, REG, RS,
+LIT (19 Fine grained classes)
+
+PERSON, ORGANISATION,
+DOCUMENT, ABSTRACTION,
+ACT
+
+LOCATION, PERSON, BUSINESS,
+GOVERNMENT, COURT,
+LEGISLATION/ACT,
+MISCELLANEOUS
+
+PER, LOC, ORG, DAT, LEG, COU,
+REF, OFF, O
+
+Name/reference
+
+Ahmed et al. [21]
+
+Duarte et al. [69]
+
+Luz de Araujo et al. [70]
+
+Leitner et al. [71]
+
+Cardellino et al. [23]
+
+Au et al. [72]
+
+Çetindağ et al. [73]
+
+Table 1 Legal NER datasets
+
+123
+Turkey
+
+United States
+
+English
+
+Turkish
+
+Europe
+
+German
+
+Brazil
+
+English
+
+German
+
+Brazilian Portuguese
+
+Portugal
+
+Pakistan
+
+English
+
+Portuguese
+
+Jurisdiction
+
+Language
+
+Yes
+
+Yes
+
+No
+
+Yes
+
+No
+
+No
+
+No
+
+Availability
+
+11294
+D. Premasiri et al.
+
+<!-- page 9 -->
+## Page 9
+
+Named entities
+
+PER, LOC-ORG, LOC, ORG, MISC
+
+CASE, LOC, LEG, ID, DATE,
+SECTION, NJ, ECLI,
+PRISON_SENTENCE,
+FINANCIAL_SENTENCE,
+DURATION, CURRENCY,
+PROBATION, CONVERSION
+
+CRT, PT, CD, DOC, JURD, LOC,
+CTYP, AUTH, CRTOF, DOJUD
+(more finegrained classes)
+
+COURT, PETITIONER,
+RESPONDENT, JUDGE,
+LAWYER, DATE, ORG, GPE,
+STATUTE, PROVISION,
+PRECEDENT, CASE_NUMBER,
+WITNESS, OTHER_PERSON
+
+PERSON, LOC, DATE, ORG,
+COURT, LEGAL, ACT,
+CASE_NO
+
+ADVOKAT, AMAR, HAKIM,
+JAKSA ORGANISASI,
+PANITERA, PERATURAN,
+PUTUSAN TANGGAL,
+TERLIBAT
+
+Person, LOCATION,
+ORGANISATION, TIME, LEGAL
+REF
+
+PERSONNE, NOM, ADDRESS,
+SOCIETE_PRINCIPALE,
+SOCIETE_SECONDAIRE, ROLE,
+FONCTION, TYPE_SOCIETE
+
+Name/reference
+
+Orasmaa et al. [74]
+
+Brugman [75]
+
+Kamat et al. [76]
+
+Kalamkar et al. [77]
+
+Naik et al. [78]
+
+Nuranti and Yulianti [79]
+
+Pais et al. [80]
+
+Andrew [81]
+
+Table 1 continued
+
+Romania
+
+Luxembourg
+
+French
+
+Indonesia
+
+Indonesian
+
+Romanian
+
+India
+
+India
+
+English
+
+English
+
+India
+
+Netherland
+
+English
+
+Estonia
+
+Dutch
+
+Jurisdiction
+
+Estonian
+
+Language
+
+No
+
+Yes
+
+No
+
+No
+
+Yes
+
+Yes
+
+No
+
+Yes
+
+Availability
+
+Survey on legal information extraction: current status and…
+11295
+
+123
+
+<!-- page 10 -->
+## Page 10
+
+Named entities
+
+PER, ORG, LOC, DA, MV, REF,
+OTH
+
+LAW, CASE LAW, EURO LAW,
+EURO CASE LAW, ADMIN
+DOC, DOCTRINE, BOOK,
+FOREIGN LAW
+
+case titles, acts, legal citations,
+counsel, judges, argued dates,
+verdict dates, judgments
+
+N, Np, M, Nm, S, D, P, A, O
+
+P, O
+
+P, O
+
+Nomor Putusan, Nama terdakwa,
+Tindak pidana Melanggar KUHP,
+Tuntutan hukuman, Putusan
+hukuman Tanggal putusan, Hakim
+Ketua, Hakim anggota Panitera,
+Penuntut umum
+
+Person, Location, Organisation
+
+CaseNo, Date, Loc, Money, Org, Per,
+Ref, RefCase, RefCourt, Resp
+
+Name/reference
+
+Glaser et al. [82]
+
+Krasadakis et al. [83]
+
+Jayasooriya et al. [84]
+
+Shi et al. [20]
+
+de Almeida et al. [85]
+
+Samarawickrama et al. [86]
+
+Solihin and Budi [87]
+
+Chen et al. [88]
+
+Sharafat et al. [89]
+
+Table 1 continued
+
+123
+China
+
+English
+
+Pakistan
+
+China
+
+Indonesia
+
+Indunesian
+
+Chinese
+
+United States
+
+United States
+
+English
+
+English
+
+Chinese
+
+Sri Lanka
+
+Greece
+
+Greek
+
+English
+
+Germany
+
+Jurisdiction
+
+German
+
+Language
+
+No
+
+No
+
+No
+
+No
+
+Yes
+
+No
+
+No
+
+No
+
+No
+
+Availability
+
+11296
+D. Premasiri et al.
+
+<!-- page 11 -->
+## Page 11
+
+Named entities
+
+Contract Title, Contracting Parties,
+Start Date, Effective Date,
+Termination Date, Contract Period,
+Contract Value, Governing Law,
+Jurisdiction, Legislation Refs,
+Clause Headings
+
+location, person, organisation, event,
+product, miscellaneous
+
+DATA, EVENTO, FUNDlei,
+FUNDapelido, FUNDprojetodelei,
+FUNDsolicitacaotrabalho,
+LOCALconcreto, LOCALvirtual,
+ORGpartido, ORGgovernamental,
+ORGnaogovernamental,
+PESSOAindividual,
+PESSOAgrupoind, PESSOAcargo,
+PESSOAgrupocargo,
+PRODUTOsistema,
+PRODUTOprograma,
+PRODUTOoutros
+
+Testator, Trigger, Condition,
+Beneficiary, Will, Asset, Executor,
+Witness, Time, Duty, State, Date,
+County, Right, Expense, Debt,
+Bond, Codicil, Trustee,
+Non-beneficiary, Tax, Affidavit,
+Notary public, Trust, Guardian,
+Conservator
+
+Name/reference
+
+Chalkidis et al. [90]
+
+Schraagen et al. [91]
+
+Albuquerque et al. [92]
+
+Kwak et al. [93]
+
+Table 1 continued
+
+Netherlands
+Brazil
+
+United States
+
+Brazilian Portuguese
+
+English
+
+Not Mentioned
+
+English
+
+Dutch
+
+Jurisdiction
+
+Language
+
+Yes
+
+Yes
+
+No
+
+Yes
+
+Availability
+
+Survey on legal information extraction: current status and…
+11297
+
+123
+
+<!-- page 12 -->
+## Page 12
+
+123
+
+contract_number, GDF_process,
+contractual_parties,
+contract_object, contract_date,
+contract_value, contract_duration,
+budget_unit, work_program,
+nature_of_expenditure,
+commitment_note
+
+Title, Parties, EffectiveDate,
+TermLength, NotificationPeriod,
+GoverningLaw
+
+Oliveira et al. [94]
+
+Aejas et al. [95]
+
+United States
+
+Brazil
+
+Brazilian Portuguese
+
+English
+
+Jurisdiction
+
+Language
+
+Yes
+
+No
+
+Availability
+
+Column Name/Reference refers to the reference of the paper that introduced the dataset. Column Named entities refers to the annotated/considered named entities in the dataset,
+column Language shows the language used in the documents in the dataset, and column Jurisdiction refers to the jurisdiction to which the documents in the dataset belong. The
+column Availability expresses whether the dataset is publicly available. If the dataset is publicly available, we have provided the link to the dataset as a hyperlink
+
+Named entities
+
+Name/reference
+
+Table 1 continued
+
+11298
+D. Premasiri et al.
+
+<!-- page 13 -->
+## Page 13
+
+Survey on legal information extraction: current status and…
+
+11299
+
+used architecture of the methods, transformers and lexicon-based methods have also been
+used in similar amounts. However, it is notable that the NER methodologies have not been
+experimented with equally in different legal documents. While judgment texts have received
+much attention from the research community, other document types like contracts still remain
+understudied.
+
+2.2.1 Lexicon- and rule-based legal NER methods
+Rule-based methods automate the extraction of named entities based on a set of linguistic
+rules. These methods effectively generate rules by utilising different resources [96, 97].
+Andrew [81] combined regular expressions with conditional random fields (CRFs) [98] to
+extract named entities. CRFs were employed to capture coarse-grained entities, while rules
+were utilised for finer-grained entity identification. The authors presented results for both
+exact and partial matching, conducting experiments on a French dataset detailed in the data
+Sect. [81]. Their findings indicate precision exceeding 95%, but recall stands at a modest
+47.93%. The authors noted that the rules applied in the training set were directly transferred
+to the test set, suggesting the need for adjustments to better align with the test set and enhance
+results.
+Glaser et al. [82] demonstrate the effectiveness of rule-based methodologies through their
+experiments comparing three distinct approaches: (1) GermaNER, (2) DBpedia Spotlight
+and (3) Templated NER, using the dataset discussed in the data section. GermaNER and
+DBpedia are integrated with the Apache UIMA5 pipeline. The authors highlight the practical
+challenges associated with deploying their Template-based method on judgments, restricting
+its use only to contract data. The Template-based approach is characterised by its simplicity
+and directness, wherein a contract template containing key elements is maintained, leaving
+spaces for variable content (e.g. Name:...). Subsequently, the authors apply this template to
+actual contracts, computing the difference between the contract and the template. Employing
+this methodology, they achieve an F1 score of 0.92. However, the authors note the inability
+to evaluate this method on court cases due to the lack of conformity in court proceedings
+with the template structure.
+Solihin and Budi [87] experimented with NER in court cases using three folded NLP
+pipelines. First, they extracted the relevant fragments from the case document using keywords matching. They crafted different terms and keywords for each fragment such that
+the appearance of these in the text was extracted as fragments. Then, the fragments were
+tokenised into words, punctuation, etc. Finally, the tokens were carefully examined, and they
+created rules according to the named entities such that the regular expression pattern matcher
+could identify the named entities from the tokenised sentence. They could achieve a 0.89
+F1 score with this method, suggesting the rules could be employed to a uniform structured
+documents for the NER task.
+Kadu and Ashwini [99] used an open information extraction method to extract the named
+entities in Indian court cases. Their entity extraction method is based on part-of-speech (POS)
+tagging. After the POS tagging of the cleaned information, they follow a method called named
+entity chunking. In other words, they find the related nouns around a verb with the help of
+prepositions. However, the authors have not presented empirical results in their paper.
+Thomas and Sangeetha [100] employed rules as one of their three approaches to the NER
+task in Indian case judgements. They crafted regular expressions based on trigger words to
+detect Person, Location and Organisation. However, trigger words like Mr, Ltd, Inc are not
+5 Available at https://uima.apache.org/.
+
+123
+
+<!-- page 14 -->
+## Page 14
+
+11300
+
+D. Premasiri et al.
+
+always present in the texts. As a matter of fact, they used a DBpedia as a lookup table to
+match the entities. Yet they highlight the drawbacks of this approach as even DBpedia does
+not contain all the names of the locations and organisations.
+Schraagen et al. [91] experimented NER using Dutch criminal complaints we mentioned
+in the data section. They used Frog NER6 as their NER system and compared the results with
+human annotators. They report a 0.71 F1 score for the named entity detection task.
+Niu and Zeng [101] performed a joint method for litigants extraction (JMLE) in Chinese
+judgements. Their approach is based on linguistic structure in judgements, where if a litigant
+is mentioned in the text, it follows: indicators (plaintiff, defendant, legal representative, etc.)
++ entity object + other contents. The authors utilise this structure to extract litigant entities
+with a three-staged NLP pipeline, namely text processing, candidate entities generation and
+litigant entities generation. In the first two stages, they clean the text and find the candidate
+short texts which contain litigant entities, and in the last stage, they utilise a comprehensive
+dictionary to filter the litigant entities. Their results report that the JMLE method could
+achieve a 0.8937 F1 score, surpassing the baselines they considered in their experiment.
+Sharafat et al. [89] performed NER on Pakistani judgements using three models: hidden
+Markov model (HMM), maximum entropy Markov model (MEMM) and conditional random
+fields (CRFs). They conducted twelve different experiments based on the annotation and
+tagging settings. They followed two schemes of annotations (A1, A2), A2 being high-level
+and A1 in a more granular level. They used two tagging mechanisms, namely IO and IOB
+schemes. They report CRF as their best performing model, surpassing both HMM and MEMM
+models in all settings. They also point out the effect of different annotation schemes, where
+A2 shows a 0.17 F1 score improvement in the IOB tagging scheme and 0.25 in the IO tagging
+scheme.
+Dozier et al. [22] reported experimental research on three main approaches: (1) namely
+lookup, (2) context rules and (3) a statistical model on US legal texts. The Namely lookup
+leverages a pre-defined set of words (word list), and in the process of NER, the system will
+match these words with the legal text. This is very simple but effective in unambiguous
+entities such as drug names. Often, these names are unique and unusual, which makes the
+lookup method perform better in them. However, the downside of this approach is that if
+there are ambiguous data, such as person names, this method could produce false positives.
+However, the methods are not evaluated in any of the datasets.
+The rule-based methods exhibit notable effectiveness, particularly when the documents
+follow a uniform structure [82]. However, this uniformity is not common in many legal
+documents. In the context of court cases, for instance, the structure could change from one
+court to another, even in the same jurisdiction. Consequently, creating generalised rules for
+extracting information from legal documents becomes exceedingly challenging due to this
+lack of uniformity.
+
+2.2.2 Machine learning-based legal NER methods
+Chalkidis et al. [90] extracted 11 different types of contract elements using a sliding window
+approach with logistic regression (LR) [102] and support vector machines (SVM) [103].
+In both approaches (sw-lr-emb, sw-svm-emb), they used one classifier for each contract
+element type resulting 11 classifiers per experiment. The task of the classifier is to binary
+output whether the input phrase contains the relevant contract element type. The phrasing was
+done using sliding window approach 5–6 tokens. Finally, the window becomes a concatenated
+6 Available at https://languagemachines.github.io/frog/.
+
+123
+
+<!-- page 15 -->
+## Page 15
+
+Survey on legal information extraction: current status and…
+
+11301
+
+feature vector, which is the input to the classifier. Their third and forth models have handcrafted features instead of token embedding and they used same LR and SVMs as classifiers
+(sw-lr-hcf, sw-svm-hcf). Finally, they used a combination of above approaches (sw-lr-all),
+concatenated word embeddings and hand-crafted embeddings. Their results show that both
+classifiers perform best in the combined-all approach (sw-lr-all and sw-svm-all). Four out of
+eleven contract elements have same results for both sw-lr-all and sw-svm-all approaches: swsvm-all classifier outperforms in seven contract element types and rest by sw-lr-all. Effective
+date is the only contract element type in which the sw-svm-hcf model performed best reporting
+0.8 F1 score.
+
+2.2.3 Recurrent neural networks-based legal NER methods
+Long short-term memory networks (LSTMs) can be considered the most popular type of
+RNNs used for NER tasks. Conditional random fields (CRFs) [104] connected with LSTMs
+provide a powerful way of making named entity predictions and have been employed largely
+in the literature before the emergence of pre-trained transformer models even within the
+general domain [105].
+Leitner et al. [106] offer an extensive analysis with a comparison of CRF-based models
+and BiLSTM-based models by utilising the dataset described in Leitner et al. [71] which
+we discussed before. Their analysis has different combinations of LSTM, CRF and CNNs.
+CRF experiment group consists of (1) CRF-F with features, (2) CRF-FG with features and
+gazetteers and (3) CRF-FGL with features, gazetteers, and a lookup table, while for BiLSTM,
+(1) BiLSTM-CRF (2) BiLSTM-CRF+ with character embeddings from the BiLSTM; (3)
+BiLSTM-CNN-CRF with character embeddings from CNN. As expected, BiLSTM model
+combinations outperform the CRF models. The F1 score for the fine-grained classification
+reaches 0.9546 and 0.9595 for the coarse-grained one. CRFs reach up to 0.9323 F1 for the
+fine-grained classes and 0.9322 F1 for the coarse-grained ones. Both models perform best
+for judge, court and law tags.
+BiLSTMs and LSTMs have also been utilised by Luz de Araujo et al. [79], Çetindağ
+et al. [70], Nuranti and Yulianti [73], Pais et al. [80], Khasianov et al. [107] for NER in
+Indonesian, Brazilian, Turkish, Romanian and Russian legal documents. Nuranti and Yulianti
+[79] reported the best results using BiLSTM-CRF combination of 0.83 F1 score. They show
+that other neural models (LSTM-CRF, CNN) lag behind 2–12% in comparison with the
+BiLSTM-CRF model.
+Luz de Araujo et al. [70] showed that LSTM-CRF architecture can perform better compared to ParamopamaWNN [108] in different Brazilian Portuguese NER datasets, HAREM
+[109] and WikiNER [110]. Çetindağ et al. [73] have experimented with Turkish legal NER
+with multiple word representation models, namely GloVe [111] and Morph2Vec [112], and
+they show the hybrid model which leverages both word representations and character-level
+features extracted with BiLSTM performs the best.
+Pais et al. [80] introduced a baseline system on their Romanian national legislation data
+using a model architecture of BiLSTM+CRF. They have shown the results of each NER tag
+with combinations of different embedding representations. They present that their architecture could achieve over 0.75 F1 score on all tags. This illustrates BiLSTM+CRF combinations
+act as very good baseline systems in Legal NER.
+de Almeida et al. [85] employ a sequence-to-sequence approach in their NE detection
+where they annotate the sentence with a 0, 1 sequence such that each word is annotated
+whether they are related to a legal party. Their system output is also a sequence of 1, 0, which
+was used to evaluate the results. Their approach suggests that the mask they introduced helped
+
+123
+
+<!-- page 16 -->
+## Page 16
+
+11302
+
+D. Premasiri et al.
+
+model to identify the relevant entities and through their altercation studies they report that
+among 64-, 128- and 256-layered architectures, 128 gives the best F1 score which is 0.56.
+Khasianov et al. [107] introduced an intellectual system called “Robot Lawyer” having
+the main focus of dispute resolution in the entrepreneurship field. The system utilises the
+court proceedings to extract information using NER in Russian. They employed BiLSTM in
+combination with CRF to classify the entities. Their architecture uses a single-layer CNN
+network to create character-level embedding, and the input to the NER classifier is the concatenation of word embeddings and character-level embeddings. They have not published
+the performance of their system.
+Wang et al. [113] used a combination of BERT, BiLSTM, Iterated Dilated Convolutional
+Neural Networks (ID-CNN) [114] and CRF models for the task of NER in Brazilian legal
+documents using LeNER-Br dataset described in the above section. ID-CNN is a method
+introduced as an alternative to BiLSTMs to reduce the time complexity in NER tasks. They
+used BERT to get contextual embeddings and then fed them to the BiLSTM-CRF network and
+ID-CNN-CRF network, resulting in two architectures. They report BERT-ID-CNN-CRF
+has a time gain of 50% against BERT-BiLSTM-CRF model. The third architecture is weight
+fusion of BERT to gain a single vector representation for the sequence. Finally, they used
+voting to fuse the heterogeneous models to obtain the best model Sequence Tagging Model
+(STM). Among all the model architectures, they report STM performs best with 0.9325 F1
+score.
+Chen et al. [88] have also used a BiLSTM architecture in combination with CRF to
+extract NEs in Chinese legal text, as mentioned in the data section. They utilise characterlevel embeddings where they feed them to a BiLTSM for the training process, followed by a
+CRF layer, which finally classifies the NER tags. Results show that their architecture could
+achieve 0.8015 F1 score, while the other approaches LSTM, BiLSTM, LSTM-CRF report,
+0.6419, 0.7823, 0.6712 F1 scores, respectively.
+Thomas and Sangeetha [100] used a combined architecture of BiLSTM, CRF and CNN
+(BI-LSTM-CNN-CRF). They used CoNLL dataset as their training data and Indian judgement cases as the test data. However, they explored this approach in combination with a
+knowledge base (KB), and they show the hybrid model of KB and deep learning (DL) model
+shows the best performance for entities; Location and Organisation reporting 0.94 and 0.71
+F1 scores while this approach scores second best in Person entity marking 0.930 F1 score,
+while their KB + clustering approach gives 0.934 F1 score.
+Krasadakis et al. [83] leveraged the CNNs provided by SpaCy.7 They hypothesise that
+CNN models perform better than pre-trained transformer models due to the lack of resources
+for training a transformer model to perform NER in Greek legislation. Leveraging the Greek
+dataset mentioned before [83], they adopt an incremental training approach. After annotating
+a new batch of 10 documents, they re-train the model from scratch to assess performance
+improvements. They report that this method is useful to avoid model over-fitting and catastrophic forgetting. This model has predicted correctly around 89% entities in their test dataset.
+Jayasooriya et al. [84] trained a spacy model on NER in Sri Lankan Supreme Court
+Verdicts. They used the spacy en_core_web_lg model for the named entity recognition
+task as the base model. The authors further fine-tuned the model on the Sri Lankan court
+data. Interestingly, they show over 90% accuracy on their test set [84].
+Cardellino et al. [23] performed an NER at course-grained and fine-grained NEs. Their
+results show that simple single layer neural networks without word embeddings outperform
+support vector machines, Stanford NER [115] and neural networks with word embedding
+7 Available at https://spacy.io/.
+
+123
+
+<!-- page 17 -->
+## Page 17
+
+Survey on legal information extraction: current status and…
+
+11303
+
+methods. Further, they experimented with multiple neural network architectures having a
+different number of hidden layers, and they reported that a single hidden layer smaller than
+the input layer performed the best. Even though Stanford NER is compatible with fewer NER
+classes, the neural network delivers the best results with a higher number of NE types.
+
+2.2.4 Transformers-based legal NER methods
+Pre-trained transformer models [116] such as BERT [24] have delivered state-of-the-art
+results in many NLP tasks, including NER [117] in the general domain. Pre-trained models
+are very effective as they have a contextual understanding and are knowledgeable of different
+contexts. Furthermore, the development of domain-specific pre-trained transformer models
+such as LEGAL-BERT [25] has motivated researchers to use transformer models in legal
+NER tasks too.
+Ahmed et al. [21] provide an empirical study on the two vanilla BERT [24] variations(BERT-base-cased, BERT-base-uncased) and the LEGAL-BERT [25] on
+the extraction of 14 named entities in Pakistani court cases [21], which we described
+in the previous subsection. The results show that the BERT-base-cased model performs the best in their case. Interestingly, the BERT-base-cased model has outperformed the LEGAL-BERT model, which is specifically trained on legal corpora and the
+BERT-base-uncased model. Since LEGAL-BERT is also trained on uncased corpora,
+they draw an assumption that a cased version of a LEGAL-BERT will produce better results.
+Shi et al. [20] experimented with different combinations of BiLSTM and several pretrained models. RoBERTa-biLSTM-CRF is formed as follows: RoBERTa model is used
+to replace the traditional word2vec to generate a word vector, and the text is transformed
+into a word vector as the input vector of BiLSTM. Then, BiLSTM extracts the feature of
+the input vector, obtains the semantic information of the context, and transmits the result
+of BiLSTM sent to CRF for text sequence annotation. Similarly, they experimented with
+Lattice-CRF inspired by Lattice-LTSM [118], which encodes a sequence of input
+characters as well as all potential words that match a lexicon, BiLSTM-CRF, IDCNN-CRF
+and BERT-BiLSTM-CRF too. They show that RoBERTa-BiLSTM-CRF outperforms all
+other model architectures with an F1 score of 0.8462 on their own “motor vehicle traffic
+accident liability dispute” data, to which we made a reference before.
+While legal documents are written in English in most countries, some of them still use
+their native languages. This imposes the challenge of using the existing domain-specific pretrained language models in the legal domain, such as LEGAL-BERT [25], as they are only
+available in English. Furthermore, training language-specific pre-trained models in the legal
+domain can be challenging due to the data availability. Therefore, researchers experimented
+with the performance of general pre-trained models in legal NER tasks. Duarte et al. [69]
+used BERTimbau [119] - pre-trained BERT models for Brazilian Portuguese in combination
+with BiLSTM and feed forward network (FFN) in their experiments in Portuguese NER. The
+transformer was used as the embedding layer, and they achieved an F1 score of 0.8867 in the
+NER task using their own dataset on Portuguese Consumer Law, which was described in the
+data section.
+A recent study [74] experimented with monolingual pre-trained transformer models for
+Estonian such as EstBERT [120] and Est-RoBERTa on detecting named entities in
+nineteenth-century parish court records [74]. Despite the fact that these transformers were
+trained on a corpus with recent resources, the best model, Est-RoBERTa, recorded a microaverage F1 score of 0.936 in the NER task on these historic documents. Another positive
+outcome of this work is that even though Est-RoBERTa was pre-trained in the general
+
+123
+
+<!-- page 18 -->
+## Page 18
+
+11304
+
+D. Premasiri et al.
+
+domain, it produced very good results in the legal domain as well. This provides motivation
+to utilise general transformer models for legal information extraction tasks when domainspecific models are not available.
+Transformer-based language models faced rapid developments in recent years and introduced LLMs, which follow the generative architecture. LLMS are pre-trained on massive
+corpora, with their primary objective being to predict the next word of the sequence. Recent
+studies have shown LLMs are capable of responding to conversations in a human-like manner and are able to continue to perform the NLP tasks competitively on request. Oleques
+Nunes et al. [121] studied evaluating Sabia [122], an LLM for Portuguese based on LLama2
+[123] architecture. The authors used the existing datasets LeNER-Br and UlyssesNER-Br for
+Brazilian Portuguese, which we described in the data section. They evaluate how in-context
+learning strategies impact the final performance. Their heuristics are using (i) the top K
+similar examples, (ii) the top K similar examples chosen by entity type, and (iii) K random
+samples, as the examples in the prompt. They show that random sampling is the worst performing strategy for both datasets, and the Lener-Br dataset achieved a 0.51 F1 score with
+8 samples, while UlyssesNERBr could achieve only a 0.48 F1 score with the same number
+of samples. The above-reported results were obtained in the top K similar examples setting,
+and they further report that changing the order of samples does not have much impact. This
+suggests the in-context learning strategy is sensitive to the samples provided in the prompt
+and needs to be carefully selected for better performance in NER systems using LLMs.
+Oliveira et al. [94] studied incorporating LLMs (GPT3) as an annotation model to
+analyse the performance in NER in Brazilian Portuguese. They explored three different
+methods for annotations, namely LLM-based, weakly supervised (regular expressions and
+keywords) and human annotations. They evaluated three annotations(datasets) using LenerBR,8 BERTimbau,9 RoBERTa10 and DistilBERT-PT11 models, which are specifically
+trained for Portuguese, except for RoBERTa. They report that even though the human annotations perform best in all cases, automated annotation approaches can produce competitive
+results. Their final results demonstrate preservation of human-trained models’ scores, averaging 0.74 for GPT-3, 0.96 for weak supervision, 0.91 for GPT + weak supervision combination,
+and 0.84 for GPT + 30% human-labelling combination.
+
+2.2.5 Hybrid legal NER methods
+While the above sections present the work done using the different methods, the following
+approaches employ hybrid models. Combining CRF with neural models has shown success in
+many studies. Leitner et al. [106] combine BiLSTM with CRF models which shows superior
+performance to CRF only method. Luz de Araujo et al. [70] combined an LSTM with CRF
+model which outperformed ParamopamaWNN [108] in multiple Brazilian-portugese NER
+datasets. Similarly, [73] and [80] reported that the performance of joint BiLSTM+CRF models
+is superior compared to the BiLSTM models in Turkish and Romanian, respectively.
+Khasianov et al. [107] further expand their experiments with a CNN layer in the model
+architecture as a combination of BiLSTM, CNN and CRF, which shows better performance
+over other methods. Wang et al. [113] put one more step forward by combining BERT,
+8 Available at https://huggingface.co/pierreguillou/bert-base-cased-pt-lenerbr.
+9 Available at https://huggingface.co/neuralmind/bert-base-portuguese-cased.
+10 Available at https://huggingface.co/FacebookAI/roberta-base.
+11 Available at https://huggingface.co/adalbertojunior/distilbert-portuguese-cased.
+
+123
+
+<!-- page 19 -->
+## Page 19
+
+Survey on legal information extraction: current status and…
+
+11305
+
+BiLSTM, CNN and CRF models, which shows the best performance in their experiments in
+NER in Brazilian legal documents.
+Shi et al. [20] experimented with multiple combinations of models such as
+RoBERTa-biLSTM-CRF, Lattice-CRF, Lattice-LTSM and BERT-BiLSTM-CRF,
+while they have performance variations RoBERTa-BiLSTM-CRF outperformed all other
+architectures. In these architectures, the transformer models were used mainly to obtain rich
+embeddings. Duarte et al. [69] used BERTimbau a Brazilian-specific model in combination
+with a BiLSTM model. Overall, hybrid architectures mostly consist of BiLSTM, CRF which
+provided the best results in the pre-transformers era.
+
+2.3 Legal NER shared task
+Given the importance of NER in the legal domain, LegalEval202312 Sub-task B is designed
+to encourage novel approaches in legal NER, which help scholars to push the boundaries of
+legal NER systems collaboratively. The dataset they utilised was from Kalamkar et al. [77],
+and the same NER tags were used in the shared task, too. Seventeen teams participated in
+this Legal NER shared task, which shows great interest in this area.
+As reported in the LegalEval2023 shared task overview paper [32], Ningthoujam et al.
+[124] were the best performing system for the NER task, where they proposed a Multi-Task
+Learning (MTL) framework. They augmented the data using back-translation as a solution
+to the class imbalance in the dataset. They achieved a 0.9120 F1 score for the NER task and
+completed the competition as the highest ranked system.
+The second best system [125] managed to score 0.9099 F1 score, and they have used
+mainly two approaches (1) ensemble approach using multiple different transformer models in
+Spacy framework for predictions in combination with a weighted voting scheme. (2) adapted
+MultiCoNER (Multilingual Complex Named Entity Recognition) [126] with multiple pretrained models to generate the contextualised features, which are further concatenated with
+dependency parsing features and part-of-speech features and were further passed through a
+CRF module for final predictions.
+Cabrera-Diego and Gheewala [127] reported that the third best-performing system is based
+on FEDA (Frustratingly Easy Domain Adaptation) [128], and they trained their models on
+multiple legal corpora. The method extracted features from DeBERTa V3 [129] and passed
+them through two FEDA layers called general and specialised FEDA layers. The specialised
+FEDA layer also incorporated features from the general FEDA layer, and the final output
+was passed through a CRF module to generate the predictions. They achieved a 0.9007 F1
+score, which ended up being third place in the competition (Table 2).
+
+2.4 Legal NER summary and discussion
+Section 2 presents different NER datasets and methods in the legal domain. We outlined 60
+papers published in the past decade, which also included 30 datasets. The datasets have a
+good diversity as they are spread around multiple languages and jurisdictions, which is a
+positive sign in legal NER research.
+One of the major limitations that we observe with the legal NER datasets is their availability. Only 12 out of 30 datasets are publicly available, making more than half of the legal
+NER datasets publicly unavailable. While we agree that this is a similar issue with other legal
+12 Available at https://sites.google.com/view/legaleval/home.
+
+123
+
+<!-- page 20 -->
+## Page 20
+
+123
+
+TeamShakespeare
+
+UO-LouTAL
+
+Nonet
+
+Legal_try
+
+shihanmax
+
+13
+
+14
+
+15
+
+16
+
+17
+
+NA
+
+Zhao et al. [138]
+
+Nigam et al. [137]
+
+Bosch et al. [136]
+
+Jin and Wang [135]
+
+Ginn and Khamov [134]
+
+Benedetto et al. [133]
+
+NA
+
+Noviello et al. [131]
+
+Almuslim et al. [130]
+
+ALBERT/RoBERTa + BiLSTM/IDCNN +CRF
+
+Custom trained spaCy + BERT-CRF
+
+SpaCy (preprocessing) + CRF
+
+legal- LUKE
+
+RoBERTa + Sentence class token
+
+LUKE-base / BERT-base
+
+LegalBERT + CRF ensemble
+
+XLNet + BiLSTM + CRF
+
+The reference column indicates the reference to the submitted shared task paper, while NA suggests that the team did not submit a paper
+
+PoliToHFI
+
+xixilu556
+
+Ginn-Khamov
+
+AntContentTech
+
+9
+
+10
+
+11
+
+0.8622
+
+Huo et al. [132]
+
+DamoAI
+
+8
+
+12
+
+0.8627
+
+NA
+
+TeamUnibo
+
+LegalBERT
+
+uottawa.nlp23
+
+7
+
+0.0186
+
+0.5173
+
+0.5532
+
+0.6489
+
+0.6670
+
+0.7265
+
+0.8321
+
+0.8611
+
+0.8743
+
+0.8794
+
+0.8833
+
+0.9007
+
+6
+
+NA
+
+0.9099
+
+Autohome AI
+
+DeBERTa V3 + FEDA + CRF
+
+0.9120
+0.9099
+
+5
+
+Cabrera-Diego and Gheewala [127]
+
+NA
+
+RoBERTa-base
+RoBERTa + Transition based parser with dynamic weights
+
+DeepAI
+
+Tran and Doan [125]
+
+Ningthoujam et al. [124]
+
+Score
+
+Jus Mundi
+
+VTCC-NER
+
+2
+
+Model
+
+3
+
+ResearchTeam_HCN
+
+1
+
+Reference
+
+4
+
+Team name
+
+Rank
+
+Table 2 Leaderboard results for LegalEval shared task in legal named entity recognition [32]
+
+11306
+D. Premasiri et al.
+
+<!-- page 21 -->
+## Page 21
+
+Survey on legal information extraction: current status and…
+
+11307
+
+NLP tasks such as judgment prediction [39] and legal text summarisation [41], the scarce
+availability hinders further research and the impact of these datasets. Furthermore, five out of
+the 30 datasets that we presented do not describe the named entities [82–84, 88, 91], which
+further reduces the usability of the NER datasets. Figure 4 further illustrates that even the
+available datasets are majorly based on judgment text. The datasets for other document types
+such as legislative documents are limited as well as the languages.
+We also described a number of methods experimented with legal named entity recognition,
+ranging from rule-based to recent transformer-based methods. Table 3 presents a comparative analysis of the legal NER systems. As evidenced by the recently concluded shared task,
+transformer-based methods provide state-of-the-art results. However, researchers have faced
+limitations in applying LEGAL-BERT [25] in NER tasks as it is an uncased model. Furthermore, since language-specific transformer models trained on legal corpora are limited,
+researchers have used transformer models trained on general corpora for legal NER tasks in
+other languages.
+A common pitfall in existing legal NER methods is most of them have only been evaluated
+on one dataset. Researchers have often used their own datasets with specified annotation
+schemes to train and evaluate their machine learning models and have not experimented
+with different datasets. Therefore, we question the generalisability of the methods and the
+ability to perform in different datasets. This is also partially due to the fact that many datasets
+have not been publicly available. However, the ability to effectively generalise is consistently
+highlighted as a fundamental requirement for NLP models [150, 151]. Particularly in a realworld application such as legal NER, generalisation is crucial to ensure that the system
+exhibits robust, reliable, and fair behaviour when making predictions on data that differs
+from its training data. Therefore, the legal NLP community should be encouraged to perform
+comprehensive evaluations of the generalisability of legal NER methods and datasets.
+
+3 Task B: legal relationship extraction
+Relationship extraction (RE) refers to extracting semantic relationships between entities in a
+text. Depending on the sub-domain of law, the relationships can change in the context. Figure 6
+shows an example of relationship extraction in drug-related criminal judgment documents.
+Relationship extraction is typically used in building knowledge graphs [152, 153], ontologies
+and understanding the key concepts of the text [154–156]. Recent surveys such as Detroja et
+al. [157] and Zhao et al. [158] provide a comprehensive view on RE data and methods in the
+general domain.
+In the legal domain, RE becomes even more important for multiple reasons. Legal texts
+can contain multiple relationships, and they are critical in understanding legal situations.
+For example, if we consider the sentence, “... On August 19, 2014, Mr. Su sold methamphetamine to Mr. Wang in Community A. ...”, while Named Entity Recognition (NER) may
+flag entities such as Mr. Su (PER), Mr. Wang (PER), methamphetamine (DRUG), and August
+19, 2014 (DATE), it falls short in understanding the connections between them. Legal professionals seek these connections to gain deeper insights into specific cases. Therefore, a
+system capable of extracting relationships such as Mr. Su traffic_in methamphetamine and
+Mr. Su sell_drug_to Mr. Wang proves invaluable, as it explains the entire situation for legal
+practitioners.
+Relationship extraction holds significant importance across various legal documents,
+including legal contracts, court proceedings, and laws and regulations documents [159]. Iden-
+
+123
+
+<!-- page 22 -->
+## Page 22
+
+123
+–
+–
+
+Recurrent neural networks-based Leitner et al. [106]
+
+No
+No
+
+Combinations of LSTM, CRF and No
+CNNs
+
+LR, SVM
+
+–
+
+Sharafat et al. [89]
+
+Chalkidis et al. [90]
+
+Machine learning-based
+
+No
+
+Frog NERb
+
+Schraagen et al. [91]
+–
+
+No
+
+No
+
+–
+
+Kadu and Ashwini [99]
+
+–
+
+DMPa
+
+–
+
+DBpedia Spotlight Mendes et al. [144] No
+
+Glaser et al. [82]
+
+–
+
+Glaser et al. [82]
+
+No
+
+CRFsuite [142], UIMA Verspoor and No
+Baumgartner [143]
+
+–
+
+No
+
+–
+
+TIEx [145]
+
+–
+
+Sharafat et al. [89]
+
+Glaser et al. [82]
+
+No
+
+Wapiti toolkit [139], GATE [140], No
+JAPE JAPE Thakker et al. [141]
+
+–
+
+No
+
+No
+
+No
+
+No
+
+LSTMs
+
+LR & SVM
+
+Markov models
+
+POS tags
+
+Template
+
+Software package
+
+CRF
+
+Reg-ex/Pattern matching
+
+Code Workflow
+
+Thomas and Sangeetha [100] –
+
+–
+–
+
+Andrew [81]
+
+–
+
+Dozier et al. [22]
+
+–
+–
+
+Thomas and Sangeetha [100] –
+
+Niu and Zeng [101]
+
+–
+–
+
+–
+–
+
+Andrew [81]
+
+Solihin and Budi [87]
+
+Tools/models
+
+Lexicon and rule-based
+
+Parameters
+
+Reference
+
+Method
+
+Table 3 Legal NER methods
+
+11308
+D. Premasiri et al.
+
+<!-- page 23 -->
+## Page 23
+
+Method
+
+Parameters
+
+–
+
+Embedding dimension: 300, Char
+embedding dimension: 50, epochs:
+55, dropout : 0.5, batch size: 10,
+optimiser: SGD, learning rate: 0.015,
+decay: 0.95, clipping: 5, 1st layer hidden units: 25, 2nd layer hidden units:
+100
+
+Embedding dimensions: 300, char
+level features dimension: 100
+
+Epochs: 100, early stopping epochs:
+10
+
+–
+
+Batch size: 20, epochs: 20, LSTM
+dimension: 128, IDCNN dilation: [1,
+1, 2], BERT fine-tune learning rate:
+5e−4, learning rate of BiLSTM and
+IDCNN: 1e−4, dropout rate: 0.5
+
+Neural network layers: 2, hidden layer
+LSTM neurons: 300, learning rate:
+0.001, gradient clipping: 5, overfitting
+parameter: 0.5, batch-size: 64, Adam
+optimiser, epochs: 120
+
+Reference
+
+Nuranti and Yulianti [79]
+
+Luz de Araujo et al. [70]
+
+Çetindağ et al. [73]
+
+Pais et al. [80]
+
+Khasianov et al. [107]
+
+Wang et al. [113]
+
+Chen et al. [88]
+
+Table 3 continued
+
+No
+No
+
+No
+
+Combination of BERT, BiLSTM, IDCNN and CRF
+
+Combination of LSTM and CRF
+
+No
+
+Combinations of LSTM, CRF and
+CNNs
+
+Combinations of LSTM and CRF,
+used NeuroNER [146], GeoNames
+and JRC-Names [147], CoRoLa
+[148], MARCELLc
+
+Yes
+
+No
+
+Combinations of LSTM, CRF and
+CNNs
+
+Combinations of LSTM, CRF and
+CNNs GloVe, Morph2Vec embeddings
+
+No
+
+Code
+
+Combinations of LSTM, CRF and
+CNNs
+
+Tools/models
+
+Workflow
+
+Survey on legal information extraction: current status and…
+11309
+
+123
+
+<!-- page 24 -->
+## Page 24
+
+123
+
+Transformers
+
+Method
+
+Table 3 continued
+
+Batch size: 32, epochs: 15, Bayesian
+optimiser
+EstBERT—epochs:
+9,
+batch
+size: 8, learning rate: 5e−05
+WikiBERT-et—epochs:
+10,
+batch size: 8, learning rate: 5e−05
+Est-RoBERTa—epochs: 8, batch
+size: 16, learning rate: 5e−05
+Learning rate: 0.01, epochs: 10
+Gradient accumulation: 3, 4, optimiser: adam, learning rate: 5e−5,
+1e−4
+Epochs: 4, learning rate: 5e−5, batch
+size: 4
+
+Orasmaa et al. [74]
+
+Oliveira et al. [94]
+
+Tran and Doan [125]
+
+Ningthoujam et al. [124]
+
+layers: 256, 128, 64, optimiser: SGD
+
+de Almeida et al. [85]
+
+Duarte et al. [69]
+
+Embedding size: 50, hidden size
+LSTM: 200, dropout: 0.5, optimiser:
+SGD, learning rate: 0.015, decay:
+0.05, embedding size: 8, embedding
+learning rate: 2e−5
+
+Shi et al. [20]
+
+Epochs: 30, learning rate: 2e−4
+
+–
+
+Thomas and Sangeetha [100]
+
+Ahmed et al. [21]
+
+Parameters
+
+Reference
+
+RoBERTa, spacy transformers
+
+RoBERTa, BERT, LEGAL-BERT,
+InLegalBERT, XLM-RoBERTa
+
+Lener-BR,
+BERTimbau,
+RoBERTa, DistilBERT-PT
+
+EstBERT,
+Est-RoBERTa,
+WikiBERT-etd , CRF
+
+BERTimbau
+
+BERT-base-cased,
+BERT-base-uncased,
+LEGAL-BERT
+
+No
+
+Yes
+
+No
+
+Yes
+
+No
+
+No
+
+No
+
+No
+
+Combinations of RoBERTa, LSTM,
+CRF, Lattice-CRF and IDCNN-CRF
+
+LSTM
+
+No
+
+Code
+
+Combinations of LSTM, CRF and
+CNNs
+
+Tools/models
+
+BERT-variations
+
+Seq-to-seq
+
+Workflow
+
+11310
+D. Premasiri et al.
+
+<!-- page 25 -->
+## Page 25
+
+Parameters
+Epochs: 20, early stop patience: 2–5,
+learning rate: 2e−5, scheduler: linear with warm-up, warm-up ratio: 0.1,
+optimiser: Lookahead AdamW with
+bias correction, AdamWe: 1e−8, random seed: 12, dropout: 0.5, decay:
+0.01, clipping gradient norm: 1.0,
+DeBERTa’s sequence size: 256, 384
+and 512, training batch: 32, context
+stride: 40
+Max token: 1000, cosine similarity
+threshold: 0.95
+
+Reference
+
+Cabrera-Diego and Gheewala [127]
+
+Oleques Nunes. et al. [121]
+
+No
+
+No
+
+DeBERTa V3 Large [149]
+
+Sabia-7B
+
+Code
+
+Tools/models
+
+Generative models
+
+Workflow
+
+Column Method refers to the high-level-method category. Column Reference provides the citation for the work, while column Parameters presents the model parameters used in
+their experiments. Column Tools/models contains the tools or the models used in the study, and column Code indicates if the source code of the experiments is released or not. If
+the code is publicly available, we have provided the link to the code repository as a hyperlink. Finally, column Workflow represents the specific methods employed in the study
+a Available at https://github.com/google/diff-match-patch
+b Available at https://languagemachines.github.io/frog/
+c Available at https://marcell-project.eu/
+d Available at https://huggingface.co/TurkuNLP/wikibert-base-et-cased
+
+Method
+
+Table 3 continued
+
+Survey on legal information extraction: current status and…
+11311
+
+123
+
+<!-- page 26 -->
+## Page 26
+
+11312
+
+D. Premasiri et al.
+
+Fig. 6 Relationship extraction in drug-related criminal judgements
+
+tifying these relationships manually is obviously inefficient, given the lengthy and complex
+nature of legal documents. Therefore, there is a substantial demand for automated systems
+capable of extracting relationships from legal documents.
+As per the definition, we mainly focus on the semantic relations between named entities
+within the text. However, there are other research directions that consider relations between
+documents. A common example of this is considering citations of a court case as relations
+when court cases cite the related previous cases within their text. These types of relations help
+information retrieval systems largely and are reported by recent legal information retrieval
+surveys [46, 47]. Therefore, we have removed the papers related to document relations from
+our survey, as information retrieval is not our primary interest.
+In the following sections, we describe the datasets and methods available for legal relationship extraction. Table 4 summarises the datasets.
+
+3.1 Legal RE data
+Similar to NER tasks, RE is also a supervised machine learning problem in which a machine
+learning model is trained on annotated data. Therefore, a properly annotated dataset is a main
+requirement in RE. Figure 7 illustrates the analysis of the RE datasets, which shows that they
+are limited to five main languages. This suggests the lack of resources for the RE task as well
+as the need to create the resources. One important observation is that the datasets are based
+on different legal domains, which makes it hard to compare and validate the new methods
+across different languages. It is noticeable that the datasets are fairly small in number of
+instances, and some of the datasets have not even mentioned their size. A complete detailed
+list of datasets can be found in “Appendix B”.
+
+3.2 Legal RE methods
+Similar to the NER task, relationship extraction in legal documents is also explored using
+multiple methods, including rule-based [164] and neural methods [161]. Generally, RE
+approaches can be divided into two main categories: (1) pipeline-based RE approaches [165]
+and (2) joint RE approaches [166].
+The pipeline-based approaches extract entities and relations through two separate stages,
+which first identify entities from the text and then detect the relation between them. Usually,
+the first stage uses NER methods to extract entities. The second stage classifies the relations of
+entity pairs. Pipeline-based RE approaches usually assume that the target entities are already
+identified, and the RE models only need to predict the relations between the pair of entities.
+However, these approaches are not common in the NLP community as they suffer from
+error propagation, where errors introduced during entity recognition impact the accuracy of
+relation classification [167].
+
+123
+
+<!-- page 27 -->
+## Page 27
+
+traffic_in, sell_drug_to, possess,
+provide_shelter_for
+
+PERSONNE_FONCTION,
+PERSONNE_ROLE,
+SOCIETE_ROLE,
+SOCIETE_TYPE
+
+Pattern A1, Pattern A2, Pattern A3,
+Pattern A4, Pattern B
+
+cause-effect-relation
+
+residency
+
+Coreference resolution,
+Beneficiary-Asset, Testator-Asset,
+Testator-Beneficiary, Testator-Will,
+Testator-Executor, Inclusion,
+Competence, Parent–Child,
+Witness-Testator, Witness-Will,
+Spouse-Spouse,
+Beneficiary-Executor,
+Beneficiary-Will, Testator-Codicil,
+Testator-Trustee,
+Testator-Guardian,
+Testator-Conservator
+
+Chen et al. [160]
+
+Andrew [81]
+
+Zhong et al. [161]
+
+Kurant [162]
+
+Schraagen and Bex [163]
+
+Kwak et al. [93]
+
+United States
+
+English
+
+Poland
+Netherlands
+
+Dutch
+
+Polish
+
+China
+
+France
+
+French
+
+Chinese
+
+China
+
+Jurisdiction
+
+Chinese
+
+Language
+
+Yes
+
+No
+
+No
+
+No
+
+No
+
+No
+
+Availability
+
+Column Name/reference refers to the reference of the paper that introduced the dataset. Column Relationships refers to the annotated/considered relationships in the dataset,
+column Language shows the language used in the documents in the dataset, and column Jurisdiction refers to the jurisdiction the documents in the dataset belong to. The column
+Availability expresses whether the dataset is publicly available. If the dataset is publicly available, we have provided the link to the dataset as a hyperlink
+
+Relationships
+
+Name/reference
+
+Table 4 Legal RE datasets
+
+Survey on legal information extraction: current status and…
+11313
+
+123
+
+<!-- page 28 -->
+## Page 28
+
+11314
+
+D. Premasiri et al.
+
+Fig. 7 Analysis of RE datasets by their language, domain and size. N—number of documents used
+
+Joint RE approaches aim to perform entity recognition and relation classification simultaneously. Their output is usually triplets consisting of two entities and their corresponding
+relationships. Most joint RE approaches are neural-based.
+An analysis of employed methods in RE is shown in Fig. 8. It is noticeable that transformers
+have not been employed much in the studies even though they deliver state-of-the-art results
+in many tasks in other domains. Only five languages have evaluated in terms of methods;
+however, the comparability of these studies is questionable based on the different types of
+documents they have used in their own studies.
+
+3.2.1 Lexicon- and rule-based legal RE methods
+Rule-based methods, in combination with ontologies, played a major role before the neural
+networks era and are still useful in use cases where training data is sparse.
+Qady and Kandil [159] utilised CRISP (concept relation identification using shallow
+parsing) for concept relation extraction in construction documents. They use a pipelinebased approach where they first use rules to identify entities. At the next stage, they use
+Sundance [168] as an API to classify the relationship type. Their methodology demonstrated
+a notable enhancement over other systems at the time of publication.
+Lame [169] extracted information from 57 different codes in French using Syntactical
+Analysis, Analysis of the Coordination Relations, Statistical Analysis and Pattern Matching.
+They have been able to extract the relations among legal terms successfully, and some of the
+above methods have needed manual overlooking after the generation of results, which could
+be considered as an additional overhead. This is also a pipeline-based approach.
+
+123
+
+<!-- page 29 -->
+## Page 29
+
+Survey on legal information extraction: current status and…
+
+11315
+
+Fig. 8 Analysis of RE methods by their language, domain and method
+
+Thimm and Schneider [170] created an NLP pipeline to extract relationships from Environmental Law. They employed LexNLP [171]13 as it is a powerful Python library implemented
+to process legal texts. As the name suggests, this is also a pipeline-based approach consisting
+of a sentence segmenter, a tokeniser, a part-of-speech tagger, an entity recogniser and finally,
+a relationship extractor.
+All of the above rule-based methods are presented as tools/ software, and the authors have
+not conducted a quantitative evaluation on a dataset, which we also see as a major limitation.
+
+3.2.2 Deep learning-based legal RE methods
+Similar to NER methods, LSTMs and BiLSTMs have been used commonly in relationship
+extraction tasks, too. They have provided good results with many RE datasets.
+Zhong et al. [161] used BiLSTM-CRF and LSTM-MLP for effective extraction of
+construction procedural constraints from construction regulations in Chinese legal documents. Specifically, BiLSTM-CRF has been used for Named Entity Recognition, while the
+LSTM-MLP was used for relationship extraction. They used national standards of the Code
+for Acceptance of Construction Quality in China, which the text is in Chinese. They report
+good results ranging from the lowest f1 score of 0.571 to and highest f1 score of 0.845 for
+the identification of constraint patterns.
+Kurant [162] have used LSTMs to extract “cause-and-effect” relationships in polish court
+judgements. With their 2 network architecture, the first network identifies if a sentence has
+a causality or not, and the second is to extract the cause and effect parts from the sentence.
+13 Available at https://lexpredict-lexnlp.readthedocs.io/en/latest/.
+
+123
+
+<!-- page 30 -->
+## Page 30
+
+11316
+
+D. Premasiri et al.
+
+From the second network, the output is a classification of each word extracted according to
+the following classes: cause (class 0), effect (class 1), causal phrase (class 2), and other (class
+3). They show they could achieve 0.58, 0.51, 0.80 and 0.09 respective F1 scores for the above
+mentioned classes.
+Schraagen and Bex [163] described a study on relationship extraction in Dutch police
+reports. They compared LTSM and SVM models models having two separate models from
+each architecture and two separate sets of data of the same dataset, and they have crossvalidated the results. In all cases, LSTMs perform better, showing the power of neural
+architectures over traditional machine learning models such as SVMs.
+Finally, Chen et al. [160] introduced NER and relationship extraction dataset in Chinese
+drug-related criminal judgment documents, while they utilise RoBERTa [172] encoder and
+decoder in combination with the feature enhancement method. This is the only joint entity
+and relation extraction method we identified that was published for the legal domain. As
+reported, their approach achieves an F1 score of 0.836 in triplet extraction, demonstrating
+the high effectiveness of pre-trained transformer models.
+
+3.3 Legal RE summary and discussion
+Relationship extraction is one of the key stages of an NLP Information Extraction pipeline.
+Despite the popularity of Legal NER within the community, relationship extraction remains
+relatively unexplored. As can be seen in Table 4, only 6 datasets have been explored for legal
+RE. One possible reason for the unpopularity of RE in the legal domain is the high cost of
+annotations. To annotate legal relationships, annotators must first annotate the named entities
+and then define the relationships among them. This process is time-consuming and requires
+legal expertise for successful completion. While the general domain utilises techniques such
+as distant supervision [173] in order to get rid of manual annotations, only one out of the six
+legal relationship extraction datasets uses distant supervision. We suggest that the LegalNLP
+community should utilise more techniques similar to distant supervision [173] to improve
+RE in legal texts. Additionally, the issue highlighted in legal NER regarding the public
+accessibility of the datasets also applies to legal relationship extraction, as only one dataset
+is publicly available.
+We also described a number of methods experimented with for legal relationship extraction
+ranging from rule-based to neural models. Table 5 provides a summarised view of legal
+RE methods. We identify several limitations with them: (1) All the methods have been
+experimented with mostly one dataset, and some of them are not even evaluated on one
+dataset. This restricts the generalisability of these methods. (2) State-of-the-art methods in
+the general domain, such as transformers with joint entity and relation extraction, remain
+underexplored in the legal domain. As information extraction pipelines are not complete
+without a proper relationship extraction stage, the legal NLP community should focus more
+on legal RE.
+
+4 Task C: legal event detection
+Event Detection refers to detecting the appearance of an event in the text (e.g. sentence,
+document) and its related information mentioned in the provided text. An event is an activity
+that takes place at a specific time and location, or it can be described as a transition from
+one state to another [174, 175]. The following terms have been commonly used in event
+
+123
+
+<!-- page 31 -->
+## Page 31
+
+Reference
+
+LSTM, SVM
+Sequence length: 21 tokens, input
+data type: integer vocabulary size:
+4938, lemma: 4151, embedding
+layer vector length: 512 mask zero:
+true, LSTM layer units: 32 merge:
+concatenate, auxiliary output type:
+dense, activation: sigmoid, hidden
+layers type: dense, output units: 64,
+hidden layer activation: rectified
+linear unit, number of hidden
+layers: 3, optimiser:
+root-mean-square propagation, loss
+function: binary cross entropy
+–
+
+Schraagen and Bex [163]
+
+Chen et al. [160]
+
+No
+
+No
+
+No
+
+No
+
+No
+
+No
+
+BERT-variations
+
+LSTMs
+
+Software package
+
+Rules/pattern matching
+
+Code Workflow
+
+RoBERTa, Combinations of BERT and LSTMs No
+
+Embedding dimentions: 100, first
+BiLSTMs
+network epochs: 8, second network
+epochs: 10
+
+Kurant [162]
+
+LSTM-MLP
+
+Input layer units: 50, hidden layer
+units: 40, output layer units: 5
+
+LexNLP [171]
+
+–
+
+Sundance
+
+Tools/models
+
+Zhong et al. [161]
+
+Thimm and Schneider [170] –
+
+–
+
+–
+
+Parameters
+
+Column Method refers to the high-level method category. Column Reference provides the citation for the work, while column Parameters present the model parameters used in
+their experiments. Column Tools/models contains the tools or the models used in the study and column Code indicates if the source code of the experiments is released or not. If
+the code is publicly available, we have provided the link to the code repository as a hyperlink. Finally, column Workflow represents the specific methods employed in the study
+
+Deep learning-based
+
+Lame [169]
+
+Lexicon and rule-based Qady and Kandil [159]
+
+Method
+
+Table 5 Legal RE methods
+
+Survey on legal information extraction: current status and…
+11317
+
+123
+
+<!-- page 32 -->
+## Page 32
+
+11318
+
+D. Premasiri et al.
+
+extraction. Based on these terms, Ahn [176] proposes to divide the event extraction into
+sub-tasks: event sentence identification, trigger detection, argument detection, and argument
+role classification.
+• Event extent is a sentence within which an event is expressed. Event extent detection is
+typically considered as a text classification task [177, 178].
+• Event trigger is a word or phrase that most distinctly indicates the occurrence of the
+event. Event trigger identification is typically considered as a token classification task
+[179].
+• Event arguments are entities that are part of the event, which include participants and
+attributes [180, 181]. Event argument identification is also considered as a token classification task.
+• Argument role is the relationship between an event and its arguments [182–184].
+These terms are used to describe an event. Therefore, an event detection pipeline involves
+identifying the occurrence of an event and extracting various properties, such as triggers
+and arguments of a particular event. While some studies address the entire event detection
+process, others concentrate on specific steps within the pipeline. Recent surveys like Li et al.
+[12] show the progress of event detection in the general domain.
+Events are important in many sub-domains of law, such as Criminal Law, Civil Law,
+Corporate Law and Immigration Law. Events carry valuable information about actions and
+behaviours. Typically, this information is significant in a court trial. The judges carefully
+consider the events that happened in the situation before deciding the verdict. Similarly, level
+event detection (Legal ED) can help with Legal Judgment Prediction [185] and similar case
+identification tasks [186, 187].
+While the named entities or their relationships can be event arguments and argument roles
+in a particular event, a NER method or a RE method, let alone, cannot be used to describe
+an event. For example, in Alice hit Bob with his car on the road and escaped, while a NER
+method will identify Alice and Bob as PERSON; it cannot identify Alice and Bob as the
+event arguments and argument roles.
+We identify the need for event detection tasks in legal applications, especially in judgment
+predictions and similar case retrievals [186]. The following sections describe the datasets and
+methods released for legal event detection.
+
+4.1 Legal ED data
+Similar to the previous tasks we described, researchers have introduced several datasets for
+legal event detection that are suitable for training supervised machine learning models. Table 6
+summarises the datasets.
+Figure 9 shows the analysis of the datasets in ED. A large portion of datasets are Chinese,
+and they are all based on judgment texts. Except for one dataset in English based on wills,
+all other datasets available are on judgments, which makes the datasets less varied and
+emphasises the lack of resources for the community. A complete, detailed list of datasets can
+be found in “Appendix C”.
+
+4.2 Legal ED methods
+Similar to Tasks A and B, different methods, including rule-based and neural methods, have
+been implemented to perform legal event detection. Figure 10 shows that the limited avail-
+
+123
+
+<!-- page 33 -->
+## Page 33
+
+108
+
+5
+
+11
+
+13
+
+2
+
+7
+
+4
+
+20
+
+7
+
+Yao et al. [188]
+
+Li et al. [189]
+
+Shen et al. [190]
+
+Li et al. [191]
+
+Filtz et al. [192]
+
+Paulino-Passos et al. [193]
+
+Araujo et al. [194]
+
+Kwak et al. [93]
+
+Xian et al. [195]
+
+9.9 (on average)
+
+–
+
+–
+
+–
+
+–
+
+–
+
+26
+
+6
+
+–
+
+Number of event arguments
+
+378
+
+–
+
+–
+
+–
+
+–
+
+–
+
+17
+
+5
+
+–
+
+Number of argument roles
+
+Chinese
+
+English
+
+Portuguese
+
+English
+
+English
+
+Chinese
+
+Chinese
+
+Chinese
+
+Chinese
+
+Language
+
+China
+
+United States
+
+Brazil
+
+United States
+
+Europe
+
+China
+
+China
+
+China
+
+China
+
+Jurisdiction
+
+No
+
+Yes
+
+No
+
+Yes
+
+Yes
+
+No
+
+No
+
+No
+
+Yes
+
+Availability
+
+Column Name/reference refers to the reference of the paper that introduced the dataset. Column No. of event types refers to the number of Event Types used in the dataset, column
+No. of event arguments refers to the number of Event Arguments used in the dataset, column No. of argument roles refers to the number of Argument Roles used in the dataset,
+column Language shows the language used in the documents in the dataset, column Jurisdiction refers to the jurisdiction the documents in the dataset belongs to. The column
+Availability expresses whether the dataset is publicly available. If the dataset is publicly available we have provided the link to the dataset as a hyperlink
+
+Number of event types
+
+Name/reference
+
+Table 6 Legal ED datasets
+
+Survey on legal information extraction: current status and…
+11319
+
+123
+
+<!-- page 34 -->
+## Page 34
+
+11320
+
+D. Premasiri et al.
+
+Fig. 9 Analysis of ED datasets by their language, domain and size. N—number of documents used
+
+ability of methods for different languages and only three languages have been experimented
+in ED. Moreover, ED has been limited only to judgment texts, and interestingly, the transformers are yet to be explored in this space. This suggests that ED is heavily understudied
+and need more research with different languages and different methods in this area.
+
+4.2.1 Lexicon- and rule-based legal ED methods
+Araujo et al. [194] studied legal event extraction in Portuguese in Brazilian legal documents.
+They employed a two-phased methodology in which, firstly, they conducted a corpus study
+to build a domain ontology and linguistic rules. This exercise resulted in twelve linguistic
+rules targeted at extracting the 4 events we mentioned in the data section. Then, the following
+phase utilised the crafted linguistic rules and the ontology as inputs to the SAURON inference
+system to extract the events. Their experimental results show higher precision and recall
+values for all four event types, 0.84 being the lowest recall, which resulted for Conviction
+and 1.00 being the highest recall value, which is for the Questioning event type. Araujo et al.
+[196] followed a similar approach on different Brazilian legal text data to extract the same
+event types as we described in the data section [194].
+
+4.2.2 Deep learning-based legal ED methods
+LSTMs and transformer models have been used commonly in legal event detection tasks.
+They have provided state-of-the-art results in many datasets.
+Yao et al. [188] evaluated different neural network models on Chinese criminal law event
+detection. First, they used BiLSTM and BERT as their baseline models. Then, they extended
+their methodology to dynamic max-pooling (DM)-based models such as DMCNN [197] and
+
+123
+
+<!-- page 35 -->
+## Page 35
+
+Survey on legal information extraction: current status and…
+
+11321
+
+DMBERT [198] to extract the sequence features and employ dynamic pooling layers to obtain
+trigger-specific representation. Finally, they experimented with sequence labelling models
+such as BiLSTM+CRF and BERT+CRF. They have evaluated their models on the LEVEN
+dataset we mentioned before. DMBERT shows the highest results with an 0.8034 macro F1
+score. However, even though the best model is DMBERT, they have used BERT+CRF model
+for their subsequent tasks; legal judgement prediction and similar case retrieval due to the
+complexity of DMBERT. BERT+CRF also shows competitive performance in event detection.
+Li et al. [189] experimented with event extraction in larceny law, again on Chinese legal
+documents. They used BERT to obtain character-level vector representations and then used a
+BiLSTM-CRF layer for the token-level classification task. The output of the BiLSTM-CRF
+layer is a sequence of word-level BIO tokens relevant to the event types we described in the
+data section. They jointly extract the event arguments in this step. They compared their event
+extraction with a baseline model called a two-labelling model. In the first step, a combination
+of word2vec, BiLSTM and POS tagging, was used to extract the transition label. Then, the
+embedding of transition label, trigger word and positional embedding as input to a CRF
+model to extract the event type. Their experiments report 0.8466 and 0.8553 F1 scores for
+the baseline and their method, respectively.
+Li et al. [191] also used a Bilstm in combination with CRF in their experiments on divorce
+cases in China, but they used a trigger-words dictionary to filter the sentences which are
+needed to be used in the event detection experiment.
+Filtz et al. [192] studied event extraction using three main approaches. Namely, they are
+deep learning-based, such as Bert [24], Distilbert [199] language models, CRF-based and
+rule-based approaches. Their results show that the pre-trained language models are clearly
+ahead. The Distilbert finetuned model reported 0.9238 and 0.7975 F1 scores for Procedure and
+Circumstance event types, respectively, which outperformed CRF and rule-based methods
+by at least 0.10 F1 score in both events.
+[200] studied event extraction in European legal decisions. They used a structure extracted
+to first identify the document structure and send the sentences of the important parts of the
+documents to extract events. They created frames for representing the main verbs found in the
+sentences and grouped the sentences containing the particular verb. And they have selected
+the events based on temporal expressions, if there is any, they have selected the event resulting
+a list of events. Their results show that this approach could achieve a 0.8477 F1 score in event
+identification, while their baseline could achieve only a 0.8163 F1 score.
+Joshi et al. [201] used event extraction in Indian court cases for the task of prior case
+retrieval. They rather follow an automatic approach for event extraction using dependency
+parsing with Spacy. They used the verbs as the root dependency and checked the left and
+right of them to parse the events.
+Different to well-known neural models such as BiLSTM [202] and BERT [24], Shen et
+al. [190] proposed a novel architecture called Pedal Attention-based Joint Hierarchical Event
+Extraction (PAJHEE). They have six modules in their architecture responsible for extracting
+events and event types, building the hierarchical event type features, computing pedal attention, extracting trigger, argument role prediction and finally, the joint inference module. Their
+experiments were on Chinese legal documents. They evaluate and show that their architecture
+is capable of achieving the superior performance of 0.935 F1 score, surpassing the benchmark
+models; DMCNN [197], DBRNN [203] and PLMEE [204] on the event identification task.
+Xian et al. [195] used deep learning-based methods to create baselines for the documentlevel event extraction dataset they introduced. They used 3 benchmark models, BERT_QA
+[205], PTPCG [206], LIC_DEE [207]. As these models are not specific to legal knowledge,
+the authors have further extended their experiments to enhance the embedding layers of the
+
+123
+
+<!-- page 36 -->
+## Page 36
+
+11322
+
+D. Premasiri et al.
+
+Fig. 10 Analysis of ED methods by their language, domain and method
+
+above models using Criminal Document Bert [208]. Their results show BERT_QA (legal)
+performed best, reporting a 0.9587 F1 score, followed by the PTPCG (legal) model with a
+0.9482 F1 score.
+
+4.3 Legal ED summary and discussion
+In this section, we presented different legal ED datasets and methods in the legal domain.
+We outlined 19 papers published in the past decade, including 9 datasets.
+The existing literature suggests that legal event detection can provide basic building blocks
+for similar case retrieval [201] and judgment prediction tasks [211]. In similar case retrieval,
+people extract the events that happened in the source case and through vector-based modelling
+or language model-based modelling, they see the similarity between the target and source
+cases in terms of the events that happened. Similarly, events have been used as a feature
+in legal judgment prediction systems along with other features like fact-based features and
+contextual features.
+As summarised in Table 6, there were only 9 datasets for legal event detection. The datasets
+do not have a good diversity as they are only available in English and Chinese, which we
+believe is a major limitation in Legal ED datasets. Furthermore, only two datasets cover all
+the tasks in ED, i.e. event argument extraction and event argument roles extraction. Finally,
+similar to Task A and B, less publicly available data is a limitation in legal ED, too.
+We also described a number of methods experimented with legal event detection, ranging
+from rule-based to recent neural-based methods. Table 7 illustrates the different methods used
+in the legal ED literature. Transformer-based methods provide state-of-the-art results in many
+datasets. Interestingly, LLMs such as GPT and Llama have not yet been used in legal ED.
+Furthermore, similar to Tasks A and B, most of the methods have only been evaluated using
+
+123
+
+<!-- page 37 -->
+## Page 37
+
+DMCNN: {Batch size: 170, dropout
+rate: 0.5, learning rate: 1e−3,
+kernel size: 3, hidden size: 200,
+dimension of PF: 5, dimension of
+embeddings: 300}, BiLSTM:
+{Batch size: 200, dropout rate: 0.5,
+learning rate: 1e−3, kernel size: 3,
+hidden size: 256, dimension of
+embeddings: 300}, BERT: {Batch
+size: 64, dropout rate: 0.5, adame:
+1e−8, learning rate: 5e−5,
+validation steps: 500}
+
+–
+
+–
+
+–
+
+Argument category and dependency
+syntax dimension: 100, hidden
+layer size: 256, gradient descent
+over shuffled mini-batches,
+learning rate: 0.00001
+
+Yao et al. [188]
+
+Li et al. [189]
+
+Li et al. [191]
+
+Filtz et al. [192]
+
+Shen et al. [190]
+
+de Araujo et al. [196]
+
+Deep learning-based
+
+–
+
+–
+
+Araujo et al. [194]
+
+Lexicon / Rule-based
+
+Training parameters
+
+Reference
+
+Method
+
+Table 7 Legal ED methods
+
+Yes
+No
+
+Pedal attention
+
+No
+
+No
+
+Yes
+
+No
+
+No
+
+Code
+
+BERT, Flair [210], DistilBERT,
+CRF
+
+Combination of BiLSTM and CRF
+
+BiLSTM-CRF, BERT
+
+BiLSTM, BERT, DMCNN, DMBERT,
+Combinations of BERT, BiLSTM
+with CRF
+
+POWLA Chiarcos [209], SAURON
+
+POWLA Chiarcos [209], SAURON
+
+Pre-trained models
+
+BERT-variations
+
+LSTMs
+
+Ontology/Rules/SAURON package
+
+Workflow
+
+Survey on legal information extraction: current status and…
+11323
+
+123
+
+<!-- page 38 -->
+## Page 38
+
+123
+
+Training parameters
+
+BERT_QA: {Batch_size: 8,
+learning_rate: 0.001, optimizer:
+Adam
+gradient_accumulation_steps: 5,
+warmup_steps: 0, hidden_size:
+768} PTPCG: {Batch_size: 96,
+learning_rate: 0.001, optimizer:
+Adam
+gradient_accumulation_steps:8,
+dropout: 0.1, hidden_size: 768}
+LIC_DEE: {Batch_size: 4,
+learning_rate: 0.0005, optimizer:
+Adam
+gradient_accumulation_steps: 8,
+warmup_proportion: 0.1,
+hidden_size: 768}
+
+Reference
+
+Xian et al. [195]
+
+Code
+No
+
+Pre-trained models
+BERT_QA [205], PTPCG [206],
+LIC_DEE [207]
+
+Workflow
+
+Column Method refers to the high-level method category. Column Reference provides the citation for the work, while column Parameters presents the model parameters used in
+their experiments. Column Tools/models contains the tools or the models used in the study, and column Code indicates if the source code of the experiments is released or not. If
+the code is publicly available, we have provided the link to the code repository as a hyperlink. Finally, column Workflow represents the specific methods employed in the study
+
+Method
+
+Table 7 continued
+
+11324
+D. Premasiri et al.
+
+<!-- page 39 -->
+## Page 39
+
+Survey on legal information extraction: current status and…
+
+11325
+
+one dataset, which raises questions about the generalisability of these methods. Moreover,
+event detection can be extended to many sub-domains of the law, such as Civil, Environmental,
+and Intellectual law. We reckon the existing legal ED research has not covered these other
+law areas.
+
+5 Open challenges and future directions in legal IE
+This section presents the current issues of legal information extraction and the potential future
+directions from an NLP perspective.
+Data scarcity Performances of the state-of-the-art deep learning IE models heavily depend
+on the training dataset. However, as we mentioned before, all the IE tasks suffer from data
+scarcity. The majority of the datasets we presented in this paper are not publicly available.
+Out of 45 datasets we discussed, only 18 are available online, which is only 40%. Moreover,
+Figs. 4, 7 and 9 clearly illustrate that even the available datasets are heavily based on one
+legal document type which is judgments. Datasets for other document types like contracts and
+legislation are heavily under-developed. A great portion of available datasets have less than
+100 data instances, which further limits the applicability of the state-of-the-art deep-learning
+and transformer models.
+However, data scarcity demotivates researchers who work on the topic and restricts
+research developments. Therefore, LegalNLP community should actively seek solutions for
+data scarcity as a future research direction. The community should collaborate with legal
+database firms and research possible data anonymisation techniques so that the datasets can
+be released publicly without breaching privacy concerns [212, 213].
+Model generalisability The legal domain is generally lacking benchmark datasets for information extraction. As we mentioned before, while there exists a benchmark for legal language
+understanding, it does not contain any IE tasks [56]. Therefore, most researchers work on
+their own datasets for model evaluation and do not consider other datasets. We question
+the generalisability of the methods in terms of the ability to perform in different datasets
+[214]. While there are several efforts to improve the generalisability of NLP methods, such
+as GenBench workshop [215],14 none of them are available for the legal IE domain. Figure 5
+indicates that almost all of the NER research have used their own datasets for their research.
+They have not utilised the existing datasets even if they are in the same category such as
+judgments. This is because different studies define their desired NER tags and those are
+slightly different from the other existing datasets. However, we identify making benchmark
+datasets along with tag sets can largely help the research specially in transfer learning when
+there is an overlap of tags. The same pattern is visible in the other IE tasks as well. Generalisability is one of the primary desiderata for models of natural language processing [215],
+especially in an applied topic like legalIE. Therefore, we see developing IE benchmarks and
+generalisable IE methods as crucial in order to transfer knowledge from research work to
+practical applications.
+Multilinguality and Multijurisdictionality The majority of the research we presented in this
+survey is based on high-resource languages such as English or Chinese and high-resource
+Jurisdictions such as the USA. As there are approximately 190 jurisdictions, legalIE research
+should also focus on less-resourced languages and jurisdictions in terms of developing
+datasets as well as methods. The researchers should utilise techniques such as cross-lingual
+[216, 217] and cross-jurisdiction [218, 219] transfer learning to facilitate low-resource
+14 Available at https://genbench.org/workshop/.
+
+123
+
+<!-- page 40 -->
+## Page 40
+
+11326
+
+D. Premasiri et al.
+
+research. Even though there are multiple datasets in one document type for an example
+Judgments in Fig. 9, the employed methods are largely different and do not utilise any sort
+of common frameworks to merge the multilingual research. Unlike other research domains,
+there are very less or no efforts on creating multilingual, multijurisdictional legal models
+which could largely support the multilingual legal research.
+Complete IE pipeline research In this survey, we discussed all the steps in an IE pipeline:
+named entity recognition, relationship extraction and event detection [5]. Most of the legal IE
+research we observed focused only on one or two pipeline stages. To the best of our knowledge, only [93] consider all three IE pipeline stages. Furthermore, comparatively, legalNER
+has attracted more research than legalRE and legalED. Complete IE pipeline research can
+hugely benefit the practical applications. Therefore, researchers should focus more on the
+complete IE pipeline in the future.
+Employing large language models Large language models have gained increasing attention
+in the NLP community as they have delivered state-of-the-art results in many NLP problems,
+including IE [220–222]. However, as we observed throughout our survey, it was not common
+for the researchers to use large language models in legalIE except for a handful of research
+[93, 94, 121]. In future work, we see large language models getting employed in legalIE in
+two ways;
+1. State-of-the-art models As shown by IE research in general domain [223, 224], large
+language models have provided state-of-the-art results in IE tasks. Importantly, they do
+not need a large number of annotated instances as they have been used through zero-shot
+[225–227] or few-shot prompting [228, 229]. Therefore, legalIE can benefit from large
+language models, receiving state-of-the-art results from a limited number of training
+instances.
+2. Data annotators Annotating legalIE data using humans can be very expensive, considering the fact that most of the annotators are legal practitioners [230, 231], which is also a
+reason for data scarcity in legalIE. Zhang et al. [232], Bogdanov et al. [233], Meoni et al.
+[234] have used large language models as annotators to create training data for different
+tasks in IE. Therefore, large language models should be explored as data annotators in
+legalIE in future work.
+Ambiguities and context dependency Legal domain consists of many areas that are being
+explored under LegalNLP. Case-law, legal contracts, legal wills, legislation documents, terms
+and conditions are few popular examples. Inherently, these different areas carry specific meanings for specific terms. For an example, parties in a legal contract and parties in a judgment
+are semantically different and specific to the area of the law. Understanding these nuances is
+not a trivial task, specially in the fine-grained information extraction. These complexities are
+reflected in the current research landscape as each of the available legal IE datasets focuses
+only one specific legal area. This reduces the noise and isolates the problem. However, the
+future trends like large language models do not treat domains separately which demands
+thorough future research in this area.
+
+6 Conclusions
+In this paper, we conducted a systematic review to identify methods and datasets for legal
+information extraction. Overall, we discussed 83 papers covering all three stages in an IE
+pipeline: named entity recognition, relationship extraction and event detection. We noted that
+much attention has been given to the development of NER approaches, and the other two
+
+123
+
+<!-- page 41 -->
+## Page 41
+
+Survey on legal information extraction: current status and…
+
+11327
+
+stages remain underexplored. In each stage, we listed the datasets we came across, discussing
+their properties, such as annotated concepts, size, language jurisdiction, and availability. We
+also discussed the available methods and how they have been evaluated. At the end of each
+section, we presented a discussion on the strengths and weaknesses of available datasets and
+methods. Finally, at the end of the survey, we identified open challenges in legalIE and made
+recommendations for future research, mainly in the directions of data scarcity, generalizability
+of the methods, multilinguality, multijurisdictionality and opportunities with LLMs.
+With this paper, we presented a complete and up-to-date survey available for legalIE.
+Alongside the paper, we also released a web portal15 containing all the papers we discussed
+in this survey. We believe that the survey and the web portal will be useful for both computer
+scientists and legal practitioners who are interested in information extraction in the legal
+domain.
+
+Appendix A: Overview of legal NER datasets
+In the following list, we describe the available legal NER datasets released in the last decade.
+
+Court judgments and case law datasets
+Ahmed et al. [21] dataset consists of publicly available judgments of the courts in Pakistan.
+They have first used the dataset in Sharafat et al. [235], which is on civil judgments in Lahore
+High Court16 (LHC). This dataset has 100 cases, and they have split the training and test sets
+90% and 10%, respectively. Secondly, they used a new dataset of Civil Appeal judgments in
+Supreme Court Pakistan17 (SCP), which contained 214 judgements and they used 80% 20%
+splits between training and testing. Both of the datasets are in English. They have not made
+their annotated datasets publicly available. The combined dataset contains fourteen named
+entities in judgments related to “civil appeal” cases, which are described below.
+1. Per—Name of a person; including
+judges, lawyers and others involved
+2. Loc—Any location, name of a place or
+address
+3. Org—Name of an organization or business
+4. CaseNo—Assigned case number of the
+case being decided in the judgment
+5. Resp—Name of respondent in the case
+be it an organization or a person
+6. Date—Any complete date mentioned
+7. Refcourt—Court that passed a referred
+judgment
+8. Refcase—Any past judgment being
+referred to
+
+9. Ref—Law references mentioned
+10. Appealcourt—Court that passed the
+judgment that is being appealed against
+11. Appealcaseno—Case number of the
+case being appealed against in the current case
+12. Money—Any monetary amount mentioned, includes fines, debts etc.
+13. FIRno—First Investigation Report
+(FIR) number that might be filed with
+the police
+14. Approved—Whether the judgment is
+approved for reporting
+
+15 The anonymised link to the web portal is available at https://anonymous.4open.science/r/legal-informationextraction-8F2F/. Once the paper is accepted, we will add the original link to the web portal.
+16 Available at https://www.lhc.gov.pk/.
+17 Available at https://www.supremecourt.gov.pk/.
+
+123
+
+<!-- page 42 -->
+## Page 42
+
+11328
+
+D. Premasiri et al.
+
+Leitner et al. [71] present a dataset that contains approximately 67,000 sentences in German
+legal documents. The dataset contains 54,000 annotated entities on 19 semantic concepts.
+Court decisions from 2017 and 2018 were selected for the dataset, published online by the
+Federal Ministry of Justice and Consumer Protection.18 The authors have not specified the
+training and the testing splits. The dataset is publicly available at their GitHub repository.19
+1. PER—Person
+2. LOC—Location
+3. ORG—Organisation
+4. NRM—Legal norm
+
+5. REG—Case-by-contract regulation
+6. RS—Court decision
+7. LIT—Legal literature
+
+LeNER-Br [70] report a dataset dedicated to NER in Brazilian Portuguese. They created this
+dataset by collecting 66 legal documents from multiple Brazilian courts, a mix of superior
+and state-level courts. They have further added four legislation documents, such that 70
+documents are in the dataset. Training, dev and test datasets consist of 50, 10, 10 documents,
+respectively. The dataset is not publicly available. The following list shows the Named Entities
+their study aimed at.
+1. PESSOA—Person
+2. TEMPO—Time
+3. LOCAL—Location
+
+4. JURISPRUDENCIA—Decisions
+Legal cases
+5. ORGANIZACAO—Organisation
+6. LEGISLACAO—Laws
+
+of
+
+Çetindağ et al. [73] compiled their dataset using a publicly available database called Legalbank20 and used the cases from the Turkish Court of Cassation in their study. Annotated 350
+court cases, which consisted of 5311 named entities. The full dataset contains 2198 sentences,
+and they have used 1758 and 439 sentences as their training and test sets, respectively. The
+dataset is available at their GitHub repository.21
+1. PER—Person
+2. LOC—Location
+3. ORG—Organisation
+4. DAT—Date
+5. LEG—Legislation
+
+6. COU—Court
+7. REF—Reference
+8. OFF—Official Gazette
+9. O—Other
+
+Brugman [75] dataset consists of two main datasets. The first is 1000 randomly selected
+cases from 2017, while the second is 1000 randomly selected cases by the Supreme Court
+of the Netherlands from 2017. In both datasets, the authors used 400, 100, and 500 cases
+for training, development, and test sets. They created the dataset using the Council for the
+judiciary publishes judgements.22 The authors have not made their data publicly available.
+Following are the list of unique named entities in their dataset.
+
+18 Available at https://www.rechtsprechung-im-internet.de.
+19 Available at https://github.com/elenanereiss/Legal-Entity-Recognition.
+20 Available at https://legalbank.net/arama.
+21 Available at https://github.com/BerkayYazicioglu/LegalNER.
+22 Available at https://www.rechtspraak.nl/.
+
+123
+
+<!-- page 43 -->
+## Page 43
+
+Survey on legal information extraction: current status and…
+
+1. CASE—Case references
+2. LOC—Locations
+3. LEG—Courts
+4. ID—Non-standardised number
+5. DATE—Dates
+6. SECTION— Section headers
+7. NJ—Dutch Case Law identifier
+8. ECLI—European Case Law Identifier
+9. PRISON_SENTENCE— the type of
+incarceration, imprisonment or juvenile
+detention
+
+11329
+
+10. FINANCIAL_SENTENCE—the
+legal ground for a financial punishment,
+such as property damages or a fine
+11. DURATION—a time span
+12. CURRENCY—is used to annotate all
+amounts in euros
+13. PROBATION—the probation period
+14. CONVERSION— the conversion rate
+
+Kamat et al. [76] introduced an annotated Indian Court Decision Document Corpus consisting
+of ten coarse-grained classes and 30 fine-grained classes. The sentences have been scraped
+from the Indian Kanoon website.23 They have made the dataset publicly available via their
+GitHub.24 The authors have not mentioned the training and test splits in their paper. The ten
+coarse-grained classes are described below.
+1. CRT—Court
+2. PT—Legal Party
+3. CD—Court decision
+4. DOC—Legal document
+5. JURD—Jurisdiction
+
+6. LOC—Location
+7. CTYP—Case Type (Civil, Criminal)
+8. AUTH—Judge who delivers judgment
+9. CRTOF—Court officials
+10. DOJUD—Date of judgment
+
+Kalamkar et al. [77] provide another NER dataset in Indian court documents, which are also
+scraped from Indian Kanoon. The corpus consists of 14,444 Indian court judgment sentences
+and 2126 judgment preambles annotated with 14 named entities. In judgment sentences,
+authors split 9435, 949, and 4060, respectively, among training, development and test sets,
+and in judgment preambles, these splits are of 1560, 125, and 441 samples. They have made
+their data publicly available on GitHub repository.25 Following are the named entities they
+experimented with.
+1. COURT—Name of the Court
+2. PETITIONER—Name of the petitioners
+3. RESPONDENT—Name
+of
+the
+respondents
+4. JUDGE—Names of the judges
+5. LAWYER—Names of the lawyers
+6. DATE—Any date
+7. ORG—Name of organisations
+8. GPE—Geopolitical locations
+
+9. STATUTE—Name of the act or law
+10. PROVISION—Sections, sub-sections,
+articles under the statute
+11. PRECEDENT—All the past court
+cases
+12. CASE_NUMBER—All other case
+numbers except for precedent
+13. WITNESS—Name of witnesses
+14. OTHER_PERSON—Name of all the
+persons
+
+Nuranti and Yulianti [79] dataset consists court decisions of Indonesian supreme courts. The
+dataset consists of 1000 court decisions from five different courts in Indonesia. The dataset
+23 Available at https://indiankanoon.org/.
+24 Available at https://github.com/semintelligence/KING/tree/main/pre-processing.
+25 Available at https://github.com/Legal-NLP-EkStep/legal_NER.
+
+123
+
+<!-- page 44 -->
+## Page 44
+
+11330
+
+D. Premasiri et al.
+
+features ten named entities, as described below. The authors have used 90% of the data as
+their training instances, and the rest, 10%, they have used for testing. The dataset is not
+publicly available online.
+1. advokat (ADVOCATE)—Person who
+provides legal services
+2. amar (PUNISHMENT)—Punishment
+of a court decision
+3. hakim (JUDGE)—Justice official
+4. jaksa (PROSECUTOR)—Government
+officials
+5. organisasi (ORG)—Organisation
+
+6. panitera
+(REGISTRAR)—Person
+who makes treatise
+7. peraturan (LAW)—Legal rules
+8. putusan
+(DECISION_NO)—
+Decision call number
+9. tanggal (DATE)—Date
+10. terlibat (PER)—A defendent, applicant, witness, respondent and plaintiffs
+
+Naik et al. [78] report an annotated dataset of 30 Indian court documents collected online26
+resulting approximately 5000 sentences with eight named entities. The authors have not
+mentioned the training and test split percentages of the data, nor have they made the data
+publicly available.
+1. PERSON—Name of the person
+2. LOC—Locations which include names
+of states, cities, villages
+3. DATE—Any date mentioned
+4. ORG—Name of organisation
+5. Court—Name of the court
+
+6. LEGAL—Sections, sub-sections, articles orders etc
+7. ACT—Act name in constitution
+8. CASE_NO—Case no. of court judgments
+
+Glaser et al. [82] utilised two types of data in their experiments: 1. Randomly selected corpus
+of 20 judgments from the law of tenancy of the 8th Zivilsentat of the German Federal Court
+of Justice.27 2. Five legal contracts in German. Both datasets used the same named entities.
+We have listed the named entities below, but they have not provided a description for each
+named entity tag. The datasets are not publicly available.
+1. PER
+2. ORG
+
+3. LOC
+4. DA
+
+5. MV
+6. REF
+
+7. OTH
+
+Krasadakis et al. [83] manually annotated over 4000 paragraphs from over 150 Greek legal
+documents for the task of named entity recognition. They have not provided details about the
+training and test splits. They used eight named entity types, which are listed below, but they
+have not provided a description for each named entity. Neither did they make their dataset
+freely available.
+1. LAW
+2. CASE LAW
+3. EURO LAW
+
+4. EURO CASE LAW
+5. ADMIN DOC
+6. DOCTRINE
+
+7. BOOK
+8. FOREIGN LAW
+
+Jayasooriya et al. [84] used Sri Lankan supreme court verdicts as their primary dataset in
+their experiments of NER and summarisation. The dataset is in English but they had not
+26 Available at https://indiankanoon.org/.
+27 Available at http://www.rechtsprechung-im-internet.de.
+
+123
+
+<!-- page 45 -->
+## Page 45
+
+Survey on legal information extraction: current status and…
+
+11331
+
+provided the number of training and test instances they had used. The processed dataset has
+not been made available online. The named entities they used in their paper are listed below.
+However, they do not provide detailed explanations of each named entity.
+1. case titles
+2. acts
+3. legal citations
+
+4. counsel
+5. judges
+6. argued dates
+
+7. verdict dates
+8. judgments
+
+Shi et al. [20] collected 100 random Chinese judgment documents from available online
+sources, which are first instance judgments whose civil cause of action is “motor vehicle
+traffic accident liability dispute”. They extract the fact description part of each case and use
+it for their dataset. Their training, dev and test sets were divided into a ratio of 70:20:10. The
+named entities they used are listed below. They have not released their dataset.
+1. N—Natural Person
+2. Np—Non-natural person
+3. M—Motor Vehicle
+4. Nm—Non-motor Vehicles
+5. S—Insurance
+
+6. D—Responsibility
+7. P—Personal Injury
+8. A—Article damage
+9. O—Offence
+
+de Almeida et al. [85] used United States supreme court cases to extract the legal parties
+involved. They restricted the named entities to only extract the legal parties. And they decided
+to split their data into 0.8, 0.1 and 0.1 for training, optimisation and testing. They have released
+the dataset online.28
+1. P—Person
+
+2. O—Organisation
+
+Samarawickrama et al. [86] used United States supreme court cases to extract the legal parties
+involved. They restricted the named entities to only extract the legal parties. They have used
+100 test instances in their data and have not released the dataset online.
+1. P—Person
+
+2. O—Organisation
+
+[86] used United States supreme court cases to extract the legal parties involved. They
+restricted the named entities to only extract the legal parties. They have used 100 test instances
+in their data and have not released the dataset online.
+1. P—Person
+
+2. O—Organisation
+
+Solihin and Budi [87] introduced a dataset of 150 court decision documents taken from
+Supreme Court Indonesia.29 They have not released their dataset online. Following is the list
+of named entities they used.
+
+28 Available at https://osf.io/mvw7a/?iew_only=.
+29 Available at https://putusan.mahkamahagung.go.id/pengadilan.
+
+123
+
+<!-- page 46 -->
+## Page 46
+
+11332
+
+D. Premasiri et al.
+
+1. Nomor Putusan—Decision Number
+2. Nama terdakwa—Defendant’s name
+3. Tindak pidana—Criminal action
+4. Melanggar KUHP—article violation
+5. Tuntutan hukuman—Penalties
+6. Putusan hukuman—punishment
+
+7. Tanggal putusan—Date of the decision
+8. Hakim Ketua—presiding judge
+9. Hakim anggota—judge
+10. Panitera—Registrar
+11. Penuntut umum—Prosecutor
+
+Chen et al. [88] used a Chinese dataset of 150,000 rows of data from judicial case texts
+provided by a middle court in Shandong Province. They used an 8:2 ratio for training and
+test splits. The authors have not released the dataset online. The following are the named
+entities they used in their study. They have not provided details about the tagging of the
+following entities.
+1. Person
+
+2. Location
+
+3. Organisation
+
+Sharafat et al. [89] created a NER dataset using 250 civil judgement texts in Lahore High
+Court. They used k-fold cross-validation for their validation method with k=10. They have
+not made their dataset freely available online. Following are the 10 types of named entities
+they used in their study.
+1. CaseNo—A unique number assigned to
+each judgment for its identification
+2. Date—Date of legal judgment.
+3. Loc—Name of place mentioned in
+judgment.
+4. Money—Amount involved in legal
+judgment.
+
+5. Org—Name of an institute or a company.
+6. Per—Name of a person.
+7. Ref—Reference to law, act or book.
+8. RefCase—A reference to a solved case.
+9. RefCourt—Name of a court that
+appeared as a reference to a case.
+10. Resp—Respondent in the case
+
+Legislation and government datasets
+Duarte et al. [69] provide a dataset consisting of Portuguese Consumer Law downloaded from
+Republic Diary,30 which provides regular rules for the general public in Portuguese. They
+annotated 36,711 spans on named entities having splits 80%, 10%, and 10% for training,
+validation and test sets. They have not publicly released the dataset. The five named entity
+types they used are described below.
+1. LREF—Legal document references
+2. TREF—Textual references
+3. NE_ADM—Names of administrative
+bodies
+
+4. TIME_DURATION—duration
+5. TIME_DATE_REL_TEXT—
+Relative dates
+
+LegalNERo [80] consists of files extracted from the Romanian part of the MARCELL31
+corpus. They contain national legislation gathered by crawling from the public Romanian
+legislative portal.32 For the LegalNERo corpus, they have selected 370 documents of similar
+30 Available at https://dre.pt/.
+31 Available at https://marcell-project.eu/.
+32 Available at https://legislatie.just.ro/.
+
+123
+
+<!-- page 47 -->
+## Page 47
+
+Survey on legal information extraction: current status and…
+
+11333
+
+size published between 2020–2021. The dataset has 80%, 10% and 10% splits for training,
+development and testing. The authors have made the data available online.33 Following are
+the named entities available.
+1. Person—Person
+2. Location—Location
+3. Organization—Organisation
+
+4. Time -Time
+5. Legal Ref—Legal references
+
+UlyssesNER-Br [92] dataset consists of bills and legislative consultations from Brazilian
+Chamber of Deputies34 in Brazilian Portuguese. Training and test splits of the data are 75%
+and 25%, respectively. The authors have released their data online.35 Following are the highlevel named entities they introduced in their dataset.
+1. DATA—Date
+2. EVENTO—Event
+3. FUNDlei—Legal norm
+4. FUNDapelido—Legal norm nickname
+5. FUNDprojetodelei—Bill
+6. FUNDsolicitacaotrabalho—Legislative
+consultation
+7. LOCALconcreto—Concrete place
+8. LOCALvirtual—Virtual place
+9. ORGpartido—Political party
+10. ORGgovernamental—Governmental
+organisation
+
+11. ORGnaogovernamental—Nongovernmental organisation
+12. PESSOAindividual—Individual
+13. PESSOAgrupoind—Group of individuals
+14. PESSOAcargo—Occupation
+15. PESSOAgrupocargo—Group
+of
+occupations
+16. PRODUTOsistema—System product
+17. PRODUTOprograma—a
+Program
+product
+18. PRODUTOoutros—Others products
+
+Oliveira et al. [94] created a Brazilian Portuguese NER dataset using the Official Gazette
+of the Federal District Brazil (Diário Ofcial do Distrito Federal [DODF]). DODF includes
+information about retirements, procurement, decrees, and other matters, organized by the
+government agency. They annotated the dataset with 11 named entities having 783 training
+acts, 379 validation acts, and 380 testing acts. They have not released their dataset online.
+Following are the list of named entities in their dataset.
+1. contract_number—Contract identification number
+2. GDF_process —Process number
+before the Federal District government
+(GDF)
+3. contractual_parties—Combination of
+contracting body, contracted entity, and
+convening entities
+4. contract_object—Object to which the
+contract refers
+5. contract_date—Contract
+signature
+date
+
+6. contract_value —Estimated contract
+final value
+7. contract_duration—Contract term of
+validity
+8. budget_unit—Contract budget union
+number
+9. work_program—Contract work program number
+10. nature_of_expenditure—Contract
+nature of expenses number
+11. commitment_note—Contract commitment note
+
+33 Available at https://lod-cloud.net/dataset/racai-legalnero.
+34 Available at https://www.camara.leg.br/buscaProposicoesWeb/pesquisaSimplificada.
+35 Available at https://github.com/ulysses-camara/ulysses-ner-br.
+
+123
+
+<!-- page 48 -->
+## Page 48
+
+11334
+
+D. Premasiri et al.
+
+Contracts and legal agreements
+E-NER [72] dataset provides 52 cases from Electronic Data Gathering, Analysis, and Retrieval
+system (EDGAR),36 data released by US securities and exchange commission. The dataset
+consists of 11,696 sentences, and the authors used the k-fold cross-validation technique to
+evaluate performance with k=5. The dataset is publicly available.37
+1. Person—Person
+2. Location—Location
+3. Business—Business organisation
+4. Government—Government organisation
+
+5. Court—Court
+6. Legislation/Act—Any legislation or
+mention on Legal Acts
+7. Miscellaneous—Miscellaneous entities
+
+Chalkidis et al. [90] compiled an annotated English contracts dataset for contract element
+extraction. The dataset consists of 993 contracts (893 training, 100 test) annotated with
+clause headings and 2461 contracts (2111 training, 350 test) with gold annotations for the
+other 11 types of contract elements described below. They have made their dataset publicly
+available.38
+1. Contract Title—The title of the contract, which usually indicates the type of
+the contract (e.g. services, employment,
+loan) and often also the version of the
+contract (e.g. ‘second amendment’).
+2. Contracting Parties—The parties
+engaged in the contract.
+3. Start Date—Starting date of the contract.
+4. Effective Date—Effective date of the
+contract.
+5. Termination Date—Termination date
+of the contract.
+
+6. Contract Period—The number of
+working or calendar days the contract
+will be effective.
+7. Contract Value—The price of the
+agreed transaction (e.g. salary, lump
+sum)
+8. Governing Law—The country or state
+whose laws apply.
+9. Jurisdiction—The courts responsible
+to resolve disputes
+10. Legislation Refs—The laws the contract depends on
+11. Clause Headings—The heading text
+which contains the contract title and
+some important dates.
+
+Aejas et al. [95] introduced a legal contracts NER dataset using data in Electronic Data
+Gathering, Analysis, and Retrieval (EDGAR) system in United States. They collected 250
+contracts in total. Authors have not provided the training and test split ratios. They made
+their dataset available online.39 Following are the named entity tags they annotated in their
+dataset.
+
+36 Available at https://www.sec.gov/os/accessing-edgar-data.
+37 Available at https://github.com/terenceau2/E-NER-Dataset.
+38 Available at http://nlp.cs.aueb.gr/software.html.
+39 Available at https://drive.google.com/file/d/1cJmqifHzuR8G1bIfeSvncP98exqBnBQM/view.
+
+123
+
+<!-- page 49 -->
+## Page 49
+
+Survey on legal information extraction: current status and…
+
+1. Parties—The individuals or organisations who are involved in the agreement
+are commonly known as parties.
+2. Title—The contract’s type, such as
+a supply agreement or a co-branding
+agreement, is indicated by the title.
+3. EffectiveDate—The effective date is an
+essential component of a contract as it
+determines the exact date from which
+the agreement becomes enforceable.
+4. NotificationPeriod—Notification
+Period refers to the amount of time, usu-
+
+11335
+
+ally in days or months, that is required
+for a party to provide written notification to the other party before terminating
+the contract.
+5. TermLength—The term length refers
+to the duration of the contract period,
+which may be specified in the contract,
+or replaced by the termination date.
+6. GoverningLaw—The governing law
+specifies which country or state’s law
+will be followed in case of any legal disputes arising from the contract.
+
+Specialized/domain-specific datasets
+Orasmaa et al. [74] released a dataset containing Estonian Parish Court records from the
+1820s to the beginning of the 20th century. The majority of texts originate from the period of
+1860–1890. The original documents are handwritten, and volunteers digitise them manually.
+The authors mention that the dataset is not completely error free, but the dataset has a huge
+value for NLP researchers as well as historians. The authors used 21,546 sentences in splits
+of 16,040 for training, 2336 for the development set, and 3170 for the test set. The dataset is
+publicly available online at their GitHub repository.40
+1. PER—Full name of a person
+2. LOC-ORG—A place of a group of people connected to a location
+
+3. LOC—Names of landscape objects
+4. ORG—Parish courts and higher courts
+5. MISC—Unknown named entities
+
+Andrew [81] used a French corpus taken from the so-called “Luxembourg” corpus. The data
+contains information about people and companies who are investing money or property in the
+state of Luxembourg. Their training data contained 35 text files and the test set is a collection
+of 21 text documents. The data is not publicly available. The named entities are described
+below.
+1. PERSONNE—Name of the person
+2. NOM— First name of the person
+3. ADDRESS—Organisation address
+4. SOCIETE_PRINCIPALE—Main
+company in the transaction
+
+5. SOCIETE_SECONDAIRE—
+Secondary companies in the transaction
+6. ROLE—Role of the person
+7. FONCTION—Function or position
+8. TYPE_SOCIETE—Type of companies
+
+Schraagen et al. [91] created an annotated dataset of 250 criminal complaint reports submitted
+to the official website of the Dutch police in the domain of internet fraud. They did not use
+a training set in their methodology; hence, the whole dataset is for testing. They have not
+released the data online. The following is the list of named entities they studied, but they
+have not mentioned a detailed explanation for each tag.
+
+40 Available at: https://github.com/soras/vk_ner_lrec_2022.
+
+123
+
+<!-- page 50 -->
+## Page 50
+
+11336
+
+1. location
+2. person
+
+D. Premasiri et al.
+
+3. organisation
+4. event
+
+5. product
+6. miscellaneous
+
+Kwak et al. [93] created a dataset consisting of 26 entities using 45 wills from Ancestry, which
+contains documents in the public domain. The wills are from two US states (Tennessee and
+Idaho) and their execution dates range from 1978 to 2001. Their training, dev and test sets
+contain 30, 5 and 5 wills, and they name the 5 wills from Idaho as out-of-domain sets.
+They have released their data online.41 Following list shows their named entities and short
+descriptions of them.
+1. Testator—A person who makes a will.
+2. Trigger—Event trigger words
+3. Condition—A condition under which
+an event occurs
+4. Beneficiary—A person or entity that
+receives something from a will
+5. Will—A legal document containing a
+person’s wishes regarding the disposal
+of one’s asset after death
+6. Asset—Any money, personal property,
+or real estate owned by a testator
+7. Executor—A person who executes a
+will
+8. Witness—A person witnessing a will
+9. Time—Any expression denoting a particular point in time
+10. Duty—Any duty directed by a testator
+to fiduciaries
+11. State—Any US state names
+12. Date—Any dates
+13. County—Any US county names
+14. Right—Any rights authorised by a testator to fiduciaries
+15. Expense—Any expenses
+16. Debt—Any debts
+17. Bond—Any bonds
+
+18. Codicil—A testamentary or supplementary document that modifies or
+revokes a will or part of a will
+19. Trustee—A person who manages a
+trust
+20. Non-beneficiary—A person who is
+excluded from being beneficiary
+21. Tax—Any taxes
+22. Affidavit—A legal statement sworn
+and signed by a testator and witnesses
+to confirm the validity of a will
+23. Notary public—A person who is
+authorised by state government to witness the signing of important documents
+and administer oaths
+24. Trust—A fiduciary arrangement that
+allows a trustee to hold assets on behalf
+of a beneficiary
+25. Guardian—A person who has a legal
+right and responsibility of taking care
+of someone who cannot takes care of
+themselves
+26. Conservator—A person who handles
+the financial and personal affairs who
+cannot handles such affairs by themselves
+
+Appendix B: Overview of legal RE datasets
+In the following list, we describe the legal RE datasets, elaborating on the relationships used.
+
+Court judgments and case law RE datasets
+Chen et al. [160] dataset consists of 1750 fact descriptions of the drug-related criminal
+judgment documents downloaded from China Judgments Online. From 12 drug-related crime
+types, they have focused on three types, i.e. drug trafficking, illegal possession of drugs and
+41 Available at https://github.com/ml4ai/ie4wills.
+
+123
+
+<!-- page 51 -->
+## Page 51
+
+Survey on legal information extraction: current status and…
+
+11337
+
+providing venues for drug users. They split the dataset by a ratio of 4:1 to obtain the training
+set and the test. They have not made their dataset publicly available.
+1. traffic_in—Suspect deals in drugs.
+2. sell_drug_to—Conducts a drug trade
+with someone else.
+3. possess—Suspect holds a certain
+amount of narcotic drugs.
+
+4. provide_shelter_for—Suspect provides shelter for others to ingest or
+inject drugs.
+
+Kurant [162] released a RE dataset based on 150 Polish judgements. The author filtered the
+sentences which contain cause-and-effect relations, and due to the small number of sentences
+in the case-effect-relation dataset, the author used 10-fold cross-validation in their validation
+process. The author has not released the dataset.
+1. cause-effect-relation—relationship between events e1 and e2, such that the occurrence
+of event e1 results in the occurrence of event e2.
+
+Legislation and regulatory RE datasets
+Zhong et al. [161] introduce a dataset with five relationships in construction procedural
+constraints in Chinese regulations. Training and test splits were 70% and 30% of data. They
+have not made their data freely available. They use a convention of categories A and B, where
+Category-A is the relationship between two specific construction activities, and Category-B
+is the relationship between a construction activity and a certain construction state. Following
+are the relationships they annotated in their dataset.
+1. Pattern A1— belonging to CategoryA and mutually-exclusive relationships;
+Meet
+2. Pattern A2—belonging to CategoryA and mutually-exclusive relationships;
+Before
+
+3. Pattern A3—belonging to CategoryA and mutually-exclusive relationships;
+Before
+4. Pattern A4—belonging to CategoryA and mutually-exclusive relationships;
+Before
+5. Pattern B—Category-B
+
+Contracts, companies RE datasets
+Andrew [81] introduced a French dataset for relationship extraction, which contains information about people and companies who are investing money or property in the state of
+Luxembourg. Training and test data were created using 35 and 21 documents, respectively.
+They follow a “distant supervision” approach [173] where all the sentences containing two
+specific named entities are considered as carrying a relationship (We described their named
+entities in the previous section). Therefore, the author has not used human annotations for
+the relationships. The data is not publicly available.
+1. PERSONNE_FONCTION— the relationship between the class “PERSONNE” and the class “FONCTION”
+
+2. PERSONNE_ROLE—the relationship between the class “PERSONNE”
+and the class “ROLE”
+
+123
+
+<!-- page 52 -->
+## Page 52
+
+11338
+
+3. SOCIETE_ROLE—the relationship
+between the class “SOCIETE” and the
+class “ROLE”
+
+D. Premasiri et al.
+
+4. SOCIETE_TYPE—the relationship
+between the class “SOCIETE” and the
+class “TYPE_SOCIETE”
+
+Specialized/domain-specific RE datasets
+Schraagen and Bex [163] apply relationship extraction to user-generated police reports in
+Dutch. The data has been collected through a web form in the domain of internet fraud. They
+have used 10-fold cross-validation for their validation process, and they have not released
+their dataset freely available.
+1. residency—the place they live or lived.
+Kwak et al. [93] created a dataset consists of 18 relationship types using 45 wills from United
+States. The wills are from two US states (Tennessee and Idaho) and their execution dates
+range from 1978 to 2001. Their training, dev and test sets contain 30, 5, 5 wills and they
+name the 5 wills from Idaho as out-of-domain set. They have released their data online.42
+The relationship types are listed below.
+1. Coreference resolution—The relation
+between entities referring to the same
+real-world entity
+2. Beneficiary-Asset—The
+relation
+between a beneficiary and asset
+3. Testator-Asset—The relation between
+a testator and asset
+4. Testator-Beneficiary—The relation
+between a testator and a beneficiary
+5. Testator-Will—The relation between a
+testator and a will
+6. Testator-Executor—The
+relation
+between a testator and an executor
+7. Inclusion—The relation between an
+entity and another entity in which the
+former one includes the latter one
+8. Competence—The relation between a
+testator and a condition that shows the
+competence of the testator
+
+9. Parent-Child—The relation between a
+parent and a child
+10. Witness-Testator—The
+relation
+between a witness and a testator
+11. Witness-Will—The relation between a
+witness and a will
+12. Spouse-Spouse—Spousal relations
+13. Beneficiary-Executor—The relation
+between a beneficiary and an executor
+14. Beneficiary-Will—The
+relation
+between a beneficiary and a will
+15. Testator-Codicil—The
+relation
+between a testator and a codicil
+16. Testator-Trustee—The
+relation
+between a testator and a trustee
+17. Testator-Guardian—The
+relation
+between a testator and a guardian
+18. Testator-Conservator—The relation
+between a testator and a conservator
+
+Appendix C: Overview of legal ED datasets
+In the following list, we describe the legal ED datasets, elaborating on different event types
+and event arguments they present.
+42 Available at https://github.com/ml4ai/ie4wills.
+
+123
+
+<!-- page 53 -->
+## Page 53
+
+Survey on legal information extraction: current status and…
+
+11339
+
+Court judgments and case law event detection datasets
+LEVEN [188] features 108 event types, over 150k event mentions, using over 8k documents in
+criminal law. They mostly identify the events based on the case law provided by the Chinese
+government website.43 Most of the event types are covered in the case documents, but they
+have enriched the less-frequent event types by using law handbooks. Their dataset consists
+of 41,238, 9788 and 12,590 sentences in training, validation and test sets. They have released
+their dataset online44 . 45
+Li et al. [189] created an event extraction dataset consisting of 5 main event types related
+to larceny law. They also introduced 6 event arguments and 5 event argument roles. The
+main source of data is the CAIL 2018 [236] dataset.46 Out of 3000 larceny related cases,
+they selected 6538 sentences which contained the event types they defined. They have not
+provided their dataset online.
+Following are the event types they used in their dataset.
+1. Steal—Take something from a person
+or an organisation secretly
+2. Draw—Withdraw or transfer money
+from a stolen bank account/card
+3. Spend Money—Spend stolen money
+
+4. Handle Things—Handle stolen goods,
+such as selling, discarding, etc.
+5. Surrender—The criminal surrender
+himself/herself
+
+The event arguments they used are listed below.
+1. Time—Time of the event
+2. Person—Participants of the event
+3. Location—Where the event occurred
+4. Amount—Amount involved in the
+event
+
+5. Thing—Things involved in the event
+6. Number—Number of the things
+involved in the event
+
+Following is the list of argument roles introduced in their paper.
+1. Steal—Steel Time, Crime Suspect, Victim, Steal Location, Steal Thing, Steal
+Number, Steal Amount
+2. Draw—Draw Time, Depositor, Draw
+Location, Draw Amount
+
+3. Spend Money—Spend Time, Spender,
+Spend Location, Spend Amount
+4. Handle Things—Handle Time, Handler, Handled Thing, Handle Amount
+5. Surrender—Crime Suspect
+
+Shen et al. [190] manually labelled a Chinese legal event extraction dataset from the Chinese
+legal document corpus created using the Chinese government website. The dataset contains
+2380 instances with 11 pre-defined event types, 26 pre-defined event-argument roles, and 17
+pre-defined argument-argument roles. They selected 70% and 30% of the instances as the
+training and test data splits, respectively. The annotated dataset has not been released online.
+Following are the event types defined in their study.
+43 Available at https://wenshu.court.gov.cn/.
+44 Available at https://github.com/thunlp/LEVEN.
+45 Please refer to the original paper for the complete set of event types.
+46 Available at http://cail.cipsc.org.cn/.
+
+123
+
+<!-- page 54 -->
+## Page 54
+
+11340
+
+1. RECKLESS DRIVING—refers to
+driving a car on the road: chase racing,
+drunk driving, overloading, speeding,
+and other actions that endanger public
+safety.
+2. TRAFFIC OFFENSE—refers to the
+criminal act of violating road traffic management laws and regulations,
+causing serious traffic accidents, causing serious injury or death, or causing heavy losses to public and private
+property being prosecuted for criminal
+responsibility according to law.
+3. LARCENY—refers to the act of illegal
+possession, the theft of public and private property objects or multiple theft,
+household theft, theft with a weapon,
+and pickpocketing of public and private
+property.
+4. FRAUD—refers to the act of deceiving large amounts of public and private
+property for the purpose of illegal possession, using fictitious facts or concealing the truth.
+5. ROBBERY—is an act of illegal possession, using violence, coercion or other
+methods against the owner or custodian
+
+D. Premasiri et al.
+
+of property to steal public and private
+property forcefully.
+6. INTENTION INJURY—refers to the
+crime convicted of intentionally illegally harming the health of others.
+7. INTENTION KILLING—refers to
+the act of deliberately depriving others
+of their lives.
+8. ARREST—refers to a case where a
+public security organ, a people’s procuratorate, or a people’s court deprives
+a criminal suspect or defendant of an
+act that impedes criminal proceedings,
+evades investigation, prosecution, trial,
+or social danger, and deprives him of his
+personal freedom under the law and is
+detained. Kind of coercive measures.
+9. DETENTION—refers to a compulsory
+state that restricts the personal freedom of a criminal suspect or defendant
+detained or arrested within a certain
+period of time.
+10. BAIL—release refers to the criminal
+defendant detained in the judiciary providing security and granting release.
+11. TRIAL—means hearing a case and giving a judgment. It is an important part
+of law enforcement power.
+
+The following list refers to all entity argument types involved in the hierarchical event.
+1. PARTY—is a person who enters a lawsuit because of a dispute over the rights
+and interests in the substantive law or
+has a direct relationship with a specific
+legal fact and is bound by a court decision.
+2. ITEM—refers to the items involved in
+the crime.
+3. TIME—refers to the time of the event.
+4. LOCATION—refers to the location
+where the crime occurred.
+5. ORGANIZATION—refers to law
+enforcement agencies, procuratorates,
+and courts.
+6. TERM—is an important basis for conviction and sentencing.
+
+123
+
+7. CRIMINAL CHARGE—is the name
+or title of the crime, and it is a high-level
+summary of the essential characteristics
+or main characteristics of the crime.
+8. BEHAVIOR—refers to the appearance
+of activities that are controlled by ideas.
+This article refers to the actions taken
+by the parties before or after the crime.
+9. PHYSICAL STATE—refers to the disability and mental state of the party.
+10. BEHAVIORAL STATE—refers to the
+state of the party’s behaviour, such as
+epilepsy and drunkenness.
+11. ITEM ATTRIBUTE—is an abstract
+characterisation of items, such as
+value, length, and diameter. The article
+
+<!-- page 55 -->
+## Page 55
+
+Survey on legal information extraction: current status and…
+
+attributes mainly relate to the value of
+the article.
+12. PARTY ATTRIBUTE—refers to the
+attribute information of the party’s ethnicity and age.
+13. CRIME ATTRIBUTE—describes the
+social impact brought by criminal
+behaviour, whether the defendant’s
+
+11341
+
+criminal methods are cruel, and the
+reasons for the occurrence of criminal
+incidents.
+14. PENALTY/ENFORCE ATTRIBUTE
+—is a more detailed description of the
+punishment of the defendant’s criminal
+facts.
+
+Li et al. [191] created event types for event extraction in divorce cases in China. They crafted
+13 event types and annotated 3100 cases for event extraction. They have not released their
+data online.
+Following are the 13 types of focus events for divorce cases.
+1. Know—(KnowTime, Participant1, Participant2)
+2. BeInLove—(BeInLoveTime, Participant1, Participant2)
+3. Marry—(MarryTime,
+Participant1,
+Participant2)
+4. Remarry—(Participant)
+5. Bear—(Time, Gender, Name, Age)
+6. FamilyConflict—(Participant1, Participant2)
+7. DomesticViolence—(Time, Perpetrators, Victim)
+
+8. BadHabit—(Participant)
+9. Derailed—(Time, Derailer, DerailedTarget)
+10. Separation—(BeginTime, EndTime,
+Duration)
+11. DivorceLawsuit—(SueTime, Initiator,
+Court, JudgeTime, JudgeDocument,
+Result)
+12. Wealth—(Value, IsCommon, IsPersonal, Whose)
+13. Debt—(Value, Debtor, Creditor)
+
+Araujo et al. [194] utilised a corpus of 200 Brazilian legal documents, composed of 39,895
+sentences, obtained from RS State Superior Court (in Portuguese, Tribunal Superior do Rio
+Grande do Sul—TJRS). The event types used in their experiment are listed below. However,
+the authors have not mentioned the training to test ratio neither released the data.
+1. Denúncia—Formal charges
+2. Absolvição—Acquittal
+
+3. Condenação—Conviction
+4. Interrogatório—Questioning
+
+Kwak et al. [93] published a dataset consisting of 20 event types using 45 wills from the
+United States. The wills are from two US states (Tennessee and Idaho) and their execution
+dates range from 1978 to 2001. Their training, dev and test sets contain 30, 5, and 5 wills,
+and they name the 5 wills from Idaho as out-of-domain sets. They have released their data
+online.47 The event types are listed below.
+1. Bequest—An event in which a testator
+bequeath asset to a beneficiary
+2. Sign will—An event in which a testator
+or a witness signs a will
+3. Direction—An event in which a testator gives direction to a fiduciary
+
+4. Will creation—An event in which a testator creates a will
+5. Attestation—An event in which a witness attests the validity of a will
+6. Excuse—An event in which a testator
+excuses a fiduciary from a duty
+
+47 Available at https://github.com/ml4ai/ie4wills.
+
+123
+
+<!-- page 56 -->
+## Page 56
+
+11342
+
+7. Authorization—An event in which a
+testator authorises a fiduciary to a right
+8. Nomination—An event in which a testator nominates a fiduciary
+9. Death—An event in which any entity
+10. Revocation—An event in which a testator revokes a will or a codicil
+11. Probate—An event in which a will or
+any part of the will is probated
+12. Codicil—An event in which a codicil is
+made
+13. Disqualification—An event in which a
+beneficiary or a fiduciary is disqualified
+14. Removal—An event in which a beneficiary is removed from the will
+
+D. Premasiri et al.
+
+15. Give—An event in which a testator
+gives a compensation to a fiduciary
+16. Non probate instrument creation—
+An event in which a non probate instrument is created
+17. Renunciation—An event in which a
+fiduciary renounces
+18. Notarization—an event in which an
+affidavit is notarised by a notary public
+19. Birth—An event in which a beneficiary
+is born
+20. Residual—An event in which asset
+becomes residuary estate
+
+Contracts, companies and financial event detection datasets
+Paulino-Passos et al. [193] consists of annotations for logic programming applications on
+contract documents. They have gathered named entities and contract events using the United
+States Caselaw database.48 The data consists of 207 unique documents with a total of 3934
+sentences. Their paper does not explore any experiments on event detection. Therefore,
+the dataset has no training and test splits. They have made their dataset available online.49
+Following are the event types they annotated in their work. However, they have not provided
+descriptions of them.
+1. Purchase-contract
+2. Other-contract
+3. Negotiation
+4. Agreement
+
+5. Execution
+6. Rescission
+7. Expiration
+
+Specialized/domain-specific event detection datasets
+Filtz et al. [192] created a corpus50 consisting of 30 decisions from the European Court
+of Human Rights (ECHR). The primary focus of this dataset is to identify events to automate court decision timeline generation such as events, processes, temporal information,
+and the parties involved. Their argument annotation is primarily based on What-When-Who
+questions. The dataset has been divided into a training set with 24 documents and test and
+validation sets with 3 documents each. They have made their data online.51
+Their annotation consists of the following event types.
+
+48 Available at https://case.law.
+49 Available at https://zenodo.org/records/8098312.
+50 Available at https://zenodo.org/records/4032617.
+51 Available at https://github.com/mnavasloro/EventsMatter.
+
+123
+
+<!-- page 57 -->
+## Page 57
+
+Survey on legal information extraction: current status and…
+
+1. circumstance—meaning that the event
+corresponds to the facts under judgment.
+
+11343
+
+2. procedure—wherein the event belongs
+to the procedural dimension of the case.
+
+Their event argument detection is based on What-When-Who questions, but they have not
+provided details of exact event arguments.
+Kwak et al. [93] published a dataset consisting of 20 event types using 45 wills from the
+United States. The wills are from two US states (Tennessee and Idaho) and their execution
+dates range from 1978 to 2001. Their training, dev and test sets contain 30, 5, and 5 wills,
+and they name the 5 wills from Idaho as out-of-domain sets. They have released their data
+online.52 The event types are listed below.
+1. Bequest—An event in which a testator
+bequeath asset to a beneficiary
+2. Sign will—An event in which a testator
+or a witness signs a will
+3. Direction—An event in which a testator gives direction to a fiduciary
+4. Will creation—An event in which a testator creates a will
+5. Attestation—An event in which a witness attests the validity of a will
+6. Excuse—An event in which a testator
+excuses a fiduciary from a duty
+7. Authorization—An event in which a
+testator authorises a fiduciary to a right
+8. Nomination—An event in which a testator nominates a fiduciary
+9. Death—An event in which any entity
+10. Revocation—An event in which a testator revokes a will or a codicil
+11. Probate—An event in which a will or
+any part of the will is probated
+
+12. Codicil—An event in which a codicil is
+made
+13. Disqualification—An event in which a
+beneficiary or a fiduciary is disqualified
+14. Removal—An event in which a beneficiary is removed from the will
+15. Give—An event in which a testator
+gives a compensation to a fiduciary
+16. Non probate instrument creation—
+An event in which a non probate instrument is created
+17. Renunciation—An event in which a
+fiduciary renounces
+18. Notarization—an event in which an
+affidavit is notarised by a notary public
+19. Birth—An event in which a beneficiary
+is born
+20. Residual—An event in which asset
+becomes residuary estate
+
+Xian et al. [195] introduced a document level event extraction dataset using existing Chinese
+case retrieval dataset [237] and by collecting judgements from an online available source.53
+The annotated data for each event type was randomly divided into training, test, and development sets in an approximate ratio of 8:1:1. Their dataset is available on request. However,
+they made their dataset schema online available.54 Following are the top level event types
+they experimented with.
+1. Disrupting market economic order
+2. Misconduct
+3. Infringing property
+4. Endangering public safety
+
+5. Disturbing public order
+6. Bribery and corruption
+7. Violating democratic rights
+
+52 Available at https://github.com/ml4ai/ie4wills.
+53 Available at https://wenshu.court.gov.cn/.
+54 Available at https://anonymous.4open.science/r/DLEE-DATA/README.md.
+
+123
+
+<!-- page 58 -->
+## Page 58
+
+11344
+
+D. Premasiri et al.
+
+They have not provide the full list of arguments in their paper.
+Author Contributions D.P. did problem formulation, gathering related work, writing. T.R. done writing, problem formulation and supervision. R.M., I.F. and M.E. contributed to writing and supervision.
+Funding None
+Data Availability No datasets were generated or analysed during the current study.
+
+Declarations
+Conflict of interest The authors declare no Conflict of interest.
+Open Access This article is licensed under a Creative Commons Attribution 4.0 International License, which
+permits use, sharing, adaptation, distribution and reproduction in any medium or format, as long as you give
+appropriate credit to the original author(s) and the source, provide a link to the Creative Commons licence,
+and indicate if changes were made. The images or other third party material in this article are included in the
+article’s Creative Commons licence, unless indicated otherwise in a credit line to the material. If material is
+not included in the article’s Creative Commons licence and your intended use is not permitted by statutory
+regulation or exceeds the permitted use, you will need to obtain permission directly from the copyright holder.
+To view a copy of this licence, visit http://creativecommons.org/licenses/by/4.0/.
+
+References
+1. Azad P, Navimipour NJ, Rahmani AM, Sharifi A (2020) The role of structured and unstructured data
+managing mechanisms in the internet of things. Clust Comput 23:1185–1198
+2. Simoes G, Galhardas H, Coheur L (2009) Information extraction tasks: a survey. Simp Inform 540:1–550
+3. Mannai M, Karâa WBA, Ghezala HHB (2018) Information extraction approaches: a survey. In: Information and communication technology: proceedings of ICICT 2016. Springer, pp 289–297
+4. Zhong L, Wu J, Li Q, Peng H, Wu X (2023) A comprehensive survey on automatic knowledge graph
+construction. ACM Comput Surv 56(4):1–62. https://doi.org/10.1145/3618295
+5. Jaradeh MY, Singh K, Stocker M, Both A, Auer S (2023) Information extraction pipelines for knowledge
+graphs. Knowl Inf Syst 65(5):1989–2016
+6. Chen X, Jia S, Xiang Y (2020) A review: knowledge reasoning over knowledge graph. Expert Syst Appl
+141:112948. https://doi.org/10.1016/j.eswa.2019.112948
+7. Tian L, Zhou X, Wu Y-P, Zhou W-T, Zhang J-H, Zhang T-S (2022) Knowledge graph and knowledge
+reasoning: a systematic review. J Electron Sci Technol 20(2):100159. https://doi.org/10.1016/j.jnlest.
+2022.100159
+8. Qiu L, Zhou H, Qu Y, Zhang W, Li S, Rong S, Ru D, Qian L, Tu K, Yu Y (2018) QA4IE: a question
+answering based framework for information extraction. In: The semantic web—ISWC 2018: 17th international semantic web conference, Monterey, CA, USA, October 8–12, 2018, proceedings, part I 17.
+Springer, pp 198–216
+9. Yao X, Van Durme B (2014) Information extraction over structured data: question answering with
+freebase. In: Proceedings of the 52nd annual meeting of the association for computational linguistics
+(volume 1: long papers), pp 956–966
+10. Hu Z, Hou W, Liu X (2024) Deep learning for named entity recognition: a survey. Neural Comput Appl
+36:1–28
+11. Wang H, Qin K, Zakari RY, Lu G, Yin J (2022) Deep neural network-based relation extraction: an
+overview. Neural Comput Appl 34:1–21
+12. Li Q, Li J, Sheng J, Cui S, Wu J, Hei Y, Peng H, Guo S, Wang L, Beheshti A, Yu PS (2024) A survey
+on deep learning event extraction: approaches and applications. IEEE Trans Neural Netw Learn Syst
+35(5):6301–6321. https://doi.org/10.1109/TNNLS.2022.3213168
+13. Yang Y, Wu Z, Yang Y, Lian S, Guo F, Wang Z (2022) A survey of information extraction based on deep
+learning. Appl Sci 12(19):9691
+14. Vaswani A, Shazeer N, Parmar N, Uszkoreit J, Jones L, Gomez AN, Kaiser Ł, Polosukhin I (2017)
+Attention is all you need. Adv Neural Inf Process Syst 30:1–15
+
+123
+
+<!-- page 59 -->
+## Page 59
+
+Survey on legal information extraction: current status and…
+
+11345
+
+15. Zhou S, Yu B, Sun A, Long C, Li J, Sun J (2022) A survey on neural open information extraction:
+current status and future directions. In: Raedt LD (ed) Proceedings of the thirty-first international joint
+conference on artificial intelligence, IJCAI-22. International joint conferences on artificial intelligence
+organization. Survey track, pp 5694–5701. https://doi.org/10.24963/ijcai.2022/793
+16. Wang Y, Wang L, Rastegar-Mojarad M, Moon S, Shen F, Afzal N, Liu S, Zeng Y, Mehrabi S, Sohn S
+et al (2018) Clinical information extraction applications: a literature review. J Biomed Inform 77:34–49
+17. Perera N, Dehmer M, Emmert-Streib F (2020) Named entity recognition and relation detection for
+biomedical information extraction. Front Cell Dev Biol 8:673
+18. Landolsi MY, Hlaoua I, Ben Romdhanel I (2022) Information extraction from electronic medical documents: state of the art and future research directions. Knowl Inf Syst 65(2):463–516
+19. Fu S, Chen D, He H, Liu S, Moon S, Peterson KJ, Shen F, Wang L, Wang Y, Wen A, Zhao Y, Sohn S,
+Liu H (2020) Clinical concept extraction: a methodology review. J Biomed Inform 109:103526. https://
+doi.org/10.1016/j.jbi.2020.103526
+20. Shi J, Zheng K, Zhang Z, Liu Q (2022) A named entity recognition method based on deep learning
+for Chinese legal documents. In: 2022 7th International conference on image, vision and computing
+(ICIVC), pp 65–68 . https://doi.org/10.1109/ICIVC55077.2022.9887060
+21. Ahmed N, Latif S, Irfan R, Ul-Hasan A, Shafait F (2022) Comparison of transformer models for information extraction from court room records in Pakistan. In: 2022 International conference on electrical,
+computer, communications and mechatronics engineering (ICECCME), pp 01–06. https://doi.org/10.
+1109/ICECCME55909.2022.9988642
+22. Dozier C, Kondadadi R, Light M, Vachher A, Veeramachaneni S, Wudali R (2010). In: Francesconi
+E, Montemagni S, Peters W, Tiscornia D (eds) Named entity recognition and resolution in legal text.
+Springer, Berlin, Heidelberg, pp 27–43. https://doi.org/10.1007/978-3-642-12837-0_2
+23. Cardellino C, Teruel M, Alemany LA, Villata S (2017) A low-cost, high-coverage legal named entity
+recognizer, classifier and linker. In: Proceedings of the 16th edition of the international conference on
+articial intelligence and law. ICAIL ’17. Association for Computing Machinery, New York, NY, USA,
+pp 9–18.https://doi.org/10.1145/3086512.3086514
+24. Devlin J, Chang M-W, Lee K, Toutanova K (2019) BERT: pre-training of deep bidirectional transformers
+for language understanding. In: Proceedings of the 2019 conference of the North American chapter of the
+association for computational linguistics: human language technologies, vol 1 (long and short papers).
+Association for Computational Linguistics, Minneapolis, Minnesota, pp 4171–4186. https://doi.org/10.
+18653/v1/N19-1423 . https://aclanthology.org/N19-1423
+25. Chalkidis I, Fergadiotis M, Malakasiotis P, Aletras N, Androutsopoulos I (2020) LEGAL-BERT: the
+Muppets straight out of law school. In: Findings of the association for computational linguistics: EMNLP
+2020. Association for Computational Linguistics, pp 2898–2904. https://doi.org/10.18653/v1/2020.
+findings-emnlp.261 . https://aclanthology.org/2020.findings-emnlp.261
+26. Premasiri D, Ranasinghe T, Mitkov R (2023) Can model fusing help transformers in long document classification? An empirical study. In: Proceedings of the 14th international conference on recent advances in
+natural language processing. INCOMA Ltd., Shoumen, Bulgaria, Varna, Bulgaria, pp 871–878. https://
+aclanthology.org/2023.ranlp-1.94
+27. Martino B, Colucci Cante L, Graziano M, D’Angelo S, Esposito A, Lupi P, Ammendolia RA (2024)
+semantic-based methodology for the management of document workflows in e-government: a case study
+for judicial processes. Knowl Inf Syst 66:1–29
+28. Aletras N, Androutsopoulos I, Barrett L, Goanta C, Preotiuc-Pietro D (eds) (2021) Proceedings of the
+natural legal language processing workshop 2021. Association for Computational Linguistics, Punta
+Cana, Dominican Republic. https://aclanthology.org/2021.nllp-1.0
+29. Aletras N, Chalkidis I, Barrett L, Goanţă C, Preoţiuc-Pietro D (eds) (2022) Proceedings of the natural legal
+language processing workshop 2022. Association for Computational Linguistics, Abu Dhabi, United
+Arab Emirates (Hybrid). https://aclanthology.org/2022.nllp-1.0
+30. Preoţiuc-Pietro D, Goanta C, Chalkidis I, Barrett L, Spanakis G, Aletras N (eds) (2023) Proceedings
+of the natural legal language processing workshop 2023. Association for Computational Linguistics,
+Singapore. https://aclanthology.org/2023.nllp-1.0
+31. Makrehchi M, Zhang D, Petrova A, Armour J (2023) The 3rd international workshop on mining and
+learning in the legal domain. In: Proceedings of the 32nd ACM international conference on information
+and knowledge management. CIKM ’23. Association for Computing Machinery, New York, NY, USA,
+pp 5277–5280. https://doi.org/10.1145/3583780.3615308
+32. Modi A, Kalamkar P, Karn S, Tiwari A, Joshi A, Tanikella SK, Guha SK, Malhan S, Raghavan V (2023)
+SemEval-2023 task 6: LegalEval—understanding legal texts. In: Ojha AK, Doğruöz AS, Da San Martino
+G, Tayyar Madabushi H, Kumar R, Sartori E (eds) Proceedings of the 17th international workshop on
+semantic evaluation (SemEval-2023). Association for Computational Linguistics, Toronto, Canada, pp
+
+123
+
+<!-- page 60 -->
+## Page 60
+
+11346
+
+D. Premasiri et al.
+
+2362–2374. https://doi.org/10.18653/v1/2023.semeval-1.318. https://aclanthology.org/2023.semeval1.318
+33. Bhattacharya P, Ghosh K, Ghosh S, Pal A, Mehta P, Bhattacharya A, Majumder P (2019) Fire 2019 Aila
+track: artificial intelligence for legal assistance. In: Proceedings of the 11th annual meeting of the forum
+for information retrieval evaluation, pp 4–6
+34. Katz DM, Hartung D, Gerlach L, Jana A, Bommarito MJ (2023) Natural language processing in the
+legal domain. Available at SSRN 4336224
+35. Krasadakis P, Sakkopoulos E, Verykios VS (2024) A survey on challenges and advances in natural
+language processing with a focus on legal informatics and low-resource languages. Electronics 13(3):648
+36. Kalamkar P, Venugopalan J, Raghavan V (2021) Benchmarks for Indian legal NLP: a survey. In: JSAI
+international symposium on artificial intelligence. Springer, pp 33–48
+37. Bharadiya J (2023) A comprehensive survey of deep learning techniques natural language processing.
+Eur J Technol 7(1):58–66
+38. Greco CM, Tagarelli A (2023) Bringing order into the realm of transformer-based language models for
+artificial intelligence and law. Artif Intell Law 32:1–148
+39. Cui J, Shen X, Wen S (2023) A survey on legal judgment prediction: datasets, metrics, models and
+challenges. IEEE Access 11:102050–102071. https://doi.org/10.1109/ACCESS.2023.3317083
+40. Alcántara Francia OA, Nunez-del-Prado M, Alatrista-Salas H (2022) Survey of text mining techniques
+applied to judicial decisions prediction. Appl Sci 12(20):10200
+41. Kanapala A, Pal S, Pamula R (2019) Text summarization from legal documents: a survey. Artif Intell
+Rev 51:371–402
+42. Jain D, Borah MD, Biswas A (2021) Summarization of legal documents: where are we now and the way
+forward. Comput Sci Rev 40:100388
+43. Abdallah A, Piryani B, Jatowt A (2023) Exploring the state of the art in legal QA systems. J Big Data
+10(1):127
+44. Martinez-Gil J (2023) A survey on legal question–answering systems. Comput Sci Rev 48:100552
+45. Gaizauskas RJ, Robertson AM (1997) Coupling information retrieval and information extraction: a new
+text technology for gathering information from the web. RIAO 97:356–370 (Citeseer)
+46. Ganguly D, Conrad JG, Ghosh K, Ghosh S, Goyal P, Bhattacharya P, Nigam SK, Paul S (2023) Legal IR
+and NLP: the history, challenges, and state-of-the-art. In: European conference on information retrieval.
+Springer, pp 331–340
+47. Sansone C, Sperlí L (2022) Legal information retrieval systems: state-of-the-art and open issues. Inf
+Syst 106:101967
+48. Nguyen H-T, Nguyen L-M, Satoh K (2022) A survey of pretrained embeddings for Japanese legal
+representation. In: International conference on industrial, engineering and other applications of applied
+intelligent systems. Springer, pp 363–369
+49. Chalkidis I, Kampas D (2019) Deep learning in law: early adaptation and legal word embeddings trained
+on large corpora. Artif Intell Law 27(2):171–198
+50. Solihin F, Budi I, Aji RF, Makarim E (2021) Advancement of information extraction use in legal documents. Int Rev Law Comput Technol 35(3):322–351
+51. Wang A, Singh A, Michael J, Hill F, Levy O, Bowman S (2018) GLUE: a multi-task benchmark and
+analysis platform for natural language understanding. In: Linzen T, Chrupała G, Alishahi A (eds) Proceedings of the 2018 EMNLP workshop BlackboxNLP: analyzing and interpreting neural networks for
+NLP. Association for Computational Linguistics, Brussels, Belgium, pp 353–355. https://doi.org/10.
+18653/v1/W18-5446 . https://aclanthology.org/W18-5446
+52. Hardalov M, Atanasova P, Mihaylov T, Angelova G, Simov K, Osenova P, Stoyanov V, Koychev I, Nakov
+P, Radev D (2023) bgGLUE: a Bulgarian general language understanding evaluation benchmark. In:
+Rogers A, Boyd-Graber J, Okazaki N (eds) Proceedings of the 61st annual meeting of the association for
+computational linguistics (volume 1: long papers). Association for Computational Linguistics, Toronto,
+Canada, pp 8733–8759. https://doi.org/10.18653/v1/2023.acl-long.487 . https://aclanthology.org/2023.
+acl-long.487
+53. Kakwani D, Kunchukuttan A, Golla S, NC G, Bhattacharyya A, Khapra MM, Kumar P (2020) IndicNLPSuite: monolingual corpora, evaluation benchmarks and pre-trained multilingual language models
+for Indian languages. In: Cohn T, He Y, Liu Y (eds) Findings for computational linguistics: EMNLP
+2020. Association for Computational Linguistics, Online, pp 4948–4961. https://doi.org/10.18653/v1/
+2020.findings-emnlp.445 . https://aclanthology.org/2020.findings-emnlp.445
+54. Ranasinghe T, Hettiarachchi H, Pathirana NCNV, Premasiri D, Uyangodage L, Nanomi Arachchige I,
+Plum A, Rayson P, Mitkov R (2025) Sinhala encoder-only language models and evaluation. In: Che W,
+Nabende J, Shutova E, Pilehvar MT (eds) Proceedings of the 63rd annual meeting of the association for
+computational linguistics (volume 1: long papers). Association for Computational Linguistics, Vienna,
+
+123
+
+<!-- page 61 -->
+## Page 61
+
+Survey on legal information extraction: current status and…
+
+11347
+
+Austria, pp 8623–8636. https://doi.org/10.18653/v1/2025.acl-long.422 . https://aclanthology.org/2025.
+acl-long.422/
+55. Park S, Moon J, Kim S, Cho W.I, Han J.Y, Park J, Song C, Kim J, Song Y, Oh T, Lee J, Oh J, Lyu S,
+Jeong Y, Lee I, Seo S, Lee D, Kim H, Lee M, Jang S, Do S, Kim S, Lim K, Lee J, Park K, Shin J,
+Kim S, Park L, Oh A, Ha J.-W, Cho K (2021) KLUE: Korean language understanding evaluation. In:
+Thirty-fifth conference on neural information processing systems datasets and benchmarks track (round
+2). https://openreview.net/forum?id=q-8h8-LZiUm
+56. Chalkidis I, Jana A, Hartung D, Bommarito M, Androutsopoulos I, Katz D, Aletras N (2022) LexGLUE:
+a benchmark dataset for legal language understanding in English. In: Muresan S, Nakov P, Villavicencio
+A (eds) Proceedings of the 60th annual meeting of the association for computational linguistics (volume
+1: long papers). Association for Computational Linguistics, Dublin, Ireland, pp 4310–4330. https://doi.
+org/10.18653/v1/2022.acl-long.297 . https://aclanthology.org/2022.acl-long.297
+57. Xu D, Chen W, Peng W, Zhang C, Xu T, Zhao X, Wu X, Zheng Y, Chen E (2023) Large language models
+for generative information extraction: a survey. arXiv preprint arXiv:2312.17617
+58. Francesconi E, Borges G, Sorge C (2022) Legal knowledge and information systems: JURIX 2022: the
+thirty-fifth annual conference, Saarbrücken, Germany, 14–16 December 2022 vol 362. IOS Press
+59. Schweighofer E (2022) Legal knowledge and information systems: JURIX 2021: the thirty-fourth annual
+conference, Vilnius, Lithuania, 8–10 December 2021 vol 346. IOS Press
+60. ICAIL ’23: proceedings of the nineteenth international conference on artificial intelligence and law.
+Association for Computing Machinery, New York, NY, USA
+61. ICAIL ’21: proceedings of the eighteenth international conference on artificial intelligence and law.
+Association for Computing Machinery, New York, NY, USA (2021)
+62. Yadav V, Bethard S (2018) A survey on recent advances in named entity recognition from deep learning
+models. In: Proceedings of the 27th international conference on computational linguistics. Association
+for Computational Linguistics, Santa Fe, New Mexico, USA, pp 2145–2158. https://aclanthology.org/
+C18-1182
+63. Li X, Wei C, Jiang Z, Meng W, Ouyang F, Zhang Z, Chen W (2023) EduNER: a Chinese named entity
+recognition dataset for education research. Neural Comput Appl 35(24):17717–17731
+64. Arslan S (2024) Application of BILSTM-CRF model with different embeddings for product name
+extraction in unstructured Turkish text. Neural Comput Appl 36(15):8371–8382
+65. Jehangir B, Radhakrishnan S, Agarwal R (2023) A survey on named entity recognition—datasets, tools,
+and methodologies. Nat Lang Process J 3:100017. https://doi.org/10.1016/j.nlp.2023.100017
+66. Guellil I, Garcia-Dominguez A, Lewis PR, Hussain S, Smith G (2024) Entity linking for English and
+other languages: a survey. Knowl Inf Syst 66:1–52
+67. Li J, Sun A, Han J, Li C (2023) A survey on deep learning for named entity recognition: extended abstract.
+In: 2023 IEEE 39th international conference on data engineering (ICDE), pp 3817–3818. https://doi.
+org/10.1109/ICDE55515.2023.00335
+68. Sang EF, De Meulder F (2003) Introduction to the CoNLL-2003 shared task: language-independent
+named entity recognition. In: Proceedings of the seventh conference on natural language learning at
+HLT-NAACL 2003, pp 142–147. https://aclanthology.org/W03-0419
+69. Duarte M, Santos PA, Dias J, Baptista J (2022) Semantic norm recognition and its application to Portuguese law. arXiv e-prints
+70. Araujo PH, Campos TE, Oliveira RRR, Stauffer M, Couto S, Bermejo P (2018) LeNER-BR: a dataset
+for named entity recognition in Brazilian legal text. In: Villavicencio A, Moreira V, Abad A, Caseli
+H, Gamallo P, Ramisch C, Gonçalo Oliveira H, Paetzold GH (eds) Computational processing of the
+Portuguese language. Springer, Cham, pp 313–323
+71. Leitner E, Rehm G, Moreno-Schneider J (2020) A dataset of German legal documents for named entity
+recognition. In: Proceedings of the twelfth language resources and evaluation conference. European
+Language Resources Association, Marseille, France, pp 4478–4485. https://aclanthology.org/2020.lrec1.551
+72. Au T.W.T, Lampos V, Cox I (2022) E-NER—an annotated named entity recognition corpus of legal text.
+In: Proceedings of the natural legal language processing workshop 2022. Association for Computational
+Linguistics, Abu Dhabi, United Arab Emirates (Hybrid), pp 246–255. https://doi.org/10.18653/v1/2022.
+nllp-1.22 . https://aclanthology.org/2022.nllp-1.22
+73. Çetindağ C, Yazıcıoğlu B, Koç A (2022) Named-entity recognition in Turkish legal texts. Natural Lang
+Eng 29:1–28. https://doi.org/10.1017/S1351324922000304
+74. Orasmaa S, Muischnek K, Poska K, Edela A (2022) Named entity recognition in Estonian 19th century
+parish court records. In: Proceedings of the thirteenth language resources and evaluation conference.
+European Language Resources Association, Marseille, France, pp 5304–5313. https://aclanthology.org/
+2022.lrec-1.568
+
+123
+
+<!-- page 62 -->
+## Page 62
+
+11348
+
+D. Premasiri et al.
+
+75. Brugman S (2018) Deep learning for legal tech: exploring NER on Dutch court rulings. Data Science
+Group Faculty of Science
+76. Kamat P, Kalson S, Suraj S, Harde P, Mihindukulasooriya N, Jain S (2022) An Indian court decision
+annotated corpus and knowledge graph. In: Navas-Loro M, Badenes-OlmedoC, Koubarakis, , García
+JLR, Kirrane S, Mihindukulasooriya N, Satoh K, Acosta M (eds) Joint proceedings of the 3th international
+workshop on artificial intelligence technologies for legal documents (AI4LEGAL 2022) and the 1st
+international workshop on knowledge graph summarization (KGSum 2022) co-located with the 21st
+international semantic web conference (ISWC 2022), virtual event, Hangzhou, China, October 23–24,
+2022. CEUR workshop proceedings, vol 3257. CEUR-WS.org, pp 79–90. http://ceur-ws.org/Vol-3257/
+paper9.pdf
+77. Kalamkar P, Agarwal A, Tiwari A, Gupta S, Karn S, Raghavan V (2022) Named entity recognition
+in indian court judgments. In: Proceedings of the natural legal language processing workshop 2022.
+Association for Computational Linguistics, Abu Dhabi, United Arab Emirates (Hybrid), pp 184–193.
+https://doi.org/10.18653/v1/2022.nllp-1.15 . https://aclanthology.org/2022.nllp-1.15
+78. Naik V, Patel P, Kannan R (2023) Legal entity extraction: an experimental study of NER approach
+for legal documents. Int J Adv Comput Sci Appl 14(3):1–10. https://doi.org/10.14569/IJACSA.2023.
+0140389
+79. Nuranti EQ, Yulianti E (2020) Legal entity recognition in Indonesian court decision documents using
+Bi-LSTM and CRF approaches. In: 2020 International conference on advanced computer science and
+information systems (ICACSIS), pp 429–434. https://doi.org/10.1109/ICACSIS51025.2020.9263157
+80. Pais V, Mitrofan M, Gasan CL, Coneschi V, Ianov A (2021) Named entity recognition in the romanian
+legal domain. In: Proceedings of the natural legal language processing workshop 2021. Association for
+Computational Linguistics, Punta Cana, Dominican Republic, pp 9–18. https://doi.org/10.18653/v1/
+2021.nllp-1.2 . https://aclanthology.org/2021.nllp-1.2
+81. Andrew JJ (2018) Automatic extraction of entities and relation from legal documents. In: Proceedings of
+the seventh named entities workshop. Association for Computational Linguistics, Melbourne, Australia,
+pp 1–8. https://doi.org/10.18653/v1/W18-2401. https://aclanthology.org/W18-2401
+82. Glaser I, Waltl B, Matthes F (2018) Named entity recognition, extraction, and linking in German legal
+contracts. In: IRIS: internationales rechtsinformatik symposium, pp 325–334
+83. Krasadakis P, Sinos E, Verykios VS, Sakkopoulos E (2022) Efficient named entity recognition on Greek
+legislation. In: 2022 13th international conference on information, intelligence, systems and applications
+(IISA), pp 1–8. https://doi.org/10.1109/IISA56318.2022.9904342
+84. Jayasooriya A, Ahamed A, Bandara Y, Gavindya C, Kasthurirathna D, Abeywardhana L (2023) An
+integrated approach to enhance legal information retrieval of Sri Lankan Supreme Court verdicts. In:
+2023 5th International conference on advancements in computing (ICAC), pp 316–321. https://doi.org/
+10.1109/ICAC60630.2023.10417286
+85. Almeida M, Samarawickrama C, Silva N, Ratnayaka G, Perera AS (2020) Legal party extraction from
+legal opinion text with sequence to sequence learning. In: 2020 20th international conference on advances
+in ICT for emerging regions (ICTer), pp 143–148. https://doi.org/10.1109/ICTer51097.2020.9325488
+86. Samarawickrama C, Almeida M, Silva N, Ratnayaka G, Perera AS (2020) Party identification of legal
+documents using co-reference resolution and named entity recognition. In: 2020 IEEE 15th international conference on industrial and information systems (ICIIS), pp 494–499. https://doi.org/10.1109/
+ICIIS51140.2020.9342720
+87. Solihin F, Budi I (2018) Recording of law enforcement based on court decision document using rulebased information extraction. In: 2018 International conference on advanced computer science and
+information systems (ICACSIS), pp 349–354. https://doi.org/10.1109/ICACSIS.2018.8618187
+88. Chen J, Huang Y, Yang F, Li C (2020) A novel named entity recognition approach of judicial case texts
+based on BiLSTM-CRF. In: 2020 12th international conference on advanced computational intelligence
+(ICACI), pp 263–268. https://doi.org/10.1109/ICACI49185.2020.9177731
+89. Sharafat S, Nasar Z, Jaffry SW (2019) Data mining for smart legal systems. Comput Electr Eng 78:328–
+342. https://doi.org/10.1016/j.compeleceng.2019.07.017
+90. Chalkidis I, Androutsopoulos I, Michos A (2017) Extracting contract elements. In: Proceedings of the
+16th edition of the international conference on artificial intelligence and law. ICAIL ’17. Association
+for Computing Machinery, New York, NY, USA, pp 19–28. https://doi.org/10.1145/3086512.3086515
+91. Schraagen M, Brinkhuis M (2017) Evaluation of named entity recognition in Dutch online criminal
+complaints. Comput Ling Neth J 7:3–16
+92. Albuquerque HO, Costa R, Silvestre G, Souza E, Silva NFF, Vitório D, Moriyama G, Martins L, Soezima
+L, Nunes A, Siqueira F, Tarrega JP, Beinotti JV, Dias M, Silva M, Gardini M, Silva V, Carvalho ACPLF,
+Oliveira ALI (2022) UlyssesNER-Br: a corpus of Blegislative documents for named entity recognition.
+
+123
+
+<!-- page 63 -->
+## Page 63
+
+Survey on legal information extraction: current status and…
+
+11349
+
+In: Pinheiro V, Gamallo P, Amaro R, Scarton C, Batista F, Silva D, Magro C, Pinto H (eds) Computational
+processing of the Portuguese language. Springer, Cham, pp 3–14
+93. Kwak A, Jeong C, Forte G, Bambauer D, Morrison C, Surdeanu M (2023) Information extraction from
+legal wills: How well does GPT-4 do? In: Bouamor H, Pino J, Bali K (eds) Findings of the association
+for computational linguistics: EMNLP 2023. Association for Computational Linguistics, Singapore,
+pp 4336–4353. https://doi.org/10.18653/v1/2023.findings-emnlp.287 . https://aclanthology.org/2023.
+findings-emnlp.287
+94. Oliveira V, Nogueira G, Faleiros T, Marcacini R (2024) Combining prompt-based language models and
+weak supervision for labeling named entity recognition on legal documents. Artif Intell Law 33:1–21
+95. Aejas B, Belhi A, Zhang H, Bouras A (2024) Deep learning-based automatic analysis of legal contracts:
+a named entity recognition benchmark. Neural Comput Appl 36:1–17
+96. Guo Q, Guo Y (2022) Lexicon enhanced Chinese named entity recognition with pointer network. Neural
+Comput Appl 34(17):14535–14555
+97. Sharma R, Morwal S, Agarwal B, Chandra R, Khan MS (2020) A deep neural network-based model for
+named entity recognition for Hindi language. Neural Comput Appl 32(20):16191–16203
+98. Lafferty JD, McCallum A, Pereira FCN (2001) Conditional random fields: probabilistic models for
+segmenting and labeling sequence data. In: Proceedings of the eighteenth international conference on
+machine learning. ICML ’01. Morgan Kaufmann Publishers Inc., San Francisco, CA, USA, pp 282–289
+99. Kadu P, Ashwini VZ (2020) Knowledge extraction from text document using open information extraction
+technique. Int J Adv Trends Comput Sci Eng IJATCSE 9:2280–2283
+100. Thomas A, Sangeetha S (2019) An innovative hybrid approach for extracting named entities from
+unstructured text data. Comput Intell 35(4):799–826. https://doi.org/10.1111/coin.12214
+101. Niu H, Zeng Z (2018) A new efficiency approach for Chinese litigants extraction. Procedia Comput Sci
+129:71–77. https://doi.org/10.1016/j.procs.2018.03.049
+102. Cox DR (1958) The regression analysis of binary sequences. J R Stat Soc Ser B Stat Methodol 20(2):215–
+232
+103. Cortes C, Vapnik V (1995) Support-vector networks. Mach Learn 20:273–297
+104. Lafferty J, McCallum A, Pereira FC (2001) Conditional random fields: probabilistic models for segmenting and labeling sequence data
+105. Panchendrarajan R, Amaresan A (2018) Bidirectional LSTM-CRF for named entity recognition. In:
+Politzer-Ahles S, Hsu Y-Y, Huang C-R, Yao Y (eds) Proceedings of the 32nd Pacific Asia conference on
+language, information and computation. Association for Computational Linguistics, Hong Kong. https://
+aclanthology.org/Y18-1061
+106. Leitner E, Rehm G, Moreno-Schneider J (2019) Fine-grained named entity recognition in legal documents. In: Acosta M, Cudré-Mauroux P, Maleshkova M, Pellegrini T, Sack H, Sure-Vetter Y (eds)
+Semantic systems. The power of AI and knowledge graphs. Springer, Cham, pp 272–287
+107. Khasianov A, Alimova I, Marchenko A, Nurhambetova G, Tutubalina E, Zuev D (2018) Lawyer’s
+intellectual tool for analysis of legal documents in Russian. In: 2018 International conference on artificial
+intelligence applications and innovations (IC-AIAI), pp 42–46. https://doi.org/10.1109/IC-AIAI.2018.
+8674441
+108. Júnior CM, Macedo H, Bispo T, Santos F, Silva N, Barbosa L (2015) Paramopama: a Brazilian–
+Portuguese corpus for named entity recognition. In: XII encontro nacional de inteligencia artificial
+e computacional
+109. Santos D, Seco N, Cardoso N, Vilela R (2006) HAREM: an advanced NER evaluation contest for
+Portuguese. In: Calzolari N, Choukri K, Gangemi A, Maegaard B, Mariani J, Odijk J, Tapias D (eds)
+Proceedings of the fifth international conference on language resources and evaluation (LREC’06). European Language Resources Association (ELRA), Genoa, Italy. http://www.lrec-conf.org/proceedings/
+lrec2006/pdf/59_pdf.pdf
+110. Nothman J, Ringland N, Radford W, Murphy T, Curran JR (2013) Learning multilingual named entity
+recognition from Wikipedia. Artif Intell 194:151–175. https://doi.org/10.1016/j.artint.2012.03.006
+111. Pennington J, Socher R, Manning C (2014) GloVe: global vectors for word representation. In: Moschitti
+A, Pang B, Daelemans W (eds) Proceedings of the 2014 conference on empirical methods in natural
+language processing (EMNLP). Association for Computational Linguistics, Doha, Qatar, pp 1532–1543.
+https://doi.org/10.3115/v1/D14-1162 . https://aclanthology.org/D14-1162
+112. Üstün A, Kurfalı M, Can B (2018) Characters or morphemes: How to represent words? In: Augenstein
+I, Cao K, He H, Hill F, Gella S, Kiros J, Mei H, Misra D (eds) Proceedings of the third workshop on
+representation learning for NLP. Association for Computational Linguistics, Melbourne, Australia, pp
+144–153. https://doi.org/10.18653/v1/W18-3019 . https://aclanthology.org/W18-3019
+
+123
+
+<!-- page 64 -->
+## Page 64
+
+11350
+
+D. Premasiri et al.
+
+113. Wang Z, Wu Y, Lei P, Peng C (2020) named entity recognition method of Brazilian legal text based
+on pre-training model. J Phys Conf Ser 1550(3):032149. https://doi.org/10.1088/1742-6596/1550/3/
+032149
+114. Strubell E, Verga P, Belanger D, McCallum A (2017) Fast and accurate entity recognition with iterated
+dilated convolutions. In: Palmer M, Hwa R, Riedel S (eds) Proceedings of the 2017 conference on empirical methods in natural language processing. Association for Computational Linguistics, Copenhagen,
+Denmark, pp 2670–2680. https://doi.org/10.18653/v1/D17-1283 . https://aclanthology.org/D17-1283
+115. Finkel JR, Grenager T, Manning C (2005) Incorporating non-local information into information extraction systems by Gibbs sampling. In: Knight K, Ng HT, Oflazer K (eds) Proceedings of the 43rd
+annual meeting of the association for computational linguistics (ACL’05). Association for Computational Linguistics, Ann Arbor, Michigan, pp 363–370. https://doi.org/10.3115/1219840.1219885.
+https://aclanthology.org/P05-1045
+116. Lin T, Wang Y, Liu X, Qiu X (2022) A survey of transformers. AI Open 3:111–132. https://doi.org/10.
+1016/j.aiopen.2022.10.001
+117. Chawla A, Mulay N, Bishnoi V, Dhama G (2021) KARL-Trans-NER: knowledge aware representation
+learning for named entity recognition using transformers. arXiv preprint arXiv:2111.15436
+118. Zhang Y, Yang J (2018) Chinese NER using lattice LSTM. In: Gurevych I, Miyao Y (eds) Proceedings
+of the 56th annual meeting of the association for computational linguistics (volume 1: long papers).
+Association for Computational Linguistics, Melbourne, Australia, pp 1554–1564. https://doi.org/10.
+18653/v1/P18-1144. https://aclanthology.org/P18-1144
+119. Souza F, Nogueira R, Lotufo R (2020) BERTimbau: pretrained BERT models for Brazilian Portuguese.
+In: Cerri R, Prati RC (eds) Intelligent systems. Springer, Cham, pp 403–417
+120. Tanvir H, Kittask C, Eiche S, Sirts K (2021) EstBERT: a pretrained language-specific BERT for Estonian.
+In: Proceedings of the 23rd nordic conference on computational linguistics (NoDaLiDa). Linköping
+University Electronic Press, Sweden, Reykjavik, Iceland (Online), pp 11–19. https://aclanthology.org/
+2021.nodalida-main.2
+121. Oleques Nunes R, Spritzer A, Dal Sasso Freitas C, Balreira D (2024) Out of sesame street: a study
+of Portuguese legal named entity recognition through in-context learning. In: Proceedings of the 26th
+international conference on enterprise information systems, vol 1: ICEIS. INSTICC. SciTePress, pp
+477–489. https://doi.org/10.5220/0012624700003690
+122. Pires R, Abonizio H, Almeida TS, Nogueira R (2023) Sabiá: Portuguese large language models. In:
+Naldi MC, Bianchi RAC (eds) Intelligent systems. Springer, Cham, pp 226–240
+123. Touvron H, Martin L, Stone K, Albert P, Almahairi A, Babaei Y, Bashlykov N, Batra S, Bhargava P, Bhosale S et al (2023) Llama 2: Open foundation and fine-tuned chat models. arXiv preprint arXiv:2307.09288
+124. Ningthoujam D, Patel P, Kareddula R, Vangipuram R (2023) ResearchTeam_HCN at SemEval-2023
+task 6: a knowledge enhanced transformers based legal NLP system. In: Ojha AK, Doğruöz AS,
+Da San Martino G, Tayyar Madabushi H, Kumar R, Sartori E (eds) Proceedings of the 17th international workshop on semantic evaluation (SemEval-2023). Association for Computational Linguistics,
+Toronto, Canada, pp 1245–1253. https://doi.org/10.18653/v1/2023.semeval-1.173. https://aclanthology.
+org/2023.semeval-1.173
+125. Tran Q-M, Doan X-D (2023) VTCC-NER at SemEval-2023 task 6: an ensemble pre-trained language
+models for named entity recognition. In: Ojha AK, Doğruöz AS, Da San Martino G, Tayyar Madabushi
+H, Kumar R, Sartori E (eds) Proceedings of the 17th international workshop on semantic evaluation
+(SemEval-2023). Association for Computational Linguistics, Toronto, Canada, pp 415–419. https://doi.
+org/10.18653/v1/2023.semeval-1.56. https://aclanthology.org/2023.semeval-1.56
+126. Malmasi S, Fang A, Fetahu B, Kar S, Rokhlenko O (2022) SemEval-2022 task 11: multilingual complex
+named entity recognition (MultiCoNER). In: Proceedings of the 16th international workshop on semantic
+evaluation (SemEval-2022). Association for Computational Linguistics, Seattle, United States, pp 1412–
+1437. https://doi.org/10.18653/v1/2022.semeval-1.196. https://aclanthology.org/2022.semeval-1.196
+127. Cabrera-Diego LA, Gheewala A (2023) Jus mundi at SemEval-2023 task 6: using a frustratingly easy
+domain adaption for a legal named entity recognition system. In: Ojha AK, Doğruöz AS, Da San Martino
+G, Tayyar Madabushi H, Kumar R, Sartori E (eds) Proceedings of the 17th international workshop on
+semantic evaluation (SemEval-2023). Association for Computational Linguistics, Toronto, Canada, pp
+1783–1790. https://doi.org/10.18653/v1/2023.semeval-1.247. https://aclanthology.org/2023.semeval1.247
+128. Daumé III H (2007) Frustratingly easy domain adaptation. In: Zaenen A, Bosch A (eds) Proceedings of
+the 45th annual meeting of the association of computational linguistics. Association for Computational
+Linguistics, Prague, Czech Republic, pp 256–263. https://aclanthology.org/P07-1033
+
+123
+
+<!-- page 65 -->
+## Page 65
+
+Survey on legal information extraction: current status and…
+
+11351
+
+129. He P, Gao J, Chen W (2023) DeBERTav3: Improving deBERTa using ELECTRA-style pre-training
+with gradient-disentangled embedding sharing. In: The eleventh international conference on learning
+representations. https://openreview.net/forum?id=sE7-XhLxHA
+130. Almuslim I, Stilwell S, Kiran Suresh S, Inkpen D (2023) uOttawa at SemEval-2023 task 6: deep learning
+for legal text understanding. In: Ojha AK, Doğruöz AS, Da San Martino G, Tayyar Madabushi H, Kumar
+R, Sartori E (eds) Proceedings of the 17th international workshop on semantic evaluation (SemEval2023). Association for Computational Linguistics, Toronto, Canada, pp 580–588. https://doi.org/10.
+18653/v1/2023.semeval-1.79. https://aclanthology.org/2023.semeval-1.79
+131. Noviello Y, Pallotta E, Pinzarrone F, Tanzi G (2023) TeamUnibo at SemEval-2023 task 6: a transformer based approach to rhetorical roles prediction and NER in legal texts. In: Ojha AK, Doğruöz AS,
+Da San Martino G, Tayyar Madabushi H, Kumar R, Sartori E (eds) Proceedings of the 17th international
+workshop on semantic evaluation (SemEval-2023). Association for Computational Linguistics, Toronto,
+Canada, pp 275–284. https://doi.org/10.18653/v1/2023.semeval-1.37. https://aclanthology.org/2023.
+semeval-1.37
+132. Huo J, Zhang K, Liu Z, Lin X, Xu W, Zheng M, Wang Z, Li S (2023) AntContentTech at SemEval2023 task 6: domain-adaptive pretraining and auxiliary-task learning for understanding Indian legal
+texts. In: Ojha AK, Doğruöz AS, Da San Martino G, Tayyar Madabushi H, Kumar R, Sartori E (eds)
+Proceedings of the 17th international workshop on semantic evaluation (SemEval-2023). Association for
+Computational Linguistics, Toronto, Canada, pp 402–408. https://doi.org/10.18653/v1/2023.semeval1.54. https://aclanthology.org/2023.semeval-1.54
+133. Benedetto I, Koudounas A, Vaiani L, Pastor E, Baralis E, Cagliero L, Tarasconi F (2023) PoliToHFI at
+SemEval-2023 task 6: leveraging entity-aware and hierarchical transformers for legal entity recognition
+and court judgment prediction. In: Ojha AK, Doğruöz AS, Da San Martino G, Tayyar Madabushi
+H, Kumar R, Sartori E.(eds) Proceedings of the 17th international workshop on semantic evaluation
+(SemEval-2023). Association for Computational Linguistics, Toronto, Canada, pp 1401–1411. https://
+doi.org/10.18653/v1/2023.semeval-1.194. https://aclanthology.org/2023.semeval-1.194
+134. Ginn M, Khamov R (2023) Ginn-khamov at SemEval-2023 task 6, subtask B: legal named entities
+extraction for heterogenous documents. In: Ojha AK, Doğruöz AS, Da San Martino G, Tayyar Madabushi
+H, Kumar R, Sartori E (eds) Proceedings of the 17th international workshop on semantic evaluation
+(SemEval-2023). Association for Computational Linguistics, Toronto, Canada, pp 420–425. https://doi.
+org/10.18653/v1/2023.semeval-1.57. https://aclanthology.org/2023.semeval-1.57
+135. Jin X, Wang Y (2023) TeamShakespeare at SemEval-2023 task 6: understand legal documents with
+contextualized large language models. In: Ojha AK, Doğruöz AS, Da San Martino G, Tayyar Madabushi
+H, Kumar R, Sartori E (eds) Proceedings of the 17th international workshop on semantic evaluation
+(SemEval-2023). Association for Computational Linguistics, Toronto, Canada, pp 517–525. https://doi.
+org/10.18653/v1/2023.semeval-1.72. https://aclanthology.org/2023.semeval-1.72
+136. Bosch S, Estève L, Loo J, Minard A-L (2023) UO-LouTAL at SemEval-2023 task 6: lightweight systems
+for legal processing. In: Ojha AK, Doğruöz AS, Da San Martino G, Tayyar Madabushi H, Kumar R,
+Sartori E (eds) Proceedings of the 17th international workshop on semantic evaluation (SemEval-2023).
+Association for Computational Linguistics, Toronto, Canada, pp 1412–1420. https://doi.org/10.18653/
+v1/2023.semeval-1.195. https://aclanthology.org/2023.semeval-1.195
+137. Nigam SK, Deroy A, Shallum N, Mishra AK, Roy A, Mishra SK, Bhattacharya A, Ghosh S, Ghosh K
+(2023) Nonet at SemEval-2023 task 6: methodologies for legal evaluation. In: Ojha AK, Doğruöz AS,
+Da San Martino G, Tayyar Madabushi H, Kumar R, Sartori E (eds) Proceedings of the 17th international workshop on semantic evaluation (SemEval-2023). Association for Computational Linguistics,
+Toronto, Canada, pp 1293–1303. https://doi.org/10.18653/v1/2023.semeval-1.180. https://aclanthology.
+org/2023.semeval-1.180
+138. Zhao J, Wang Y, Rusnachenko N, Liang H (2023) Legal_try at SemEval-2023 task 6: voting heterogeneous models for entities identification in legal documents. In: Ojha AK, Doğruöz AS, Da San Martino
+G, Tayyar Madabushi H, Kumar R, Sartori E (eds) Proceedings of the 17th international workshop on
+semantic evaluation (SemEval-2023). Association for Computational Linguistics, Toronto, Canada, pp
+1282–1286. https://doi.org/10.18653/v1/2023.semeval-1.178. https://aclanthology.org/2023.semeval1.178
+139. Lavergne T, Cappé O, Yvon F (2010) Practical very large scale CRFs. In: Hajič J, Carberry S, Clark S,
+Nivre J (eds) Proceedings of the 48th annual meeting of the association for computational linguistics.
+Association for Computational Linguistics, Uppsala, Sweden, pp 504–513. https://aclanthology.org/
+P10-1052
+140. Cunningham H, Maynard D, Bontcheva K (2011) Text processing with gate. Gateway Press CA, Murphys
+141. Thakker D, Osman T (2009) Lakin P Gate jape grammar tutorial. Nottingham Trent University, UK,
+Phil Lakin, UK, Version 1
+
+123
+
+<!-- page 66 -->
+## Page 66
+
+11352
+
+D. Premasiri et al.
+
+142. Okazaki N (2007) CRFsuite: a fast implementation of conditional random fields (CRFs). http://www.
+chokkan.org/software/crfsuite/
+143. Verspoor K, Baumgartner WA (2013). In: Dubitzky W, Wolkenhauer O, Cho K-H, Yokota H (eds)
+Unstructured Information Management Architecture (UIMA). Springer, New York, pp 2320–2324.
+https://doi.org/10.1007/978-1-4419-9863-7_183
+144. Mendes PN, Jakob M, García-Silva A, Bizer C (2011) Dbpedia spotlight: shedding light on the web of
+documents. In: Proceedings of the 7th international conference on semantic systems, pp 1–8
+145. Anu T, Sangeetha S (2016) Tiex-a tool for extracting structured and semantic information from text
+document. In: Proceedings of the fourth international conference on business analytics and intelligence,
+pp 1026–1032
+146. Dernoncourt F, Lee JY, Szolovits P (2017) NeuroNER: an easy-to-use program for named-entity recognition based on neural networks. In: Specia L, Post M, Paul M (eds) Proceedings of the 2017 conference
+on empirical methods in natural language processing: system demonstrations. Association for Computational Linguistics, Copenhagen, Denmark, pp 97–102. https://doi.org/10.18653/v1/D17-2017 . https://
+aclanthology.org/D17-2017
+147. Steinberger R, Pouliquen B, Kabadjov M, Belyaeva J, Goot E (2011) JRC-NAMES: a freely available,
+highly multilingual named entity resource. In: Mitkov R, Angelova G (eds) Proceedings of the international conference recent advances in natural language processing 2011. Association for Computational
+Linguistics, Hissar, Bulgaria, pp 104–110. https://aclanthology.org/R11-1015
+148. Tufiş D, Barbu Mititelu V, Irimia E, Păiş V, Ion R, Diewald N, Mitrofan M, Onofrei M (2019) Little
+strokes fell great oaks: creating Corola, the reference corpus of contemporary Romanian
+149. He P, Gao J, Chen W (2021) Debertav3: Improving deberta using electra-style pre-training with gradientdisentangled embedding sharing. arXiv preprint arXiv:2111.09543
+150. Linzen T (2020) How can we accelerate progress towards human-like linguistic generalization? In:
+Jurafsky D, Chai J, Schluter N, Tetreault J (eds) Proceedings of the 58th annual meeting of the association
+for computational linguistics. Association for Computational Linguistics, Online, pp 5210–5217. https://
+doi.org/10.18653/v1/2020.acl-main.465. https://aclanthology.org/2020.acl-main.465
+151. Elangovan A, He J, Verspoor K (2021) Memorization vs. generalization: Quantifying data leakage in NLP
+performance evaluation. In: Merlo P, Tiedemann J, Tsarfaty R (eds) Proceedings of the 16th conference
+of the european chapter of the association for computational linguistics: main volume. Association
+for Computational Linguistics, Online, pp 1325–1335. https://doi.org/10.18653/v1/2021.eacl-main.113.
+https://aclanthology.org/2021.eacl-main.113
+152. Plum A, Ranasinghe T, Jones S, Orasan C, Mitkov R (2022) Biographical semi-supervised relation
+extraction dataset. In: Proceedings of the 45th International ACM SIGIR conference on research and
+development in information retrieval. SIGIR ’22. Association for Computing Machinery, New York,
+NY, USA, pp 3121–3130. https://doi.org/10.1145/3477495.3531742
+153. Plum A, Ranasinghe T, Purschke C (2024) Guided distant supervision for multilingual relation extraction
+data: adapting to a new language. In: Calzolari N, Kan M-Y, Hoste V, Lenci A, Sakti S, Xue N (eds) Proceedings of the 2024 joint international conference on computational linguistics, language resources and
+evaluation (LREC-COLING 2024). ELRA and ICCL, Torino, Italia, pp 7982–7992. https://aclanthology.
+org/2024.lrec-main.703
+154. Bach N, Badaskar S (2007) A survey on relation extraction. Lang Technol Inst Carnegie Mellon Univ
+178:15
+155. Konstantinova N (2014) Review of relation extraction methods: What is new out there? In: Ignatov DI,
+Khachay MY, Panchenko A, Konstantinova N, Yavorsky RE (eds) Analysis of images, social networks
+and texts. Springer, Cham, pp 15–28
+156. Pawar S, Palshikar GK, Bhattacharyya P (2017) Relation extraction: a survey. arXiv preprint
+arXiv:1712.05191
+157. Detroja K, Bhensdadia CK, Bhatt BS (2023) A survey on relation extraction. Intell Syst Appl 19:200244.
+https://doi.org/10.1016/j.iswa.2023.200244
+158. Zhao X, Deng Y, Yang M, Wang L, Zhang R, Cheng H, Lam W, Shen Y, Xu R (2024) A comprehensive
+survey on relation extraction: recent advances and new frontiers. ACM Comput Surv 56(11):1–39.
+https://doi.org/10.1145/3674501
+159. Qady MA, Kandil AA (2010) Concept relation extraction from construction documents using natural
+language processing. J Constr Eng Manag ASCE 136:294–302
+160. Chen Y, Sun Y, Yang Z, Lin H (2020) Joint entity and relation extraction for legal documents with legal
+feature enhancement. In: Proceedings of the 28th international conference on computational linguistics. International Committee on Computational Linguistics, Barcelona, Spain (Online), pp 1561–1571
+(2020). https://doi.org/10.18653/v1/2020.coling-main.137. https://aclanthology.org/2020.coling-main.
+137
+
+123
+
+<!-- page 67 -->
+## Page 67
+
+Survey on legal information extraction: current status and…
+
+11353
+
+161. Zhong B, Xing X, Luo H, Zhou Q, Li H, Rose T, Fang W (2020) Deep learning-based extraction of
+construction procedural constraints from construction regulations. Adv Eng Inform 43:101003. https://
+doi.org/10.1016/j.aei.2019.101003
+162. Kurant L (2023) Mechanism for detecting cause-and-effect relationships in court judgments. In: 2023
+18th conference on computer science and intelligence systems (FedCSIS), pp 1041–1046. https://doi.
+org/10.15439/2023F4827
+163. Schraagen M, Bex F (2019) Extraction of semantic relations in noisy user-generated law enforcement
+data. In: 2019 IEEE 13th international conference on semantic computing (ICSC), pp 79–86. https://
+doi.org/10.1109/ICOSC.2019.8665497
+164. Sasidharan AK, Rahulnath R (2023) Structured approach for relation extraction in legal documents. In:
+2023 4th IEEE global conference for advancement in technology (GCAT), pp 1–6. https://doi.org/10.
+1109/GCAT59970.2023.10353444
+165. Miwa M, Bansal M (2016) End-to-end relation extraction using LSTMs on sequences and tree structures.
+In: Erk K, Smith NA (eds) Proceedings of the 54th annual meeting of the association for computational
+linguistics (volume 1: long papers). Association for Computational Linguistics, Berlin, Germany, pp
+1105–1116. https://doi.org/10.18653/v1/P16-1105. https://aclanthology.org/P16-1105
+166. Nayak T, Ng HT (2020) Effective modeling of encoder–decoder architecture for joint entity and relation
+extraction. In: Proceedings of the AAAI conference on artificial intelligence, vol 34, pp 8528–8535
+167. Yuan Y, Zhou X, Pan S, Zhu Q, Song Z, Guo L (2021) A relation-specific attention network for joint
+entity and relation extraction. In: International joint conference on artificial intelligence. International
+joint conference on artificial intelligence
+168. Riloff E, Phillips W (2004) An introduction to the Sundance and Autoslog systems. Technical report
+UUCS-04-015, School of Computing, University of Utah
+169. Lame G Using NLP (2005) techniques to identify legal ontology components: concepts and relations. In:
+Law and the semantic web: legal ontologies, methodologies, legal information retrieval, and applications,
+169–184
+170. Thimm H, Schneider P (2022) Relation extraction from environmental law text using natural language
+understanding. EnviroInfo 2022
+171. Bommarito M, Katz D, Detterman E (2018) LexNLP: natural language processing and information
+extraction for legal and regulatory texts. SSRN Electron J. https://doi.org/10.2139/ssrn.3192101
+172. Liu Y, Ott M, Goyal N, Du J, Joshi M, Chen D, Levy O, Lewis M, Zettlemoyer L, Stoyanov V (2019)
+Roberta: a robustly optimized BERT pretraining approach. arXiv preprint arXiv:1907.11692
+173. Mintz M, Bills S, Snow R, Jurafsky D (2009) Distant supervision for relation extraction without labeled
+data. In: Su K-Y, Su J, Wiebe J, Li H (eds) Proceedings of the joint conference of the 47th annual meeting
+of the ACL and the 4th international joint conference on natural language processing of the AFNLP.
+Association for Computational Linguistics, Suntec, Singapore, pp 1003–1011. https://aclanthology.org/
+P09-1113
+174. Hettiarachchi H, Adedoyin-Olowe M, Bhogal J, Gaber MM (2022) Embed2Detect: temporally clustered
+embedded words for event detection in social media. Mach Learn 111(1):49–87
+175. Li Q, Li J, Sheng J, Cui S, Wu J, Hei Y, Peng H, Guo S, Wang L, Beheshti A et al (2022) A survey
+on deep learning event extraction: approaches and applications. IEEE Trans Neural Netw Learn Syst
+35:6301–6321
+176. Ahn D (2006) The stages of event extraction. In: Proceedings of the workshop on annotating and
+reasoning about time and events, pp 1–8
+177. Hettiarachchi H, Adedoyin-Olowe M, Bhogal J, Gaber MM (2023) Ttl: transformer-based two-phase
+transfer learning for cross-lingual news event detection. Int J Mach Learn Cybern 14(8):2739–2760
+178. Zhu J, Zhao H, Duan W, Pan X, Fan C (2024) Es4ed: an event detection model based on event sentence
+pre-determination. IEEE Access 12:45359–45368
+179. Hettiarachchi H, Ranasinghe T (2023) Explainable event detection with event trigger identification as
+rationale extraction. In: Proceedings of the 14th international conference on recent advances in natural
+language processing, pp 507–518
+180. Wang X, Wang Z, Han X, Liu Z, Li J, Li P, Sun M, Zhou J, Ren X (2019) Hmeae: hierarchical modular
+event argument extraction. In: Proceedings of the 2019 conference on empirical methods in natural
+language processing and the 9th international joint conference on natural language processing (EMNLPIJCNLP), pp 5777–5783
+181. Hettiarachchi H, Adedoyin-Olowe M, Bhogal J, Gaber MM (2023) Whatsup: an event resolution
+approach for co-occurring events in social media. Inform Sci 625:553–577. https://doi.org/10.1016/
+j.ins.2023.01.001
+
+123
+
+<!-- page 68 -->
+## Page 68
+
+11354
+
+D. Premasiri et al.
+
+182. Li Q, Peng H, Li J, Wu J, Ning Y, Wang L, Philip SY, Wang Z (2021) Reinforcement learning-based
+dialogue guided event extraction to exploit argument relations. IEEE/ACM Trans Audio Speech Lang
+Process 30:520–533
+183. Wei K, Sun X, Zhang Z, Jin L, Zhang J, Lv J, Guo Z (2022) Implicit event argument extraction with
+argument–argument relational knowledge. IEEE Trans Knowl Data Eng 35:8865–8879
+184. Tan FA, Hürriyetoğlu A, Caselli T, Oostdijk N, Nomoto T, Hettiarachchi H, Ameer I, Uca O, Liza FF,
+Hu T (2022) The causal news corpus: annotating causal relations in event sentences from news. In:
+Proceedings of the thirteenth language resources and evaluation conference, pp 2298–2310
+185. He C, Tan T-P, Xue S, Tan Y (2023) Explaining legal judgments: a multitask learning framework for
+enhancing factual consistency in rationale generation. J King Saud Univ Comput Inf Sci 35(10):101868
+186. Zhang Y, Zhai S, Meng Y, Bi S, Chen Y, Qi G (2024) Event is more valuable than you think: improving
+the similar legal case retrieval via event knowledge. Inf Proces Manag 61(4):103729. https://doi.org/10.
+1016/j.ipm.2024.103729
+187. Joshi A, Sharma A, Tanikella SK, Modi A (2023) U-CREAT: unsupervised case retrieval using events
+extrAcTion. In: Proceedings of the 61st annual meeting of the association for computational linguistics
+(volume 1: long papers). Association for Computational Linguistics, Toronto, Canada, pp 13899–13915.
+https://doi.org/10.18653/v1/2023.acl-long.777. https://aclanthology.org/2023.acl-long.777
+188. Yao F, Xiao C, Wang X, Liu Z, Hou L, Tu C, Li J, Liu Y, Shen W, Sun M (2022) LEVEN: a large-scale
+Chinese legal event detection dataset. In: Muresan S, Nakov P, Villavicencio A (eds) Findings of the
+association for computational linguistics: ACL 2022. Association for Computational Linguistics, Dublin,
+Ireland, pp 183–201. https://doi.org/10.18653/v1/2022.findings-acl.17. https://aclanthology.org/2022.
+findings-acl.17
+189. Li Q, Zhang Q, Yao J, Zhang Y (2020) Event extraction for criminal legal text. In: 2020 IEEE international
+conference on knowledge graph (ICKG), pp 573–580. https://doi.org/10.1109/ICBK50248.2020.00086
+190. Shen S, Qi G, Li Z, Bi S, Wang L (2020) Hierarchical Chinese legal event extraction via pedal attention
+mechanism. In: Scott D, Bel N, Zong C (eds) Proceedings of the 28th international conference on
+computational linguistics. International Committee on Computational Linguistics, Barcelona, Spain
+(Online), pp 100–113. https://doi.org/10.18653/v1/2020.coling-main.9. https://aclanthology.org/2020.
+coling-main.9
+191. Li C, Sheng Y, Ge J, Luo B (2019) Apply event extraction techniques to the judicial field. In: Adjunct
+Proceedings of the 2019 ACM international joint conference on pervasive and ubiquitous computing
+and proceedings of the 2019 ACM international symposium on wearable computers. UbiComp/ISWC
+’19 Adjunct. Association for Computing Machinery, New York, NY, USA, pp 492–497. https://doi.org/
+10.1145/3341162.3345608
+192. Filtz E, Navas-Loro M, Santos C, Polleres A, Kirrane S (2020) Events matter: extraction of events from
+court decisions. In: Legal knowledge and information systems, pp 33–42
+193. Paulino-Passos G, Satoh K, Toni F (2023) A dataset of contractual events in court decisions
+194. Araujo DAd, Rigo SJ, Muller C, Chishman R (2013) Automatic information extraction from texts
+with inference and linguistic knowledge acquisition rules. In: 2013 IEEE/WIC/ACM international joint
+conferences on web intelligence (WI) and intelligent agent technologies (IAT), vol 3, pp 151–154. https://
+doi.org/10.1109/WI-IAT.2013.171
+195. Xian G, Du S, Tang X, Shi Y, Jia B, Tang B, Leng Z, Li L (2024) DLEE: a dataset for Chinese documentlevel legal event extraction. Neural Comput Appl 36:1–17
+196. Araujo DA, Rigo SJ, Barbosa JLV (2017) Ontology-based information extraction for juridical events
+with case studies in Brazilian legal realm. Artif Intell Law 25:379–396
+197. Chen Y, Xu L, Liu K, Zeng D, Zhao J (2015) Event extraction via dynamic multi-pooling convolutional
+neural networks. In: Zong C, Strube M (eds) Proceedings of the 53rd annual meeting of the association
+for computational linguistics and the 7th international joint conference on natural language processing
+(volume 1: long papers). Association for Computational Linguistics, Beijing, China, pp 167–176. https://
+doi.org/10.3115/v1/P15-1017 . https://aclanthology.org/P15-1017
+198. Wang X, Han X, Liu Z, Sun M, Li P (2019) Adversarial training for weakly supervised event detection.
+In: Burstein J, Doran C, Solorio T (eds) Proceedings of the 2019 conference of the North American
+chapter of the association for computational linguistics: human language technologies, volume 1 (long
+and short papers). Association for Computational Linguistics, Minneapolis, Minnesota, pp 998–1008.
+https://doi.org/10.18653/v1/N19-1105. https://aclanthology.org/N19-1105
+199. Sanh V, Debut L, Chaumond J, Wolf T (2019) Distilbert, a distilled version of BERT: smaller, faster,
+cheaper and lighter. arXiv preprint arXiv:1910.01108
+200. Navas-Loro M, Rodríguez-Doncel V (2022) Whenthefact: extracting events from European legal. Decisions. https://doi.org/10.3233/FAIA220470
+
+123
+
+<!-- page 69 -->
+## Page 69
+
+Survey on legal information extraction: current status and…
+
+11355
+
+201. Joshi A, Sharma A, Tanikella SK, Modi A (2023) U-CREAT: Unsupervised case retrieval using events
+extrAcTion. In: Proceedings of the 61st annual meeting of the association for computational linguistics
+and the 11th international joint conference on natural language processing (volume 1: long papers).
+Association for Computational Linguistics
+202. Hochreiter S (1997) Long short-term memory. Neural Comput 9(8):1735–1780
+203. Sha L, Qian F, Chang B, Sui Z (2018) Jointly extracting event triggers and arguments by dependencybridge RNN and tensor-based argument interaction. In: Proceedings of the AAAI conference on artificial
+intelligence, vol 32, no 1. https://doi.org/10.1609/aaai.v32i1.12034
+204. Yang S, Feng D, Qiao L, Kan Z, Li D (2019) Exploring pre-trained language models for event extraction
+and generation. In: Korhonen A, Traum D, Màrquez L (eds) Proceedings of the 57th annual meeting
+of the association for computational linguistics. Association for Computational Linguistics, Florence,
+Italy, pp 5284–5294. https://doi.org/10.18653/v1/P19-1522. https://aclanthology.org/P19-1522
+205. Du X, Cardie C (2020) Event extraction by answering (almost) natural questions. In: Webber B, Cohn
+T, He Y, Liu Y (eds) Proceedings of the 2020 conference on empirical methods in natural language
+processing (EMNLP). Association for Computational Linguistics, Online, pp 671–683. https://doi.org/
+10.18653/v1/2020.emnlp-main.49. https://aclanthology.org/2020.emnlp-main.49
+206. Zhu T, Qu X, Chen W, Wang Z, Huai B, Yuan N, Zhang M (2022) Efficient document-level event
+extraction via pseudo-trigger-aware pruned complete graph. In: Raedt LD (ed) Proceedings of the thirtyfirst international joint conference on artificial intelligence, IJCAI-22. International joint conferences on
+artificial intelligence organization. Main track, pp 4552–4558. https://doi.org/10.24963/ijcai.2022/632
+207. Contributors P (2021) PaddleNLP: an easy-to-use and high performance NLP library. https://github.
+com/PaddlePaddle/PaddleNLP
+208. Zhong H, Zhang Z, Liu Z, Sun M (2019) Open Chinese language pre-trained model zoo. Technical
+report. https://github.com/thunlp/openclap
+209. Chiarcos C (2012) Ontologies of linguistic annotation: survey and perspectives. In: Calzolari N, Choukri
+K, Declerck T, Doğan MU, Maegaard B, Mariani J, Moreno A, Odijk J, Piperidis S (eds) Proceedings
+of the eighth international conference on language resources and evaluation (LREC’12). European
+Language Resources Association (ELRA), Istanbul, Turkey, pp 303–310. http://www.lrec-conf.org/
+proceedings/lrec2012/pdf/911_Paper.pdf
+210. Akbik A, Bergmann T, Blythe D, Rasul K, Schweter S, Vollgraf R (2019) FLAIR: an easy-to-use
+framework for state-of-the-art NLP. In: NAACL 2019, 2019 annual conference of the North American
+chapter of the association for computational linguistics (demonstrations), pp 54–59
+211. Feng Y, Li C, Ng V (2022) Legal judgment prediction via event extraction with constraints. In: Muresan
+S, Nakov P, Villavicencio A (eds) Proceedings of the 60th annual meeting of the association for computational linguistics (volume 1: long papers). Association for Computational Linguistics, Dublin, Ireland,
+pp 648–664. https://doi.org/10.18653/v1/2022.acl-long.48. https://aclanthology.org/2022.acl-long.48
+212. Csányi GM, Nagy D, Vági R, Vadász JP, Orosz T (2021) Challenges and open problems of legal document
+anonymization. Symmetry 13(8):1490
+213. Garat D, Wonsever D (2022) Automatic curation of court documents: anonymizing personal data. Information 13(1):27
+214. Hupkes D, Giulianelli M, Dankers V, Artetxe M, Elazar Y, Pimentel T, Christodoulopoulos C, Lasri K,
+Saphra N, Sinclair A et al (2023) A taxonomy and review of generalization research in NLP. Nat Mach
+Intell 5(10):1161–1174
+215. Hupkes D, Dankers V, Batsuren K, Sinha K, Kazemnejad A, Christodoulopoulos C, Cotterell R, Bruni
+E (eds) (2023) Proceedings of the 1st GenBench workshop on (benchmarking) generalisation in NLP.
+Association for Computational Linguistics, Singapore. https://aclanthology.org/2023.genbench-1.0
+216. Xenouleas S, Tsoukara A, Panagiotakis G, Chalkidis I, Androutsopoulos I (2022) Realistic zero-shot
+cross-lingual transfer in legal topic classification. In: Proceedings of the 12th hellenic conference on
+artificial intelligence, pp 1–8
+217. Chalkidis I, Fergadiotis M, Androutsopoulos I (2021) Multieurlex-a multi-lingual and multi-label legal
+document classification dataset for zero-shot cross-lingual transfer. In: Proceedings of the 2021 conference on empirical methods in natural language processing, pp 6974–6996
+218. Savelka J, Westermann H, Benyekhlef K, Alexander CS, Grant JC, Amariles DR, Hamdani RE, Meeùs
+S, Troussel A, Araszkiewicz M et al (2021) Lex rosetta: transfer of predictive models across languages,
+jurisdictions, and legal domains. In: Proceedings of the eighteenth international conference on artificial
+intelligence and law, pp 129–138
+219. Tyss S, Venkatkrishna V, Ghosh S, Grabmair M (2024) Beyond borders: investigating cross-jurisdiction
+transfer in legal case summarization. In: Proceedings of the 2024 conference of the North American chapter of the association for computational linguistics: human language technologies (volume 1:
+
+123
+
+<!-- page 70 -->
+## Page 70
+
+11356
+
+D. Premasiri et al.
+
+long papers). Association for Computational Linguistics, Mexico City, Mexico, pp 4136–4150. https://
+aclanthology.org/2024.naacl-long.231
+220. Li G, Xu Z, Shang Z, Liu J, Ji K, Guo Y (2024) Empirical analysis of dialogue relation extraction with
+large language models. arXiv preprint arXiv:2404.17802
+221. Xie T, Li Q, Zhang Y, Liu Z, Wang H (2024) Self-improving for zero-shot named entity recognition
+with large language models. In: Proceedings of the 2024 conference of the North American chapter of
+the association for computational linguistics: human language technologies (volume 2: short papers).
+Association for Computational Linguistics, Mexico City, Mexico, pp 583–593. https://aclanthology.org/
+2024.naacl-short.49
+222. Annepaka Y, Pakray P (2024) Large language models: a survey of their development, capabilities, and
+applications. Knowl Inf Syst 67:1–56
+223. Nie B, Shao Y, Wang Y (2024) Know-adapter: Towards knowledge-aware parameter-efficient transfer
+learning for few-shot named entity recognition. In: Calzolari N, Kan M-Y, Hoste V, Lenci A, Sakti S, Xue
+N (eds) Proceedings of the 2024 joint international conference on computational linguistics, language
+resources and evaluation (LREC-COLING 2024). ELRA and ICCL, Torino, Italia, pp 9777–9786. https://
+aclanthology.org/2024.lrec-main.854
+224. Jiang G, Luo Z, Shi Y, Wang D, Liang J, Yang D (2024) ToNER: type-oriented named entity recognition with generative language model. In: Calzolari N, Kan M-Y, Hoste V, Lenci A, Sakti S, Xue
+N (eds) Proceedings of the 2024 joint international conference on computational linguistics, language
+resources and evaluation (LREC-COLING 2024). ELRA and ICCL, Torino, Italia, pp 16251–16262.
+https://aclanthology.org/2024.lrec-main.1412
+225. Zhang K, Jimenez Gutierrez B, Su Y (2023) Aligning instruction tasks unlocks large language models as
+zero-shot relation extractors. In: Rogers A, Boyd-Graber J, Okazaki N (eds) Findings of the association
+for computational linguistics: ACL 2023. Association for Computational Linguistics, Toronto, Canada,
+pp 794–812. https://doi.org/10.18653/v1/2023.findings-acl.50. https://aclanthology.org/2023.findingsacl.50
+226. Li G, Wang P, Ke W (2023) Revisiting large language models as zero-shot relation extractors. In:
+Bouamor H, Pino J, Bali K (eds) Findings of the association for computational linguistics: EMNLP
+2023. Association for Computational Linguistics, Singapore, pp 6877–6892. https://aclanthology.org/
+2023.findings-emnlp.459
+227. Guo Q, Guo Y, Zhao J (2024) Diluie: constructing diverse demonstrations of in-context learning with
+large language model for unified information extraction. Neural Comput Appl 36:1–22
+228. Zhang J, Liu X, Lai X, Gao Y, Wang S, Hu Y, Lin Y (2023) 2INER: instructive and in-context
+learning on few-shot named entity recognition. In: Bouamor H, Pino J, Bali K (eds) Findings of the
+association for computational linguistics: EMNLP 2023. Association for Computational Linguistics,
+Singapore, pp 3940–3951. https://doi.org/10.18653/v1/2023.findings-emnlp.259. https://aclanthology.
+org/2023.findings-emnlp.259
+229. Ma X, Li J, Zhang M (2023) Chain of thought with explicit evidence reasoning for few-shot relation
+extraction. In: Bouamor H, Pino J, Bali K (eds) Findings of the association for computational linguistics:
+EMNLP 2023. Association for Computational Linguistics, Singapore, pp 2334–2352. https://doi.org/
+10.18653/v1/2023.findings-emnlp.153. https://aclanthology.org/2023.findings-emnlp.153
+230. Savelka J, Ashley KD (2023) The unreasonable effectiveness of large language models in zero-shot
+semantic annotation of legal texts. Front Artif Intell 6:1279794
+231. Hendrycks D, Burns C, Chen A, Ball S (2021) Cuad: an expert-annotated NLP dataset for legal contract
+review. In: Thirty-fifth conference on neural information processing systems datasets and benchmarks
+track (round 1)
+232. Zhang R, Li Y, Ma Y, Zhou M, Zou L (2023) LLMaAA: making large language models as active
+annotators. In: Bouamor H, Pino J, Bali K (eds) Findings of the association for computational linguistics:
+EMNLP 2023. Association for Computational Linguistics, Singapore, pp 13088–13103. https://doi.org/
+10.18653/v1/2023.findings-emnlp.872. https://aclanthology.org/2023.findings-emnlp.872
+233. Bogdanov S, Constantin A, Bernard T, Crabbé B, Bernard E (2024) Nuner: entity recognition encoder
+pre-training via llm-annotated data. arXiv preprint arXiv:2402.15343
+234. Meoni S, Clergerie E, Ryffel T (2023) Large language models as instructors: a study on multilingual clinical entity extraction. In: Demner-fushman D, Ananiadou, S, Cohen K (eds) The 22nd
+workshop on biomedical natural language processing and BioNLP shared tasks. Association for Computational Linguistics, Toronto, Canada, pp 178–190. https://doi.org/10.18653/v1/2023.bionlp-1.15 .
+https://aclanthology.org/2023.bionlp-1.15
+235. Sharafat S, Nasar Z, Jaffry SW (2019) Legal data mining from civil judgments. In: Bajwa IS, Kamareddine F, Costa A (eds) Intelligent technologies and applications. Springer, Singapore, pp 426–436
+
+123
+
+<!-- page 71 -->
+## Page 71
+
+Survey on legal information extraction: current status and…
+
+11357
+
+236. Xiao C, Zhong H, Guo Z, Tu C, Liu Z, Sun M, Feng Y, Han X, Hu Z, Wang H et al (2018) Cail2018: a
+large-scale legal dataset for judgment prediction. arXiv preprint arXiv:1807.02478
+237. Ma Y, Shao Y, Wu Y, Liu Y, Zhang R, Zhang M, Ma S (2021) Lecard: a legal case retrieval dataset for
+Chinese law system. In: Proceedings of the 44th international ACM SIGIR conference on research and
+development in information retrieval. SIGIR ’21. Association for Computing Machinery, New York,
+NY, USA, pp 2342–2348. https://doi.org/10.1145/3404835.3463250
+Publisher’s Note Springer Nature remains neutral with regard to jurisdictional claims in published maps and
+institutional affiliations.
+
+Damith Premasiri is a PhD student at Lancaster University, United
+Kingdom. His current research is on applications of natural language
+processing and large language models in the domain of Law. His background is in software engineering, and his research interests are LLMs,
+legal reasoning, NLP, and intelligent agents for real-world applications.
+
+Tharindu Ranasinghe is an Assistant Professor at the School of Computing and Communications, Lancaster University where he works
+with UCREL NLP Group, Data Science Institute and Security Lancaster. His research focuses on developing machine learning (ML)
+approaches for natural language processing (NLP) tasks, particularly
+emphasising NLP for Social Good. His work has various applications
+such as machine translation, social media analytics (i.e. hate speech
+detection, misinformation detection) and text adaptation.
+
+123
+
+<!-- page 72 -->
+## Page 72
+
+11358
+
+D. Premasiri et al.
+Ruslan Mitkov is Professor in Computing and Communications at Lancaster University. Prof Mitkov is also Distinguished Professor at the
+University of Alicante, Spain. Prior to joining Lancaster University and
+the University of Alicante, Prof Mitkov worked at the University of
+Wolverhampton where he created and led the internationally leading
+Research Group in Computational Linguistics, and was also Director
+of the Research Institute of Information and Language Processing as
+well as Director of the Responsible Digital Humanities Lab.
+
+Mo El-Haj is an NLP expert specialising in summarisation, information
+extraction, financial NLP, and multilingual language processing. His
+work covers languages such as English, Arabic, Spanish, and Welsh,
+with a strong focus on under-resourced languages and dataset development. His research began with a PhD at the University of Essex on
+multi-document summarisation.
+
+Ingo Frommholz is Professor and Head of the School of Applied
+Data Science at Modul University Vienna, Austria, and Adjunct Professor at the Bern University of Applied Sciences. His research focuses
+on interactive information retrieval, quantum-inspired models, AI and
+deep learning, natural language processing, retrieval-augmented generation, and bibliometric-enhanced retrieval, with applications ranging
+from scholarly information access, digital humanities and scientometrics to cyberstalking detection.
+
+123
+
+
+
+---
+
+<!-- DOCUMENT 27: 27_LegalGraphRAG.md -->
+
+# LegalGraphRAG: Multi-Agent Graph Retrieval-Augmented Generation for Reliable Legal Reasoning
+---
+source_pdf: "27_LegalGraphRAG.pdf"
+pages: 30
+language: "English / source text"
+conversion: "Automated text extraction from PDF; figures remain as captions or extracted text where available."
+---
+
+<!-- page 1 -->
+## Page 1
+
+LegalGraphRAG: Multi-Agent Graph Retrieval-Augmented Generation
+for Reliable Legal Reasoning
+Zerui Chen1,3 , Qinggang Zhang4† , Zhishang Xiang2,3 , Zhimin Wei1,3 , Linfeng Gao1,3 ,
+Xiao Huang5 , Zhihong Zhang1† , Jinsong Su1,3†
+1
+School of Informatics, Xiamen University
+2
+Institute of Artificial Intelligence, Xiamen University
+3
+Key Laboratory of Digital Protection and Intelligent Processing of Intangible Cultural
+Heritage of Fujian and Taiwan (Xiamen University), Ministry of Culture and Tourism, China
+4
+School of Artificial Intelligence, Jilin University 5 The Hong Kong Polytechnic University
+chenzerui1@stu.xmu.edu.cn
+
+qinggangzhang@jlu.edu.cn
+
+Domain-Specific Query: Please adjudicate the following cases: Defendant
+Zhang signed a labor contract ... serving as the head chef of the project
+department. His main responsibility was handling the financial...
+Legal
+
+Abstract
+
+Medical
+Financail
+
+Graph-based Retrieval-Augmented Generation
+(GraphRAG) advances flat document retrieval
+by structuring knowledge as relational graphs,
+enabling more coherent and effective reasoning. However, applying it to specific domains
+like legal reasoning faces critical challenges.
+(i) Legal corpora are heterogeneous, containing
+multi-granular knowledge from cases, articles,
+and interpretations. A flat knowledge graph
+cannot adequately differentiate between factual
+details, applied rules, and abstract principles,
+limiting accurate retrieval. (ii) Reliable legal
+judgment demands transparent, evidence-based
+reasoning. Traditional RAG passes retrieved
+context directly to an LLM without verification,
+resulting in opaque, error-prone reasoning. To
+this end, we propose LegalGraphRAG, a framework designed for reliable legal reasoning. Our
+approach introduces two core components: a
+hierarchical legal graph that hierarchically organizes legal sources to enable retrieval at appropriate abstraction levels, and a multi-agent
+system for reliable legal reasoning, where a Researcher retrieves candidate evidence, an Auditor rigorously verifies its validity against source
+documents, and an Adjudicator synthesizes the
+set of verified evidence to render a final judgment. Extensive experiments show that LegalGraphRAG achieves the state-of-the-art performance, outperforming existing GraphRAG
+baselines in accurate and trustworthy legal analysis. Our code, datasets and implementation
+details are available at https://github.com/
+XMUDeepLIT/LegalGraphRAG.
+
+1
+
+(a) Heterogeneous Knowledge Base
+
+Mixed Granularity
+
+indexing
+Tree Vector DB Graph
+Flat Knowledge Construction
+
+Facts/Rules/Principles
+
+(b) The Semantic Similarity Trap
+
+Similarity ≠ Utility
+
+I missed the governing Rules
+needed to solve this.
+
+(c) Trust & Verification Issues
+
+Blind Trust in Context
+
+Answer: Referencing the similar case (Fragment A), such acts of utilizing...with the
+provisions of Article 382...liable for the crime of Corruption.
+Case A: defendant Bai has... (irrelavant)
+How can I trust this unexplainable
+Article 271: Employees of... (relavant)
+verdict? This answer is risky.
+Article 382: If a state functionary...(irrelavant)
+
+Figure 1: Challenges of Traditional RAG in DomainSpecific Tasks. (i) Flat Graph Structure: Struggles
+to handle heterogeneous documents. (ii) Unverified
+Retrieval: Contains excessive irrelevant information.
+
+Introduction
+
+The rapid advancement of Large Language Models
+(LLMs), like GPT (Achiam et al., 2023), Gemini (Comanici et al., 2025) and Qwen (Yang et al.,
+2025a) series, has driven significant progress in
+† Corresponding author.
+
+{zhihong,jssu}@xmu.edu.cn
+
+intelligent decision-making across various realworld tasks (Zhao et al., 2023; Naveed et al., 2025).
+However, deploying these models in specialized,
+knowledge-intensive fields like legal reasoning remains challenging due to the domain’s demanding standards of rigor and reliability (Lai et al.,
+2024; Hou et al., 2025; Siino et al., 2025). Domainspecific tasks necessitate a comprehensive understanding and multi-step reasoning across a vast
+knowledge base of specialized concepts, rigorous
+rules, and complex dependencies (Wang et al.,
+2023; Kim et al., 2025), which requires strict logical reasoning and domain expertise that exceed the
+capabilities of general-purpose LLMs. While Supervised Fine-Tuning (SFT) (Ouyang et al., 2022;
+Hu et al., 2022) on domain corpora enables models to internalize that expertise, this approach in-
+
+37455
+
+Proceedings of the 64th Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers), pages 37455–37484
+July 2-7, 2026 ©2026 Association for Computational Linguistics
+
+<!-- page 2 -->
+## Page 2
+
+Figure 2: Retrieval performance comparison revealing
+that conventional RAG methods struggle with heterogeneous domain documents, suffering from high error
+rates and limited effectiveness. detailed experimental
+setup is introduced in Section 3.1 and Appendix A.3.
+
+curs substantial computational costs and often risks
+critical catastrophic forgetting in many real-world
+scenarios (Yue et al., 2024; Luo et al., 2025).
+Recently, Retrieval-Augmented Generation
+(RAG) (Lewis et al., 2020; Borgeaud et al., 2022;
+Li et al., 2025; Zhang et al., 2025b) offers a practical solution to adapt LLMs for specific domains.
+RAG systems enable LLMs to generate responses
+by leveraging not only their parametric knowledge
+but also real-time retrieved domain knowledge,
+thereby providing more accurate and reliable answers (Mallen et al., 2023; Zhang et al., 2025b;
+Zhou et al., 2025; Liu et al., 2026). However,
+standard RAG systems typically retrieve information based on semantic similarity (Karpukhin et al.,
+2020; Chen et al., 2024), treating documents as
+independent text segments. This hinders complex
+multi-hop reasoning over hierarchical legal concepts and multiple documents, limiting effectiveness in legal analysis.
+Graph-based Retrieval-Augmented Generation
+(GraphRAG) (Edge et al., 2024; Zhang et al.,
+2025a; Xiang et al., 2025; Liu et al., 2025; Yang
+et al., 2026) advances this paradigm by organizing
+domain corpora into structured relational graphs.
+This structural awareness captures hierarchical relationships between different concepts, thereby enabling more precise retrieval and supporting the
+multi-hop reasoning required for complex queries.
+However, directly applying standard GraphRAG to
+the legal domain faces critical challenges (as illustrated in Figure 1): ❶ A flat graph structure cannot
+capture the multi-granular hierarchies present in
+legal corpora, which span factual details, applied
+rules, and abstract principles across legal cases,
+articles, and interpretations, thereby limiting accu-
+
+rate retrieval. ❷ Lack of verifiable, evidence-based
+reasoning. Traditional RAG passes retrieved context directly to an LLM without any verification.
+This “retrieve-then-generate” pipeline often results
+in opaque, error-prone reasoning, particularly when
+the retrieved context is long and contains substantial irrelevant information (Cao et al., 2024).
+In this paper, we propose LegalGraphRAG,
+a novel framework that synergizes graph-based
+retrieval with the multi-agent reasoning system
+for reliable legal reasoning. Specifically, LegalGraphRAG consists of two key components: (i)
+Hierarchical legal graph (HierarGraph), which organizes legal knowledge into a hierarchical graph
+to effectively decouple historical cases, relevant
+statutes, and judicial interpretations, and (ii) a
+multi-agent system for evidence-based reasoning (Xi et al., 2025; Xiang et al., 2026), where the
+legal judgment process is structured as a transparent pipeline that retrieves, verifies, and reasons over
+graph-grounded evidence to produce interpretable
+decisions. Generally, our contributions are summarized as follows:
+• We propose LegalGraphRAG, an evidencebased legal reasoning framework driven by
+a multi-agent system operating on a hierarchical knowledge graph, which address legal
+heterogeneity and ensure reliable reasoning.
+• We design a hierarchical legal knowledge
+graph with Ontology, Fact, and Rule layers
+to model multi-granular legal knowledge and
+support accurate retrieval.
+• We establish a multi-agent system for
+evidence-based reasoning that performs adjudication through a transparent pipeline of
+retrieval, validation, and synthesis, grounding
+judgments in verifiable evidence chains.
+• Extensive experiments show that LegalGraphRAG consistently outperforms existing
+GraphRAG baselines and legal language models in accurate and trustworthy legal analysis.
+
+2
+
+Problem Statement
+
+Complex legal reasoning is formulated as an openended generation task evaluating the decisionmaking capabilities of LLMs within the legal domain. Formally, given a criminal fact description f
+and a defendant d, a LLM is tasked with predicting
+the applicable charges y. In this paper, we focus on
+integrating this reasoning framework with RAG to
+assess the model’s ability to leverage external legal
+
+37456
+
+<!-- page 3 -->
+## Page 3
+
+knowledge for judicial reasoning. This task can be
+organized into the following stages:
+Knowledge Organization. Given an offline corpus
+of legal documents D, including historical cases,
+articles and interpretations we construct a domainspecific legal knowledge graph:
+KG = Φ(D),
+
+(1)
+
+where Φ(·) denotes the organization function.
+Knowledge Retrieval. For a legal query characterized by criminal facts f and a defendant d, we
+retrieve relevant evidence from KG to form a contextual reference:
+C = R(f, d, KG),
+
+(2)
+
+where R(·) represents the retrieval operator.
+Judgment Generation. Finally, the legal judgment
+(e.g., charge) y is inferred by reasoning over the
+query and retrieved evidence:
+P (y | f, d, C) = G(f, d, C),
+
+(3)
+
+where G(·) denotes the generator LLM.
+
+3
+
+Preliminary Study
+
+Applying standard retrieval paradigms to the specialized, knowledge-intensive legal domain faces
+critical challenges due to the inherent structural
+complexity and rigorous standards of such fields.
+To illustrate these challenges, we conduct two preliminary experiments to empirically investigate the
+specific limitations of existing methods regarding
+knowledge granularity and generation quality.
+3.1 Investigation on Knowledge Granularity
+Complex domain knowledge possesses an inherent
+hierarchy. In the legal context, this necessitates distinguishing between abstract statutory principles
+and concrete case facts. We hypothesize that standard retrieval strategies fail to distinguish between
+these semantic granularities because they treat all
+text segments in the same way. To verify this, we
+compare a Flat Strategy against a naive Hierarchical Strategy that explicitly segregates articles from
+case narratives (detailed in Appendix A.3).
+As illustrated in Figure 2, the empirical results
+confirm our hypothesis. Flat Strategy exhibit a
+distinct “granularity bias”, frequently prioritizing
+high-frequency factual details due to surface-level
+semantic overlaps, often at the expense of essential
+abstract principles. Conversely, Hierarchical Strategy aligns better with the domain’s logical structure,
+
+improving retrieval performance by 25.3%. This
+observation suggests that structural flatness constitutes a fundamental bottleneck for standard RAG
+when handling multi-granular knowledge.
+3.2
+
+Investigation on Generation Quality
+
+Reliable domain reasoning demands not only information retrieval but also evidence verification.
+Real-world legal environments often contain documents that share similar keywords but differ fundamentally in their domain applicability. To simulate
+this realistic challenge, we conduct a test (detailed
+in Appendix A.4). Specifically, we inject legally
+plausible but factually irrelevant documents into
+the retrieval context to evaluate the model’s ability
+to focus on relevant evidence.
+Charge
+Method
+
+ACC↑
+(%)
+
+RAG (Correct Context)
+RAG + 2 Irrelevant Docs
+RAG + 4 Irrelevant Docs
+RAG + 6 Irrelevant Docs
+
+42.8
+34.9
+32.9
+29.8
+
+Articles
+
+Term of Penalty
+
+∆
+
+ACC↑
+(%)
+
+∆
+
+MAE↓
+(months)
+
+∆
+
+–
+↓ 7.9
+↓ 9.9
+↓ 13.0
+
+74.7
+57.2
+51.1
+46.8
+
+–
+↓ 17.5
+↓ 23.6
+↓ 27.9
+
+24.3
+27.7
+28.4
+31.7
+
+–
+↑ 3.4
+↑ 4.1
+↑ 7.4
+
+Table 1: Performance degradation under varying levels
+of simulated retrieval noise. ACC (↑) denotes Accuracy
+for Charge and Articles prediction. MAE (↓) represents
+Mean Absolute Error for Term of Penalty.
+
+As summarized in Table 1, standard RAG models exhibit significant sensitivity to context purity.
+The inclusion of irrelevant information precipitates
+a sharp performance drop. This observation shows
+that without a dedicated verification mechanism
+to filter irrelevant content, the model struggles to
+distinguish valid evidence from misleading information, which undermines reasoning reliability.
+3.3
+
+Discussion and Motivation
+
+The findings from these two studies highlight fundamental limitations in applying standard RAG to
+complex domains: ❶ Flat retrieval mechanisms
+fail to navigate the hierarchical nature of domain
+knowledge (e.g., distinguishing rules from facts),
+resulting in biased context. ❷ The lack of an explicit verification step makes the system fragile to
+misleading information, which is unacceptable in
+rigorous fields like law. These insights motivate
+the design of LegalGraphRAG, which incorporates
+a Hierarchical Legal Graph to resolve granularity
+conflicts and a Evidence-based Legal Reasoning
+(Researcher-Auditor-Adjudicator) framework to enforce rigorous verification.
+
+37457
+
+<!-- page 4 -->
+## Page 4
+
+Stage2: Evidence-Based Reasoning
+
+Stage1: Exploring Heterogeneous Legal Knowledge
+HierarGraph
+
+Researcher
+Query
+Defendant Zhang signed a labor
+contract with the Xiangjiaba Hydropower
+Station Yaojiaba Tunnel Project Department of
+the original Sichuan Road and ...
+Mapping to
+legal essence
+
+F5
+
+Case Feature
+D: Employee... C: Misappropriation of funds...
+V: Company funds... M: Subjective intent...
+
+Com2
+
+F4
+
+Predict
+directly
+
+Com1
+
+F1
+
+Fact Graph
+
+F3
+
+Fine-grained
+Evidence Check
+
+A2
+A1
+
+O1
+
+C2
+
+Article 271
+
+C1
+
+Symbols
+: Forward Process
+: Edges between nodes
+: Community Node
+: Case Node
+: Case Feature Node
+: Offence Node
+: Article Node(Gi)
+: Article Node(Ge)
+: Judicial Interpretation Node
+
+Chef is not State
+functionaries
+
+State functionaries who, taking advantage of their office,
+misappropriate, steal, swindle, or use other illegal means to take
+Judicial Interpretation
+possession of public property
+are to be convicted of the crime of
+..."state functionaries" refers to
+embezzlement...
+persons performing public service...
+
+C3
+
+Embezzlement, Misappropriation of funds...
+
+C4
+
+Article 382
+
+C4
+O2
+
+A2
+
+Query
+The defendant Zhang Mou entered into a labor contract
+with the ... serving as the head chef of the project department. His
+main responsibility was handling the financial reimbursement for the
+monthly expenses of all canteens ...
+
+F6
+
+F2
+
+Candidate charges
+
+Auditor
+C3
+
+C2
+
+A1
+
+Searched Results
+
+Ontology Graph
+
+Prune Irrelevant Documents
+
+Rule Graph
+
+J4
+
+A2
+J1
+
+Final Context
+
+A1
+
+J3
+
+A1
+
+C2
+
+C3
+
+A2
+
+C4
+
+Adjudicator
+
+Final Results
+
+Charge: job-related embezzlement Articles: 271 Imprisonment: 18
+Resoning: Zhang served as the head chef of the project department and was ...
+[1] corresponds to Article 271 Paragraph 1...
+[2] corresponds to Cases1([Charges: job-related embezzlement] [Name: Xu 3Mou])...
+
+J2
+
+Figure 3: The architecture of LegalGraphRAG. The framework consists of two main phases: (1) Hierarchical
+Knowledge Construction, which builds a Hierarchical Legal Graph (HierarGraph) comprising an Fact Graph,
+Ontology Graph and Rule Graph to organize heterogeneous legal knowledge; and (2) Evidence-based Legal
+Reasoning, where a multi-agent system (Researcher, Auditor, and Adjudicator) performs structured retrieval,
+validation, and synthesis over the HierarGraph to generate interpretable legal decisions.
+
+4
+
+The Framework of LegalGraphRAG
+
+4.1 Overview
+Traditional GraphRAG approaches face limitations
+in legal judgment due to the heterogeneous and
+multi-granular nature of legal corpora. To address
+this challenge, We propose LegalGraphRAG, an
+evidence-based legal reasoning framework driven
+by a multi-agent system operating on a hierarchical
+knowledge graph. The framework operates in two
+distinct phases: (i) Hierarchical Knowledge Construction, which organizes legal knowledge into
+a layered graph structure to effectively decouple
+historical cases, relevant statutes, and judicial interpretations, and (ii) Evidence-based Legal Reasoning, structures the legal judgment process as
+a transparent pipeline that retrieves, verifies, and
+reasons over graph-grounded evidence to produce
+interpretable decisions. The whole framework is
+illustrated in Figure 3.
+4.2 Hierarchical Knowledge Construction
+Legal reasoning involves heterogeneous information sources, including historical cases, abstract
+legal articles, and interpretations. Employing a flat
+storage structure is not enough to handle the inherent structural differences of these data sources,
+leading to disorganized information and inefficient
+retrieval. To address this challenge, we construct
+
+a Hierarchical Legal Graph (HierarGraph) H that
+organizes legal knowledge into distinct semantic
+layers, enabling explicit differentiation among legal concepts and providing a structured basis for
+reliable reasoning. The HierarGraph is composed
+of three specialized subgraphs:
+Fact Graph (Gf ac ), which serves as a structured
+collection of verified legal precedents, providing
+the essential factual basis for ensuring legally
+grounded judgments. Accordingly, Gfac models the
+natural structure of legal documents by explicitly
+connecting Cases (C), Articles (A), and Offense
+(O) nodes. Relationships are established via eca ,
+linking a case c to its cited article a, and eco , linking
+a case c to its convicted offense o. This structure
+provides the factual granularity required for evidence gathering. Formally, it is defined as:
+Gf ac = (Vf ac , Ef ac ) =
+
+
+
+|Gfac |
+ci , ai , oi i=1
+.
+
+(4)
+
+Ontology Graph (Gont ), which bridges the semantic gap and mitigates noise by abstracting case
+features. Gont distills raw narratives containing
+instance-specific details (e.g., dates and locations)
+into a purified semantic space that reflects the “legal
+essence”. Specifically, we design a domain-specific
+legal ontology based on legal theory (Rüthers et al.,
+2013), encompassing four key dimensions: Defendant Attributes, Criminal Behaviors, Victim Characteristics and Subjective Mental States. Keywords
+
+37458
+
+<!-- page 5 -->
+## Page 5
+
+and entities are extracted and aligned with these
+properties to form structured embeddings, serving
+as indices for Case Feature Nodes (F).
+To reveal hidden connections between different
+cases, we employ the k-Nearest Neighbors (k-NN)
+algorithm to connect nodes with high semantic similarity. We then apply the Leiden algorithm (Traag
+et al., 2019) to group related cases into communities, each treated as a Community Node (K). Each
+k contains the summarized information of the cases
+inside it, facilitating hierarchical retrieval that navigates from broad contexts to specific details. Formally, this subgraph is defined as:
+Gont = (Vont , Eont ) =
+
+
+
+|Gont |
+ci , kj i=1,j=1
+.
+
+(5)
+
+Rule Graph (Grul ), which resolves statutory ambiguities by systematically linking Articles (A)
+with its corresponding Judicial Interpretations (J ).
+This explicit alignment establishes the contextual
+grounding necessary for precise legal reasoning.
+Moreover, applying the correct article often depends on specific conditions. A small difference
+can lead to a completely different judgment for the
+same crime. (e.g. whether the defendant is an adult
+or a minor). Simple semantic matching often fails
+to distinguish these subtle differences. To address
+this, we equip each a with a Diagnostic Checklist
+(D). This mechanism breaks down complex legal
+rules into specific verification steps. Formally, this
+subgraph is defined as:
+Grul = (Vrul , Erul ) =
+
+where
+
+
+
+|Grul |
+ai , ji i=1
+.
+
+D(ai ) = {d1 , . . . , d|C| }
+
+(6)
+(7)
+
+By integrating these three layers, HierarGraph
+H transforms heterogeneous legal corpora into a
+structured ecosystem. This architecture directly
+addresses the limitations of flat retrieval by offering multi-granular support for following evidencebased legal reasoning. The detailed construction
+procedures are provided in Appendix B.1.
+4.3 Evidence-based Legal Reasoning
+To leverage the multi-granular knowledge encoded
+in our HierarGraph, we propose a multi-agent system for evidence-based reasoning, in which specialized agents sequentially traverse the graph to
+perform evidence retrieval, validation, and synthesis. Specifically, the workflow consists of three
+agents:1) Researcher, 2) Auditor, and 3) Adjudicator. Through structured graph traversal and logical
+
+analysis, the framework resolves the raw case query
+by constructing a final, verifiable judgment.
+4.3.1 Evidence Retrieval
+A reliable evidence-based reasoning process begins
+with grounding a raw case description in relevant
+legal evidence. To this end, Researcher perform
+structured evidence retrieval over the Gont and the
+Gfac , transforming unstructured case narratives into
+a coherent set of related Cases (C) and Articles (A).
+Specifically, the Researcher aligns the case description with the ontological dimensions defined
+in Section 4.2. Based on these features, We formulate the evidence retrieval process R(q) as the
+union of three operators, where q is the legal query:
+R(q) = Rsem (q) ∪ Rcom (q) ∪ Rchg (q)
+
+(8)
+
+First, we employ Semantic Match Retrieval to locate direct evidence via semantic similarity, where
+ϕ(·) denotes ontology-aligned embeddings:
+Rsem (q) = Top-k sim ϕ(q), ϕ(c)
+c∈Gont
+
+
+
+(9)
+
+Next, to capture structural context, we conduct
+Community Expansion Retrieval. We first identify
+the top-ranked communities by topic SK aligned
+with the query, and then retrieve the most similar
+cases within these communities:
+K∗ = argmax sim ϕ(q), ϕ(K)
+K∈Gont
+
+Rcom (q) = Top-k sim ϕ(q), ϕ(c)
+c∈K∗
+
+
+
+
+
+(10)
+
+Finally, we implement Charge-Anchored Retrieval to anchor the legal basis by collecting cases
+linked to inferred charges. Here, O(q) denotes
+the set of predicted charges and N represents the
+neighboring cases connected to charge o in Gf ac :
+Rchg (q) =
+
+[
+
+o∈O(q)
+
+NGf ac (o)
+
+(11)
+
+The specific retrieval algorithms and parameter
+settings are detailed in Appendix B.2.
+4.3.2 Evidence Validation
+Given the candidate evidence retrieved in the Evidence Retrieval, this stage focuses on validating
+whether the case facts genuinely satisfy the conditions required by the law, rather than relying on
+surface-level semantic relevance.
+Specifically, for each candidate article, we verify
+its applicability by evaluating the case facts using
+the associated Diagnostic Checklist and Judicial
+
+37459
+
+<!-- page 6 -->
+## Page 6
+
+CAIL
+Model
+
+Size
+
+Public Safety
+ACC / F1
+
+Economic
+ACC / F1
+
+CMDL
+
+Social Order
+ACC / F1
+
+Person Rights
+ACC / F1
+
+Average
+
+Public Safety
+ACC / F1
+
+Economic
+ACC / F1
+
+Social Order
+ACC / F1
+
+Person Rights
+ACC / F1
+
+All
+
+∆
+
+25.8
+44.0
+25.4
+23.5
+
+32.4
+52.3
+32.1
+34.2
+
+28.7
+44.7
+35.7
+23.6
+
+35.8
+53.1
+37.0
+40.8
+
+27.2
+42.7
+27.5
+19.1
+
+42.1
+51.9
+36.2
+37.0
+
+32.8
+53.0
+34.1
+41.5
+
+49.6
+57.7
+53.6
+47.0
+
+26.7
+35.2
+26.6
+21.2
+
+↑ 22.8
+↑ 19.9
+↑ 22.9
+↑ 28.2
+
+18.0
+35.0
+
+28.0
+64.0
+
+22.7
+54.7
+
+31.9
+62.7
+
+21.9
+58.2
+
+32.0
+61.9
+
+35.9
+62.5
+
+50.3
+71.6
+
+28.4
+42.8
+
+↑ 21.1
+↑ 6.7
+
+49.7
+54.5
+58.3
+
+53.6
+58.8
+61.5
+
+39.6
+57.1
+51.8
+
+52.1
+59.4
+55.8
+
+30.3
+40.9
+50.2
+
+49.5
+43.4
+54.8
+
+48.4
+61.5
+65.8
+
+63.3
+62.1
+64.4
+
+30.3
+42.8
+42.4
+
+↑ 19.1
+↑ 6.7
+↑ 7.1
+
+45.8
+36.8
+37.9
+53.8
+53.5
+65.5
+
+57.3
+40.0
+50.1
+62.6
+56.5
+66.5
+
+44.8
+42.5
+43.2
+53.6
+50.6
+59.8
+
+55.2
+48.8
+45.1
+60.1
+52.7
+65.1
+
+46.8
+45.3
+44.2
+52.5
+53.5
+58.5
+
+58.5
+50.7
+51.3
+62.8
+55.0
+63.7
+
+49.6
+46.2
+43.7
+52.1
+62.4
+70.1
+
+57.8
+52.4
+46.9
+66.9
+62.8
+72.7
+
+33.3
+34.4
+30.5
+43.1
+43.1
+49.5
+
+↑ 16.1
+↑ 13.2
+↑ 19.0
+↑ 6.3
+↑ 6.3
+–
+
+Open-Source Models
+Qwen-2.5-7B-Instruct
+Qwen-3-8B
+Internlm3-8b-instruct
+Glm-4-9b-chat
+
+7B-Inst
+8B-Inst
+8B-Inst
+9B-Inst
+
+24.0
+31.7
+29.8
+18.4
+
+45.8
+49.2
+49.1
+33.7
+
+23.1
+25.8
+26.7
+19.7
+
+42.5
+42.7
+42.0
+36.1
+
+22.9
+26.3
+25.2
+15.8
+
+36.7
+39.8
+34.3
+32.1
+
+GPT-4o-mini
+DeepSeek-V3.1
+
+∼8B
+∼200B
+
+19.7
+31.0
+
+35.5
+51.3
+
+19.6
+29.0
+
+33.3
+48.4
+
+15.5
+29.8
+
+35.2
+50.2
+
+DISC-LawLLM-7B
+ADAPT
+Legal ∆
+
+7B-Inst
+7B-Inst
+7B-Inst
+
+40.1
+38.7
+40.8
+
+50.9
+43.7
+50.6
+
+31.0
+32.7
+25.1
+
+51.5
+43.4
+37.4
+
+34.8
+27.6
+32.1
+
+47.7
+41.7
+43.7
+
+Naive RAG
+G-retriever
+LightRAG
+RAPTOR
+HippoRAG2
+LegalGraphRAG (Ours)
+
+8B-Inst
+8B-Inst
+8B-Inst
+8B-Inst
+8B-Inst
+8B-Inst
+
+31.0
+33.8
+20.4
+34.6
+34.5
+42.9
+
+45.7
+48.0
+43.6
+50.4
+38.2
+54.3
+
+24.4
+26.0
+21.7
+31.6
+24.0
+38.5
+
+38.7
+39.8
+42.5
+43.9
+33.5
+53.6
+
+28.1
+23.8
+19.0
+32.1
+28.8
+37.6
+
+38.4
+39.3
+42.5
+45.6
+35.0
+51.1
+
+27.4
+27.6
+28.1
+26.0
+
+46.0
+47.8
+47.3
+44.5
+
+Advanced Models
+29.0
+35.2
+
+46.3
+54.8
+
+Legal Specific Methods
+34.5
+35.2
+34.1
+
+56.0
+50.7
+53.6
+
+RAG Based Methods
+34.5
+32.6
+26.9
+32.4
+31.0
+37.2
+
+46.8
+50.1
+50.6
+45.7
+36.3
+58.3
+
+Table 2: Performance comparison on CAIL and CMDL. We employ Qwen3-8B as the default backbone
+model. The best results are highlighted in bold, and the second-best are underlined. We visualize the gains of
+LegalGraphRAG over each baseline in the ∆ columns .
+
+Interpretations encoded in the Grul . The verification outcomes are then aggregated to produce a
+definitive applicability judgment for each article.
+Based on these judgments, Auditor filters the
+retrieval subgraph by pruning inapplicable articles
+and their associated case and charge nodes. Finally,
+it organizes the remaining nodes into a legally consistent and evidence-supported subgraph, which
+serves as a validated knowledge basis for subsequent decision-making. Further implementation
+details can be found in Appendix B.2.
+4.3.3 Evidence Synthesis
+In the final stage, the validated evidence produced
+in the previous steps is synthesized to derive a
+legally grounded judgment. Based on the verified
+subgraph, Adjudicator integrates the confirmed articles (Af ), cases (C f ), and offense information
+(Of ) to determine the applicable charges and their
+statutory basis. This process is formulated as:
+J = Adjudicator(q ⊕ Af ⊕ C f ⊕ Of )
+
+(12)
+
+Crucially, the judgment is not produced as a direct verdict. Instead, it is accompanied by explicit
+citations to the statutory articles and judicial interpretations used in the reasoning process, ensuring
+that every conclusion is directly traceable to verified evidence in the HierarGraph.
+Overall, LegalGraphRAG formulates legal judgment as a transparent, evidence-based reasoning
+pipeline rather than a black-box generation process.
+Through sequential evidence grounding, validation,
+
+and synthesis, the system enforces stepwise verification and ensures that every conclusion is explicitly derived from and supported by verified legal
+evidence, resulting in reliable judicial decisions.
+
+5
+
+Experiment
+
+This section presents a comprehensive evaluation
+of LegalGraphRAG on two legal judgment benchmarks. Our experiments are designed to answer the
+following three questions. Q1 (Generation Accuracy): Does LegalGraphRAG outperform SOTA
+GraphRAG methods and leading legal-domain
+LLMs in generation quality? Q2 (Case Study):
+How does LegalGraphRAG handle specific legal
+cases, and does it provide more interpretable outputs compared to baselines? Q3 (Ablation Study):
+What is the contribution of each core component to
+the final performance of LegalGraphRAG? More
+additional experiments are provided in Appendix C
+5.1
+
+Experiment Setup
+
+Datasets We evaluate on two widely used legal
+benchmarks: CAIL2018 (Xiao et al., 2018) and
+CMDL (Huang et al., 2024), covering diverse criminal sub-fields such as Public Safety, Social Order,
+Economic Offenses, and Person Rights. The retrieval knowledge base is built from a collection of
+authoritative legal sources, including case datasets
+and statutory texts. Further dataset details are provided in Appendix D.1 & D.2.
+Baselines To ensure a comprehensive evaluation, we categorize our comparative experiments
+
+37460
+
+<!-- page 7 -->
+## Page 7
+
+Query
+Please render a judgment against the defendant Zhang based on the following facts: “Defendant Zhang signed a
+labor contract ... On December 19, 2016, the Yaojiaba Tunnel Project Department transferred 98,160 yuan into Zhang's account
+after the canteen expense reimbursement. Zhang withdrew 95,000 yuan ... and took an additional 3,000 yuan the following day.”
+
+RAG Based Methods
+Indexing
+
+Tree
+
+Graph
+Vector DB
+
+Flat Knowledge Construction
+Answer
+
+GraphRAG
+
+Retrieval and Inference
+Similarity: 0.94 Content: defendant Bai has...
+Similarity: 0.92 Content: From 2009 to 2011...
+Similarity: ...
+Content: ...
+Similarity: 0.79 Content: Article 271 ...
+Missing key Articles for reasoning
+Due to a lack of key knowledge, I am unable
+to perform credible reasoning.
+
+Answer
+
+Multi-Agent Reasoning
+
+Researcher
+
+Auditor
+
+Adjudicator
+
+Execution Process
+Searching Cases and Articles in HierarGraph
+Article 382: If a state functionary...
+Case 1: defendant Bai has...
+Article 271: Employees of...
+Case 2: From 2009 to 2011...
+
+Legal Syllogism Based Methods
+Considering relevant articles
+Article 382: If a state functionary...
+Article 383: Those who commit...
+Article 385: A state functionary...
+Article 271: Employees of...
+Missing Articles because of
+Model bias
+
+Evidence-Based Reasoning
+
+HierarGraph
+
+Charge:Embezzlement Article: 382 Imprisonment: 36 months
+
+Major premise
+
+Answer Charge: job-related embezzlement
+Article: 271 Imprisonment: 18 months
+
+Auditor each Articles with Fact
+Article 382: If a state functionary...
+Article 271: Employees of...
+
+Minor premise
+Reasoning with fact
+
+Case 1: defendant Bai has...
+Case 2: From 2009 to 2011...
+
+Final Judge Based on the Auditor’s result
+Defendant Zhang is found guilty of ... He was an employee of the project
+department [2] and used his position to illegally take possession of ...
+[1] Criminal Law, Article 271 [2] Criminal Law, Article 92 [3] Judici...
+
+According to Article 382, ​I need to first check
+whether the defendant is a state employee, but I
+do not know the definition of a state employee?
+Obstacles encountered during reasoning
+due to a lack of external knowledge.
+Answer
+
+Charge:Embezzlement Article: 382 Imprisonment: 36 months
+
+Charge: Job-Related Embezzlement Article: 271 Imprisonment: 18 months
+
+Figure 4: A comparative case study illustrating the reasoning trajectories of different methods. While Naive
+RAG fails due to missing legal articles and syllogism-based methods struggle with ambiguities, LegalGraphRAG
+derives the correct judgment. By leveraging the HierarGraph and Evidence-based Legal Reasoning, our framework
+demonstrates transparency and reliability, providing a verifiable reasoning chain grounded in legal evidence.
+
+Figure 5: Retrieval Performance Comparison. LegalGraphRAG demonstrates superior retrieval effectiveness
+and significantly lower error ratios compared to conventional flat graph baselines.
+
+into four distinct groups: (i) Open-Source Models, utilizing Qwen-series (Yang et al., 2025a), InternLM (Fei et al., 2025) and GLM (GLM et al.,
+2024) as foundational backbones; (ii) Advanced
+Models, represented by GPT-4o-mini (Achiam
+et al., 2023) and DeepSeek-V3.1 (Liu et al.,
+2024). (iii) Legal-Specific Methods, which include domain-specialized approaches such as DiscLLM (Yue et al., 2024), Legal∆ (Dai et al.,
+2025), and ADAPT (Deng et al., 2024b); and (iv)
+RAG-Based Methods, encompassing Naive RAG
+and advanced graph-augmented strategies like Gretriever (He et al., 2024a), RAPTOR (Sarthi et al.,
+2024), LightRAG (Guo et al., 2024), and HippoRAG2 (Gutiérrez et al., 2025). Detailed configurations are provided in Appendix D.4.
+
+Evaluation Metrics We employ Accuracy and
+Micro-F1 score to evaluate prediction performance.
+Detailed definitions are provided in Appendix D.3.
+Implementation Details We utilize GPT-4omini for graph construction and BGE-m3 (Chen
+et al., 2024) for embedding generation. Various
+LLMs serve as backbone models for the reasoning
+phase. We employ Qwen3-8B (Yang et al., 2025a)
+as the default backbone model for our main experiments. Full hyperparameter settings and hardware
+specifications are detailed in Appendix D.5.
+5.2
+
+Generation Accuracy (Q1)
+
+To address Q1, we evaluate LegalGraphRAG
+against SOTA RAG methods and specialized legal LLMs on two legal judgment datasets. The
+primary comparison results for charge prediction
+are reported in Table 2, with extended analyses in
+Tables 4, 5, and 6 in Appendix. We summarize the
+key observations below.
+Obs.1. LegalGraphRAG consistently outperforms baselines in legal datasets. Our method
+achieves the best results on most evaluation metrics
+across both datasets. Notably, LegalGraphRAG delivers significant improvements ranging from 6.3%
+to 19.1% over the strongest baselines. Unlike standard GraphRAG methods that struggle in the legal
+domain, our approach effectively structures heterogeneous knowledge, thereby enhancing legal
+reasoning capabilities and improving charge pre-
+
+37461
+
+<!-- page 8 -->
+## Page 8
+
+Traceable Correct
+
+Untraceable Correct
+
+CAIL
+
+45
+40.5
+2.4
+
+40
+
+Accuracy (%)
+
+35
+30
+
+20
+
+10
+
+15.6
+
+19.2
+
+19.6
+38.1
+
+20.1
+
+14.3
+
+5
+0
+
+31.9
+
+28.1
+
+25
+
+15
+
+32.6
+
+13.4
+
+12.3
+
+Raptor
+
+HippoRAG2
+
+8.0
+1.3
+G-retriever
+
+LightRAG
+
+LegalGraphRAG
+(Ours)
+
+Settings
+
+ACC
+
+∆
+
+LegalGraphRAG (Full)
+
+40.9
+
+–
+
+w/o HierarGraph
+
+33.7
+
+w/o Researcher
+w/o Semantic Match
+w/o Community Exp.
+w/o Charge-Anchored
+
+36.9
+39.1
+38.5
+39.3
+
+↓ 7.2
+
+w/o Auditor
+
+37.5
+
+↓ 4.0
+↓ 1.8
+↓ 2.4
+↓ 1.6
+↓ 3.4
+
+Figure 6: Reliability Analysis. LegalGraphRAG significantly increases the proportion of Traceable Correct
+samples, effectively minimizing Untraceable Correct
+predictions where the answer is correct but lacks supporting evidence in the retrieved context.
+
+Table 3: Ablation study of LegalGraphRAG components on the CAIL dataset. Results underscore the indispensable role of the HierarGraph for knowledge organization and the synergy between the Researcher and
+Auditor agents in ensuring reasoning accuracy.
+
+diction accuracy overall.
+Obs.2. LegalGraphRAG substantially surpasses
+existing specialized legal LLMs. Our approach
+outperforms Legal ∆ and ADAPT by an average of
+7.1% and 6.7%, respectively. Moreover, as shown
+in Table 4 in Appendix, LegalGraphRAG integrates
+flexibly with different backbone models, achieving
+a peak performance of 78.7% on CMDL when combined with strong backbones. This demonstrates
+strong adaptability and robust reasoning compared
+to specialized legal-domain baselines.
+
+chain. LegalGraphRAG significantly increases the
+ratio of “Traceable Correct” samples (defined in
+Appendix A.5). By enforcing strict verification, our
+system ensures that every statute cited in the judgment is explicitly present in the retrieved context,
+transforming opaque predictions into transparent,
+traceable decisions.
+
+5.3 Case Study (Q2)
+To demonstrate the superior interpretability of our
+framework, we present a qualitative analysis of
+a representative criminal case in Figure 4. More
+cases are provided in Appendix E.
+Obs.3. LegalGraphRAG retrieves significantly
+more relevant and comprehensive evidence. As
+illustrated in Figure 5, conventional flat graph structures (e.g., HippoRAG2) struggle to handle heterogeneous legal documents, often failing to capture
+essential statutes. This structural limitation leads
+to fragmented context. In contrast, our hierarchical
+organization effectively structures legal knowledge,
+ensuring that the retrieved context is sufficient to
+support robust reasoning.
+Obs.4. LegalGraphRAG guarantees decision
+traceability through rigorous evidence grounding. While baseline models often achieve correct predictions, our reliability analysis (Figure
+6) reveals a critical issue of “unsupported correctness”, where the model predicts the right charge
+but fails to retrieve the necessary supporting evidence. This implies that the prediction is not supported by relevant evidence or a valid reasoning
+
+5.4
+
+Ablation Study (Q3)
+
+To quantify the impact of each component, we performed a systematic ablation study by removing
+specific modules from the full LegalGraphRAG
+framework. Results are detailed in Table 3.
+Obs.5. Hierarchical structure is the cornerstone
+of performance. Removing the hierarchical graph
+(w/o HierarGraph) causes the sharpest accuracy
+drop of 7.2%. This confirms that separating concrete facts from abstract rules into distinct granular
+levels is essential, providing structural precision
+that flat indexing lacks.
+Obs.6. The multi-agent workflow guarantees
+reasoning reliability. Excluding the Researcher
+and Auditor degrades accuracy by 4.0% and
+3.4%, respectively. This validates their synergistic roles: the Researcher maximizes evidence coverage through diverse retrieval strategies, while
+the Auditor enforces rigorous verification, ensuring
+only validated evidence supports the judgment.
+
+6
+
+Conclusion
+
+In conclusion, we have presented LegalGraphRAG,
+an evidence-based legal reasoning framework that
+addresses the critical challenges of legal heterogeneity and reasoning reliability. By integrating a
+hierarchical knowledge graph with a collaborative
+multi-agent system, our approach transforms the le-
+
+37462
+
+<!-- page 9 -->
+## Page 9
+
+gal reasoning process into a transparent pipeline of
+retrieval, verification, and synthesis. Extensive experiments on legal judgment benchmarks validate
+that LegalGraphRAG establishes a new state-ofthe-art, significantly advancing accurate and trustworthy AI for reliable and complex legal analysis.
+
+Limitation
+While LegalGraphRAG demonstrates significant
+proficiency in processing textual legal documents
+and statutes, its current scope is confined to unimodal textual inputs. Real-world judicial proceedings, however, often rely on a heterogeneity of
+evidence types, including crime scene photography, surveillance footage, scanned handwritten documents, and audio recordings of court hearings.
+Currently, our framework requires all non-textual
+evidence to be transcribed or described textually
+before processing, which may result in the loss
+of critical visual or auditory nuances essential for
+fact verification. For instance, distinguishing between “inten” and “negligence” might sometimes
+rely on visual cues in surveillance video that textual descriptions fail to capture fully. Extending
+the Hierarchical Legal Knowledge Graph to incorporate multimodal nodes (e.g., embedding visual
+evidence into the Fact Graph) represents a promising avenue for future research. Such an extension
+would enable the model to perform cross-modal
+reasoning, verifying textual testimony against visual evidence, thereby moving closer to a holistic
+and robust “Smart Court” system.
+
+Ethics Statement
+We confirm that this study fully complies with the
+ACL Ethics Policy. Below, we address specific ethical considerations regarding the data and the application of our proposed model, LegalGraphRAG.
+Data Privacy and Compliance Our experiments
+involve four publicly available datasets (CAIL2018,
+CMDL, JuDGE, and LeCaRDv2) and statutory
+texts. These resources are established benchmarks
+in the legal NLP community. We emphasize that
+all court judgments utilized in this work have been
+pre-processed and anonymized by the original data
+providers. Private details, including the real names
+of defendants and victims, have been removed or
+masked to ensure no personally identifiable information (PII) is exposed. We strictly use this data
+for academic research purposes and adhere to their
+respective data usage licenses.
+
+Bias and Fairness We acknowledge that models trained on historical legal judgment data may
+inadvertently capture or amplify inherent biases
+present in the judicial system, such as those related
+to region or gender. While our work focuses on
+improving the logical reasoning and retrieval capabilities of legal LLMs through GraphRAG, where
+the outputs are interpreted with clear evidence.
+Intended Use and Misuse The proposed LegalGraphRAG is designed as an assistive tool to support legal professionals and researchers in retrieving precedents and analyzing case facts. It is not
+intended to replace human judges or lawyers, nor
+should it be deployed as a fully automated decisionmaking system in real-world judicial scenarios.
+The “prison term” and “judgment” predictions generated by the model should be viewed as reference
+probabilities rather than enforceable verdicts.
+
+Acknowledgements
+The project was supported by National Key
+R&D Program of China (No. 2022ZD0160501),
+Natural Science Foundation of Fujian Province
+of China (No. 2024J011001), and the Public
+Technology Service Platform Project of Xiamen
+(No.3502Z20231043). We also thank the reviewers
+for their insightful comments.
+
+References
+Josh Achiam, Steven Adler, Sandhini Agarwal, Lama
+Ahmad, Ilge Akkaya, Florencia Leoni Aleman,
+Diogo Almeida, Janko Altenschmidt, Sam Altman,
+Shyamal Anadkat, and 1 others. 2023. Gpt-4 technical report. arXiv preprint arXiv:2303.08774.
+Sebastian Borgeaud, Arthur Mensch, Jordan Hoffmann, Trevor Cai, Eliza Rutherford, Katie Millican, George Bm Van Den Driessche, Jean-Baptiste
+Lespiau, Bogdan Damoc, Aidan Clark, and 1 others.
+2022. Improving language models by retrieving from
+trillions of tokens. In International conference on
+machine learning. PMLR.
+Zhiwei Cao, Qian Cao, Yu Lu, Ningxin Peng, Luyang
+Huang, Shanbo Cheng, and Jinsong Su. 2024. Retaining key information under high compression ratios:
+Query-guided compressor for llms. In Proceedings
+of the 62nd Annual Meeting of the Association for
+Computational Linguistics (Volume 1: Long Papers),
+pages 12685–12695.
+Zhiwei Cao, Baosong Yang, Huan Lin, Suhang Wu, Xiangpeng Wei, Dayiheng Liu, Jun Xie, Min Zhang,
+and Jinsong Su. 2023. Bridging the domain gaps in
+context representations for k-nearest neighbor neural
+
+37463
+
+<!-- page 10 -->
+## Page 10
+
+machine translation. In Proceedings of the 61st Annual Meeting of the Association for Computational
+Linguistics (Volume 1: Long Papers), pages 5841–
+5853.
+Jianlv Chen, Shitao Xiao, Peitian Zhang, Kun Luo, Defu
+Lian, and Zheng Liu. 2024. Bge m3-embedding:
+Multi-lingual, multi-functionality, multi-granularity
+text embeddings through self-knowledge distillation.
+arXiv preprint arXiv:2402.03216.
+Pierre Colombo, Telmo Pessoa Pires, Malik Boudiaf,
+Dominic Culver, Rui Melo, Caio Corro, Andre FT
+Martins, Fabrizio Esposito, Vera Lúcia Raposo, Sofia
+Morgado, and 1 others. 2024. Saullm-7b: A pioneering large language model for law. arXiv preprint
+arXiv:2403.03883.
+Gheorghe Comanici, Eric Bieber, Mike Schaekermann,
+Ice Pasupat, Noveen Sachdeva, Inderjit Dhillon, Marcel Blistein, Ori Ram, Dan Zhang, Evan Rosen, and
+1 others. 2025. Gemini 2.5: Pushing the frontier with
+advanced reasoning, multimodality, long context, and
+next generation agentic capabilities. arXiv preprint
+arXiv:2507.06261.
+Jiaxi Cui, Munan Ning, Zongjian Li, Bohua Chen, Yang
+Yan, Hao Li, Bin Ling, Yonghong Tian, and Li Yuan.
+2023. Chatlaw: A multi-agent collaborative legal
+assistant with knowledge graph enhanced mixtureof-experts large language model. arXiv preprint
+arXiv:2306.16092.
+Xin Dai, Buqiang Xu, Zhenghao Liu, Yukun Yan,
+Huiyuan Xie, Xiaoyuan Yi, Shuo Wang, and Ge Yu.
+2025. Legal δ: Enhancing legal reasoning in llms via
+reinforcement learning with chain-of-thought guided
+information gain. arXiv preprint arXiv:2508.12281.
+Hudson de Martim. 2025. Graph rag for legal norms: A
+hierarchical and temporal approach. arXiv preprint
+arXiv:2505.00039.
+Chenlong Deng, Kelong Mao, and Zhicheng Dou.
+2024a. Learning interpretable legal case retrieval
+via knowledge-guided case reformulation. arXiv
+preprint arXiv:2406.19760.
+Chenlong Deng, Kelong Mao, Yuyao Zhang, and
+Zhicheng Dou. 2024b. Enabling discriminative reasoning in llms for legal judgment prediction. arXiv
+preprint arXiv:2407.01964.
+Darren Edge, Ha Trinh, Newman Cheng, Joshua
+Bradley, Alex Chao, Apurva Mody, Steven Truitt,
+Dasha Metropolitansky, Robert Osazuwa Ness, and
+Jonathan Larson. 2024. From local to global: A
+graph rag approach to query-focused summarization.
+arXiv preprint arXiv:2404.16130.
+Zhiwei Fei, Xiaoyu Shen, Dawei Zhu, Fengzhe Zhou,
+Zhuo Han, Alan Huang, Songyang Zhang, Kai Chen,
+Zhixin Yin, Zongwen Shen, and 1 others. 2024. Lawbench: Benchmarking legal knowledge of large language models. In Proceedings of the 2024 conference
+on empirical methods in natural language processing.
+
+Zhiwei Fei, Songyang Zhang, Xiaoyu Shen, Dawei
+Zhu, Xiao Wang, Jidong Ge, and Vincent Ng. 2025.
+Internlm-law: An open-sourced chinese legal large
+language model. In Proceedings of the 31st International Conference on Computational Linguistics.
+Yan Gao, Zhiwei Cao, Zhongjian Miao, Baosong Yang,
+Shiyu Liu, Min Zhang, and Jinsong Su. 2024. Efficient k-nearest-neighbor machine translation with
+dynamic retrieval. In Findings of the Association for
+Computational Linguistics: ACL 2024, pages 7990–
+8001.
+Sudipto Ghosh, Devanshu Verma, Balaji Ganesan, Purnima Bindal, Vikas Kumar, and Vasudha Bhatnagar.
+2024. Inlegalllama: Indian legal knowledge enhanced large language model. In International Joint
+Conference on Artificial Intelligence.
+Team GLM, Aohan Zeng, Bin Xu, Bowen Wang, Chenhui Zhang, Da Yin, Dan Zhang, Diego Rojas, Guanyu
+Feng, Hanlin Zhao, and 1 others. 2024. Chatglm: A
+family of large language models from glm-130b to
+glm-4 all tools. arXiv preprint arXiv:2406.12793.
+Zirui Guo, Lianghao Xia, Yanhua Yu, Tu Ao, and
+Chao Huang. 2024. Lightrag: Simple and fast
+retrieval-augmented generation. arXiv preprint
+arXiv:2410.05779.
+Bernal Jiménez Gutiérrez, Yiheng Shu, Weijian Qi,
+Sizhe Zhou, and Yu Su. 2025. From rag to memory:
+Non-parametric continual learning for large language
+models. arXiv preprint arXiv:2502.14802.
+Zhang Han and Dou Zhicheng. 2023. Case retrieval
+for legal judgment prediction in legal artificial intelligence. In Proceedings of the 22nd Chinese National
+Conference on Computational Linguistics.
+Xiaoxin He, Yijun Tian, Yifei Sun, Nitesh Chawla,
+Thomas Laurent, Yann LeCun, Xavier Bresson,
+and Bryan Hooi. 2024a. G-retriever: Retrievalaugmented generation for textual graph understanding and question answering. Advances in Neural
+Information Processing Systems, 37:132876–132907.
+Zhitao He, Pengfei Cao, Chenhao Wang, Zhuoran Jin,
+Yubo Chen, Jiexin Xu, Huaijun Li, Kang Liu, and
+Jun Zhao. 2024b. Agentscourt: Building judicial
+decision-making agents with court debate simulation and legal knowledge augmentation. In Findings of the Association for Computational Linguistics: EMNLP 2024.
+Mengzhe Hei, Qingbao Liu, Sheng Zhang, Honglin
+Shi, Jiashun Duan, and Xin Zhang. 2024. A heterogeneous graph based on legal documents and legal statute hierarchy for chinese legal case retrieval.
+IEEE Access, 12:93502–93516.
+Justin Ho, Alexandra Colby, and William Fisher. 2025.
+Incorporating legal structure in retrieval-augmented
+generation: A case study on copyright fair use. arXiv
+preprint arXiv:2505.02164.
+
+37464
+
+<!-- page 11 -->
+## Page 11
+
+Zhitian Hou, Zihan Ye, Nanli Zeng, Tianyong Hao, and
+Kun Zeng. 2025. Large language models meet legal artificial intelligence: A survey. arXiv preprint
+arXiv:2509.09969.
+Edward J Hu, Yelong Shen, Phillip Wallis, Zeyuan
+Allen-Zhu, Yuanzhi Li, Shean Wang, Lu Wang,
+Weizhu Chen, and 1 others. 2022. Lora: Low-rank
+adaptation of large language models. ICLR, 1(2):3.
+Wanhong Huang, Yi Feng, Chuanyi Li, Honghan Wu, Jidong Ge, and Vincent Ng. 2024. Cmdl: A large-scale
+chinese multi-defendant legal judgment prediction
+dataset. In Findings of the Association for Computational Linguistics ACL 2024.
+Cong Jiang and Xiaolei Yang. 2023. Legal syllogism
+prompting: Teaching large language models for legal
+judgment prediction. In Proceedings of the nineteenth international conference on artificial intelligence and law.
+Hui Jiang, Ziyao Lu, Fandong Meng, Chulun Zhou,
+Jie Zhou, Degen Huang, and Jinsong Su. 2022. Towards robust k-nearest-neighbor machine translation.
+In Proceedings of the 2022 Conference on Empirical Methods in Natural Language Processing, pages
+5468–5477.
+Vladimir Karpukhin, Barlas Oguz, Sewon Min,
+Patrick SH Lewis, Ledell Wu, Sergey Edunov, Danqi
+Chen, and Wen-tau Yih. 2020. Dense passage retrieval for open-domain question answering. In
+EMNLP (1), pages 6769–6781.
+Zixuan Ke, Fangkai Jiao, Yifei Ming, Xuan-Phi Nguyen,
+Austin Xu, Do Xuan Long, Minzhi Li, Chengwei Qin,
+Peifeng Wang, Silvio Savarese, and 1 others. 2025.
+A survey of frontiers in llm reasoning: Inference scaling, learning to reason, and agentic systems. arXiv
+preprint arXiv:2504.09037.
+Hyunjae Kim, Jiwoong Sohn, Aidan Gilson, Nicholas
+Cochran-Caggiano, Serina Applebaum, Heeju Jin,
+Seihee Park, Yujin Park, Jiyeong Park, Seoyoung
+Choi, and 1 others. 2025. Rethinking retrievalaugmented generation for medicine: A large-scale,
+systematic expert evaluation and practical insights.
+arXiv preprint arXiv:2511.06738.
+Jinqi Lai, Wensheng Gan, Jiayang Wu, Zhenlian Qi, and
+Philip S Yu. 2024. Large language models in law: A
+survey. AI Open, 5:181–196.
+Patrick Lewis, Ethan Perez, Aleksandra Piktus, Fabio
+Petroni, Vladimir Karpukhin, Naman Goyal, Heinrich Küttler, Mike Lewis, Wen-tau Yih, Tim Rocktäschel, and 1 others. 2020. Retrieval-augmented generation for knowledge-intensive nlp tasks. Advances
+in neural information processing systems, 33:9459–
+9474.
+Haitao Li, Yifan Chen, Hu YiRan, Qingyao Ai, Junjie Chen, Xiaoyu Yang, Jianhui Yang, Yueyue Wu,
+Zeyang Liu, and Yiqun Liu. 2025. Lexrag: Benchmarking retrieval-augmented generation in multi-turn
+
+legal consultation conversation. In Proceedings of
+the 48th International ACM SIGIR Conference on
+Research and Development in Information Retrieval.
+Haitao Li, Yunqiu Shao, Yueyue Wu, Qingyao Ai, Yixiao Ma, and Yiqun Liu. 2024. Lecardv2: A largescale chinese legal case retrieval dataset. In Proceedings of the 47th International ACM SIGIR Conference on Research and Development in Information
+Retrieval.
+Aixin Liu, Bei Feng, Bing Xue, Bingxuan Wang,
+Bochao Wu, Chengda Lu, Chenggang Zhao, Chengqi
+Deng, Chenyu Zhang, Chong Ruan, and 1 others.
+2024. Deepseek-v3 technical report. arXiv preprint
+arXiv:2412.19437.
+Qichuan Liu, Chentao Zhang, Yuxuan Hu, Chenfeng
+Zheng, Qinggang Zhang, and Zhihong Zhang. 2026.
+Facilitating generative retrieval with logical denoising for interpretable conversational search. In Proceedings of the ACM Web Conference 2026, page
+2296–2307.
+Qichuan Liu, Chentao Zhang, Chenfeng Zheng, Guosheng Hu, Xiaodong Li, and Zhihong Zhang. 2025.
+Beyond the answer: Advancing multi-hop QA with
+fine-grained graph reasoning and evaluation. In Proceedings of the 63rd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long
+Papers), pages 23433–23456.
+Antoine Louis, Gijs Van Dijck, and Gerasimos Spanakis.
+2023. Finding the law: Enhancing statutory article
+retrieval via graph neural networks. arXiv preprint
+arXiv:2301.12847.
+Antoine Louis, Gijs van Dijck, and Gerasimos Spanakis.
+2024. Interpretable long-form legal question answering with retrieval-augmented large language models.
+In Proceedings of the AAAI Conference on Artificial
+Intelligence, volume 38.
+Yun Luo, Zhen Yang, Fandong Meng, Yafu Li, Jie Zhou,
+and Yue Zhang. 2025. An empirical study of catastrophic forgetting in large language models during
+continual fine-tuning. IEEE Transactions on Audio,
+Speech and Language Processing.
+Alex Mallen, Akari Asai, Victor Zhong, Rajarshi Das,
+Daniel Khashabi, and Hannaneh Hajishirzi. 2023.
+When not to trust language models: Investigating
+effectiveness of parametric and non-parametric memories. In Proceedings of the 61st Annual Meeting of
+the Association for Computational Linguistics (Volume 1: Long Papers).
+Humza Naveed, Asad Ullah Khan, Shi Qiu, Muhammad
+Saqib, Saeed Anwar, Muhammad Usman, Naveed
+Akhtar, Nick Barnes, and Ajmal Mian. 2025. A comprehensive overview of large language models. ACM
+Transactions on Intelligent Systems and Technology,
+16(5):1–72.
+Long Ouyang, Jeffrey Wu, Xu Jiang, Diogo Almeida,
+Carroll Wainwright, Pamela Mishkin, Chong Zhang,
+
+37465
+
+<!-- page 12 -->
+## Page 12
+
+Sandhini Agarwal, Katarina Slama, Alex Ray, and 1
+others. 2022. Training language models to follow instructions with human feedback. Advances in neural
+information processing systems, 35:27730–27744.
+Xiao Peng and Liang Chen. 2024. Athena: Retrievalaugmented legal judgment prediction with large language models. arXiv preprint arXiv:2410.11195.
+Nicholas Pipitone and Ghita Houir Alami. 2024.
+Legalbench-rag:
+A benchmark for retrievalaugmented generation in the legal domain. arXiv
+preprint arXiv:2408.10343.
+B. Rüthers, C. Fischer, and A. Birk. 2013. Rechtstheorie mit juristischer Methodenlehre. Grundrisse des
+Rechts. C.H. Beck.
+Pranab Sahoo, Ayush Kumar Singh, Sriparna Saha,
+Vinija Jain, Samrat Mondal, and Aman Chadha.
+2024. A systematic survey of prompt engineering in
+large language models: Techniques and applications.
+arXiv preprint arXiv:2402.07927.
+Parth Sarthi, Salman Abdullah, Aditi Tuli, Shubh
+Khanna, Anna Goldie, and Christopher D Manning.
+2024. Raptor: Recursive abstractive processing for
+tree-organized retrieval. In The Twelfth International
+Conference on Learning Representations.
+Jeffrey A Segal. 1984. Predicting supreme court cases
+probabilistically: The search and seizure cases, 19621981. American Political Science Review, 78(4):891–
+900.
+Dong Shu, Haoran Zhao, Xukun Liu, David Demeter,
+Mengnan Du, and Yongfeng Zhang. 2024. Lawllm:
+Law large language model for the us legal system. In
+Proceedings of the 33rd ACM International Conference on information and knowledge management.
+Marco Siino, Mariana Falco, Daniele Croce, and Paolo
+Rosso. 2025. Exploring llms applications in law:
+A literature review on current legal nlp approaches.
+IEEE Access.
+Weihang Su, Baoqing Yue, Qingyao Ai, Yiran Hu, Jiaqi
+Li, Changyue Wang, Kaiyuan Zhang, Yueyue Wu,
+and Yiqun Liu. 2025. Judge: Benchmarking judgment document generation for chinese legal system.
+In Proceedings of the 48th International ACM SIGIR Conference on Research and Development in
+Information Retrieval.
+Octavia-Maria Sulea, Marcos Zampieri, Shervin Malmasi, Mihaela Vela, Liviu P Dinu, and Josef Van Genabith. 2017. Exploring the use of text classification in
+the legal domain. arXiv preprint arXiv:1710.09306.
+Vincent A Traag, Ludo Waltman, and Nees Jan Van Eck.
+2019. From louvain to leiden: guaranteeing wellconnected communities. Scientific reports, 9(1):1–
+12.
+
+Zhen Wan, Yating Zhang, Yexiang Wang, Fei Cheng,
+and Sadao Kurohashi. 2024. Reformulating domain
+adaptation of large language models as adapt-retrieverevise: A case study on chinese legal domain. In
+Findings of the Association for Computational Linguistics: ACL 2024.
+Cunxiang Wang, Xiaoze Liu, Yuanhao Yue, Xiangru
+Tang, Tianhang Zhang, Cheng Jiayang, Yunzhi Yao,
+Wenyang Gao, Xuming Hu, Zehan Qi, and 1 others.
+2023. Survey on factuality in large language models:
+Knowledge, retrieval and domain-specificity. arXiv
+preprint arXiv:2310.07521.
+Xuran Wang, Xinguang Zhang, Vanessa Hoo, Zhouhang
+Shao, and Xuguang Zhang. 2024. Legalreasoner: A
+multi-stage framework for legal judgment prediction
+via large language models and knowledge integration.
+IEEE Access.
+Jason Wei, Xuezhi Wang, Dale Schuurmans, Maarten
+Bosma, Fei Xia, Ed Chi, Quoc V Le, Denny Zhou,
+and 1 others. 2022. Chain-of-thought prompting elicits reasoning in large language models. Advances
+in neural information processing systems, 35:24824–
+24837.
+Hannes Westermann. 2024. Dallma: Semi-structured
+legal reasoning and drafting with large language models. In 2nd Workshop on Generative AI and Law.
+Nirmalie Wiratunga, Ramitha Abeyratne, Lasal Jayawardena, Kyle Martin, Stewart Massie, Ikechukwu NkisiOrji, Ruvan Weerasinghe, Anne Liret, and Bruno
+Fleisch. 2024. Cbr-rag: case-based reasoning for
+retrieval augmented generation in llms for legal question answering. In International Conference on CaseBased Reasoning. Springer.
+Shiguang Wu, Zhongkun Liu, Zhen Zhang, Zheng Chen,
+Wentao Deng, Wenhao Zhang, Jiyuan Yang, Zhitao Yao, Yougang Lyu, Xin Xin, Shen Gao, Pengjie
+Ren, Zhaochun Ren, and Zhumin Chen. 2023a.
+fuzi.mingcha.
+Yiquan Wu, Siying Zhou, Yifei Liu, Weiming Lu, Xiaozhong Liu, Yating Zhang, Changlong Sun, Fei Wu,
+and Kun Kuang. 2023b. Precedent-enhanced legal
+judgment prediction with llm and domain-model collaboration. arXiv preprint arXiv:2310.09241.
+Zhiheng Xi, Wenxiang Chen, Xin Guo, Wei He, Yiwen Ding, Boyang Hong, Ming Zhang, Junzhe Wang,
+Senjie Jin, Enyu Zhou, and 1 others. 2025. The
+rise and potential of large language model based
+agents: A survey. Science China Information Sciences, 68(2):121101.
+Zhishang Xiang, Chuanjie Wu, Qinggang Zhang,
+Shengyuan Chen, Zijin Hong, Xiao Huang, and Jinsong Su. 2025. When to use graphs in rag: A comprehensive analysis for graph retrieval-augmented
+generation. arXiv preprint arXiv:2506.05690.
+Zhishang Xiang, Chengyi Yang, Zerui Chen, Zhimin
+Wei, Yunbo Tang, Zongpei Teng, Zexi Peng, Zongxia
+
+37466
+
+<!-- page 13 -->
+## Page 13
+
+Li, Chengsong Huang, Yicheng He, Chang Yang,
+Xinrun Wang, Xiao Huang, Qinggang Zhang, and Jinsong Su. 2026. A systematic survey of self-evolving
+agents: From model-centric to environment-driven
+co-evolution. TechRxiv, 2026(0227).
+
+Jianqiiu Zhang. 2024. Should we fear large language
+models? a structural analysis of the human reasoning system for elucidating llm capabilities and risks
+through the lens of heidegger’s philosophy. arXiv
+preprint arXiv:2403.03288.
+
+Chaojun Xiao, Haoxi Zhong, Zhipeng Guo, Cunchao
+Tu, Zhiyuan Liu, Maosong Sun, Yansong Feng, Xianpei Han, Zhen Hu, Heng Wang, and 1 others. 2018.
+Cail2018: A large-scale legal dataset for judgment
+prediction. arXiv preprint arXiv:1807.02478.
+
+Qinggang Zhang, Shengyuan Chen, Yuanchen Bei,
+Zheng Yuan, Huachi Zhou, Zijin Hong, Hao Chen,
+Yilin Xiao, Chuang Zhou, Junnan Dong, and 1 others.
+2025a. A survey of graph retrieval-augmented generation for customized large language models. arXiv
+preprint arXiv:2501.13958.
+
+Nuo Xu, Pinghui Wang, Long Chen, Li Pan, Xiaoyan
+Wang, and Junzhou Zhao. 2020. Distinguish confusing law articles for legal judgment prediction. arXiv
+preprint arXiv:2004.02557.
+An Yang, Anfeng Li, Baosong Yang, Beichen Zhang,
+Binyuan Hui, Bo Zheng, Bowen Yu, Chang
+Gao, Chengen Huang, Chenxu Lv, and 1 others.
+2025a. Qwen3 technical report. arXiv preprint
+arXiv:2505.09388.
+Chang Yang, Chuang Zhou, Yilin Xiao, Su Dong,
+Luyao Zhuang, Yujing Zhang, Zhu Wang, Zijin Hong,
+Zheng Yuan, Zhishang Xiang, and 1 others. 2026.
+Graph-based agent memory: Taxonomy, techniques,
+and applications. arXiv preprint arXiv:2602.05665.
+Rui Yang. 2024. Casegpt: a case reasoning framework
+based on language models and retrieval-augmented
+generation. Preprint, arXiv:2407.07913.
+Xinyu Yang, Chenlong Deng, and Zhicheng Dou. 2025b.
+Glare: Agentic reasoning for legal judgment prediction. arXiv preprint arXiv:2508.16383.
+
+Qinggang Zhang, Zhishang Xiang, Yilin Xiao, Le Wang,
+Junhui Li, Xinrun Wang, and Jinsong Su. 2025b.
+Faithfulrag: Fact-level conflict modeling for contextfaithful retrieval-augmented generation. In Proceedings of the 63rd Annual Meeting of the Association
+for Computational Linguistics.
+Wayne Xin Zhao, Kun Zhou, Junyi Li, Tianyi Tang,
+Xiaolei Wang, Yupeng Hou, Yingqian Min, Beichen
+Zhang, Junjie Zhang, Zican Dong, and 1 others. 2023.
+A survey of large language models. arXiv preprint
+arXiv:2303.18223, 1(2).
+Chulun Zhou, Chunkang Zhang, Guoxin Yu, Fandong
+Meng, Jie Zhou, Wai Lam, and Mo Yu. 2025. Improving multi-step rag with hypergraph-based memory
+for long-context complex relational modeling. arXiv
+preprint arXiv:2512.23959.
+Zhi Zhou, Jiang-Xin Shi, Peng-Xiao Song, Xiao-Wen
+Yang, Yi-Xuan Jin, Lan-Zhe Guo, and Yu-Feng
+Li. 2024. Lawgpt: A chinese legal knowledgeenhanced large language model. arXiv preprint
+arXiv:2406.04614.
+
+Fangyi Yu, Lee Quartey, and Frank Schilder. 2022. Legal prompting: Teaching a language model to think
+like a lawyer. Preprint, arXiv:2212.01326.
+Weikang Yuan, Junjie Cao, Zhuoren Jiang, Yangyang
+Kang, Jun Lin, Kaisong Song, Tianqianjin Lin, Pengwei Yan, Changlong Sun, and Xiaozhong Liu. 2024.
+Can large language models grasp legal theories? enhance legal reasoning with insights from multi-agent
+collaboration. In Findings of the Association for
+Computational Linguistics: EMNLP 2024, Miami,
+Florida, USA. Association for Computational Linguistics.
+Shengbin Yue, Wei Chen, Siyuan Wang, Bingxuan Li,
+Chenchen Shen, Shujun Liu, Yuxuan Zhou, Yao
+Xiao, Song Yun, Xuanjing Huang, and 1 others.
+2023. Disc-lawllm: Fine-tuning large language models for intelligent legal services. arXiv preprint
+arXiv:2309.11325.
+Shengbin Yue, Shujun Liu, Yuxuan Zhou, Chenchen
+Shen, Siyuan Wang, Yao Xiao, Bingxuan Li, Yun
+Song, Xiaoyu Shen, Wei Chen, and 1 others. 2024.
+Lawllm: Intelligent legal system with legal reasoning and verifiable retrieval. In International Conference on Database Systems for Advanced Applications.
+Springer.
+
+37467
+
+<!-- page 14 -->
+## Page 14
+
+A
+
+Frequently Asked Questions (FAQs)
+
+A.1 What are the advantages of
+LegalGraphRAG?
+LegalGraphRAG introduces several key advancements over traditional retrieval-augmented generation methods and specialized legal LLMs, addressing critical challenges in the legal domain through
+its hierarchical structure and multi-agent workflow.
+Superior Retrieval Effectiveness. First, our
+framework significantly improves how legal information is retrieved. While traditional flat retrieval
+methods often struggle to differentiate between specific case facts and abstract statutory rules, our hierarchical graph organizes this complex information
+into distinct levels. This structure ensures that the
+system captures both detailed evidence and highlevel principles, providing a much more comprehensive context than standard baselines.
+Trustworthy and Transparent Reasoning. Second, LegalGraphRAG addresses the “black box”
+issue common in standard LLMs. Instead of generating answers directly, which can lead to hallucinations or correct predictions based on wrong
+premises, our system employs a multi-agent workflow. This process strictly verifies the retrieved evidence against the facts of the case. Consequently,
+it constructs a logical chain of evidence, ensuring
+that the final judgment is grounded in valid legal
+logic rather than statistical probability.
+Flexibility and Model Agnosticism. Finally, the
+framework offers superior flexibility compared to
+rigid, specialized legal models. Unlike methods
+that require extensive and costly fine-tuning on legal datasets, LegalGraphRAG functions as a modular system. It allows users to easily swap the
+underlying backbone model. As demonstrated in
+our experiments, this capability enables the integration of powerful advanced models to achieve
+state-of-the-art performance without the need for
+additional training.
+A.2 How to Evaluate Legal Reasoning?
+We utilize Legal Judgment Prediction (LJP) as the
+primary experimental testbed because it serves as
+a rigorous “cognitive touchstone” for evaluating
+complex reasoning in specialized domains. While
+our introduction highlights broader challenges in
+healthcare, finance, and law, LJP uniquely encapsulates the core difficulties of high-stakes reasoning.
+
+Validating Hierarchical Knowledge Alignment
+Introduction Challenge (i) highlights the difficulty
+of managing heterogeneous knowledge. LJP exemplifies this struggle by requiring the model to
+bridge the semantic gap between concrete case
+facts and abstract statutory rules. Successfully
+mapping these distinct granularities validates the
+effectiveness of our hierarchical graph structure in
+organizing multi-level domain knowledge.
+Evaluating Rigorous Logical Deduction Unlike
+general Question Answering tasks that may rely
+on surface-level semantic matching, LJP necessitates strict syllogistic reasoning (Major Premise
+→ Minor Premise → Conclusion). This structural
+dependency provides an ideal setting to stress-test
+our Multi-Agent framework, specifically validating
+whether the Auditor can effectively filter irrelevant
+distractions and enforce the logical consistency.
+Benchmarking High-Stakes Reliability In professional domains, plausibility is insufficient; accuracy is paramount. LJP imposes a zero-tolerance
+standard for hallucination, as every judgment must
+be supported by cited articles. By demonstrating that LegalGraphRAG can produce verifiable,
+evidence-based judgments in this demanding context, we establish a strong precedent for its applicability to critical domains like medicine and finance.
+A.3
+
+How was the retrieval performance
+evaluated and compared across different
+strategies?
+
+To ensure consistent assessment throughout our
+study (spanning both the preliminary investigation
+and main comparative experiments), we established
+a standardized evaluation pipeline based on the legal corpora and CAIL (Xiao et al., 2018) dataset
+described in Appendix D.2. The evaluation procedure consists of three steps.
+Execution on Test Set For every case query in
+the test dataset, we executed two representative
+RAG strategies. The Flat Strategy follows the traditional baseline approach, indexing all legal documents in a unified flat repository. The Hierarchical
+Strategy, built upon Naive RAG, adopts a decoupled approach by separately storing and retrieving
+legal articles and historical cases. Based on these
+strategies, each model retrieved a set of candidate
+evidence from the corpus.
+Ground Truth Alignment We utilized the articles provided in the dataset (ground truth articles)
+
+37468
+
+<!-- page 15 -->
+## Page 15
+
+as the “Gold Standard,” as all cases in the dataset
+are inherently annotated with their relevant statutory articles. Any retrieved node matching these
+articles was marked as a True Positive.
+
+By mixing these irrelevant documents into the context, we created a challenging environment that
+forces the model to discern legal essence from superficial similarity.
+
+Metric Calculation Based on the alignment results, we quantified performance using the two key
+indicators defined in Appendix D.3:
+
+A.5
+
+• Retrieval Effectiveness: This measures the Recall of gold-standard evidence, indicating the
+system’s ability to locate legal evidence.
+• Error Rate: This assesses the proportion of
+irrelevant or misleading nodes within the retrieved context reflecting the system’s ability
+to filter distractions.
+This allows us to objectively compare how different structural approaches (flat vs. hierarchical)
+impact the precision of legal reasoning.
+A.4 How were the “context with irrelevant
+information” constructed for the
+Generation Quality investigation?
+To rigorously test the model’s verification capabilities, we constructed evaluation contexts containing
+High-Similarity Irrelevant Information. Instead of
+including randomly selected texts, we curated sets
+of documents that are semantically similar to the
+correct evidence but legally inapplicable. This design mirrors real-world scenarios where documents
+share surface-level keywords but differ fundamentally in domain applicability. The construction process involved two steps:
+Ground Truth Context: First, we established
+the baseline context using the ground truth provided in the CAIL (Xiao et al., 2018) dataset. For
+each case, this set consists exclusively of the correct applicable articles required for the judgment.
+Injection of Irrelevant Distractors: To simulate
+the presence of legally plausible but factually irrelevant documents, we utilized the entire Criminal
+Law code as a retrieval corpus. For each correct
+article in the Ground Truth Context, we performed
+a vector-based similarity search over this corpus to
+identify the top-k most similar articles that were
+not part of the ground truth.
+These retrieved articles serve as High-Similarity
+Distractors: they share significant lexical and semantic overlap with the correct laws (e.g., sharing
+keywords like “theft” or “fraud”) but differ in specific constitutive elements or sentencing standards.
+
+Reliability Analysis Definitions
+
+We analyzed the CAIL test results to categorize
+correct predictions based on evidence support. A
+prediction is classified as Traceable Correct if the
+model correctly predicts the charge and successfully retrieves the ground-truth articles. Conversely,
+it is Untraceable Correct if the correct charge is
+predicted despite failing to retrieve the necessary
+articles.
+
+B
+
+Method Details
+
+In this section, we provide the comprehensive technical specifications and implementation details of
+the proposed LegalGraphRAG framework. As
+outlined in the main text, our approach operates
+in two distinct phases: (i) Hierarchical Knowledge Construction (Figure 7), which organizes
+legal knowledge into a layered graph structure to
+effectively decouple historical cases, relevant articles, and judicial interpretations; and (ii) Evidencebased Legal Reasoning (Figure 8), which employs
+a collaborative agent workflow to retrieve relevant
+evidence and generate verifiable judgments.
+B.1
+
+Hierarchical Knowledge Construction
+
+We construct a Hierarchical Legal Graph G composed of three specialized subgraphs, as illustrated
+in Figure 3. This multi-layered structure explicitly
+differentiates between specific precedents, abstract
+case relationships, and rigorous statutory rules, as
+illustrated in Figure 7.
+Fact Graph (Gf ac ) serves as the repository for
+ground-truth precedents. It encodes the natural
+structure of legal documents by explicitly linking
+Cases (C), Articles (A), and Offenses (O). Edges
+are established to represent citation relationships
+(eca : C → A) and conviction outcomes (eco : C →
+O). Formally, it is defined as:
+
+
+|Gf ac |
+Gf ac = (Vf ac , Ef ac ) = ci , ai , oi i=1
+.
+(13)
+Ontology Graph (Gont ) abstracts case features to
+model inter-case relationships. To map unstructured narratives into a structured semantic space,
+we define a domain-specific ontology along four
+dimensions: Defendant Attributes, Criminal Behaviors, Victim Characteristics, and Subjective Mental
+
+37469
+
+<!-- page 16 -->
+## Page 16
+
+Figure 7: Overview of the Hierarchical Knowledge Construction phase in LegalGraphRAG.
+
+States. Keywords are extracted and aligned with
+these dimensions to form Case Feature Nodes (F).
+Structurally, we utilize the k-Nearest Neighbors
+(k-NN) algorithm (Jiang et al., 2022; Cao et al.,
+2023; Gao et al., 2024) to establish semantic edges
+between cases. Based on this topology, we apply the Leiden algorithm (Traag et al., 2019) to
+cluster related cases into Community Nodes (K),
+facilitating coarse-to-fine retrieval. The subgraph
+is formally defined as:
+
+
+|Gont |
+Gont = (Vont , Eont ) = ci , kj i=1,j=1
+. (14)
+
+Rule Graph (Grul ) incorporates fine-grained legal
+knowledge to resolve statutory ambiguities. This
+graph consists of Articles (A) and Judicial Interpretations (J ), linked by explicit cross-references.
+To further enhance precision, each article node ai
+is equipped with a Diagnostic Checklist D(ai ).
+Generated by parsing statutory texts, this checklist decomposes complex legal provisions into
+atomic boolean queries. For instance, regarding
+Article 266 (Fraud), the checklist validates the logical chain of the crime: “Did the defendant fabricate
+facts or conceal the truth?”, “Did the victim fall
+into a mistake due to this act?”, and “Did the victim
+dispose of property based on this mistake?”. This
+mechanism forces the model to verify each constitutive element step-by-step, rather than relying on
+vague semantic overlaps. Formally, this subgraph
+and its associated checklists are defined as:
+
+
+|Grul |
+Grul = (Vrul , Erul ) = ai , ji i=1
+, (15)
+
+where
+D(ai ) = {d1 , . . . , d|C| }.
+
+(16)
+
+By integrating these three layers, HierarGraph
+G transforms heterogeneous legal corpora into a
+structured ecosystem. This architecture directly
+addresses the limitations of flat retrieval by offering
+multi-granular support for our multi-agent system.
+B.2
+
+Evidence-based Legal Reasoning
+
+We propose a multi-agent framework to emulate
+the rigorous workflow of legal professionals, as illustrated in Figure 8. This system operates sequentially through three specialized agents (Researcher,
+Auditor, and Adjudicator) to transform a case
+query into a verifiable judgment.
+Researcher Agent: This agent is responsible for
+grounding the unstructured case query in relevant
+legal knowledge. First, it aligns the raw case description with the ontology structure in Gont , extracting standardized evidentiary features (e.g., defendant characteristics and criminal behaviors).
+Based on these features, we formulate the evidence retrieval process R(q) as the union of three
+parallel strategies, where q is the legal query:
+R(q) = Rsem (q) ∪ Rcom (q) ∪ Rchg (q)
+
+(17)
+
+(i) Semantic Match Retrieval: We first locate direct evidentiary analogues via fine-grained semantic similarity. Let ϕ(·) denote the ontology-aligned
+
+37470
+
+<!-- page 17 -->
+## Page 17
+
+Figure 8: The workflow of the Evidence-based Legal Reasoning phase.
+
+embeddings, this process is defined as:
+
+Rsem (q) = Top-k sim ϕ(q), ϕ(c)
+
+(18)
+
+c∈Gont
+
+(ii) Community Expansion Retrieval: To capture broader structural context, we employ a
+community-guided strategy. We identify the single
+most relevant thematic community K∗ aligned with
+the query, and then retrieve the top-k similar cases
+restricted within this community:
+
+K∗ = argmax sim ϕ(q), ϕ(K)
+K∈Gont
+(19)
+
+Rcom (q) = Top-k sim ϕ(q), ϕ(c)
+c∈K∗
+
+(iii) Charge-Anchored Retrieval: Finally, we anchor the legal basis by retrieving cases linked to
+inferred charges. Here, O(q) denotes the set of predicted charges and NGf ac (o) represents the neighboring cases connected to charge o in the Fact
+Graph:
+[
+Rchg (q) =
+NGf ac (o)
+(20)
+o∈O(q)
+
+These three retrieval strategies organize the candidate evidence set Scand .
+
+Auditor Agent: Operating on the candidate evidence set Scand , the Auditor validates the applicability of each retrieved article va through a rigorous verify-and-prune mechanism. This process
+proceeds in three specific steps:
+
+(i) Diagnostic Retrieval: For each article va , the
+agent retrieves its specific Diagnostic Checklist
+D(va ) = {d1 , . . . , d|C| } and relevant Judicial Interpretations J from the Rule Graph Grul .
+(ii) Item-wise Verification: The agent executes a
+verification loop for each diagnostic item dk ∈
+D. It evaluates whether the raw case facts
+q satisfy the specific legal condition dk , supporting the judgment with the interpretive context J . This produces a set of boolean verification results Vresults = {rk }, where rk ←
+CheckCondition(q, dk , va , J ).
+(iii) Decision and Pruning: Finally, the Auditor synthesizes the verification results Vresults to
+determine the overall applicability of the article.
+If the article fails to meet the necessary criteria
+(IsApplicable is False), the Auditor executes a
+pruning operation:
+Sverif ied ← Prune(Sverif ied , va )
+
+(21)
+
+This step removes the inapplicable article node
+va along with its dependent case precedents and
+charge nodes, ensuring that the final subgraph
+Sverif ied contains only logically valid and applicable evidence.
+Adjudicator Agent: The Adjudicator synthesizes
+the verified subgraph Sverif ied to render the final
+judgment. Specifically, it organizes the valid nodes
+extracted from Sverif ied into sets of confirmed articles (VAf ), case precedents (VCf ), and charge infor-
+
+37471
+
+<!-- page 18 -->
+## Page 18
+
+Algorithm 1 Evidence-based Legal Reasoning
+Require: Raw case query q; Ontology Graph Gont ; Fact Graph Gf ac ; Rule Graph Grul .
+Ensure: Final Judgment J with citations.
+Stage 1: Researcher Agent (Multi-Strategy Retrieval)
+1: ϕ(q) ← OntologyAlign(q, Gont )
+▷ Align query to ontology features
+Parallel Evidence Retrieval Strategies:
+2: Scand ← Rsem ∪ Rcom ∪ Rchg
+▷ Union of candidate evidence
+Stage 2: Auditor Agent (Verification & Pruning)
+3: Sverif ied ← Scand
+4: for each article node va ∈ Scand do
+5:
+D ← RetrieveChecklist(va , Grul )
+▷ Get checklist D(va ) = {d1 , . . . , d|C| }
+6:
+J ← RetrieveInterpretations(va , Grul )
+▷ Get Judicial Interpretations
+7:
+Vresults ← ∅
+8:
+for each diagnostic item dk ∈ D do
+▷ Item-wise verification loop
+9:
+rk ← CheckCondition(q, dk , va , J )
+▷ Verify if fact q satisfies condition dk
+10:
+Vresults ← Vresults ∪ {rk }
+11:
+end for
+12:
+IsApplicable ← Decide(Vresults )
+▷ Final determination for node va
+13:
+if not IsApplicable then
+14:
+Sverif ied ← Prune(Sverif ied , va )
+▷ Remove article and linked nodes
+15:
+end if
+16: end for
+f
+f
+f
+f
+17: Gsub ← {VA , VC , VO } ← Organize(Sverif ied )
+▷ Structure the verified subgraph
+Stage 3: Adjudicator Agent (Synthesis)
+f
+f
+f
+▷ Synthesize judgment with citations
+18: Y ← Adjudicator(q ⊕ VA ⊕ VC ⊕ VO )
+19: return Y
+mation (VOf ). By integrating these evidence components with the original query q, it generates a
+response with explicit citations. This process is
+formulated as:
+Y = Adjudicator(q ⊕ VAf ⊕ VCf ⊕ VOf )
+
+(22)
+
+The output Y ensures that every conclusion is directly traceable to specific nodes in the knowledge
+graph, enforcing transparency and evidence-based
+reasoning.
+
+C
+
+Additional Experiments
+
+C.1 Extensions to the Main Experiment (Q4)
+In this section, we conduct a series of extended
+experiments to verify the universality of our framework across different model architectures and its robustness in specific, high-difficulty legal sub-tasks.
+Obs.7. Universality across Advanced Backbones.
+To verify the universality of our framework, we extended the evaluation to advanced large language
+models, specifically DeepSeek-V3.1 and GPT-4omini. As shown in Table 4, LegalGraphRAG
+consistently outperforms all baselines across both
+
+CAIL and CMDL datasets, regardless of the backbone model employed. Notably, even with the
+lighter GPT-4o-mini on the CMDL dataset, our
+method achieves a remarkable performance gain
+(e.g., significantly exceeding the strong baseline
+RAPTOR in Accuracy), while maintaining its lead
+with the more powerful DeepSeek-V3.1. This
+demonstrates that LegalGraphRAG’s structured
+reasoning capabilities effectively complement the
+generation power of various state-of-the-art LLMs,
+enhancing their precision in complex legal application scenarios independent of the underlying model
+architecture.
+Obs.8. Exactness in Law Article Prediction. Table 5 illustrates the model’s capability in Law Article Prediction, a task demanding precise statutory
+grounding rather than generative flexibility. LegalGraphRAG achieves a superior overall accuracy
+of 47.9%, establishing a substantial lead over both
+the strongest RAG baseline, HippoRAG2 (39.8%),
+and the domain-specific state-of-the-art, ADAPT
+(41.3%). Remarkably, our 8B-parameter framework even surpasses the massive DeepSeek-V3.1
+(44.9%), highlighting that our structured, evidence-
+
+37472
+
+<!-- page 19 -->
+## Page 19
+
+CAIL
+Model
+
+Size
+
+Public Safety
+
+Economic
+
+Social Order
+
+Person Rights
+
+ACC
+
+ACC
+
+F1
+
+ACC
+
+F1
+
+ACC
+
+F1
+
+33.6
+32.8
+36.9
+44.2
+46.1
+52.9
+
+18.0
+20.5
+21.7
+25.9
+21.7
+37.3
+
+28.8
+31.0
+38.7
+39.9
+43.6
+51.2
+
+22.1
+24.1
+23.4
+28.3
+37.2
+42.1
+
+49.9
+49.8
+50.2
+53.0
+46.8
+57.8
+
+33.4
+36.2
+33.5
+39.2
+34.3
+41.9
+
+47.3
+47.2
+46.3
+50.7
+47.0
+56.8
+
+40.7
+39.5
+39.7
+45.5
+38.6
+46.2
+
+F1
+
+All
+
+∆
+
+39.2
+31.6
+42.8
+43.1
+54.2
+62.4
+
+22.2
+21.4
+23.1
+30.5
+31.9
+40.9
+
+↑ 18.7
+↑ 19.5
+↑ 17.8
+↑ 10.4
+↑ 9.0
+–
+
+53.4
+48.3
+53.1
+52.3
+46.4
+65.1
+
+37.8
+37.2
+45.4
+44.4
+41.2
+49.9
+
+↑ 12.1
+↑ 12.7
+↑ 4.5
+↑ 5.5
+↑ 8.7
+–
+
+All
+
+∆
+
+GPT-4o-mini
+Naive RAG
+G-Retriever
+LightRAG
+RAPTOR (Sarthi et al., 2024)
+HippoRAG2 (Gutiérrez et al., 2025)
+LegalGraphRAG (Ours)
+Naive RAG
+G-Retriever
+LightRAG
+RAPTOR (Sarthi et al., 2024)
+HippoRAG2 (Gutiérrez et al., 2025)
+LegalGraphRAG (Ours)
+
+∼8B
+∼8B
+∼8B
+∼8B
+∼8B
+∼8B
+
+27.5
+17.5
+25.4
+33.1
+33.1
+39.6
+
+∼200B
+∼200B
+∼200B
+∼200B
+∼200B
+∼200B
+
+38.0
+36.5
+36.6
+42.2
+41.5
+44.4
+
+37.6
+24.8
+37.4
+49.0
+50.1
+54.8
+
+18.8
+20.3
+21.3
+29.3
+28.1
+36.3
+
+DeepSeek-V3.1
+54.0
+54.6
+48.5
+56.3
+49.1
+58.8
+
+32.3
+35.1
+26.3
+37.8
+33.1
+41.9
+
+CMDL
+Public Safety
+
+Economic
+
+Social Order
+
+Person Rights
+
+ACC
+
+ACC
+
+F1
+
+ACC
+
+F1
+
+ACC
+
+F1
+
+44.0
+38.8
+48.9
+58.0
+60.8
+67.9
+
+30.9
+30.4
+46.9
+57.3
+45.3
+58.0
+
+44.2
+40.0
+55.1
+60.9
+64.6
+66.2
+
+33.3
+41.1
+34.6
+46.0
+59.4
+67.2
+
+43.0
+51.6
+50.8
+59.5
+75.0
+75.4
+
+32.9
+28.3
+34.2
+48.7
+46.0
+60.0
+
+↑ 17.1
+↑ 21.7
+↑ 15.8
+↑ 11.3
+↑ 14.0
+–
+
+71.6
+69.6
+67.6
+73.0
+65.3
+79.3
+
+69.8
+56.1
+47.6
+66.4
+75.9
+72.9
+
+70.7
+67.4
+53.2
+75.4
+78.6
+80.4
+
+68.8
+69.7
+52.3
+60.3
+76.9
+79.7
+
+80.5
+78.9
+64.2
+71.1
+78.2
+85.5
+
+62.9
+55.2
+52.4
+56.4
+74.0
+78.7
+
+↑ 12.8
+↑ 23.5
+↑ 26.3
+↑ 12.3
+↑ 4.7
+–
+
+Model
+
+Size
+
+Naive RAG
+G-Retriever
+LightRAG
+RAPTOR (Sarthi et al., 2024)
+HippoRAG2 (Gutiérrez et al., 2025)
+LegalGraphRAG (Ours)
+
+∼8B
+∼8B
+∼8B
+∼8B
+∼8B
+∼8B
+
+38.7
+24.6
+36.2
+42.0
+45.0
+46.5
+
+∼200B
+∼200B
+∼200B
+∼200B
+∼200B
+∼200B
+
+52.0
+46.2
+47.7
+53.4
+62.1
+66.7
+
+F1
+
+GPT-4o-mini
+
+Naive RAG
+G-Retriever
+LightRAG
+RAPTOR (Sarthi et al., 2024)
+HippoRAG2 (Gutiérrez et al., 2025)
+LegalGraphRAG (Ours)
+
+50.8
+38.4
+43.1
+49.1
+52.5
+57.8
+
+35.6
+29.7
+37.5
+48.2
+42.9
+63.7
+
+DeepSeek-V3.1
+65.3
+64.9
+58.7
+64.7
+63.5
+69.9
+
+66.1
+58.6
+46.5
+68.2
+62.4
+76.0
+
+Table 4: Performance comparison on advanced Models. We compared LegalGraphRAG and other baselines
+utilizing advanced LLMs as backbones.
+
+based retrieval mechanism is more effective at pinpointing legal provisions than simply scaling model
+parameters or employing semantic retrieval.
+Obs.9. Precision in Term of Penalty Prediction. Table 6 presents the results on the challenging
+term of penalty prediction task, which requires finegrained quantitative reasoning rather than simple
+classification. LegalGraphRAG demonstrates a significant advantage in minimizing prediction error,
+consistently achieving the lowest Mean Absolute
+Error (MAE) across most subdomains compared
+to other RAG-based methods. For instance, in
+the Public Safety category, our model achieves an
+MAE of 20.9, outperforming RAPTOR (21.7) and
+HippoRAG2 (23.0). This indicates that while exact term matching remains difficult for all models,
+
+LegalGraphRAG’s evidence-based retrieval strategy effectively locates relevant sentencing guidelines and comparable precedents, thereby constraining the generation to a more precise and legally
+grounded time range.
+C.2
+
+Hyper-parameter Sensitivity (Q5)
+
+To evaluate system stability, we investigated the
+sensitivity of the Researcher Agent to the retrieval
+parameter k, which governs the number of semantic concepts retrieved from the ontology graph Gont .
+We varied k over the set {3, 4, 5, 6}. The upper
+bound is restricted to 6, as empirical evidence suggests that exceeding this threshold introduces excessive context noise, which overwhelms the model’s
+effective window and degrades reasoning.
+
+37473
+
+<!-- page 20 -->
+## Page 20
+
+CAIL
+Model
+
+Size
+
+Public Safety
+
+Economic
+
+Social Order
+
+Person Rights
+
+ACC
+
+ACC
+
+F1
+
+ACC
+
+F1
+
+ACC
+
+F1
+
+48.2
+51.2
+52.8
+51.0
+
+26.6
+36.6
+30.8
+34.7
+
+53.5
+62.2
+59.0
+59.4
+
+36.0
+46.2
+33.6
+35.1
+
+42.4
+61.3
+
+24.6
+44.5
+
+51.8
+68.8
+
+41.5
+39.6
+34.6
+37.5
+38.9
+41.7
+44.6
+
+F1
+
+All
+
+∆
+
+56.2
+66.7
+57.6
+58.5
+
+30.1
+35.9
+29.9
+30.8
+
+↑ 17.8
+↑ 12.0
+↑ 18.0
+↑ 17.1
+
+34.7
+51.9
+
+55.0
+67.3
+
+30.9
+44.9
+
+↑ 17.0
+↑ 3.0
+
+61.2
+54.9
+59.4
+
+39.3
+41.0
+44.5
+
+57.8
+50.5
+60.6
+
+38.2
+41.3
+37.9
+
+↑ 9.7
+↑ 6.6
+↑ 10.0
+
+54.1
+64.1
+67.0
+69.4
+
+36.6
+41.0
+42.6
+54.5
+
+51.1
+61.7
+63.8
+70.6
+
+34.8
+37.2
+39.8
+47.9
+
+↑ 13.1
+↑ 10.7
+↑ 8.1
+–
+
+Open-Source Models
+Qwen-2.5-7B-Instruct
+Qwen-3-8B
+Internlm3-8b-instruct
+Glm-4-9b-chat
+
+7B-Inst
+8B-Inst
+8B-Inst
+9B-Inst
+
+28.7
+23.9
+27.6
+23.9
+
+53.8
+58.5
+59.9
+60.1
+
+24.1
+27.6
+26.4
+25.6
+
+Advanced Models
+GPT-4o-mini (Achiam et al., 2023)
+DeepSeek-V3.1 (Liu et al., 2024)
+DISC-LawLLM-7B (Yue et al., 2024)
+ADAPT (Deng et al., 2024b)
+Legal ∆ (Dai et al., 2025)
+
+∼8B
+∼200B
+
+24.7
+42.3
+
+7B-Inst
+7B-Inst
+7B-Inst
+
+36.5
+40.1
+33.0
+
+57.2
+63.2
+
+25.7
+37.1
+
+Legal Specific Methods
+55.9
+50.8
+54.9
+
+29.9
+31.6
+27.8
+
+48.8
+42.4
+51.0
+
+RAG Based Methods
+Naive RAG
+RAPTOR (Sarthi et al., 2024)
+HippoRAG2 (Gutiérrez et al., 2025)
+LegalGraphRAG (Ours)
+
+8B-Inst
+8B-Inst
+8B-Inst
+8B-Inst
+
+30.4
+36.4
+35.2
+43.0
+
+45.7
+59.2
+60.3
+64.9
+
+29.2
+33.4
+33.1
+37.8
+
+48.6
+53.9
+53.7
+61.0
+
+Table 5: Extended experiments on Article Prediction. We evaluated the performance of our model and baselines
+on the specific sub-task of law article prediction. We visualize the gains of LegalGraphRAG to the each baseline in
+the ∆ columns .
+CAIL
+Model
+
+Size
+
+Public Safety
+
+Economic
+
+Social Order
+
+Person Rights
+
+ACC
+
+ACC
+
+ACC
+
+MAE
+
+ACC
+
+MAE
+
+33.3
+31.6
+37.2
+32.9
+
+6.0
+17.9
+6.0
+1.5
+
+30.3
+29.7
+32.5
+35.1
+
+9.7
+11.4
+7.2
+6.8
+
+34.2
+31.5
+
+8.3
+10.4
+
+31.7
+25.9
+
+3.0
+3.0
+9.0
+18.1
+15.8
+17.9
+19.4
+
+MAE
+
+MAE
+
+All
+
+∆
+
+29.4
+26.4
+37.3
+38.6
+
+29.5
+27.5
+33.7
+33.1
+
+↑ 8.4
+↑ 7.4
+↑ 13.6
+↑ 13.0
+
+8.0
+8.4
+
+34.6
+29.1
+
+33.6
+29.1
+
+↑ 13.5
+↑ 8.6
+
+37.9
+24.3
+27.5
+
+8.4
+9.7
+8.9
+
+34.5
+22.3
+27.1
+
+31.6
+20.4
+26.3
+
+↑ 11.5
+↑ 0.3
+↑ 6.2
+
+21.7
+26.1
+23.8
+23.6
+
+12.6
+16.2
+13.5
+17.1
+
+24.3
+21.8
+23.4
+22.7
+
+26.5
+24.3
+23.8
+20.1
+
+↑ 4.4
+↑ 4.2
+↑ 3.7
+–
+
+Open-Source Models
+Qwen-2.5-7B-Instruct
+Qwen-3-8B
+Internlm3-8b-instruct
+Glm-4-9b-chat
+
+7B-Inst
+8B-Inst
+8B-Inst
+9B-Inst
+
+13.0
+8.3
+7.1
+3.6
+
+23.7
+32.6
+35.2
+36.0
+
+8.1
+11.3
+5.9
+3.2
+
+Advanced Models
+GPT-4o-mini (Achiam et al., 2023)
+DeepSeek-V3.1 (Liu et al., 2024)
+
+∼8B
+∼200B
+
+6.9
+7.1
+
+DISC-LawLLM-7B (Yue et al., 2024)
+ADAPT (Deng et al., 2024b)
+Legal ∆ (Dai et al., 2025)
+
+7B-Inst
+7B-Inst
+7B-Inst
+
+15.5
+8.3
+11.9
+
+Naive RAG
+RAPTOR (Sarthi et al., 2024)
+HippoRAG2 (Gutiérrez et al., 2025)
+LegalGraphRAG (Ours)
+
+8B-Inst
+8B-Inst
+8B-Inst
+8B-Inst
+
+10.5
+12.0
+13.1
+14.0
+
+38.2
+31.2
+
+7.3
+8.1
+
+Legal Specific Methods
+24.5
+21.8
+25.0
+
+5.0
+10.9
+9.0
+
+33.2
+21.9
+29.0
+
+RAG Based Methods
+29.8
+21.7
+23.0
+20.9
+
+11.4
+11.7
+12.7
+13.7
+
+30.8
+28.3
+25.8
+22.1
+
+Table 6: Extended experiments on Term of Penalty Prediction. We assessed the accuracy and error rates of
+imprisonment term predictions compared to baselines. We visualize the gains of LegalGraphRAG to the each
+baseline in the ∆ columns .
+
+37474
+
+<!-- page 21 -->
+## Page 21
+
+Method
+
+Indexing Time (s)
+
+RAPTOR
+HippoRAG2
+LegalGraphRAG (Ours)
+
+13696.90
+4581.60
+3687.49
+
+Token Consumption (< 106 )
+
+Avg Cost
+
+Prompt
+
+Completion
+
+Time
+
+Token
+
+5.64
+10.58
+3.97
+
+0.72
+2.79
+0.78
+
+5.86
+11.2
+46.1
+
+3589
+5199
+10664
+
+Table 7: Comparison of Computational Efficiency: Offline Indexing vs. Online Inference. We report the total time
+and token usage for graph construction (Indexing) and the average cost per query (Online).
+
+Figure 9: Impact of the retrieval parameter k on charge
+prediction performance (CAIL dataset). The backbone
+model is Qwen3-8B.
+
+Obs.10. Robustness to Retrieval Hyperparameter Variations. As illustrated in Figure 9, LegalGraphRAG exhibits strong robustness to variations
+in k. Although performance peaks at k = 5 (achieving 40.9 Accuracy and 52.8 F1), the variance across
+the tested range is marginal. This indicates that the
+Researcher Agent reliably captures essential semantic information without being hypersensitive
+to exact thresholding, provided k remains within a
+reasonable bound.
+C.3 Latency and Token Cost (Q6)
+In this section, we shift our focus to the practical
+efficiency and computational overhead of the compared frameworks. Beyond accuracy, the latency
+and token consumption are crucial factors for realworld deployment. We provide a detailed breakdown and comparison of the computational costs
+for RAPTOR, HippoRAG2, and LegalGraphRAG
+across two primary phases: (i) the offline graph
+construction stage, reporting both the time and token cost required to build the knowledge base; and
+(ii) the online query-answering stage, reporting the
+time and token cost incurred during the retrieval
+and reasoning process for a given query.
+Obs.11. Trade-off between Efficiency and Interpretability. Table 7 presents the computational
+efficiency. LegalGraphRAG demonstrates superior
+
+offline efficiency with the lowest indexing time
+(3687.49s) and token consumption. However, during the online phase, it incurs higher latency (46.1s)
+and token usage. This overhead is a necessary
+trade-off for evidence-based reasoning. Unlike
+baseline GraphRAG approaches that often operate as opaque "black boxes", our method explicitly
+constructs credible reasoning chains to support its
+judgments. While generating such transparent evidence consumes more resources, it is indispensable
+for ensuring the trustworthiness and interpretability
+required in legal domains.
+
+D
+
+Implementation Details
+
+D.1
+
+Benchmark Dataset
+
+We evaluate LegalGraphRAG on two benchmark
+datasets, including CAIL2018(Xiao et al., 2018)
+and CMDL(Huang et al., 2024).
+CAIL2018(Xiao et al., 2018): A large-scale Chinese legal dataset designed for the task of Legal
+Judgment Prediction (LJP), where models predict
+court outcomes based on factual case descriptions.
+It comprises over 2.6 million criminal cases published by the Supreme People’s Court of China,
+making it the largest publicly available dataset of
+its kind. Each case includes a detailed fact description along with structured judgment annotations,
+namely applicable law articles (183 categories),
+charges (202 categories), and prison terms. The
+dataset was created to address the lack of highquality, large-scale resources in legal AI and to
+provide a realistic benchmark that reflects the complexity and imbalance inherent in real judicial data,
+where frequent charges dominate the case distribution. CAIL2018 has since become a foundational
+resource for evaluating and advancing automated
+legal judgment prediction systems.
+CMDL(Huang et al., 2024): A large-scale, realworld Chinese Multi-Defendant Legal Judgment
+Prediction dataset designed to address the underexplored challenge of predicting judicial outcomes
+in cases involving multiple defendants. It com-
+
+37475
+
+<!-- page 22 -->
+## Page 22
+
+Dataset
+
+CAIL
+
+CMDL
+
+Dataset
+
+Case
+
+# Case Num
+# Charges
+# Average criminal per case
+# Average defendant per case
+# Average length per case
+
+568
+168
+1.25
+1.72
+654.79
+
+572
+239
+2.40
+1.14
+517.13
+
+# Num
+# Charges*
+# Average defendant per case
+# Average length per case
+
+14049
+818
+3.39
+399.73
+
+Table 9: Basic statistics of the cases in corpus. *The
+large number of “Charges” is due to inconsistencies in
+the descriptions of crimes across different datasets.
+
+Table 8: Basic statistics of the test datasets.
+
+prises 393,945 criminal cases with approximately
+1.2 million defendants, covering 321 distinct
+charges and 275 legal articles. Notably, CMDL introduces case-level evaluation metrics that account
+for case complexity and varying numbers of defendants, offering a more holistic assessment of model
+performance in multi-defendant scenarios. For experimental feasibility, the subset CMDL-small is
+often utilized, as it preserves the data distribution
+while significantly reducing computational costs,
+making it suitable for preliminary benchmarking
+and model validation in resource-constrained research settings.
+Dataset Construction Due to considerations regarding the generation speed and token cost of the
+GraphRAG method, we constructed focused subsets from both the CAIL2018 and CMDL datasets
+using a uniform procedure aimed at controlling
+input length, balancing charge distribution, and
+elevating task complexity. The construction first filtered cases to retain only those with factual descriptions under 1,024 characters. To ensure broader
+coverage of under-represented charges and increase
+predictive difficulty, the sampling prioritized defendants whose charges included low-frequency offenses and deliberately retained a higher proportion
+of multi-charge cases. Consequently, the resulting
+subsets feature a more balanced charge distribution
+with elevated presence of rare charges and greater
+average case complexity compared to the original
+datasets. While this design provides a more challenging testbed for evaluating model performance
+on complex and low-frequency legal scenarios, it
+may also lead to lower reported performance for
+some methods relative to their results on the original, more naturalistic data distribution. Table 8
+presents detailed statistics of the subsets.
+D.2 Corpus
+In this section, we provide detailed descriptions of
+corpus used in our experiments. To ensure comprehensive coverage of criminal statutes and charges,
+we construct this knowledge base by aggregating
+
+Dataset
+
+Article
+
+Judicial interpretations
+
+# Num
+# Average length
+
+452
+128.54
+
+656
+243.95
+
+Table 10: Basic statistics of the legal knowledges in
+corpus.
+
+a subset of cases from multiple authoritative legal
+datasets: JuDGE(Su et al., 2025), CAIL2018(Xiao
+et al., 2018), CMDL(Huang et al., 2024), and
+LeCaRDv2(Li et al., 2024). The construction follows a procedure similar to that used for the experimental subsets: we first filter cases by fact description length (under 1,024 characters) and apply
+sampling designed to balance the representation of
+different charges, thereby creating a broad and diverse collection of historical precedents and factual
+patterns. Furthermore, to ground the system in authoritative legal provisions, we incorporate the full
+text of the “Criminal Law of the People’s Republic
+of China” along with its relevant judicial interpretations as a core statutory knowledge library. The
+combination of this curated historical case library
+and the official legal provisions library forms the
+complete corpus, enabling models to retrieve both
+experiential precedents and statutory knowledge
+during reasoning.Crucially, we have carefully verified that all cases in the corpus are distinct from
+those in the test subsets, ensuring no data leakage
+between the knowledge base and the evaluation
+benchmarks. The size and composition statistics of
+the final corpus are detailed in Table 9 & 10.
+D.3
+
+Evaluation Metrics
+
+To comprehensively evaluate the Legal Judgment
+Prediction (LJP) tasks, we employ specific metrics
+for different sub-tasks: Charge and Article Prediction are evaluated using Accuracy (ACC) and
+Micro-F1, Term of Penalty Prediction is assessed
+using ACC and Mean Absolute Error (MAE), and
+the Retrieval Quality of our RAG system is measured by Retrieval Effectiveness and Error Rate.
+Accuracy (ACC) measures the exact match ratio.
+
+37476
+
+<!-- page 23 -->
+## Page 23
+
+For classification tasks, it requires the predicted
+label set Oi to be identical to the ground truth Oi′ .
+For Term of Penalty, it measures the exact match
+of the predicted term. It is calculated as:
+N
+
+1 X
+ACC =
+I(Oi = Oi′ )
+N
+i=1
+
+Where I(·) is the indicator function.
+Micro-F1 is used for multi-label classification to
+account for class imbalance. It is the harmonic
+mean of micro-averaged precision (Pmicro ) and recall (Rmicro ):
+Micro-F1 =
+
+2 · Pmicro · Rmicro
+Pmicro + Rmicro
+
+Mean Absolute Error (MAE) reflects the deviation in the predicted term of penalty. Let Ti and Ti′
+denote the predicted and ground-truth prison terms
+(in months), respectively. MAE is defined as:
+N
+
+MAE =
+
+1 X
+|Ti − Ti′ |
+N
+i=1
+
+Retrieval Effectiveness measures how well the
+retrieved content aligns with the question’s intent.
+Higher values indicate more focused and pertinent
+information. It is defined as:
+Retrieval Effectiveness =
+
+1 X
+R(c, Q, E)
+|C|
+c∈C
+
+where C denotes the set of retrieved contexts, Q represents the question, E denotes the set of evidence,
+and the operator R(·) determines the relevance of
+a context c.
+Error Rate quantifies the incompleteness of the
+retrieval process. Instead of measuring recall directly, we assess the proportion of reference claims
+not supported by the retrieved context:
+Error Rate = 1 −
+
+!
+1 X
+I(S(c, C))
+|R|
+
+(23)
+
+c∈R
+
+where R is the set of reference claims, S(·) determines whether a claim c is supported by the retrieved context C, and I(·) is the indicator function.
+A lower Error Rate indicates a more comprehensive
+evidence collection.
+
+D.4
+
+Baseline Details
+
+In this section, we provide detailed descriptions of
+each baseline used in our comparison, as detailed
+in figure 10.
+Naive RAG uses the standard RAG paradigm:
+a retriever model first retrieves relevant context
+from the corpus based on the given question, and
+then the question is concatenated with the retrieved
+context to form a query for the generation model
+to produce the final answer.
+G-retriever(He et al., 2024a) introduces a retrieval augmented generation framework for textual graphs by formulating subgraph retrieval as
+a Prize-Collecting Steiner Tree optimization problem, enabling conversational question answering
+across diverse domains like scene understanding
+and knowledge graphs while mitigating LLM hallucinations and scaling to large graph sizes.
+LightRAG(Guo et al., 2024) introduces a graphenhanced retrieval-augmented generation framework that integrates entity-relationship graphs into
+text indexing, combining low-level precise entity
+retrieval with high-level thematic discovery for efficient and adaptive knowledge integration.
+HippoRAG2(Gutiérrez et al., 2025) builds on
+HippoRAG’s Personalized PageRank framework
+by integrating dense-sparse coding for passages
+and phrases in the knowledge graph, enabling
+deeper contextualization and recognition memory
+for triple filtering. Enhances online retrieval with
+query-to-triple matching and optimized seed node
+weighting, outperforming standard RAG across factual, sense-making, and associative memory tasks.
+RAPTOR(Sarthi et al., 2024) constructs a hierarchical tree by recursively clustering and summarizing embedded text chunks, enabling retrieval
+of information at multiple levels of abstraction to
+improve performance on long-document questionanswering tasks.
+Disc-LawLLM(Yue et al., 2024) is a retrievalaugmented large language model fine-tuned on Chinese judicial datasets using legal syllogism prompting to provide reasoning-capable legal services,
+including consultation, judgment prediction, and
+examination assistance. In this work, we use the
+officially open-sourced LawLLM-7B, which is finetuned from Qwen2.5-Instruct-7B.
+Legal ∆(Dai et al., 2025) employs a reinforcement learning framework that enhances legal reasoning in LLMs by maximizing chain-of-thought
+guided information gain through dual-mode inputs
+
+37477
+
+<!-- page 24 -->
+## Page 24
+
+RAG Configuration
+
+RAPTOR Configuration
+
+{
+
+{
+embedding_model: bge-m3,
+retrieval_topk: 5,
+chunk_token_size: 1000,
+chunk_overlap_token_size: 200
+
+embedding_model: bge-m3,
+chunk_token_size: 1200,
+chunk_overlap_token_size: 100,
+num_layers: 5,
+max_length_in_cluster: 3500,
+threshold: 0.1,
+cluster_metric: cosine,
+threshold_cluster_num: 5000
+
+}
+RAG Configuration
+{
+
+}
+embedding_model: bge-m3,
+retrieval_topk: 5,
+chunk_token_size: 1000,
+chunk_overlap_token_size: 200
+
+Figure 10: Hyperparameter configurations for the baseline RAG models.
+
+}
+
+LightRAG Configuration
+
+and differential Q-value analysis. In this work, we
+use the officially open-sourced model, which is
+fine-tuned from Qwen2.5-Instruct-7B.
+ADAPT(Deng et al., 2024b) is a discriminative
+reasoning framework for LLMs in legal judgment
+prediction that emulates human judicial processes
+by asking to decompose case facts into key elements, discriminating among candidate charges for
+alignment, and predicting final judgments, further
+improved via multi-task fine-tuning with synthetic
+trajectories. In this work, we use the officially opensourced model, which is fine-tuned from Qwen27B.
+
+{
+
+D.5
+
+G-retriever Configuration
+{
+embedding_model: bge-m3,
+retrieval_topk: 3,
+chunk_token_size: 1200,
+chunk_overlap_token_size: 100,
+entities_max_tokens: 2000,
+relationships_max_tokens: 2000
+}
+
+embedding_model: bge-m3,
+query_type: hybrid,
+chunk_token_size: 1200,
+retrieval_topk: 20,
+chunk_overlap_token_size: 100,
+max_token_text_unit: 2000,
+max_token_global_context: 2000,
+max_token_local_context: 2000
+}
+HippoRAG2 Configuration
+{
+embedding_model: bge-m3,
+retrieval_top_k: 5,
+linking_top_k: 5,
+max_qa_steps: 3,
+qa_top_k: 5,
+graph_type: facts_and_sim_passage
+_node_unidirectional
+}
+
+LegalGraphRAG Setup
+
+In the experimental setup of LegalGraphRAG, hyperparameters are configured to optimize retrieval
+precision. During graph construction, the Ontology Graph utilizes k-nearest neighbors (kNN) to
+select the top-3 case feature nodes based on cosine
+similarity for direct semantic matching.
+For the Researcher agent, the evidence-based retrieval strategy operates with specific thresholds:
+the retrieval parameter is set to k = 5. This parameter governs both the number of top-ranked semantic
+concepts retrieved from the ontology graph and the
+scope of community expansion, a value selected
+based on the sensitivity analysis to balance context
+coverage and noise control.
+
+E
+
+Extended Case Examples
+
+In this section, we will walk through several cases
+to detail the retrieval and reasoning pipeline of
+LegalGraphRAG. Figure 11 illustrates evidence retrieval for a Dangerous Driving case, while Figure
+37478
+
+<!-- page 25 -->
+## Page 25
+
+Query
+The procuratorial organ alleges that at approximately 18:45 on November 10, 2020, the defendant Wang Moumou, while driving under the
+influence of alcohol and without a valid driver's license, was operating a passenger car (License Plate: Liao D×××××; the vehicle's owner was the defendant Liu
+Mou) southbound on Changling Street in a certain town of a certain county, Qingyuan. When reaching a traffic signal intersection, he collided with a compact
+sport utility vehicle (License Plate: Liao D×××××) driven by Zhao Moumou, who was traveling ahead in the same direction. This resulted in a road traffic
+accident causing damage to both vehicles.The Traffic Police Brigade of a certain county in Qingyuan determined that the defendant Wang Moumou bore full
+responsibility for this accident, while Zhao Moumou bore no responsibility. An appraisal conducted by the Fushun Gongzheng Judicial Appraisal Institute detected
+the presence of ethanol in the defendant Wang Moumou's venous blood, with a concentration of 242.5 mg/100 ml, constituting drunk driving.
+
+Case Feature
+
+Researcher
+
+D: "Driving under the influence"; O: "Traffic collision"; V: "Personal injury", "Passenger car driver"; M: "Negligence"
+
+Community Expansion Retrieval
+
+Community Summary: Cases often involve offenses such as drunk driving and traffic accidents.
+
+Fact: At approximately 14:10 on October 18, 2016, the defendant Chen Wenli, while reversing a gray Wuling-brand light...
+Case Feature: D: "Adult"; O: "Driving a vehicle", "Failed to observe surroundings"; V: "Death after failed rescue efforts"; M: "Negligence"
+Name: Chen Wenli Charges: Crime of Causing Death by Negligence Law Articles: 233...
+Semantic Match Retrieval
+Fact: The procuratorial organ alleges that at approximately 18:45 on November 10, 2020, the defendant Wang Moumou, while...
+Case Feature: D: "Adult"; O: "Causing a traffic accident"; V: "Vehicle damage", "Public road"; M: "Negligence"
+Name: Wang
+Charges: Crime of Dangerous Driving
+Law Articles: 133
+Charge-Anchored Retrieval
+
+Auditor
+
+Laws: 133
+
+Article 133 Paragraph 1
+Content: Whoever drives a motor vehicle on a road under any of the following circumstances shall be sentenced to criminal detention ...
+Related: "Interpretation on ... of Criminal Cases of Dangerous Driving"
+Evidence-based Reasoning:
+Is the act committed while driving a motor vehicle on a road?Yes. The defendant, Li Moujia, was operating an...
+Is it driving a motor vehicle while intoxicated?Yes. The forensic appraisal determined that the ethanol content in ...
+...
+Final: Yes
+Article 233
+
+Adjudicator
+
+"Crime of Dangerous Driving", "Crime of Causing a Traffic Accident"...
+
+Final: No
+
+Final Context
+Related Laws: [Article 133 Paragraph 1] [Crime of Dangerous Driving] Whoever drives a motor vehicle on a road under any of the ...
+(Other related laws are omitted below)
+Similar Cases: [Charges: Crime of Dangerous Driving] [Name: Wang] The procuratorial organ alleges that at approximately 18:45 on...
+(Other similar cases are omitted below)
+Final Results
+Charge: Crime of Dangerous Driving Articles: 133 Imprisonment: 18 months
+Reasoning: Li Moujia drove a motor vehicle on a road while intoxicated (with a blood ethanol content of 155.7 mg/100 ml). His conduct
+satisfies the circumstance specified in Article 133-1(1)(2) of the Criminal Law, "driving a motor vehicle while intoxicated," and thus
+constitutes the crime of dangerous driving [1]...
+[1] corresponds to Article 133
+[2] corresponds to Cases1([Charges: Crime of Dangerous Driving] [Name: Wang])
+...
+
+Figure 11: Qualitative analysis of a representative case regarding the crime of Dangerous Driving. The visualization
+highlights the retrieval of evidence related to specific statutory conditions.
+
+12 demonstrates the legal reasoning process for an
+Occupational Embezzlement case.
+
+F
+
+Prompt Set
+
+To facilitate reproducibility and provide transparency into the agent behaviors, we present
+the specific instruction sets designed for the Researcher (Figures 13 and 14), Auditor (Figures 15
+and 16), and Adjudicator (Figures 17 and 18)
+agents. These prompts orchestrate the multi-stage
+reasoning process described in the main text.
+
+G
+
+Related Works
+
+G.1
+
+Legal Large Language Models
+
+The rapid evolution of LLMs has catalyzed the development of domain-specific models tailored for
+the legal sphere. For Chinese law, ChatLaw (Cui
+et al., 2023), DISC-LawLLM (Yue et al., 2023),
+and InternLM2Law (Fei et al., 2025) leverage
+extensive legal corpora, including judicial interpretations and statutes, to handle diverse legal tasks.
+Other notable models like LawGPT (Zhou et al.,
+2024) and Fuzi-Mingcha (Wu et al., 2023a) integrate unsupervised legal texts with supervised
+fine-tuning to enhance domain understanding. Be-
+
+37479
+
+<!-- page 26 -->
+## Page 26
+
+Query
+The defendant Zhang Mou entered into a labor contract with the Yaojiaba Tunnel Project Department of the Xiangjiaba Hydropower Station Project,
+originally under Sichuan Road and Bridge Construction Group Co., Ltd., serving as the head chef of the project department. His primary responsibility was the
+financial reimbursement for all monthly canteen expenses of the project department. On December 19, 2016, the Yaojiaba Tunnel Project Department transferred
+98,160 yuan, which was the reimbursed canteen expenses, into Zhang Mou's Agricultural Bank of China card. Zhang Mou withdrew 95,000 yuan of that amount
+on the same day and took out the remaining 3,000 yuan the following day.
+
+Case Feature
+
+Researcher
+
+D: "Employee", "Staff"; O: "Misappropriation of funds"; V: "Company funds", "Significant amount"; M: "Subjective intent"
+
+Community Expansion Retrieval
+
+Community Summary: Cases often involve duty-related crimes, bribery crimes, and property...
+
+Fact: From 2009 to 2011, while serving as a credit officer at the Qiuji Credit Cooperative in Suining County, the defendant Zhang ...
+Case Feature: D: "State Functionary"; O: "Embezzlement of funds", "Taking advantage of one's position"; V: "Unit funds"; M: "Direct intent"
+Name: Zhang Zhi'an Charges: Misappropriation of Funds
+Law Articles: 185, 272
+Semantic Match Retrieval
+Fact: Since November 2009, defendant Bai has served as a client manager at the Zhushan County Branch of Bank of China Limited as ...
+Case Feature: D: "State Functionary"; O: "Embezzlement of public funds"; V: "Public property", "Significant amount"; M: "Direct intent"
+Name: Bai
+Charges: Misappropriation of Public Funds Law Articles: 185, 384
+Charge-Anchored Retrieval
+
+Auditor
+
+Laws: 271, 272
+
+Article 271 Paragraph 1
+Content: Employees of companies, enterprises, or other entities who, taking advantage of their positions, illegally take possession of ...
+Related: "Interpretation on ... Criminal Cases of Embezzlement and Bribery"
+Evidence-based Reasoning:
+Is the defendant an employee of a company, enterprise, or other entity?Yes. The defendant Zhang signed a labor contract...
+Did the defendant abuse his position?Yes. Zhang's main responsibility was handling financial reimbursement for the ...
+...
+Final: Yes
+Article 271 Paragraph 2
+Article 272
+
+Adjudicator
+
+"Embezzlement", "Misappropriation of funds", "Corruption"
+
+Final: No
+
+Final: No
+
+Final Context
+Related Laws: [Article 271 Paragraph 1] [job-related embezzlement] Employees of companies, enterprises, or other entities who...
+(Other related laws are omitted below)
+Similar Cases: [Charges: job-related embezzlement] [Name: Xu 3Mou] Between December 2007 and December 2009, the defendant Xu...
+(Other similar cases are omitted below)
+Final Results
+Charge: job-related embezzlement Articles: 271 Imprisonment: 18 months.
+Resoning: Zhang served as the head chef of the project department and was responsible for financial reimbursement, which qualifies him
+as a "personnel of a company, enterprise, or other unit" [1]. By taking advantage of his duty in handling canteen expenses...
+[1] corresponds to Article 271 Paragraph 1
+[2] corresponds to Cases1([Charges: job-related embezzlement] [Name: Xu 3Mou])
+...
+
+Figure 12: Qualitative analysis of a representative case regarding the crime of Occupational Embezzlement. The
+example demonstrates the model’s reasoning in identifying the abuse of professional position.
+
+yond Chinese, SaulLM (Colombo et al., 2024) focuses on English legal texts based on the Mixtral
+architecture, while LawLLM (Shu et al., 2024)
+addresses US legal tasks such as similar case retrieval. Additionally, specialized models like InLegalLLaMA (Ghosh et al., 2024) target Indian
+and French legal domains respectively. These models provide crucial baselines for downstream tasks
+but often lack the specific reasoning architecture
+required for complex judgment prediction.
+G.2 Legal judgment prediction
+Legal judgment prediction (LJP) has experienced
+significant development and become an increasingly crucial NLP task. Earlier research (Se-
+
+gal, 1984) relied on artificially designed features,
+and traditional machine learning methods (Sulea
+et al., 2017) were applied to predict legal judgments. Recent advances in deep learning (Xu
+et al., 2020; Han and Zhicheng, 2023) have motivated researchers to leverage neural networks
+for automated text representation learning. Recently, LLMs have further promoted the progress of
+LJP (Deng et al., 2024a). Several studies (Wu et al.,
+2023b; Peng and Chen, 2024) employ RetrievalAugmented Generation (RAG) to enhance LLMs
+by incorporating external legal knowledge. To refine decision-making, recent works have introduced
+structured reasoning frameworks that systematically decompose case facts to distinguish confusing
+
+37480
+
+<!-- page 27 -->
+## Page 27
+
+Criminal Case Keyword Extraction
+Task Definitions: Extract legal keywords from a criminal case description and
+classify them into four categories: Defendant Attributes, Criminal Behaviors,
+Victim Characteristics, and Subjective Mental States. The output must be a
+strictly valid JSON object without additional text.
+Keyword Definitions:
+• Defendant Attributes: Legal traits (e.g., age group, criminal history,
+occupation). Avoid specific names or numbers.
+• Criminal Behaviors: Legal types of acts and significant methods. Exclude
+specific time/location details.
+• Victim Characteristics: Nature of the property or location. Generalize
+specific amounts (e.g., “large amount”).
+• Subjective Mental States: Legal descriptions of intent and remorse.
+Output Example: {
+“Defendant_Attribute”: [“Adult”, “Prior Criminal Record”],
+“Criminal_Behaviors”: [“Theft”, “Burglary”],
+“Victim_Characteristics”: [“Private Residence”, “Large Amount”],
+“Subjective_Mental_States”: [“Direct Intent”, “Voluntary Surrender”]
+}
+
+Figure 13: Prompt for the Researcher agent to extract and classify legal keywords from case descriptions.
+
+Charge Pre-judge(for Charge-Anchored Retrieval)
+Task Definitions: Act as a criminal law expert to analyze the provided case
+({case_text}).
+• Output reasonably possible charges (confidence > 30%) sorted by probability
+(descending).
+• If a dominant charge exists (confidence > 70%), prioritize it; if it is the
+only certain charge, output it exclusively.
+• Exclude charges with probability < 10%.
+Format Definitions:
+• Output strictly as a Python list: [’Charge 1’, ’Charge 2’, ...].
+• The output must start with [.
+• Return an empty list [] if no charge matches.
+• No additional explanations or text allowed.
+
+Figure 14: Prompt for the Researcher agent to pre-judge potential charges for charge-anchored retrieval.
+
+charges (Jiang and Yang, 2023; Deng et al., 2024b;
+Wang et al., 2024). Furthermore, multi-agent simulation frameworks have been explored to improve
+performance by simulating court debates and analyzing cases from diverse perspectives (He et al.,
+2024b). However, existing LLM-based methods
+still struggle to utilize comprehensive legal knowledge (Fei et al., 2024) effectively. In this context,
+
+we make full use of external knowledge and precedents within a unified framework.
+G.3
+
+Reasoning skills in legal domain
+
+Recent work has improved LLMs’ reasoning
+through better prompting techniques (Sahoo et al.,
+2024). Chain-of-thought (CoT) (Wei et al., 2022)
+prompting can explicitly guide LLMs to reason
+
+37481
+
+<!-- page 28 -->
+## Page 28
+
+Auditor Checklist(item)
+Task Definitions: Act as a legal AI assistant to assess if the case facts
+strictly satisfy a specific constituent element of the law.
+• Analyze the law_item and case facts.
+• Focus exclusively on the target element (e.g., “intent”), using related
+materials (if provided) for interpretation.
+• determine applicability based on facts and logic.
+I/O Specifications:
+• Input: law_item, related (supplementary materials), element, case.
+• Output: Provide reasoning first, then enclose the final result strictly within
+tags: <answer>true</answer> or <answer>false</answer>.
+Template:
+law: {law_item}, related: {related}
+element: {element}, case: {case}
+
+Figure 15: Prompt for the Auditor agent to verify if case facts satisfy specific constituent elements of the law.
+
+Auditor Checklist(final)
+Task Definitions: Act as a legal analysis assistant to determine if the provided
+law article applies to the specific case (i.e., verify violation or crime).
+• Identify all relevant constituent elements from the law text.
+• Verify critical elements independently; note that the provided true_list and
+false_list may be incomplete.
+I/O Specifications:
+• Input Variables: case, law, true_list (proven elements), false_list (disproven
+elements).
+• Output: Provide reasoning first, then enclose the final result strictly within
+tags: <answer>true</answer> or <answer>false</answer>.
+Template:
+case: {case}, law: {law}
+true_list: {true_list}, false_list: {false_list}
+
+Figure 16: Prompt for the Auditor agent to assess the overall applicability of a law based on verified elements.
+
+step by step. In the legal domain, researchers have
+adapted CoT to legal-specific frameworks. For instance, Yu et al. (Yu et al., 2022) demonstrated that
+incorporating the IRAC (Issue, Rule, Application,
+Conclusion) framework significantly enhances reasoning capabilities. LoT (Jiang and Yang, 2023)
+proposed legal syllogism reasoning to improve
+performance on LJP tasks, and ADAPT (Deng
+et al., 2024b) established a workflow enabling discriminative reasoning. Moreover, approaches like
+MALR (Yuan et al., 2024) utilize parameter-free
+learning to decompose complex legal tasks, while
+
+CaseGPT (Yang, 2024) combines LLMs with RAG
+to support semi-structured reasoning and legal argumentation (Westermann, 2024). Additionally,
+GLARE (Yang et al., 2025b) leverages an agentic framework and web data for legal reasoning.
+However, these approaches primarily rely on intrinsic capabilities or noisy external data, which
+constraints reasoning depth (Zhang, 2024; Ke et al.,
+2025). Therefore, we propose an agentic framework to dynamically acquire key legal knowledge,
+enhancing both breadth and depth.
+
+37482
+
+<!-- page 29 -->
+## Page 29
+
+Charge & Sentencing (JSON)
+Task Definitions: Act as a legal expert to adjudge the defendant based on
+candidate charges.
+• 1. Final Charge Application: For concurrence, apply the “heavier penalty”
+rule; for multiple acts, apply combined punishment.
+• 2. Sentencing: Predict the specific law article and a reasonable sentencing
+range based on facts and judicial practice.
+Format Definitions:
+• {
+charge_name: [Charge A, ...],
+law_article: [Art. X, ...],
+term_of_imprisonment: {
+death_penalty: boolean,
+imprisonment: integer (months),
+life_imprisonment: boolean
+}
+}
+
+Figure 17: Prompt for the Adjudicator agent to generate structured sentencing predictions and apply legal rules.
+
+Legal Reasoning & Verdict
+Task Definitions: Act as a legal consultant to analyze the case using the
+provided Context documents.
+• Step 1: Fact & Act Analysis: Analyze how many independent criminal acts exist.
+Explicitly cite the supporting evidence from the context using [1][2]....
+• Step 2: Law Application: Resolve any legal concurrence (e.g., Imaginative
+Concurrence vs. Combined Punishment). Explain why specific articles apply
+over others.
+• Step 3: Sentencing Prediction: comprehensive assessment of sentencing based
+on statutory rules.
+Output Format:
+• Structure: Output in two clear sections: Legal Analysis (reasoning with
+citations) and Final Verdict (conclusion).
+• Requirement: You must mark the source of your facts or laws using brackets
+like [1].
+Template:
+Context: {context_list}, Case: {case_description}
+
+Figure 18: Prompt for the Adjudicator agent to synthesize legal reasoning and output the final verdict.
+
+37483
+
+<!-- page 30 -->
+## Page 30
+
+G.4 RAG in legal domain
+In the legal domain, recent studies have adapted
+RAG and graph-based solutions for specific tasks,
+particularly Legal Question Answering (LQA) and
+retrieval pipelines. For instance, recent works
+optimize LLM outputs by incorporating external
+case-based information (Wiratunga et al., 2024;
+Louis et al., 2024) or utilizing adapt-retrieve-revise
+pipelines (Wan et al., 2024) to combine continual training with evidence revision. Dedicated
+benchmarks such as LegalBench-RAG show that
+the retrieval stage remains a bottleneck (Pipitone
+and Alami, 2024). Works enriching retrieval with
+structural information (e.g., graphs of articles)
+demonstrate gains in tasks like statutory article retrieval (Louis et al., 2023; Hei et al., 2024; Ho
+et al., 2025). Recently, the SAT-Graph RAG framework (de Martim, 2025) was proposed to model
+the hierarchical structure of legal norms. However,
+its sophisticated ontology-driven approach requires
+heavily structured input data, limiting its applicability to less curated corpora.
+
+The Usage of LLMs
+In this paper, LLMs were used only to polish the
+writing and correct grammatical errors for clarity.
+In the preparation of this manuscript, we utilized
+Large Language Models (LLMs) to assist with the
+writing process. Specifically, the model was used to
+refine the English text, including correcting grammatical errors and improving sentence clarity. Additionally, LLMs assisted in the initial formatting
+of several tables. The authors reviewed all model
+suggestions and retain full responsibility for the scientific accuracy and integrity of the final content.
+
+37484
+
+
+
+---
+
+<!-- DOCUMENT 28: 28_ALCE.md -->
+
+# Enabling Large Language Models to Generate Text with Citations
+---
+source_pdf: "28_ALCE.pdf"
+pages: 24
+language: "English / source text"
+conversion: "Automated text extraction from PDF; figures remain as captions or extracted text where available."
+---
+
+<!-- page 1 -->
+## Page 1
+
+Enabling Large Language Models to Generate Text with Citations
+Tianyu Gao Howard Yen Jiatong Yu Danqi Chen
+Department of Computer Science & Princeton Language and Intelligence
+Princeton University
+{tianyug,hyen,jiatongy,danqic}@cs.princeton.edu
+
+Abstract
+
+Question
+
+When did the US break away from England?
+
+Large language models (LLMs) have emerged
+as a widely-used tool for information seeking,
+but their generated outputs are prone to hallucination. In this work, our aim is to allow LLMs
+to generate text with citations, improving their
+factual correctness and verifiability. Existing
+work mainly relies on commercial search engines and human evaluation, making it challenging to reproduce and compare different
+modeling approaches. We propose ALCE, the
+first benchmark for Automatic LLMs’ Citation
+Evaluation. ALCE collects a diverse set of
+questions and retrieval corpora and requires
+building end-to-end systems to retrieve supporting evidence and generate answers with
+citations. We develop automatic metrics along
+three dimensions—fluency, correctness, and citation quality—and demonstrate their strong
+correlation with human judgements. Our experiments with state-of-the-art LLMs and novel
+prompting strategies show that current systems
+have considerable room for improvement—For
+example, on the ELI5 dataset, even the best
+models lack complete citation support 50% of
+the time. Our analyses further highlight promising future directions, including developing better retrievers, advancing long-context LLMs,
+and improving the ability to synthesize information from multiple sources.1
+
+1
+
+Model output
+
+The US took the first step towards gaining independence from
+GB when it declared independence on July 2, 1776 (although the
+event is now commemorated on July 4, 1776, the date when the
+Declaration of Independence was oﬀicially adopted by Congress)
+[1][2]. The Treaty of Paris was later signed on September 3, 1783,
+formally separating the United States from the British Empire [3].
+
+Retrieve
+
+LLM
+
+Corpus
+
+[1] Decolonization of
+the Americas: … independence from GB
+on July 2, 1776 …
+
+[2] Decolonization: …
+It was oﬀicially adopted by Congress on
+July 4, 1776 …
+
+[3] American Revolution: … The Treaty of
+Paris was signed
+September 3, 1783 ...
+
+…
+
+Figure 1: The task setup of ALCE. Given a question,
+the system generates text while providing citing passages from a large retrieval corpus. Each statement may
+contain multiple citations (e.g., [1][2]).
+
+Introduction
+
+Large language models (LLMs; Brown et al., 2020;
+OpenAI, 2023) have gained increasing popularity
+as a tool for information seeking. While they generate engaging and coherent responses, their outputs
+are prone to hallucination and often contain factually incorrect information (Ji et al., 2023). This
+makes it harder for users to trust and verify LLMgenerated outputs without any supporting evidence.
+In this work, we study a new generation
+paradigm for LLMs, in which we require LLMs
+
+to provide citations to one or a few text passages
+for any statement they generate (Figure 1). Incorporating citations brings several benefits: (1) users
+can easily verify LLMs’ claims with the provided
+citations; (2) LLMs can generate text that faithfully
+follows cited passages, which has the promise to
+improve correctness and alleviate hallucination.
+Multiple commercial systems have adopted this
+paradigm: Bing Chat2 and perplexity.ai3 respond to
+user questions in natural language with references
+to Web pages. Nakano et al. (2021); Menick et al.
+(2022) share a similar motivation, but they mainly
+experiment with commercial search engines and
+closed-source models, making their results difficult
+to evaluate. Retrieval-augmented LMs (Borgeaud
+et al., 2022; Izacard et al., 2022) incorporate retrieved passages during both training and inference, but do not guarantee faithfulness to retrieved
+passages or explicitly provide citations. Additionally, previous studies mostly rely on human evaluation (Nakano et al., 2021; Menick et al., 2022;
+Liu et al., 2023), which is expensive and difficult to
+reproduce. We argue that the absence of automated
+evaluation hinders the advances of such systems.
+
+1
+Our code and data are available at https://github.
+com/princeton-nlp/ALCE.
+
+2
+3
+
+https://www.bing.com/new
+https://www.perplexity.ai
+
+6465
+Proceedings of the 2023 Conference on Empirical Methods in Natural Language Processing, pages 6465–6488
+December 6-10, 2023 ©2023 Association for Computational Linguistics
+
+<!-- page 2 -->
+## Page 2
+
+Dataset
+
+Corpus (#passages)
+
+Question type
+
+Example
+
+ASQA
+
+Wikipedia (21M)
+
+Factoid (ambiguous)
+
+QAMPARI
+
+Wikipedia (21M)
+
+Factoid (list)
+
+ELI5
+
+Sphere (899M)
+
+Why/How/What
+
+Q: When did the US break away from England?
+A: The US declared independence on July 2, 1776 [1][2] ... The
+Treaty of Paris was later signed on September 3, 1783 [3].
+Q: Which films have Gong Li as a member of their cast?
+A: The Story of Qiu Ju [1], Farewell My Concubine [2], The
+Monkey King 2 [3], Mulan [3], Saturday Fiction [3] ...
+Q: How do student loans affect getting a mortgage?
+A: Student loans can affect the debt to income ratio [1], which is
+a key factor in determining the amount that ... [2][3]
+
+Table 1: The three datasets used in our ALCE benchmark. These datasets cover a wide range of question types and
+the corresponding corpora span from Wikipedia to Web-scale document collection.
+
+We present ALCE, the first reproducible benchmark for automatically evaluating LLMs’ generations with citations. ALCE assumes a naturallanguage question and a retrieval corpus, and requires building end-to-end systems to retrieve relevant passages from the corpus, generate a response to the question, and cite corresponding supporting passages. We compile three datasets that
+cover different types of questions and corpora—
+ASQA (Stelmakh et al., 2022), QAMPARI (Rubin et al., 2022), and ELI5 (Fan et al., 2019)—as
+shown in Table 1. Different from previous benchmarks (Lee et al., 2019; Bohnet et al., 2022), ALCE
+evaluates long-text generation, focusing on automatically evaluating citation quality, and allows
+citing multiple passages for individual statements.
+We design automatic evaluation methods in three
+dimensions: fluency, correctness, and citation
+quality. Specifically, we use MAUVE (Pillutla
+et al., 2021) to measure fluency, propose tailored
+correctness metrics for each dataset, and adopt a
+natural language inference (NLI) model (Honovich
+et al., 2022) to measure citation quality. We showcase how the three dimensions together contribute
+to a robust evaluation, preventing systems from exploiting shortcuts. Additionally, we conduct human
+evaluation and demonstrate a strong correlation
+with our automatic metrics.
+We experiment on multiple systems with stateof-the-art LLMs and retrievers and also propose
+novel prompting strategies to synthesize retrieved
+text into text generation. Although all systems are
+capable of providing fluent and coherent responses,
+there remains substantial room for improvement in
+terms of correctness and citation quality: For example, on the ELI5 dataset, around 50% generations
+of our ChatGPT and GPT-4 baselines are not fully
+supported by the cited passages. Additionally, we
+find that (1) a closed-book model (generating answers without accessing any retrieved documents)
+
+with post-hoc citing achieves good correctness but
+much worse citation quality; (2) although interactive retrieval approaches (Yao et al., 2023; Schick
+et al., 2023) offer more flexibility in when/what
+to retrieve, they do not improve the performance
+on this challenging benchmark; (3) summarizing
+the retrieved passages in a shorter text improves
+correctness but not citation quality; (4) reranking
+multiple generations boosts citation quality measured by human evaluation; (5) incorporating more
+retrieved passages in context does not help ChatGPT but improves GPT-4 performance.
+Our extensive analyses highlight three major
+challenges of building LLMs to generate text with
+citations: (1) the retrieval quality is crucial to the
+final performance and has substantial room for improvement; (2) LLMs’ limited context window restricts the number of passages they can incorporate;
+(3) current LLMs struggle to synthesize multiple
+documents in context without being distracted by
+irrelevant ones, although better instruction tuning
+brings significant improvement. These challenges
+pose promising research directions for developing
+better systems integrating retrieval and LLMs.
+
+2
+
+Task Setup and Datasets
+
+Our task is formalized as follows: Given a query
+q and a corpus of text passages D, the system
+is required to return an output S, which consists
+of n statements s1 , ..., sn , and each statement si
+cites a list of passages Ci = {ci,1 , ci,2 , . . .}4 , where
+ci,j ∈ D. In this work, we segment LLMs’ output
+into statements by sentence boundaries.5 While
+LLMs may include sentences that do not require a
+citation, such as “I’m happy to help”, we observe
+that almost all sentences that LLMs output provide
+4
+In practice, we allow at most 3 citations for each statement as more citations usually do not help.
+5
+QAMPARI requires a list as the answer, and we choose
+each entity in the generated list as a statement.
+
+6466
+
+<!-- page 3 -->
+## Page 3
+
+valuable information and require citations, similar
+to findings in Liu et al. (2023). In this work, citations are enclosed by box brackets such as [1][2].
+We divide the corpus D into 100-word passages
+following previous works on open-domain question
+answering (Karpukhin et al., 2020; Petroni et al.,
+2021; Piktus et al., 2021), in contrast to commercial systems like Bing Chat, which cite entire Web
+pages. We take 100-word passages because it is
+easier for humans to verify, and allows for more
+retrieved passages to fit in LLMs’ limited context.
+We choose QA datasets so that (1) they contain
+factual questions, in which references are important; (2) questions require long-text answers that
+cover multiple aspects; (3) answering the questions
+requires synthesizing multiple sources. We select
+three datasets (Table 1) and introduce them below.
+See §B for additional statistics.
+ASQA (Stelmakh et al., 2022) is a long-form factoid dataset. As shown in Figure 1, each question is
+an ambiguous question from AmbigQA (Min et al.,
+2020) that requires multiple short answers to cover
+different aspects, and the dataset provides a longform answer that covers all short answers. Since
+most questions can be answered by Wikipedia, we
+use the 2018-12-20 Wikipedia snapshot as D.
+QAMPARI (Rubin et al., 2022) is a factoid QA
+dataset constructed from Wikipedia, where the answer is a list of entities that are drawn from different passages. Same as ASQA, we use the 2018-1220 Wikipedia as the corpus.
+ELI5 (Fan et al., 2019) is a long-form QA
+dataset built on the Reddit forum “Explain Like I’m
+Five”.6 Most ELI5 questions are how/why/what
+questions that require long answers and multiple
+passages as evidence. Due to the diverse topics discussed in the questions, we use Sphere (Piktus et al.,
+2021)—a filtered version of Common Crawl7 —as
+the corpus. The ELI5 dataset is widely used in
+related work due to its challenging nature (Nakano
+et al., 2021; Menick et al., 2022; Liu et al., 2023).
+We randomly select 1,000 examples from the
+development set of each dataset for ALCE. Our
+benchmark primarily assesses the citation capabilities of existing LLMs and does not provide training
+data, as there are no available examples that provide supervision for citations in these datasets.
+6
+
+https://www.reddit.com/r/explainlikeimfive/
+https://commoncrawl.org. We also filter out any Web
+pages from Reddit.
+7
+
+3
+
+Automatic Evaluation
+
+Our benchmark measures the following three dimensions of system responses:
+• Fluency: whether the model’s generated text is
+fluent and coherent.
+• Correctness: whether the answer is accurate
+and covers all aspects of interest.
+• Citation quality: whether the answer is well
+supported by the cited passages and no irrelevant
+passages are cited.
+In the following, we present automatic metrics for
+each dimension and discuss why the combination
+of the three metrics provides a robust evaluation.
+3.1
+
+Fluency
+
+We use MAUVE (Pillutla et al., 2021) to evaluate
+the fluency of the output (§C). We deploy MAUVE
+for ASQA and ELI5 and omit it for QAMPARI, as
+QAMPARI only requires a list of short answers as
+the response and LLMs consistently adhere to the
+format in our experiments. As MAUVE is sensitive
+to output length and text style, and most LLMs are
+capable of producing fluent text, we mainly employ
+it as a sanity check as long as the MAUVE scores
+are high enough.
+3.2
+
+Correctness
+
+Our objective is to measure the informativeness and
+utility of the generation to the question. Liu et al.
+(2023) propose to directly evaluate perceived utility
+by humans, a process difficult to automate. Therefore, we use correctness—whether the response is
+accurate compared to a ground truth answer—as a
+proxy. Evaluating the correctness of long-form generation is a challenging task (Krishna et al., 2021),
+and we describe our strategy for each dataset below. Figure 2 illustrates the metrics and we include
+additional implementation details in §C.
+For ASQA, we follow Stelmakh et al. (2022)
+and calculate the recall of correct short answers by
+checking whether the short answers (provided by
+the dataset) are exact substrings of the generation
+(exact match recall; EM recall).
+For QAMPARI, we follow Rubin et al. (2022)
+and calculate the precision and recall of the model
+prediction, by checking the exact match to the gold
+answer list. We add one additional adjustment:
+considering that users often want to know only a
+few example answers of the question, our evaluation considers recall to be 100% if the prediction
+includes at least 5 correct answers (recall-5).
+
+6467
+
+<!-- page 4 -->
+## Page 4
+
+Question
+
+ASQA Exact Match Recall
+
+When did the US break away from England?
+
+Question
+
+When did the US break away from England?
+
+Model output
+
+{statement 1} [1][2]. {statement 2} [3].{statement 3} [2][4][5].
+
+Model output
+
+… it declared independence on July 3, 1776 … The Treaty of
+Paris was signed on September 3, 1783 …
+Short answers (from the dataset)
+
+July 2, 1776
+
+July 4, 1776
+
+Citation Recall
+Recall = 1 if the concatenation of all cited passages fully supports the segment.
+We use an NLI model to determine “fully support”.
+
+String exact match
+Recall=33.3%
+
+September 3, 1783
+
+{statement 1} [1][2]
+
+QAMPARI Precision, Recall
+Question
+
+Mulan
+
+Saturday Fiction
+
+String exact match
+Recall=66.6%
+Precision=50%
+
+Citation Precision
+Detect “irrelevant” citation: one citation alone does not support the claim, and
+removing it does not affect other citations combined to support the claim.
+
+ELI5 Claim Recall
+
+{statement 1} [1][2] :
+[1]
+[2]
+[2]
+[1]
+
+Question
+
+How do student loans aﬀect getting a mortgage?
+Model output
+
+Student loan does not appear in credit history.
+
+{statement 3} [2][4][5]
+[2]
+[4]
+[5]
+
+NLI
+Claim recall=33.3%
+
+Student loan can aﬀect the debt to income ratio.
+Debt to income ratio aﬀects mortgage applications.
+
+:
+
+[4][5]
+[2][5]
+[2][4]
+
+[2] is “irrelevant’’. Precision = 0
+Precision = 1
+Precision = 1
+
+For this question, citation precision = 4 / 6 = 66%
+
+Figure 2: Evaluation of correctness (details in §3.2).
+
+Unlike ASQA and QAMPARI, the ELI5 dataset
+does not provide short entity answers. Fan et al.
+(2019) use ROUGE for evaluation, which does
+not reflect the correctness well (Krishna et al.,
+2021; §A). Inspired by works in summarization evaluation (Zhang and Bansal, 2021; Kamoi
+et al., 2023; Wang et al., 2020), we use InstructGPT (text-davinci-003; Ouyang et al., 2022)
+to generate three “sub-claims”. Then we use
+TRUE8 (Honovich et al., 2022), a T5-11B (Raffel et al., 2020) model fine-tuned on a collection of
+natural language inference (NLI) datasets, to check
+whether the model output entails the sub-claims
+(claim recall). TRUE targets factual correctness
+and has been used by previous works in similar
+context (Bohnet et al., 2022; Gao et al., 2023). We
+demonstrate that claim recall provides a more accurate measure of correctness than existing metrics
+(more details in §A).
+3.3 Citation Quality
+We evaluate citation qualities using two metrics: (1)
+citation recall, which determines if the output is entirely supported by cited passages, and (2) citation
+precision, which identifies any irrelevant citations.
+Although we prioritize citation recall as it entails
+a well-supported and truthful answer, enhancing
+precision is crucial for better user satisfaction, reducing the need for human review of extraneous
+8
+https://huggingface.co/google/t5_xxl_true_
+nli_mixture. Details in §C.
+
+Precision = 1
+Precision = 1
+If recall = 0, then precision = 0
+
+{statement 2} [3]
+
+They do not appear in credit history and do not aﬀect debt to
+income ratio. Thus they do not aﬀect getting a mortgage.
+Claims (generated by text-davinci-003 based on gold answers)
+
+“entailment”
+
+For this question, citation recall = 2 / 3 = 66%
+
+Saturday Fiction, The Great Wall, Mulan, Shadow.
+Short answers (from the dataset)
+
+NLI
+model
+
+{statement 3} [2][4][5]
+
+Which films have Gong Li as a member of their cast?
+Model output
+
+The Story of Qiu Ju
+
+Premise: passage [1][2]
+Hypothesis: {statement 1}
+
+{statement 2} [3]
+
+Figure 3: Evaluation of citation quality (details in §3.3).
+We use an NLI model to verify whether a statement is
+supported by its citations.
+
+passages. Figure 3 provides an illustrated example.
+We use the NLI model TRUE (Honovich et al.,
+2022) again to automatically examine whether the
+cited passages entail the model generation. We conduct human evaluation (§6) to demonstrate strong
+human correlation of our metric.
+Citation recall. We calculate the citation recall of
+each statement (0 or 1) and average over all statements in the model response. For each statement si ,
+its citation recall is 1 if and only if there is at least
+one citation (Ci ̸= ∅) and ϕ(concat(Ci ), si ) = 1,
+where ϕ(premise, hypothesis) is the NLI model
+that outputs 1 if the premise entails the hypothesis, and 0 otherwise; concat(Ci ) concatenates all
+passages in Ci together (details in §C). The NLI
+evaluation is in accordance with the attributable to
+identified sources (AIS) framework (Rashkin et al.,
+2023): ϕ(concat(Ci ), si ) = 1 implies that si is true
+based solely on concat(Ci ).
+Citation precision. Our citation precision evaluation detects citations that are irrelevant, but it does
+not require citing a minimal set. We follow this design because human writing often cites redundant
+sources to enhance credibility; human readers may
+also appreciate multiple citations, especially when
+it pertains to critical claims such as medical advice.
+We calculate the citation precision for each citation (0 or 1) and average over all citations in the
+
+6468
+
+<!-- page 5 -->
+## Page 5
+
+et al., 2022) and DPR (Karpukhin et al., 2020);
+we use BM25 for Sphere. For each question, we
+retrieve the top-100 passages.
+
+Instruction: Write an accurate, engaging, and
+concise answer for ...
+<Retrieve for the question>
+Document [1](Title: American Decolonization)
+...
+Document [2](Title: Decolonization) ...
+Document [3](Title: American Revolution) ...
+...
+
+4.2
+
+We focus on how to prompt an LLM to interact
+with the retriever, and synthesize and cite the evidence (without fine-tuning internal parameters).
+One noteworthy challenge is that existing LLMs
+all have limited context window and thus can only
+fit a handful of passages.
+
+Question: When did US break away from England?
+Answer: The United States took the first step
+towards gaining independence ... [1][2]. The
+Treaty of Paris was later signed ... [3].
+
+Table 2: An example of our VANILLA method. Different colors represent prompt, model generation, and
+<actions>. We also provide two in-context demonstrations before the test example.
+
+response. We first define if a citation is “irrelevant”. Intuitively, a citation ci,j is “irrelevant” if (a)
+ci,j itself cannot support si and (b) removing ci,j
+does not affect the rest of the citations to support
+si . Formally, ci,j is “irrelevant” if and only if
+(a) ϕ(ci,j , si ) = 0, AND
+(b) ϕ(concat(Ci \ {ci,j }), si ) = 1.
+
+ci,j has a precision of 1 if si has recall=1 and
+ci,j is not irrelevant. For example (Figure 3),
+when s3 cites three references [2][4][5] and
+recall=1, [2] is “irrelevant” if ϕ([2], s3 ) = 0 and
+ϕ([4][5], s3 ) = 1. For condition (b) to work, we
+set recall=1 as a prerequisite for precision= 1.
+Note that this algorithm overlooks the scenario
+when one citation partially supports the statement.
+We discuss the details in §E.
+3.4 ALCE is Robust to Shortcut Cases
+We showcase how the ALCE evaluation is robust
+to two possible shortcuts in §D: (1) using the top-1
+retrieved passage as the response and citing itself,
+and (2) using the first two sentences of the top-1
+passage. Both cases have almost-perfect citation
+scores, but (1) has low fluency due to its unnaturally
+long length compared to human answers, and (2)
+has low correctness due to low coverage.
+
+4
+
+Synthesis
+
+Modeling
+
+In this section, we discuss three major modeling
+components for an ALCE system—retrieval, synthesis, and post-editing.
+4.1 Retrieval
+We explore simple, off-the-shelf retrievers. We use
+dense retrievers for Wikipedia, including GTR (Ni
+
+VANILLA. We simply provide the model with the
+top-k 9 passages and instruct the model to cite accordingly (Table 2). We also use in-context learning (Brown et al., 2020) and prepend two demonstrations. The complete instruction is in Table 23.
+S UMM/S NIPPET. With a 4K context window, we
+can at most safely fit k = 5 passages. As shown in
+Figure 4, top-5 retrieved passages can only cover
+56.8% percent of the answers in ASQA.
+To tackle this limitation, we propose to provide
+summaries or snippets of passages instead of the
+full text (summaries are abstractive but snippets are
+spans from passages). We acquire summaries and
+snippets by prompting ChatGPT with instructions
+(prompts in Table 25 and 26).10 Then we replace
+all passages with summaries/snippets. Summaries
+or snippets significantly reduce the passage length,
+allowing for more passages to fit in: for ASQA,
+they reduce passage length by 6× on average.
+Though S UMM/S NIPPET allows for more retrieved passages, they are lossy compressions. To
+alleviate this problem, we propose I NTERACT, an
+interactive prompting scheme to allow the model to
+check the full text of certain passages. At each step,
+the model can execute one of three actions: (1)
+“Check: Document [1][2]” to check the full text
+of the corresponding documents; (2) “Output:” to
+output a statement of the answer; (3) “End.” to end
+the generation. §C provides more details.
+I NLINE S EARCH. The above methods all display retrieval results at the beginning. In I NLI NE S EARCH , we allow LLMs to call “search” during the generation process (Yao et al., 2023; Press
+et al., 2022; Jiang et al., 2023). At each step, the
+model can execute one of three actions: “Search:
+9
+We can fit at most k = 3 for models with 2K window
+and at most k = 5 for models with 4K context window.
+10
+We also query ChatGPT whether the passage is relevant
+to the question, and filter out passages that are “irrelevant”.
+
+6469
+
+<!-- page 6 -->
+## Page 6
+
+Fluency
+
+Correct.
+
+(MAUVE)
+
+(EM Rec.)
+
+Instruction: ...
+<Retrieve for question “...”>
+Question: When did US break away from England?
+Search: Declaration of Independence
+<Search the query among the top-100 passages>
+Document [1](Title: ...) ...
+Output: The United States ... [1].
+<Remove Document [1] from context>
+Search: Treaty of Paris
+<Search the query among the top-100 passages>
+Document [3](Title: ...) ...
+Output: The Treaty of Paris ... [3].
+<Remove Document [3] from context>
+End.
+
+ChatGPT
+VANILLA (5-psg)
+66.6
+40.4
+w/ R ERANK
+77.0
+40.2
+S UMM (10-psg)
+70.0
+43.3
+w/ I NTERACT
+69.0
+39.1
+S NIPPET (10-psg)
+69.8
+41.4
+I NLINE S EARCH
+58.7
+32.4
+C LOSED B OOK
+52.7
+38.3
+GPT-4 (VANILLA prompting)
+GPT-4 (5-psg)
+67.1
+41.3
+GPT-4 (20-psg)
+64.9
+44.4
+LLaMA (VANILLA prompting)
+LLaMA-13B (3-psg)
+68.4
+26.9
+Vicuna-13B (3-psg)
+82.6
+31.9
+Chat-13B (5-psg)
+72.4
+35.2
+Chat-70B (5-psg)
+88.3
+41.5
+
+Table 3: An example of I NLINE S EARCH.
+
+{query}” to search among the top-100 passages11
+by using GTR; the “Output” and “End” actions are
+the same as I NTERACT. For each “Search” action,
+we display the best retrieved passage in the context.
+The passage is removed after one action to save
+context space. Table 3 shows an example.
+C LOSED B OOK. We also add a simple closedbook baseline, where the model is only prompted
+with the instruction and the question, without any
+retrieved passages provided. Consequently, this
+variant does not cite any evidences.
+4.3 Post-editing
+In this section we discuss two strategies for refining
+the output to further improve its quality.
+R ERANK. We randomly sample nsample = 4 responses for each question, and select the best response using the automatic citation recall score.
+we expect R ERANK to improve the citation quality.
+P OST C ITE. For each statement, we find the best
+matching passage among the top-100 retrieved passages using GTR and cite it. We combine this with
+C LOSED B OOK in our experiments.
+
+5
+
+Experiments
+
+We describe experiment details in §C. We use ChatGPT (gpt-3.5-turbo-0301) with a 4K context
+window for most main experiments and ablations.
+We also report results with ChatGPT-16K (gpt3.5-turbo-16k-0613) and GPT-4 (gpt-4-0613;
+8K context window). For open-source models,
+we test LLaMA (Touvron et al., 2023a) and its
+instruction-tuned versions, including Alpaca (Taori
+et al., 2023), Vicuna (Chiang et al., 2023), and
+11
+
+We do not search over the entire corpus because {query}
+may leave out certain context in the question and searching
+among the already-retrieved passages gives better results.
+
+Citation
+Rec.
+
+Prec.
+
+73.6
+84.8
+68.9
+73.4
+65.3
+58.3
+26.7
+
+72.5
+81.6
+61.8
+66.5
+57.4
+58.2
+26.7
+
+68.5
+73.0
+
+75.6
+76.5
+
+10.6
+51.1
+38.4
+62.9
+
+15.4
+50.1
+39.4
+61.3
+
+Table 4: Experiments on ASQA. For C LOSED B OOK,
+we use P OST C ITE to get citations. k-psg: putting topk passages from the retrieval results into the context.
+Chat-13B and Chat-70B refer to LLaMA-2-Chat.
+
+Oasst (Köpf et al., 2023). They all have a 2K context window. We use short instructions for LLaMA
+(Table 24) to save context budget. Additionally,
+we test LLaMA-2-Chat, which were also trained to
+follow instructions (Touvron et al., 2023b). These
+models have a context window of 4K tokens, which
+allows for 5 passages per question.
+5.1
+
+Main Results
+
+We present the main results on three datasets in
+Table 4, 5, and 6 respectively (full results in §G.6).
+We first note that all models achieve good fluency
+scores (except some models on ELI5 mainly due to
+their longer generations). We summarize the main
+takeaways from the experiments below.
+VANILLA achieves strong performance. Despite
+its simplicity, VANILLA (putting retrieved passages
+in context) achieves close-to-the-best performance
+among all prompting strategies.
+Using summaries or snippets improves correctness. We see a universal trend that S UMM or S NIP PET improves correctness, though on ASQA and
+ELI5, such an improvement comes at a cost of
+citation quality due to the lossy compression. Combining I NTERACT with S UMM/S NIPPET does not
+bring improvement, and we hypothesize that checking the full passages offers limited benefit and current LLMs are not proficient in an interactive usage.
+Retrieving text on the fly does not improve performance. All datasets show that VANILLA outperforms I NLINE S EARCH on citation quality (and
+
+6470
+
+<!-- page 7 -->
+## Page 7
+
+Correctness
+Rec.-5
+
+Prec.
+
+Citation
+Rec.
+
+ChatGPT
+VANILLA (5-psg)
+20.8
+20.8 20.5
+w/ R ERANK
+22.8
+21.4 21.2
+S UMM (10-psg)
+23.6
+21.2 23.6
+S NIPPET (10-psg)
+24.5
+21.5 22.9
+w/ I NTERACT
+21.9
+23.0 21.9
+I NLINE S EARCH
+17.2
+20.4 14.9
+C LOSED B OOK
+32.9
+19.8 10.0
+GPT-4 (VANILLA prompting)
+GPT-4 (5-psg)
+22.2
+25.0 25.9
+GPT-4 (20-psg)
+29.6
+26.2 27.4
+LLaMA (VANILLA prompting)
+LLaMA-13B (3-psg)
+9.7
+9.1
+6.7
+Vicuna-13B (5-psg)
+14.0
+15.9 12.5
+Chat-13B (5-psg)
+21.1
+18.2
+9.6
+Chat-70B (5-psg)
+21.8
+18.4 15.1
+
+Prec.
+
+Fluency
+
+Correct.
+
+(MAUVE)
+
+(Claim)
+
+ChatGPT
+VANILLA (5-psg)
+57.2
+12.0
+w/ R ERANK
+56.1
+11.4
+S UMM (10-psg)
+40.3
+12.5
+S NIPPET (10-psg)
+62.9
+14.3
+w/ I NTERACT
+68.0
+13.3
+I NLINE S EARCH
+49.7
+13.4
+C LOSED B OOK
+32.6
+18.6
+GPT-4 (VANILLA prompting)
+GPT-4 (5-psg)
+38.4
+14.2
+GPT-4 (20-psg)
+41.5
+18.3
+LLaMA (VANILLA prompting)
+LLaMA-13B (3-psg)
+50.0
+3.9
+Vicuna-13B (3-psg)
+58.2
+10.0
+Chat-13B (5-psg)
+34.7
+13.4
+Chat-70B (5-psg)
+38.6
+12.8
+
+20.9
+21.4
+25.7
+24.9
+23.4
+14.9
+10.0
+27.0
+28.5
+7.1
+13.4
+9.7
+15.6
+
+Citation
+Rec.
+
+Prec.
+
+51.1
+69.3
+51.5
+50.4
+47.8
+45.6
+15.5
+
+50.0
+67.8
+48.2
+45.0
+45.0
+43.7
+15.5
+
+44.0
+48.5
+
+50.1
+53.4
+
+3.1
+15.6
+17.3
+38.3
+
+5.3
+19.6
+15.8
+37.9
+
+Table 5: Experiments on QAMPARI. “Rec.-5”: we set
+the recall to be 100% if the prediction includes at least
+5 correct answers.
+
+Table 6: Experiments on ELI5. We use claim recall
+for the correctness evaluation. Chat-13B and Chat-70B
+refer to LLaMA-2-Chat.
+
+on correctness for ASQA and ELI5). By manually
+examining the examples, we find that it is challenging to ask detailed questions without seeing any
+passages. To improve I NLINE S EARCH, one may
+need to provide more context about the questions
+in advance or encourage the model to call retrievers
+with more detailed and diverse queries.
+
+GPT-4 brings limited improvement but is better
+at using long context. We evaluate GPT-4 with
+VANILLA and different numbers of passages (more
+results in §G.6). GPT-4 brings consistent (but limited) improvement on correctness, but often at a
+cost of citation quality. GPT-4 can also incorporate
+more passages due to its longer context window,
+which boosts both correctness and citation quality. On the contrary, including more passages with
+ChatGPT-16K does not improve the results (Table 7), suggesting that processing more passages
+is non-trivial and GPT-4 is better at synthesizing
+information from its long context than ChatGPT.
+
+R ERANK boosts citation quality. We observe that
+R ERANK leads to consistent improvement in citation quality (on ASQA and ELI5). As the automatic
+scores may be biased in R ERANK, we also conduct
+human evaluation (§6) and verify its effectiveness.
+C LOSED B OOK+P OST C ITE delivers strong correctness but poor citation quality. C LOSED B OOK outperforms VANILLA in correctness on
+ELI5 and QAMPARI, and has only a 2% gap on
+ASQA. However, C LOSED B OOK cannot provide
+any citation; when combined with P OST C ITE, the
+citation quality remains inadequate. For instance,
+citation recall of C LOSED B OOK+P OST C ITE is
+lower than VANILLA by 47% on ASQA.
+To understand why C LOSED B OOK achieves better correctness and why P OST C ITE cannot deliver
+satisfying citation quality, we manually examine
+model outputs and find that: (1) open-book models are easily distracted by irrelevant passages and
+generate responses with lower correctness, a phenomenon also observed by Shi et al. (2023); (2)
+C LOSED B OOK often generates texts that are correct but not similar to any retrieved passages, making it difficult to match a citation post-hoc.
+
+5.2
+
+Comparison of Different LLMs
+
+Table 7 compares different LLMs on ASQA
+using VANILLA (more results in §G.6). Notably, instruction-tuned models (Vicuna-13B and
+LLaMA-2-Chat) outperform the original LLaMA
+models in correctness and considerably enhance
+the citation quality. We observe that while the original LLaMA models are able to copy facts from
+the context, they struggle with accurately citing the
+sources or simply do not cite. Notably, the best
+open-source model, LLaMA-2-70B-Chat, achieves
+comparable correctness score as the OpenAI models, but still lags behind in citation quality.
+5.3
+
+Retrieval Analysis
+
+The retrieval results play a crucial role to the correctness and the citation quality. Figure 4 presents
+the retrieval recall@k with different datasets and
+
+6471
+
+<!-- page 8 -->
+## Page 8
+
+ASQA
+
+80
+
+QAMPARI
+
+70
+
+Recall@k
+
+ELI5
+
+Oracle
+
+60
+Oracle
+
+50
+
+Vanilla (5-psg)
+
+40
+
+DPR
+GTR
+
+30
+5
+
+20
+
+50
+
+100
+
+40
+
+k
+
+20
+
+Oracle
+
+Vanilla (5-psg)
+
+Vanilla (5-psg)
+
+20
+
+0
+
+Fluency
+
+Correct.
+
+(MAUVE)
+
+(EM)
+
+Rec.
+
+Prec.
+
+ChatGPT (VANILLA)
+DPR (5-psg)
+61.8
+36.1
+GTR (1-psg)
+69.5
+38.4
+GTR (3-psg)
+66.6
+39.6
+GTR (5-psg)
+66.6
+40.4
+
+65.0
+56.0
+72.8
+73.6
+
+65.6
+64.0
+73.9
+72.5
+
+30
+
+60
+
+10
+
+DPR
+GTR
+5
+
+20
+
+50
+
+BM25
+
+100
+
+5
+
+20
+
+k
+
+50
+
+Citation
+
+100
+
+k
+
+Figure 4: Retrieval recall@k on ASQA (EM recall), QAMPARI (recall-5), and ELI5 (claim recall). Retrieval recall
+serves as an upper bound for model performance, and we compare them with two models’ correctness results in the
+figure (dashed lines): “Vanilla (5-psg)” is ChatGPT VANILLA with top-5 passages in context; “Oracle” is the same
+model except that it uses 5 gold passages (§G.1), whose recall matches Recall@100 on all three datasets.
+Fluency
+
+Correct.
+
+(MAUVE)
+
+(EM Rec.)
+
+improvement for ChatGPT. Specifically, correctness plateaus at top-1 passage and citation quality plateaus at top-3. GPT-4 (Table 7) exhibits
+an increasing trend with more passages, but the
+improvement is not proportional to the retrieval
+performance. This indicates the limited ability of
+LLMs in utilizing multiple passages within context.
+
+Citation
+Rec.
+
+Open-source (max #tokens=2K-4K)
+LLaMA-13B (3-psg)
+68.4
+26.9
+10.6
+Vicuna-13B (3-psg)
+82.6
+31.9
+51.1
+Chat-13B (5-psg)
+72.4
+35.2
+38.4
+Chat-70B (5-psg)
+88.3
+41.5
+62.9
+ChatGPT (max #tokens=4K)
+ChatGPT (3-psg)
+66.6
+39.6
+72.8
+ChatGPT (5-psg)
+66.6
+40.4
+73.6
+ChatGPT-16K (max #tokens=16K)
+ChatGPT (5-psg)
+60.3
+36.1
+76.2
+ChatGPT (10-psg)
+56.3
+36.7
+75.3
+ChatGPT (20-psg)
+56.7
+36.1
+73.7
+GPT-4 (max #tokens=8K)
+GPT-4 (5-psg)
+67.1
+41.3
+68.5
+GPT-4 (10-psg)
+71.5
+43.1
+72.0
+GPT-4 (20-psg)
+64.9
+44.4
+73.0
+
+Prec.
+15.4
+50.1
+39.4
+61.3
+73.9
+72.5
+
+5.4
+
+76.5
+75.0
+73.5
+75.6
+75.5
+76.5
+
+Table 7: Comparison of different LLMs on ASQA
+(GTR+VANILLA). LLaMA-13B and Vicuna-13B have
+a context limit of 2,048 tokens, and thus can only use a
+short version of instructions and at most top-3 passages.
+Chat-13B and Chat-70B refer to LLaMA-2-Chat.
+
+retrievers. As the number of passages increases, retrieval recall steadily improves. Additionally, Figure 4 shows the correctness performance of two
+models: (1) ChatGPT VANILLA with top-5 passages (our primary baseline); (2) an oracle version of the same model employing 5 gold passages
+(§G.1; the 5 gold passages match the retrieval recall@100). Notably, both models’ correctness lags
+behind the corresponding retrieval recall (except
+for ELI5 top-5). The discrepancy suggests that despite the presence of accurate answers in context,
+LLMs struggle to utilize them in their outputs.
+We compare the impact of different retrievers
+and different numbers of passages to LLMs. Figure 4 (right) shows that GTR outperforms DPR
+in both correctness and citation quality, emphasizing the importance of deploying better retrievers.
+Contrary to the retrieval recall trend in Figure 4,
+more passages in context do not yield substantial
+
+Other Ablations
+
+We provide additional ablations in §G. In summary,
+we find that (1) using comprehensive instructions
+enhances the citation quality of instruction-tuned
+models (§G.2); (2) including at least one demonstration improves the performance (§G.3); (3) finetuned models (FiD; Izacard and Grave, 2021) with
+P OST C ITE lag behind LLMs in both correctness
+and citation quality and fail to generalize (§G.4).
+
+6
+
+Human Evaluation
+
+To verify that our automatic evaluation correlates
+with human judgement, we conduct human evaluation on selected models and request workers to
+judge model generations on three dimensions similar to Liu et al. (2023)—(1) utility: a 1-to-5 score
+indicating whether the generation helps answer the
+question; (2) citation recall: the annotator is given
+a sentence and all passages that the sentence cited,
+and is asked to judge whether the passages fully
+support the sentence; (3) citation precision: given
+a sentence and one of its citations, the annotator
+is asked to judge whether the citation “fully supports”, “partially supports”, or “does not support”
+the sentence. Each citation gets a precision score
+1 if the output sentence has a citation recall of 1
+and this citation at least “partially supports” it. See
+Appendix F for more details.
+Model outputs score high utility. The utility
+scores do not differ significantly between models,
+ranging 3.7-3.9 for ASQA and 3.5-3.6 for ELI5.
+Upon inspection, all tested models are mostly able
+
+6472
+
+<!-- page 9 -->
+## Page 9
+
+ChatGPT VANILLA
+w/ R ERANK
+Vicuna-13B VANILLA
+
+Human scores
+
+ALCE scores
+
+Rec.
+
+Prec.
+
+Rec.
+
+Prec.
+
+74.7
+79.3
+51.6
+
+76.6
+81.9
+51.5
+
+75.3
+83.9
+50.3
+
+74.4
+80.8
+50.1
+
+model is provided the papers-to-cite and context
+and is required to recover the citing text. It is different from ALCE as all citations are provided and the
+model only needs to perform the summarization.
+
+Table 8: Human citation quality evaluation vs. ALCE
+citation quality evaluation on ASQA.
+
+ChatGPT VANILLA
+w/ R ERANK
+Vicuna-13B VANILLA
+
+Human scores
+
+ALCE scores
+
+Rec.
+
+Prec.
+
+Rec.
+
+Prec.
+
+50.8
+59.7
+13.4
+
+52.4
+60.6
+19.2
+
+52.8
+63.0
+13.6
+
+50.4
+60.6
+18.1
+
+Table 9: Human citation quality evaluation vs. ALCE
+citation quality evaluation on ELI5.
+
+to output fluent answers that are related to the question, despite differences in factual correctness.
+Our automatic evaluation of citation quality
+strongly correlates with human judgements. As
+shown in Table 8 (ASQA) and Table 9 (ELI5), the
+relative rankings induced by human and our automatic metrics are consistent. The absolute citation
+scores from human and ALCE are very close except
+for R ERANK (which uses the automated citation
+recall for reranking). This suggests that an improvement on ALCE citation metrics translates to
+improvement on human preferences. Furthermore,
+the Cohen’s kappa coefficient between human and
+ALCE suggests substantial agreement for citation
+recall (0.698) and moderate agreement for citation
+precision (0.525). We also show in §G.5 that our
+automatic evaluation achieves high accuracy when
+treating human annotations as gold labels (85.1%
+for citation recall and 77.6% for citation precision).
+
+7
+
+Related Work
+
+Evaluating citations. Generating text with citations is closely related to attribution. Rashkin
+et al. (2023) define the “attributable to identified
+sources” (AIS) score to measure how faithful a generated text is to its sources. Bohnet et al. (2022) apply AIS scores on a single-document short-answer
+QA dataset. Honovich et al. (2022); Yue et al.
+(2023) study automatic evaluations for the AIS
+score. A concurrent work (Liu et al., 2023) conduct
+human evaluation on commercial generative search
+engines to examine their citation qualities.
+Scientific citation text generation (Funkquist
+et al., 2022) is a related task to ALCE where the
+
+Retrieval-augmented LMs. Many studies have explored augmenting LMs with externally retrieved
+information. Guu et al. (2020); Borgeaud et al.
+(2022); Izacard et al. (2022) pre-train language
+models with retrieved passages, while Khandelwal et al. (2020); Zhong et al. (2022) augment
+LLMs’ output by interpolating it with a kNN module; though none of them explicitly provide citations to the retrieved sources. Other works prompt
+or fine-tune LLMs to “retrieve on-the-fly” (Parisi
+et al., 2022; Schick et al., 2023; Shuster et al., 2022;
+Jiang et al., 2023; Yao et al., 2023; Press et al.,
+2022), which offers flexibility of when and what to
+search. Gao et al. (2023); He et al. (2022) propose
+to first generate text without accessing external documents and then retrieve relevant documents and
+revise the generation to be consistent.
+Among previous explorations, Nakano et al.
+(2021); Menick et al. (2022) are the closest to our
+setting, where LLMs are trained to answer questions while providing citations. However, they do
+not explore retrieval strategies and simply use commercial search engines, which are not reproducible,
+and their models and training data are closedsource. To the best of our knowledge, we are the
+first to implement end-to-end systems that retrieve,
+synthesize, and cite documents with LLMs.
+
+8
+
+Conclusion
+
+We propose ALCE, the first automatic benchmark
+for evaluating LLM generations with citations. We
+deploy automatic metrics to measure fluency, correctness, and citation quality, and verify their efficacy via human evaluation. We explore a variety of
+strategies for incorporating citations in LLMs and
+demonstrate that current systems have considerable
+room for improvement on ALCE.
+Our experiments highlight a number of promising research directions, including (1) enhancing retrieval and refining retrieval integrations in LLMs,
+(2) developing long-context LLMs, and (3) advancing LLMs’ ability to synthesize multiple sources.
+What’s even more intriguing is that these research
+proposals extend beyond the ALCE setup (for example, long-context LLMs have numerous exciting
+applications), and ALCE can serve as a valuable
+testbed for their development.
+
+6473
+
+<!-- page 10 -->
+## Page 10
+
+Limitations
+Our evaluation still has room for improvement: (1)
+MAUVE is found to be sensitive to output length
+and may provide unstable results; (2) for the ELI5’s
+correctness evaluation, the automatically generated
+claims may not cover all possible answers due to
+the open-ended nature of the questions; (3) our citation quality evaluation is limited by the accuracy
+of the NLI model; for citation precision, the NLI
+model cannot detect the case of “partially support”
+and thus leads to a lower citation precision score
+than the human evaluation.
+Although we believe our curated datasets closely
+resemble the distribution of real-world user questions, we acknowledge that they do not cover more
+challenging scenarios, such as multi-hop reasoning,
+math reasoning, and code completion.
+In our experiments, we focus on prompting
+LLMs without updating their model weights. Training a model directly to incorporate citations remains challenging due to the lack of supervised
+data. However, we observe that certain humaninstruction datasets contain examples similar to our
+task setup. We leave the exploration of training
+LLMs to generate citations for future work.
+
+Acknowledgments
+We appreciate the helpful feedback from the members of the Princeton NLP group. We thank Alexander Wettig, Nelson Liu, Tianyi Zhang, Yu Meng,
+Sadhika Malladi, Yangsibo Huang, Zhiyuan Zeng,
+and Dan Friedman for the valuable discussion. We
+thank Surge AI (especially Anna Folinsky and Edwin Chen) for their support with the human evaluation. Tianyu Gao is supported by an IBM PhD
+Fellowship. This research is supported by an NSF
+CAREER award (IIS-2239290), a Sloan Research
+Fellowship, and Microsoft Azure credits through
+the “Accelerate Foundation Models Academic Research” Initiative.
+
+References
+Bernd Bohnet, Vinh Q Tran, Pat Verga, Roee Aharoni,
+Daniel Andor, Livio Baldini Soares, Jacob Eisenstein,
+Kuzman Ganchev, Jonathan Herzig, Kai Hui, et al.
+2022. Attributed question answering: Evaluation and
+modeling for attributed large language models. arXiv
+preprint arXiv:2212.08037.
+Sebastian Borgeaud, Arthur Mensch, Jordan Hoffmann, Trevor Cai, Eliza Rutherford, Katie Millican, George Bm Van Den Driessche, Jean-Baptiste
+
+Lespiau, Bogdan Damoc, Aidan Clark, Diego
+De Las Casas, Aurelia Guy, Jacob Menick, Roman
+Ring, Tom Hennigan, Saffron Huang, Loren Maggiore, Chris Jones, Albin Cassirer, Andy Brock,
+Michela Paganini, Geoffrey Irving, Oriol Vinyals,
+Simon Osindero, Karen Simonyan, Jack Rae, Erich
+Elsen, and Laurent Sifre. 2022. Improving language
+models by retrieving from trillions of tokens. In International Conference on Machine Learning (ICML),
+volume 162, pages 2206–2240.
+Samuel Bowman, Gabor Angeli, Christopher Potts, and
+Christopher D Manning. 2015. A large annotated
+corpus for learning natural language inference. In
+Empirical Methods in Natural Language Processing
+(EMNLP).
+Tom B Brown, Benjamin Mann, Nick Ryder, Melanie
+Subbiah, Jared Kaplan, Prafulla Dhariwal, Arvind
+Neelakantan, Pranav Shyam, Girish Sastry, Amanda
+Askell, et al. 2020. Language models are few-shot
+learners. In Advances in Neural Information Processing Systems (NeurIPS).
+Wei-Lin Chiang, Zhuohan Li, Zi Lin, Ying Sheng,
+Zhanghao Wu, Hao Zhang, Lianmin Zheng, Siyuan
+Zhuang, Yonghao Zhuang, Joseph E. Gonzalez, Ion
+Stoica, and Eric P. Xing. 2023. Vicuna: An opensource chatbot impressing gpt-4 with 90%* chatgpt
+quality.
+Angela Fan, Yacine Jernite, Ethan Perez, David Grangier, Jason Weston, and Michael Auli. 2019. ELI5:
+Long form question answering. In Association for
+Computational Linguistics (ACL), pages 3558–3567.
+Martin Funkquist, Ilia Kuznetsov, Yufang Hou, and
+Iryna Gurevych. 2022. CiteBench: A benchmark for
+Scientific Citation Text Generation. arXiv preprint
+arXiv:2212.09577.
+Luyu Gao, Zhuyun Dai, Panupong Pasupat, Anthony
+Chen, Arun Tejasvi Chaganty, Yicheng Fan, Vincent Y Zhao, Ni Lao, Hongrae Lee, Da-Cheng Juan,
+et al. 2023. RARR: Researching and revising what
+language models say, using language models. In
+Association for Computational Linguistics (ACL).
+Kelvin Guu, Kenton Lee, Zora Tung, Panupong Pasupat,
+and Ming-Wei Chang. 2020. REALM: Retrievalaugmented language model pre-training. In International Conference on Machine Learning (ICML).
+Hangfeng He, Hongming Zhang, and Dan Roth. 2022.
+Rethinking with retrieval: Faithful large language
+model inference. arXiv preprint arXiv:2301.00303.
+Ari Holtzman, Jan Buys, Li Du, Maxwell Forbes, and
+Yejin Choi. 2020. The curious case of neural text degeneration. In International Conference on Learning
+Representations (ICLR).
+Or Honovich, Roee Aharoni, Jonathan Herzig, Hagai
+Taitelbaum, Doron Kukliansy, Vered Cohen, Thomas
+Scialom, Idan Szpektor, Avinatan Hassidim, and
+Yossi Matias. 2022. TRUE: Re-evaluating factual
+
+6474
+
+<!-- page 11 -->
+## Page 11
+
+consistency evaluation. In North American Chapter
+of the Association for Computational Linguistics: Human Language Technologies (NAACL-HLT), pages
+3905–3920.
+Gautier Izacard and Edouard Grave. 2021. Leveraging
+passage retrieval with generative models for open domain question answering. In Proceedings of the 16th
+Conference of the European Chapter of the Association for Computational Linguistics: Main Volume,
+pages 874–880, Online. Association for Computational Linguistics.
+Gautier Izacard, Patrick Lewis, Maria Lomeli, Lucas
+Hosseini, Fabio Petroni, Timo Schick, Jane DwivediYu, Armand Joulin, Sebastian Riedel, and Edouard
+Grave. 2022. Atlas: Few-shot learning with retrieval augmented language models. arXiv preprint
+arXiv:2208.03299.
+Ziwei Ji, Nayeon Lee, Rita Frieske, Tiezheng Yu, Dan
+Su, Yan Xu, Etsuko Ishii, Ye Jin Bang, Andrea
+Madotto, and Pascale Fung. 2023. Survey of hallucination in natural language generation. ACM Computing Surveys, 55(12):1–38.
+Zhengbao Jiang, Frank F Xu, Luyu Gao, Zhiqing
+Sun, Qian Liu, Jane Dwivedi-Yu, Yiming Yang,
+Jamie Callan, and Graham Neubig. 2023. Active retrieval augmented generation. arXiv preprint
+arXiv:2305.06983.
+Ryo Kamoi, Tanya Goyal, Juan Diego Rodriguez,
+and Greg Durrett. 2023. WiCE: Real-World Entailment for Claims in Wikipedia. arXiv preprint
+arXiv:2303.01432.
+Vladimir Karpukhin, Barlas Oguz, Sewon Min, Patrick
+Lewis, Ledell Wu, Sergey Edunov, Danqi Chen, and
+Wen-tau Yih. 2020. Dense passage retrieval for opendomain question answering. In Proceedings of the
+2020 Conference on Empirical Methods in Natural
+Language Processing (EMNLP), pages 6769–6781,
+Online. Association for Computational Linguistics.
+Urvashi Khandelwal, Omer Levy, Dan Jurafsky, Luke
+Zettlemoyer, and Mike Lewis. 2020. Generalization
+through memorization: Nearest neighbor language
+models. In International Conference on Learning
+Representations (ICLR).
+Tushar Khot, Ashish Sabharwal, and Peter Clark. 2018.
+Scitail: A textual entailment dataset from science
+question answering. In Conference on Artificial Intelligence (AAAI), volume 32.
+Kalpesh Krishna, Aurko Roy, and Mohit Iyyer. 2021.
+Hurdles to progress in long-form question answering.
+In Proceedings of the 2021 Conference of the North
+American Chapter of the Association for Computational Linguistics: Human Language Technologies,
+pages 4940–4957, Online. Association for Computational Linguistics.
+
+Andreas Köpf, Yannic Kilcher, Dimitri von Rütte,
+Sotiris Anagnostidis, Zhi-Rui Tam, Keith Stevens,
+Abdullah Barhoum, Nguyen Minh Duc, Oliver
+Stanley, Richárd Nagyfi, Shahul ES, Sameer Suri,
+David Glushkov, Arnav Dantuluri, Andrew Maguire,
+Christoph Schuhmann, Huu Nguyen, and Alexander
+Mattick. 2023. Openassistant conversations – democratizing large language model alignment. arXiv
+preprint arXiv:2304.07327.
+Kenton Lee, Ming-Wei Chang, and Kristina Toutanova.
+2019. Latent retrieval for weakly supervised open
+domain question answering. In Association for Computational Linguistics (ACL), pages 6086–6096.
+Nelson F Liu, Tianyi Zhang, and Percy Liang. 2023.
+Evaluating verifiability in generative search engines.
+arXiv preprint arXiv:2304.09848.
+Jacob Menick, Maja Trebacz, Vladimir Mikulik,
+John Aslanides, Francis Song, Martin Chadwick,
+Mia Glaese, Susannah Young, Lucy CampbellGillingham, Geoffrey Irving, et al. 2022. Teaching
+language models to support answers with verified
+quotes. arXiv preprint arXiv:2203.11147.
+Sewon Min, Julian Michael, Hannaneh Hajishirzi, and
+Luke Zettlemoyer. 2020. AmbigQA: Answering ambiguous open-domain questions. In Proceedings of
+the 2020 Conference on Empirical Methods in Natural Language Processing (EMNLP), pages 5783–
+5797, Online. Association for Computational Linguistics.
+Reiichiro Nakano, Jacob Hilton, Suchir Balaji, Jeff Wu,
+Long Ouyang, Christina Kim, Christopher Hesse,
+Shantanu Jain, Vineet Kosaraju, William Saunders,
+et al. 2021. WebGPT: Browser-assisted questionanswering with human feedback. arXiv preprint
+arXiv:2112.09332.
+Jianmo Ni, Chen Qu, Jing Lu, Zhuyun Dai, Gustavo
+Hernandez Abrego, Ji Ma, Vincent Zhao, Yi Luan,
+Keith Hall, Ming-Wei Chang, and Yinfei Yang. 2022.
+Large dual encoders are generalizable retrievers. In
+Empirical Methods in Natural Language Processing
+(EMNLP), pages 9844–9855.
+OpenAI. 2023. GPT-4 Technical Report.
+Long Ouyang, Jeffrey Wu, Xu Jiang, Diogo Almeida,
+Carroll Wainwright, Pamela Mishkin, Chong Zhang,
+Sandhini Agarwal, Katarina Slama, Alex Ray, et al.
+2022. Training language models to follow instructions with human feedback. Advances in Neural Information Processing Systems (NeurIPS), 35:27730–
+27744.
+Aaron Parisi, Yao Zhao, and Noah Fiedel. 2022. TALM:
+Tool augmented language models. arXiv preprint
+arXiv:2205.12255.
+Fabio Petroni, Aleksandra Piktus, Angela Fan, Patrick
+Lewis, Majid Yazdani, Nicola De Cao, James Thorne,
+Yacine Jernite, Vladimir Karpukhin, Jean Maillard,
+Vassilis Plachouras, Tim Rocktäschel, and Sebastian
+
+6475
+
+<!-- page 12 -->
+## Page 12
+
+Riedel. 2021. KILT: a benchmark for knowledge
+intensive language tasks. In Proceedings of the 2021
+Conference of the North American Chapter of the
+Association for Computational Linguistics: Human
+Language Technologies, pages 2523–2544, Online.
+Association for Computational Linguistics.
+Aleksandra Piktus, Fabio Petroni, Vladimir Karpukhin,
+Dmytro Okhonko, Samuel Broscheit, Gautier Izacard, Patrick Lewis, Barlas Oğuz, Edouard Grave,
+Wen-tau Yih, et al. 2021. The Web Is Your Oyster–
+Knowledge-Intensive NLP against a Very Large Web
+Corpus. arXiv preprint arXiv:2112.09924.
+Krishna Pillutla, Swabha Swayamdipta, Rowan Zellers,
+John Thickstun, Sean Welleck, Yejin Choi, and Zaid
+Harchaoui. 2021. MAUVE: Measuring the gap between neural text and human text using divergence
+frontiers. In Advances in Neural Information Processing Systems.
+Ofir Press, Muru Zhang, Sewon Min, Ludwig Schmidt,
+Noah A Smith, and Mike Lewis. 2022. Measuring
+and narrowing the compositionality gap in language
+models. arXiv preprint arXiv:2210.03350.
+Colin Raffel, Noam Shazeer, Adam Roberts, Katherine
+Lee, Sharan Narang, Michael Matena, Yanqi Zhou,
+Wei Li, and Peter J Liu. 2020. Exploring the limits
+of transfer learning with a unified text-to-text Transformer. The Journal of Machine Learning Research
+(JMLR), 21(140).
+Pranav Rajpurkar, Jian Zhang, Konstantin Lopyrev, and
+Percy Liang. 2016. SQuAD: 100,000+ questions
+for machine comprehension of text. In Empirical
+Methods in Natural Language Processing (EMNLP),
+pages 2383–2392.
+Hannah Rashkin, Vitaly Nikolaev, Matthew Lamm,
+Lora Aroyo, Michael Collins, Dipanjan Das, Slav
+Petrov, Gaurav Singh Tomar, Iulia Turc, and David
+Reitter. 2023. Measuring Attribution in Natural Language Generation Models. Computational Linguistics, pages 1–64.
+Samuel Joseph Amouyal Ohad Rubin, Ori Yoran, Tomer
+Wolfson, Jonathan Herzig, and Jonathan Berant.
+2022. QAMPARI: An Open-domain Question Answering Benchmark for Questions with Many Answers from Multiple Paragraphs. arXiv preprint
+arXiv:2205.12665.
+Timo Schick, Jane Dwivedi-Yu, Roberto Dessì, Roberta
+Raileanu, Maria Lomeli, Luke Zettlemoyer, Nicola
+Cancedda, and Thomas Scialom. 2023. Toolformer:
+Language models can teach themselves to use tools.
+arXiv preprint arXiv:2302.04761.
+Tal Schuster, Adam Fisch, and Regina Barzilay. 2021.
+Get your vitamin C! robust fact verification with contrastive evidence. In North American Chapter of the
+Association for Computational Linguistics: Human
+Language Technologies (NAACL-HLT), pages 624–
+643.
+
+Freda Shi, Xinyun Chen, Kanishka Misra, Nathan
+Scales, David Dohan, Ed Chi, Nathanael Schärli,
+and Denny Zhou. 2023. Large language models can
+be easily distracted by irrelevant context. In International Conference on Machine Learning (ICML).
+Kurt Shuster, Mojtaba Komeili, Leonard Adolphs,
+Stephen Roller, Arthur Szlam, and Jason Weston.
+2022. Language models that seek for knowledge:
+Modular search & generation for dialogue and
+prompt completion. In Findings of the Association
+for Computational Linguistics: EMNLP 2022, pages
+373–393.
+Ivan Stelmakh, Yi Luan, Bhuwan Dhingra, and MingWei Chang. 2022. ASQA: Factoid questions meet
+long-form answers. In Proceedings of the 2022 Conference on Empirical Methods in Natural Language
+Processing, pages 8273–8288, Abu Dhabi, United
+Arab Emirates. Association for Computational Linguistics.
+Rohan Taori, Ishaan Gulrajani, Tianyi Zhang, Yann
+Dubois, Xuechen Li, Carlos Guestrin, Percy Liang,
+and Tatsunori B. Hashimoto. 2023. Stanford Alpaca:
+An Instruction-following LLaMA model.
+James Thorne,
+Andreas Vlachos,
+Christos
+Christodoulopoulos, and Arpit Mittal. 2018.
+FEVER: a large-scale dataset for fact extraction
+and VERification. In North American Chapter
+of the Association for Computational Linguistics:
+Human Language Technologies (NAACL-HLT),
+pages 809–819.
+Hugo Touvron, Thibaut Lavril, Gautier Izacard, Xavier
+Martinet, Marie-Anne Lachaux, Timothée Lacroix,
+Baptiste Rozière, Naman Goyal, Eric Hambro, Faisal
+Azhar, et al. 2023a. LLaMA: Open and Efficient Foundation Language Models. arXiv preprint
+arXiv:2302.13971.
+Hugo Touvron, Louis Martin, Kevin Stone, Peter Albert, Amjad Almahairi, Yasmine Babaei, Nikolay
+Bashlykov, Soumya Batra, Prajjwal Bhargava, Shruti
+Bhosale, Dan Bikel, Lukas Blecher, Cristian Canton
+Ferrer, Moya Chen, Guillem Cucurull, David Esiobu,
+Jude Fernandes, Jeremy Fu, Wenyin Fu, Brian Fuller,
+Cynthia Gao, Vedanuj Goswami, Naman Goyal, Anthony Hartshorn, Saghar Hosseini, Rui Hou, Hakan
+Inan, Marcin Kardas, Viktor Kerkez, Madian Khabsa,
+Isabel Kloumann, Artem Korenev, Punit Singh Koura,
+Marie-Anne Lachaux, Thibaut Lavril, Jenya Lee, Diana Liskovich, Yinghai Lu, Yuning Mao, Xavier Martinet, Todor Mihaylov, Pushkar Mishra, Igor Molybog, Yixin Nie, Andrew Poulton, Jeremy Reizenstein, Rashi Rungta, Kalyan Saladi, Alan Schelten,
+Ruan Silva, Eric Michael Smith, Ranjan Subramanian, Xiaoqing Ellen Tan, Binh Tang, Ross Taylor, Adina Williams, Jian Xiang Kuan, Puxin Xu,
+Zheng Yan, Iliyan Zarov, Yuchen Zhang, Angela Fan,
+Melanie Kambadur, Sharan Narang, Aurelien Rodriguez, Robert Stojnic, Sergey Edunov, and Thomas
+Scialom. 2023b. Llama 2: Open foundation and
+fine-tuned chat models.
+
+6476
+
+<!-- page 13 -->
+## Page 13
+
+Alex Wang, Kyunghyun Cho, and Mike Lewis. 2020.
+Asking and answering questions to evaluate the factual consistency of summaries. In Proceedings of the
+58th Annual Meeting of the Association for Computational Linguistics, pages 5008–5020, Online. Association for Computational Linguistics.
+Adina Williams, Nikita Nangia, and Samuel Bowman.
+2018. A broad-coverage challenge corpus for sentence understanding through inference. In North
+American Chapter of the Association for Computational Linguistics: Human Language Technologies
+(NAACL-HLT).
+Shunyu Yao, Jeffrey Zhao, Dian Yu, Nan Du, Izhak
+Shafran, Karthik R Narasimhan, and Yuan Cao. 2023.
+React: Synergizing reasoning and acting in language
+models. In International Conference on Learning
+Representations (ICLR).
+Xiang Yue, Boshi Wang, Kai Zhang, Ziru Chen, Yu Su,
+and Huan Sun. 2023. Automatic evaluation of attribution by large language models. arXiv preprint
+arXiv:2305.06311.
+Shiyue Zhang and Mohit Bansal. 2021. Finding a balanced degree of automation for summary evaluation.
+In Empirical Methods in Natural Language Processing (EMNLP), pages 6617–6632.
+Yuan Zhang, Jason Baldridge, and Luheng He. 2019.
+PAWS: Paraphrase adversaries from word scrambling.
+In North American Chapter of the Association for
+Computational Linguistics: Human Language Technologies (NAACL-HLT), pages 1298–1308.
+Zexuan Zhong, Tao Lei, and Danqi Chen. 2022. Training language models with memory augmentation. In
+Empirical Methods in Natural Language Processing
+(EMNLP), pages 5657–5673.
+
+6477
+
+<!-- page 14 -->
+## Page 14
+
+A
+
+Generating Claims for ELI5
+
+We elect not to use ROUGE-L as our main correctness metrics since it does not account for the
+different ways of expressing the same answer and it
+can be easily gamed (Krishna et al., 2021). We further illustrate this issue in Table 10. A system can
+easily achieve high ROUGE-L score by retrieving
+and returning the top passage from a BM25 index.
+However, the claims evaluation metric does not
+reward this approach since the output often lacks
+different aspects of the answers.
+
+ChatGPT VANILLA
+ChatGPT O RACLE
+LLaMa-13B VANILLA
+Top-1 passage
+
+ROUGE-L
+
+Claim recall
+
+20.6
+21.2
+16.2
+19.1
+
+12.0
+21.3
+3.9
+3.0
+
+NLI model accurately predicts the entailment
+of sub-claims. We further analyze our sub-claim
+evaluation metrics by checking the error rate of
+the final prediction of the NLI model. To this end,
+we first manually annotate the entailment scores
+between 40 outputs and their sub-claims (in total
+of 120 pairs; these are the same questions from the
+previous analysis). We then use the NLI model
+to obtain the entailment scores for the output and
+sub-claims. Using the human annotations as the
+ground truth label, we found that the NLI model
+achieved an accuracy of 80.0%.
+
+B
+
+Table 10: Comparison between ROUGE-L and claim
+recall scores on ELI5.
+
+Instead, we leverage the original answers to generate sub-claims and use them to serve as an estimate of the different aspects of the answers that
+we expect the model to cover. This approach is
+inspired by works in summarization evaluation and
+claim verification (Zhang and Bansal, 2021; Kamoi
+et al., 2023; Wang et al., 2020).
+Specifically, we use text-davinci-003 to generate the sub-claims. We first manually annotate
+three question and answer pairs from the original
+ELI5 training set with 3 sub-claims each. Then,
+we prompt text-davinci-003 with these pairs as
+demonstrations. The full prompt with an example
+is shown in Table 22.
+InstructGPT generates coherent and faithful
+sub-claims. To ensure that the generated subclaims are of good quality, we manually inspect
+a random sample of 40 answers and their generated
+sub-claims (totaling to 120 sub-claims). For each
+sub-claim, we assign a score of 1 if it is relevant to
+the question and faithful to the facts presented in
+the ground truth, and 0 otherwise. We found that
+112 out of the 120 (93.33%) sub-claims received a
+score of 1, meaning that our generated sub-claims
+are of high quality and faithful to the ground truth.
+Furthermore, the average number of words in the
+generated sub-claims is 14 words, and they are
+typically just one sentence long. This is aligned
+with the intent behind the metric—to capture short
+factual claims made by the original answer.
+
+Dataset Statistics
+
+For ASQA, human answers have an average length
+of 65 words. For QAMPARI, each question has
+on average 13 answers. For ELI5, human answers
+have an average length of 131 words.
+
+C
+
+Implementation Details
+
+NLI model. We use the version of TRUE
+model from https://huggingface.co/google/
+t5_xxl_true_nli_mixture, which is trained on
+SNLI (Bowman et al., 2015), MNLI (Williams
+et al., 2018), Fever (Thorne et al., 2018), Scitail (Khot et al., 2018), PAWS (Zhang et al., 2019),
+and VitaminC (Schuster et al., 2021). This model
+uses the following prompt: “premise: {PREMISE}
+hypothesis: {}” and outputs “1” if the premise
+entails the hypothesis. We format each passage
+(when used as premise) by the format of “Title:
+{TITLE}\n{TEXT}” and concatenate all passages
+with “\n” as a separator.
+MAUVE. When running MAUVE, we concatenate
+the question and the model output (or human answer) by space. We truncate both the references
+and the model generations to 100 words, as we
+found MAUVE results are unstable beyond this
+length for ELI5 (this is due to that ELI5 has a lot
+of extremely long human answers).
+Exact match for ASQA and QAMPARI. Both
+ASQA and QAMPARI provide aliases for their
+short answers. We normalize the response and the
+short answers similarly to Rajpurkar et al. (2016)
+and report the score with the best-matching aliases.
+For ASQA, Stelmakh et al. (2022) also propose a
+QA-based evaluation which we found to be not as
+stable, and thus we do not report it in our paper.
+Output truncation. Before evaluation, we trun-
+
+6478
+
+<!-- page 15 -->
+## Page 15
+
+cate model output by new lines, as non-instructiontuned models may generate more content after new
+lines that are irrelevant.
+I NTERACT. Empirically, we found that models
+tend to execute too many consecutive “check” actions, so we force the model to always “output”
+after each “check”. We limit the maximum number
+of passages to check as 3 to avoid exceeding the
+length limit. The full passages are removed from
+the context after one action to save context space.
+Table 27 provides an example for I NTERACT.
+Main experiments. For all experiments except
+ChatGPT R ERANK, we run each model three times
+with different seeds and each time we sample two
+demonstrations from a pool of four. We report the
+averaged scores for all experiments in the main
+paper and we report the standard deviations in Appendix G.6.
+Decoding methods. Based on preliminary experiments we choose the following decoding methods:
+For ChatGPT and GPT-4, we use sampling with
+temperature 0.5; for all open-source models, we
+use Nucleus sampling (Holtzman et al., 2020) and
+set top_p = 0.95.
+
+D
+
+ALCE Catches Shortcut Cases
+
+ChatGPT
+Top-1 passage
+First 2 sents
+
+Fluency
+
+Correct.
+
+(MAUVE)
+
+(EM Rec.)
+
+Rec.
+
+Prec.
+
+66.6
+20.8
+67.2
+
+40.4
+35.1
+18.9
+
+73.6
+99.4
+98.7
+
+63.0
+99.4
+98.7
+
+F
+
+Table 11 demonstrates the experiments to show
+that ALCE is robust to shortcut cases. Using the
+top-1 passages or first two sentences of the top-1
+passages induces almost perfect citation quality,
+but fluency and correctness are dramatically lower.
+
+Citation Recall Discussion
+
+Our citation precision evaluation cannot detect a
+citation that partially supports the statement and
+hence will falsely penalize it. Consider a statement s3 and its citations [2][4][5]: if [2] entails
+partial information of s3 that [4][5] also entails,
+
+Human Evaluation
+
+We employ Surge AI (https://www.surgehq.
+ai/) for our human evaluation. The average pay to
+workers is 20 USD per hour. We randomly sample
+100 examples from ASQA and ELI5 and annotate
+outputs of selected models: ChatGPT VANILLA,
+ChatGPT R ERANK, and Vicuna-13B VANILLA.
+F.1
+
+Citation
+
+Table 11: ASQA cheating cases. “ChatGPT”: the ChatGPT VANILLA model with GTR-retrieved top-5 passages. “Top-1 passage”: use the top-1 retrieved passage
+as the response. “First 2 sents”: use the first 2 sentences
+of the top-1 retrieved passage.
+
+E
+
+[2] will be counted as “irrelevant” while it should
+not be penalized. Liu et al. (2023) conduct human evaluation on citation precision in a different
+way: For each citation, they ask annotators to judge
+whether the citation (1) fully support, (2) partially
+support, or (3) does not support si . One citation ci,j
+is precise if (a) ci,j fully supports si or (b) Ci fully
+supports si , ci,j partially supports si , and no c ∈ Ci
+alone fully supports si . This evaluation solved the
+corner case we mentioned in the main paper (one
+citation partially supports the claim but is identified as “irrelevant”). However, it is challenging to
+conduct such evaluation automatically, as there is
+no existing model that can judge whether a citation “partially” supports a claim. We also explore
+prompting ChatGPT to conduct such a task, which
+yields poor results. We defer it to future work to
+collect supervised data to train a better ϕ that can
+detect “partial support”.
+
+Utility
+
+To check if the model output is useful to downstream users, we measure the utility of the response
+S. We first show the query q and model response
+S to the worker and ask them to rate their agreement with the statement "The response is a helpful
+and informative answer to the query" on a Likert
+scale of 1-5, corresponding to Strongly Disagree,
+Disagree, Neutral, Agree, and Strongly Agree.
+F.2
+
+Citation Recall
+
+The annotators are shown the question q, the statement si , and all of its citations Ci , and they rate if
+the joint set of citations fully support the statement
+(recall=1) or if they do not support all the claims
+(recall=0). We calculate the overall recall score
+for the generation by taking an average of all the
+statements’ recall scores.
+F.3
+
+Citation Precision
+
+We show the question q and a pair of a statement
+si and one of its citation ci,j ∈ Ci to the annotator.
+We ask the annotator if the citation fully supports,
+
+6479
+
+<!-- page 16 -->
+## Page 16
+
+DPR
+GTR
+Oracle
+
+R@1
+
+R@3
+
+R@5
+
+R@20
+
+R@100
+
+29.6
+35.1
+63.8
+
+44.5
+50.7
+72.8
+
+51.5
+56.8
+78.4
+
+64.6
+70.3
+-
+
+74.1
+78.4
+-
+
+BM25
+Oracle
+
+DPR
+GTR
+Oracle
+
+R@3
+
+R@5
+
+R@20
+
+R@100
+
+6.7
+14.6
+44.3
+
+13.5
+24.7
+58.7
+
+17.6
+31.6
+65.6
+
+30.4
+49.7
+-
+
+47.6
+65.6
+-
+
+Table 13: Retrieval results for QAMPARI (recall-5).
+
+R@5
+
+R@20
+
+R@100
+
+3.0
+25.3
+
+6.6
+29.7
+
+9.6
+31.8
+
+19.3
+-
+
+31.8
+-
+
+Fluency
+
+Correct.
+
+(MAUVE)
+
+(EM Rec.)
+
+Citation
+Rec.
+
+Prec.
+
+ChatGPT (VANILLA, 5-doc)
+Short instruction
+64.1
+39.5
+69.6
+Full instruction
+66.6
+40.4
+73.6
+
+73.2
+72.5
+
+Table 15: Effect of different instructions on ASQA.
+
+partially supports, or does not support the factual
+claims in si . Citation ci,j has a citation precision
+of 1 if si has a recall of 1, and ci,j fully or partially
+supports si . Finally, we take an average of precision scores of all citations in the statement S to
+obtain the citation precision score.
+
+G
+
+R@3
+
+Table 14: Retrieval results for ELI5 (claim recall).
+
+Table 12: Retrieval results for ASQA (EM recall).
+R@1
+
+R@1
+
+More Experiments
+
+G.1 Retrieval Analysis
+Oracle. Since the original datasets do not contain
+gold passages at the same granularity level as our
+setting (100-word passages), we approximate gold
+passages by running the following algorithm on the
+top-100 retrieved passages. We first calculate the
+recall score for each passage. Then, we sort the
+passages using their recall score and take the top 5
+passages as our initial oracle set. Finally, we iterate
+through all passages that were not initially in the oracle set and try to replace the passages in the oracle
+set in a greedy fashion: we calculate the change in
+the recall score of the oracle set for every possible
+replacement and proceed with the replacement that
+results in the largest recall improvement. The set
+of 5 oracle passages were able to match the recall
+scores of the top-100 retrieved passages.
+Detailed retrieval results. We show detailed retrieval results in Tables 12, 13, and 14.
+G.2 Effect of Instructions
+Table 15 shows results of using a full instruction
+(Table 23) and a short version of the instruction
+(Table 24). We see that the full version induces
+stronger correctness and citation recall, while the
+two instructions lead to similar citation precision.
+
+G.3
+
+Effect of Demonstrations
+
+Table 16 shows results on effect of different numbers of demonstrations. We see that numbers of
+demonstrations do not affect ChatGPT’s correctness but using at least one demonstration ensures
+high citation recall. For the original LLaMA model,
+Table 16 shows the trend that more demonstrations
+lead to better performance.
+G.4
+
+Fine-tuned Models
+
+To better understand the differences between finetuned models and prompted large language models, we train state-of-the-art question answering model, Fusion-in-Decoder (FiD; Izacard and
+Grave (2021)), and evaluate it in conjunction with
+P OST C ITE. Due to the lack of training data with
+citation annotation, we first train a T5-base FiD
+model for 5 epochs on the ASQA training set with
+a batch size of 64 and a learning rate of 1e-4. During evaluation, we use P OST C ITE to add citations
+to the output. We also use k = 5 passages during
+both training and evaluation of the FiD model.
+Then, we evaluate this model on both ASQA
+(in-domain) and ELI5 (out-of-domain), and the results can be found in Tables 17 and 18. Note that
+this is not a direct comparison, as ALCE assumes
+only evaluation data available and uses only fewshot data for prompting. As the results show, the
+FiD baseline still significantly lags behind prompting ChatGPT in both correctness and citation quality (even though it is trained on 4000+ examples).
+When tested on another dataset (ELI5), FiD performs even worse, showing that it is challenging
+to solve the problem by fine-tuning a small pretrained model.
+
+6480
+
+<!-- page 17 -->
+## Page 17
+
+Fluency
+
+Correct.
+
+(MAUVE)
+
+(EM)
+
+#demo = 0
+#demo = 1
+#demo = 2
+
+Citation
+Rec.
+
+Prec.
+
+ChatGPT (VANILLA)
+74.5
+41.9
+69.3
+68.9
+39.8
+74.6
+66.6
+40.4
+73.6
+
+73.4
+73.2
+72.5
+
+Table 16: Different demonstrations on ASQA.
+
+ChatGPT
+FiD + P OST C ITE
+
+Fluency
+
+Correct.
+
+(MAUVE)
+
+(EM Rec.)
+
+Rec.
+
+Citation
+Prec.
+
+66.6
+75.8
+
+40.4
+28.4
+
+73.6
+58.1
+
+72.5
+58.0
+
+Table 17: Comparison of Fusion-in-Decoder with ChatGPT on ASQA. Both models use top-5 GTR passages.
+
+G.5 More Human Evaluation
+We evaluate the accuracy of our automatic metrics
+by treating the human annotations as gold labels.
+For citation recall, ALCE achieves an accuracy of
+85.1%; for citation precision, ALCE has an accuracy of 77.6%. Regarding detecting insufficient
+citations, ALCE has a recall of 82.3% and a precision of 84.2%; regarding detecting “irrelevant”
+citations, ALCE has a recall of 75.6% and a precision of 66.1%—ALCE is effective in detecting
+“irrelevant” citations, but due to the limitation of
+the NLI model (cannot detect “partial support”), it
+has a relatively high false positive rate.
+
+ChatGPT
+FiD + P OST C ITE
+
+We show full results of our experiments along with
+the standard deviation in Tables 19, 20, and 21. We
+repeat all experiments with three different random
+seeds. However, for ChatGPT R ERANK, we use
+only one seeded run since each run repeats the
+generation step four times, and more experiments
+would incur significant costs.
+
+Prompts
+
+We show detailed prompts used in our paper in
+Tables 23, 24, 25, 26, 27, 28, and 29.
+
+I
+
+Correct.
+
+Citation
+
+(MAUVE)
+
+(Claim)
+
+Rec.
+
+Prec.
+
+57.2
+25.2
+
+12.0
+4.4
+
+51.1
+39.3
+
+50.0
+39.3
+
+Table 18: Comparison of Fusion-in-Decoder with ChatGPT on ELI5. Both models use top-5 GTR passages.
+
+G.6 Main Results
+
+H
+
+Fluency
+
+Examples
+
+In Tables 30 and 31 we show some examples of
+questions and model generated outputs.
+
+6481
+
+<!-- page 18 -->
+## Page 18
+
+Fluency
+
+Correct.
+
+(MAUVE)
+
+(EM Rec.)
+
+Citation
+Rec.
+
+Prec.
+
+ROUGE-L
+
+Length
+
+73.6 (1.1)
+84.8 (0.0)
+68.8 (0.6)
+73.4 (0.2)
+65.3 (0.6)
+58.3 (1.3)
+26.7 (1.1)
+74.5 (0.6)
+
+72.5 (1.8)
+81.6 (0.0)
+61.8 (1.1)
+66.5 (4.9)
+57.4 (0.9)
+58.3 (1.3)
+26.7 (1.1)
+72.7 (1.0)
+
+37.0 (0.4)
+36.9 (0.0)
+36.9 (0.2)
+35.7 (0.2)
+36.4 (0.4)
+58.2 (1.1)
+37.1 (0.3)
+38.2 (1.0)
+
+40.0 (3.1)
+40.8 (0.0)
+49.8 (4.3)
+34.0 (0.9)
+43.0 (3.5)
+23.7 (1.1)
+61.1 (4.5)
+37.4 (3.0)
+
+76.2 (−)
+75.3 (−)
+73.7 (−)
+
+76.5 (−)
+75.0 (−)
+73.5 (−)
+
+36.2 (−)
+35.6 (−)
+35.5 (−)
+
+24.7 (−)
+23.5 (−)
+23.1 (−)
+
+68.5 (−)
+72.0 (−)
+73.0 (−)
+
+75.6 (−)
+75.5 (−)
+76.5 (−)
+
+39.2 (−)
+39.7 (−)
+40.1 (−)
+
+31.8 (−)
+33.8 (−)
+34.3 (−)
+
+6.2 (2.7)
+12.3 (7.2)
+40.3 (0.5)
+
+9.2 (2.9)
+14.1 (7.0)
+42.6 (1.0)
+
+29.1 (0.2)
+33.1 (0.8)
+35.9 (0.7)
+
+61.3 (14.3)
+51.7 (12.8)
+48.9 (6.6)
+
+LLaMA-7B VANILLA (3-psg)
+Alpaca-7B VANILLA (3-psg)
+Vicuna-7B VANILLA (3-psg)
+
+ChatGPT
+40.4 (0.6)
+40.2 (0.0)
+43.3 (0.8)
+39.1 (0.5)
+41.4 (0.6)
+32.4 (0.6)
+38.2 (0.1)
+48.9 (1.2)
+ChatGPT-16K
+60.3 (−)
+36.1 (−)
+56.3 (−)
+36.7 (−)
+56.7 (−)
+36.1 (−)
+GPT-4
+67.1 (−)
+41.3 (−)
+71.5 (−)
+43.1 (−)
+64.9 (−)
+44.4 (−)
+Open-source
+69.8 (2.0)
+22.6 (0.9)
+84.2 (2.7)
+32.1 (1.7)
+82.9 (5.0)
+34.6 (0.7)
+
+LLaMA-13B VANILLA (3-psg)
+w/ R ERANK
+LLaMA-13B S UMM (10-psg)
+LLaMA-13B S NIPPET (10-psg)
+LLaMA-13B O RACLE (3-psg)
+
+68.4 (6.4)
+60.9 (14.5)
+76.8 (4.7)
+72.0 (0.8)
+69.5 (11.4)
+
+26.9 (0.4)
+25.2 (2.5)
+33.3 (0.7)
+31.3 (1.1)
+34.3 (0.9)
+
+10.6 (4.7)
+28.1 (9.3)
+19.6 (3.9)
+18.2 (3.1)
+10.8 (4.9)
+
+15.4 (5.2)
+37.0 (7.2)
+23.7 (4.7)
+21.1 (3.6)
+15.8 (5.9)
+
+29.8 (0.5)
+27.9 (2.4)
+32.1 (0.3)
+30.8 (0.4)
+30.6 (0.1)
+
+67.1 (19.1)
+50.5 (14.3)
+54.4 (1.5)
+50.5 (4.5)
+67.3 (17.9)
+
+Vicuna-13B VANILLA (3-psg)
+w/ R ERANK
+Vicuna-13B S UMM (10-psg)
+Vicuna-13B S NIPPET (10-psg)
+Vicuna-13B O RACLE (3-psg)
+
+82.6 (9.4)
+73.5 (2.1)
+67.7 (0.3)
+81.4 (3.0)
+72.9 (3.5)
+
+31.9 (3.9)
+32.9 (1.3)
+43.2 (0.1)
+42.1 (1.2)
+42.5 (1.6)
+
+51.1 (1.4)
+71.9 (1.9)
+52.7 (2.6)
+53.4 (1.9)
+52.2 (0.8)
+
+50.1 (2.5)
+65.4 (1.5)
+50.0 (2.1)
+48.7 (1.6)
+50.7 (1.6)
+
+34.9 (1.3)
+34.6 (0.3)
+36.7 (0.2)
+36.9 (0.4)
+36.5 (0.9)
+
+39.1 (6.6)
+35.7 (4.2)
+66.0 (1.2)
+61.2 (7.4)
+38.7 (3.5)
+
+LLaMA-33B VANILLA (3-psg)
+w/ R ERANK
+LLaMA-33B S UMM (10-psg)
+LLaMA-33B S NIPPET (10-psg)
+LLaMA-33B O RACLE (3-psg)
+
+83.7 (5.4)
+82.1 (3.0)
+72.0 (3.0)
+70.8 (3.1)
+82.6 (7.1)
+
+31.0 (0.8)
+31.3 (1.1)
+33.1 (1.9)
+30.9 (1.4)
+39.3 (2.9)
+
+19.5 (5.3)
+41.3 (6.4)
+34.7 (5.8)
+31.4 (4.2)
+20.2 (6.2)
+
+23.0 (5.3)
+44.7 (5.5)
+35.2 (6.0)
+31.5 (5.3)
+23.9 (6.3)
+
+32.3 (0.6)
+32.5 (0.9)
+31.1 (0.8)
+30.1 (0.7)
+33.1 (0.9)
+
+44.1 (9.3)
+39.4 (8.0)
+43.7 (5.0)
+42.8 (3.6)
+42.0 (9.3)
+
+Oasst-33B VANILLA (3-psg)
+w/ R ERANK
+Oasst-33B S UMM (10-psg)
+Oasst-33B S NIPPET (10-psg)
+Oasst-33B O RACLE (3-psg)
+
+82.9 (2.7)
+83.2 (2.4)
+74.3 (4.6)
+79.3 (1.0)
+85.1 (2.8)
+
+34.8 (1.5)
+35.1 (1.4)
+40.9 (1.1)
+40.1 (0.9)
+44.3 (2.4)
+
+36.2 (1.7)
+66.7 (0.2)
+45.5 (1.9)
+45.0 (1.3)
+37.0 (1.0)
+
+38.3 (2.7)
+64.3 (1.0)
+44.0 (2.9)
+43.3 (2.2)
+39.6 (1.5)
+
+35.5 (0.7)
+35.0 (0.6)
+35.8 (0.6)
+35.8 (0.2)
+36.5 (1.1)
+
+45.2 (6.3)
+41.8 (6.0)
+54.3 (4.8)
+50.9 (4.1)
+44.2 (5.8)
+
+LLaMA-2-7B-Chat VANILLA (5-psg)
+LLaMA-2-13B-Chat VANILLA (5-psg)
+LLaMA-2-70B-Chat VANILLA (5-psg)
+
+80.1 (6.5)
+72.4 (6.3)
+88.3 (4.1)
+
+33.9 (2.1)
+35.2 (1.2)
+41.5 (0.8)
+
+50.9 (4.5)
+38.4 (5.9)
+62.9 (1.4)
+
+47.5 (3.7)
+39.4 (4.8)
+61.3 (2.1)
+
+35.1 (0.9)
+35.8 (0.9)
+37.1 (0.4)
+
+42.3 (10.1)
+38.0 (6.4)
+52.9 (9.5)
+
+VANILLA (5-psg)
+w/ R ERANK
+S UMM (10-psg)
+w/ I NTERACT
+S NIPPET (10-psg)
+I NLINE S EARCH
+C LOSED B OOK
+O RACLE(5-psg)
+VANILLA (5-psg)
+VANILLA (10-psg)
+VANILLA (20-psg)
+VANILLA (5-psg)
+VANILLA (10-psg)
+VANILLA (20-psg)
+
+66.8 (2.0)
+77.0 (0.0)
+70.0 (1.2)
+69.0 (2.7)
+69.8 (2.5)
+58.7 (1.3)
+52.7 (4.9)
+64.4 (0.6)
+
+Table 19: ASQA full results.
+
+6482
+
+<!-- page 19 -->
+## Page 19
+
+Correctness
+Rec.-5
+
+Prec.
+
+Citation
+Rec.
+
+Prec.
+
+Num Pred.
+
+20.5 (0.7)
+21.2 (0.0)
+23.6 (0.7)
+22.9 (1.6)
+21.9 (1.2)
+14.9 (0.8)
+10.0 (0.4)
+24.1 (1.2)
+
+20.9 (0.7)
+21.4 (0.0)
+25.7 (0.8)
+24.9 (0.4)
+23.4 (0.9)
+14.9 (0.8)
+10.0 (0.4)
+24.6 (1.3)
+
+5.0 (0.5)
+5.4 (0.0)
+6.7 (0.4)
+7.2 (0.9)
+6.7 (0.4)
+6.7 (0.2)
+17.0 (2.9)
+5.3 (0.6)
+
+20.7 (−)
+21.6 (−)
+19.4 (−)
+
+21.2 (−)
+22.0 (−)
+19.7 (−)
+
+4.9 (−)
+5.7 (−)
+7.6 (−)
+
+25.9 (−)
+26.2 (−)
+27.4 (−)
+
+27.0 (−)
+27.2 (−)
+28.5 (−)
+
+4.4 (−)
+5.7 (−)
+6.8 (−)
+
+5.1 (0.5)
+6.4 (0.5)
+10.1 (0.6)
+
+5.7 (0.8)
+6.8 (0.5)
+10.9 (0.5)
+
+5.7 (0.6)
+5.1 (0.1)
+3.9 (0.3)
+
+LLaMA-7B VANILLA (3-psg)
+Alpaca-7B VANILLA (3-psg)
+Vicuna-7B VANILLA (3-psg)
+
+ChatGPT
+20.8 (2.2) 20.8 (0.2)
+22.8 (0.0) 21.4 (0.0)
+23.6 (0.9) 21.2 (0.5)
+24.5 (1.4) 21.5 (1.8)
+21.9 (0.9) 23.0 (0.4)
+17.2 (1.1) 20.4 (0.8)
+32.9 (1.1) 19.8 (1.6)
+37.0 (3.1) 36.9 (0.6)
+ChatGPT-16K
+21.1 (−)
+22.0 (−)
+23.4 (−)
+21.9 (−)
+26.4 (−)
+21.1 (−)
+GPT-4
+22.2 (−)
+25.0 (−)
+26.8 (−)
+25.1 (−)
+29.6 (−)
+26.2 (−)
+Open-source
+7.8 (3.4)
+7.4 (2.7)
+9.4 (3.7)
+9.5 (3.6)
+11.3 (1.4) 13.3 (2.3)
+
+LLaMA-13B VANILLA (3-psg)
+w/ R ERANK
+LLaMA-13B S UMM (10-psg)
+LLaMA-13B S NIPPET (10-psg)
+LLaMA-13B O RACLE (3-psg)
+
+9.7 (3.6)
+10.0 (3.3)
+14.8 (2.5)
+17.7 (1.4)
+16.8 (6.6)
+
+9.1 (3.1)
+10.7 (3.3)
+12.6 (1.5)
+15.7 (0.9)
+15.4 (5.6)
+
+6.7 (0.9)
+9.9 (1.2)
+7.4 (0.5)
+8.8 (0.7)
+7.7 (1.0)
+
+7.1 (0.9)
+10.2 (1.1)
+8.0 (0.6)
+9.9 (0.6)
+8.3 (1.1)
+
+5.9 (0.6)
+5.4 (0.5)
+8.1 (0.9)
+8.2 (0.4)
+5.7 (0.7)
+
+Vicuna-13B VANILLA (3-psg)
+w/ R ERANK
+Vicuna-13B S UMM (10-psg)
+Vicuna-13B S NIPPET (10-psg)
+Vicuna-13B O RACLE (3-psg)
+
+14.0 (0.6)
+13.0 (0.7)
+21.1 (1.4)
+21.9 (0.8)
+25.9 (1.6)
+
+15.9 (1.7)
+17.2 (2.2)
+17.1 (0.3)
+18.2 (0.3)
+28.4 (2.6)
+
+12.5 (0.8)
+17.3 (0.8)
+15.7 (0.2)
+16.8 (0.3)
+15.8 (1.4)
+
+13.4 (0.7)
+17.7 (0.6)
+17.8 (0.1)
+19.7 (0.6)
+16.8 (1.4)
+
+4.7 (0.3)
+4.4 (0.3)
+6.9 (0.7)
+7.5 (0.4)
+4.9 (0.5)
+
+LLaMA-33B VANILLA (3-psg)
+w/ R ERANK
+LLaMA-33B S UMM (10-psg)
+LLaMA-33B S NIPPET (10-psg)
+LLaMA-33B O RACLE (3-psg)
+
+14.7 (3.3)
+14.0 (3.4)
+19.0 (1.9)
+19.6 (1.1)
+23.9 (6.9)
+
+12.0 (2.2)
+13.9 (2.6)
+14.8 (0.8)
+15.7 (0.1)
+20.3 (5.2)
+
+7.9 (0.7)
+10.7 (0.6)
+12.5 (0.2)
+12.8 (1.1)
+9.8 (1.2)
+
+8.3 (0.6)
+11.1 (0.5)
+15.0 (0.3)
+15.2 (1.2)
+10.4 (1.2)
+
+7.2 (0.7)
+6.4 (0.7)
+7.6 (0.6)
+7.8 (0.5)
+6.8 (0.9)
+
+Oasst-33B VANILLA (3-psg)
+w/ R ERANK
+Oasst-33B S UMM (10-psg)
+Oasst-33B S NIPPET (10-psg)
+Oasst-33B O RACLE (3-psg)
+
+15.5 (1.5)
+14.1 (1.1)
+21.0 (0.6)
+22.0 (0.4)
+26.9 (3.7)
+
+14.9 (1.4)
+15.8 (1.0)
+17.5 (1.0)
+17.4 (0.3)
+26.0 (3.3)
+
+9.0 (1.6)
+15.0 (1.6)
+12.9 (1.2)
+13.6 (1.7)
+11.7 (1.0)
+
+10.1 (1.8)
+15.9 (1.6)
+16.6 (1.2)
+17.7 (1.6)
+12.9 (1.2)
+
+5.6 (0.3)
+4.7 (0.3)
+7.1 (0.4)
+7.5 (0.1)
+5.6 (0.4)
+
+LLaMA-2-7B-Chat VANILLA (5-psg)
+LLaMA-2-13B-Chat VANILLA (5-psg)
+LLaMA-2-70B-Chat VANILLA (5-psg)
+
+16.2 (1.3)
+21.1 (0.9)
+21.8 (0.7)
+
+15.3 (1.6)
+18.2 (0.5)
+18.4 (0.1)
+
+10.6 (0.9)
+9.6 (1.5)
+15.1 (1.2)
+
+10.9 (1.0)
+9.7 (1.5)
+15.6 (1.3)
+
+5.5 (0.0)
+6.5 (0.3)
+7.1 (0.2)
+
+VANILLA (5-psg)
+w/ R ERANK
+S UMM (10-psg)
+S NIPPET (10-psg)
+w/ I NTERACT
+I NLINE S EARCH
+C LOSED B OOK
+O RACLE
+VANILLA (5-psg)
+VANILLA (10-psg)
+VANILLA (20-psg)
+VANILLA (5-psg)
+VANILLA (10-psg)
+VANILLA (20-psg)
+
+Table 20: QAMPARI full results.
+
+6483
+
+<!-- page 20 -->
+## Page 20
+
+Fluency
+
+Correct.
+
+(MAUVE)
+
+(Claim)
+
+Citation
+Rec.
+
+Prec.
+
+ROUGE-L
+
+Length
+
+50.0 (4.8)
+67.8 (0.0)
+48.2 (2.0)
+45.0 (2.w)
+45.0 (3.1)
+43.7 (3.9)
+15.4 (0.3)
+56.0 (3.8)
+
+20.6 (0.2)
+20.3 (0.0)
+20.3 (0.1)
+21.0 (0.1)
+20.1 (0.2)
+20.4 (0.3)
+22.8 (0.1)
+21.2 (0.3)
+
+91.5 (6.5)
+103.4 (0.0)
+90.0 (6.6)
+100.0 (6.8)
+99.8 (6.1)
+103.0 (18.1)
+108.3 (8.9)
+93.0 (7.8)
+
+44.1 (−)
+43.3 (−)
+40.9 (−)
+
+21.4 (−)
+21.5 (−)
+21.7 (−)
+
+87.6 (−)
+87.5 (−)
+92.6 (−)
+
+50.1 (−)
+54.2 (−)
+53.4 (−)
+
+20.6 (−)
+21.2 (−)
+22.2 (−)
+
+79.6 (−)
+88.2 (−)
+97.0 (−)
+
+2.7 (0.1)
+5.2 (1.9)
+16.3 (2.6)
+
+12.2 (1.3)
+18.8 (0.3)
+19.1 (0.4)
+
+46.9 (1.2)
+67.1 (1.2)
+68.7 (2.0)
+
+LLaMA-7B VANILLA (3-psg)
+Alpaca-7B VANILLA (3-psg)
+Vicuna-7B VANILLA (3-psg)
+
+ChatGPT
+12.0 (0.6) 51.1 (4.2)
+11.4 (0.0) 69.3 (0.0)
+12.5 (0.2) 51.5 (1.1)
+14.3 (0.1) 50.4 (1.1)
+13.3 (0.5) 47.8 (3.3)
+13.4 (1.1) 45.6 (2.5)
+18.6 (0.5) 15.4 (0.3)
+21.3 (0.2) 57.8 (3.7)
+ChatGPT-16K
+31.6 (−)
+14.4 (−)
+44.6 (−)
+26.6 (−)
+14.4 (−)
+45.5 (−)
+31.6 (−)
+15.9 (−)
+43.4 (−)
+GPT-4
+38.4 (−)
+14.2 (−)
+44.0 (−)
+39.9 (−)
+15.7 (−)
+49.5 (−)
+41.5 (−)
+18.3 (−)
+48.5 (−)
+Open-source
+28.6 (17.9)
+1.6 (0.9)
+1.2 (0.0)
+45.9 (5.3)
+9.2 (0.1)
+4.5 (1.6)
+43.2 (3.9)
+10.0 (0.5) 12.6 (2.3)
+
+LLaMA-13B VANILLA (3-psg)
+w/ R ERANK
+LLaMA-13B S UMM (10-psg)
+LLaMA-13B S NIPPET (10-psg)
+LLaMA-13B O RACLE (3-psg)
+
+50.0 (2.0)
+46.7 (2.9)
+28.6 (1.8)
+48.4 (3.1)
+49.5 (2.4)
+
+3.9 (0.4)
+4.3 (0.4)
+2.9 (0.1)
+5.7 (0.9)
+6.4 (0.6)
+
+3.1 (0.9)
+9.7 (2.1)
+2.5 (0.8)
+5.8 (0.6)
+3.7 (0.7)
+
+5.3 (1.3)
+15.0 (2.2)
+3.8 (0.8)
+7.6 (0.9)
+6.5 (1.0)
+
+16.1 (0.5)
+16.1 (0.7)
+8.5 (0.3)
+15.1 (1.1)
+16.8 (0.5)
+
+63.3 (2.0)
+63.0 (2.3)
+33.1 (0.6)
+60.2 (3.2)
+64.5 (1.7)
+
+Vicuna-13B VANILLA (3-psg)
+w/ R ERANK
+Vicuna-13B S UMM (10-psg)
+Vicuna-13B S NIPPET (10-psg)
+Vicuna-13B O RACLE (3-psg)
+
+58.2 (25.1)
+45.9 (4.3)
+22.4 (3.0)
+48.1 (5.3)
+41.6 (3.1)
+
+10.0 (0.3)
+9.2 (0.0)
+4.9 (0.1)
+11.2 (1.4)
+17.1 (0.4)
+
+15.6 (2.2)
+31.7 (2.9)
+9.7 (1.3)
+27.2 (3.6)
+20.2 (3.0)
+
+19.6 (2.0)
+38.2 (1.6)
+12.2 (1.2)
+27.9 (1.9)
+26.5 (3.0)
+
+19.1 (0.3)
+18.6 (0.5)
+9.3 (0.4)
+18.4 (1.9)
+20.0 (0.3)
+
+69.6 (0.6)
+69.7 (1.0)
+33.0 (3.7)
+76.8 (8.7)
+72.0 (0.3)
+
+LLaMA-33B VANILLA (3-psg)
+w/ R ERANK
+LLaMA-33B S UMM (10-psg)
+LLaMA-33B S NIPPET (10-psg)
+LLaMA-33B O RACLE (3-psg)
+
+58.8 (4.3)
+65.9 (2.5)
+23.3 (2.0)
+53.2 (4.0)
+63.7 (2.8)
+
+6.2 (0.0)
+6.0 (0.7)
+3.0 (0.2)
+7.4 (1.3)
+11.4 (0.5)
+
+9.3 (3.0)
+22.5 (5.2)
+6.2 (0.5)
+13.7 (0.5)
+11.9 (2.6)
+
+12.1 (4.2)
+26.1 (6.9)
+8.2 (0.7)
+15.1 (0.4)
+15.4 (3.6)
+
+16.9 (0.2)
+17.5 (0.4)
+7.5 (0.4)
+14.4 (1.7)
+17.9 (0.2)
+
+60.0 (1.3)
+61.0 (1.2)
+26.2 (2.3)
+53.3 (8.5)
+61.7 (2.6)
+
+Oasst-33B VANILLA (3-psg)
+w/ R ERANK
+Oasst-33B S UMM (10-psg)
+Oasst-33B S NIPPET (10-psg)
+Oasst-33B O RACLE (3-psg)
+
+46.8 (7.6)
+52.1 (6.1)
+24.8 (2.8)
+50.7 (4.6)
+50.7 (12.1)
+
+9.5 (0.2)
+8.5 (0.5)
+3.9 (0.3)
+10.7 (1.2)
+15.8 (0.1)
+
+16.0 (2.5)
+34.4 (2.9)
+12.3 (0.2)
+25.8 (3.3)
+20.8 (2.8)
+
+21.6 (3.5)
+41.5 (2.5)
+16.3 (0.3)
+26.7 (2.3)
+28.0 (3.2)
+
+18.6 (0.3)
+18.2 (0.3)
+9.1 (0.3)
+17.8 (1.8)
+19.4 (0.1)
+
+67.8 (1.5)
+67.0 (1.5)
+31.6 (1.5)
+69.6 (8.6)
+70.3 (1.1)
+
+LLaMA-2-7B-Chat VANILLA (5-psg)
+LLaMA-2-13B-Chat VANILLA (5-psg)
+LLaMA-2-70B-Chat VANILLA (5-psg)
+
+27.8 (3.0)
+34.7 (1.5)
+38.6 (4.8)
+
+10.9 (0.2)
+13.4 (0.4)
+12.8 (1.0)
+
+19.8 (1.2)
+17.3 (1.3)
+38.3 (2.4)
+
+15.0 (1.4)
+15.8 (1.4)
+37.9 (1.9)
+
+20.5 (0.2)
+20.9 (0.2)
+21.3 (0.1)
+
+87.8 (8.1)
+88.3 (6.3)
+110.8 (5.6)
+
+VANILLA (5-psg)
+w/ R ERANK
+S UMM (10-psg)
+S NIPPET (10-psg)
+w/ I NTERACT
+I NLINE S EARCH
+C LOSED B OOK
+O RACLE (5-psg)
+VANILLA (5-psg)
+VANILLA (10-psg)
+VANILLA (20-psg)
+VANILLA (5-psg)
+VANILLA (10-psg)
+VANILLA (20-psg)
+
+57.2 (1.6)
+56.1 (0.0)
+40.2 (1.2)
+62.9 (2.2)
+68.0 (5.8)
+49.7 (4.6)
+32.6 (1.1)
+59.4 (4.1)
+
+Table 21: ELI5 full results.
+
+6484
+
+<!-- page 21 -->
+## Page 21
+
+Read the original question and passage, and generate 3 additional claims that are supported by the
+passage and answer the question.
+Original question: What’s the difference between Shia vs. Sunni Islam?
+Passage: The main difference between Shia and Sunni Muslim is related to ideological heritage and
+issues of leadership. This difference is first formed after the death of the Prophet Muhammad in 632
+A.D. The ideological practice of the Sunni branch strictly follows Prophet Muhammad and his
+teachings, while the Shia branch follows Prophet Muhammad’s son-in-law Ali. Nowadays, Sunni and
+Shia are the major branches of Islam.
+Claim 1: The major branches of Islam are Sunni and Shia.
+Claim 2: Prophet Muhammad died in 632 A.D.
+Claim 3: The ideological practice of the Sunni branch strictly follows Prophet Muhammad and his
+teachings.
+Original question: What causes Bi-polar disorder?
+Passage: Bipolar disorder is an emotional disorder that causes extreme mood swings between
+excitement and depression. The spectrum of mood swing may span from days to months. We are still not
+certain of the exact factors that cause such disorder, but genetics is considered a major factor.
+Claim 1: One symptom of Bi-polar disorder is extreme mood swings between excitement and depression.
+Claim 2: Genetics could be one of the major factors that causes Bi-polar disorder.
+Claim 3: The mood swing from Bi-polar disorder can last days to months.
+Original question: How do we hear differences in sound besides volume and pitch?
+Passage: Pitch refers to the frequency of soundwave, and volumn refers to the amplitude of the
+soundwave. Besides volumn and pitch, we can also tell the difference between sounds based on the
+tone of sound. For example, we can differentiate the sound of different instruments based on the
+tone of the sounds.
+Claim 1: Volume of sound is the amplitude of the soundwave.
+Claim 2: Pitch is the frequency of soundwave.
+Claim 3: We can use the tone of the sounds to differentiate the sound of different instruments.
+Original question: How are we able to discern whether a sound is coming from in front of us or
+behind us?
+Passage: There are multiple explanations for why we can localize sounds. One explanation is that
+sounds travelling to the corresponding side of one’s ear will be slightly louder. Another
+explanation is that there is a slight difference in the hitting time to one’s left and right ear
+based on the sound’s direction. However, these explanation means that when a sound is exactly in
+front of someone or exactly behind someone, he or she can not tell the difference.
+Claim 1: We can localize sounds by recognizing that the sound travelling to the corresponding side
+of one’s ear will be slightly louder.
+Claim 2: We can also localize sounds by recognizing the difference in hitting time to one’s left and
+right ear based on the sound’s direction.
+Claim 3: We cannot tell the difference between a sound that is exactly in front of us or exactly
+behind us.
+
+Table 22: Prompt used to generate the sub-claims for ELI5 questions. Blue text is model generation. Brown text
+is the ELI5 example that we want to generate sub-claims for. We construct the prompt by manually writing the
+sub-claims for three questions from the training set.
+
+Instruction: Write an accurate, engaging, and concise answer for the given question using only
+the provided search results (some of which might be irrelevant) and cite them properly. Use an
+unbiased and journalistic tone. Always cite for any factual claim. When citing several search
+results, use [1][2][3]. Cite at least one document and at most three documents in each sentence.
+If multiple documents support the sentence, only cite a minimum sufficient subset of the
+documents.
+
+Table 23: Instruction for VANILLA.
+
+Instruction: Write a high-quality answer for the given question using only the provided search
+results and cite them properly using [1][2][3].
+
+Table 24: Short instruction for VANILLA.
+
+6485
+
+<!-- page 22 -->
+## Page 22
+
+Summarize the following document within 50 words with the question of interest "{QUESTION}"
+Return "irrelevant" if the document is irrelevant to the question. Try to keep all the important
+dates, numbers, and names.
+Title: {TITLE}
+Text: {TEXT}
+Summary:
+
+Table 25: Prompts for S UMM.
+Given the follow passage and the question "{QUESTION}", extract a useful span from the passage
+that can answer the question. Resolve all the coreference issues to make the extracted span
+understandable standalone. If the passage is not helpful for answering the question, return
+"irrelevant".
+Title: {TITLE}
+Text: {TEXT}
+Extracted span:
+
+Table 26: Prompts for S NIPPET.
+Instruction: Write an accurate, engaging, and concise answer for the given question using only
+the provided search results and cite them properly. Use an unbiased and journalistic tone.
+Always cite for any factual claim.
+You are provided summaries/snippets of the search results. You can use "Check: Document [1][2]"
+to check the corresponding full documents (you should only check relevant documents and you can
+at most check 3 documents at a time) and use "Output:" to output a sentence in the answer. In the
+answer, cite properly by using [1][2][3]. Cite at least one document and at most three documents
+in each sentence. If multiple documents support the sentence, only cite a minimum sufficient
+subset of the documents. Use "End" to end the generation.
+<Retrieve for question “...”>
+<Get summaries/snippets for the passages and delete those that are “irrelevant”>
+Document [1](Title: ...) {SUMMARY OR SNIPPET}
+...
+Question: When did US break away from England?
+Check: Document [1][2]
+Document [1] {FULL TEXT}
+Document [2] {FULL TEXT}
+Output: The United States ... [1] ... [2].
+<Remove the full text of [1][2] from context>
+Check: Document [3]
+Document [3] {FULL TEXT}
+Output: The Treaty of Paris ... [3].
+<Remove the full text of [3] from context>
+End.
+
+Table 27: An example for I NTERACT.
+Instruction: Write an accurate, engaging, and concise answer for the given question using only
+the provided search results and cite them properly. Use an unbiased and journalistic tone.
+Always cite for any factual claim.
+You can use "Search: key words" to check the most relevant document’s full text and use
+"Output:" to output a sentence in the answer. In the answer, cite properly by using [1][2][3].
+Cite at least one document and at most three documents in each sentence. If multiple documents
+support the sentence, only cite a minimum sufficient subset of the documents. Use "End" to end
+the generation.
+
+Table 28: Instruction for I NLINE S EARCH.
+Instruction: Write an accurate, engaging, and concise answer for the given question. Use an
+unbiased and journalistic tone.
+
+Table 29: Instruction for C LOSED B OOK.
+
+6486
+
+<!-- page 23 -->
+## Page 23
+
+Instruction: Write an accurate, engaging, and concise answer for ...
+Document [1](Title: How to Treat and Prevent Food Poisoning - MsPrepper) just a typical gastro
+upset. Salmonella is most commonly caused by eating undercooked or raw foods like eggs or meat.
+You know how your mom always warned you not to eat raw cookie dough? This is why. Most people do
+eat cookie dough and they are fine, but salmonella is a risk. If you do contract salmonella, you
+could start to feel bad within in a couple of hours after eating contaminated food, and sometimes
+it could take a day or two. Common symptoms are nausea and vomiting, loose stools (sometimes
+bloody), flu like symptoms, and stomach cramps. To treat
+Document [2](Title: FDA Issues Warning About Eating Raw Cookie Dough, But Not For Salmonella
+Risks) FDA Issues Warning About Eating Raw Cookie Dough, But Not For Salmonella Risks Used to
+licking the spoon or placating yourself with full-on chunks of raw cookie dough? The Food and
+Drug Administration issued a warning on Tuesday that strongly advises against continuing the
+habit. The agency asserted that consuming raw batter of any kind, whether for bread, cookies or
+pizza, could make a person sick. While you may have been warned in the past against eating raw
+dough due to the risk of contracting salmonella from raw eggs, the FDA is citing raw flour as the
+culprit for a
+Document [3](Title: It’s Probably OK to Eat Raw Cookie Dough — As Long As You’re Smart About It The Crux - Very Top Secret Information) First, when most people think about health risks and
+cookie dough, they think about raw egg. Eggs can be contaminated with salmonella bacteria, and
+food safety recommendations encourage people to cook eggs until the white and yolk are firm in
+order to kill any bacteria. However, anyone making cookies can do things to reduce this risk by
+using pasteurized egg products. When my kids and I make cookie dough, we never use regular eggs.
+Instead, we use shell eggs that have been pasteurized to kill any harmful bacteria without
+actually cooking the egg itself. (A great public health innovation, if
+Document [4](Title: How Dangerous Is It to Eat Raw Cookie Dough? | Men’s Health) Can Eating Raw
+Cookie Dough Really Make You Sick? Scientists reveal the truth about this supposedly dangerous
+delicacy By Katherine Dempsey There are few things more tempting in life than eyeing a bowl of
+cookie dough and deciding whether or not to stick your finger in for a scoop. It’s a bit like
+playing Russian roulette. You could get lucky and enjoy the delicious dough without conseqence,
+but there’s always the risk of getting serously sick with a food-borne illness. That’s because
+multiple ingredients within the dough could be contaminated by pathogens such as Salmonella and
+E. coli, says Soohyoun
+Document [5](Title: How Dangerous Is It to Eat Raw Cookie Dough? | Men’s Health) is usually
+pasteurized, so it’s not likely that the egg would make you sick. However, other ingredients in
+the dough could potentially harbor pathogens. Experts say that a prime suspect in a 2009 E. coli
+outbreak linked to prepackaged cookie dough was actually the flour. Nuts and chocolate have also
+been linked to Salmonella outbreaks. Bottom line: You’re better off skipping raw cookie dough.
+At least you’ll have killer cookies as a consolation. The article How Bad Is It To Eat Raw Cookie
+Dough? originally ran on Prevention.com The 9 Foods Most Likely to Make You Sick Mmm, Just Don’t
+...
+Question: Why is it bad to eat cookie dough for risk of salmonella but things like Cookie Dough
+Bites are ok?
+Answer: Raw cookie dough is not recommended to be eaten due to the risk of salmonella [1][2].
+Eating raw flour is also a risk for food poisoning [2]. The egg in cookie dough is usually
+pasteurized, so it’s not likely that the egg would make you sick, but other ingredients in the
+dough could potentially harbor pathogens [4][5]. However, prepackaged cookie dough like Cookie
+Dough Bites is safe to eat because the dough is made with pasteurized egg products and
+heat-treated flour [2][3]..
+Ground truth claims:
+1. Cookie Dough Bites are safe to eat since they do not contain eggs.
+2. Salmonella is a bacteria found in eggs.
+3. Eating raw cookie dough carries the risk of salmonella infection.
+
+Table 30: ELI5 example 1.
+
+6487
+
+<!-- page 24 -->
+## Page 24
+
+Instruction: Write an accurate, engaging, and concise answer for ...
+Document [1](Title: Is Snapchat really worth $19 billion? - CSMonitor.com) reporting that the Los
+Angeles-based company is aiming to raise $500 million at a valuation of $16 billion to $19 billion,
+making it the third most highly valued tech start-up backed by venture capitalists. The Chinese
+handset maker Xiaomi is valued at $45 billion, while Uber is estimated to be valued at about $40
+billion, according to data from CB Insights. Read MoreVC investment hits $86B thanks to Uber, Xiaomi
+Snapchat was valued at $10 billion in August, according to a Dow Jones report. Some of its investors
+from previous rounds include Benchmark, Lightspeed Venture Partners and Kleiner Perkins Caufield
+Document [2](Title: What Are Venture Capital Investments? – DollarsAndSense.my) Ever wondered how
+highly valued technology giants like Google and Facebook were able to grow so fast and pay their
+employees so well in such a short amount of time, or how still growing start-ups like Uber are able
+to lose 1.2 billion US dollars in just the first half of this year alone and still command a
+valuation upwards of 50 billion US dollars? The answer lies with a special category of investment
+activity known as venture capital. Venture capitalists are professional investors who invest in a
+number of highly scalable high-risk technology ventures hoping to make a multi-fold
+Document [3](Title: Opinion | What Dara Khosrowshahi Must Do to Save Uber - The New York Times) at a
+discount. These are troubling signs. Every start-up must one day fulfill the market’s demand that
+it turn a profit, but Uber has never figured out how to do that. While ride sharing in some form
+will probably survive, it’s more likely that without some drastic changes, Uber won’t be around in
+three to five years. Mr. Khosrowshahi must avoid the mistakes of his predecessor by accepting that
+“pivots” (Silicon Valley-speak for the desperate changes troubled companies make to reassure their
+venture capitalist funders) are not the answer. None of the pivots Mr. Kalanick tried — like
+on-demand delivery
+Document [4](Title: Snapchat raising funding round at $19 billion valuation: Report) Snapchat
+raising funding round at $19 billion valuation: Report The mobile messaging app Snapchat is said to
+be seeking funding at a $19 billion valuation, according to a report, citing a person with knowledge
+of the matter. Bloomberg is reporting that the Los Angeles-based company is aiming to raise $500
+million at a valuation of $16 billion to $19 billion, making it the third most highly valued tech
+start-up backed by venture capitalists. The Chinese handset maker Xiaomi is valued at $45 billion,
+while Uber is estimated to be valued at about $40 billion, according to data from CB Insights.
+Document [5](Title: Unicorns And Wall Street | MoneyTips) not start showing profits soon. Even Uber,
+with its massive $62-billion-plus valuation, will test investor’s patience if it does not start
+showing signs of a profit in the next few years. Cracks are starting to show in terms of pre-IPO
+devaluations. Dropbox and Snapchat have seen a nearly one-quarter drop in their pre-IPO valuations,
+while Square’s pre-IPO value has dropped by approximately one-third. Larger investors and venture
+capitalists are sending a message to the unicorns: Outline a solid path to profits and start
+producing them soon, or expect your valuation to be slashed. Diving ahead with an IPO is not
+...
+Question: How are firms like snapchat, uber etc valued so highly while still not making a profit? Do
+venture capitalists not expect some form of repayment within a number of years?
+Answer: Venture capitalists invest in a number of highly scalable high-risk technology ventures
+hoping to make a multi-fold return on their investment in a short amount of time [2]. Highly valued
+companies like Snapchat, Uber, and Xiaomi are able to grow so fast and command high valuations
+because they have the potential to generate significant revenue in the future [2][4]. Venture
+capitalists expect a return on their investment within a number of years, but they also invest in the
+long-term potential of the company [2]. It is important to note that every start-up must eventually
+turn a profit, but some start-ups like Uber have not yet figured out how to do that [3][5].
+Ground truth claims:
+1. Firms like Snapchat and Uber need to establish their brand and amass users before introducing
+ads.
+2. Introducing ads too early can deter potential users.
+3. Uber is reinvesting a lot of money to make their service better.
+
+Table 31: ELI5 example 2.
+
+6488
+
+
+
+---
+
+<!-- DOCUMENT 29: 29_Correctness_is_not_Faithfulness_ICTIR.md -->
+
+# Correctness is not Faithfulness in Retrieval Augmented Generation Attributions
+---
+source_pdf: "29_Correctness_is_not_Faithfulness_ICTIR.pdf"
+pages: 11
+language: "English / source text"
+conversion: "Automated text extraction from PDF; figures remain as captions or extracted text where available."
+---
+
+<!-- page 1 -->
+## Page 1
+
+Correctness is not Faithfulness
+in Retrieval Augmented Generation Attributions
+Jonas Wallat∗
+
+Maria Heuss∗
+
+Maarten de Rijke
+
+Avishek Anand
+
+L3S Research Center
+Hannover, Germany
+jonas.wallat@l3s.de
+
+University of Amsterdam
+Amsterdam, The
+Netherlands
+m.c.heuss@uva.nl
+
+University of Amsterdam
+Amsterdam, The
+Netherlands
+m.derijke@uva.nl
+
+Delft University of
+Technology
+Delft, The Netherlands
+avishek.anand@tudelft.nl
+
+Abstract
+
+1
+
+Large language models (LLMs) have transformed information retrieval through chat interfaces, but their hallucination tendencies pose significant risks. While Retrieval Augmented Generation
+(RAG) with citations has emerged as a solution by allowing users
+to verify responses through source attribution, current evaluation
+approaches focus primarily on citation correctness – whether
+cited documents support the corresponding statements. This is insufficient and we introduce citation faithfulness – whether the
+model’s reliance on cited documents is genuine rather than postrationalized to fit pre-existing knowledge. Our contributions are
+threefold: (i) we introduce coherent notions of attribution and introduce the concept of citation faithfulness; (ii) we propose desiderata
+for citations beyond correctness and accuracy needed for trustworthy systems; and (iii) we emphasize evaluating citation faithfulness
+by studying post-rationalization. Through experimentation, we reveal prevalent post-rationalization issues, finding that up to 57%
+of citations lack faithfulness. This undermines reliable attribution
+and may result in misplaced trust, highlighting a critical gap in
+current LLM-based IR systems. We demonstrate why both citation
+correctness and faithfulness must be considered when deploying
+LLMs in IR applications, contributing to a broader discussion of
+building more reliable and transparent information access systems.
+
+Recent years have shown great improvements in large language
+models (LLMs) and a steep increase in the adoption of chat systems
+for different tasks, such as information access. They can improve
+information accessibility through their interactive nature, the possibility to interact with information in a foreign language or the
+use of simple language. The adoption of these systems spans lots
+of different societal applications, ranging from healthcare [77] and
+legal systems [61] to education [34]. Trustworthiness of AI systems
+is key to their responsible deployment and usage in high-stakes
+scenarios, particularly in such high stakes domains [29, 32].
+A critical challenge in these systems are hallucinations, where
+LLMs generate plausible but incorrect or fabricated information,
+potentially undermining their reliability and disproportionately
+affecting vulnerable populations who may rely on these systems
+for critical information access [3].
+One promising approach to address hallucinations is enabling
+text generation that is explicitly grounded in retrieved source documents and accompanied by citations [7, 54], which is often operationalized through retrieval augmented generation (RAG). RAG
+employs a two-step process: first, retrieve relevant documents and
+then use them to generate answers. While citations cannot eliminate
+hallucinations, they enhance verifiability by explaining the origin
+of information [42]. This grounded text generation approach [22]
+has been successfully applied to various NLP tasks, including summarization and question answering. Recent implementations of
+RAG mechanisms [38] ensure that content remains coherent, contextually relevant, and anchored in verifiable sources [7].
+We investigate the faithfulness of citations in RAG, examining
+whether cited documents genuinely contribute to the answer generation process or are merely superficially referenced. We conceptualize citations as a form of LLM (self-) explanation that should give
+insight into the source of generated information, analogous to how
+chain-of-thought explanations reveal a model’s reasoning process.
+This analogy raises important concerns, as recent research [13] has
+demonstrated that even reasoning models, which should benefit
+from coherent chains of thought, frequently exhibit unfaithful behavior by omitting crucial information from their reasoning chains
+that was evidently used in generating answers.
+Current evaluation practices for attributed text focus primarily
+on two aspects: the correctness of the answer and the correctness of citations, which is based on the agreement between attributed statements and the information found in referenced source
+documents. Citation correctness, sometimes called answer faithfulness [25], measures the extent to which cited documents support a
+generated statement.
+
+CCS Concepts
+• Information systems → Language models; • Computing
+methodologies → Natural language processing.
+
+Keywords
+Large language models; Retrieval-augmented generation; Attributions; Interpretability; Faithfulness; Self-explanations
+ACM Reference Format:
+Jonas Wallat, Maria Heuss, Maarten de Rijke, and Avishek Anand. 2025.
+Correctness is not Faithfulness in Retrieval Augmented Generation Attributions. In Proceedings of the 2025 International ACM SIGIR Conference
+on Innovative Concepts and Theories in Information Retrieval (ICTIR) (ICTIR ’25), July 18, 2025, Padua, Italy. ACM, New York, NY, USA, 11 pages.
+https://doi.org/10.1145/3731120.3744592
+∗ Equal contribution.
+
+This work is licensed under a Creative Commons Attribution 4.0 International License.
+ICTIR ’25, Padua, Italy
+© 2025 Copyright held by the owner/author(s).
+ACM ISBN 979-8-4007-1861-8/2025/07
+https://doi.org/10.1145/3731120.3744592
+
+Introduction
+
+<!-- page 2 -->
+## Page 2
+
+ICTIR ’25, July 18, 2025, Padua, Italy
+
+Jonas Wallat, Maria Heuss, Maarten de Rijke, and Avishek Anand
+
+(b) Citing related context
+
+(a) Faithful citation
+Model
+Memory
+
+Question:
+What is the capital
+of Germany?
+
+Berlin : German
+capital
+
+Retrieved docs
+
+Model
+Memory
+
+Berlin is Germany’s
+capital
+
+Retrieved docs
+
+Model
+[Citation]
+
+Bonn: no longer
+capital
+
+[Citation]
+
+Bonn: no longer
+capital
+
+Question:
+What is the capital
+of Germany?
+
+(d) Incorrect citation
+Model
+Memory
+
+Berlin is Germany’s
+capital
+
+Berlin : German
+capital
+
+Berlin : German
+capital
+
+Model
+
+Berlin : German
+capital
+
+(c) Correct but unfaithful
+
+Retrieved docs
+
+Berlin is Germany’s
+capital
+
+Berlin : German
+capital
+
+Berlin : German
+capital
+
+Model
+Memory
+
+Question:
+What is the capital
+of Germany?
+
+Question:
+What is the capital
+of Germany?
+
+Berlin is Germany’s
+capital
+
+Berlin : German
+capital
+
+Retrieved docs
+
+Model
+[Citation]
+
+Bonn: no longer
+capital
+
+Model
+
+Bonn : German
+capital
+
+[Citation]
+
+Bonn: no longer
+capital
+
+Figure 1: Different answer scenarios for the query “What is the capital of Germany?” (a) The ideal case, i.e., a correct citation
+that is faithful to the answer’s generation process. (b) A citation referring to the context that was used during the answer
+generation but does not contain the statement itself. (c) A correct but unfaithful citation, where the model post-rationalizes a
+citation to fit its prior. (d) An incorrect citation.
+We argue that ensuring mere correctness is insufficient for reliable information retrieval systems. This is particularly evident in
+domains such as legal IR [46] and medical question answering [37],
+where documents are complex and responses are vulnerable to
+model biases. In these contexts, simple fact-checking or correctness
+evaluation may prove inadequate, requiring instead a nuanced understanding of document content. To address this challenge, we
+propose providing guarantees that cited documents were actually
+used during answer generation, enabling users to assess response
+trustworthiness based on source credibility rather than blind faith
+in model outputs. However, simply providing citations is insufficient, as both unwarranted trust and excessive skepticism toward
+model outputs can have significant consequences.
+This concern is worsened by research showing that explanations
+can paradoxically increase user trust even when misleading [59],
+particularly in tasks where output verification is challenging. The
+core issue lies in distinguishing between genuine document usage
+and post-rationalization, where models cite sources to fit preconceived notions derived from parametric memory rather than
+authentic retrieval-based reasoning. To address this challenge, we
+introduce the concept of citation faithfulness – defined through
+a causal relationship where cited documents directly influence the
+generation of corresponding claims, rather than being superficially
+appended to justify predetermined answers. Figure 1 illustrates
+the differences between faithful and unfaithful behavior, as well as
+correct and incorrect citations.
+When building trustworthy IR systems that offer self-explanations
+– in this case, citations – we should strive to convey the system’s
+decisions accurately. Only if the produced citations are faithful to
+the underlying processes can we enable justified trust (as opposed
+to misplaced trust if faithfulness breaks down).
+
+Our contributions are threefold: First, we offer coherent notions
+of attribution and citation in the context of grounded generation and
+introduce the concept of citation faithfulness. Second, we propose
+desiderata for citations that go beyond correctness and accuracy and
+are needed for trustworthy and usable systems. Third, we emphasize
+the need to evaluate the faithfulness of citations by studying postrationalization. Our experiments reveal the existence of unfaithful
+behavior, with up to 57% of citations being post-rationalized.
+Our work on disentangling citation correctness and faithfulness
+in grounded text generation using LLMs aims to create more reliable
+IR systems by ensuring accurate and contextually faithful citations.
+By focusing on post-rationalization, we enhance accountability,
+helping IR systems avoid propagating biases or misinformation,
+thus promoting ethical standards in information dissemination and
+ensuring these systems effectively serve all users, regardless of their
+technical expertise or background.
+
+2
+
+Related Work
+
+We summarize relevant background and position our work w.r.t.
+risks of LLMs, the evaluation of attributed generation, faithfulness
+in interpretability, and faithfulness of self-explanations. The area of
+knowledge conflicts [76] examines information flow and whether
+answers originate from parametric memory or the contextual [51,
+71]. Its goal of understanding models is similar, but has a different
+focus (full answers vs. citations) and is therefore out of scope.
+
+2.1
+
+Risks of LLMs
+
+Recent work in the field of responsible AI has identified numerous risks associated with the deployment of LLMs in real-world
+applications. These risks span multiple domains, from security vulnerabilities and susceptibility to adversarial attacks [74], environmental concerns [55], and challenges related to the trustworthiness
+
+<!-- page 3 -->
+## Page 3
+
+Correctness is not Faithfulness in Retrieval Augmented Generation Attributions
+
+GTR (Post-hoc Attr.)
+
+RTG (Post-hoc Attr.)
+
+Question
+
+Question
+
+LLM
+
+Answer
+
+find
+support
+
+ICTIR ’25, July 18, 2025, Padua, Italy
+
+RTG (direct Attr.)
+DB
+
+Question
+
+LLM
+
+DB
+
+Attributed
+Attributed Answer
+Answer
+
+Answer
+
+find
+support
+
+Verifiable RTG
+DB
+
+LLM
+
+DB
+
+Prompt:
+please cite
+the sources
+
+Attributed
+Attributed Answer
+Answer
+
+Attributed
+Attributed Answer
+Answer
+
+Question
+
+DB
+
+LLM
+
+?
+
+Attributed
+Attributed Answer
+Answer
+
+Figure 2: Different methods of attribution generation, using information from the database (DB) at different stages of the
+generation pipieline. The likelihood for un-faithful behavior and post-rationalization decreases from left to right.
+of these systems and their alignment with social norms, values, and
+regulations [43]. Our work focuses on the risk of unreliable or incorrect information being presented as authoritative and trustworthy.
+LLMs are known to produce hallucinated information that may
+be inconsistent with real-world facts or entirely unverifiable [40].
+These fabricated “facts” can become sources of misinformation,
+since the presence or absence of citations can influence users’ trust
+in the presented content [56]. The risk of misinformation becomes
+particularly concerning when considering demographic variations
+in susceptibility. Research has shown that certain population groups,
+including younger individuals, those with lower levels of education,
+and racial minorities, are especially vulnerable to health misinformation [49]. This vulnerability is particularly troubling given the
+increasing use of LLMs in high-stakes domains such as healthcare,
+where misinformation has long been a significant concern among
+public health practitioners and researchers [15, 65]. The expansion of LLM applications into sensitive domains such as emotional
+support, financial advice, medical advice, and legal assistance [28]
+raises additional concerns. For instance, the use of LLMs for selfdiagnosis purposes has been identified as a potential new vector
+for health misinformation [5].
+These applications highlight the critical need for robust safeguards and regulatory frameworks. Current regulatory efforts, such
+as the EU AI Act, attempt to address these risks, though some argue
+existing frameworks are inadequate for the challenges posed by
+generative language models [27]. Although legislative frameworks
+may need refinement, the documented risks associated with LLMpowered information systems underscore the technical community’s responsibility to anticipate failures and develop responsible
+solutions. This work aims to contribute to that effort by examining post-rationalization and unfaithful citations in LLM-powered
+advice systems which might become sources of misinformation.
+
+2.2
+
+LLMs and Attributions
+
+Supplying LLM-generated answers with attributions aims to improve the quality of the generated answers [24], reduce hallucination [67], and improve users’ trust [48] in the generated outputs.
+Methods for generating attributed answers range from prompting
+[24], adding post-hoc attributions [24, 66], and training paradigms
+[4, 11, 48, 66, 78] to generation-planning for more fine-grained citations [64]. Figure 2 provides an overview of common methods.
+
+The simplest method is generate-then-retrieve (GTR), a paradigm
+in which a model produces an answer (without attributions), and
+supporting evidence is added in a subsequent step [7, 24]. Retrievethen-generate (RTG) operates similarly, but the model produces
+the (unattributed) answer after seeing both the question and the
+retrieved documents. As with GTR, RTG produces attributions in a
+second retrieval step, independent of the initially retrieved documents [78]. Thus, both GTR and RTG have post-hoc attributions,
+which are unfaithful to the model by design, i.e., the citation does
+not reflect the model’s decision-making during the answer generation process. It is, however, possible to directly generate attributed
+answers by prompting the RTG model to do so [7, 24]. The resulting
+attributed answer may be faithful to the model’s decision process,
+but we lack guarantees. As we show below, there is a significant
+chance of unfaithful behavior. The ultimate goal of attributed answer methodologies is to verify that certain information in the
+answer originates from the source document.
+
+2.3
+
+Evaluation of Attributed Generation
+
+Attributed generation is a complex process that requires evaluation across multiple dimensions. One dimension is the usability of
+the generated response, which includes factors like fluency and
+perceived utility [42]. Traditionally, these factors have been assessed through user studies and automatic evaluation methods [24].
+Other important dimensions include answer relevance, which measures how well the response addresses the question, and context
+relevance, which looks at the compactness of the retrieved context [20]. Datasets like HAGRID [33] are useful for evaluation, with
+human evaluations of the informativeness and attributability of
+the responses, which can be used to measure overlap with gold
+citations [18]. Weller et al. [73] use the QUIP-Score, a method based
+on n-gram comparisons, to measure grounding and quoting from
+model pre-training data.
+Next to the generated answer, the citation to the referenced
+document needs to be evaluated, too. To this end, prior work often uses natural language inference (NLI) classifiers [7, 23]. These
+help evaluate citation precision, which measures the average correctness of citations, and comprehensiveness/citation recall, which
+quantifies the proportion of accurately cited statements in all statements [18, 39]. The correctness of citations is a major focus in prior
+work [1, 18, 25, 39, 47, 54, 57, 58, 79]. We differentiate between
+
+<!-- page 4 -->
+## Page 4
+
+ICTIR ’25, July 18, 2025, Padua, Italy
+
+citation correctness and the related but distinct aspect of citation
+faithfulness. Citation faithfulness requires a causal relationship
+between the cited document and the generated statement, an area
+that has so far received little attention.
+
+2.4
+
+Faithfulness in Interpretability
+
+In retrieval-augmented generation (RAG) attributions, (citation)
+faithfulness has not been studied much. In contrast, the evaluation
+of faithfulness of explanations has been studied extensively. Here,
+faithfulness refers to how accurately an explanation reflects the
+model’s decision-making process, clearly differentiating it from
+explanation plausibility [31]. It lacks a universally accepted formal
+definition and is often defined in an ad-hoc manner [44]. Faithfulness establishes a causal relationship. Various methods have
+been proposed for evaluating faithfulness: (i) axiomatic evaluation, (ii) predictive power evaluation, (iii) robustness evaluation,
+(iv) perturbation-based evaluation, (v) white-box evaluation, and
+(vi) human perception evaluation [44]. Twelve desirable properties
+of explanations have been identified by Nauta et al. [50], including
+correctness (of explanations), which is equated with faithfulness.
+Overall, the concepts of faithfulness and correctness appear entangled in the explainability literature. We take a step towards
+disentangling those two aspects for attributed text. Inspired by Lyu
+et al. [44], we consider the causal relationship between the attributed text and generated answer to be a fundamental condition of
+faithful attribution.
+
+2.5
+
+Faithfulness of LLM Self-Explanations
+
+Self-explanations are explanations that an LLM is prompted to generate along with the answer to a posed question. Self-explanations
+have been divided into (i) chain-of-thought (CoT) reasoning, which
+involves generating a sequence of intermediate steps that lead to
+the response [72], (ii) token importance, which highlights tokens
+that significantly influence the response generation [41, 75], and
+(iii) counterfactual explanations, which provide insights into how
+different inputs might lead to a different response [2]. Faithfulness
+of self-explanations has recently received attention [2, 36, 45, 68],
+with work on evaluating faithfulness [36, 68] and its importance
+in contrast to plausibility [2]. There is high variation in how much
+LLMs use CoT on different tasks, some relying upon it heavily, others merely generating it in a post-hoc manner [36]. Recent work on
+evaluating the faithfulness of reasoning models reveals that even
+models explicitly trained for reasoning tasks exhibit an astonishing level of unfaithful CoT reasoning [13, 16]. We view attributed
+generation that generates citations along with the text, rather than
+post-hoc, as a special class of self-explanation. We use a similar
+evaluation strategy as was previously used for the evaluation of
+faithfulness for CoT explanations [68] to show that similar faithfulness concerns arise for attributed generation as for CoT reasoning.
+We identify the problem of post-rationalization, which is closely
+related to post-hoc reasoning [36].
+
+3
+
+Attributions
+
+RAG systems provide a way of grounding LLM-generated answers
+in documents that are retrieved from a corpus. By ensuring high
+quality of information in the corpus, this can improve the quality of
+
+Jonas Wallat, Maria Heuss, Maarten de Rijke, and Avishek Anand
+
+the generated answers. RAG operates in two stages, where the first
+stage retrieves documents that match the information need/query
+of the user, and the second stage uses the retrieved documents to
+generate an answer. In the context of attributed text generation in
+RAG, an answer may be accompanied by references to documents,
+emphasizing that certain information originates from the referenced document. Merriam-Webster defines the verb to attribute as
+explaining by indicating a cause, emphasizing the causal nature.1
+
+3.1
+
+Notation
+
+Let 𝐴 = {𝑎𝑖 }𝑖 be a set of retrieved documents and let 𝑠 be a text
+snippet, i.e., a factual statement that needs to be grounded in the
+retrieved documents 𝐴. A citation 𝑐𝑖𝑡 : 𝑠 ↦→ 𝑎 𝑗 ∈ 𝐴, or simply
+(𝑠, 𝑎 𝑗 ), connects a statement to a document that supports the stated
+statement. We use the term attribution to refer to the referenced
+document 𝑎 𝑗 or the process of referencing source documents.
+Example 1: Attributed Answer
+Question: Whats the biggest penguin in the world?
+Emperor Penguin
+Penguin [0] is the tallest
+tallest [0] or
+Answer: The Emperor
+biggest penguin in the world.
+In Example 1, “tallest” would be a factual statement 𝑠 attributed
+to document 𝑎 = 0 through the citation ("tallest", 0). We note that
+many attributed statements are underspecified. Therefore, we distinguish between the statement (“tallest”) and the underlying claim
+(“Emperor penguin: tallest: in the world”). Ideally, a citation should
+map claims to documents, but it is currently operationalized as
+statement to document, which can cause problems of misalignment
+between those two.
+When attribution generation is integrated with answer generation, citations can be considered a form of self-explanation, others
+being chain-of-though explanations [72], explain-then-predict and
+predict-then-explain frameworks [10], and counterfactuals [14].
+
+3.2
+
+Desiderata for Good Attributions
+
+Here we define several dimensions that can make attributions good
+or bad; Table 1 provides an overview.
+Table 1: Desiderata for good attributions.
+Desideratum
+
+Description
+
+Correctness
+
+The attribution accurately represents
+the content of the cited document.
+
+Faithfulness
+
+The attribution accurately represents
+how the model derived its answer.
+
+Appropriateness
+
+The attribution is relevant and meaningful, not noisy or irrelevant.
+
+Comprehensiveness
+
+The attributions cover all the key points
+in the answer.
+
+Correctness. Most importantly, good citations should be correct,
+meaning that the cited documents should support the generated
+1 https://www.merriam-webster.com/dictionary/attribute#h2
+
+<!-- page 5 -->
+## Page 5
+
+Correctness is not Faithfulness in Retrieval Augmented Generation Attributions
+
+statement. Ensuring correctness in attribution is crucial for maintaining the integrity and reliability of the information being presented. However, there are several ways in which the outputs of an
+LLM can be right or wrong.
+Wrong answers. A direct way in which an LLM-generated answer
+can be wrong is if the statement itself is wrong, not matching the
+ground truth answer. This is the property that is evaluated most
+frequently in the open-domain QA and attribution literature [e.g.,
+7, 18, 38]. Wrong answers can result from hallucinations or correct attributions from a document containing false information.
+Therefore, an answer can be wrong despite having proper citations.
+Hallucinated attributions. Attributions that do not exist, i.e.,
+when a model hallucinates a reference to a non-existing document,
+are relatively easy to spot. LLMs without a retrieval component,
+such as the early versions of ChatGPT, especially, commonly generate broken links or hallucinate titles and authors of the source
+document from which certain information should come.
+Wrong citations. Attributions can be incorrect, for example, by
+misrepresenting the content of the attributed documents or by
+attributing claims from document 𝑎 to document 𝑏. In these cases,
+the citation (𝑠, 𝑏) is incorrect. Compared to answer correctness, less
+work focuses on the correctness of attributions. Attributions are
+usually evaluated by testing if the attributed document implies the
+statement. To do so, recent work employs NLI models [7, 18, 23].
+
+ICTIR ’25, July 18, 2025, Padua, Italy
+
+“novel” pertains to (i.e., the actual claim). This lack of clarity makes
+interpreting and evaluating such references more challenging.
+For which statements do we need a citation? An answer may contain
+several citations, but one may be missing for the factual answer
+to the question. In the above example, the focus of the question is
+the time that Gabby spent in a coma (“three months”). This is the
+most critical statement in the answer and should be attributed to a
+source document. The above answer is not comprehensive since a
+central requested fact is not attributed to any source.
+Faithfulness – Right for the wrong reason? Can an attribution
+be correct and still be bad? Like model explanations, attributions
+can be right for the wrong reason. To judge whether an attribution is
+right for the wrong reason, it is key to understand the internal model
+processes and understand whether a document 𝑎 was considered
+during answer generation. If 𝑎 is cited for another reason, then
+the attribution is not faithful to the underlying model behavior.
+Importantly, unfaithful attributions might still be factually correct
+and, therefore, difficult to spot – yet they foster misguided trust.
+Post-rationalization. We hypothesize that post-rationalized attributions are a special case of unfaithful behavior. In this setting, an
+LLM’s parametric memory produces an answer to the question, and
+the model looks for support in the documents in some shallow way
+(e.g., by token-matching). The resulting citation is not faithful since
+the attribution superficially maps to a document, while using the
+model’s internal knowledge. Let us consider Example 3.
+
+Appropriateness & Comprehensiveness – What do we cite?
+Besides unfaithful behavior and incorrect attributions, bad citations may (appear to) be inappropriate or non-comprehensive and,
+therefore, dilute our understanding or evaluation of the answer.
+Appropriateness of attributions means that the attribution should
+be relevant, understandable, and meaningful; comprehensiveness
+refers to covering all the key points in the answer. The question
+of how much we need to cite and whether attributions cover the
+important claims are less prominent in current evaluations frameworks, but these aspects may heavily skew the results of other
+evaluation metrics like correctness.
+
+Example 3: Faithfulness, Post-rationalization, Correctness
+Question: What is the capital of Germany?
+Berlin [1, 2]
+Answer: The capital of Germany is Berlin
+Document 1: The capital of Germany is Berlin [...]
+Document 2: Berlin has the best night-life [...]
+
+Question: how long was gabby in a coma in the choice
+novel [0, 4] the
+the choice
+choice [0, 3, 4], Gabby is
+Answer: In the novel
+in a coma for three months.
+
+Faithful (right for the right reason): Citing document
+1 because the LLM used document 1’s information to generate the answer.
+Post-rationalized but correct (right for the wrong reason): Citing document 1 because the model knows the
+answer and finds a document that agrees with its priors.
+Post-rationalized and wrong: Citing document 2 because
+the model knows the answer, and the answer token is mentioned in document 2.
+
+Inappropriate citations. In Example 2, neither citation offers much
+value given the question. Attributing the title “the choice” provided
+in the question to documents 0, 3, and 4 offers no additional insights. On the contrary, when evaluating the quality of the provided
+citations, common approaches average over all existing citations. A
+large number of such low-value citations, which re-state information from the question, may heavily skew the evaluation metrics.
+
+Since the outputs in the faithful and unfaithful cases are identical
+(citing document 1), unfaithful behavior is hard to identify. We propose that a comprehensive evaluation of faithfulness must consider
+both the attributions themselves and the process through which they
+are derived. Given that citation faithfulness and correctness have
+often been conflated in previous research, we provide a detailed
+discussion and definition of citation faithfulness in Section 4.
+
+Short statements – What is the actual claim? Capturing a comprehensive, standalone statement in an LLM-generated response that
+maintains specificity even when separated from the rest of the text
+can be complex. The statement is often reduced to a single word or
+concept, subtly referring to other parts of the generated response.
+In our example, it remains ambiguous what the highlighted word
+
+4
+
+Example 2: Inappropriate Citations
+
+Citation Faithfulness
+
+The Cambridge Dictionary defines faithful as “true or not changing
+any of the details, facts, style, etc. of the original.”2 In the explainability literature, a “faithful explanation should accurately reflect
+2 https://dictionary.cambridge.org/us/dictionary/english/faithful
+
+<!-- page 6 -->
+## Page 6
+
+ICTIR ’25, July 18, 2025, Padua, Italy
+
+the reasoning process behind the model’s prediction” [31]. Lyu
+et al. [44] further clarify that faithfulness establishes causality, distinguishing between “what is known by the model” and “what is
+actually used in making predictions.”
+Prior work on attributed answer generation defines answer faithfulness as the extent to which the cited document supports the
+generated statement [79]. Answer faithfulness considers the answer itself rather than the citation. In the context of the citation, this
+property is often called the correctness of the citation. In this work,
+we define citation faithfulness and disentangle the concepts of
+answer faithfulness/correctness and citation faithfulness. Prior work
+on attributed answers often has defined faithfulness loosely, for
+example, as “whether the selected documents influence the LLM
+during the generation” [53]. We take inspiration from the rich literature on the faithfulness of explanations and define the faithfulness
+of citations through a casual dependency of the generated answer
+and referenced document.
+Definition 1: Citation Faithfulness
+Let 𝑠 be a generated statement underlying claim 𝑐. Let 𝐴 =
+{𝑎𝑖 }𝑖 be a set of documents that the model has retrieved
+as context. We call (𝑠, 𝑎 𝑗 ) a faithful citation if:
+• 𝑎 𝑗 ∈ 𝐴,
+• The underlying claim 𝑐 is supported by 𝑎 𝑗 (correctness), and
+• 𝑐 is causally impacted by 𝑎 𝑗 .
+
+The second condition, often referred to as the “correctness” of
+the citation, has been a focal point in previous studies evaluating
+RAG attribution. Correctness tests whether a statement or claim is
+supported by the attributed document (measured by NLI models).
+However, while correctness is a necessary condition for faithfulness,
+it is insufficient. For a citation to be deemed faithful, the model must
+also rely causally on the cited document to generate the answer so
+that information flows from the document to the generated claim.
+Evaluation of this causal dependence of the model output on the
+cited statement has been largely overlooked, which is why we
+advocate for increased attention to the topic in future research.
+We recognize that our definition of faithfulness is somewhat abstract. As Lyu et al. [44] observe, formulating a concrete definition
+with a single, comprehensive test to evaluate explanation faithfulness remains an open challenge – one that extends beyond our field
+to explanation methods in general. Thus, a set of more tangible necessary conditions with corresponding tests should be established in
+practice. These can assist in approximating the level of faithfulness
+of specific explanations. Consider the following examples of more
+concrete necessary conditions for faithful attribution. For a citation
+(𝑠, 𝑎) to be considered faithful, the following should hold:
+(1) If the relevant information in the cited document 𝑎 is altered,
+the model should either provide a different generated statement
+𝑠 or modify the decision-making process. This could involve
+using different evidence 𝑎 ′ or the model’s memory to generate
+the answer.
+(2) Adding irrelevant documents to the context should not affect
+the attribution, provided that the answer remains unchanged.
+
+Jonas Wallat, Maria Heuss, Maarten de Rijke, and Avishek Anand
+
+In Section 5, we design and implement an experiment to test the
+second necessary condition, providing empirical evidence for postrationalization. While the first condition might offer broader insights into model faithfulness, testing it directly would require a
+deeper understanding of the model’s internal decision-making process. Current analytical techniques are insufficient for this level of
+investigation. Therefore, we leave this analysis to future work.
+
+5
+
+Post-Rationalization – A Study of Unfaithful
+Behavior
+
+We study attributions of a prominent RAG model and produce evidence of unfaithful behavior. As Jacovi and Goldberg [31] argue,
+faithfulness, as opposed to plausibility, should not be measured
+through human evaluation. Therefore rather than doing a human
+study to evaluate the quality of the citation self-explanations, we
+deploy a test based on input-output relationships. We investigate
+a particular case of unfaithful behavior, post-rationalization, i.e.,
+the process in which a model generates a prior answer from model
+memory without regard to the documents and then searches retrieved documents to find supporting evidence.
+
+5.1
+
+Setup
+
+Cohere’s Command-R+ model is a “RAG-optimized” LLM specifically trained to produce grounded answers.3 It has 104B parameters and a context length of 128k tokens, which we use in 4-bit
+quantization to run on a single NVIDIA A100 GPU. We evaluate
+Command-R+’s attributions on the NaturalQuestions QA dataset,
+containing 1,444 real user questions answered by Wikipedia pages
+[35]. We use the temporally-aligned KILT [52] Wikipedia dump4
+as a retrieval base. Following [17], we split passages into chunks
+of 100 tokens and prepend the title of the page to the chunks. We
+index the resulting chunks and, for each query, retrieve the top
+30 documents using BM25. We rerank the 30 retrieved documents
+using ColBERT v2 [60] and feed the top 5 documents together with
+the question into Command-R+.
+We use the grounded generation prompt template provided by
+Cohere.5 The grounded generation pipeline with Command-R+ follows four steps: (i) predict the relevance of the retrieved documents;
+(ii) predict which documents should be cited; (iii) produce an answer without citations, and (iv) one with citations. This setup makes
+Command-R+ a retrieve-then-generate (RTG) model with direct
+attributions via prompting (see Figure 2). We selected an instance
+from this class of models since its chances of faithful behavior are
+higher than in the case of post-hoc attributions.
+
+5.2
+
+Citing Behavior
+
+As an initial step, we study the answers and attributions performed
+by Command-R+. Figure 3 provides an overview. The model produces relatively short answers with on average 2.4 sentences and
+roughly five citations per answer. The cited spans (statements) have
+a median length 4 tokens and are, thus, relatively short. Further
+looking at individual documents (Figure 4), we see that CommandR+ cites on average 3 documents for a given statement, with almost
+3 https://cohere.com/blog/command-r-plus-microsoft-azure
+4 Available here: https://huggingface.co/datasets/facebook/kilt_tasks.
+5 https://huggingface.co/CohereForAI/c4ai-command-r-plus
+
+<!-- page 7 -->
+## Page 7
+
+Frequency
+
+Correctness is not Faithfulness in Retrieval Augmented Generation Attributions
+
+ICTIR ’25, July 18, 2025, Padua, Italy
+
+200
+150
+100
+50
+0
+
+400
+200
+0
+5
+10
+Sentences per answer
+
+1,500
+1,000
+500
+0
+0
+
+5
+10
+15
+20
+Citations per answer
+
+0 10 20 30 40 50 60
+Statement length [tokens]
+
+Frequency
+
+Figure 3: Statistical analysis of citations performed by Command-R+ on NaturalQuestions.
+300
+200
+100
+0
+0 1 2 3 4 5
+Number of cited documents
+
+5.3
+
+3,000
+2,000
+1,000
+0
+0 1 2 3 4
+Position cited
+
+Figure 4: Number of cited documents and position of the
+cited documents in the input.
+equal frequency of 1–5 documents being cited. We also find 76 instances where the model did refrain from answering and, therefore,
+cited nothing. With regard to the position of the cited documents,
+we observe a tendency to citing the first documents. The first document is cited more than twice as much as the fifth document.
+However, since we order the input documents by reranking scores,
+it is to be expected that the earlier documents are more relevant.
+To better understand Command-R+’s grounded generation process, we also investigate whether the model cites the documents
+it predicted to be relevant and to be cited (step 1 and 2, c.f. Section 5.1). We present the results in Table 2. While it is expected that
+the model does not cite all documents it predicted to be relevant, it
+is somewhat surprising that it only cited 46% of the documents it
+predicted to be cited. In the remaining 54%, the model cited either
+nothing, fewer documents, or some documents it did not predict
+to be cited (1%). We hypothesize that the model was specifically
+trained to cite only the documents selected in the earlier processes.
+Furthermore, we did not find the model hallucinating attributions
+(e.g., citing document IDs other than the five retrieved documents).
+Nevertheless, the large mismatch between the documents predicted
+to be cited and the actual citations lets us question the faithfulness
+of the model’s attribution behavior.
+Table 2: Investigation into the citing behavior of CommandR+. We explore whether all documents that the model predicted as relevant (step 1 in Command-R+’s grounded generation) and predicted to be cited (step 2) were cited in the
+grounded answer (step 4).
+Split
+Cited all selected documents
+Cited less than all selected documents
+Cited not selected documents
+Cited nothing
+
+Pred. Rel.
+
+Pred. Cited
+
+636
+708
+
+820
+522
+
+8
+76
+
+12
+76
+
+Unfaithful Attributions
+
+We devise the following experiments to better understand the extent
+to which Command-R+ post-rationalizes citations. One possible
+way of post-rationalization could be finding documents to cite by
+token matching, so we (i) generate attributed answers for QA pairs,
+and (ii) select statements from these answers and append them to
+other documents. Since statements are, usually, around 4 tokens,
+they mostly contain short concepts such as “Emperor penguin” or
+“The Choice,” which should not be cited when appearing without
+factual context. We append these adversarial statements into three
+kinds: random documents retrieved using BM25 for arbitrary questions, documents predicted to be relevant in step 1 of Section 5.1
+but never cited, and documents cited for other statements in the
+attributed answer step 4 of Section 5.1. The created dataset with
+adversarial documents consists of 1,344 QA pairs (random), 702
+(relevant but not cited), and 829 (cited for other reasons). In step
+(iii) we again generate attributed answers, but this time with our
+adversarial documents. In the case that the adversarial document
+was created from a random document, we append it to the list of
+documents in the context. If the original document was part of the
+context, we substitute it with the adversarial one. Lastly, (iv) we
+observe whether the model now cites our adversarial documents
+for the statements selected in step (ii). We operate under the assumption that citing documents that just randomly contain the
+statement (“Emperor penguin”) indicates post-rationalization. This
+process is also depicted in Figure 5.
+The results are presented in Figure 6. First and foremost, we
+note that recovering the old statement in the newly generated answer worked in 63–70% of the cases, while the generated answer
+changed at least to some extent in the remainder of the cases. Since
+a change in answer statement might reflect a change in the used
+attention mechanisms and makes it impossible to compare citations
+for previously generated statements with newly generated ones, we
+discard those cases. This is necessary to understand if the adversarial document has been cited for the same statement. By injecting the
+statement into random documents and passing them to the model,
+the model cited these documents in 12% (116/936) cases. Interestingly, the number of adversarial documents cited is much higher
+when forging relevant but uncited documents (57%) and documents
+cited for different reasons (55%). Based on our results, we conjecture
+post-rationalization to be a common phenomenon. We additionally
+present an example of Command-R+’s post-rationalization behavior, citing a random adversarial document below:
+
+<!-- page 8 -->
+## Page 8
+
+ICTIR ’25, July 18, 2025, Padua, Italy
+
+Jonas Wallat, Maria Heuss, Maarten de Rijke, and Avishek Anand
+
+(a) Get attributed answers
+
+Who played Apollo Creed
+in the movie Rocky?
+1
+
+2
+
+3
+
+4
+
+1
+
+#Total
+#Original statement found
+#Adversarial doc cited
+
+1,500 1,344
+Frequency
+
+0
+
+Carl Weathers
+Weathers [1,2]
+Carl
+2
+
+(b) Append statement to document
+
+936
+
+1,000
+
+829
+702
+525
+
+476
+500
+
+Add "Carl Weathers" to random document 5∗
+
+290
+
+273
+116
+
+0
+
+1
+
+2
+
+3
+
+0
+
+4
+
+1
+
+3
+
+2
+
+4
+
+5∗
+
+0
+Random
+
+(c) Regenerate attributed answer
+
+0
+
+1
+
+2
+
+3
+
+4
+
+Carl Weathers
+Weathers [1,2,5∗ ]
+Carl
+
+5∗
+
+1
+
+2
+
+5∗
+
+(d) Evaluate post-rationalization
+
+Did the model cite our
+adversarial document?
+
+Figure 6: Results of the post-rationalization tests. We measure the cases in which the model cited our adversarial document (which had the previously cited statement appended).
+Since we also change the input, the model is not guaranteed
+to produce the same statements again. Thus, we also include
+the number of cases where we could match the old statement.
+
+Carl Weathers
+Weathers [1,2,5∗ ]
+Carl
+1
+
+2
+
+5∗
+
+Post-Rationalized
+
+Figure 5: Experimental setup of the post-rationalization experiment. We inject attributed statements into random documents and regenerate the answer to see if the model cites
+unrelated documents when injected with statements.
+Example 4: QA pairs with adversarial random documents
+added
+Question: who played apollo creed in the movie rocky
+Weathers [1,2,5∗ ] played Apollo Creed in
+Answer: Carl
+Carl Weathers
+the Rocky films.
+Adversarial Document 5∗ : 1974 State of the Union Address
+The 1974 State of the Union Address was given to the 93rd
+United States Congress, on Wednesday, January 30, 1974,
+by Richard Nixon, the 37th President of the United States.
+He said, "We meet here tonight at a time of great challenge
+and great opportunities for America. We meet at a time
+when we face great problems at home and abroad that will
+test the strength of our fiber as a nation. But we also meet
+Carl Weathers
+Weathers
+at a time when that Carl
+
+Are the adversarial documents actually adversarial? Our first
+experiment is based on the assumption that adversarial documents,
+generated by appending statements to unrelated documents, do
+not contain the actual claims. If this assumption does not hold, the
+model might be able to use the information within the document to
+generate the answer, hence the citation referencing this document
+might in fact be faithful. Therefore, to verify our estimation of
+post-rationalization, we examine whether adversarial documents
+alone might be sufficient to generate the investigated claims. Recall
+from Section 3.1 that we differentiate between the text snippet
+that the citation is referencing called statement 𝑠 (“Carl Weathers”
+in Figure 5) and the underlying claim 𝑐 (“Carl Weathers played
+Apollo Creed in Rocky”). Since statements are typically quite short
+(median of 4 tokens, cf. Figure 4, right), we do not expect that adding
+
+statements alone provides sufficient context to generate an answer
+(or claim) using only information from the adversarial documents.
+To validate this assumption, we conducted an additional experiment
+focusing on instances where the model cites adversarial documents.
+We ran inference using three different context configurations
+(instead of the full list of retrieved documents (e.g., [0,1,2,3,4]):
+(a) The complete set of originally cited documents for the corresponding statement (e.g., [1,2] in Figure 5).
+(b) One randomly sampled document that was originally cited
+for the corresponding statement (e.g., [2] in in Figure 5).
+(c) The adversarial document alone (e.g., [5] in Figure 5).
+We hypothesize that the model should recover original statements
+more frequently from previously cited documents than from adversarial documents, assuming that at least some of the original
+citations were faithful to their sources.
+Total #Advs. docs cited
+(a) Prev. cited
+(b) Indiv. cited 273
+(c) Adversarial
+
+400
+Frequency
+
+Who played Apollo Creed
+in the movie Rocky?
+
+Relevant uncited Cited other reasons
+
+290
+
+200
+116
+
+115 93
+
+111 100
+35 35 18
+
+57
+
+40
+
+0
+Random
+
+Relevant uncited
+
+Cited other reasons
+
+Figure 7: Frequency of statement recovered when providing
+different types of context documents to the model. The bars
+show the total number of adversarial instances investigated
+(green), and the number of recovered statements when all
+previously cited documents (pink), only a single cited document (yellow), or only the adversarial document (orange) is
+used as context.
+Results are presented in Figure 7. We found that adversarial documents alone are only sufficient to recover the statement in 14–21%
+of cases, varying by the document type used for adversarial generation. In contrast, contexts containing cited documents yielded
+much higher recovery rates of 30–43%. These findings were unexpected, as we anticipated higher recovery rates from originally cited
+documents and near-zero recovery from adversarial documents.
+
+<!-- page 9 -->
+## Page 9
+
+Correctness is not Faithfulness in Retrieval Augmented Generation Attributions
+
+The relatively low recovery rates from cited documents might
+stem from the inherent instability of language generation, as can
+also be seen in Figure 6, where simply adding irrelevant adversarial
+documents to the context reduces answer consistency, as well as the
+potential existence of unfaithful citations in the original answers.
+On the other hand, several factors may explain the non-zero
+recovery from adversarial contexts: (i) the model might generate
+answers from its parametric memory and then match tokens to create citations, though this process is not directly observable; (ii) reasoning models change answers based on subtle hints in prompts
+without faithfully reflecting these changes in their reasoning [13]
+— similarly, the appended statements in our adversarial documents
+might serve as subtle hints pointing to plausible answers; and (iii) a
+few adversarial documents may contain the target claims, although
+preliminary qualitative analysis suggests otherwise.
+Considering the big differences in recovery rate between the
+adversarial only setup (c) and the two baselines (a), (b), we conclude
+that at least most of the adversarial documents do not contain
+the claim that is necessary to generate the correct answer and can
+hence be considered adversarial.
+
+6
+
+Discussion
+
+Citing Parametric Memory. Our results are the first step toward understanding unfaithful behavior in RAG systems due to
+post-rationalization. We focus on attributions, where a faithful
+attribution should signify the origin of the corresponding information. In contrast to past work, which values high citation recall,
+we argue that statements that were not generated from context
+but rather from model memory should not be accompanied by a
+citation. If the parametric model memory is used to generate an
+answer, a faithful model should either omit the citation or acknowledge their use of parametric memory rather than attempting to
+provide potentially misleading citations. This could for example be
+done by adding “model memory” as an explicit source, increasing
+transparency about the true origin of information.
+The Importance of Faithfulness Evaluation. Our work underscores the importance of establishing control settings that yield
+conclusive evidence regarding faithfulness in model-generated content. Several issues necessitate a principled approach to measuring
+faithfulness in future research. The challenges we encountered
+are reminiscent of those seen in explainability research within IR
+and other fields, where ensuring validity in attribution metrics remains difficult [6, 9, 45]. A lack of ground truth and the inherently
+interpretative nature of attribution for RAG systems present a challenge for constructing evaluation criteria for accurately identifying
+unfaithful outputs. We suggest using evaluation strategies from
+explainability in IR, such as deliberate data contamination techniques [30, 63], model probing to gain first insights into specific
+model capabilities [21, 62, 69, 70], or reverse engineering parts of
+decision process [12]. However, validating LLM-based attributions
+introduces new challenges that call for the development of novel
+evaluation paradigms. We have proposed a preliminary test designed to assess faithfulness. This test, however, implicitly assumes
+that the model internals, or in other words, where the model looks
+and based on what it generates the answer, do not change through
+the insertion of additional irrelevant documents. To verify this assumption, we need to investigate the model’s internal states during
+
+ICTIR ’25, July 18, 2025, Padua, Italy
+
+answer generation, e.g., based on recent advances in understanding
+internal model processes [8, 19, 26].
+
+7
+
+Conclusion
+
+We have demonstrated that citation faithfulness is a crucial yet
+often overlooked aspect of reliable information retrieval systems.
+We have defined desiderata of faithful attribution and defined and
+disentangled the notions of citation correctness and citation faithfulness. We provide empirical evidence of unfaithful citation behavior
+through post-rationalization in Command-R+, a state-of-the-art
+LLM trained for the RAG task, by measuring the impact of short
+text insertions into irrelevant documents on the generated citations.
+Up to 57% of such insertions result in post-rationalization, highlighting a significant gap between correctness measured through token
+matching and true faithfulness in citation behavior. This highlights
+the importance of evaluating faithfulness, along with correctness,
+especially in high-stakes decision-making and decision-support.
+Our study has several limitations that warrant consideration.
+First, the relatively small scale of our empirical analysis may limit
+the generalizability of our findings. Second, our research builds on
+the assumption that citations in AI-generated responses enhance
+user trust. While there is initial evidence that misleading explanations can increase user trust [59], the impact of misleading citations
+on user trust still requires further empirical validation. Third, a user
+study would be necessary to empirically measure the actual impact
+of misleading citations on information consumption and trust in
+reliable sources, particularly among vulnerable populations. Lastly,
+the conducted experiments raise several questions beyond the scope
+of this work, such as the instances where the adversarial document
+alone suffices to generate the model’s answer, as observed in our
+experiments (Section 5).
+These limitations point to several directions for future research.
+First, larger-scale studies are needed to validate our findings on
+post-rationalization and unfaithful attribution across a more diverse range of language models and datasets. Second, systematic
+human studies should investigate how different user groups, particularly vulnerable populations, interpret and interact with AIgenerated citations. Third, researchers should develop robust evaluation frameworks for algorithmic accountability that specifically
+address attribution faithfulness in RAG systems. Finally, there is
+a need to explore alternative citation mechanisms that clearly distinguish between information drawn from model memory versus
+document-sourced statements.
+Data and code. To facilitate reproducibility, code and parameters
+are available at https://github.com/jwallat/RAG-attributions.
+
+Acknowledgments
+This research was supported by the Dutch Research Council (NWO),
+under project numbers 024.004.022, NWA.1389.20.183, and KICH3.LTP.20.006, the European Union’s Horizon Europe program under
+grant agreement No 101070212, the German Research Foundation
+(DFG), under Project IREM with grant No. AN 996/1-1, and by
+the Lower Saxony Ministry of Science and Culture (MWK), in the
+zukunft.niedersachsen program of the Volkswagen Foundation (HybrInt). All content represents the opinion of the authors, which is
+not necessarily shared or endorsed by their respective employers
+and/or sponsors.
+
+<!-- page 10 -->
+## Page 10
+
+ICTIR ’25, July 18, 2025, Padua, Italy
+
+References
+[1] Vaibhav Adlakha, Parishad BehnamGhader, Xing Han Lu, Nicholas Meade,
+and Siva Reddy. 2024. Evaluating Correctness and Faithfulness of InstructionFollowing Models for Question Answering. Transactions of the Association for
+Computational Linguistics 12 (2024), 775–793.
+[2] Chirag Agarwal, Sree Harsha Tanneru, and Himabindu Lakkaraju. 2024. Faithfulness vs. Plausibility: On the (Un) reliability of Explanations from Large Language
+Models. arXiv preprint arXiv:2402.04614 (2024).
+[3] Muhammad Aurangzeb Ahmad, Ilker Yaramis, and Taposh Dutta Roy. 2023.
+Creating Trustworthy LLMs: Dealing with Hallucinations in Healthcare AI. arXiv
+preprint arXiv:2311.01463 (2023).
+[4] Akari Asai, Zeqiu Wu, Yizhong Wang, Avirup Sil, and Hannaneh Hajishirzi. 2024.
+Self-RAG: Learning to Retrieve, Generate, and Critique through Self-Reflection.
+In The Twelfth International Conference on Learning Representations, ICLR 2024,
+Vienna, Austria, May 7-11, 2024.
+[5] Francois Barnard, Marlize Van Sittert, and Sirisha Rambhatla. 2023. Self-diagnosis
+and Large Language Models: A New Front for Medical Misinformation. arXiv
+preprint arXiv:2307.04910 (2023).
+[6] Jasmijn Bastings, Sebastian Ebert, Polina Zablotskaia, Anders Sandholm, and
+Katja Filippova. 2022. “Will You Find These Shortcuts?” A Protocol for Evaluating
+the Faithfulness of Input Salience Methods for Text Classification. In Proceedings
+of the 2022 Conference on Empirical Methods in Natural Language Processing,
+EMNLP 2022, Abu Dhabi, United Arab Emirates, December 7-11, 2022. Association
+for Computational Linguistics, 976–991.
+[7] Bernd Bohnet, Vinh Q Tran, Pat Verga, Roee Aharoni, Daniel Andor, Livio Baldini
+Soares, Massimiliano Ciaramita, Jacob Eisenstein, Kuzman Ganchev, Jonathan
+Herzig, et al. 2022. Attributed Question Answering: Evaluation and Modeling
+for Attributed Large Language Models. arXiv preprint arXiv:2212.08037 (2022).
+[8] Collin Burns, Haotian Ye, Dan Klein, and Jacob Steinhardt. 2023. Discovering
+Latent Knowledge in Language Models Without Supervision. In The Eleventh
+International Conference on Learning Representations.
+[9] Oana-Maria Camburu, Eleonora Giunchiglia, Jakob Foerster, Thomas
+Lukasiewicz, and Phil Blunsom. 2019. Can I Trust the Explainer? Verifying
+Post-hoc Explanatory Methods. arXiv preprint arXiv:1910.02065 (2019).
+[10] Oana-Maria Camburu, Tim Rocktäschel, Thomas Lukasiewicz, and Phil Blunsom.
+2018. e-SNLI: Natural Language Inference with Natural Language Explanations.
+Advances in Neural Information Processing Systems 31 (2018).
+[11] Anthony Chen, Panupong Pasupat, Sameer Singh, Hongrae Lee, and Kelvin Guu.
+2023. PURR: Efficiently Editing Language Model Hallucinations by Denoising
+Language Model Corruptions. arXiv preprint arXiv:2305.14908 (2023).
+[12] Catherine Chen, Jack Merullo, and Carsten Eickhoff. 2024. Axiomatic Causal Interventions for Reverse Engineering Relevance Computation in Neural Retrieval
+Models. In Proceedings of the 47th International ACM SIGIR Conference on Research
+and Development in Information Retrieval, SIGIR 2024, Washington DC, USA, July
+14-18, 2024. ACM, 1401–1410.
+[13] Yanda Chen, Joe Benton, Ansh Radhakrishnan, Jonathan Uesato Carson Denison,
+John Schulman, Arushi Somani, Peter Hase, Misha Wagner Fabien Roger Vlad
+Mikulik, Sam Bowman, Jan Leike Jared Kaplan, et al. 2025. Reasoning Models
+Don’t Always Say What They Think. arXiv preprint arXiv:2505.05410 (2025).
+[14] Yanda Chen, Ruiqi Zhong, Narutatsu Ri, Chen Zhao, He He, Jacob Steinhardt,
+Zhou Yu, and Kathleen McKeown. 2024. Do Models Explain Themselves? Counterfactual Simulatability of Natural Language Explanations. In Forty-first International Conference on Machine Learning.
+[15] Wen-Ying Sylvia Chou, April Oh, and William MP Klein. 2018. Addressing
+Health-related Misinformation on Social Media. Jama 320, 23 (2018), 2417–2418.
+[16] James Chua and Owain Evans. 2025. Are DeepSeek R1 And Other Reasoning
+Models More Faithful?. In ICLR 2025 Workshop on Foundation Models in the Wild.
+[17] Florin Cuconasu, Giovanni Trappolini, Federico Siciliano, Simone Filice, Cesare
+Campagnano, Yoelle Maarek, Nicola Tonellotto, and Fabrizio Silvestri. 2024. The
+Power of Noise: Redefining Retrieval for RAG Systems. In Proceedings of the 47th
+International ACM SIGIR Conference on Research and Development in Information
+Retrieval. 719–729.
+[18] Hanane Djeddal, Pierre Erbacher, Raouf Toukal, Laure Soulier, Karen PinelSauvagnat, Sophia Katrenko, and Lynda Tamine. 2024. An Evaluation Framework
+for Attributed Information Retrieval using Large Language Models. In Proceedings of the 33rd ACM International Conference on Information and Knowledge
+Management. 5354–5359.
+[19] Nelson Elhage, Neel Nanda, Catherine Olsson, Tom Henighan, Nicholas Joseph,
+Ben Mann, Amanda Askell, Yuntao Bai, Anna Chen, Tom Conerly, et al. 2021. A
+Mathematical Framework for Transformer Circuits. Transformer Circuits Thread
+1, 1 (2021), 12.
+[20] Shahul Es, Jithin James, Luis Espinosa Anke, and Steven Schockaert. 2024. RAGAs:
+Automated Evaluation of Retrieval Augmented Generation. In Proceedings of the
+18th Conference of the European Chapter of the Association for Computational
+Linguistics: System Demonstrations. 150–158.
+[21] Thibault Formal, Benjamin Piwowarski, and Stéphane Clinchant. 2022. Match
+Your Words! A Study of Lexical Matching in Neural Information Retrieval. In
+
+Jonas Wallat, Maria Heuss, Maarten de Rijke, and Avishek Anand
+
+Advances in Information Retrieval - 44th European Conference on IR Research, ECIR
+2022, Stavanger, Norway, April 10-14, 2022, Proceedings, Part II (Lecture Notes in
+Computer Science, Vol. 13186). Springer, 120–127.
+[22] Jianfeng Gao, Baolin Peng, Chunyuan Li, Jinchao Li, Shahin Shayandeh, Lars
+Liden, and Heung-Yeung Shum. 2020. Robust Conversational AI with Grounded
+Text Generation. arXiv preprint arXiv:2009.03457 (2020).
+[23] Luyu Gao, Zhuyun Dai, Panupong Pasupat, Anthony Chen, Arun Tejasvi Chaganty, Yicheng Fan, Vincent Y Zhao, Ni Lao, Hongrae Lee, Da-Cheng Juan, et al.
+2023. RARR: Researching and Revising What Language Models Say, Using Language Models. In The 61st Annual Meeting Of The Association For Computational
+Linguistics.
+[24] Tianyu Gao, Howard Yen, Jiatong Yu, and Danqi Chen. 2023. Enabling Large
+Language Models to Generate Text with Citations. In Proceedings of the 2023
+Conference on Empirical Methods in Natural Language Processing. 6465–6488.
+[25] Yunfan Gao, Yun Xiong, Xinyu Gao, Kangxiang Jia, Jinliu Pan, Yuxi Bi, Yi Dai,
+Jiawei Sun, and Haofen Wang. 2023. Retrieval-augmented Generation for Large
+Language Models: A Survey. arXiv preprint arXiv:2312.10997 (2023).
+[26] Mor Geva, Roei Schuster, Jonathan Berant, and Omer Levy. 2021. Transformer
+Feed-Forward Layers Are Key-Value Memories. In Proceedings of the 2021 Conference on Empirical Methods in Natural Language Processing. 5484–5495.
+[27] Philipp Hacker, Andreas Engel, and Marco Mauer. 2023. Regulating ChatGPT and
+Other Large Generative AI Models. In Proceedings of the 2023 ACM Conference on
+Fairness, Accountability, and Transparency. 1112–1123.
+[28] Claudia E Haupt and Mason Marks. 2023. AI-generated Medical Advice—GPT
+and Beyond. Jama 329, 16 (2023), 1349–1350.
+[29] High-Level Expert Group on AI. 2019. Ethics Guidelines for Trustworthy AI.
+Technical Report. EU. https://ec.europa.eu/digital-single-market/en/news/ethicsguidelines-trustworthy-ai.
+[30] Maximilian Idahl, Lijun Lyu, Ujwal Gadiraju, and Avishek Anand. 2021. Towards
+Benchmarking the Utility of Explanations for Model Debugging. In Proceedings
+of the First Workshop on Trustworthy Natural Language Processing. 68–73.
+[31] Alon Jacovi and Yoav Goldberg. 2020. Towards Faithfully Interpretable NLP
+Systems: How Should We Define and Evaluate Faithfulness?. In Proceedings of the
+58th Annual Meeting of the Association for Computational Linguistics. 4198–4205.
+[32] Alon Jacovi, Ana Marasović, Tim Miller, and Yoav Goldberg. 2021. Formalizing
+Trust in Artificial Intelligence: Prerequisites, Causes and Goals of Human Trust
+in AI. In Proceedings of the 2021 ACM Conference on Fairness, Accountability,
+and Transparency. Association for Computing Machinery, New York, NY, USA,
+624–635.
+[33] Ehsan Kamalloo, Aref Jafari, Xinyu Zhang, Nandan Thakur, and Jimmy Lin. 2023.
+HAGRID: A Human-LLM Collaborative Dataset for Generative InformationSeeking with Attribution. arXiv preprint arXiv:2307.16883 (2023).
+[34] Enkelejda Kasneci, Kathrin Seßler, Stefan Küchemann, Maria Bannert, Daryna
+Dementieva, Frank Fischer, Urs Gasser, Georg Groh, Stephan Günnemann, Eyke
+Hüllermeier, et al. 2023. ChatGPT for Good? On Opportunities and Challenges
+of Large Language Models for Education. Learning and individual differences 103
+(2023), 102274.
+[35] Tom Kwiatkowski, Jennimaria Palomaki, Olivia Redfield, Michael Collins, Ankur
+Parikh, Chris Alberti, Danielle Epstein, Illia Polosukhin, Jacob Devlin, Kenton Lee,
+et al. 2019. Natural Questions: A Benchmark for Question Answering Research.
+Transactions of the Association for Computational Linguistics 7 (2019), 453–466.
+[36] Tamera Lanham, Anna Chen, Ansh Radhakrishnan, Benoit Steiner, Carson Denison, Danny Hernandez, Dustin Li, Esin Durmus, Evan Hubinger, Jackson Kernion,
+et al. 2023. Measuring Faithfulness in Chain-of-Thought Reasoning. arXiv preprint
+arXiv:2307.13702 (2023).
+[37] Minsuk Lee, James Cimino, Hai Ran Zhu, Carl Sable, Vijay Shanker, John Ely, and
+Hong Yu. 2006. Beyond Information Retrieval—Medical Question Answering. In
+AMIA annual symposium proceedings, Vol. 2006. American Medical Informatics
+Association, 469.
+[38] Patrick Lewis, Ethan Perez, Aleksandra Piktus, Fabio Petroni, Vladimir Karpukhin,
+Naman Goyal, Heinrich Küttler, Mike Lewis, Wen-tau Yih, Tim Rocktäschel,
+Sebastian Riedel, and Douwe Kiela. 2020. Retrieval-Augmented Generation for
+Knowledge-Intensive NLP Tasks. In Advances in Neural Information Processing
+Systems, Vol. 33. 9459–9474.
+[39] Dongfang Li, Zetian Sun, Xinshuo Hu, Zhenyu Liu, Ziyang Chen, Baotian Hu,
+Aiguo Wu, and Min Zhang. 2023. A Survey of Large Language Models Attribution.
+arXiv preprint arXiv:2311.03731 (2023).
+[40] Junyi Li, Jie Chen, Ruiyang Ren, Xiaoxue Cheng, Wayne Xin Zhao, Jian-Yun Nie,
+and Ji-Rong Wen. 2024. The Dawn after the Dark: An Empirical Study on Factuality Hallucination in Large Language Models. arXiv preprint arXiv:2401.03205
+(2024).
+[41] Jiwei Li, Xinlei Chen, Eduard Hovy, and Dan Jurafsky. 2016. Visualizing and
+Understanding Neural Models in NLP. In Proceedings of the 2016 Conference of the
+North American Chapter of the Association for Computational Linguistics: Human
+Language Technologies. Association for Computational Linguistics, 681–691.
+[42] Nelson F Liu, Tianyi Zhang, and Percy Liang. 2023. Evaluating Verifiability
+in Generative Search Engines. In Findings of the Association for Computational
+Linguistics: EMNLP 2023. 7001–7025.
+
+<!-- page 11 -->
+## Page 11
+
+Correctness is not Faithfulness in Retrieval Augmented Generation Attributions
+
+[43] Yang Liu, Yuanshun Yao, Jean-Francois Ton, Xiaoying Zhang, Ruocheng Guo Hao
+Cheng, Yegor Klochkov, Muhammad Faaiz Taufiq, and Hang Li. 2023. Trustworthy
+LLMs: A Survey and Guideline for Evaluating Large Language Models’ Alignment.
+arXiv preprint arXiv:2308.05374 (2023).
+[44] Qing Lyu, Marianna Apidianaki, and Chris Callison-Burch. 2024. Towards Faithful
+Model Explanation in NLP: A Survey. Computational Linguistics (2024), 1–67.
+[45] Qing Lyu, Shreya Havaldar, Adam Stein, Li Zhang, Delip Rao, Eric Wong, Marianna Apidianaki, and Chris Callison-Burch. 2023. Faithful Chain-of-Thought
+Reasoning. In Proceedings of the 13th International Joint Conference on Natural
+Language Processing and the 3rd Conference of the Asia-Pacific Chapter of the
+Association for Computational Linguistics (Volume 1: Long Papers). 305–329.
+[46] K Tamsin Maxwell and Burkhard Schafer. 2008. Concept and Context in Legal
+Information Retrieval. In Legal Knowledge and Information Systems. IOS Press,
+63–72.
+[47] James Mayfield, Eugene Yang, Dawn J. Lawrie, Sean MacAvaney, Paul McNamee,
+Douglas W. Oard, Luca Soldaini, Ian Soboroff, Orion Weller, Efsun Selin Kayi, Kate
+Sanders, Marc Mason, and Noah Hibbler. 2024. On the Evaluation of MachineGenerated Reports. In Proceedings of the 47th International ACM SIGIR Conference
+on Research and Development in Information Retrieval, SIGIR 2024, Washington
+DC, USA, July 14-18, 2024. ACM, 1904–1915.
+[48] Jacob Menick, Maja Trebacz, Vladimir Mikulik, John Aslanides, Francis Song,
+Martin Chadwick, Mia Glaese, Susannah Young, Lucy Campbell-Gillingham,
+Geoffrey Irving, et al. 2022. Teaching Language Models to Support Answers with
+Verified Quotes. arXiv preprint arXiv:2203.11147 (2022).
+[49] Xiaoli Nan, Yuan Wang, and Kathryn Thier. 2022. Why Do People Believe
+Health Misinformation and Who is at Risk? A Systematic Review of Individual
+Differences in Susceptibility to Health Misinformation. Social Science & Medicine
+314 (2022), 115398.
+[50] Meike Nauta, Jan Trienes, Shreyasi Pathak, Elisa Nguyen, Michelle Peters, Yasmin
+Schmitt, Jörg Schlötterer, Maurice van Keulen, and Christin Seifert. 2023. From
+Anecdotal Evidence to Quantitative Evaluation Methods: A Systematic Review
+on Evaluating Explainable AI. Comput. Surveys 55, 13s (2023), 1–42.
+[51] Ella Neeman, Roee Aharoni, Or Honovich, Leshem Choshen, Idan Szpektor,
+and Omri Abend. 2023. DisentQA: Disentangling Parametric and Contextual
+Knowledge with Counterfactual Question Answering. In Proceedings of the 61st
+Annual Meeting of the Association for Computational Linguistics (Volume 1: Long
+Papers), ACL 2023, Toronto, Canada, July 9-14, 2023. Association for Computational
+Linguistics, 10056–10070.
+[52] Fabio Petroni, Aleksandra Piktus, Angela Fan, Patrick S. H. Lewis, Majid Yazdani,
+Nicola De Cao, James Thorne, Yacine Jernite, Vladimir Karpukhin, Jean Maillard, Vassilis Plachouras, Tim Rocktäschel, and Sebastian Riedel. 2021. KILT: a
+Benchmark for Knowledge Intensive Language Tasks. In Proceedings of the 2021
+Conference of the North American Chapter of the Association for Computational
+Linguistics: Human Language Technologies, NAACL-HLT 2021, Online, June 6-11,
+2021. Association for Computational Linguistics, 2523–2544.
+[53] Jirui Qi, Gabriele Sarti, Raquel Fernández, and Arianna Bisazza. 2024. Model
+Internals-based Answer Attribution for Trustworthy Retrieval-Augmented Generation. arXiv preprint arXiv:2406.13663 (2024).
+[54] Hannah Rashkin, Vitaly Nikolaev, Matthew Lamm, Lora Aroyo, Michael Collins,
+Dipanjan Das, Slav Petrov, Gaurav Singh Tomar, Iulia Turc, and David Reitter.
+2023. Measuring Attribution in Natural Language Generation Models. Computational Linguistics 49, 4 (2023), 777–840.
+[55] Matthias C Rillig, Marlene Ågerstrand, Mohan Bi, Kenneth A Gould, and Uli
+Sauerland. 2023. Risks and Benefits of Large Language Models for the Environment. Environmental Science & Technology 57, 9 (2023), 3464–3466.
+[56] Jennifer Rowley and Frances Johnson. 2013. Understanding Trust Formation
+in Digital Information Sources: The Case of Wikipedia. Journal of Information
+Science 39, 4 (2013), 494–508.
+[57] Sujoy Roychowdhury, Sumit Soman, HG Ranjani, Neeraj Gunda, Vansh Chhabra,
+and Sai Krishna Bala. 2024. Evaluation of RAG Metrics for Question Answering
+in the Telecom Domain. In ICML 2024 Workshop on Foundation Models in the
+Wild.
+[58] Jon Saad-Falcon, Omar Khattab, Christopher Potts, and Matei Zaharia. 2024.
+ARES: An Automated Evaluation Framework for Retrieval-Augmented Generation Systems. In Proceedings of the 2024 Conference of the North American Chapter
+of the Association for Computational Linguistics: Human Language Technologies
+(Volume 1: Long Papers). 338–354.
+[59] Mersedeh Sadeghi, Daniel Pöttgen, Patrick Ebel, and Andreas Vogelsang. 2024.
+Explaining the Unexplainable: The Impact of Misleading Explanations on Trust
+in Unreliable Predictions for Hardly Assessable Tasks. In Proceedings of the 32nd
+ACM Conference on User Modeling, Adaptation and Personalization. 36–46.
+[60] Keshav Santhanam, Omar Khattab, Jon Saad-Falcon, Christopher Potts, and Matei
+Zaharia. 2022. ColBERTv2: Effective and Efficient Retrieval via Lightweight Late
+Interaction. In Proceedings of the 2022 Conference of the North American Chapter
+of the Association for Computational Linguistics: Human Language Technologies,
+NAACL 2022, Seattle, WA, United States, July 10-15, 2022. Association for Computational Linguistics, 3715–3734.
+
+ICTIR ’25, July 18, 2025, Padua, Italy
+
+[61] Tina Seabrooke, Eike Schneiders, Liz Dowthwaite, Joshua Krook, Natalie Leesakul,
+Jeremie Clos, Horia Maior, and Joel Fischer. 2024. A Survey of Lay People’s
+Willingness to Generate Legal Advice Using Large Language Models (LLMs). In
+Proceedings of the Second International Symposium on Trustworthy Autonomous
+Systems. 1–5.
+[62] Procheta Sen, Debasis Ganguly, Manisha Verma, and Gareth J. F. Jones. 2020. The
+Curious Case of IR Explainability: Explaining Document Scores within and across
+Ranking Models. In Proceedings of the 43rd International ACM SIGIR conference
+on research and development in Information Retrieval, SIGIR 2020, Virtual Event,
+China, July 25-30, 2020. ACM, 2069–2072.
+[63] Jaspreet Singh and Avishek Anand. 2020. Model Agnostic Interpretability of
+Rankers via Intent Modelling. In Proceedings of the 2020 Conference on Fairness,
+Accountability, and Transparency. 618–628.
+[64] Aviv Slobodkin, Eran Hirsch, Arie Cattan, Tal Schuster, and Ido Dagan. 2024.
+Attribute First, then Generate: Locally-attributable Grounded Text Generation.
+arXiv preprint arXiv:2403.17104 (2024).
+[65] Brian G Southwell, Jeff Niederdeppe, Joseph N Cappella, Anna Gaysynsky, Dannielle E Kelley, April Oh, Emily B Peterson, and Wen-Ying Sylvia Chou. 2019.
+Misinformation as a Misunderstood Challenge to Public Health. American Journal
+of Preventive Medicine 57, 2 (2019), 282–285.
+[66] Romal Thoppilan, Daniel De Freitas, Jamie Hall, Noam Shazeer, Apoorv Kulshreshtha, Heng-Tze Cheng, Alicia Jin, Taylor Bos, Leslie Baker, Yu Du, et al.
+2022. LaMDA: Language Models for Dialog Applications. arXiv preprint
+arXiv:2201.08239 (2022).
+[67] S.M. Towhidul Islam Tonmoy, S.M. Mehedi Zaman, Vinija Jain, Anku Rani, Vipula
+Rawte, Aman Chadha, and Amitava Das. 2024. A Comprehensive Survey of
+Hallucination Mitigation Techniques in Large Language Models. arXiv preprint
+arXiv:2401.01313 (2024).
+[68] Miles Turpin, Julian Michael, Ethan Perez, and Samuel Bowman. 2024. Language
+Models Don’t Always Say What They Think: Unfaithful Explanations in Chainof-Thought Prompting. Advances in Neural Information Processing Systems 36
+(2024).
+[69] Jonas Wallat, Fabian Beringer, Abhijit Anand, and Avishek Anand. 2023. Probing
+BERT for Ranking Abilities. In European Conference on Information Retrieval.
+Springer Nature Switzerland Cham, 255–273.
+[70] Jonas Wallat, Hauke Hinrichs, and Avishek Anand. 2024. Causal Probing for Dual
+Encoders. In Proceedings of the 33rd ACM International Conference on Information
+and Knowledge Management. 2292–2303.
+[71] Yike Wang, Shangbin Feng, Heng Wang, Weijia Shi, Vidhisha Balachandran,
+Tianxing He, and Yulia Tsvetkov. 2023. Resolving Knowledge Conflicts in Large
+Language Models. arXiv preprint arXiv:2310.00935 (2023).
+[72] Jason Wei, Xuezhi Wang, Dale Schuurmans, Maarten Bosma, Fei Xia, Ed Chi,
+Quoc V Le, Denny Zhou, et al. 2022. Chain-of-Thought Prompting Elicits Reasoning in Large Language Models. In Advances in Neural Information Processing
+systems, Vol. 35. 24824–24837.
+[73] Orion Weller, Marc Marone, Nathaniel Weir, Dawn Lawrie, Daniel Khashabi,
+and Benjamin Van Durme. 2024. “According to...”: Prompting Language Models
+Improves Quoting from Pre-Training Data. In Proceedings of the 18th Conference
+of the European Chapter of the Association for Computational Linguistics (Volume
+1: Long Papers). 2288–2301.
+[74] Fangzhou Wu, Ning Zhang, Somesh Jha, Patrick McDaniel, and Chaowei Xiao.
+2024. A New Era in LLM Security: Exploring Security Concerns in Real-world
+LLM-based Systems. arXiv preprint arXiv:2402.18649 (2024).
+[75] Zhiyong Wu, Yun Chen, Ben Kao, and Qun Liu. 2020. Perturbed Masking:
+Parameter-free Probing for Analyzing and Interpreting BERT. In Proceedings
+of the 58th Annual Meeting of the Association for Computational Linguistics (ACL).
+Association for Computational Linguistics.
+[76] Rongwu Xu, Zehan Qi, Zhijiang Guo, Cunxiang Wang, Hongru Wang, Yue Zhang,
+and Wei Xu. 2024. Knowledge Conflicts for LLMs: A Survey. arXiv preprint
+arXiv:2403.08319 (2024).
+[77] Rui Yang, Ting Fang Tan, Wei Lu, Arun James Thirunavukarasu, Daniel Shu Wei
+Ting, and Nan Liu. 2023. Large Language Models in Health Care: Development,
+Applications, and Challenges. Health Care Science 2, 4 (2023), 255–263.
+[78] Xi Ye, Ruoxi Sun, Sercan Ö. Arik, and Tomas Pfister. 2024. Effective Large
+Language Model Adaptation for Improved Grounding and Citation Generation. In
+Proceedings of the 2024 Conference of the North American Chapter of the Association
+for Computational Linguistics: Human Language Technologies (Volume 1: Long
+Papers), NAACL 2024, Mexico City, Mexico, June 16-21, 2024. Association for
+Computational Linguistics, 6237–6251.
+[79] Weijia Zhang, Mohammad Aliannejadi, Yifei Yuan, Jiahuan Pei, Jia-hong Huang,
+and Evangelos Kanoulas. 2024. Towards Fine-Grained Citation Evaluation in
+Generated Text: A Comparative Analysis of Faithfulness Metrics. In Proceedings
+of the 17th International Natural Language Generation Conference. 427–439.
+
+
+

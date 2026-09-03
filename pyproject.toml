@@ -8,7 +8,9 @@ version = "0.1.0"
 description = "Structure-, cross-document-, and temporality-aware RAG for Vietnamese labor law"
 readme = "README.md"
 requires-python = ">=3.11"
-dependencies = []
+dependencies = [
+    "openpyxl>=3.1.5",
+]
 
 [project.scripts]
 labor-law-acquire = "labor_law_rag.ingestion.acquire:main"
