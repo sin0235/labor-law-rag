@@ -480,27 +480,23 @@ cụm, giải quyết identity, tái dựng version/interval và xác minh graph
 Lệnh tạo và kiểm tra catalog ngày khóa:
 
 ```bash
-labor-law-build-catalog \
+labor-law-build-catalog seed \
   configs/acquisition/labor_law_scope_2026-09-03.json \
-  configs/acquisition/official_sources_comprehensive_2026-09-03.json
+  data/interim/catalog/2026-09-03/seed.json
 
 labor-law-acquire validate \
-  configs/acquisition/official_sources_comprehensive_2026-09-03.json
+  data/interim/catalog/2026-09-03/seed.json
+
+labor-law-build-catalog expand \
+  data/interim/catalog/2026-09-03/seed.json \
+  data/interim/relations/verified_relation_queue.json \
+  data/interim/catalog/2026-09-03/expanded.json
 ```
 
-Lượt acquisition ngày `2026-09-03` đã ghi `21.465/21.468` artifact với checksum hợp lệ:
-
-| Nguồn | Artifact đạt | Artifact lỗi |
-|---|---:|---:|
-| VBPL | 21.455 | 3 |
-| Công báo điện tử | 9 | 0 |
-| Bộ Pháp điển | 1 | 0 |
-| **Tổng cộng** | **21.465** | **3** |
-
-Ba artifact lỗi đều là `relation_candidate` trả HTTP 400 và được ghi trong
-`data/manifests/snapshot_lock_2026-09-03.json`. Vì vậy snapshot raw được khóa ở trạng thái
-`PARTIAL`; ba artifact này không được dùng làm evidence hoặc benchmark gold. Trạng thái
-`normative_gold_eligible` vẫn là `false` cho đến khi hoàn tất closure và xác minh source span.
+Đây là protocol tạo catalog và acquisition, chưa phải báo cáo quy mô corpus hoặc kết quả chạy.
+Manifest schema v3 ghi checksum, artifact specification hash, URL, media type và trạng thái
+`SUCCEEDED`, `PARTIAL` hoặc `INTERRUPTED`. Chỉ artifact đã qua validation và các gate provenance
+tiếp theo mới có thể tham gia evidence hoặc benchmark gold.
 
 ## 3.3. Các thế hệ văn bản trọng tâm
 
