@@ -11,6 +11,28 @@ from pathlib import Path
 _SEED_CLUSTERS = ("HDLD_LIFECYCLE", "BHTN_TERMINATION", "BHXH_HDLD")
 _EXPANDED_CLUSTERS = frozenset((*_SEED_CLUSTERS, "BOUNDARY"))
 _SHA256_RE = re.compile(r"[0-9a-f]{64}")
+_CLUSTER_SIGNALS = {
+    "HDLD_LIFECYCLE": (
+        re.compile(r"\b(?:hợp đồng lao động|quan hệ lao động)\b", re.IGNORECASE),
+        re.compile(
+            r"\b(?:giao kết|ký kết|thực hiện|sửa đổi|bổ sung|tạm hoãn|chấm dứt|"
+            r"đơn phương|hủy bỏ|gia hạn|nội dung|hiệu lực)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    "BHTN_TERMINATION": (
+        re.compile(r"\bbảo hiểm thất nghiệp\b", re.IGNORECASE),
+        re.compile(r"\b(?:chấm dứt|mất việc|thôi việc|nghỉ việc)\b", re.IGNORECASE),
+    ),
+    "BHXH_HDLD": (
+        re.compile(r"\bbảo hiểm xã hội\b", re.IGNORECASE),
+        re.compile(
+            r"\bhợp đồng lao động\b|"
+            r"\b(?:đối tượng|đóng|căn cứ|thời gian|sổ|xác nhận|bảo lưu)\b",
+            re.IGNORECASE,
+        ),
+    ),
+}
 
 
 class CatalogBuildError(ValueError):
@@ -188,10 +210,12 @@ def _metadata_candidates(config: dict, metadata_path: Path) -> list[dict]:
     for source_id, document_key, title, field in rows:
         if not source_id or not document_key:
             continue
+        text = f"{title or ''}\n{field or ''}"
         clusters = [
             cluster
             for cluster, (field_regex, title_regex) in patterns.items()
-            if field_regex.search(field or "") or title_regex.search(title or "")
+            if (field_regex.search(field or "") or title_regex.search(title or ""))
+            and all(signal.search(text) for signal in _CLUSTER_SIGNALS[cluster])
         ]
         if clusters:
             candidates.append(
@@ -397,12 +421,12 @@ def _load_relation_queue(path: str | Path, snapshot_cutoff: str) -> tuple[dict, 
     return queue, resolved
 
 
-def _eligible_relation(relation: dict) -> bool:
+def _eligible_relation(relation: dict, seed_identities: set[tuple[str, str]]) -> bool:
     span = relation["source_span"]
     return (
         relation["verification_status"] == "VERIFIED"
         and relation["required_for_domain"] is True
-        and bool(relation["source_document_key"] and relation["source_id"])
+        and (relation["source_id"], relation["source_document_key"]) in seed_identities
         and bool(relation["target_document_key"] and relation["target_source_id"])
         and bool(span["artifact_id"] and span["locator"] and span["text"].strip())
         and bool(relation["domain_clusters"])
@@ -425,6 +449,7 @@ def build_expanded_catalog(
     api_template = _required(vbpl, "document_api_template", str)
 
     artifacts = {}
+    seed_identities = set()
     for item in seed["artifacts"]:
         if not isinstance(item, dict):
             raise CatalogBuildError("seed catalog artifact must be an object")
@@ -432,10 +457,11 @@ def build_expanded_catalog(
         artifact["catalog_stage"] = "EXPANDED"
         artifact["selection_verification_status"] = "VERIFIED"
         artifacts[artifact["artifact_key"]] = artifact
+        seed_identities.add((artifact["source_id"], artifact["document_key"]))
 
     added = 0
     for relation in queue["relations"]:
-        if not _eligible_relation(relation):
+        if not _eligible_relation(relation, seed_identities):
             continue
         source_id = relation["target_source_id"]
         artifact_key = f"vbpl-{_safe_key(source_id)}-record"

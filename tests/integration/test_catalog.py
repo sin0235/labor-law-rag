@@ -39,7 +39,11 @@ def _write_bootstrap(tmp_path: Path) -> Path:
                 ('600', 'Văn bản chỉ được nối bởi quan hệ bootstrap', '600/2024/TT-BTP',
                  'Thông tư', '01/01/2024', NULL, 'Toàn quốc', 'Khác'),
                 ('700', 'Giao kết hợp đồng lao động trong tương lai', '700/2027/TT-BTP',
-                 'Thông tư', '01/01/2027', NULL, 'Toàn quốc', 'Quan hệ lao động')
+                 'Thông tư', '01/01/2027', NULL, 'Toàn quốc', 'Quan hệ lao động'),
+                ('800', 'Mất việc theo quy định mới', '800/2024/TT-BTP', 'Thông tư',
+                 '01/01/2024', NULL, 'Toàn quốc', 'Mất việc'),
+                ('810', 'Bảo hiểm xã hội', '810/2024/TT-BHXH', 'Thông tư',
+                 '01/01/2024', NULL, 'Toàn quốc', 'Bảo hiểm xã hội')
             ) AS t(id, title, so_ky_hieu, loai_van_ban, ngay_ban_hanh,
                    ngay_het_hieu_luc, pham_vi, linh_vuc)
         ) TO ? (FORMAT PARQUET)
@@ -200,6 +204,31 @@ def test_build_seed_catalog_rejects_generic_cluster_pattern(tmp_path):
         build_seed_catalog(scope_path, tmp_path / "seed.json")
 
 
+@pytest.mark.parametrize(
+    ("cluster", "pattern", "source_id"),
+    [
+        ("BHTN_TERMINATION", "mất việc", "800"),
+        ("BHXH_HDLD", "bảo hiểm xã hội", "810"),
+        ("HDLD_LIFECYCLE", "bảo hiểm xã hội", "810"),
+    ],
+)
+def test_build_seed_catalog_enforces_mandatory_cluster_signals(
+    tmp_path, cluster, pattern, source_id
+):
+    scope_path = _write_bootstrap(tmp_path)
+    scope = json.loads(scope_path.read_text(encoding="utf-8"))
+    scope["selection"]["cluster_patterns"][cluster] = {
+        "field_pattern": pattern,
+        "title_pattern": pattern,
+    }
+    scope_path.write_text(json.dumps(scope, ensure_ascii=False), encoding="utf-8")
+
+    build_seed_catalog(scope_path, tmp_path / "seed.json")
+
+    catalog = json.loads((tmp_path / "seed.json").read_text(encoding="utf-8"))
+    assert source_id not in {item["source_id"] for item in catalog["artifacts"]}
+
+
 def test_build_seed_catalog_requires_ho_chi_minh_snapshot_timezone(tmp_path):
     scope_path = _write_bootstrap(tmp_path)
     scope = json.loads(scope_path.read_text(encoding="utf-8"))
@@ -250,6 +279,16 @@ def test_build_expanded_catalog_adds_only_verified_required_resolved_relations(t
             "target_source_id": "930",
             "target_document_key": "30/2024/NĐ-CP",
             "source_span": relation["source_span"] | {"text": ""},
+        }
+    )
+    relations.append(
+        relation
+        | {
+            "relation_id": "rejected-source-outside-seed",
+            "source_document_key": "999/2024/TT-BTP",
+            "source_id": "999",
+            "target_document_key": "40/2024/NĐ-CP",
+            "target_source_id": "940",
         }
     )
     queue = {
