@@ -7,6 +7,7 @@ import pytest
 from labor_law_rag.cross_document import domain_scope
 from labor_law_rag.ingestion.acquire import (
     AcquisitionValidationError,
+    _load_manifest,
     run_catalog,
     validate_catalog,
 )
@@ -94,6 +95,33 @@ def test_catalog_v2_accepts_seed_and_expanded_lineage():
     assert expanded["artifacts"][0]["selection_verification_status"] == "VERIFIED"
 
 
+@pytest.mark.parametrize("catalog_stage", [None, "DRAFT"])
+def test_catalog_v2_requires_a_known_stage(catalog_stage):
+    catalog = _catalog()
+    if catalog_stage is None:
+        del catalog["catalog_stage"]
+    else:
+        catalog["catalog_stage"] = catalog_stage
+
+    with pytest.raises(AcquisitionValidationError, match="catalog_stage"):
+        validate_catalog(catalog)
+
+
+@pytest.mark.parametrize(
+    ("artifact_stage", "verification_status"),
+    [("SEED", "VERIFIED"), ("EXPANDED", "CANDIDATE")],
+)
+def test_catalog_v2_rejects_artifact_stage_status_mismatch(artifact_stage, verification_status):
+    catalog = _catalog(stage=artifact_stage)
+    catalog["artifacts"][0]["selection_verification_status"] = verification_status
+
+    with pytest.raises(
+        AcquisitionValidationError,
+        match="catalog_stage.*selection_verification_status",
+    ):
+        validate_catalog(catalog)
+
+
 @pytest.mark.parametrize(
     ("stage", "field"),
     [
@@ -125,6 +153,8 @@ def test_acquisition_preserves_raw_bytes_and_writes_manifest_v3(tmp_path, monkey
         b'  "data": {"id": "90320", "docNum": " 45/2019/qh14 "}\n}\n'
     )
     catalog = _catalog()
+    catalog["artifacts"][0]["source_id"] = " 90320 "
+    catalog["artifacts"][0]["document_key"] = " 45 / 2019 / QH14 "
     catalog_path = tmp_path / "catalog.json"
     catalog_path.write_text(json.dumps(catalog, ensure_ascii=False), encoding="utf-8")
     monkeypatch.setattr(
@@ -168,6 +198,35 @@ def test_acquisition_preserves_raw_bytes_and_writes_manifest_v3(tmp_path, monkey
     assert manifest["artifacts"][0]["artifact_spec_sha256"] == artifact_spec_sha256
     assert manifest["artifacts"][0]["sha256"] == payload_sha256
     assert manifest["artifacts"][0]["storage_path"] == artifact_path.as_posix()
+
+
+def _manifest(status: str) -> dict:
+    return {
+        "schema_version": 3,
+        "snapshot_cutoff": "2026-09-03",
+        "status": status,
+        "catalog_sha256": "4" * 64,
+        "processing_runs": [],
+        "fetch_runs": [],
+        "artifacts": [],
+    }
+
+
+@pytest.mark.parametrize("status", ["SUCCEEDED", "PARTIAL", "INTERRUPTED"])
+def test_manifest_v3_accepts_only_terminal_status_values(tmp_path, status):
+    path = tmp_path / "manifest.json"
+    path.write_text(json.dumps(_manifest(status)), encoding="utf-8")
+
+    assert _load_manifest(path, "2026-09-03")["status"] == status
+
+
+@pytest.mark.parametrize("status", ["ACQUIRING", "RUNNING", "FAILED"])
+def test_manifest_v3_rejects_status_outside_contract(tmp_path, status):
+    path = tmp_path / "manifest.json"
+    path.write_text(json.dumps(_manifest(status)), encoding="utf-8")
+
+    with pytest.raises(AcquisitionValidationError, match="status"):
+        _load_manifest(path, "2026-09-03")
 
 
 @pytest.mark.parametrize(
