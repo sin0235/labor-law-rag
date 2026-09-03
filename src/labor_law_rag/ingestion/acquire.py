@@ -289,9 +289,10 @@ def _load_manifest(
         raise AcquisitionValidationError(f"snapshot_cutoff mismatch in {path}")
     if manifest.get("status") not in _MANIFEST_STATUSES:
         raise AcquisitionValidationError(f"invalid status in {path}")
-    if manifest.get("timezone", _TIMEZONE) != timezone:
+    if manifest.get("timezone") != timezone:
         raise AcquisitionValidationError(f"timezone mismatch in {path}")
-    manifest.setdefault("timezone", timezone)
+    if not isinstance(manifest.get("active_catalog_sha256") or manifest.get("catalog_sha256"), str):
+        raise AcquisitionValidationError(f"active catalog hash is required in {path}")
     if catalog_sha256 is not None:
         manifest["active_catalog_sha256"] = catalog_sha256
         manifest["catalog_sha256"] = catalog_sha256
@@ -802,7 +803,12 @@ def _file_sha256(path: Path) -> str:
 def _already_acquired(
     existing: dict | None, artifact: dict, policy: dict, default_max_bytes: int
 ) -> bool:
-    if not existing or existing.get("quality_status") != "PASSED":
+    if (
+        not existing
+        or existing.get("quality_status") != "PASSED"
+        or not isinstance(existing.get("validation"), dict)
+        or existing["validation"].get("status") != "PASSED"
+    ):
         return False
     path = Path(existing.get("storage_path", ""))
     if not path.is_file():
@@ -818,10 +824,12 @@ def _already_acquired(
         return False
     sha256 = _file_sha256(path)
     max_bytes = artifact.get("max_bytes", policy.get("max_bytes", default_max_bytes))
+    actual_size = path.stat().st_size
     if (
         sha256 != existing.get("sha256")
-        or path.stat().st_size < artifact.get("min_bytes", 1)
-        or path.stat().st_size > max_bytes
+        or existing.get("byte_size") != actual_size
+        or actual_size < artifact.get("min_bytes", 1)
+        or actual_size > max_bytes
     ):
         return False
     media_type = existing.get("media_type", "")

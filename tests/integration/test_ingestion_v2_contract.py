@@ -7,6 +7,7 @@ import pytest
 from labor_law_rag.cross_document import domain_scope
 from labor_law_rag.ingestion.acquire import (
     AcquisitionValidationError,
+    _already_acquired,
     _load_manifest,
     run_catalog,
     validate_catalog,
@@ -226,7 +227,9 @@ def _manifest(status: str) -> dict:
     return {
         "schema_version": 3,
         "snapshot_cutoff": "2026-09-03",
+        "timezone": "Asia/Ho_Chi_Minh",
         "status": status,
+        "active_catalog_sha256": "4" * 64,
         "catalog_sha256": "4" * 64,
         "processing_runs": [],
         "fetch_runs": [],
@@ -249,6 +252,50 @@ def test_manifest_v3_rejects_status_outside_contract(tmp_path, status):
 
     with pytest.raises(AcquisitionValidationError, match="status"):
         _load_manifest(path, "2026-09-03")
+
+
+@pytest.mark.parametrize("missing", ["timezone", "active_catalog_sha256"])
+def test_manifest_v3_requires_timezone_and_active_catalog_hash(tmp_path, missing):
+    manifest = _manifest("SUCCEEDED")
+    if missing == "active_catalog_sha256":
+        del manifest["active_catalog_sha256"]
+        del manifest["catalog_sha256"]
+    else:
+        del manifest[missing]
+    path = tmp_path / "manifest.json"
+    path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    with pytest.raises(AcquisitionValidationError):
+        _load_manifest(path, "2026-09-03")
+
+
+def test_resume_requires_matching_recorded_size_and_validation(tmp_path):
+    artifact = _artifact()
+    payload = (
+        b'{"success": true, "statusCode": 200, "data": {"id": "90320", "docNum": "45/2019/QH14"}}'
+    )
+    path = tmp_path / "artifact.json"
+    path.write_bytes(payload)
+    sha256 = hashlib.sha256(payload).hexdigest()
+    existing = {
+        "quality_status": "PASSED",
+        "validation": {"status": "PASSED"},
+        "storage_path": path.as_posix(),
+        "source_id": artifact["source_id"],
+        "document_key": artifact["document_key"],
+        "catalog_stage": artifact["catalog_stage"],
+        "selection_verification_status": artifact["selection_verification_status"],
+        "artifact_spec_sha256": hashlib.sha256(
+            json.dumps(artifact, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
+        ).hexdigest(),
+        "sha256": sha256,
+        "byte_size": len(payload),
+        "media_type": "application/json",
+    }
+    policy = {"max_bytes": 1000}
+    assert _already_acquired(existing, artifact, policy, 1000)
+    existing["byte_size"] += 1
+    assert not _already_acquired(existing, artifact, policy, 1000)
 
 
 @pytest.mark.parametrize(
