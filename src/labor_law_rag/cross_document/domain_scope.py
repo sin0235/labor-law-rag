@@ -27,19 +27,20 @@ _OUTPUTS = (
 _HDLD = re.compile(
     r"hợp đồng lao động|quan hệ lao động|giao kết|thực hiện hợp đồng|sửa đổi hợp đồng|"
     r"tạm hoãn hợp đồng|chấm dứt hợp đồng|đơn phương chấm dứt|kỷ luật lao động|"
-    r"tranh chấp lao động|thời giờ làm việc|thời giờ nghỉ ngơi|thỏa ước lao động tập thể",
+    r"mất việc|tranh chấp lao động|thời giờ làm việc|thời giờ nghỉ ngơi|"
+    r"thỏa ước lao động tập thể",
     re.IGNORECASE,
 )
-_BHTN = re.compile(
-    r"bảo hiểm thất nghiệp|trợ cấp thất nghiệp|mất việc|chấm dứt hợp đồng.*thất nghiệp|"
-    r"hồ sơ.*thất nghiệp|mức.*thất nghiệp|thời gian.*hưởng.*thất nghiệp|"
-    r"tạm dừng.*hưởng|tiếp tục.*hưởng|chấm dứt.*hưởng",
+_BHTN_CORE = re.compile(r"bảo hiểm thất nghiệp|BHTN|trợ cấp thất nghiệp", re.IGNORECASE)
+_BHTN_LINK = re.compile(
+    r"mất việc|chấm dứt hợp đồng|thôi việc|nghỉ việc|điều kiện hưởng|hồ sơ|"
+    r"mức hưởng|thời gian hưởng|tạm dừng hưởng|tiếp tục hưởng|chấm dứt hưởng",
     re.IGNORECASE,
 )
-_BHXH = re.compile(
-    r"bảo hiểm xã hội.*(?:hợp đồng lao động|đối tượng|tham gia|đóng|căn cứ|thời gian|"
-    r"xác nhận|chốt|bảo lưu)|(?:hợp đồng lao động|tham gia|đối tượng|đóng|căn cứ|"
-    r"thời gian đóng|xác nhận|chốt|bảo lưu).*bảo hiểm xã hội",
+_BHXH_CORE = re.compile(r"bảo hiểm xã hội|BHXH", re.IGNORECASE)
+_BHXH_LINK = re.compile(
+    r"hợp đồng lao động|đối tượng|tham gia|đóng|căn cứ đóng|thời gian đóng|"
+    r"xác nhận|chốt|bảo lưu",
     re.IGNORECASE,
 )
 _OUT = re.compile(
@@ -82,7 +83,7 @@ def _provision_content_terms(text: str, document_title: str = "") -> list[str]:
     """Trả về tín hiệu nội dung dùng cho compatibility của pipeline cũ."""
 
     value = f"{document_title}\n{text}"
-    if _OUT.search(value) and not _BHTN.search(value):
+    if _OUT.search(value) and not (_BHTN_CORE.search(value) and _BHTN_LINK.search(value)):
         return []
     return _strong_title_terms(value)
 
@@ -173,9 +174,9 @@ def classify_provision(
     value = f"{document_title}\n{text}"
     if _OUT.search(value):
         return "OUT_OF_SCOPE"
-    if _BHTN.search(value):
+    if _BHTN_CORE.search(value) and _BHTN_LINK.search(value):
         return "BHTN_TERMINATION"
-    if _BHXH.search(value):
+    if _BHXH_CORE.search(value) and _BHXH_LINK.search(value):
         return "BHXH_HDLD"
     if _HDLD.search(value):
         return "HDLD_LIFECYCLE"
@@ -255,7 +256,7 @@ def _write_jsonl(path: Path, rows: list[dict]) -> str:
 def _stage_check(directory: Path, catalog_sha256: str, scope_hash: str) -> None:
     run_path = directory / "run.json"
     if not run_path.is_file():
-        return
+        raise ValueError(f"missing stage run: {directory}")
     run = _load_json(run_path, "stage run")
     if run.get("status") != "SUCCEEDED" or run.get("catalog_sha256") != catalog_sha256:
         raise ValueError(f"stage is not compatible with catalog: {directory}")
@@ -297,11 +298,15 @@ def build_domain_scope(
     provisions = _load_jsonl(reconstruction / "provision_identities.jsonl")
     versions = _load_jsonl(reconstruction / "provision_versions.jsonl")
     text_by_provision: dict[str, list[str]] = defaultdict(list)
+    status_by_provision: dict[str, set[str]] = defaultdict(set)
     for version in versions:
         if isinstance(version.get("provision_id"), str):
             text_by_provision[version["provision_id"]].append(
                 version.get("text_normalized") or version.get("text") or ""
             )
+            status = version.get("verification_status")
+            if isinstance(status, str):
+                status_by_provision[version["provision_id"]].add(status)
     provision_rows = []
     eligible_provisions: set[str] = set()
     documents: dict[str, dict] = {}
@@ -312,15 +317,20 @@ def build_domain_scope(
             continue
         title = identity_by_id.get(document_id, {}).get("title", "")
         text = "\n".join(text_by_provision.get(provision_id, []))
+        statuses = status_by_provision.get(provision_id, set())
+        blocked = statuses & {"UNKNOWN", "CONFLICT"}
         decision = classify_provision(
-            text, title, verification_status=provision.get("verification_status")
+            text,
+            title,
+            verification_status=("UNKNOWN" if blocked else provision.get("verification_status")),
         )
         eligible = decision in {"HDLD_LIFECYCLE", "BHTN_TERMINATION", "BHXH_HDLD", "BOUNDARY"}
         if eligible:
             eligible_provisions.add(provision_id)
-            documents.setdefault(
-                document_id, {"document_id": document_id, "domain_clusters": [decision]}
+            document = documents.setdefault(
+                document_id, {"document_id": document_id, "domain_clusters": []}
             )
+            document["domain_clusters"] = sorted(set(document["domain_clusters"]) | {decision})
         provision_rows.append(
             provision
             | {
@@ -334,7 +344,10 @@ def build_domain_scope(
     for action in _load_jsonl(Path(promotion_dir) / "normative_legislative_actions.jsonl"):
         decision = "UNKNOWN"
         asserted = action.get("asserted_by_provision_id")
-        if asserted in eligible_provisions:
+        if (
+            action.get("verification_status") not in {"UNKNOWN", "CONFLICT"}
+            and asserted in eligible_provisions
+        ):
             decision = next(
                 row["domain_decision"]
                 for row in provision_rows

@@ -31,6 +31,8 @@ def test_provision_classifier_accepts_the_three_domain_clusters():
 def test_provision_classifier_rejects_independent_domains_and_conflicts():
     assert classify_provision("Điều kiện hưởng lương hưu và chế độ tử tuất") == "OUT_OF_SCOPE"
     assert classify_provision("Chính sách tạo việc làm và dịch vụ việc làm") == "OUT_OF_SCOPE"
+    assert classify_provision("Quy định chung về bảo hiểm thất nghiệp") == "UNKNOWN"
+    assert classify_provision("Chế độ bảo hiểm xã hội") == "UNKNOWN"
     assert classify_provision("Hợp đồng lao động", verification_status="CONFLICT") == "UNKNOWN"
 
 
