@@ -291,8 +291,16 @@ def _load_manifest(
         raise AcquisitionValidationError(f"invalid status in {path}")
     if manifest.get("timezone") != timezone:
         raise AcquisitionValidationError(f"timezone mismatch in {path}")
-    if not isinstance(manifest.get("active_catalog_sha256") or manifest.get("catalog_sha256"), str):
-        raise AcquisitionValidationError(f"active catalog hash is required in {path}")
+    active_catalog_sha256 = manifest.get("active_catalog_sha256")
+    catalog_sha256 = manifest.get("catalog_sha256")
+    if (
+        not isinstance(active_catalog_sha256, str)
+        or not _SHA256_RE.fullmatch(active_catalog_sha256)
+        or not isinstance(catalog_sha256, str)
+        or not _SHA256_RE.fullmatch(catalog_sha256)
+        or active_catalog_sha256 != catalog_sha256
+    ):
+        raise AcquisitionValidationError(f"active catalog hash is invalid in {path}")
     if catalog_sha256 is not None:
         manifest["active_catalog_sha256"] = catalog_sha256
         manifest["catalog_sha256"] = catalog_sha256

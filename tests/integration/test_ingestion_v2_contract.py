@@ -269,6 +269,21 @@ def test_manifest_v3_requires_timezone_and_active_catalog_hash(tmp_path, missing
         _load_manifest(path, "2026-09-03")
 
 
+@pytest.mark.parametrize(
+    "active_hash,catalog_hash",
+    [("0" * 63, "0" * 63), ("g" * 64, "g" * 64), ("0" * 64, "1" * 64)],
+)
+def test_manifest_v3_requires_equal_sha256_hashes(tmp_path, active_hash, catalog_hash):
+    manifest = _manifest("SUCCEEDED")
+    manifest["active_catalog_sha256"] = active_hash
+    manifest["catalog_sha256"] = catalog_hash
+    path = tmp_path / "manifest.json"
+    path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    with pytest.raises(AcquisitionValidationError, match="active catalog hash"):
+        _load_manifest(path, "2026-09-03")
+
+
 def test_resume_requires_matching_recorded_size_and_validation(tmp_path):
     artifact = _artifact()
     payload = (
