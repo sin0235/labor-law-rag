@@ -109,7 +109,11 @@ def test_catalog_v2_requires_a_known_stage(catalog_stage):
 
 @pytest.mark.parametrize(
     ("artifact_stage", "verification_status"),
-    [("SEED", "VERIFIED"), ("EXPANDED", "CANDIDATE")],
+    [
+        ("SEED", "VERIFIED"),
+        ("EXPANDED", "CANDIDATE"),
+        ("SEED", "UNKNOWN"),
+    ],
 )
 def test_catalog_v2_rejects_artifact_stage_status_mismatch(artifact_stage, verification_status):
     catalog = _catalog(stage=artifact_stage)
@@ -119,6 +123,24 @@ def test_catalog_v2_rejects_artifact_stage_status_mismatch(artifact_stage, verif
         AcquisitionValidationError,
         match="catalog_stage.*selection_verification_status",
     ):
+        validate_catalog(catalog)
+
+
+@pytest.mark.parametrize(
+    ("catalog_stage", "artifact_stage", "verification_status"),
+    [
+        ("SEED", "EXPANDED", "VERIFIED"),
+        ("EXPANDED", "SEED", "CANDIDATE"),
+    ],
+)
+def test_catalog_v2_rejects_artifact_from_another_stage(
+    catalog_stage, artifact_stage, verification_status
+):
+    catalog = _catalog(stage=catalog_stage)
+    catalog["artifacts"][0]["catalog_stage"] = artifact_stage
+    catalog["artifacts"][0]["selection_verification_status"] = verification_status
+
+    with pytest.raises(AcquisitionValidationError, match="catalog_stage"):
         validate_catalog(catalog)
 
 
@@ -153,7 +175,7 @@ def test_acquisition_preserves_raw_bytes_and_writes_manifest_v3(tmp_path, monkey
         b'  "data": {"id": "90320", "docNum": " 45/2019/qh14 "}\n}\n'
     )
     catalog = _catalog()
-    catalog["artifacts"][0]["source_id"] = " 90320 "
+    catalog["artifacts"][0]["source_id"] = "90320"
     catalog["artifacts"][0]["document_key"] = " 45 / 2019 / QH14 "
     catalog_path = tmp_path / "catalog.json"
     catalog_path.write_text(json.dumps(catalog, ensure_ascii=False), encoding="utf-8")
@@ -220,7 +242,7 @@ def test_manifest_v3_accepts_only_terminal_status_values(tmp_path, status):
     assert _load_manifest(path, "2026-09-03")["status"] == status
 
 
-@pytest.mark.parametrize("status", ["ACQUIRING", "RUNNING", "FAILED"])
+@pytest.mark.parametrize("status", ["ACQUIRING", "RUNNING", "FAILED", "DRAFT"])
 def test_manifest_v3_rejects_status_outside_contract(tmp_path, status):
     path = tmp_path / "manifest.json"
     path.write_text(json.dumps(_manifest(status)), encoding="utf-8")
