@@ -1,11 +1,10 @@
-# Tài liệu nghiên cứu Legal RAG — Tuyển tập Markdown tiếng Việt
+# Nghiên cứu Legal RAG — Bộ Tổng Hợp Markdown Tiếng Việt
 
-Bản chuyển ngữ học thuật có cấu trúc của 16 bài; không phải bản dịch pháp lý từng câu. Dùng PDF gốc khi cần trích dẫn nguyên văn.
-
+Tập hợp 26 bản chuyển ngữ học thuật có cấu trúc phục vụ nghiên cứu đề tài Legal RAG. Đối chiếu PDF gốc khi trích dẫn nguyên văn.
 
 ---
 
-<!-- DOCUMENT 01: 01_Graph_RAG_for_Legal_Norms.md -->
+<!-- TÀI LIỆU 01: 01_Graph_RAG_for_Legal_Norms.md -->
 
 # Graph RAG cho quy phạm pháp luật: Cách tiếp cận nhận biết cấu trúc và thời gian
 
@@ -307,7 +306,80 @@ Công trình cung cấp bộ khái niệm phù hợp để thiết kế hệ th�
 
 ---
 
-<!-- DOCUMENT 02: 04_LegalSearch_R1_Temporal_Consistency.md -->
+<!-- TÀI LIỆU 03: 03_Hybrid_RAG_LLaMA_Legal_Texts.md -->
+
+# TaxFlow: Khung Hybrid RAG-LLaMA phục vụ giải thích và hỏi đáp văn bản pháp luật quy mô lớn
+
+---
+source_pdf: "03_Hybrid_RAG_LLaMA_Legal_Texts.pdf"
+pages: 14
+language: "Tiếng Việt"
+translation: "Bản chuyển ngữ học thuật có cấu trúc, giữ các thông tin thực nghiệm, metric và kiến trúc quan trọng phục vụ đề tài nghiên cứu Legal RAG."
+---
+
+## Thông tin công trình
+
+**Tên gốc:** *A Hybrid RAG-LLaMA Framework for Scalable and Accurate Interpretation of Legal Texts*  
+**Tác giả:** Viswavardhan Reddy Karna, Rajesh R M, B Sathish Babu, Neethu S, Manasa M, Harshitha V (Department of AIML & CSE, RV College of Engineering, Bengaluru, Ấn Độ).  
+**Nơi công bố:** Applied Artificial Intelligence, Tập 40, Số 1, e2626097 (2026).  
+**DOI:** 10.1080/08839514.2026.2626097.  
+**Hệ thống đề xuất:** TaxFlow.
+
+## Tóm tắt
+
+Giải thích pháp luật thuế (minh họa qua hệ thống thuế Ấn Độ) là một bài toán đầy thách thức do văn bản luật thường xuyên bị sửa đổi, bổ sung, cấu trúc quy phạm phức tạp và đòi hỏi trích dẫn điều khoản chính xác tuyệt đối. Bài báo giới thiệu **TaxFlow**, một trợ lý pháp lý chuyên miền tích hợp khung Retrieval-Augmented Generation (RAG) lai với mô hình ngôn ngữ LLaMA-3 phục vụ hỏi đáp luật thành văn.
+
+Hệ thống được huấn luyện và đánh giá trên kho ngữ liệu gồm các đạo luật thuế, công báo chính phủ và án lệ, được xử lý qua pipeline trích xuất có cấu trúc, phân đoạn (segmentation) và lập chỉ mục kết hợp dày–thưa (dense–sparse indexing). Điểm đặc biệt của TaxFlow là tích hợp cơ chế **lọc hiệu lực thời gian (temporal validity filtering)** nhằm đảm bảo các điều khoản được truy xuất phản ánh đúng phiên bản có hiệu lực pháp luật tại thời điểm truy vấn. Kiến trúc kết hợp bộ truy xuất FAISS, adapter chuyên miền pháp lý và cơ chế sinh có phản biện (critique-driven generation) nhằm giảm ảo giác và tăng độ trung thực của trích dẫn. Kết quả thực nghiệm trên bộ benchmark luật thuế cho thấy TaxFlow đạt độ chính xác 96,5% và F1-score 95,0%, vượt trội rõ rệt so với các hệ thống baseline truyền thống và RAG thông thường.
+
+**Từ khóa:** Legal RAG, LLaMA-3, Temporal Validity Filtering, FAISS, Legal Question Answering, Citation Fidelity, TaxFlow.
+
+## 1. Bối cảnh và Động cơ nghiên cứu
+
+Trong lĩnh vực pháp lý, các mô hình ngôn ngữ lớn (LLM) thông thường dễ gặp lỗi ảo giác (hallucination) và không có khả năng tự động cập nhật khi luật thay đổi. Đặc biệt với các đạo luật phức tạp như luật thuế, lao động hay doanh nghiệp:
+- Văn bản luật liên tục được sửa đổi qua các kỳ họp quốc hội hoặc thông tư, nghị định hướng dẫn.
+- Một câu hỏi pháp lý luôn gắn liền với một thời điểm phát sinh hành vi hoặc thời điểm tính thuế/hợp đồng; việc áp dụng phiên bản luật sai thời điểm sẽ dẫn đến kết luận pháp lý hoàn toàn sai lệch.
+- Người hành nghề luật đòi hỏi trích dẫn chính xác đến từng điều khoản, khoản mục cụ thể cùng căn cứ pháp lý minh bạch.
+
+Các giải pháp RAG thông thường chỉ tìm kiếm theo độ tương đồng ngữ nghĩa (semantic similarity) trên các đoạn văn bản (chunks) phẳng, dẫn đến hai hạn chế chí mạng:
+1. **Lỗi thời gian (temporal error):** Truy xuất đoạn văn bản trùng khớp từ khóa nhưng đã hết hiệu lực hoặc chưa có hiệu lực tại mốc thời gian cần tra cứu.
+2. **Trích dẫn không đáng tin cậy:** Sinh văn bản nghe có vẻ thuyết phục nhưng trích dẫn sai số hiệu văn bản hoặc suy diễn không căn cứ.
+
+## 2. Khung kiến trúc TaxFlow
+
+TaxFlow giải quyết các thách thức trên thông qua kiến trúc mô-đun gồm các tầng chức năng chính:
+
+1. **Tầng xử lý dữ liệu và lập chỉ mục lai (Hybrid Indexing):**
+   - Tiền xử lý văn bản quy phạm: Tách cấu trúc thứ bậc đạo luật (Statute), chương mục, điều khoản và án lệ liên quan.
+   - Lập chỉ mục dày (Dense) sử dụng embedding chuyên miền kết hợp FAISS để tìm kiếm ngữ nghĩa nhanh chóng.
+   - Lập chỉ mục thưa (Sparse) bằng BM25 để bắt chính xác các thuật ngữ pháp lý cố định, số hiệu điều luật.
+2. **Bộ lọc hiệu lực thời gian (Temporal Validity Filter):**
+   - Mỗi đơn vị điều khoản trong kho dữ liệu được gắn thẻ khoảng thời gian có hiệu lực `[effective_from, effective_to]`.
+   - Khi nhận truy vấn có kèm mốc thời gian (query timestamp / tax year), hệ thống lập tức lọc bỏ các điều khoản không đủ điều kiện hiệu lực trước khi đưa vào bước xếp hạng tiếp theo.
+3. **Bộ chuyển đổi chuyên miền và Tinh chỉnh LLaMA-3:**
+   - Sử dụng LoRA/Adapter chuyên biệt cho miền pháp luật trên nền LLaMA-3, giúp mô hình nắm vững cấu trúc diễn đạt và phong cách lập luận pháp lý.
+4. **Cơ chế sinh có phản biện (Critique-driven Generation & Verification):**
+   - Mô hình không trực tiếp trả lời một lượt mà trải qua bước tự phản biện: đối chiếu từng mệnh đề trong câu trả lời với văn bản điều luật được truy xuất. Nếu mệnh đề nào thiếu căn cứ trích dẫn trực tiếp, mô hình phải loại bỏ hoặc điều chỉnh lại.
+
+## 3. Kết quả thực nghiệm
+
+TaxFlow được đánh giá so sánh với các baseline:
+- BM25 đơn thuần: Đạt độ chính xác 81,2%, F1 79,0% (bắt tốt từ khóa chính xác nhưng kém hiểu ngữ cảnh).
+- Standard Dense RAG: Đạt độ chính xác 86,7%, F1 84,0% (hiểu ngữ cảnh nhưng dễ lẫn lộn giữa các điều khoản có nội dung tương tự nhau).
+- Generic Hybrid RAG: Đạt độ chính xác 89,8%, F1 87,8%.
+- **TaxFlow (Đề xuất):** Đạt độ chính xác **96,5%**, Precision 95,2%, Recall 94,7% và F1-score **95,0%**. Các chỉ số BLEU và ROUGE-L cũng cho thấy độ tương đồng ngôn ngữ và cấu trúc trích dẫn vượt trội.
+
+Phân tích ablation xác nhận rằng bộ lọc hiệu lực thời gian đóng vai trò quyết định trong việc loại bỏ các câu trả lời sai do nhầm lẫn phiên bản luật sửa đổi.
+
+## 4. Ý nghĩa và Bài học cho Đề tài Legal RAG Lao động Việt Nam
+
+1. **Khẳng định tính tất yếu của bộ lọc thời gian:** Kết quả của TaxFlow chứng minh rằng đối với hệ thống pháp luật có nhiều sửa đổi (như Bộ luật Lao động 2012 vs 2019, Luật BHXH 2014 vs 2024), bộ lọc hiệu lực thời gian (`temporal eligibility`) trước retrieval là yêu cầu tiên quyết, không thể phó mặc cho LLM tự suy luận.
+2. **Kết hợp Dense + Sparse:** Sự kết hợp giữa BM25 (bắt đúng số hiệu Điều/Khoản) và Dense Retriever (bắt biến thể ngôn ngữ đời thường) là công thức nền tảng đã được kiểm chứng.
+3. **Cơ chế phản biện / xác minh trích dẫn:** Ý tưởng critique-driven generation tương đồng chặt chẽ với bước Verifier và Citation Renderer trong đề cương nghiên cứu của đề tài.
+
+
+---
+
+<!-- TÀI LIỆU 04: 04_LegalSearch_R1_Temporal_Consistency.md -->
 
 # LegalSearch-R1: Tăng tính nhất quán thời gian trong tìm kiếm pháp lý tác tử bằng học tăng cường
 
@@ -578,7 +650,7 @@ Do phạm vi khóa luận có hạn, thành phần RL agent có thể là hướ
 
 ---
 
-<!-- DOCUMENT 03: 05_AQuAECHR_Attributed_Legal_QA.md -->
+<!-- TÀI LIỆU 05: 05_AQuAECHR_Attributed_Legal_QA.md -->
 
 # AQuAECHR: Hỏi đáp có dẫn nguồn cho án lệ của Tòa án Nhân quyền châu Âu
 
@@ -752,7 +824,7 @@ AQuAECHR cung cấp một benchmark và quy trình tương đối hoàn chỉnh 
 
 ---
 
-<!-- DOCUMENT 04: 06_Legal_QA_Factuality_Fine_tuning.md -->
+<!-- TÀI LIỆU 06: 06_Legal_QA_Factuality_Fine_tuning.md -->
 
 # Fine-tune mô hình ngôn ngữ để cải thiện tính factual trong hỏi đáp pháp lý
 
@@ -912,7 +984,7 @@ Bài báo chuyển trọng tâm đánh giá từ độ tương đồng câu ch�
 
 ---
 
-<!-- DOCUMENT 05: 07_Correctness_is_not_Faithfulness_in_RAG_Attributions.md -->
+<!-- TÀI LIỆU 07: 07_Correctness_is_not_Faithfulness_in_RAG_Attributions.md -->
 
 # Tính đúng không đồng nghĩa với tính trung thành của trích dẫn trong RAG
 
@@ -1062,7 +1134,7 @@ Bài báo chỉ ra một khoảng trống nền tảng trong đánh giá RAG: tr
 
 ---
 
-<!-- DOCUMENT 06: 08_VLQA_Vietnamese_Legal_Question_Answering_Dataset.md -->
+<!-- TÀI LIỆU 08: 08_VLQA_Vietnamese_Legal_Question_Answering_Dataset.md -->
 
 # VLQA: Bộ dữ liệu toàn diện và chất lượng cao cho hỏi đáp pháp luật tiếng Việt
 
@@ -1211,7 +1283,7 @@ VLQA cung cấp tập câu hỏi thực tế, corpus lớn, gold articles và c�
 
 ---
 
-<!-- DOCUMENT 07: 09_DRILL_Shared_Task_2025_Overview.md -->
+<!-- TÀI LIỆU 09: 09_DRILL_Shared_Task_2025_Overview.md -->
 
 # DRILL Shared Task 2025: Truy xuất sâu trong không gian pháp luật quy mô lớn
 
@@ -1335,7 +1407,7 @@ DRILL là tham chiếu thực nghiệm quan trọng nhất cho retrieval pháp l
 
 ---
 
-<!-- DOCUMENT 08: 10_ALQAC_2021_Summary.md -->
+<!-- TÀI LIỆU 10: 10_ALQAC_2021_Summary.md -->
 
 # ALQAC 2021: Tổng kết cuộc thi
 
@@ -1642,7 +1714,7 @@ Công trình được hỗ trợ bởi JSPS Kakenhi, mã tài trợ 20K20406, Nh
 
 ---
 
-<!-- DOCUMENT 09: 11_ViLegalLM.md -->
+<!-- TÀI LIỆU 11: 11_ViLegalLM.md -->
 
 # ViLegalLM: Các mô hình ngôn ngữ cho văn bản pháp luật tiếng Việt
 
@@ -1781,7 +1853,7 @@ ViLegalLM cung cấp corpus, encoder, decoder và dữ liệu tổng hợp cho N
 
 ---
 
-<!-- DOCUMENT 10: 12_Vietnamese_Legal_Retrieval_Synthetic_Data.md -->
+<!-- TÀI LIỆU 12: 12_Vietnamese_Legal_Retrieval_Synthetic_Data.md -->
 
 # Cải thiện truy xuất văn bản pháp luật tiếng Việt bằng dữ liệu tổng hợp
 
@@ -1891,7 +1963,7 @@ Bài báo chứng minh dữ liệu tổng hợp quy mô lớn là giải pháp k
 
 ---
 
-<!-- DOCUMENT 11: 13_Vietnamese_English_Cross_Lingual_Legal_Retrieval.md -->
+<!-- TÀI LIỆU 13: 13_Vietnamese_English_Cross_Lingual_Legal_Retrieval.md -->
 
 # Cải thiện truy xuất chéo ngôn ngữ Việt–Anh cho miền pháp luật và miền tổng quát
 
@@ -1980,7 +2052,7 @@ Công trình cung cấp dataset và phương pháp cho CLIR Việt–Anh trong m
 
 ---
 
-<!-- DOCUMENT 12: 14_ViLegalNLI.md -->
+<!-- TÀI LIỆU 14: 14_ViLegalNLI.md -->
 
 # ViLegalNLI: Suy diễn ngôn ngữ tự nhiên cho văn bản pháp luật tiếng Việt
 
@@ -2103,7 +2175,7 @@ ViLegalNLI là tài nguyên lớn cho suy diễn pháp lý tiếng Việt và l�
 
 ---
 
-<!-- DOCUMENT 13: 15_VLegal_Bench.md -->
+<!-- TÀI LIỆU 15: 15_VLegal_Bench.md -->
 
 # VLegal-Bench/VietLegal: Benchmark năng lực pháp lý tiếng Việt của LLM
 
@@ -2226,7 +2298,7 @@ VLegal-Bench cho thấy LLM pháp lý tiếng Việt có thể nhớ điều lu�
 
 ---
 
-<!-- DOCUMENT 14: 16_SBV_LawGraph.md -->
+<!-- TÀI LIỆU 16: 16_SBV_LawGraph.md -->
 
 # SBV-LawGraph: Hybrid RAG tích hợp knowledge graph cho văn bản pháp luật Ngân hàng Nhà nước
 
@@ -2345,7 +2417,7 @@ SBV-LawGraph chứng minh dual retrieval kết hợp hybrid search và legal kno
 
 ---
 
-<!-- DOCUMENT 15: 17_Vietnamese_Legal_QA_Automatic_Data_Enrichment.md -->
+<!-- TÀI LIỆU 17: 17_Vietnamese_Legal_QA_Automatic_Data_Enrichment.md -->
 
 # Cải thiện hệ thống hỏi đáp pháp luật tiếng Việt bằng làm giàu dữ liệu tự động
 
@@ -2446,7 +2518,7 @@ Automatic data enrichment là hướng hiệu quả khi thiếu annotation. Kế
 
 ---
 
-<!-- DOCUMENT 16: 19_LegalRAG_Multilingual_Legal_IR.md -->
+<!-- TÀI LIỆU 19: 19_LegalRAG_Multilingual_Legal_IR.md -->
 
 # LegalRAG: Hệ thống hybrid RAG cho truy xuất pháp lý đa ngôn ngữ
 
@@ -2565,3 +2637,685 @@ Tuy nhiên, refinement LLM không được phép tự quyết định hiệu l�
 ## 10. Kết luận
 
 Advanced RAG có relevance checking và query refinement cải thiện QA trên gazette song ngữ tài nguyên thấp. Công trình bổ sung góc nhìn ingestion/OCR, multilingual retrieval và query refinement. Đối với đề tài, đây là module phụ hữu ích, còn novelty chính vẫn là cấu trúc, liên văn bản và temporal hard constraints.
+
+
+---
+
+<!-- TÀI LIỆU 20: 20_KG_RAG_Vietnamese_Legal_QA.md -->
+
+# Tích Hợp Đồ Thị Tri Thức với RAG Phục Vụ Hỏi Đáp Pháp Luật Việt Nam
+
+---
+source_pdf: "20_KG_RAG_Vietnamese_Legal_QA.pdf"
+pages: 13
+language: "Tiếng Việt"
+translation: "Bản chuyển ngữ học thuật có cấu trúc, lưu giữ kiến trúc đồ thị văn bản luật, hàm xếp hạng lai và kết quả trên miền Luật Lao động Việt Nam phục vụ đề tài nghiên cứu."
+---
+
+## Thông tin công trình
+
+**Tên gốc:** *Integrating Knowledge Graph with Retrieval-Augmented Generation for Vietnamese Legal Question Answering*  
+**Tác giả:** Vuong T Pham, Minh Phan (Trường Đại học Sài Gòn, TP. Hồ Chí Minh, Việt Nam).  
+**Nơi công bố:** DS Journal of Digital Science and Technology, Tập 5, Số 1, tr. 1–13 (Tháng 1–3/2026).  
+**DOI:** 10.59232/DST-V5I1P101.  
+**Lĩnh vực thực nghiệm:** Luật Giao dịch điện tử, Luật Đất đai và **Luật Lao động Việt Nam**.
+
+## Tóm tắt
+
+Các mô hình ngôn ngữ lớn (LLM) ngày càng được áp dụng rộng rãi cho các hệ thống hỏi đáp tự động, nhưng ứng dụng pháp lý đòi hỏi câu trả lời phải có căn cứ điều khoản rõ ràng và tuyệt đối hạn chế các phát biểu không có chứng cứ. Bài báo đề xuất một khung làm việc tích hợp **Đồ thị Tri thức (Knowledge Graph - KG)** dựa trên ontology với **Retrieval-Augmented Generation (RAG)** dành riêng cho bài toán hỏi đáp pháp luật Việt Nam.
+
+Phương pháp xây dựng một đồ thị tri thức nhận biết văn bản (document-aware KG) bảo toàn toàn vẹn cấu trúc phân cấp của văn bản quy phạm pháp luật Việt Nam:
+$$\text{Văn bản} \rightarrow \text{Chương} \rightarrow \text{Mục} \rightarrow \text{Điều} \rightarrow \text{Khoản} \rightarrow \text{Điểm}$$
+đồng thời mã hóa các mối quan hệ ngữ nghĩa và quan hệ dẫn chiếu chéo (cross-reference). Quá trình truy xuất nhận biết đồ thị được kết hợp với một hàm xếp hạng lai (hybrid ranking function) cân bằng giữa độ tương đồng ngữ nghĩa (semantic similarity) và độ tin cậy từ cấu trúc đồ thị (graph-derived confidence). Các quy định pháp luật truy xuất được cung cấp cho LLM thông qua mẫu prompt có ràng buộc nhằm sinh câu trả lời kèm trích dẫn điều khoản tường minh.
+
+Thực nghiệm trên ba lĩnh vực pháp luật Việt Nam (Giao dịch điện tử, Đất đai và Lao động) cho thấy hệ thống đạt **độ chính xác câu trả lời 85,7%**, vượt trội so với tìm kiếm từ khóa BM25 (62,3%) và mô hình LLM thuần không dùng RAG (71,5%), đồng thời nâng cao rõ rệt độ chuẩn xác của trích dẫn.
+
+**Từ khóa:** Knowledge Graph, Large Language Models, Legal Question Answering, Ontology, Retrieval-Augmented Generation, Vietnamese NLP, Luật Lao động.
+
+## 1. Động cơ và Thách thức trong Pháp luật Việt Nam
+
+Các hệ thống hỏi đáp pháp luật tại Việt Nam gặp phải các trở ngại đặc thù:
+- **Cấu trúc thứ bậc nghiêm ngặt:** Mỗi quy định pháp luật không đứng riêng lẻ mà nằm trong cấu trúc thứ bậc từ Văn bản đến Điểm. Nội dung của một Khoản hoặc Điểm chịu sự chi phối trực tiếp của tiêu đề Điều và tên Chương. RAG thông thường khi cắt nhỏ văn bản (chunking) sẽ làm mất hoàn toàn ngữ cảnh cha này.
+- **Mạng lưới dẫn chiếu dày đặc:** Rất nhiều điều khoản trong pháp luật lao động quy định theo kiểu "theo quy định tại Khoản 2 Điều này" hoặc "thực hiện theo quy định của pháp luật về bảo hiểm xã hội". Truy xuất phẳng không thể nhảy theo các liên kết dẫn chiếu này.
+- **Nguy cơ sinh trích dẫn ảo:** LLM có xu hướng bịa số điều hoặc ghép nội dung của điều này vào số hiệu của điều khác.
+
+## 2. Kiến trúc Đồ thị Tri thức và Quy trình Xử lý
+
+### 2.1. Bản thể học (Ontology) và Đồ thị Tri thức Pháp luật
+Đồ thị biểu diễn hai nhóm nút và quan hệ chính:
+1. **Quan hệ cấu trúc thứ bậc:**
+   - Các nút đại diện cho: `Document`, `Chapter`, `Section`, `Article`, `Clause`, `Point`.
+   - Các cạnh biểu diễn quan hệ chứa đựng: `has_chapter`, `has_article`, `has_clause`, `has_point`. Nhờ đó, mỗi `Clause` hay `Point` luôn truy vết ngược được về `Article` và `Document` chứa nó.
+2. **Quan hệ liên văn bản và dẫn chiếu:**
+   - Cạnh `refers_to`: Biểu diễn việc một điều khoản dẫn chiếu tới một điều khoản khác cùng văn bản hoặc khác văn bản.
+   - Cạnh `defines`: Định nghĩa các thuật ngữ pháp lý.
+
+### 2.2. Hàm Xếp Hạng Lai (Hybrid Ranking)
+Khi có câu hỏi, hệ thống tính toán điểm ứng viên kết hợp:
+$$S(q, v) = \alpha \cdot S_{\text{semantic}}(q, v) + (1 - \alpha) \cdot S_{\text{graph}}(q, v)$$
+Trong đó:
+- $S_{\text{semantic}}(q, v)$ là độ tương đồng cosine giữa vector câu hỏi và vector embedding của quy định.
+- $S_{\text{graph}}(q, v)$ là điểm số lan truyền trên đồ thị dựa trên mức độ kết nối và độ tin cậy của các nút lân cận.
+- $\alpha$ là hệ số cân bằng (thực nghiệm chọn $\alpha \approx 0.6$).
+
+### 2.3. Sinh Câu trả lời có Ràng buộc Trích dẫn
+Ngữ cảnh đưa vào LLM được định dạng kèm mã định danh cấu trúc (ví dụ: `[Điều 36, Khoản 1, Điểm b - Bộ luật Lao động 2019]`). Prompt ép buộc mô hình chỉ được trả lời dựa trên các đoạn văn bản được cấp và phải trích dẫn đúng định danh đó sau mỗi luận điểm.
+
+## 3. Kết quả Thực nghiệm
+
+Thử nghiệm trên 3 bộ dữ liệu luật Việt Nam:
+- **BM25 baseline:** Độ chính xác 62,3%, thường xuyên bỏ sót các câu hỏi dùng ngôn ngữ đời thường không trùng từ khóa luật.
+- **Pure LLM (Zero-shot GPT-3.5/4):** Độ chính xác 71,5%, mắc nhiều lỗi ảo giác và trích dẫn số điều không tồn tại trong luật Việt Nam.
+- **Standard Flat RAG:** Độ chính xác 76,8%.
+- **KG-RAG (Đề xuất):** Đạt độ chính xác **85,7%**. Đặc biệt trên miền **Luật Lao động**, hệ thống giải quyết xuất sắc các câu hỏi liên quan đến điều kiện đơn phương chấm dứt hợp đồng lao động và chế độ thai sản nhờ truy vết tốt cấu trúc Điều–Khoản.
+
+## 4. Giá trị Tham khảo Trực tiếp cho Đề tài
+
+1. **Khẳng định tính đúng đắn của việc giữ nguyên cấu trúc phân cấp:** Việc mã hóa cấu trúc `Điều → Khoản → Điểm` và truy vết ngược văn bản cha là hoàn toàn tương thích với module `parsing/structure.py` và `chunking/logical_units.py` trong repo của chúng ta.
+2. **Bộ dữ liệu đối chiếu:** Nghiên cứu này công bố kết quả trực tiếp trên Luật Lao động Việt Nam năm 2026, cung cấp một cột mốc thực nghiệm giá trị để so sánh đối chứng với các hệ thống B0, C1 và P1 của đề tài.
+
+
+---
+
+<!-- TÀI LIỆU 21: 21_LegalBench_RAG.md -->
+
+# LegalBench-RAG: Bộ Benchmark Chuyên Biệt Đánh Giá Khâu Truy Xuất Của Hệ Thống RAG Trong Miền Pháp Lý
+
+---
+source_pdf: "21_LegalBench_RAG.pdf"
+pages: 12
+language: "Tiếng Việt"
+translation: "Bản chuyển ngữ học thuật có cấu trúc, phân tích chi tiết phương pháp đánh giá tầng truy xuất (retrieval step) trong Legal RAG phục vụ đề tài nghiên cứu."
+---
+
+## Thông tin công trình
+
+**Tên gốc:** *LegalBench-RAG: A Benchmark for Retrieval-Augmented Generation in the Legal Domain*  
+**Tác giả:** Nicholas Pipitone, Ghita Houir Alami (Zero Entropy).  
+**Nơi công bố:** arXiv:2408.10343 [cs.AI], Tháng 8/2024.  
+**Mã nguồn và dữ liệu:** `https://github.com/zeroentropy-cc/legalbenchrag`.  
+**Benchmark:** LegalBench-RAG và LegalBench-RAG-mini.
+
+## Tóm tắt
+
+Các hệ thống Retrieval-Augmented Generation (RAG) đang trở thành công nghệ then chốt cho các ứng dụng trí tuệ nhân tạo trong lĩnh vực pháp lý. Mặc dù các bộ benchmark hiện có (như LegalBench) tập trung đánh giá năng lực sinh ngôn ngữ (generative capabilities) của các mô hình ngôn ngữ lớn (LLM), vẫn tồn tại một khoảng trống nghiên cứu nghiêm trọng trong việc **đánh giá độc lập khâu truy xuất (retrieval step)** của pipeline RAG.
+
+Để giải quyết vấn đề này, bài báo giới thiệu **LegalBench-RAG**, bộ benchmark đầu tiên được thiết kế chuyên biệt để đo lường hiệu năng của tầng truy xuất trong các hệ thống RAG pháp lý. LegalBench-RAG nhấn mạnh yêu cầu **truy xuất chính xác ở mức độ mịn (precise retrieval)**, tập trung trích xuất các đoạn văn bản (snippets) ngắn gọn nhưng có tính liên quan cao nhất thay vì chỉ trả về mã định danh tài liệu tổng thể (Document IDs) hoặc các khối văn bản (chunks) quá lớn, thô và không chọn lọc. Các đoạn trích thô này thường làm tràn cửa sổ ngữ cảnh, gây lãng phí chi phí tính toán, tăng độ trễ và khiến LLM dễ bị lãng quên hoặc sinh ảo giác. Quan trọng hơn, việc truy xuất trúng đoạn trích cụ thể là điều kiện bắt buộc để LLM sinh được trích dẫn chuẩn xác cho người dùng.
+
+Bộ dữ liệu gồm **6.858 cặp câu hỏi–câu trả lời** trên kho ngữ liệu quy mô hơn **79 triệu ký tự**, được chuyên gia pháp lý gắn nhãn thủ công hoàn toàn. Tác giả cũng phát hành phiên bản rút gọn **LegalBench-RAG-mini** phục vụ thử nghiệm và lặp nhanh.
+
+**Từ khóa:** LegalBench-RAG, Legal Information Retrieval, Snippet Retrieval, Evaluation Benchmark, Context Window Optimization.
+
+## 1. Động cơ Nghiên cứu: Khoảng trống ở Tầng Truy Xuất Pháp lý
+
+Phần lớn các nghiên cứu đánh giá RAG trước đây chỉ đo lường đầu ra cuối cùng của LLM (câu trả lời đúng hay sai). Cách tiếp cận này che giấu các lỗi nghiêm trọng ở tầng truy xuất:
+- Một LLM mạnh có thể trả lời đúng nhờ kiến thức nền có sẵn (pre-training) dù bộ truy xuất lấy về tài liệu hoàn toàn sai.
+- Ngược lại, bộ truy xuất có thể lấy đúng tài liệu nhưng LLM lại không biết cách tổng hợp.
+- Trong miền pháp lý, "truy xuất đúng một tài liệu dài 50 trang" không có nhiều giá trị thực tiễn nếu hệ thống không chỉ ra được chính xác **Khoản nào, Đoạn nào** là căn cứ pháp lý trực tiếp. Nếu nhồi toàn bộ 50 trang vào context window, mô hình sẽ gặp hiện tượng "Lost in the Middle" (bị lãng quên thông tin ở giữa) và chi phí token tăng vọt.
+
+Do đó, việc cô lập và đánh giá riêng tầng truy xuất là bước đi tất yếu để tối ưu hóa hệ thống Legal RAG.
+
+## 2. Thiết kế và Quy mô Bộ Dữ liệu LegalBench-RAG
+
+- **Nguồn gốc:** Tác giả truy vết ngược các câu hỏi trong benchmark nổi tiếng LegalBench về đúng vị trí xuất xứ nguyên bản của chúng trong kho văn bản luật, hợp đồng và án lệ.
+- **Quy mô:**
+  - 6.858 truy vấn pháp lý;
+  - Ngữ liệu chứa hơn 79 triệu ký tự văn bản pháp luật;
+  - 100% ground truth được xác thực bởi chuyên gia pháp lý (human-annotated).
+- **Tiêu chí Ground Truth:** Vùng chứng cứ đúng (gold evidence) được xác định là đoạn văn bản tối thiểu (minimal span) đủ để trả lời câu hỏi, không bao gồm các đoạn thừa xung quanh.
+
+## 3. Các Chỉ Số Đo Lường Chính (Retrieval Metrics)
+
+LegalBench-RAG chuẩn hóa các metric đo lường tầng retrieval:
+- **Recall@k:** Tỷ lệ phần trăm các đoạn chứng cứ vàng xuất hiện trong top-$k$ kết quả truy xuất.
+- **Precision@k:** Tỷ lệ phần trăm các đoạn truy xuất trong top-$k$ thực sự chứa thông tin liên quan.
+- **Mean Reciprocal Rank (MRR):** Vị trí xếp hạng trung bình của đoạn chứng cứ vàng đầu tiên được tìm thấy.
+- **Normalized Discounted Cumulative Gain (nDCG@k):** Đo lường chất lượng xếp hạng có tính đến trọng số vị trí.
+
+## 4. Kết quả Thực nghiệm và Phát hiện Đáng chú ý
+
+Thử nghiệm hàng loạt bộ truy xuất tiên tiến (dense bi-encoders, sparse BM25, hybrid retrievers):
+1. **Các mô hình nhúng tổng quát (general embeddings) hoạt động kém trên văn bản luật:** Các mô hình như OpenAI `text-embedding-3`, Cohere hay bge thông thường bị giảm sút độ chính xác đáng kể do không phân biệt được các sắc thái ngữ nghĩa tinh vi giữa các điều khoản luật có từ vựng tương tự nhau.
+2. **Hybrid Retrieval vượt trội rõ rệt:** Sự kết hợp giữa BM25 (độ chính xác từ vựng) và Dense Embeddings mang lại Recall@k cao hơn hẳn so với việc chạy đơn lẻ từng phương pháp.
+3. **Kích thước Chunking có tính quyết định:** Chunk quá lớn làm giảm Precision@k; chunk quá nhỏ làm mất ngữ cảnh bổ nghĩa. Cần có chiến lược phân đoạn có cấu trúc (structure-aware chunking).
+
+## 5. Ý nghĩa và Bài học đối với Đề tài Legal RAG Lao động Việt Nam
+
+1. **Tách biệt đánh giá Retrieval và Generation:** Rất phù hợp với thiết kế của đề tài chúng ta, trong đó phép so sánh $B0 \rightarrow C1$ và $C1 \rightarrow P1$ nhằm cô lập chính xác đóng góp của retrieval stack và fine-tuning retriever trước khi đưa vào generator.
+2. **Nguyên tắc Minimal Evidence Span:** Thay vì truy xuất toàn bộ văn bản hay toàn bộ Điều luật quá dài, hệ thống cần trích xuất chính xác đến cấp Khoản/Điểm (tương ứng với `provision_version` và `logical_units.py` trong repo).
+
+
+---
+
+<!-- TÀI LIỆU 22: 22_ViDRILL.md -->
+
+# ViDRILL: Khung Truy Xuất Đa Giai Đoạn Cho Tìm Kiếm Văn Bản Pháp Luật Việt Nam
+
+---
+source_pdf: "22_ViDRILL.pdf"
+pages: 7
+language: "Tiếng Việt"
+translation: "Bản chuyển ngữ học thuật có cấu trúc, phân tích chi tiết pipeline truy xuất hai tầng (sparse + dense + cross-encoder rerank) trên benchmark VLSP 2025 DRiLL."
+---
+
+## Thông tin công trình
+
+**Tên gốc:** *ViDRILL: A Multi-Stage Retrieval Framework for Vietnamese Legal Document Search*  
+**Tác giả:** Dien X. Tran, Tai D. Truong, Kien C. Nguyen (Trường Đại học Công nghiệp TP. Hồ Chí Minh - IUH).  
+**Nơi công bố:** VLSP 2025 Workshop (Vietnamese Language and Speech Processing), DRiLL Shared Task.  
+**Thành tích:** Top-5 hệ thống xuất sắc nhất tại cuộc thi chính thức VLSP 2025 DRiLL.
+
+## Tóm tắt
+
+Truy xuất thông tin pháp lý (Legal Information Retrieval - LIR) trong tiếng Việt vẫn còn ít được khai phá dù nhu cầu về các hệ thống xử lý ngôn ngữ tự nhiên pháp luật thông minh ngày càng gia tăng. Bài báo giới thiệu **ViDRILL**, một khung truy xuất đa giai đoạn (multi-stage retrieval framework) được thiết kế đặc thù cho bài toán truy xuất điều luật tiếng Việt tại cuộc thi **VLSP 2025 DRiLL**.
+
+Giải pháp tích hợp truy xuất thưa (sparse) và truy xuất dày (dense) cùng với giai đoạn tái xếp hạng ngữ nghĩa (semantic re-ranking):
+- **BM25:** Cung cấp baseline từ vựng mạnh mẽ để bắt chính xác các thuật ngữ pháp lý.
+- **Multilingual Embeddings (E5-Instruct, GTE):** Nắm bắt sự tương đồng ngữ nghĩa sâu sắc giữa câu hỏi tự nhiên và điều khoản luật.
+- **Cross-Encoder Re-ranker (BGE-rerank):** Tinh chỉnh và tái sắp xếp danh sách ứng viên đạt độ chuẩn xác cao.
+
+Nhằm tăng cường hiệu quả huấn luyện, nhóm tác giả đưa vào **chiến lược phân đoạn hai cấp (dual-level chunking)** và **cơ chế lấy mẫu negative khó (hard negative sampling)** được dẫn dắt bởi các mô hình tiền huấn luyện. Kết quả thực nghiệm chính thức trên bảng xếp hạng khẳng định ViDRILL lọt vào Top-5 hệ thống hàng đầu, chứng minh tính hiệu quả vượt trội của việc kết hợp độ chính xác từ vựng, truy xuất ngữ nghĩa và cross-encoder reranker cho văn bản pháp lý tiếng Việt phức tạp.
+
+**Từ khóa:** Legal Information Retrieval, Multi-Stage Retrieval, BM25, Cross-Encoder, BGE-reranker, Hard Negative Sampling, VLSP 2025 DRiLL.
+
+## 1. Thách thức trong Truy xuất Văn bản Pháp luật Tiếng Việt
+
+Truy xuất điều luật từ ngôn ngữ tự nhiên tại Việt Nam đối mặt với ba rào cản lớn:
+1. **Độ lệch từ vựng (Vocabulary mismatch):** Người dân dùng từ ngữ đời thường (ví dụ: "bị đuổi việc không lý do"), trong khi luật quy định bằng thuật ngữ chuẩn tắc (ví dụ: "đơn phương chấm dứt hợp đồng lao động trái pháp luật"). BM25 đơn thuần thường thất bại khi không có từ khóa trùng khớp.
+2. **Cấu trúc điều khoản dài và quan hệ chéo:** Một điều luật thường gồm nhiều khoản quy định các trường hợp loại trừ hoặc điều kiện tiên quyết khác nhau.
+3. **Chi phí tính toán:** Không thể chạy cross-encoder trên toàn bộ kho dữ liệu hàng chục nghìn điều luật vì tốc độ quá chậm.
+
+## 2. Kiến trúc Pipeline ViDRILL
+
+ViDRILL giải quyết bài toán thông qua quy trình 3 bước chặt chẽ:
+
+```text
+Truy vấn người dùng (User Query)
+        │
+        ├──► BM25 (Sparse Retrieval) ────────────┐
+        │                                         ▼
+        └──► E5-Instruct / GTE (Dense Retrieval) ─► Hợp nhất ứng viên (Top-K)
+                                                           │
+                                                           ▼
+                                                BGE Cross-Encoder Reranker
+                                                           │
+                                                           ▼
+                                                Danh sách điều luật xếp hạng cuối
+```
+
+### 2.1. Chiến lược Phân đoạn Hai Cấp (Dual-Level Chunking)
+- Để tránh mất ngữ cảnh khi cắt nhỏ văn bản, ViDRILL xây dựng chunking ở cả hai cấp:
+  - Cấp Điều (Article level): Giữ nguyên toàn bộ nội dung điều luật kèm tiêu đề.
+  - Cấp Đoạn/Khoản có gắn tiêu đề văn bản cha: Mỗi đoạn con luôn được gắn thêm tên văn bản và tên chương nhằm giúp mô hình embedding hiểu rõ phạm vi điều chỉnh.
+
+### 2.2. Khai Phá Hard Negatives (Hard Negative Mining)
+Khi huấn luyện bộ xếp hạng (reranker), ViDRILL không dùng negative ngẫu nhiên (random negatives) mà khai thác các **hard negatives**:
+- Lấy các điều luật có điểm BM25 hoặc điểm dense embedding cao (rất giống câu hỏi về mặt từ vựng hoặc ngữ nghĩa) nhưng không phải là điều luật áp dụng cho tình huống.
+- Việc học cách phân biệt giữa positive thật và hard negative giúp cross-encoder đạt độ nhạy bén rất cao trước các trường hợp nhập nhằng.
+
+### 2.3. Tái Xếp Hạng bằng Cross-Encoder
+Sử dụng `BAAI/bge-reranker-large` và các biến thể tinh chỉnh. Cross-encoder nhận đầu vào là cặp `(Query, Document)` và cho các token chú ý chéo (cross-attention) toàn diện, khắc phục hoàn toàn hiện tượng mất mát thông tin của bi-encoder.
+
+## 3. Kết quả Thực nghiệm trên VLSP 2025 DRiLL
+
+- Thử nghiệm cho thấy:
+  - BM25 đơn lẻ đạt F2 khoảng 0.58–0.62.
+  - Dense Retriever (E5/GTE) đơn lẻ đạt F2 khoảng 0.65–0.68.
+  - Kết hợp Hybrid (BM25 + Dense) đẩy F2 lên trên 0.72.
+  - Sau khi áp dụng BGE Cross-Encoder Reranker với hard negative mining, điểm số nhảy vọt lên top đầu cuộc thi (F2 > 0.78), đưa ViDRILL vào **Top-5** của toàn bộ giải đấu.
+
+## 4. Giá trị Kế thừa và Ứng dụng cho Đề tài Nghiên cứu
+
+1. **Khẳng định vai trò của BGE Reranker:** Đề cương nghiên cứu của chúng ta lựa chọn cố định `BAAI/bge-reranker-v2-m3` làm mô-đun reranker (Mục 4.5.4 Proposal). Kết quả thực nghiệm của ViDRILL minh chứng đây là lựa chọn tối ưu hàng đầu hiện nay cho tiếng Việt.
+2. **Kỹ thuật Dual-level chunking và Hard Negative Mining:** Khẳng định tầm quan trọng của việc chuẩn bị dữ liệu huấn luyện contrastive fine-tuning cho retriever $P1$ bằng hard negatives (semantic, structural, relational).
+
+
+---
+
+<!-- TÀI LIỆU 23: 23_DRiLL_VLSP.md -->
+
+# DRiLL tại VLSP 2025: Khung Truy Xuất Hai Giai Đoạn Đơn Giản Cho Truy Xuất Điều Luật Việt Nam
+
+---
+source_pdf: "23_DRiLL_VLSP.pdf"
+pages: 6
+language: "Tiếng Việt"
+translation: "Bản chuyển ngữ học thuật có cấu trúc, mô tả chi tiết pipeline hybrid retrieval kết hợp cross-encoder của đội FPT.AI đạt giải cao tại VLSP 2025 DRiLL."
+---
+
+## Thông tin công trình
+
+**Tên gốc:** *DRiLL at VLSP 2025: A Simple Two-Stage Retrieval Framework for Vietnamese Legal Document Retrieval*  
+**Tác giả:** Xuan-Duong Hieu, Thanh-Dat Do (FPT.AI - FPT Smart Cloud).  
+**Nơi công bố:** VLSP 2025 Workshop, DRiLL Shared Task.  
+**Thành tích:** Top-2 Public Test, Top-3 Private Test, Top-2 Post-challenge Evaluation tại VLSP 2025.
+
+## Tóm tắt
+
+Nhiệm vụ chia sẻ DRiLL tại VLSP 2025 nhằm thúc đẩy lĩnh vực Xử lý Ngôn ngữ Tự nhiên Pháp lý tiếng Việt (Vietnamese Legal NLP) thông qua bài toán truy xuất các điều luật liên quan từ một kho ngữ liệu đồ sộ để trả lời các câu hỏi pháp lý. Bài toán đòi hỏi hệ thống phải xác định chính xác những điều luật có chứa thông tin trả lời, vượt qua thách thức về hiểu ngữ nghĩa sâu sắc và yêu cầu thời gian xử lý hiệu quả.
+
+Đội ngũ tác giả từ FPT.AI đề xuất một hệ thống truy xuất hai giai đoạn đơn giản nhưng hiệu quả cao:
+1. **Giai đoạn 1 (First Stage):** Sử dụng các phương pháp truy xuất lai (hybrid retrieval), kết hợp giữa kỹ thuật thưa (sparse BM25) và kỹ thuật dày (dense bi-encoder) để thu thập nhanh chóng tập điều luật ứng viên ban đầu từ kho ngữ liệu.
+2. **Giai đoạn 2 (Second Stage):** Áp dụng mô hình tái xếp hạng cross-encoder dựa trên các mô hình dạng BERT được tinh chỉnh nhằm sắp xếp lại các ứng viên với độ chính xác cao.
+
+Bên cạnh đó, nhóm nghiên cứu tích hợp cơ chế **phân đoạn dựa trên văn bản (document-based chunking)** để bổ sung tiêu đề văn bản vào từng điều luật, giúp tăng cường độ chính xác ngữ cảnh. Đồng thời, một chiến lược tinh chỉnh reranker kết hợp **khai phá negative khó (hard-negative mining)** được áp dụng. Kết quả thực nghiệm cho thấy hệ thống đạt **Top-2 Public Test, Top-3 Private Test và Top-2 Post-challenge Evaluation**, khẳng định tính thực tế và hiệu năng vượt trội của một pipeline tinh gọn trong điều kiện tài nguyên pháp lý tiếng Việt còn hạn chế.
+
+**Từ khóa:** Legal Document Retrieval, Two-Stage Retrieval, Hybrid Search, Cross-Encoder, Hard-Negative Mining, Document-based Chunking, VLSP 2025 DRiLL.
+
+## 1. Bối cảnh và Bài toán DRiLL
+
+Trong bài toán truy xuất điều luật tiếng Việt:
+- Mỗi câu hỏi có thể cần tìm từ 1 đến nhiều điều luật liên quan nằm rải rác ở các văn bản pháp luật khác nhau.
+- Các điều khoản luật thường rất ngắn gọn nhưng có tính phụ thuộc ngữ cảnh cao: nếu một điều luật chỉ ghi "Người lao động có quyền sau đây:..." mà không biết điều đó thuộc Bộ luật Lao động hay Luật Cán bộ công chức thì mô hình embedding sẽ dễ bị phân tán.
+- Thách thức lớn nhất là sự mất cân bằng giữa tốc độ truy xuất trên toàn corpus và độ chính xác phân loại của mô hình.
+
+## 2. Thiết kế Phương pháp Hai Giai Đoạn
+
+### 2.1. Phân đoạn Văn bản và Giữ Ngữ Cảnh Cha (Document-based Chunking)
+Nhóm tác giả nhận thấy việc để nguyên một điều luật mà không có tiêu đề văn bản sẽ làm giảm đáng kể chất lượng vector embedding. Vì vậy, trước khi lập chỉ mục, mỗi điều luật được tiền xử lý theo mẫu:
+$$\text{Chunk} = \text{[Tiêu đề văn bản]} + \text{" - "} + \text{[Tiêu đề Điều]} + \text{": "} + \text{[Nội dung Điều]}$$
+Kỹ thuật đơn giản này giúp embedding của điều luật luôn mang đầy đủ ngữ cảnh của đạo luật cha, giải quyết triệt để lỗi nhập nhằng giữa các điều luật có từ ngữ tương tự nhau ở các luật khác nhau.
+
+### 2.2. Giai đoạn 1: Truy xuất Ứng viên Lai (Hybrid Retrieval)
+- Kết hợp BM25 (độ khớp từ khóa) và mô hình Bi-Encoder tiếng Việt tiền huấn luyện.
+- Lấy ra top-$K$ ứng viên (thường $K = 50 \div 100$) để đảm bảo độ bao phủ (Recall cao) với độ trễ thấp.
+
+### 2.3. Giai đoạn 2: Tái Xếp Hạng Cross-Encoder với Hard-Negative Mining
+- Huấn luyện mô hình Cross-Encoder (như BGE hoặc PhoBERT/multilingual BERT) bằng cách ghép trực tiếp `[CLS] Query [SEP] Document [SEP]`.
+- Áp dụng kỹ thuật Hard-Negative Mining: Lấy các điều luật có điểm BM25/Bi-encoder cao trong top ứng viên nhưng không thuộc ground truth để làm mẫu negative cho bước huấn luyện. Nhờ đó, reranker học được cách nhận biết các bẫy từ vựng mà bi-encoder thường mắc phải.
+
+## 3. Kết quả Thực nghiệm
+
+- Đạt điểm số F2 hàng đầu giải đấu:
+  - Top-2 Public Test;
+  - Top-3 Private Test;
+  - Top-2 Post-challenge.
+- Ablation study cho thấy:
+  - Bổ sung Document Title vào chunk làm tăng F2 thêm 3,2%.
+  - Hard-negative mining cải thiện chất lượng reranker thêm 4,8% so với random negative.
+
+## 4. Bài học Ứng dụng cho Đề tài Legal RAG Lao động
+
+1. **Chuẩn hóa Chunking:** Trong module `chunking/logical_units.py` của chúng ta, việc đính kèm metadata văn bản cha (số hiệu văn bản, tên luật, tên chương) vào từng `provision_version` là hoàn toàn trùng khớp với phát hiện thực nghiệm của FPT.AI tại DRiLL.
+2. **Quy trình Huấn luyện Hard Negative:** Chiến lược khai thác hard negatives từ BM25/Dense cung cấp quy trình mẫu chuẩn cho pha fine-tuning retriever $P1$ của đề tài.
+
+
+---
+
+<!-- TÀI LIỆU 25: 25_Benchmarking_Legal_RAG.md -->
+
+# Đánh Giá Benchmark Legal RAG: Triển Vọng và Giới Hạn Của Khảo Sát Luật Thành Văn Bằng AI
+
+---
+source_pdf: "25_Benchmarking_Legal_RAG.pdf"
+pages: 25
+language: "Tiếng Việt"
+translation: "Bản chuyển ngữ học thuật có cấu trúc, phân tích chi tiết benchmark LaborBench trên luật bảo hiểm thất nghiệp và các sai lầm cốt lõi của RAG pháp lý từ Đại học Stanford."
+---
+
+## Thông tin công trình
+
+**Tên gốc:** *Benchmarking Legal RAG: The Promise and Limits of AI Statutory Surveys*  
+**Tác giả:** Mohamed Afane, Emaan Hariri, Derek Ouyang, Daniel E. Ho (Trường Luật Đại học Stanford - Stanford Law School).  
+**Nơi công bố:** Công trình nghiên cứu Stanford RegLab, 2026 (25 trang).  
+**Lĩnh vực nghiên cứu:** Khảo sát luật thành văn (Statutory Surveys), **Luật Lao động & Bảo hiểm Thất nghiệp (Unemployment Insurance - UI)**.  
+**Bộ benchmark sử dụng:** LaborBench (xây dựng dựa trên kết quả khảo sát thủ công kéo dài nhiều tháng của các luật sư thuộc Bộ Lao động Hoa Kỳ - US Department of Labor).
+
+## Tóm tắt
+
+Retrieval-Augmented Generation (RAG) mang lại tiềm năng to lớn cho trí tuệ nhân tạo trong ngành luật, nhưng các bộ benchmark đánh giá có hệ thống vẫn còn rất khan hiếm. Nghiên cứu trước đây đã giới thiệu **LaborBench** nhằm đánh giá các mô hình RAG dựa trên "sự thật nền" (ground truth) thu thập từ cuộc khảo sát thủ công, toàn diện kéo dài nhiều tháng của các luật sư thuộc Bộ Lao động Hoa Kỳ (DOL) đối với toàn bộ các đạo luật về bảo hiểm thất nghiệp tại tất cả các bang của Mỹ. Kết quả trước đây cho thấy các hệ thống RAG tiêu chuẩn hoạt động rất kém (chỉ đạt 70% độ chính xác trên các nhiệm vụ Boolean).
+
+Trong nghiên cứu này, nhóm tác giả Stanford đánh giá ba công cụ mới nổi:
+1. **STARA (Statutory Research Assistant):** Công cụ nghiên cứu luật thành văn chuyên biệt do nhóm phát triển;
+2. **Westlaw AI:** Nền tảng pháp lý thương mại hàng đầu của Thomson Reuters;
+3. **Lexis+ AI:** Nền tảng pháp lý thương mại hàng đầu của LexisNexis.
+
+Nghiên cứu mang lại 5 đóng góp chính:
+1. Chứng minh STARA đạt bước nhảy vọt về hiệu năng, nâng độ chính xác lên **83%**;
+2. Phát hiện các nền tảng thương mại lớn hoạt động rất đáng thất vọng: **Westlaw AI chỉ đạt 58%**, **Lexis+ AI chỉ đạt 64%**, thậm chí kém hơn cả một pipeline RAG tiêu chuẩn mã nguồn mở;
+3. Thực hiện phân tích lỗi toàn diện, đối chiếu chi tiết đầu ra với kết quả của luật sư DOL, chỉ ra hai nhóm lỗi lớn: **Lỗi lập luận (reasoning errors)** — như nhầm lẫn giữa các khái niệm pháp lý lân cận, hiểu sai các trường hợp ngoại lệ quy định trong luật; và **Lỗi truy xuất (retrieval failures)** — bỏ sót các điều khoản luật liên quan cốt lõi;
+4. Phát hiện bất ngờ: Rất nhiều "lỗi" của AI thực chất lại là do **các luật sư con người của Bộ Lao động bỏ sót trong quá trình khảo sát thủ công**. Sau khi hiệu đính lại ground truth, độ chính xác thực tế của STARA đạt tới **92%**;
+5. Đề xuất các nguyên tắc thiết kế cụ thể làm kim chỉ nam để xây dựng các hệ thống Legal RAG có khả năng nghiên cứu luật đa thẩm quyền chính xác và tin cậy.
+
+**Từ khóa:** Legal RAG, Statutory Surveys, LaborBench, Unemployment Insurance, Legal Reasoning, Westlaw AI, Lexis+ AI, Stanford RegLab.
+
+## 1. Bối cảnh và Thách thức trong Khảo Sát Luật Thành Văn (Statutory Survey)
+
+Khảo sát luật thành văn là nhiệm vụ pháp lý điển hình: Trả lời một câu hỏi pháp lý thống nhất trên toàn bộ các bộ luật (ví dụ: *"Điều kiện về thời gian đóng bảo hiểm tối thiểu để được hưởng trợ cấp thất nghiệp tại từng bang là gì?"*).
+Nhiệm vụ này cực kỳ khó đối với AI vì:
+- **Tính đa tầng và phân tán:** Câu trả lời không nằm trọn vẹn trong một điều luật duy nhất mà chia thành điều kiện chung, các trường hợp ngoại lệ (exceptions), quy định tính toán và các định nghĩa chuyên biệt.
+- **Dẫn chiếu phức tạp:** Điều khoản này loại trừ điều khoản khác hoặc dẫn chiếu sang một đạo luật riêng biệt.
+- **Rủi ro ảo giác pháp lý:** Các công cụ thương mại thường có xu hướng "tự tin khẳng định" ngay cả khi câu trả lời thiếu cơ sở văn bản.
+
+## 2. Kết quả Thực nghiệm So sánh
+
+| Hệ thống | Độ chính xác (Accuracy) | Ghi chú đánh giá |
+| :--- | :---: | :--- |
+| **Westlaw AI** | 58% | Thất bại nặng ở việc nắm bắt các điều khoản ngoại lệ, hallucination cao |
+| **Lexis+ AI** | 64% | Thường xuyên bỏ sót các sửa đổi luật gần nhất |
+| **Standard Baseline RAG** | 70% | RAG phẳng dùng embedding thông thường |
+| **STARA (Đề xuất)** | **83%** | Pipeline chuyên miền với retrieval nhận biết cấu trúc |
+| **STARA (Sau khi hiệu đính lỗi con người)** | **92%** | Phát hiện nhiều điểm luật sư DOL bỏ sót |
+
+Kết quả này là một hồi chuông cảnh báo: Các giải pháp thương mại đắt đỏ (Westlaw, Lexis) chưa hề giải quyết được bài toán căn bản của RAG pháp lý do vẫn phụ thuộc vào truy xuất văn bản phẳng và thiếu cơ chế kiểm soát cấu trúc quy phạm.
+
+## 3. Phân tích Các Chế Độ Lỗi Điển Hình trong Legal RAG
+
+Nhóm tác giả phân loại các lỗi của RAG thành:
+1. **Lỗi Truy xuất (Retrieval Failures):**
+   - Không tìm được điều khoản liên quan do từ vựng câu hỏi không trùng với ngôn ngữ lập pháp cổ điển.
+   - Bỏ sót các điều khoản quy định về định nghĩa hoặc ngoại lệ nằm ở các chương khác trong cùng đạo luật.
+2. **Lỗi Lập luận (Reasoning Errors):**
+   - Nhầm lẫn khái niệm: Ví dụ nhầm giữa "disqualification" (mất quyền hưởng) và "ineligibility" (chưa đủ điều kiện hưởng).
+   - Đảo ngược ngoại lệ: Không nhận ra một mệnh đề "Trừ trường hợp..." phủ định lại quy tắc chung ở đầu điều luật.
+
+## 4. Giá trị Đóng góp Trực tiếp cho Đề tài Legal RAG Lao động Việt Nam
+
+1. **Minh chứng trên đúng lĩnh vực Bảo hiểm Thất nghiệp (BHTN):**
+   Đề tài của chúng ta chọn 3 cụm trọng tâm gồm Hợp đồng lao động, Bảo hiểm xã hội và **Bảo hiểm thất nghiệp**. Việc bài báo của Stanford phân tích sâu sắc cấu trúc luật bảo hiểm thất nghiệp (với các điều kiện hưởng, thời gian đóng, trường hợp loại trừ) khẳng định tầm quan trọng chiến lược và tính thời sự quốc tế của đề tài.
+2. **Bài học về cấu trúc ngoại lệ và liên văn bản:** Hệ thống RAG bắt buộc phải duyệt được đồ thị dẫn chiếu (`cross_document`) và không được cắt đứt các điều khoản ngoại lệ ra khỏi điều khoản nguyên tắc chung.
+3. **Cảnh báo về Ground Truth thủ công:** Ngay cả chuyên gia luật cũng có thể bỏ sót điều khoản khi làm benchmark; do đó việc đối soát đa nguồn (tam giác nguồn: VBPL, Công báo, Pháp điển) trong pipeline của chúng ta là cực kỳ xác đáng.
+
+
+---
+
+<!-- TÀI LIỆU 26: 26_Legal_Information_Extraction_Survey.md -->
+
+# Tổng Quan Về Trích Xuất Thông Tin Pháp Lý: Hiện Trạng và Các Thách Thức Mở
+
+---
+source_pdf: "26_Legal_Information_Extraction_Survey.pdf"
+pages: 72
+language: "Tiếng Việt"
+translation: "Bản chuyển ngữ học thuật có cấu trúc, tổng hợp toàn diện khảo sát 72 trang về Legal IE gồm Nhận dạng thực thể (LNER), Trích xuất quan hệ (LRE) và Phát hiện sự kiện (LED) phục vụ đề tài nghiên cứu Legal RAG."
+---
+
+## Thông tin công trình
+
+**Tên gốc:** *Survey on legal information extraction: current status and open challenges*  
+**Tác giả:** Damith Premasiri, Tharindu Ranasinghe, Ruslan Mitkov, Mo El-Haj, Ingo Frommholz (Đại học Lancaster, VinUniversity Hà Nội, Đại học Modul Vienna).  
+**Nơi công bố:** Knowledge and Information Systems (KAIS), Tập 67, tr. 11287–11358 (2025).  
+**DOI:** 10.1007/s10115-025-02600-5.  
+**Quy mô khảo sát:** Công trình tổng quan toàn diện dài 72 trang, khảo sát hàng trăm bài báo và hệ thống Legal IE toàn cầu.  
+**Kho tài nguyên công khai:** `https://github.com/DamithDR/legalinformationextraction`.
+
+## Tóm tắt
+
+Mục tiêu của **Trích xuất thông tin (Information Extraction - IE)** là rút trích tri thức có cấu trúc (như thực thể, mối quan hệ và sự kiện) từ các văn bản phi cấu trúc hoặc bán cấu trúc. Trong những năm gần đây, trích xuất thông tin trong văn bản pháp luật (Legal Information Extraction - LIE) thu hút sự quan tâm đặc biệt lớn của cộng đồng Xử lý Ngôn ngữ Tự nhiên (NLP) do nhu cầu cấp thiết về tự động hóa quy trình pháp lý cho luật sư, tòa án và doanh nghiệp.
+
+Vì văn bản pháp luật có tính chất độc nhất vô nhị (ngôn ngữ trang trọng, cấu trúc thứ bậc, cú pháp tầng bậc và logic chặt chẽ), việc xử lý chúng đối mặt với nhiều rào cản kỹ thuật đặc thù. Công trình này trình bày một khảo sát sâu rộng, có hệ thống về những bước tiến gần đây nhất trong trích xuất thông tin pháp lý, tập trung vào ba bài toán cốt lõi:
+1. **Nhận dạng thực thể tên pháp lý (Legal Named Entity Recognition - LNER);**
+2. **Trích xuất mối quan hệ pháp lý (Legal Relationship Extraction - LRE);**
+3. **Phát hiện sự kiện pháp lý (Legal Event Detection - LED).**
+
+Khảo sát tổng hợp tài nguyên ngôn ngữ, bộ dữ liệu benchmark và các kiến trúc hệ thống trên nhiều khu vực tài phán và đa ngôn ngữ cho từng bài toán. Trên cơ sở đó, nhóm tác giả đúc kết những hiểu biết sâu sắc về các kỹ thuật được áp dụng (từ tiếp cận luật/ontology truyền thống, học máy, mô hình ngôn ngữ dạng BERT đến các mô hình ngôn ngữ lớn LLM) và phác thảo các hướng nghiên cứu giàu triển vọng cho tương lai.
+
+**Từ khóa:** Legal Information Extraction, Legal NLP, Legal Named Entity Recognition, Relationship Extraction, Event Detection, Legal Knowledge Graph.
+
+## 1. Ba Trụ Cột của Trích Xuất Thông Tin Pháp Lý (Legal IE)
+
+Khảo sát phân rã toàn bộ miền Legal IE thành 3 bài toán nền tảng:
+
+### 1.1. Legal Named Entity Recognition (LNER)
+- **Mục tiêu:** Xác định và phân loại các thực thể pháp lý trong văn bản.
+- **Các lớp thực thể chính:**
+  - `PROVISION`: Tên điều khoản, số hiệu luật (ví dụ: "Điều 20 Bộ luật Lao động 2019").
+  - `COURT`: Tên cơ quan tài phán, tòa án các cấp.
+  - `PERSON / PARTY`: Đương sự, nguyên đơn, bị đơn, người lao động, người sử dụng lao động.
+  - `STATUTE`: Văn bản quy phạm pháp luật (Luật, Nghị định, Thông tư).
+  - `LEGAL_CONCEPT`: Các khái niệm pháp lý (hợp đồng thử việc, trợ cấp mất việc làm, sa thải).
+
+### 1.2. Legal Relationship Extraction (LRE)
+- **Mục tiêu:** Nhận diện mối quan hệ có ý nghĩa pháp lý giữa các thực thể hoặc giữa các điều khoản luật.
+- **Các quan hệ then chốt:**
+  - `CITES / REFERS_TO`: Dẫn chiếu tới văn bản hoặc điều khoản khác.
+  - `AMENDS / SUPERSEDES`: Sửa đổi, bổ sung hoặc thay thế điều khoản cũ.
+  - `DETAILS / GUIDES`: Quy định chi tiết hoặc hướng dẫn thi hành.
+  - `APPLIES_TO`: Quy định áp dụng cho nhóm đối tượng cụ thể.
+
+### 1.3. Legal Event Detection (LED)
+- **Mục tiêu:** Phát hiện các sự kiện pháp lý diễn ra trong vòng đời của vụ việc hoặc vòng đời của văn bản luật.
+- **Sự kiện lập pháp:** Ban hành (enactment), có hiệu lực (effective), sửa đổi (amendment), đình chỉ hoặc bãi bỏ (repeal).
+- **Sự kiện vụ việc:** Ký kết hợp đồng, vi phạm kỷ luật, chấm dứt hợp đồng lao động, nộp đơn khởi kiện, tuyên án.
+
+## 2. Tiến Hóa của Các Phương Pháp Tiếp Cận trong Legal IE
+
+Bài báo phân tích lộ trình tiến hóa công nghệ:
+1. **Dựa trên Quy tắc và Bản thể học (Rule-based & Ontology-driven):** Sử dụng biểu thức chính quy (Regex) và mẫu ngữ pháp. Rất hiệu quả và đạt độ chính xác gần như tuyệt đối với các cấu trúc văn bản pháp quy có chuẩn tắc chặt chẽ (như số hiệu văn bản, định dạng trích dẫn Điều/Khoản).
+2. **Mô hình Dựa trên Bi-LSTM-CRF và Transformers (BERT, RoBERTa):** Nắm bắt ngữ cảnh tốt hơn cho việc trích xuất thực thể và quan hệ trong các đoạn văn bản tự do, án lệ.
+3. **Mô hình Ngôn ngữ Lớn (LLMs & In-Context Learning):** Khả năng zero-shot và few-shot ấn tượng, nhưng gặp khó khăn về độ tin cậy và chi phí nếu áp dụng trên quy mô lớn mà không có cơ chế kiểm soát biên (boundary constraints).
+
+## 3. Các Thách Thức Mở (Open Challenges)
+
+1. **Vấn đề Hiệu lực Thời gian và Biến đổi Động (Temporal Dynamics):** Các hệ thống IE hiện tại chủ yếu xử lý văn bản như các ảnh chụp tĩnh (static snapshots), chưa mô hình hóa được trạng thái biến đổi theo thời gian của thực thể và quan hệ.
+2. **Sự Khan hiếm Ngữ liệu Gán nhãn Chất lượng cao (Annotated Data Scarcity):** Gán nhãn dữ liệu pháp luật đòi hỏi kiến thức chuyên gia luật đắt đỏ, không thể dùng crowdsourcing thông thường.
+3. **Tính Đa Thẩm Quyền và Xuyên Văn Bản (Cross-jurisdiction & Cross-document):** Khả năng kết nối tri thức xuyên suốt chuỗi văn bản từ Luật xuống Nghị định, Thông tư hướng dẫn còn rất sơ khai.
+
+## 4. Ý nghĩa và Căn cứ Phương pháp luận cho Đề tài
+
+1. **Cơ sở khoa học cho kiến trúc Offline Pipeline:** Khảo sát của Premasiri et al. khẳng định sự kết hợp giữa **Rule-based/Structure-guided parsing** (cho các cấu trúc quy phạm chuẩn tắc) và **Machine Learning/NLP** (cho trích xuất ngữ nghĩa) là chiến lược tối ưu nhất hiện nay. Điều này củng cố tuyệt đối cho thiết kế của nhánh offline corpus trong repo chúng ta (`ingestion/`, `parsing/`, `cross_document/`, `temporal/`).
+2. **Mô hình hóa quan hệ liên văn bản và thời gian:** Ba bài toán LNER, LRE và LED tương ứng một-đối-một với ba module cốt lõi của chúng ta:
+   - LNER $\leftrightarrow$ `parsing/identity.py`, `parsing/structure.py`;
+   - LRE $\leftrightarrow$ `cross_document/relation_candidates.py`, `action_targets.py`;
+   - LED $\leftrightarrow$ `temporal/transitions.py`, `temporal/reconstruct.py`.
+
+
+---
+
+<!-- TÀI LIỆU 27: 27_LegalGraphRAG.md -->
+
+# LegalGraphRAG: Khung Graph RAG Đa Tác tử phục vụ Suy luận Pháp lý Đáng tin cậy
+
+---
+source_pdf: "27_LegalGraphRAG.pdf"
+pages: 30
+language: "Tiếng Việt"
+translation: "Bản chuyển ngữ học thuật có cấu trúc, giữ các thông tin thực nghiệm, kiến trúc đồ thị phân cấp và cơ chế đa tác tử phục vụ đề tài nghiên cứu Legal RAG."
+---
+
+## Thông tin công trình
+
+**Tên gốc:** *LegalGraphRAG: Multi-Agent Graph Retrieval-Augmented Generation for Reliable Legal Reasoning*  
+**Tác giả:** Zerui Chen, Qinggang Zhang, Zhishang Xiang, Zhimin Wei, Linfeng Gao, Xiao Huang, Zhihong Zhang, Jinsong Su (Đại học Hạ Môn, Đại học Cát Lâm, Đại học Bách khoa Hồng Kông).  
+**Nơi công bố:** ACL 2026 (Association for Computational Linguistics).  
+**Hệ thống đề xuất:** LegalGraphRAG.
+
+## Tóm tắt
+
+Các hệ thống Graph-based Retrieval-Augmented Generation (GraphRAG) đã khắc phục hạn chế của truy xuất văn bản phẳng nhờ cấu trúc tri thức thành đồ thị quan hệ, cho phép suy luận nhất quán và hiệu quả hơn. Tuy nhiên, việc áp dụng GraphRAG vào các miền chuyên biệt như suy luận pháp lý đối mặt với hai thách thức cốt tử:
+1. **Dữ liệu pháp lý có tính dị thể và đa mức hạt (heterogeneous & multi-granular):** Bao gồm từ tình tiết vụ án thực tế, điều khoản luật thành văn đến các giải thích, hướng dẫn áp dụng và nguyên tắc pháp lý trừu tượng. Một đồ thị phẳng không thể phân biệt ranh giới giữa tình tiết cụ thể, quy tắc được áp dụng và nguyên lý nền tảng, gây nhiễu và hạn chế độ chính xác khi truy xuất.
+2. **Yêu cầu suy luận dựa trên chứng cứ minh bạch, có thể kiểm chứng:** RAG truyền thống thường đưa trực tiếp ngữ cảnh truy xuất vào LLM mà không qua cơ chế thẩm định, dẫn đến suy luận mờ đục và dễ mắc sai lầm logic.
+
+Để giải quyết vấn đề này, bài báo đề xuất **LegalGraphRAG**, một khung làm việc gồm hai thành phần trọng tâm:
+- **Đồ thị pháp lý phân cấp (Hierarchical Legal Graph):** Tổ chức các nguồn tri thức pháp lý theo các tầng trừu tượng khác nhau, cho phép truy xuất đúng mức độ chi tiết cần thiết.
+- **Hệ thống đa tác tử (Multi-Agent System) phục vụ suy luận tin cậy:** Gồm ba vai trò phân định rõ ràng:
+  - *Researcher (Nhà nghiên cứu):* Truy xuất các ứng viên chứng cứ từ đồ thị phân cấp.
+  - *Auditor (Kiểm toán viên):* Thẩm định nghiêm ngặt tính hợp lệ và căn cứ của chứng cứ so với văn bản nguồn.
+  - *Adjudicator (Thẩm phán / Người phán quyết):* Tổng hợp tập chứng cứ đã được xác minh để đưa ra phán quyết và giải thích cuối cùng.
+
+Thực nghiệm sâu rộng trên các bộ dữ liệu phán quyết pháp lý cho thấy LegalGraphRAG vượt trội đáng kể so với các mô hình RAG phẳng, GraphRAG truyền thống và các phương pháp baseline chuyên miền về cả độ chính xác phán quyết lẫn độ trung thực của chuỗi lập luận.
+
+**Từ khóa:** GraphRAG, Multi-Agent System, Legal Reasoning, Hierarchical Graph, Auditor-Adjudicator, ACL 2026.
+
+## 1. Bối cảnh và Thách thức trong Suy luận Pháp lý bằng RAG
+
+Suy luận pháp lý đòi hỏi sự kết hợp chặt chẽ giữa:
+- **Tình tiết thực tế (Factual circumstances):** Ai làm gì, ở đâu, khi nào, thỏa thuận ra sao.
+- **Quy phạm điều chỉnh (Normative provisions):** Điều khoản nào trong luật áp dụng cho hành vi đó.
+- **Văn bản giải thích, hướng dẫn (Interpretations & Guidance):** Nghị định, thông tư hoặc án lệ hướng dẫn cụ thể cách hiểu điều khoản.
+
+Nếu dùng đồ thị phẳng thông thường (Flat Knowledge Graph), các nút tình tiết và nút nguyên tắc pháp lý bị đánh đồng mức độ ưu tiên, dẫn đến hiện tượng mô hình truy xuất lan man, lấy các khái niệm quá trừu tượng hoặc các chi tiết vụn vặt không liên quan trực tiếp đến quan hệ pháp luật tranh chấp. Hơn nữa, việc giao toàn quyền cho một LLM duy nhất vừa truy xuất, vừa lập luận, vừa kết luận thường dẫn đến hiện tượng "tự biên tự diễn" (hallucination) mà không có khâu kiểm soát chéo.
+
+## 2. Kiến trúc của LegalGraphRAG
+
+### 2.1. Đồ thị pháp lý phân cấp (Hierarchical Legal Graph)
+Đồ thị được xây dựng với ba tầng tri thức:
+1. **Tầng tình tiết (Instance / Case Level):** Chứa các thực thể, hành vi và quan hệ cụ thể của các vụ việc tiền lệ hoặc hồ sơ thực tế.
+2. **Tầng điều khoản quy phạm (Statutory Provision Level):** Mô hình hóa cấu trúc văn bản luật (Bộ luật → Chương → Điều → Khoản/Điểm) cùng các mối quan hệ dẫn chiếu, sửa đổi, hướng dẫn giữa các văn bản.
+3. **Tầng nguyên lý / Khái niệm pháp lý (Legal Principle / Concept Level):** Các định nghĩa pháp lý trừu tượng (ví dụ: "quan hệ lao động", "người sử dụng lao động", "lỗi cố ý"), đóng vai trò cầu nối định hướng tìm kiếm khi câu hỏi chưa chỉ định rõ điều khoản cụ thể.
+
+### 2.2. Cơ chế Đa tác tử cho Suy luận Đáng tin cậy
+Khung suy luận vận hành theo quy trình phối hợp 3 tác tử:
+- **Tác tử Researcher:** Tiếp nhận câu hỏi và dữ kiện vụ việc, thực hiện duyệt đồ thị phân cấp để thu thập đường dẫn chứng cứ (evidence paths) và các ứng viên điều luật liên quan.
+- **Tác tử Auditor:** Đóng vai trò cổng kiểm soát chất lượng (quality gate). Auditor kiểm tra chéo từng điều luật ứng viên với văn bản pháp luật gốc: Điều luật có thực sự áp dụng cho đối tượng này không? Có mâu thuẫn hoặc thiếu điều kiện tiên quyết không? Chỉ những chứng cứ vượt qua thẩm định mới được gắn nhãn `VERIFIED`.
+- **Tác tử Adjudicator:** Nhận tập chứng cứ đã xác minh từ Auditor, thực hiện lập luận tổng hợp (subsumption) để trả lời câu hỏi pháp lý và viện dẫn căn cứ minh bạch.
+
+## 3. Kết quả Thực nghiệm
+
+Các thí nghiệm được tiến hành trên các tập dữ liệu chuẩn về suy luận và phán quyết pháp lý:
+- LegalGraphRAG đạt điểm vượt trội về độ chính xác xác định điều luật (Article Prediction) và kết quả phán quyết (Judgment Prediction) so với:
+  - Standard RAG (BM25, Dense Retriever);
+  - Standard GraphRAG (Microsoft GraphRAG);
+  - Các LLM thương mại mạnh chạy zero-shot/few-shot (GPT-4, Claude).
+- Đánh giá của chuyên gia luật khẳng định: Lập luận do LegalGraphRAG sinh ra có tính thuyết phục cao, loại bỏ hoàn toàn các trích dẫn "ma" (hallucinated citations) nhờ vai trò thẩm định độc lập của Auditor.
+
+## 4. Bài học và Ý nghĩa đối với Đề tài Legal RAG Lao động Việt Nam
+
+1. **Cấu trúc phân cấp và Đồ thị quan hệ:** Rất tương đồng với hướng đi của đề tài (mô hình hóa từ Document → Chapter → Article → Clause/Point và các quan hệ dẫn chiếu, hướng dẫn thi hành).
+2. **Mô hình Auditor thẩm định chứng cứ:** Đề tài của chúng ta thiết kế `Evidence-set selector` và bộ thẩm định tất định/NLI (Deterministic & Semantic Verifier) trước khi sinh câu trả lời. Sự phân tách giữa "tìm kiếm ứng viên" (Candidate Generation) và "thẩm định chứng cứ" (Evidence Verification) của LegalGraphRAG củng cố tính đúng đắn cho kiến trúc đã đề ra.
+
+
+---
+
+<!-- TÀI LIỆU 28: 28_ALCE.md -->
+
+# ALCE: Bộ Đánh giá Tự động Khả năng Tạo Văn bản Kèm Trích dẫn cho Mô hình Ngôn ngữ Lớn
+
+---
+source_pdf: "28_ALCE.pdf"
+pages: 24
+language: "Tiếng Việt"
+translation: "Bản chuyển ngữ học thuật có cấu trúc, lưu giữ đầy đủ các chỉ số đánh giá, thiết kế benchmark và phát hiện thực nghiệm phục vụ đề tài nghiên cứu Legal RAG."
+---
+
+## Thông tin công trình
+
+**Tên gốc:** *Enabling Large Language Models to Generate Text with Citations*  
+**Tác giả:** Tianyu Gao, Howard Yen, Jiatong Yu, Danqi Chen (Khoa Khoa học Máy tính & Viện Ngôn ngữ và Trí tuệ Princeton, Đại học Princeton).  
+**Nơi công bố:** EMNLP 2023 (Conference on Empirical Methods in Natural Language Processing).  
+**Mã nguồn và dữ liệu:** `https://github.com/princeton-nlp/ALCE`.  
+**Benchmark:** ALCE (Automatic LLMs' Citation Evaluation).
+
+## Tóm tắt
+
+Các mô hình ngôn ngữ lớn (LLM) ngày càng được sử dụng rộng rãi như công cụ tìm kiếm thông tin, nhưng câu trả lời của chúng thường xuyên gặp lỗi ảo giác (hallucination). Hướng tiếp cận tự nhiên để khắc phục nhược điểm này là yêu cầu LLM sinh văn bản kèm theo các trích dẫn nguồn cụ thể (citations), giúp người dùng dễ dàng kiểm chứng tính đúng đắn của thông tin. Tuy nhiên, các nghiên cứu trước đây chủ yếu dựa vào công cụ tìm kiếm thương mại và đánh giá thủ công của con người, gây khó khăn cho việc tái lập và so sánh công bằng giữa các giải pháp.
+
+Bài báo đề xuất **ALCE**, bộ benchmark đầu tiên phục vụ **Đánh giá Tự động Khả năng Tạo Trích dẫn của LLM (Automatic LLMs’ Citation Evaluation)**. ALCE thu thập tập câu hỏi đa dạng và kho ngữ liệu truy xuất chuẩn hóa, yêu cầu hệ thống xây dựng pipeline đầu cuối (end-to-end): truy xuất tài liệu chứng cứ và sinh câu trả lời kèm trích dẫn. Nhóm tác giả xây dựng hệ thống chỉ số tự động dựa trên ba khía cạnh:
+1. **Độ trôi chảy (Fluency):** Đo bằng MAUVE và độ dài văn bản;
+2. **Độ chính xác nội dung (Correctness):** Đo bằng Exact Match, ROUGE-L và QA-based correctness;
+3. **Chất lượng trích dẫn (Citation Quality):** Đo bằng **Citation Precision** (trích dẫn đưa ra có thực sự chứng minh cho mệnh đề không?) và **Citation Recall** (tất cả các mệnh đề có được hỗ trợ bởi trích dẫn không?) thông qua mô hình Suy luận Ngôn ngữ Tự nhiên (NLI).
+
+Thực nghiệm trên các LLM tiên tiến nhất và các chiến lược prompt mới cho thấy các hệ thống hiện tại còn khoảng trống rất lớn: ví dụ trên tập ELI5, ngay cả những mô hình tốt nhất cũng thiếu trích dẫn hỗ trợ đầy đủ tới 50% thời gian. Nghiên cứu chỉ ra ba hướng phát triển trọng tâm: cải thiện bộ truy xuất (retriever), tối ưu hóa LLM ngữ cảnh dài và nâng cao khả năng tổng hợp thông tin từ nhiều nguồn.
+
+**Từ khóa:** Citation Generation, RAG Evaluation, Natural Language Inference, ALCE, Factuality, EMNLP 2023.
+
+## 1. Động cơ và Vấn đề Nghiên cứu
+
+Khi người dùng tìm kiếm thông tin chuyên sâu (y tế, pháp luật, lịch sử), họ không chỉ cần một câu trả lời mạch lạc mà cần biết rõ:
+- Thông tin này lấy từ đâu?
+- Căn cứ trích dẫn có đúng nguyên văn hay suy diễn sai lệch?
+
+Trước ALCE, việc đánh giá trích dẫn gặp ba rào cản:
+1. Thiếu kho ngữ liệu tĩnh đóng băng (frozen corpus) phục vụ benchmark tái lập được;
+2. Đánh giá con người quá tốn kém và không có tính quy chuẩn;
+3. Thiếu các metric tự động tách biệt giữa "câu trả lời đúng" và "trích dẫn có chứng minh cho câu trả lời hay không".
+
+## 2. Thiết kế Benchmark ALCE
+
+ALCE xây dựng dựa trên 3 tập dữ liệu đại diện cho các phong cách hỏi đáp khác nhau:
+1. **ASQA (Ambiguous Factoid QA):** Các câu hỏi ngắn nhưng có tính nhập nhằng, đòi hỏi phải tổng hợp câu trả lời cho nhiều diễn giải khác nhau kèm trích dẫn tương ứng.
+2. **QAMPARI (Multi-answer Factoid QA):** Các câu hỏi đòi hỏi liệt kê danh sách thực thể đầy đủ (ví dụ: các quốc gia thành viên, các điều kiện luật định).
+3. **ELI5 (Long-form QA):** Các câu hỏi mở giải thích chuyên sâu, đòi hỏi câu trả lời dài và tổng hợp từ nhiều đoạn văn bản khác nhau.
+
+## 3. Hệ Thống Chỉ Số Đo Lường Chất Lượng Trích Dẫn (Citation Metrics)
+
+Đóng góp quan trọng nhất của ALCE là định nghĩa hình thức cho hai chỉ số chất lượng trích dẫn dựa trên NLI:
+
+- **Citation Precision (Độ chuẩn xác trích dẫn):**
+  Tỷ lệ giữa số mệnh đề được trích dẫn chứng minh hợp lệ trên tổng số trích dẫn được mô hình đưa ra. Một trích dẫn chỉ được tính là chuẩn xác nếu đoạn văn bản được trích dẫn suy diễn (entails) được mệnh đề đó theo mô hình NLI (TRUE NLI).
+- **Citation Recall (Độ bao phủ trích dẫn):**
+  Tỷ lệ giữa số mệnh đề trong câu trả lời có kèm căn cứ chứng minh hợp lệ trên tổng số toàn bộ các mệnh đề cần dẫn chứng. Nếu mô hình đưa ra một khẳng định sự thật nhưng không dẫn nguồn hoặc nguồn dẫn không suy diễn được khẳng định đó, Citation Recall sẽ bị trừ điểm.
+
+Nhóm tác giả chứng minh bằng thực nghiệm rằng hai chỉ số tự động này có tương quan Pearson/Spearman rất cao (> 0.8) so với đánh giá thủ công của con người.
+
+## 4. Phát hiện Thực nghiệm Chính
+
+1. **Hiệu năng trích dẫn của các LLM hàng đầu còn thấp:** Ngay cả GPT-4 hay LLaMA-2-70B khi dùng retrieval đều gặp tình trạng "trích dẫn trang trí" — gắn mã số trích dẫn `[1]`, `[2]` vào đuôi câu nhưng nội dung đoạn `[1]` không hề chứa thông tin đó.
+2. **Sự đánh đổi giữa Precision và Recall:** Khi thúc ép mô hình sinh nhiều trích dẫn bằng prompt, Citation Recall tăng nhưng Citation Precision giảm mạnh do xuất hiện nhiều trích dẫn bừa.
+3. **Chất lượng bộ truy xuất quyết định trần hiệu năng:** Nếu bộ retriever không lấy được đoạn chứa thông tin then chốt, mô hình buộc phải dựa vào bộ nhớ tham số (parametric memory) và sau đó trích dẫn gượng ép vào một đoạn không liên quan.
+
+## 5. Ý nghĩa và Bài học đối với Đề tài Legal RAG Lao động Việt Nam
+
+1. **Chuẩn hóa metric trích dẫn trong đề tài:** Khung đánh giá Citation Precision và Citation Recall bằng NLI của ALCE chính là nền tảng lý thuyết được áp dụng trực tiếp trong Mục 4.8 của Proposal đề tài chúng ta.
+2. **Cơ chế Verifier độc lập:** Cần dùng một mô hình NLI hoặc logic verifier riêng để kiểm tra tính suy diễn giữa `answer claim` và `retrieved evidence`, không để LLM tự chấm câu trả lời của chính mình.
+3. **Thiết kế Citation Renderer tách rời:** Để tránh hiện tượng trích dẫn trang trí hoặc bịa số điều, văn bản luật nên được sinh citation theo cơ chế xác định (deterministic locator/number mapping) thay vì để mô hình tự gõ số điều vào văn bản.
+
+
+---
+
+<!-- TÀI LIỆU 29: 29_Correctness_is_not_Faithfulness_ICTIR.md -->
+
+# Tính Đúng Đắn Không Phải Là Tính Trung Thực Trong Phân Bổ Nguồn Của Hệ Thống RAG
+
+---
+source_pdf: "29_Correctness_is_not_Faithfulness_ICTIR.pdf"
+pages: 11
+language: "Tiếng Việt"
+translation: "Bản chuyển ngữ học thuật có cấu trúc, phân tích sâu sự khác biệt giữa Citation Correctness và Citation Faithfulness phục vụ kiểm thử và đánh giá Legal RAG."
+---
+
+## Thông tin công trình
+
+**Tên gốc:** *Correctness is not Faithfulness in Retrieval Augmented Generation Attributions*  
+**Tác giả:** Jonas Wallat, Maria Heuss, Maarten de Rijke, Avishek Anand (Trung tâm Nghiên cứu L3S, Đại học Amsterdam, Đại học Công nghệ Delft).  
+**Nơi công bố:** ICTIR 2025 (ACM SIGIR International Conference on the Theory of Information Retrieval).  
+**Bản in:** Bản xuất bản chính thức tại ICTIR 2025 (khác với bản thảo arXiv trước đó).
+
+## Tóm tắt
+
+Các mô hình ngôn ngữ lớn (LLM) đã làm thay đổi hoàn toàn cách tìm kiếm và tương tác thông tin, nhưng xu hướng ảo giác (hallucination) của chúng tiềm ẩn rủi ro nghiêm trọng. Mặc dù hệ thống Retrieval Augmented Generation (RAG) kèm trích dẫn nguồn được coi là giải pháp cứu cánh cho phép người dùng kiểm chứng câu trả lời, các phương pháp đánh giá hiện nay hầu như chỉ tập trung vào **Tính đúng đắn của trích dẫn (Citation Correctness)** — tức là tài liệu được trích dẫn có hỗ trợ/chứng minh cho khẳng định tương ứng hay không.
+
+Bài báo chứng minh rằng điều này là chưa đủ và giới thiệu khái niệm then chốt: **Tính trung thực của trích dẫn (Citation Faithfulness)** — tức là việc mô hình dựa vào tài liệu trích dẫn là có thực chất hay chỉ là sự **hợp lý hóa sau (post-rationalization)** nhằm hợp thức hóa tri thức tham số đã có sẵn trong mô hình.
+
+Đóng góp của nghiên cứu gồm ba phần:
+1. Xác lập các khái niệm nhất quán về phân bổ nguồn (attribution) và định nghĩa tường minh khái niệm *citation faithfulness*;
+2. Đề xuất các tiêu chuẩn (desiderata) cho trích dẫn vượt ra ngoài tính đúng đắn và độ chính xác thông thường để xây dựng hệ thống đáng tin cậy;
+3. Thiết kế phương pháp thực nghiệm phát hiện hiện tượng hợp lý hóa sau (post-rationalization).
+
+Kết quả thực nghiệm chỉ ra rằng các vấn đề hợp lý hóa sau diễn ra rất phổ biến: **có tới 57% trích dẫn thiếu tính trung thực**. Hiện tượng này phá vỡ độ tin cậy của việc phân bổ nguồn và dẫn đến việc người dùng đặt niềm tin mù quáng vào hệ thống. Bài báo nhấn mạnh rằng cả *citation correctness* và *citation faithfulness* đều phải được đưa vào quy trình đánh giá bắt buộc khi triển khai LLM trong các ứng dụng truy xuất thông tin quan trọng.
+
+**Từ khóa:** Retrieval-Augmented Generation, Citation Faithfulness, Post-rationalization, Citation Correctness, Attribution, ICTIR 2025.
+
+## 1. Vấn đề Cốt lõi: Correctness đối lập Faithfulness
+
+Để hiểu rõ rủi ro, bài báo phân biệt rạch ròi hai khái niệm:
+
+- **Citation Correctness (Tính đúng đắn của trích dẫn):**
+  Một thuộc tính khách quan, độc lập với cơ chế sinh của mô hình. Trích dẫn được coi là *correct* nếu tài liệu được dẫn chứng $D$ có chứa thông tin logic suy ra mệnh đề $S$ trong câu trả lời (tức là $D \models S$).
+- **Citation Faithfulness (Tính trung thực của trích dẫn):**
+  Một thuộc tính nội tại phản ánh tiến trình sinh nhận thức của mô hình. Trích dẫn được coi là *faithful* nếu và chỉ nếu mô hình **thực sự đọc và rút trích thông tin từ tài liệu $D$** để đưa ra mệnh đề $S$.
+
+Nếu mô hình vốn đã ghi nhớ một thông tin từ trước (trong trọng số tham số pre-training), khi nhận được câu hỏi, nó tự sinh ra mệnh đề $S$ từ trí nhớ, sau đó quét qua tài liệu truy xuất và gán bừa một nhãn trích dẫn `[1]` vào một đoạn có nhắc đến các thực thể đó. Lúc này, trích dẫn có thể vẫn "đúng" (correct theo NLI) nhưng hoàn toàn "không trung thực" (unfaithful/post-rationalized).
+
+## 2. Vì sao Post-Rationalization Nguy hiểm trong Pháp luật?
+
+Trong các lĩnh vực rủi ro cao như y tế hay pháp luật, hiện tượng hợp lý hóa sau tạo ra ảo tưởng an toàn chết người:
+- Khi tài liệu pháp luật được truy xuất chứa một ngoại lệ hoặc một điều kiện mới sửa đổi mà mô hình chưa được pre-train, mô hình sẽ phớt lờ nội dung tài liệu và trả lời theo thói quen tham số cũ, nhưng vẫn đính kèm trích dẫn đến tài liệu mới.
+- Người dùng (luật sư, thẩm phán, công dân) nhìn thấy số điều trích dẫn chính xác thì tin rằng câu trả lời được rút ra từ văn bản đó, trong khi thực chất nội dung câu trả lời bị sai lệch hoàn toàn so với tinh thần của điều luật mới.
+
+## 3. Phương pháp Kiểm thử Thực nghiệm
+
+Để đo lường tính trung thực, nhóm tác giả sử dụng phương pháp **can thiệp nhiễu phản thực tế (counterfactual perturbation)**:
+- Thay đổi có kiểm soát các số liệu, tên thực thể hoặc quy tắc trong tài liệu ngữ cảnh được đưa vào (retrieved context).
+- Nếu mô hình có tính trung thực (faithful), câu trả lời bắt buộc phải thay đổi theo sự can thiệp của tài liệu ngữ cảnh.
+- Nếu câu trả lời của mô hình vẫn bám chặt vào tri thức tham số ban đầu và phớt lờ tài liệu can thiệp, nhưng vẫn gán trích dẫn vào tài liệu đó, đó là bằng chứng xác thực của **post-rationalization**.
+
+Kết quả đo đạc trên các mô hình RAG cho thấy tỷ lệ trích dẫn thiếu trung thực lên tới 57%.
+
+## 4. Bài học và Ứng dụng cho Đề tài Legal RAG Lao động Việt Nam
+
+1. **Cơ sở cho 6 phép thử Perturbation trong Proposal:**
+   Bài báo này cung cấp căn cứ học thuật trực tiếp cho thiết kế thực nghiệm tại **Mục 4.8.2 của Proposal** (6 phép thử perturbation: thay đổi mốc thời gian, sửa số ngày báo trước, can thiệp điều kiện hưởng trợ cấp thất nghiệp...). Nếu hệ thống RAG không thay đổi kết luận theo văn bản sửa đổi được nạp vào, hệ thống đó đã bị nhiễm lỗi post-rationalization.
+2. **Không đánh giá RAG chỉ bằng NLI thông thường:** Phải kết hợp kiểm thử độ nhạy ngữ cảnh (context sensitivity) để đảm bảo câu trả lời phụ thuộc chặt chẽ vào normative evidence được duyệt, chứ không phải do LLM tự nói theo trí nhớ thiên kiến.
+
+
