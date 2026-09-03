@@ -33,7 +33,7 @@ python -m venv .venv
 
 Catalog schema v2 có hai giai đoạn. `SEED` lấy văn bản trụ cột trong registry ổn định và các
 candidate khớp domain; `EXPANDED` chỉ thêm endpoint một hop từ hàng đợi relation đã được xác
-minh. Không dùng đóng quan hệ đệ quy đến fixed point.
+minh.
 
 ```bash
 labor-law-build-catalog seed \
