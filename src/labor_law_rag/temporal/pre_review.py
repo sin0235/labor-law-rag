@@ -16,7 +16,6 @@ from urllib.parse import quote, unquote, urlsplit
 
 from labor_law_rag.cross_document.action_targets import _normalized_number
 from labor_law_rag.cross_document.domain_relations import _elements_and_preamble
-from labor_law_rag.cross_document.source_coverage import _PHAPLUAT_SOURCE
 from labor_law_rag.parsing.vbpl import _HtmlText, _sha256, _write_line
 from labor_law_rag.temporal.manual_double_review import (
     _REVIEW_FIELDS,
@@ -33,6 +32,22 @@ from labor_law_rag.temporal.manual_review_master import (
 _HTML_ELEMENT = re.compile(r"html_elements\[(\d+)\]$")
 _OFFICIAL_HOSTS = {"vbpl.vn", "phapluat.gov.vn"}
 _END_BOUND_TYPES = {"BOUNDARY_END_BOUND", "DOMAIN_SCOPE_END_BOUND"}
+
+
+_PHAPLUAT_SOURCE = {
+    "source_url": "https://phapluat.gov.vn/",
+    "access": "public_ungated",
+    "license": "not_declared",
+    "revision": None,
+    "limitations": [
+        "Chỉ dùng khi Pháp điển và artifact Công báo chưa phủ.",
+        "Không tự xác lập hiệu lực hay benchmark gold.",
+    ],
+    "allowed_hosts": ["phapluat.gov.vn"],
+    "max_bytes": 104857600,
+    "timeout": 60,
+    "request_delay_seconds": 0.1,
+}
 
 
 _CONGBAO_SOURCE = {
