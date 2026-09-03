@@ -10,6 +10,7 @@ from labor_law_rag.temporal.relation_intervals import (
     _load_reviews,
     build_relation_intervals,
 )
+from tests.integration.catalog_fixture import catalog_v2
 
 
 def _write_json(path: Path, value: object) -> str:
@@ -35,26 +36,28 @@ def _fixture(tmp_path: Path) -> dict[str, Path]:
     catalog = tmp_path / "catalog.json"
     catalog_sha = _write_json(
         catalog,
-        {
-            "schema_version": 1,
-            "snapshot_cutoff": "2026-08-04",
-            "sources": {
-                "vbpl": {
-                    "source_url": "https://vbpl.vn/",
-                    "access": "public",
-                    "license": "not_declared",
-                    "allowed_hosts": ["vbpl.vn"],
-                    "limitations": [],
-                }
-            },
-            "artifacts": [
-                {
-                    "artifact_key": "vbpl-test-record",
-                    "source": "vbpl",
-                    "url": "https://vbpl.vn/test",
-                }
-            ],
-        },
+        catalog_v2(
+            {
+                "schema_version": 1,
+                "snapshot_cutoff": "2026-08-04",
+                "sources": {
+                    "vbpl": {
+                        "source_url": "https://vbpl.vn/",
+                        "access": "public",
+                        "license": "not_declared",
+                        "allowed_hosts": ["vbpl.vn"],
+                        "limitations": [],
+                    }
+                },
+                "artifacts": [
+                    {
+                        "artifact_key": "vbpl-test-record",
+                        "source": "vbpl",
+                        "url": "https://vbpl.vn/test",
+                    }
+                ],
+            }
+        ),
     )
     directories = {
         name: tmp_path / name

@@ -18,6 +18,7 @@ from labor_law_rag.temporal.reconciliation_gate import (
     _verified_relation_intervals,
     reconciliation_gate,
 )
+from tests.integration.catalog_fixture import catalog_v2
 
 
 def _write_output(directory: Path, name: str, content: str, counts: dict, catalog_sha256: str):
@@ -67,7 +68,7 @@ def _fixture(tmp_path: Path) -> tuple[Path, dict[str, Path]]:
             }
         ],
     }
-    catalog_path.write_text(json.dumps(catalog), encoding="utf-8")
+    catalog_path.write_text(json.dumps(catalog_v2(catalog)), encoding="utf-8")
     sha256 = hashlib.sha256(catalog_path.read_bytes()).hexdigest()
     directories = {
         name: tmp_path / name

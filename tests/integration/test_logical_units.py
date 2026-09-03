@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 
 from labor_law_rag.chunking.logical_units import build_logical_units
+from tests.integration.catalog_fixture import catalog_v2
 
 
 def _write_json(path: Path, value: object) -> str:
@@ -35,32 +36,51 @@ def test_logical_units_exclude_unknown_versions_and_lock_provenance(tmp_path):
     catalog = tmp_path / "catalog.json"
     catalog_sha = _write_json(
         catalog,
-        {
-            "schema_version": 1,
-            "snapshot_cutoff": "2026-08-04",
-            "sources": {
-                "vbpl": {
-                    "source_url": "https://vbpl.vn/",
-                    "access": "public",
-                    "license": "not_declared",
-                    "allowed_hosts": ["vbpl.vn"],
-                    "limitations": [],
-                }
-            },
-            "artifacts": [
-                {
-                    "artifact_key": "vbpl-test-record",
-                    "source": "vbpl",
-                    "url": "https://vbpl.vn/test",
-                }
-            ],
-        },
+        catalog_v2(
+            {
+                "schema_version": 2,
+                "snapshot_cutoff": "2026-08-04",
+                "sources": {
+                    "vbpl": {
+                        "source_url": "https://vbpl.vn/",
+                        "access": "public",
+                        "license": "not_declared",
+                        "allowed_hosts": ["vbpl.vn"],
+                        "limitations": [],
+                    }
+                },
+                "artifacts": [
+                    {
+                        "artifact_key": "vbpl-test-record",
+                        "source": "vbpl",
+                        "url": "https://vbpl.vn/test",
+                    }
+                ],
+            }
+        ),
     )
     manifest = tmp_path / "manifest.json"
     _write_json(
         manifest,
         {
+            "schema_version": 3,
             "snapshot_cutoff": "2026-08-04",
+            "timezone": "Asia/Ho_Chi_Minh",
+            "status": "SUCCEEDED",
+            "active_catalog_sha256": catalog_sha,
+            "catalog_sha256": catalog_sha,
+            "processing_runs": [
+                {
+                    "processing_run_id": "fixture-run",
+                    "catalog_sha256": catalog_sha,
+                    "status": "SUCCEEDED",
+                    "requested": 1,
+                    "succeeded": 1,
+                    "failed": 0,
+                    "skipped": 0,
+                }
+            ],
+            "fetch_runs": [],
             "artifacts": [
                 {
                     "artifact_id": "artifact-1",
@@ -68,6 +88,10 @@ def test_logical_units_exclude_unknown_versions_and_lock_provenance(tmp_path):
                     "sha256": "a" * 64,
                     "source_url": "https://vbpl.vn/test",
                     "storage_path": "data/raw/test.json",
+                    "source_id": "fixture-0",
+                    "document_key": "FIXTURE/0",
+                    "validation": {"status": "PASSED"},
+                    "byte_size": 1,
                 }
             ],
         },

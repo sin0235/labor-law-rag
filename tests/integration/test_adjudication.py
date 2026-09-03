@@ -11,6 +11,7 @@ from labor_law_rag.cross_document.adjudication import (
     review_queue,
     validate_adjudications,
 )
+from tests.integration.catalog_fixture import catalog_v2
 
 
 def _write_jsonl(path: Path, rows: list[dict]) -> str:
@@ -62,7 +63,7 @@ def _fixture(tmp_path: Path) -> tuple[Path, Path, Path, Path]:
             },
         ],
     }
-    catalog_path.write_text(json.dumps(catalog), encoding="utf-8")
+    catalog_path.write_text(json.dumps(catalog_v2(catalog)), encoding="utf-8")
     catalog_sha256 = hashlib.sha256(catalog_path.read_bytes()).hexdigest()
     identity_dir = tmp_path / "identity"
     identity_dir.mkdir()

@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from labor_law_rag.parsing.vbpl import ExtractionValidationError, extract_vbpl
+from tests.integration.catalog_fixture import catalog_v2
 
 
 def _fixture(tmp_path):
@@ -102,6 +103,11 @@ def _fixture(tmp_path):
             {
                 "artifact_key": key,
                 "source": "vbpl",
+                "source_id": str(data["id"]),
+                "document_key": data["docNum"].strip().upper(),
+                "catalog_stage": "SEED",
+                "selection_verification_status": "CANDIDATE",
+                "selection_reason": "fixture",
                 "url": url,
                 "expected_media_types": ["application/json"],
                 "required_json_paths": ["success", "data.id", "data.title"],
@@ -115,6 +121,11 @@ def _fixture(tmp_path):
                 "source_url": url,
                 "retrieved_at": "2026-08-04T00:00:00+00:00",
                 "storage_path": raw_path.as_posix(),
+                "source_id": str(data["id"]),
+                "document_key": data["docNum"].strip().upper(),
+                "byte_size": raw_path.stat().st_size,
+                "sha256": hashlib.sha256(raw_path.read_bytes()).hexdigest(),
+                "validation": {"status": "PASSED"},
                 "quality_status": "PASSED",
             }
         )
@@ -122,20 +133,25 @@ def _fixture(tmp_path):
     catalog_path = tmp_path / "catalog.json"
     catalog_path.write_text(
         json.dumps(
-            {
-                "schema_version": 1,
-                "snapshot_cutoff": cutoff,
-                "sources": {"vbpl": source},
-                "artifacts": artifacts,
-            }
+            catalog_v2(
+                {
+                    "schema_version": 2,
+                    "snapshot_cutoff": cutoff,
+                    "sources": {"vbpl": source},
+                    "artifacts": artifacts,
+                }
+            )
         ),
         encoding="utf-8",
     )
     catalog_sha256 = hashlib.sha256(catalog_path.read_bytes()).hexdigest()
     manifest = {
-        "schema_version": 2,
+        "schema_version": 3,
         "snapshot_cutoff": cutoff,
-        "status": "ACQUIRING",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "status": "SUCCEEDED",
+        "active_catalog_sha256": catalog_sha256,
+        "catalog_sha256": catalog_sha256,
         "processing_runs": [
             {
                 "processing_run_id": "verified-run",

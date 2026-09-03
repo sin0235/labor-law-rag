@@ -69,29 +69,40 @@ def test_acquire_quarantines_partial_download_and_preserves_existing_artifact(
 
     with pytest.raises(AcquisitionValidationError, match="max_bytes"):
         acquire(
-            "vbpl",
+            "congbao",
             url,
             cutoff,
             raw_root=raw_root,
             manifest_root=manifest_root,
             max_bytes=len(payload) - 1,
+            source_id="artifact",
+            document_key="01/2026/QH14",
         )
     artifact = acquire(
-        "vbpl",
+        "congbao",
         url,
         cutoff,
         raw_root=raw_root,
         manifest_root=manifest_root,
+        source_id="artifact",
+        document_key="01/2026/QH14",
     )
 
-    artifact_path = raw_root / "vbpl" / cutoff / f"{hashlib.sha256(payload).hexdigest()}.pdf"
+    artifact_path = (
+        raw_root
+        / "congbao"
+        / cutoff
+        / (f"congbao__01-2026-qh14__artifact__{hashlib.sha256(payload).hexdigest()[:12]}.pdf")
+    )
     modified_at = artifact_path.stat().st_mtime_ns
     duplicate = acquire(
-        "vbpl",
+        "congbao",
         url,
         cutoff,
         raw_root=raw_root,
         manifest_root=manifest_root,
+        source_id="artifact",
+        document_key="01/2026/QH14",
     )
 
     assert artifact_path.read_bytes() == payload
@@ -108,21 +119,34 @@ def test_acquire_quarantines_partial_download_and_preserves_existing_artifact(
         "SUCCEEDED",
     ]
     assert manifest["artifacts"] == [artifact, duplicate]
-    assert len(list((raw_root / "quarantine" / "vbpl" / cutoff).glob("*.part"))) == 1
+    assert len(list((raw_root / "quarantine" / "congbao" / cutoff).glob("*.part"))) == 1
 
 
 def test_catalog_retries_validates_json_and_resumes_completed_artifact(tmp_path, monkeypatch):
     cutoff = datetime.now(UTC).date().isoformat()
     url = "https://example.test/document.json"
-    payload = json.dumps({"success": True, "data": {"id": "175027"}}).encode()
+    payload = json.dumps(
+        {"success": True, "statusCode": 200, "data": {"id": "175027", "docNum": "01/2026/QH14"}}
+    ).encode()
     catalog = {
-        "schema_version": 1,
+        "schema_version": 2,
+        "catalog_stage": "SEED",
         "snapshot_cutoff": cutoff,
+        "catalog_lineage": {
+            "scope_config_sha256": "a" * 64,
+            "parent_catalog_sha256": None,
+            "verified_relation_queue_sha256": None,
+        },
         "sources": {"vbpl": source_policy("example.test")},
         "artifacts": [
             {
                 "artifact_key": "vbpl-175027-metadata",
                 "source": "vbpl",
+                "source_id": "175027",
+                "document_key": "01/2026/QH14",
+                "catalog_stage": "SEED",
+                "selection_verification_status": "CANDIDATE",
+                "selection_reason": "fixture",
                 "url": url,
                 "expected_media_types": ["application/json"],
                 "required_json_paths": ["success", "data.id"],
@@ -181,15 +205,28 @@ def test_catalog_parallel_workers_download_concurrently_and_write_manifest_on_ma
     tmp_path, monkeypatch
 ):
     cutoff = datetime.now(UTC).date().isoformat()
-    payload = json.dumps({"success": True, "data": {"id": "parallel"}}).encode()
+    payload = json.dumps(
+        {"success": True, "statusCode": 200, "data": {"id": "parallel", "docNum": "01/2026/QH14"}}
+    ).encode()
     catalog = {
-        "schema_version": 1,
+        "schema_version": 2,
+        "catalog_stage": "SEED",
         "snapshot_cutoff": cutoff,
+        "catalog_lineage": {
+            "scope_config_sha256": "a" * 64,
+            "parent_catalog_sha256": None,
+            "verified_relation_queue_sha256": None,
+        },
         "sources": {"vbpl": source_policy("example.test")},
         "artifacts": [
             {
                 "artifact_key": f"parallel-{index}",
                 "source": "vbpl",
+                "source_id": "parallel",
+                "document_key": "01/2026/QH14",
+                "catalog_stage": "SEED",
+                "selection_verification_status": "CANDIDATE",
+                "selection_reason": "fixture",
                 "url": f"https://example.test/{index}.json",
                 "expected_media_types": ["application/json"],
                 "required_json_paths": ["success", "data.id"],
@@ -242,15 +279,28 @@ def test_catalog_parallel_workers_download_concurrently_and_write_manifest_on_ma
 
 def test_catalog_checkpoints_large_run_and_flushes_on_interrupt(tmp_path, monkeypatch):
     cutoff = datetime.now(UTC).date().isoformat()
-    payload = json.dumps({"success": True, "data": {"id": "test"}}).encode()
+    payload = json.dumps(
+        {"success": True, "statusCode": 200, "data": {"id": "test", "docNum": "01/2026/QH14"}}
+    ).encode()
     catalog = {
-        "schema_version": 1,
+        "schema_version": 2,
+        "catalog_stage": "SEED",
         "snapshot_cutoff": cutoff,
+        "catalog_lineage": {
+            "scope_config_sha256": "a" * 64,
+            "parent_catalog_sha256": None,
+            "verified_relation_queue_sha256": None,
+        },
         "sources": {"vbpl": source_policy("example.test")},
         "artifacts": [
             {
                 "artifact_key": f"artifact-{index}",
                 "source": "vbpl",
+                "source_id": "test",
+                "document_key": "01/2026/QH14",
+                "catalog_stage": "SEED",
+                "selection_verification_status": "CANDIDATE",
+                "selection_reason": "fixture",
                 "url": f"https://example.test/{index}.json",
                 "expected_media_types": ["application/json"],
                 "required_json_paths": ["success", "data.id"],
@@ -313,13 +363,24 @@ def test_catalog_checkpoints_large_run_and_flushes_on_interrupt(tmp_path, monkey
 
 def test_catalog_rejects_urls_outside_source_policy():
     catalog = {
-        "schema_version": 1,
+        "schema_version": 2,
+        "catalog_stage": "SEED",
         "snapshot_cutoff": datetime.now(UTC).date().isoformat(),
+        "catalog_lineage": {
+            "scope_config_sha256": "a" * 64,
+            "parent_catalog_sha256": None,
+            "verified_relation_queue_sha256": None,
+        },
         "sources": {"vbpl": source_policy("vbpl.vn")},
         "artifacts": [
             {
                 "artifact_key": "wrong-host",
                 "source": "vbpl",
+                "source_id": "wrong",
+                "document_key": "01/2026/QH14",
+                "catalog_stage": "SEED",
+                "selection_verification_status": "CANDIDATE",
+                "selection_reason": "fixture",
                 "url": "https://example.test/document.json",
             }
         ],
@@ -345,6 +406,8 @@ def test_redirect_policy_and_magic_validation_are_enforced(tmp_path, monkeypatch
             raw_root=tmp_path / "redirect-raw",
             manifest_root=manifest_root,
             allowed_hosts=["example.test"],
+            source_id="123",
+            document_key="01/2026/QH14",
         )
 
     monkeypatch.setattr(
@@ -362,5 +425,7 @@ def test_redirect_policy_and_magic_validation_are_enforced(tmp_path, monkeypatch
             allowed_hosts=["example.test"],
             expected_media_types=["application/pdf"],
             expected_magic_hex="255044462d",
+            source_id="123",
+            document_key="01/2026/QH14",
         )
     assert len(list((raw_root / "quarantine" / "congbao" / cutoff).glob("*.part"))) == 1

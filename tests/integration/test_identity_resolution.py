@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from labor_law_rag.parsing.identity import IdentityResolutionError, resolve_identity
+from tests.integration.catalog_fixture import catalog_v2
 
 
 def _jsonl(path: Path) -> list[dict]:
@@ -59,7 +60,7 @@ def _fixture(tmp_path: Path) -> tuple[Path, Path]:
             },
         ],
     }
-    catalog_path.write_text(json.dumps(catalog), encoding="utf-8")
+    catalog_path.write_text(json.dumps(catalog_v2(catalog)), encoding="utf-8")
     documents = [
         {
             "document_candidate_id": "vbpl:1",

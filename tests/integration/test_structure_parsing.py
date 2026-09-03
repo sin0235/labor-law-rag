@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from labor_law_rag.parsing.structure import StructureParsingError, _parse_html, parse_structure
+from tests.integration.catalog_fixture import catalog_v2
 
 
 def _jsonl(path: Path) -> list[dict]:
@@ -14,8 +15,14 @@ def _jsonl(path: Path) -> list[dict]:
 def _fixture(tmp_path: Path) -> tuple[Path, Path, Path]:
     catalog_path = tmp_path / "catalog.json"
     catalog = {
-        "schema_version": 1,
+        "schema_version": 2,
+        "catalog_stage": "SEED",
         "snapshot_cutoff": "2026-08-04",
+        "catalog_lineage": {
+            "scope_config_sha256": "a" * 64,
+            "parent_catalog_sha256": None,
+            "verified_relation_queue_sha256": None,
+        },
         "sources": {
             "vbpl": {
                 "source_url": "https://vbpl.example.test/",
@@ -27,11 +34,29 @@ def _fixture(tmp_path: Path) -> tuple[Path, Path, Path]:
             }
         },
         "artifacts": [
-            {"artifact_key": "vbpl-1", "source": "vbpl", "url": "https://vbpl.example.test/1"},
-            {"artifact_key": "vbpl-2", "source": "vbpl", "url": "https://vbpl.example.test/2"},
+            {
+                "artifact_key": "vbpl-1",
+                "source": "vbpl",
+                "source_id": "1",
+                "document_key": "01/2026/QH14",
+                "catalog_stage": "SEED",
+                "selection_verification_status": "CANDIDATE",
+                "selection_reason": "fixture",
+                "url": "https://vbpl.example.test/1",
+            },
+            {
+                "artifact_key": "vbpl-2",
+                "source": "vbpl",
+                "source_id": "2",
+                "document_key": "02/2026/QH14",
+                "catalog_stage": "SEED",
+                "selection_verification_status": "CANDIDATE",
+                "selection_reason": "fixture",
+                "url": "https://vbpl.example.test/2",
+            },
         ],
     }
-    catalog_path.write_text(json.dumps(catalog), encoding="utf-8")
+    catalog_path.write_text(json.dumps(catalog_v2(catalog)), encoding="utf-8")
     content = """
         <p class="prov-chapter">Chương I</p>
         <p class="prov-chapter">QUY ĐỊNH CHUNG</p>
@@ -46,8 +71,12 @@ def _fixture(tmp_path: Path) -> tuple[Path, Path, Path]:
     )
     catalog_sha256 = hashlib.sha256(catalog_path.read_bytes()).hexdigest()
     manifest = {
-        "schema_version": 2,
+        "schema_version": 3,
         "snapshot_cutoff": "2026-08-04",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "status": "SUCCEEDED",
+        "active_catalog_sha256": catalog_sha256,
+        "catalog_sha256": catalog_sha256,
         "processing_runs": [
             {
                 "processing_run_id": "verified-run",

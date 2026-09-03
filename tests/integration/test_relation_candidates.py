@@ -8,6 +8,7 @@ from labor_law_rag.cross_document.relation_candidates import (
     RelationCandidateError,
     build_relation_candidates,
 )
+from tests.integration.catalog_fixture import catalog_v2
 
 
 def _jsonl(path: Path) -> list[dict]:
@@ -33,7 +34,7 @@ def _fixture(tmp_path: Path) -> tuple[Path, Path, Path]:
             {"artifact_key": "vbpl-1", "source": "vbpl", "url": "https://vbpl.example.test/1"}
         ],
     }
-    catalog_path.write_text(json.dumps(catalog), encoding="utf-8")
+    catalog_path.write_text(json.dumps(catalog_v2(catalog)), encoding="utf-8")
     catalog_sha256 = hashlib.sha256(catalog_path.read_bytes()).hexdigest()
     extraction_dir = tmp_path / "vbpl"
     extraction_dir.mkdir()
