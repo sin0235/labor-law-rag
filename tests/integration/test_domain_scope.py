@@ -4,6 +4,8 @@ import pytest
 
 from labor_law_rag.cross_document.domain_scope import (
     DOMAIN_SCOPE_VALUES,
+    _endpoint_document_id,
+    _provision_domain_decision,
     _source_backed_closure,
     _stage_check,
     _verified_boundary_gate,
@@ -32,6 +34,7 @@ def test_provision_classifier_accepts_the_three_domain_clusters():
         )
         == "BHXH_HDLD"
     )
+    assert classify_provision("Đối tượng tham gia và đóng bảo hiểm xã hội") == "UNKNOWN"
     assert (
         classify_provision("Đối thoại và thương lượng tập thể; tổ chức đình công")
         == "HDLD_LIFECYCLE"
@@ -78,6 +81,32 @@ def test_boundary_rejects_unresolved_endpoint_or_missing_source_span():
     relation["target_document_key"] = "145/2020/NĐ-CP"
     relation["source_span"]["text"] = ""
     assert not _verified_boundary_gate(relation)
+
+
+def test_action_ids_cannot_open_boundary_without_verified_relation_object():
+    assert _provision_domain_decision(False, ["action-1"], [])[0] == "UNKNOWN"
+    relation = {
+        "verification_status": "VERIFIED",
+        "required_for_domain": True,
+        "source_document_id": "source",
+        "target_document_id": "target",
+        "source_span": {"artifact_id": "a", "locator": "$.x", "text": "dẫn chiếu"},
+    }
+    assert _provision_domain_decision(False, [relation], [])[0] == "BOUNDARY"
+
+
+def test_key_only_endpoint_must_resolve_to_stable_id():
+    row = {"source_document_key": "missing"}
+    assert _endpoint_document_id(row, "source", {}) is None
+    assert (
+        _endpoint_document_id(
+            row,
+            "source",
+            {},
+            {"artifacts": [{"document_key": "missing", "source_id": "90320"}]},
+        )
+        == "90320"
+    )
 
 
 def test_verified_boundary_rows_resolve_catalog_endpoints_and_reject_candidates(tmp_path):

@@ -41,8 +41,11 @@ _BHTN_LINK = re.compile(
 )
 _BHXH_CORE = re.compile(r"bảo hiểm xã hội|BHXH", re.IGNORECASE)
 _BHXH_LINK = re.compile(
-    r"hợp đồng lao động|đối tượng|tham gia|đóng|căn cứ đóng|thời gian đóng|"
-    r"xác nhận|chốt|bảo lưu",
+    r"đối tượng|tham gia|đóng|căn cứ đóng|thời gian đóng|xác nhận|chốt|bảo lưu",
+    re.IGNORECASE,
+)
+_BHXH_LABOR_LINK = re.compile(
+    r"hợp đồng lao động|người lao động|quan hệ lao động|người sử dụng lao động",
     re.IGNORECASE,
 )
 _OUT = re.compile(
@@ -178,7 +181,7 @@ def classify_provision(
         return "BHTN_TERMINATION"
     if _OUT.search(value):
         return "OUT_OF_SCOPE"
-    if _BHXH_CORE.search(value) and _BHXH_LINK.search(value):
+    if _BHXH_CORE.search(value) and _BHXH_LABOR_LINK.search(value) and _BHXH_LINK.search(value):
         return "BHXH_HDLD"
     if _HDLD.search(value):
         return "HDLD_LIFECYCLE"
@@ -243,7 +246,9 @@ def _provision_domain_decision(
         return decision, decision in {"HDLD_LIFECYCLE", "BHTN_TERMINATION", "BHXH_HDLD", "BOUNDARY"}
     terms = " ".join(matched_terms or [])
     decision = classify_provision(terms) if terms else "UNKNOWN"
-    if action_ids and decision == "UNKNOWN":
+    if any(
+        isinstance(action, dict) and _verified_relation_gate(action) for action in action_ids or []
+    ):
         return "BOUNDARY", True
     return decision, decision in {"HDLD_LIFECYCLE", "BHTN_TERMINATION", "BHXH_HDLD", "BOUNDARY"}
 
@@ -344,7 +349,9 @@ def _verified_boundary_rows(
     return sorted(rows, key=lambda row: row.get("relation_id") or row.get("action_id"))
 
 
-def _endpoint_document_id(row: dict, prefix: str, identity_by_id: dict[str, dict]) -> str:
+def _endpoint_document_id(
+    row: dict, prefix: str, identity_by_id: dict[str, dict], catalog: dict | None = None
+) -> str | None:
     value = row.get(f"{prefix}_document_id")
     if isinstance(value, str) and value in identity_by_id:
         return value
@@ -352,7 +359,12 @@ def _endpoint_document_id(row: dict, prefix: str, identity_by_id: dict[str, dict
     for document_id, document in identity_by_id.items():
         if key in {document.get("document_key"), document.get("number_normalized")}:
             return document_id
-    return value if isinstance(value, str) else str(key)
+    for artifact in (catalog or {}).get("artifacts", []):
+        if key in {artifact.get("document_key"), artifact.get("source_id")}:
+            source_id = artifact.get("source_id")
+            if isinstance(source_id, str) and source_id.strip():
+                return source_id
+    return None
 
 
 def build_domain_scope(
@@ -435,8 +447,10 @@ def build_domain_scope(
     )
     for boundary in boundary_rows:
         relation_id = boundary.get("relation_id") or boundary.get("action_id")
-        source_document_id = _endpoint_document_id(boundary, "source", identity_by_id)
-        target_document_id = _endpoint_document_id(boundary, "target", identity_by_id)
+        source_document_id = _endpoint_document_id(boundary, "source", identity_by_id, catalog)
+        target_document_id = _endpoint_document_id(boundary, "target", identity_by_id, catalog)
+        if source_document_id is None or target_document_id is None:
+            continue
         provision_rows.append(
             {
                 "provision_id": f"boundary:{relation_id}",
