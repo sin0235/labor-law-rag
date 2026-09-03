@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import unicodedata
 import uuid
 from collections.abc import Callable
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
@@ -29,7 +30,10 @@ _ID_RE = re.compile(r"[a-z0-9][a-z0-9_.-]*")
 _SHA256_RE = re.compile(r"[0-9a-f]{64}")
 _CHUNK_SIZE = 1024 * 1024
 _MANIFEST_CHECKPOINT_EVERY = 100
-_MANIFEST_SCHEMA_VERSION = 2
+_MANIFEST_SCHEMA_VERSION = 3
+_MANIFEST_STATUSES = frozenset({"SUCCEEDED", "PARTIAL", "INTERRUPTED"})
+_CATALOG_STAGES = frozenset({"SEED", "EXPANDED"})
+_TIMEZONE = "Asia/Ho_Chi_Minh"
 _USER_AGENT = "vietnamese-labor-law-rag-acquisition/1"
 
 
@@ -60,7 +64,8 @@ def _validate_cutoff(snapshot_cutoff: str) -> None:
         cutoff = date.fromisoformat(snapshot_cutoff)
     except ValueError as error:
         raise AcquisitionValidationError("snapshot_cutoff must use YYYY-MM-DD") from error
-    if cutoff > datetime.now(UTC).date():
+    # snapshot_cutoff là ngày lịch dùng để khóa corpus; retrieved_at vẫn ghi UTC.
+    if cutoff > datetime.now().astimezone().date():
         raise AcquisitionValidationError("snapshot_cutoff must not be in the future")
 
 
@@ -99,13 +104,25 @@ def _positive_integer(value: object, field: str, *, allow_zero: bool = False) ->
 def validate_catalog(catalog: dict) -> dict:
     """Xác thực và trả về danh mục mà không thực hiện thao tác ghi mạng hoặc ghi đĩa."""
 
-    if not isinstance(catalog, dict) or catalog.get("schema_version") != 1:
-        raise AcquisitionValidationError("catalog schema_version must be 1")
+    if not isinstance(catalog, dict) or catalog.get("schema_version") != 2:
+        raise AcquisitionValidationError("catalog schema_version must be 2")
+    catalog_stage = catalog.get("catalog_stage")
+    if catalog_stage not in _CATALOG_STAGES:
+        raise AcquisitionValidationError("catalog_stage must be SEED or EXPANDED")
     snapshot_cutoff = catalog.get("snapshot_cutoff")
     if not isinstance(snapshot_cutoff, str):
         raise AcquisitionValidationError("catalog snapshot_cutoff is required")
     _validate_cutoff(snapshot_cutoff)
 
+    lineage = catalog.get("catalog_lineage")
+    if not isinstance(lineage, dict):
+        raise AcquisitionValidationError("catalog_lineage is required")
+    if not isinstance(lineage.get("scope_config_sha256"), str):
+        raise AcquisitionValidationError("scope_config_sha256 is required")
+    if catalog_stage == "EXPANDED":
+        for field in ("parent_catalog_sha256", "verified_relation_queue_sha256"):
+            if not isinstance(lineage.get(field), str):
+                raise AcquisitionValidationError(f"{field} is required")
     sources = catalog.get("sources")
     artifacts = catalog.get("artifacts")
     if not isinstance(sources, dict) or not sources:
@@ -170,7 +187,24 @@ def validate_catalog(catalog: dict) -> dict:
             raise AcquisitionValidationError(f"url is required for {artifact_key}")
         _validate_url(url, sources[source]["allowed_hosts"])
 
-        for field in ("document_key", "role", "locator", "selection_reason", "related_via"):
+        for field in ("source_id", "document_key"):
+            if not isinstance(artifact.get(field), str) or not artifact[field].strip():
+                raise AcquisitionValidationError(f"{prefix}.{field} is required")
+        if artifact.get("catalog_stage") != catalog_stage:
+            raise AcquisitionValidationError(f"{prefix}.catalog_stage mismatch")
+        expected_status = "CANDIDATE" if catalog_stage == "SEED" else "VERIFIED"
+        if artifact.get("selection_verification_status") != expected_status:
+            raise AcquisitionValidationError(
+                f"{prefix}.catalog_stage and selection_verification_status mismatch"
+            )
+        for field in (
+            "catalog_stage",
+            "selection_verification_status",
+            "role",
+            "locator",
+            "selection_reason",
+            "related_via",
+        ):
             if field in artifact and not isinstance(artifact[field], str):
                 raise AcquisitionValidationError(f"{prefix}.{field} must be a string")
         for field in ("expected_media_types", "required_json_paths", "required_text"):
@@ -225,12 +259,21 @@ def _suffix(url: str, media_type: str, content_disposition: str | None) -> str:
     return mimetypes.guess_extension(media_type) or ".bin"
 
 
-def _load_manifest(path: Path, snapshot_cutoff: str) -> dict:
+def _load_manifest(
+    path: Path,
+    snapshot_cutoff: str,
+    *,
+    catalog_sha256: str | None = None,
+    timezone: str = _TIMEZONE,
+) -> dict:
     if not path.exists():
         return {
             "schema_version": _MANIFEST_SCHEMA_VERSION,
             "snapshot_cutoff": snapshot_cutoff,
-            "status": "ACQUIRING",
+            "timezone": timezone,
+            "active_catalog_sha256": catalog_sha256,
+            "catalog_sha256": catalog_sha256,
+            "status": "INTERRUPTED",
             "processing_runs": [],
             "fetch_runs": [],
             "artifacts": [],
@@ -240,14 +283,18 @@ def _load_manifest(path: Path, snapshot_cutoff: str) -> dict:
         manifest = json.loads(path.read_text(encoding="utf-8"))
     except json.JSONDecodeError as error:
         raise AcquisitionValidationError(f"invalid acquisition manifest: {path}") from error
-    if manifest.get("schema_version") == 1:
-        manifest["schema_version"] = _MANIFEST_SCHEMA_VERSION
-        manifest["fetch_runs"] = manifest.pop("runs", [])
-        manifest.setdefault("processing_runs", [])
     if manifest.get("schema_version") != _MANIFEST_SCHEMA_VERSION:
         raise AcquisitionValidationError(f"unsupported manifest schema in {path}")
     if manifest.get("snapshot_cutoff") != snapshot_cutoff:
         raise AcquisitionValidationError(f"snapshot_cutoff mismatch in {path}")
+    if manifest.get("status") not in _MANIFEST_STATUSES:
+        raise AcquisitionValidationError(f"invalid status in {path}")
+    if manifest.get("timezone", _TIMEZONE) != timezone:
+        raise AcquisitionValidationError(f"timezone mismatch in {path}")
+    manifest.setdefault("timezone", timezone)
+    if catalog_sha256 is not None:
+        manifest["active_catalog_sha256"] = catalog_sha256
+        manifest["catalog_sha256"] = catalog_sha256
     for field in ("processing_runs", "fetch_runs", "artifacts"):
         if not isinstance(manifest.get(field), list):
             raise AcquisitionValidationError(f"invalid {field} in {path}")
@@ -271,6 +318,26 @@ def _media_type_matches(actual: str, expected: list[str]) -> bool:
         actual == item or (item.endswith("/*") and actual.startswith(item[:-1]))
         for item in expected
     )
+
+
+def _slug(value: str, *, limit: int) -> str:
+    value = value.replace("đ", "d").replace("Đ", "D")
+    ascii_value = unicodedata.normalize("NFKD", value).encode("ascii", "ignore").decode()
+    slug = re.sub(r"[^a-z0-9]+", "-", ascii_value.lower()).strip("-")
+    return slug[:limit].rstrip("-") or "unknown"
+
+
+def _normalize_document_key(value: object) -> str:
+    if not isinstance(value, str):
+        return ""
+    return re.sub(r"\s+", "", value).upper()
+
+
+def _artifact_spec_sha256(artifact: dict) -> str:
+    canonical = json.dumps(
+        artifact, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    ).encode("utf-8")
+    return hashlib.sha256(canonical).hexdigest()
 
 
 def _json_path_exists(value: object, path: str) -> bool:
@@ -304,7 +371,7 @@ def _validate_payload(path: Path, artifact: dict, media_type: str, sha256: str) 
 
     required_json_paths = artifact.get("required_json_paths", [])
     required_text = artifact.get("required_text", [])
-    if required_json_paths:
+    if required_json_paths or artifact.get("source") == "vbpl":
         try:
             payload = json.loads(path.read_text(encoding="utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError) as error:
@@ -312,6 +379,22 @@ def _validate_payload(path: Path, artifact: dict, media_type: str, sha256: str) 
         missing = [item for item in required_json_paths if not _json_path_exists(payload, item)]
         if missing:
             raise AcquisitionValidationError(f"missing required JSON paths: {missing}")
+        if artifact.get("source") == "vbpl":
+            if payload.get("success") is not True:
+                raise AcquisitionValidationError("VBPL response success must be true")
+            status_code = payload.get("statusCode")
+            if not isinstance(status_code, int) or not 200 <= status_code < 300:
+                raise AcquisitionValidationError("VBPL response statusCode is not successful")
+            data = payload.get("data")
+            if (
+                not isinstance(data, dict)
+                or str(data.get("id", "")).strip() != str(artifact["source_id"]).strip()
+            ):
+                raise AcquisitionValidationError("VBPL response source ID mismatch")
+            if _normalize_document_key(data.get("docNum")) != _normalize_document_key(
+                artifact["document_key"]
+            ):
+                raise AcquisitionValidationError("VBPL response document key mismatch")
     if required_text:
         text = path.read_text(encoding="utf-8", errors="replace")
         missing = [item for item in required_text if item not in text]
@@ -393,7 +476,11 @@ def _download_once(
             _validate_payload(temporary_path, artifact, media_type, sha256)
             content_disposition = response.headers.get("Content-Disposition")
             suffix = _suffix(resolved_url, media_type, content_disposition)
-            final_path = snapshot_dir / f"{sha256}{suffix}"
+            final_path = snapshot_dir / (
+                f"{_slug(source, limit=80)}__"
+                f"{_slug(artifact['document_key'], limit=80)}__"
+                f"{_slug(artifact['source_id'], limit=64)}__{sha256[:12]}{suffix}"
+            )
             if final_path.exists():
                 with final_path.open("rb") as existing_file:
                     existing_sha256 = hashlib.file_digest(existing_file, "sha256").hexdigest()
@@ -415,7 +502,10 @@ def _download_once(
                 "source_license": policy["license"],
                 "source_revision": policy.get("revision"),
                 "source_limitations": policy["limitations"],
-                "document_key": artifact.get("document_key"),
+                "source_id": artifact["source_id"],
+                "document_key": artifact["document_key"],
+                "catalog_stage": artifact["catalog_stage"],
+                "selection_verification_status": artifact["selection_verification_status"],
                 "role": artifact.get("role"),
                 "selection_reason": artifact.get("selection_reason"),
                 "related_via": artifact.get("related_via"),
@@ -427,7 +517,10 @@ def _download_once(
                 "media_type": media_type,
                 "byte_size": byte_size,
                 "sha256": sha256,
+                "catalog_sha256": artifact.get("catalog_sha256"),
+                "artifact_spec_sha256": _artifact_spec_sha256(artifact),
                 "storage_path": final_path.as_posix(),
+                "validation": {"status": "PASSED"},
                 "quality_status": "PASSED",
                 "http_metadata": {
                     "date": response.headers.get("Date"),
@@ -614,6 +707,7 @@ def acquire(
     retry_backoff: float = 1,
     allowed_hosts: list[str] | None = None,
     artifact_key: str | None = None,
+    source_id: str | None = None,
     document_key: str | None = None,
     role: str | None = None,
     expected_media_types: list[str] | None = None,
@@ -641,8 +735,12 @@ def acquire(
         "required_json_paths": required_json_paths or [],
         "required_text": required_text or [],
     }
-    if document_key is not None:
-        artifact["document_key"] = document_key
+    if source_id is None or document_key is None:
+        raise AcquisitionValidationError("source_id and document_key are required")
+    artifact["source_id"] = source_id
+    artifact["document_key"] = document_key
+    artifact["catalog_stage"] = "SEED"
+    artifact["selection_verification_status"] = "CANDIDATE"
     if role is not None:
         artifact["role"] = role
     if expected_sha256:
@@ -650,8 +748,14 @@ def acquire(
     if expected_magic_hex:
         artifact["expected_magic_hex"] = expected_magic_hex
     catalog = {
-        "schema_version": 1,
+        "schema_version": 2,
+        "catalog_stage": "SEED",
         "snapshot_cutoff": snapshot_cutoff,
+        "catalog_lineage": {
+            "scope_config_sha256": "0" * 64,
+            "parent_catalog_sha256": None,
+            "verified_relation_queue_sha256": None,
+        },
         "sources": {
             source: {
                 "source_url": url,
@@ -667,8 +771,11 @@ def acquire(
     validate_catalog(catalog)
     raw_root = Path(raw_root)
     manifest_path = Path(manifest_root) / f"official_sources_{snapshot_cutoff}.json"
-    manifest = _load_manifest(manifest_path, snapshot_cutoff)
-    return _acquire_entry(
+    catalog_sha256 = hashlib.sha256(
+        json.dumps(catalog, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    manifest = _load_manifest(manifest_path, snapshot_cutoff, catalog_sha256=catalog_sha256)
+    result = _acquire_entry(
         artifact,
         catalog["sources"][source],
         snapshot_cutoff,
@@ -681,6 +788,10 @@ def acquire(
         timeout=timeout,
         max_bytes=max_bytes,
     )
+    result["catalog_sha256"] = catalog_sha256
+    manifest["status"] = "SUCCEEDED"
+    _write_manifest(manifest_path, manifest)
+    return result
 
 
 def _file_sha256(path: Path) -> str:
@@ -696,6 +807,15 @@ def _already_acquired(
     path = Path(existing.get("storage_path", ""))
     if not path.is_file():
         return False
+    if (
+        existing.get("artifact_spec_sha256") != _artifact_spec_sha256(artifact)
+        or str(existing.get("source_id", "")).strip() != str(artifact["source_id"]).strip()
+        or existing.get("document_key") != artifact["document_key"]
+        or existing.get("catalog_stage") != artifact["catalog_stage"]
+        or existing.get("selection_verification_status")
+        != artifact["selection_verification_status"]
+    ):
+        return False
     sha256 = _file_sha256(path)
     max_bytes = artifact.get("max_bytes", policy.get("max_bytes", default_max_bytes))
     if (
@@ -704,8 +824,11 @@ def _already_acquired(
         or path.stat().st_size > max_bytes
     ):
         return False
+    media_type = existing.get("media_type", "")
+    if not _media_type_matches(media_type, artifact.get("expected_media_types", [])):
+        return False
     try:
-        _validate_payload(path, artifact, existing.get("media_type", ""), sha256)
+        _validate_payload(path, artifact, media_type, sha256)
     except AcquisitionValidationError:
         return False
     return True
@@ -780,7 +903,14 @@ def run_catalog(
 
     raw_root = Path(raw_root)
     manifest_path = Path(manifest_root) / f"official_sources_{catalog['snapshot_cutoff']}.json"
-    manifest = _load_manifest(manifest_path, catalog["snapshot_cutoff"])
+    manifest = _load_manifest(
+        manifest_path,
+        catalog["snapshot_cutoff"],
+        catalog_sha256=catalog_sha256,
+    )
+    manifest["active_catalog_sha256"] = catalog_sha256
+    manifest["catalog_sha256"] = catalog_sha256
+    manifest["status"] = "INTERRUPTED"
     processing_run_id = str(uuid.uuid4())
     code_commit, code_dirty = _git_state()
     processing_run = {
@@ -840,6 +970,7 @@ def run_catalog(
                         if fail_fast:
                             break
                     else:
+                        result["catalog_sha256"] = catalog_sha256
                         processing_run["succeeded"] += 1
                         latest_artifacts[(artifact["artifact_key"], artifact["url"])] = result
                     delay = policy.get("request_delay_seconds", 0)
@@ -900,6 +1031,7 @@ def run_catalog(
                     _record_fetch_success(
                         manifest, manifest_path, result, fetch_run, persist_manifest=False
                     )
+                    result["catalog_sha256"] = catalog_sha256
                     processing_run["succeeded"] += 1
                     latest_artifacts[(artifact["artifact_key"], artifact["url"])] = result
                 checkpoint()
@@ -961,15 +1093,16 @@ def run_catalog(
                 "interruption_type": type(error).__name__,
             }
         )
+        manifest["status"] = "INTERRUPTED"
         _write_manifest(manifest_path, manifest)
         raise
 
     processing_run["ended_at"] = _utc_now()
     if processing_run["failed"]:
-        nothing_completed = not processing_run["succeeded"] and not processing_run["skipped"]
-        processing_run["status"] = "FAILED" if nothing_completed else "PARTIAL"
+        processing_run["status"] = "PARTIAL"
     else:
         processing_run["status"] = "SUCCEEDED"
+    manifest["status"] = processing_run["status"]
     _write_manifest(manifest_path, manifest)
     return dict(processing_run)
 
@@ -983,7 +1116,8 @@ def _build_parser() -> argparse.ArgumentParser:
     fetch.add_argument("url")
     fetch.add_argument("--snapshot-cutoff", required=True)
     fetch.add_argument("--artifact-key")
-    fetch.add_argument("--document-key")
+    fetch.add_argument("--source-id", required=True)
+    fetch.add_argument("--document-key", required=True)
     fetch.add_argument("--role")
     fetch.add_argument("--allow-host", action="append", dest="allowed_hosts")
     fetch.add_argument("--expected-media-type", action="append", dest="expected_media_types")
@@ -1040,6 +1174,7 @@ def main(argv: list[str] | None = None) -> None:
                 retry_backoff=args.retry_backoff,
                 allowed_hosts=args.allowed_hosts,
                 artifact_key=args.artifact_key,
+                source_id=args.source_id,
                 document_key=args.document_key,
                 role=args.role,
                 expected_media_types=args.expected_media_types,
