@@ -1,7 +1,13 @@
+import json
+
+import pytest
+
 from labor_law_rag.cross_document.domain_scope import (
     DOMAIN_SCOPE_VALUES,
     _source_backed_closure,
+    _stage_check,
     _verified_boundary_gate,
+    _verified_boundary_rows,
     classify_provision,
 )
 
@@ -25,6 +31,14 @@ def test_provision_classifier_accepts_the_three_domain_clusters():
             "Người lao động có trách nhiệm đóng bảo hiểm xã hội theo hợp đồng lao động"
         )
         == "BHXH_HDLD"
+    )
+    assert (
+        classify_provision("Đối thoại và thương lượng tập thể; tổ chức đình công")
+        == "HDLD_LIFECYCLE"
+    )
+    assert (
+        classify_provision("Hồ sơ hưởng BHTN nộp tại trung tâm dịch vụ việc làm")
+        == "BHTN_TERMINATION"
     )
 
 
@@ -50,15 +64,94 @@ def test_boundary_requires_verified_one_hop_source_span_and_endpoint():
     assert not _verified_boundary_gate(relation)
 
 
+def test_boundary_rejects_unresolved_endpoint_or_missing_source_span():
+    relation = {
+        "verification_status": "VERIFIED",
+        "required_for_domain": True,
+        "domain_clusters": ["BOUNDARY"],
+        "source_document_key": "45/2019/QH14",
+        "target_document_key": "145/2020/NĐ-CP",
+        "source_span": {"artifact_id": "a", "locator": "$.data", "text": "Dẫn chiếu"},
+    }
+    relation["target_document_key"] = ""
+    assert not _verified_boundary_gate(relation)
+    relation["target_document_key"] = "145/2020/NĐ-CP"
+    relation["source_span"]["text"] = ""
+    assert not _verified_boundary_gate(relation)
+
+
+def test_verified_boundary_rows_resolve_catalog_endpoints_and_reject_candidates(tmp_path):
+    relation_path = tmp_path / "relations.jsonl"
+    rows = [
+        {
+            "relation_id": "candidate",
+            "verification_status": "CANDIDATE",
+            "required_for_domain": True,
+            "domain_clusters": ["BOUNDARY"],
+            "source_document_key": "45/2019/QH14",
+            "target_document_key": "145/2020/NĐ-CP",
+            "source_span": {"artifact_id": "a", "locator": "$.x", "text": "dẫn chiếu"},
+        },
+        {
+            "relation_id": "verified",
+            "verification_status": "VERIFIED",
+            "required_for_domain": True,
+            "domain_clusters": ["BOUNDARY"],
+            "source_document_key": "45/2019/QH14",
+            "target_document_key": "145/2020/NĐ-CP",
+            "source_span": {"artifact_id": "a", "locator": "$.x", "text": "dẫn chiếu"},
+        },
+    ]
+    relation_path.write_text("\n".join(json.dumps(row) for row in rows) + "\n", encoding="utf-8")
+    result = _verified_boundary_rows(
+        [tmp_path],
+        {
+            "artifacts": [
+                {"source_id": "1", "document_key": "45/2019/QH14"},
+                {"source_id": "2", "document_key": "145/2020/NĐ-CP"},
+            ]
+        },
+        {},
+    )
+    assert [row["relation_id"] for row in result] == ["verified"]
+
+
+def test_stage_requires_a_valid_scope_hash(tmp_path):
+    (tmp_path / "run.json").write_text(
+        json.dumps(
+            {"status": "SUCCEEDED", "catalog_sha256": "c", "scope_config_sha256": "missing"}
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="scope_config_sha256"):
+        _stage_check(tmp_path, "c", "a" * 64)
+
+
 def test_source_backed_closure_does_not_recurse_beyond_one_hop():
     documents, actions = _source_backed_closure(
         {"seed": {"basis": "CURATED_REQUIRED_SEED"}},
         [
-            {"action_id": "first", "source_document_id": "child", "target_document_id": "seed"},
+            {
+                "action_id": "first",
+                "source_document_id": "child",
+                "target_document_id": "seed",
+                "domain_clusters": ["BOUNDARY"],
+                "verification_status": "VERIFIED",
+                "required_for_domain": True,
+                "source_document_key": "child",
+                "target_document_key": "seed",
+                "source_span": {"artifact_id": "a", "locator": "$.x", "text": "dẫn chiếu"},
+            },
             {
                 "action_id": "second",
                 "source_document_id": "grandchild",
                 "target_document_id": "child",
+                "domain_clusters": ["BOUNDARY"],
+                "verification_status": "VERIFIED",
+                "required_for_domain": True,
+                "source_document_key": "grandchild",
+                "target_document_key": "child",
+                "source_span": {"artifact_id": "a", "locator": "$.x", "text": "dẫn chiếu"},
             },
         ],
     )

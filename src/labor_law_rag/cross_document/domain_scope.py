@@ -12,6 +12,8 @@ from pathlib import Path
 
 from labor_law_rag.ingestion.acquire import load_catalog
 
+_SHA256_RE = re.compile(r"[0-9a-f]{64}")
+
 DOMAIN_SCOPE_VALUES = frozenset(
     {"HDLD_LIFECYCLE", "BHTN_TERMINATION", "BHXH_HDLD", "BOUNDARY", "OUT_OF_SCOPE", "UNKNOWN"}
 )
@@ -28,7 +30,7 @@ _HDLD = re.compile(
     r"hợp đồng lao động|quan hệ lao động|giao kết|thực hiện hợp đồng|sửa đổi hợp đồng|"
     r"tạm hoãn hợp đồng|chấm dứt hợp đồng|đơn phương chấm dứt|kỷ luật lao động|"
     r"mất việc|tranh chấp lao động|thời giờ làm việc|thời giờ nghỉ ngơi|"
-    r"thỏa ước lao động tập thể",
+    r"đối thoại tại nơi làm việc|thương lượng tập thể|thỏa ước lao động tập thể|đình công",
     re.IGNORECASE,
 )
 _BHTN_CORE = re.compile(r"bảo hiểm thất nghiệp|BHTN|trợ cấp thất nghiệp", re.IGNORECASE)
@@ -172,10 +174,10 @@ def classify_provision(
     if verification_status in {"UNKNOWN", "CONFLICT"} or relation_status in {"UNKNOWN", "CONFLICT"}:
         return "UNKNOWN"
     value = f"{document_title}\n{text}"
-    if _OUT.search(value):
-        return "OUT_OF_SCOPE"
     if _BHTN_CORE.search(value) and _BHTN_LINK.search(value):
         return "BHTN_TERMINATION"
+    if _OUT.search(value):
+        return "OUT_OF_SCOPE"
     if _BHXH_CORE.search(value) and _BHXH_LINK.search(value):
         return "BHXH_HDLD"
     if _HDLD.search(value):
@@ -186,17 +188,40 @@ def classify_provision(
 def _verified_boundary_gate(relation: dict) -> bool:
     """Chỉ mở boundary khi relation đã xác minh và truy được source span."""
 
-    span = relation.get("source_span")
     clusters = relation.get("domain_clusters", relation.get("domain_cluster"))
     if isinstance(clusters, str):
         clusters = [clusters]
     return (
+        _verified_relation_gate(relation) and isinstance(clusters, list) and "BOUNDARY" in clusters
+    )
+
+
+def _relation_endpoints_resolved(relation: dict) -> bool:
+    """Xác nhận relation có định danh ổn định ở cả hai đầu."""
+
+    return all(
+        isinstance(relation.get(field), str) and relation[field].strip()
+        for field in (
+            "source_document_id",
+            "target_document_id",
+        )
+    ) or all(
+        isinstance(relation.get(field), str) and relation[field].strip()
+        for field in (
+            "source_document_key",
+            "target_document_key",
+        )
+    )
+
+
+def _verified_relation_gate(relation: dict) -> bool:
+    """Kiểm tra chung cho relation/action trước khi mở đường dẫn pháp lý."""
+
+    span = relation.get("source_span")
+    return (
         relation.get("verification_status") == "VERIFIED"
         and relation.get("required_for_domain") is True
-        and isinstance(clusters, list)
-        and "BOUNDARY" in clusters
-        and isinstance(relation.get("source_document_key"), str)
-        and isinstance(relation.get("target_document_key"), str)
+        and _relation_endpoints_resolved(relation)
         and isinstance(span, dict)
         and all(
             isinstance(span.get(field), str) and span[field].strip()
@@ -233,7 +258,7 @@ def _source_backed_closure(
     for action in actions:
         if action.get("target_document_id") not in anchors:
             continue
-        if action.get("verification_status", "VERIFIED") != "VERIFIED":
+        if not _verified_relation_gate(action):
             continue
         source = action.get("source_document_id")
         action_id = action.get("action_id")
@@ -261,8 +286,73 @@ def _stage_check(directory: Path, catalog_sha256: str, scope_hash: str) -> None:
     if run.get("status") != "SUCCEEDED" or run.get("catalog_sha256") != catalog_sha256:
         raise ValueError(f"stage is not compatible with catalog: {directory}")
     recorded_scope = run.get("scope_config_sha256")
-    if recorded_scope is not None and recorded_scope != scope_hash:
+    if not isinstance(recorded_scope, str) or not _SHA256_RE.fullmatch(recorded_scope):
+        raise ValueError(f"stage scope_config_sha256 is invalid: {directory}")
+    if recorded_scope != scope_hash:
         raise ValueError(f"stage scope_config_sha256 mismatch: {directory}")
+
+
+def _verified_boundary_rows(
+    directories: list[Path], catalog: dict, identity_by_id: dict[str, dict]
+) -> list[dict]:
+    """Đọc relation/action và chỉ giữ boundary có endpoint thật trong snapshot."""
+
+    ids = {str(item.get("source_id")) for item in catalog.get("artifacts", [])}
+    keys = {str(item.get("document_key")) for item in catalog.get("artifacts", [])}
+    ids.update(identity_by_id)
+    ids.update(
+        str(row.get("document_candidate_id"))
+        for row in identity_by_id.values()
+        if row.get("document_candidate_id")
+    )
+    keys.update(
+        str(row.get(field))
+        for row in identity_by_id.values()
+        for field in ("document_key", "number_normalized")
+        if row.get(field)
+    )
+    rows = []
+    seen: set[str] = set()
+    for directory in directories:
+        for path in sorted(directory.glob("*.jsonl")):
+            for row in _load_jsonl(path):
+                if not _verified_boundary_gate(row) or not _relation_endpoints_resolved(row):
+                    continue
+                source_ok = (
+                    row.get("source_document_id") in ids or row.get("source_document_key") in keys
+                )
+                target_ok = (
+                    row.get("target_document_id") in ids or row.get("target_document_key") in keys
+                )
+                relation_id = row.get("relation_id") or row.get("action_id")
+                if (
+                    not source_ok
+                    or not target_ok
+                    or not isinstance(relation_id, str)
+                    or relation_id in seen
+                ):
+                    continue
+                seen.add(relation_id)
+                rows.append(
+                    row
+                    | {
+                        "domain_decision": "BOUNDARY",
+                        "labor_domain_eligible": True,
+                        "normative_gold_eligible": False,
+                    }
+                )
+    return sorted(rows, key=lambda row: row.get("relation_id") or row.get("action_id"))
+
+
+def _endpoint_document_id(row: dict, prefix: str, identity_by_id: dict[str, dict]) -> str:
+    value = row.get(f"{prefix}_document_id")
+    if isinstance(value, str) and value in identity_by_id:
+        return value
+    key = row.get(f"{prefix}_document_key")
+    for document_id, document in identity_by_id.items():
+        if key in {document.get("document_key"), document.get("number_normalized")}:
+            return document_id
+    return value if isinstance(value, str) else str(key)
 
 
 def build_domain_scope(
@@ -340,19 +430,39 @@ def build_domain_scope(
                 "normative_gold_eligible": False,
             }
         )
+    boundary_rows = _verified_boundary_rows(
+        [Path(adjudication_dir), reconstruction, Path(promotion_dir)], catalog, identity_by_id
+    )
+    for boundary in boundary_rows:
+        relation_id = boundary.get("relation_id") or boundary.get("action_id")
+        source_document_id = _endpoint_document_id(boundary, "source", identity_by_id)
+        target_document_id = _endpoint_document_id(boundary, "target", identity_by_id)
+        provision_rows.append(
+            {
+                "provision_id": f"boundary:{relation_id}",
+                "document_id": source_document_id,
+                "domain_decision": "BOUNDARY",
+                "domain_cluster": "BOUNDARY",
+                "relation_id": relation_id,
+                "source_document_id": source_document_id,
+                "target_document_id": target_document_id,
+                "source_span": boundary["source_span"],
+                "labor_domain_eligible": True,
+                "normative_gold_eligible": False,
+            }
+        )
+        for document_id in (source_document_id, target_document_id):
+            document = documents.setdefault(
+                document_id, {"document_id": document_id, "domain_clusters": []}
+            )
+            document["domain_clusters"] = sorted(set(document["domain_clusters"]) | {"BOUNDARY"})
     action_rows = []
+    boundary_ids = {row.get("relation_id") or row.get("action_id") for row in boundary_rows}
     for action in _load_jsonl(Path(promotion_dir) / "normative_legislative_actions.jsonl"):
         decision = "UNKNOWN"
-        asserted = action.get("asserted_by_provision_id")
-        if (
-            action.get("verification_status") not in {"UNKNOWN", "CONFLICT"}
-            and asserted in eligible_provisions
-        ):
-            decision = next(
-                row["domain_decision"]
-                for row in provision_rows
-                if row.get("provision_id") == asserted
-            )
+        action_id = action.get("relation_id") or action.get("action_id")
+        if action_id in boundary_ids and _verified_boundary_gate(action):
+            decision = "BOUNDARY"
         action_rows.append(
             action
             | {
@@ -362,6 +472,7 @@ def build_domain_scope(
                 "normative_gold_eligible": False,
             }
         )
+    action_rows.extend(boundary_rows)
     promotion = Path(promotion_dir)
     selected_versions = [
         row

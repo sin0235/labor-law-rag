@@ -17,7 +17,7 @@ def test_source_coverage_reads_only_three_phapdien_topics():
 
 def test_fallback_is_limited_to_seed_or_verified_expanded_endpoint():
     assert _is_fallback_eligible({"selection_reason": "required_seed"})
-    assert _is_fallback_eligible({"selection_reason": "verified_relation"})
+    assert not _is_fallback_eligible({"selection_reason": "verified_relation"})
     assert _is_fallback_eligible(
         {"catalog_stage": "EXPANDED", "selection_verification_status": "VERIFIED"}
     )

@@ -173,7 +173,6 @@ def _is_fallback_eligible(artifact: dict) -> bool:
     return artifact.get("selection_reason") in {
         "required_seed",
         "static_seed",
-        "verified_relation",
     } or (
         artifact.get("selection_verification_status") == "VERIFIED"
         and artifact.get("catalog_stage") == "EXPANDED"
