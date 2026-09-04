@@ -391,11 +391,11 @@ def build_domain_scope(
     for directory in directories:
         _stage_check(directory, catalog_sha256, scope_hash)
     identity_rows = _load_jsonl(Path(identity_dir) / "documents.jsonl")
-    identity_by_id = {
-        row.get("document_id"): row
-        for row in identity_rows
-        if isinstance(row.get("document_id"), str)
-    }
+    identity_by_id: dict[str, dict] = {}
+    for row in identity_rows:
+        document_id = row.get("document_id")
+        if isinstance(document_id, str):
+            identity_by_id[document_id] = row
     reconstruction = Path(reconstruction_dir)
     provisions = _load_jsonl(reconstruction / "provision_identities.jsonl")
     versions = _load_jsonl(reconstruction / "provision_versions.jsonl")

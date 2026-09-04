@@ -221,10 +221,12 @@ def resolve_provision_targets(
                 raise ProvisionTargetError(
                     f"invalid structure JSON at {structure_path}:{line_number}"
                 ) from error
+            doc_id = node.get("document_id")
             key = _node_key(node)
-            index_key = (node.get("document_id"), key)
-            if key is not None and index_key in needed:
-                matches[index_key].append(node)
+            if isinstance(doc_id, str) and key is not None:
+                index_key = (doc_id, key)
+                if index_key in needed:
+                    matches[index_key].append(node)
 
     output_path = output_dir / "action_provision_targets.jsonl"
     with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=output_dir, delete=False) as file:
@@ -242,7 +244,9 @@ def resolve_provision_targets(
                         reference
                         | {
                             "candidate_provision_ids": sorted(
-                                _provision_id(node["node_candidate_id"]) for node in nodes
+                                pid
+                                for node in nodes
+                                if (pid := _provision_id(node["node_candidate_id"])) is not None
                             ),
                             "source_node_candidate_ids": sorted(
                                 node["node_candidate_id"] for node in nodes

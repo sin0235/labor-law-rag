@@ -269,6 +269,8 @@ def _review_item(
     candidate_id = candidate.get("asserting_document_candidate_id")
     external_id = external_ids.get(candidate_id) if isinstance(candidate_id, str) else None
     reason = reasons.get(external_id) if external_id else None
+    document_id = candidate.get("asserting_document_id")
+    document_key = document_id if isinstance(document_id, str) else ""
     identity_status = candidate.get("identity_status")
     safe = identity_status in _SAFE_IDENTITIES
     if is_action:
@@ -294,8 +296,7 @@ def _review_item(
         }
         stratum_value = candidate.get("action_type") or "UNKNOWN"
     else:
-        document_id = candidate.get("asserting_document_id")
-        asserting_document = documents.get(document_id, {"document_id": document_id})
+        asserting_document = documents.get(document_key, {"document_id": document_id})
         date_normalized = candidate.get("date_normalized_candidate")
         date_status = candidate.get("date_resolution_status")
         date_basis = candidate.get("date_resolution_basis")
@@ -342,11 +343,11 @@ def _review_item(
         "review_priority": priority,
         "review_stratum": f"{'ACTION' if is_action else 'EFFECTIVITY'}:{stratum_value}:{priority}",
         "selection_reason": reason,
-        "selection_basis": _SELECTION_BASIS.get(reason, "UNMAPPED_CANDIDATE"),
+        "selection_basis": _SELECTION_BASIS.get(reason or "", "UNMAPPED_CANDIDATE"),
         "scope_review_bucket": (
             "CORE_SOURCE_CANDIDATE" if reason in _CORE_REASONS else "RELATION_CLOSURE_CANDIDATE"
         ),
-        "asserting_document": documents.get(document_id, {"document_id": document_id}),
+        "asserting_document": documents.get(document_key, {"document_id": document_id}),
         **details,
         **_source_fields(candidate),
     }
