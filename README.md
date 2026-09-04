@@ -37,20 +37,20 @@ minh.
 
 ```bash
 labor-law-build-catalog seed \
-  configs/acquisition/labor_law_scope_2026-09-03.json \
-  data/interim/catalog/2026-09-03/seed.json
+  configs/acquisition/labor_law_scope_2026-09-04.json \
+  data/interim/catalog/2026-09-04/seed.json
 
 labor-law-acquire validate \
-  data/interim/catalog/2026-09-03/seed.json
+  data/interim/catalog/2026-09-04/seed.json
 
 labor-law-acquire run \
-  data/interim/catalog/2026-09-03/seed.json \
+  data/interim/catalog/2026-09-04/seed.json \
   --workers 4
 
 labor-law-build-catalog expand \
-  data/interim/catalog/2026-09-03/seed.json \
+  data/interim/catalog/2026-09-04/seed.json \
   data/interim/relations/verified_relation_queue.json \
-  data/interim/catalog/2026-09-03/expanded.json
+  data/interim/catalog/2026-09-04/expanded.json
 ```
 
 Hàng đợi relation cho bước `expand` phải chứa relation đã có `VERIFIED`, source span hợp lệ,
@@ -58,7 +58,7 @@ endpoint đã resolve và `required_for_domain=true`. Chỉ relation như vậy 
 `EXPANDED`.
 
 Scope v2 nằm tại
-[`configs/acquisition/labor_law_scope_2026-09-03.json`](configs/acquisition/labor_law_scope_2026-09-03.json).
+[`configs/acquisition/labor_law_scope_2026-09-04.json`](configs/acquisition/labor_law_scope_2026-09-04.json).
 Bootstrap metadata/relationships được kiểm tra revision, kích thước và SHA-256 theo
 `data/manifests/vietnamese_legal_documents_snapshot.json` trước khi truy vấn.
 

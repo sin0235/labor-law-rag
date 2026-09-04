@@ -452,8 +452,8 @@ Các trường raw và tín hiệu được sử dụng để tạo source asser
 
 ## 3.2. Khóa snapshot và kiểm kê kho nguồn
 
-Snapshot nghiên cứu được khóa theo ngày `2026-09-03` (múi giờ `Asia/Ho_Chi_Minh`) với định danh
-`snapshot_2026_09_03`. Catalog và manifest của snapshot này phải giữ nguyên `snapshot_cutoff`,
+Snapshot nghiên cứu được khóa theo ngày `2026-09-04` (múi giờ `Asia/Ho_Chi_Minh`) với định danh
+`snapshot_2026_09_04`. Catalog và manifest của snapshot này phải giữ nguyên `snapshot_cutoff`,
 checksum, URL, thời điểm tải và revision nguồn; mọi lần bổ sung hoặc tải lại sau ngày khóa tạo
 snapshot mới, không ghi đè artifact của snapshot hiện tại. Catalog ngày khóa được dựng từ ba cụm
 phạm vi nghiên cứu và vẫn mang trạng thái `CANDIDATE_ONLY` cho đến khi qua các bước identity,
@@ -472,7 +472,7 @@ corpus gold của snapshot mới:
 | **Tổng cộng** | **21.417** |
 
 Các con số trên chỉ mô tả kho bootstrap trước khi lọc phạm vi và thực hiện normative closure. Sau
-khi khóa ngày `2026-09-03`, hệ thống tải artifact vào thư mục phiên bản theo ngày, kiểm tra
+khi khóa ngày `2026-09-04`, hệ thống tải artifact vào thư mục phiên bản theo ngày, kiểm tra
 checksum/media type, cách ly bản lỗi và ghi manifest có thể tiếp tục. Quy mô artifact của
 snapshot mới và quy mô corpus gold chỉ được báo cáo sau khi hoàn tất acquisition, phân loại ba
 cụm, giải quyết identity, tái dựng version/interval và xác minh graph.
@@ -481,16 +481,16 @@ Lệnh tạo và kiểm tra catalog ngày khóa:
 
 ```bash
 labor-law-build-catalog seed \
-  configs/acquisition/labor_law_scope_2026-09-03.json \
-  data/interim/catalog/2026-09-03/seed.json
+  configs/acquisition/labor_law_scope_2026-09-04.json \
+  data/interim/catalog/2026-09-04/seed.json
 
 labor-law-acquire validate \
-  data/interim/catalog/2026-09-03/seed.json
+  data/interim/catalog/2026-09-04/seed.json
 
 labor-law-build-catalog expand \
-  data/interim/catalog/2026-09-03/seed.json \
+  data/interim/catalog/2026-09-04/seed.json \
   data/interim/relations/verified_relation_queue.json \
-  data/interim/catalog/2026-09-03/expanded.json
+  data/interim/catalog/2026-09-04/expanded.json
 ```
 
 Đây là protocol tạo catalog và acquisition, chưa phải báo cáo quy mô corpus hoặc kết quả chạy.
@@ -814,11 +814,11 @@ Năm object sau là năm node riêng biệt, không phải năm object con của
     "artifact_id": "art_demo_001",
     "source_id": "VBPL",
     "source_url": "https://example.invalid/artifact/001",
-    "retrieved_at": "2026-09-03T00:30:00+07:00",
+    "retrieved_at": "2026-09-04T00:30:00+07:00",
     "media_type": "text/html",
     "byte_size": 48213,
     "sha256": "0000000000000000000000000000000000000000000000000000000000000001",
-    "snapshot_id": "snapshot_2026_09_03"
+    "snapshot_id": "snapshot_2026_09_04"
   },
   {
     "entity_type": "DOCUMENT",
@@ -832,7 +832,7 @@ Năm object sau là năm node riêng biệt, không phải năm object con của
     "jurisdiction": "VN",
     "language": "vi",
     "canonical_artifact_id": "art_demo_001",
-    "snapshot_id": "snapshot_2026_09_03"
+    "snapshot_id": "snapshot_2026_09_04"
   },
   {
     "entity_type": "PROVISION_IDENTITY",
@@ -844,7 +844,7 @@ Năm object sau là năm node riêng biệt, không phải năm object con của
     "parent_id": "prov_demo_d34",
     "path": ["doc_demo_001", "prov_demo_d34", "prov_demo_d34_k1"],
     "display_order": 1,
-    "snapshot_id": "snapshot_2026_09_03"
+    "snapshot_id": "snapshot_2026_09_04"
   },
   {
     "entity_type": "PROVISION_VERSION",
@@ -863,7 +863,7 @@ Năm object sau là năm node riêng biệt, không phải năm object con của
     "source_span_end": 1488,
     "source_content_hash": "2222222222222222222222222222222222222222222222222222222222222222",
     "verification_status": "VERIFIED",
-    "snapshot_id": "snapshot_2026_09_03"
+    "snapshot_id": "snapshot_2026_09_04"
   },
   {
     "entity_type": "LEGISLATIVE_ACTION",
@@ -883,7 +883,7 @@ Năm object sau là năm node riêng biệt, không phải năm object con của
     "source_span_text": "Đoạn nguồn minh họa cho nội dung sửa đổi.",
     "source_content_hash": "3333333333333333333333333333333333333333333333333333333333333333",
     "verification_status": "VERIFIED",
-    "snapshot_id": "snapshot_2026_09_03"
+    "snapshot_id": "snapshot_2026_09_04"
   }
 ]
 ```
@@ -984,7 +984,7 @@ Direction trong bảng là direction lưu trữ assertion. Graph RAG có thể �
   "source_span_end": 930,
   "source_span_text": "Đoạn dẫn chiếu minh họa tới quy phạm về điều kiện.",
   "source_content_hash": "4444444444444444444444444444444444444444444444444444444444444444",
-  "snapshot_id": "snapshot_2026_09_03",
+  "snapshot_id": "snapshot_2026_09_04",
   "reference_text": "theo quy định tại Điều minh họa",
   "reference_kind": "EXPLICIT"
 }
