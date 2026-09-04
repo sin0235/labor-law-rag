@@ -36,7 +36,6 @@ class _HtmlText(HTMLParser):
         self.parts.append(data)
 
 
-
 def _utc_now() -> str:
     return datetime.now(UTC).isoformat()
 

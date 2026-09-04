@@ -293,9 +293,7 @@ def _bind_source_version(
     artifact_id = evidence.get("artifact_id")
     if not isinstance(artifact_id, str):
         return evidence | {"source_version_binding_status": "NO_SOURCE_ELEMENT_LOCATOR"}
-    versions = versions_by_element.get(
-        (source_document_id, artifact_id, int(match.group(1))), []
-    )
+    versions = versions_by_element.get((source_document_id, artifact_id, int(match.group(1))), [])
     if len(versions) != 1:
         return evidence | {
             "source_version_binding_status": (
