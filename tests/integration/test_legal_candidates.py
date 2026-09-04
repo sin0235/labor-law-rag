@@ -8,6 +8,7 @@ from labor_law_rag.cross_document.legal_candidates import (
     LegalCandidateError,
     extract_legal_candidates,
 )
+from tests.integration.catalog_fixture import catalog_v2
 
 
 def _jsonl(path: Path) -> list[dict]:
@@ -38,7 +39,7 @@ def _fixture(tmp_path: Path, document_key: str = "01/2026/TT-TEST") -> tuple[Pat
             }
         ],
     }
-    catalog_path.write_text(json.dumps(catalog), encoding="utf-8")
+    catalog_path.write_text(json.dumps(catalog_v2(catalog)), encoding="utf-8")
     content = (
         "Sửa đổi, bổ sung Điều 4 của Luật A. "
         "Điều này có hiệu lực thi hành từ ngày 01 tháng 01 năm 2026."

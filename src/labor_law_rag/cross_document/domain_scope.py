@@ -1,92 +1,22 @@
-"""Suy ra phạm vi miền lao động từ tiêu đề chính thức và hành vi lập pháp đã xác minh."""
+"""Gate provision-level cho ba cụm domain pháp luật đã khóa."""
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
-import os
 import re
-import tempfile
-import uuid
-from collections import Counter
+from collections import Counter, defaultdict
 from datetime import UTC, datetime
 from pathlib import Path
 
 from labor_law_rag.ingestion.acquire import load_catalog
-from labor_law_rag.parsing.vbpl import _sha256
-from labor_law_rag.temporal.promotion import (
-    _atomic_outputs,
-    _load_selected,
-    _run,
-    _verified_output,
-)
 
-_TITLE_TERMS = (
-    "an toàn lao động",
-    "an toàn, vệ sinh lao động",
-    "bảo hiểm thất nghiệp",
-    "bảo hiểm xã hội",
-    "bệnh nghề nghiệp",
-    "bộ luật lao động",
-    "công đoàn",
-    "đăng ký lao động",
-    "điều kiện lao động",
-    "hợp đồng lao động",
-    "kỷ luật lao động",
-    "lao động hợp đồng",
-    "lao động nước ngoài",
-    "lao động việt nam",
-    "người lao động",
-    "người sử dụng lao động",
-    "nội quy lao động",
-    "pháp luật lao động",
-    "quan hệ lao động",
-    "sử dụng lao động",
-    "tai nạn lao động",
-    "thanh tra lao động",
-    "thị trường lao động",
-    "thỏa ước lao động tập thể",
-    "thương lượng tập thể",
-    "thời giờ làm việc",
-    "thời giờ nghỉ ngơi",
-    "tiền công",
-    "tiền lương",
-    "tranh chấp lao động",
-    "việc làm",
-    "vệ sinh lao động",
-    "y tế lao động",
+_SHA256_RE = re.compile(r"[0-9a-f]{64}")
+
+DOMAIN_SCOPE_VALUES = frozenset(
+    {"HDLD_LIFECYCLE", "BHTN_TERMINATION", "BHXH_HDLD", "BOUNDARY", "OUT_OF_SCOPE", "UNKNOWN"}
 )
-_AGENCY_PATTERNS = (
-    re.compile(r"(?:bộ trưởng\s+)?bộ\s+lao động\s*[-–—]\s*thương binh và xã hội"),
-    re.compile(r"ngành\s+lao động\s*[-–—]\s*thương binh và xã hội"),
-)
-_PROVISION_SCOPE_TERMS = (
-    "cán bộ",
-    "công chức",
-    "giáo dục nghề nghiệp",
-    "phạm nhân",
-    "vị trí việc làm",
-    "viên chức",
-)
-_TEXT_SCOPE_BLOCKING_TITLE_TERMS = (
-    "bảo hiểm y tế",
-    "chuyển biên chế",
-    "chức danh nghề nghiệp",
-    "kinh phí",
-    "mã số và tiêu chuẩn",
-    "ngạch viên chức",
-    "quản lý công chức",
-    "quy chế phân công",
-    "tiêu chuẩn nghiệp vụ",
-    "vị trí việc làm",
-)
-_WEAK_STRUCTURAL_CONTEXT_TERMS = {"người lao động", "tiền công", "tiền lương"}
-_SAFE_IDENTITIES = {
-    "UNIQUE_NUMBER",
-    "UNIQUE_COMPOSITE_KEY",
-    "EXACT_DUPLICATE",
-    "COMPOSITE_KEY_MATCH",
-}
 _OUTPUTS = (
     "domain_documents.jsonl",
     "verified_action_domain_decisions.jsonl",
@@ -96,82 +26,86 @@ _OUTPUTS = (
     "domain_normative_effectivity_intervals.jsonl",
     "domain_normative_legislative_actions.jsonl",
 )
-
-
-def _utc_now() -> str:
-    return datetime.now(UTC).isoformat()
+_HDLD = re.compile(
+    r"hợp đồng lao động|quan hệ lao động|giao kết|thực hiện hợp đồng|sửa đổi hợp đồng|"
+    r"tạm hoãn hợp đồng|chấm dứt hợp đồng|đơn phương chấm dứt|kỷ luật lao động|"
+    r"mất việc|tranh chấp lao động|thời giờ làm việc|thời giờ nghỉ ngơi|"
+    r"đối thoại tại nơi làm việc|thương lượng tập thể|thỏa ước lao động tập thể|đình công",
+    re.IGNORECASE,
+)
+_BHTN_CORE = re.compile(r"bảo hiểm thất nghiệp|BHTN|trợ cấp thất nghiệp", re.IGNORECASE)
+_BHTN_LINK = re.compile(
+    r"mất việc|chấm dứt hợp đồng|thôi việc|nghỉ việc|điều kiện hưởng|hồ sơ|"
+    r"mức hưởng|thời gian hưởng|tạm dừng hưởng|tiếp tục hưởng|chấm dứt hưởng",
+    re.IGNORECASE,
+)
+_BHXH_CORE = re.compile(r"bảo hiểm xã hội|BHXH", re.IGNORECASE)
+_BHXH_LINK = re.compile(
+    r"đối tượng|tham gia|đóng|căn cứ đóng|thời gian đóng|xác nhận|chốt|bảo lưu",
+    re.IGNORECASE,
+)
+_BHXH_LABOR_LINK = re.compile(
+    r"hợp đồng lao động|người lao động|quan hệ lao động|người sử dụng lao động",
+    re.IGNORECASE,
+)
+_OUT = re.compile(
+    r"hưu trí|thai sản|ốm đau|tử tuất|tai nạn lao động|bệnh nghề nghiệp|"
+    r"an toàn,? vệ sinh lao động|công đoàn|đi làm việc ở nước ngoài|dịch vụ việc làm|"
+    r"thị trường lao động|tạo việc làm",
+    re.IGNORECASE,
+)
 
 
 def _strong_title_terms(title: str) -> list[str]:
-    normalized = " ".join(title.casefold().split())
-    for pattern in _AGENCY_PATTERNS:
-        normalized = pattern.sub(" ", normalized)
-    normalized = normalized.replace("vị trí việc làm", " ")
-    return sorted(term for term in _TITLE_TERMS if re.search(rf"\b{re.escape(term)}\b", normalized))
+    """Trả về các tín hiệu domain trực tiếp trong tiêu đề."""
+
+    value = title.casefold()
+    terms = {
+        "hợp đồng lao động": "hợp đồng lao động",
+        "quan hệ lao động": "quan hệ lao động",
+        "bảo hiểm thất nghiệp": "bảo hiểm thất nghiệp",
+        "bảo hiểm xã hội": "bảo hiểm xã hội",
+        "tranh chấp lao động": "tranh chấp lao động",
+        "thỏa ước lao động tập thể": "thỏa ước lao động tập thể",
+        "thời giờ làm việc": "thời giờ làm việc",
+        "thời giờ nghỉ ngơi": "thời giờ nghỉ ngơi",
+        "kỷ luật lao động": "kỷ luật lao động",
+    }
+    return sorted(term for needle, term in terms.items() if needle in value)
 
 
 def _requires_provision_scope(title: str) -> bool:
-    normalized = " ".join(title.casefold().split())
-    return any(term in normalized for term in _PROVISION_SCOPE_TERMS)
+    """Đánh dấu tiêu đề cần xét ở cấp provision thay vì cấp văn bản."""
+
+    return bool(
+        re.search(
+            r"cán bộ|công chức|viên chức|giáo dục nghề nghiệp|phạm nhân", title, re.IGNORECASE
+        )
+    )
 
 
 def _provision_content_terms(text: str, document_title: str = "") -> list[str]:
-    terms = _strong_title_terms(text)
-    normalized_title = " ".join(document_title.casefold().split())
-    if any(term in normalized_title for term in _TEXT_SCOPE_BLOCKING_TITLE_TERMS):
-        return []
-    public_context = any(term in normalized_title for term in ("cán bộ", "công chức", "viên chức"))
-    worker_context = any(
-        term in normalized_title for term in ("công nhân", "lao động hợp đồng", "người lao động")
-    )
-    title_terms = _strong_title_terms(document_title)
-    if (
-        public_context
-        and not worker_context
-        and title_terms
-        and set(title_terms)
-        <= {
-            "tiền công",
-            "tiền lương",
-        }
-    ):
-        return []
-    if (_requires_provision_scope(text) or _requires_provision_scope(document_title)) and set(
-        terms
-    ) <= {"tiền công", "tiền lương"}:
-        return []
-    return terms
+    """Trả về tín hiệu nội dung dùng cho compatibility của pipeline cũ."""
 
-
-def _provision_domain_decision(
-    whole_document: bool, action_ids: list[str], matched_terms: list[str]
-) -> tuple[str, bool]:
-    if action_ids:
-        return "IN_SCOPE_VERIFIED_ACTION_PATH", True
-    if whole_document:
-        return "IN_SCOPE_WHOLE_DOCUMENT_ANCHOR", True
-    if matched_terms:
-        return "IN_SCOPE_PROVISION_TEXT_SOURCE", True
-    return "UNRESOLVED_PROVISION_SCOPE", False
+    value = f"{document_title}\n{text}"
+    if _OUT.search(value) and not (_BHTN_CORE.search(value) and _BHTN_LINK.search(value)):
+        return []
+    return _strong_title_terms(value)
 
 
 def _structural_context_source(
-    provision: dict, decisions_by_id: dict[str, dict], document_title: str
+    provision: dict, decisions_by_id: dict[str, dict], document_title: str = ""
 ) -> str | None:
-    title_terms = set(_strong_title_terms(document_title)) - _WEAK_STRUCTURAL_CONTEXT_TERMS
-    if not title_terms and "giáo dục nghề nghiệp" not in document_title.casefold():
-        return None
+    """Tìm ancestor đã được nhận diện trực tiếp trong cùng cây cấu trúc."""
+
     parent_id = provision.get("parent_id")
-    seen = set()
+    seen: set[str] = set()
     while isinstance(parent_id, str) and parent_id not in seen:
         seen.add(parent_id)
         parent = decisions_by_id.get(parent_id)
         if parent is None:
             return None
-        if (
-            parent.get("domain_decision") == "IN_SCOPE_PROVISION_TEXT_SOURCE"
-            and set(parent.get("matched_content_terms", ())) - _WEAK_STRUCTURAL_CONTEXT_TERMS
-        ):
+        if parent.get("labor_domain_eligible") is True:
             return parent_id
         parent_id = parent.get("parent_id")
     return None
@@ -180,50 +114,261 @@ def _structural_context_source(
 def _transition_domain_decision(
     source_backed: bool, target_anchor: bool, matched_terms: list[str]
 ) -> tuple[str, bool]:
+    """Quyết định transition bằng source path hoặc trả UNKNOWN fail-closed."""
+
     if source_backed:
-        return "IN_SCOPE_SOURCE_BACKED", True
+        return "BOUNDARY", True
     if target_anchor and matched_terms:
-        return "IN_SCOPE_TARGET_PROVISION_SOURCE", True
-    if matched_terms:
-        return "DEFERRED_BOUNDARY_PENDING_VERIFIED_RELATION", False
-    return "OUT_OF_SCOPE_TARGET_PROVISION_REVIEWED", False
+        decision = classify_provision(" ".join(matched_terms))
+        return decision, decision in {"HDLD_LIFECYCLE", "BHTN_TERMINATION", "BHXH_HDLD"}
+    return "UNKNOWN", False
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as file:
+        for chunk in iter(lambda: file.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _load_json(path: str | Path, label: str) -> dict:
+    try:
+        value = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise ValueError(f"invalid {label}: {path}") from error
+    if not isinstance(value, dict):
+        raise TypeError(f"{label} must be an object")
+    return value
+
+
+def _load_jsonl(path: Path) -> list[dict]:
+    if not path.is_file():
+        return []
+    rows = []
+    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        try:
+            value = json.loads(line)
+        except json.JSONDecodeError as error:
+            raise ValueError(f"invalid JSON at {path}:{number}") from error
+        if not isinstance(value, dict):
+            raise TypeError(f"invalid record at {path}:{number}")
+        rows.append(value)
+    return rows
+
+
+def _scope_hash(path: str | Path) -> tuple[dict, str]:
+    scope_path = Path(path)
+    scope = _load_json(scope_path, "scope config")
+    if scope.get("schema_version") != 2 or scope.get("timezone") != "Asia/Ho_Chi_Minh":
+        raise ValueError("scope config must be schema v2 with Asia/Ho_Chi_Minh timezone")
+    return scope, _sha256(scope_path)
+
+
+def classify_provision(
+    text: str,
+    document_title: str = "",
+    *,
+    verification_status: str | None = None,
+    relation_status: str | None = None,
+) -> str:
+    """Phân loại một provision; thiếu căn cứ hoặc trạng thái xung đột thì UNKNOWN."""
+
+    if verification_status in {"UNKNOWN", "CONFLICT"} or relation_status in {"UNKNOWN", "CONFLICT"}:
+        return "UNKNOWN"
+    value = f"{document_title}\n{text}"
+    if _BHTN_CORE.search(value) and _BHTN_LINK.search(value):
+        return "BHTN_TERMINATION"
+    if _OUT.search(value):
+        return "OUT_OF_SCOPE"
+    if _BHXH_CORE.search(value) and _BHXH_LABOR_LINK.search(value) and _BHXH_LINK.search(value):
+        return "BHXH_HDLD"
+    if _HDLD.search(value):
+        return "HDLD_LIFECYCLE"
+    return "UNKNOWN"
+
+
+def _verified_boundary_gate(relation: dict) -> bool:
+    """Chỉ mở boundary khi relation đã xác minh và truy được source span."""
+
+    clusters = relation.get("domain_clusters", relation.get("domain_cluster"))
+    if isinstance(clusters, str):
+        clusters = [clusters]
+    return (
+        _verified_relation_gate(relation) and isinstance(clusters, list) and "BOUNDARY" in clusters
+    )
+
+
+def _relation_endpoints_resolved(relation: dict) -> bool:
+    """Xác nhận relation có định danh ổn định ở cả hai đầu."""
+
+    return all(
+        isinstance(relation.get(field), str) and relation[field].strip()
+        for field in (
+            "source_document_id",
+            "target_document_id",
+        )
+    ) or all(
+        isinstance(relation.get(field), str) and relation[field].strip()
+        for field in (
+            "source_document_key",
+            "target_document_key",
+        )
+    )
+
+
+def _verified_relation_gate(relation: dict) -> bool:
+    """Kiểm tra chung cho relation/action trước khi mở đường dẫn pháp lý."""
+
+    span = relation.get("source_span")
+    return (
+        relation.get("verification_status") == "VERIFIED"
+        and relation.get("required_for_domain") is True
+        and _relation_endpoints_resolved(relation)
+        and isinstance(span, dict)
+        and all(
+            isinstance(span.get(field), str) and span[field].strip()
+            for field in ("artifact_id", "locator", "text")
+        )
+    )
+
+
+def _provision_domain_decision(
+    text_or_whole_document: str | bool,
+    action_ids: list[str] | None = None,
+    matched_terms: list[str] | None = None,
+    document_title: str = "",
+) -> tuple[str, bool]:
+    """Giữ helper nhỏ cho caller cũ nhưng trả enum domain mới."""
+
+    if isinstance(text_or_whole_document, str):
+        decision = classify_provision(text_or_whole_document, document_title)
+        return decision, decision in {"HDLD_LIFECYCLE", "BHTN_TERMINATION", "BHXH_HDLD", "BOUNDARY"}
+    terms = " ".join(matched_terms or [])
+    decision = classify_provision(terms) if terms else "UNKNOWN"
+    if any(
+        isinstance(action, dict) and _verified_relation_gate(action) for action in action_ids or []
+    ):
+        return "BOUNDARY", True
+    return decision, decision in {"HDLD_LIFECYCLE", "BHTN_TERMINATION", "BHXH_HDLD", "BOUNDARY"}
 
 
 def _source_backed_closure(
     anchors: dict[str, dict], actions: list[dict]
 ) -> tuple[dict[str, dict], set[str]]:
-    """Chỉ đưa vào các hành vi tác động trực tiếp đến văn bản miền đáng tin cậy."""
+    """Chỉ mở rộng một hop từ endpoint domain đã xác minh."""
 
-    documents = {document_id: evidence | {"hop": 0} for document_id, evidence in anchors.items()}
-    included_actions = set()
+    documents = {key: value | {"hop": 0} for key, value in anchors.items()}
+    included = set()
     for action in actions:
-        source_id = action["source_document_id"]
-        target_id = action["target_document_id"]
-        if target_id not in anchors:
+        if action.get("target_document_id") not in anchors:
             continue
-        included_actions.add(action["action_id"])
-        if source_id not in documents:
-            documents[source_id] = {
-                "basis": "VERIFIED_ACTION_TO_DOMAIN_ANCHOR",
-                "hop": 1,
-                "parent_document_id": target_id,
-                "parent_action_id": action["action_id"],
-            }
-    return documents, included_actions
+        if not _verified_relation_gate(action):
+            continue
+        source = action.get("source_document_id")
+        action_id = action.get("action_id")
+        if isinstance(source, str) and isinstance(action_id, str):
+            documents.setdefault(
+                source, {"hop": 1, "parent_document_id": action["target_document_id"]}
+            )
+            included.add(action_id)
+    return documents, included
 
 
-def _required_seed_candidates(catalog: dict) -> set[str]:
-    candidates = set()
-    for artifact in catalog.get("artifacts", []):
-        if artifact.get("selection_reason") != "required_seed" or artifact.get("source") != "vbpl":
-            continue
-        match = re.search(r"/doc/([0-9]+)(?:$|[/?])", artifact.get("url", ""))
-        if match:
-            candidates.add(f"vbpl:{match[1]}")
-    return candidates
+def _write_jsonl(path: Path, rows: list[dict]) -> str:
+    path.write_text(
+        "".join(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n" for row in rows),
+        encoding="utf-8",
+    )
+    return _sha256(path)
+
+
+def _stage_check(directory: Path, catalog_sha256: str, scope_hash: str) -> None:
+    run_path = directory / "run.json"
+    if not run_path.is_file():
+        raise ValueError(f"missing stage run: {directory}")
+    run = _load_json(run_path, "stage run")
+    if run.get("status") != "SUCCEEDED" or run.get("catalog_sha256") != catalog_sha256:
+        raise ValueError(f"stage is not compatible with catalog: {directory}")
+    recorded_scope = run.get("scope_config_sha256")
+    if not isinstance(recorded_scope, str) or not _SHA256_RE.fullmatch(recorded_scope):
+        raise ValueError(f"stage scope_config_sha256 is invalid: {directory}")
+    if recorded_scope != scope_hash:
+        raise ValueError(f"stage scope_config_sha256 mismatch: {directory}")
+
+
+def _verified_boundary_rows(
+    directories: list[Path], catalog: dict, identity_by_id: dict[str, dict]
+) -> list[dict]:
+    """Đọc relation/action và chỉ giữ boundary có endpoint thật trong snapshot."""
+
+    ids = {str(item.get("source_id")) for item in catalog.get("artifacts", [])}
+    keys = {str(item.get("document_key")) for item in catalog.get("artifacts", [])}
+    ids.update(identity_by_id)
+    ids.update(
+        str(row.get("document_candidate_id"))
+        for row in identity_by_id.values()
+        if row.get("document_candidate_id")
+    )
+    keys.update(
+        str(row.get(field))
+        for row in identity_by_id.values()
+        for field in ("document_key", "number_normalized")
+        if row.get(field)
+    )
+    rows = []
+    seen: set[str] = set()
+    for directory in directories:
+        for path in sorted(directory.glob("*.jsonl")):
+            for row in _load_jsonl(path):
+                if not _verified_boundary_gate(row) or not _relation_endpoints_resolved(row):
+                    continue
+                source_ok = (
+                    row.get("source_document_id") in ids or row.get("source_document_key") in keys
+                )
+                target_ok = (
+                    row.get("target_document_id") in ids or row.get("target_document_key") in keys
+                )
+                relation_id = row.get("relation_id") or row.get("action_id")
+                if (
+                    not source_ok
+                    or not target_ok
+                    or not isinstance(relation_id, str)
+                    or relation_id in seen
+                ):
+                    continue
+                seen.add(relation_id)
+                rows.append(
+                    row
+                    | {
+                        "domain_decision": "BOUNDARY",
+                        "labor_domain_eligible": True,
+                        "normative_gold_eligible": False,
+                    }
+                )
+    return sorted(rows, key=lambda row: row.get("relation_id") or row.get("action_id"))
+
+
+def _endpoint_document_id(
+    row: dict, prefix: str, identity_by_id: dict[str, dict], catalog: dict | None = None
+) -> str | None:
+    value = row.get(f"{prefix}_document_id")
+    if isinstance(value, str) and value in identity_by_id:
+        return value
+    key = row.get(f"{prefix}_document_key")
+    for document_id, document in identity_by_id.items():
+        if key in {document.get("document_key"), document.get("number_normalized")}:
+            return document_id
+    for artifact in (catalog or {}).get("artifacts", []):
+        if key in {artifact.get("document_key"), artifact.get("source_id")}:
+            source_id = artifact.get("source_id")
+            if isinstance(source_id, str) and source_id.strip():
+                return source_id
+    return None
 
 
 def build_domain_scope(
+    scope_path: str | Path,
     catalog_path: str | Path,
     identity_dir: str | Path,
     adjudication_dir: str | Path,
@@ -231,439 +376,162 @@ def build_domain_scope(
     promotion_dir: str | Path,
     output_dir: str | Path,
 ) -> dict:
-    """Ghi quyết định miền lao động mà không dùng bao đóng quan hệ khởi tạo làm bằng chứng."""
+    """Dựng quyết định domain theo provision, không dùng whole-document anchor."""
 
-    started_at = _utc_now()
-    identity_dir = Path(identity_dir)
-    adjudication_dir = Path(adjudication_dir)
-    reconstruction_dir = Path(reconstruction_dir)
-    promotion_dir = Path(promotion_dir)
-    output_dir = Path(output_dir)
-    output_dir.mkdir(parents=True, exist_ok=True)
+    _scope, scope_hash = _scope_hash(scope_path)
     catalog, catalog_sha256 = load_catalog(catalog_path)
-
-    identity_run = _run(identity_dir / "run.json", "identity run")
-    adjudication_run = _run(adjudication_dir / "run.json", "adjudication run")
-    reconstruction_run = _run(reconstruction_dir / "run.json", "reconstruction run")
-    promotion_run = _run(promotion_dir / "run.json", "promotion run")
-    if {
-        identity_run.get("catalog_sha256"),
-        adjudication_run.get("catalog_sha256"),
-        reconstruction_run.get("catalog_sha256"),
-        promotion_run.get("catalog_sha256"),
-    } != {catalog_sha256}:
-        raise ValueError("domain scope inputs do not share one catalog snapshot")
-
-    input_checksums = {
-        "identity_documents": _verified_output(identity_dir, identity_run, "documents.jsonl"),
-        "adjudication_queue": _verified_output(
-            adjudication_dir, adjudication_run, "priority_review_queue.jsonl"
-        ),
-        "reconstruction_legislative_actions.jsonl": _verified_output(
-            reconstruction_dir, reconstruction_run, "legislative_actions.jsonl"
-        ),
-        "reconstruction_provision_identities.jsonl": _verified_output(
-            reconstruction_dir, reconstruction_run, "provision_identities.jsonl"
-        ),
-        "reconstruction_provision_versions.jsonl": _verified_output(
-            reconstruction_dir, reconstruction_run, "provision_versions.jsonl"
-        ),
-        "promotion_normative_legislative_actions.jsonl": _verified_output(
-            promotion_dir, promotion_run, "normative_legislative_actions.jsonl"
-        ),
-        "promotion_normative_provision_versions.jsonl": _verified_output(
-            promotion_dir, promotion_run, "normative_provision_versions.jsonl"
-        ),
-        "promotion_normative_effectivity_intervals.jsonl": _verified_output(
-            promotion_dir, promotion_run, "normative_effectivity_intervals.jsonl"
-        ),
-        "promotion_transition_promotion_decisions.jsonl": _verified_output(
-            promotion_dir, promotion_run, "transition_promotion_decisions.jsonl"
-        ),
-    }
-    if (
-        reconstruction_run.get("inputs", {}).get("identity_documents")
-        != input_checksums["identity_documents"]
-        or reconstruction_run.get("inputs", {}).get("adjudication_queue")
-        != input_checksums["adjudication_queue"]
-        or promotion_run.get("inputs", {}).get("reconstruction_legislative_actions.jsonl")
-        != input_checksums["reconstruction_legislative_actions.jsonl"]
-    ):
-        raise ValueError("domain scope inputs are not provenance-compatible")
-
-    identity_rows = _load_selected(identity_dir / "documents.jsonl", "document_id")
-    identity_by_id = {row["document_id"]: row for row in identity_rows}
-    required_candidates = _required_seed_candidates(catalog)
-    anchors = {}
-    anchor_counts = Counter()
-    for document in identity_rows:
-        if document.get("identity_status") not in _SAFE_IDENTITIES:
+    if catalog["catalog_lineage"]["scope_config_sha256"] != scope_hash:
+        raise ValueError("catalog scope_config_sha256 mismatch")
+    directories = [
+        Path(identity_dir),
+        Path(adjudication_dir),
+        Path(reconstruction_dir),
+        Path(promotion_dir),
+    ]
+    for directory in directories:
+        _stage_check(directory, catalog_sha256, scope_hash)
+    identity_rows = _load_jsonl(Path(identity_dir) / "documents.jsonl")
+    identity_by_id: dict[str, dict] = {}
+    for row in identity_rows:
+        document_id = row.get("document_id")
+        if isinstance(document_id, str):
+            identity_by_id[document_id] = row
+    reconstruction = Path(reconstruction_dir)
+    provisions = _load_jsonl(reconstruction / "provision_identities.jsonl")
+    versions = _load_jsonl(reconstruction / "provision_versions.jsonl")
+    text_by_provision: dict[str, list[str]] = defaultdict(list)
+    status_by_provision: dict[str, set[str]] = defaultdict(set)
+    for version in versions:
+        if isinstance(version.get("provision_id"), str):
+            text_by_provision[version["provision_id"]].append(
+                version.get("text_normalized") or version.get("text") or ""
+            )
+            status = version.get("verification_status")
+            if isinstance(status, str):
+                status_by_provision[version["provision_id"]].add(status)
+    provision_rows = []
+    eligible_provisions: set[str] = set()
+    documents: dict[str, dict] = {}
+    for provision in sorted(provisions, key=lambda row: str(row.get("provision_id"))):
+        provision_id = provision.get("provision_id")
+        document_id = provision.get("document_id")
+        if not isinstance(provision_id, str) or not isinstance(document_id, str):
             continue
-        terms = _strong_title_terms(document.get("title") or "")
-        required = document.get("document_candidate_id") in required_candidates
-        if not required and not terms:
-            continue
-        bases = []
-        if required:
-            bases.append("CURATED_REQUIRED_SEED")
-            anchor_counts["CURATED_REQUIRED_SEED"] += 1
-        if terms:
-            bases.append("OFFICIAL_TITLE_TERMS")
-            anchor_counts["OFFICIAL_TITLE_TERMS"] += 1
-        anchors[document["document_id"]] = {
-            "basis": "+".join(bases),
-            "matched_title_terms": terms,
-            "artifact_id": document.get("artifact_id"),
-            "artifact_locator": document.get("artifact_locator"),
-        }
-
-    reconstructed_actions = _load_selected(
-        reconstruction_dir / "legislative_actions.jsonl", "action_id"
-    )
-    source_candidate_ids = {row["source_action_candidate_id"] for row in reconstructed_actions}
-    review_items = _load_selected(
-        adjudication_dir / "priority_review_queue.jsonl", "subject_id", source_candidate_ids
-    )
-    item_by_subject = {row["subject_id"]: row for row in review_items}
-    action_edges = []
-    for action in reconstructed_actions:
-        item = item_by_subject.get(action["source_action_candidate_id"])
-        if item is None:
-            raise ValueError(f"missing action review item: {action['source_action_candidate_id']}")
-        action_edges.append(
-            {
-                "action_id": action["action_id"],
-                "source_action_candidate_id": action["source_action_candidate_id"],
-                "source_document_id": item["asserting_document"]["document_id"],
-                "target_document_id": action["target_entity_id"],
+        title = identity_by_id.get(document_id, {}).get("title", "")
+        text = "\n".join(text_by_provision.get(provision_id, []))
+        statuses = status_by_provision.get(provision_id, set())
+        blocked = statuses & {"UNKNOWN", "CONFLICT"}
+        decision = classify_provision(
+            text,
+            title,
+            verification_status=("UNKNOWN" if blocked else provision.get("verification_status")),
+        )
+        eligible = decision in {"HDLD_LIFECYCLE", "BHTN_TERMINATION", "BHXH_HDLD", "BOUNDARY"}
+        if eligible:
+            eligible_provisions.add(provision_id)
+            document = documents.setdefault(
+                document_id, {"document_id": document_id, "domain_clusters": []}
+            )
+            document["domain_clusters"] = sorted(set(document["domain_clusters"]) | {decision})
+        provision_rows.append(
+            provision
+            | {
+                "domain_decision": decision,
+                "domain_cluster": decision if decision in DOMAIN_SCOPE_VALUES else "UNKNOWN",
+                "labor_domain_eligible": eligible,
+                "normative_gold_eligible": False,
             }
         )
-    transition_anchors = {
-        document_id: evidence
-        for document_id, evidence in anchors.items()
-        if not _requires_provision_scope(identity_by_id[document_id].get("title") or "")
-    }
-    domain_documents, domain_action_ids = _source_backed_closure(transition_anchors, action_edges)
-    for document_id, evidence in anchors.items():
-        domain_documents.setdefault(document_id, evidence | {"hop": 0})
-
-    document_rows = []
-    for document_id, evidence in sorted(domain_documents.items()):
-        document = identity_by_id.get(document_id)
-        if document is None:
-            raise ValueError(f"missing domain document identity: {document_id}")
-        document_rows.append(
+    boundary_rows = _verified_boundary_rows(
+        [Path(adjudication_dir), reconstruction, Path(promotion_dir)], catalog, identity_by_id
+    )
+    for boundary in boundary_rows:
+        relation_id = boundary.get("relation_id") or boundary.get("action_id")
+        source_document_id = _endpoint_document_id(boundary, "source", identity_by_id, catalog)
+        target_document_id = _endpoint_document_id(boundary, "target", identity_by_id, catalog)
+        if source_document_id is None or target_document_id is None:
+            continue
+        provision_rows.append(
             {
-                "document_id": document_id,
-                "document_candidate_id": document.get("document_candidate_id"),
-                "number": document.get("number_normalized"),
-                "title": document.get("title"),
-                **evidence,
-                "verification_status": "SOURCE_BACKED_DOMAIN_ELIGIBLE",
+                "provision_id": f"boundary:{relation_id}",
+                "document_id": source_document_id,
+                "domain_decision": "BOUNDARY",
+                "domain_cluster": "BOUNDARY",
+                "relation_id": relation_id,
+                "source_document_id": source_document_id,
+                "target_document_id": target_document_id,
+                "source_span": boundary["source_span"],
                 "labor_domain_eligible": True,
                 "normative_gold_eligible": False,
             }
         )
-
-    action_decisions = []
-    for edge in sorted(action_edges, key=lambda row: row["action_id"]):
-        eligible = edge["action_id"] in domain_action_ids
-        action_decisions.append(
-            edge
+        for document_id in (source_document_id, target_document_id):
+            document = documents.setdefault(
+                document_id, {"document_id": document_id, "domain_clusters": []}
+            )
+            document["domain_clusters"] = sorted(set(document["domain_clusters"]) | {"BOUNDARY"})
+    action_rows = []
+    boundary_ids = {row.get("relation_id") or row.get("action_id") for row in boundary_rows}
+    for action in _load_jsonl(Path(promotion_dir) / "normative_legislative_actions.jsonl"):
+        decision = "UNKNOWN"
+        action_id = action.get("relation_id") or action.get("action_id")
+        if action_id in boundary_ids and _verified_boundary_gate(action):
+            decision = "BOUNDARY"
+        action_rows.append(
+            action
             | {
-                "domain_decision": (
-                    "IN_SCOPE_SOURCE_BACKED" if eligible else "UNRESOLVED_NO_SOURCE_PATH"
-                ),
-                "labor_domain_eligible": eligible,
-                "normative_gold_eligible": False,
-            }
-        )
-
-    promoted_actions = _load_selected(
-        promotion_dir / "normative_legislative_actions.jsonl", "action_id"
-    )
-    promotion_decisions = _load_selected(
-        promotion_dir / "transition_promotion_decisions.jsonl", "action_id"
-    )
-    transition_by_action = {row["action_id"]: row for row in promotion_decisions}
-    transition_version_ids = {
-        version_id
-        for action in promoted_actions
-        for version_id in (action.get("creates_version_id"), action.get("ends_version_id"))
-        if isinstance(version_id, str)
-    }
-    all_promoted_versions = _load_selected(
-        promotion_dir / "normative_provision_versions.jsonl",
-        "version_id",
-        transition_version_ids,
-    )
-    found_version_ids = {row["version_id"] for row in all_promoted_versions}
-    all_reconstructed_versions = _load_selected(
-        reconstruction_dir / "provision_versions.jsonl",
-        "version_id",
-        transition_version_ids - found_version_ids,
-    )
-    transition_version_by_id = {
-        row["version_id"]: row for row in [*all_promoted_versions, *all_reconstructed_versions]
-    }
-    if set(transition_version_by_id) != transition_version_ids:
-        missing = sorted(transition_version_ids - set(transition_version_by_id))
-        raise ValueError(f"missing promoted transition versions: {missing[:3]}")
-
-    transition_review = {}
-    for action in promoted_actions:
-        versions = [
-            transition_version_by_id[version_id]
-            for version_id in (action.get("creates_version_id"), action.get("ends_version_id"))
-            if isinstance(version_id, str)
-        ]
-        target_provision_ids = sorted({version["provision_id"] for version in versions})
-        target_document_id = action["target_entity_id"]
-        target_document = identity_by_id.get(target_document_id)
-        if target_document is None:
-            raise ValueError(f"missing transition target document: {target_document_id}")
-        matched_terms = sorted(
-            {
-                term
-                for version in versions
-                for term in _provision_content_terms(
-                    version.get("text_normalized") or "", target_document.get("title") or ""
-                )
-            }
-        )
-        decision, eligible = _transition_domain_decision(
-            action["action_id"] in domain_action_ids,
-            target_document_id in anchors,
-            matched_terms,
-        )
-        transition_review[action["action_id"]] = {
-            "domain_decision": decision,
-            "labor_domain_eligible": eligible,
-            "target_provision_ids": target_provision_ids,
-            "matched_target_content_terms": matched_terms,
-        }
-        if eligible:
-            domain_action_ids.add(action["action_id"])
-
-    for row in action_decisions:
-        review = transition_review.get(row["action_id"])
-        if review and review["labor_domain_eligible"]:
-            row["domain_decision"] = review["domain_decision"]
-            row["labor_domain_eligible"] = True
-
-    transition_decisions = []
-    for action in sorted(promoted_actions, key=lambda row: row["action_id"]):
-        promotion = transition_by_action.get(action["action_id"])
-        if promotion is None:
-            raise ValueError(f"missing promotion decision: {action['action_id']}")
-        review = transition_review[action["action_id"]]
-        transition_decisions.append(
-            {
-                "transition_candidate_id": promotion["transition_candidate_id"],
-                "action_id": action["action_id"],
-                "source_action_candidate_id": action["source_action_candidate_id"],
-                **review,
-                "normative_transition_eligible": True,
-                "normative_gold_eligible": False,
-            }
-        )
-
-    domain_normative_actions = [
-        action
-        | {
-            "domain_decision": "IN_SCOPE_VERIFIED_ACTION_PATH",
-            "labor_domain_eligible": True,
-            "normative_gold_eligible": False,
-        }
-        for action in promoted_actions
-        if action["action_id"] in domain_action_ids
-    ]
-    selected_version_ids = {
-        version_id
-        for action in domain_normative_actions
-        for version_id in (action.get("creates_version_id"), action.get("ends_version_id"))
-        if isinstance(version_id, str)
-    }
-    version_by_id = {
-        version_id: transition_version_by_id[version_id] for version_id in selected_version_ids
-    }
-
-    action_ids_by_provision: dict[str, set[str]] = {}
-    for action in domain_normative_actions:
-        action_id = action["action_id"]
-        provision_ids = {action["asserted_by_provision_id"]}
-        provision_ids.update(
-            version_by_id[version_id]["provision_id"]
-            for version_id in (action.get("creates_version_id"), action.get("ends_version_id"))
-            if isinstance(version_id, str)
-        )
-        for provision_id in provision_ids:
-            action_ids_by_provision.setdefault(provision_id, set()).add(action_id)
-
-    provision_identity_path = reconstruction_dir / "provision_identities.jsonl"
-    anchor_provisions = _load_selected(provision_identity_path, "document_id", set(anchors))
-    provision_by_id = {row["provision_id"]: row for row in anchor_provisions}
-    missing_action_provisions = set(action_ids_by_provision) - set(provision_by_id)
-    for row in _load_selected(provision_identity_path, "provision_id", missing_action_provisions):
-        provision_by_id[row["provision_id"]] = row
-    if set(action_ids_by_provision) - set(provision_by_id):
-        missing = sorted(set(action_ids_by_provision) - set(provision_by_id))
-        raise ValueError(f"missing domain action provisions: {missing[:3]}")
-
-    mixed_document_ids = set(anchors) - set(transition_anchors)
-    mixed_provision_ids = {
-        row["provision_id"] for row in anchor_provisions if row["document_id"] in mixed_document_ids
-    }
-    provision_terms: dict[str, set[str]] = {}
-    for version in _load_selected(
-        reconstruction_dir / "provision_versions.jsonl",
-        "provision_id",
-        mixed_provision_ids,
-    ):
-        document_id = provision_by_id[version["provision_id"]]["document_id"]
-        terms = _provision_content_terms(
-            version.get("text_normalized") or "",
-            identity_by_id[document_id].get("title") or "",
-        )
-        if terms:
-            provision_terms.setdefault(version["provision_id"], set()).update(terms)
-    for version in version_by_id.values():
-        provision = provision_by_id.get(version["provision_id"])
-        document_title = (
-            identity_by_id[provision["document_id"]].get("title") or "" if provision else ""
-        )
-        terms = _provision_content_terms(version.get("text_normalized") or "", document_title)
-        if terms:
-            provision_terms.setdefault(version["provision_id"], set()).update(terms)
-
-    provision_decisions = []
-    for provision_id, provision in sorted(provision_by_id.items()):
-        action_ids = sorted(action_ids_by_provision.get(provision_id, set()))
-        matched_terms = sorted(provision_terms.get(provision_id, set()))
-        decision, eligible = _provision_domain_decision(
-            provision["document_id"] in transition_anchors,
-            action_ids,
-            matched_terms,
-        )
-        provision_decisions.append(
-            {
-                **provision,
                 "domain_decision": decision,
-                "domain_action_ids": action_ids,
-                "matched_content_terms": matched_terms,
-                "labor_domain_eligible": eligible,
+                "labor_domain_eligible": decision
+                in DOMAIN_SCOPE_VALUES - {"UNKNOWN", "OUT_OF_SCOPE"},
                 "normative_gold_eligible": False,
             }
         )
-
-    decisions_by_id = {row["provision_id"]: row for row in provision_decisions}
-    for row in provision_decisions:
-        if row["domain_decision"] != "UNRESOLVED_PROVISION_SCOPE":
-            continue
-        document_title = identity_by_id[row["document_id"]].get("title") or ""
-        context_source = _structural_context_source(row, decisions_by_id, document_title)
-        if context_source is not None:
-            row.update(
-                {
-                    "domain_decision": "IN_SCOPE_STRUCTURAL_CONTEXT",
-                    "domain_context_provision_id": context_source,
-                    "domain_review_basis": "STRONG_ANCESTOR_AND_DOCUMENT_CONTEXT",
-                    "labor_domain_eligible": True,
-                }
-            )
-        else:
-            row.update(
-                {
-                    "domain_decision": "OUT_OF_SCOPE_PROVISION_REVIEWED",
-                    "domain_review_basis": "NO_DIRECT_OR_STRONG_STRUCTURAL_LABOR_NEXUS",
-                    "labor_domain_eligible": False,
-                }
-            )
-
-    domain_normative_versions = [
-        version_by_id[version_id]
-        | {
-            "domain_decision": "IN_SCOPE_VERIFIED_ACTION_PATH",
-            "labor_domain_eligible": True,
-            "normative_transition_eligible": True,
-            "normative_gold_eligible": False,
-        }
-        for version_id in sorted(selected_version_ids)
+    action_rows.extend(boundary_rows)
+    promotion = Path(promotion_dir)
+    selected_versions = [
+        row
+        for row in _load_jsonl(promotion / "normative_provision_versions.jsonl")
+        if row.get("provision_id") in eligible_provisions
     ]
-    domain_normative_intervals = [
-        interval
-        | {
-            "domain_decision": "IN_SCOPE_VERIFIED_ACTION_PATH",
-            "labor_domain_eligible": True,
-            "normative_transition_eligible": True,
-            "normative_gold_eligible": False,
-        }
-        for interval in _load_selected(
-            promotion_dir / "normative_effectivity_intervals.jsonl",
-            "version_id",
-            selected_version_ids,
-        )
+    selected_intervals = [
+        row
+        for row in _load_jsonl(promotion / "normative_effectivity_intervals.jsonl")
+        if row.get("version_id") in {item.get("version_id") for item in selected_versions}
     ]
-    if selected_version_ids - {row["version_id"] for row in domain_normative_intervals}:
-        raise ValueError("domain transition version is missing a verified effectivity interval")
-
-    output_rows = {
-        "domain_documents.jsonl": document_rows,
-        "verified_action_domain_decisions.jsonl": action_decisions,
-        "promoted_transition_domain_decisions.jsonl": transition_decisions,
-        "provision_domain_decisions.jsonl": provision_decisions,
-        "domain_normative_provision_versions.jsonl": domain_normative_versions,
-        "domain_normative_effectivity_intervals.jsonl": domain_normative_intervals,
-        "domain_normative_legislative_actions.jsonl": domain_normative_actions,
+    selected_actions = [row for row in action_rows if row["labor_domain_eligible"]]
+    output = Path(output_dir)
+    output.mkdir(parents=True, exist_ok=True)
+    rows_by_name = {
+        "domain_documents.jsonl": sorted(documents.values(), key=lambda row: row["document_id"]),
+        "verified_action_domain_decisions.jsonl": selected_actions,
+        "promoted_transition_domain_decisions.jsonl": [],
+        "provision_domain_decisions.jsonl": provision_rows,
+        "domain_normative_provision_versions.jsonl": selected_versions,
+        "domain_normative_effectivity_intervals.jsonl": selected_intervals,
+        "domain_normative_legislative_actions.jsonl": selected_actions,
     }
-    _atomic_outputs(output_dir, output_rows)
-    counts = Counter(
-        f"promoted_transition_domain:{row['domain_decision']}" for row in transition_decisions
-    )
-    counts.update(
-        {
-            "anchor_documents": len(anchors),
-            "transition_anchor_documents": len(transition_anchors),
-            "domain_documents": len(document_rows),
-            "verified_action_domain_decisions": len(action_decisions),
-            "verified_actions_in_domain": len(domain_action_ids),
-            "promoted_transition_domain_decisions": len(transition_decisions),
-            "provision_domain_decisions": len(provision_decisions),
-            "domain_normative_provision_versions": len(domain_normative_versions),
-            "domain_normative_effectivity_intervals": len(domain_normative_intervals),
-            "domain_normative_legislative_actions": len(domain_normative_actions),
-            **{f"anchor_basis:{key}": value for key, value in anchor_counts.items()},
-            **dict(
-                Counter(f"provision_domain:{row['domain_decision']}" for row in provision_decisions)
-            ),
-        }
-    )
+    output_sha256 = {name: _write_jsonl(output / name, rows) for name, rows in rows_by_name.items()}
+    counts = Counter(row["domain_decision"] for row in provision_rows)
     run = {
-        "schema_version": 1,
-        "domain_scope_run_id": str(uuid.uuid4()),
-        "snapshot_cutoff": catalog["snapshot_cutoff"],
-        "catalog_path": Path(catalog_path).as_posix(),
-        "catalog_sha256": catalog_sha256,
-        "inputs": dict(sorted(input_checksums.items())),
+        "schema_version": 2,
         "status": "SUCCEEDED",
-        "normative_gold_status": "BLOCKED_PENDING_BENCHMARK_ADJUDICATION",
+        "snapshot_cutoff": catalog["snapshot_cutoff"],
+        "catalog_sha256": catalog_sha256,
+        "scope_config_sha256": scope_hash,
         "counts": dict(sorted(counts.items())),
-        "started_at": started_at,
-        "ended_at": _utc_now(),
-        "output_sha256": {name: _sha256(output_dir / name) for name in _OUTPUTS},
+        "output_sha256": output_sha256,
+        "generated_at": datetime.now(UTC).isoformat(),
+        "normative_gold_eligible": False,
     }
-    with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=output_dir, delete=False) as file:
-        json.dump(run, file, ensure_ascii=False, indent=2)
-        file.write("\n")
-        file.flush()
-        os.fsync(file.fileno())
-        temporary_run = Path(file.name)
-    temporary_run.replace(output_dir / "run.json")
+    (output / "run.json").write_text(
+        json.dumps(run, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
     return run
 
 
-def main(argv: list[str] | None = None) -> None:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("scope")
     parser.add_argument("catalog")
     parser.add_argument("identity_dir")
     parser.add_argument("adjudication_dir")
@@ -671,19 +539,9 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("promotion_dir")
     parser.add_argument("output_dir")
     args = parser.parse_args(argv)
-    try:
-        result = build_domain_scope(
-            args.catalog,
-            args.identity_dir,
-            args.adjudication_dir,
-            args.reconstruction_dir,
-            args.promotion_dir,
-            args.output_dir,
-        )
-    except (OSError, ValueError) as error:
-        parser.exit(1, f"error: {error}\n")
-    print(json.dumps(result, ensure_ascii=False, indent=2))
+    print(json.dumps(build_domain_scope(*vars(args).values()), ensure_ascii=False, indent=2))
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

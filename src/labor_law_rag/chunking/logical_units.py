@@ -16,7 +16,7 @@ from labor_law_rag.ingestion.acquire import load_catalog
 from labor_law_rag.parsing.vbpl import _sha256, _stable_id
 from labor_law_rag.temporal.promotion import _atomic_outputs, _load_selected, _run, _verified_output
 
-_OUTPUTS = ("logical_unit_decisions.jsonl", "logical_retrieval_units.jsonl")
+_OUTPUTS: tuple[str, ...] = ("logical_unit_decisions.jsonl", "logical_retrieval_units.jsonl")
 
 
 def _utc_now() -> str:
@@ -45,9 +45,9 @@ def _unique(rows: list[dict], key: str, label: str) -> dict[str, dict]:
 
 
 def _artifact_fields(artifacts: dict[str, dict], artifact_id: str | None) -> dict:
-    artifact = artifacts.get(artifact_id)
-    if artifact is None:
+    if artifact_id is None or artifact_id not in artifacts:
         raise ValueError(f"artifact không thuộc catalog: {artifact_id}")
+    artifact = artifacts[artifact_id]
     return {
         "artifact_id": artifact_id,
         "artifact_key": artifact.get("artifact_key"),
@@ -220,8 +220,8 @@ def build_logical_units(
                 raise ValueError(f"không tìm thấy provision identity: {provision_id}")
             provision_rows[provision_id] = json.loads(found[0])
 
-    decisions = []
-    units = []
+    decisions: list[dict] = []
+    units: list[dict] = []
     for version_id, version in sorted(versions.items()):
         interval = intervals[version_id]
         eligible = (
@@ -380,7 +380,7 @@ def build_logical_units(
     if included_ids != {row["unit_id"] for row in units}:
         raise ValueError("decision và logical unit không khép kín")
 
-    output_rows = dict(zip(_OUTPUTS, (decisions, units), strict=True))
+    output_rows: dict[str, list[dict]] = dict(zip(_OUTPUTS, (decisions, units), strict=True))
     _atomic_outputs(output_dir, output_rows)
     output_sha256 = {name: _sha256(output_dir / name) for name in _OUTPUTS}
     counts = Counter(row["decision"] for row in decisions)

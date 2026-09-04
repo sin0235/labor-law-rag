@@ -1,124 +1,188 @@
+import json
+
+import pytest
+
 from labor_law_rag.cross_document.domain_scope import (
-    _provision_content_terms,
+    DOMAIN_SCOPE_VALUES,
+    _endpoint_document_id,
     _provision_domain_decision,
-    _requires_provision_scope,
     _source_backed_closure,
-    _strong_title_terms,
-    _structural_context_source,
-    _transition_domain_decision,
+    _stage_check,
+    _verified_boundary_gate,
+    _verified_boundary_rows,
+    classify_provision,
 )
 
 
-def test_domain_closure_uses_official_evidence_without_omnibus_leakage():
-    assert _strong_title_terms("Nghị định về hợp đồng lao động và bảo hiểm xã hội") == [
-        "bảo hiểm xã hội",
-        "hợp đồng lao động",
-    ]
-    assert _strong_title_terms("Nghị định về an toàn thực phẩm") == []
-    assert _strong_title_terms("Giải quyết tranh chấp lao động và thương lượng tập thể") == [
-        "thương lượng tập thể",
-        "tranh chấp lao động",
-    ]
-    assert (
-        _strong_title_terms(
-            "Thông tư thuộc phạm vi quản lý của Bộ Lao động - Thương binh và Xã hội"
-        )
-        == []
+def test_domain_enum_is_exactly_the_three_current_clusters_and_gates():
+    assert DOMAIN_SCOPE_VALUES == frozenset(
+        {"HDLD_LIFECYCLE", "BHTN_TERMINATION", "BHXH_HDLD", "BOUNDARY", "OUT_OF_SCOPE", "UNKNOWN"}
     )
-    assert _strong_title_terms("Thông tư hướng dẫn vị trí việc làm của công chức") == []
-    assert _requires_provision_scope("Luật Giáo dục nghề nghiệp") is True
 
+
+def test_provision_classifier_accepts_the_three_domain_clusters():
+    assert (
+        classify_provision("Điều kiện giao kết và chấm dứt hợp đồng lao động") == "HDLD_LIFECYCLE"
+    )
+    assert (
+        classify_provision("Điều kiện hưởng trợ cấp thất nghiệp khi chấm dứt hợp đồng")
+        == "BHTN_TERMINATION"
+    )
+    assert (
+        classify_provision(
+            "Người lao động có trách nhiệm đóng bảo hiểm xã hội theo hợp đồng lao động"
+        )
+        == "BHXH_HDLD"
+    )
+    assert classify_provision("Đối tượng tham gia và đóng bảo hiểm xã hội") == "UNKNOWN"
+    assert (
+        classify_provision("Đối thoại và thương lượng tập thể; tổ chức đình công")
+        == "HDLD_LIFECYCLE"
+    )
+    assert (
+        classify_provision("Hồ sơ hưởng BHTN nộp tại trung tâm dịch vụ việc làm")
+        == "BHTN_TERMINATION"
+    )
+
+
+def test_provision_classifier_rejects_independent_domains_and_conflicts():
+    assert classify_provision("Điều kiện hưởng lương hưu và chế độ tử tuất") == "OUT_OF_SCOPE"
+    assert classify_provision("Chính sách tạo việc làm và dịch vụ việc làm") == "OUT_OF_SCOPE"
+    assert classify_provision("Quy định chung về bảo hiểm thất nghiệp") == "UNKNOWN"
+    assert classify_provision("Chế độ bảo hiểm xã hội") == "UNKNOWN"
+    assert classify_provision("Hợp đồng lao động", verification_status="CONFLICT") == "UNKNOWN"
+
+
+def test_boundary_requires_verified_one_hop_source_span_and_endpoint():
+    relation = {
+        "verification_status": "VERIFIED",
+        "required_for_domain": True,
+        "domain_clusters": ["BOUNDARY"],
+        "source_document_key": "45/2019/QH14",
+        "target_document_key": "145/2020/NĐ-CP",
+        "source_span": {"artifact_id": "a", "locator": "$.data", "text": "Dẫn chiếu"},
+    }
+    assert _verified_boundary_gate(relation)
+    relation["verification_status"] = "CANDIDATE"
+    assert not _verified_boundary_gate(relation)
+
+
+def test_boundary_rejects_unresolved_endpoint_or_missing_source_span():
+    relation = {
+        "verification_status": "VERIFIED",
+        "required_for_domain": True,
+        "domain_clusters": ["BOUNDARY"],
+        "source_document_key": "45/2019/QH14",
+        "target_document_key": "145/2020/NĐ-CP",
+        "source_span": {"artifact_id": "a", "locator": "$.data", "text": "Dẫn chiếu"},
+    }
+    relation["target_document_key"] = ""
+    assert not _verified_boundary_gate(relation)
+    relation["target_document_key"] = "145/2020/NĐ-CP"
+    relation["source_span"]["text"] = ""
+    assert not _verified_boundary_gate(relation)
+
+
+def test_action_ids_cannot_open_boundary_without_verified_relation_object():
+    assert _provision_domain_decision(False, ["action-1"], [])[0] == "UNKNOWN"
+    relation = {
+        "verification_status": "VERIFIED",
+        "required_for_domain": True,
+        "source_document_id": "source",
+        "target_document_id": "target",
+        "source_span": {"artifact_id": "a", "locator": "$.x", "text": "dẫn chiếu"},
+    }
+    assert _provision_domain_decision(False, [relation], [])[0] == "BOUNDARY"
+
+
+def test_key_only_endpoint_must_resolve_to_stable_id():
+    row = {"source_document_key": "missing"}
+    assert _endpoint_document_id(row, "source", {}) is None
+    assert (
+        _endpoint_document_id(
+            row,
+            "source",
+            {},
+            {"artifacts": [{"document_key": "missing", "source_id": "90320"}]},
+        )
+        == "90320"
+    )
+
+
+def test_verified_boundary_rows_resolve_catalog_endpoints_and_reject_candidates(tmp_path):
+    relation_path = tmp_path / "relations.jsonl"
+    rows = [
+        {
+            "relation_id": "candidate",
+            "verification_status": "CANDIDATE",
+            "required_for_domain": True,
+            "domain_clusters": ["BOUNDARY"],
+            "source_document_key": "45/2019/QH14",
+            "target_document_key": "145/2020/NĐ-CP",
+            "source_span": {"artifact_id": "a", "locator": "$.x", "text": "dẫn chiếu"},
+        },
+        {
+            "relation_id": "verified",
+            "verification_status": "VERIFIED",
+            "required_for_domain": True,
+            "domain_clusters": ["BOUNDARY"],
+            "source_document_key": "45/2019/QH14",
+            "target_document_key": "145/2020/NĐ-CP",
+            "source_span": {"artifact_id": "a", "locator": "$.x", "text": "dẫn chiếu"},
+        },
+    ]
+    relation_path.write_text("\n".join(json.dumps(row) for row in rows) + "\n", encoding="utf-8")
+    result = _verified_boundary_rows(
+        [tmp_path],
+        {
+            "artifacts": [
+                {"source_id": "1", "document_key": "45/2019/QH14"},
+                {"source_id": "2", "document_key": "145/2020/NĐ-CP"},
+            ]
+        },
+        {},
+    )
+    assert [row["relation_id"] for row in result] == ["verified"]
+
+
+def test_stage_requires_a_valid_scope_hash(tmp_path):
+    (tmp_path / "run.json").write_text(
+        json.dumps(
+            {"status": "SUCCEEDED", "catalog_sha256": "c", "scope_config_sha256": "missing"}
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="scope_config_sha256"):
+        _stage_check(tmp_path, "c", "a" * 64)
+
+
+def test_source_backed_closure_does_not_recurse_beyond_one_hop():
     documents, actions = _source_backed_closure(
         {"seed": {"basis": "CURATED_REQUIRED_SEED"}},
         [
-            {"action_id": "seed-out", "source_document_id": "seed", "target_document_id": "b"},
-            {"action_id": "amends-seed", "source_document_id": "d", "target_document_id": "seed"},
-            {"action_id": "amends-d", "source_document_id": "e", "target_document_id": "d"},
+            {
+                "action_id": "first",
+                "source_document_id": "child",
+                "target_document_id": "seed",
+                "domain_clusters": ["BOUNDARY"],
+                "verification_status": "VERIFIED",
+                "required_for_domain": True,
+                "source_document_key": "child",
+                "target_document_key": "seed",
+                "source_span": {"artifact_id": "a", "locator": "$.x", "text": "dẫn chiếu"},
+            },
+            {
+                "action_id": "second",
+                "source_document_id": "grandchild",
+                "target_document_id": "child",
+                "domain_clusters": ["BOUNDARY"],
+                "verification_status": "VERIFIED",
+                "required_for_domain": True,
+                "source_document_key": "grandchild",
+                "target_document_key": "child",
+                "source_span": {"artifact_id": "a", "locator": "$.x", "text": "dẫn chiếu"},
+            },
         ],
     )
-
-    assert set(documents) == {"seed", "d"}
-    assert actions == {"amends-seed"}
-    assert documents["d"]["hop"] == 1
-
-
-def test_provision_domain_decision_keeps_ambiguous_content_unresolved():
-    assert _provision_content_terms("Chế độ tiền lương đối với công chức, viên chức") == []
-    assert (
-        _provision_content_terms(
-            "Tiêu chuẩn chức danh kiểm định kỹ thuật an toàn lao động",
-            "Quy định mã số và tiêu chuẩn chức danh nghề nghiệp viên chức",
-        )
-        == []
-    )
-    assert (
-        _provision_content_terms(
-            "Kinh phí thực hiện cải cách tiền lương",
-            "Chính sách đối với cán bộ, công chức, viên chức và người lao động",
-        )
-        == []
-    )
-    assert (
-        _provision_content_terms(
-            "Dẫn chiếu Bộ luật lao động",
-            "Chế độ tiền lương đối với cán bộ, công chức, viên chức",
-        )
-        == []
-    )
-    assert _provision_content_terms(
-        "Điều chỉnh trợ cấp bảo hiểm xã hội",
-        "Điều chỉnh trợ cấp bảo hiểm xã hội đối với cán bộ xã đã nghỉ việc",
-    ) == ["bảo hiểm xã hội"]
-    assert _provision_content_terms("Tiền lương của người lao động") == [
-        "người lao động",
-        "tiền lương",
-    ]
-    assert _provision_domain_decision(True, [], []) == (
-        "IN_SCOPE_WHOLE_DOCUMENT_ANCHOR",
-        True,
-    )
-    assert _provision_domain_decision(False, ["action-1"], []) == (
-        "IN_SCOPE_VERIFIED_ACTION_PATH",
-        True,
-    )
-    assert _provision_domain_decision(False, [], ["hợp đồng lao động"]) == (
-        "IN_SCOPE_PROVISION_TEXT_SOURCE",
-        True,
-    )
-    assert _provision_domain_decision(False, [], []) == (
-        "UNRESOLVED_PROVISION_SCOPE",
-        False,
-    )
-
-
-def test_scope_review_requires_strong_structural_and_exact_target_evidence():
-    parent = {
-        "provision_id": "parent",
-        "parent_id": None,
-        "domain_decision": "IN_SCOPE_PROVISION_TEXT_SOURCE",
-        "matched_content_terms": ["hợp đồng lao động"],
-    }
-    child = {"provision_id": "child", "parent_id": "parent"}
-    decisions = {"parent": parent, "child": child}
-
-    assert _structural_context_source(child, decisions, "Quy định về hợp đồng lao động") == "parent"
-    assert (
-        _structural_context_source(
-            child,
-            decisions,
-            "Nâng bậc lương đối với cán bộ, công chức, viên chức và người lao động",
-        )
-        is None
-    )
-    assert _transition_domain_decision(False, True, ["hợp đồng lao động"]) == (
-        "IN_SCOPE_TARGET_PROVISION_SOURCE",
-        True,
-    )
-    assert _transition_domain_decision(False, False, ["hợp đồng lao động"]) == (
-        "DEFERRED_BOUNDARY_PENDING_VERIFIED_RELATION",
-        False,
-    )
-    assert _transition_domain_decision(False, False, []) == (
-        "OUT_OF_SCOPE_TARGET_PROVISION_REVIEWED",
-        False,
-    )
+    assert set(documents) == {"seed", "child"}
+    assert actions == {"first"}

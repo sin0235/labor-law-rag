@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from labor_law_rag.ingestion.acquire import validate_catalog
 from labor_law_rag.ingestion.catalog import (
     CatalogBuildError,
     build_expanded_catalog,
@@ -149,9 +150,9 @@ def test_build_seed_catalog_uses_registry_and_cluster_specific_metadata(tmp_path
     assert result == {
         "status": "BUILT",
         "output": output_path.as_posix(),
-        "vbpl_documents": 5,
+        "vbpl_documents": 4,
         "static_artifacts": 0,
-        "artifacts": 5,
+        "artifacts": 4,
     }
     assert catalog["schema_version"] == 2
     assert catalog["catalog_stage"] == "SEED"
@@ -160,14 +161,42 @@ def test_build_seed_catalog_uses_registry_and_cluster_specific_metadata(tmp_path
         "parent_catalog_sha256": None,
         "verified_relation_queue_sha256": None,
     }
-    assert list(artifacts) == ["100", "200", "300", "500", "900"]
+    assert list(artifacts) == ["100", "200", "300", "900"]
     assert artifacts["100"]["domain_clusters"] == ["HDLD_LIFECYCLE"]
     assert artifacts["200"]["domain_clusters"] == ["BHTN_TERMINATION"]
     assert artifacts["300"]["domain_clusters"] == ["BHXH_HDLD"]
-    assert artifacts["500"]["selection_reason"] == "scope_metadata"
+    assert "500" not in artifacts
     assert artifacts["900"]["selection_reason"] == "required_seed"
     assert all(item["catalog_stage"] == "SEED" for item in artifacts.values())
     assert all(item["selection_verification_status"] == "CANDIDATE" for item in artifacts.values())
+
+
+def test_build_seed_catalog_links_required_fulltext_companion(tmp_path):
+    scope_path = _write_bootstrap(tmp_path)
+    scope = json.loads(scope_path.read_text(encoding="utf-8"))
+    scope["document_registry"][0]["fulltext_artifact_key"] = "vbpl-900-fulltext"
+    scope["static_artifacts"] = [
+        {
+            "artifact_key": "vbpl-900-fulltext",
+            "source": "vbpl",
+            "source_id": "900-file",
+            "document_key": "45/2019/QH14",
+            "domain_clusters": ["HDLD_LIFECYCLE"],
+            "role": "official_fulltext_attachment",
+            "url": "https://example.test/900.pdf",
+            "expected_media_types": ["application/pdf"],
+            "expected_magic_hex": "255044462d",
+            "min_bytes": 100,
+        }
+    ]
+    scope_path.write_text(json.dumps(scope, ensure_ascii=False), encoding="utf-8")
+
+    build_seed_catalog(scope_path, tmp_path / "seed.json")
+
+    catalog = json.loads((tmp_path / "seed.json").read_text(encoding="utf-8"))
+    artifacts = {item["artifact_key"]: item for item in catalog["artifacts"]}
+    assert artifacts["vbpl-900-record"]["required_companion_artifact_key"] == "vbpl-900-fulltext"
+    validate_catalog(catalog)
 
 
 @pytest.mark.parametrize("manifest_field", ["revision", "path", "bytes", "sha256"])
@@ -305,7 +334,7 @@ def test_build_expanded_catalog_adds_only_verified_required_resolved_relations(t
     catalog = json.loads(output_path.read_text(encoding="utf-8"))
     artifacts = {item["source_id"]: item for item in catalog["artifacts"]}
     assert result["added_relation_artifacts"] == 1
-    assert list(artifacts) == ["100", "200", "300", "500", "900", "910"]
+    assert list(artifacts) == ["100", "200", "300", "900", "910"]
     assert catalog["catalog_stage"] == "EXPANDED"
     assert catalog["catalog_lineage"] == {
         "scope_config_sha256": _sha256(scope_path),

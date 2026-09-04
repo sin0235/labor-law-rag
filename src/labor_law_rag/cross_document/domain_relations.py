@@ -185,11 +185,11 @@ def _load_relation_review_decisions(
         ):
             raise ValueError("domain relation review source queue is stale")
         queue = _load_jsonl(review_source_queue_path)
-        queue_by_id = {
-            row.get("relation_candidate_id"): row
-            for row in queue
-            if isinstance(row.get("relation_candidate_id"), str)
-        }
+        queue_by_id: dict[str, dict] = {}
+        for row in queue:
+            candidate_id = row.get("relation_candidate_id")
+            if isinstance(candidate_id, str):
+                queue_by_id[candidate_id] = row
         if len(queue_by_id) != len(queue) or len(queue) != data["review_source_queue_count"]:
             raise ValueError("domain relation review source queue has missing or duplicate IDs")
         missing = set(queue_by_id) - set(decisions)
@@ -251,7 +251,7 @@ def _manual_source_evidence(review: dict, records_by_key: dict[str, dict]) -> di
             None,
         )
         source_span = element["text"] if element is not None else None
-    if source_span != review["source_span_text"]:
+    if not isinstance(source_span, str) or source_span != review["source_span_text"]:
         raise ValueError(f"stale relation evidence span: {review['relation_candidate_id']}")
     if hashlib.sha256(source_span.encode()).hexdigest() != review["source_span_sha256"]:
         raise ValueError(
@@ -290,9 +290,10 @@ def _bind_source_version(
     match = re.search(r"html_elements\[(\d+)\]$", evidence.get("artifact_locator") or "")
     if match is None:
         return evidence | {"source_version_binding_status": "NO_SOURCE_ELEMENT_LOCATOR"}
-    versions = versions_by_element.get(
-        (source_document_id, evidence.get("artifact_id"), int(match.group(1))), []
-    )
+    artifact_id = evidence.get("artifact_id")
+    if not isinstance(artifact_id, str):
+        return evidence | {"source_version_binding_status": "NO_SOURCE_ELEMENT_LOCATOR"}
+    versions = versions_by_element.get((source_document_id, artifact_id, int(match.group(1))), [])
     if len(versions) != 1:
         return evidence | {
             "source_version_binding_status": (
@@ -334,7 +335,14 @@ def _preamble_title_date_evidence(
     title = target.get("title")
     number = target.get("number_normalized")
     issue_date = target.get("issue_date")
-    if not all(isinstance(value, str) and value for value in (title, number, issue_date)):
+    if not (
+        isinstance(title, str)
+        and title
+        and isinstance(number, str)
+        and number
+        and isinstance(issue_date, str)
+        and issue_date
+    ):
         return None
     title = re.sub(rf"\s+số\s+{re.escape(number)}.*$", "", title, flags=re.IGNORECASE)
     normalized_title = " ".join(unicodedata.normalize("NFKC", title).casefold().split())
@@ -377,7 +385,7 @@ def _title_reference_evidence(
         return []
     title = target.get("title")
     number = target.get("number_normalized")
-    if not all(isinstance(value, str) and value for value in (title, number)):
+    if not (isinstance(title, str) and title and isinstance(number, str) and number):
         return []
     normalized_title = " ".join(unicodedata.normalize("NFKC", title).casefold().split())
     normalized_number = " ".join(unicodedata.normalize("NFKC", number).casefold().split())
@@ -424,7 +432,7 @@ def _title_guidance_evidence(
         return []
     title = target.get("title")
     number = target.get("number_normalized")
-    if not all(isinstance(value, str) and value for value in (title, number)):
+    if not (isinstance(title, str) and title and isinstance(number, str) and number):
         return []
     normalized_title = " ".join(unicodedata.normalize("NFKC", title).casefold().split())
     normalized_number = " ".join(unicodedata.normalize("NFKC", number).casefold().split())
@@ -584,7 +592,8 @@ def _decision(
         return "NEEDS_ENDPOINT", False, None
     if action_ids:
         return "VERIFIED_ACTION_BACKED", True, None
-    expected = _RAW_CONTEXT_TYPES.get(candidate.get("relation_type_raw"))
+    raw_type = candidate.get("relation_type_raw")
+    expected = _RAW_CONTEXT_TYPES.get(raw_type) if isinstance(raw_type, int) else None
     matching = next((item for item in evidence if item["context_relation_type"] == expected), None)
     if matching is not None:
         return "VERIFIED_SOURCE_SPAN", True, matching
@@ -1033,8 +1042,13 @@ def review_domain_relations(
                 candidate["source_document_id"],
                 versions_by_element,
             )
+        candidate_raw_type = candidate.get("relation_type_raw")
         row = candidate | {
-            "relation_type_candidate": _RAW_CONTEXT_TYPES.get(candidate.get("relation_type_raw")),
+            "relation_type_candidate": (
+                _RAW_CONTEXT_TYPES.get(candidate_raw_type)
+                if isinstance(candidate_raw_type, int)
+                else None
+            ),
             "relation_review_decision": decision,
             "verified_action_ids": action_ids,
             "source_span_candidates": len(evidence),
@@ -1107,7 +1121,7 @@ def review_domain_relations(
                     )
                     for action in aligned_actions
                 ]
-            else:
+            elif selected_evidence is not None:
                 key = (
                     "SPAN",
                     candidate["source_document_id"],
@@ -1125,6 +1139,8 @@ def review_domain_relations(
                         "SOURCE_SPAN_VERIFIED_TEMPORAL_UNRESOLVED",
                     )
                 ]
+            else:
+                relation_inputs = []
             for key, relation_type, evidence_fields, verification_status in relation_inputs:
                 verified_row = verified_by_key.setdefault(
                     key,

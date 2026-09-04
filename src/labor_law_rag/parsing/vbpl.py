@@ -36,21 +36,6 @@ class _HtmlText(HTMLParser):
         self.parts.append(data)
 
 
-_VIETNAMESE_DATE = re.compile(
-    r"\bngày\s+(\d{1,2})\s+tháng\s+(\d{1,2})\s+năm\s+(\d{4})\b",
-    re.IGNORECASE,
-)
-
-
-class _HtmlText(HTMLParser):
-    def __init__(self) -> None:
-        super().__init__(convert_charrefs=True)
-        self.parts: list[str] = []
-
-    def handle_data(self, data: str) -> None:
-        self.parts.append(data)
-
-
 def _utc_now() -> str:
     return datetime.now(UTC).isoformat()
 
@@ -197,12 +182,13 @@ def extract_vbpl(
 
             external_id = str(data["id"])
             subject_id = f"vbpl:{external_id}"
-            content = (data.get("documentContent") or {}).get("content")
-            has_fulltext = isinstance(content, str) and bool(content.strip())
+            raw_content = (data.get("documentContent") or {}).get("content")
+            content = raw_content if isinstance(raw_content, str) and raw_content.strip() else None
+            has_fulltext = content is not None
             issue_date_raw = data.get("issueDate")
             issue_date = _date(issue_date_raw)
             issue_date_locator = "$.data.issueDate"
-            if issue_date_raw is None and has_fulltext:
+            if issue_date_raw is None and content is not None:
                 header_date = _header_issue_date(content)
                 if header_date is not None:
                     issue_date_raw, issue_date = header_date
@@ -233,9 +219,9 @@ def extract_vbpl(
                 "effectivity_status_raw": _name(data.get("effStatus")),
                 "language": _text(data.get("lang")),
                 "has_embedded_fulltext": has_fulltext,
-                "content_sha256": hashlib.sha256(content.encode()).hexdigest()
-                if has_fulltext
-                else None,
+                "content_sha256": (
+                    hashlib.sha256(content.encode()).hexdigest() if content is not None else None
+                ),
                 "content_locator": "$.data.documentContent.content" if has_fulltext else None,
             }
             _write_line(files["documents.jsonl"], document)

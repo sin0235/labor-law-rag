@@ -1,6 +1,7 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "snapshot_cutoff": "2026-09-03",
+  "timezone": "Asia/Ho_Chi_Minh",
   "evaluation_start": "2013-01-01",
   "bootstrap": {
     "manifest_path": "data/manifests/vietnamese_legal_documents_snapshot.json",
@@ -8,92 +9,38 @@
     "metadata_path": "data/external/vietnamese-legal-documents/data/metadata.parquet",
     "relationships_path": "data/external/vietnamese-legal-documents/data/relationships.parquet"
   },
+  "document_registry": [
+    {"document_key": "10/2012/QH13", "source_id": "27615", "domain_clusters": ["HDLD_LIFECYCLE"], "role": "required_seed"},
+    {"document_key": "45/2019/QH14", "source_id": "139264", "domain_clusters": ["HDLD_LIFECYCLE"], "role": "required_seed"},
+    {"document_key": "145/2020/NĐ-CP", "source_id": "152668", "domain_clusters": ["HDLD_LIFECYCLE"], "role": "required_seed"},
+    {"document_key": "38/2013/QH13", "source_id": "32912", "domain_clusters": ["BHTN_TERMINATION"], "role": "required_seed"},
+    {"document_key": "28/2015/NĐ-CP", "source_id": "55726", "domain_clusters": ["BHTN_TERMINATION"], "role": "required_seed"},
+    {"document_key": "28/2015/TT-BLĐTBXH", "source_id": "95800", "domain_clusters": ["BHTN_TERMINATION"], "role": "required_seed"},
+    {"document_key": "61/2020/NĐ-CP", "source_id": "142819", "domain_clusters": ["BHTN_TERMINATION"], "role": "required_seed"},
+    {"document_key": "15/2023/TT-BLĐTBXH", "source_id": "167034", "domain_clusters": ["BHTN_TERMINATION"], "role": "required_seed"},
+    {"document_key": "74/2025/QH15", "source_id": "179273", "domain_clusters": ["BHTN_TERMINATION"], "role": "required_seed"},
+    {"document_key": "374/2025/NĐ-CP", "source_id": "186281", "domain_clusters": ["BHTN_TERMINATION"], "role": "required_seed"},
+    {"document_key": "58/2014/QH13", "source_id": "46744", "domain_clusters": ["BHXH_HDLD"], "role": "required_seed"},
+    {"document_key": "115/2015/NĐ-CP", "source_id": "94953", "domain_clusters": ["BHXH_HDLD"], "role": "required_seed"},
+    {"document_key": "41/2024/QH15", "source_id": "175027", "domain_clusters": ["BHXH_HDLD"], "role": "required_seed"},
+    {"document_key": "158/2025/NĐ-CP", "source_id": "178757", "domain_clusters": ["BHXH_HDLD"], "role": "required_seed"}
+  ],
   "selection": {
-    "seed_ids": [
-      "27615",
-      "139264",
-      "152668",
-      "32912",
-      "179273",
-      "55726",
-      "142819",
-      "95800",
-      "167034",
-      "186281",
-      "46744",
-      "175027",
-      "94953",
-      "178757"
-    ],
-    "candidate_seed_ids": [
-      "11609",
-      "12539",
-      "23712",
-      "147923",
-      "174623",
-      "132083",
-      "132084"
-    ],
-    "vbpl_api_unavailable_ids": [
-      "12660",
-      "28031",
-      "37811",
-      "71493",
-      "148965",
-      "153576",
-      "167030",
-      "168687",
-      "172910",
-      "173680",
-      "176194",
-      "177785",
-      "178651",
-      "179702",
-      "186024",
-      "186329",
-      "187110",
-      "187374"
-    ],
-    "document_types": [
-      "Bộ luật",
-      "Luật",
-      "Pháp lệnh",
-      "Nghị quyết",
-      "Nghị định",
-      "Quyết định",
-      "Thông tư",
-      "Thông tư liên tịch",
-      "Nghị quyết liên tịch",
-      "Văn bản hợp nhất"
-    ],
-    "field_pattern": "(^|, )(lao động, tiền lương, tiền công|bảo hiểm thất nghiệp|bảo hiểm xã hội)(,|$)",
-    "title_pattern": "bộ luật lao động|luật việc làm|hợp đồng lao động|quan hệ lao động|bảo hiểm thất nghiệp|bảo hiểm xã hội|tiền lương|thời giờ làm việc|kỷ luật lao động|tranh chấp lao động|thỏa ước lao động tập thể|đối thoại tại nơi làm việc",
-    "relation_types": [
-      "Bãi bỏ",
-      "Văn bản quy định hết hiệu lực",
-      "Văn bản hết hiệu lực",
-      "Văn bản quy định hết hiệu lực 1 phần",
-      "Văn bản bị hết hiệu lực 1 phần",
-      "Thay thế",
-      "Sửa đổi, bổ sung",
-      "Văn bản sửa đổi",
-      "Văn bản được sửa đổi",
-      "Văn bản bổ sung",
-      "Văn bản được bổ sung",
-      "Đính chính",
-      "Tạm ngưng hiệu lực",
-      "Đình chỉ thi hành",
-      "Văn bản đình chỉ",
-      "Văn bản đình chỉ 1 phần",
-      "Văn bản bị đình chỉ",
-      "Văn bản bị đình chỉ 1 phần",
-      "Quy định chi tiết, hướng dẫn thi hành",
-      "Văn bản HD, QĐ chi tiết",
-      "Văn bản được HD, QĐ chi tiết",
-      "Hướng dẫn áp dụng",
-      "Giải thích",
-      "Hợp nhất"
-    ]
+    "document_types": ["Bộ luật", "Luật", "Pháp lệnh", "Nghị quyết", "Nghị định", "Quyết định", "Thông tư", "Thông tư liên tịch", "Nghị quyết liên tịch", "Văn bản hợp nhất"],
+    "cluster_patterns": {
+      "HDLD_LIFECYCLE": {
+        "field_pattern": "hợp đồng lao động|quan hệ lao động",
+        "title_pattern": "bộ luật lao động|hợp đồng lao động|quan hệ lao động|thời giờ làm việc|kỷ luật lao động|tranh chấp lao động|thỏa ước lao động tập thể|đối thoại tại nơi làm việc"
+      },
+      "BHTN_TERMINATION": {
+        "field_pattern": "bảo hiểm thất nghiệp",
+        "title_pattern": "bảo hiểm thất nghiệp|luật việc làm"
+      },
+      "BHXH_HDLD": {
+        "field_pattern": "bảo hiểm xã hội",
+        "title_pattern": "bảo hiểm xã hội"
+      }
+    }
   },
   "sources": {
     "vbpl": {
@@ -102,14 +49,8 @@
       "access": "public_ungated",
       "license": "not_declared",
       "revision": null,
-      "limitations": [
-        "Metadata, effectivity and relations are source assertions pending official reconciliation.",
-        "The catalog is a candidate inventory; official artifacts remain the normative source."
-      ],
-      "allowed_hosts": [
-        "vbpl-bientap-gateway.moj.gov.vn",
-        "vbpl.vn"
-      ],
+      "limitations": ["Metadata is a candidate inventory; official artifacts remain the normative source."],
+      "allowed_hosts": ["vbpl-bientap-gateway.moj.gov.vn", "vbpl.vn"],
       "max_bytes": 20971520,
       "timeout": 30,
       "request_delay_seconds": 0.1
@@ -119,14 +60,8 @@
       "access": "public_ungated",
       "license": "not_declared",
       "revision": null,
-      "limitations": [
-        "Signed publication files corroborate publication; display metadata does not directly establish effectivity."
-      ],
-      "allowed_hosts": [
-        "congbao.chinhphu.vn",
-        "congbaocdn.chinhphu.vn",
-        "*.cdnchinhphu.vn"
-      ],
+      "limitations": ["Publication files corroborate publication; display metadata does not establish effectivity."],
+      "allowed_hosts": ["congbao.chinhphu.vn", "congbaocdn.chinhphu.vn", "*.cdnchinhphu.vn"],
       "max_bytes": 104857600,
       "timeout": 60,
       "request_delay_seconds": 0.1
@@ -136,10 +71,7 @@
       "access": "public_ungated",
       "license": "not_declared",
       "revision": null,
-      "limitations": [
-        "Bản hợp nhất dùng để đối chiếu cấu trúc và lineage; văn bản gốc vẫn là căn cứ quy phạm.",
-        "Metadata hiển thị trên cổng Chính phủ không tự xác lập hiệu lực pháp luật."
-      ],
+      "limitations": ["Consolidated texts support structure and lineage checks; original instruments remain normative."],
       "allowed_hosts": ["vanban.chinhphu.vn", "datafiles.chinhphu.vn"],
       "max_bytes": 104857600,
       "timeout": 120,
@@ -150,12 +82,8 @@
       "access": "public_ungated",
       "license": "not_declared",
       "revision": "2026-06-30",
-      "limitations": [
-        "Structural corroboration only; the electronic code is not the sole authority for effectivity."
-      ],
-      "allowed_hosts": [
-        "phapdien.moj.gov.vn"
-      ],
+      "limitations": ["The electronic code supports structural corroboration and is not the sole authority for effectivity."],
+      "allowed_hosts": ["phapdien.moj.gov.vn"],
       "max_bytes": 104857600,
       "timeout": 60,
       "request_delay_seconds": 0.1
@@ -165,128 +93,15 @@
     {
       "artifact_key": "phapdien-snapshot-2026-06-30",
       "source": "phapdien",
+      "source_id": "phapdien-snapshot-2026-06-30",
+      "document_key": "Bộ Pháp điển điện tử 2026-06-30",
+      "domain_clusters": ["HDLD_LIFECYCLE", "BHTN_TERMINATION", "BHXH_HDLD"],
       "role": "structure_snapshot",
       "url": "https://phapdien.moj.gov.vn/TraCuuPhapDien/Files/BoPhapDienDienTu.zip",
       "expected_media_types": ["application/zip", "application/x-zip-compressed", "application/octet-stream"],
       "expected_sha256": "11d2eb304f551e80c7ee8c0a2e601a59a6c284ec8e7188db6aa6e22580c647f5",
       "expected_magic_hex": "504b",
       "min_bytes": 1048576
-    },
-    {
-      "artifact_key": "congbao-45-2019-qh14-detail",
-      "source": "congbao",
-      "document_key": "45/2019/QH14",
-      "role": "publication_detail",
-      "url": "https://congbao.chinhphu.vn/van-ban/nghi-quyet-so-45-2019-qh14-30232/29070.htm",
-      "expected_media_types": ["text/html"],
-      "required_text": ["45/2019/QH14"],
-      "min_bytes": 1000
-    },
-    {
-      "artifact_key": "congbao-45-2019-qh14-pdf",
-      "source": "congbao",
-      "document_key": "45/2019/QH14",
-      "role": "signed_publication_pdf",
-      "locator": "https://congbao.chinhphu.vn/van-ban/nghi-quyet-so-45-2019-qh14-30232/29070.htm",
-      "url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2019/11/30232/29070-1-2019993-99445-2019-qh14.pdf",
-      "expected_media_types": ["application/pdf"],
-      "expected_magic_hex": "255044462d",
-      "min_bytes": 100000
-    },
-    {
-      "artifact_key": "congbao-74-2025-qh15-detail",
-      "source": "congbao",
-      "document_key": "74/2025/QH15",
-      "role": "publication_detail",
-      "url": "https://congbao.chinhphu.vn/van-ban/luat-so-74-2025-qh15-45562.htm",
-      "expected_media_types": ["text/html"],
-      "required_text": ["74/2025/QH15"],
-      "min_bytes": 1000
-    },
-    {
-      "artifact_key": "congbao-74-2025-qh15-pdf",
-      "source": "congbao",
-      "document_key": "74/2025/QH15",
-      "role": "signed_publication_pdf",
-      "locator": "https://congbao.chinhphu.vn/van-ban/luat-so-74-2025-qh15-45562.htm",
-      "url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2025/6/45562/57700-1-2025967-96874-2025-qh15.pdf",
-      "expected_media_types": ["application/pdf"],
-      "expected_magic_hex": "255044462d",
-      "min_bytes": 100000
-    },
-    {
-      "artifact_key": "congbao-41-2024-qh15-detail",
-      "source": "congbao",
-      "document_key": "41/2024/QH15",
-      "role": "publication_detail",
-      "url": "https://congbao.chinhphu.vn/van-ban/luat-so-41-2024-qh15-42576.htm",
-      "expected_media_types": ["text/html"],
-      "required_text": ["41/2024/QH15"],
-      "min_bytes": 1000
-    },
-    {
-      "artifact_key": "congbao-41-2024-qh15-pdf",
-      "source": "congbao",
-      "document_key": "41/2024/QH15",
-      "role": "signed_publication_pdf",
-      "locator": "https://congbao.chinhphu.vn/van-ban/luat-so-41-2024-qh15-42576.htm",
-      "url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2024/6/42576/51466-1-2024987-98841-2024-qh15.pdf",
-      "expected_media_types": ["application/pdf"],
-      "expected_magic_hex": "255044462d",
-      "min_bytes": 100000
-    },
-    {
-      "artifact_key": "congbao-145-2020-nd-cp-detail",
-      "source": "congbao",
-      "document_key": "145/2020/NĐ-CP",
-      "role": "publication_detail",
-      "url": "https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-145-2020-nd-cp-32732.htm",
-      "expected_media_types": ["text/html"],
-      "required_text": ["145/2020/NĐ-CP"],
-      "min_bytes": 1000
-    },
-    {
-      "artifact_key": "congbao-145-2020-nd-cp-pdf-part-1",
-      "source": "congbao",
-      "document_key": "145/2020/NĐ-CP",
-      "role": "signed_publication_pdf",
-      "locator": "https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-145-2020-nd-cp-32732.htm",
-      "url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2020/12/32732/33806-1-20201203-1204145-2020-nd-cp.pdf",
-      "expected_media_types": ["application/pdf"],
-      "expected_magic_hex": "255044462d",
-      "min_bytes": 100000
-    },
-    {
-      "artifact_key": "congbao-145-2020-nd-cp-pdf-part-2",
-      "source": "congbao",
-      "document_key": "145/2020/NĐ-CP",
-      "role": "signed_publication_pdf",
-      "locator": "https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-145-2020-nd-cp-32732.htm",
-      "url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2020/12/32732/33809-1-20201205-1206145-2020-nd-cp.pdf",
-      "expected_media_types": ["application/pdf"],
-      "expected_magic_hex": "255044462d",
-      "min_bytes": 100000
-    },
-    {
-      "artifact_key": "chinhphu-18-vbhn-vpqh-bll-2026-detail",
-      "source": "chinhphu",
-      "document_key": "18/VBHN-VPQH",
-      "role": "official_consolidated_detail",
-      "url": "https://vanban.chinhphu.vn/?classid=2629&docid=217002&pageid=27160",
-      "expected_media_types": ["text/html"],
-      "required_text": ["18/VBHN-VPQH", "Bộ luật lao động"],
-      "min_bytes": 1000
-    },
-    {
-      "artifact_key": "chinhphu-18-vbhn-vpqh-bll-2026-pdf",
-      "source": "chinhphu",
-      "document_key": "18/VBHN-VPQH",
-      "role": "official_consolidated_pdf",
-      "locator": "https://vanban.chinhphu.vn/?classid=2629&docid=217002&pageid=27160",
-      "url": "https://datafiles.chinhphu.vn/cpp/files/vbpq/2026/02/18-vbhn-vpqh.pdf",
-      "expected_media_types": ["application/pdf"],
-      "expected_magic_hex": "255044462d",
-      "min_bytes": 1000000
     }
   ]
 }

@@ -150,6 +150,8 @@ def _validate_registry(config: dict) -> list[dict]:
             raise CatalogBuildError(f"document_registry[{index}] must be an object")
         for field in ("document_key", "source_id", "role"):
             _required(item, field, str)
+        if "fulltext_artifact_key" in item:
+            _required(item, "fulltext_artifact_key", str)
         clusters = _required(item, "domain_clusters", list)
         if not all(isinstance(cluster, str) and cluster in _SEED_CLUSTERS for cluster in clusters):
             raise CatalogBuildError(f"invalid document_registry[{index}].domain_clusters")
@@ -198,10 +200,16 @@ def _metadata_candidates(config: dict, metadata_path: Path) -> list[dict]:
             FROM read_parquet(?)
             WHERE pham_vi IN ('Trung ương', 'Toàn quốc')
               AND loai_van_ban IN (SELECT unnest(?))
+              AND try_strptime(cast(ngay_ban_hanh AS VARCHAR), '%d/%m/%Y') >= CAST(? AS DATE)
               AND try_strptime(cast(ngay_ban_hanh AS VARCHAR), '%d/%m/%Y') <= CAST(? AS DATE)
             ORDER BY try_cast(id AS BIGINT) NULLS LAST, id
             """,
-            [metadata_path.as_posix(), document_types, config["snapshot_cutoff"]],
+            [
+                metadata_path.as_posix(),
+                document_types,
+                config["evaluation_start"],
+                config["snapshot_cutoff"],
+            ],
         ).fetchall()
     finally:
         connection.close()
@@ -232,7 +240,7 @@ def _metadata_candidates(config: dict, metadata_path: Path) -> list[dict]:
 
 def _vbpl_artifact(document: dict, api_template: str, stage: str, status: str) -> dict:
     source_id = document["source_id"]
-    return {
+    artifact = {
         "artifact_key": f"vbpl-{_safe_key(source_id)}-record",
         "source": "vbpl",
         "source_id": source_id,
@@ -247,6 +255,9 @@ def _vbpl_artifact(document: dict, api_template: str, stage: str, status: str) -
         "min_bytes": 100,
         "required_json_paths": ["success", "statusCode", "data.id", "data.docNum"],
     }
+    if companion_key := document.get("fulltext_artifact_key"):
+        artifact["required_companion_artifact_key"] = companion_key
+    return artifact
 
 
 def _write_catalog(path: str | Path, catalog: dict) -> Path:
@@ -274,7 +285,7 @@ def build_seed_catalog(scope_path: str | Path, output_path: str | Path) -> dict:
             raise CatalogBuildError(
                 f"conflicting document identity for source_id {item['source_id']}"
             )
-        documents[item["source_id"]] = {
+        document = {
             "source_id": item["source_id"],
             "document_key": item["document_key"],
             "domain_clusters": sorted(
@@ -283,6 +294,9 @@ def build_seed_catalog(scope_path: str | Path, output_path: str | Path) -> dict:
             "role": item["role"],
             "selection_reason": "required_seed",
         }
+        if companion_key := item.get("fulltext_artifact_key"):
+            document["fulltext_artifact_key"] = companion_key
+        documents[item["source_id"]] = document
 
     artifacts = [
         _vbpl_artifact(item, api_template, "SEED", "CANDIDATE") for item in documents.values()

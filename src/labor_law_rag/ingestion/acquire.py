@@ -168,7 +168,7 @@ def validate_catalog(catalog: dict) -> dict:
                 allow_zero=True,
             )
 
-    artifact_keys: set[str] = set()
+    artifacts_by_key: dict[str, dict] = {}
     for index, artifact in enumerate(artifacts):
         prefix = f"artifacts[{index}]"
         if not isinstance(artifact, dict):
@@ -178,9 +178,9 @@ def validate_catalog(catalog: dict) -> dict:
         url = artifact.get("url")
         if not isinstance(artifact_key, str) or not _ID_RE.fullmatch(artifact_key):
             raise AcquisitionValidationError(f"{prefix}.artifact_key is invalid")
-        if artifact_key in artifact_keys:
+        if artifact_key in artifacts_by_key:
             raise AcquisitionValidationError(f"duplicate artifact_key: {artifact_key}")
-        artifact_keys.add(artifact_key)
+        artifacts_by_key[artifact_key] = artifact
         if source not in sources:
             raise AcquisitionValidationError(f"unknown source for {artifact_key}: {source}")
         if not isinstance(url, str):
@@ -204,6 +204,7 @@ def validate_catalog(catalog: dict) -> dict:
             "locator",
             "selection_reason",
             "related_via",
+            "required_companion_artifact_key",
         ):
             if field in artifact and not isinstance(artifact[field], str):
                 raise AcquisitionValidationError(f"{prefix}.{field} must be a string")
@@ -233,6 +234,20 @@ def validate_catalog(catalog: dict) -> dict:
             or not re.fullmatch(r"(?:[0-9a-fA-F]{2})+", expected_magic_hex)
         ):
             raise AcquisitionValidationError(f"invalid expected_magic_hex for {artifact_key}")
+
+    for artifact_key, artifact in artifacts_by_key.items():
+        companion_key = artifact.get("required_companion_artifact_key")
+        if companion_key is None:
+            continue
+        companion = artifacts_by_key.get(companion_key)
+        if companion is None:
+            raise AcquisitionValidationError(
+                f"required companion artifact is missing for {artifact_key}: {companion_key}"
+            )
+        if companion["document_key"] != artifact["document_key"]:
+            raise AcquisitionValidationError(
+                f"required companion artifact has another document_key: {companion_key}"
+            )
     return catalog
 
 
@@ -291,8 +306,16 @@ def _load_manifest(
         raise AcquisitionValidationError(f"invalid status in {path}")
     if manifest.get("timezone") != timezone:
         raise AcquisitionValidationError(f"timezone mismatch in {path}")
-    if not isinstance(manifest.get("active_catalog_sha256") or manifest.get("catalog_sha256"), str):
-        raise AcquisitionValidationError(f"active catalog hash is required in {path}")
+    active_catalog_sha256 = manifest.get("active_catalog_sha256")
+    catalog_sha256 = manifest.get("catalog_sha256")
+    if (
+        not isinstance(active_catalog_sha256, str)
+        or not _SHA256_RE.fullmatch(active_catalog_sha256)
+        or not isinstance(catalog_sha256, str)
+        or not _SHA256_RE.fullmatch(catalog_sha256)
+        or active_catalog_sha256 != catalog_sha256
+    ):
+        raise AcquisitionValidationError(f"active catalog hash is invalid in {path}")
     if catalog_sha256 is not None:
         manifest["active_catalog_sha256"] = catalog_sha256
         manifest["catalog_sha256"] = catalog_sha256

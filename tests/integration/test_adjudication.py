@@ -7,10 +7,12 @@ import pytest
 
 from labor_law_rag.cross_document.adjudication import (
     AdjudicationError,
+    _review_item,
     build_review_queue,
     review_queue,
     validate_adjudications,
 )
+from tests.integration.catalog_fixture import catalog_v2
 
 
 def _write_jsonl(path: Path, rows: list[dict]) -> str:
@@ -62,7 +64,7 @@ def _fixture(tmp_path: Path) -> tuple[Path, Path, Path, Path]:
             },
         ],
     }
-    catalog_path.write_text(json.dumps(catalog), encoding="utf-8")
+    catalog_path.write_text(json.dumps(catalog_v2(catalog)), encoding="utf-8")
     catalog_sha256 = hashlib.sha256(catalog_path.read_bytes()).hexdigest()
     identity_dir = tmp_path / "identity"
     identity_dir.mkdir()
@@ -165,6 +167,23 @@ def _fixture(tmp_path: Path) -> tuple[Path, Path, Path, Path]:
         input_action_candidates_sha256=action_sha,
     )
     return catalog_path, identity_dir, legal_dir, target_dir
+
+
+def test_review_item_uses_string_key_for_missing_document_id():
+    class StringKeyDocuments(dict):
+        def get(self, key, default=None):
+            assert isinstance(key, str)
+            return super().get(key, default)
+
+    item = _review_item(
+        {"effectivity_candidate_id": "effectivity:missing-document", "asserting_document_id": None},
+        None,
+        StringKeyDocuments(),
+        {},
+        {},
+    )
+
+    assert item["asserting_document"] == {"document_id": None}
 
 
 def test_build_queue_and_validate_complete_pilot(tmp_path):

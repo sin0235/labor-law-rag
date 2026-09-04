@@ -70,7 +70,7 @@ Phạm vi BHXH gồm:
 
 ### 1.2.4. Phạm vi nguồn và thời gian
 
-Corpus sử dụng văn bản quy phạm pháp luật do cơ quan trung ương ban hành, có phạm vi áp dụng toàn quốc và trực tiếp điều chỉnh ba cụm nội dung trên. Giai đoạn đánh giá bắt đầu từ ngày 01/01/2013 và kết thúc tại `snapshot_cutoff`. Corpus chứa văn bản tiền nhiệm còn hiệu lực trong giai đoạn này, văn bản sửa đổi, văn bản quy định chi tiết và điều khoản chuyển tiếp cần thiết để tái dựng lịch sử quy phạm.
+Corpus sử dụng văn bản quy phạm pháp luật do cơ quan trung ương ban hành, có phạm vi áp dụng toàn quốc và trực tiếp điều chỉnh ba cụm nội dung trên. Khoảng đánh giá pháp lý bắt đầu từ ngày 01/01/2013 và kết thúc tại `snapshot_cutoff`. Corpus có thể chứa văn bản được ban hành trước ngày 01/01/2013 khi văn bản đó còn hiệu lực trong khoảng đánh giá hoặc là căn cứ bắt buộc để giải thích việc sửa đổi, thay thế và chuyển tiếp trong khoảng này. Các văn bản tiền nhiệm chỉ được dùng cho đúng phiên bản, điều khoản và đường dẫn bằng chứng cần thiết; không mở rộng thành một khoảng đánh giá trước năm 2013.
 
 ## 1.3. Đối tượng nghiên cứu
 
@@ -452,8 +452,8 @@ Các trường raw và tín hiệu được sử dụng để tạo source asser
 
 ## 3.2. Khóa snapshot và kiểm kê kho nguồn
 
-Snapshot nghiên cứu được khóa theo ngày `2026-09-03` (múi giờ `Asia/Ho_Chi_Minh`) với định danh
-`snapshot_2026_09_03`. Catalog và manifest của snapshot này phải giữ nguyên `snapshot_cutoff`,
+Snapshot nghiên cứu được khóa theo ngày `2026-09-04` (múi giờ `Asia/Ho_Chi_Minh`) với định danh
+`snapshot_2026_09_04`. Catalog và manifest của snapshot này phải giữ nguyên `snapshot_cutoff`,
 checksum, URL, thời điểm tải và revision nguồn; mọi lần bổ sung hoặc tải lại sau ngày khóa tạo
 snapshot mới, không ghi đè artifact của snapshot hiện tại. Catalog ngày khóa được dựng từ ba cụm
 phạm vi nghiên cứu và vẫn mang trạng thái `CANDIDATE_ONLY` cho đến khi qua các bước identity,
@@ -472,7 +472,7 @@ corpus gold của snapshot mới:
 | **Tổng cộng** | **21.417** |
 
 Các con số trên chỉ mô tả kho bootstrap trước khi lọc phạm vi và thực hiện normative closure. Sau
-khi khóa ngày `2026-09-03`, hệ thống tải artifact vào thư mục phiên bản theo ngày, kiểm tra
+khi khóa ngày `2026-09-04`, hệ thống tải artifact vào thư mục phiên bản theo ngày, kiểm tra
 checksum/media type, cách ly bản lỗi và ghi manifest có thể tiếp tục. Quy mô artifact của
 snapshot mới và quy mô corpus gold chỉ được báo cáo sau khi hoàn tất acquisition, phân loại ba
 cụm, giải quyết identity, tái dựng version/interval và xác minh graph.
@@ -480,27 +480,23 @@ cụm, giải quyết identity, tái dựng version/interval và xác minh graph
 Lệnh tạo và kiểm tra catalog ngày khóa:
 
 ```bash
-labor-law-build-catalog \
-  configs/acquisition/labor_law_scope_2026-09-03.json \
-  configs/acquisition/official_sources_comprehensive_2026-09-03.json
+labor-law-build-catalog seed \
+  configs/acquisition/labor_law_scope_2026-09-04.json \
+  data/interim/catalog/2026-09-04/seed.json
 
 labor-law-acquire validate \
-  configs/acquisition/official_sources_comprehensive_2026-09-03.json
+  data/interim/catalog/2026-09-04/seed.json
+
+labor-law-build-catalog expand \
+  data/interim/catalog/2026-09-04/seed.json \
+  data/interim/relations/verified_relation_queue.json \
+  data/interim/catalog/2026-09-04/expanded.json
 ```
 
-Lượt acquisition ngày `2026-09-03` đã ghi `21.465/21.468` artifact với checksum hợp lệ:
-
-| Nguồn | Artifact đạt | Artifact lỗi |
-|---|---:|---:|
-| VBPL | 21.455 | 3 |
-| Công báo điện tử | 9 | 0 |
-| Bộ Pháp điển | 1 | 0 |
-| **Tổng cộng** | **21.465** | **3** |
-
-Ba artifact lỗi đều là `relation_candidate` trả HTTP 400 và được ghi trong
-`data/manifests/snapshot_lock_2026-09-03.json`. Vì vậy snapshot raw được khóa ở trạng thái
-`PARTIAL`; ba artifact này không được dùng làm evidence hoặc benchmark gold. Trạng thái
-`normative_gold_eligible` vẫn là `false` cho đến khi hoàn tất closure và xác minh source span.
+Đây là protocol tạo catalog và acquisition, chưa phải báo cáo quy mô corpus hoặc kết quả chạy.
+Manifest schema v3 ghi checksum, artifact specification hash, URL, media type và trạng thái
+`SUCCEEDED`, `PARTIAL` hoặc `INTERRUPTED`. Chỉ artifact đã qua validation và các gate provenance
+tiếp theo mới có thể tham gia evidence hoặc benchmark gold.
 
 ## 3.3. Các thế hệ văn bản trọng tâm
 
@@ -510,7 +506,7 @@ Ba artifact lỗi đều là `relation_candidate` trả HTTP 400 và được gh
 | BHTN | Luật Việc làm 2013 [16], Luật Việc làm 2025 [17], Nghị định 28/2015/NĐ-CP [18], Nghị định 61/2020/NĐ-CP [19], Thông tư 28/2015/TT-BLĐTBXH [20], Thông tư 15/2023/TT-BLĐTBXH [21], Nghị định 374/2025/NĐ-CP [22] | Điều kiện, hồ sơ, mức, thời gian và quá trình hưởng phát sinh từ mất việc hoặc chấm dứt HĐLĐ |
 | BHXH theo HĐLĐ | Luật BHXH 2014 [23], Luật BHXH 2024 [24], Nghị định 115/2015/NĐ-CP [25], Nghị định 158/2025/NĐ-CP [26] | Đối tượng, trách nhiệm, căn cứ/thời gian đóng, xác nhận, chốt và bảo lưu quá trình đóng |
 
-Corpus lưu cả thế hệ văn bản tiền nhiệm và hiện hành để tạo câu hỏi lịch sử, chuyển tiếp và temporal hard negative. Văn bản hợp nhất được lưu như artifact và relation `CONSOLIDATES`; nó không tự tạo một quy phạm mới.
+Corpus lưu các văn bản hiện hành trong khoảng đánh giá cùng những văn bản tiền nhiệm đáp ứng điều kiện hỗ trợ lịch sử nêu tại Mục 1.2.4 để tạo câu hỏi lịch sử, chuyển tiếp và temporal hard negative. Văn bản hợp nhất được lưu như artifact và relation `CONSOLIDATES`; nó không tự tạo một quy phạm mới.
 
 ## 3.4. Tầng dữ liệu và normative closure
 
@@ -818,11 +814,11 @@ Năm object sau là năm node riêng biệt, không phải năm object con của
     "artifact_id": "art_demo_001",
     "source_id": "VBPL",
     "source_url": "https://example.invalid/artifact/001",
-    "retrieved_at": "2026-09-03T00:30:00+07:00",
+    "retrieved_at": "2026-09-04T00:30:00+07:00",
     "media_type": "text/html",
     "byte_size": 48213,
     "sha256": "0000000000000000000000000000000000000000000000000000000000000001",
-    "snapshot_id": "snapshot_2026_09_03"
+    "snapshot_id": "snapshot_2026_09_04"
   },
   {
     "entity_type": "DOCUMENT",
@@ -836,7 +832,7 @@ Năm object sau là năm node riêng biệt, không phải năm object con của
     "jurisdiction": "VN",
     "language": "vi",
     "canonical_artifact_id": "art_demo_001",
-    "snapshot_id": "snapshot_2026_09_03"
+    "snapshot_id": "snapshot_2026_09_04"
   },
   {
     "entity_type": "PROVISION_IDENTITY",
@@ -848,7 +844,7 @@ Năm object sau là năm node riêng biệt, không phải năm object con của
     "parent_id": "prov_demo_d34",
     "path": ["doc_demo_001", "prov_demo_d34", "prov_demo_d34_k1"],
     "display_order": 1,
-    "snapshot_id": "snapshot_2026_09_03"
+    "snapshot_id": "snapshot_2026_09_04"
   },
   {
     "entity_type": "PROVISION_VERSION",
@@ -867,7 +863,7 @@ Năm object sau là năm node riêng biệt, không phải năm object con của
     "source_span_end": 1488,
     "source_content_hash": "2222222222222222222222222222222222222222222222222222222222222222",
     "verification_status": "VERIFIED",
-    "snapshot_id": "snapshot_2026_09_03"
+    "snapshot_id": "snapshot_2026_09_04"
   },
   {
     "entity_type": "LEGISLATIVE_ACTION",
@@ -887,7 +883,7 @@ Năm object sau là năm node riêng biệt, không phải năm object con của
     "source_span_text": "Đoạn nguồn minh họa cho nội dung sửa đổi.",
     "source_content_hash": "3333333333333333333333333333333333333333333333333333333333333333",
     "verification_status": "VERIFIED",
-    "snapshot_id": "snapshot_2026_09_03"
+    "snapshot_id": "snapshot_2026_09_04"
   }
 ]
 ```
@@ -988,7 +984,7 @@ Direction trong bảng là direction lưu trữ assertion. Graph RAG có thể �
   "source_span_end": 930,
   "source_span_text": "Đoạn dẫn chiếu minh họa tới quy phạm về điều kiện.",
   "source_content_hash": "4444444444444444444444444444444444444444444444444444444444444444",
-  "snapshot_id": "snapshot_2026_09_03",
+  "snapshot_id": "snapshot_2026_09_04",
   "reference_text": "theo quy định tại Điều minh họa",
   "reference_kind": "EXPLICIT"
 }
