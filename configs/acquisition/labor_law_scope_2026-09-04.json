@@ -10,35 +10,60 @@
     "relationships_path": "data/external/vietnamese-legal-documents/data/relationships.parquet"
   },
   "document_registry": [
+    {"document_key": "Không số", "source_id": "10427", "domain_clusters": ["HDLD_LIFECYCLE"], "role": "required_seed"},
+    {"document_key": "44/2003/NĐ-CP", "source_id": "21561", "domain_clusters": ["HDLD_LIFECYCLE"], "role": "required_seed"},
+    {"document_key": "21/2003/TT-BLĐTBXH", "source_id": "17362", "domain_clusters": ["HDLD_LIFECYCLE"], "role": "required_seed"},
+    {"document_key": "17/2009/TT-BLĐTBXH", "source_id": "11924", "domain_clusters": ["HDLD_LIFECYCLE"], "role": "required_seed"},
     {"document_key": "10/2012/QH13", "source_id": "27615", "domain_clusters": ["HDLD_LIFECYCLE"], "role": "required_seed"},
+    {"document_key": "44/2013/NĐ-CP", "source_id": "32526", "domain_clusters": ["HDLD_LIFECYCLE"], "role": "required_seed"},
+    {"document_key": "30/2013/TT-BLĐTBXH", "source_id": "43544", "domain_clusters": ["HDLD_LIFECYCLE"], "role": "required_seed"},
+    {"document_key": "05/2015/NĐ-CP", "source_id": "48298", "domain_clusters": ["HDLD_LIFECYCLE"], "role": "required_seed"},
+    {"document_key": "47/2015/TT-BLĐTBXH", "source_id": "122203", "domain_clusters": ["HDLD_LIFECYCLE"], "role": "required_seed"},
+    {"document_key": "148/2018/NĐ-CP", "source_id": "131643", "domain_clusters": ["HDLD_LIFECYCLE"], "role": "required_seed"},
+    {"document_key": "4753/VBHN-BLĐTBXH", "source_id": "132083", "domain_clusters": ["HDLD_LIFECYCLE"], "role": "official_consolidated_text", "fulltext_artifact_key": "congbao-4753-vbhn-bldtbxh-pdf"},
     {"document_key": "45/2019/QH14", "source_id": "139264", "domain_clusters": ["HDLD_LIFECYCLE"], "role": "required_seed"},
+    {"document_key": "10/2020/TT-BLĐTBXH", "source_id": "146696", "domain_clusters": ["HDLD_LIFECYCLE"], "role": "required_seed"},
     {"document_key": "145/2020/NĐ-CP", "source_id": "152668", "domain_clusters": ["HDLD_LIFECYCLE"], "role": "required_seed"},
+    {"document_key": "71/2006/QH11", "source_id": "15057", "domain_clusters": ["BHTN_TERMINATION", "BHXH_HDLD"], "role": "required_seed"},
+    {"document_key": "127/2008/NĐ-CP", "source_id": "11609", "domain_clusters": ["BHTN_TERMINATION"], "role": "required_seed"},
+    {"document_key": "32/2010/TT-BLĐTBXH", "source_id": "25737", "domain_clusters": ["BHTN_TERMINATION"], "role": "required_seed"},
+    {"document_key": "100/2012/NĐ-CP", "source_id": "30444", "domain_clusters": ["BHTN_TERMINATION"], "role": "required_seed"},
+    {"document_key": "04/2013/TT-BLĐTBXH", "source_id": "30410", "domain_clusters": ["BHTN_TERMINATION"], "role": "required_seed"},
     {"document_key": "38/2013/QH13", "source_id": "32912", "domain_clusters": ["BHTN_TERMINATION"], "role": "required_seed"},
     {"document_key": "28/2015/NĐ-CP", "source_id": "55726", "domain_clusters": ["BHTN_TERMINATION"], "role": "required_seed"},
     {"document_key": "28/2015/TT-BLĐTBXH", "source_id": "95800", "domain_clusters": ["BHTN_TERMINATION"], "role": "required_seed"},
     {"document_key": "61/2020/NĐ-CP", "source_id": "142819", "domain_clusters": ["BHTN_TERMINATION"], "role": "required_seed"},
+    {"document_key": "3922/VBHN-BLĐTBXH", "source_id": "147923", "domain_clusters": ["BHTN_TERMINATION"], "role": "official_consolidated_text", "fulltext_artifact_key": "congbao-3922-vbhn-bldtbxh-pdf"},
     {"document_key": "15/2023/TT-BLĐTBXH", "source_id": "167034", "domain_clusters": ["BHTN_TERMINATION"], "role": "required_seed"},
+    {"document_key": "3305/VBHN-BLĐTBXH", "source_id": "174623", "domain_clusters": ["BHTN_TERMINATION"], "role": "official_consolidated_text", "fulltext_artifact_key": "chinhphu-3305-vbhn-bldtbxh-pdf"},
     {"document_key": "74/2025/QH15", "source_id": "179273", "domain_clusters": ["BHTN_TERMINATION"], "role": "required_seed"},
     {"document_key": "374/2025/NĐ-CP", "source_id": "186281", "domain_clusters": ["BHTN_TERMINATION"], "role": "required_seed"},
+    {"document_key": "152/2006/NĐ-CP", "source_id": "14840", "domain_clusters": ["BHXH_HDLD"], "role": "required_seed"},
+    {"document_key": "03/2007/TT-BLĐTBXH", "source_id": "14589", "domain_clusters": ["BHXH_HDLD"], "role": "required_seed"},
+    {"document_key": "19/2008/TT-BLĐTBXH", "source_id": "25683", "domain_clusters": ["BHXH_HDLD"], "role": "required_seed"},
     {"document_key": "58/2014/QH13", "source_id": "46744", "domain_clusters": ["BHXH_HDLD"], "role": "required_seed"},
     {"document_key": "115/2015/NĐ-CP", "source_id": "94953", "domain_clusters": ["BHXH_HDLD"], "role": "required_seed"},
+    {"document_key": "59/2015/TT-BLĐTBXH", "source_id": "97369", "domain_clusters": ["BHXH_HDLD"], "role": "required_seed", "fulltext_artifact_key": "chinhphu-59-2015-tt-bldtbxh-pdf"},
+    {"document_key": "06/2021/TT-BLĐTBXH", "source_id": "151294", "domain_clusters": ["BHXH_HDLD"], "role": "required_seed"},
     {"document_key": "41/2024/QH15", "source_id": "175027", "domain_clusters": ["BHXH_HDLD"], "role": "required_seed"},
-    {"document_key": "158/2025/NĐ-CP", "source_id": "178757", "domain_clusters": ["BHXH_HDLD"], "role": "required_seed"}
+    {"document_key": "158/2025/NĐ-CP", "source_id": "178757", "domain_clusters": ["BHXH_HDLD"], "role": "required_seed"},
+    {"document_key": "12/2025/TT-BNV", "source_id": "179089", "domain_clusters": ["BHXH_HDLD"], "role": "required_seed"},
+    {"document_key": "58/VBHN-VPQH", "source_id": "182335", "domain_clusters": ["BHXH_HDLD"], "role": "official_consolidated_text", "fulltext_artifact_key": "congbao-58-vbhn-vpqh-pdf"}
   ],
   "selection": {
     "document_types": ["Bộ luật", "Luật", "Pháp lệnh", "Nghị quyết", "Nghị định", "Quyết định", "Thông tư", "Thông tư liên tịch", "Nghị quyết liên tịch", "Văn bản hợp nhất"],
     "cluster_patterns": {
       "HDLD_LIFECYCLE": {
-        "field_pattern": "hợp đồng lao động|quan hệ lao động",
-        "title_pattern": "bộ luật lao động|hợp đồng lao động|quan hệ lao động|thời giờ làm việc|kỷ luật lao động|tranh chấp lao động|thỏa ước lao động tập thể|đối thoại tại nơi làm việc"
+        "field_pattern": "^(?!.*(?:xử phạt|thanh tra|an toàn|bệnh nghề nghiệp|lao động nước ngoài|giáo dục nghề nghiệp|quân nhân|quốc phòng|quân đội|phụ cấp|tố cáo|bảo vệ việc làm))(?=.*(?:hợp đồng lao động|quan hệ lao động))(?=.*(?:giao kết|ký kết|thực hiện|sửa đổi|bổ sung|tạm hoãn|chấm dứt|đơn phương|hủy bỏ|gia hạn|nội dung|hiệu lực)).*$",
+        "title_pattern": "^(?!.*(?:xử phạt|thanh tra|an toàn|bệnh nghề nghiệp|lao động nước ngoài|giáo dục nghề nghiệp|quân nhân|quốc phòng|quân đội|phụ cấp|tố cáo|bảo vệ việc làm))(?=.*(?:hợp đồng lao động|quan hệ lao động))(?=.*(?:giao kết|ký kết|thực hiện|sửa đổi|bổ sung|tạm hoãn|chấm dứt|đơn phương|hủy bỏ|gia hạn|nội dung|hiệu lực)).*$"
       },
       "BHTN_TERMINATION": {
-        "field_pattern": "bảo hiểm thất nghiệp",
-        "title_pattern": "bảo hiểm thất nghiệp|luật việc làm"
+        "field_pattern": "^(?!.*(?:xử phạt|thanh tra|vinashin))(?=.*bảo hiểm thất nghiệp)(?=.*(?:chấm dứt|mất việc|thôi việc|nghỉ việc|điều kiện hưởng|hồ sơ|mức hưởng|thời gian hưởng|tạm dừng|tiếp tục hưởng)).*$",
+        "title_pattern": "^(?!.*(?:xử phạt|thanh tra|vinashin))(?=.*bảo hiểm thất nghiệp)(?=.*(?:chấm dứt|mất việc|thôi việc|nghỉ việc|điều kiện hưởng|hồ sơ|mức hưởng|thời gian hưởng|tạm dừng|tiếp tục hưởng)).*$"
       },
       "BHXH_HDLD": {
-        "field_pattern": "bảo hiểm xã hội",
-        "title_pattern": "bảo hiểm xã hội"
+        "field_pattern": "^(?!.*(?:hưu trí|thai sản|ốm đau|tử tuất|tai nạn lao động|bệnh nghề nghiệp|tự nguyện|quân nhân|công an|thanh tra|gian lận|tội|hình sự|trốn đóng))(?=.*bảo hiểm xã hội)(?=.*(?:hợp đồng lao động|người lao động|người sử dụng lao động))(?=.*(?:tham gia|đóng|căn cứ|thời gian|sổ|xác nhận|bảo lưu|chốt)).*$",
+        "title_pattern": "^(?!.*(?:hưu trí|thai sản|ốm đau|tử tuất|tai nạn lao động|bệnh nghề nghiệp|tự nguyện|quân nhân|công an|thanh tra|gian lận|tội|hình sự|trốn đóng))(?=.*bảo hiểm xã hội)(?=.*(?:hợp đồng lao động|người lao động|người sử dụng lao động))(?=.*(?:tham gia|đóng|căn cứ|thời gian|sổ|xác nhận|bảo lưu|chốt)).*$"
       }
     }
   },
@@ -91,6 +116,71 @@
   },
   "static_artifacts": [
     {
+      "artifact_key": "chinhphu-59-2015-tt-bldtbxh-pdf",
+      "source": "chinhphu",
+      "source_id": "183536",
+      "document_key": "59/2015/TT-BLĐTBXH",
+      "domain_clusters": ["BHXH_HDLD"],
+      "role": "official_fulltext_attachment",
+      "locator": "https://vanban.chinhphu.vn/?docid=183536&pageid=27160",
+      "url": "https://datafiles.chinhphu.vn/cpp/files/vbpq/2016/02/59-bldtbxh.signed.pdf",
+      "expected_media_types": ["application/pdf"],
+      "expected_magic_hex": "255044462d",
+      "min_bytes": 100000
+    },
+    {
+      "artifact_key": "congbao-4753-vbhn-bldtbxh-pdf",
+      "source": "congbao",
+      "source_id": "27652",
+      "document_key": "4753/VBHN-BLĐTBXH",
+      "domain_clusters": ["HDLD_LIFECYCLE"],
+      "role": "official_fulltext_attachment",
+      "locator": "https://congbao.chinhphu.vn/van-ban/van-ban-hop-nhat-so-4753-vbhn-bldtbxh-27652/24440.htm",
+      "url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2018/11/27652/24440-1-20181065-10664753-vbhn-bldtbxh.pdf",
+      "expected_media_types": ["application/pdf"],
+      "expected_magic_hex": "255044462d",
+      "min_bytes": 100000
+    },
+    {
+      "artifact_key": "congbao-3922-vbhn-bldtbxh-pdf",
+      "source": "congbao",
+      "source_id": "33804",
+      "document_key": "3922/VBHN-BLĐTBXH",
+      "domain_clusters": ["BHTN_TERMINATION"],
+      "role": "official_fulltext_attachment",
+      "locator": "https://congbao.chinhphu.vn/van-ban/so-3922-vbhn-bldtbxh-33804/35950.htm",
+      "url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2020/10/33804/35950-1-2021635-6363922-vbhn-bldtbxh.pdf",
+      "expected_media_types": ["application/pdf"],
+      "expected_magic_hex": "255044462d",
+      "min_bytes": 100000
+    },
+    {
+      "artifact_key": "chinhphu-3305-vbhn-bldtbxh-pdf",
+      "source": "chinhphu",
+      "source_id": "210811",
+      "document_key": "3305/VBHN-BLĐTBXH",
+      "domain_clusters": ["BHTN_TERMINATION"],
+      "role": "official_fulltext_attachment",
+      "locator": "https://vanban.chinhphu.vn/?classid=0&docid=210811&pageid=27160",
+      "url": "https://datafiles.chinhphu.vn/cpp/files/vbpq/2024/8/3305-vbhn-bldtbxh.pdf",
+      "expected_media_types": ["application/pdf"],
+      "expected_magic_hex": "255044462d",
+      "min_bytes": 100000
+    },
+    {
+      "artifact_key": "congbao-58-vbhn-vpqh-pdf",
+      "source": "congbao",
+      "source_id": "45848",
+      "document_key": "58/VBHN-VPQH",
+      "domain_clusters": ["BHXH_HDLD"],
+      "role": "official_fulltext_attachment",
+      "locator": "https://congbao.chinhphu.vn/van-ban/van-ban-hop-nhat-so-58-vbhn-vpqh-45848.htm",
+      "url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2025/8/45848/58233-1-20251093-109458-vbhn-vpqh.pdf",
+      "expected_media_types": ["application/pdf"],
+      "expected_magic_hex": "255044462d",
+      "min_bytes": 100000
+    },
+    {
       "artifact_key": "phapdien-snapshot-2026-06-30",
       "source": "phapdien",
       "source_id": "phapdien-snapshot-2026-06-30",
@@ -106,7 +196,7 @@
     {
       "artifact_key": "congbao-45-2019-qh14-detail",
       "source": "congbao",
-      "source_id": "congbao-45-2019-qh14",
+      "source_id": "30232",
       "document_key": "45/2019/QH14",
       "domain_clusters": ["HDLD_LIFECYCLE"],
       "role": "publication_detail",
@@ -118,7 +208,7 @@
     {
       "artifact_key": "congbao-45-2019-qh14-pdf",
       "source": "congbao",
-      "source_id": "congbao-45-2019-qh14",
+      "source_id": "30232",
       "document_key": "45/2019/QH14",
       "domain_clusters": ["HDLD_LIFECYCLE"],
       "role": "signed_publication_pdf",
@@ -131,7 +221,7 @@
     {
       "artifact_key": "congbao-74-2025-qh15-detail",
       "source": "congbao",
-      "source_id": "congbao-74-2025-qh15",
+      "source_id": "45562",
       "document_key": "74/2025/QH15",
       "domain_clusters": ["BHTN_TERMINATION"],
       "role": "publication_detail",
@@ -143,7 +233,7 @@
     {
       "artifact_key": "congbao-74-2025-qh15-pdf",
       "source": "congbao",
-      "source_id": "congbao-74-2025-qh15",
+      "source_id": "45562",
       "document_key": "74/2025/QH15",
       "domain_clusters": ["BHTN_TERMINATION"],
       "role": "signed_publication_pdf",
@@ -156,7 +246,7 @@
     {
       "artifact_key": "congbao-41-2024-qh15-detail",
       "source": "congbao",
-      "source_id": "congbao-41-2024-qh15",
+      "source_id": "42576",
       "document_key": "41/2024/QH15",
       "domain_clusters": ["BHXH_HDLD"],
       "role": "publication_detail",
@@ -168,7 +258,7 @@
     {
       "artifact_key": "congbao-41-2024-qh15-pdf",
       "source": "congbao",
-      "source_id": "congbao-41-2024-qh15",
+      "source_id": "42576",
       "document_key": "41/2024/QH15",
       "domain_clusters": ["BHXH_HDLD"],
       "role": "signed_publication_pdf",
@@ -181,7 +271,7 @@
     {
       "artifact_key": "congbao-145-2020-nd-cp-detail",
       "source": "congbao",
-      "source_id": "congbao-145-2020-nd-cp",
+      "source_id": "32732",
       "document_key": "145/2020/NĐ-CP",
       "domain_clusters": ["HDLD_LIFECYCLE"],
       "role": "publication_detail",
@@ -193,7 +283,7 @@
     {
       "artifact_key": "congbao-145-2020-nd-cp-pdf-part-1",
       "source": "congbao",
-      "source_id": "congbao-145-2020-nd-cp",
+      "source_id": "32732",
       "document_key": "145/2020/NĐ-CP",
       "domain_clusters": ["HDLD_LIFECYCLE"],
       "role": "signed_publication_pdf",
@@ -206,7 +296,7 @@
     {
       "artifact_key": "congbao-145-2020-nd-cp-pdf-part-2",
       "source": "congbao",
-      "source_id": "congbao-145-2020-nd-cp",
+      "source_id": "32732",
       "document_key": "145/2020/NĐ-CP",
       "domain_clusters": ["HDLD_LIFECYCLE"],
       "role": "signed_publication_pdf",

@@ -170,6 +170,14 @@ def test_catalog_v2_requires_stable_artifact_identity(field):
         validate_catalog(catalog)
 
 
+def test_catalog_v2_rejects_missing_required_companion_artifact():
+    catalog = _catalog()
+    catalog["artifacts"][0]["required_companion_artifact_key"] = "vbpl-90320-fulltext"
+
+    with pytest.raises(AcquisitionValidationError, match="required companion"):
+        validate_catalog(catalog)
+
+
 def test_acquisition_preserves_raw_bytes_and_writes_manifest_v3(tmp_path, monkeypatch):
     payload = (
         b'{\n  "success": true, "statusCode": 200,\n'
