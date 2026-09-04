@@ -2,8 +2,8 @@
   "schema_version": 3,
   "snapshot_cutoff": "2026-09-04",
   "timezone": "Asia/Ho_Chi_Minh",
-  "active_catalog_sha256": "63fd807bdae66c9b64499af3bea63cf543e4557ed34120693a5c611c3ae6c2d9",
-  "catalog_sha256": "63fd807bdae66c9b64499af3bea63cf543e4557ed34120693a5c611c3ae6c2d9",
+  "active_catalog_sha256": "6dcf3e5e4275b11914ccbc94f9d36c138ad0a034f9b75c457f0355a4fd84c6a0",
+  "catalog_sha256": "6dcf3e5e4275b11914ccbc94f9d36c138ad0a034f9b75c457f0355a4fd84c6a0",
   "status": "SUCCEEDED",
   "processing_runs": [
     {
@@ -65,6 +65,77 @@
       "skipped": 54,
       "errors": [],
       "ended_at": "2026-09-04T03:00:51.715680+00:00"
+    },
+    {
+      "processing_run_id": "c7e76605-5538-4f65-9051-2367981d632d",
+      "snapshot_cutoff": "2026-09-04",
+      "catalog_path": "data/interim/catalog/2026-09-04/seed.json",
+      "catalog_sha256": "666cfe6a37f9c36c51134a5c0abb415707839613c4df8a3457134db6e26b97c2",
+      "code_commit": "ec443fcb75919ce04ba922cd77cc225fdb8f7e46",
+      "code_dirty": false,
+      "tool_versions": {
+        "acquisition": "1",
+        "python": "3.13.14"
+      },
+      "started_at": "2026-09-04T07:53:51.632925+00:00",
+      "status": "PARTIAL",
+      "requested": 74,
+      "succeeded": 19,
+      "failed": 2,
+      "skipped": 53,
+      "errors": [
+        {
+          "artifact_key": "chinhphu-19-2008-tt-bldtbxh-detail",
+          "error_type": "AcquisitionValidationError",
+          "error": "missing required text markers: ['19/2008/TT-BLĐTBXH']"
+        },
+        {
+          "artifact_key": "vbpl-14589-record",
+          "error_type": "OSError",
+          "error": "existing content-addressed artifact is invalid: data/raw/vbpl/2026-09-04/vbpl__03-2007-tt-bldtbxh__14589__91eae2bf069b.json"
+        }
+      ],
+      "ended_at": "2026-09-04T07:53:54.877847+00:00"
+    },
+    {
+      "processing_run_id": "8dd3850e-e5d3-404d-8473-02bdc4c1fbf5",
+      "snapshot_cutoff": "2026-09-04",
+      "catalog_path": "data/interim/catalog/2026-09-04/seed.json",
+      "catalog_sha256": "b44af825cf58f953c8d8678eb743bc123bb14343f3cb41a63b0443da0a0ccb0e",
+      "code_commit": "ec443fcb75919ce04ba922cd77cc225fdb8f7e46",
+      "code_dirty": true,
+      "tool_versions": {
+        "acquisition": "1",
+        "python": "3.13.14"
+      },
+      "started_at": "2026-09-04T07:59:24.142667+00:00",
+      "status": "SUCCEEDED",
+      "requested": 74,
+      "succeeded": 1,
+      "failed": 0,
+      "skipped": 73,
+      "errors": [],
+      "ended_at": "2026-09-04T07:59:24.899896+00:00"
+    },
+    {
+      "processing_run_id": "e8891270-fe27-4979-b390-607ef280cc9c",
+      "snapshot_cutoff": "2026-09-04",
+      "catalog_path": "data/interim/catalog/2026-09-04/seed.json",
+      "catalog_sha256": "6dcf3e5e4275b11914ccbc94f9d36c138ad0a034f9b75c457f0355a4fd84c6a0",
+      "code_commit": "ec443fcb75919ce04ba922cd77cc225fdb8f7e46",
+      "code_dirty": true,
+      "tool_versions": {
+        "acquisition": "1",
+        "python": "3.13.14"
+      },
+      "started_at": "2026-09-04T08:51:10.660987+00:00",
+      "status": "SUCCEEDED",
+      "requested": 74,
+      "succeeded": 1,
+      "failed": 0,
+      "skipped": 73,
+      "errors": [],
+      "ended_at": "2026-09-04T08:51:11.532932+00:00"
     }
   ],
   "fetch_runs": [
@@ -1188,6 +1259,453 @@
         }
       ],
       "artifact_id": "69bc60f7-8a82-49f3-98d1-4a47afd33229"
+    },
+    {
+      "run_id": "ab9d8d5f-dc54-41bb-a049-d374e9b29f71",
+      "processing_run_id": "c7e76605-5538-4f65-9051-2367981d632d",
+      "artifact_key": "chinhphu-152-2006-nd-cp-detail",
+      "source": "chinhphu",
+      "source_url": "https://vanban.chinhphu.vn/?docid=18935&pageid=27160",
+      "started_at": "2026-09-04T07:53:51.643184+00:00",
+      "ended_at": "2026-09-04T07:53:52.081455+00:00",
+      "status": "SUCCEEDED",
+      "attempts": [
+        {
+          "attempt": 1,
+          "started_at": "2026-09-04T07:53:51.643193+00:00",
+          "ended_at": "2026-09-04T07:53:52.081455+00:00",
+          "status": "SUCCEEDED"
+        }
+      ],
+      "artifact_id": "13e6c7b6-d722-457e-b00b-4ea2ef4f108c"
+    },
+    {
+      "run_id": "376436f5-78d1-40a1-abf6-ab9f3cd6fa4d",
+      "processing_run_id": "c7e76605-5538-4f65-9051-2367981d632d",
+      "artifact_key": "chinhphu-127-2008-nd-cp-detail",
+      "source": "chinhphu",
+      "source_url": "https://vanban.chinhphu.vn/default.aspx?docid=81477&pageid=27160",
+      "started_at": "2026-09-04T07:53:51.643050+00:00",
+      "ended_at": "2026-09-04T07:53:52.315974+00:00",
+      "status": "SUCCEEDED",
+      "attempts": [
+        {
+          "attempt": 1,
+          "started_at": "2026-09-04T07:53:51.643064+00:00",
+          "ended_at": "2026-09-04T07:53:52.315974+00:00",
+          "status": "SUCCEEDED"
+        }
+      ],
+      "artifact_id": "1b2bf182-c440-4a98-80e3-d0e4a84ef6b9"
+    },
+    {
+      "run_id": "f1750950-f4c9-44cc-b5f5-6fb6720e6bc7",
+      "processing_run_id": "c7e76605-5538-4f65-9051-2367981d632d",
+      "artifact_key": "chinhphu-17-2009-tt-bldtbxh-detail",
+      "source": "chinhphu",
+      "source_url": "https://vanban.chinhphu.vn/default.aspx?docid=87586&pageid=27160",
+      "started_at": "2026-09-04T07:53:51.643274+00:00",
+      "ended_at": "2026-09-04T07:53:52.348918+00:00",
+      "status": "SUCCEEDED",
+      "attempts": [
+        {
+          "attempt": 1,
+          "started_at": "2026-09-04T07:53:51.643281+00:00",
+          "ended_at": "2026-09-04T07:53:52.348918+00:00",
+          "status": "SUCCEEDED"
+        }
+      ],
+      "artifact_id": "5650a6c5-4fa6-425e-9ce6-89201d10fb52"
+    },
+    {
+      "run_id": "41734656-e495-4c60-9755-6a70784317c1",
+      "processing_run_id": "c7e76605-5538-4f65-9051-2367981d632d",
+      "artifact_key": "chinhphu-19-2008-tt-bldtbxh-detail",
+      "source": "chinhphu",
+      "source_url": "https://vanban.chinhphu.vn/default.aspx?docid=77438&pageid=27160",
+      "started_at": "2026-09-04T07:53:51.643352+00:00",
+      "ended_at": "2026-09-04T07:53:52.524479+00:00",
+      "status": "FAILED",
+      "attempts": [
+        {
+          "attempt": 1,
+          "started_at": "2026-09-04T07:53:51.643359+00:00",
+          "ended_at": "2026-09-04T07:53:52.524463+00:00",
+          "status": "FAILED",
+          "retryable": false,
+          "error_type": "AcquisitionValidationError",
+          "error": "missing required text markers: ['19/2008/TT-BLĐTBXH']",
+          "quarantine_path": "data/raw/quarantine/chinhphu/2026-09-04/41734656-e495-4c60-9755-6a70784317c1-1.part"
+        }
+      ],
+      "error_type": "AcquisitionValidationError",
+      "error": "missing required text markers: ['19/2008/TT-BLĐTBXH']"
+    },
+    {
+      "run_id": "baa04f45-3ef9-4500-b70d-779af0986042",
+      "processing_run_id": "c7e76605-5538-4f65-9051-2367981d632d",
+      "artifact_key": "chinhphu-30-2013-tt-bldtbxh-detail",
+      "source": "chinhphu",
+      "source_url": "https://vanban.chinhphu.vn/default.aspx?docid=170749&pageid=27160",
+      "started_at": "2026-09-04T07:53:52.081773+00:00",
+      "ended_at": "2026-09-04T07:53:52.695403+00:00",
+      "status": "SUCCEEDED",
+      "attempts": [
+        {
+          "attempt": 1,
+          "started_at": "2026-09-04T07:53:52.081779+00:00",
+          "ended_at": "2026-09-04T07:53:52.695403+00:00",
+          "status": "SUCCEEDED"
+        }
+      ],
+      "artifact_id": "ed8922d9-fbb7-4ef1-9adb-44d846f51b97"
+    },
+    {
+      "run_id": "30798b64-aeaf-4ef0-b597-08c9022c4729",
+      "processing_run_id": "c7e76605-5538-4f65-9051-2367981d632d",
+      "artifact_key": "congbao-05-2015-nd-cp-pdf",
+      "source": "congbao",
+      "source_url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2015/1/5199/2496-1-2015171-172-052015nd-cppdf",
+      "started_at": "2026-09-04T07:53:52.695634+00:00",
+      "ended_at": "2026-09-04T07:53:53.057679+00:00",
+      "status": "SUCCEEDED",
+      "attempts": [
+        {
+          "attempt": 1,
+          "started_at": "2026-09-04T07:53:52.695641+00:00",
+          "ended_at": "2026-09-04T07:53:53.057679+00:00",
+          "status": "SUCCEEDED"
+        }
+      ],
+      "artifact_id": "166640b9-66dc-4702-bba5-9ed33507a3a0"
+    },
+    {
+      "run_id": "bcbea4f6-4469-4d19-8caf-a1233344ca8a",
+      "processing_run_id": "c7e76605-5538-4f65-9051-2367981d632d",
+      "artifact_key": "chinhphu-71-2006-qh11-detail",
+      "source": "chinhphu",
+      "source_url": "https://vanban.chinhphu.vn/?classid=1&docid=28955&pageid=27160&typegroupid=3",
+      "started_at": "2026-09-04T07:53:52.358758+00:00",
+      "ended_at": "2026-09-04T07:53:53.097973+00:00",
+      "status": "SUCCEEDED",
+      "attempts": [
+        {
+          "attempt": 1,
+          "started_at": "2026-09-04T07:53:52.358774+00:00",
+          "ended_at": "2026-09-04T07:53:53.097973+00:00",
+          "status": "SUCCEEDED"
+        }
+      ],
+      "artifact_id": "6c159538-2c46-4735-b27c-718603b13b72"
+    },
+    {
+      "run_id": "ec6dc2e2-1f07-41e3-8004-b0c4c0d5c199",
+      "processing_run_id": "c7e76605-5538-4f65-9051-2367981d632d",
+      "artifact_key": "congbao-04-2013-tt-bldtbxh-pdf",
+      "source": "congbao",
+      "source_url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2013/3/3550/1530-1-2013173-174-042013tt-bldtbxhpdf",
+      "started_at": "2026-09-04T07:53:52.524643+00:00",
+      "ended_at": "2026-09-04T07:53:53.098670+00:00",
+      "status": "SUCCEEDED",
+      "attempts": [
+        {
+          "attempt": 1,
+          "started_at": "2026-09-04T07:53:52.524648+00:00",
+          "ended_at": "2026-09-04T07:53:53.098670+00:00",
+          "status": "SUCCEEDED"
+        }
+      ],
+      "artifact_id": "2a3a5b0e-3240-4400-9584-6842a15adc57"
+    },
+    {
+      "run_id": "1b222228-1a49-451e-89bb-23f905656562",
+      "processing_run_id": "c7e76605-5538-4f65-9051-2367981d632d",
+      "artifact_key": "chinhphu-44-2003-nd-cp-detail",
+      "source": "chinhphu",
+      "source_url": "https://vanban.chinhphu.vn/default.aspx?docid=11827&pageid=27160",
+      "started_at": "2026-09-04T07:53:52.319883+00:00",
+      "ended_at": "2026-09-04T07:53:53.105747+00:00",
+      "status": "SUCCEEDED",
+      "attempts": [
+        {
+          "attempt": 1,
+          "started_at": "2026-09-04T07:53:52.319895+00:00",
+          "ended_at": "2026-09-04T07:53:53.105747+00:00",
+          "status": "SUCCEEDED"
+        }
+      ],
+      "artifact_id": "c2dd133d-b653-4dde-96a0-9678ad516650"
+    },
+    {
+      "run_id": "90618b59-bb1b-4a69-8347-d301c511ba1a",
+      "processing_run_id": "c7e76605-5538-4f65-9051-2367981d632d",
+      "artifact_key": "congbao-06-2021-tt-bldtbxh-pdf",
+      "source": "congbao",
+      "source_url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2021/7/34037/36323-1-2021681-68206-2021-tt-bldtbxh.pdf",
+      "started_at": "2026-09-04T07:53:53.057937+00:00",
+      "ended_at": "2026-09-04T07:53:53.367172+00:00",
+      "status": "SUCCEEDED",
+      "attempts": [
+        {
+          "attempt": 1,
+          "started_at": "2026-09-04T07:53:53.057947+00:00",
+          "ended_at": "2026-09-04T07:53:53.367172+00:00",
+          "status": "SUCCEEDED"
+        }
+      ],
+      "artifact_id": "9d9792cc-1701-412e-91fd-32bfb207c421"
+    },
+    {
+      "run_id": "38f053ef-a6c7-4fc1-bbed-1940acbd6263",
+      "processing_run_id": "c7e76605-5538-4f65-9051-2367981d632d",
+      "artifact_key": "congbao-100-2012-nd-cp-pdf",
+      "source": "congbao",
+      "source_url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2012/11/2813/12056-1-2012725-726-1002012nd-cppdf",
+      "started_at": "2026-09-04T07:53:53.098281+00:00",
+      "ended_at": "2026-09-04T07:53:53.502329+00:00",
+      "status": "SUCCEEDED",
+      "attempts": [
+        {
+          "attempt": 1,
+          "started_at": "2026-09-04T07:53:53.098296+00:00",
+          "ended_at": "2026-09-04T07:53:53.502329+00:00",
+          "status": "SUCCEEDED"
+        }
+      ],
+      "artifact_id": "cba8fad2-526c-4305-964f-4f7129c05d52"
+    },
+    {
+      "run_id": "e375e161-6961-4cc1-a70b-4b61e8a814c4",
+      "processing_run_id": "c7e76605-5538-4f65-9051-2367981d632d",
+      "artifact_key": "congbao-15-2023-tt-bldtbxh-pdf",
+      "source": "congbao",
+      "source_url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2023/12/40971/48162-1-202491-9215-2023-tt-bldtbxh.pdf",
+      "started_at": "2026-09-04T07:53:53.112047+00:00",
+      "ended_at": "2026-09-04T07:53:53.724208+00:00",
+      "status": "SUCCEEDED",
+      "attempts": [
+        {
+          "attempt": 1,
+          "started_at": "2026-09-04T07:53:53.112056+00:00",
+          "ended_at": "2026-09-04T07:53:53.724208+00:00",
+          "status": "SUCCEEDED"
+        }
+      ],
+      "artifact_id": "2da98a15-77a6-4bfe-83fe-e57103bf4c22"
+    },
+    {
+      "run_id": "1cc2cbec-c2cc-47c9-9544-a40a42b05909",
+      "processing_run_id": "c7e76605-5538-4f65-9051-2367981d632d",
+      "artifact_key": "congbao-148-2018-nd-cp-pdf",
+      "source": "congbao",
+      "source_url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2018/10/27544/24240-1-20181023-1024148-2018-nd-cp.pdf",
+      "started_at": "2026-09-04T07:53:53.112009+00:00",
+      "ended_at": "2026-09-04T07:53:53.888348+00:00",
+      "status": "SUCCEEDED",
+      "attempts": [
+        {
+          "attempt": 1,
+          "started_at": "2026-09-04T07:53:53.112022+00:00",
+          "ended_at": "2026-09-04T07:53:53.888348+00:00",
+          "status": "SUCCEEDED"
+        }
+      ],
+      "artifact_id": "13901e95-c461-4d93-87e3-8de594088c50"
+    },
+    {
+      "run_id": "8144ab68-59ed-4f3c-bae2-826c3867ef36",
+      "processing_run_id": "c7e76605-5538-4f65-9051-2367981d632d",
+      "artifact_key": "congbao-158-2025-nd-cp-pdf",
+      "source": "congbao",
+      "source_url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2025/6/45240/57069-1-2025851-852158-2025-nd-cp.pdf",
+      "started_at": "2026-09-04T07:53:53.367488+00:00",
+      "ended_at": "2026-09-04T07:53:53.908884+00:00",
+      "status": "SUCCEEDED",
+      "attempts": [
+        {
+          "attempt": 1,
+          "started_at": "2026-09-04T07:53:53.367494+00:00",
+          "ended_at": "2026-09-04T07:53:53.908884+00:00",
+          "status": "SUCCEEDED"
+        }
+      ],
+      "artifact_id": "0314a862-b2d5-4620-be02-3d0319627568"
+    },
+    {
+      "run_id": "b2d9e764-0beb-410e-80e9-ea919827e09f",
+      "processing_run_id": "c7e76605-5538-4f65-9051-2367981d632d",
+      "artifact_key": "congbao-32-2010-tt-bldtbxh-pdf",
+      "source": "congbao",
+      "source_url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2010/10/3549/1964-1-2010624-625-322010tt-bldtbxhpdf",
+      "started_at": "2026-09-04T07:53:53.502566+00:00",
+      "ended_at": "2026-09-04T07:53:53.916149+00:00",
+      "status": "SUCCEEDED",
+      "attempts": [
+        {
+          "attempt": 1,
+          "started_at": "2026-09-04T07:53:53.502573+00:00",
+          "ended_at": "2026-09-04T07:53:53.916149+00:00",
+          "status": "SUCCEEDED"
+        }
+      ],
+      "artifact_id": "61ca48b6-3f62-4269-a982-5a77f16fca0a"
+    },
+    {
+      "run_id": "e0a31529-463e-4e10-abc6-848135577955",
+      "processing_run_id": "c7e76605-5538-4f65-9051-2367981d632d",
+      "artifact_key": "congbao-374-2025-nd-cp-pdf",
+      "source": "congbao",
+      "source_url": "https://congbaocdn.chinhphu.vn/180507251028987904/2026/1/27/374signed-1769487531624346303243.pdf",
+      "started_at": "2026-09-04T07:53:53.724512+00:00",
+      "ended_at": "2026-09-04T07:53:54.140153+00:00",
+      "status": "SUCCEEDED",
+      "attempts": [
+        {
+          "attempt": 1,
+          "started_at": "2026-09-04T07:53:53.724516+00:00",
+          "ended_at": "2026-09-04T07:53:54.140153+00:00",
+          "status": "SUCCEEDED"
+        }
+      ],
+      "artifact_id": "23144349-4037-4449-8d15-c95558277276"
+    },
+    {
+      "run_id": "8b5778e6-dd21-4406-b778-b77a19eb37ef",
+      "processing_run_id": "c7e76605-5538-4f65-9051-2367981d632d",
+      "artifact_key": "congbao-44-2013-nd-cp-pdf",
+      "source": "congbao",
+      "source_url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2013/5/4902/2341-1-2013287-288-442013nd-cppdf",
+      "started_at": "2026-09-04T07:53:53.896874+00:00",
+      "ended_at": "2026-09-04T07:53:54.240432+00:00",
+      "status": "SUCCEEDED",
+      "attempts": [
+        {
+          "attempt": 1,
+          "started_at": "2026-09-04T07:53:53.896892+00:00",
+          "ended_at": "2026-09-04T07:53:54.240432+00:00",
+          "status": "SUCCEEDED"
+        }
+      ],
+      "artifact_id": "e0ef0277-20e3-42e2-9016-0a55adee5956"
+    },
+    {
+      "run_id": "b162d207-cb81-43f4-a65a-f4e250ce359c",
+      "processing_run_id": "c7e76605-5538-4f65-9051-2367981d632d",
+      "artifact_key": "congbao-58-2014-qh13-pdf",
+      "source": "congbao",
+      "source_url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2014/11/15355/10505-1-201411631164-582014qh13pdf",
+      "started_at": "2026-09-04T07:53:53.919651+00:00",
+      "ended_at": "2026-09-04T07:53:54.450605+00:00",
+      "status": "SUCCEEDED",
+      "attempts": [
+        {
+          "attempt": 1,
+          "started_at": "2026-09-04T07:53:53.919664+00:00",
+          "ended_at": "2026-09-04T07:53:54.450605+00:00",
+          "status": "SUCCEEDED"
+        }
+      ],
+      "artifact_id": "3840d06d-aaf3-4591-b1ed-a755a93c41f4"
+    },
+    {
+      "run_id": "159e0c67-f8db-4c0c-9454-4dc114dfc115",
+      "processing_run_id": "c7e76605-5538-4f65-9051-2367981d632d",
+      "artifact_key": "congbao-47-2015-tt-bldtbxh-pdf",
+      "source": "congbao",
+      "source_url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2015/11/18658/13231-1-472015tt-bldtbxh13276pdf",
+      "started_at": "2026-09-04T07:53:53.913679+00:00",
+      "ended_at": "2026-09-04T07:53:54.487651+00:00",
+      "status": "SUCCEEDED",
+      "attempts": [
+        {
+          "attempt": 1,
+          "started_at": "2026-09-04T07:53:53.913696+00:00",
+          "ended_at": "2026-09-04T07:53:54.487651+00:00",
+          "status": "SUCCEEDED"
+        }
+      ],
+      "artifact_id": "e33ef6e1-f440-4679-ab0d-d6dd403bcbdb"
+    },
+    {
+      "run_id": "b672c73f-b0da-412f-a390-65261e173e83",
+      "processing_run_id": "c7e76605-5538-4f65-9051-2367981d632d",
+      "artifact_key": "congbao-59-2015-tt-bldtbxh-pdf",
+      "source": "congbao",
+      "source_url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2015/12/18869/13409-1-592015tt-bldtbxh13458pdf",
+      "started_at": "2026-09-04T07:53:54.142410+00:00",
+      "ended_at": "2026-09-04T07:53:54.562320+00:00",
+      "status": "SUCCEEDED",
+      "attempts": [
+        {
+          "attempt": 1,
+          "started_at": "2026-09-04T07:53:54.142418+00:00",
+          "ended_at": "2026-09-04T07:53:54.562320+00:00",
+          "status": "SUCCEEDED"
+        }
+      ],
+      "artifact_id": "bbbbcb45-7d3f-4fc3-a5bc-9e2ff5b50fe6"
+    },
+    {
+      "run_id": "58f4d8f1-8757-4f35-9c6e-56d2748761cb",
+      "processing_run_id": "c7e76605-5538-4f65-9051-2367981d632d",
+      "artifact_key": "vbpl-14589-record",
+      "source": "vbpl",
+      "source_url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/14589",
+      "started_at": "2026-09-04T07:53:54.309703+00:00",
+      "ended_at": "2026-09-04T07:53:54.877537+00:00",
+      "status": "FAILED",
+      "attempts": [
+        {
+          "attempt": 1,
+          "started_at": "2026-09-04T07:53:54.309714+00:00",
+          "ended_at": "2026-09-04T07:53:54.877520+00:00",
+          "status": "FAILED",
+          "retryable": false,
+          "error_type": "OSError",
+          "error": "existing content-addressed artifact is invalid: data/raw/vbpl/2026-09-04/vbpl__03-2007-tt-bldtbxh__14589__91eae2bf069b.json",
+          "quarantine_path": "data/raw/quarantine/vbpl/2026-09-04/58f4d8f1-8757-4f35-9c6e-56d2748761cb-1.part"
+        }
+      ],
+      "error_type": "OSError",
+      "error": "existing content-addressed artifact is invalid: data/raw/vbpl/2026-09-04/vbpl__03-2007-tt-bldtbxh__14589__91eae2bf069b.json"
+    },
+    {
+      "run_id": "38f9a04a-8d0c-42f2-adb6-3f74f7b7cd61",
+      "processing_run_id": "8dd3850e-e5d3-404d-8473-02bdc4c1fbf5",
+      "artifact_key": "chinhphu-19-2008-tt-bldtbxh-detail",
+      "source": "chinhphu",
+      "source_url": "https://vanban.chinhphu.vn/default.aspx?docid=77438&pageid=27160",
+      "started_at": "2026-09-04T07:59:24.183576+00:00",
+      "ended_at": "2026-09-04T07:59:24.899582+00:00",
+      "status": "SUCCEEDED",
+      "attempts": [
+        {
+          "attempt": 1,
+          "started_at": "2026-09-04T07:59:24.183591+00:00",
+          "ended_at": "2026-09-04T07:59:24.899582+00:00",
+          "status": "SUCCEEDED"
+        }
+      ],
+      "artifact_id": "2253c301-c81d-44ed-99c1-3a385699e806"
+    },
+    {
+      "run_id": "afef0da2-24b3-41a1-84f6-a128e7f1e897",
+      "processing_run_id": "e8891270-fe27-4979-b390-607ef280cc9c",
+      "artifact_key": "chinhphu-35-l-ctn-detail",
+      "source": "chinhphu",
+      "source_url": "https://vanban.chinhphu.vn/default.aspx?docid=2053&pageid=27160",
+      "started_at": "2026-09-04T08:51:10.683976+00:00",
+      "ended_at": "2026-09-04T08:51:11.532656+00:00",
+      "status": "SUCCEEDED",
+      "attempts": [
+        {
+          "attempt": 1,
+          "started_at": "2026-09-04T08:51:10.683994+00:00",
+          "ended_at": "2026-09-04T08:51:11.532656+00:00",
+          "status": "SUCCEEDED"
+        }
+      ],
+      "artifact_id": "78c6e964-0b10-47af-8e67-92b17e66d3f7"
     }
   ],
   "artifacts": [
@@ -3785,6 +4303,930 @@
         "content_encoding": null,
         "content_disposition": null,
         "cache_control": "no-cache, no-store, max-age=0, must-revalidate"
+      }
+    },
+    {
+      "artifact_id": "13e6c7b6-d722-457e-b00b-4ea2ef4f108c",
+      "artifact_key": "chinhphu-152-2006-nd-cp-detail",
+      "run_id": "ab9d8d5f-dc54-41bb-a049-d374e9b29f71",
+      "source": "chinhphu",
+      "source_catalog_url": "https://vanban.chinhphu.vn/",
+      "source_access": "public_ungated",
+      "source_license": "not_declared",
+      "source_revision": null,
+      "source_limitations": [
+        "Consolidated texts support structure and lineage checks; original instruments remain normative."
+      ],
+      "source_id": "18935",
+      "document_key": "152/2006/NĐ-CP",
+      "catalog_stage": "SEED",
+      "selection_verification_status": "CANDIDATE",
+      "role": "official_fallback_detail",
+      "selection_reason": "static_seed",
+      "related_via": null,
+      "locator": "https://vanban.chinhphu.vn/?docid=18935&pageid=27160",
+      "source_url": "https://vanban.chinhphu.vn/?docid=18935&pageid=27160",
+      "resolved_url": "https://vanban.chinhphu.vn/?docid=18935&pageid=27160",
+      "retrieved_at": "2026-09-04T07:53:52.081455+00:00",
+      "http_status": 200,
+      "media_type": "text/html",
+      "byte_size": 468234,
+      "sha256": "c8428825b43982b270be07e95ab6a4d4e940af667e0a479a92bb9abe14a155d6",
+      "catalog_sha256": "666cfe6a37f9c36c51134a5c0abb415707839613c4df8a3457134db6e26b97c2",
+      "artifact_spec_sha256": "53e83f768e3773e0ad2610cd1103566dee7c32dbfe1b73bdaca66a0e77074bdb",
+      "storage_path": "data/raw/chinhphu/2026-09-04/chinhphu__152-2006-nd-cp__18935__c8428825b439.html",
+      "validation": {
+        "status": "PASSED"
+      },
+      "quality_status": "PASSED",
+      "http_metadata": {
+        "date": "Fri, 04 Sep 2026 07:53:51 GMT",
+        "etag": null,
+        "last_modified": null,
+        "content_length": "468234",
+        "content_encoding": null,
+        "content_disposition": null,
+        "cache_control": "private"
+      }
+    },
+    {
+      "artifact_id": "1b2bf182-c440-4a98-80e3-d0e4a84ef6b9",
+      "artifact_key": "chinhphu-127-2008-nd-cp-detail",
+      "run_id": "376436f5-78d1-40a1-abf6-ab9f3cd6fa4d",
+      "source": "chinhphu",
+      "source_catalog_url": "https://vanban.chinhphu.vn/",
+      "source_access": "public_ungated",
+      "source_license": "not_declared",
+      "source_revision": null,
+      "source_limitations": [
+        "Consolidated texts support structure and lineage checks; original instruments remain normative."
+      ],
+      "source_id": "81477",
+      "document_key": "127/2008/NĐ-CP",
+      "catalog_stage": "SEED",
+      "selection_verification_status": "CANDIDATE",
+      "role": "official_fallback_detail",
+      "selection_reason": "static_seed",
+      "related_via": null,
+      "locator": "https://vanban.chinhphu.vn/default.aspx?docid=81477&pageid=27160",
+      "source_url": "https://vanban.chinhphu.vn/default.aspx?docid=81477&pageid=27160",
+      "resolved_url": "https://vanban.chinhphu.vn/default.aspx?docid=81477&pageid=27160",
+      "retrieved_at": "2026-09-04T07:53:52.315974+00:00",
+      "http_status": 200,
+      "media_type": "text/html",
+      "byte_size": 344962,
+      "sha256": "cb68b91c2a2887a347375b848e22ee575e35857789f327dc71573de28710cfbd",
+      "catalog_sha256": "666cfe6a37f9c36c51134a5c0abb415707839613c4df8a3457134db6e26b97c2",
+      "artifact_spec_sha256": "db37e4045abf3a5e166ee13d0abfe0db46685871696ffdef167e0f09f1d419e0",
+      "storage_path": "data/raw/chinhphu/2026-09-04/chinhphu__127-2008-nd-cp__81477__cb68b91c2a28.aspx",
+      "validation": {
+        "status": "PASSED"
+      },
+      "quality_status": "PASSED",
+      "http_metadata": {
+        "date": "Fri, 04 Sep 2026 07:53:52 GMT",
+        "etag": null,
+        "last_modified": null,
+        "content_length": "344962",
+        "content_encoding": null,
+        "content_disposition": null,
+        "cache_control": "private"
+      }
+    },
+    {
+      "artifact_id": "5650a6c5-4fa6-425e-9ce6-89201d10fb52",
+      "artifact_key": "chinhphu-17-2009-tt-bldtbxh-detail",
+      "run_id": "f1750950-f4c9-44cc-b5f5-6fb6720e6bc7",
+      "source": "chinhphu",
+      "source_catalog_url": "https://vanban.chinhphu.vn/",
+      "source_access": "public_ungated",
+      "source_license": "not_declared",
+      "source_revision": null,
+      "source_limitations": [
+        "Consolidated texts support structure and lineage checks; original instruments remain normative."
+      ],
+      "source_id": "87586",
+      "document_key": "17/2009/TT-BLĐTBXH",
+      "catalog_stage": "SEED",
+      "selection_verification_status": "CANDIDATE",
+      "role": "official_fallback_detail",
+      "selection_reason": "static_seed",
+      "related_via": null,
+      "locator": "https://vanban.chinhphu.vn/default.aspx?docid=87586&pageid=27160",
+      "source_url": "https://vanban.chinhphu.vn/default.aspx?docid=87586&pageid=27160",
+      "resolved_url": "https://vanban.chinhphu.vn/default.aspx?docid=87586&pageid=27160",
+      "retrieved_at": "2026-09-04T07:53:52.348918+00:00",
+      "http_status": 200,
+      "media_type": "text/html",
+      "byte_size": 157549,
+      "sha256": "5e5e015d8aa4af381d78e8edad9118f243932ccff2755aacabd59db1dd6bb67d",
+      "catalog_sha256": "666cfe6a37f9c36c51134a5c0abb415707839613c4df8a3457134db6e26b97c2",
+      "artifact_spec_sha256": "2ae2e0db98f46f6e07b1246bcecfd425faaa889bbd37d63724e504eaef19ff4b",
+      "storage_path": "data/raw/chinhphu/2026-09-04/chinhphu__17-2009-tt-bldtbxh__87586__5e5e015d8aa4.aspx",
+      "validation": {
+        "status": "PASSED"
+      },
+      "quality_status": "PASSED",
+      "http_metadata": {
+        "date": "Fri, 04 Sep 2026 07:53:52 GMT",
+        "etag": null,
+        "last_modified": null,
+        "content_length": "157549",
+        "content_encoding": null,
+        "content_disposition": null,
+        "cache_control": "private"
+      }
+    },
+    {
+      "artifact_id": "ed8922d9-fbb7-4ef1-9adb-44d846f51b97",
+      "artifact_key": "chinhphu-30-2013-tt-bldtbxh-detail",
+      "run_id": "baa04f45-3ef9-4500-b70d-779af0986042",
+      "source": "chinhphu",
+      "source_catalog_url": "https://vanban.chinhphu.vn/",
+      "source_access": "public_ungated",
+      "source_license": "not_declared",
+      "source_revision": null,
+      "source_limitations": [
+        "Consolidated texts support structure and lineage checks; original instruments remain normative."
+      ],
+      "source_id": "170749",
+      "document_key": "30/2013/TT-BLĐTBXH",
+      "catalog_stage": "SEED",
+      "selection_verification_status": "CANDIDATE",
+      "role": "official_fallback_detail",
+      "selection_reason": "static_seed",
+      "related_via": null,
+      "locator": "https://vanban.chinhphu.vn/default.aspx?docid=170749&pageid=27160",
+      "source_url": "https://vanban.chinhphu.vn/default.aspx?docid=170749&pageid=27160",
+      "resolved_url": "https://vanban.chinhphu.vn/default.aspx?docid=170749&pageid=27160",
+      "retrieved_at": "2026-09-04T07:53:52.695403+00:00",
+      "http_status": 200,
+      "media_type": "text/html",
+      "byte_size": 84497,
+      "sha256": "0017213e5263387a5b95fa135b15574aa4a93bb7ff28400645e34c1b4a9f450e",
+      "catalog_sha256": "666cfe6a37f9c36c51134a5c0abb415707839613c4df8a3457134db6e26b97c2",
+      "artifact_spec_sha256": "0f736b6e1f2776835e401f1a4fbf81e1f3fb2c2843880b49e57300727dc58b2c",
+      "storage_path": "data/raw/chinhphu/2026-09-04/chinhphu__30-2013-tt-bldtbxh__170749__0017213e5263.aspx",
+      "validation": {
+        "status": "PASSED"
+      },
+      "quality_status": "PASSED",
+      "http_metadata": {
+        "date": "Fri, 04 Sep 2026 07:53:52 GMT",
+        "etag": null,
+        "last_modified": null,
+        "content_length": "84497",
+        "content_encoding": null,
+        "content_disposition": null,
+        "cache_control": "private"
+      }
+    },
+    {
+      "artifact_id": "166640b9-66dc-4702-bba5-9ed33507a3a0",
+      "artifact_key": "congbao-05-2015-nd-cp-pdf",
+      "run_id": "30798b64-aeaf-4ef0-b597-08c9022c4729",
+      "source": "congbao",
+      "source_catalog_url": "https://congbao.chinhphu.vn/",
+      "source_access": "public_ungated",
+      "source_license": "not_declared",
+      "source_revision": null,
+      "source_limitations": [
+        "Publication files corroborate publication; display metadata does not establish effectivity."
+      ],
+      "source_id": "5199",
+      "document_key": "05/2015/NĐ-CP",
+      "catalog_stage": "SEED",
+      "selection_verification_status": "CANDIDATE",
+      "role": "official_publication_pdf",
+      "selection_reason": "static_seed",
+      "related_via": null,
+      "locator": "https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-05-2015-nd-cp-5199.htm",
+      "source_url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2015/1/5199/2496-1-2015171-172-052015nd-cppdf",
+      "resolved_url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2015/1/5199/2496-1-2015171-172-052015nd-cppdf",
+      "retrieved_at": "2026-09-04T07:53:53.057679+00:00",
+      "http_status": 200,
+      "media_type": "application/octet-stream",
+      "byte_size": 450223,
+      "sha256": "c7009d1a1341eec6171d8cd0cbd053a0669e01308301207142d65e35412dbb95",
+      "catalog_sha256": "666cfe6a37f9c36c51134a5c0abb415707839613c4df8a3457134db6e26b97c2",
+      "artifact_spec_sha256": "f3f74f40666b0dd613fb4c924226195181e301363be5efc82c38642098079ce2",
+      "storage_path": "data/raw/congbao/2026-09-04/congbao__05-2015-nd-cp__5199__c7009d1a1341.bin",
+      "validation": {
+        "status": "PASSED"
+      },
+      "quality_status": "PASSED",
+      "http_metadata": {
+        "date": "Fri, 04 Sep 2026 07:53:52 GMT",
+        "etag": null,
+        "last_modified": null,
+        "content_length": "450223",
+        "content_encoding": null,
+        "content_disposition": null,
+        "cache_control": "private, max-age=0"
+      }
+    },
+    {
+      "artifact_id": "6c159538-2c46-4735-b27c-718603b13b72",
+      "artifact_key": "chinhphu-71-2006-qh11-detail",
+      "run_id": "bcbea4f6-4469-4d19-8caf-a1233344ca8a",
+      "source": "chinhphu",
+      "source_catalog_url": "https://vanban.chinhphu.vn/",
+      "source_access": "public_ungated",
+      "source_license": "not_declared",
+      "source_revision": null,
+      "source_limitations": [
+        "Consolidated texts support structure and lineage checks; original instruments remain normative."
+      ],
+      "source_id": "28955",
+      "document_key": "71/2006/QH11",
+      "catalog_stage": "SEED",
+      "selection_verification_status": "CANDIDATE",
+      "role": "official_fallback_detail",
+      "selection_reason": "static_seed",
+      "related_via": null,
+      "locator": "https://vanban.chinhphu.vn/?classid=1&docid=28955&pageid=27160&typegroupid=3",
+      "source_url": "https://vanban.chinhphu.vn/?classid=1&docid=28955&pageid=27160&typegroupid=3",
+      "resolved_url": "https://vanban.chinhphu.vn/?classid=1&docid=28955&pageid=27160&typegroupid=3",
+      "retrieved_at": "2026-09-04T07:53:53.097973+00:00",
+      "http_status": 200,
+      "media_type": "text/html",
+      "byte_size": 633856,
+      "sha256": "9842728187c0deee50d55f18fc6c76b29a53a515118eeb7e4eec51bb16d38889",
+      "catalog_sha256": "666cfe6a37f9c36c51134a5c0abb415707839613c4df8a3457134db6e26b97c2",
+      "artifact_spec_sha256": "6dd9575dc017efad6c8e1c261902610a7e5d45b6fd93ad5a1ba2dfc0d92af7d8",
+      "storage_path": "data/raw/chinhphu/2026-09-04/chinhphu__71-2006-qh11__28955__9842728187c0.html",
+      "validation": {
+        "status": "PASSED"
+      },
+      "quality_status": "PASSED",
+      "http_metadata": {
+        "date": "Fri, 04 Sep 2026 07:53:52 GMT",
+        "etag": null,
+        "last_modified": null,
+        "content_length": "633856",
+        "content_encoding": null,
+        "content_disposition": null,
+        "cache_control": "private"
+      }
+    },
+    {
+      "artifact_id": "2a3a5b0e-3240-4400-9584-6842a15adc57",
+      "artifact_key": "congbao-04-2013-tt-bldtbxh-pdf",
+      "run_id": "ec6dc2e2-1f07-41e3-8004-b0c4c0d5c199",
+      "source": "congbao",
+      "source_catalog_url": "https://congbao.chinhphu.vn/",
+      "source_access": "public_ungated",
+      "source_license": "not_declared",
+      "source_revision": null,
+      "source_limitations": [
+        "Publication files corroborate publication; display metadata does not establish effectivity."
+      ],
+      "source_id": "3550",
+      "document_key": "04/2013/TT-BLĐTBXH",
+      "catalog_stage": "SEED",
+      "selection_verification_status": "CANDIDATE",
+      "role": "official_publication_pdf",
+      "selection_reason": "static_seed",
+      "related_via": null,
+      "locator": "https://congbao.chinhphu.vn/van-ban/thong-tu-so-04-2013-tt-bldtbxh-3550.htm",
+      "source_url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2013/3/3550/1530-1-2013173-174-042013tt-bldtbxhpdf",
+      "resolved_url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2013/3/3550/1530-1-2013173-174-042013tt-bldtbxhpdf",
+      "retrieved_at": "2026-09-04T07:53:53.098670+00:00",
+      "http_status": 200,
+      "media_type": "application/octet-stream",
+      "byte_size": 574776,
+      "sha256": "ee7e410f1da83b2024429d8a47c8127adc22501889eae3ca72a5e084761e939f",
+      "catalog_sha256": "666cfe6a37f9c36c51134a5c0abb415707839613c4df8a3457134db6e26b97c2",
+      "artifact_spec_sha256": "7183f3cbe2ed3064f03779791d94d6751272814a38cfff1e8ee9f69d3efcf617",
+      "storage_path": "data/raw/congbao/2026-09-04/congbao__04-2013-tt-bldtbxh__3550__ee7e410f1da8.bin",
+      "validation": {
+        "status": "PASSED"
+      },
+      "quality_status": "PASSED",
+      "http_metadata": {
+        "date": "Fri, 04 Sep 2026 07:53:52 GMT",
+        "etag": null,
+        "last_modified": null,
+        "content_length": "574776",
+        "content_encoding": null,
+        "content_disposition": null,
+        "cache_control": "private, max-age=0"
+      }
+    },
+    {
+      "artifact_id": "c2dd133d-b653-4dde-96a0-9678ad516650",
+      "artifact_key": "chinhphu-44-2003-nd-cp-detail",
+      "run_id": "1b222228-1a49-451e-89bb-23f905656562",
+      "source": "chinhphu",
+      "source_catalog_url": "https://vanban.chinhphu.vn/",
+      "source_access": "public_ungated",
+      "source_license": "not_declared",
+      "source_revision": null,
+      "source_limitations": [
+        "Consolidated texts support structure and lineage checks; original instruments remain normative."
+      ],
+      "source_id": "11827",
+      "document_key": "44/2003/NĐ-CP",
+      "catalog_stage": "SEED",
+      "selection_verification_status": "CANDIDATE",
+      "role": "official_fallback_detail",
+      "selection_reason": "static_seed",
+      "related_via": null,
+      "locator": "https://vanban.chinhphu.vn/default.aspx?docid=11827&pageid=27160",
+      "source_url": "https://vanban.chinhphu.vn/default.aspx?docid=11827&pageid=27160",
+      "resolved_url": "https://vanban.chinhphu.vn/default.aspx?docid=11827&pageid=27160",
+      "retrieved_at": "2026-09-04T07:53:53.105747+00:00",
+      "http_status": 200,
+      "media_type": "text/html",
+      "byte_size": 82944,
+      "sha256": "9975b7864e02b3d424895ef8878b3f6ca8d6572e85449e05363a74a0191c1148",
+      "catalog_sha256": "666cfe6a37f9c36c51134a5c0abb415707839613c4df8a3457134db6e26b97c2",
+      "artifact_spec_sha256": "375ed26cc76ff90f2bb53017b0d41dda7d123051893e26b78c6c25b9aa30daf9",
+      "storage_path": "data/raw/chinhphu/2026-09-04/chinhphu__44-2003-nd-cp__11827__9975b7864e02.aspx",
+      "validation": {
+        "status": "PASSED"
+      },
+      "quality_status": "PASSED",
+      "http_metadata": {
+        "date": "Fri, 04 Sep 2026 07:53:52 GMT",
+        "etag": null,
+        "last_modified": null,
+        "content_length": "82944",
+        "content_encoding": null,
+        "content_disposition": null,
+        "cache_control": "private"
+      }
+    },
+    {
+      "artifact_id": "9d9792cc-1701-412e-91fd-32bfb207c421",
+      "artifact_key": "congbao-06-2021-tt-bldtbxh-pdf",
+      "run_id": "90618b59-bb1b-4a69-8347-d301c511ba1a",
+      "source": "congbao",
+      "source_catalog_url": "https://congbao.chinhphu.vn/",
+      "source_access": "public_ungated",
+      "source_license": "not_declared",
+      "source_revision": null,
+      "source_limitations": [
+        "Publication files corroborate publication; display metadata does not establish effectivity."
+      ],
+      "source_id": "34037",
+      "document_key": "06/2021/TT-BLĐTBXH",
+      "catalog_stage": "SEED",
+      "selection_verification_status": "CANDIDATE",
+      "role": "official_publication_pdf",
+      "selection_reason": "static_seed",
+      "related_via": null,
+      "locator": "https://congbao.chinhphu.vn/van-ban/thong-tu-so-06-2021-tt-bldtbxh-34037.htm",
+      "source_url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2021/7/34037/36323-1-2021681-68206-2021-tt-bldtbxh.pdf",
+      "resolved_url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2021/7/34037/36323-1-2021681-68206-2021-tt-bldtbxh.pdf",
+      "retrieved_at": "2026-09-04T07:53:53.367172+00:00",
+      "http_status": 200,
+      "media_type": "application/pdf",
+      "byte_size": 440445,
+      "sha256": "f5537de4016c37ee4cbdce17b6306710d655001824ccb753bbc7c327e5423bbb",
+      "catalog_sha256": "666cfe6a37f9c36c51134a5c0abb415707839613c4df8a3457134db6e26b97c2",
+      "artifact_spec_sha256": "05803b23f818937c04f9122090a11dafbc744e00902f98c015ba4dc11e5bcfc1",
+      "storage_path": "data/raw/congbao/2026-09-04/congbao__06-2021-tt-bldtbxh__34037__f5537de4016c.pdf",
+      "validation": {
+        "status": "PASSED"
+      },
+      "quality_status": "PASSED",
+      "http_metadata": {
+        "date": "Fri, 04 Sep 2026 07:53:53 GMT",
+        "etag": null,
+        "last_modified": null,
+        "content_length": "440445",
+        "content_encoding": null,
+        "content_disposition": null,
+        "cache_control": "private, max-age=0"
+      }
+    },
+    {
+      "artifact_id": "cba8fad2-526c-4305-964f-4f7129c05d52",
+      "artifact_key": "congbao-100-2012-nd-cp-pdf",
+      "run_id": "38f053ef-a6c7-4fc1-bbed-1940acbd6263",
+      "source": "congbao",
+      "source_catalog_url": "https://congbao.chinhphu.vn/",
+      "source_access": "public_ungated",
+      "source_license": "not_declared",
+      "source_revision": null,
+      "source_limitations": [
+        "Publication files corroborate publication; display metadata does not establish effectivity."
+      ],
+      "source_id": "2813",
+      "document_key": "100/2012/NĐ-CP",
+      "catalog_stage": "SEED",
+      "selection_verification_status": "CANDIDATE",
+      "role": "official_publication_pdf",
+      "selection_reason": "static_seed",
+      "related_via": null,
+      "locator": "https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-100-2012-nd-cp-2813.htm",
+      "source_url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2012/11/2813/12056-1-2012725-726-1002012nd-cppdf",
+      "resolved_url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2012/11/2813/12056-1-2012725-726-1002012nd-cppdf",
+      "retrieved_at": "2026-09-04T07:53:53.502329+00:00",
+      "http_status": 200,
+      "media_type": "application/octet-stream",
+      "byte_size": 237771,
+      "sha256": "08898fce27e334762176ea688906bd8365507c6a92310f484d9d6b91b002fcef",
+      "catalog_sha256": "666cfe6a37f9c36c51134a5c0abb415707839613c4df8a3457134db6e26b97c2",
+      "artifact_spec_sha256": "04b1dad63d186d740f3691e320b6b2f98abff291e515ba0a45994ed1ca3b6eab",
+      "storage_path": "data/raw/congbao/2026-09-04/congbao__100-2012-nd-cp__2813__08898fce27e3.bin",
+      "validation": {
+        "status": "PASSED"
+      },
+      "quality_status": "PASSED",
+      "http_metadata": {
+        "date": "Fri, 04 Sep 2026 07:53:53 GMT",
+        "etag": null,
+        "last_modified": null,
+        "content_length": "237771",
+        "content_encoding": null,
+        "content_disposition": null,
+        "cache_control": "private, max-age=0"
+      }
+    },
+    {
+      "artifact_id": "2da98a15-77a6-4bfe-83fe-e57103bf4c22",
+      "artifact_key": "congbao-15-2023-tt-bldtbxh-pdf",
+      "run_id": "e375e161-6961-4cc1-a70b-4b61e8a814c4",
+      "source": "congbao",
+      "source_catalog_url": "https://congbao.chinhphu.vn/",
+      "source_access": "public_ungated",
+      "source_license": "not_declared",
+      "source_revision": null,
+      "source_limitations": [
+        "Publication files corroborate publication; display metadata does not establish effectivity."
+      ],
+      "source_id": "40971",
+      "document_key": "15/2023/TT-BLĐTBXH",
+      "catalog_stage": "SEED",
+      "selection_verification_status": "CANDIDATE",
+      "role": "official_publication_pdf",
+      "selection_reason": "static_seed",
+      "related_via": null,
+      "locator": "https://congbao.chinhphu.vn/van-ban/thong-tu-so-15-2023-tt-bldtbxh-40971.htm",
+      "source_url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2023/12/40971/48162-1-202491-9215-2023-tt-bldtbxh.pdf",
+      "resolved_url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2023/12/40971/48162-1-202491-9215-2023-tt-bldtbxh.pdf",
+      "retrieved_at": "2026-09-04T07:53:53.724208+00:00",
+      "http_status": 200,
+      "media_type": "application/pdf",
+      "byte_size": 605425,
+      "sha256": "c3d1bedd747a405759461da786706395df5a2509f289674ae69a1816459bf804",
+      "catalog_sha256": "666cfe6a37f9c36c51134a5c0abb415707839613c4df8a3457134db6e26b97c2",
+      "artifact_spec_sha256": "18ffe4464ef329e2e34a002701842f1fc5e54c82df00809f2d98df4436caa55f",
+      "storage_path": "data/raw/congbao/2026-09-04/congbao__15-2023-tt-bldtbxh__40971__c3d1bedd747a.pdf",
+      "validation": {
+        "status": "PASSED"
+      },
+      "quality_status": "PASSED",
+      "http_metadata": {
+        "date": "Fri, 04 Sep 2026 07:53:53 GMT",
+        "etag": null,
+        "last_modified": null,
+        "content_length": "605425",
+        "content_encoding": null,
+        "content_disposition": null,
+        "cache_control": "private, max-age=0"
+      }
+    },
+    {
+      "artifact_id": "13901e95-c461-4d93-87e3-8de594088c50",
+      "artifact_key": "congbao-148-2018-nd-cp-pdf",
+      "run_id": "1cc2cbec-c2cc-47c9-9544-a40a42b05909",
+      "source": "congbao",
+      "source_catalog_url": "https://congbao.chinhphu.vn/",
+      "source_access": "public_ungated",
+      "source_license": "not_declared",
+      "source_revision": null,
+      "source_limitations": [
+        "Publication files corroborate publication; display metadata does not establish effectivity."
+      ],
+      "source_id": "27544",
+      "document_key": "148/2018/NĐ-CP",
+      "catalog_stage": "SEED",
+      "selection_verification_status": "CANDIDATE",
+      "role": "official_publication_pdf",
+      "selection_reason": "static_seed",
+      "related_via": null,
+      "locator": "https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-148-2018-nd-cp-27544.htm",
+      "source_url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2018/10/27544/24240-1-20181023-1024148-2018-nd-cp.pdf",
+      "resolved_url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2018/10/27544/24240-1-20181023-1024148-2018-nd-cp.pdf",
+      "retrieved_at": "2026-09-04T07:53:53.888348+00:00",
+      "http_status": 200,
+      "media_type": "application/pdf",
+      "byte_size": 377297,
+      "sha256": "469280757768d7ff51c0ed60fb7c831450d8a42f5b872517eb88c52d315685b7",
+      "catalog_sha256": "666cfe6a37f9c36c51134a5c0abb415707839613c4df8a3457134db6e26b97c2",
+      "artifact_spec_sha256": "62a26f37b8db4aaf5b4de065f999e2a5a240befa960276870b5e8abdf753c445",
+      "storage_path": "data/raw/congbao/2026-09-04/congbao__148-2018-nd-cp__27544__469280757768.pdf",
+      "validation": {
+        "status": "PASSED"
+      },
+      "quality_status": "PASSED",
+      "http_metadata": {
+        "date": "Fri, 04 Sep 2026 07:53:53 GMT",
+        "etag": null,
+        "last_modified": null,
+        "content_length": "377297",
+        "content_encoding": null,
+        "content_disposition": null,
+        "cache_control": "private, max-age=0"
+      }
+    },
+    {
+      "artifact_id": "0314a862-b2d5-4620-be02-3d0319627568",
+      "artifact_key": "congbao-158-2025-nd-cp-pdf",
+      "run_id": "8144ab68-59ed-4f3c-bae2-826c3867ef36",
+      "source": "congbao",
+      "source_catalog_url": "https://congbao.chinhphu.vn/",
+      "source_access": "public_ungated",
+      "source_license": "not_declared",
+      "source_revision": null,
+      "source_limitations": [
+        "Publication files corroborate publication; display metadata does not establish effectivity."
+      ],
+      "source_id": "45240",
+      "document_key": "158/2025/NĐ-CP",
+      "catalog_stage": "SEED",
+      "selection_verification_status": "CANDIDATE",
+      "role": "official_publication_pdf",
+      "selection_reason": "static_seed",
+      "related_via": null,
+      "locator": "https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-158-2025-nd-cp-45240.htm",
+      "source_url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2025/6/45240/57069-1-2025851-852158-2025-nd-cp.pdf",
+      "resolved_url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2025/6/45240/57069-1-2025851-852158-2025-nd-cp.pdf",
+      "retrieved_at": "2026-09-04T07:53:53.908884+00:00",
+      "http_status": 200,
+      "media_type": "application/pdf",
+      "byte_size": 602738,
+      "sha256": "8510dd44ff77c794399b8bec9a228c0a4e6c7af671ea5367b597c04e2bce803f",
+      "catalog_sha256": "666cfe6a37f9c36c51134a5c0abb415707839613c4df8a3457134db6e26b97c2",
+      "artifact_spec_sha256": "0b064233a4d4635847ee5f1ee57d94d29c8a7e47a484e615db1bb01297e84867",
+      "storage_path": "data/raw/congbao/2026-09-04/congbao__158-2025-nd-cp__45240__8510dd44ff77.pdf",
+      "validation": {
+        "status": "PASSED"
+      },
+      "quality_status": "PASSED",
+      "http_metadata": {
+        "date": "Fri, 04 Sep 2026 07:53:53 GMT",
+        "etag": null,
+        "last_modified": null,
+        "content_length": "602738",
+        "content_encoding": null,
+        "content_disposition": null,
+        "cache_control": "private, max-age=0"
+      }
+    },
+    {
+      "artifact_id": "61ca48b6-3f62-4269-a982-5a77f16fca0a",
+      "artifact_key": "congbao-32-2010-tt-bldtbxh-pdf",
+      "run_id": "b2d9e764-0beb-410e-80e9-ea919827e09f",
+      "source": "congbao",
+      "source_catalog_url": "https://congbao.chinhphu.vn/",
+      "source_access": "public_ungated",
+      "source_license": "not_declared",
+      "source_revision": null,
+      "source_limitations": [
+        "Publication files corroborate publication; display metadata does not establish effectivity."
+      ],
+      "source_id": "3549",
+      "document_key": "32/2010/TT-BLĐTBXH",
+      "catalog_stage": "SEED",
+      "selection_verification_status": "CANDIDATE",
+      "role": "official_publication_pdf",
+      "selection_reason": "static_seed",
+      "related_via": null,
+      "locator": "https://congbao.chinhphu.vn/van-ban/thong-tu-so-32-2010-tt-bldtbxh-3549.htm",
+      "source_url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2010/10/3549/1964-1-2010624-625-322010tt-bldtbxhpdf",
+      "resolved_url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2010/10/3549/1964-1-2010624-625-322010tt-bldtbxhpdf",
+      "retrieved_at": "2026-09-04T07:53:53.916149+00:00",
+      "http_status": 200,
+      "media_type": "application/octet-stream",
+      "byte_size": 515050,
+      "sha256": "cbbdf3be48ce5a2bbb9ef00324c7827a774e9a4e79bb55df39399850d941a8c1",
+      "catalog_sha256": "666cfe6a37f9c36c51134a5c0abb415707839613c4df8a3457134db6e26b97c2",
+      "artifact_spec_sha256": "de899f799ad92ce93e028337d35d71fc2e5a11f518268721f69e186e4080840c",
+      "storage_path": "data/raw/congbao/2026-09-04/congbao__32-2010-tt-bldtbxh__3549__cbbdf3be48ce.bin",
+      "validation": {
+        "status": "PASSED"
+      },
+      "quality_status": "PASSED",
+      "http_metadata": {
+        "date": "Fri, 04 Sep 2026 07:53:53 GMT",
+        "etag": null,
+        "last_modified": null,
+        "content_length": "515050",
+        "content_encoding": null,
+        "content_disposition": null,
+        "cache_control": "private, max-age=0"
+      }
+    },
+    {
+      "artifact_id": "23144349-4037-4449-8d15-c95558277276",
+      "artifact_key": "congbao-374-2025-nd-cp-pdf",
+      "run_id": "e0a31529-463e-4e10-abc6-848135577955",
+      "source": "congbao",
+      "source_catalog_url": "https://congbao.chinhphu.vn/",
+      "source_access": "public_ungated",
+      "source_license": "not_declared",
+      "source_revision": null,
+      "source_limitations": [
+        "Publication files corroborate publication; display metadata does not establish effectivity."
+      ],
+      "source_id": "468724",
+      "document_key": "374/2025/NĐ-CP",
+      "catalog_stage": "SEED",
+      "selection_verification_status": "CANDIDATE",
+      "role": "official_publication_pdf",
+      "selection_reason": "static_seed",
+      "related_via": null,
+      "locator": "https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-374-2025-nd-cp-468724.htm",
+      "source_url": "https://congbaocdn.chinhphu.vn/180507251028987904/2026/1/27/374signed-1769487531624346303243.pdf",
+      "resolved_url": "https://congbaocdn.chinhphu.vn/180507251028987904/2026/1/27/374signed-1769487531624346303243.pdf",
+      "retrieved_at": "2026-09-04T07:53:54.140153+00:00",
+      "http_status": 200,
+      "media_type": "application/pdf",
+      "byte_size": 1980240,
+      "sha256": "fed2ca11e854adff27fead115b1889d8d7168032f7fbe665731b4f03d0d73c64",
+      "catalog_sha256": "666cfe6a37f9c36c51134a5c0abb415707839613c4df8a3457134db6e26b97c2",
+      "artifact_spec_sha256": "45ab267cb5cad1c51eb606025539c5dd9c0af1526e115b1b06946b062e1c635a",
+      "storage_path": "data/raw/congbao/2026-09-04/congbao__374-2025-nd-cp__468724__fed2ca11e854.pdf",
+      "validation": {
+        "status": "PASSED"
+      },
+      "quality_status": "PASSED",
+      "http_metadata": {
+        "date": "Fri, 04 Sep 2026 07:53:53 GMT",
+        "etag": null,
+        "last_modified": null,
+        "content_length": "1980240",
+        "content_encoding": null,
+        "content_disposition": null,
+        "cache_control": "private, max-age=0"
+      }
+    },
+    {
+      "artifact_id": "e0ef0277-20e3-42e2-9016-0a55adee5956",
+      "artifact_key": "congbao-44-2013-nd-cp-pdf",
+      "run_id": "8b5778e6-dd21-4406-b778-b77a19eb37ef",
+      "source": "congbao",
+      "source_catalog_url": "https://congbao.chinhphu.vn/",
+      "source_access": "public_ungated",
+      "source_license": "not_declared",
+      "source_revision": null,
+      "source_limitations": [
+        "Publication files corroborate publication; display metadata does not establish effectivity."
+      ],
+      "source_id": "4902",
+      "document_key": "44/2013/NĐ-CP",
+      "catalog_stage": "SEED",
+      "selection_verification_status": "CANDIDATE",
+      "role": "official_publication_pdf",
+      "selection_reason": "static_seed",
+      "related_via": null,
+      "locator": "https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-44-2013-nd-cp-4902.htm",
+      "source_url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2013/5/4902/2341-1-2013287-288-442013nd-cppdf",
+      "resolved_url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2013/5/4902/2341-1-2013287-288-442013nd-cppdf",
+      "retrieved_at": "2026-09-04T07:53:54.240432+00:00",
+      "http_status": 200,
+      "media_type": "application/octet-stream",
+      "byte_size": 269451,
+      "sha256": "82a7ed79513e8910309757e6b7ccbceeec8ac46a051a9dc0658b138fa1bb7948",
+      "catalog_sha256": "666cfe6a37f9c36c51134a5c0abb415707839613c4df8a3457134db6e26b97c2",
+      "artifact_spec_sha256": "68bbe85bd6cd05e2690d0ab9f059605f1e99282944332ee19aad51f872234e44",
+      "storage_path": "data/raw/congbao/2026-09-04/congbao__44-2013-nd-cp__4902__82a7ed79513e.bin",
+      "validation": {
+        "status": "PASSED"
+      },
+      "quality_status": "PASSED",
+      "http_metadata": {
+        "date": "Fri, 04 Sep 2026 07:53:54 GMT",
+        "etag": null,
+        "last_modified": null,
+        "content_length": "269451",
+        "content_encoding": null,
+        "content_disposition": null,
+        "cache_control": "private, max-age=0"
+      }
+    },
+    {
+      "artifact_id": "3840d06d-aaf3-4591-b1ed-a755a93c41f4",
+      "artifact_key": "congbao-58-2014-qh13-pdf",
+      "run_id": "b162d207-cb81-43f4-a65a-f4e250ce359c",
+      "source": "congbao",
+      "source_catalog_url": "https://congbao.chinhphu.vn/",
+      "source_access": "public_ungated",
+      "source_license": "not_declared",
+      "source_revision": null,
+      "source_limitations": [
+        "Publication files corroborate publication; display metadata does not establish effectivity."
+      ],
+      "source_id": "15355",
+      "document_key": "58/2014/QH13",
+      "catalog_stage": "SEED",
+      "selection_verification_status": "CANDIDATE",
+      "role": "official_publication_pdf",
+      "selection_reason": "static_seed",
+      "related_via": null,
+      "locator": "https://congbao.chinhphu.vn/van-ban/luat-so-58-2014-qh13-15355.htm",
+      "source_url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2014/11/15355/10505-1-201411631164-582014qh13pdf",
+      "resolved_url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2014/11/15355/10505-1-201411631164-582014qh13pdf",
+      "retrieved_at": "2026-09-04T07:53:54.450605+00:00",
+      "http_status": 200,
+      "media_type": "application/octet-stream",
+      "byte_size": 665882,
+      "sha256": "5c0db537476fdd583203218f96e4807a4f83e1f807cf616be32823f09ddcada4",
+      "catalog_sha256": "666cfe6a37f9c36c51134a5c0abb415707839613c4df8a3457134db6e26b97c2",
+      "artifact_spec_sha256": "ac14992aeb2062d796c7cd8c0d4599c1a99deb0aef1066dd6bb8b0877aaa327d",
+      "storage_path": "data/raw/congbao/2026-09-04/congbao__58-2014-qh13__15355__5c0db537476f.bin",
+      "validation": {
+        "status": "PASSED"
+      },
+      "quality_status": "PASSED",
+      "http_metadata": {
+        "date": "Fri, 04 Sep 2026 07:53:54 GMT",
+        "etag": null,
+        "last_modified": null,
+        "content_length": "665882",
+        "content_encoding": null,
+        "content_disposition": null,
+        "cache_control": "private, max-age=0"
+      }
+    },
+    {
+      "artifact_id": "e33ef6e1-f440-4679-ab0d-d6dd403bcbdb",
+      "artifact_key": "congbao-47-2015-tt-bldtbxh-pdf",
+      "run_id": "159e0c67-f8db-4c0c-9454-4dc114dfc115",
+      "source": "congbao",
+      "source_catalog_url": "https://congbao.chinhphu.vn/",
+      "source_access": "public_ungated",
+      "source_license": "not_declared",
+      "source_revision": null,
+      "source_limitations": [
+        "Publication files corroborate publication; display metadata does not establish effectivity."
+      ],
+      "source_id": "18658",
+      "document_key": "47/2015/TT-BLĐTBXH",
+      "catalog_stage": "SEED",
+      "selection_verification_status": "CANDIDATE",
+      "role": "official_publication_pdf",
+      "selection_reason": "static_seed",
+      "related_via": null,
+      "locator": "https://congbao.chinhphu.vn/van-ban/thong-tu-so-47-2015-tt-bldtbxh-18658.htm",
+      "source_url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2015/11/18658/13231-1-472015tt-bldtbxh13276pdf",
+      "resolved_url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2015/11/18658/13231-1-472015tt-bldtbxh13276pdf",
+      "retrieved_at": "2026-09-04T07:53:54.487651+00:00",
+      "http_status": 200,
+      "media_type": "application/octet-stream",
+      "byte_size": 431674,
+      "sha256": "5ac8a885dbd8f33544699edd0d82f34750d821dbcddb49cc5a30bd4013419c51",
+      "catalog_sha256": "666cfe6a37f9c36c51134a5c0abb415707839613c4df8a3457134db6e26b97c2",
+      "artifact_spec_sha256": "c50aba911bcd3e8c438e75a5284021243835bcf907698e2247ff5c72d830319b",
+      "storage_path": "data/raw/congbao/2026-09-04/congbao__47-2015-tt-bldtbxh__18658__5ac8a885dbd8.bin",
+      "validation": {
+        "status": "PASSED"
+      },
+      "quality_status": "PASSED",
+      "http_metadata": {
+        "date": "Fri, 04 Sep 2026 07:53:54 GMT",
+        "etag": null,
+        "last_modified": null,
+        "content_length": "431674",
+        "content_encoding": null,
+        "content_disposition": null,
+        "cache_control": "private, max-age=0"
+      }
+    },
+    {
+      "artifact_id": "bbbbcb45-7d3f-4fc3-a5bc-9e2ff5b50fe6",
+      "artifact_key": "congbao-59-2015-tt-bldtbxh-pdf",
+      "run_id": "b672c73f-b0da-412f-a390-65261e173e83",
+      "source": "congbao",
+      "source_catalog_url": "https://congbao.chinhphu.vn/",
+      "source_access": "public_ungated",
+      "source_license": "not_declared",
+      "source_revision": null,
+      "source_limitations": [
+        "Publication files corroborate publication; display metadata does not establish effectivity."
+      ],
+      "source_id": "18869",
+      "document_key": "59/2015/TT-BLĐTBXH",
+      "catalog_stage": "SEED",
+      "selection_verification_status": "CANDIDATE",
+      "role": "official_publication_pdf",
+      "selection_reason": "static_seed",
+      "related_via": null,
+      "locator": "https://congbao.chinhphu.vn/van-ban/thong-tu-so-59-2015-tt-bldtbxh-18869.htm",
+      "source_url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2015/12/18869/13409-1-592015tt-bldtbxh13458pdf",
+      "resolved_url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2015/12/18869/13409-1-592015tt-bldtbxh13458pdf",
+      "retrieved_at": "2026-09-04T07:53:54.562320+00:00",
+      "http_status": 200,
+      "media_type": "application/octet-stream",
+      "byte_size": 746262,
+      "sha256": "fdc8e155d47edd7b0896225a482608b27d655bc0eb9e9a128d500f82af6258c2",
+      "catalog_sha256": "666cfe6a37f9c36c51134a5c0abb415707839613c4df8a3457134db6e26b97c2",
+      "artifact_spec_sha256": "2ee89a1c37b7aa984680419d1ad0f2549064cb37f39d23a5e62c3bd3d6b661af",
+      "storage_path": "data/raw/congbao/2026-09-04/congbao__59-2015-tt-bldtbxh__18869__fdc8e155d47e.bin",
+      "validation": {
+        "status": "PASSED"
+      },
+      "quality_status": "PASSED",
+      "http_metadata": {
+        "date": "Fri, 04 Sep 2026 07:53:54 GMT",
+        "etag": null,
+        "last_modified": null,
+        "content_length": "746262",
+        "content_encoding": null,
+        "content_disposition": null,
+        "cache_control": "private, max-age=0"
+      }
+    },
+    {
+      "artifact_id": "2253c301-c81d-44ed-99c1-3a385699e806",
+      "artifact_key": "chinhphu-19-2008-tt-bldtbxh-detail",
+      "run_id": "38f9a04a-8d0c-42f2-adb6-3f74f7b7cd61",
+      "source": "chinhphu",
+      "source_catalog_url": "https://vanban.chinhphu.vn/",
+      "source_access": "public_ungated",
+      "source_license": "not_declared",
+      "source_revision": null,
+      "source_limitations": [
+        "Consolidated texts support structure and lineage checks; original instruments remain normative."
+      ],
+      "source_id": "77438",
+      "document_key": "19/2008/TT-BLĐTBXH",
+      "catalog_stage": "SEED",
+      "selection_verification_status": "CANDIDATE",
+      "role": "official_fallback_detail",
+      "selection_reason": "static_seed",
+      "related_via": null,
+      "locator": "https://vanban.chinhphu.vn/default.aspx?docid=77438&pageid=27160",
+      "source_url": "https://vanban.chinhphu.vn/default.aspx?docid=77438&pageid=27160",
+      "resolved_url": "https://vanban.chinhphu.vn/default.aspx?docid=77438&pageid=27160",
+      "retrieved_at": "2026-09-04T07:59:24.899582+00:00",
+      "http_status": 200,
+      "media_type": "text/html",
+      "byte_size": 368789,
+      "sha256": "7d912f8510b17b4184803d2af3a6c5ad2635942d39c451b0ddd3bbb79a8bf238",
+      "catalog_sha256": "b44af825cf58f953c8d8678eb743bc123bb14343f3cb41a63b0443da0a0ccb0e",
+      "artifact_spec_sha256": "95df96bbdc1b298034b603b1de7056279e12a0cea04bab55299cc4bfd967f82d",
+      "storage_path": "data/raw/chinhphu/2026-09-04/chinhphu__19-2008-tt-bldtbxh__77438__7d912f8510b1.aspx",
+      "validation": {
+        "status": "PASSED"
+      },
+      "quality_status": "PASSED",
+      "http_metadata": {
+        "date": "Fri, 04 Sep 2026 07:59:24 GMT",
+        "etag": null,
+        "last_modified": null,
+        "content_length": "368789",
+        "content_encoding": null,
+        "content_disposition": null,
+        "cache_control": "private"
+      }
+    },
+    {
+      "artifact_id": "78c6e964-0b10-47af-8e67-92b17e66d3f7",
+      "artifact_key": "chinhphu-35-l-ctn-detail",
+      "run_id": "afef0da2-24b3-41a1-84f6-a128e7f1e897",
+      "source": "chinhphu",
+      "source_catalog_url": "https://vanban.chinhphu.vn/",
+      "source_access": "public_ungated",
+      "source_license": "not_declared",
+      "source_revision": null,
+      "source_limitations": [
+        "Consolidated texts support structure and lineage checks; original instruments remain normative."
+      ],
+      "source_id": "2053",
+      "document_key": "Không số",
+      "catalog_stage": "SEED",
+      "selection_verification_status": "CANDIDATE",
+      "role": "official_identity_alias",
+      "selection_reason": "static_seed",
+      "related_via": null,
+      "locator": "https://vanban.chinhphu.vn/default.aspx?docid=2053&pageid=27160",
+      "source_url": "https://vanban.chinhphu.vn/default.aspx?docid=2053&pageid=27160",
+      "resolved_url": "https://vanban.chinhphu.vn/default.aspx?docid=2053&pageid=27160",
+      "retrieved_at": "2026-09-04T08:51:11.532656+00:00",
+      "http_status": 200,
+      "media_type": "text/html",
+      "byte_size": 81456,
+      "sha256": "903352004a8987a015e14755ca3f8a69039ff43c32f3d493706ec9a4ecd243ab",
+      "catalog_sha256": "6dcf3e5e4275b11914ccbc94f9d36c138ad0a034f9b75c457f0355a4fd84c6a0",
+      "artifact_spec_sha256": "c5271171f1a8be6664b6bc3df0145e2ff89887c58f5dc908d56f8a82e36f9b81",
+      "storage_path": "data/raw/chinhphu/2026-09-04/chinhphu__khong-so__2053__903352004a89.aspx",
+      "validation": {
+        "status": "PASSED"
+      },
+      "quality_status": "PASSED",
+      "http_metadata": {
+        "date": "Fri, 04 Sep 2026 08:51:11 GMT",
+        "etag": null,
+        "last_modified": null,
+        "content_length": "81456",
+        "content_encoding": null,
+        "content_disposition": null,
+        "cache_control": "private"
       }
     }
   ]

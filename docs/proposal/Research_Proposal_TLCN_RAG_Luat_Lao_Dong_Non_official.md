@@ -70,7 +70,7 @@ Phạm vi BHXH gồm:
 
 ### 1.2.4. Phạm vi nguồn và thời gian
 
-Corpus sử dụng văn bản quy phạm pháp luật do cơ quan trung ương ban hành, có phạm vi áp dụng toàn quốc và trực tiếp điều chỉnh ba cụm nội dung trên. Giai đoạn đánh giá bắt đầu từ ngày 01/01/2013 và kết thúc tại `snapshot_cutoff`. Corpus chứa văn bản tiền nhiệm còn hiệu lực trong giai đoạn này, văn bản sửa đổi, văn bản quy định chi tiết và điều khoản chuyển tiếp cần thiết để tái dựng lịch sử quy phạm.
+Corpus sử dụng văn bản quy phạm pháp luật do cơ quan trung ương ban hành, có phạm vi áp dụng toàn quốc và trực tiếp điều chỉnh ba cụm nội dung trên. Khoảng đánh giá pháp lý bắt đầu từ ngày 01/01/2013 và kết thúc tại `snapshot_cutoff`. Corpus có thể chứa văn bản được ban hành trước ngày 01/01/2013 khi văn bản đó còn hiệu lực trong khoảng đánh giá hoặc là căn cứ bắt buộc để giải thích việc sửa đổi, thay thế và chuyển tiếp trong khoảng này. Các văn bản tiền nhiệm chỉ được dùng cho đúng phiên bản, điều khoản và đường dẫn bằng chứng cần thiết; không mở rộng thành một khoảng đánh giá trước năm 2013.
 
 ## 1.3. Đối tượng nghiên cứu
 
@@ -506,7 +506,7 @@ tiếp theo mới có thể tham gia evidence hoặc benchmark gold.
 | BHTN | Luật Việc làm 2013 [16], Luật Việc làm 2025 [17], Nghị định 28/2015/NĐ-CP [18], Nghị định 61/2020/NĐ-CP [19], Thông tư 28/2015/TT-BLĐTBXH [20], Thông tư 15/2023/TT-BLĐTBXH [21], Nghị định 374/2025/NĐ-CP [22] | Điều kiện, hồ sơ, mức, thời gian và quá trình hưởng phát sinh từ mất việc hoặc chấm dứt HĐLĐ |
 | BHXH theo HĐLĐ | Luật BHXH 2014 [23], Luật BHXH 2024 [24], Nghị định 115/2015/NĐ-CP [25], Nghị định 158/2025/NĐ-CP [26] | Đối tượng, trách nhiệm, căn cứ/thời gian đóng, xác nhận, chốt và bảo lưu quá trình đóng |
 
-Corpus lưu cả thế hệ văn bản tiền nhiệm và hiện hành để tạo câu hỏi lịch sử, chuyển tiếp và temporal hard negative. Văn bản hợp nhất được lưu như artifact và relation `CONSOLIDATES`; nó không tự tạo một quy phạm mới.
+Corpus lưu các văn bản hiện hành trong khoảng đánh giá cùng những văn bản tiền nhiệm đáp ứng điều kiện hỗ trợ lịch sử nêu tại Mục 1.2.4 để tạo câu hỏi lịch sử, chuyển tiếp và temporal hard negative. Văn bản hợp nhất được lưu như artifact và relation `CONSOLIDATES`; nó không tự tạo một quy phạm mới.
 
 ## 3.4. Tầng dữ liệu và normative closure
 

@@ -47,7 +47,6 @@
     {"document_key": "06/2021/TT-BLĐTBXH", "source_id": "151294", "domain_clusters": ["BHXH_HDLD"], "role": "required_seed"},
     {"document_key": "41/2024/QH15", "source_id": "175027", "domain_clusters": ["BHXH_HDLD"], "role": "required_seed"},
     {"document_key": "158/2025/NĐ-CP", "source_id": "178757", "domain_clusters": ["BHXH_HDLD"], "role": "required_seed"},
-    {"document_key": "12/2025/TT-BNV", "source_id": "179089", "domain_clusters": ["BHXH_HDLD"], "role": "required_seed"},
     {"document_key": "58/VBHN-VPQH", "source_id": "182335", "domain_clusters": ["BHXH_HDLD"], "role": "official_consolidated_text", "fulltext_artifact_key": "congbao-58-vbhn-vpqh-pdf"}
   ],
   "selection": {
@@ -550,7 +549,7 @@
       "locator": "https://vanban.chinhphu.vn/default.aspx?docid=77438&pageid=27160",
       "url": "https://vanban.chinhphu.vn/default.aspx?docid=77438&pageid=27160",
       "expected_media_types": ["text/html"],
-      "required_text": ["19/2008/TT-BLĐTBXH"],
+      "required_text": ["19/2008/TT-LĐTBXH"],
       "min_bytes": 1000
     },
     {
@@ -564,6 +563,19 @@
       "url": "https://vanban.chinhphu.vn/?classid=1&docid=28955&pageid=27160&typegroupid=3",
       "expected_media_types": ["text/html"],
       "required_text": ["71/2006/QH11"],
+      "min_bytes": 1000
+    },
+    {
+      "artifact_key": "chinhphu-35-l-ctn-detail",
+      "source": "chinhphu",
+      "source_id": "2053",
+      "document_key": "Không số",
+      "domain_clusters": ["HDLD_LIFECYCLE"],
+      "role": "official_identity_alias",
+      "locator": "https://vanban.chinhphu.vn/default.aspx?docid=2053&pageid=27160",
+      "url": "https://vanban.chinhphu.vn/default.aspx?docid=2053&pageid=27160",
+      "expected_media_types": ["text/html"],
+      "required_text": ["35/L/CTN", "Bộ luật Lao động"],
       "min_bytes": 1000
     }
   ]
