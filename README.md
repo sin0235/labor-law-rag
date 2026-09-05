@@ -98,6 +98,19 @@ Các bước xử lý hiệu lực và quan hệ phải giữ `UNKNOWN`/`CONFLIC
 ngoài chỉ dùng để tìm candidate, tạo seed query, baseline hoặc external evaluation; không thay
 thế artifact chính thức và không tự tạo normative gold.
 
+## Source coverage
+
+Đối soát coverage và nạp quyết định source gap đã khóa theo catalog:
+
+```bash
+labor-law-build-source-coverage \
+  configs/acquisition/labor_law_scope_2026-09-04.json \
+  data/interim/catalog/2026-09-04/seed.json \
+  data/manifests/official_sources_2026-09-04.json \
+  data/interim/source_coverage/2026-09-04 \
+  --decisions configs/acquisition/official_source_gap_decisions_2026-09-04.json
+```
+
 ## Domain gate
 
 Provision được phân loại ở cấp provision vào một trong các nhãn:

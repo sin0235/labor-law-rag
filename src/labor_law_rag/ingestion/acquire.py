@@ -23,8 +23,8 @@ from email.message import Message
 from pathlib import Path
 from threading import Lock
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlsplit
-from urllib.request import Request, urlopen
+from urllib.parse import urljoin, urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 _ID_RE = re.compile(r"[a-z0-9][a-z0-9_.-]*")
 _SHA256_RE = re.compile(r"[0-9a-f]{64}")
@@ -35,6 +35,7 @@ _MANIFEST_STATUSES = frozenset({"SUCCEEDED", "PARTIAL", "INTERRUPTED"})
 _CATALOG_STAGES = frozenset({"SEED", "EXPANDED"})
 _TIMEZONE = "Asia/Ho_Chi_Minh"
 _USER_AGENT = "vietnamese-labor-law-rag-acquisition/1"
+_REDIRECT_CODES = frozenset({301, 302, 303, 307, 308})
 
 
 class AcquisitionValidationError(ValueError):
@@ -53,6 +54,14 @@ class _EntryFailure(Exception):
         super().__init__(str(error))
         self.error = error
         self.run = run
+
+
+class _NoRedirectHandler(HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+urlopen = build_opener(_NoRedirectHandler()).open
 
 
 def _utc_now() -> str:
@@ -306,23 +315,44 @@ def _load_manifest(
         raise AcquisitionValidationError(f"invalid status in {path}")
     if manifest.get("timezone") != timezone:
         raise AcquisitionValidationError(f"timezone mismatch in {path}")
+    requested_catalog_sha256 = catalog_sha256
     active_catalog_sha256 = manifest.get("active_catalog_sha256")
-    catalog_sha256 = manifest.get("catalog_sha256")
+    recorded_catalog_sha256 = manifest.get("catalog_sha256")
     if (
         not isinstance(active_catalog_sha256, str)
         or not _SHA256_RE.fullmatch(active_catalog_sha256)
-        or not isinstance(catalog_sha256, str)
-        or not _SHA256_RE.fullmatch(catalog_sha256)
-        or active_catalog_sha256 != catalog_sha256
+        or not isinstance(recorded_catalog_sha256, str)
+        or not _SHA256_RE.fullmatch(recorded_catalog_sha256)
+        or active_catalog_sha256 != recorded_catalog_sha256
     ):
         raise AcquisitionValidationError(f"active catalog hash is invalid in {path}")
-    if catalog_sha256 is not None:
-        manifest["active_catalog_sha256"] = catalog_sha256
-        manifest["catalog_sha256"] = catalog_sha256
+    if requested_catalog_sha256 is not None:
+        if not _SHA256_RE.fullmatch(requested_catalog_sha256):
+            raise AcquisitionValidationError("requested catalog hash is invalid")
+        manifest["active_catalog_sha256"] = requested_catalog_sha256
+        manifest["catalog_sha256"] = requested_catalog_sha256
     for field in ("processing_runs", "fetch_runs", "artifacts"):
         if not isinstance(manifest.get(field), list):
             raise AcquisitionValidationError(f"invalid {field} in {path}")
     return manifest
+
+
+def _reconcile_manifest_artifacts(manifest: dict, catalog: dict) -> int:
+    """Giữ mỗi artifact hiện hành một lần và loại record không còn trong catalog."""
+    catalog_identities = {
+        (artifact["artifact_key"], artifact["url"]) for artifact in catalog["artifacts"]
+    }
+    latest_by_identity: dict[tuple[object, object], dict] = {}
+    original = manifest["artifacts"]
+    for record in original:
+        if not isinstance(record, dict):
+            continue
+        identity = (record.get("artifact_key"), record.get("source_url"))
+        if identity in catalog_identities:
+            latest_by_identity[identity] = record
+
+    manifest["artifacts"] = list(latest_by_identity.values())
+    return len(original) - len(manifest["artifacts"])
 
 
 def _write_manifest(path: Path, manifest: dict) -> None:
@@ -443,6 +473,30 @@ def _quarantine(
     return quarantine_path
 
 
+def _open_checked(request: Request, *, timeout: float, allowed_hosts: list[str]):
+    """Mở URL và kiểm tra allowlist trước từng lần chuyển hướng."""
+
+    current = request
+    for _ in range(10):
+        _validate_url(current.full_url, allowed_hosts)
+        try:
+            response = urlopen(current, timeout=timeout)
+        except HTTPError as error:
+            if error.code not in _REDIRECT_CODES:
+                raise
+            location = error.headers.get("Location")
+            if not location:
+                raise AcquisitionValidationError("redirect response has no Location") from error
+            next_url = urljoin(current.full_url, location)
+            _validate_url(next_url, allowed_hosts)
+            error.close()
+            current = Request(next_url, headers={"User-Agent": _USER_AGENT, "Accept": "*/*"})
+            continue
+        _validate_url(response.geturl(), allowed_hosts)
+        return response
+    raise AcquisitionValidationError("too many redirects")
+
+
 def _download_once(
     artifact: dict,
     policy: dict,
@@ -465,7 +519,7 @@ def _download_once(
 
     try:
         request = Request(url, headers={"User-Agent": _USER_AGENT, "Accept": "*/*"})
-        with urlopen(request, timeout=timeout) as response:
+        with _open_checked(request, timeout=timeout, allowed_hosts=allowed_hosts) as response:
             resolved_url = response.geturl()
             _validate_url(resolved_url, allowed_hosts)
             media_type = response.headers.get_content_type()
@@ -596,6 +650,13 @@ def _record_fetch_success(
     run: dict,
     persist_manifest: bool,
 ) -> None:
+    identity = (result["artifact_key"], result["source_url"])
+    manifest["artifacts"] = [
+        record
+        for record in manifest["artifacts"]
+        if not isinstance(record, dict)
+        or (record.get("artifact_key"), record.get("source_url")) != identity
+    ]
     manifest["artifacts"].append(result)
     manifest["fetch_runs"].append(run)
     if persist_manifest:
@@ -939,6 +1000,7 @@ def run_catalog(
         catalog["snapshot_cutoff"],
         catalog_sha256=catalog_sha256,
     )
+    _reconcile_manifest_artifacts(manifest, catalog)
     manifest["active_catalog_sha256"] = catalog_sha256
     manifest["catalog_sha256"] = catalog_sha256
     manifest["status"] = "INTERRUPTED"

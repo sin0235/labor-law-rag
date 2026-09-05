@@ -2,8 +2,8 @@
   "schema_version": 3,
   "snapshot_cutoff": "2026-09-04",
   "timezone": "Asia/Ho_Chi_Minh",
-  "active_catalog_sha256": "94594ec7f6ae2080431470ff83eb23cf2dfa16fc7d9523a00af37ea5e8a90baa",
-  "catalog_sha256": "94594ec7f6ae2080431470ff83eb23cf2dfa16fc7d9523a00af37ea5e8a90baa",
+  "active_catalog_sha256": "ddd5a1cd710c7ce2c4083057232d990543f20e51949445a20867cac4808306c6",
+  "catalog_sha256": "ddd5a1cd710c7ce2c4083057232d990543f20e51949445a20867cac4808306c6",
   "status": "SUCCEEDED",
   "processing_runs": [
     {
@@ -196,6 +196,158 @@
       "skipped": 74,
       "errors": [],
       "ended_at": "2026-09-05T04:44:31.263089+00:00"
+    },
+    {
+      "processing_run_id": "634d8635-e34c-448c-8f8c-32127c3e0c22",
+      "snapshot_cutoff": "2026-09-04",
+      "catalog_path": "data/interim/catalog/2026-09-04/seed.json",
+      "catalog_sha256": "ddd5a1cd710c7ce2c4083057232d990543f20e51949445a20867cac4808306c6",
+      "code_commit": "de1ee863eecdaf43ff5b9375d92d362b7fb2d619",
+      "code_dirty": true,
+      "tool_versions": {
+        "acquisition": "1",
+        "python": "3.13.14"
+      },
+      "started_at": "2026-09-05T10:18:24.554697+00:00",
+      "status": "PARTIAL",
+      "requested": 1,
+      "succeeded": 0,
+      "failed": 1,
+      "skipped": 0,
+      "errors": [
+        {
+          "artifact_key": "moit-03-2007-tt-bldtbxh-doc",
+          "error_type": "URLError",
+          "error": "<urlopen error [SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:1032)>"
+        }
+      ],
+      "ended_at": "2026-09-05T10:20:23.096266+00:00"
+    },
+    {
+      "processing_run_id": "936075e5-2204-4d50-b772-edb2f0647477",
+      "snapshot_cutoff": "2026-09-04",
+      "catalog_path": "data/interim/catalog/2026-09-04/seed.json",
+      "catalog_sha256": "ddd5a1cd710c7ce2c4083057232d990543f20e51949445a20867cac4808306c6",
+      "code_commit": "de1ee863eecdaf43ff5b9375d92d362b7fb2d619",
+      "code_dirty": true,
+      "tool_versions": {
+        "acquisition": "1",
+        "python": "3.13.14"
+      },
+      "started_at": "2026-09-05T10:21:50.176054+00:00",
+      "status": "SUCCEEDED",
+      "requested": 1,
+      "succeeded": 1,
+      "failed": 0,
+      "skipped": 0,
+      "errors": [],
+      "ended_at": "2026-09-05T10:22:55.662577+00:00"
+    },
+    {
+      "processing_run_id": "a980a9bb-45ff-4f78-bd17-47d844fb6949",
+      "snapshot_cutoff": "2026-09-04",
+      "catalog_path": "data/interim/catalog/2026-09-04/seed.json",
+      "catalog_sha256": "fa24602ff0d5583a4b684df8c88b9af52c2f04cf9af5d9076b46ac0eda76a1ed",
+      "code_commit": "de1ee863eecdaf43ff5b9375d92d362b7fb2d619",
+      "code_dirty": true,
+      "tool_versions": {
+        "acquisition": "1",
+        "python": "3.13.14"
+      },
+      "started_at": "2026-09-05T10:26:26.002581+00:00",
+      "status": "SUCCEEDED",
+      "requested": 1,
+      "succeeded": 0,
+      "failed": 0,
+      "skipped": 1,
+      "errors": [],
+      "ended_at": "2026-09-05T10:26:26.014598+00:00"
+    },
+    {
+      "processing_run_id": "2cbcbdab-cbeb-4179-9225-dc90e46f73e0",
+      "snapshot_cutoff": "2026-09-04",
+      "catalog_path": "data/interim/catalog/2026-09-04/seed.json",
+      "catalog_sha256": "fa24602ff0d5583a4b684df8c88b9af52c2f04cf9af5d9076b46ac0eda76a1ed",
+      "code_commit": "de1ee863eecdaf43ff5b9375d92d362b7fb2d619",
+      "code_dirty": true,
+      "tool_versions": {
+        "acquisition": "1",
+        "python": "3.13.14"
+      },
+      "started_at": "2026-09-05T10:27:07.265317+00:00",
+      "status": "SUCCEEDED",
+      "requested": 75,
+      "succeeded": 0,
+      "failed": 0,
+      "skipped": 75,
+      "errors": [],
+      "ended_at": "2026-09-05T10:27:07.405270+00:00"
+    },
+    {
+      "processing_run_id": "acdf3fe2-a281-46f8-9c26-c0125b965d50",
+      "snapshot_cutoff": "2026-09-04",
+      "catalog_path": "data/interim/catalog/2026-09-04/seed.json",
+      "catalog_sha256": "fa24602ff0d5583a4b684df8c88b9af52c2f04cf9af5d9076b46ac0eda76a1ed",
+      "code_commit": "de1ee863eecdaf43ff5b9375d92d362b7fb2d619",
+      "code_dirty": true,
+      "tool_versions": {
+        "acquisition": "1",
+        "python": "3.13.14"
+      },
+      "started_at": "2026-09-05T10:30:36.839038+00:00",
+      "status": "PARTIAL",
+      "requested": 1,
+      "succeeded": 0,
+      "failed": 1,
+      "skipped": 0,
+      "errors": [
+        {
+          "artifact_key": "moit-03-2007-tt-bldtbxh-doc",
+          "error_type": "TimeoutError",
+          "error": "The read operation timed out"
+        }
+      ],
+      "ended_at": "2026-09-05T10:33:11.553118+00:00"
+    },
+    {
+      "processing_run_id": "7d6f019e-b860-44e0-a459-beaa3cf7908e",
+      "snapshot_cutoff": "2026-09-04",
+      "catalog_path": "data/interim/catalog/2026-09-04/seed.json",
+      "catalog_sha256": "ddd5a1cd710c7ce2c4083057232d990543f20e51949445a20867cac4808306c6",
+      "code_commit": "de1ee863eecdaf43ff5b9375d92d362b7fb2d619",
+      "code_dirty": true,
+      "tool_versions": {
+        "acquisition": "1",
+        "python": "3.13.14"
+      },
+      "started_at": "2026-09-05T10:34:51.975443+00:00",
+      "status": "SUCCEEDED",
+      "requested": 75,
+      "succeeded": 0,
+      "failed": 0,
+      "skipped": 75,
+      "errors": [],
+      "ended_at": "2026-09-05T10:34:52.165657+00:00"
+    },
+    {
+      "processing_run_id": "6ad90af0-0709-475d-869c-0597dabd04ee",
+      "snapshot_cutoff": "2026-09-04",
+      "catalog_path": "data/interim/catalog/2026-09-04/seed.json",
+      "catalog_sha256": "ddd5a1cd710c7ce2c4083057232d990543f20e51949445a20867cac4808306c6",
+      "code_commit": "de1ee863eecdaf43ff5b9375d92d362b7fb2d619",
+      "code_dirty": true,
+      "tool_versions": {
+        "acquisition": "1",
+        "python": "3.13.14"
+      },
+      "started_at": "2026-09-05T11:04:00.933950+00:00",
+      "status": "SUCCEEDED",
+      "requested": 75,
+      "succeeded": 0,
+      "failed": 0,
+      "skipped": 75,
+      "errors": [],
+      "ended_at": "2026-09-05T11:04:01.018277+00:00"
     }
   ],
   "fetch_runs": [
@@ -1785,6 +1937,113 @@
         }
       ],
       "artifact_id": "027ce16c-051c-4329-9108-1ab62ccdb84a"
+    },
+    {
+      "run_id": "e8b44b55-53c5-4d9f-b43d-c1ded8ebf30f",
+      "processing_run_id": "634d8635-e34c-448c-8f8c-32127c3e0c22",
+      "artifact_key": "moit-03-2007-tt-bldtbxh-doc",
+      "source": "moit",
+      "source_url": "https://moit.gov.vn/upload/2005517/20210623/TT%2003-2007-BLDTBXH.doc",
+      "started_at": "2026-09-05T10:18:24.566366+00:00",
+      "ended_at": "2026-09-05T10:20:22.996087+00:00",
+      "status": "FAILED",
+      "attempts": [
+        {
+          "attempt": 1,
+          "started_at": "2026-09-05T10:18:24.566669+00:00",
+          "ended_at": "2026-09-05T10:18:40.029223+00:00",
+          "status": "FAILED",
+          "retryable": true,
+          "error_type": "RemoteDisconnected",
+          "error": "Remote end closed connection without response",
+          "quarantine_path": null
+        },
+        {
+          "attempt": 2,
+          "started_at": "2026-09-05T10:18:41.029367+00:00",
+          "ended_at": "2026-09-05T10:19:51.378948+00:00",
+          "status": "FAILED",
+          "retryable": true,
+          "error_type": "TimeoutError",
+          "error": "The read operation timed out",
+          "quarantine_path": null
+        },
+        {
+          "attempt": 3,
+          "started_at": "2026-09-05T10:19:53.382269+00:00",
+          "ended_at": "2026-09-05T10:20:22.996028+00:00",
+          "status": "FAILED",
+          "retryable": false,
+          "error_type": "URLError",
+          "error": "<urlopen error [SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:1032)>",
+          "quarantine_path": null
+        }
+      ],
+      "error_type": "URLError",
+      "error": "<urlopen error [SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:1032)>"
+    },
+    {
+      "run_id": "e125aec7-2c1d-404f-b99b-3963f0494455",
+      "processing_run_id": "936075e5-2204-4d50-b772-edb2f0647477",
+      "artifact_key": "moit-03-2007-tt-bldtbxh-doc",
+      "source": "moit",
+      "source_url": "https://moit.gov.vn/upload/2005517/20210623/TT%2003-2007-BLDTBXH.doc",
+      "started_at": "2026-09-05T10:21:50.199517+00:00",
+      "ended_at": "2026-09-05T10:22:55.562313+00:00",
+      "status": "SUCCEEDED",
+      "attempts": [
+        {
+          "attempt": 1,
+          "started_at": "2026-09-05T10:21:50.199536+00:00",
+          "ended_at": "2026-09-05T10:22:55.562313+00:00",
+          "status": "SUCCEEDED"
+        }
+      ],
+      "artifact_id": "9ff93a3d-fda5-4510-a0e1-33ba592786b4"
+    },
+    {
+      "run_id": "0129df12-4442-4962-a19c-00142076f815",
+      "processing_run_id": "acdf3fe2-a281-46f8-9c26-c0125b965d50",
+      "artifact_key": "moit-03-2007-tt-bldtbxh-doc",
+      "source": "moit",
+      "source_url": "https://moit.gov.vn/upload/2005517/20210623/TT%2003-2007-BLDTBXH.doc",
+      "started_at": "2026-09-05T10:30:36.847820+00:00",
+      "ended_at": "2026-09-05T10:33:11.452964+00:00",
+      "status": "FAILED",
+      "attempts": [
+        {
+          "attempt": 1,
+          "started_at": "2026-09-05T10:30:36.847835+00:00",
+          "ended_at": "2026-09-05T10:30:50.996765+00:00",
+          "status": "FAILED",
+          "retryable": true,
+          "error_type": "RemoteDisconnected",
+          "error": "Remote end closed connection without response",
+          "quarantine_path": null
+        },
+        {
+          "attempt": 2,
+          "started_at": "2026-09-05T10:30:51.996887+00:00",
+          "ended_at": "2026-09-05T10:31:09.701087+00:00",
+          "status": "FAILED",
+          "retryable": true,
+          "error_type": "RemoteDisconnected",
+          "error": "Remote end closed connection without response",
+          "quarantine_path": null
+        },
+        {
+          "attempt": 3,
+          "started_at": "2026-09-05T10:31:11.701346+00:00",
+          "ended_at": "2026-09-05T10:33:11.452947+00:00",
+          "status": "FAILED",
+          "retryable": false,
+          "error_type": "TimeoutError",
+          "error": "The read operation timed out",
+          "quarantine_path": "data/raw/quarantine/moit/2026-09-04/0129df12-4442-4962-a19c-00142076f815-3.part"
+        }
+      ],
+      "error_type": "TimeoutError",
+      "error": "The read operation timed out"
     }
   ],
   "artifacts": [
@@ -2405,9 +2664,9 @@
       }
     },
     {
-      "artifact_id": "a8de90c6-85b2-4958-af64-9544e2756878",
+      "artifact_id": "f010f888-8631-4391-847d-a356edebf814",
       "artifact_key": "vbpl-132083-record",
-      "run_id": "4be2affa-78e7-4230-bc1b-bce7936da425",
+      "run_id": "dada4e8c-bb4e-496e-aeb6-ff573e6960b8",
       "source": "vbpl",
       "source_catalog_url": "https://vbpl-bientap-gateway.moj.gov.vn/",
       "source_access": "public_ungated",
@@ -2426,20 +2685,20 @@
       "locator": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/132083",
       "source_url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/132083",
       "resolved_url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/132083",
-      "retrieved_at": "2026-09-04T02:14:05.699934+00:00",
+      "retrieved_at": "2026-09-04T02:42:16.018899+00:00",
       "http_status": 200,
       "media_type": "application/json",
       "byte_size": 3372,
       "sha256": "a60e028c401a64c6550851057006f13b2f2415af5e74868828a0ada8f060dac5",
-      "catalog_sha256": "51eb45eb4de77effef6008e7dbf2f3002cae1ee1126296f4399cf6e48c655f80",
-      "artifact_spec_sha256": "267e7f0c813d989230eb101efb2a4d7715a60550dbfb555388da2806280bdb60",
+      "catalog_sha256": "63fd807bdae66c9b64499af3bea63cf543e4557ed34120693a5c611c3ae6c2d9",
+      "artifact_spec_sha256": "345aef976a8c269306e4fd80a1d32409368698b71cc0f3d89e873aabdb0a7896",
       "storage_path": "data/raw/vbpl/2026-09-04/vbpl__4753-vbhn-bldtbxh__132083__a60e028c401a.json",
       "validation": {
         "status": "PASSED"
       },
       "quality_status": "PASSED",
       "http_metadata": {
-        "date": "Fri, 04 Sep 2026 02:14:05 GMT",
+        "date": "Fri, 04 Sep 2026 02:42:15 GMT",
         "etag": null,
         "last_modified": null,
         "content_length": "3372",
@@ -2625,9 +2884,9 @@
       }
     },
     {
-      "artifact_id": "9bfb62a2-6f61-4749-8f1f-9b6b222a31f3",
+      "artifact_id": "722a048b-b4cf-4100-abb6-3e5d65ff36b9",
       "artifact_key": "vbpl-147923-record",
-      "run_id": "70d9c3e5-6cd7-4bcb-9bfa-2d0e1bd9849f",
+      "run_id": "0b03d19e-26ed-42c7-83df-3ab9ec2a3388",
       "source": "vbpl",
       "source_catalog_url": "https://vbpl-bientap-gateway.moj.gov.vn/",
       "source_access": "public_ungated",
@@ -2646,20 +2905,20 @@
       "locator": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/147923",
       "source_url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/147923",
       "resolved_url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/147923",
-      "retrieved_at": "2026-09-04T02:14:06.243852+00:00",
+      "retrieved_at": "2026-09-04T02:42:15.997393+00:00",
       "http_status": 200,
       "media_type": "application/json",
       "byte_size": 3528,
       "sha256": "d09421c05cbf09d1b95d806a2093be8db7c761bd3358fbdb1e85d51a05af849b",
-      "catalog_sha256": "51eb45eb4de77effef6008e7dbf2f3002cae1ee1126296f4399cf6e48c655f80",
-      "artifact_spec_sha256": "8ae98955ec7425c1001a45642edb83a087f31efe6178237a727fc13b0ab497f8",
+      "catalog_sha256": "63fd807bdae66c9b64499af3bea63cf543e4557ed34120693a5c611c3ae6c2d9",
+      "artifact_spec_sha256": "eb0a81fb73aa9789b877ee05ee11e73078fc157012a2d9b2ae0a5d1ffe523a87",
       "storage_path": "data/raw/vbpl/2026-09-04/vbpl__3922-vbhn-bldtbxh__147923__d09421c05cbf.json",
       "validation": {
         "status": "PASSED"
       },
       "quality_status": "PASSED",
       "http_metadata": {
-        "date": "Fri, 04 Sep 2026 02:14:06 GMT",
+        "date": "Fri, 04 Sep 2026 02:42:15 GMT",
         "etag": null,
         "last_modified": null,
         "content_length": "3528",
@@ -2933,9 +3192,9 @@
       }
     },
     {
-      "artifact_id": "82512c7b-5aee-4803-ab2b-84c8628fa859",
+      "artifact_id": "7cb808bf-04a3-4ea2-b5ea-88ad0f883971",
       "artifact_key": "vbpl-174623-record",
-      "run_id": "79ed1d33-2271-45f1-b19c-83f264ec0621",
+      "run_id": "cbec54ca-b2c4-4ae3-b5b1-538cb95bbf39",
       "source": "vbpl",
       "source_catalog_url": "https://vbpl-bientap-gateway.moj.gov.vn/",
       "source_access": "public_ungated",
@@ -2954,20 +3213,20 @@
       "locator": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/174623",
       "source_url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/174623",
       "resolved_url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/174623",
-      "retrieved_at": "2026-09-04T02:14:07.681059+00:00",
+      "retrieved_at": "2026-09-04T02:42:16.160003+00:00",
       "http_status": 200,
       "media_type": "application/json",
       "byte_size": 2436,
       "sha256": "d7dc15033e1acca02d37feb1a80e18dbcf8b1f60a5b7a95cd53613dfe6f8a516",
-      "catalog_sha256": "51eb45eb4de77effef6008e7dbf2f3002cae1ee1126296f4399cf6e48c655f80",
-      "artifact_spec_sha256": "89582cfb7c99498f1ca6c3fd6828b91f9f4ce9848da1ed97755bf5732db7e967",
+      "catalog_sha256": "63fd807bdae66c9b64499af3bea63cf543e4557ed34120693a5c611c3ae6c2d9",
+      "artifact_spec_sha256": "668d4ff85124a67f5c6cfe4554b6995343eb9fa30dc91164de4943d6553c269a",
       "storage_path": "data/raw/vbpl/2026-09-04/vbpl__3305-vbhn-bldtbxh__174623__d7dc15033e1a.json",
       "validation": {
         "status": "PASSED"
       },
       "quality_status": "PASSED",
       "http_metadata": {
-        "date": "Fri, 04 Sep 2026 02:14:07 GMT",
+        "date": "Fri, 04 Sep 2026 02:42:16 GMT",
         "etag": null,
         "last_modified": null,
         "content_length": "2436",
@@ -3065,50 +3324,6 @@
       }
     },
     {
-      "artifact_id": "67ea9c4a-2717-410c-8a4a-9c8ec209b547",
-      "artifact_key": "vbpl-179089-record",
-      "run_id": "fb61ca13-7d6f-42c2-81cb-f720dd00d84e",
-      "source": "vbpl",
-      "source_catalog_url": "https://vbpl-bientap-gateway.moj.gov.vn/",
-      "source_access": "public_ungated",
-      "source_license": "not_declared",
-      "source_revision": null,
-      "source_limitations": [
-        "Metadata is a candidate inventory; official artifacts remain the normative source."
-      ],
-      "source_id": "179089",
-      "document_key": "12/2025/TT-BNV",
-      "catalog_stage": "SEED",
-      "selection_verification_status": "CANDIDATE",
-      "role": "required_seed",
-      "selection_reason": "required_seed",
-      "related_via": null,
-      "locator": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/179089",
-      "source_url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/179089",
-      "resolved_url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/179089",
-      "retrieved_at": "2026-09-04T02:14:08.132555+00:00",
-      "http_status": 200,
-      "media_type": "application/json",
-      "byte_size": 127629,
-      "sha256": "2ed71489c027d363ae24414d40f2758ef4a0a91edceb6f521750f9cb4b2d1ce2",
-      "catalog_sha256": "51eb45eb4de77effef6008e7dbf2f3002cae1ee1126296f4399cf6e48c655f80",
-      "artifact_spec_sha256": "e23d194d3bfdd34f9d5e162d2bd266b007180c20f3b390e04ee0b138d0b95c52",
-      "storage_path": "data/raw/vbpl/2026-09-04/vbpl__12-2025-tt-bnv__179089__2ed71489c027.json",
-      "validation": {
-        "status": "PASSED"
-      },
-      "quality_status": "PASSED",
-      "http_metadata": {
-        "date": "Fri, 04 Sep 2026 02:14:08 GMT",
-        "etag": null,
-        "last_modified": null,
-        "content_length": "127629",
-        "content_encoding": null,
-        "content_disposition": null,
-        "cache_control": "no-cache, no-store, max-age=0, must-revalidate"
-      }
-    },
-    {
       "artifact_id": "8569bc93-b081-4ddd-81e2-015116f1850e",
       "artifact_key": "vbpl-179273-record",
       "run_id": "9533750f-f51f-49c7-8cde-3ed35e7b838d",
@@ -3153,9 +3368,9 @@
       }
     },
     {
-      "artifact_id": "3677d75c-385d-40c8-928f-bcb19e940eb2",
+      "artifact_id": "1093c3da-5131-4105-9aec-3d4005bc0e5f",
       "artifact_key": "vbpl-182335-record",
-      "run_id": "157d5e79-c498-4565-8a7c-d5d90af9a90e",
+      "run_id": "57f057f3-95bf-491e-bcb6-ea4f00767be8",
       "source": "vbpl",
       "source_catalog_url": "https://vbpl-bientap-gateway.moj.gov.vn/",
       "source_access": "public_ungated",
@@ -3174,20 +3389,20 @@
       "locator": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/182335",
       "source_url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/182335",
       "resolved_url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/182335",
-      "retrieved_at": "2026-09-04T02:14:08.649592+00:00",
+      "retrieved_at": "2026-09-04T02:42:16.128974+00:00",
       "http_status": 200,
       "media_type": "application/json",
       "byte_size": 3321,
       "sha256": "2e89a76e48ab48d91d69869f052d996f20bacb2a09d030739cae6bc7d1809c65",
-      "catalog_sha256": "51eb45eb4de77effef6008e7dbf2f3002cae1ee1126296f4399cf6e48c655f80",
-      "artifact_spec_sha256": "7cab7b6bb16e8f44c8d9ca3c93112bf531eda0372573b45bc5692c8b3838c8ff",
+      "catalog_sha256": "63fd807bdae66c9b64499af3bea63cf543e4557ed34120693a5c611c3ae6c2d9",
+      "artifact_spec_sha256": "6bf5043ccc966dfeefe9cb77d1d168cff0bbec526b96a90f219ced88d840ffa0",
       "storage_path": "data/raw/vbpl/2026-09-04/vbpl__58-vbhn-vpqh__182335__2e89a76e48ab.json",
       "validation": {
         "status": "PASSED"
       },
       "quality_status": "PASSED",
       "http_metadata": {
-        "date": "Fri, 04 Sep 2026 02:14:08 GMT",
+        "date": "Fri, 04 Sep 2026 02:42:16 GMT",
         "etag": null,
         "last_modified": null,
         "content_length": "3321",
@@ -3857,9 +4072,9 @@
       }
     },
     {
-      "artifact_id": "1d0f80ed-2087-4a6b-85d7-eb5c4cd750f0",
+      "artifact_id": "027ce16c-051c-4329-9108-1ab62ccdb84a",
       "artifact_key": "vbpl-97369-record",
-      "run_id": "98656ecb-52bd-43ac-a073-1ba90c88926a",
+      "run_id": "603953a1-2190-4502-97d0-470d802b03ae",
       "source": "vbpl",
       "source_catalog_url": "https://vbpl-bientap-gateway.moj.gov.vn/",
       "source_access": "public_ungated",
@@ -3878,20 +4093,20 @@
       "locator": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/97369",
       "source_url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/97369",
       "resolved_url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/97369",
-      "retrieved_at": "2026-09-04T02:14:11.548567+00:00",
+      "retrieved_at": "2026-09-05T04:17:25.926017+00:00",
       "http_status": 200,
       "media_type": "application/json",
       "byte_size": 10518,
       "sha256": "d307201191d23484ee789a99c13ff27b8401cde80c155568ae147faf80dd3d12",
-      "catalog_sha256": "51eb45eb4de77effef6008e7dbf2f3002cae1ee1126296f4399cf6e48c655f80",
-      "artifact_spec_sha256": "d4b61c81687987a1c9716d20f40df327687ed051b789fdff66c3fe5789806511",
+      "catalog_sha256": "94594ec7f6ae2080431470ff83eb23cf2dfa16fc7d9523a00af37ea5e8a90baa",
+      "artifact_spec_sha256": "cc42efb77f007945d3380962cb11aeaa1aa8ad3cd52bb792c7628f5aac551c7e",
       "storage_path": "data/raw/vbpl/2026-09-04/vbpl__59-2015-tt-bldtbxh__97369__d307201191d2.json",
       "validation": {
         "status": "PASSED"
       },
       "quality_status": "PASSED",
       "http_metadata": {
-        "date": "Fri, 04 Sep 2026 02:14:11 GMT",
+        "date": "Sat, 05 Sep 2026 04:17:25 GMT",
         "etag": null,
         "last_modified": null,
         "content_length": "10518",
@@ -4162,226 +4377,6 @@
         "content_encoding": null,
         "content_disposition": null,
         "cache_control": "private, max-age=0"
-      }
-    },
-    {
-      "artifact_id": "722a048b-b4cf-4100-abb6-3e5d65ff36b9",
-      "artifact_key": "vbpl-147923-record",
-      "run_id": "0b03d19e-26ed-42c7-83df-3ab9ec2a3388",
-      "source": "vbpl",
-      "source_catalog_url": "https://vbpl-bientap-gateway.moj.gov.vn/",
-      "source_access": "public_ungated",
-      "source_license": "not_declared",
-      "source_revision": null,
-      "source_limitations": [
-        "Metadata is a candidate inventory; official artifacts remain the normative source."
-      ],
-      "source_id": "147923",
-      "document_key": "3922/VBHN-BLĐTBXH",
-      "catalog_stage": "SEED",
-      "selection_verification_status": "CANDIDATE",
-      "role": "official_consolidated_text",
-      "selection_reason": "required_seed",
-      "related_via": null,
-      "locator": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/147923",
-      "source_url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/147923",
-      "resolved_url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/147923",
-      "retrieved_at": "2026-09-04T02:42:15.997393+00:00",
-      "http_status": 200,
-      "media_type": "application/json",
-      "byte_size": 3528,
-      "sha256": "d09421c05cbf09d1b95d806a2093be8db7c761bd3358fbdb1e85d51a05af849b",
-      "catalog_sha256": "63fd807bdae66c9b64499af3bea63cf543e4557ed34120693a5c611c3ae6c2d9",
-      "artifact_spec_sha256": "eb0a81fb73aa9789b877ee05ee11e73078fc157012a2d9b2ae0a5d1ffe523a87",
-      "storage_path": "data/raw/vbpl/2026-09-04/vbpl__3922-vbhn-bldtbxh__147923__d09421c05cbf.json",
-      "validation": {
-        "status": "PASSED"
-      },
-      "quality_status": "PASSED",
-      "http_metadata": {
-        "date": "Fri, 04 Sep 2026 02:42:15 GMT",
-        "etag": null,
-        "last_modified": null,
-        "content_length": "3528",
-        "content_encoding": null,
-        "content_disposition": null,
-        "cache_control": "no-cache, no-store, max-age=0, must-revalidate"
-      }
-    },
-    {
-      "artifact_id": "f010f888-8631-4391-847d-a356edebf814",
-      "artifact_key": "vbpl-132083-record",
-      "run_id": "dada4e8c-bb4e-496e-aeb6-ff573e6960b8",
-      "source": "vbpl",
-      "source_catalog_url": "https://vbpl-bientap-gateway.moj.gov.vn/",
-      "source_access": "public_ungated",
-      "source_license": "not_declared",
-      "source_revision": null,
-      "source_limitations": [
-        "Metadata is a candidate inventory; official artifacts remain the normative source."
-      ],
-      "source_id": "132083",
-      "document_key": "4753/VBHN-BLĐTBXH",
-      "catalog_stage": "SEED",
-      "selection_verification_status": "CANDIDATE",
-      "role": "official_consolidated_text",
-      "selection_reason": "required_seed",
-      "related_via": null,
-      "locator": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/132083",
-      "source_url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/132083",
-      "resolved_url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/132083",
-      "retrieved_at": "2026-09-04T02:42:16.018899+00:00",
-      "http_status": 200,
-      "media_type": "application/json",
-      "byte_size": 3372,
-      "sha256": "a60e028c401a64c6550851057006f13b2f2415af5e74868828a0ada8f060dac5",
-      "catalog_sha256": "63fd807bdae66c9b64499af3bea63cf543e4557ed34120693a5c611c3ae6c2d9",
-      "artifact_spec_sha256": "345aef976a8c269306e4fd80a1d32409368698b71cc0f3d89e873aabdb0a7896",
-      "storage_path": "data/raw/vbpl/2026-09-04/vbpl__4753-vbhn-bldtbxh__132083__a60e028c401a.json",
-      "validation": {
-        "status": "PASSED"
-      },
-      "quality_status": "PASSED",
-      "http_metadata": {
-        "date": "Fri, 04 Sep 2026 02:42:15 GMT",
-        "etag": null,
-        "last_modified": null,
-        "content_length": "3372",
-        "content_encoding": null,
-        "content_disposition": null,
-        "cache_control": "no-cache, no-store, max-age=0, must-revalidate"
-      }
-    },
-    {
-      "artifact_id": "1093c3da-5131-4105-9aec-3d4005bc0e5f",
-      "artifact_key": "vbpl-182335-record",
-      "run_id": "57f057f3-95bf-491e-bcb6-ea4f00767be8",
-      "source": "vbpl",
-      "source_catalog_url": "https://vbpl-bientap-gateway.moj.gov.vn/",
-      "source_access": "public_ungated",
-      "source_license": "not_declared",
-      "source_revision": null,
-      "source_limitations": [
-        "Metadata is a candidate inventory; official artifacts remain the normative source."
-      ],
-      "source_id": "182335",
-      "document_key": "58/VBHN-VPQH",
-      "catalog_stage": "SEED",
-      "selection_verification_status": "CANDIDATE",
-      "role": "official_consolidated_text",
-      "selection_reason": "required_seed",
-      "related_via": null,
-      "locator": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/182335",
-      "source_url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/182335",
-      "resolved_url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/182335",
-      "retrieved_at": "2026-09-04T02:42:16.128974+00:00",
-      "http_status": 200,
-      "media_type": "application/json",
-      "byte_size": 3321,
-      "sha256": "2e89a76e48ab48d91d69869f052d996f20bacb2a09d030739cae6bc7d1809c65",
-      "catalog_sha256": "63fd807bdae66c9b64499af3bea63cf543e4557ed34120693a5c611c3ae6c2d9",
-      "artifact_spec_sha256": "6bf5043ccc966dfeefe9cb77d1d168cff0bbec526b96a90f219ced88d840ffa0",
-      "storage_path": "data/raw/vbpl/2026-09-04/vbpl__58-vbhn-vpqh__182335__2e89a76e48ab.json",
-      "validation": {
-        "status": "PASSED"
-      },
-      "quality_status": "PASSED",
-      "http_metadata": {
-        "date": "Fri, 04 Sep 2026 02:42:16 GMT",
-        "etag": null,
-        "last_modified": null,
-        "content_length": "3321",
-        "content_encoding": null,
-        "content_disposition": null,
-        "cache_control": "no-cache, no-store, max-age=0, must-revalidate"
-      }
-    },
-    {
-      "artifact_id": "7cb808bf-04a3-4ea2-b5ea-88ad0f883971",
-      "artifact_key": "vbpl-174623-record",
-      "run_id": "cbec54ca-b2c4-4ae3-b5b1-538cb95bbf39",
-      "source": "vbpl",
-      "source_catalog_url": "https://vbpl-bientap-gateway.moj.gov.vn/",
-      "source_access": "public_ungated",
-      "source_license": "not_declared",
-      "source_revision": null,
-      "source_limitations": [
-        "Metadata is a candidate inventory; official artifacts remain the normative source."
-      ],
-      "source_id": "174623",
-      "document_key": "3305/VBHN-BLĐTBXH",
-      "catalog_stage": "SEED",
-      "selection_verification_status": "CANDIDATE",
-      "role": "official_consolidated_text",
-      "selection_reason": "required_seed",
-      "related_via": null,
-      "locator": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/174623",
-      "source_url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/174623",
-      "resolved_url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/174623",
-      "retrieved_at": "2026-09-04T02:42:16.160003+00:00",
-      "http_status": 200,
-      "media_type": "application/json",
-      "byte_size": 2436,
-      "sha256": "d7dc15033e1acca02d37feb1a80e18dbcf8b1f60a5b7a95cd53613dfe6f8a516",
-      "catalog_sha256": "63fd807bdae66c9b64499af3bea63cf543e4557ed34120693a5c611c3ae6c2d9",
-      "artifact_spec_sha256": "668d4ff85124a67f5c6cfe4554b6995343eb9fa30dc91164de4943d6553c269a",
-      "storage_path": "data/raw/vbpl/2026-09-04/vbpl__3305-vbhn-bldtbxh__174623__d7dc15033e1a.json",
-      "validation": {
-        "status": "PASSED"
-      },
-      "quality_status": "PASSED",
-      "http_metadata": {
-        "date": "Fri, 04 Sep 2026 02:42:16 GMT",
-        "etag": null,
-        "last_modified": null,
-        "content_length": "2436",
-        "content_encoding": null,
-        "content_disposition": null,
-        "cache_control": "no-cache, no-store, max-age=0, must-revalidate"
-      }
-    },
-    {
-      "artifact_id": "69bc60f7-8a82-49f3-98d1-4a47afd33229",
-      "artifact_key": "vbpl-97369-record",
-      "run_id": "307f3c71-2038-4ad6-b3fe-1d9ee774581e",
-      "source": "vbpl",
-      "source_catalog_url": "https://vbpl-bientap-gateway.moj.gov.vn/",
-      "source_access": "public_ungated",
-      "source_license": "not_declared",
-      "source_revision": null,
-      "source_limitations": [
-        "Metadata is a candidate inventory; official artifacts remain the normative source."
-      ],
-      "source_id": "97369",
-      "document_key": "59/2015/TT-BLĐTBXH",
-      "catalog_stage": "SEED",
-      "selection_verification_status": "CANDIDATE",
-      "role": "required_seed",
-      "selection_reason": "required_seed",
-      "related_via": null,
-      "locator": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/97369",
-      "source_url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/97369",
-      "resolved_url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/97369",
-      "retrieved_at": "2026-09-04T02:42:16.426923+00:00",
-      "http_status": 200,
-      "media_type": "application/json",
-      "byte_size": 10518,
-      "sha256": "d307201191d23484ee789a99c13ff27b8401cde80c155568ae147faf80dd3d12",
-      "catalog_sha256": "63fd807bdae66c9b64499af3bea63cf543e4557ed34120693a5c611c3ae6c2d9",
-      "artifact_spec_sha256": "61152202a0c492c001fda412a973cda70cbc72f2d9ac0972b641ef32b5462251",
-      "storage_path": "data/raw/vbpl/2026-09-04/vbpl__59-2015-tt-bldtbxh__97369__d307201191d2.json",
-      "validation": {
-        "status": "PASSED"
-      },
-      "quality_status": "PASSED",
-      "http_metadata": {
-        "date": "Fri, 04 Sep 2026 02:42:16 GMT",
-        "etag": null,
-        "last_modified": null,
-        "content_length": "10518",
-        "content_encoding": null,
-        "content_disposition": null,
-        "cache_control": "no-cache, no-store, max-age=0, must-revalidate"
       }
     },
     {
@@ -5309,47 +5304,47 @@
       }
     },
     {
-      "artifact_id": "027ce16c-051c-4329-9108-1ab62ccdb84a",
-      "artifact_key": "vbpl-97369-record",
-      "run_id": "603953a1-2190-4502-97d0-470d802b03ae",
-      "source": "vbpl",
-      "source_catalog_url": "https://vbpl-bientap-gateway.moj.gov.vn/",
+      "artifact_id": "9ff93a3d-fda5-4510-a0e1-33ba592786b4",
+      "artifact_key": "moit-03-2007-tt-bldtbxh-doc",
+      "run_id": "e125aec7-2c1d-404f-b99b-3963f0494455",
+      "source": "moit",
+      "source_catalog_url": "https://moit.gov.vn/",
       "source_access": "public_ungated",
       "source_license": "not_declared",
-      "source_revision": null,
+      "source_revision": "2021-06-23",
       "source_limitations": [
-        "Metadata is a candidate inventory; official artifacts remain the normative source."
+        "Official ministry mirror used as fallback; issuing-source artifact remains preferred."
       ],
-      "source_id": "97369",
-      "document_key": "59/2015/TT-BLĐTBXH",
+      "source_id": "moit-03-2007-tt-bldtbxh",
+      "document_key": "03/2007/TT-BLĐTBXH",
       "catalog_stage": "SEED",
       "selection_verification_status": "CANDIDATE",
-      "role": "required_seed",
-      "selection_reason": "required_seed",
+      "role": "official_fallback_fulltext",
+      "selection_reason": "static_seed",
       "related_via": null,
-      "locator": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/97369",
-      "source_url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/97369",
-      "resolved_url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/97369",
-      "retrieved_at": "2026-09-05T04:17:25.926017+00:00",
+      "locator": "https://moit.gov.vn/upload/2005517/20210623/TT%2003-2007-BLDTBXH.doc",
+      "source_url": "https://moit.gov.vn/upload/2005517/20210623/TT%2003-2007-BLDTBXH.doc",
+      "resolved_url": "https://moit.gov.vn/upload/2005517/20210623/TT%2003-2007-BLDTBXH.doc",
+      "retrieved_at": "2026-09-05T10:22:55.562313+00:00",
       "http_status": 200,
-      "media_type": "application/json",
-      "byte_size": 10518,
-      "sha256": "d307201191d23484ee789a99c13ff27b8401cde80c155568ae147faf80dd3d12",
-      "catalog_sha256": "94594ec7f6ae2080431470ff83eb23cf2dfa16fc7d9523a00af37ea5e8a90baa",
-      "artifact_spec_sha256": "cc42efb77f007945d3380962cb11aeaa1aa8ad3cd52bb792c7628f5aac551c7e",
-      "storage_path": "data/raw/vbpl/2026-09-04/vbpl__59-2015-tt-bldtbxh__97369__d307201191d2.json",
+      "media_type": "application/msword",
+      "byte_size": 177664,
+      "sha256": "46b8f3c839f4eb6df89e178ca0170b1273f3b08033baab7df1b5f4068d1839f2",
+      "catalog_sha256": "ddd5a1cd710c7ce2c4083057232d990543f20e51949445a20867cac4808306c6",
+      "artifact_spec_sha256": "ccb706a8ab55583a69f2d4e9d10717cec132f08f4edb59783636d4770e469140",
+      "storage_path": "data/raw/moit/2026-09-04/moit__03-2007-tt-bldtbxh__moit-03-2007-tt-bldtbxh__46b8f3c839f4.doc",
       "validation": {
         "status": "PASSED"
       },
       "quality_status": "PASSED",
       "http_metadata": {
-        "date": "Sat, 05 Sep 2026 04:17:25 GMT",
-        "etag": null,
-        "last_modified": null,
-        "content_length": "10518",
+        "date": "Sat, 05 Sep 2026 10:22:55 GMT",
+        "etag": "\"60d2a408-2b600\"",
+        "last_modified": "Wed, 23 Jun 2021 03:01:28 GMT",
+        "content_length": "177664",
         "content_encoding": null,
         "content_disposition": null,
-        "cache_control": "no-cache, no-store, max-age=0, must-revalidate"
+        "cache_control": "max-age=2592000"
       }
     }
   ]

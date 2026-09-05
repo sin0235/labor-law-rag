@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "snapshot_cutoff": "2026-09-04",
+  "catalog_sha256": "ddd5a1cd710c7ce2c4083057232d990543f20e51949445a20867cac4808306c6",
+  "decisions": [
+    {
+      "artifact_key": "vbpl-17362-record",
+      "resolution_decision": "RETAIN_CORPUS_ONLY",
+      "unresolved_reason": "NO_DIRECT_OFFICIAL_SOURCE_FOUND",
+      "reviewer": "Trần Phúc Toàn",
+      "decided_at": "2026-09-05T17:12:42+07:00",
+      "normative_gold_eligible": false,
+      "checked_sources": [
+        {
+          "source": "vbpl",
+          "locator": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/17362",
+          "outcome": "Có record chính thức và nội dung HTML; không có attachment gốc để tải xuống."
+        },
+        {
+          "source": "congbao",
+          "locator": "https://congbao.chinhphu.vn/",
+          "outcome": "Không tìm thấy artifact gốc năm 2003 đã xác minh trong catalog đã kiểm tra."
+        },
+        {
+          "source": "chinhphu",
+          "locator": "https://vanban.chinhphu.vn/",
+          "outcome": "Không tìm thấy artifact gốc đã xác minh trong catalog đã kiểm tra."
+        },
+        {
+          "source": "phapdien",
+          "locator": "https://phapdien.moj.gov.vn/",
+          "outcome": "Không tìm thấy artifact gốc trực tiếp cho văn bản này."
+        }
+      ],
+      "notes": "Các kết quả từ nguồn thứ cấp chỉ dùng làm locator; không đủ điều kiện corroboration hoặc normative gold."
+    }
+  ]
+}

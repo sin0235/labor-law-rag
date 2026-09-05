@@ -101,6 +101,17 @@
       "timeout": 120,
       "request_delay_seconds": 0.1
     },
+    "moit": {
+      "source_url": "https://moit.gov.vn/",
+      "access": "public_ungated",
+      "license": "not_declared",
+      "revision": "2021-06-23",
+      "limitations": ["Official ministry mirror used as fallback; issuing-source artifact remains preferred."],
+      "allowed_hosts": ["moit.gov.vn"],
+      "max_bytes": 104857600,
+      "timeout": 60,
+      "request_delay_seconds": 0.1
+    },
     "phapdien": {
       "source_url": "https://phapdien.moj.gov.vn/",
       "access": "public_ungated",
@@ -114,6 +125,20 @@
     }
   },
   "static_artifacts": [
+    {
+      "artifact_key": "moit-03-2007-tt-bldtbxh-doc",
+      "source": "moit",
+      "source_id": "moit-03-2007-tt-bldtbxh",
+      "document_key": "03/2007/TT-BLĐTBXH",
+      "domain_clusters": ["BHXH_HDLD"],
+      "role": "official_fallback_fulltext",
+      "locator": "https://moit.gov.vn/upload/2005517/20210623/TT%2003-2007-BLDTBXH.doc",
+      "url": "https://moit.gov.vn/upload/2005517/20210623/TT%2003-2007-BLDTBXH.doc",
+      "expected_media_types": ["application/msword"],
+      "expected_sha256": "46b8f3c839f4eb6df89e178ca0170b1273f3b08033baab7df1b5f4068d1839f2",
+      "expected_magic_hex": "d0cf11e0a1b11ae1",
+      "min_bytes": 177664
+    },
     {
       "artifact_key": "congbao-44-2013-nd-cp-pdf",
       "source": "congbao",
