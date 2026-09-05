@@ -593,6 +593,7 @@ def build_review_queue(
         "snapshot_cutoff": catalog["snapshot_cutoff"],
         "catalog_path": Path(catalog_path).as_posix(),
         "catalog_sha256": catalog_sha256,
+        "scope_config_sha256": catalog["catalog_lineage"]["scope_config_sha256"],
         "inputs": {
             "identity_documents_sha256": identity_run["output_sha256"][documents_path.name],
             "action_candidates_sha256": legal_run["output_sha256"][actions_path.name],

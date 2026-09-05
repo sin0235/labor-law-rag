@@ -187,6 +187,7 @@ def test_resolve_identity_keeps_collisions_separate_and_marks_static_matches_as_
         "identity_conflicts": 1,
         "static_alias_candidates": 3,
     }
+    assert result["scope_config_sha256"] == "a" * 64
     assert documents["vbpl:2"]["document_id"] == documents["vbpl:3"]["document_id"]
     assert documents["vbpl:2"]["identity_status"] == "EXACT_DUPLICATE"
     assert documents["vbpl:4"]["document_id"] != documents["vbpl:5"]["document_id"]

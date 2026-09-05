@@ -393,11 +393,16 @@ def promote_transitions(
     adjudication_run = _run(adjudication_dir / "run.json", "adjudication run")
     decision_run = _run(adjudication_dir / "decision_run.json", "adjudication decision run")
     catalog_sha256 = transition_run.get("catalog_sha256")
+    scope_config_sha256 = reconstruction_run.get("scope_config_sha256")
     if not isinstance(catalog_sha256, str) or {
         reconstruction_run.get("catalog_sha256"),
         adjudication_run.get("catalog_sha256"),
     } != {catalog_sha256}:
         raise TransitionPromotionError("promotion inputs do not share one catalog snapshot")
+    if not isinstance(scope_config_sha256, str) or scope_config_sha256 != adjudication_run.get(
+        "scope_config_sha256"
+    ):
+        raise TransitionPromotionError("promotion inputs do not share one scope configuration")
 
     input_checksums = {}
     for name in _TRANSITION_OUTPUTS:
@@ -527,6 +532,7 @@ def promote_transitions(
         "transition_promotion_run_id": str(uuid.uuid4()),
         "snapshot_cutoff": transition_run.get("snapshot_cutoff"),
         "catalog_sha256": catalog_sha256,
+        "scope_config_sha256": scope_config_sha256,
         "inputs": dict(sorted(input_checksums.items())),
         "status": "SUCCEEDED",
         "normative_snapshot_status": "PARTIAL_TRANSITIONS_VERIFIED",
