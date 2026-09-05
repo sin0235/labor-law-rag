@@ -1,3 +1,4 @@
+import hashlib
 import json
 
 import pytest
@@ -15,7 +16,123 @@ from labor_law_rag.temporal.domain_boundary import (
     _unique_index,
     _validate_action,
     _version_has_direct_source,
+    materialize_domain_boundary,
 )
+from tests.integration.catalog_fixture import catalog_v2
+
+
+def _write_empty_stage(directory, names, catalog_sha256, inputs=None):
+    directory.mkdir()
+    empty_sha256 = hashlib.sha256(b"").hexdigest()
+    for name in names:
+        (directory / name).write_text("", encoding="utf-8")
+    run = {
+        "status": "SUCCEEDED",
+        "catalog_sha256": catalog_sha256,
+        "output_sha256": {name: empty_sha256 for name in names},
+    }
+    if inputs is not None:
+        run["inputs"] = inputs
+    (directory / "run.json").write_text(json.dumps(run), encoding="utf-8")
+
+
+def test_domain_boundary_materializes_empty_overlay_when_no_relation_path(tmp_path):
+    catalog = catalog_v2(
+        {
+            "schema_version": 1,
+            "snapshot_cutoff": "2026-08-04",
+            "sources": {
+                "vbpl": {
+                    "source_url": "https://vbpl.example.test/",
+                    "access": "public_ungated",
+                    "license": "not_declared",
+                    "revision": None,
+                    "limitations": ["Test source."],
+                    "allowed_hosts": ["vbpl.example.test"],
+                }
+            },
+            "artifacts": [
+                {
+                    "artifact_key": "vbpl-1",
+                    "source": "vbpl",
+                    "url": "https://vbpl.example.test/1",
+                    "selection_reason": "relation_candidate",
+                }
+            ],
+        }
+    )
+    catalog_path = tmp_path / "catalog.json"
+    catalog_path.write_text(json.dumps(catalog), encoding="utf-8")
+    catalog_sha256 = hashlib.sha256(catalog_path.read_bytes()).hexdigest()
+    empty_sha256 = hashlib.sha256(b"").hexdigest()
+    identity = tmp_path / "identity"
+    reconstruction = tmp_path / "reconstruction"
+    promotion = tmp_path / "promotion"
+    domain_scope = tmp_path / "domain_scope"
+    domain_relations = tmp_path / "domain_relations"
+    _write_empty_stage(identity, ["documents.jsonl"], catalog_sha256)
+    _write_empty_stage(
+        reconstruction,
+        ["provision_identities.jsonl", "provision_versions.jsonl"],
+        catalog_sha256,
+    )
+    _write_empty_stage(
+        promotion,
+        [
+            "normative_legislative_actions.jsonl",
+            "normative_provision_versions.jsonl",
+            "normative_effectivity_intervals.jsonl",
+        ],
+        catalog_sha256,
+    )
+    _write_empty_stage(
+        domain_scope,
+        [
+            "promoted_transition_domain_decisions.jsonl",
+            "domain_documents.jsonl",
+            "provision_domain_decisions.jsonl",
+            "domain_normative_provision_versions.jsonl",
+            "domain_normative_effectivity_intervals.jsonl",
+            "domain_normative_legislative_actions.jsonl",
+            "verified_action_domain_decisions.jsonl",
+        ],
+        catalog_sha256,
+    )
+    _write_empty_stage(
+        domain_relations,
+        [
+            "domain_relation_decisions.jsonl",
+            "source_verified_domain_relations.jsonl",
+            "priority_relation_review_queue.jsonl",
+            "deferred_transition_relation_decisions.jsonl",
+        ],
+        catalog_sha256,
+        {
+            "identity_documents.jsonl": empty_sha256,
+            "reconstruction_provision_identities.jsonl": empty_sha256,
+            "reconstruction_provision_versions.jsonl": empty_sha256,
+            "promotion_normative_legislative_actions.jsonl": empty_sha256,
+            "domain_documents.jsonl": empty_sha256,
+            "promoted_transition_domain_decisions.jsonl": empty_sha256,
+            "domain_normative_legislative_actions.jsonl": empty_sha256,
+        },
+    )
+
+    run = materialize_domain_boundary(
+        catalog_path,
+        identity,
+        reconstruction,
+        promotion,
+        domain_scope,
+        domain_relations,
+        tmp_path / "domain_boundary",
+    )
+
+    assert run["status"] == "SUCCEEDED"
+    assert run["counts"]["boundary_transition_domain_decisions"] == 0
+    assert (
+        tmp_path / "domain_boundary" / "boundary_transition_domain_decisions.jsonl"
+    ).read_text() == ""
 
 
 def test_official_source_url_is_locked_to_catalog_record():

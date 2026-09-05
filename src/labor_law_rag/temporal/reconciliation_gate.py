@@ -70,6 +70,15 @@ _RELATION_INTERVAL_OUTPUTS = (
     "normative_domain_relations.jsonl",
     "relation_temporal_review_queue.jsonl",
 )
+_CURRENT_DOMAIN_DECISIONS = {
+    "HDLD_LIFECYCLE",
+    "BHTN_TERMINATION",
+    "BHXH_HDLD",
+    "BOUNDARY",
+    "OUT_OF_SCOPE",
+    "UNKNOWN",
+}
+_CURRENT_DOMAIN_ELIGIBLE_DECISIONS = _CURRENT_DOMAIN_DECISIONS - {"OUT_OF_SCOPE", "UNKNOWN"}
 
 
 def _utc_now() -> str:
@@ -369,8 +378,13 @@ def _verified_domain_scope(
                         "IN_SCOPE_PROVISION_TEXT_SOURCE",
                         "IN_SCOPE_STRUCTURAL_CONTEXT",
                         "OUT_OF_SCOPE_PROVISION_REVIEWED",
+                    } | _CURRENT_DOMAIN_DECISIONS
+                    in_scope = decision in _CURRENT_DOMAIN_ELIGIBLE_DECISIONS or decision in {
+                        "IN_SCOPE_VERIFIED_ACTION_PATH",
+                        "IN_SCOPE_WHOLE_DOCUMENT_ANCHOR",
+                        "IN_SCOPE_PROVISION_TEXT_SOURCE",
+                        "IN_SCOPE_STRUCTURAL_CONTEXT",
                     }
-                    in_scope = decision != "OUT_OF_SCOPE_PROVISION_REVIEWED"
                     if decision not in allowed or item.get("labor_domain_eligible") is not (
                         in_scope
                     ):
@@ -378,10 +392,18 @@ def _verified_domain_scope(
                     actual[f"provision_domain:{decision}"] += 1
                     continue
                 if name.startswith("domain_normative_"):
-                    if (
-                        decision != "IN_SCOPE_VERIFIED_ACTION_PATH"
-                        or item.get("labor_domain_eligible") is not True
-                    ):
+                    valid_normative_row = (
+                        item.get("normative_transition_eligible") is True
+                        if decision is None
+                        else (
+                            decision == "IN_SCOPE_VERIFIED_ACTION_PATH"
+                            and item.get("labor_domain_eligible") is True
+                        )
+                        or decision
+                        in _CURRENT_DOMAIN_ELIGIBLE_DECISIONS
+                        | {"IN_SCOPE_SOURCE_BACKED", "IN_SCOPE_TARGET_PROVISION_SOURCE"}
+                    )
+                    if not valid_normative_row:
                         raise ReconciliationGateError("invalid domain normative row")
                     if name == "domain_normative_legislative_actions.jsonl":
                         if item.get("normative_graph_eligible") is not True:
@@ -541,9 +563,20 @@ def _verified_domain_relations(
                     domain_slice = item.get("domain_slice")
                     if (
                         item.get("source_relation_verified") is not False
-                        or domain_slice not in {"DOMAIN_INTERNAL", "DOMAIN_PRIORITY_BOUNDARY"}
+                        or domain_slice
+                        not in {
+                            "DOMAIN_INTERNAL",
+                            "DOMAIN_PRIORITY_BOUNDARY",
+                            "DOMAIN_OTHER_BOUNDARY",
+                        }
                         or item.get("review_priority")
-                        != ("CRITICAL" if domain_slice == "DOMAIN_PRIORITY_BOUNDARY" else "HIGH")
+                        != (
+                            "CRITICAL"
+                            if domain_slice == "DOMAIN_PRIORITY_BOUNDARY"
+                            else "HIGH"
+                            if domain_slice == "DOMAIN_INTERNAL"
+                            else "LOW"
+                        )
                     ):
                         raise ReconciliationGateError("invalid domain relation review queue row")
                 else:
@@ -1182,7 +1215,11 @@ def _verified_domain_boundary(
         )
     ):
         raise ReconciliationGateError("domain boundary reuse counts are invalid")
-    expected_status = "PARTIAL_TEMPORAL_CLOSURE" if unknown_ids else "TEMPORAL_CLOSURE_VERIFIED"
+    expected_status = (
+        "PARTIAL_TEMPORAL_CLOSURE"
+        if unknown_ids or domain_unknown_ids
+        else "TEMPORAL_CLOSURE_VERIFIED"
+    )
     if run.get("normative_overlay_status") != expected_status:
         raise ReconciliationGateError("domain boundary temporal closure status is invalid")
     return run, checksums
@@ -1367,8 +1404,12 @@ def _domain_report_fields(run: dict, promoted_count: int) -> tuple[dict, list[di
     if eligible + unresolved + deferred + reviewed_out != promoted_count:
         raise ReconciliationGateError("domain decisions do not cover promoted transitions")
     provision_total = counts.get("provision_domain_decisions", 0)
-    provision_unresolved = counts.get("provision_domain:UNRESOLVED_PROVISION_SCOPE", 0)
-    provision_reviewed_out = counts.get("provision_domain:OUT_OF_SCOPE_PROVISION_REVIEWED", 0)
+    provision_unresolved = counts.get(
+        "provision_domain:UNRESOLVED_PROVISION_SCOPE", 0
+    ) + counts.get("provision_domain:UNKNOWN", 0)
+    provision_reviewed_out = counts.get(
+        "provision_domain:OUT_OF_SCOPE_PROVISION_REVIEWED", 0
+    ) + counts.get("provision_domain:OUT_OF_SCOPE", 0)
     provision_status_total = sum(
         count for key, count in counts.items() if key.startswith("provision_domain:")
     )
@@ -1929,8 +1970,9 @@ def reconciliation_gate(
             domain_boundary_inputs["vbpl_source_assertions.jsonl"] = vbpl_source_assertions_checksum
         if provision_targets_checksum is not None:
             domain_boundary_inputs["action_provision_targets.jsonl"] = provision_targets_checksum
-        if domain_boundary_temporal_decisions is not None:
+        if structure_dir is not None:
             domain_boundary_inputs["structure_candidates.jsonl"] = checksums["structure_candidates"]
+        if domain_boundary_temporal_decisions is not None:
             domain_boundary_inputs["temporal_end_bound_decisions.json"] = _sha256(
                 Path(domain_boundary_temporal_decisions)
             )
