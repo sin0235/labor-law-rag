@@ -29,6 +29,9 @@ python -m venv .venv
 .venv/bin/python -m ruff format --check .
 ```
 
+PDF companion fallback của bước parse cấu trúc cần lệnh `pdftohtml` từ Poppler. Trên Fedora,
+cài gói hệ thống bằng `sudo dnf install poppler-utils` trước khi chạy pipeline.
+
 ## Xây dựng catalog và thu thập raw
 
 Catalog schema v2 có hai giai đoạn. `SEED` lấy văn bản trụ cột trong registry ổn định và các

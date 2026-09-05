@@ -17,6 +17,7 @@ from pathlib import Path
 
 from labor_law_rag.cross_document.action_targets import _DOCUMENT_NUMBER, _normalized_number
 from labor_law_rag.ingestion.acquire import load_catalog
+from labor_law_rag.parsing.source_text import resolve_source_locator
 from labor_law_rag.parsing.structure import _HtmlElements
 from labor_law_rag.parsing.vbpl import _sha256, _stable_id, _verified_artifacts
 from labor_law_rag.temporal.promotion import _atomic_outputs, _run, _verified_output
@@ -224,33 +225,38 @@ def _manual_source_evidence(review: dict, records_by_key: dict[str, dict]) -> di
     source_path = Path(record["storage_path"])
     if _sha256(source_path) != record["sha256"]:
         raise ValueError(f"relation evidence checksum mismatch: {review['relation_candidate_id']}")
-    if source_path.suffix == ".json":
-        payload = json.loads(source_path.read_text(encoding="utf-8"))
-        content = ((payload.get("data") or {}).get("documentContent") or {}).get("content")
-    else:
-        content = source_path.read_text(encoding="utf-8")
-    if not isinstance(content, str) or not content.strip():
-        raise ValueError(f"relation evidence has no text: {review['relation_candidate_id']}")
     locator = review["evidence_locator"]
-    if locator == "html.title":
-        title = re.search(r"<title(?:\s[^>]*)?>(.*?)</title>", content, re.IGNORECASE | re.DOTALL)
-        source_span = (
-            " ".join(re.sub(r"<[^>]+>", "", unescape(title.group(1))).split())
-            if title is not None
-            else None
-        )
+    if locator.startswith("pdf.pages["):
+        source_span = resolve_source_locator(source_path, locator, expected_sha256=record["sha256"])
     else:
-        match = re.search(r"html_elements\[(\d+)\]$", locator)
-        if match is None:
-            raise ValueError(
-                f"invalid relation evidence locator: {review['relation_candidate_id']}"
+        if source_path.suffix == ".json":
+            payload = json.loads(source_path.read_text(encoding="utf-8"))
+            content = ((payload.get("data") or {}).get("documentContent") or {}).get("content")
+        else:
+            content = source_path.read_text(encoding="utf-8")
+        if not isinstance(content, str) or not content.strip():
+            raise ValueError(f"relation evidence has no text: {review['relation_candidate_id']}")
+        if locator == "html.title":
+            title = re.search(
+                r"<title(?:\s[^>]*)?>(.*?)</title>", content, re.IGNORECASE | re.DOTALL
             )
-        elements = _elements_and_preamble(content)[0]
-        element = next(
-            (item for item in elements if item["index"] == int(match.group(1))),
-            None,
-        )
-        source_span = element["text"] if element is not None else None
+            source_span = (
+                " ".join(re.sub(r"<[^>]+>", "", unescape(title.group(1))).split())
+                if title is not None
+                else None
+            )
+        else:
+            match = re.search(r"html_elements\[(\d+)\]$", locator)
+            if match is None:
+                raise ValueError(
+                    f"invalid relation evidence locator: {review['relation_candidate_id']}"
+                )
+            elements = _elements_and_preamble(content)[0]
+            element = next(
+                (item for item in elements if item["index"] == int(match.group(1))),
+                None,
+            )
+            source_span = element["text"] if element is not None else None
     if not isinstance(source_span, str) or source_span != review["source_span_text"]:
         raise ValueError(f"stale relation evidence span: {review['relation_candidate_id']}")
     if hashlib.sha256(source_span.encode()).hexdigest() != review["source_span_sha256"]:

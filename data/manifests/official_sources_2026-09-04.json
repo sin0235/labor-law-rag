@@ -2,8 +2,8 @@
   "schema_version": 3,
   "snapshot_cutoff": "2026-09-04",
   "timezone": "Asia/Ho_Chi_Minh",
-  "active_catalog_sha256": "6dcf3e5e4275b11914ccbc94f9d36c138ad0a034f9b75c457f0355a4fd84c6a0",
-  "catalog_sha256": "6dcf3e5e4275b11914ccbc94f9d36c138ad0a034f9b75c457f0355a4fd84c6a0",
+  "active_catalog_sha256": "94594ec7f6ae2080431470ff83eb23cf2dfa16fc7d9523a00af37ea5e8a90baa",
+  "catalog_sha256": "94594ec7f6ae2080431470ff83eb23cf2dfa16fc7d9523a00af37ea5e8a90baa",
   "status": "SUCCEEDED",
   "processing_runs": [
     {
@@ -136,6 +136,26 @@
       "skipped": 73,
       "errors": [],
       "ended_at": "2026-09-04T08:51:11.532932+00:00"
+    },
+    {
+      "processing_run_id": "5042fe35-0ef9-4afb-ad4b-f5cb64b61b04",
+      "snapshot_cutoff": "2026-09-04",
+      "catalog_path": "data/interim/catalog/2026-09-04/seed.json",
+      "catalog_sha256": "94594ec7f6ae2080431470ff83eb23cf2dfa16fc7d9523a00af37ea5e8a90baa",
+      "code_commit": "81bd8a379fe61cc209199bb7b325f0d4200ff539",
+      "code_dirty": true,
+      "tool_versions": {
+        "acquisition": "1",
+        "python": "3.13.14"
+      },
+      "started_at": "2026-09-05T04:17:25.195602+00:00",
+      "status": "SUCCEEDED",
+      "requested": 74,
+      "succeeded": 1,
+      "failed": 0,
+      "skipped": 73,
+      "errors": [],
+      "ended_at": "2026-09-05T04:17:25.926284+00:00"
     }
   ],
   "fetch_runs": [
@@ -1706,6 +1726,25 @@
         }
       ],
       "artifact_id": "78c6e964-0b10-47af-8e67-92b17e66d3f7"
+    },
+    {
+      "run_id": "603953a1-2190-4502-97d0-470d802b03ae",
+      "processing_run_id": "5042fe35-0ef9-4afb-ad4b-f5cb64b61b04",
+      "artifact_key": "vbpl-97369-record",
+      "source": "vbpl",
+      "source_url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/97369",
+      "started_at": "2026-09-05T04:17:25.434951+00:00",
+      "ended_at": "2026-09-05T04:17:25.926017+00:00",
+      "status": "SUCCEEDED",
+      "attempts": [
+        {
+          "attempt": 1,
+          "started_at": "2026-09-05T04:17:25.434966+00:00",
+          "ended_at": "2026-09-05T04:17:25.926017+00:00",
+          "status": "SUCCEEDED"
+        }
+      ],
+      "artifact_id": "027ce16c-051c-4329-9108-1ab62ccdb84a"
     }
   ],
   "artifacts": [
@@ -5227,6 +5266,50 @@
         "content_encoding": null,
         "content_disposition": null,
         "cache_control": "private"
+      }
+    },
+    {
+      "artifact_id": "027ce16c-051c-4329-9108-1ab62ccdb84a",
+      "artifact_key": "vbpl-97369-record",
+      "run_id": "603953a1-2190-4502-97d0-470d802b03ae",
+      "source": "vbpl",
+      "source_catalog_url": "https://vbpl-bientap-gateway.moj.gov.vn/",
+      "source_access": "public_ungated",
+      "source_license": "not_declared",
+      "source_revision": null,
+      "source_limitations": [
+        "Metadata is a candidate inventory; official artifacts remain the normative source."
+      ],
+      "source_id": "97369",
+      "document_key": "59/2015/TT-BLĐTBXH",
+      "catalog_stage": "SEED",
+      "selection_verification_status": "CANDIDATE",
+      "role": "required_seed",
+      "selection_reason": "required_seed",
+      "related_via": null,
+      "locator": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/97369",
+      "source_url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/97369",
+      "resolved_url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/97369",
+      "retrieved_at": "2026-09-05T04:17:25.926017+00:00",
+      "http_status": 200,
+      "media_type": "application/json",
+      "byte_size": 10518,
+      "sha256": "d307201191d23484ee789a99c13ff27b8401cde80c155568ae147faf80dd3d12",
+      "catalog_sha256": "94594ec7f6ae2080431470ff83eb23cf2dfa16fc7d9523a00af37ea5e8a90baa",
+      "artifact_spec_sha256": "cc42efb77f007945d3380962cb11aeaa1aa8ad3cd52bb792c7628f5aac551c7e",
+      "storage_path": "data/raw/vbpl/2026-09-04/vbpl__59-2015-tt-bldtbxh__97369__d307201191d2.json",
+      "validation": {
+        "status": "PASSED"
+      },
+      "quality_status": "PASSED",
+      "http_metadata": {
+        "date": "Sat, 05 Sep 2026 04:17:25 GMT",
+        "etag": null,
+        "last_modified": null,
+        "content_length": "10518",
+        "content_encoding": null,
+        "content_disposition": null,
+        "cache_control": "no-cache, no-store, max-age=0, must-revalidate"
       }
     }
   ]

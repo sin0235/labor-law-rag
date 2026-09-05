@@ -43,7 +43,7 @@
     {"document_key": "19/2008/TT-BLĐTBXH", "source_id": "25683", "domain_clusters": ["BHXH_HDLD"], "role": "required_seed"},
     {"document_key": "58/2014/QH13", "source_id": "46744", "domain_clusters": ["BHXH_HDLD"], "role": "required_seed"},
     {"document_key": "115/2015/NĐ-CP", "source_id": "94953", "domain_clusters": ["BHXH_HDLD"], "role": "required_seed"},
-    {"document_key": "59/2015/TT-BLĐTBXH", "source_id": "97369", "domain_clusters": ["BHXH_HDLD"], "role": "required_seed", "fulltext_artifact_key": "chinhphu-59-2015-tt-bldtbxh-pdf"},
+    {"document_key": "59/2015/TT-BLĐTBXH", "source_id": "97369", "domain_clusters": ["BHXH_HDLD"], "role": "required_seed", "fulltext_artifact_key": "congbao-59-2015-tt-bldtbxh-pdf"},
     {"document_key": "06/2021/TT-BLĐTBXH", "source_id": "151294", "domain_clusters": ["BHXH_HDLD"], "role": "required_seed"},
     {"document_key": "41/2024/QH15", "source_id": "175027", "domain_clusters": ["BHXH_HDLD"], "role": "required_seed"},
     {"document_key": "158/2025/NĐ-CP", "source_id": "178757", "domain_clusters": ["BHXH_HDLD"], "role": "required_seed"},

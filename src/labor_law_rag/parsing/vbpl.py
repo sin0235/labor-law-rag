@@ -15,6 +15,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 from labor_law_rag.ingestion.acquire import load_catalog
+from labor_law_rag.parsing.source_text import visible_html_text
 
 
 class ExtractionValidationError(ValueError):
@@ -34,6 +35,10 @@ class _HtmlText(HTMLParser):
 
     def handle_data(self, data: str) -> None:
         self.parts.append(data)
+
+
+def _has_visible_html_text(content: str) -> bool:
+    return bool(visible_html_text(content))
 
 
 def _utc_now() -> str:
@@ -183,7 +188,11 @@ def extract_vbpl(
             external_id = str(data["id"])
             subject_id = f"vbpl:{external_id}"
             raw_content = (data.get("documentContent") or {}).get("content")
-            content = raw_content if isinstance(raw_content, str) and raw_content.strip() else None
+            content = (
+                raw_content
+                if isinstance(raw_content, str) and _has_visible_html_text(raw_content)
+                else None
+            )
             has_fulltext = content is not None
             issue_date_raw = data.get("issueDate")
             issue_date = _date(issue_date_raw)

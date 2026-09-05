@@ -15,6 +15,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from labor_law_rag.cross_document.domain_relations import _elements_and_preamble
+from labor_law_rag.parsing.source_text import resolve_source_locator
 from labor_law_rag.parsing.vbpl import _HtmlText
 from labor_law_rag.temporal.manual_double_review import (
     _REVIEW_FIELDS,
@@ -65,6 +66,7 @@ _JSON_EVIDENCE_FIELDS = {
     "base_rule_context_json": dict,
 }
 _HTML_ELEMENT = re.compile(r"html_elements\[(\d+)\]$")
+_PDF_LOCATOR = re.compile(r"^pdf\.pages\[\d+\]\.lines\[\d+\]$")
 _JSON_SEGMENT = re.compile(r"([^.[\]]+)|\[(\d+)\]")
 
 
@@ -95,6 +97,8 @@ def _json_locator(payload: object, locator: str) -> object:
 
 
 def _source_evidence(path: Path, locator: str) -> object:
+    if _PDF_LOCATOR.fullmatch(locator):
+        return {"text": resolve_source_locator(path, locator)}
     raw_text = path.read_text(encoding="utf-8")
     if locator == "html.title":
         parser = _HtmlText()

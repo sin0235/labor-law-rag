@@ -16,6 +16,7 @@ from urllib.parse import quote, unquote, urlsplit
 
 from labor_law_rag.cross_document.action_targets import _normalized_number
 from labor_law_rag.cross_document.domain_relations import _elements_and_preamble
+from labor_law_rag.parsing.source_text import resolve_source_locator
 from labor_law_rag.parsing.vbpl import _HtmlText, _sha256, _write_line
 from labor_law_rag.temporal.manual_double_review import (
     _REVIEW_FIELDS,
@@ -30,6 +31,7 @@ from labor_law_rag.temporal.manual_review_master import (
 )
 
 _HTML_ELEMENT = re.compile(r"html_elements\[(\d+)\]$")
+_PDF_LOCATOR = re.compile(r"^pdf\.pages\[\d+\]\.lines\[\d+\]$")
 _OFFICIAL_HOSTS = {"vbpl.vn", "phapluat.gov.vn"}
 _END_BOUND_TYPES = {"BOUNDARY_END_BOUND", "DOMAIN_SCOPE_END_BOUND"}
 
@@ -90,15 +92,21 @@ def _json_field(row: dict, field: str, expected_type: type) -> tuple[object, str
 
 def _artifact_check(root: Path, row: dict, cache: dict[Path, tuple[str, dict | None, str]]) -> dict:
     path = _resolve(root, row.get("storage_path", ""))
+    locator = row.get("artifact_locator", "")
     if path not in cache:
         try:
-            raw_text = path.read_text(encoding="utf-8")
-            try:
-                payload = json.loads(raw_text)
-            except json.JSONDecodeError:
+            actual_sha256 = _sha256(path)
+            if _PDF_LOCATOR.fullmatch(locator):
                 payload = None
-            cache[path] = (_sha256(path), payload, raw_text)
-        except OSError:
+                raw_text = ""
+            else:
+                raw_text = path.read_text(encoding="utf-8")
+                try:
+                    payload = json.loads(raw_text)
+                except json.JSONDecodeError:
+                    payload = None
+            cache[path] = (actual_sha256, payload, raw_text)
+        except (OSError, UnicodeDecodeError):
             return {
                 "artifact_checksum_check": "FAIL",
                 "official_source_url_check": "PASS"
@@ -120,7 +128,19 @@ def _artifact_check(root: Path, row: dict, cache: dict[Path, tuple[str, dict | N
     if not source_span:
         result["locator_and_span_check"] = "INSUFFICIENT"
         return result
-    match = _HTML_ELEMENT.search(row.get("artifact_locator", ""))
+    if _PDF_LOCATOR.fullmatch(locator):
+        try:
+            extracted = resolve_source_locator(
+                path, locator, expected_sha256=row.get("artifact_sha256")
+            )
+        except (ValueError, OSError):
+            result["locator_and_span_check"] = "FAIL"
+            return result
+        result["locator_and_span_check"] = (
+            "PASS" if _normalize(source_span) == _normalize(extracted) else "INSUFFICIENT"
+        )
+        return result
+    match = _HTML_ELEMENT.search(locator)
     if match is None:
         parser = _HtmlText()
         parser.feed(raw_text)
