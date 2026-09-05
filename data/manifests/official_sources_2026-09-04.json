@@ -156,6 +156,46 @@
       "skipped": 73,
       "errors": [],
       "ended_at": "2026-09-05T04:17:25.926284+00:00"
+    },
+    {
+      "processing_run_id": "e9fa5a38-210e-4cb9-9a78-e467350d7560",
+      "snapshot_cutoff": "2026-09-04",
+      "catalog_path": "data/interim/catalog/2026-09-04/seed.json",
+      "catalog_sha256": "94594ec7f6ae2080431470ff83eb23cf2dfa16fc7d9523a00af37ea5e8a90baa",
+      "code_commit": "6a15b83f7c86be1f2f266bc7fce19162c9c7a2f2",
+      "code_dirty": false,
+      "tool_versions": {
+        "acquisition": "1",
+        "python": "3.13.14"
+      },
+      "started_at": "2026-09-05T04:35:35.551994+00:00",
+      "status": "SUCCEEDED",
+      "requested": 74,
+      "succeeded": 0,
+      "failed": 0,
+      "skipped": 74,
+      "errors": [],
+      "ended_at": "2026-09-05T04:35:35.755395+00:00"
+    },
+    {
+      "processing_run_id": "2e92691c-aa7e-4693-b86a-63ef05fb1fe2",
+      "snapshot_cutoff": "2026-09-04",
+      "catalog_path": "data/interim/catalog/2026-09-04/seed.json",
+      "catalog_sha256": "94594ec7f6ae2080431470ff83eb23cf2dfa16fc7d9523a00af37ea5e8a90baa",
+      "code_commit": "6a15b83f7c86be1f2f266bc7fce19162c9c7a2f2",
+      "code_dirty": true,
+      "tool_versions": {
+        "acquisition": "1",
+        "python": "3.13.14"
+      },
+      "started_at": "2026-09-05T04:44:31.139325+00:00",
+      "status": "SUCCEEDED",
+      "requested": 74,
+      "succeeded": 0,
+      "failed": 0,
+      "skipped": 74,
+      "errors": [],
+      "ended_at": "2026-09-05T04:44:31.263089+00:00"
     }
   ],
   "fetch_runs": [
