@@ -7,8 +7,13 @@ import pytest
 
 from labor_law_rag.cross_document.adjudication import (
     AdjudicationError,
+    _relative_anchor_evidence,
+    _resolve_relative_effectivity,
     _review_item,
+    _rule_assisted_decision,
     build_review_queue,
+    export_review,
+    finalize_adjudications,
     review_queue,
     validate_adjudications,
 )
@@ -34,7 +39,9 @@ def _run(directory: Path, catalog_sha256: str, outputs: dict[str, str], **extra)
     )
 
 
-def _fixture(tmp_path: Path) -> tuple[Path, Path, Path, Path]:
+def _fixture(
+    tmp_path: Path, related_selection_reason: str = "candidate_seed"
+) -> tuple[Path, Path, Path, Path]:
     catalog_path = tmp_path / "catalog.json"
     catalog = {
         "schema_version": 1,
@@ -60,7 +67,7 @@ def _fixture(tmp_path: Path) -> tuple[Path, Path, Path, Path]:
                 "artifact_key": "vbpl-uuid-with-hyphens-record",
                 "source": "vbpl",
                 "url": "https://vbpl.example.test/2",
-                "selection_reason": "relation_candidate",
+                "selection_reason": related_selection_reason,
             },
         ],
     }
@@ -203,10 +210,10 @@ def test_build_queue_and_validate_complete_pilot(tmp_path):
         json.loads(line)
         for line in (output / "adjudication_template.jsonl").read_text().splitlines()
     ]
-    assert [item["review_priority"] for item in queue] == ["P0", "P3"]
+    assert [item["review_priority"] for item in queue] == ["P0", "P1"]
     assert [item["selection_basis"] for item in queue] == [
         "CURATED_REQUIRED_SEED",
-        "BOOTSTRAP_RELATION_CLOSURE_CANDIDATE",
+        "CURATED_CANDIDATE_SEED",
     ]
     assert result["counts"]["pilot_items"] == 2
     assert all(item["verification_status"] == "CANDIDATE" for item in pilot)
@@ -215,6 +222,10 @@ def test_build_queue_and_validate_complete_pilot(tmp_path):
         review_csv = list(csv.DictReader(file))
     assert review_csv[0]["asserting_url"] == "https://vbpl.example.test/1"
     assert review_csv[0]["target_urls"] == "https://vbpl.example.test/2"
+    assert (
+        review_csv[0]["target_portal_urls"]
+        == "https://vbpl.vn/van-ban/chi-tiet/van-ban-lien-quan--2"
+    )
 
     for decision in review_csv:
         decision.update(
@@ -224,7 +235,7 @@ def test_build_queue_and_validate_complete_pilot(tmp_path):
             decided_at="2026-08-06T12:00:00+07:00",
         )
     decisions_path = tmp_path / "decisions.csv"
-    with decisions_path.open("w", encoding="utf-8", newline="") as file:
+    with decisions_path.open("w", encoding="utf-8-sig", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=review_csv[0])
         writer.writeheader()
         writer.writerows(review_csv)
@@ -235,6 +246,95 @@ def test_build_queue_and_validate_complete_pilot(tmp_path):
     assert summary["precision_proxy"] == 1.0
     verified = [json.loads(line) for line in (tmp_path / "verified.jsonl").read_text().splitlines()]
     assert all(item["normative_gold_eligible"] is False for item in verified)
+
+
+@pytest.mark.parametrize("selection_reason", ["static_seed", "relation_candidate"])
+def test_build_queue_excludes_unpromoted_closure_candidates(tmp_path, selection_reason):
+    catalog, identity, legal, targets = _fixture(tmp_path, selection_reason)
+    output = tmp_path / selection_reason
+
+    result = build_review_queue(catalog, identity, legal, targets, output, 1)
+
+    queue = [
+        json.loads(line)
+        for line in (output / "priority_review_queue.jsonl").read_text().splitlines()
+    ]
+    assert [row["subject_id"] for row in queue] == ["action:1"]
+    assert result["counts"]["excluded_selection_reasons"] == {selection_reason: 1}
+
+
+def test_export_review_seeds_by_id_and_candidate_hash(tmp_path):
+    catalog, identity, legal, targets = _fixture(tmp_path)
+    source = tmp_path / "adjudication"
+    build_review_queue(catalog, identity, legal, targets, source, 1)
+    with (source / "pilot_review.csv").open(encoding="utf-8", newline="") as file:
+        seed_rows = list(csv.DictReader(file))
+    seed_rows[0].update(
+        decision="REJECTED",
+        legal_basis="official:1, Điều 1",
+        reviewer="reviewer@example.test",
+        decided_at="2026-08-06T12:00:00+07:00",
+    )
+    seed_path = tmp_path / "seed.csv"
+    with seed_path.open("w", encoding="utf-8-sig", newline="") as file:
+        writer = csv.DictWriter(file, fieldnames=seed_rows[0])
+        writer.writeheader()
+        writer.writerows(reversed(seed_rows))
+
+    output_path = tmp_path / "full-review.csv"
+    summary = export_review(source / "priority_review_queue.jsonl", output_path, seed_path)
+
+    assert summary["counts"] == {"carried": 1, "pending": 1, "stale": 0, "queue_items": 2}
+    with output_path.open(encoding="utf-8", newline="") as file:
+        rows = {row["review_item_id"]: row for row in csv.DictReader(file)}
+    assert rows[seed_rows[0]["review_item_id"]]["decision"] == "REJECTED"
+    assert rows[seed_rows[1]["review_item_id"]]["decision"] == ""
+
+
+def test_finalize_downgrades_human_verified_without_machine_evidence(tmp_path):
+    catalog, identity, legal, targets = _fixture(tmp_path)
+    source = tmp_path / "adjudication"
+    build_review_queue(catalog, identity, legal, targets, source, 1)
+    queue_path = source / "priority_review_queue.jsonl"
+    queue_rows = [json.loads(line) for line in queue_path.read_text().splitlines()]
+    queue_rows[0] |= {
+        "target_resolution_status": "CANDIDATE_UNIQUE_OFFICIAL_MODIFICATION_RELATION",
+        "target_resolution_basis": "VBPL_REFERENCE_TYPE_10_UNIQUE_TARGET",
+        "relation_assertion_ids": ["relation:metadata"],
+    }
+    _write_jsonl(queue_path, queue_rows)
+    with (source / "pilot_review.csv").open(encoding="utf-8", newline="") as file:
+        rows = list(csv.DictReader(file))
+    for row in rows:
+        row.update(
+            decision="VERIFIED",
+            legal_basis="official:1, Điều 1",
+            reviewer="reviewer@example.test",
+            decided_at="2026-08-06T12:00:00+07:00",
+        )
+    human_path = tmp_path / "human.csv"
+    with human_path.open("w", encoding="utf-8-sig", newline="") as file:
+        writer = csv.DictWriter(file, fieldnames=rows[0])
+        writer.writeheader()
+        writer.writerows(rows)
+    baseline = source / "rule_assisted_decisions.jsonl"
+    baseline.write_text(
+        "\n".join(json.dumps({"candidate_sha256": row["candidate_sha256"]}) for row in rows) + "\n"
+    )
+
+    output_dir = tmp_path / "final"
+    summary = finalize_adjudications(
+        source / "priority_review_queue.jsonl", human_path, baseline, output_dir
+    )
+
+    assert summary["human_counts"] == {"VERIFIED": 2}
+    assert summary["counts"] == {"NEEDS_SOURCE": 1, "VERIFIED": 1}
+    decisions = [
+        json.loads(line) for line in (output_dir / "adjudications.jsonl").read_text().splitlines()
+    ]
+    assert {row["reviewer_decision"] for row in decisions} == {"VERIFIED"}
+    assert {row["decision"] for row in decisions} == {"NEEDS_SOURCE", "VERIFIED"}
+    assert all(row["normative_gold_eligible"] is False for row in decisions)
 
 
 def test_validate_keeps_previous_output_when_a_decision_is_missing(tmp_path):
@@ -318,6 +418,56 @@ def test_validate_rejects_verified_relation_only_target(tmp_path):
         validate_adjudications(queue_path, decisions_path, tmp_path / "verified.jsonl")
 
 
+def test_validate_accepts_verified_asserting_title_target(tmp_path):
+    catalog, identity, legal, targets = _fixture(tmp_path)
+    output = tmp_path / "adjudication"
+    build_review_queue(catalog, identity, legal, targets, output, 1)
+    item = next(
+        row
+        for row in map(
+            json.loads,
+            (output / "priority_review_queue.jsonl").read_text().splitlines(),
+        )
+        if row["subject_type"] == "LEGISLATIVE_ACTION_CANDIDATE"
+    )
+    item["asserting_document"] |= {"title": "Văn bản nguồn sửa đổi Nghị định số 2/2026/NĐ-CP"}
+    item |= {
+        "target_resolution_status": "CANDIDATE_UNIQUE_EXACT_NUMBER",
+        "target_resolution_basis": "ASSERTING_DOCUMENT_TITLE_EXACT_NUMBER",
+        "number_matches": [{"number_normalized": "2/2026/NĐ-CP"}],
+        "target_resolution_evidence": {
+            "kind": "ASSERTING_DOCUMENT_TITLE",
+            "document_id": item["asserting_document"]["document_id"],
+            "artifact_id": item["artifact_id"],
+            "artifact_locator": "$.data",
+            "text": "Văn bản nguồn sửa đổi Nghị định số 2/2026/NĐ-CP",
+        },
+    }
+    queue_path = tmp_path / "title-queue.jsonl"
+    _write_jsonl(queue_path, [item])
+    decision_path = tmp_path / "title-decisions.jsonl"
+    _write_jsonl(
+        decision_path,
+        [
+            {
+                "review_item_id": item["review_item_id"],
+                "subject_type": item["subject_type"],
+                "subject_id": item["subject_id"],
+                "assertion_ids": [item["subject_id"]],
+                "candidate_sha256": item["candidate_sha256"],
+                "decision": "VERIFIED",
+                "legal_basis": "official title",
+                "reviewer": "reviewer@example.test",
+                "decided_at": "2026-08-07T12:00:00+07:00",
+            }
+        ],
+    )
+
+    summary = validate_adjudications(queue_path, decision_path, tmp_path / "verified.jsonl")
+
+    assert summary["counts"] == {"VERIFIED": 1}
+
+
 def test_build_queue_resolves_only_self_relative_date_from_issue_date(tmp_path):
     catalog, identity, legal, targets = _fixture(tmp_path)
     effectivity_path = legal / "effectivity_candidates.jsonl"
@@ -370,8 +520,268 @@ def test_build_queue_resolves_only_self_relative_date_from_issue_date(tmp_path):
         ("1955-11-11", "DATE_PARSED_FROM_CONTEXT", "INLINE_PARENTHETICAL_DATE"),
         (None, "RELATIVE_OFFSET_UNRESOLVED", None),
     ]
-    assert effectivity[1]["review_priority"] == "P4"
+    assert effectivity[1]["review_priority"] == "P2"
     assert effectivity[2]["relative_offset_days"] == 15
+
+
+def test_build_queue_matches_manifest_to_catalog_file_hash(tmp_path):
+    catalog, identity, legal, targets = _fixture(tmp_path)
+    manifest = tmp_path / "manifest.json"
+    manifest_data = {
+        "snapshot_cutoff": "2026-08-04",
+        "catalog_sha256": hashlib.sha256(catalog.read_bytes()).hexdigest(),
+        "artifacts": [],
+    }
+    manifest.write_text(json.dumps(manifest_data), encoding="utf-8")
+
+    result = build_review_queue(
+        catalog,
+        identity,
+        legal,
+        targets,
+        tmp_path / "with-manifest",
+        1,
+        manifest_path=manifest,
+    )
+
+    assert result["status"] == "SUCCEEDED"
+    manifest.write_text(json.dumps(manifest_data | {"catalog_sha256": "0" * 64}), encoding="utf-8")
+    with pytest.raises(AdjudicationError, match="relative anchor manifest"):
+        build_review_queue(
+            catalog,
+            identity,
+            legal,
+            targets,
+            tmp_path / "stale-manifest",
+            1,
+            manifest_path=manifest,
+        )
+
+
+@pytest.mark.parametrize(
+    ("status", "anchor_raw", "expected_status", "expected_basis"),
+    [
+        (
+            "RELATIVE_OFFSET_PUBLICATION_DATE_UNRESOLVED",
+            "đăng Công báo",
+            "DATE_RESOLVED_FROM_OFFICIAL_PUBLICATION_ANCHOR",
+            "OFFICIAL_PUBLICATION_ANCHOR",
+        ),
+        (
+            "RELATIVE_OFFSET_UNRESOLVED",
+            "ký",
+            "DATE_RESOLVED_FROM_SIGNED_ISSUE_ANCHOR",
+            "SIGNED_ISSUE_ANCHOR",
+        ),
+    ],
+)
+def test_relative_effectivity_adds_anchor_offset(
+    status, anchor_raw, expected_status, expected_basis
+):
+    candidate = {
+        "date_resolution_status": status,
+        "date_resolution_basis": None,
+        "date_normalized_candidate": None,
+        "relative_offset_days": 15,
+        "relative_anchor_raw": anchor_raw,
+        "relative_anchor_date_candidate": "2026-01-02",
+        "relative_anchor_assertion_id": "assertion:anchor",
+        "relative_anchor_artifact_id": "artifact:anchor",
+        "relative_anchor_artifact_locator": "$.data.anchor",
+        "relative_anchor_source_content_sha256": "1" * 64,
+        "relative_anchor_source_span_start": 0,
+        "relative_anchor_source_span_end": 10,
+        "relative_anchor_source_span_text": "02/01/2026",
+    }
+
+    assert _resolve_relative_effectivity(candidate) == (
+        "2026-01-17",
+        expected_status,
+        expected_basis,
+    )
+
+
+def test_relative_anchor_evidence_reads_official_chinhphu_html(tmp_path):
+    source = tmp_path / "chinhphu-17-2009.html"
+    content = """
+    <html><head><title>Không dùng</title></head><body>
+      <h1>Thông tư số 17/2009/TT-BLĐTBXH, thay thế ngày 01/01/2005</h1>
+      <div>Ngày ban hành 26-05-2009</div>
+    </body></html>
+    """
+    source.write_text(content, encoding="utf-8")
+    source_sha256 = hashlib.sha256(source.read_bytes()).hexdigest()
+    artifact_key = "chinhphu-17-2009-tt-bldtbxh-detail"
+    source_url = "https://vanban.chinhphu.vn/default.aspx?docid=87586&pageid=27160"
+    catalog = {
+        "snapshot_cutoff": "2026-09-04",
+        "artifacts": [
+            {
+                "artifact_key": artifact_key,
+                "source": "chinhphu",
+                "document_key": "17/2009/TT-BLĐTBXH",
+                "role": "official_fallback_detail",
+                "url": source_url,
+            }
+        ],
+    }
+    catalog_sha256 = "a" * 64
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text(
+        json.dumps(
+            {
+                "snapshot_cutoff": "2026-09-04",
+                "catalog_sha256": catalog_sha256,
+                "artifacts": [
+                    {
+                        "artifact_id": "artifact:chinhphu-17-2009",
+                        "artifact_key": artifact_key,
+                        "source_url": source_url,
+                        "locator": source_url,
+                        "storage_path": str(source),
+                        "sha256": source_sha256,
+                        "quality_status": "PASSED",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    evidence = _relative_anchor_evidence(catalog, manifest, catalog_sha256)
+    anchor = evidence[("17/2009/TT-BLĐTBXH", "SIGNED_ISSUE_ANCHOR")]
+
+    assert anchor["relative_anchor_date_candidate"] == "2009-05-26"
+    assert anchor["relative_anchor_artifact_id"] == "artifact:chinhphu-17-2009"
+    assert anchor["relative_anchor_source_span_text"] == "26-05-2009"
+    assert anchor["relative_anchor_source_span_start"] < anchor["relative_anchor_source_span_end"]
+
+
+def test_build_queue_resolves_official_relative_effectivity_anchor(tmp_path):
+    catalog, identity, legal, targets = _fixture(tmp_path)
+    effectivity_path = legal / "effectivity_candidates.jsonl"
+    effectivity = [json.loads(line) for line in effectivity_path.read_text().splitlines()]
+    anchored = effectivity[0] | {
+        "effectivity_candidate_id": "effectivity:official-anchor",
+        "expression_raw": "có hiệu lực sau 45 ngày kể từ ngày ký",
+        "date_raw": "ký",
+        "date_normalized_candidate": None,
+        "date_resolution_status": "RELATIVE_OFFSET_UNRESOLVED",
+        "date_resolution_basis": None,
+        "relative_offset_days": 45,
+        "relative_anchor_raw": "ký",
+        "relative_anchor_date_candidate": "2026-01-02",
+        "relative_anchor_assertion_id": "assertion:issue-date",
+        "relative_anchor_artifact_id": effectivity[0]["artifact_id"],
+        "relative_anchor_artifact_locator": "$.data.issueDate",
+        "relative_anchor_source_content_sha256": effectivity[0]["source_content_sha256"],
+        "relative_anchor_source_span_start": 0,
+        "relative_anchor_source_span_end": 10,
+        "relative_anchor_source_span_text": "2026-01-02",
+    }
+    effectivity.append(anchored)
+    effectivity_path.write_text(
+        "".join(json.dumps(item) + "\n" for item in effectivity), encoding="utf-8"
+    )
+    run = json.loads((legal / "run.json").read_text())
+    run["output_sha256"][effectivity_path.name] = hashlib.sha256(
+        effectivity_path.read_bytes()
+    ).hexdigest()
+    (legal / "run.json").write_text(json.dumps(run), encoding="utf-8")
+
+    output = tmp_path / "official-relative-date"
+    build_review_queue(catalog, identity, legal, targets, output, 10)
+    row = next(
+        json.loads(line)
+        for line in (output / "priority_review_queue.jsonl").read_text().splitlines()
+        if json.loads(line)["subject_id"] == "effectivity:official-anchor"
+    )
+
+    assert row["date_normalized_candidate"] == "2026-02-16"
+    assert row["date_resolution_status"] == "DATE_RESOLVED_FROM_SIGNED_ISSUE_ANCHOR"
+    assert row["date_resolution_basis"] == "SIGNED_ISSUE_ANCHOR"
+
+
+def test_rule_review_marks_relative_effectivity_mismatch_as_conflict():
+    item = {
+        "review_item_id": "review-item:effectivity-conflict",
+        "subject_type": "EFFECTIVITY_CANDIDATE",
+        "subject_id": "effectivity:conflict",
+        "candidate_sha256": "0" * 64,
+        "identity_status": "UNIQUE_NUMBER",
+        "effectivity_subject_scope": "ASSERTING_DOCUMENT",
+        "effectivity_subject_kind": "DOCUMENT",
+        "date_normalized_candidate": "2026-02-01",
+        "date_resolution_status": "DATE_RESOLVED_FROM_SIGNED_ISSUE_ANCHOR",
+        "date_resolution_basis": "SIGNED_ISSUE_ANCHOR",
+        "relative_offset_days": 45,
+        "relative_anchor_raw": "ký",
+        "relative_anchor_date_candidate": "2026-01-02",
+        "relative_anchor_assertion_id": "assertion:issue-date",
+        "relative_anchor_artifact_id": "artifact:issue-date",
+        "relative_anchor_artifact_locator": "$.data.issueDate",
+        "relative_anchor_source_content_sha256": "1" * 64,
+        "relative_anchor_source_span_start": 0,
+        "relative_anchor_source_span_end": 10,
+        "relative_anchor_source_span_text": "2026-01-02",
+        "asserting_document": {
+            "document_id": "document:source",
+            "official_source_url": "https://vbpl.example.test/1",
+            "effective_from_asserted": "2026-02-16",
+        },
+        "artifact_id": "artifact:source",
+        "artifact_locator": "$.data",
+        "source_content_sha256": "2" * 64,
+        "source_span_start": 0,
+        "source_span_end": 5,
+        "source_span_text": "hiệu lực",
+        "expression_raw": "có hiệu lực",
+    }
+
+    decision = _rule_assisted_decision(item, "reviewer@example.test", "2026-08-07T12:00:00+00:00")
+
+    assert decision["decision"] == "CONFLICT"
+    assert decision["review_rule"] == "CONFLICT_RELATIVE_EFFECTIVITY_DATE"
+
+
+def test_rule_review_marks_anchor_assertion_mismatch_as_conflict():
+    item = {
+        "review_item_id": "review-item:effectivity-assertion-conflict",
+        "subject_type": "EFFECTIVITY_CANDIDATE",
+        "subject_id": "effectivity:assertion-conflict",
+        "candidate_sha256": "0" * 64,
+        "identity_status": "UNIQUE_NUMBER",
+        "effectivity_subject_scope": "ASSERTING_DOCUMENT",
+        "effectivity_subject_kind": "DOCUMENT",
+        "date_normalized_candidate": "2026-02-16",
+        "date_resolution_status": "DATE_RESOLVED_FROM_SIGNED_ISSUE_ANCHOR",
+        "date_resolution_basis": "SIGNED_ISSUE_ANCHOR",
+        "relative_offset_days": 45,
+        "relative_anchor_raw": "ký",
+        "relative_anchor_date_candidate": "2026-01-02",
+        "relative_anchor_assertion_id": "assertion:issue-date",
+        "relative_anchor_artifact_id": "artifact:issue-date",
+        "relative_anchor_artifact_locator": "$.data.issueDate",
+        "relative_anchor_source_content_sha256": "1" * 64,
+        "relative_anchor_source_span_start": 0,
+        "relative_anchor_source_span_end": 10,
+        "relative_anchor_source_span_text": "2026-01-02",
+        "asserting_document": {
+            "document_id": "document:source",
+            "official_source_url": "https://vbpl.example.test/1",
+            "effective_from_asserted": "2026-02-17",
+        },
+        "artifact_id": "artifact:source",
+        "artifact_locator": "$.data",
+        "source_content_sha256": "2" * 64,
+        "source_span_start": 0,
+        "source_span_end": 5,
+        "source_span_text": "hiệu lực",
+        "expression_raw": "có hiệu lực sau 45 ngày kể từ ngày ký",
+    }
+    decision = _rule_assisted_decision(item, "RULE_ASSISTED_BASELINE", "2026-08-07T12:00:00+00:00")
+    assert decision["decision"] == "CONFLICT"
+    assert decision["review_rule"] == "CONFLICT_RELATIVE_EFFECTIVITY_DATE"
 
 
 def test_review_queue_decides_all_items_and_isolates_conflicts(tmp_path):

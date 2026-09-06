@@ -363,6 +363,28 @@ def test_extract_effectivity_keeps_relative_offsets_for_source_review(tmp_path):
     assert result["counts"]["discarded_effectivity_matches"] == 1
 
 
+def test_extract_effectivity_accepts_repeated_ke_date_typo(tmp_path):
+    catalog_path, structure_dir = _fixture(tmp_path)
+    content = "Thông tư này có hiệu lực kể ngày kể từ ngày 01 tháng 01 năm 2009."
+    nodes_path = structure_dir / "structure_candidates.jsonl"
+    node = json.loads(nodes_path.read_text(encoding="utf-8"))
+    node["direct_content"] = content
+    node["direct_content_sha256"] = hashlib.sha256(content.encode()).hexdigest()
+    nodes_path.write_text(json.dumps(node) + "\n", encoding="utf-8")
+    run_path = structure_dir / "run.json"
+    run = json.loads(run_path.read_text(encoding="utf-8"))
+    run["output_sha256"][nodes_path.name] = hashlib.sha256(nodes_path.read_bytes()).hexdigest()
+    run_path.write_text(json.dumps(run), encoding="utf-8")
+
+    output_dir = tmp_path / "repeated-ke-date"
+    extract_legal_candidates(catalog_path, structure_dir, output_dir)
+
+    candidates = _jsonl(output_dir / "effectivity_candidates.jsonl")
+    assert len(candidates) == 1
+    assert candidates[0]["date_resolution_status"] == "DATE_PARSED"
+    assert candidates[0]["date_normalized_candidate"] == "2009-01-01"
+
+
 def test_extract_legal_candidates_rejects_operational_policy_and_meta_rules(tmp_path):
     catalog_path, structure_dir = _fixture(tmp_path)
     nodes_path = structure_dir / "structure_candidates.jsonl"
