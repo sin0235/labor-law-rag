@@ -127,6 +127,19 @@
   },
   "static_artifacts": [
     {
+      "artifact_key": "vbpl-22055-record",
+      "source": "vbpl",
+      "source_id": "22055",
+      "document_key": "12/2001/TT-BLĐTBXH",
+      "domain_clusters": ["BHXH_HDLD"],
+      "role": "official_relation_target",
+      "locator": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/22055",
+      "url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/22055",
+      "expected_media_types": ["application/json"],
+      "required_json_paths": ["success", "statusCode", "data.id", "data.docNum", "data.title"],
+      "min_bytes": 100
+    },
+    {
       "artifact_key": "vbpl-69532-record",
       "source": "vbpl",
       "source_id": "69532",

@@ -456,6 +456,25 @@ def test_matches_explicit_historical_document_number_aliases():
     assert old_circular[0]["canonical_number_normalized"] == "06/TT-LĐTBXH"
 
 
+def test_matches_legacy_labor_document_number_alias():
+    numbers = {"12/2001/TT-BLĐTBXH": ["document:12"]}
+    issue_dates = {"document:12": "2001-12-19"}
+    documents = {
+        "document:12": {"number_normalized": "12/2001/TT-BLĐTBXH"},
+    }
+
+    matches = _matches(
+        "bãi bỏ Thông tư số 12/2001/BLĐTBXH-TT ngày 19 tháng 12 năm 2001",
+        numbers,
+        issue_dates,
+        documents,
+        "REPEAL",
+    )
+
+    assert matches[0]["candidate_document_ids"] == ["document:12"]
+    assert matches[0]["canonical_number_normalized"] == "12/2001/TT-BLĐTBXH"
+
+
 def test_resolve_action_targets_rejects_changed_action_candidates(tmp_path):
     catalog_path, legal_dir, identity_dir = _fixture(tmp_path)
     with (legal_dir / "legislative_action_candidates.jsonl").open("a", encoding="utf-8") as file:

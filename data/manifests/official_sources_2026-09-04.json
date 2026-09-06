@@ -2,8 +2,8 @@
   "schema_version": 3,
   "snapshot_cutoff": "2026-09-04",
   "timezone": "Asia/Ho_Chi_Minh",
-  "active_catalog_sha256": "17da901912b3c844ccf4e3fac1f8f2f5e180fa1be8b67bb99acaa13a80f6acf0",
-  "catalog_sha256": "17da901912b3c844ccf4e3fac1f8f2f5e180fa1be8b67bb99acaa13a80f6acf0",
+  "active_catalog_sha256": "1793dfbc7f52b8cd2115072eb1aa5d369c335464fc4d68330f44ca42afa09596",
+  "catalog_sha256": "1793dfbc7f52b8cd2115072eb1aa5d369c335464fc4d68330f44ca42afa09596",
   "status": "SUCCEEDED",
   "processing_runs": [
     {
@@ -468,6 +468,26 @@
       "skipped": 89,
       "errors": [],
       "ended_at": "2026-09-06T15:23:11.251896+00:00"
+    },
+    {
+      "processing_run_id": "bc73162d-4940-4ea1-9f43-8b1c273cdff7",
+      "snapshot_cutoff": "2026-09-04",
+      "catalog_path": "data/interim/catalog/2026-09-04/seed.json",
+      "catalog_sha256": "1793dfbc7f52b8cd2115072eb1aa5d369c335464fc4d68330f44ca42afa09596",
+      "code_commit": "218c1dc4ee7c431d30fa356fa5d1d5ffe36c2515",
+      "code_dirty": true,
+      "tool_versions": {
+        "acquisition": "1",
+        "python": "3.13.14"
+      },
+      "started_at": "2026-09-06T18:18:57.713152+00:00",
+      "status": "SUCCEEDED",
+      "requested": 101,
+      "succeeded": 1,
+      "failed": 0,
+      "skipped": 100,
+      "errors": [],
+      "ended_at": "2026-09-06T18:18:58.340005+00:00"
     }
   ],
   "fetch_runs": [
@@ -2905,6 +2925,25 @@
         }
       ],
       "artifact_id": "8f5ed47a-adc7-44aa-a054-7b1200a6e965"
+    },
+    {
+      "run_id": "d1b3236d-17c9-4729-808d-85a9b47c3f7f",
+      "processing_run_id": "bc73162d-4940-4ea1-9f43-8b1c273cdff7",
+      "artifact_key": "vbpl-22055-record",
+      "source": "vbpl",
+      "source_url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/22055",
+      "started_at": "2026-09-06T18:18:57.946387+00:00",
+      "ended_at": "2026-09-06T18:18:58.339697+00:00",
+      "status": "SUCCEEDED",
+      "attempts": [
+        {
+          "attempt": 1,
+          "started_at": "2026-09-06T18:18:57.946400+00:00",
+          "ended_at": "2026-09-06T18:18:58.339697+00:00",
+          "status": "SUCCEEDED"
+        }
+      ],
+      "artifact_id": "8434cf60-21f6-4033-8dda-b75d47d86364"
     }
   ],
   "artifacts": [
@@ -7303,6 +7342,50 @@
         "etag": null,
         "last_modified": null,
         "content_length": "42706",
+        "content_encoding": null,
+        "content_disposition": null,
+        "cache_control": "no-cache, no-store, max-age=0, must-revalidate"
+      }
+    },
+    {
+      "artifact_id": "8434cf60-21f6-4033-8dda-b75d47d86364",
+      "artifact_key": "vbpl-22055-record",
+      "run_id": "d1b3236d-17c9-4729-808d-85a9b47c3f7f",
+      "source": "vbpl",
+      "source_catalog_url": "https://vbpl-bientap-gateway.moj.gov.vn/",
+      "source_access": "public_ungated",
+      "source_license": "not_declared",
+      "source_revision": null,
+      "source_limitations": [
+        "Metadata is a candidate inventory; official artifacts remain the normative source."
+      ],
+      "source_id": "22055",
+      "document_key": "12/2001/TT-BLĐTBXH",
+      "catalog_stage": "SEED",
+      "selection_verification_status": "CANDIDATE",
+      "role": "official_relation_target",
+      "selection_reason": "static_seed",
+      "related_via": null,
+      "locator": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/22055",
+      "source_url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/22055",
+      "resolved_url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/22055",
+      "retrieved_at": "2026-09-06T18:18:58.339697+00:00",
+      "http_status": 200,
+      "media_type": "application/json",
+      "byte_size": 37230,
+      "sha256": "88393c557fef6aca1600335537b2e4c5bc2ed5f16f910547f6195c95d93f922e",
+      "catalog_sha256": "1793dfbc7f52b8cd2115072eb1aa5d369c335464fc4d68330f44ca42afa09596",
+      "artifact_spec_sha256": "c3585918d341e6f4da0811e3b89b95a852e31a0ac7be2b2d666a396900010f9b",
+      "storage_path": "data/raw/vbpl/2026-09-04/vbpl__12-2001-tt-bldtbxh__22055__88393c557fef.json",
+      "validation": {
+        "status": "PASSED"
+      },
+      "quality_status": "PASSED",
+      "http_metadata": {
+        "date": "Sun, 06 Sep 2026 18:18:58 GMT",
+        "etag": null,
+        "last_modified": null,
+        "content_length": "37230",
         "content_encoding": null,
         "content_disposition": null,
         "cache_control": "no-cache, no-store, max-age=0, must-revalidate"
