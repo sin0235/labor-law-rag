@@ -338,6 +338,124 @@ def test_resolve_action_targets_uses_unique_official_modification_relation(tmp_p
     assert rows[4]["target_resolution_basis"] == "VBPL_REFERENCE_TYPE_10_UNIQUE_TARGET"
 
 
+def test_resolve_action_targets_uses_official_asserting_title_for_exact_target(tmp_path):
+    catalog_path, legal_dir, identity_dir = _fixture(tmp_path)
+    actions_path = legal_dir / "legislative_action_candidates.jsonl"
+    actions = [json.loads(line) for line in actions_path.read_text().splitlines()]
+    actions.append(
+        {
+            "action_candidate_id": "action-title",
+            "action_type": "ADD",
+            "asserting_document_id": "document:source",
+            "source_context": "Bổ sung khoản 8.",
+            "ancestor_context": [],
+        }
+    )
+    actions_path.write_text("".join(json.dumps(item) + "\n" for item in actions), encoding="utf-8")
+    legal_run = json.loads((legal_dir / "run.json").read_text())
+    legal_run["output_sha256"][actions_path.name] = hashlib.sha256(
+        actions_path.read_bytes()
+    ).hexdigest()
+    (legal_dir / "run.json").write_text(json.dumps(legal_run), encoding="utf-8")
+
+    documents_path = identity_dir / "documents.jsonl"
+    documents = [json.loads(line) for line in documents_path.read_text().splitlines()]
+    documents.append(
+        {
+            "document_id": "document:source",
+            "number_normalized": "19/2008/TT-BLĐTBXH",
+            "title": (
+                "Thông tư số 19/2008/TT-BLĐTBXH sửa đổi, bổ sung Nghị định số 145/2020/NĐ-CP"
+            ),
+            "artifact_id": "artifact:source",
+            "artifact_locator": "$.data",
+            "identity_status": "UNIQUE_NUMBER",
+        }
+    )
+    documents_path.write_text(
+        "".join(json.dumps(item) + "\n" for item in documents), encoding="utf-8"
+    )
+    identity_run = json.loads((identity_dir / "run.json").read_text())
+    identity_run["output_sha256"][documents_path.name] = hashlib.sha256(
+        documents_path.read_bytes()
+    ).hexdigest()
+    (identity_dir / "run.json").write_text(json.dumps(identity_run), encoding="utf-8")
+
+    output_dir = tmp_path / "action-targets-with-title"
+    resolve_action_targets(catalog_path, legal_dir, identity_dir, output_dir)
+    rows = [
+        json.loads(line)
+        for line in (output_dir / "action_target_candidates.jsonl").read_text().splitlines()
+    ]
+    title_row = next(row for row in rows if row["action_candidate_id"] == "action-title")
+
+    assert title_row["candidate_document_ids"] == ["document:decree"]
+    assert title_row["target_resolution_status"] == "CANDIDATE_UNIQUE_EXACT_NUMBER"
+    assert title_row["target_resolution_basis"] == "ASSERTING_DOCUMENT_TITLE_EXACT_NUMBER"
+    assert title_row["target_resolution_evidence"]["kind"] == "ASSERTING_DOCUMENT_TITLE"
+
+
+def test_resolve_action_targets_reads_asserting_heading_for_target(tmp_path):
+    catalog_path, legal_dir, identity_dir = _fixture(tmp_path)
+    actions_path = legal_dir / "legislative_action_candidates.jsonl"
+    actions = [json.loads(line) for line in actions_path.read_text().splitlines()]
+    actions.append(
+        {
+            "action_candidate_id": "action-heading",
+            "action_type": "AMEND",
+            "asserting_document_id": "document:source",
+            "source_context": "Sửa đổi khoản 1.",
+            "asserting_heading_text": "Điều 1. Sửa đổi Nghị định số 145/2020/NĐ-CP",
+            "ancestor_context": [],
+        }
+    )
+    actions_path.write_text("".join(json.dumps(item) + "\n" for item in actions), encoding="utf-8")
+    legal_run = json.loads((legal_dir / "run.json").read_text())
+    legal_run["output_sha256"][actions_path.name] = hashlib.sha256(
+        actions_path.read_bytes()
+    ).hexdigest()
+    (legal_dir / "run.json").write_text(json.dumps(legal_run), encoding="utf-8")
+
+    output_dir = tmp_path / "action-targets-with-heading"
+    resolve_action_targets(catalog_path, legal_dir, identity_dir, output_dir)
+    rows = [
+        json.loads(line)
+        for line in (output_dir / "action_target_candidates.jsonl").read_text().splitlines()
+    ]
+    heading_row = next(row for row in rows if row["action_candidate_id"] == "action-heading")
+    assert heading_row["candidate_document_ids"] == ["document:decree"]
+    assert heading_row["target_resolution_status"] == "CANDIDATE_UNIQUE_EXACT_NUMBER"
+
+
+def test_matches_explicit_historical_document_number_aliases():
+    numbers = {
+        "198-CP": ["document:198"],
+        "06/TT-LĐTBXH": ["document:06"],
+    }
+    issue_dates = {"document:198": "1994-12-31", "document:06": "1995-04-04"}
+    documents = {
+        "document:198": {"number_normalized": "198-CP"},
+        "document:06": {"number_normalized": "06/TT-LĐTBXH"},
+    }
+    old_decree = _matches(
+        "thay thế Nghị định số 198/CP ngày 31 tháng 12 năm 1994",
+        numbers,
+        issue_dates,
+        documents,
+        "REPLACE",
+    )
+    old_circular = _matches(
+        "thay thế Thông tư số 06/LĐ-TBXH-TT ngày 04 tháng 4 năm 1995",
+        numbers,
+        issue_dates,
+        documents,
+        "REPLACE",
+    )
+    assert old_decree[0]["candidate_document_ids"] == ["document:198"]
+    assert old_circular[0]["candidate_document_ids"] == ["document:06"]
+    assert old_circular[0]["canonical_number_normalized"] == "06/TT-LĐTBXH"
+
+
 def test_resolve_action_targets_rejects_changed_action_candidates(tmp_path):
     catalog_path, legal_dir, identity_dir = _fixture(tmp_path)
     with (legal_dir / "legislative_action_candidates.jsonl").open("a", encoding="utf-8") as file:
