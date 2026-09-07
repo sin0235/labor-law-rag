@@ -5,7 +5,7 @@
 - **Sinh viên thực hiện:** Trần Phúc Toàn và Phan Đình Sáng
 - **Giảng viên hướng dẫn:** ThS. Đoàn Minh Trí
 - **Mốc báo cáo:** Tuần 2, cập nhật đến ngày 07/09/2026
-- **Ảnh chụp dữ liệu được kiểm tra:** `2026-09-04`
+- **Snapshot dữ liệu được kiểm tra:** `2026-09-04`
 - **Nhánh Git:** `dev`
 
 > Báo cáo tập trung vào phần xây dựng kho dữ liệu offline trong hai tuần đầu. Các trạng thái `SUCCEEDED`, `VERIFIED`, `UNKNOWN` và `BLOCKED_FOR_RECONCILIATION` được giữ nguyên theo kết quả chạy thực tế; không xem một bước chạy xong là toàn bộ dữ liệu đã sẵn sàng cho nghiên cứu.
@@ -25,7 +25,7 @@ Kết quả chính:
 
 Kết quả chưa đạt:
 
-- Cổng đối soát vẫn là `BLOCKED_FOR_RECONCILIATION`; ảnh chụp chuẩn tắc là `NOT_READY` và `normative_gold_eligible=false`.
+- Cổng đối soát vẫn là `BLOCKED_FOR_RECONCILIATION`; snapshot chuẩn tắc là `NOT_READY` và `normative_gold_eligible=false`.
 - Một số kết quả hạ nguồn chưa cùng chuỗi truy nguyên với danh mục mở rộng: báo cáo độ phủ nguồn vẫn là kết quả của danh mục gốc, gói rà soát chưa tạo lại và đơn vị truy xuất logic còn mang mã băm danh mục cũ.
 - Các gói `indexing`, `retrieval`, `generation`, `evaluation`, `api` và `config` mới chỉ có khung ban đầu, chưa có mã nguồn vận hành.
 - Chưa có kết quả chạy thật của B0, C1, P1, benchmark, huấn luyện mô hình hoặc hệ thống hỏi đáp trực tuyến.
@@ -39,8 +39,6 @@ Kết quả chưa đạt:
 1. `HDLD_LIFECYCLE`: giao kết, thực hiện, sửa đổi, tạm hoãn, mất việc và chấm dứt hợp đồng lao động.
 2. `BHTN_TERMINATION`: điều kiện, hồ sơ, mức, thời gian và thủ tục hưởng bảo hiểm thất nghiệp gắn với mất việc hoặc chấm dứt hợp đồng lao động.
 3. `BHXH_HDLD`: đối tượng, trách nhiệm đóng, căn cứ đóng, xác nhận, chốt và bảo lưu bảo hiểm xã hội gắn với vòng đời hợp đồng lao động.
-
-Theo kế hoạch 15 tuần, tuần 1 tập trung tạo đầu vào chính thức gồm phạm vi, danh mục, tệp nguồn, checksum và thông tin truy vết. Tuần 2 tập trung chạy thử việc trích xuất, định danh văn bản, phân tích cấu trúc, tạo ứng viên quan hệ và lập hàng đợi rà soát. Hai tuần đầu chưa đặt mục tiêu tạo dữ liệu benchmark vàng, hard negative, chỉ mục hay mô hình.
 
 ### Các nội dung cần thống nhất trước khi triển khai tiếp
 
@@ -60,7 +58,7 @@ F(q, legal_as_of | legal_interval, case_facts, D, G)
 | Câu hỏi | Nội dung câu hỏi, ý định hỏi, số hiệu văn bản/Điều/Khoản/Điểm được nêu trực tiếp và khái niệm pháp lý liên quan |
 | Thời gian | Một ngày `legal_as_of` hoặc một khoảng `legal_interval`; nếu thiếu thì phải yêu cầu làm rõ |
 | Tình tiết | Các dữ kiện của vụ việc có thể quyết định điều kiện áp dụng hoặc điều khoản chuyển tiếp |
-| Kho pháp luật | Ảnh chụp đã khóa, gồm tệp nguồn, văn bản, định danh quy phạm, phiên bản, khoảng hiệu lực và quan hệ đã xác minh |
+| Kho pháp luật | Snapshot đã khóa, gồm tệp nguồn, văn bản, định danh quy phạm, phiên bản, khoảng hiệu lực và quan hệ đã xác minh |
 | Dữ liệu P1 | Đơn vị truy xuất, tập dương, tập được bảo vệ, bốn nhóm hard negative và thông tin truy vết của từng bản ghi |
 
 **Đầu ra cần chốt:**
@@ -137,7 +135,7 @@ Nếu một ứng viên có nhiều đặc tính, loại chính dùng thứ tự
 | BHTN | Luật Việc làm 2013, Luật Việc làm 2025, Nghị định 28/2015/NĐ-CP, Nghị định 61/2020/NĐ-CP, Thông tư 28/2015/TT-BLĐTBXH, Thông tư 15/2023/TT-BLĐTBXH, Nghị định 374/2025/NĐ-CP |
 | BHXH gắn với HĐLĐ | Luật BHXH 2014, Luật BHXH 2024, Nghị định 115/2015/NĐ-CP, Nghị định 158/2025/NĐ-CP |
 
-Danh sách trên là tập văn bản trọng tâm theo đề cương, không thay thế việc kiểm tra tệp thực tế trong ảnh chụp. Văn bản tiền nhiệm, văn bản hiện hành, văn bản hợp nhất và văn bản hướng dẫn phải giữ quan hệ cùng nguồn; văn bản hợp nhất là một tệp nguồn và quan hệ `CONSOLIDATES`, không tự tạo một quy phạm mới.
+Danh sách trên là tập văn bản trọng tâm theo đề cương, không thay thế việc kiểm tra tệp thực tế trong snapshot. Văn bản tiền nhiệm, văn bản hiện hành, văn bản hợp nhất và văn bản hướng dẫn phải giữ quan hệ cùng nguồn; văn bản hợp nhất là một tệp nguồn và quan hệ `CONSOLIDATES`, không tự tạo một quy phạm mới.
 
 ## 3. Pipeline offline theo 5 chặng
 
@@ -145,7 +143,7 @@ Trong phạm vi báo cáo này, phần đã hoàn thiện được xác nhận �
 
 ### Chặng 1 — Chốt phạm vi, danh mục và tệp nguồn
 
-**Đã làm:** Nhóm chốt ba cụm nghiên cứu, mốc dữ liệu `2026-09-04`, quy ước thư mục và cách ghi thông tin truy vết. `labor-law-build-catalog` tạo danh mục nguồn; `labor-law-acquire` tải và lưu tệp theo ảnh chụp, mã tệp, URL và checksum.
+**Đã làm:** Nhóm chốt ba cụm nghiên cứu, mốc dữ liệu `2026-09-04`, quy ước thư mục và cách ghi thông tin truy vết. `labor-law-build-catalog` tạo danh mục nguồn; `labor-law-acquire` tải và lưu tệp theo snapshot, mã tệp, URL và checksum.
 
 **Kết quả:**
 
@@ -174,7 +172,7 @@ Trong phạm vi báo cáo này, phần đã hoàn thiện được xác nhận �
 - Có 659 ứng viên hành vi lập pháp: 437 `AMEND`, 82 `ADD`, 111 `REPEAL` và 29 `REPLACE`.
 - Có 99 ứng viên mốc hiệu lực.
 - Trong 1.138 quan hệ ban đầu, 638 đích đã giải quyết được và 500 đích chưa giải quyết được.
-- 167 ứng viên hành vi khớp duy nhất theo số hiệu; 334 chưa có số hiệu đích chính xác; 55 số hiệu đích chưa có trong ảnh chụp; 4 trường hợp có nhiều khả năng khớp.
+- 167 ứng viên hành vi khớp duy nhất theo số hiệu; 334 chưa có số hiệu đích chính xác; 55 số hiệu đích chưa có trong snapshot; 4 trường hợp có nhiều khả năng khớp.
 - Ở cấp quy phạm, 71 đích khớp duy nhất; 54 đích còn chưa rõ hoặc chưa khớp.
 - Hàng đợi thẩm định có 166 mục: 152 `VERIFIED`, 8 `REJECTED`, 6 `NEEDS_SOURCE`.
 - Trong 6 mục `NEEDS_SOURCE`, 1 mục thiếu đích trực tiếp và 5 mục có ngày hiệu lực không xuất hiện trực tiếp trong đoạn nguồn.
@@ -196,12 +194,12 @@ Trong phạm vi báo cáo này, phần đã hoàn thiện được xác nhận �
 
 ### Chặng 5 — Tạo đơn vị truy xuất và đối soát toàn chuỗi — CHƯA HOÀN THIỆN
 
-**Đã triển khai bước đầu:** `chunking/logical_units.py` đã có mã nguồn và kiểm thử tích hợp. Bước cuối `labor-law-check-reconciliation` đã có cơ chế kiểm tra mã băm danh mục, checksum, cấu trúc, đích quan hệ, bằng chứng nguồn, khoảng hiệu lực, phạm vi và quan hệ trước khi cho phép tạo ảnh chụp chuẩn tắc.
+**Đã triển khai bước đầu:** `chunking/logical_units.py` đã có mã nguồn và kiểm thử tích hợp. Bước cuối `labor-law-check-reconciliation` đã có cơ chế kiểm tra mã băm danh mục, checksum, cấu trúc, đích quan hệ, bằng chứng nguồn, khoảng hiệu lực, phạm vi và quan hệ trước khi cho phép tạo snapshot chuẩn tắc.
 
 **Kết quả trung gian:**
 
 - Lần chạy đơn vị truy xuất gần nhất có 17 đơn vị được giữ lại: 10 đơn vị hành vi lập pháp và 7 đơn vị phiên bản quy phạm; 4 đơn vị bị loại vì `EXCLUDED_TEMPORAL_UNKNOWN`.
-- Lần chạy này mang mã băm danh mục `ddd5...`, không khớp danh mục mở rộng hiện tại `10114...`; vì vậy chưa được xem là đơn vị truy xuất của ảnh chụp hiện hành.
+- Lần chạy này mang mã băm danh mục `ddd5...`, không khớp danh mục mở rộng hiện tại `10114...`; vì vậy chưa được xem là đơn vị truy xuất của snapshot hiện hành.
 - Cổng đối soát hiện trả:
 
   ```
@@ -218,13 +216,13 @@ Trong phạm vi báo cáo này, phần đã hoàn thiện được xác nhận �
 
 | Giai đoạn | Kế hoạch | Đã thực hiện và kết quả | Đánh giá |
 |---|---|---|---|
-| Tuần 1, 21–27/08 | Chốt phạm vi, mốc dữ liệu, danh mục, tệp nguồn, checksum, môi trường và tiêu chí nghiệm thu | Đã chốt ba cụm, tạo catalog/manifest, lưu tệp nguồn theo ảnh chụp và checksum; môi trường cùng các lệnh chính đã chạy được | **Đạt phần nền tảng**; độ phủ nguồn chưa khép |
+| Tuần 1, 21–27/08 | Chốt phạm vi, mốc dữ liệu, danh mục, tệp nguồn, checksum, môi trường và tiêu chí nghiệm thu | Đã chốt ba cụm, tạo catalog/manifest, lưu tệp nguồn theo snapshot và checksum; môi trường cùng các lệnh chính đã chạy được | **Đạt phần nền tảng**; độ phủ nguồn chưa khép |
 | Tuần 2, 28/08–03/09, chốt lần chạy ngày 04/09 | Chạy thử việc trích xuất, định danh, cấu trúc, quan hệ và lập hàng đợi rà soát | Đã hoàn thiện phần triển khai đến chặng 3; kết quả kiểm tra hiện tại trên danh mục mở rộng là 126 văn bản, 34.488 nút, 659 ứng viên hành vi, 99 ứng viên hiệu lực và 166 mục thẩm định | **Đạt phần triển khai đến chặng 3**; chặng 4–5 chưa nghiệm thu |
 | Sau mốc chốt đến 07/09 | Không thuộc mục tiêu nghiệm thu tuần 2; chỉ xử lý tiếp các điểm phát hiện trong rà soát | Mở rộng danh mục từ 101 lên 163 tệp, chạy lại nhiều chặng theo mã băm `10114...`, kiểm tra lại các điểm chặn và chuỗi truy nguyên | **Có tiến triển**, nhưng chưa đồng bộ độ phủ nguồn, gói rà soát và đơn vị truy xuất |
 
 ### Cách triển khai thực tế
 
-Mỗi chặng là một lệnh Python riêng, nhận dữ liệu và checksum của chặng trước, ghi kết quả vào thư mục theo ảnh chụp `2026-09-04`, đồng thời tạo `run.json` gồm trạng thái, mã lần chạy, mã băm đầu vào, mã băm đầu ra và các bộ đếm. Luồng tổng quát là:
+Mỗi chặng là một lệnh Python riêng, nhận dữ liệu và checksum của chặng trước, ghi kết quả vào thư mục theo snapshot `2026-09-04`, đồng thời tạo `run.json` gồm trạng thái, mã lần chạy, mã băm đầu vào, mã băm đầu ra và các bộ đếm. Luồng tổng quát là:
 
 ```
 tệp nguồn
@@ -249,7 +247,7 @@ Khi thiếu đoạn trích, đích, mốc thời gian hoặc có xung đột, pi
 - Có nền tảng thu thập nguồn, manifest, checksum và thông tin truy vết.
 - Đã hoàn thiện phần triển khai đến hết chặng 3: trích xuất, định danh, phân tích cấu trúc, tạo ứng viên, giải quyết đích và thẩm định.
 - Có khung cổng đối soát theo cơ chế chặn khi thiếu bằng chứng (`fail-closed`).
-- Có kiểm thử tự động và kết quả chạy trung gian cho ảnh chụp `2026-09-04`.
+- Có kiểm thử tự động và kết quả chạy trung gian cho snapshot `2026-09-04`.
 
 ### Đang xử lý
 
@@ -260,7 +258,7 @@ Khi thiếu đoạn trích, đích, mốc thời gian hoặc có xung đột, pi
 - Bổ sung hoặc xác nhận cấu trúc cho 7 trường hợp còn thiếu.
 - Tạo lại gói rà soát theo mã băm danh mục `10114...` trước khi rà soát 517 quan hệ trong phạm vi và 131 quan hệ theo thời gian.
 - Chạy lại đơn vị truy xuất sau khi các chặng hạ nguồn cùng dùng một mã băm danh mục.
-- Chỉ đóng ảnh chụp chuẩn tắc sau khi cổng đối soát đạt.
+- Chỉ đóng snapshot chuẩn tắc sau khi cổng đối soát đạt.
 
 ### Chưa triển khai
 
