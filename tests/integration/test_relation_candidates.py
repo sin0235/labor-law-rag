@@ -144,3 +144,191 @@ def test_build_relation_candidates_rejects_changed_assertions(tmp_path):
         build_relation_candidates(
             catalog_path, extraction_dir, identity_dir, tmp_path / "relations"
         )
+
+
+def _alias_fixture(tmp_path: Path) -> tuple[Path, Path, Path, Path]:
+    catalog_path, extraction_dir, identity_dir = _fixture(tmp_path)
+    catalog_sha256 = hashlib.sha256(catalog_path.read_bytes()).hexdigest()
+
+    # Thêm assertion có target_external_id là legacy 20
+    relation_path = extraction_dir / "relation_assertions.jsonl"
+    existing_relations = [
+        json.loads(line) for line in relation_path.read_text(encoding="utf-8").splitlines()
+    ]
+    existing_relations.append(
+        {
+            "assertion_id": "relation-3",
+            "source_subject_id": "vbpl:1",
+            "target_subject_id": "vbpl:20",
+            "relation_type_raw": 3,
+            "reference_provisions_raw": "Điều 5",
+            "is_root_document_raw": False,
+            "is_consolidated_document_raw": None,
+            "target_number_raw": "02/2020/TT-X",
+            "target_title_raw": "Thông tư X",
+            "artifact_id": "artifact-1",
+            "artifact_locator": "$.data.references[2]",
+        }
+    )
+    relation_path.write_text(
+        "".join(json.dumps(r) + "\n" for r in existing_relations), encoding="utf-8"
+    )
+    (extraction_dir / "run.json").write_text(
+        json.dumps(
+            {
+                "status": "SUCCEEDED",
+                "catalog_sha256": catalog_sha256,
+                "output_sha256": {
+                    "relation_assertions.jsonl": hashlib.sha256(
+                        relation_path.read_bytes()
+                    ).hexdigest()
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    # Thêm canonical entity current-20 vào external_aliases
+    aliases_path = identity_dir / "external_aliases.jsonl"
+    existing_aliases = [
+        json.loads(line) for line in aliases_path.read_text(encoding="utf-8").splitlines()
+    ]
+    existing_aliases.append(
+        {
+            "source": "vbpl",
+            "external_id": "current-20",
+            "entity_id": "document:target",
+        }
+    )
+    aliases_path.write_text(
+        "".join(json.dumps(a) + "\n" for a in existing_aliases), encoding="utf-8"
+    )
+    (identity_dir / "run.json").write_text(
+        json.dumps(
+            {
+                "status": "SUCCEEDED",
+                "catalog_sha256": catalog_sha256,
+                "output_sha256": {
+                    "external_aliases.jsonl": hashlib.sha256(aliases_path.read_bytes()).hexdigest()
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    valid_queue_sha256 = "a" * 64
+    alias_config_path = tmp_path / "endpoint_aliases.json"
+    alias_config = {
+        "schema_version": 1,
+        "snapshot_cutoff": "2026-08-04",
+        "catalog_sha256": catalog_sha256,
+        "source_endpoint_queue_sha256": valid_queue_sha256,
+        "aliases": [
+            {
+                "legacy_external_id": "20",
+                "canonical_external_id": "current-20",
+                "expected_document_number": "02/2020/TT-X",
+                "official_source_url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/current-20",
+                "resolution_basis": "DIRECT_OFFICIAL_IDENTITY",
+                "reviewer": "Trần Phúc Toàn",
+                "reviewed_at": "2026-09-07T14:30:00+07:00",
+            }
+        ],
+    }
+    alias_config_path.write_text(json.dumps(alias_config), encoding="utf-8")
+    return catalog_path, extraction_dir, identity_dir, alias_config_path
+
+
+def test_build_relation_candidates_resolves_versioned_official_alias(tmp_path):
+    catalog_path, extraction_dir, identity_dir, alias_config_path = _alias_fixture(tmp_path)
+    output_dir = tmp_path / "relations"
+
+    build_relation_candidates(
+        catalog_path,
+        extraction_dir,
+        identity_dir,
+        output_dir,
+        endpoint_aliases_path=alias_config_path,
+    )
+
+    relations = _jsonl(output_dir / "document_relation_candidates.jsonl")
+    row = next(r for r in relations if r["target_external_id"] == "20")
+    assert row["target_external_id"] == "20"
+    assert row["resolved_target_external_id"] == "current-20"
+    assert row["target_document_id"] == "document:target"
+    assert row["endpoint_resolution_status"] == "RESOLVED_EXTERNAL_ALIAS"
+    assert row["endpoint_resolution_basis"] == "VERSIONED_OFFICIAL_ALIAS"
+
+
+@pytest.mark.parametrize(
+    ("corrupt_field", "corrupt_val", "error_match"),
+    [
+        ("catalog_sha256", "b" * 64, "catalog_sha256"),
+        ("source_endpoint_queue_sha256", "not-a-sha256", "source_endpoint_queue_sha256"),
+        (
+            "aliases",
+            [
+                {
+                    "legacy_external_id": "20",
+                    "canonical_external_id": "current-20",
+                    "expected_document_number": "02/2020/TT-X",
+                },
+                {
+                    "legacy_external_id": "20",
+                    "canonical_external_id": "current-21",
+                    "expected_document_number": "02/2020/TT-X",
+                },
+            ],
+            "duplicate legacy_external_id",
+        ),
+        (
+            "aliases",
+            [
+                {
+                    "legacy_external_id": "20",
+                    "canonical_external_id": "nonexistent-99",
+                    "expected_document_number": "02/2020/TT-X",
+                }
+            ],
+            "canonical ID không tồn tại",
+        ),
+        (
+            "aliases",
+            [
+                {
+                    "legacy_external_id": "20",
+                    "canonical_external_id": "current-20",
+                    "expected_document_number": "99/9999/TT-DIFF",
+                }
+            ],
+            "expected_document_number",
+        ),
+        (
+            "aliases",
+            [
+                {
+                    "legacy_external_id": "20",
+                    "canonical_external_id": "",
+                    "expected_document_number": "02/2020/TT-X",
+                }
+            ],
+            "alias",
+        ),
+    ],
+)
+def test_build_relation_candidates_rejects_invalid_aliases_config(
+    tmp_path, corrupt_field, corrupt_val, error_match
+):
+    catalog_path, extraction_dir, identity_dir, alias_config_path = _alias_fixture(tmp_path)
+    config = json.loads(alias_config_path.read_text(encoding="utf-8"))
+    config[corrupt_field] = corrupt_val
+    alias_config_path.write_text(json.dumps(config), encoding="utf-8")
+
+    with pytest.raises(RelationCandidateError, match=error_match):
+        build_relation_candidates(
+            catalog_path,
+            extraction_dir,
+            identity_dir,
+            tmp_path / "relations",
+            endpoint_aliases_path=alias_config_path,
+        )

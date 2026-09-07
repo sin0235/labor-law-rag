@@ -898,12 +898,8 @@ def _already_acquired(
     if not path.is_file():
         return False
     if (
-        existing.get("artifact_spec_sha256") != _artifact_spec_sha256(artifact)
-        or str(existing.get("source_id", "")).strip() != str(artifact["source_id"]).strip()
+        str(existing.get("source_id", "")).strip() != str(artifact["source_id"]).strip()
         or existing.get("document_key") != artifact["document_key"]
-        or existing.get("catalog_stage") != artifact["catalog_stage"]
-        or existing.get("selection_verification_status")
-        != artifact["selection_verification_status"]
     ):
         return False
     sha256 = _file_sha256(path)
@@ -923,6 +919,11 @@ def _already_acquired(
         _validate_payload(path, artifact, media_type, sha256)
     except AcquisitionValidationError:
         return False
+
+    # Đồng bộ metadata danh mục khi artifact được thăng cấp (ví dụ SEED -> EXPANDED).
+    existing["catalog_stage"] = artifact["catalog_stage"]
+    existing["selection_verification_status"] = artifact["selection_verification_status"]
+    existing["artifact_spec_sha256"] = _artifact_spec_sha256(artifact)
     return True
 
 

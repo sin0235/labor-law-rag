@@ -182,8 +182,14 @@ def build_manual_review_master(
         raise ValueError("source manifest không khớp reconciliation report")
 
     documents_path, documents_sha = _verified_output(identity_dir, "documents.jsonl")
+    adjudication_run = _load_json(adjudication_dir / "decision_run.json")
+    adjudication_outputs = adjudication_run.get("output_sha256", {})
+    finalized_adjudications = "manual_review_required.jsonl" not in adjudication_outputs
+    adjudication_name = (
+        "adjudications.jsonl" if finalized_adjudications else "manual_review_required.jsonl"
+    )
     adjudication_path, adjudication_sha = _verified_output(
-        adjudication_dir, "manual_review_required.jsonl", "decision_run.json"
+        adjudication_dir, adjudication_name, "decision_run.json"
     )
     relation_path, relation_sha = _verified_output(
         domain_relations_dir, "domain_relation_decisions.jsonl"
@@ -213,45 +219,81 @@ def build_manual_review_master(
     artifacts = {row["artifact_id"]: row for row in manifest.get("artifacts", [])}
     rows = []
 
-    for item in _load_jsonl(adjudication_path):
-        source = item["asserting_document"]
-        targets = item.get("candidate_target_documents") or []
-        target_references = _joined(item.get("target_references_raw") or [])
-        row = _base(
-            snapshot_cutoff=snapshot_cutoff,
-            reconciliation_sha256=reconciliation_sha,
-            input_bundle_sha256=input_bundle_sha,
-            case_id=f"ADJUDICATION_CONFLICT:{item['review_item_id']}",
-            case_type="ADJUDICATION_CONFLICT",
-            requires_user_decision=True,
-            review_status="UNREVIEWED_CONFLICT",
-            priority="CRITICAL",
-            reason_code=item.get("target_resolution_status") or "AMBIGUOUS_TARGET",
-            workflow_action="CHOOSE_EXACT_TARGET_OR_KEEP_CONFLICT",
-        )
-        row |= _document_fields("source", source)
-        row |= {
-            "target_document_id": _joined([target.get("document_id") for target in targets]),
-            "target_document_number": _joined([target.get("number") for target in targets]),
-            "target_document_title": _joined([target.get("title") for target in targets]),
-            "subject_id": item.get("subject_id"),
-            "legal_object_type": item.get("action_type"),
-            "artifact_locator": item.get("artifact_locator"),
-            "source_span_start": item.get("source_span_start"),
-            "source_span_end": item.get("source_span_end"),
-            "source_span_text": _joined(
-                [
-                    item.get("asserting_heading_text"),
-                    item.get("source_context") or item.get("source_span_text"),
-                    f"Target reference: {target_references}" if target_references else None,
-                ]
-            ),
-            "existing_decision": item.get("adjudication", {}).get("decision"),
-            "existing_basis": item.get("adjudication", {}).get("notes"),
-            "allowed_decisions": "VERIFIED_TARGET | REVIEWED_OUT | NEEDS_SOURCE",
-        }
-        row |= _artifact_fields(artifacts, item.get("artifact_id"))
-        rows.append(row)
+    if finalized_adjudications:
+        for item in _load_jsonl(adjudication_path):
+            if item.get("decision") not in {"CONFLICT", "NEEDS_SOURCE"}:
+                continue
+            evidence = item.get("review_evidence") or {}
+            case_type = (
+                "ADJUDICATION_CONFLICT"
+                if item.get("decision") == "CONFLICT"
+                else "ADJUDICATION_SOURCE_GAP"
+            )
+            row = _base(
+                snapshot_cutoff=snapshot_cutoff,
+                reconciliation_sha256=reconciliation_sha,
+                input_bundle_sha256=input_bundle_sha,
+                case_id=f"{case_type}:{item['review_item_id']}",
+                case_type=case_type,
+                requires_user_decision=True,
+                review_status="UNREVIEWED_CONFLICT",
+                priority="CRITICAL",
+                reason_code=item.get("evidence_gate_reason") or "ADJUDICATION_REQUIRES_SOURCE",
+                workflow_action="ACQUIRE_DIRECT_OFFICIAL_EVIDENCE",
+            )
+            row |= {
+                "subject_id": item.get("subject_id"),
+                "legal_object_type": item.get("subject_type"),
+                "artifact_locator": evidence.get("artifact_locator"),
+                "source_span_start": evidence.get("source_span_start"),
+                "source_span_end": evidence.get("source_span_end"),
+                "source_span_text": evidence.get("source_span_text"),
+                "existing_decision": item.get("decision"),
+                "existing_basis": item.get("notes") or item.get("legal_basis"),
+                "allowed_decisions": "ACQUIRE_DIRECT_OFFICIAL_EVIDENCE | REVIEWED_OUT",
+            }
+            row |= _artifact_fields(artifacts, evidence.get("artifact_id"))
+            rows.append(row)
+    else:
+        for item in _load_jsonl(adjudication_path):
+            source = item["asserting_document"]
+            targets = item.get("candidate_target_documents") or []
+            target_references = _joined(item.get("target_references_raw") or [])
+            row = _base(
+                snapshot_cutoff=snapshot_cutoff,
+                reconciliation_sha256=reconciliation_sha,
+                input_bundle_sha256=input_bundle_sha,
+                case_id=f"ADJUDICATION_CONFLICT:{item['review_item_id']}",
+                case_type="ADJUDICATION_CONFLICT",
+                requires_user_decision=True,
+                review_status="UNREVIEWED_CONFLICT",
+                priority="CRITICAL",
+                reason_code=item.get("target_resolution_status") or "AMBIGUOUS_TARGET",
+                workflow_action="CHOOSE_EXACT_TARGET_OR_KEEP_CONFLICT",
+            )
+            row |= _document_fields("source", source)
+            row |= {
+                "target_document_id": _joined([target.get("document_id") for target in targets]),
+                "target_document_number": _joined([target.get("number") for target in targets]),
+                "target_document_title": _joined([target.get("title") for target in targets]),
+                "subject_id": item.get("subject_id"),
+                "legal_object_type": item.get("action_type"),
+                "artifact_locator": item.get("artifact_locator"),
+                "source_span_start": item.get("source_span_start"),
+                "source_span_end": item.get("source_span_end"),
+                "source_span_text": _joined(
+                    [
+                        item.get("asserting_heading_text"),
+                        item.get("source_context") or item.get("source_span_text"),
+                        f"Target reference: {target_references}" if target_references else None,
+                    ]
+                ),
+                "existing_decision": item.get("adjudication", {}).get("decision"),
+                "existing_basis": item.get("adjudication", {}).get("notes"),
+                "allowed_decisions": "VERIFIED_TARGET | REVIEWED_OUT | NEEDS_SOURCE",
+            }
+            row |= _artifact_fields(artifacts, item.get("artifact_id"))
+            rows.append(row)
 
     for item in _load_jsonl(relation_path):
         if item.get("review_status") not in {"UNREVIEWED", "REVIEWED_UNRESOLVED"}:

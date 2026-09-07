@@ -225,3 +225,48 @@ def test_manual_review_master_rejects_stale_queue(tmp_path):
 
     with pytest.raises(ValueError, match="checksum output không khớp"):
         build_manual_review_master(report, tmp_path / "master.csv", tmp_path)
+
+
+def test_manual_review_master_accepts_finalized_adjudication_output(tmp_path):
+    report, _ = _fixture(tmp_path)
+    adjudication_dir = tmp_path / "adjudication"
+    adjudications = [
+        {
+            "review_item_id": "review-1",
+            "subject_type": "LEGISLATIVE_ACTION_CANDIDATE",
+            "subject_id": "action-1",
+            "decision": "NEEDS_SOURCE",
+            "legal_basis": "Nguồn chính thức cần bổ sung.",
+            "notes": "Thiếu target chính thức.",
+            "review_evidence": {
+                "artifact_id": "artifact-adjudication",
+                "artifact_locator": "$.items[1]",
+                "asserting_source_url": "https://vbpl.vn/adjudication",
+                "source_span_start": 0,
+                "source_span_end": 4,
+                "source_span_text": "Sửa",
+            },
+            "evidence_gate_reason": "official source span incomplete",
+        }
+    ]
+    adjudications_path = adjudication_dir / "adjudications.jsonl"
+    adjudications_path.write_text(
+        "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in adjudications),
+        encoding="utf-8",
+    )
+    checksum = hashlib.sha256(adjudications_path.read_bytes()).hexdigest()
+    (adjudication_dir / "manual_review_required.jsonl").unlink()
+    _write_json(
+        adjudication_dir / "decision_run.json",
+        {"status": "SUCCEEDED", "output_sha256": {"adjudications.jsonl": checksum}},
+    )
+
+    output = tmp_path / "finalized-master.csv"
+    result = build_manual_review_master(report, output, tmp_path)
+    with output.open(encoding="utf-8") as handle:
+        rows = list(csv.DictReader(handle))
+
+    assert result["rows"] == 5
+    gap = next(row for row in rows if row["case_type"] == "ADJUDICATION_SOURCE_GAP")
+    assert gap["requires_user_decision"] == "true"
+    assert gap["reason_code"] == "official source span incomplete"
