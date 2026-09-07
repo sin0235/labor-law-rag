@@ -281,6 +281,7 @@ def resolve_identity(
         "snapshot_cutoff": catalog["snapshot_cutoff"],
         "catalog_path": Path(catalog_path).as_posix(),
         "catalog_sha256": catalog_sha256,
+        "scope_config_sha256": catalog["catalog_lineage"]["scope_config_sha256"],
         "extraction_dir": extraction_dir.as_posix(),
         "input_extraction_run_id": extraction_run.get("extraction_run_id"),
         "input_documents_sha256": extraction_run["output_sha256"]["documents.jsonl"],

@@ -570,8 +570,6 @@ def materialize_domain_boundary(
         "domain relation paths",
     )
     action_ids = set(relation_paths)
-    if not action_ids:
-        raise ValueError("domain boundary overlay has no relation paths")
     for action_id, path in relation_paths.items():
         if (
             path.get("relation_path_verification_status") != "VERIFIED_ACTION_BACKED_RELATION_PATH"
@@ -733,13 +731,20 @@ def materialize_domain_boundary(
     for action_id, action in all_action_by_id.items():
         action_ids_by_provision[action["asserted_by_provision_id"]].add(action_id)
         for version_id in (action.get("creates_version_id"), action.get("ends_version_id")):
-            if isinstance(version_id, str):
+            if isinstance(version_id, str) and version_id in all_version_by_id:
                 action_ids_by_version[version_id].add(action_id)
                 action_ids_by_provision[all_version_by_id[version_id]["provision_id"]].add(
                     action_id
                 )
 
-    provision_ids = set(action_ids_by_provision)
+    baseline_version_rows = _load_selected(
+        domain_scope_dir / "domain_normative_provision_versions.jsonl", "version_id"
+    )
+    provision_ids = set(action_ids_by_provision) | {
+        row["provision_id"]
+        for row in baseline_version_rows
+        if isinstance(row.get("provision_id"), str)
+    }
     provision_by_id = _unique_index(
         _load_selected(
             reconstruction_dir / "provision_identities.jsonl", "provision_id", provision_ids
@@ -835,8 +840,13 @@ def materialize_domain_boundary(
         "partial-expiry candidate asserting documents",
     )
 
+    domain_scope_document_ids = {
+        row["document_id"]
+        for row in _load_selected(domain_scope_dir / "domain_documents.jsonl", "document_id")
+    }
     document_ids = (
-        {row["document_id"] for row in provision_by_id.values()}
+        domain_scope_document_ids
+        | {row["document_id"] for row in provision_by_id.values()}
         | {action["target_entity_id"] for action in all_action_by_id.values()}
         | {decision["source_document_id"] for decision in temporal_decisions.values()}
     )
@@ -934,6 +944,10 @@ def materialize_domain_boundary(
             if action.get("creates_version_id") == version_id
         ]
         if len(creating_actions) != 1:
+            if version_id not in version_ids:
+                creating_action_by_version[version_id] = {}
+                temporal_review_reason[version_id] = "UNKNOWN_END_BOUND"
+                continue
             raise ValueError(f"unknown-end version lacks one creating action: {version_id}")
         creating_action_by_version[version_id] = creating_actions[0]
         document = document_by_id[creating_actions[0]["target_entity_id"]]
@@ -963,11 +977,17 @@ def materialize_domain_boundary(
         version_id: _temporal_status(interval)
         for version_id, interval in all_interval_by_version.items()
     }
+    baseline_provision_rows = _load_selected(
+        domain_scope_dir / "provision_domain_decisions.jsonl", "provision_id"
+    )
     baseline_provision_ids = {
         row["provision_id"]
-        for row in _load_selected(
-            domain_scope_dir / "provision_domain_decisions.jsonl", "provision_id"
-        )
+        for row in baseline_provision_rows
+        if row.get("labor_domain_eligible") is True
+    }
+    baseline_domain_decision_by_provision = {
+        row["provision_id"]: row.get("domain_decision")
+        for row in baseline_provision_rows
         if row.get("labor_domain_eligible") is True
     }
     baseline_document_ids = {
@@ -1052,7 +1072,9 @@ def materialize_domain_boundary(
             "domain_decision": (
                 "IN_SCOPE_VERIFIED_RELATION_PATH"
                 if domain_origin == "DOMAIN_BOUNDARY"
-                else all_version_by_id[version_id]["domain_decision"]
+                else baseline_domain_decision_by_provision[
+                    all_version_by_id[version_id]["provision_id"]
+                ]
             ),
             "domain_origin": domain_origin,
             "domain_action_ids": action_refs,

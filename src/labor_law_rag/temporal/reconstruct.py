@@ -14,6 +14,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from labor_law_rag.cross_document.adjudication import _disk_jsonl_index
+from labor_law_rag.ingestion.acquire import load_catalog
 from labor_law_rag.parsing.vbpl import _sha256, _stable_id, _write_line
 from labor_law_rag.temporal.reconciliation_gate import reconciliation_gate
 
@@ -384,7 +385,10 @@ def reconstruct(
         output_dir / "input_gate.json",
         adjudication_dir,
     )
-    catalog_sha256 = input_gate["catalog_sha256"]
+    catalog, catalog_sha256 = load_catalog(catalog_path)
+    scope_config_sha256 = catalog["catalog_lineage"]["scope_config_sha256"]
+    if catalog_sha256 != input_gate["catalog_sha256"]:
+        raise ReconstructionError("input gate catalog hash differs from reconstruction catalog")
     adjudication_dir = Path(adjudication_dir)
     effectivity, actions, decision_count = _load_adjudicated_candidates(adjudication_dir)
     effectivity_summary = {
@@ -520,6 +524,7 @@ def reconstruct(
         "snapshot_cutoff": input_gate["snapshot_cutoff"],
         "catalog_path": Path(catalog_path).as_posix(),
         "catalog_sha256": catalog_sha256,
+        "scope_config_sha256": scope_config_sha256,
         "input_gate_run_id": input_gate["reconciliation_gate_run_id"],
         "inputs": input_gate["output_sha256"],
         "status": "SUCCEEDED",

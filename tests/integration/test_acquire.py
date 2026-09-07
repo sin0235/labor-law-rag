@@ -4,12 +4,15 @@ import json
 import threading
 import time
 from datetime import UTC, datetime
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
+from urllib.request import Request
 
 import pytest
 
 from labor_law_rag.ingestion.acquire import (
     AcquisitionValidationError,
+    _load_manifest,
+    _open_checked,
     _write_manifest,
     acquire,
     run_catalog,
@@ -118,7 +121,7 @@ def test_acquire_quarantines_partial_download_and_preserves_existing_artifact(
         "SUCCEEDED",
         "SUCCEEDED",
     ]
-    assert manifest["artifacts"] == [artifact, duplicate]
+    assert manifest["artifacts"] == [duplicate]
     assert len(list((raw_root / "quarantine" / "congbao" / cutoff).glob("*.part"))) == 1
 
 
@@ -199,6 +202,141 @@ def test_catalog_retries_validates_json_and_resumes_completed_artifact(tmp_path,
         "SUCCEEDED",
     ]
     assert manifest["artifacts"][0]["quality_status"] == "PASSED"
+
+
+def test_catalog_reconciles_stale_and_duplicate_manifest_artifacts(tmp_path, monkeypatch):
+    cutoff = datetime.now(UTC).date().isoformat()
+    url = "https://example.test/current.json"
+    catalog = {
+        "schema_version": 2,
+        "catalog_stage": "SEED",
+        "snapshot_cutoff": cutoff,
+        "catalog_lineage": {
+            "scope_config_sha256": "a" * 64,
+            "parent_catalog_sha256": None,
+            "verified_relation_queue_sha256": None,
+        },
+        "sources": {"vbpl": source_policy("example.test")},
+        "artifacts": [
+            {
+                "artifact_key": "current-artifact",
+                "source": "vbpl",
+                "source_id": "90320",
+                "document_key": "45/2019/QH14",
+                "catalog_stage": "SEED",
+                "selection_verification_status": "CANDIDATE",
+                "selection_reason": "fixture",
+                "url": url,
+                "expected_media_types": ["application/json"],
+                "required_json_paths": ["success", "data.id"],
+            }
+        ],
+    }
+    catalog_path = tmp_path / "catalog.json"
+    catalog_path.write_text(json.dumps(catalog), encoding="utf-8")
+    manifest_root = tmp_path / "manifests"
+    manifest_root.mkdir()
+    catalog_hash = hashlib.sha256(catalog_path.read_bytes()).hexdigest()
+    (manifest_root / f"official_sources_{cutoff}.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 3,
+                "snapshot_cutoff": cutoff,
+                "timezone": "Asia/Ho_Chi_Minh",
+                "active_catalog_sha256": catalog_hash,
+                "catalog_sha256": catalog_hash,
+                "status": "SUCCEEDED",
+                "processing_runs": [],
+                "fetch_runs": [],
+                "artifacts": [
+                    {
+                        "artifact_id": "older",
+                        "artifact_key": "current-artifact",
+                        "source_url": url,
+                    },
+                    {
+                        "artifact_id": "stale",
+                        "artifact_key": "stale-artifact",
+                        "source_url": "https://example.test/stale.json",
+                    },
+                    {
+                        "artifact_id": "latest",
+                        "artifact_key": "current-artifact",
+                        "source_url": url,
+                    },
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        "labor_law_rag.ingestion.acquire._already_acquired",
+        lambda *args: True,
+    )
+
+    result = run_catalog(
+        catalog_path,
+        raw_root=tmp_path / "raw",
+        manifest_root=manifest_root,
+    )
+
+    manifest = json.loads(
+        (manifest_root / f"official_sources_{cutoff}.json").read_text(encoding="utf-8")
+    )
+    assert result["status"] == "SUCCEEDED"
+    assert result["skipped"] == 1
+    assert [item["artifact_id"] for item in manifest["artifacts"]] == ["latest"]
+    assert manifest["fetch_runs"] == []
+
+
+def test_load_manifest_applies_requested_catalog_hash(tmp_path):
+    cutoff = datetime.now(UTC).date().isoformat()
+    manifest_path = tmp_path / "manifest.json"
+    old_hash = "a" * 64
+    new_hash = "b" * 64
+    manifest_path.write_text(
+        json.dumps(
+            {
+                "schema_version": 3,
+                "snapshot_cutoff": cutoff,
+                "timezone": "Asia/Ho_Chi_Minh",
+                "active_catalog_sha256": old_hash,
+                "catalog_sha256": old_hash,
+                "status": "SUCCEEDED",
+                "processing_runs": [],
+                "fetch_runs": [],
+                "artifacts": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    loaded = _load_manifest(manifest_path, cutoff, catalog_sha256=new_hash)
+
+    assert loaded["active_catalog_sha256"] == new_hash
+    assert loaded["catalog_sha256"] == new_hash
+
+
+def test_open_checked_rejects_unapproved_redirect_before_following(tmp_path, monkeypatch):
+    calls = []
+    request = Request("https://example.test/document.pdf")
+
+    def redirecting_urlopen(current, **kwargs):
+        calls.append(current.full_url)
+        raise HTTPError(
+            current.full_url,
+            302,
+            "redirect",
+            {"Location": "https://evil.test/document.pdf"},
+            io.BytesIO(),
+        )
+
+    monkeypatch.setattr("labor_law_rag.ingestion.acquire.urlopen", redirecting_urlopen)
+
+    with pytest.raises(AcquisitionValidationError, match="host is not allowed"):
+        _open_checked(request, timeout=1, allowed_hosts=["example.test"])
+
+    assert calls == ["https://example.test/document.pdf"]
 
 
 def test_catalog_parallel_workers_download_concurrently_and_write_manifest_on_main_thread(

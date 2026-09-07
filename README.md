@@ -29,6 +29,9 @@ python -m venv .venv
 .venv/bin/python -m ruff format --check .
 ```
 
+PDF companion fallback của bước parse cấu trúc cần lệnh `pdftohtml` từ Poppler. Trên Fedora,
+cài gói hệ thống bằng `sudo dnf install poppler-utils` trước khi chạy pipeline.
+
 ## Xây dựng catalog và thu thập raw
 
 Catalog schema v2 có hai giai đoạn. `SEED` lấy văn bản trụ cột trong registry ổn định và các
@@ -94,6 +97,19 @@ extract source assertions
 Các bước xử lý hiệu lực và quan hệ phải giữ `UNKNOWN`/`CONFLICT` ở trạng thái fail-closed. Dataset
 ngoài chỉ dùng để tìm candidate, tạo seed query, baseline hoặc external evaluation; không thay
 thế artifact chính thức và không tự tạo normative gold.
+
+## Source coverage
+
+Đối soát coverage và nạp quyết định source gap đã khóa theo catalog:
+
+```bash
+labor-law-build-source-coverage \
+  configs/acquisition/labor_law_scope_2026-09-04.json \
+  data/interim/catalog/2026-09-04/seed.json \
+  data/manifests/official_sources_2026-09-04.json \
+  data/interim/source_coverage/2026-09-04 \
+  --decisions configs/acquisition/official_source_gap_decisions_2026-09-04.json
+```
 
 ## Domain gate
 

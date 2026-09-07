@@ -23,6 +23,13 @@ _TOPICS = {"2.1": "Bảo hiểm xã hội", "20.2": "Lao động", "20.4": "Vi�
 _COVERAGE_STATUSES = frozenset(
     {"DIRECT_OFFICIAL_CORROBORATION", "OFFICIAL_FALLBACK_ONLY", "UNRESOLVED"}
 )
+_CORROBORATING_SOURCES = frozenset({"congbao", "chinhphu", "moit"})
+_GAP_DECISION_FIELDS = (
+    "resolution_decision",
+    "unresolved_reason",
+    "reviewer",
+    "decided_at",
+)
 _ITEM_ID = re.compile(r"[?&]ItemID=([0-9]+)", re.IGNORECASE)
 
 
@@ -179,11 +186,68 @@ def _is_fallback_eligible(artifact: dict) -> bool:
     )
 
 
+def _load_gap_decisions(
+    path: str | Path | None, snapshot_cutoff: str, catalog_sha256: str
+) -> dict[str, dict]:
+    """Đọc quyết định gap đã khóa theo snapshot và catalog hiện tại."""
+
+    if path is None:
+        return {}
+    data = _load_json(path, "source gap decisions")
+    if (
+        data.get("schema_version") != 1
+        or data.get("snapshot_cutoff") != snapshot_cutoff
+        or data.get("catalog_sha256") != catalog_sha256
+        or not isinstance(data.get("decisions"), list)
+    ):
+        raise SourceCoverageError("source gap decisions do not match the snapshot")
+
+    decisions: dict[str, dict] = {}
+    for index, decision in enumerate(data["decisions"]):
+        if not isinstance(decision, dict):
+            raise SourceCoverageError(f"source gap decision {index} must be an object")
+        artifact_key = decision.get("artifact_key")
+        if not isinstance(artifact_key, str) or not artifact_key:
+            raise SourceCoverageError(f"source gap decision {index} has invalid artifact_key")
+        if artifact_key in decisions:
+            raise SourceCoverageError(f"duplicate source gap decision: {artifact_key}")
+        if decision.get("resolution_decision") != "RETAIN_CORPUS_ONLY":
+            raise SourceCoverageError(f"unsupported source gap decision: {artifact_key}")
+        if decision.get("unresolved_reason") != "NO_DIRECT_OFFICIAL_SOURCE_FOUND":
+            raise SourceCoverageError(f"unsupported unresolved reason: {artifact_key}")
+        if decision.get("normative_gold_eligible") is not False:
+            raise SourceCoverageError(f"source gap decision must remain non-gold: {artifact_key}")
+        for field in ("reviewer", "decided_at"):
+            value = decision.get(field)
+            if not isinstance(value, str) or not value.strip():
+                raise SourceCoverageError(
+                    f"source gap decision {field} is required: {artifact_key}"
+                )
+        try:
+            decided_at = datetime.fromisoformat(decision["decided_at"])
+        except ValueError as error:
+            raise SourceCoverageError(
+                f"source gap decision decided_at is invalid: {artifact_key}"
+            ) from error
+        if decided_at.tzinfo is None:
+            raise SourceCoverageError(
+                f"source gap decision decided_at needs timezone: {artifact_key}"
+            )
+        if "notes" in decision and (
+            not isinstance(decision["notes"], str) or not decision["notes"].strip()
+        ):
+            raise SourceCoverageError(f"source gap decision notes are invalid: {artifact_key}")
+        decisions[artifact_key] = decision
+    return decisions
+
+
 def build_source_coverage(
     scope_path: str | Path,
     catalog_path: str | Path,
     manifest_path: str | Path,
     output_dir: str | Path,
+    *,
+    decisions_path: str | Path | None = None,
 ) -> dict:
     """Đối soát coverage; không nâng nguồn phụ thành căn cứ quy phạm."""
 
@@ -192,6 +256,7 @@ def build_source_coverage(
     if catalog["catalog_lineage"]["scope_config_sha256"] != scope_hash:
         raise SourceCoverageError("catalog scope_config_sha256 mismatch")
     manifest = _verify_manifest(Path(manifest_path), catalog, catalog_sha256)
+    decisions = _load_gap_decisions(decisions_path, scope["snapshot_cutoff"], catalog_sha256)
     records = _manifest_records(manifest)
     phapdien_artifact = next(
         (row for row in catalog["artifacts"] if row.get("source") == "phapdien"), None
@@ -211,7 +276,7 @@ def build_source_coverage(
         source_id = str(artifact.get("source_id"))
         official = list(support.get(source_id, []))
         for other in catalog["artifacts"]:
-            if other is artifact or other.get("source") not in {"congbao", "chinhphu"}:
+            if other is artifact or other.get("source") not in _CORROBORATING_SOURCES:
                 continue
             if other.get("source_id") == source_id or other.get("document_key") == artifact.get(
                 "document_key"
@@ -255,6 +320,21 @@ def build_source_coverage(
                     "normative_gold_eligible": False,
                 }
             )
+    rows_by_key = {row["artifact_key"]: row for row in rows}
+    gaps_by_key = {gap["artifact_key"]: gap for gap in gaps}
+    for artifact_key, decision in decisions.items():
+        row = rows_by_key.get(artifact_key)
+        gap = gaps_by_key.get(artifact_key)
+        if row is None or row["source_coverage_status"] != "UNRESOLVED" or gap is None:
+            raise SourceCoverageError(
+                f"source gap decision does not target an unresolved gap: {artifact_key}"
+            )
+        for field in _GAP_DECISION_FIELDS:
+            row[field] = decision[field]
+            gap[field] = decision[field]
+        if "notes" in decision:
+            row["notes"] = decision["notes"]
+            gap["notes"] = decision["notes"]
     rows.sort(key=lambda row: row["artifact_key"])
     gaps.sort(key=lambda row: row["artifact_key"])
     output = Path(output_dir)
@@ -296,10 +376,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("catalog")
     parser.add_argument("manifest")
     parser.add_argument("output_dir")
+    parser.add_argument("--decisions")
     args = parser.parse_args(argv)
     print(
         json.dumps(
-            build_source_coverage(args.scope, args.catalog, args.manifest, args.output_dir),
+            build_source_coverage(
+                args.scope,
+                args.catalog,
+                args.manifest,
+                args.output_dir,
+                decisions_path=args.decisions,
+            ),
             ensure_ascii=False,
             indent=2,
         )

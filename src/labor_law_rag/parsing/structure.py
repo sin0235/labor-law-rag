@@ -10,10 +10,16 @@ import re
 import tempfile
 import uuid
 from datetime import UTC, datetime
+from html import escape
 from html.parser import HTMLParser
 from pathlib import Path
 
 from labor_law_rag.ingestion.acquire import load_catalog
+from labor_law_rag.parsing.source_text import (
+    SourceTextError,
+    extract_pdf_lines,
+    pdf_locator,
+)
 from labor_law_rag.parsing.vbpl import _sha256, _stable_id, _text, _verified_artifacts, _write_line
 
 
@@ -294,6 +300,115 @@ def _parse_html(document: dict, content: str) -> tuple[list[dict], dict]:
     }
 
 
+def _pdf_label_order(label: str) -> tuple[int, str] | None:
+    match = re.fullmatch(r"(\d+)([A-ZĐ]?)", label or "", re.IGNORECASE)
+    return (int(match.group(1)), match.group(2).upper()) if match else None
+
+
+def _pdf_heading_kinds(lines: list[dict]) -> list[str | None]:
+    """Chỉ nhận heading PDF có dấu hiệu trình bày và thứ tự cấu trúc hợp lệ."""
+
+    stack: list[tuple[str, str]] = []
+    last_labels: dict[tuple[str, tuple[tuple[str, str], ...]], tuple[int, str]] = {}
+    last_article: tuple[int, str] | None = None
+    in_appendix = False
+    kinds: list[str | None] = []
+    for line in lines:
+        text = line["text"]
+        bold = line.get("bold_ratio", 0.0) >= 0.5
+        kind = label = None
+        for candidate in ("PART", "CHAPTER", "SECTION", "SUBSECTION", "APPENDIX"):
+            label, _ = _heading(candidate, text)
+            if label is not None and bold:
+                kind = candidate
+                break
+        if kind is None:
+            article = re.match(r"^ĐIỀU\s+(\d+[A-ZĐ]?)\s*[.:]\s*(.*)$", text, re.IGNORECASE)
+            if article is not None and bold:
+                label = _text(article.group(1))
+                order = _pdf_label_order(label or "")
+                if (
+                    order is not None
+                    and not in_appendix
+                    and (last_article is None or order > last_article)
+                ):
+                    kind = "ARTICLE"
+                    last_article = order
+            elif not in_appendix and stack and any(item[0] == "ARTICLE" for item in stack):
+                for candidate in ("CLAUSE", "POINT"):
+                    label, _ = _heading(candidate, text)
+                    order = _pdf_label_order(label or "")
+                    if order is None and candidate == "POINT":
+                        match = re.fullmatch(r"([A-ZĐ])\)\s*.*", text, re.IGNORECASE)
+                        order = (ord(match.group(1).upper()), "") if match else None
+                    if order is None:
+                        continue
+                    context_kind = "ARTICLE" if candidate == "CLAUSE" else "CLAUSE"
+                    context_index = next(
+                        (
+                            index
+                            for index in range(len(stack) - 1, -1, -1)
+                            if stack[index][0] == context_kind
+                        ),
+                        None,
+                    )
+                    if context_index is None:
+                        continue
+                    context = tuple(stack[: context_index + 1])
+                    previous = last_labels.get((candidate, context))
+                    if previous is None or order > previous:
+                        kind = candidate
+                        last_labels[(candidate, context)] = order
+                    break
+        if kind is not None:
+            if kind == "APPENDIX":
+                in_appendix = True
+            rank = _RANKS[kind]
+            while stack and _RANKS[stack[-1][0]] >= rank:
+                stack.pop()
+            stack.append((kind, label or str(len(stack) + 1)))
+        kinds.append(kind)
+    return kinds
+
+
+def _parse_pdf(document: dict, lines: list[dict], metadata: dict, artifact_id: str):
+    kinds = _pdf_heading_kinds(lines)
+    synthetic_html = "".join(
+        f'<p class="prov-{kind.lower() if kind else "content"}">{escape(line["text"])}</p>'
+        for line, kind in zip(lines, kinds)
+    )
+    pdf_document = document | {
+        "artifact_id": artifact_id,
+        "content_sha256": metadata["source_content_sha256"],
+        "content_locator": "pdf",
+    }
+    nodes, detail = _parse_html(pdf_document, synthetic_html)
+    for node in nodes:
+        element_indexes = node["source_element_indexes"]
+        source_lines = [lines[index] for index in element_indexes]
+        node["source_element_indexes"] = [
+            line.get("global_line", line["line"]) for line in source_lines
+        ]
+        node["direct_content_element_indexes"] = [
+            lines[index].get("global_line", lines[index]["line"])
+            for index in node["direct_content_element_indexes"]
+        ]
+        heading_line = source_lines[0]
+        node["source_locator"] = pdf_locator(heading_line["page"], heading_line["line"])
+        node["parser"] = "PDF_XML_LAYOUT"
+        node["source_artifact_sha256"] = metadata["raw_artifact_sha256"]
+        node["source_content_sha256"] = metadata["source_content_sha256"]
+    detail = detail | {
+        "parse_status": "PARSED_PDF_FALLBACK" if nodes else "NO_STRUCTURE",
+        "source_artifact_id": artifact_id,
+        "source_artifact_sha256": metadata["raw_artifact_sha256"],
+        "source_content_sha256": metadata["source_content_sha256"],
+        "extractor": metadata["extractor"],
+        "extractor_version": metadata["extractor_version"],
+    }
+    return nodes, detail
+
+
 def parse_structure(
     catalog_path: str | Path,
     manifest_path: str | Path,
@@ -309,10 +424,24 @@ def parse_structure(
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     if manifest.get("snapshot_cutoff") != catalog["snapshot_cutoff"]:
         raise StructureParsingError("catalog and manifest snapshot_cutoff differ")
-    records = {
-        record["artifact_id"]: record
-        for _, record in _verified_artifacts(catalog, manifest, catalog_sha256)
+    verified_vbpl = _verified_artifacts(catalog, manifest, catalog_sha256)
+    records = {record["artifact_id"]: record for _, record in verified_vbpl}
+    artifacts_by_manifest_id = {
+        record["artifact_id"]: artifact for artifact, record in verified_vbpl
     }
+    latest_records = {
+        (record.get("artifact_key"), record.get("source_url")): record
+        for record in manifest.get("artifacts", [])
+    }
+    records_by_key = {}
+    for artifact in catalog["artifacts"]:
+        record = latest_records.get((artifact["artifact_key"], artifact["url"]))
+        if (
+            record is not None
+            and record.get("quality_status") == "PASSED"
+            and Path(record.get("storage_path", "")).is_file()
+        ):
+            records_by_key[artifact["artifact_key"]] = (artifact, record)
 
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -323,6 +452,7 @@ def parse_structure(
         "documents": len(documents),
         "documents_with_embedded_fulltext": 0,
         "documents_parsed": 0,
+        "documents_parsed_from_companion_pdf": 0,
         "documents_without_structure": 0,
         "documents_without_embedded_fulltext": 0,
         "structure_candidates": 0,
@@ -339,51 +469,74 @@ def parse_structure(
             temporary_paths[name] = Path(file.name)
 
         for document in documents:
-            if not document.get("has_embedded_fulltext"):
-                counts["documents_without_embedded_fulltext"] += 1
-                _write_line(
-                    files["document_parse_status.jsonl"],
-                    {
-                        "document_id": document["document_id"],
-                        "document_candidate_id": document["document_candidate_id"],
-                        "artifact_id": document["artifact_id"],
-                        "parse_status": "NO_EMBEDDED_FULLTEXT",
-                        "verification_status": "CANDIDATE",
-                    },
-                )
-                continue
             record = records.get(document["artifact_id"])
             if not record:
                 raise StructureParsingError(
                     f"verified VBPL artifact is missing: {document['artifact_id']}"
                 )
-            payload = json.loads(Path(record["storage_path"]).read_text(encoding="utf-8"))
-            content = ((payload.get("data") or {}).get("documentContent") or {}).get("content")
-            if not isinstance(content, str) or not content.strip():
-                raise StructureParsingError(
-                    f"embedded fulltext changed or is missing: {document['artifact_id']}"
-                )
-            if hashlib.sha256(content.encode()).hexdigest() != document.get("content_sha256"):
-                raise StructureParsingError(
-                    f"embedded fulltext hash differs: {document['artifact_id']}"
-                )
-            nodes, detail = _parse_html(document, content)
-            counts["documents_with_embedded_fulltext"] += 1
+            has_embedded_fulltext = bool(document.get("has_embedded_fulltext"))
+            nodes = []
+            detail = None
+            if not has_embedded_fulltext:
+                counts["documents_without_embedded_fulltext"] += 1
+            else:
+                payload = json.loads(Path(record["storage_path"]).read_text(encoding="utf-8"))
+                content = ((payload.get("data") or {}).get("documentContent") or {}).get("content")
+                if not isinstance(content, str) or not content.strip():
+                    raise StructureParsingError(
+                        f"embedded fulltext changed or is missing: {document['document_id']}"
+                    )
+                if hashlib.sha256(content.encode()).hexdigest() != document.get("content_sha256"):
+                    raise StructureParsingError(
+                        f"embedded fulltext hash differs: {document['document_id']}"
+                    )
+                nodes, detail = _parse_html(document, content)
+                counts["documents_with_embedded_fulltext"] += 1
+
+            if not nodes:
+                primary_artifact = artifacts_by_manifest_id[document["artifact_id"]]
+                companion_key = primary_artifact.get("required_companion_artifact_key")
+                if companion_key:
+                    companion = records_by_key.get(companion_key)
+                    if companion is None:
+                        raise StructureParsingError(
+                            f"required companion artifact is not verified: {companion_key}"
+                        )
+                    companion_artifact, companion_record = companion
+                    try:
+                        lines, metadata = extract_pdf_lines(
+                            Path(companion_record["storage_path"]),
+                            expected_sha256=companion_record.get("sha256"),
+                        )
+                        nodes, detail = _parse_pdf(
+                            document, lines, metadata, companion_record["artifact_id"]
+                        )
+                    except (KeyError, SourceTextError) as error:
+                        raise StructureParsingError(
+                            f"cannot parse companion artifact: {companion_artifact['artifact_key']}"
+                        ) from error
+                    if nodes:
+                        counts["documents_parsed_from_companion_pdf"] += 1
+                elif has_embedded_fulltext:
+                    counts["documents_without_structure"] += 1
+
             if nodes:
                 counts["documents_parsed"] += 1
-            else:
-                counts["documents_without_structure"] += 1
             counts["structure_candidates"] += len(nodes)
+            status = {
+                "document_id": document["document_id"],
+                "document_candidate_id": document["document_candidate_id"],
+                "artifact_id": document["artifact_id"],
+                "verification_status": "CANDIDATE",
+            }
+            if detail is None:
+                status["parse_status"] = "NO_EMBEDDED_FULLTEXT"
+            else:
+                status["source_content_sha256"] = document.get("content_sha256")
+                status |= detail
             _write_line(
                 files["document_parse_status.jsonl"],
-                {
-                    "document_id": document["document_id"],
-                    "document_candidate_id": document["document_candidate_id"],
-                    "artifact_id": document["artifact_id"],
-                    "source_content_sha256": document.get("content_sha256"),
-                    "verification_status": "CANDIDATE",
-                }
-                | detail,
+                status,
             )
             for node in nodes:
                 _write_line(files["structure_candidates.jsonl"], node)

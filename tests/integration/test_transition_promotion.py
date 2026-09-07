@@ -274,6 +274,7 @@ def test_runner_writes_checksum_bound_outputs(tmp_path):
             {
                 "status": "SUCCEEDED",
                 "catalog_sha256": "catalog-sha",
+                "scope_config_sha256": "a" * 64,
                 "output_sha256": {"priority_review_queue.jsonl": queue_sha},
             }
         )
@@ -311,6 +312,7 @@ def test_runner_writes_checksum_bound_outputs(tmp_path):
             {
                 "status": "SUCCEEDED",
                 "catalog_sha256": "catalog-sha",
+                "scope_config_sha256": "a" * 64,
                 "output_sha256": reconstruction_sha,
             }
         )
@@ -359,5 +361,6 @@ def test_runner_writes_checksum_bound_outputs(tmp_path):
         "normative_provision_versions": 1,
         "transition_promotion_decisions": 1,
     }
+    assert run["scope_config_sha256"] == "a" * 64
     for name, expected in run["output_sha256"].items():
         assert hashlib.sha256((output_dir / name).read_bytes()).hexdigest() == expected

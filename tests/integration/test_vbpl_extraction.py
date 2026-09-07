@@ -218,3 +218,24 @@ def test_extract_vbpl_requires_a_whole_catalog_verification_run(tmp_path):
 
     with pytest.raises(ExtractionValidationError, match="whole catalog"):
         extract_vbpl(catalog_path, manifest_path, tmp_path / "interim")
+
+
+def test_extract_vbpl_rejects_empty_html_shell_as_embedded_fulltext(tmp_path):
+    catalog_path, manifest_path, manifest = _fixture(tmp_path)
+    raw_path = Path(manifest["artifacts"][0]["storage_path"])
+    payload = json.loads(raw_path.read_text(encoding="utf-8"))
+    payload["data"]["documentContent"] = {
+        "content": "<!DOCTYPE html>\n<html><head><title>API shell</title></head><body></body></html>"
+    }
+    raw_path.write_text(json.dumps(payload), encoding="utf-8")
+    manifest["artifacts"][0]["byte_size"] = raw_path.stat().st_size
+    manifest["artifacts"][0]["sha256"] = hashlib.sha256(raw_path.read_bytes()).hexdigest()
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    extract_vbpl(catalog_path, manifest_path, tmp_path / "interim")
+
+    documents = _jsonl(tmp_path / "interim" / "documents.jsonl")
+    document = next(item for item in documents if item["document_candidate_id"] == "vbpl:100")
+    assert document["has_embedded_fulltext"] is False
+    assert document["content_sha256"] is None
+    assert document["content_locator"] is None

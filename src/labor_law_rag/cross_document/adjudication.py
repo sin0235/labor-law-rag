@@ -14,10 +14,15 @@ import tempfile
 import uuid
 from collections import Counter, defaultdict
 from contextlib import contextmanager
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
-from labor_law_rag.ingestion.acquire import load_catalog
+from labor_law_rag.ingestion.acquire import _slug, load_catalog
+from labor_law_rag.parsing.source_text import (
+    SourceTextError,
+    extract_pdf_lines,
+    visible_html_text,
+)
 from labor_law_rag.parsing.vbpl import _sha256, _stable_id, _write_line
 
 
@@ -38,13 +43,54 @@ _STRONG_ACTION_TARGETS = {
     "CANDIDATE_UNIQUE_OFFICIAL_MODIFICATION_RELATION",
     "CANDIDATE_MULTIPLE_UNIQUE_EXACT_NUMBERS",
 }
-_DIRECT_EFFECTIVITY_DATES = {"DATE_PARSED", "DATE_PARSED_FROM_CONTEXT"}
+_DIRECT_EFFECTIVITY_DATES = {
+    "DATE_PARSED",
+    "DATE_PARSED_FROM_CONTEXT",
+    "DATE_RESOLVED_FROM_OFFICIAL_PUBLICATION_ANCHOR",
+    "DATE_RESOLVED_FROM_SIGNED_ISSUE_ANCHOR",
+}
 _SELECTION_BASIS = {
     "required_seed": "CURATED_REQUIRED_SEED",
     "candidate_seed": "CURATED_CANDIDATE_SEED",
     "scope_metadata": "BOOTSTRAP_METADATA_CANDIDATE",
     "relation_candidate": "BOOTSTRAP_RELATION_CLOSURE_CANDIDATE",
 }
+_REVIEW_CSV_FIELDS = (
+    "review_item_id",
+    "subject_type",
+    "subject_id",
+    "candidate_sha256",
+    "review_priority",
+    "review_stratum",
+    "selection_reason",
+    "asserting_number",
+    "asserting_title",
+    "asserting_url",
+    "action_type",
+    "target_resolution_status",
+    "target_numbers",
+    "target_titles",
+    "target_urls",
+    "target_portal_urls",
+    "date_raw",
+    "date_context_raw",
+    "date_normalized_candidate",
+    "date_resolution_status",
+    "date_resolution_basis",
+    "relative_offset_days",
+    "relative_anchor_raw",
+    "effectivity_subject_scope",
+    "effectivity_subject_raw",
+    "effectivity_subject_kind",
+    "source_span_text",
+    "source_context",
+    "decision",
+    "legal_basis",
+    "reviewer",
+    "decided_at",
+    "notes",
+)
+_REVIEW_DECISION_FIELDS = ("decision", "legal_basis", "reviewer", "decided_at", "notes")
 _ASSERTING_EFFECTIVITY_TYPE = re.compile(
     r"\b(Bộ\s*luật|Luật|Nghị\s*định|Thông\s*t[ưừự](?:\s+liên\s+tịch)?|"
     r"Quyết\s*định|Nghị\s+quyết(?:\s+liên\s+tịch)?|Pháp\s+lệnh)"
@@ -174,6 +220,17 @@ def _disk_jsonl_index(
             connection.close()
 
 
+def _vbpl_portal_url(document: dict) -> str:
+    title = document.get("title")
+    source_url = document.get("official_source_url")
+    if not isinstance(title, str) or not title.strip() or not isinstance(source_url, str):
+        return ""
+    source_id = source_url.rstrip("/").rsplit("/", 1)[-1]
+    if not source_id.isdigit():
+        return ""
+    return f"https://vbpl.vn/van-ban/chi-tiet/{_slug(title, limit=512)}--{source_id}"
+
+
 def _documents(path: Path, source_urls: dict[str, str]) -> tuple[dict[str, dict], dict[str, str]]:
     documents = {}
     external_ids = {}
@@ -191,6 +248,10 @@ def _documents(path: Path, source_urls: dict[str, str]) -> tuple[dict[str, dict]
             "issue_date": row.get("issue_date"),
             "effective_from_asserted": row.get("effective_from"),
             "identity_status": row.get("identity_status"),
+            "artifact_id": row.get("artifact_id"),
+            "artifact_locator": row.get("artifact_locator"),
+            "source_content_sha256": row.get("content_sha256"),
+            "source_content_locator": row.get("content_locator"),
             "official_source_url": source_urls.get(str(row.get("external_id"))),
         }
         external_id = row.get("external_id")
@@ -247,6 +308,14 @@ def _source_fields(candidate: dict) -> dict:
         "source_context_end",
         "source_context",
         "ancestor_context",
+        "relative_anchor_date_candidate",
+        "relative_anchor_assertion_id",
+        "relative_anchor_artifact_id",
+        "relative_anchor_artifact_locator",
+        "relative_anchor_source_content_sha256",
+        "relative_anchor_source_span_start",
+        "relative_anchor_source_span_end",
+        "relative_anchor_source_span_text",
         "candidate_basis",
         "verification_status",
     )
@@ -293,6 +362,7 @@ def _review_item(
                 for document_id in target.get("candidate_document_ids", [])
             ],
             "number_matches": target.get("number_matches"),
+            "target_resolution_evidence": target.get("target_resolution_evidence"),
         }
         stratum_value = candidate.get("action_type") or "UNKNOWN"
     else:
@@ -300,6 +370,11 @@ def _review_item(
         date_normalized = candidate.get("date_normalized_candidate")
         date_status = candidate.get("date_resolution_status")
         date_basis = candidate.get("date_resolution_basis")
+        (
+            date_normalized,
+            date_status,
+            date_basis,
+        ) = _resolve_relative_effectivity(candidate)
         if (
             date_status == "RELATIVE_DATE_UNRESOLVED"
             and candidate.get("effectivity_subject_scope") == "ASSERTING_DOCUMENT"
@@ -380,52 +455,18 @@ def _atomic_json(path: Path, value: dict) -> None:
 
 
 def _atomic_review_csv(path: Path, rows: list[dict]) -> None:
-    fields = (
-        "review_item_id",
-        "subject_type",
-        "subject_id",
-        "candidate_sha256",
-        "review_priority",
-        "review_stratum",
-        "selection_reason",
-        "asserting_number",
-        "asserting_title",
-        "asserting_url",
-        "action_type",
-        "target_resolution_status",
-        "target_numbers",
-        "target_titles",
-        "target_urls",
-        "date_raw",
-        "date_context_raw",
-        "date_normalized_candidate",
-        "date_resolution_status",
-        "date_resolution_basis",
-        "relative_offset_days",
-        "relative_anchor_raw",
-        "effectivity_subject_scope",
-        "effectivity_subject_raw",
-        "effectivity_subject_kind",
-        "source_span_text",
-        "source_context",
-        "decision",
-        "legal_basis",
-        "reviewer",
-        "decided_at",
-        "notes",
-    )
     with tempfile.NamedTemporaryFile(
         "w", encoding="utf-8", newline="", dir=path.parent, delete=False
     ) as file:
         temporary = Path(file.name)
-        writer = csv.DictWriter(file, fieldnames=fields)
+        writer = csv.DictWriter(file, fieldnames=_REVIEW_CSV_FIELDS)
         writer.writeheader()
         for item in rows:
             asserting = item["asserting_document"]
             targets = item.get("candidate_target_documents", [])
             writer.writerow(
                 {
-                    **{name: item.get(name) for name in fields},
+                    **{name: item.get(name) for name in _REVIEW_CSV_FIELDS},
                     "asserting_number": asserting.get("number"),
                     "asserting_title": asserting.get("title"),
                     "asserting_url": asserting.get("official_source_url"),
@@ -438,11 +479,393 @@ def _atomic_review_csv(path: Path, rows: list[dict]) -> None:
                     "target_urls": " | ".join(
                         str(target.get("official_source_url") or "") for target in targets
                     ),
+                    "target_portal_urls": " | ".join(
+                        _vbpl_portal_url(target) for target in targets
+                    ),
                 }
             )
         file.flush()
         os.fsync(file.fileno())
-    temporary.replace(path)
+        temporary.replace(path)
+
+
+def _review_csv_rows(path: Path) -> list[dict]:
+    with path.open(encoding="utf-8-sig", newline="") as file:
+        reader = csv.DictReader(file)
+        fields = reader.fieldnames or []
+        missing = [field for field in _REVIEW_CSV_FIELDS if field not in fields]
+        if missing:
+            raise AdjudicationError(f"review CSV thiếu cột: {', '.join(missing)}")
+        rows = []
+        for line_number, row in enumerate(reader, 2):
+            if None in row:
+                raise AdjudicationError(f"review CSV thừa cột tại dòng {line_number}")
+            rows.append({field: row.get(field) or "" for field in _REVIEW_CSV_FIELDS})
+    return rows
+
+
+def export_review(
+    queue_path: str | Path,
+    output_csv: str | Path,
+    seed_decisions_path: str | Path | None = None,
+) -> dict:
+    """Xuất toàn bộ queue thành worksheet và seed theo review_item_id + candidate hash."""
+
+    queue_path = Path(queue_path)
+    output_csv = Path(output_csv)
+    queue = list(_json_lines(queue_path, "review queue"))
+    queue_by_id = {}
+    for item in queue:
+        review_id = item.get("review_item_id")
+        if not isinstance(review_id, str) or not review_id or review_id in queue_by_id:
+            raise AdjudicationError(f"duplicate or missing review_item_id: {review_id!r}")
+        queue_by_id[review_id] = item
+
+    seeds = {}
+    stale = 0
+    seed_sha256 = None
+    if seed_decisions_path is not None:
+        seed_decisions_path = Path(seed_decisions_path)
+        seed_sha256 = _sha256(seed_decisions_path)
+        for row in _review_csv_rows(seed_decisions_path):
+            review_id = row.get("review_item_id")
+            if review_id in seeds:
+                raise AdjudicationError(f"duplicate seed decision for {review_id!r}")
+            item = queue_by_id.get(review_id)
+            if item is None or row.get("candidate_sha256") != item.get("candidate_sha256"):
+                stale += 1
+                continue
+            if _nonempty(row.get("decision")):
+                seeds[review_id] = row
+
+    rows = []
+    for item in queue:
+        row = dict(item)
+        seed = seeds.get(item["review_item_id"])
+        for field in _REVIEW_DECISION_FIELDS:
+            row[field] = seed.get(field, "") if seed is not None else ""
+        rows.append(row)
+    _atomic_review_csv(output_csv, rows)
+    counts = {
+        "queue_items": len(queue),
+        "carried": len(seeds),
+        "pending": len(queue) - len(seeds),
+        "stale": stale,
+    }
+    return {
+        "status": "SUCCEEDED",
+        "queue_sha256": _sha256(queue_path),
+        "seed_sha256": seed_sha256,
+        "output_sha256": _sha256(output_csv),
+        "counts": counts,
+    }
+
+
+def _atomic_copy(source: Path, destination: Path) -> None:
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with (
+        source.open("rb") as source_file,
+        tempfile.NamedTemporaryFile("wb", dir=destination.parent, delete=False) as file,
+    ):
+        temporary = Path(file.name)
+        try:
+            shutil.copyfileobj(source_file, file)
+            file.flush()
+            os.fsync(file.fileno())
+        except BaseException:
+            temporary.unlink(missing_ok=True)
+            raise
+        temporary.replace(destination)
+
+
+def _anchor_date(text: str, document_number: str, kind: str) -> str | None:
+    context = text
+    if kind == "SIGNED_ISSUE_ANCHOR":
+        position = text.casefold().find(document_number.casefold())
+        if position < 0:
+            return None
+        context = text[position + len(document_number) :]
+    patterns = (
+        r"\b(\d{1,2})\s*[-/.]\s*(\d{1,2})\s*[-/.]\s*(\d{4})\b",
+        r"\b(\d{1,2})\D{1,12}(\d{1,2})\D{1,12}(\d{4})\b",
+    )
+    for pattern in patterns:
+        match = re.search(pattern, context)
+        if match is None:
+            continue
+        try:
+            return date(*map(int, reversed(match.groups()))).isoformat()
+        except ValueError:
+            continue
+    return None
+
+
+def _signed_issue_anchor_span(text: str, document_number: str) -> tuple[str, int, int, str] | None:
+    document_position = text.casefold().find(document_number.casefold())
+    if document_position < 0:
+        return None
+    label = re.search(
+        r"\bngày\s+ban\s+hành\b",
+        text[document_position + len(document_number) :],
+        re.IGNORECASE,
+    )
+    if label is None:
+        return None
+    date_start = document_position + len(document_number) + label.end()
+    match = re.search(
+        r"\b\d{1,2}\s*[-/.]\s*\d{1,2}\s*[-/.]\s*\d{4}\b",
+        text[date_start : date_start + 80],
+    )
+    if match is None:
+        return None
+    try:
+        anchor_date = date(
+            *map(int, reversed(re.split(r"\s*[-/.]\s*", match.group(0))))
+        ).isoformat()
+    except ValueError:
+        return None
+    span_start = date_start + match.start()
+    span_end = date_start + match.end()
+    return anchor_date, span_start, span_end, match.group(0)
+
+
+def _relative_anchor_evidence(
+    catalog: dict, manifest_path: str | Path | None, catalog_sha256: str
+) -> dict[tuple[str, str], dict]:
+    if manifest_path is None:
+        return {}
+    path = Path(manifest_path)
+    try:
+        manifest = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise AdjudicationError(f"invalid acquisition manifest: {path}") from error
+    if (
+        manifest.get("snapshot_cutoff") != catalog.get("snapshot_cutoff")
+        or manifest.get("catalog_sha256") != catalog_sha256
+    ):
+        raise AdjudicationError("relative anchor manifest does not match current catalog")
+    latest = {
+        (record.get("artifact_key"), record.get("source_url")): record
+        for record in manifest.get("artifacts", [])
+    }
+    evidence: dict[tuple[str, str], dict] = {}
+    for artifact in catalog.get("artifacts", []):
+        source = artifact.get("source")
+        role = artifact.get("role")
+        document_key = artifact.get("document_key")
+        record = latest.get((artifact.get("artifact_key"), artifact.get("url")))
+        if not isinstance(document_key, str) or not isinstance(record, dict):
+            continue
+        source_path = Path(record.get("storage_path", ""))
+        if record.get("quality_status") != "PASSED" or not source_path.is_file():
+            continue
+
+        if source == "chinhphu" and role == "official_fallback_detail":
+            try:
+                if _sha256(source_path) != record.get("sha256"):
+                    continue
+                text = visible_html_text(source_path.read_text(encoding="utf-8"))
+            except (OSError, UnicodeError):
+                continue
+            anchor = _signed_issue_anchor_span(text, document_key)
+            if anchor is None:
+                continue
+            anchor_date, span_start, span_end, span_text = anchor
+            evidence[(document_key, "SIGNED_ISSUE_ANCHOR")] = {
+                "relative_anchor_date_candidate": anchor_date,
+                "relative_anchor_assertion_id": _stable_id(
+                    "relative-anchor", record.get("artifact_id"), "SIGNED_ISSUE_ANCHOR", span_start
+                ),
+                "relative_anchor_artifact_id": record.get("artifact_id"),
+                "relative_anchor_artifact_locator": record.get("locator")
+                or record.get("source_url"),
+                "relative_anchor_source_content_sha256": hashlib.sha256(
+                    text.encode("utf-8")
+                ).hexdigest(),
+                "relative_anchor_source_span_start": span_start,
+                "relative_anchor_source_span_end": span_end,
+                "relative_anchor_source_span_text": span_text,
+            }
+            continue
+
+        if source != "congbao" or role not in {
+            "official_publication_pdf",
+            "signed_publication_pdf",
+        }:
+            continue
+        try:
+            lines, metadata = extract_pdf_lines(source_path, expected_sha256=record.get("sha256"))
+        except (OSError, SourceTextError):
+            continue
+        for kind in ("OFFICIAL_PUBLICATION_ANCHOR", "SIGNED_ISSUE_ANCHOR"):
+            for line in lines:
+                text = str(line.get("text") or "")
+                if kind == "OFFICIAL_PUBLICATION_ANCHOR" and "công báo" not in text.casefold():
+                    continue
+                anchor_date = _anchor_date(text, document_key, kind)
+                if anchor_date is None:
+                    continue
+                line_number = line.get("global_line", line.get("line"))
+                evidence[(document_key, kind)] = {
+                    "relative_anchor_date_candidate": anchor_date,
+                    "relative_anchor_assertion_id": _stable_id(
+                        "relative-anchor", record.get("artifact_id"), kind, line_number
+                    ),
+                    "relative_anchor_artifact_id": record.get("artifact_id"),
+                    "relative_anchor_artifact_locator": record.get("locator")
+                    or record.get("source_url"),
+                    "relative_anchor_source_content_sha256": metadata["source_content_sha256"],
+                    "relative_anchor_source_span_start": line_number,
+                    "relative_anchor_source_span_end": line_number,
+                    "relative_anchor_source_span_text": text,
+                }
+                break
+    return evidence
+
+
+def finalize_adjudications(
+    queue_path: str | Path,
+    human_decisions_path: str | Path,
+    rule_baseline_path: str | Path,
+    output_dir: str | Path,
+) -> dict:
+    """Chuẩn hóa review người dùng, hạ VERIFIED thiếu evidence và ghi run manifest."""
+
+    queue_path = Path(queue_path)
+    human_decisions_path = Path(human_decisions_path)
+    rule_baseline_path = Path(rule_baseline_path)
+    output_dir = Path(output_dir)
+    queue = list(_json_lines(queue_path, "review queue"))
+    queue_by_id = {}
+    for item in queue:
+        review_id = item.get("review_item_id")
+        if not isinstance(review_id, str) or not review_id or review_id in queue_by_id:
+            raise AdjudicationError(f"duplicate or missing review_item_id: {review_id!r}")
+        queue_by_id[review_id] = item
+
+    baseline = list(_json_lines(rule_baseline_path, "rule baseline"))
+    expected_hashes = Counter(item.get("candidate_sha256") for item in queue)
+    actual_hashes = Counter(item.get("candidate_sha256") for item in baseline)
+    if actual_hashes != expected_hashes:
+        raise AdjudicationError("rule baseline does not cover the current queue")
+
+    human_rows = (
+        _review_csv_rows(human_decisions_path)
+        if human_decisions_path.suffix.lower() == ".csv"
+        else list(_json_lines(human_decisions_path, "human decision"))
+    )
+    human_by_id = {}
+    for row in human_rows:
+        review_id = row.get("review_item_id")
+        if review_id in human_by_id:
+            raise AdjudicationError(f"duplicate human decision for {review_id!r}")
+        human_by_id[review_id] = row
+
+    human_output = []
+    adjudications = []
+    human_counts = Counter()
+    canonical_counts = Counter()
+    evidence_downgrades = Counter()
+    reviewers = set()
+    for item in queue:
+        review_id = item["review_item_id"]
+        human = human_by_id.get(review_id)
+        if human is None:
+            raise AdjudicationError(f"{review_id} has no human decision")
+        if (
+            human.get("subject_type") != item.get("subject_type")
+            or human.get("subject_id") != item.get("subject_id")
+            or human.get("candidate_sha256") != item.get("candidate_sha256")
+        ):
+            raise AdjudicationError(f"stale or altered human decision subject: {review_id}")
+        verdict = human.get("decision")
+        if verdict not in _DECISIONS:
+            raise AdjudicationError(f"invalid human decision for {review_id}: {verdict!r}")
+        if not _nonempty(human.get("legal_basis")):
+            raise AdjudicationError(f"legal_basis is required for {review_id}")
+        if not _nonempty(human.get("reviewer")):
+            raise AdjudicationError(f"reviewer is required for {review_id}")
+        if not _aware_iso8601(human.get("decided_at")):
+            raise AdjudicationError(f"timezone-aware decided_at is required for {review_id}")
+
+        canonical = verdict
+        evidence_error = _verified_evidence_error(item) if verdict == "VERIFIED" else None
+        if evidence_error is not None:
+            canonical = "CONFLICT" if _relative_effectivity_conflict(item) else "NEEDS_SOURCE"
+            evidence_downgrades[evidence_error] += 1
+        human_counts[verdict] += 1
+        canonical_counts[canonical] += 1
+        reviewers.add(human["reviewer"])
+        human_output.append(dict(human))
+        adjudications.append(
+            {
+                "adjudication_id": _stable_id(
+                    "adjudication", item["subject_type"], item["subject_id"]
+                ),
+                "review_item_id": review_id,
+                "subject_type": item["subject_type"],
+                "subject_id": item["subject_id"],
+                "assertion_ids": [item["subject_id"]],
+                "candidate_sha256": item["candidate_sha256"],
+                "decision": canonical,
+                "reviewer_decision": verdict,
+                "canonical_decision": canonical,
+                "legal_basis": human["legal_basis"],
+                "reviewer": human["reviewer"],
+                "decided_at": human["decided_at"],
+                "review_rule": ("HUMAN_REVIEW_EVIDENCE_GATE" if evidence_error else "HUMAN_REVIEW"),
+                "review_evidence": _review_evidence(item),
+                "evidence_gate_reason": evidence_error,
+                "notes": human.get("notes") or "",
+                "catalog_selection_reason": item.get("selection_reason"),
+                "catalog_selection_basis": item.get("selection_basis"),
+                "normative_gold_eligible": False,
+                "normative_use_status": (
+                    "BLOCKED_PENDING_VERSION_RELATION_EFFECTIVITY_RECONCILIATION"
+                ),
+            }
+        )
+    if set(human_by_id) != set(queue_by_id):
+        raise AdjudicationError("human decisions do not exactly cover the current queue")
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+    human_output_path = output_dir / "human_review_decisions.jsonl"
+    adjudications_path = output_dir / "adjudications.jsonl"
+    baseline_output_path = output_dir / "rule_assisted_decisions.jsonl"
+    _atomic_jsonl(human_output_path, human_output)
+    _atomic_jsonl(adjudications_path, adjudications)
+    if rule_baseline_path.resolve() != baseline_output_path.resolve():
+        _atomic_copy(rule_baseline_path, baseline_output_path)
+    output_sha256 = {
+        baseline_output_path.name: _sha256(baseline_output_path),
+        human_output_path.name: _sha256(human_output_path),
+        adjudications_path.name: _sha256(adjudications_path),
+    }
+    validation = {
+        "status": "SUCCEEDED",
+        "queue_sha256": _sha256(queue_path),
+        "human_decisions_sha256": output_sha256[human_output_path.name],
+        "adjudications_sha256": output_sha256[adjudications_path.name],
+        "counts": dict(sorted(canonical_counts.items())),
+        "human_counts": dict(sorted(human_counts.items())),
+        "evidence_gate_downgrades": dict(sorted(evidence_downgrades.items())),
+    }
+    run = {
+        "schema_version": 1,
+        "review_protocol": "HUMAN_REVIEW_2026_V1",
+        "queue_path": queue_path.as_posix(),
+        "queue_sha256": _sha256(queue_path),
+        "rule_assisted_baseline_sha256": output_sha256[baseline_output_path.name],
+        "human_review_decisions_path": human_output_path.as_posix(),
+        "reviewers": sorted(reviewers),
+        "counts": dict(sorted(canonical_counts.items())),
+        "human_counts": dict(sorted(human_counts.items())),
+        "validation": validation,
+        "status": "SUCCEEDED",
+        "output_sha256": output_sha256,
+    }
+    _atomic_json(output_dir / "decision_run.json", run)
+    return run
 
 
 def build_review_queue(
@@ -452,6 +875,7 @@ def build_review_queue(
     action_targets_dir: str | Path,
     output_dir: str | Path,
     pilot_per_stratum: int = 10,
+    manifest_path: str | Path | None = None,
 ) -> dict:
     """Tạo hàng đợi ưu tiên và mẫu thử xác định; không bao giờ thăng hạng ứng viên."""
 
@@ -489,6 +913,7 @@ def build_review_queue(
         catalog_sha256,
         "action target candidates",
     )
+    relative_anchor_evidence = _relative_anchor_evidence(catalog, manifest_path, catalog_sha256)
     if targets_run.get("input_action_candidates_sha256") not in (
         None,
         legal_run["output_sha256"][actions_path.name],
@@ -503,6 +928,7 @@ def build_review_queue(
         "priorities": Counter(),
         "strata": Counter(),
         "selection_reasons": Counter(),
+        "excluded_selection_reasons": Counter(),
     }
     pilot: dict[str, list[tuple[str, dict]]] = defaultdict(list)
     buckets = {}
@@ -515,6 +941,10 @@ def build_review_queue(
             buckets[priority] = (file, Path(file.name))
 
         def add(item: dict) -> None:
+            reason = item.get("selection_reason")
+            if reason not in _CORE_REASONS:
+                counts["excluded_selection_reasons"][reason or "UNMAPPED"] += 1
+                return
             _write_line(buckets[item["review_priority"]][0], item)
             counts["subjects"][item["subject_type"]] += 1
             counts["priorities"][item["review_priority"]] += 1
@@ -534,7 +964,23 @@ def build_review_queue(
                 raise AdjudicationError(f"action target order mismatch at row {action_count}")
             add(_review_item(action, target, documents, external_ids, reasons))
         for candidate in _json_lines(effectivity_path, "effectivity candidate"):
-            add(_review_item(candidate, None, documents, external_ids, reasons))
+            candidate_for_review = dict(candidate)
+            document_number = documents.get(candidate.get("asserting_document_id"), {}).get(
+                "number"
+            )
+            anchor_kind = (
+                "OFFICIAL_PUBLICATION_ANCHOR"
+                if "công báo" in str(candidate.get("relative_anchor_raw") or "").casefold()
+                else "SIGNED_ISSUE_ANCHOR"
+                if "ký" in str(candidate.get("relative_anchor_raw") or "").casefold()
+                else None
+            )
+            if isinstance(document_number, str) and anchor_kind is not None:
+                for key, value in relative_anchor_evidence.get(
+                    (document_number, anchor_kind), {}
+                ).items():
+                    candidate_for_review.setdefault(key, value)
+            add(_review_item(candidate_for_review, None, documents, external_ids, reasons))
 
         for file, _ in buckets.values():
             file.flush()
@@ -593,6 +1039,7 @@ def build_review_queue(
         "snapshot_cutoff": catalog["snapshot_cutoff"],
         "catalog_path": Path(catalog_path).as_posix(),
         "catalog_sha256": catalog_sha256,
+        "scope_config_sha256": catalog["catalog_lineage"]["scope_config_sha256"],
         "inputs": {
             "identity_documents_sha256": identity_run["output_sha256"][documents_path.name],
             "action_candidates_sha256": legal_run["output_sha256"][actions_path.name],
@@ -626,6 +1073,60 @@ def _aware_iso8601(value: object) -> bool:
     except ValueError:
         return False
     return parsed.tzinfo is not None and parsed.utcoffset() is not None
+
+
+def _resolve_relative_effectivity(candidate: dict) -> tuple[str | None, str | None, str | None]:
+    status = candidate.get("date_resolution_status")
+    if status not in {
+        "RELATIVE_OFFSET_PUBLICATION_DATE_UNRESOLVED",
+        "RELATIVE_OFFSET_UNRESOLVED",
+    }:
+        return (
+            candidate.get("date_normalized_candidate"),
+            status,
+            candidate.get("date_resolution_basis"),
+        )
+    anchor_date = candidate.get("relative_anchor_date_candidate")
+    offset = candidate.get("relative_offset_days")
+    evidence_fields = (
+        "relative_anchor_assertion_id",
+        "relative_anchor_artifact_id",
+        "relative_anchor_artifact_locator",
+        "relative_anchor_source_content_sha256",
+        "relative_anchor_source_span_text",
+    )
+    if (
+        not isinstance(anchor_date, str)
+        or not all(_nonempty(candidate.get(field)) for field in evidence_fields)
+        or not isinstance(candidate.get("relative_anchor_source_span_start"), int)
+        or not isinstance(candidate.get("relative_anchor_source_span_end"), int)
+        or candidate["relative_anchor_source_span_start"] < 0
+        or candidate["relative_anchor_source_span_end"]
+        < candidate["relative_anchor_source_span_start"]
+        or not re.fullmatch(
+            r"[0-9a-f]{64}", str(candidate.get("relative_anchor_source_content_sha256"))
+        )
+    ):
+        return None, status, candidate.get("date_resolution_basis")
+    if not isinstance(offset, int) or offset < 0:
+        return None, status, candidate.get("date_resolution_basis")
+    try:
+        normalized = (date.fromisoformat(anchor_date) + timedelta(days=offset)).isoformat()
+    except ValueError:
+        return None, status, candidate.get("date_resolution_basis")
+    resolved = (
+        (
+            "DATE_RESOLVED_FROM_OFFICIAL_PUBLICATION_ANCHOR",
+            "OFFICIAL_PUBLICATION_ANCHOR",
+        )
+        if status == "RELATIVE_OFFSET_PUBLICATION_DATE_UNRESOLVED"
+        else (
+            "DATE_RESOLVED_FROM_SIGNED_ISSUE_ANCHOR",
+            "SIGNED_ISSUE_ANCHOR",
+        )
+    )
+    existing = candidate.get("date_normalized_candidate")
+    return existing or normalized, resolved[0], resolved[1]
 
 
 def _official_source_evidence(item: dict) -> bool:
@@ -754,13 +1255,97 @@ def _target_chain_complete(item: dict) -> bool:
             and bool(item.get("relation_assertion_ids"))
         )
     matches = item.get("number_matches")
-    if item.get("target_resolution_basis") != "SOURCE_OR_ANCESTOR_EXACT_NUMBER" or not isinstance(
-        matches, list
-    ):
+    basis = item.get("target_resolution_basis")
+    if basis == "ASSERTING_DOCUMENT_TITLE_EXACT_NUMBER":
+        evidence = item.get("target_resolution_evidence")
+        asserting = item.get("asserting_document")
+        if not isinstance(evidence, dict) or not isinstance(asserting, dict):
+            return False
+        if (
+            evidence.get("kind") != "ASSERTING_DOCUMENT_TITLE"
+            or evidence.get("document_id") != asserting.get("document_id")
+            or evidence.get("artifact_id") != item.get("artifact_id")
+            or not _nonempty(evidence.get("artifact_locator"))
+            or not _nonempty(evidence.get("text"))
+        ):
+            return False
+        target_numbers = {
+            " ".join(str(target.get("number") or "").split()).casefold()
+            for target in targets
+            if isinstance(target, dict)
+        }
+        evidence_numbers = {
+            str(
+                match.get("canonical_number_normalized") or match.get("number_normalized")
+            ).casefold()
+            for match in evidence.get("number_matches", [])
+            if isinstance(match, dict)
+        }
+        evidence_text = str(evidence.get("normalized_text") or evidence.get("text"))
+        if not evidence_numbers.intersection(target_numbers) and not any(
+            number and number in evidence_text.casefold() for number in target_numbers
+        ):
+            return False
+    elif basis != "SOURCE_OR_ANCESTOR_EXACT_NUMBER":
+        return False
+    if not isinstance(matches, list):
         return False
     if status == "CANDIDATE_UNIQUE_EXACT_NUMBER":
         return len(targets) == len(matches) == 1
     return status == "CANDIDATE_MULTIPLE_UNIQUE_EXACT_NUMBERS" and len(matches) > 1
+
+
+def _relative_effectivity_evidence_error(item: dict) -> str | None:
+    status = item.get("date_resolution_status")
+    if status not in {
+        "DATE_RESOLVED_FROM_OFFICIAL_PUBLICATION_ANCHOR",
+        "DATE_RESOLVED_FROM_SIGNED_ISSUE_ANCHOR",
+    }:
+        return None
+    expected_basis = (
+        "OFFICIAL_PUBLICATION_ANCHOR"
+        if status == "DATE_RESOLVED_FROM_OFFICIAL_PUBLICATION_ANCHOR"
+        else "SIGNED_ISSUE_ANCHOR"
+    )
+    if item.get("date_resolution_basis") != expected_basis:
+        return "relative effectivity resolution basis is inconsistent"
+    required = (
+        "relative_anchor_assertion_id",
+        "relative_anchor_artifact_id",
+        "relative_anchor_artifact_locator",
+        "relative_anchor_source_content_sha256",
+        "relative_anchor_source_span_text",
+    )
+    if not all(_nonempty(item.get(field)) for field in required):
+        return "relative anchor evidence is incomplete"
+    start = item.get("relative_anchor_source_span_start")
+    end = item.get("relative_anchor_source_span_end")
+    if not isinstance(start, int) or not isinstance(end, int) or not 0 <= start <= end:
+        return "relative anchor span is invalid"
+    if not re.fullmatch(r"[0-9a-f]{64}", str(item.get("relative_anchor_source_content_sha256"))):
+        return "relative anchor content hash is invalid"
+    raw_anchor = str(item.get("relative_anchor_raw") or "").casefold()
+    expected_anchor = "đăng công báo" if "PUBLICATION" in status else "ký"
+    if expected_anchor not in raw_anchor:
+        return "relative anchor kind is inconsistent"
+    try:
+        expected_date = (
+            date.fromisoformat(str(item["relative_anchor_date_candidate"]))
+            + timedelta(days=item["relative_offset_days"])
+        ).isoformat()
+        date.fromisoformat(str(item["date_normalized_candidate"]))
+    except (KeyError, TypeError, ValueError):
+        return "relative anchor date is invalid"
+    if expected_date != item.get("date_normalized_candidate"):
+        return "CONFLICT_RELATIVE_EFFECTIVITY_DATE"
+    asserted_date = (item.get("asserting_document") or {}).get("effective_from_asserted")
+    if _nonempty(asserted_date) and asserted_date != expected_date:
+        return "CONFLICT_RELATIVE_EFFECTIVITY_DATE"
+    return None
+
+
+def _relative_effectivity_conflict(item: dict) -> bool:
+    return _relative_effectivity_evidence_error(item) == "CONFLICT_RELATIVE_EFFECTIVITY_DATE"
 
 
 def _review_evidence(item: dict) -> dict:
@@ -786,6 +1371,7 @@ def _review_evidence(item: dict) -> dict:
                 if isinstance(target, dict)
             ],
             "relation_assertion_ids": item.get("relation_assertion_ids", []),
+            "target_resolution_evidence": item.get("target_resolution_evidence"),
         }
     else:
         evidence |= {
@@ -795,6 +1381,16 @@ def _review_evidence(item: dict) -> dict:
             "date_resolution_basis": item.get("date_resolution_basis"),
             "relative_offset_days": item.get("relative_offset_days"),
             "relative_anchor_raw": item.get("relative_anchor_raw"),
+            "relative_anchor_date_candidate": item.get("relative_anchor_date_candidate"),
+            "relative_anchor_assertion_id": item.get("relative_anchor_assertion_id"),
+            "relative_anchor_artifact_id": item.get("relative_anchor_artifact_id"),
+            "relative_anchor_artifact_locator": item.get("relative_anchor_artifact_locator"),
+            "relative_anchor_source_content_sha256": item.get(
+                "relative_anchor_source_content_sha256"
+            ),
+            "relative_anchor_source_span_start": item.get("relative_anchor_source_span_start"),
+            "relative_anchor_source_span_end": item.get("relative_anchor_source_span_end"),
+            "relative_anchor_source_span_text": item.get("relative_anchor_source_span_text"),
             "effectivity_subject_scope": item.get("effectivity_subject_scope"),
             "effectivity_subject_raw": item.get("effectivity_subject_raw"),
             "effectivity_subject_kind": item.get("effectivity_subject_kind"),
@@ -811,7 +1407,10 @@ def _verified_evidence_error(item: dict) -> str | None:
     if subject_type == "LEGISLATIVE_ACTION_CANDIDATE":
         if _clear_false_positive(item):
             return "source context is not an executed legislative action"
-        if item.get("target_resolution_basis") != "SOURCE_OR_ANCESTOR_EXACT_NUMBER":
+        if item.get("target_resolution_basis") not in {
+            "SOURCE_OR_ANCESTOR_EXACT_NUMBER",
+            "ASSERTING_DOCUMENT_TITLE_EXACT_NUMBER",
+        }:
             return "target is not named by an exact number in the source span or ancestor"
         if item.get("target_resolution_status") not in {
             "CANDIDATE_UNIQUE_EXACT_NUMBER",
@@ -832,6 +1431,8 @@ def _verified_evidence_error(item: dict) -> str | None:
             return "effectivity date is not directly present in official source context"
         if not _nonempty(item.get("date_normalized_candidate")):
             return "effectivity date is unresolved"
+        if (reason := _relative_effectivity_evidence_error(item)) is not None:
+            return reason
         return None
     return "unsupported review subject"
 
@@ -894,6 +1495,11 @@ def _rule_assisted_decision(item: dict, reviewer: str, decided_at: str) -> dict:
             rule = "REJECT_EMBEDDED_EFFECTIVITY_SUBJECT_TYPE_MISMATCH"
             legal_basis = "REVIEW_PROTOCOL_2025_ASSERTING_DOCUMENT_SCOPE"
             notes = "Chủ thể hiệu lực nêu trong span khác loại văn bản nguồn; đây là nội dung nhúng hoặc biểu mẫu, không phải hiệu lực của văn bản khẳng định."
+        elif _relative_effectivity_conflict(item):
+            verdict = "CONFLICT"
+            rule = "CONFLICT_RELATIVE_EFFECTIVITY_DATE"
+            legal_basis = "CORPUS_PROTOCOL_EFFECTIVITY_DATE_CONFLICT"
+            notes = "Ngày hiệu lực không khớp với ngày neo cộng offset trong source evidence."
         elif item.get("date_resolution_status") == "DATE_RESOLVED_FROM_ISSUE_DATE":
             verdict = "NEEDS_SOURCE"
             rule = "NEEDS_SOURCE_ISSUE_DATE_CORROBORATION"
@@ -1073,7 +1679,7 @@ def _decisions(path: Path):
     if path.suffix.lower() != ".csv":
         yield from _json_lines(path, "adjudication decision")
         return
-    with path.open(encoding="utf-8", newline="") as file:
+    with path.open(encoding="utf-8-sig", newline="") as file:
         for row in csv.DictReader(file):
             row["assertion_ids"] = [row.get("subject_id")]
             yield row
@@ -1189,10 +1795,20 @@ def main(argv: list[str] | None = None) -> None:
     build.add_argument("action_targets_dir")
     build.add_argument("output_dir")
     build.add_argument("--pilot-per-stratum", type=int, default=10)
+    build.add_argument("--manifest")
     validate = subparsers.add_parser("validate", help="validate complete adjudication decisions")
     validate.add_argument("queue")
     validate.add_argument("decisions")
     validate.add_argument("output")
+    export = subparsers.add_parser("export-review", help="export a complete review worksheet")
+    export.add_argument("queue")
+    export.add_argument("output")
+    export.add_argument("--seed-decisions")
+    finalize = subparsers.add_parser("finalize", help="finalize human review decisions")
+    finalize.add_argument("queue")
+    finalize.add_argument("human_csv")
+    finalize.add_argument("rule_baseline")
+    finalize.add_argument("output_dir")
     review = subparsers.add_parser(
         "review", help="review every queue item conservatively and validate all decisions"
     )
@@ -1210,9 +1826,16 @@ def main(argv: list[str] | None = None) -> None:
                 args.action_targets_dir,
                 args.output_dir,
                 args.pilot_per_stratum,
+                manifest_path=args.manifest,
             )
         elif args.command == "validate":
             result = validate_adjudications(args.queue, args.decisions, args.output)
+        elif args.command == "export-review":
+            result = export_review(args.queue, args.output, args.seed_decisions)
+        elif args.command == "finalize":
+            result = finalize_adjudications(
+                args.queue, args.human_csv, args.rule_baseline, args.output_dir
+            )
         else:
             result = review_queue(args.queue, args.output_dir, args.reviewer, args.decided_at)
     except (OSError, ValueError) as error:

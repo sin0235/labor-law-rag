@@ -199,6 +199,27 @@ def test_build_seed_catalog_links_required_fulltext_companion(tmp_path):
     validate_catalog(catalog)
 
 
+def test_snapshot_scope_builds_moit_fallback_artifact(tmp_path):
+    output_path = tmp_path / "seed.json"
+
+    build_seed_catalog("configs/acquisition/labor_law_scope_2026-09-04.json", output_path)
+
+    catalog = json.loads(output_path.read_text(encoding="utf-8"))
+    fallback = next(
+        item
+        for item in catalog["artifacts"]
+        if item["artifact_key"] == "moit-03-2007-tt-bldtbxh-doc"
+    )
+    assert fallback["source"] == "moit"
+    assert fallback["document_key"] == "03/2007/TT-BLĐTBXH"
+    assert fallback["expected_media_types"] == ["application/msword"]
+    assert fallback["expected_magic_hex"] == "d0cf11e0a1b11ae1"
+    assert fallback["expected_sha256"] == (
+        "46b8f3c839f4eb6df89e178ca0170b1273f3b08033baab7df1b5f4068d1839f2"
+    )
+    validate_catalog(catalog)
+
+
 @pytest.mark.parametrize("manifest_field", ["revision", "path", "bytes", "sha256"])
 def test_build_seed_catalog_validates_bootstrap_before_query(tmp_path, monkeypatch, manifest_field):
     scope_path = _write_bootstrap(tmp_path)

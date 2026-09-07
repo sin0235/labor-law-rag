@@ -470,23 +470,45 @@ def build_domain_scope(
                 document_id, {"document_id": document_id, "domain_clusters": []}
             )
             document["domain_clusters"] = sorted(set(document["domain_clusters"]) | {"BOUNDARY"})
+    provision_decisions_by_id = {
+        row["provision_id"]: row
+        for row in provision_rows
+        if isinstance(row.get("provision_id"), str)
+    }
     action_rows = []
     boundary_ids = {row.get("relation_id") or row.get("action_id") for row in boundary_rows}
     for action in _load_jsonl(Path(promotion_dir) / "normative_legislative_actions.jsonl"):
-        decision = "UNKNOWN"
         action_id = action.get("relation_id") or action.get("action_id")
+        provision = provision_decisions_by_id.get(action.get("asserted_by_provision_id"), {})
+        provision_decision = provision.get("domain_decision")
         if action_id in boundary_ids and _verified_boundary_gate(action):
-            decision = "BOUNDARY"
+            decision = "IN_SCOPE_SOURCE_BACKED"
+        elif provision_decision in {"HDLD_LIFECYCLE", "BHTN_TERMINATION", "BHXH_HDLD"}:
+            decision = "IN_SCOPE_TARGET_PROVISION_SOURCE"
+        elif provision_decision == "OUT_OF_SCOPE":
+            decision = "OUT_OF_SCOPE_TARGET_PROVISION_REVIEWED"
+        else:
+            decision = "UNRESOLVED_NO_SOURCE_PATH"
         action_rows.append(
             action
             | {
                 "domain_decision": decision,
                 "labor_domain_eligible": decision
-                in DOMAIN_SCOPE_VALUES - {"UNKNOWN", "OUT_OF_SCOPE"},
+                in {"IN_SCOPE_SOURCE_BACKED", "IN_SCOPE_TARGET_PROVISION_SOURCE"},
+                "normative_transition_eligible": True,
                 "normative_gold_eligible": False,
             }
         )
-    action_rows.extend(boundary_rows)
+    action_rows.extend(
+        row
+        | {
+            "domain_decision": "IN_SCOPE_SOURCE_BACKED",
+            "labor_domain_eligible": True,
+            "normative_transition_eligible": True,
+            "normative_gold_eligible": False,
+        }
+        for row in boundary_rows
+    )
     promotion = Path(promotion_dir)
     selected_versions = [
         row
@@ -502,9 +524,12 @@ def build_domain_scope(
     output = Path(output_dir)
     output.mkdir(parents=True, exist_ok=True)
     rows_by_name = {
-        "domain_documents.jsonl": sorted(documents.values(), key=lambda row: row["document_id"]),
+        "domain_documents.jsonl": [
+            row | {"labor_domain_eligible": True, "normative_gold_eligible": False}
+            for row in sorted(documents.values(), key=lambda row: row["document_id"])
+        ],
         "verified_action_domain_decisions.jsonl": selected_actions,
-        "promoted_transition_domain_decisions.jsonl": [],
+        "promoted_transition_domain_decisions.jsonl": action_rows,
         "provision_domain_decisions.jsonl": provision_rows,
         "domain_normative_provision_versions.jsonl": selected_versions,
         "domain_normative_effectivity_intervals.jsonl": selected_intervals,
@@ -512,12 +537,70 @@ def build_domain_scope(
     }
     output_sha256 = {name: _write_jsonl(output / name, rows) for name, rows in rows_by_name.items()}
     counts = Counter(row["domain_decision"] for row in provision_rows)
+    counts.update(
+        {
+            "domain_documents": len(rows_by_name["domain_documents.jsonl"]),
+            "verified_action_domain_decisions": len(
+                rows_by_name["verified_action_domain_decisions.jsonl"]
+            ),
+            "promoted_transition_domain_decisions": len(
+                rows_by_name["promoted_transition_domain_decisions.jsonl"]
+            ),
+            "provision_domain_decisions": len(rows_by_name["provision_domain_decisions.jsonl"]),
+            "domain_normative_provision_versions": len(
+                rows_by_name["domain_normative_provision_versions.jsonl"]
+            ),
+            "domain_normative_effectivity_intervals": len(
+                rows_by_name["domain_normative_effectivity_intervals.jsonl"]
+            ),
+            "domain_normative_legislative_actions": len(
+                rows_by_name["domain_normative_legislative_actions.jsonl"]
+            ),
+        }
+    )
+    counts.update(
+        {
+            f"provision_domain:{decision}": count
+            for decision, count in Counter(row["domain_decision"] for row in provision_rows).items()
+        }
+    )
+    counts.update(
+        {
+            f"promoted_transition_domain:{decision}": count
+            for decision, count in Counter(row["domain_decision"] for row in action_rows).items()
+        }
+    )
     run = {
         "schema_version": 2,
         "status": "SUCCEEDED",
         "snapshot_cutoff": catalog["snapshot_cutoff"],
         "catalog_sha256": catalog_sha256,
         "scope_config_sha256": scope_hash,
+        "inputs": {
+            "identity_documents": _sha256(Path(identity_dir) / "documents.jsonl"),
+            "adjudication_queue": _sha256(Path(adjudication_dir) / "priority_review_queue.jsonl"),
+            "reconstruction_legislative_actions.jsonl": _sha256(
+                reconstruction / "legislative_actions.jsonl"
+            ),
+            "reconstruction_provision_identities.jsonl": _sha256(
+                reconstruction / "provision_identities.jsonl"
+            ),
+            "reconstruction_provision_versions.jsonl": _sha256(
+                reconstruction / "provision_versions.jsonl"
+            ),
+            "promotion_normative_legislative_actions.jsonl": _sha256(
+                promotion / "normative_legislative_actions.jsonl"
+            ),
+            "promotion_normative_provision_versions.jsonl": _sha256(
+                promotion / "normative_provision_versions.jsonl"
+            ),
+            "promotion_normative_effectivity_intervals.jsonl": _sha256(
+                promotion / "normative_effectivity_intervals.jsonl"
+            ),
+            "promotion_transition_promotion_decisions.jsonl": _sha256(
+                promotion / "transition_promotion_decisions.jsonl"
+            ),
+        },
         "counts": dict(sorted(counts.items())),
         "output_sha256": output_sha256,
         "generated_at": datetime.now(UTC).isoformat(),

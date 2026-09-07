@@ -157,7 +157,7 @@ _EFFECTIVITY_PATTERN = re.compile(
     r"công\s+bố|đăng(?:\s+(?:trên|ký))?\s+Công\s+báo|"
     r"\d{1,2}\s+tháng\s+\d{1,2}\s+năm\s+\d{4}|"
     r"\d{1,2}\s*[/-]\s*\d{1,2}\s*[/-]\s*\d{4}))?"
-    r"|\s+(?:(?:kể\s+từ|từ|kể)\s+)?(?:ngày\s+)?"
+    r"|\s+(?:kể\s+ngày\s+)?(?:(?:kể\s+từ|từ|kể)\s+)?(?:ngày\s+)?"
     r"(?P<date>(?:\d{1,2}\s*[/-]\s*\d{1,2}\s*[/-]\s*\d{4})|"
     r"(?:\d{1,2}\s*tháng\s+\d{1,2}\s+năm\s+\d{4})|"
     r"(?:được\s+)?k[ýí](?:\s+ban\s+hành)?|ban\s+hành|công\s+bố|"

@@ -22,9 +22,21 @@ class ActionTargetError(ValueError):
 
 
 _DOCUMENT_NUMBER = re.compile(
-    r"(?<![\w/])\d{1,4}/\d{2,4}/[A-ZĐ](?:[A-ZĐ0-9-]*[A-ZĐ0-9])?(?![\w/-])",
+    r"(?<![\w/])(?:\d{1,4}/\d{2,4}/[A-ZĐ](?:[A-ZĐ0-9-]*[A-ZĐ0-9])?"
+    r"|\d{1,4}/(?:CP|TT-[A-ZĐ-]+|[A-ZĐ-]+-(?:TT|QĐ)))(?![\w/-])",
     re.IGNORECASE,
 )
+_DOCUMENT_NUMBER_ALIASES = {
+    "198/CP": "198-CP",
+    "06/LĐ-TBXH-TT": "06/TT-LĐTBXH",
+    "12/2001/BLĐTBXH-TT": "12/2001/TT-BLĐTBXH",
+}
+_TITLE_NUMBER_ALIASES = {
+    (
+        "19/2008/TT-BLĐTBXH",
+        "03/2007/TT-LLĐTBXH",
+    ): "03/2007/TT-BLĐTBXH",
+}
 _PASSIVE_HISTORY = re.compile(
     r"\((?:đã\s+)?được\s+(?:sửa\s+đổi(?:,\s*bổ\s+sung)?|bổ\s+sung|thay\s+thế|bãi\s+bỏ)[^)]*\)"
     r"|(?:đã\s+)?được\s+(?:sửa\s+đổi(?:,\s*bổ\s+sung)?|bổ\s+sung|thay\s+thế|bãi\s+bỏ)\s+"
@@ -223,7 +235,8 @@ def _matches(
         if any(item["number_raw"] == raw for item in matches):
             continue
         normalized = _normalized_number(raw)
-        document_ids = numbers.get(normalized or "", [])
+        canonical = _DOCUMENT_NUMBER_ALIASES.get(normalized or "", normalized)
+        document_ids = numbers.get(canonical or "", [])
         source_issue_date = _source_issue_date(direct_context, number_match.end())
         date_matches = [
             document_id
@@ -245,6 +258,7 @@ def _matches(
             {
                 "number_raw": raw,
                 "number_normalized": normalized,
+                "canonical_number_normalized": canonical,
                 "candidate_document_ids": document_ids,
                 "source_issue_date": source_issue_date,
                 "match_basis": (
@@ -264,6 +278,58 @@ def _matches(
             }
         )
     return matches
+
+
+def _asserting_title_matches(
+    action: dict,
+    numbers: dict[str, list[str]],
+    issue_dates: dict[str, str | None],
+    documents: dict[str, dict],
+) -> tuple[list[dict], dict | None]:
+    if action.get("action_type") not in {"ADD", "AMEND"}:
+        return [], None
+    asserting_id = action.get("asserting_document_id")
+    asserting = documents.get(asserting_id, {})
+    title = asserting.get("title")
+    if not isinstance(title, str) or not re.search(
+        r"\b(?:sửa\s+đổi|bổ\s+sung|thay\s+thế|bãi\s+bỏ|đính\s+chính)\b",
+        title,
+        re.IGNORECASE,
+    ):
+        return [], None
+    if not asserting.get("artifact_id") or not asserting.get("artifact_locator"):
+        return [], None
+    context = title
+    for source_number in (asserting.get("number_raw"), asserting.get("number_normalized")):
+        if isinstance(source_number, str) and source_number:
+            context = re.sub(re.escape(source_number), " ", context, flags=re.IGNORECASE)
+    source_number = _normalized_number(asserting.get("number_normalized"))
+    for (asserting_number, observed_number), canonical_number in _TITLE_NUMBER_ALIASES.items():
+        if source_number == asserting_number:
+            context = re.sub(
+                re.escape(observed_number), canonical_number, context, flags=re.IGNORECASE
+            )
+    matches = [
+        match
+        for match in _matches(
+            context, numbers, issue_dates, documents, str(action.get("action_type") or "")
+        )
+        if match["candidate_document_ids"]
+        and match["number_normalized"] != _normalized_number(asserting.get("number_normalized"))
+    ]
+    if not matches:
+        return [], None
+    evidence = {
+        "kind": "ASSERTING_DOCUMENT_TITLE",
+        "document_id": asserting_id,
+        "document_candidate_id": asserting.get("document_candidate_id"),
+        "artifact_id": asserting.get("artifact_id"),
+        "artifact_locator": asserting.get("artifact_locator"),
+        "text": title,
+        "normalized_text": context,
+        "number_matches": matches,
+    }
+    return matches, evidence
 
 
 def resolve_action_targets(
@@ -341,11 +407,16 @@ def resolve_action_targets(
                         raise ActionTargetError(
                             f"invalid action candidate at {actions_path}:{line_number}"
                         )
-                    contexts = [context, *(item["heading_text"] for item in ancestor_context[::-1])]
+                    contexts = [
+                        context,
+                        str(action.get("asserting_heading_text") or ""),
+                        *(item["heading_text"] for item in ancestor_context[::-1]),
+                    ]
                     match_groups = [
                         found
                         for candidate_context in contexts
-                        if (
+                        if candidate_context
+                        and (
                             found := _matches(
                                 candidate_context,
                                 numbers,
@@ -356,6 +427,11 @@ def resolve_action_targets(
                         )
                     ]
                     matches = match_groups[0] if match_groups else []
+                    title_evidence = None
+                    if not matches:
+                        matches, title_evidence = _asserting_title_matches(
+                            action, numbers, issue_dates, documents
+                        )
                     direct_numbers = {match["number_normalized"] for match in matches}
                     if any(match["match_status"] == "AMBIGUOUS_EXACT_NUMBER" for match in matches):
                         matches = next(
@@ -428,12 +504,15 @@ def resolve_action_targets(
                             "candidate_document_ids": candidate_ids,
                             "target_resolution_status": status,
                             "target_resolution_basis": (
-                                "VBPL_REFERENCE_TYPE_10_UNIQUE_TARGET"
+                                "ASSERTING_DOCUMENT_TITLE_EXACT_NUMBER"
+                                if title_evidence
+                                else "VBPL_REFERENCE_TYPE_10_UNIQUE_TARGET"
                                 if relation_assertion_ids
                                 else "SOURCE_OR_ANCESTOR_EXACT_NUMBER"
                                 if matches
                                 else None
                             ),
+                            "target_resolution_evidence": title_evidence,
                             "verification_status": "CANDIDATE",
                         },
                     )
