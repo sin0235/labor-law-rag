@@ -23,11 +23,15 @@ _TRANSITION_OUTPUTS = (
     "successor_version_candidates.jsonl",
     "interval_adjustment_candidates.jsonl",
 )
+
+
 _RECONSTRUCTION_INPUTS = (
     "document_effectivity.jsonl",
     "effectivity_intervals.jsonl",
     "legislative_actions.jsonl",
 )
+
+
 _OUTPUTS = (
     "transition_promotion_decisions.jsonl",
     "normative_provision_versions.jsonl",

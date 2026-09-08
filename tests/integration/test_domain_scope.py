@@ -5,6 +5,7 @@ import pytest
 from labor_law_rag.cross_document.domain_scope import (
     DOMAIN_SCOPE_VALUES,
     _endpoint_document_id,
+    _provision_content_terms,
     _provision_domain_decision,
     _source_backed_closure,
     _stage_check,
@@ -51,6 +52,40 @@ def test_provision_classifier_rejects_independent_domains_and_conflicts():
     assert classify_provision("Quy định chung về bảo hiểm thất nghiệp") == "UNKNOWN"
     assert classify_provision("Chế độ bảo hiểm xã hội") == "UNKNOWN"
     assert classify_provision("Hợp đồng lao động", verification_status="CONFLICT") == "UNKNOWN"
+
+
+@pytest.mark.parametrize("fund,rate", [("ốm đau và thai sản", "3"), ("hưu trí và tử tuất", "22")])
+def test_wage_contribution_rates_are_not_excluded_by_fund_names(fund, rate):
+    # Điều 32 khoản 1 Luật 41/2024/QH15: tỷ lệ đóng, không phải điều kiện hưởng chế độ.
+    text = f"{rate}% tiền lương làm căn cứ đóng bảo hiểm xã hội vào quỹ {fund}"
+    assert classify_provision(text, "Luật Bảo hiểm xã hội") == "BHXH_HDLD"
+    assert classify_provision(text.replace(" ", "\n")) == "BHXH_HDLD"
+    assert "bảo hiểm xã hội" in _provision_content_terms(text)
+    assert _provision_domain_decision(text, document_title="Luật Bảo hiểm xã hội") == (
+        "BHXH_HDLD",
+        True,
+    )
+    for status in ("UNKNOWN", "CONFLICT"):
+        assert classify_provision(text, verification_status=status) == "UNKNOWN"
+        assert classify_provision(text, relation_status=status) == "UNKNOWN"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "22% thu nhập làm căn cứ đóng bảo hiểm xã hội vào quỹ hưu trí và tử tuất",
+        "Trợ cấp thai sản bằng 100% mức bình quân tiền lương làm căn cứ đóng bảo hiểm xã hội",
+        "Người lao động đã đóng bảo hiểm xã hội đủ sáu tháng được hưởng chế độ thai sản",
+    ],
+)
+def test_contribution_signal_does_not_admit_voluntary_insurance_or_benefit_conditions(text):
+    assert classify_provision(text, "Luật Bảo hiểm xã hội") == "OUT_OF_SCOPE"
+    assert _provision_content_terms(text, "Luật Bảo hiểm xã hội") == []
+
+
+def test_contribution_title_alone_does_not_override_an_independent_benefit():
+    title = "3% tiền lương làm căn cứ đóng bảo hiểm xã hội vào quỹ ốm đau và thai sản"
+    assert classify_provision("Điều kiện hưởng chế độ thai sản", title) == "OUT_OF_SCOPE"
 
 
 def test_boundary_requires_verified_one_hop_source_span_and_endpoint():

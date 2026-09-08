@@ -48,6 +48,11 @@ _BHXH_LABOR_LINK = re.compile(
     r"hợp đồng lao động|người lao động|quan hệ lao động|người sử dụng lao động",
     re.IGNORECASE,
 )
+_BHXH_WAGE_CONTRIBUTION = re.compile(
+    r"\d+(?:[.,]\d+)?\s*%\s+tiền lương làm căn cứ đóng bảo hiểm xã hội"
+    r"(?:\s+bắt buộc)?\s+vào quỹ",
+    re.IGNORECASE,
+)
 _OUT = re.compile(
     r"hưu trí|thai sản|ốm đau|tử tuất|tai nạn lao động|bệnh nghề nghiệp|"
     r"an toàn,? vệ sinh lao động|công đoàn|đi làm việc ở nước ngoài|dịch vụ việc làm|"
@@ -88,7 +93,7 @@ def _provision_content_terms(text: str, document_title: str = "") -> list[str]:
     """Trả về tín hiệu nội dung dùng cho compatibility của pipeline cũ."""
 
     value = f"{document_title}\n{text}"
-    if _OUT.search(value) and not (_BHTN_CORE.search(value) and _BHTN_LINK.search(value)):
+    if classify_provision(text, document_title) == "OUT_OF_SCOPE":
         return []
     return _strong_title_terms(value)
 
@@ -179,6 +184,9 @@ def classify_provision(
     value = f"{document_title}\n{text}"
     if _BHTN_CORE.search(value) and _BHTN_LINK.search(value):
         return "BHTN_TERMINATION"
+    # Tên quỹ không loại quy định tỷ lệ đóng từ tiền lương khỏi phạm vi nghĩa vụ BHXH.
+    if _BHXH_WAGE_CONTRIBUTION.search(" ".join(text.split())):
+        return "BHXH_HDLD"
     if _OUT.search(value):
         return "OUT_OF_SCOPE"
     if _BHXH_CORE.search(value) and _BHXH_LABOR_LINK.search(value) and _BHXH_LINK.search(value):

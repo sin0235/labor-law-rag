@@ -663,6 +663,30 @@ def _record_fetch_success(
         _write_manifest(manifest_path, manifest)
 
 
+def _manifest_is_complete(manifest: dict, catalog: dict) -> bool:
+    """Chỉ coi manifest hoàn tất khi mọi artifact hiện hành có file đã kiểm tra."""
+
+    records = {
+        record.get("artifact_key"): record
+        for record in manifest.get("artifacts", [])
+        if isinstance(record, dict)
+    }
+    for artifact in catalog["artifacts"]:
+        record = records.get(artifact["artifact_key"])
+        storage_path = Path(record.get("storage_path", "")) if isinstance(record, dict) else None
+        if (
+            not isinstance(record, dict)
+            or record.get("source_url") != artifact["url"]
+            or record.get("quality_status") != "PASSED"
+            or storage_path is None
+            or not storage_path.is_file()
+            or not isinstance(record.get("sha256"), str)
+            or _file_sha256(storage_path) != record["sha256"]
+        ):
+            return False
+    return True
+
+
 def _fetch_entry(
     artifact: dict,
     policy: dict,
@@ -874,7 +898,7 @@ def acquire(
         max_bytes=max_bytes,
     )
     result["catalog_sha256"] = catalog_sha256
-    manifest["status"] = "SUCCEEDED"
+    manifest["status"] = "SUCCEEDED" if _manifest_is_complete(manifest, catalog) else "PARTIAL"
     _write_manifest(manifest_path, manifest)
     return result
 
@@ -1196,7 +1220,13 @@ def run_catalog(
         processing_run["status"] = "PARTIAL"
     else:
         processing_run["status"] = "SUCCEEDED"
-    manifest["status"] = processing_run["status"]
+    manifest["status"] = (
+        processing_run["status"]
+        if processing_run["status"] != "SUCCEEDED"
+        else "SUCCEEDED"
+        if _manifest_is_complete(manifest, catalog)
+        else "PARTIAL"
+    )
     _write_manifest(manifest_path, manifest)
     return dict(processing_run)
 

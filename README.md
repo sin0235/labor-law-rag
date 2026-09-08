@@ -60,10 +60,37 @@ Hàng đợi relation cho bước `expand` phải chứa relation đã có `VERI
 endpoint đã resolve và `required_for_domain=true`. Chỉ relation như vậy mới được đưa vào catalog
 `EXPANDED`.
 
+Queue còn phải ghi `source_catalog_sha256` đúng bằng hash của seed catalog đang dùng; queue cũ bị
+từ chối để tránh trộn snapshot. Manifest chỉ có trạng thái `SUCCEEDED` khi mọi artifact hiện hành
+đã có bản ghi hợp lệ và file raw còn tồn tại; chạy theo `--artifact-key` hoặc chạy thiếu artifact
+giữ trạng thái `PARTIAL` cho tới khi chạy đủ catalog.
+
 Scope v2 nằm tại
 [`configs/acquisition/labor_law_scope_2026-09-04.json`](configs/acquisition/labor_law_scope_2026-09-04.json).
 Bootstrap metadata/relationships được kiểm tra revision, kích thước và SHA-256 theo
 `data/manifests/vietnamese_legal_documents_snapshot.json` trước khi truy vấn.
+
+Discovery chỉ tạo ứng viên thu thập. DuckDB phân loại điều kiện phạm vi, loại văn bản và ngày ban
+hành; không dùng `evaluation_start` làm ngày ban hành tối thiểu, để giữ văn bản tiền nhiệm.
+Metadata có chủ đề liên quan nhưng thiếu ngày/phạm vi/loại/định danh được ghi `REVIEW_REQUIRED`,
+chưa tự thêm vào catalog. Văn bản địa phương được nhận diện rõ, loại ngoài allow-list và ngày sau
+cutoff có lý do loại riêng. Ngày hiệu lực trong metadata bootstrap không phải căn cứ hiệu lực pháp lý.
+
+`selection.cluster_patterns` là nguồn regex duy nhất: title hoặc lĩnh vực khớp chủ đề là đủ để đề
+xuất ứng viên; không có tầng `_CLUSTER_SIGNALS` hardcode phủ quyết config. Số hiệu registry được
+nhắc chính xác trong title cũng là tín hiệu discovery và được lưu riêng. Đây chưa phải quan hệ
+`VERIFIED`. Registry tiếp tục bổ sung các seed bắt buộc; domain ở cấp provision vẫn phải qua gate.
+
+Lệnh `seed` ghi thêm file cùng tên với đuôi `.discovery.json`, có hash được lưu trong catalog.
+Report chứa revision/hash đầu vào, số dòng qua từng quyết định, phần giao với registry, các ID chỉ
+do registry bổ sung và lý do cho từng dòng metadata. `matched_fields` phân biệt tín hiệu title,
+lĩnh vực và số hiệu tham chiếu để ưu tiên review; không có tín hiệu chủ đề được ghi `NO_TOPIC_SIGNAL`,
+không có nghĩa đã chứng minh văn bản ngoài domain. Không bỏ qua `REVIEW_REQUIRED` khi đánh giá độ
+phủ. File report là output generated, không commit bootstrap hoặc dữ liệu sinh ra.
+
+Khi discovery và static artifact trùng khóa, chỉ gộp nếu source, source ID, số hiệu và URL khớp;
+giữ validation policy của static artifact. Xung đột định danh vẫn chặn build. Vai trò
+`official_record_candidate` không khẳng định đã có fulltext hoặc đã xác minh pháp luật.
 
 Raw được lưu tại `data/raw/<source>/<snapshot_cutoff>/` bằng tên:
 

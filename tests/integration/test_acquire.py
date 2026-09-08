@@ -289,6 +289,60 @@ def test_catalog_reconciles_stale_and_duplicate_manifest_artifacts(tmp_path, mon
     assert manifest["fetch_runs"] == []
 
 
+def test_targeted_catalog_run_keeps_manifest_partial_until_full_catalog_is_acquired(
+    tmp_path, monkeypatch
+):
+    cutoff = datetime.now(UTC).date().isoformat()
+    first_url = "https://example.test/first.json"
+    second_url = "https://example.test/second.json"
+    catalog = {
+        "schema_version": 2,
+        "catalog_stage": "SEED",
+        "snapshot_cutoff": cutoff,
+        "catalog_lineage": {
+            "scope_config_sha256": "a" * 64,
+            "parent_catalog_sha256": None,
+            "verified_relation_queue_sha256": None,
+        },
+        "sources": {"vbpl": source_policy("example.test")},
+        "artifacts": [
+            {
+                "artifact_key": key,
+                "source": "vbpl",
+                "source_id": source_id,
+                "document_key": "45/2019/QH14",
+                "catalog_stage": "SEED",
+                "selection_verification_status": "CANDIDATE",
+                "selection_reason": "fixture",
+                "url": url,
+                "expected_media_types": ["application/json"],
+                "required_json_paths": ["success", "data.id"],
+            }
+            for key, source_id, url in (
+                ("first-artifact", "1", first_url),
+                ("second-artifact", "2", second_url),
+            )
+        ],
+    }
+    catalog_path = tmp_path / "catalog.json"
+    catalog_path.write_text(json.dumps(catalog), encoding="utf-8")
+    monkeypatch.setattr(
+        "labor_law_rag.ingestion.acquire._already_acquired",
+        lambda *args: True,
+    )
+    result = run_catalog(
+        catalog_path,
+        raw_root=tmp_path / "raw",
+        manifest_root=tmp_path / "manifests",
+        artifact_keys={"first-artifact"},
+    )
+    manifest = json.loads(
+        (tmp_path / "manifests" / f"official_sources_{cutoff}.json").read_text(encoding="utf-8")
+    )
+    assert result["status"] == "SUCCEEDED"
+    assert manifest["status"] == "PARTIAL"
+
+
 def test_load_manifest_applies_requested_catalog_hash(tmp_path):
     cutoff = datetime.now(UTC).date().isoformat()
     manifest_path = tmp_path / "manifest.json"

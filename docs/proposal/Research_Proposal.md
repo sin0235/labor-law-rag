@@ -72,6 +72,10 @@ Phạm vi BHXH gồm:
 
 Corpus sử dụng văn bản quy phạm pháp luật do cơ quan trung ương ban hành, có phạm vi áp dụng toàn quốc và trực tiếp điều chỉnh ba cụm nội dung trên. Giai đoạn đánh giá bắt đầu từ ngày 01/01/2013 và kết thúc tại `snapshot_cutoff`. Corpus chứa văn bản tiền nhiệm còn hiệu lực trong giai đoạn này, văn bản sửa đổi, văn bản quy định chi tiết và điều khoản chuyển tiếp cần thiết để tái dựng lịch sử quy phạm.
 
+Ranh giới domain được quyết định theo chức năng của từng Khoản/Điểm và căn cứ áp dụng, không theo tên văn bản hoặc từ khóa đứng riêng. Quy định tỷ lệ đóng vào quỹ ốm đau, thai sản, hưu trí hoặc tử tuất vẫn có thể thuộc nghĩa vụ BHXH theo HĐLĐ; điều kiện hưởng các chế độ đó không tự động thuộc phạm vi chính. Chẳng hạn, khoản 1 Điều 32 Luật BHXH 2024 [24] quy định tỷ lệ đóng từ tiền lương, còn khoản 2 quy định đóng BHXH tự nguyện từ thu nhập. Phải phân biệt hai chức năng này trước khi quyết định scope.
+
+Một provision có thể hỗ trợ nhiều cụm qua evidence role và verified relation; nhãn domain chính không được làm mất căn cứ liên cụm. Không kế thừa domain từ toàn Điều xuống mọi node con: Điều 43 Nghị định 374/2025/NĐ-CP [22] vừa có quy định liên quan trợ cấp thôi việc/mất việc, vừa có khoản sửa quy định đầu tư quỹ và khoản chuyển tiếp về hồ sơ. Quy phạm ngoài phạm vi chính chỉ vào Tầng B khi có đường căn cứ trực tiếp cần thiết đã xác minh.
+
 ## 1.3. Đối tượng nghiên cứu
 
 Đề tài nghiên cứu bốn nhóm đối tượng liên kết với nhau:
@@ -112,6 +116,8 @@ Xét câu hỏi: “Người lao động chấm dứt HĐLĐ và nộp hồ sơ 
 
 Hệ thống phải nhận diện ngày chấm dứt HĐLĐ, ngày nộp hồ sơ và thời điểm cần đánh giá; truy xuất quy định về chấm dứt HĐLĐ, đúng thế hệ quy định BHTN, văn bản hướng dẫn và điều khoản chuyển tiếp. Nếu tình trạng xử lý hồ sơ là dữ kiện quyết định nhưng câu hỏi không cung cấp, hệ thống phải yêu cầu làm rõ. Nếu nguồn hiệu lực chưa được xác minh, hệ thống không được tự coi phiên bản mới nhất là căn cứ áp dụng.
 
+Khoản 4 Điều 55 Luật Việc làm 2025 [17] và khoản 5 Điều 43 Nghị định 374/2025/NĐ-CP [22] quy định trường hợp đã nộp hồ sơ trước ngày có hiệu lực nhưng chưa có quyết định hưởng thì thực hiện theo quy định mới. Vì vậy, trường cần xác định là tình trạng **đã có quyết định hưởng**, không đồng nhất với việc đã nhận tiền hoặc cách nói chung “chưa giải quyết”. Đây là căn cứ xây dựng tình huống kiểm tra; chỉ trở thành gold sau khi bind source span và hoàn thành adjudication.
+
 # 2. PHƯƠNG PHÁP ĐỀ XUẤT
 
 ## 2.1. Phát biểu hình thức và hợp đồng đầu ra
@@ -130,13 +136,21 @@ $$
 Active(v,t)=1 \iff \mathrm{valid\_from}(v) \leq t < \mathrm{valid\_to}(v)
 $$
 
-`Active` chỉ được tính khi biên đầu là `KNOWN`. `valid_to` chỉ được coi là dương vô cùng khi `end_bound_state=OPEN_ENDED`; `UNKNOWN` và `CONFLICT` không được suy thành open-ended. Điều kiện tổng quát là:
+`Active` biểu diễn hiệu lực thông thường, chỉ được tính khi biên đầu là `KNOWN`. `valid_to` chỉ được coi là dương vô cùng trong phạm vi snapshot khi `end_bound_state=OPEN_ENDED_VERIFIED`; `UNKNOWN` và `CONFLICT` không được suy thành open-ended. Hiệu lực thông thường khác với khả năng áp dụng cho một sự kiện hoặc nghĩa vụ theo điều khoản chuyển tiếp. Điều kiện tổng quát là:
 
 $$
-Eligible(v,t,c)=Verified(v) \land Active(v,t) \land TransitionSatisfied(v,t,c)
+Eligible(v,t,c)=Verified(v) \land Applicability(v,t,c)
 $$
 
-`TransitionSatisfied` dùng logic ba trị `TRUE/FALSE/UNKNOWN`. Thiếu dữ kiện, thiếu biên thời gian hoặc nguồn mâu thuẫn dẫn tới `UNKNOWN`, không bị ép thành `TRUE`. Với truy vấn lịch sử, `CHANGE_HISTORY` tiếp tục sử dụng `legal_interval`, không thay khoảng bằng một `legal_as_of` đại diện.
+`Applicability` dùng logic ba trị `TRUE/FALSE/UNKNOWN`, trả quyết định có căn cứ cho từng vấn đề trong query plan:
+
+- **Không có quy tắc chuyển tiếp liên quan sau khi closure đã được xác minh:** kiểm tra `Active` tại mốc pháp lý của vấn đề cùng các điều kiện về chủ thể và phạm vi. Không tìm thấy candidate chưa đủ để chứng minh không có quy tắc chuyển tiếp.
+- **Có quy tắc chuyển tiếp đã xác minh:** đánh giá điều kiện, chọn đúng version/chế độ và lưu source span của quy tắc cùng các case-fact IDs đã dùng. Quy tắc có thể yêu cầu dùng quy định mới cho hồ sơ cũ hoặc tiếp tục áp dụng quy định cũ cho trường hợp được bảo lưu; không kéo dài `valid_to` thông thường để biểu diễn việc bảo lưu.
+- **Thiếu tình tiết, biên thời gian cần thiết, closure hoặc có quy tắc xung đột chưa giải quyết:** trả `UNKNOWN`. Chỉ `TRUE` mới đi vào normative retrieval; `FALSE` phải có căn cứ loại trừ, không suy từ dữ liệu thiếu.
+
+`TransitionSatisfied` là phép đánh giá điều kiện của một quy tắc đã xác minh bên trong `Applicability`, không phải phép AND sau một bộ lọc `Active` đã loại mất version cũ. Không thay công thức bằng phép OR vô điều kiện giữa “còn hiệu lực” và “có chuyển tiếp”. Ví dụ, khoản 12 Điều 141 Luật BHXH 2024 [24] phân biệt nghĩa vụ đóng theo luật cũ với cách xử lý khoản chưa đóng đến hết ngày 30/06/2025 theo luật mới. Khoản 5 cùng Điều minh họa việc tiếp tục chế độ đã giải quyết theo luật cũ; ví dụ kiểm tra temporal semantics này không mở rộng benchmark chính sang toàn bộ chế độ thai sản/ốm đau.
+
+Mỗi quyết định lưu `issue_id`, `version_id`, `status`, `time_basis`, `case_fact_ids`, `rule_version_ids` và source spans; nội dung này thuộc evidence packet nội bộ. `legal_as_of` của câu hỏi không ép mọi nghĩa vụ về cùng một mốc: query plan phải tách các vấn đề có mốc áp dụng khác nhau. Với `CHANGE_HISTORY`, tiếp tục sử dụng `legal_interval`, lấy version/Action liên quan lịch sử thay vì chỉ version áp dụng cho một vụ việc tại một ngày. Query ngoài khoảng đánh giá hoặc sau `snapshot_cutoff` không được suy diễn từ biên mở.
 
 Đầu ra công khai gồm:
 
@@ -304,8 +318,8 @@ Phụ lục B mô tả chi tiết dữ liệu đầu vào dùng để phát hi�
 Graph expansion bắt đầu từ seed retrieval và explicit reference, không duyệt toàn graph:
 
 1. Chọn edge allow-list theo intent và evidence role còn thiếu.
-2. Chỉ duyệt edge `VERIFIED` có interval phù hợp với `legal_as_of` hoặc giao `legal_interval`.
-3. Resolve endpoint về `PROVISION_VERSION` và kiểm tra lại `Eligible` tại mỗi bước.
+2. Chỉ duyệt edge `VERIFIED` có căn cứ thời gian phù hợp với vấn đề đang xử lý; trường hợp thông thường kiểm tra interval, trường hợp chuyển tiếp kiểm tra applicability theo Mục 2.1. Không dùng interval thông thường để loại trước đường căn cứ được bảo lưu.
+3. Resolve endpoint về `PROVISION_VERSION` và kiểm tra lại `Eligible` cho đúng vấn đề tại mỗi bước. Với `CHANGE_HISTORY`, dùng quan hệ giao khoảng hoặc Action giải thích version trong khoảng; không buộc căn cứ lịch sử phải còn áp dụng tại ngày cuối khoảng.
 4. Ghi ordered evidence path, source span và lý do mở rộng.
 5. Dừng theo hop budget, node budget và tổng candidate budget.
 
@@ -320,6 +334,7 @@ QueryPlan {
   intent
   legal_as_of | legal_interval
   case_facts[]
+  issues[] { issue_id, evidence_role, time_basis, case_fact_ids[] }
   explicit_document_refs[]
   explicit_provision_refs[]
   legal_concepts[]
@@ -331,6 +346,8 @@ QueryPlan {
 Bốn intent chính là `LEGAL_STATE`, `CHANGE_HISTORY`, `INTERDOCUMENT_APPLICATION` và `APPLICABILITY_WITH_FACTS`. Rule, regex, alias dictionary và parser ngày chạy trước; structured output chỉ hỗ trợ phân rã khi rule chưa đủ. Mọi ngày, số hiệu và tình tiết phải ánh xạ được về input span.
 
 Temporal eligibility materialize `eligible_version_ids` trước BM25 hoặc dense scoring. Việc lấy top-k toàn corpus rồi mới loại phiên bản sai không được sử dụng vì gold có thể đã rơi khỏi candidate pool. Pilot ưu tiên exact dense scoring trên embedding matrix đã mask; FAISS chỉ được dùng khi cần tăng tốc và vẫn bảo toàn metadata filter [40]. Các nghiên cứu temporal legal search cũng cho thấy thời điểm áp dụng cần tham gia trực tiếp vào quá trình tìm kiếm [12].
+
+Bộ lọc dùng `Applicability` theo từng `issue_id`; hợp các tập đủ điều kiện để retrieval nhưng giữ ánh xạ version–issue và căn cứ áp dụng. Không thay bằng một mask `Active(v, legal_as_of)` toàn cục. `time_basis` chỉ định mốc đã resolve và nguồn của mốc từ input hoặc quy tắc chính thức; thiếu dữ kiện quyết định phải làm rõ trước khi chọn nhánh. Quy tắc chuyển tiếp được nạp từ các record đã xác minh bằng identity/reference và phạm vi trong query plan trước scoring; LLM không tự tạo quy tắc. Căn cứ hiệu lực/chuyển tiếp và Action lịch sử được lưu theo vai trò giải thích, không bị trình bày như quy định nội dung hiện hành.
 
 ## 2.6. Retrieval units và hybrid retrieval
 
@@ -344,7 +361,7 @@ Retrieval unit của pipeline đầy đủ gắn đúng một `PROVISION_VERSION
 [TEXT] Nội dung trực tiếp hoặc summary xác định từ trường nguồn
 ```
 
-Khoản và Điểm là unit độc lập nhưng giữ ancestor header. Điều không có node con được giữ ở cấp Điều. Node dài được chia thành các cửa sổ cùng `version_id` rồi aggregate về logical unit. `text_raw` phục vụ BM25, citation và hiển thị; `retrieval_text` bổ sung header cho dense retrieval và reranking.
+Khoản và Điểm là unit độc lập nhưng giữ ancestor header. Điều không có node con được giữ ở cấp Điều. Node dài được chia thành các cửa sổ cùng `version_id` rồi aggregate về logical unit. `text_raw` là nội dung version chưa chuẩn hóa, có thể trích trực tiếp hoặc tái dựng có provenance theo A.3.4; `retrieval_text` bổ sung header cho dense retrieval và reranking. Citation của version tái dựng phải truy về từng nguồn nền/sửa đổi, không gán toàn bộ nội dung ghép cho một source span.
 
 Ba kênh seed gồm exact-reference, BM25 và dense retrieval. Dense retriever khởi tạo bằng `BAAI/bge-m3`, một embedding model đa ngôn ngữ và hỗ trợ văn bản dài [5]. Các danh sách được hợp nhất bằng weighted RRF:
 
@@ -448,11 +465,13 @@ Corpus được xây từ ba nhóm nguồn chính thức:
 
 Không nguồn nào mặc định đúng cho mọi trường. Nội dung và publication trail ưu tiên artifact phát hành chính thức; hiệu lực được xác lập từ điều khoản hiệu lực, legislative Action và nguồn liên quan. Mỗi artifact ghi URL, thời điểm tải, media type, kích thước, locator và SHA-256. Raw artifact là bất biến; nguồn thay đổi tạo artifact mới thay vì ghi đè.
 
+Coverage được kiểm tra riêng cho toàn văn, phụ lục/biểu mẫu cần thiết, ngày ban hành, publication trail, hiệu lực, Action và quan hệ. Metadata quan hệ rỗng không chứng minh văn bản không có sửa đổi hoặc dẫn chiếu. Tệp scan/OCR phải giữ page locator, kiểm tra số, dấu phủ định và nhãn cấu trúc trước promotion. Cổng Chính phủ và cổng cơ quan ban hành có thể cung cấp artifact đối soát; phải xác minh đúng văn bản và phiên bản, không coi mọi nội dung trên tên miền chính thức là quy phạm. Ngày Công báo không được thay cho ngày hiệu lực: Nghị định 374/2025/NĐ-CP [22] xuất hiện trong Công báo số 48 ngày 23/01/2026, còn khoản 1 Điều 45 quy định hiệu lực từ 01/01/2026.
+
 Các trường raw và tín hiệu được sử dụng để tạo source assertion, phát hiện Action/relation, resolve endpoint và dựng graph được đặc tả tại Phụ lục B.
 
 ## 3.2. Kiểm kê kho nguồn
 
-Snapshot đầu vào ngày `2026-08-04` gồm 21.417 artifact đã kiểm tra tồn tại và checksum:
+Bảng sau giữ lại số liệu kiểm kê lịch sử đã ghi cho kho đầu vào ngày `2026-08-04`; đây không phải kết quả xác minh lại của snapshot nghiên cứu `2026-09-04`:
 
 | Nguồn | Số artifact |
 |---|---:|
@@ -463,7 +482,7 @@ Snapshot đầu vào ngày `2026-08-04` gồm 21.417 artifact đã kiểm tra t�
 | Bộ Pháp điển | 1 |
 | **Tổng cộng** | **21.417** |
 
-Đây là kho nguồn chính thức trước khi lọc theo phạm vi và thực hiện normative closure. Số lượng artifact không đồng nghĩa với số quy phạm đủ điều kiện làm evidence hoặc benchmark gold. Quy mô corpus nghiên cứu cuối cùng chỉ được báo cáo sau khi hoàn tất phân loại phạm vi, giải quyết identity, tái dựng version/interval và xác minh graph.
+Số lượng artifact không đồng nghĩa với số document, provision identity, version hoặc quy phạm đủ điều kiện làm evidence/benchmark gold. Trước khi dùng bảng này làm kết quả thực nghiệm, phải có manifest, catalog hash và checksum audit tương ứng; nếu thiếu thì chỉ là số liệu lịch sử chưa tái xác minh. Mỗi snapshot nghiên cứu phải báo riêng số artifact thực có/khớp hash, số document đã resolve, số version/interval/edge đã xác minh và coverage theo ba domain. Trạng thái tải `SUCCEEDED` không chứng minh normative closure. Quy mô corpus nghiên cứu cuối cùng chỉ được báo cáo sau khi hoàn tất các gate đó.
 
 ## 3.3. Các thế hệ văn bản trọng tâm
 
@@ -486,6 +505,8 @@ Corpus lưu cả thế hệ văn bản tiền nhiệm và hiện hành để t�
 Normative closure bắt đầu từ các văn bản trọng tâm, mở rộng theo legislative Action và relation đã xác minh, rồi dừng khi không còn candidate có thể làm thay đổi nội dung, hiệu lực hoặc evidence path trong phạm vi nghiên cứu. Quy phạm `UNKNOWN` hoặc `CONFLICT` vẫn được lưu cho audit nhưng không được dùng làm normative evidence hay gold.
 
 Quy trình closure không chạy trực tiếp trên metadata thứ cấp. Mọi candidate mở rộng phải quay lại artifact chính thức, source span và endpoint đã resolve trước khi được materialize thành graph edge.
+
+Điểm dừng closure phải có danh mục quy phạm trọng tâm, chiều mở rộng, các nguồn đã đối soát và rejection/unresolved ledger. Closure offline có thể lặp nhiều lượt để tìm đủ văn bản sửa đổi và căn cứ hỗ trợ; hop budget online không phải bằng chứng closure đã hoàn tất. Các candidate còn có thể thay đổi kết quả trong phạm vi phải chặn nghiệm thu hoặc được ghi rõ thành coverage gap. Tập con đã xác minh được dùng cho pilot với coverage công bố riêng, không được gọi là toàn bộ corpus đã đóng.
 
 ## 3.5. Dataset thứ cấp
 
@@ -640,6 +661,20 @@ Prototype hỗ trợ nghiên cứu, tra cứu và kiểm chứng căn cứ trong
 
 Trong khóa luận tốt nghiệp, hướng phát triển chính là mở rộng và tối ưu Graph RAG, benchmark và nghiên cứu fine-tune generator để cải thiện diễn đạt. Fine-tune generator chỉ được chấp nhận khi đầu ra vẫn bị ràng buộc bởi `EvidencePacketInternal`, canonical citation và verifier; mô hình sinh không được tự sửa, bổ sung hoặc suy diễn quy phạm ngoài corpus.
 
+## 4.10. Thứ tự triển khai và điều kiện nghiệm thu
+
+Kế hoạch giữ nguyên ba domain, B0/C1/P1, 12 ablation và sáu perturbation. Mười ba tuần kỹ thuật thuộc TLCN được dùng để triển khai và đo kết quả; tuần 14–15 dành cho báo cáo, slide và bảo vệ. Việc hoãn một phần hợp đồng nghiên cứu sang KLTN phải có quyết định tường minh, không được thay bằng một tập pilot rồi gọi là hoàn thành phạm vi.
+
+| Thứ tự | Công việc | Bằng chứng để đi tiếp |
+|---|---|---|
+| 1 | Khóa applicability, domain và schema version tái dựng | Case chính thức về hồ sơ chưa có quyết định, nghĩa vụ đóng qua mốc luật, quy phạm hỗn hợp trong cùng Điều và sửa từng phần; kiểm tra cả `TRUE/FALSE/UNKNOWN` |
+| 2 | Khôi phục khả năng tái lập và đóng corpus theo phạm vi | Raw tồn tại/khớp checksum; manifest–catalog–run cùng lineage; source coverage, domain và reconciliation gate đạt cho phạm vi công bố |
+| 3 | Dựng lát cắt hoàn chỉnh cho cả ba domain, B0 và C1 | Query → mask theo issue → retrieval → evidence packet → citation; so sánh cùng snapshot/budget; báo riêng coverage pilot và phần chưa đóng |
+| 4 | Khóa family split, tạo train data và huấn luyện P1 | Đủ positive/negative đã xác minh, kiểm tra leakage và split attrition; chỉ thay dense retriever so với C1 |
+| 5 | Chạy protocol cuối và hoàn thiện prototype | Main comparison, ablation/perturbation, thống kê, error analysis và artifact tái lập; giữ sealed test đến khi khóa cấu hình |
+
+Đây là lộ trình đích, không xác nhận các module đã chạy. CLI thành công, classifier gán domain và test phần mềm pass không thay cho nghiệm thu pháp lý. Trước mỗi chặng phải công bố phần đã có code, phần đã chạy và phần đã được chấp nhận. Nếu tốc độ source review/annotation không đủ để dành thời gian cho thực nghiệm và tuần báo cáo, phải báo rủi ro và xin quyết định phạm vi; không giảm scope âm thầm. Ưu tiên bảng dữ liệu/adjacency và scoring đã mask ở quy mô pilot trước khi tối ưu hạ tầng.
+
 # PHỤ LỤC A. TỪ ĐIỂN DỮ LIỆU ĐỒ THỊ PHÁP LÝ
 
 ## A.1. Quy ước biểu diễn
@@ -731,7 +766,10 @@ Giá trị ở các ví dụ dưới đây là dữ liệu minh họa cho schema
 |---|---|---:|---|
 | `version_id` | `id` | Có | Định danh duy nhất của phiên bản nội dung |
 | `provision_id` | `id` | Có | Identity mà version hiện thực hóa |
-| `text_raw` | `string` | Có | Nội dung nguyên văn từ source span |
+| `text_raw` | `string` | Có | Nội dung version trước chuẩn hóa; nguồn trích hoặc phép tái dựng được chỉ rõ bởi `content_origin` |
+| `content_origin` | `enum` | Có | `DIRECT_SOURCE` hoặc `RECONSTRUCTED`; không gọi nội dung ghép là một trích dẫn nguyên văn |
+| `source_segments` | `array<object>` | Có điều kiện | Với `RECONSTRUCTED`: các đoạn nguồn có artifact, locator, offset, source hash và khoảng offset tương ứng trong `text_raw` |
+| `derivation_steps` | `array<object>` | Có điều kiện | Với `RECONSTRUCTED`: thứ tự Action, predecessor, thao tác, target span và hash trước/sau |
 | `text_normalized` | `string` | Có | Nội dung chuẩn hóa phục vụ tìm kiếm |
 | `content_hash` | `string` | Có | Hash của nội dung chuẩn hóa |
 | `valid_from` | `date` | Có điều kiện | Biên bắt đầu khi đã xác minh |
@@ -739,13 +777,15 @@ Giá trị ở các ví dụ dưới đây là dữ liệu minh họa cho schema
 | `start_bound_state` | `enum` | Có | `KNOWN`, `UNKNOWN`, `CONFLICT` hoặc `NOT_APPLICABLE` |
 | `end_bound_state` | `enum` | Có | `KNOWN`, `OPEN_ENDED_VERIFIED`, `UNKNOWN`, `CONFLICT` hoặc `NOT_APPLICABLE` |
 | `temporal_conditions` | `array<object>` | Không | Điều kiện chuyển tiếp hoặc điều kiện áp dụng ngoài ngày |
-| `artifact_id` | `id` | Có | Artifact chứa nội dung version |
-| `artifact_locator` | `string` | Có | Locator ổn định trong artifact |
-| `source_span_start` | `integer` | Có | Offset bắt đầu của source span |
-| `source_span_end` | `integer` | Có | Offset kết thúc của source span |
-| `source_content_hash` | `string` | Có | Hash của canonical extracted text dùng để định vị source span |
+| `artifact_id` | `id` | Có điều kiện | Artifact chứa toàn bộ nội dung khi `DIRECT_SOURCE`; với `RECONSTRUCTED` lấy các artifact từ `source_segments` |
+| `artifact_locator` | `string` | Có điều kiện | Locator toàn nội dung khi `DIRECT_SOURCE`; không tạo locator giả cho nội dung ghép |
+| `source_span_start` | `integer` | Có điều kiện | Offset bắt đầu khi `DIRECT_SOURCE` |
+| `source_span_end` | `integer` | Có điều kiện | Offset kết thúc khi `DIRECT_SOURCE` |
+| `source_content_hash` | `string` | Có điều kiện | Hash canonical extracted text khi `DIRECT_SOURCE`; với `RECONSTRUCTED` kiểm tra riêng từng segment |
 | `verification_status` | `enum` | Có | Trạng thái kiểm chứng version |
 | `snapshot_id` | `id` | Có | Snapshot chứa version |
+
+Với `DIRECT_SOURCE`, các trường artifact/span đơn là bắt buộc. Với `RECONSTRUCTED`, chúng nhận `null`; `source_segments` và `derivation_steps` phải không rỗng. Mỗi segment chứa `artifact_id`, `locator`, `source_span_start/end`, `source_content_hash`, `output_span_start/end`; mỗi bước dẫn xuất chứa `action_id`, `predecessor_version_id`, `operation`, target offsets và `input_content_hash/output_content_hash`. Các offset dùng khoảng nửa kín trên chuỗi Unicode canonical, không dùng byte offset PDF. Segment phải phủ đầy đủ nội dung pháp lý được giữ/thêm; mọi sửa/xóa phải có Action và source span chứng minh. `ASSERTED_BY` có thể nối một version tái dựng tới nhiều artifact. Đây là schema đích; dữ liệu cũ phải được kiểm tra/chuyển đổi có version trước khi áp dụng, không mặc định nâng thành `VERIFIED`.
 
 ### A.3.5. `LEGISLATIVE_ACTION`
 
@@ -817,6 +857,7 @@ Năm object sau là năm node riêng biệt, không phải năm object con của
     "entity_type": "PROVISION_VERSION",
     "version_id": "ver_demo_d34_k1_2021",
     "provision_id": "prov_demo_d34_k1",
+    "content_origin": "DIRECT_SOURCE",
     "text_raw": "Nội dung quy phạm minh họa trước khi được sửa đổi.",
     "text_normalized": "Nội dung quy phạm minh họa trước khi được sửa đổi.",
     "content_hash": "1111111111111111111111111111111111111111111111111111111111111111",
@@ -985,9 +1026,12 @@ PROVISION_VERSION(ver_demo_d34_k1_2021)
 7. **Provenance bắt buộc:** Relation hoặc Action dùng trong normative path phải có artifact, locator, source span và content hash kiểm tra được.
 8. **Fail-closed:** `UNKNOWN`, `CONFLICT`, endpoint chưa resolve hoặc source version `UNRESOLVED` không được đặt `normative_graph_eligible=true` hay `normative_gold_eligible=true`.
 9. **Open-ended có chứng cứ:** `valid_to=null` không đồng nghĩa còn hiệu lực; chỉ `end_bound_state=OPEN_ENDED_VERIFIED` mới biểu diễn biên mở đã xác minh.
-10. **Eligibility tại thời điểm truy vấn:** Edge `VERIFIED` vẫn phải thỏa interval và mọi endpoint version phải được kiểm tra lại bằng `Eligible`.
+10. **Eligibility theo vấn đề:** Edge `VERIFIED` vẫn phải qua kiểm tra thời gian/applicability và mọi endpoint version phải được kiểm tra lại theo Mục 2.1; evidence lịch sử không bị trình bày như quy định hiện hành.
 11. **Bất biến snapshot:** Artifact và source span không bị ghi đè; thay đổi nguồn tạo artifact hoặc snapshot mới.
 12. **Đường bằng chứng có thứ tự:** Mỗi hop lưu `edge_id`, direction traversal, source span và lý do mở rộng để tái lập `evidence_path`.
+
+13. **Nội dung tái dựng:** Không bind toàn version ghép vào một artifact/span giả; kiểm tra segment coverage, hash và thứ tự Action. Cùng ngày nhưng target không giao nhau có thể là các thao tác độc lập; thao tác giao nhau chưa giải quyết thứ tự là `CONFLICT`.
+14. **Applicability có chứng cứ:** Kết quả chọn version theo chuyển tiếp phải có rule version, source span, issue/time basis và case facts. Không đổi biên hiệu lực thông thường để làm khớp quyết định áp dụng.
 
 # PHỤ LỤC B. TỪ DỮ LIỆU THÔ ĐẾN ĐỒ THỊ PHÁP LÝ
 
@@ -1260,15 +1304,29 @@ Mỗi provision có nội dung trong artifact gốc tạo một base version can
 
 ### B.8.2. Successor version
 
-Đối với `AMEND/REPLACE/CORRECT/ADD`, hệ thống tìm nội dung mới trong đúng source span của văn bản Action. Successor version chỉ được tạo khi:
+Đối với `AMEND/REPLACE/CORRECT/ADD`, hệ thống xác định nội dung hoặc phép biến đổi trong đúng source span của văn bản Action. Với thay toàn đơn vị, successor có thể là `DIRECT_SOURCE`; với sửa cụm từ hoặc ghép nội dung, successor là `RECONSTRUCTED` theo A.3.4. Successor version chỉ được tạo khi:
 
-- Nội dung thay thế đầy đủ được trích xuất;
+- Có toàn bộ nội dung thay thế hoặc predecessor đầy đủ cùng phép sửa có target span duy nhất;
 - Nhãn Điều/Khoản/Điểm khớp target structural key;
 - Content hash và source locator được lưu;
 - Trường hợp thay toàn Điều có node con được reparse hoặc tổng hợp đầy đủ;
-- Không có nhiều Action cùng ngày tạo chuỗi mâu thuẫn.
+- Không có nhiều Action cùng ngày tạo chuỗi mâu thuẫn; các phép sửa độc lập phải có thứ tự tái lập được và được kiểm tra không giao target.
+
+Với sửa cụm từ, áp dụng thao tác trên đúng predecessor/hash, giữ provenance của phần không đổi và ghi nguồn của phần thêm/thay. Với bỏ cụm từ, lưu span bị bỏ cùng căn cứ Action trong `derivation_steps`. Sau sửa phải parse lại cấu trúc bị tác động và tạo nội dung ancestor nhất quán cho Điều-version của B0. Trường hợp đổi số, tách/gộp hoặc tái sử dụng nhãn cần quyết định identity có căn cứ; không merge chỉ vì nhãn hay nội dung giống nhau. Không hỗ trợ được thao tác thì giữ candidate cùng lý do, không dùng bản hợp nhất để lấp lịch sử chưa xác minh.
 
 `REPEAL/SUSPEND` có thể chỉ kết thúc predecessor mà không tạo successor. `RESUME` phải trỏ tới version được khôi phục hoặc version mới có căn cứ rõ ràng.
+
+Mỗi bản phát hành pipeline phải ghi ma trận khả năng thực thi, tách khỏi enum thiết kế:
+
+| Nhóm thao tác | Điều kiện nghiệm thu |
+|---|---|
+| Thay toàn Điểm/Khoản/Điều | Đúng target, đủ nội dung, reparse node con và ancestor, source/hash khớp |
+| Thêm/bỏ/thay cụm từ | Predecessor và target span duy nhất, biến đổi tái lập, segment provenance đầy đủ |
+| Bãi bỏ | Đúng phạm vi và ngày kết thúc; không tự tạo successor rỗng |
+| Đình chỉ/tiếp tục thi hành | Có căn cứ cho từng mốc; không biểu diễn gián đoạn bằng một interval liên tục |
+| Đính chính | Xác minh đối tượng, nội dung và tác động thời gian; không mặc định là sửa nội dung có hiệu lực từ ngày ký |
+
+Enum `ADD/SUSPEND/RESUME/CORRECT` không phải bằng chứng implementation đã hỗ trợ. Case chưa đạt phải có trạng thái chưa hỗ trợ và chặn promotion trong phạm vi phụ thuộc.
 
 ### B.8.3. Chuỗi thời gian
 
@@ -1280,6 +1338,8 @@ successor.valid_from = action.effective_date
 ```
 
 Interval dùng dạng nửa kín `[valid_from, valid_to)`. `valid_to=null` chỉ nhận `OPEN_ENDED_VERIFIED` khi closure đến `snapshot_cutoff` đã hoàn thành và không phát hiện Action kết thúc trong phần corpus đã khóa. `UNKNOWN` không được đổi thành open-ended. Query nằm sau `snapshot_cutoff` phải trả `CORPUS_COVERAGE_GAP` thay vì giả định tương lai.
+
+Các phép gán trên chỉ biểu diễn thay đổi hiệu lực thông thường khi Action thực sự kết thúc/tạo version. Quy tắc bảo lưu hoặc chọn chế độ cho hồ sơ cũ được lưu riêng thành temporal condition và quyết định applicability; không sửa `valid_to` để coi quy định cũ còn hiệu lực chung. Nếu khôi phục cùng nội dung sau đình chỉ, lưu nhiều interval record đã xác minh; không lấy min/max để che khoảng gián đoạn. Các trường interval đơn trên node chỉ là biểu diễn rút gọn khi đúng một interval; temporal index phải xét từng record.
 
 ## B.9. Quy tắc materialize từng edge
 
@@ -1299,7 +1359,7 @@ Interval dùng dạng nửa kín `[valid_from, valid_to)`. `valid_to=null` chỉ
 | `LEGAL_BASIS` | Raw type 3 + preamble evidence | Nối document/version nguồn → document căn cứ | Title/number/date xuất hiện trực tiếp trong preamble |
 | `CONSOLIDATES` | Raw type 7 + consolidated metadata/artifact | Nối document hợp nhất → document gốc | Cả hai document identity và provenance đã resolve |
 
-Các relation edge `REFERENCES`, `DETAILS_OR_GUIDES` và `DEFINES_OR_EXPLAINS` nhận interval từ source version binding, không mặc định sao chép interval của target. Target version vẫn được kiểm tra `Eligible` khi traversal.
+Các relation edge `REFERENCES`, `DETAILS_OR_GUIDES` và `DEFINES_OR_EXPLAINS` nhận interval thông thường từ source version binding, không mặc định sao chép interval của target. Với áp dụng chuyển tiếp, phải kiểm tra source, target và chính quan hệ đó còn được phép dùng cho vấn đề cụ thể theo Mục 2.1; bảo lưu một version không tự bảo lưu mọi cạnh của nó. Căn cứ Action/chuyển tiếp phục vụ giải thích được kiểm tra provenance và vai trò riêng. Không lọc mất căn cứ này chỉ vì interval thông thường đã kết thúc.
 
 ## B.10. Thuật toán raw-to-graph
 
@@ -1446,7 +1506,7 @@ Sau khi quality gate đạt, graph snapshot gồm:
 | Provenance index | `(artifact_id, locator)` | Truy ngược source span |
 | Rejection ledger | Candidate ID | Unresolved reason và review history |
 
-Adjacency chỉ materialize ID và metadata lọc; text pháp lý vẫn lấy từ `PROVISION_VERSION` để tránh nhân bản nội dung. Graph RAG chỉ duyệt edge có `verification_status=VERIFIED`, `normative_graph_eligible=true` và interval phù hợp. Mỗi endpoint được kiểm tra lại bằng `Eligible` trước khi trở thành evidence.
+Adjacency chỉ materialize ID và metadata lọc; text pháp lý vẫn lấy từ `PROVISION_VERSION` để tránh nhân bản nội dung. Graph RAG chỉ duyệt edge có `verification_status=VERIFIED`, `normative_graph_eligible=true` và căn cứ thời gian/applicability phù hợp với từng vấn đề. Mỗi endpoint được kiểm tra lại theo Mục 2.1 trước khi trở thành evidence; truy vấn lịch sử giữ vai trò lịch sử riêng. Pilot dùng node/edge tables và incoming/outgoing adjacency; chỉ cân nhắc graph database chuyên dụng khi benchmark quy mô và latency chứng minh cần thiết.
 
 # PHỤ LỤC C. XÂY DỰNG DỮ LIỆU HUẤN LUYỆN CONTRASTIVE RETRIEVER
 
@@ -1510,6 +1570,8 @@ Split được khóa trước khi sinh synthetic query hoặc mine hard negative
 7. **Giới hạn synthetic data:** Synthetic query chỉ được tạo từ train family và chỉ xuất hiện trong train.
 
 Mỗi bước lưu `family_id`, `split`, `assignment_reason`, `snapshot_id` và checksum. Mọi overlap family hoặc exact/near-duplicate query xuyên split là lỗi chặn phát hành dataset.
+
+Trước khi khóa split, đo số family, kích thước nhóm liên kết, tỷ lệ query bị loại do endpoint khác split và coverage còn lại theo domain/intent. Quy phạm định nghĩa/hướng dẫn dùng chung có thể nối nhiều family; không âm thầm loại phần lớn câu hỏi liên văn bản để đạt zero overlap. Nếu phân bố không đủ cho đánh giá, điều chỉnh cách gom/gán family trên dữ liệu chuẩn bị và ghi quyết định trước khi niêm phong; không dùng kết quả sealed test để chọn split, không cho phép train đọc test family nhằm cứu coverage. Các số đo và hạn chế phải được báo cùng benchmark cuối.
 
 ## C.3. Tạo retrieval unit
 
@@ -1643,7 +1705,7 @@ Hard negative là unit thật trong frozen corpus, không phải đoạn pháp l
 | `SEMANTIC` | Top candidate từ BM25 và frozen `BAAI/bge-m3` ngoài `P_q` | Cùng chủ đề/từ vựng nhưng không chứa căn cứ hoặc không giải quyết intent |
 | `STRUCTURAL` | Sibling Khoản/Điểm, cùng Điều, cùng ancestor hoặc scope lân cận | Sai cấp cấu trúc, sai chủ thể, sai điều kiện hoặc chỉ là context không đủ |
 | `RELATIONAL` | Node gần verified evidence path, endpoint cùng loại hoặc edge khác role | Có liên hệ graph nhưng không thuộc complete path cần cho query |
-| `TEMPORAL` | Version cùng `provision_identity` hoặc gần Action boundary | `Eligible=FALSE` tại thời gian/interval của query và có interval `VERIFIED` |
+| `TEMPORAL` | Version cùng `provision_identity` hoặc gần Action boundary | Có căn cứ thời gian đã xác minh và quyết định loại theo mọi issue liên quan; không chỉ dựa vào interval thông thường |
 
 Một candidate mang nhiều đặc tính được gán loại chính theo thứ tự `TEMPORAL → RELATIONAL → STRUCTURAL → SEMANTIC` để báo cáo stratified sampling; mọi tag phụ vẫn được lưu. Tỷ lệ giữa bốn nhóm và số negative mỗi query được chọn trên dev, không ấn định trước khi biết coverage thực tế.
 
@@ -1654,7 +1716,7 @@ Hard-negative mining dễ đưa relevant passage chưa gán nhãn vào negative 
 1. **Cùng frozen snapshot:** `unit_id` tồn tại, checksum khớp và thuộc split cho phép.
 2. **Không thuộc positive/protected:** Candidate không nằm trong `P_q`, alternative set hoặc `Protected(q)`.
 3. **Không hoàn thành path:** Thêm candidate vào bất kỳ evidence set nào cũng không biến nó thành mắt xích bắt buộc hoặc evidence thay thế hợp lệ.
-4. **Phù hợp phép kiểm tra loại:** Temporal candidate phải có `Eligible=FALSE`; `UNKNOWN` hoặc `CONFLICT` bị loại khỏi negative pool thay vì quy thành sai.
+4. **Phù hợp phép kiểm tra loại:** Với truy vấn vụ việc, temporal candidate phải có `Eligible=FALSE` cho mọi issue mà nó có thể hỗ trợ; version được bảo lưu theo chuyển tiếp không phải negative chỉ vì `Active=FALSE`. Với `CHANGE_HISTORY`, dùng tiêu chí version/Action liên quan khoảng lịch sử; không dùng một ngày đại diện. `UNKNOWN` hoặc `CONFLICT` bị loại khỏi negative pool thay vì quy thành sai.
 5. **Có căn cứ phủ định:** Lưu rule/reviewer decision giải thích vì sao candidate không trả lời query.
 6. **Không dựa vào teacher score duy nhất:** Dense, BM25, reranker hoặc LLM score chỉ xếp candidate để review; chúng không tự xác lập negative.
 
@@ -1814,7 +1876,7 @@ Quality report phải thống kê theo stratum, query type, positive role, negat
 2. **Tạo query:** Gắn `legal_as_of=2026-01-15` cùng fact `EMPLOYMENT_TERMINATED`.
 3. **Tạo positive:** Version đủ điều kiện nhận role `PROCEDURE_BENEFIT`.
 4. **Mine negative:** Lấy predecessor version cùng `provision_identity`.
-5. **Kiểm tra:** Chỉ gán `TEMPORAL` khi predecessor có interval xác minh và `Eligible=FALSE` tại ngày hỏi.
+5. **Kiểm tra:** Chỉ gán `TEMPORAL` khi predecessor có căn cứ thời gian xác minh, `Eligible=FALSE` cho mọi issue liên quan và không được giữ bởi điều khoản chuyển tiếp hoặc alternative positive set.
 6. **Bảo vệ:** Definition hoặc guidance vẫn cần để hiểu thủ tục được đưa vào `Protected(q)`, không làm negative.
 
 ### C.11.2. Structural negative trong chấm dứt HĐLĐ
