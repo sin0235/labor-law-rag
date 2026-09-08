@@ -4,7 +4,7 @@
   "timezone": "Asia/Ho_Chi_Minh",
   "active_catalog_sha256": "db3e408b50ffac213d39675805ec195be7dd6f0655792acd4c8a450b3a5eeea1",
   "catalog_sha256": "db3e408b50ffac213d39675805ec195be7dd6f0655792acd4c8a450b3a5eeea1",
-  "status": "PARTIAL",
+  "status": "SUCCEEDED",
   "processing_runs": [
     {
       "processing_run_id": "bb828e57-be9d-4663-b4d3-f22da0b0160e",
@@ -606,6 +606,72 @@
         }
       ],
       "ended_at": "2026-09-08T13:08:26.370576+00:00"
+    },
+    {
+      "processing_run_id": "bbb2459b-59fc-41ac-a174-9eb363dffbfe",
+      "snapshot_cutoff": "2026-09-04",
+      "catalog_path": "data/interim/catalog/2026-09-04/seed.json",
+      "catalog_sha256": "db3e408b50ffac213d39675805ec195be7dd6f0655792acd4c8a450b3a5eeea1",
+      "code_commit": "b0e4f16cde2c2c26362f401206ebc79476bf5543",
+      "code_dirty": false,
+      "tool_versions": {
+        "acquisition": "1",
+        "python": "3.14.6"
+      },
+      "started_at": "2026-09-08T13:18:30.310467+00:00",
+      "status": "PARTIAL",
+      "requested": 507,
+      "succeeded": 0,
+      "failed": 1,
+      "skipped": 506,
+      "errors": [
+        {
+          "artifact_key": "vbpl-129213-record",
+          "error_type": "AcquisitionValidationError",
+          "error": "VBPL response document key mismatch"
+        }
+      ],
+      "ended_at": "2026-09-08T13:18:31.389195+00:00"
+    },
+    {
+      "processing_run_id": "dcc71736-971e-4aec-a546-27e2694d7070",
+      "snapshot_cutoff": "2026-09-04",
+      "catalog_path": "data/interim/catalog/2026-09-04/seed.json",
+      "catalog_sha256": "db3e408b50ffac213d39675805ec195be7dd6f0655792acd4c8a450b3a5eeea1",
+      "code_commit": "b0e4f16cde2c2c26362f401206ebc79476bf5543",
+      "code_dirty": true,
+      "tool_versions": {
+        "acquisition": "1",
+        "python": "3.13.14"
+      },
+      "started_at": "2026-09-08T13:25:09.384465+00:00",
+      "status": "SUCCEEDED",
+      "requested": 1,
+      "succeeded": 1,
+      "failed": 0,
+      "skipped": 0,
+      "errors": [],
+      "ended_at": "2026-09-08T13:25:10.972641+00:00"
+    },
+    {
+      "processing_run_id": "760fd50b-0be2-4132-afde-3f97febcf5be",
+      "snapshot_cutoff": "2026-09-04",
+      "catalog_path": "data/interim/catalog/2026-09-04/seed.json",
+      "catalog_sha256": "db3e408b50ffac213d39675805ec195be7dd6f0655792acd4c8a450b3a5eeea1",
+      "code_commit": "b0e4f16cde2c2c26362f401206ebc79476bf5543",
+      "code_dirty": true,
+      "tool_versions": {
+        "acquisition": "1",
+        "python": "3.13.14"
+      },
+      "started_at": "2026-09-08T13:25:14.610879+00:00",
+      "status": "SUCCEEDED",
+      "requested": 507,
+      "succeeded": 0,
+      "failed": 0,
+      "skipped": 507,
+      "errors": [],
+      "ended_at": "2026-09-08T13:25:15.188649+00:00"
     }
   ],
   "fetch_runs": [
@@ -15896,6 +15962,49 @@
         }
       ],
       "artifact_id": "7ebf0e02-a933-4dae-adcf-d822f5a69f55"
+    },
+    {
+      "run_id": "2ab73fa0-2e55-4246-b094-6e73a5594d4a",
+      "processing_run_id": "bbb2459b-59fc-41ac-a174-9eb363dffbfe",
+      "artifact_key": "vbpl-129213-record",
+      "source": "vbpl",
+      "source_url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/129213",
+      "started_at": "2026-09-08T13:18:30.747841+00:00",
+      "ended_at": "2026-09-08T13:18:31.150011+00:00",
+      "status": "FAILED",
+      "attempts": [
+        {
+          "attempt": 1,
+          "started_at": "2026-09-08T13:18:30.747857+00:00",
+          "ended_at": "2026-09-08T13:18:31.149990+00:00",
+          "status": "FAILED",
+          "retryable": false,
+          "error_type": "AcquisitionValidationError",
+          "error": "VBPL response document key mismatch",
+          "quarantine_path": "data/raw/quarantine/vbpl/2026-09-04/2ab73fa0-2e55-4246-b094-6e73a5594d4a-1.part"
+        }
+      ],
+      "error_type": "AcquisitionValidationError",
+      "error": "VBPL response document key mismatch"
+    },
+    {
+      "run_id": "fca0b712-5e51-4638-b124-c96320944ed0",
+      "processing_run_id": "dcc71736-971e-4aec-a546-27e2694d7070",
+      "artifact_key": "vbpl-129213-record",
+      "source": "vbpl",
+      "source_url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/129213",
+      "started_at": "2026-09-08T13:25:09.429643+00:00",
+      "ended_at": "2026-09-08T13:25:10.872226+00:00",
+      "status": "SUCCEEDED",
+      "attempts": [
+        {
+          "attempt": 1,
+          "started_at": "2026-09-08T13:25:09.429662+00:00",
+          "ended_at": "2026-09-08T13:25:10.872226+00:00",
+          "status": "SUCCEEDED"
+        }
+      ],
+      "artifact_id": "4829e05f-64f8-4b21-9b34-e3f6349785aa"
     }
   ],
   "artifacts": [
@@ -38158,6 +38267,50 @@
         "etag": null,
         "last_modified": null,
         "content_length": "46849",
+        "content_encoding": null,
+        "content_disposition": null,
+        "cache_control": "no-cache, no-store, max-age=0, must-revalidate"
+      }
+    },
+    {
+      "artifact_id": "4829e05f-64f8-4b21-9b34-e3f6349785aa",
+      "artifact_key": "vbpl-129213-record",
+      "run_id": "fca0b712-5e51-4638-b124-c96320944ed0",
+      "source": "vbpl",
+      "source_catalog_url": "https://vbpl-bientap-gateway.moj.gov.vn/",
+      "source_access": "public_ungated",
+      "source_license": "not_declared",
+      "source_revision": null,
+      "source_limitations": [
+        "Metadata is a candidate inventory; official artifacts remain the normative source."
+      ],
+      "source_id": "129213",
+      "document_key": "Nghị quyết số: 528/2018/UBTVQH14",
+      "catalog_stage": "SEED",
+      "selection_verification_status": "CANDIDATE",
+      "role": "official_record_candidate",
+      "selection_reason": "scope_metadata",
+      "related_via": null,
+      "locator": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/129213",
+      "source_url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/129213",
+      "resolved_url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/129213",
+      "retrieved_at": "2026-09-08T13:25:10.872226+00:00",
+      "http_status": 200,
+      "media_type": "application/json",
+      "byte_size": 18199,
+      "sha256": "ff7d59119d855ec9d2f19615bfb11dd7d65b0a7e64468269e89b4366a99db5a4",
+      "catalog_sha256": "db3e408b50ffac213d39675805ec195be7dd6f0655792acd4c8a450b3a5eeea1",
+      "artifact_spec_sha256": "e08c4a787bf1623fba61ad8c1fba90bdf263ded4c894e322ae8bdb47b904e93f",
+      "storage_path": "data/raw/vbpl/2026-09-04/vbpl__nghi-quyet-so-528-2018-ubtvqh14__129213__ff7d59119d85.json",
+      "validation": {
+        "status": "PASSED"
+      },
+      "quality_status": "PASSED",
+      "http_metadata": {
+        "date": "Tue, 08 Sep 2026 13:25:10 GMT",
+        "etag": null,
+        "last_modified": null,
+        "content_length": "18199",
         "content_encoding": null,
         "content_disposition": null,
         "cache_control": "no-cache, no-store, max-age=0, must-revalidate"

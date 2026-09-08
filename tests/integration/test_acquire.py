@@ -12,6 +12,7 @@ import pytest
 from labor_law_rag.ingestion.acquire import (
     AcquisitionValidationError,
     _load_manifest,
+    _normalize_document_key,
     _open_checked,
     _write_manifest,
     acquire,
@@ -621,3 +622,22 @@ def test_redirect_policy_and_magic_validation_are_enforced(tmp_path, monkeypatch
             document_key="01/2026/QH14",
         )
     assert len(list((raw_root / "quarantine" / "congbao" / cutoff).glob("*.part"))) == 1
+
+
+def test_normalize_document_key_strips_legal_prefixes():
+    """Kiểm tra việc chuẩn hóa khóa văn bản loại bỏ tiền tố loại văn bản."""
+    assert (
+        _normalize_document_key("Nghị quyết số: 528/2018/UBTVQH14")
+        == _normalize_document_key("528/2018/UBTVQH14")
+        == "528/2018/UBTVQH14"
+    )
+    assert (
+        _normalize_document_key("Nghị định số 145/2020/NĐ-CP")
+        == _normalize_document_key("145/2020/NĐ-CP")
+        == "145/2020/NĐ-CP"
+    )
+    assert _normalize_document_key("Thông tư số: 06/2021/TT-BLĐTBXH") == "06/2021/TT-BLĐTBXH"
+    assert _normalize_document_key("Không số") == "KHÔNGSỐ"
+    assert (
+        _normalize_document_key("Bộ Pháp điển điện tử 2026-06-30") == "BỘPHÁPĐIỂNĐIỆNTỬ2026-06-30"
+    )

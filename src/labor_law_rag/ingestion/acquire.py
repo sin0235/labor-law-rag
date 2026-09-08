@@ -36,6 +36,16 @@ _CATALOG_STAGES = frozenset({"SEED", "EXPANDED"})
 _TIMEZONE = "Asia/Ho_Chi_Minh"
 _USER_AGENT = "vietnamese-labor-law-rag-acquisition/1"
 _REDIRECT_CODES = frozenset({301, 302, 303, 307, 308})
+_DOCUMENT_KEY_PREFIX_RE = re.compile(
+    r"^(?:"
+    r"(?:bộ\s+luật|luật|nghị\s+quyết|nghị\s+định|thông\s+tư|quyết\s+định|chỉ\s+thị|pháp\s+lệnh|văn\s+bản(?:\s+hợp\s+nhất)?)"
+    r"(?:\s+(?:số|kèm\s+theo\s+quyết\s+định\s+số))?"
+    r"|"
+    r"số"
+    r")"
+    r"[:.\s-]*",
+    re.IGNORECASE,
+)
 
 
 class AcquisitionValidationError(ValueError):
@@ -382,9 +392,13 @@ def _slug(value: str, *, limit: int) -> str:
 
 
 def _normalize_document_key(value: object) -> str:
+    """Chuẩn hóa khóa văn bản để so khớp đối soát (loại bỏ tiền tố loại văn bản và khoảng trắng)."""
     if not isinstance(value, str):
         return ""
-    return re.sub(r"\s+", "", value).upper()
+    normalized = unicodedata.normalize("NFKC", value).strip()
+    stripped = _DOCUMENT_KEY_PREFIX_RE.sub("", normalized).strip()
+    target = stripped if stripped else normalized
+    return re.sub(r"\s+", "", target).upper()
 
 
 def _artifact_spec_sha256(artifact: dict) -> str:
