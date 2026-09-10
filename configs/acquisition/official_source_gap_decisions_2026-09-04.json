@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "snapshot_cutoff": "2026-09-04",
-  "catalog_sha256": "1793dfbc7f52b8cd2115072eb1aa5d369c335464fc4d68330f44ca42afa09596",
+  "catalog_sha256": "f3a3352c7f0fa05883eec53dff85a56400f523d91b764ec90b4dda57a33db8ea",
   "decisions": [
     {
       "artifact_key": "vbpl-17362-record",
@@ -33,6 +33,99 @@
         }
       ],
       "notes": "Các kết quả từ nguồn thứ cấp chỉ dùng làm locator; không đủ điều kiện corroboration hoặc normative gold."
+    },
+    {
+      "artifact_key": "vbpl-23135-record",
+      "resolution_decision": "RETAIN_CORPUS_ONLY",
+      "unresolved_reason": "NO_DIRECT_OFFICIAL_SOURCE_FOUND",
+      "reviewer": "Trần Phúc Toàn",
+      "decided_at": "2026-09-09T23:00:00+07:00",
+      "normative_gold_eligible": false,
+      "checked_sources": [
+        {
+          "source": "vbpl",
+          "locator": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/23135",
+          "outcome": "Có record chính thức và toàn văn HTML."
+        },
+        {
+          "source": "congbao",
+          "locator": "https://congbao.chinhphu.vn/",
+          "outcome": "Chỉ có văn bản hệ thống hóa QĐ 1395/QĐ-LĐTBXH dẫn chiếu, không có ấn bản Công báo công bố ban đầu."
+        },
+        {
+          "source": "chinhphu",
+          "locator": "https://vanban.chinhphu.vn/",
+          "outcome": "Không tìm thấy artifact gốc đã xác minh trong catalog đã kiểm tra."
+        },
+        {
+          "source": "phapdien",
+          "locator": "https://phapdien.moj.gov.vn/",
+          "outcome": "Không tìm thấy trích dẫn đề mục trực tiếp."
+        }
+      ],
+      "notes": "Nghị định 61/2001/NĐ-CP chỉ có trích dẫn thứ cấp; giữ trong corpus để tra cứu quan hệ, không làm normative gold."
+    },
+    {
+      "artifact_key": "vbpl-9773-record",
+      "resolution_decision": "RETAIN_CORPUS_ONLY",
+      "unresolved_reason": "NO_DIRECT_OFFICIAL_SOURCE_FOUND",
+      "reviewer": "Trần Phúc Toàn",
+      "decided_at": "2026-09-09T23:00:00+07:00",
+      "normative_gold_eligible": false,
+      "checked_sources": [
+        {
+          "source": "vbpl",
+          "locator": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/9773",
+          "outcome": "Có toàn văn trên CSDL VBPL Bộ Tư pháp."
+        },
+        {
+          "source": "congbao",
+          "locator": "https://congbao.chinhphu.vn/",
+          "outcome": "Không tìm thấy ấn phẩm Công báo gốc số hóa năm 1995."
+        },
+        {
+          "source": "chinhphu",
+          "locator": "https://vanban.chinhphu.vn/",
+          "outcome": "Không có artifact gốc trên Cổng TTĐT Chính phủ."
+        },
+        {
+          "source": "phapdien",
+          "locator": "https://phapdien.moj.gov.vn/",
+          "outcome": "Không tìm thấy trích dẫn đề mục trực tiếp."
+        }
+      ],
+      "notes": "Thông tư 06/TT-LĐTBXH (1995) chưa tìm được ấn phẩm độc lập; giữ trong corpus, không làm normative gold."
+    },
+    {
+      "artifact_key": "vbpl-22055-record",
+      "resolution_decision": "RETAIN_CORPUS_ONLY",
+      "unresolved_reason": "NO_DIRECT_OFFICIAL_SOURCE_FOUND",
+      "reviewer": "Trần Phúc Toàn",
+      "decided_at": "2026-09-09T23:00:00+07:00",
+      "normative_gold_eligible": false,
+      "checked_sources": [
+        {
+          "source": "vbpl",
+          "locator": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/22055",
+          "outcome": "Có toàn văn trên CSDL VBPL."
+        },
+        {
+          "source": "congbao",
+          "locator": "https://congbao.chinhphu.vn/",
+          "outcome": "Không tìm thấy artifact độc lập trên Công báo điện tử."
+        },
+        {
+          "source": "chinhphu",
+          "locator": "https://vanban.chinhphu.vn/",
+          "outcome": "Không tìm thấy artifact độc lập trên Cổng TTĐT Chính phủ."
+        },
+        {
+          "source": "phapdien",
+          "locator": "https://phapdien.moj.gov.vn/",
+          "outcome": "Không tìm thấy trích dẫn đề mục trực tiếp."
+        }
+      ],
+      "notes": "Thông tư 12/2001/TT-BLĐTBXH chưa tìm thấy ấn phẩm độc lập; giữ trong corpus, không làm normative gold."
     }
   ]
 }

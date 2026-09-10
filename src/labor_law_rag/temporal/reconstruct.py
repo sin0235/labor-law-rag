@@ -97,6 +97,8 @@ def _summarize_effectivity(bucket: dict) -> dict:
     unresolved = decisions["CONFLICT"] + decisions["NEEDS_SOURCE"]
     if len(verified_dates) > 1:
         status = "CONFLICT_MULTIPLE_VERIFIED_DATES"
+    elif decisions["CONFLICT"]:
+        status = "CONFLICT_SOURCE_DECISIONS"
     elif len(verified_dates) == 1 and not unresolved:
         status = "VERIFIED_UNIQUE_SOURCE_DATE"
     elif len(verified_dates) == 1:
@@ -254,15 +256,11 @@ def _write_version(
 
 
 def _flush_composed(files: dict, counts: Counter, effectivity_summary: dict, entry: dict) -> None:
-    """Phát sinh phiên bản tổng hợp cho node container theo ADR-0001.
-
-    Structural parser chỉ gắn direct_content cho node lá, nên một Điều có toàn bộ
-    nội dung nằm ở các khoản con sẽ không có phiên bản nào. Khi đó tầng chuyển
-    tiếp báo BLOCKED_BASE_VERSION_MISSING_OR_MULTIPLE dù văn bản thực sự tồn tại.
-    Hàm này ghép lại nội dung hậu duệ đã parse từ cùng một artifact, không suy
-    diễn thêm nội dung mới, và giữ nguyên nguyên tắc fail-closed.
-    """
-    if not entry["composable"] or not entry["parts"]:
+    """Ghi duy nhất một version gồm nội dung trực tiếp và hậu duệ của container."""
+    if not entry["composable"]:
+        return
+    if not entry["parts"] or not entry["has_content"]:
+        counts[f"provision_identities_without_version:{entry['node']['node_type']}"] += 1
         return
     parts = entry["parts"]
     heading = entry["node"].get("heading_text")
@@ -271,6 +269,7 @@ def _flush_composed(files: dict, counts: Counter, effectivity_summary: dict, ent
     text = " ".join(parts)
     if len(text) > _MAX_COMPOSED_CHARACTERS:
         counts["provision_versions_composed_skipped_too_large"] += 1
+        counts[f"provision_identities_without_version:{entry['node']['node_type']}"] += 1
         return
     _write_version(
         files,
@@ -281,7 +280,7 @@ def _flush_composed(files: dict, counts: Counter, effectivity_summary: dict, ent
         text,
         hashlib.sha256(text.encode()).hexdigest(),
         _COMPOSED_VERSION_KIND,
-        entry["element_indexes"],
+        sorted(set(entry["element_indexes"])),
         {
             "composed_from_provision_ids": entry["provision_ids"],
             "composed_descendant_count": len(entry["provision_ids"]),
@@ -301,13 +300,46 @@ def _write_structure_snapshot(
     """
     open_path: list[dict] = []
     with structure_path.open(encoding="utf-8") as source:
+        parents_with_children = {
+            json.loads(line).get("parent_node_candidate_id") for line in source
+        }
+    seen: set[str] = set()
+    with structure_path.open(encoding="utf-8") as source:
         for line in source:
             node = json.loads(line)
+            node_id = node["node_candidate_id"]
+            if node_id in seen:
+                raise ReconstructionError(f"duplicate structure node: {node_id}")
+            seen.add(node_id)
             provision_id = _provision_id(node["node_candidate_id"])
             parent_candidate_id = node.get("parent_node_candidate_id")
             parent_id = _provision_id(parent_candidate_id)
             while open_path and open_path[-1]["node_candidate_id"] != parent_candidate_id:
                 _flush_composed(files, counts, effectivity_summary, open_path.pop())
+            if parent_candidate_id is not None:
+                if not open_path:
+                    raise ReconstructionError(f"missing or unordered parent: {node_id}")
+                parent = open_path[-1]["node"]
+                if any(
+                    node[key] != parent[key]
+                    for key in ("document_id", "artifact_id", "source_content_sha256")
+                ):
+                    raise ReconstructionError(f"cross-source structure parent: {node_id}")
+                if node["structure_path"][:-1] != parent["structure_path"]:
+                    raise ReconstructionError(f"structure parent path mismatch: {node_id}")
+                if node["node_order"] <= parent["node_order"]:
+                    raise ReconstructionError(f"structure parent order mismatch: {node_id}")
+                heading_indexes = node.get("source_element_indexes") or []
+                for ancestor in open_path:
+                    direct_indexes = ancestor["node"].get("direct_content_element_indexes") or []
+                    if (
+                        direct_indexes
+                        and heading_indexes
+                        and max(direct_indexes) >= min(heading_indexes)
+                    ):
+                        raise ReconstructionError(
+                            f"interleaved source order requires reparse: {node_id}"
+                        )
             _write_line(
                 files["provision_identities.jsonl"],
                 {
@@ -325,36 +357,59 @@ def _write_structure_snapshot(
             )
             counts["provision_identities"] += 1
             text = node.get("direct_content")
+            composable = (
+                node_id in parents_with_children and node["node_type"] in _COMPOSABLE_NODE_TYPES
+            )
+            heading_indexes = node.get("source_element_indexes", [])
             if text:
+                if hashlib.sha256(text.encode()).hexdigest() != node.get("direct_content_sha256"):
+                    raise ReconstructionError(f"structure content hash mismatch: {node_id}")
                 labelled = _labelled_content(node)
                 indexes = node["direct_content_element_indexes"]
                 for ancestor in open_path:
                     if ancestor["composable"]:
+                        ancestor["has_content"] = True
                         ancestor["parts"].append(labelled)
                         ancestor["provision_ids"].append(provision_id)
                         ancestor["element_indexes"].extend(indexes)
-                _write_version(
-                    files,
-                    counts,
-                    effectivity_summary,
-                    node,
-                    provision_id,
-                    text,
-                    node.get("direct_content_sha256") or hashlib.sha256(text.encode()).hexdigest(),
-                    "SOURCE_SNAPSHOT_CANDIDATE",
-                    indexes,
-                )
+                if not composable:
+                    _write_version(
+                        files,
+                        counts,
+                        effectivity_summary,
+                        node,
+                        provision_id,
+                        text,
+                        node["direct_content_sha256"],
+                        "SOURCE_SNAPSHOT_CANDIDATE",
+                        indexes,
+                    )
             else:
                 counts["provision_identities_without_direct_content"] += 1
+                if not composable:
+                    counts[f"provision_identities_without_version:{node['node_type']}"] += 1
+                if (
+                    composable
+                    and node["node_type"] in {"CLAUSE", "POINT"}
+                    and node.get("label_raw")
+                ):
+                    marker = f"{node['label_raw']}{'.' if node['node_type'] == 'CLAUSE' else ')'}"
+                    for ancestor in open_path:
+                        if ancestor["composable"]:
+                            ancestor["parts"].append(marker)
+                            ancestor["provision_ids"].append(provision_id)
+                            ancestor["element_indexes"].extend(heading_indexes)
             open_path.append(
                 {
                     "node_candidate_id": node["node_candidate_id"],
                     "node": node,
                     "provision_id": provision_id,
-                    "composable": not text and node["node_type"] in _COMPOSABLE_NODE_TYPES,
-                    "parts": [],
+                    "composable": composable,
+                    "has_content": bool(text),
+                    "parts": [text] if text else [],
                     "provision_ids": [],
-                    "element_indexes": [],
+                    "element_indexes": list(heading_indexes)
+                    + list(node.get("direct_content_element_indexes") or []),
                 }
             )
     while open_path:
@@ -511,6 +566,7 @@ def reconstruct(
         for name, temporary_path in temporary_paths.items():
             temporary_path.replace(output_dir / name)
     finally:
+        actions.close()
         for file in files.values():
             if not file.closed:
                 file.close()

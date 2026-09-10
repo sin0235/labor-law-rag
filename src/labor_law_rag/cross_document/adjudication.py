@@ -16,6 +16,7 @@ from collections import Counter, defaultdict
 from contextlib import contextmanager
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from labor_law_rag.ingestion.acquire import _slug, load_catalog
 from labor_law_rag.parsing.source_text import (
@@ -30,7 +31,7 @@ class AdjudicationError(ValueError):
     """Đầu vào đã cũ, chưa đầy đủ hoặc vi phạm hợp đồng phán quyết."""
 
 
-_CORE_REASONS = {"required_seed", "scope_metadata", "candidate_seed"}
+_CORE_REASONS = {"required_seed", "scope_metadata", "candidate_seed", "static_seed"}
 _SAFE_IDENTITIES = {
     "UNIQUE_NUMBER",
     "UNIQUE_COMPOSITE_KEY",
@@ -52,6 +53,7 @@ _DIRECT_EFFECTIVITY_DATES = {
 _SELECTION_BASIS = {
     "required_seed": "CURATED_REQUIRED_SEED",
     "candidate_seed": "CURATED_CANDIDATE_SEED",
+    "static_seed": "CURATED_STATIC_SEED",
     "scope_metadata": "BOOTSTRAP_METADATA_CANDIDATE",
     "relation_candidate": "BOOTSTRAP_RELATION_CLOSURE_CANDIDATE",
 }
@@ -733,6 +735,7 @@ def finalize_adjudications(
 
     queue_path = Path(queue_path)
     human_decisions_path = Path(human_decisions_path)
+    _verify_review_queue(queue_path)
     rule_baseline_path = Path(rule_baseline_path)
     output_dir = Path(output_dir)
     queue = list(_json_lines(queue_path, "review queue"))
@@ -1040,11 +1043,19 @@ def build_review_queue(
         "catalog_path": Path(catalog_path).as_posix(),
         "catalog_sha256": catalog_sha256,
         "scope_config_sha256": catalog["catalog_lineage"]["scope_config_sha256"],
+        "structure_dir": legal_run.get("structure_dir"),
+        "structure_candidates_sha256": legal_run.get("input_structure_candidates_sha256"),
         "inputs": {
             "identity_documents_sha256": identity_run["output_sha256"][documents_path.name],
             "action_candidates_sha256": legal_run["output_sha256"][actions_path.name],
             "effectivity_candidates_sha256": legal_run["output_sha256"][effectivity_path.name],
             "action_targets_sha256": targets_run["output_sha256"][targets_path.name],
+        },
+        "input_paths": {
+            "identity_documents_sha256": str(documents_path.resolve()),
+            "action_candidates_sha256": str(actions_path.resolve()),
+            "effectivity_candidates_sha256": str(effectivity_path.resolve()),
+            "action_targets_sha256": str(targets_path.resolve()),
         },
         "pilot_per_stratum": pilot_per_stratum,
         "counts": {name: dict(sorted(values.items())) for name, values in counts.items()}
@@ -1131,10 +1142,21 @@ def _resolve_relative_effectivity(candidate: dict) -> tuple[str | None, str | No
 
 def _official_source_evidence(item: dict) -> bool:
     asserting = item.get("asserting_document")
+    try:
+        url = (
+            urlsplit(str((asserting or {}).get("official_source_url") or ""))
+            if isinstance(asserting, dict)
+            else None
+        )
+    except ValueError:
+        return False
     start = item.get("source_span_start")
     end = item.get("source_span_end")
     return bool(
         isinstance(asserting, dict)
+        and url is not None
+        and url.scheme in {"http", "https"}
+        and url.hostname
         and _nonempty(asserting.get("official_source_url"))
         and _nonempty(item.get("artifact_id"))
         and _nonempty(item.get("artifact_locator"))
@@ -1546,6 +1568,84 @@ def _rule_assisted_decision(item: dict, reviewer: str, decided_at: str) -> dict:
     }
 
 
+def _verify_review_queue(queue_path: Path) -> dict:
+    """Khóa queue hoặc pilot theo manifest của bước tạo, trước khi dùng quyết định."""
+    run = _load_run(queue_path.parent, "adjudication queue")
+    if run.get("status") != "SUCCEEDED" or run.get("output_sha256", {}).get(
+        queue_path.name
+    ) != _sha256(queue_path):
+        raise AdjudicationError("review queue checksum mismatch; rebuild the queue")
+    for key, source_path in run.get("input_paths", {}).items():
+        path = Path(source_path)
+        if not path.is_file() or _sha256(path) != run.get("inputs", {}).get(key):
+            raise AdjudicationError(f"review queue input checksum mismatch: {key}")
+    structure_dir = run.get("structure_dir")
+    if not isinstance(structure_dir, str) or not structure_dir:
+        raise AdjudicationError("review queue lacks structure evidence; rebuild the queue")
+    structure = Path(structure_dir)
+    structure_run = _load_run(structure, "structure evidence")
+    nodes_path = _verified_output(
+        structure_run,
+        structure,
+        "structure_candidates.jsonl",
+        run.get("catalog_sha256"),
+        "structure evidence",
+    )
+    if run.get("structure_candidates_sha256") != _sha256(nodes_path):
+        raise AdjudicationError("review queue structure lineage mismatch")
+    items = list(_json_lines(queue_path, "review queue"))
+    needed = {item.get("asserting_node_candidate_id") for item in items}
+    nodes = {
+        node["node_candidate_id"]: node
+        for node in _json_lines(nodes_path, "structure evidence")
+        if node.get("node_candidate_id") in needed
+    }
+    manifest_name = structure_run.get("manifest_path")
+    if not isinstance(manifest_name, str) or not manifest_name:
+        raise AdjudicationError("structure source manifest is required; rebuild the structure")
+    if manifest_name:
+        manifest_path = Path(manifest_name)
+        if not manifest_path.is_file() or _sha256(manifest_path) != structure_run.get(
+            "manifest_sha256"
+        ):
+            raise AdjudicationError("structure source manifest checksum mismatch")
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        records = {record["artifact_id"]: record for record in manifest.get("artifacts", [])}
+        for artifact_id in {node.get("artifact_id") for node in nodes.values()}:
+            record = records.get(artifact_id)
+            if not record or record.get("quality_status") != "PASSED":
+                raise AdjudicationError(f"source artifact is not verified: {artifact_id}")
+            raw_path = Path(record.get("storage_path") or "")
+            if not raw_path.is_file() or _sha256(raw_path) != record.get("sha256"):
+                raise AdjudicationError(f"source artifact checksum mismatch: {artifact_id}")
+    for item in items:
+        node = nodes.get(item.get("asserting_node_candidate_id"))
+        if node is None:
+            raise AdjudicationError("review queue source node is missing")
+        content = node.get("direct_content")
+        if (
+            not isinstance(content, str)
+            or hashlib.sha256(content.encode()).hexdigest() != item.get("source_content_sha256")
+            or node.get("direct_content_sha256") != item.get("source_content_sha256")
+            or node.get("artifact_id") != item.get("artifact_id")
+            or node.get("source_locator") != item.get("artifact_locator")
+        ):
+            raise AdjudicationError("review queue source content or provenance mismatch")
+        for prefix, text_field in (
+            ("source_span", "source_span_text"),
+            ("source_context", "source_context"),
+        ):
+            start, end = item.get(f"{prefix}_start"), item.get(f"{prefix}_end")
+            if (
+                type(start) is not int
+                or type(end) is not int
+                or not 0 <= start < end <= len(content)
+                or content[start:end] != item.get(text_field)
+            ):
+                raise AdjudicationError(f"review queue {prefix} mismatch")
+    return run
+
+
 def review_queue(
     queue_path: str | Path,
     output_dir: str | Path,
@@ -1560,12 +1660,14 @@ def review_queue(
     if not _aware_iso8601(decided_at):
         raise AdjudicationError("timezone-aware decided_at is required")
     queue_path = Path(queue_path)
+    _verify_review_queue(queue_path)
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
     decisions_path = output_dir / "rule_assisted_decisions.jsonl"
     adjudications_path = output_dir / "adjudications.jsonl"
     severe_path = output_dir / "manual_review_required.jsonl"
     severe_summary_path = output_dir / "manual_review_summary.json"
+    needs_source_path = output_dir / "needs_source_review.jsonl"
     decision_counts = Counter()
     rule_counts = Counter()
     conflict_causes = Counter()
@@ -1581,6 +1683,18 @@ def review_queue(
             yield decision
 
     _atomic_jsonl(decisions_path, decisions())
+    _atomic_jsonl(
+        needs_source_path,
+        (
+            item | {"adjudication": decision}
+            for item, decision in zip(
+                _json_lines(queue_path, "review queue"),
+                _json_lines(decisions_path, "rule-assisted decision"),
+                strict=True,
+            )
+            if decision["decision"] == "NEEDS_SOURCE"
+        ),
+    )
 
     def severe_items():
         queue = _json_lines(queue_path, "review queue")
@@ -1600,10 +1714,10 @@ def review_queue(
                     and target.get("identity_status") not in _SAFE_IDENTITIES
                 ]
                 effectivity_conflict = (
-                    decision.get("review_rule") == "CONFLICT_EFFECTIVITY_SOURCE_ASSERTION"
+                    decision.get("review_rule") == "CONFLICT_RELATIVE_EFFECTIVITY_DATE"
                 )
                 cause = (
-                    "EFFECTIVITY_SOURCE_ASSERTION"
+                    "RELATIVE_EFFECTIVITY_DATE"
                     if effectivity_conflict
                     else "ASSERTING_AND_TARGET"
                     if bad_asserting and bad_targets
@@ -1663,12 +1777,21 @@ def review_queue(
         "counts": dict(sorted(decision_counts.items())),
         "rule_counts": dict(sorted(rule_counts.items())),
         "manual_review_required": decision_counts["CONFLICT"],
+        "needs_source_count": decision_counts["NEEDS_SOURCE"],
+        "unresolved_review_items": decision_counts["CONFLICT"] + decision_counts["NEEDS_SOURCE"],
+        "human_review_status": "NOT_ESTABLISHED_BY_RULE_REVIEW",
         "manual_review_identity_clusters": len(clusters),
         "validation": validation,
         "status": "SUCCEEDED",
         "output_sha256": {
             path.name: _sha256(path)
-            for path in (decisions_path, adjudications_path, severe_path, severe_summary_path)
+            for path in (
+                decisions_path,
+                adjudications_path,
+                severe_path,
+                severe_summary_path,
+                needs_source_path,
+            )
         },
     }
     _atomic_json(output_dir / "decision_run.json", run)
@@ -1691,6 +1814,7 @@ def validate_adjudications(
     """Xác thực các quyết định đầy đủ dựa trên hàng đợi hoặc mẫu rà soát bất biến."""
 
     queue_path = Path(queue_path)
+    _verify_review_queue(queue_path)
     decisions_path = Path(decisions_path)
     output_path = Path(output_path)
     decision_counts = Counter()
@@ -1753,7 +1877,7 @@ def validate_adjudications(
                     "decided_at": decision["decided_at"],
                     "candidate_sha256": item["candidate_sha256"],
                     "review_rule": decision.get("review_rule"),
-                    "review_evidence": decision.get("review_evidence"),
+                    "review_evidence": _review_evidence(item),
                     "notes": decision.get("notes"),
                     "catalog_selection_reason": item.get("selection_reason"),
                     "catalog_selection_basis": item.get("selection_basis"),
@@ -1780,7 +1904,8 @@ def validate_adjudications(
         },
         "precision_proxy": decision_counts["VERIFIED"] / denominator if denominator else None,
         "precision_proxy_note": (
-            "Diagnostic only: VERIFIED / (VERIFIED + REJECTED); unresolved decisions excluded."
+            "Diagnostic only: VERIFIED / (VERIFIED + REJECTED); unresolved decisions excluded. "
+            "Not measured precision without independent reference labels."
         ),
     }
 

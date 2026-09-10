@@ -13,235 +13,434 @@
     {
       "document_key": "Không số",
       "source_id": "10427",
-      "domain_clusters": ["HDLD_LIFECYCLE"],
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
       "role": "required_seed"
     },
     {
       "document_key": "44/2003/NĐ-CP",
       "source_id": "21561",
-      "domain_clusters": ["HDLD_LIFECYCLE"],
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
       "role": "required_seed"
     },
     {
       "document_key": "21/2003/TT-BLĐTBXH",
       "source_id": "17362",
-      "domain_clusters": ["HDLD_LIFECYCLE"],
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
       "role": "required_seed"
     },
     {
       "document_key": "17/2009/TT-BLĐTBXH",
       "source_id": "11924",
-      "domain_clusters": ["HDLD_LIFECYCLE"],
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
       "role": "required_seed"
     },
     {
       "document_key": "10/2012/QH13",
       "source_id": "27615",
-      "domain_clusters": ["HDLD_LIFECYCLE"],
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
       "role": "required_seed"
     },
     {
       "document_key": "44/2013/NĐ-CP",
       "source_id": "32526",
-      "domain_clusters": ["HDLD_LIFECYCLE"],
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
       "role": "required_seed"
     },
     {
       "document_key": "30/2013/TT-BLĐTBXH",
       "source_id": "43544",
-      "domain_clusters": ["HDLD_LIFECYCLE"],
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
       "role": "required_seed"
     },
     {
       "document_key": "05/2015/NĐ-CP",
       "source_id": "48298",
-      "domain_clusters": ["HDLD_LIFECYCLE"],
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
       "role": "required_seed"
     },
     {
       "document_key": "47/2015/TT-BLĐTBXH",
       "source_id": "122203",
-      "domain_clusters": ["HDLD_LIFECYCLE"],
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
       "role": "required_seed"
     },
     {
       "document_key": "148/2018/NĐ-CP",
       "source_id": "131643",
-      "domain_clusters": ["HDLD_LIFECYCLE"],
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
       "role": "required_seed"
     },
     {
       "document_key": "4753/VBHN-BLĐTBXH",
       "source_id": "132083",
-      "domain_clusters": ["HDLD_LIFECYCLE"],
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
       "role": "official_consolidated_text",
       "fulltext_artifact_key": "congbao-4753-vbhn-bldtbxh-pdf"
     },
     {
       "document_key": "45/2019/QH14",
       "source_id": "139264",
-      "domain_clusters": ["HDLD_LIFECYCLE"],
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
       "role": "required_seed"
     },
     {
       "document_key": "10/2020/TT-BLĐTBXH",
       "source_id": "146696",
-      "domain_clusters": ["HDLD_LIFECYCLE"],
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
       "role": "required_seed"
     },
     {
       "document_key": "145/2020/NĐ-CP",
       "source_id": "152668",
-      "domain_clusters": ["HDLD_LIFECYCLE"],
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
       "role": "required_seed"
     },
     {
       "document_key": "71/2006/QH11",
       "source_id": "15057",
-      "domain_clusters": ["BHTN_TERMINATION", "BHXH_HDLD"],
+      "domain_clusters": [
+        "BHTN_TERMINATION",
+        "BHXH_HDLD"
+      ],
       "role": "required_seed"
     },
     {
       "document_key": "127/2008/NĐ-CP",
       "source_id": "11609",
-      "domain_clusters": ["BHTN_TERMINATION"],
+      "domain_clusters": [
+        "BHTN_TERMINATION"
+      ],
       "role": "required_seed"
     },
     {
       "document_key": "32/2010/TT-BLĐTBXH",
       "source_id": "25737",
-      "domain_clusters": ["BHTN_TERMINATION"],
+      "domain_clusters": [
+        "BHTN_TERMINATION"
+      ],
       "role": "required_seed"
     },
     {
       "document_key": "100/2012/NĐ-CP",
       "source_id": "30444",
-      "domain_clusters": ["BHTN_TERMINATION"],
+      "domain_clusters": [
+        "BHTN_TERMINATION"
+      ],
       "role": "required_seed"
     },
     {
       "document_key": "04/2013/TT-BLĐTBXH",
       "source_id": "30410",
-      "domain_clusters": ["BHTN_TERMINATION"],
+      "domain_clusters": [
+        "BHTN_TERMINATION"
+      ],
       "role": "required_seed"
     },
     {
       "document_key": "38/2013/QH13",
       "source_id": "32912",
-      "domain_clusters": ["BHTN_TERMINATION"],
+      "domain_clusters": [
+        "BHTN_TERMINATION"
+      ],
       "role": "required_seed"
     },
     {
       "document_key": "28/2015/NĐ-CP",
       "source_id": "55726",
-      "domain_clusters": ["BHTN_TERMINATION"],
+      "domain_clusters": [
+        "BHTN_TERMINATION"
+      ],
       "role": "required_seed"
     },
     {
       "document_key": "28/2015/TT-BLĐTBXH",
       "source_id": "95800",
-      "domain_clusters": ["BHTN_TERMINATION"],
+      "domain_clusters": [
+        "BHTN_TERMINATION"
+      ],
       "role": "required_seed"
     },
     {
       "document_key": "61/2020/NĐ-CP",
       "source_id": "142819",
-      "domain_clusters": ["BHTN_TERMINATION"],
+      "domain_clusters": [
+        "BHTN_TERMINATION"
+      ],
       "role": "required_seed"
     },
     {
       "document_key": "3922/VBHN-BLĐTBXH",
       "source_id": "147923",
-      "domain_clusters": ["BHTN_TERMINATION"],
+      "domain_clusters": [
+        "BHTN_TERMINATION"
+      ],
       "role": "official_consolidated_text",
       "fulltext_artifact_key": "congbao-3922-vbhn-bldtbxh-pdf"
     },
     {
       "document_key": "15/2023/TT-BLĐTBXH",
       "source_id": "167034",
-      "domain_clusters": ["BHTN_TERMINATION"],
+      "domain_clusters": [
+        "BHTN_TERMINATION"
+      ],
       "role": "required_seed"
     },
     {
       "document_key": "3305/VBHN-BLĐTBXH",
       "source_id": "174623",
-      "domain_clusters": ["BHTN_TERMINATION"],
+      "domain_clusters": [
+        "BHTN_TERMINATION"
+      ],
       "role": "official_consolidated_text",
       "fulltext_artifact_key": "chinhphu-3305-vbhn-bldtbxh-pdf"
     },
     {
       "document_key": "74/2025/QH15",
       "source_id": "179273",
-      "domain_clusters": ["BHTN_TERMINATION"],
+      "domain_clusters": [
+        "BHTN_TERMINATION"
+      ],
       "role": "required_seed"
     },
     {
       "document_key": "374/2025/NĐ-CP",
       "source_id": "186281",
-      "domain_clusters": ["BHTN_TERMINATION"],
+      "domain_clusters": [
+        "BHTN_TERMINATION"
+      ],
       "role": "required_seed"
     },
     {
       "document_key": "152/2006/NĐ-CP",
       "source_id": "14840",
-      "domain_clusters": ["BHXH_HDLD"],
+      "domain_clusters": [
+        "BHXH_HDLD"
+      ],
       "role": "required_seed"
     },
     {
       "document_key": "03/2007/TT-BLĐTBXH",
       "source_id": "14589",
-      "domain_clusters": ["BHXH_HDLD"],
+      "domain_clusters": [
+        "BHXH_HDLD"
+      ],
       "role": "required_seed"
     },
     {
       "document_key": "19/2008/TT-BLĐTBXH",
       "source_id": "25683",
-      "domain_clusters": ["BHXH_HDLD"],
+      "domain_clusters": [
+        "BHXH_HDLD"
+      ],
       "role": "required_seed"
     },
     {
       "document_key": "58/2014/QH13",
       "source_id": "46744",
-      "domain_clusters": ["BHXH_HDLD"],
+      "domain_clusters": [
+        "BHXH_HDLD"
+      ],
       "role": "required_seed"
     },
     {
       "document_key": "115/2015/NĐ-CP",
       "source_id": "94953",
-      "domain_clusters": ["BHXH_HDLD"],
+      "domain_clusters": [
+        "BHXH_HDLD"
+      ],
       "role": "required_seed"
     },
     {
       "document_key": "59/2015/TT-BLĐTBXH",
       "source_id": "97369",
-      "domain_clusters": ["BHXH_HDLD"],
+      "domain_clusters": [
+        "BHXH_HDLD"
+      ],
       "role": "required_seed",
       "fulltext_artifact_key": "congbao-59-2015-tt-bldtbxh-pdf"
     },
     {
       "document_key": "06/2021/TT-BLĐTBXH",
       "source_id": "151294",
-      "domain_clusters": ["BHXH_HDLD"],
+      "domain_clusters": [
+        "BHXH_HDLD"
+      ],
       "role": "required_seed"
     },
     {
       "document_key": "41/2024/QH15",
       "source_id": "175027",
-      "domain_clusters": ["BHXH_HDLD"],
+      "domain_clusters": [
+        "BHXH_HDLD"
+      ],
       "role": "required_seed"
     },
     {
       "document_key": "158/2025/NĐ-CP",
       "source_id": "178757",
-      "domain_clusters": ["BHXH_HDLD"],
+      "domain_clusters": [
+        "BHXH_HDLD"
+      ],
       "role": "required_seed"
     },
     {
       "document_key": "58/VBHN-VPQH",
       "source_id": "182335",
-      "domain_clusters": ["BHXH_HDLD"],
+      "domain_clusters": [
+        "BHXH_HDLD"
+      ],
       "role": "official_consolidated_text",
       "fulltext_artifact_key": "congbao-58-vbhn-vpqh-pdf"
+    },
+    {
+      "document_key": "88/2018/NĐ-CP",
+      "source_id": "129333",
+      "domain_clusters": [
+        "BHXH_HDLD"
+      ],
+      "role": "required_seed",
+      "fulltext_artifact_key": "congbao-88-2018-nd-cp-pdf"
+    },
+    {
+      "document_key": "4759/VBHN-BLĐTBXH",
+      "source_id": "132084",
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
+      "role": "official_consolidated_text",
+      "fulltext_artifact_key": "congbao-4759-vbhn-bldtbxh-pdf"
+    },
+    {
+      "document_key": "5213/VBHN-BLĐTBXH",
+      "source_id": "132769",
+      "domain_clusters": [
+        "BHTN_TERMINATION"
+      ],
+      "role": "official_consolidated_text",
+      "fulltext_artifact_key": "congbao-5213-vbhn-bldtbxh-pdf"
+    },
+    {
+      "document_key": "5236/VBHN-BLĐTBXH",
+      "source_id": "132995",
+      "domain_clusters": [
+        "BHTN_TERMINATION",
+        "BHXH_HDLD"
+      ],
+      "role": "official_consolidated_text",
+      "fulltext_artifact_key": "congbao-5236-vbhn-bldtbxh-pdf"
+    },
+    {
+      "document_key": "4756/VBHN-BLĐTBXH",
+      "source_id": "94529",
+      "domain_clusters": [
+        "BHXH_HDLD"
+      ],
+      "role": "official_consolidated_text",
+      "fulltext_artifact_key": "congbao-4756-vbhn-bldtbxh-pdf"
+    },
+    {
+      "document_key": "38/2019/QĐ-TTg",
+      "source_id": "140564",
+      "domain_clusters": [
+        "BHTN_TERMINATION",
+        "BHXH_HDLD"
+      ],
+      "role": "required_seed",
+      "fulltext_artifact_key": "congbao-38-2019-qd-ttg-pdf"
+    },
+    {
+      "document_key": "35/2019/TT-BLĐTBXH",
+      "source_id": "140629",
+      "domain_clusters": [
+        "BHXH_HDLD"
+      ],
+      "role": "required_seed",
+      "fulltext_artifact_key": "chinhphu-35-2019-tt-bldtbxh-pdf"
+    },
+    {
+      "document_key": "16/VBHN-BTC",
+      "source_id": "141741",
+      "domain_clusters": [
+        "BHTN_TERMINATION",
+        "BHXH_HDLD"
+      ],
+      "role": "official_consolidated_text",
+      "fulltext_artifact_key": "chinhphu-16-vbhn-btc-pdf"
+    },
+    {
+      "document_key": "22/VBHN-BTC",
+      "source_id": "142280",
+      "domain_clusters": [
+        "BHTN_TERMINATION",
+        "BHXH_HDLD"
+      ],
+      "role": "official_consolidated_text",
+      "fulltext_artifact_key": "chinhphu-22-vbhn-btc-pdf"
+    },
+    {
+      "document_key": "05/VBHN-BNV",
+      "source_id": "186741",
+      "domain_clusters": [
+        "BHXH_HDLD"
+      ],
+      "role": "official_consolidated_text",
+      "fulltext_artifact_key": "chinhphu-05-vbhn-bnv-pdf"
+    },
+    {
+      "document_key": "107/2025/TT-BTC",
+      "source_id": "187782",
+      "domain_clusters": [
+        "BHTN_TERMINATION",
+        "BHXH_HDLD"
+      ],
+      "role": "required_seed",
+      "fulltext_artifact_key": "chinhphu-107-2025-tt-btc-pdf"
+    },
+    {
+      "document_key": "82/2008/TT-BTC",
+      "source_id": "108252",
+      "domain_clusters": [
+        "BHXH_HDLD"
+      ],
+      "role": "required_seed",
+      "fulltext_artifact_key": "chinhphu-82-2008-tt-btc-pdf"
+    },
+    {
+      "document_key": "58-TC/HCSN",
+      "source_id": "107830",
+      "domain_clusters": [
+        "BHXH_HDLD"
+      ],
+      "role": "required_seed",
+      "fulltext_artifact_key": "chinhphu-58-tc-hcsn-pdf"
     }
   ],
   "selection": {
@@ -256,6 +455,24 @@
       "Thông tư liên tịch",
       "Nghị quyết liên tịch",
       "Văn bản hợp nhất"
+    ],
+    "excluded_source_ids": [
+      "86149",
+      "118404",
+      "129036",
+      "138866",
+      "139639",
+      "139735",
+      "14849",
+      "152558",
+      "152564",
+      "155002",
+      "157334",
+      "157340",
+      "163759",
+      "169509",
+      "172761",
+      "312b8ee0-79d1-11f1-a3a6-27187920ed42"
     ],
     "cluster_patterns": {
       "HDLD_LIFECYCLE": {
@@ -282,7 +499,10 @@
       "limitations": [
         "Metadata is a candidate inventory; official artifacts remain the normative source."
       ],
-      "allowed_hosts": ["vbpl-bientap-gateway.moj.gov.vn", "vbpl.vn"],
+      "allowed_hosts": [
+        "vbpl-bientap-gateway.moj.gov.vn",
+        "vbpl.vn"
+      ],
       "max_bytes": 20971520,
       "timeout": 30,
       "request_delay_seconds": 0.1
@@ -312,7 +532,10 @@
       "limitations": [
         "Consolidated texts support structure and lineage checks; original instruments remain normative."
       ],
-      "allowed_hosts": ["vanban.chinhphu.vn", "datafiles.chinhphu.vn"],
+      "allowed_hosts": [
+        "vanban.chinhphu.vn",
+        "datafiles.chinhphu.vn"
+      ],
       "max_bytes": 104857600,
       "timeout": 120,
       "request_delay_seconds": 0.1
@@ -325,7 +548,9 @@
       "limitations": [
         "Official ministry mirror used as fallback; issuing-source artifact remains preferred."
       ],
-      "allowed_hosts": ["moit.gov.vn"],
+      "allowed_hosts": [
+        "moit.gov.vn"
+      ],
       "max_bytes": 104857600,
       "timeout": 60,
       "request_delay_seconds": 0.1
@@ -338,7 +563,9 @@
       "limitations": [
         "The electronic code supports structural corroboration and is not the sole authority for effectivity."
       ],
-      "allowed_hosts": ["phapdien.moj.gov.vn"],
+      "allowed_hosts": [
+        "phapdien.moj.gov.vn"
+      ],
       "max_bytes": 104857600,
       "timeout": 60,
       "request_delay_seconds": 0.1
@@ -350,11 +577,15 @@
       "source": "vbpl",
       "source_id": "22055",
       "document_key": "12/2001/TT-BLĐTBXH",
-      "domain_clusters": ["BHXH_HDLD"],
+      "domain_clusters": [
+        "BHXH_HDLD"
+      ],
       "role": "official_relation_target",
       "locator": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/22055",
       "url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/22055",
-      "expected_media_types": ["application/json"],
+      "expected_media_types": [
+        "application/json"
+      ],
       "required_json_paths": [
         "success",
         "statusCode",
@@ -369,11 +600,15 @@
       "source": "vbpl",
       "source_id": "69532",
       "document_key": "23/2015/TT-BLĐTBXH",
-      "domain_clusters": ["HDLD_LIFECYCLE"],
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
       "role": "official_relation_target",
       "locator": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/69532",
       "url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/69532",
-      "expected_media_types": ["application/json"],
+      "expected_media_types": [
+        "application/json"
+      ],
       "required_json_paths": [
         "success",
         "statusCode",
@@ -387,11 +622,15 @@
       "source": "vbpl",
       "source_id": "96115",
       "document_key": "92/2015/QH13",
-      "domain_clusters": ["HDLD_LIFECYCLE"],
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
       "role": "official_relation_target",
       "locator": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/96115",
       "url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/96115",
-      "expected_media_types": ["application/json"],
+      "expected_media_types": [
+        "application/json"
+      ],
       "required_json_paths": [
         "success",
         "statusCode",
@@ -405,11 +644,15 @@
       "source": "vbpl",
       "source_id": "70811",
       "document_key": "84/2015/QH13",
-      "domain_clusters": ["BHXH_HDLD"],
+      "domain_clusters": [
+        "BHXH_HDLD"
+      ],
       "role": "official_relation_target",
       "locator": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/70811",
       "url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/70811",
-      "expected_media_types": ["application/json"],
+      "expected_media_types": [
+        "application/json"
+      ],
       "required_json_paths": [
         "success",
         "statusCode",
@@ -423,11 +666,15 @@
       "source": "vbpl",
       "source_id": "25164",
       "document_key": "39/2009/QH12",
-      "domain_clusters": ["BHXH_HDLD"],
+      "domain_clusters": [
+        "BHXH_HDLD"
+      ],
       "role": "official_relation_target",
       "locator": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/25164",
       "url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/25164",
-      "expected_media_types": ["application/json"],
+      "expected_media_types": [
+        "application/json"
+      ],
       "required_json_paths": [
         "success",
         "statusCode",
@@ -441,11 +688,15 @@
       "source": "vbpl",
       "source_id": "143470",
       "document_key": "88/2020/NĐ-CP",
-      "domain_clusters": ["BHTN_TERMINATION"],
+      "domain_clusters": [
+        "BHTN_TERMINATION"
+      ],
       "role": "official_relation_target",
       "locator": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/143470",
       "url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/143470",
-      "expected_media_types": ["application/json"],
+      "expected_media_types": [
+        "application/json"
+      ],
       "required_json_paths": [
         "success",
         "statusCode",
@@ -459,11 +710,15 @@
       "source": "vbpl",
       "source_id": "142815",
       "document_key": "58/2020/NĐ-CP",
-      "domain_clusters": ["BHTN_TERMINATION"],
+      "domain_clusters": [
+        "BHTN_TERMINATION"
+      ],
       "role": "official_relation_target",
       "locator": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/142815",
       "url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/142815",
-      "expected_media_types": ["application/json"],
+      "expected_media_types": [
+        "application/json"
+      ],
       "required_json_paths": [
         "success",
         "statusCode",
@@ -477,11 +732,15 @@
       "source": "vbpl",
       "source_id": "96119",
       "document_key": "97/2015/QH13",
-      "domain_clusters": ["BHTN_TERMINATION"],
+      "domain_clusters": [
+        "BHTN_TERMINATION"
+      ],
       "role": "official_relation_target",
       "locator": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/96119",
       "url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/96119",
-      "expected_media_types": ["application/json"],
+      "expected_media_types": [
+        "application/json"
+      ],
       "required_json_paths": [
         "success",
         "statusCode",
@@ -495,11 +754,15 @@
       "source": "vbpl",
       "source_id": "12539",
       "document_key": "04/2009/TT-BLĐTBXH",
-      "domain_clusters": ["BHTN_TERMINATION"],
+      "domain_clusters": [
+        "BHTN_TERMINATION"
+      ],
       "role": "official_relation_target",
       "locator": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/12539",
       "url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/12539",
-      "expected_media_types": ["application/json"],
+      "expected_media_types": [
+        "application/json"
+      ],
       "required_json_paths": [
         "success",
         "statusCode",
@@ -513,11 +776,15 @@
       "source": "vbpl",
       "source_id": "23712",
       "document_key": "34/2009/TT-BLĐTBXH",
-      "domain_clusters": ["BHTN_TERMINATION"],
+      "domain_clusters": [
+        "BHTN_TERMINATION"
+      ],
       "role": "official_relation_target",
       "locator": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/23712",
       "url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/23712",
-      "expected_media_types": ["application/json"],
+      "expected_media_types": [
+        "application/json"
+      ],
       "required_json_paths": [
         "success",
         "statusCode",
@@ -531,11 +798,15 @@
       "source": "vbpl",
       "source_id": "21782",
       "document_key": "01/2003/NĐ-CP",
-      "domain_clusters": ["BHXH_HDLD"],
+      "domain_clusters": [
+        "BHXH_HDLD"
+      ],
       "role": "official_relation_target",
       "locator": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/21782",
       "url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/21782",
-      "expected_media_types": ["application/json"],
+      "expected_media_types": [
+        "application/json"
+      ],
       "required_json_paths": [
         "success",
         "statusCode",
@@ -549,11 +820,15 @@
       "source": "vbpl",
       "source_id": "23135",
       "document_key": "61/2001/NĐ-CP",
-      "domain_clusters": ["BHTN_TERMINATION"],
+      "domain_clusters": [
+        "BHTN_TERMINATION"
+      ],
       "role": "official_relation_target",
       "locator": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/23135",
       "url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/23135",
-      "expected_media_types": ["application/json"],
+      "expected_media_types": [
+        "application/json"
+      ],
       "required_json_paths": [
         "success",
         "statusCode",
@@ -567,11 +842,15 @@
       "source": "vbpl",
       "source_id": "10182",
       "document_key": "198-CP",
-      "domain_clusters": ["HDLD_LIFECYCLE"],
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
       "role": "official_relation_target",
       "locator": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/10182",
       "url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/10182",
-      "expected_media_types": ["application/json"],
+      "expected_media_types": [
+        "application/json"
+      ],
       "required_json_paths": [
         "success",
         "statusCode",
@@ -585,11 +864,15 @@
       "source": "vbpl",
       "source_id": "9980",
       "document_key": "12/CP",
-      "domain_clusters": ["BHXH_HDLD"],
+      "domain_clusters": [
+        "BHXH_HDLD"
+      ],
       "role": "official_relation_target",
       "locator": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/9980",
       "url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/9980",
-      "expected_media_types": ["application/json"],
+      "expected_media_types": [
+        "application/json"
+      ],
       "required_json_paths": [
         "success",
         "statusCode",
@@ -603,11 +886,15 @@
       "source": "vbpl",
       "source_id": "9773",
       "document_key": "06/TT-LĐTBXH",
-      "domain_clusters": ["BHXH_HDLD"],
+      "domain_clusters": [
+        "BHXH_HDLD"
+      ],
       "role": "official_relation_target",
       "locator": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/9773",
       "url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/9773",
-      "expected_media_types": ["application/json"],
+      "expected_media_types": [
+        "application/json"
+      ],
       "required_json_paths": [
         "success",
         "statusCode",
@@ -621,11 +908,15 @@
       "source": "moit",
       "source_id": "moit-03-2007-tt-bldtbxh",
       "document_key": "03/2007/TT-BLĐTBXH",
-      "domain_clusters": ["BHXH_HDLD"],
+      "domain_clusters": [
+        "BHXH_HDLD"
+      ],
       "role": "official_fallback_fulltext",
       "locator": "https://moit.gov.vn/upload/2005517/20210623/TT%2003-2007-BLDTBXH.doc",
       "url": "https://moit.gov.vn/upload/2005517/20210623/TT%2003-2007-BLDTBXH.doc",
-      "expected_media_types": ["application/msword"],
+      "expected_media_types": [
+        "application/msword"
+      ],
       "expected_sha256": "46b8f3c839f4eb6df89e178ca0170b1273f3b08033baab7df1b5f4068d1839f2",
       "expected_magic_hex": "d0cf11e0a1b11ae1",
       "min_bytes": 177664
@@ -635,11 +926,16 @@
       "source": "congbao",
       "source_id": "4902",
       "document_key": "44/2013/NĐ-CP",
-      "domain_clusters": ["HDLD_LIFECYCLE"],
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
       "role": "official_publication_pdf",
       "locator": "https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-44-2013-nd-cp-4902.htm",
       "url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2013/5/4902/2341-1-2013287-288-442013nd-cppdf",
-      "expected_media_types": ["application/pdf", "application/octet-stream"],
+      "expected_media_types": [
+        "application/pdf",
+        "application/octet-stream"
+      ],
       "expected_magic_hex": "255044462d",
       "min_bytes": 100000
     },
@@ -648,11 +944,16 @@
       "source": "congbao",
       "source_id": "5199",
       "document_key": "05/2015/NĐ-CP",
-      "domain_clusters": ["HDLD_LIFECYCLE"],
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
       "role": "official_publication_pdf",
       "locator": "https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-05-2015-nd-cp-5199.htm",
       "url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2015/1/5199/2496-1-2015171-172-052015nd-cppdf",
-      "expected_media_types": ["application/pdf", "application/octet-stream"],
+      "expected_media_types": [
+        "application/pdf",
+        "application/octet-stream"
+      ],
       "expected_magic_hex": "255044462d",
       "min_bytes": 100000
     },
@@ -661,11 +962,16 @@
       "source": "congbao",
       "source_id": "18658",
       "document_key": "47/2015/TT-BLĐTBXH",
-      "domain_clusters": ["HDLD_LIFECYCLE"],
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
       "role": "official_publication_pdf",
       "locator": "https://congbao.chinhphu.vn/van-ban/thong-tu-so-47-2015-tt-bldtbxh-18658.htm",
       "url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2015/11/18658/13231-1-472015tt-bldtbxh13276pdf",
-      "expected_media_types": ["application/pdf", "application/octet-stream"],
+      "expected_media_types": [
+        "application/pdf",
+        "application/octet-stream"
+      ],
       "expected_magic_hex": "255044462d",
       "min_bytes": 100000
     },
@@ -674,11 +980,16 @@
       "source": "congbao",
       "source_id": "27544",
       "document_key": "148/2018/NĐ-CP",
-      "domain_clusters": ["HDLD_LIFECYCLE"],
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
       "role": "official_publication_pdf",
       "locator": "https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-148-2018-nd-cp-27544.htm",
       "url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2018/10/27544/24240-1-20181023-1024148-2018-nd-cp.pdf",
-      "expected_media_types": ["application/pdf", "application/octet-stream"],
+      "expected_media_types": [
+        "application/pdf",
+        "application/octet-stream"
+      ],
       "expected_magic_hex": "255044462d",
       "min_bytes": 100000
     },
@@ -687,11 +998,16 @@
       "source": "congbao",
       "source_id": "3549",
       "document_key": "32/2010/TT-BLĐTBXH",
-      "domain_clusters": ["BHTN_TERMINATION"],
+      "domain_clusters": [
+        "BHTN_TERMINATION"
+      ],
       "role": "official_publication_pdf",
       "locator": "https://congbao.chinhphu.vn/van-ban/thong-tu-so-32-2010-tt-bldtbxh-3549.htm",
       "url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2010/10/3549/1964-1-2010624-625-322010tt-bldtbxhpdf",
-      "expected_media_types": ["application/pdf", "application/octet-stream"],
+      "expected_media_types": [
+        "application/pdf",
+        "application/octet-stream"
+      ],
       "expected_magic_hex": "255044462d",
       "min_bytes": 100000
     },
@@ -700,11 +1016,16 @@
       "source": "congbao",
       "source_id": "2813",
       "document_key": "100/2012/NĐ-CP",
-      "domain_clusters": ["BHTN_TERMINATION"],
+      "domain_clusters": [
+        "BHTN_TERMINATION"
+      ],
       "role": "official_publication_pdf",
       "locator": "https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-100-2012-nd-cp-2813.htm",
       "url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2012/11/2813/12056-1-2012725-726-1002012nd-cppdf",
-      "expected_media_types": ["application/pdf", "application/octet-stream"],
+      "expected_media_types": [
+        "application/pdf",
+        "application/octet-stream"
+      ],
       "expected_magic_hex": "255044462d",
       "min_bytes": 100000
     },
@@ -713,11 +1034,16 @@
       "source": "congbao",
       "source_id": "3550",
       "document_key": "04/2013/TT-BLĐTBXH",
-      "domain_clusters": ["BHTN_TERMINATION"],
+      "domain_clusters": [
+        "BHTN_TERMINATION"
+      ],
       "role": "official_publication_pdf",
       "locator": "https://congbao.chinhphu.vn/van-ban/thong-tu-so-04-2013-tt-bldtbxh-3550.htm",
       "url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2013/3/3550/1530-1-2013173-174-042013tt-bldtbxhpdf",
-      "expected_media_types": ["application/pdf", "application/octet-stream"],
+      "expected_media_types": [
+        "application/pdf",
+        "application/octet-stream"
+      ],
       "expected_magic_hex": "255044462d",
       "min_bytes": 100000
     },
@@ -726,11 +1052,16 @@
       "source": "congbao",
       "source_id": "40971",
       "document_key": "15/2023/TT-BLĐTBXH",
-      "domain_clusters": ["BHTN_TERMINATION"],
+      "domain_clusters": [
+        "BHTN_TERMINATION"
+      ],
       "role": "official_publication_pdf",
       "locator": "https://congbao.chinhphu.vn/van-ban/thong-tu-so-15-2023-tt-bldtbxh-40971.htm",
       "url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2023/12/40971/48162-1-202491-9215-2023-tt-bldtbxh.pdf",
-      "expected_media_types": ["application/pdf", "application/octet-stream"],
+      "expected_media_types": [
+        "application/pdf",
+        "application/octet-stream"
+      ],
       "expected_magic_hex": "255044462d",
       "min_bytes": 100000
     },
@@ -739,11 +1070,16 @@
       "source": "congbao",
       "source_id": "468724",
       "document_key": "374/2025/NĐ-CP",
-      "domain_clusters": ["BHTN_TERMINATION"],
+      "domain_clusters": [
+        "BHTN_TERMINATION"
+      ],
       "role": "official_publication_pdf",
       "locator": "https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-374-2025-nd-cp-468724.htm",
       "url": "https://congbaocdn.chinhphu.vn/180507251028987904/2026/1/27/374signed-1769487531624346303243.pdf",
-      "expected_media_types": ["application/pdf", "application/octet-stream"],
+      "expected_media_types": [
+        "application/pdf",
+        "application/octet-stream"
+      ],
       "expected_magic_hex": "255044462d",
       "min_bytes": 100000
     },
@@ -752,11 +1088,16 @@
       "source": "congbao",
       "source_id": "15355",
       "document_key": "58/2014/QH13",
-      "domain_clusters": ["BHXH_HDLD"],
+      "domain_clusters": [
+        "BHXH_HDLD"
+      ],
       "role": "official_publication_pdf",
       "locator": "https://congbao.chinhphu.vn/van-ban/luat-so-58-2014-qh13-15355.htm",
       "url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2014/11/15355/10505-1-201411631164-582014qh13pdf",
-      "expected_media_types": ["application/pdf", "application/octet-stream"],
+      "expected_media_types": [
+        "application/pdf",
+        "application/octet-stream"
+      ],
       "expected_magic_hex": "255044462d",
       "min_bytes": 100000
     },
@@ -765,11 +1106,16 @@
       "source": "congbao",
       "source_id": "18869",
       "document_key": "59/2015/TT-BLĐTBXH",
-      "domain_clusters": ["BHXH_HDLD"],
+      "domain_clusters": [
+        "BHXH_HDLD"
+      ],
       "role": "official_publication_pdf",
       "locator": "https://congbao.chinhphu.vn/van-ban/thong-tu-so-59-2015-tt-bldtbxh-18869.htm",
       "url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2015/12/18869/13409-1-592015tt-bldtbxh13458pdf",
-      "expected_media_types": ["application/pdf", "application/octet-stream"],
+      "expected_media_types": [
+        "application/pdf",
+        "application/octet-stream"
+      ],
       "expected_magic_hex": "255044462d",
       "min_bytes": 100000
     },
@@ -778,11 +1124,16 @@
       "source": "congbao",
       "source_id": "34037",
       "document_key": "06/2021/TT-BLĐTBXH",
-      "domain_clusters": ["BHXH_HDLD"],
+      "domain_clusters": [
+        "BHXH_HDLD"
+      ],
       "role": "official_publication_pdf",
       "locator": "https://congbao.chinhphu.vn/van-ban/thong-tu-so-06-2021-tt-bldtbxh-34037.htm",
       "url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2021/7/34037/36323-1-2021681-68206-2021-tt-bldtbxh.pdf",
-      "expected_media_types": ["application/pdf", "application/octet-stream"],
+      "expected_media_types": [
+        "application/pdf",
+        "application/octet-stream"
+      ],
       "expected_magic_hex": "255044462d",
       "min_bytes": 100000
     },
@@ -791,11 +1142,16 @@
       "source": "congbao",
       "source_id": "45240",
       "document_key": "158/2025/NĐ-CP",
-      "domain_clusters": ["BHXH_HDLD"],
+      "domain_clusters": [
+        "BHXH_HDLD"
+      ],
       "role": "official_publication_pdf",
       "locator": "https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-158-2025-nd-cp-45240.htm",
       "url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2025/6/45240/57069-1-2025851-852158-2025-nd-cp.pdf",
-      "expected_media_types": ["application/pdf", "application/octet-stream"],
+      "expected_media_types": [
+        "application/pdf",
+        "application/octet-stream"
+      ],
       "expected_magic_hex": "255044462d",
       "min_bytes": 100000
     },
@@ -804,11 +1160,15 @@
       "source": "chinhphu",
       "source_id": "183536",
       "document_key": "59/2015/TT-BLĐTBXH",
-      "domain_clusters": ["BHXH_HDLD"],
+      "domain_clusters": [
+        "BHXH_HDLD"
+      ],
       "role": "official_fulltext_attachment",
       "locator": "https://vanban.chinhphu.vn/?docid=183536&pageid=27160",
       "url": "https://datafiles.chinhphu.vn/cpp/files/vbpq/2016/02/59-bldtbxh.signed.pdf",
-      "expected_media_types": ["application/pdf"],
+      "expected_media_types": [
+        "application/pdf"
+      ],
       "expected_magic_hex": "255044462d",
       "min_bytes": 100000
     },
@@ -817,11 +1177,15 @@
       "source": "congbao",
       "source_id": "27652",
       "document_key": "4753/VBHN-BLĐTBXH",
-      "domain_clusters": ["HDLD_LIFECYCLE"],
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
       "role": "official_fulltext_attachment",
       "locator": "https://congbao.chinhphu.vn/van-ban/van-ban-hop-nhat-so-4753-vbhn-bldtbxh-27652/24440.htm",
       "url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2018/11/27652/24440-1-20181065-10664753-vbhn-bldtbxh.pdf",
-      "expected_media_types": ["application/pdf"],
+      "expected_media_types": [
+        "application/pdf"
+      ],
       "expected_magic_hex": "255044462d",
       "min_bytes": 100000
     },
@@ -830,11 +1194,15 @@
       "source": "congbao",
       "source_id": "33804",
       "document_key": "3922/VBHN-BLĐTBXH",
-      "domain_clusters": ["BHTN_TERMINATION"],
+      "domain_clusters": [
+        "BHTN_TERMINATION"
+      ],
       "role": "official_fulltext_attachment",
       "locator": "https://congbao.chinhphu.vn/van-ban/so-3922-vbhn-bldtbxh-33804/35950.htm",
       "url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2020/10/33804/35950-1-2021635-6363922-vbhn-bldtbxh.pdf",
-      "expected_media_types": ["application/pdf"],
+      "expected_media_types": [
+        "application/pdf"
+      ],
       "expected_magic_hex": "255044462d",
       "min_bytes": 100000
     },
@@ -843,11 +1211,15 @@
       "source": "chinhphu",
       "source_id": "210811",
       "document_key": "3305/VBHN-BLĐTBXH",
-      "domain_clusters": ["BHTN_TERMINATION"],
+      "domain_clusters": [
+        "BHTN_TERMINATION"
+      ],
       "role": "official_fulltext_attachment",
       "locator": "https://vanban.chinhphu.vn/?classid=0&docid=210811&pageid=27160",
       "url": "https://datafiles.chinhphu.vn/cpp/files/vbpq/2024/8/3305-vbhn-bldtbxh.pdf",
-      "expected_media_types": ["application/pdf"],
+      "expected_media_types": [
+        "application/pdf"
+      ],
       "expected_magic_hex": "255044462d",
       "min_bytes": 100000
     },
@@ -856,11 +1228,15 @@
       "source": "congbao",
       "source_id": "45848",
       "document_key": "58/VBHN-VPQH",
-      "domain_clusters": ["BHXH_HDLD"],
+      "domain_clusters": [
+        "BHXH_HDLD"
+      ],
       "role": "official_fulltext_attachment",
       "locator": "https://congbao.chinhphu.vn/van-ban/van-ban-hop-nhat-so-58-vbhn-vpqh-45848.htm",
       "url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2025/8/45848/58233-1-20251093-109458-vbhn-vpqh.pdf",
-      "expected_media_types": ["application/pdf"],
+      "expected_media_types": [
+        "application/pdf"
+      ],
       "expected_magic_hex": "255044462d",
       "min_bytes": 100000
     },
@@ -869,7 +1245,11 @@
       "source": "phapdien",
       "source_id": "phapdien-snapshot-2026-06-30",
       "document_key": "Bộ Pháp điển điện tử 2026-06-30",
-      "domain_clusters": ["HDLD_LIFECYCLE", "BHTN_TERMINATION", "BHXH_HDLD"],
+      "domain_clusters": [
+        "HDLD_LIFECYCLE",
+        "BHTN_TERMINATION",
+        "BHXH_HDLD"
+      ],
       "role": "structure_snapshot",
       "url": "https://phapdien.moj.gov.vn/TraCuuPhapDien/Files/BoPhapDienDienTu.zip",
       "expected_media_types": [
@@ -886,11 +1266,17 @@
       "source": "congbao",
       "source_id": "30232",
       "document_key": "45/2019/QH14",
-      "domain_clusters": ["HDLD_LIFECYCLE"],
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
       "role": "publication_detail",
       "url": "https://congbao.chinhphu.vn/van-ban/nghi-quyet-so-45-2019-qh14-30232/29070.htm",
-      "expected_media_types": ["text/html"],
-      "required_text": ["45/2019/QH14"],
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "45/2019/QH14"
+      ],
       "min_bytes": 1000
     },
     {
@@ -898,11 +1284,15 @@
       "source": "congbao",
       "source_id": "30232",
       "document_key": "45/2019/QH14",
-      "domain_clusters": ["HDLD_LIFECYCLE"],
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
       "role": "signed_publication_pdf",
       "locator": "https://congbao.chinhphu.vn/van-ban/nghi-quyet-so-45-2019-qh14-30232/29070.htm",
       "url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2019/11/30232/29070-1-2019993-99445-2019-qh14.pdf",
-      "expected_media_types": ["application/pdf"],
+      "expected_media_types": [
+        "application/pdf"
+      ],
       "expected_magic_hex": "255044462d",
       "min_bytes": 100000
     },
@@ -911,11 +1301,17 @@
       "source": "congbao",
       "source_id": "45562",
       "document_key": "74/2025/QH15",
-      "domain_clusters": ["BHTN_TERMINATION"],
+      "domain_clusters": [
+        "BHTN_TERMINATION"
+      ],
       "role": "publication_detail",
       "url": "https://congbao.chinhphu.vn/van-ban/luat-so-74-2025-qh15-45562.htm",
-      "expected_media_types": ["text/html"],
-      "required_text": ["74/2025/QH15"],
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "74/2025/QH15"
+      ],
       "min_bytes": 1000
     },
     {
@@ -923,11 +1319,15 @@
       "source": "congbao",
       "source_id": "45562",
       "document_key": "74/2025/QH15",
-      "domain_clusters": ["BHTN_TERMINATION"],
+      "domain_clusters": [
+        "BHTN_TERMINATION"
+      ],
       "role": "signed_publication_pdf",
       "locator": "https://congbao.chinhphu.vn/van-ban/luat-so-74-2025-qh15-45562.htm",
       "url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2025/6/45562/57700-1-2025967-96874-2025-qh15.pdf",
-      "expected_media_types": ["application/pdf"],
+      "expected_media_types": [
+        "application/pdf"
+      ],
       "expected_magic_hex": "255044462d",
       "min_bytes": 100000
     },
@@ -936,11 +1336,17 @@
       "source": "congbao",
       "source_id": "42576",
       "document_key": "41/2024/QH15",
-      "domain_clusters": ["BHXH_HDLD"],
+      "domain_clusters": [
+        "BHXH_HDLD"
+      ],
       "role": "publication_detail",
       "url": "https://congbao.chinhphu.vn/van-ban/luat-so-41-2024-qh15-42576.htm",
-      "expected_media_types": ["text/html"],
-      "required_text": ["41/2024/QH15"],
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "41/2024/QH15"
+      ],
       "min_bytes": 1000
     },
     {
@@ -948,11 +1354,15 @@
       "source": "congbao",
       "source_id": "42576",
       "document_key": "41/2024/QH15",
-      "domain_clusters": ["BHXH_HDLD"],
+      "domain_clusters": [
+        "BHXH_HDLD"
+      ],
       "role": "signed_publication_pdf",
       "locator": "https://congbao.chinhphu.vn/van-ban/luat-so-41-2024-qh15-42576.htm",
       "url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2024/6/42576/51466-1-2024987-98841-2024-qh15.pdf",
-      "expected_media_types": ["application/pdf"],
+      "expected_media_types": [
+        "application/pdf"
+      ],
       "expected_magic_hex": "255044462d",
       "min_bytes": 100000
     },
@@ -961,11 +1371,17 @@
       "source": "congbao",
       "source_id": "32732",
       "document_key": "145/2020/NĐ-CP",
-      "domain_clusters": ["HDLD_LIFECYCLE"],
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
       "role": "publication_detail",
       "url": "https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-145-2020-nd-cp-32732.htm",
-      "expected_media_types": ["text/html"],
-      "required_text": ["145/2020/NĐ-CP"],
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "145/2020/NĐ-CP"
+      ],
       "min_bytes": 1000
     },
     {
@@ -973,11 +1389,15 @@
       "source": "congbao",
       "source_id": "32732",
       "document_key": "145/2020/NĐ-CP",
-      "domain_clusters": ["HDLD_LIFECYCLE"],
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
       "role": "signed_publication_pdf",
       "locator": "https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-145-2020-nd-cp-32732.htm",
       "url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2020/12/32732/33806-1-20201203-1204145-2020-nd-cp.pdf",
-      "expected_media_types": ["application/pdf"],
+      "expected_media_types": [
+        "application/pdf"
+      ],
       "expected_magic_hex": "255044462d",
       "min_bytes": 100000
     },
@@ -986,11 +1406,15 @@
       "source": "congbao",
       "source_id": "32732",
       "document_key": "145/2020/NĐ-CP",
-      "domain_clusters": ["HDLD_LIFECYCLE"],
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
       "role": "signed_publication_pdf",
       "locator": "https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-145-2020-nd-cp-32732.htm",
       "url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2020/12/32732/33809-1-20201205-1206145-2020-nd-cp.pdf",
-      "expected_media_types": ["application/pdf"],
+      "expected_media_types": [
+        "application/pdf"
+      ],
       "expected_magic_hex": "255044462d",
       "min_bytes": 100000
     },
@@ -999,12 +1423,18 @@
       "source": "chinhphu",
       "source_id": "11827",
       "document_key": "44/2003/NĐ-CP",
-      "domain_clusters": ["HDLD_LIFECYCLE"],
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
       "role": "official_fallback_detail",
       "locator": "https://vanban.chinhphu.vn/default.aspx?docid=11827&pageid=27160",
       "url": "https://vanban.chinhphu.vn/default.aspx?docid=11827&pageid=27160",
-      "expected_media_types": ["text/html"],
-      "required_text": ["44/2003/NĐ-CP"],
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "44/2003/NĐ-CP"
+      ],
       "min_bytes": 1000
     },
     {
@@ -1012,12 +1442,18 @@
       "source": "chinhphu",
       "source_id": "81477",
       "document_key": "127/2008/NĐ-CP",
-      "domain_clusters": ["BHTN_TERMINATION"],
+      "domain_clusters": [
+        "BHTN_TERMINATION"
+      ],
       "role": "official_fallback_detail",
       "locator": "https://vanban.chinhphu.vn/default.aspx?docid=81477&pageid=27160",
       "url": "https://vanban.chinhphu.vn/default.aspx?docid=81477&pageid=27160",
-      "expected_media_types": ["text/html"],
-      "required_text": ["127/2008/NĐ-CP"],
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "127/2008/NĐ-CP"
+      ],
       "min_bytes": 1000
     },
     {
@@ -1025,12 +1461,18 @@
       "source": "chinhphu",
       "source_id": "18935",
       "document_key": "152/2006/NĐ-CP",
-      "domain_clusters": ["BHXH_HDLD"],
+      "domain_clusters": [
+        "BHXH_HDLD"
+      ],
       "role": "official_fallback_detail",
       "locator": "https://vanban.chinhphu.vn/?docid=18935&pageid=27160",
       "url": "https://vanban.chinhphu.vn/?docid=18935&pageid=27160",
-      "expected_media_types": ["text/html"],
-      "required_text": ["152/2006/NĐ-CP"],
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "152/2006/NĐ-CP"
+      ],
       "min_bytes": 1000
     },
     {
@@ -1038,12 +1480,18 @@
       "source": "chinhphu",
       "source_id": "87586",
       "document_key": "17/2009/TT-BLĐTBXH",
-      "domain_clusters": ["HDLD_LIFECYCLE"],
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
       "role": "official_fallback_detail",
       "locator": "https://vanban.chinhphu.vn/default.aspx?docid=87586&pageid=27160",
       "url": "https://vanban.chinhphu.vn/default.aspx?docid=87586&pageid=27160",
-      "expected_media_types": ["text/html"],
-      "required_text": ["17/2009/TT-BLĐTBXH"],
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "17/2009/TT-BLĐTBXH"
+      ],
       "min_bytes": 1000
     },
     {
@@ -1051,12 +1499,18 @@
       "source": "chinhphu",
       "source_id": "170749",
       "document_key": "30/2013/TT-BLĐTBXH",
-      "domain_clusters": ["HDLD_LIFECYCLE"],
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
       "role": "official_fallback_detail",
       "locator": "https://vanban.chinhphu.vn/default.aspx?docid=170749&pageid=27160",
       "url": "https://vanban.chinhphu.vn/default.aspx?docid=170749&pageid=27160",
-      "expected_media_types": ["text/html"],
-      "required_text": ["30/2013/TT-BLĐTBXH"],
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "30/2013/TT-BLĐTBXH"
+      ],
       "min_bytes": 1000
     },
     {
@@ -1064,12 +1518,18 @@
       "source": "chinhphu",
       "source_id": "77438",
       "document_key": "19/2008/TT-BLĐTBXH",
-      "domain_clusters": ["BHXH_HDLD"],
+      "domain_clusters": [
+        "BHXH_HDLD"
+      ],
       "role": "official_fallback_detail",
       "locator": "https://vanban.chinhphu.vn/default.aspx?docid=77438&pageid=27160",
       "url": "https://vanban.chinhphu.vn/default.aspx?docid=77438&pageid=27160",
-      "expected_media_types": ["text/html"],
-      "required_text": ["19/2008/TT-LĐTBXH"],
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "19/2008/TT-LĐTBXH"
+      ],
       "min_bytes": 1000
     },
     {
@@ -1077,12 +1537,19 @@
       "source": "chinhphu",
       "source_id": "28955",
       "document_key": "71/2006/QH11",
-      "domain_clusters": ["BHTN_TERMINATION", "BHXH_HDLD"],
+      "domain_clusters": [
+        "BHTN_TERMINATION",
+        "BHXH_HDLD"
+      ],
       "role": "official_fallback_detail",
       "locator": "https://vanban.chinhphu.vn/?classid=1&docid=28955&pageid=27160&typegroupid=3",
       "url": "https://vanban.chinhphu.vn/?classid=1&docid=28955&pageid=27160&typegroupid=3",
-      "expected_media_types": ["text/html"],
-      "required_text": ["71/2006/QH11"],
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "71/2006/QH11"
+      ],
       "min_bytes": 1000
     },
     {
@@ -1090,12 +1557,19 @@
       "source": "chinhphu",
       "source_id": "2053",
       "document_key": "Không số",
-      "domain_clusters": ["HDLD_LIFECYCLE"],
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
       "role": "official_identity_alias",
       "locator": "https://vanban.chinhphu.vn/default.aspx?docid=2053&pageid=27160",
       "url": "https://vanban.chinhphu.vn/default.aspx?docid=2053&pageid=27160",
-      "expected_media_types": ["text/html"],
-      "required_text": ["35/L/CTN", "Bộ luật Lao động"],
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "35/L/CTN",
+        "Bộ luật Lao động"
+      ],
       "min_bytes": 1000
     },
     {
@@ -1103,11 +1577,15 @@
       "source": "vbpl",
       "source_id": "180943",
       "document_key": "212/2025/NĐ-CP",
-      "domain_clusters": ["BHTN_TERMINATION"],
+      "domain_clusters": [
+        "BHTN_TERMINATION"
+      ],
       "role": "official_relation_target",
       "locator": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/180943",
       "url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/180943",
-      "expected_media_types": ["application/json"],
+      "expected_media_types": [
+        "application/json"
+      ],
       "required_json_paths": [
         "success",
         "statusCode",
@@ -1122,11 +1600,15 @@
       "source": "vbpl",
       "source_id": "19476",
       "document_key": "23/2004/QH11",
-      "domain_clusters": ["BHTN_TERMINATION"],
+      "domain_clusters": [
+        "BHTN_TERMINATION"
+      ],
       "role": "official_relation_target",
       "locator": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/19476",
       "url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/19476",
-      "expected_media_types": ["application/json"],
+      "expected_media_types": [
+        "application/json"
+      ],
       "required_json_paths": [
         "success",
         "statusCode",
@@ -1141,11 +1623,15 @@
       "source": "vbpl",
       "source_id": "36824",
       "document_key": "48/2014/QH13",
-      "domain_clusters": ["BHTN_TERMINATION"],
+      "domain_clusters": [
+        "BHTN_TERMINATION"
+      ],
       "role": "official_relation_target",
       "locator": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/36824",
       "url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/36824",
-      "expected_media_types": ["application/json"],
+      "expected_media_types": [
+        "application/json"
+      ],
       "required_json_paths": [
         "success",
         "statusCode",
@@ -1160,11 +1646,15 @@
       "source": "vbpl",
       "source_id": "18126",
       "document_key": "35/2005/QH11",
-      "domain_clusters": ["BHTN_TERMINATION"],
+      "domain_clusters": [
+        "BHTN_TERMINATION"
+      ],
       "role": "official_relation_target",
       "locator": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/18126",
       "url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/18126",
-      "expected_media_types": ["application/json"],
+      "expected_media_types": [
+        "application/json"
+      ],
       "required_json_paths": [
         "success",
         "statusCode",
@@ -1179,11 +1669,15 @@
       "source": "vbpl",
       "source_id": "18129",
       "document_key": "38/2005/QH11",
-      "domain_clusters": ["BHTN_TERMINATION"],
+      "domain_clusters": [
+        "BHTN_TERMINATION"
+      ],
       "role": "official_relation_target",
       "locator": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/18129",
       "url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/18129",
-      "expected_media_types": ["application/json"],
+      "expected_media_types": [
+        "application/json"
+      ],
       "required_json_paths": [
         "success",
         "statusCode",
@@ -1198,11 +1692,15 @@
       "source": "vbpl",
       "source_id": "23779",
       "document_key": "44/2009/QH12",
-      "domain_clusters": ["BHTN_TERMINATION"],
+      "domain_clusters": [
+        "BHTN_TERMINATION"
+      ],
       "role": "official_relation_target",
       "locator": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/23779",
       "url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/23779",
-      "expected_media_types": ["application/json"],
+      "expected_media_types": [
+        "application/json"
+      ],
       "required_json_paths": [
         "success",
         "statusCode",
@@ -1217,11 +1715,15 @@
       "source": "vbpl",
       "source_id": "27706",
       "document_key": "08/2012/QH13",
-      "domain_clusters": ["BHTN_TERMINATION"],
+      "domain_clusters": [
+        "BHTN_TERMINATION"
+      ],
       "role": "official_relation_target",
       "locator": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/27706",
       "url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/27706",
-      "expected_media_types": ["application/json"],
+      "expected_media_types": [
+        "application/json"
+      ],
       "required_json_paths": [
         "success",
         "statusCode",
@@ -1236,11 +1738,15 @@
       "source": "vbpl",
       "source_id": "46822",
       "document_key": "74/2014/QH13",
-      "domain_clusters": ["BHTN_TERMINATION"],
+      "domain_clusters": [
+        "BHTN_TERMINATION"
+      ],
       "role": "official_relation_target",
       "locator": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/46822",
       "url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/46822",
-      "expected_media_types": ["application/json"],
+      "expected_media_types": [
+        "application/json"
+      ],
       "required_json_paths": [
         "success",
         "statusCode",
@@ -1255,11 +1761,15 @@
       "source": "vbpl",
       "source_id": "12326",
       "document_key": "25/2008/QH12",
-      "domain_clusters": ["BHTN_TERMINATION"],
+      "domain_clusters": [
+        "BHTN_TERMINATION"
+      ],
       "role": "official_relation_target",
       "locator": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/12326",
       "url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/12326",
-      "expected_media_types": ["application/json"],
+      "expected_media_types": [
+        "application/json"
+      ],
       "required_json_paths": [
         "success",
         "statusCode",
@@ -1274,11 +1784,15 @@
       "source": "vbpl",
       "source_id": "36793",
       "document_key": "46/2014/QH13",
-      "domain_clusters": ["BHTN_TERMINATION"],
+      "domain_clusters": [
+        "BHTN_TERMINATION"
+      ],
       "role": "official_relation_target",
       "locator": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/36793",
       "url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/36793",
-      "expected_media_types": ["application/json"],
+      "expected_media_types": [
+        "application/json"
+      ],
       "required_json_paths": [
         "success",
         "statusCode",
@@ -1293,11 +1807,15 @@
       "source": "vbpl",
       "source_id": "26750",
       "document_key": "67/2011/QH12",
-      "domain_clusters": ["BHTN_TERMINATION"],
+      "domain_clusters": [
+        "BHTN_TERMINATION"
+      ],
       "role": "official_relation_target",
       "locator": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/26750",
       "url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/26750",
-      "expected_media_types": ["application/json"],
+      "expected_media_types": [
+        "application/json"
+      ],
       "required_json_paths": [
         "success",
         "statusCode",
@@ -1306,6 +1824,677 @@
         "data.title"
       ],
       "min_bytes": 100
+    },
+    {
+      "artifact_key": "chinhphu-01-2003-nd-cp-detail",
+      "source": "chinhphu",
+      "source_id": "11430",
+      "document_key": "01/2003/NĐ-CP",
+      "domain_clusters": [
+        "BHXH_HDLD"
+      ],
+      "role": "official_fallback_detail",
+      "locator": "https://vanban.chinhphu.vn/default.aspx?docid=11430&pageid=27160",
+      "url": "https://vanban.chinhphu.vn/default.aspx?docid=11430&pageid=27160",
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "01/2003/NĐ-CP"
+      ],
+      "min_bytes": 1000
+    },
+    {
+      "artifact_key": "chinhphu-198-cp-detail",
+      "source": "chinhphu",
+      "source_id": "2180",
+      "document_key": "198-CP",
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
+      "role": "official_fallback_detail",
+      "locator": "https://vanban.chinhphu.vn/default.aspx?docid=2180&pageid=27160",
+      "url": "https://vanban.chinhphu.vn/default.aspx?docid=2180&pageid=27160",
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "198/CP"
+      ],
+      "min_bytes": 1000
+    },
+    {
+      "artifact_key": "congbao-212-2025-nd-cp-detail",
+      "source": "congbao",
+      "source_id": "45740",
+      "document_key": "212/2025/NĐ-CP",
+      "domain_clusters": [
+        "BHTN_TERMINATION",
+        "BHXH_HDLD"
+      ],
+      "role": "publication_detail",
+      "locator": "https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-212-2025-nd-cp-45740.htm",
+      "url": "https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-212-2025-nd-cp-45740.htm",
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "212/2025/NĐ-CP"
+      ],
+      "min_bytes": 1000
+    },
+    {
+      "artifact_key": "congbao-58-2020-nd-cp-detail",
+      "source": "congbao",
+      "source_id": "31423",
+      "document_key": "58/2020/NĐ-CP",
+      "domain_clusters": [
+        "BHTN_TERMINATION",
+        "BHXH_HDLD"
+      ],
+      "role": "publication_detail",
+      "locator": "https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-58-2020-nd-cp-31423.htm",
+      "url": "https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-58-2020-nd-cp-31423.htm",
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "58/2020/NĐ-CP"
+      ],
+      "min_bytes": 1000
+    },
+    {
+      "artifact_key": "chinhphu-88-2020-nd-cp-detail",
+      "source": "chinhphu",
+      "source_id": "200622",
+      "document_key": "88/2020/NĐ-CP",
+      "domain_clusters": [
+        "BHTN_TERMINATION"
+      ],
+      "role": "official_fallback_detail",
+      "locator": "https://vanban.chinhphu.vn/?docid=200622&pageid=27160",
+      "url": "https://vanban.chinhphu.vn/?docid=200622&pageid=27160",
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "88/2020/NĐ-CP"
+      ],
+      "min_bytes": 1000
+    },
+    {
+      "artifact_key": "congbao-08-2012-qh13-detail",
+      "source": "congbao",
+      "source_id": "109",
+      "document_key": "08/2012/QH13",
+      "domain_clusters": [
+        "BHTN_TERMINATION"
+      ],
+      "role": "publication_detail",
+      "locator": "https://congbao.chinhphu.vn/van-ban/luat-so-08-2012-qh13-109.htm",
+      "url": "https://congbao.chinhphu.vn/van-ban/luat-so-08-2012-qh13-109.htm",
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "08/2012/QH13"
+      ],
+      "min_bytes": 1000
+    },
+    {
+      "artifact_key": "chinhphu-23-2004-qh11-detail",
+      "source": "chinhphu",
+      "source_id": "29696",
+      "document_key": "23/2004/QH11",
+      "domain_clusters": [
+        "BHTN_TERMINATION"
+      ],
+      "role": "official_fallback_detail",
+      "locator": "https://vanban.chinhphu.vn/default.aspx?docid=29696&pageid=27160",
+      "url": "https://vanban.chinhphu.vn/default.aspx?docid=29696&pageid=27160",
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "23/2004/QH11"
+      ],
+      "min_bytes": 1000
+    },
+    {
+      "artifact_key": "chinhphu-25-2008-qh12-detail",
+      "source": "chinhphu",
+      "source_id": "81142",
+      "document_key": "25/2008/QH12",
+      "domain_clusters": [
+        "BHTN_TERMINATION"
+      ],
+      "role": "official_fallback_detail",
+      "locator": "https://vanban.chinhphu.vn/default.aspx?docid=81142&pageid=27160",
+      "url": "https://vanban.chinhphu.vn/default.aspx?docid=81142&pageid=27160",
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "25/2008/QH12"
+      ],
+      "min_bytes": 1000
+    },
+    {
+      "artifact_key": "chinhphu-35-2005-qh11-detail",
+      "source": "chinhphu",
+      "source_id": "14760",
+      "document_key": "35/2005/QH11",
+      "domain_clusters": [
+        "BHTN_TERMINATION"
+      ],
+      "role": "official_fallback_detail",
+      "locator": "https://vanban.chinhphu.vn/default.aspx?docid=14760&pageid=27160",
+      "url": "https://vanban.chinhphu.vn/default.aspx?docid=14760&pageid=27160",
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "35/2005/QH11"
+      ],
+      "min_bytes": 1000
+    },
+    {
+      "artifact_key": "chinhphu-38-2005-qh11-detail",
+      "source": "chinhphu",
+      "source_id": "14756",
+      "document_key": "38/2005/QH11",
+      "domain_clusters": [
+        "BHTN_TERMINATION"
+      ],
+      "role": "official_fallback_detail",
+      "locator": "https://vanban.chinhphu.vn/default.aspx?docid=14756&pageid=27160",
+      "url": "https://vanban.chinhphu.vn/default.aspx?docid=14756&pageid=27160",
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "38/2005/QH11"
+      ],
+      "min_bytes": 1000
+    },
+    {
+      "artifact_key": "chinhphu-39-2009-qh12-detail",
+      "source": "chinhphu",
+      "source_id": "92321",
+      "document_key": "39/2009/QH12",
+      "domain_clusters": [
+        "BHXH_HDLD"
+      ],
+      "role": "official_fallback_detail",
+      "locator": "https://vanban.chinhphu.vn/?classid=1&docid=92321&pageid=27160&typegroupid=3",
+      "url": "https://vanban.chinhphu.vn/?classid=1&docid=92321&pageid=27160&typegroupid=3",
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "39/2009/QH12"
+      ],
+      "min_bytes": 1000
+    },
+    {
+      "artifact_key": "chinhphu-44-2009-qh12-detail",
+      "source": "chinhphu",
+      "source_id": "92515",
+      "document_key": "44/2009/QH12",
+      "domain_clusters": [
+        "BHTN_TERMINATION"
+      ],
+      "role": "official_fallback_detail",
+      "locator": "https://vanban.chinhphu.vn/default.aspx?docid=92515&pageid=27160",
+      "url": "https://vanban.chinhphu.vn/default.aspx?docid=92515&pageid=27160",
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "44/2009/QH12"
+      ],
+      "min_bytes": 1000
+    },
+    {
+      "artifact_key": "congbao-46-2014-qh13-detail",
+      "source": "congbao",
+      "source_id": "3045",
+      "document_key": "46/2014/QH13",
+      "domain_clusters": [
+        "BHTN_TERMINATION"
+      ],
+      "role": "publication_detail",
+      "locator": "https://congbao.chinhphu.vn/van-ban/luat-so-46-2014-qh13-3045.htm",
+      "url": "https://congbao.chinhphu.vn/van-ban/luat-so-46-2014-qh13-3045.htm",
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "46/2014/QH13"
+      ],
+      "min_bytes": 1000
+    },
+    {
+      "artifact_key": "congbao-48-2014-qh13-detail",
+      "source": "congbao",
+      "source_id": "5414",
+      "document_key": "48/2014/QH13",
+      "domain_clusters": [
+        "BHTN_TERMINATION"
+      ],
+      "role": "publication_detail",
+      "locator": "https://congbao.chinhphu.vn/van-ban/luat-so-48-2014-qh13-5414.htm",
+      "url": "https://congbao.chinhphu.vn/van-ban/luat-so-48-2014-qh13-5414.htm",
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "48/2014/QH13"
+      ],
+      "min_bytes": 1000
+    },
+    {
+      "artifact_key": "congbao-67-2011-qh12-detail",
+      "source": "congbao",
+      "source_id": "3623",
+      "document_key": "67/2011/QH12",
+      "domain_clusters": [
+        "BHTN_TERMINATION"
+      ],
+      "role": "publication_detail",
+      "locator": "https://congbao.chinhphu.vn/van-ban/luat-so-67-2011-qh12-3623.htm",
+      "url": "https://congbao.chinhphu.vn/van-ban/luat-so-67-2011-qh12-3623.htm",
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "67/2011/QH12"
+      ],
+      "min_bytes": 1000
+    },
+    {
+      "artifact_key": "congbao-74-2014-qh13-detail",
+      "source": "congbao",
+      "source_id": "6256",
+      "document_key": "74/2014/QH13",
+      "domain_clusters": [
+        "BHTN_TERMINATION"
+      ],
+      "role": "publication_detail",
+      "locator": "https://congbao.chinhphu.vn/van-ban/luat-so-74-2014-qh13-6256.htm",
+      "url": "https://congbao.chinhphu.vn/van-ban/luat-so-74-2014-qh13-6256.htm",
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "74/2014/QH13"
+      ],
+      "min_bytes": 1000
+    },
+    {
+      "artifact_key": "congbao-84-2015-qh13-detail",
+      "source": "congbao",
+      "source_id": "15356",
+      "document_key": "84/2015/QH13",
+      "domain_clusters": [
+        "BHXH_HDLD"
+      ],
+      "role": "publication_detail",
+      "locator": "https://congbao.chinhphu.vn/van-ban/luat-so-84-2015-qh13-15356.htm",
+      "url": "https://congbao.chinhphu.vn/van-ban/luat-so-84-2015-qh13-15356.htm",
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "84/2015/QH13"
+      ],
+      "min_bytes": 1000
+    },
+    {
+      "artifact_key": "congbao-92-2015-qh13-detail",
+      "source": "congbao",
+      "source_id": "18411",
+      "document_key": "92/2015/QH13",
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
+      "role": "publication_detail",
+      "locator": "https://congbao.chinhphu.vn/van-ban/luat-so-92-2015-qh13-18411.htm",
+      "url": "https://congbao.chinhphu.vn/van-ban/luat-so-92-2015-qh13-18411.htm",
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "92/2015/QH13"
+      ],
+      "min_bytes": 1000
+    },
+    {
+      "artifact_key": "congbao-97-2015-qh13-detail",
+      "source": "congbao",
+      "source_id": "18431",
+      "document_key": "97/2015/QH13",
+      "domain_clusters": [
+        "BHTN_TERMINATION"
+      ],
+      "role": "publication_detail",
+      "locator": "https://congbao.chinhphu.vn/van-ban/luat-so-97-2015-qh13-18431.htm",
+      "url": "https://congbao.chinhphu.vn/van-ban/luat-so-97-2015-qh13-18431.htm",
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "97/2015/QH13"
+      ],
+      "min_bytes": 1000
+    },
+    {
+      "artifact_key": "chinhphu-04-2009-tt-bldtbxh-detail",
+      "source": "chinhphu",
+      "source_id": "82903",
+      "document_key": "04/2009/TT-BLĐTBXH",
+      "domain_clusters": [
+        "BHTN_TERMINATION",
+        "BHXH_HDLD"
+      ],
+      "role": "official_fallback_detail",
+      "locator": "https://vanban.chinhphu.vn/default.aspx?docid=82903&pageid=27160",
+      "url": "https://vanban.chinhphu.vn/default.aspx?docid=82903&pageid=27160",
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "04/2009/TT-BLĐTBXH"
+      ],
+      "min_bytes": 1000
+    },
+    {
+      "artifact_key": "chinhphu-12-cp-detail",
+      "source": "chinhphu",
+      "source_id": "2640",
+      "document_key": "12/CP",
+      "domain_clusters": [
+        "BHXH_HDLD"
+      ],
+      "role": "official_fallback_detail",
+      "locator": "https://vanban.chinhphu.vn/?docid=2640&pageid=27160",
+      "url": "https://vanban.chinhphu.vn/?docid=2640&pageid=27160",
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "12/CP"
+      ],
+      "min_bytes": 1000
+    },
+    {
+      "artifact_key": "congbao-23-2015-tt-bldtbxh-detail",
+      "source": "congbao",
+      "source_id": "15904",
+      "document_key": "23/2015/TT-BLĐTBXH",
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
+      "role": "publication_detail",
+      "locator": "https://congbao.chinhphu.vn/van-ban/thong-tu-so-23-2015-tt-bldtbxh-15904.htm",
+      "url": "https://congbao.chinhphu.vn/van-ban/thong-tu-so-23-2015-tt-bldtbxh-15904.htm",
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "23/2015/TT-BLĐTBXH"
+      ],
+      "min_bytes": 1000
+    },
+    {
+      "artifact_key": "chinhphu-34-2009-tt-bldtbxh-detail",
+      "source": "chinhphu",
+      "source_id": "91260",
+      "document_key": "34/2009/TT-BLĐTBXH",
+      "domain_clusters": [
+        "BHTN_TERMINATION",
+        "BHXH_HDLD"
+      ],
+      "role": "official_fallback_detail",
+      "locator": "https://vanban.chinhphu.vn/default.aspx?docid=91260&pageid=27160",
+      "url": "https://vanban.chinhphu.vn/default.aspx?docid=91260&pageid=27160",
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "34/2009/TT-BLĐTBXH"
+      ],
+      "min_bytes": 1000
+    },
+    {
+      "artifact_key": "congbao-88-2018-nd-cp-pdf",
+      "source": "congbao",
+      "source_id": "27025",
+      "document_key": "88/2018/NĐ-CP",
+      "domain_clusters": [
+        "BHXH_HDLD"
+      ],
+      "role": "official_fulltext_attachment",
+      "locator": "https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-88-2018-nd-cp-27025.htm",
+      "url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2018/6/27025/23322-1-2018837-83888-2018-nd-cp.pdf",
+      "expected_media_types": [
+        "application/pdf",
+        "application/octet-stream"
+      ],
+      "expected_magic_hex": "255044462d",
+      "min_bytes": 50000
+    },
+    {
+      "artifact_key": "congbao-4759-vbhn-bldtbxh-pdf",
+      "source": "congbao",
+      "source_id": "27664",
+      "document_key": "4759/VBHN-BLĐTBXH",
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
+      "role": "official_consolidated_text",
+      "locator": "https://congbao.chinhphu.vn/van-ban/van-ban-hop-nhat-so-4759-vbhn-bldtbxh-27664.htm",
+      "url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2018/11/27664/24463-1-20181067-10684759-vbhn-bldtbxh.pdf",
+      "expected_media_types": [
+        "application/pdf",
+        "application/octet-stream"
+      ],
+      "expected_magic_hex": "255044462d",
+      "min_bytes": 50000
+    },
+    {
+      "artifact_key": "congbao-5213-vbhn-bldtbxh-pdf",
+      "source": "congbao",
+      "source_id": "27972",
+      "document_key": "5213/VBHN-BLĐTBXH",
+      "domain_clusters": [
+        "BHTN_TERMINATION"
+      ],
+      "role": "official_consolidated_text",
+      "locator": "https://congbao.chinhphu.vn/van-ban/van-ban-hop-nhat-so-5213-vbhn-bldtbxh-27972.htm",
+      "url": "http://g7.cdnchinhphu.vn/api/download/stream?Url=tm-8mq6BhNw0NbrKRhTDAQWsKg3tuqaY0aWypnY78U6M2BY68Ekp0Gvvr483flbRcoYMGNEQpK2CYYkT2giK5-Y-aHfziFwN_rKvMnVDi__1eze2fyMGbtIjFZsm_xErjfswJjTpkO0x1wxJf01MPw~~",
+      "expected_media_types": [
+        "application/pdf",
+        "application/octet-stream"
+      ],
+      "expected_magic_hex": "255044462d",
+      "min_bytes": 50000
+    },
+    {
+      "artifact_key": "congbao-5236-vbhn-bldtbxh-pdf",
+      "source": "congbao",
+      "source_id": "28046",
+      "document_key": "5236/VBHN-BLĐTBXH",
+      "domain_clusters": [
+        "BHTN_TERMINATION",
+        "BHXH_HDLD"
+      ],
+      "role": "official_consolidated_text",
+      "locator": "https://congbao.chinhphu.vn/van-ban/van-ban-hop-nhat-so-5236-vbhn-bldtbxh-28046.htm",
+      "url": "http://g7.cdnchinhphu.vn/api/download/stream?Url=tm-8mq6BhNw0NbrKRhTDAQWsKg3tuqaY0aWypnY78U6M2BY68Ekp0Gvvr483flbRYFV-ulxTxJp4d0-XCq8OiUDdYorBEEJYDV2Q4o0zgcw9RSIDKFLRjtCaVJ3T2yh8fwvxSbMZEmdcGPTspbp01A~~",
+      "expected_media_types": [
+        "application/pdf",
+        "application/octet-stream"
+      ],
+      "expected_magic_hex": "255044462d",
+      "min_bytes": 50000
+    },
+    {
+      "artifact_key": "congbao-4756-vbhn-bldtbxh-pdf",
+      "source": "congbao",
+      "source_id": "18178",
+      "document_key": "4756/VBHN-BLĐTBXH",
+      "domain_clusters": [
+        "BHXH_HDLD"
+      ],
+      "role": "official_consolidated_text",
+      "locator": "https://congbao.chinhphu.vn/van-ban/van-ban-hop-nhat-so-4756-vbhn-bldtbxh-18178",
+      "url": "http://g7.cdnchinhphu.vn/api/download/stream?Url=tm-8mq6BhNw0NbrKRhTDAQWsKg3tuqaY0aWypnY78U6M2BY68Ekp0Gvvr483flbRLabMhAu-ElBW4iQrAu05vqZpimyo4KPhzlCQs1K7oDYdqBG8HYjt6Z_K47qumy_o",
+      "expected_media_types": [
+        "application/pdf",
+        "application/octet-stream"
+      ],
+      "expected_magic_hex": "255044462d",
+      "min_bytes": 50000
+    },
+    {
+      "artifact_key": "congbao-38-2019-qd-ttg-pdf",
+      "source": "congbao",
+      "source_id": "30383",
+      "document_key": "38/2019/QĐ-TTg",
+      "domain_clusters": [
+        "BHTN_TERMINATION",
+        "BHXH_HDLD"
+      ],
+      "role": "official_fulltext_attachment",
+      "locator": "https://congbao.chinhphu.vn/van-ban/quyet-dinh-so-38-2019-qd-ttg-30383.htm",
+      "url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2019/12/30383/29343-1-202035-3638-2019-qd-ttg.pdf",
+      "expected_media_types": [
+        "application/pdf",
+        "application/octet-stream"
+      ],
+      "expected_magic_hex": "255044462d",
+      "min_bytes": 50000
+    },
+    {
+      "artifact_key": "chinhphu-35-2019-tt-bldtbxh-pdf",
+      "source": "chinhphu",
+      "source_id": "199406",
+      "document_key": "35/2019/TT-BLĐTBXH",
+      "domain_clusters": [
+        "BHXH_HDLD"
+      ],
+      "role": "official_fulltext_attachment",
+      "locator": "https://vanban.chinhphu.vn/default.aspx?pageid=27160&docid=199406",
+      "url": "https://datafiles.chinhphu.vn/cpp/files/vbpq/2020/03/35-bldtbxh.pdf",
+      "expected_media_types": [
+        "application/pdf"
+      ],
+      "expected_magic_hex": "255044462d",
+      "min_bytes": 50000
+    },
+    {
+      "artifact_key": "chinhphu-16-vbhn-btc-pdf",
+      "source": "chinhphu",
+      "source_id": "199557",
+      "document_key": "16/VBHN-BTC",
+      "domain_clusters": [
+        "BHTN_TERMINATION",
+        "BHXH_HDLD"
+      ],
+      "role": "official_consolidated_text",
+      "locator": "https://vanban.chinhphu.vn/default.aspx?pageid=27160&docid=199557",
+      "url": "https://datafiles.chinhphu.vn/cpp/files/vbpq/2020/03/16tc.signed.pdf",
+      "expected_media_types": [
+        "application/pdf"
+      ],
+      "expected_magic_hex": "255044462d",
+      "min_bytes": 50000
+    },
+    {
+      "artifact_key": "chinhphu-22-vbhn-btc-pdf",
+      "source": "chinhphu",
+      "source_id": "201344",
+      "document_key": "22/VBHN-BTC",
+      "domain_clusters": [
+        "BHTN_TERMINATION",
+        "BHXH_HDLD"
+      ],
+      "role": "official_consolidated_text",
+      "locator": "https://vanban.chinhphu.vn/?docid=201344&pageid=27160",
+      "url": "https://datafiles.chinhphu.vn/cpp/files/vbpq/2020/10/22btc.signed.pdf",
+      "expected_media_types": [
+        "application/pdf"
+      ],
+      "expected_magic_hex": "255044462d",
+      "min_bytes": 50000
+    },
+    {
+      "artifact_key": "chinhphu-05-vbhn-bnv-pdf",
+      "source": "chinhphu",
+      "source_id": "216885",
+      "document_key": "05/VBHN-BNV",
+      "domain_clusters": [
+        "BHXH_HDLD"
+      ],
+      "role": "official_consolidated_text",
+      "locator": "https://vanban.chinhphu.vn/?docid=216885&pageid=27160",
+      "url": "https://datafiles.chinhphu.vn/cpp/files/vbpq/2026/01/05-vbhn-bnv.pdf",
+      "expected_media_types": [
+        "application/pdf"
+      ],
+      "expected_magic_hex": "255044462d",
+      "min_bytes": 50000
+    },
+    {
+      "artifact_key": "chinhphu-107-2025-tt-btc-pdf",
+      "source": "chinhphu",
+      "source_id": "216041",
+      "document_key": "107/2025/TT-BTC",
+      "domain_clusters": [
+        "BHTN_TERMINATION",
+        "BHXH_HDLD"
+      ],
+      "role": "official_fulltext_attachment",
+      "locator": "https://chinhphu.vn/?classid=1&docid=216041&pageid=27160",
+      "url": "https://datafiles.chinhphu.vn/cpp/files/vbpq/2025/11/107-btc.pdf",
+      "expected_media_types": [
+        "application/pdf"
+      ],
+      "expected_magic_hex": "255044462d",
+      "min_bytes": 50000
+    },
+    {
+      "artifact_key": "chinhphu-82-2008-tt-btc-pdf",
+      "source": "chinhphu",
+      "source_id": "78399",
+      "document_key": "82/2008/TT-BTC",
+      "domain_clusters": [
+        "BHXH_HDLD"
+      ],
+      "role": "official_companion_fulltext",
+      "locator": "https://vanban.chinhphu.vn/default.aspx?docid=78399&pageid=27160",
+      "url": "https://datafiles.chinhphu.vn/cpp/files/vbpq/2008/10/80638_tt82btc.doc",
+      "expected_media_types": [
+        "application/pdf"
+      ],
+      "min_bytes": 1000
+    },
+    {
+      "artifact_key": "chinhphu-58-tc-hcsn-pdf",
+      "source": "chinhphu",
+      "source_id": "2693",
+      "document_key": "58-TC/HCSN",
+      "domain_clusters": [
+        "BHXH_HDLD"
+      ],
+      "role": "official_companion_fulltext",
+      "locator": "https://chinhphu.vn/default.aspx?docid=2693&pageid=27160",
+      "url": "https://datafiles.chinhphu.vn/cpp/files/vbpq/2006/07/2693_tt58btc.rtf",
+      "expected_media_types": [
+        "application/pdf"
+      ],
+      "min_bytes": 1000
     }
   ]
 }

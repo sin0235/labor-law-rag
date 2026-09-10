@@ -1,8 +1,12 @@
+import hashlib
 import json
 from collections import Counter
 from io import StringIO
 
+import pytest
+
 from labor_law_rag.temporal.reconstruct import (
+    ReconstructionError,
     _labelled_content,
     _summarize_effectivity,
     _write_structure_snapshot,
@@ -40,13 +44,21 @@ def _node(
         "artifact_id": "artifact-1",
         "source_content_sha256": "a" * 64,
         "source_locator": f"content.html_elements[{element_index}]",
+        "source_element_indexes": [element_index],
         "direct_content": direct_content,
-        "direct_content_sha256": None,
+        "direct_content_sha256": hashlib.sha256(direct_content.encode()).hexdigest()
+        if direct_content
+        else None,
         "direct_content_element_indexes": [element_index] if direct_content else [],
     }
 
 
 def _walk(tmp_path, nodes):
+    by_id = {node["node_candidate_id"]: node for node in nodes}
+    for node in nodes:
+        parent = by_id.get(node.get("parent_node_candidate_id"))
+        if parent is not None and len(node["structure_path"]) == 1:
+            node["structure_path"] = parent["structure_path"] + node["structure_path"]
     structure_path = tmp_path / "structure_candidates.jsonl"
     structure_path.write_text(
         "".join(json.dumps(node, ensure_ascii=False) + "\n" for node in nodes),
@@ -137,7 +149,7 @@ def test_article_holding_only_clauses_still_gets_a_base_version(tmp_path):
     assert len(composed) == 1
     assert composed[0]["text_normalized"] == "Điều 5. Hợp đồng 1. Khoản một. 2. Khoản hai."
     assert composed[0]["composed_descendant_count"] == 2
-    assert composed[0]["source_element_indexes"] == [11, 12]
+    assert composed[0]["source_element_indexes"] == [10, 11, 12]
     assert composed[0]["normative_gold_eligible"] is False
     assert counts["provision_versions_composed"] == 1
     assert counts["provision_identities_without_direct_content"] == 1
@@ -169,7 +181,7 @@ def test_composition_reaches_points_nested_under_clauses(tmp_path):
     }
 
     assert len(composed) == 2
-    assert set(composed.values()) == {"a) Điểm a.", "Điều 6. a) Điểm a."}
+    assert set(composed.values()) == {"a) Điểm a.", "Điều 6. 1. a) Điểm a."}
 
 
 def test_a_node_with_its_own_content_never_gets_a_second_version(tmp_path):
@@ -200,11 +212,13 @@ def test_a_node_with_its_own_content_never_gets_a_second_version(tmp_path):
     provision_ids = [version["provision_id"] for version in versions]
 
     assert len(provision_ids) == len(set(provision_ids))
-    assert [version["version_kind"] for version in versions] == [
-        "SOURCE_SNAPSHOT_CANDIDATE",
-        "SOURCE_SNAPSHOT_CANDIDATE",
-    ]
-    assert counts["provision_versions_composed"] == 0
+    assert Counter(version["version_kind"] for version in versions) == {
+        "SOURCE_SNAPSHOT_CANDIDATE": 1,
+        _COMPOSED: 1,
+    }
+    composed = next(v for v in versions if v["version_kind"] == _COMPOSED)
+    assert composed["text_normalized"] == "Người lao động có các quyền sau đây: a) Làm việc."
+    assert counts["provision_versions_composed"] == 1
 
 
 def test_chapters_are_not_composed_so_article_text_is_never_duplicated_upward(tmp_path):
@@ -245,6 +259,7 @@ def test_a_new_document_closes_the_previous_open_path(tmp_path):
     second = _node("article-b", "ARTICLE", label="1", order=1, element_index=0)
     second["document_id"] = "vbpl:200000"
     second["direct_content"] = "Điều độc lập."
+    second["direct_content_sha256"] = hashlib.sha256(second["direct_content"].encode()).hexdigest()
     second["direct_content_element_indexes"] = [0]
 
     written, counts = _walk(tmp_path, [first, clause, second])
@@ -254,3 +269,57 @@ def test_a_new_document_closes_the_previous_open_path(tmp_path):
     assert kinds[_COMPOSED] == 1
     assert kinds["SOURCE_SNAPSHOT_CANDIDATE"] == 2
     assert counts["provision_identities"] == 3
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("artifact_id", "other"),
+        ("document_id", "other"),
+        ("parent_node_candidate_id", "missing"),
+        ("direct_content_sha256", "0" * 64),
+    ],
+)
+def test_invalid_source_tree_is_rejected(tmp_path, field, value):
+    parent = _node("parent", "ARTICLE", label="1", element_index=1)
+    child = _node(
+        "child",
+        "CLAUSE",
+        parent="parent",
+        label="1",
+        direct_content="Nội dung",
+        element_index=2,
+        order=2,
+    )
+    child[field] = value
+    with pytest.raises(ReconstructionError):
+        _walk(tmp_path, [parent, child])
+
+
+def test_conflicting_decision_is_not_downgraded_to_unknown():
+    summary = _summarize_effectivity(
+        {"decisions": ["VERIFIED", "CONFLICT"], "verified_dates": {"2026-01-01"}}
+    )
+    assert summary["reconciliation_status"].startswith("CONFLICT")
+
+
+def test_empty_descendants_do_not_create_a_label_only_version(tmp_path):
+    written, _ = _walk(
+        tmp_path,
+        [
+            _node("a", "ARTICLE", label="1", element_index=1),
+            _node("b", "CLAUSE", parent="a", label="1", order=2, element_index=2),
+            _node("c", "POINT", parent="b", label="a", order=3, element_index=3),
+        ],
+    )
+    assert written["provision_versions.jsonl"] == []
+
+
+def test_parent_content_after_child_requires_reparse(tmp_path):
+    parent = _node("a", "ARTICLE", label="1", direct_content="Đoạn sau điểm", element_index=1)
+    parent["direct_content_element_indexes"] = [5]
+    child = _node(
+        "b", "CLAUSE", parent="a", label="1", direct_content="Đoạn trước", order=2, element_index=2
+    )
+    with pytest.raises(ReconstructionError, match="source order"):
+        _walk(tmp_path, [parent, child])

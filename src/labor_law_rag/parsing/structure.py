@@ -9,6 +9,7 @@ import os
 import re
 import tempfile
 import uuid
+from collections import Counter
 from datetime import UTC, datetime
 from html import escape
 from html.parser import HTMLParser
@@ -47,13 +48,15 @@ _RANKS = {
     "CLAUSE": 5,
     "POINT": 6,
 }
+# Giữ các nhãn parser đã hỗ trợ, nhưng đặt Đ sau D thay vì theo mã Unicode.
+_POINT_ORDER = "ABCDĐEFGHIJKLMNOPQRSTUVWXYZ"
 _HEADING_PATTERNS = {
     "PART": re.compile(r"^PHẦN\s+([IVXLCDM]+|\d+)\b\s*(.*)$", re.IGNORECASE),
     "CHAPTER": re.compile(r"^CHƯƠNG\s+([IVXLCDM]+|\d+)\b\s*(.*)$", re.IGNORECASE),
     "SECTION": re.compile(r"^MỤC\s+([IVXLCDM]+|\d+)\b\s*(.*)$", re.IGNORECASE),
     "SUBSECTION": re.compile(r"^TIỂU\s+MỤC\s+([IVXLCDM]+|\d+)\b\s*(.*)$", re.IGNORECASE),
     "ARTICLE": re.compile(r"^ĐIỀU\s+(\d+[A-ZĐ]?)\s*[.:]?\s*(.*)$", re.IGNORECASE),
-    "CLAUSE": re.compile(r"^(\d+[A-ZĐ]?)\.\s*(.*)$", re.IGNORECASE),
+    "CLAUSE": re.compile(r"^(\d+[A-ZĐ]?)(?:\.\s*|-\s+)(.*)$", re.IGNORECASE),
     "POINT": re.compile(r"^([A-ZĐ])\)\s*(.*)$", re.IGNORECASE),
     "APPENDIX": re.compile(r"^PHỤ\s+LỤC\s*(.*)$", re.IGNORECASE),
 }
@@ -66,16 +69,27 @@ class _HtmlElements(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.elements: list[dict] = []
         self.current: dict | None = None
+        self.parents: list[dict] = []
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         attributes = dict(attrs)
         classes = set((attributes.get("class") or "").split())
         structural = next((item for item in _CLASS_TYPES if item in classes), None)
         if tag == "br" and self.current is not None:
-            self.current["pieces"].append("\n")
-            return
-        if tag in {"p", "li"} or structural:
+            current = self.current
             self._finish()
+            self.current = current | {
+                "index": len(self.elements),
+                "classes": set(),
+                "html_id": None,
+                "pieces": [],
+            }
+            return
+        if tag in {"p", "li", "div", "td", "th", "h1", "h2", "h3", "h4", "h5", "h6"} or structural:
+            parent = self.current
+            self._finish()
+            if parent is not None and (parent["tag"] != tag or tag not in {"p", "li"}):
+                self.parents.append(parent)
             self.current = {
                 "index": len(self.elements),
                 "tag": tag,
@@ -87,6 +101,13 @@ class _HtmlElements(HTMLParser):
     def handle_endtag(self, tag: str) -> None:
         if self.current is not None and tag == self.current["tag"]:
             self._finish()
+            if self.parents:
+                self.current = self.parents.pop() | {
+                    "index": len(self.elements),
+                    "classes": set(),
+                    "html_id": None,
+                    "pieces": [],
+                }
 
     def handle_data(self, data: str) -> None:
         if self.current is not None:
@@ -160,6 +181,11 @@ def _heading(kind: str, text: str) -> tuple[str | None, str | None]:
     if not match:
         return None, None
     if kind == "APPENDIX":
+        numbered = re.fullmatch(
+            r"([IVXLCDM]+|\d+)(?:[.:]?\s+(.*))?", match.group(1).strip(), re.IGNORECASE
+        )
+        if numbered:
+            return numbered.group(1).upper(), _text(numbered.group(2))
         return "PHỤ LỤC", _text(match.group(1))
     return _text(match.group(1)), _text(match.group(2))
 
@@ -202,6 +228,11 @@ def _parse_html(document: dict, content: str) -> tuple[list[dict], dict]:
         label = trailing = None
         if kind:
             label, trailing = _heading(kind, element["text"])
+            # Chỉ hiệu chỉnh class sai khi có heading Điều tường minh, không phải dẫn chiếu.
+            if label is None and re.match(r"^Điều\s+\d+[A-ZĐ]?[.:]\s", text, re.IGNORECASE):
+                kind = "ARTICLE"
+                label, trailing = _heading(kind, text)
+                source = "TEXT_HEADING_CLASS_CONFLICT"
             class_nodes += 1
         elif "prov-content" not in element["classes"]:
             fallback = _fallback_heading(element["text"])
@@ -266,7 +297,22 @@ def _parse_html(document: dict, content: str) -> tuple[list[dict], dict]:
             unattached += 1
 
     output = []
+    parent_ids = {node["parent_node_candidate_id"] for node in nodes}
     for node in nodes:
+        # Điều không có đoạn con đôi khi đặt cả câu quy phạm ngay trong heading.
+        if (
+            node["node_type"] == "ARTICLE"
+            and not node["direct_parts"]
+            and node["node_candidate_id"] not in parent_ids
+        ):
+            _, trailing = _heading("ARTICLE", node["heading_text"])
+            if trailing and re.match(
+                r"^(?:(?:Nghị\s+định|Luật|Bộ\s+luật|Thông\s+tư|Quyết\s+định|Nghị\s+quyết)"
+                r"\s+này\b|Bãi\s+bỏ\b|Thay\s+thế\b)",
+                trailing,
+                re.IGNORECASE,
+            ):
+                _append_content(node, trailing, node["source_element_indexes"][0])
         direct_content = _text(" ".join(node.pop("direct_parts")))
         direct_indexes = node.pop("direct_element_indexes")
         output.append(
@@ -288,10 +334,14 @@ def _parse_html(document: dict, content: str) -> tuple[list[dict], dict]:
         if fallback_nodes
         else "NO_STRUCTURE"
     )
+    path_counts = Counter(tuple(node["structure_path"]) for node in output)
+    duplicate_paths = [list(path) for path, count in path_counts.items() if count > 1]
     return output, {
         "parse_status": status,
         "elements": len(parser.elements),
         "nodes": len(output),
+        "duplicate_structure_paths": duplicate_paths,
+        "requires_structure_review": bool(duplicate_paths) or corrupt_tail_start is not None,
         "unattached_elements": unattached,
         "corrupt_tail_start_element": corrupt_tail_start,
         "discarded_corrupt_tail_elements": (
@@ -324,7 +374,7 @@ def _pdf_heading_kinds(lines: list[dict]) -> list[str | None]:
                 break
         if kind is None:
             article = re.match(r"^ĐIỀU\s+(\d+[A-ZĐ]?)\s*[.:]\s*(.*)$", text, re.IGNORECASE)
-            if article is not None and bold:
+            if article is not None and (bold or line.get("article_label_bold", False)):
                 label = _text(article.group(1))
                 order = _pdf_label_order(label or "")
                 if (
@@ -340,7 +390,12 @@ def _pdf_heading_kinds(lines: list[dict]) -> list[str | None]:
                     order = _pdf_label_order(label or "")
                     if order is None and candidate == "POINT":
                         match = re.fullmatch(r"([A-ZĐ])\)\s*.*", text, re.IGNORECASE)
-                        order = (ord(match.group(1).upper()), "") if match else None
+                        point = match.group(1).upper() if match else ""
+                        order = (
+                            (_POINT_ORDER.index(point), "")
+                            if point in _POINT_ORDER and point
+                            else None
+                        )
                     if order is None:
                         continue
                     context_kind = "ARTICLE" if candidate == "CLAUSE" else "CLAUSE"
@@ -400,6 +455,7 @@ def _parse_pdf(document: dict, lines: list[dict], metadata: dict, artifact_id: s
         node["source_content_sha256"] = metadata["source_content_sha256"]
     detail = detail | {
         "parse_status": "PARSED_PDF_FALLBACK" if nodes else "NO_STRUCTURE",
+        "pdf_text_status": "TEXT_EXTRACTED" if lines else "NO_TEXT_EXTRACTED",
         "source_artifact_id": artifact_id,
         "source_artifact_sha256": metadata["raw_artifact_sha256"],
         "source_content_sha256": metadata["source_content_sha256"],
@@ -474,13 +530,20 @@ def parse_structure(
                 raise StructureParsingError(
                     f"verified VBPL artifact is missing: {document['artifact_id']}"
                 )
+            raw_bytes = Path(record["storage_path"]).read_bytes()
+            if hashlib.sha256(raw_bytes).hexdigest() != record.get("sha256") or len(
+                raw_bytes
+            ) != record.get("byte_size"):
+                raise StructureParsingError(
+                    f"raw artifact checksum or byte_size differs: {document['artifact_id']}"
+                )
             has_embedded_fulltext = bool(document.get("has_embedded_fulltext"))
             nodes = []
             detail = None
             if not has_embedded_fulltext:
                 counts["documents_without_embedded_fulltext"] += 1
             else:
-                payload = json.loads(Path(record["storage_path"]).read_text(encoding="utf-8"))
+                payload = json.loads(raw_bytes)
                 content = ((payload.get("data") or {}).get("documentContent") or {}).get("content")
                 if not isinstance(content, str) or not content.strip():
                     raise StructureParsingError(
@@ -517,7 +580,7 @@ def parse_structure(
                         ) from error
                     if nodes:
                         counts["documents_parsed_from_companion_pdf"] += 1
-                elif has_embedded_fulltext:
+                if not nodes and detail is not None:
                     counts["documents_without_structure"] += 1
 
             if nodes:
@@ -563,6 +626,7 @@ def parse_structure(
         "catalog_path": Path(catalog_path).as_posix(),
         "catalog_sha256": catalog_sha256,
         "manifest_path": manifest_path.as_posix(),
+        "manifest_sha256": _sha256(manifest_path),
         "identity_dir": identity_dir.as_posix(),
         "input_identity_run_id": identity_run.get("identity_run_id"),
         "input_identity_documents_sha256": identity_run["output_sha256"]["documents.jsonl"],

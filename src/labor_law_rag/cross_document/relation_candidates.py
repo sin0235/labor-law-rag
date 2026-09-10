@@ -122,6 +122,14 @@ def _load_endpoint_aliases(
     raw_aliases = data.get("aliases")
     if not isinstance(raw_aliases, list):
         raise RelationCandidateError("endpoint aliases config aliases must be a list")
+    queue_name = data.get("source_endpoint_queue_path")
+    if not isinstance(queue_name, str) or not queue_name.strip():
+        raise RelationCandidateError("source_endpoint_queue_path is required")
+    queue_path = Path(queue_name)
+    if not queue_path.is_absolute():
+        queue_path = alias_path.parent / queue_path
+    if not queue_path.is_file() or _sha256(queue_path) != queue_sha:
+        raise RelationCandidateError("source_endpoint_queue_sha256 mismatch")
 
     alias_map: dict[str, dict] = {}
     for idx, item in enumerate(raw_aliases):
@@ -146,6 +154,22 @@ def _load_endpoint_aliases(
                 f"canonical ID không tồn tại trong external_aliases.jsonl: {canonical_id}"
             )
         alias_map[legacy_id] = item
+
+    for item in alias_map.values():
+        canonical = aliases[item["canonical_external_id"]]
+        if not _normalized_number(canonical.get("external_label")) or _normalized_number(
+            canonical.get("external_label")
+        ) != _normalized_number(item["expected_document_number"]):
+            raise RelationCandidateError("expected_document_number differs from canonical alias")
+        for field in ("official_source_url", "resolution_basis", "reviewer", "reviewed_at"):
+            if not isinstance(item.get(field), str) or not item[field].strip():
+                raise RelationCandidateError(f"endpoint alias provenance is missing: {field}")
+        try:
+            reviewed_at = datetime.fromisoformat(item["reviewed_at"])
+        except ValueError as error:
+            raise RelationCandidateError("invalid endpoint alias reviewed_at") from error
+        if reviewed_at.tzinfo is None:
+            raise RelationCandidateError("endpoint alias reviewed_at requires timezone")
 
     config_sha256 = hashlib.sha256(content.encode("utf-8")).hexdigest()
     return alias_map, config_sha256
@@ -182,6 +206,20 @@ def build_relation_candidates(
         "external aliases",
     )
     aliases = _alias_map(aliases_path)
+    _verified_file(
+        extraction_run,
+        extraction_dir / "documents.jsonl",
+        "documents.jsonl",
+        catalog_sha256,
+        "extraction documents",
+    )
+    if (
+        not extraction_run.get("extraction_run_id")
+        or identity_run.get("input_extraction_run_id") != extraction_run["extraction_run_id"]
+        or identity_run.get("input_documents_sha256")
+        != extraction_run["output_sha256"]["documents.jsonl"]
+    ):
+        raise RelationCandidateError("identity extraction lineage mismatch")
     endpoint_aliases, endpoint_aliases_sha256 = _load_endpoint_aliases(
         endpoint_aliases_path,
         catalog["snapshot_cutoff"],
@@ -195,6 +233,7 @@ def build_relation_candidates(
     counts = {"relation_assertions": 0, "resolved_target": 0, "unresolved_target": 0}
     started_at = _utc_now()
     relation_candidates_run_id = str(uuid.uuid4())
+    seen_assertions: set[str] = set()
     with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=output_dir, delete=False) as file:
         temporary_path = Path(file.name)
         try:
@@ -206,11 +245,32 @@ def build_relation_candidates(
                         raise RelationCandidateError(
                             f"invalid relation assertion JSON at {assertions_path}:{line_number}"
                         ) from error
+                    if not isinstance(assertion, dict) or not all(
+                        isinstance(assertion.get(field), str) and assertion[field].strip()
+                        for field in (
+                            "assertion_id",
+                            "source_subject_id",
+                            "artifact_id",
+                            "artifact_locator",
+                        )
+                    ):
+                        raise RelationCandidateError(
+                            f"invalid assertion fields at line {line_number}"
+                        )
+                    if assertion["assertion_id"] in seen_assertions:
+                        raise RelationCandidateError(
+                            f"duplicate assertion_id at line {line_number}"
+                        )
+                    seen_assertions.add(assertion["assertion_id"])
                     source_external_id = _external_id(assertion.get("source_subject_id"))
                     source = aliases.get(source_external_id or "")
                     if not source:
                         raise RelationCandidateError(
                             f"source VBPL alias is unavailable at {assertions_path}:{line_number}"
+                        )
+                    if source.get("artifact_id") != assertion["artifact_id"]:
+                        raise RelationCandidateError(
+                            f"source artifact mismatch at line {line_number}"
                         )
                     target_external_id = _external_id(assertion.get("target_subject_id"))
                     target = aliases.get(target_external_id or "")

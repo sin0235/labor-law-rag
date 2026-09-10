@@ -15,6 +15,21 @@ def _jsonl(path: Path) -> list[dict]:
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
 
 
+def _bind_lineage(extraction_dir, identity_dir):
+    document_path = extraction_dir / "documents.jsonl"
+    document_path.write_text("{}\n", encoding="utf-8")
+    extraction = json.loads((extraction_dir / "run.json").read_text())
+    extraction["extraction_run_id"] = "fixture-extraction"
+    extraction["output_sha256"]["documents.jsonl"] = hashlib.sha256(
+        document_path.read_bytes()
+    ).hexdigest()
+    (extraction_dir / "run.json").write_text(json.dumps(extraction), encoding="utf-8")
+    identity = json.loads((identity_dir / "run.json").read_text())
+    identity["input_extraction_run_id"] = extraction["extraction_run_id"]
+    identity["input_documents_sha256"] = extraction["output_sha256"]["documents.jsonl"]
+    (identity_dir / "run.json").write_text(json.dumps(identity), encoding="utf-8")
+
+
 def _fixture(tmp_path: Path) -> tuple[Path, Path, Path]:
     catalog_path = tmp_path / "catalog.json"
     catalog = {
@@ -94,7 +109,12 @@ def _fixture(tmp_path: Path) -> tuple[Path, Path, Path]:
         "".join(
             json.dumps(item) + "\n"
             for item in [
-                {"source": "vbpl", "external_id": "1", "entity_id": "document:one"},
+                {
+                    "source": "vbpl",
+                    "external_id": "1",
+                    "entity_id": "document:one",
+                    "artifact_id": "artifact-1",
+                },
                 {"source": "vbpl", "external_id": "2", "entity_id": "document:two"},
             ]
         ),
@@ -112,6 +132,7 @@ def _fixture(tmp_path: Path) -> tuple[Path, Path, Path]:
         ),
         encoding="utf-8",
     )
+    _bind_lineage(extraction_dir, identity_dir)
     return catalog_path, extraction_dir, identity_dir
 
 
@@ -144,6 +165,34 @@ def test_build_relation_candidates_rejects_changed_assertions(tmp_path):
         build_relation_candidates(
             catalog_path, extraction_dir, identity_dir, tmp_path / "relations"
         )
+
+
+@pytest.mark.parametrize(
+    "failure", ["missing_id", "missing_locator", "wrong_artifact", "duplicate"]
+)
+def test_rejects_invalid_assertion_records(tmp_path, failure):
+    catalog, extraction, identity = _fixture(tmp_path)
+    output = tmp_path / "out"
+    build_relation_candidates(catalog, extraction, identity, output)
+    before = {path.name: path.read_bytes() for path in output.iterdir()}
+    path = extraction / "relation_assertions.jsonl"
+    rows = _jsonl(path)
+    if failure == "duplicate":
+        rows.append(rows[0])
+    elif failure == "missing_id":
+        rows[0].pop("assertion_id")
+    elif failure == "missing_locator":
+        rows[0].pop("artifact_locator")
+    else:
+        rows[0]["artifact_id"] = "different-artifact"
+    path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+    run_path = extraction / "run.json"
+    run = json.loads(run_path.read_text())
+    run["output_sha256"][path.name] = hashlib.sha256(path.read_bytes()).hexdigest()
+    run_path.write_text(json.dumps(run), encoding="utf-8")
+    with pytest.raises(RelationCandidateError):
+        build_relation_candidates(catalog, extraction, identity, output)
+    assert {path.name: path.read_bytes() for path in output.iterdir()} == before
 
 
 def _alias_fixture(tmp_path: Path) -> tuple[Path, Path, Path, Path]:
@@ -198,6 +247,7 @@ def _alias_fixture(tmp_path: Path) -> tuple[Path, Path, Path, Path]:
             "source": "vbpl",
             "external_id": "current-20",
             "entity_id": "document:target",
+            "external_label": "02/2020/TT-X",
         }
     )
     aliases_path.write_text(
@@ -216,13 +266,16 @@ def _alias_fixture(tmp_path: Path) -> tuple[Path, Path, Path, Path]:
         encoding="utf-8",
     )
 
-    valid_queue_sha256 = "a" * 64
+    queue_path = tmp_path / "endpoint_queue.jsonl"
+    queue_path.write_bytes(relation_path.read_bytes())
+    valid_queue_sha256 = hashlib.sha256(queue_path.read_bytes()).hexdigest()
     alias_config_path = tmp_path / "endpoint_aliases.json"
     alias_config = {
         "schema_version": 1,
         "snapshot_cutoff": "2026-08-04",
         "catalog_sha256": catalog_sha256,
         "source_endpoint_queue_sha256": valid_queue_sha256,
+        "source_endpoint_queue_path": queue_path.name,
         "aliases": [
             {
                 "legacy_external_id": "20",
@@ -236,7 +289,31 @@ def _alias_fixture(tmp_path: Path) -> tuple[Path, Path, Path, Path]:
         ],
     }
     alias_config_path.write_text(json.dumps(alias_config), encoding="utf-8")
+    _bind_lineage(extraction_dir, identity_dir)
     return catalog_path, extraction_dir, identity_dir, alias_config_path
+
+
+@pytest.mark.parametrize(
+    "failure", ["lineage", "canonical_number", "queue_hash", "missing_provenance"]
+)
+def test_rejects_unbound_or_wrong_endpoint_evidence(tmp_path, failure):
+    catalog, extraction, identity, config_path = _alias_fixture(tmp_path)
+    if failure == "lineage":
+        path = identity / "run.json"
+        data = json.loads(path.read_text())
+        data["input_extraction_run_id"] = "other-run"
+    else:
+        path = config_path
+        data = json.loads(path.read_text())
+        if failure == "canonical_number":
+            data["aliases"][0]["canonical_external_id"] = "2"
+        elif failure == "queue_hash":
+            data["source_endpoint_queue_sha256"] = "b" * 64
+        else:
+            del data["aliases"][0]["reviewer"]
+    path.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(RelationCandidateError):
+        build_relation_candidates(catalog, extraction, identity, tmp_path / "out", config_path)
 
 
 def test_build_relation_candidates_resolves_versioned_official_alias(tmp_path):

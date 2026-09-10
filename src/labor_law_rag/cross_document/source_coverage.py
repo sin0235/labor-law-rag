@@ -360,7 +360,7 @@ def build_source_coverage(
         "normative_gold_eligible": False,
         "coverage_status_counts": dict(sorted(status_counts.items())),
         "phapdien_topics": topic_stats,
-        "unresolved_artifacts": len(gaps),
+        "unresolved_artifacts": status_counts["UNRESOLVED"],
         "fallback_candidate_count": len(gaps),
         "fallback_policy": "SEED_OR_VERIFIED_ONE_HOP_ONLY",
     }

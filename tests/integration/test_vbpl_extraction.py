@@ -191,7 +191,7 @@ def test_extract_vbpl_preserves_assertion_provenance_and_raw_fulltext_status(tmp
     assert documents[0]["issue_date"] == "2019-11-20"
     assert documents[0]["has_embedded_fulltext"] is True
     assert documents[1]["has_embedded_fulltext"] is False
-    assert documents[2]["issue_date_raw"] == "ngày 15 tháng 08 năm 2017"
+    assert documents[2]["issue_date_raw"] is None
     assert documents[2]["issue_date"] == "2017-08-15"
     recovered_issue_date = next(
         item
@@ -199,6 +199,9 @@ def test_extract_vbpl_preserves_assertion_provenance_and_raw_fulltext_status(tmp
         if item["subject_id"] == "vbpl:127767" and item["field"] == "issue_date"
     )
     assert recovered_issue_date["artifact_locator"] == "$.data.documentContent.content"
+    assert recovered_issue_date["raw_value"] == (
+        "<p>Số: 03/2017/TT-BVHTTDL</p><p><em>Hà Nội, ngày 15 tháng 0</em><em>8 năm 2017</em></p>"
+    )
     assert {item["artifact_id"] for item in assertions} == {
         "artifact-0",
         "artifact-1",
@@ -239,3 +242,30 @@ def test_extract_vbpl_rejects_empty_html_shell_as_embedded_fulltext(tmp_path):
     assert document["has_embedded_fulltext"] is False
     assert document["content_sha256"] is None
     assert document["content_locator"] is None
+
+
+@pytest.mark.parametrize("failure", ["checksum", "byte_size", "source_id", "success"])
+def test_extract_vbpl_revalidates_input_before_replacing_outputs(tmp_path, failure):
+    catalog, manifest_path, manifest = _fixture(tmp_path)
+    output = tmp_path / "interim"
+    extract_vbpl(catalog, manifest_path, output)
+    before = {path.name: path.read_bytes() for path in output.iterdir()}
+    record = manifest["artifacts"][0]
+    raw_path = Path(record["storage_path"])
+    if failure in {"source_id", "success"}:
+        payload = json.loads(raw_path.read_text())
+        if failure == "source_id":
+            payload["data"]["id"] = "999"
+        else:
+            payload["success"] = False
+        raw_path.write_text(json.dumps(payload), encoding="utf-8")
+        record["sha256"] = hashlib.sha256(raw_path.read_bytes()).hexdigest()
+        record["byte_size"] = raw_path.stat().st_size
+    elif failure == "checksum":
+        record["sha256"] = "0" * 64
+    else:
+        record["byte_size"] += 1
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    with pytest.raises(ExtractionValidationError):
+        extract_vbpl(catalog, manifest_path, output)
+    assert {path.name: path.read_bytes() for path in output.iterdir()} == before

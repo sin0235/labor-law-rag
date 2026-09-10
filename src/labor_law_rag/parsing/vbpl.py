@@ -180,12 +180,25 @@ def extract_vbpl(
             temporary_paths[name] = Path(file.name)
 
         for artifact, record in selected:
-            payload = json.loads(Path(record["storage_path"]).read_text(encoding="utf-8"))
+            raw_bytes = Path(record["storage_path"]).read_bytes()
+            if hashlib.sha256(raw_bytes).hexdigest() != record.get("sha256") or len(
+                raw_bytes
+            ) != record.get("byte_size"):
+                raise ExtractionValidationError(
+                    f"artifact checksum or byte_size mismatch: {artifact['artifact_key']}"
+                )
+            payload = json.loads(raw_bytes)
+            if not isinstance(payload, dict) or payload.get("success") is not True:
+                raise ExtractionValidationError(f"invalid VBPL payload: {artifact['artifact_key']}")
             data = payload.get("data")
             if not isinstance(data, dict) or not data.get("id") or not data.get("title"):
                 raise ExtractionValidationError(f"invalid VBPL payload: {artifact['artifact_key']}")
 
             external_id = str(data["id"])
+            if external_id != str(artifact["source_id"]):
+                raise ExtractionValidationError(
+                    f"VBPL source_id mismatch: {artifact['artifact_key']}"
+                )
             subject_id = f"vbpl:{external_id}"
             raw_content = (data.get("documentContent") or {}).get("content")
             content = (
@@ -195,12 +208,14 @@ def extract_vbpl(
             )
             has_fulltext = content is not None
             issue_date_raw = data.get("issueDate")
+            issue_date_assertion_raw = issue_date_raw
             issue_date = _date(issue_date_raw)
             issue_date_locator = "$.data.issueDate"
             if issue_date_raw is None and content is not None:
                 header_date = _header_issue_date(content)
                 if header_date is not None:
-                    issue_date_raw, issue_date = header_date
+                    _, issue_date = header_date
+                    issue_date_assertion_raw = content
                     issue_date_locator = "$.data.documentContent.content"
             issuer_raw = data.get("agencyName") or _name(data.get("organization"))
             issuer_locator = (
@@ -248,7 +263,7 @@ def extract_vbpl(
                 ("issuer_name", issuer_raw, _text(issuer_raw), issuer_locator),
                 (
                     "issue_date",
-                    issue_date_raw,
+                    issue_date_assertion_raw,
                     issue_date,
                     issue_date_locator,
                 ),

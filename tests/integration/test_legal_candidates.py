@@ -6,13 +6,59 @@ import pytest
 
 from labor_law_rag.cross_document.legal_candidates import (
     LegalCandidateError,
+    _context,
+    _is_direct_action,
     extract_legal_candidates,
 )
 from tests.integration.catalog_fixture import catalog_v2
 
 
+def test_context_preserves_decimal_structural_labels():
+    text = "Sửa đổi số thứ tự 3.2 của Phụ lục I như sau: Nội dung mới. Câu sau."
+    context, start, end = _context(text, 0, len("Sửa đổi"))
+    assert context == "Sửa đổi số thứ tự 3.2 của Phụ lục I như sau: Nội dung mới."
+    assert text[start:end] == context
+
+
+def test_compound_repeal_keeps_replace_but_not_quoted_action():
+    text = 'Bãi bỏ, thay thế một số từ tại Điều 2: "thay thế thiết bị".'
+    assert _is_direct_action("REPLACE", text, text.index("thay thế"), ())
+    assert not _is_direct_action("REPLACE", text, text.rindex("thay thế"), ())
+
+
 def _jsonl(path: Path) -> list[dict]:
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+
+
+def test_missing_parent_is_rejected_instead_of_using_path(tmp_path):
+    catalog, structure = _fixture(tmp_path)
+    path = structure / "structure_candidates.jsonl"
+    node = _jsonl(path)[0]
+    node["parent_node_candidate_id"] = "missing-parent"
+    path.write_text(json.dumps(node) + "\n", encoding="utf-8")
+    run_path = structure / "run.json"
+    run = json.loads(run_path.read_text())
+    run["output_sha256"][path.name] = hashlib.sha256(path.read_bytes()).hexdigest()
+    run_path.write_text(json.dumps(run), encoding="utf-8")
+    with pytest.raises(LegalCandidateError, match="parent"):
+        extract_legal_candidates(catalog, structure, tmp_path / "out")
+
+
+def test_numeric_relative_anchor_is_not_publication_date(tmp_path):
+    catalog, structure = _fixture(tmp_path)
+    path = structure / "structure_candidates.jsonl"
+    node = _jsonl(path)[0]
+    node["direct_content"] = "Nghị định này có hiệu lực sau 15 ngày kể từ ngày 01/01/2026."
+    node["direct_content_sha256"] = hashlib.sha256(node["direct_content"].encode()).hexdigest()
+    path.write_text(json.dumps(node) + "\n", encoding="utf-8")
+    run_path = structure / "run.json"
+    run = json.loads(run_path.read_text())
+    run["output_sha256"][path.name] = hashlib.sha256(path.read_bytes()).hexdigest()
+    run_path.write_text(json.dumps(run), encoding="utf-8")
+    extract_legal_candidates(catalog, structure, tmp_path / "out")
+    row = _jsonl(tmp_path / "out/effectivity_candidates.jsonl")[0]
+    assert row["date_resolution_status"] == "RELATIVE_OFFSET_EXPLICIT_DATE_UNRESOLVED"
+    assert row["date_normalized_candidate"] is None
 
 
 def _fixture(tmp_path: Path, document_key: str = "01/2026/TT-TEST") -> tuple[Path, Path]:
@@ -284,7 +330,9 @@ def test_extract_legal_candidates_covers_official_amendment_grammar(tmp_path):
         ("AMEND", "Sửa"),
         ("REPEAL", "Bãi"),
         ("REPEAL", "Bỏ"),
+        ("REPEAL", "Bổ"),
         ("REPEAL", "Khoản"),
+        ("REPLACE", "Bãi"),
     ]
 
 
@@ -501,6 +549,7 @@ def test_extract_legal_candidates_recovers_legacy_and_suspension_grammar(tmp_pat
         "REPLACE",
         "REPLACE",
         "REPLACE",
+        "REPEAL",
         "REPEAL",
         "REPEAL",
         "REPEAL",

@@ -48,7 +48,8 @@ def test_manifest_requires_success_and_catalog_hash(tmp_path):
         _verify_manifest(path, catalog, catalog_hash)
 
 
-def test_source_coverage_accepts_moit_as_official_fallback(tmp_path):
+@pytest.mark.parametrize("unresolved", [False, True])
+def test_source_coverage_accepts_moit_as_official_fallback(tmp_path, unresolved):
     cutoff = datetime.now(UTC).date().isoformat()
     scope_path = tmp_path / "scope.json"
     scope_path.write_text(
@@ -154,6 +155,9 @@ def test_source_coverage_accepts_moit_as_official_fallback(tmp_path):
             },
         ],
     }
+    if unresolved:
+        catalog["artifacts"].pop()
+        catalog["artifacts"][1]["selection_reason"] = "relation_candidate"
     catalog_path = tmp_path / "catalog.json"
     catalog_path.write_text(json.dumps(catalog, ensure_ascii=False), encoding="utf-8")
     catalog_hash = hashlib.sha256(catalog_path.read_bytes()).hexdigest()
@@ -186,6 +190,11 @@ def test_source_coverage_accepts_moit_as_official_fallback(tmp_path):
 
     output_dir = tmp_path / "coverage"
     report = build_source_coverage(scope_path, catalog_path, manifest_path, output_dir)
+    if unresolved:
+        assert report["coverage_status_counts"] == {"UNRESOLVED": 1}
+        assert report["unresolved_artifacts"] == 1
+        assert report["fallback_candidate_count"] == 0
+        return
 
     assert report["coverage_status_counts"] == {"OFFICIAL_FALLBACK_ONLY": 1}
     row = json.loads((output_dir / "document_source_coverage.jsonl").read_text(encoding="utf-8"))

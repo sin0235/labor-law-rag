@@ -170,6 +170,17 @@ def _metadata_candidates(
     if not all(isinstance(value, str) and value for value in document_types):
         raise CatalogBuildError("selection.document_types must be a string array")
     patterns = _validate_patterns(selection)
+    raw_excluded = selection.get("excluded_source_ids", [])
+    if not isinstance(raw_excluded, list) or not all(
+        isinstance(value, str) and value.strip() for value in raw_excluded
+    ):
+        raise CatalogBuildError("selection.excluded_source_ids must be a string array")
+    excluded_source_ids = set(raw_excluded)
+    registry_ids = {item["source_id"] for item in config.get("document_registry", [])}
+    if conflict := (registry_ids & excluded_source_ids):
+        raise CatalogBuildError(
+            f"excluded_source_ids contains required seed registry id: {sorted(conflict)}"
+        )
     connection = _connect_duckdb()
     try:
         rows = connection.execute(
@@ -217,7 +228,9 @@ def _metadata_candidates(
         matches = {}
         reference_numbers = []
         decision, reason = "REJECTED", sql_reason
-        if sql_reason not in {"AFTER_CUTOFF", "LOCAL_SCOPE", "UNSUPPORTED_TYPE"}:
+        if source_id in excluded_source_ids:
+            decision, reason = "REJECTED", "EXCLUDED_SOURCE_ID"
+        elif sql_reason not in {"AFTER_CUTOFF", "LOCAL_SCOPE", "UNSUPPORTED_TYPE"}:
             for cluster, (field_regex, title_regex) in patterns.items():
                 channels = []
                 if title_regex.search(title):

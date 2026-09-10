@@ -125,6 +125,33 @@ Các bước xử lý hiệu lực và quan hệ phải giữ `UNKNOWN`/`CONFLIC
 ngoài chỉ dùng để tìm candidate, tạo seed query, baseline hoặc external evaluation; không thay
 thế artifact chính thức và không tự tạo normative gold.
 
+## Kiểm tra đầu vào relation candidates
+
+`labor-law-build-relation-candidates` yêu cầu identity được sinh từ đúng extraction run
+và hash `documents.jsonl` đang sử dụng. Assertion phải có ID duy nhất, artifact và locator;
+artifact đầu nguồn phải khớp alias identity.
+
+Khi dùng `--endpoint-aliases`, config cần `source_endpoint_queue_path` trỏ tới queue đã dùng
+để lập quyết định và `source_endpoint_queue_sha256` khớp file đó. Đường dẫn tương đối được
+tính từ thư mục chứa config. Mỗi mapping cần số hiệu khớp canonical alias, cùng
+`official_source_url`, `resolution_basis`, `reviewer`, `reviewed_at` có timezone.
+Kiểm tra này không xác minh nội dung pháp lý trên URL; output vẫn là `CANDIDATE`.
+Config cũ thiếu queue nguồn phải bổ sung bằng chứng thật, không tạo file giả để qua kiểm tra.
+
+## Adjudication review
+
+`labor-law-adjudication review` là rà soát theo quy tắc. Queue phải đi cùng `run.json`
+do bước `build` tạo; `review`, `validate` và `finalize` kiểm tra checksum queue, structure,
+raw artifact và span/context trước khi sử dụng quyết định. Queue cũ thiếu liên kết structure
+cần dựng lại. Không sửa trực tiếp queue hoặc checksum để bỏ qua validation.
+
+`static_seed` được đưa vào review cùng các seed khác; việc được chọn vào queue không xác lập
+phạm vi normative. `relation_candidate` vẫn bị loại theo chính sách hiện hành.
+`manual_review_required` chỉ đếm `CONFLICT`; xem thêm `needs_source_count`,
+`unresolved_review_items` và `needs_source_review.jsonl` cho phần còn thiếu bằng chứng.
+`precision_proxy` không phải precision đo bằng nhãn độc lập; `VERIFIED` của rule review
+không chứng minh đã có người xác nhận và chưa đủ để dùng làm normative gold.
+
 ## Source coverage
 
 Đối soát coverage và nạp quyết định source gap đã khóa theo catalog:

@@ -39,6 +39,60 @@ def _run(directory: Path, catalog_sha256: str, outputs: dict[str, str], **extra)
     )
 
 
+def _structure_evidence(directory, catalog_sha256, rows):
+    structure = directory / "source-structure"
+    structure.mkdir(exist_ok=True)
+    nodes = {}
+    for row in rows:
+        nodes[row["asserting_node_candidate_id"]] = {
+            "node_candidate_id": row["asserting_node_candidate_id"],
+            "artifact_id": row["artifact_id"],
+            "source_locator": row["artifact_locator"],
+            "direct_content": row["source_context"],
+            "direct_content_sha256": row["source_content_sha256"],
+        }
+    checksum = _write_jsonl(structure / "structure_candidates.jsonl", list(nodes.values()))
+    raw = structure / "raw.json"
+    raw.write_text(json.dumps(list(nodes.values())), encoding="utf-8")
+    manifest = structure / "manifest.json"
+    manifest.write_text(
+        json.dumps(
+            {
+                "artifacts": [
+                    {
+                        "artifact_id": artifact_id,
+                        "quality_status": "PASSED",
+                        "storage_path": str(raw),
+                        "sha256": hashlib.sha256(raw.read_bytes()).hexdigest(),
+                    }
+                    for artifact_id in {node["artifact_id"] for node in nodes.values()}
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    _run(
+        structure,
+        catalog_sha256,
+        {"structure_candidates.jsonl": checksum},
+        manifest_path=str(manifest),
+        manifest_sha256=hashlib.sha256(manifest.read_bytes()).hexdigest(),
+    )
+    return structure, checksum
+
+
+def _seal_queue(queue_path, catalog, rows):
+    catalog_sha = hashlib.sha256(catalog.read_bytes()).hexdigest()
+    structure, checksum = _structure_evidence(queue_path.parent, catalog_sha, rows)
+    _run(
+        queue_path.parent,
+        catalog_sha,
+        {queue_path.name: _write_jsonl(queue_path, rows)},
+        structure_dir=str(structure),
+        structure_candidates_sha256=checksum,
+    )
+
+
 def _fixture(
     tmp_path: Path, related_selection_reason: str = "candidate_seed"
 ) -> tuple[Path, Path, Path, Path]:
@@ -107,12 +161,12 @@ def _fixture(
         "identity_status": "UNIQUE_NUMBER",
         "artifact_id": "artifact:1",
         "artifact_locator": "$.data",
-        "source_content_sha256": "a" * 64,
+        "source_content_sha256": hashlib.sha256("Bãi bỏ văn bản số 2.".encode()).hexdigest(),
         "source_span_start": 0,
-        "source_span_end": 7,
+        "source_span_end": len("Bãi bỏ"),
         "source_span_text": "Bãi bỏ",
         "source_context_start": 0,
-        "source_context_end": 20,
+        "source_context_end": len("Bãi bỏ văn bản số 2."),
         "source_context": "Bãi bỏ văn bản số 2.",
         "candidate_basis": "TEST",
         "verification_status": "CANDIDATE",
@@ -140,6 +194,7 @@ def _fixture(
         "effectivity_subject_kind": "DOCUMENT",
     }
     effectivity_sha = _write_jsonl(legal_dir / "effectivity_candidates.jsonl", [effectivity])
+    structure, structure_hash = _structure_evidence(tmp_path, catalog_sha256, [action, effectivity])
     _run(
         legal_dir,
         catalog_sha256,
@@ -147,6 +202,8 @@ def _fixture(
             "legislative_action_candidates.jsonl": action_sha,
             "effectivity_candidates.jsonl": effectivity_sha,
         },
+        structure_dir=str(structure),
+        input_structure_candidates_sha256=structure_hash,
     )
 
     target_dir = tmp_path / "targets"
@@ -191,6 +248,100 @@ def test_review_item_uses_string_key_for_missing_document_id():
     )
 
     assert item["asserting_document"] == {"document_id": None}
+
+
+def test_review_rejects_queue_changed_since_build(tmp_path):
+    catalog, identity, legal, targets = _fixture(tmp_path)
+    output = tmp_path / "queue"
+    build_review_queue(catalog, identity, legal, targets, output)
+    queue = output / "priority_review_queue.jsonl"
+    rows = list(map(json.loads, queue.read_text().splitlines()))
+    rows[0]["source_content_sha256"] = "0" * 64
+    _write_jsonl(queue, rows)
+    with pytest.raises(AdjudicationError, match="queue.*checksum"):
+        review_queue(queue, tmp_path / "review", "reviewer@example.test")
+
+
+@pytest.mark.parametrize(
+    "field,value", [("source_content_sha256", "0" * 64), ("source_span_text", "sai span")]
+)
+def test_review_checks_source_even_if_queue_hash_is_updated(tmp_path, field, value):
+    catalog, identity, legal, targets = _fixture(tmp_path)
+    output = tmp_path / "queue"
+    build_review_queue(catalog, identity, legal, targets, output)
+    path = output / "priority_review_queue.jsonl"
+    rows = list(map(json.loads, path.read_text().splitlines()))
+    rows[0][field] = value
+    checksum = _write_jsonl(path, rows)
+    run = json.loads((output / "run.json").read_text())
+    run["output_sha256"][path.name] = checksum
+    (output / "run.json").write_text(json.dumps(run), encoding="utf-8")
+    with pytest.raises(AdjudicationError, match="source"):
+        review_queue(path, tmp_path / "review", "reviewer@example.test")
+
+
+def test_review_checks_raw_artifact_checksum(tmp_path):
+    catalog, identity, legal, targets = _fixture(tmp_path)
+    output = tmp_path / "queue"
+    build_review_queue(catalog, identity, legal, targets, output)
+    structure = tmp_path / "source-structure"
+    manifest = tmp_path / "manifest.json"
+    raw = tmp_path / "raw.json"
+    raw.write_text("changed raw", encoding="utf-8")
+    manifest.write_text(
+        json.dumps(
+            {
+                "artifacts": [
+                    {
+                        "artifact_id": "artifact:1",
+                        "quality_status": "PASSED",
+                        "storage_path": str(raw),
+                        "sha256": hashlib.sha256(b"original raw").hexdigest(),
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    run_path = structure / "run.json"
+    run = json.loads(run_path.read_text())
+    run.update(
+        manifest_path=str(manifest),
+        manifest_sha256=hashlib.sha256(manifest.read_bytes()).hexdigest(),
+    )
+    run_path.write_text(json.dumps(run), encoding="utf-8")
+    with pytest.raises(AdjudicationError, match="source artifact checksum"):
+        review_queue(
+            output / "priority_review_queue.jsonl", tmp_path / "review", "reviewer@example.test"
+        )
+
+
+def test_build_queue_includes_static_seed_without_promoting_it(tmp_path):
+    catalog, identity, legal, targets = _fixture(tmp_path, "static_seed")
+    output = tmp_path / "queue"
+    build_review_queue(catalog, identity, legal, targets, output)
+    rows = list(map(json.loads, (output / "priority_review_queue.jsonl").read_text().splitlines()))
+    assert len(rows) == 2
+    assert rows[1]["selection_reason"] == "static_seed"
+    assert rows[1]["verification_status"] == "CANDIDATE"
+
+
+def test_validate_rebuilds_evidence_from_queue_not_decision(tmp_path):
+    catalog, identity, legal, targets = _fixture(tmp_path)
+    output = tmp_path / "queue"
+    build_review_queue(catalog, identity, legal, targets, output)
+    queue = output / "priority_review_queue.jsonl"
+    rows = list(map(json.loads, queue.read_text().splitlines()))
+    decisions = [
+        _rule_assisted_decision(row, "reviewer@example.test", "2026-08-07T12:00:00+07:00")
+        for row in rows
+    ]
+    decisions[0]["review_evidence"]["artifact_id"] = "wrong-artifact"
+    path = tmp_path / "decisions.jsonl"
+    _write_jsonl(path, decisions)
+    validate_adjudications(queue, path, tmp_path / "validated.jsonl")
+    validated = list(map(json.loads, (tmp_path / "validated.jsonl").read_text().splitlines()))
+    assert validated[0]["review_evidence"]["artifact_id"] == rows[0]["artifact_id"]
 
 
 def test_build_queue_and_validate_complete_pilot(tmp_path):
@@ -248,7 +399,7 @@ def test_build_queue_and_validate_complete_pilot(tmp_path):
     assert all(item["normative_gold_eligible"] is False for item in verified)
 
 
-@pytest.mark.parametrize("selection_reason", ["static_seed", "relation_candidate"])
+@pytest.mark.parametrize("selection_reason", ["relation_candidate"])
 def test_build_queue_excludes_unpromoted_closure_candidates(tmp_path, selection_reason):
     catalog, identity, legal, targets = _fixture(tmp_path, selection_reason)
     output = tmp_path / selection_reason
@@ -302,7 +453,10 @@ def test_finalize_downgrades_human_verified_without_machine_evidence(tmp_path):
         "target_resolution_basis": "VBPL_REFERENCE_TYPE_10_UNIQUE_TARGET",
         "relation_assertion_ids": ["relation:metadata"],
     }
-    _write_jsonl(queue_path, queue_rows)
+    queue_checksum = _write_jsonl(queue_path, queue_rows)
+    queue_run = json.loads((source / "run.json").read_text())
+    queue_run["output_sha256"][queue_path.name] = queue_checksum
+    (source / "run.json").write_text(json.dumps(queue_run), encoding="utf-8")
     with (source / "pilot_review.csv").open(encoding="utf-8", newline="") as file:
         rows = list(csv.DictReader(file))
     for row in rows:
@@ -399,7 +553,7 @@ def test_validate_rejects_verified_relation_only_target(tmp_path):
         "number_matches": [],
     }
     queue_path = tmp_path / "relation-only-queue.jsonl"
-    _write_jsonl(queue_path, [item])
+    _seal_queue(queue_path, catalog, [item])
     decision = {
         "review_item_id": item["review_item_id"],
         "subject_type": item["subject_type"],
@@ -444,7 +598,7 @@ def test_validate_accepts_verified_asserting_title_target(tmp_path):
         },
     }
     queue_path = tmp_path / "title-queue.jsonl"
-    _write_jsonl(queue_path, [item])
+    _seal_queue(queue_path, catalog, [item])
     decision_path = tmp_path / "title-decisions.jsonl"
     _write_jsonl(
         decision_path,
@@ -913,7 +1067,15 @@ def test_review_queue_decides_all_items_and_isolates_conflicts(tmp_path):
         issue_date_only,
     ]
     queue_path = tmp_path / "complete-queue.jsonl"
-    _write_jsonl(queue_path, rows)
+    for row in rows:
+        row["asserting_node_candidate_id"] = "node:" + row["subject_id"]
+        row["source_content_sha256"] = hashlib.sha256(row["source_context"].encode()).hexdigest()
+        row["source_context_start"] = 0
+        row["source_context_end"] = len(row["source_context"])
+        row["source_span_start"] = 0
+        row["source_span_end"] = len(row["source_span_text"])
+        row["source_span_text"] = row["source_context"][: row["source_span_end"]]
+    _seal_queue(queue_path, catalog, rows)
 
     output = tmp_path / "reviewed"
     result = review_queue(
@@ -930,6 +1092,12 @@ def test_review_queue_decides_all_items_and_isolates_conflicts(tmp_path):
         "VERIFIED": 6,
     }
     assert result["manual_review_required"] == 3
+    assert result["needs_source_count"] == 4
+    assert result["unresolved_review_items"] == 7
+    assert (
+        len(list(map(json.loads, (output / "needs_source_review.jsonl").read_text().splitlines())))
+        == 4
+    )
     assert result["validation"]["counts"] == result["counts"]
     severe = [
         json.loads(line)

@@ -584,3 +584,51 @@ def test_build_expanded_catalog_rejects_invalid_seed_artifact_contract(tmp_path)
 
     with pytest.raises(CatalogBuildError, match="seed catalog artifact"):
         build_expanded_catalog(seed_path, queue_path, tmp_path / "expanded.json")
+
+
+def test_build_seed_catalog_filters_excluded_source_ids(tmp_path):
+    """Kiểm tra loại trừ văn bản theo danh sách selection.excluded_source_ids."""
+    scope_path = _write_bootstrap(tmp_path)
+    scope = json.loads(scope_path.read_text(encoding="utf-8"))
+    scope["selection"]["excluded_source_ids"] = ["100"]
+    scope_path.write_text(json.dumps(scope, ensure_ascii=False), encoding="utf-8")
+    output_path = tmp_path / "seed.json"
+
+    result = build_seed_catalog(scope_path, output_path)
+
+    catalog = json.loads(output_path.read_text(encoding="utf-8"))
+    artifact_ids = {item["source_id"] for item in catalog["artifacts"]}
+    assert "100" not in artifact_ids
+    assert result["artifacts"] == 4
+
+    discovery_path = tmp_path / "seed.discovery.json"
+    discovery = json.loads(discovery_path.read_text(encoding="utf-8"))
+    excluded_row = next(item for item in discovery["decisions"] if item["source_id"] == "100")
+    assert excluded_row["decision"] == "REJECTED"
+    assert excluded_row["reason"] == "EXCLUDED_SOURCE_ID"
+
+
+def test_build_seed_catalog_rejects_invalid_excluded_source_ids_type(tmp_path):
+    """Kiểm tra cấu hình excluded_source_ids sai kiểu dữ liệu."""
+    scope_path = _write_bootstrap(tmp_path)
+    scope = json.loads(scope_path.read_text(encoding="utf-8"))
+    scope["selection"]["excluded_source_ids"] = [123]
+    scope_path.write_text(json.dumps(scope, ensure_ascii=False), encoding="utf-8")
+
+    with pytest.raises(
+        CatalogBuildError, match="selection.excluded_source_ids must be a string array"
+    ):
+        build_seed_catalog(scope_path, tmp_path / "seed.json")
+
+
+def test_build_seed_catalog_rejects_excluded_source_id_overlapping_registry(tmp_path):
+    """Kiểm tra không cho phép loại trừ văn bản nằm trong registry bắt buộc."""
+    scope_path = _write_bootstrap(tmp_path)
+    scope = json.loads(scope_path.read_text(encoding="utf-8"))
+    scope["selection"]["excluded_source_ids"] = ["900"]
+    scope_path.write_text(json.dumps(scope, ensure_ascii=False), encoding="utf-8")
+
+    with pytest.raises(
+        CatalogBuildError, match="excluded_source_ids contains required seed registry id"
+    ):
+        build_seed_catalog(scope_path, tmp_path / "seed.json")
