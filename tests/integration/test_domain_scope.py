@@ -2,6 +2,7 @@ import json
 
 import pytest
 
+import labor_law_rag.cross_document.domain_scope as domain_scope_module
 from labor_law_rag.cross_document.domain_scope import (
     DOMAIN_SCOPE_VALUES,
     _action_target_domain,
@@ -14,6 +15,24 @@ from labor_law_rag.cross_document.domain_scope import (
     _verified_boundary_rows,
     classify_provision,
 )
+
+
+def test_domain_scope_inherits_verified_ancestor_for_unclassified_child():
+    provisions = {
+        "article": {"provision_id": "article", "parent_id": None},
+        "clause": {"provision_id": "clause", "parent_id": "article"},
+    }
+    decisions = {"article": "HDLD_LIFECYCLE"}
+    helper = getattr(domain_scope_module, "_inherit_ancestor_domain", None)
+    assert callable(helper)
+    assert helper("clause", provisions, decisions) == "HDLD_LIFECYCLE"
+    assert helper("clause", provisions, decisions, allow_ancestor_context=False) is None
+
+
+def test_domain_scope_rejects_unrelated_health_care_child():
+    helper = getattr(domain_scope_module, "_ancestor_child_compatible", None)
+    assert callable(helper)
+    assert not helper("Hợp đồng khám bệnh, chữa bệnh bảo hiểm y tế", "BHTN_TERMINATION")
 
 
 def test_title_cannot_override_provision_content():

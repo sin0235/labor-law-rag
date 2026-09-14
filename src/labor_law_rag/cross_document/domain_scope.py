@@ -52,6 +52,11 @@ _BHXH_WAGE_CONTRIBUTION = re.compile(
     r"(?:\s+bắt buộc)?\s+vào quỹ",
     re.IGNORECASE,
 )
+_HEALTH_CARE = re.compile(
+    r"bảo hiểm y tế|BHYT|khám bệnh|chữa bệnh|bệnh viện|thuốc|vật tư y tế|"
+    r"dịch vụ kỹ thuật|chi phí KCB",
+    re.IGNORECASE,
+)
 _OUT = re.compile(
     r"hưu trí|lương hưu|nghỉ hưu|thai sản|ốm đau|tử tuất|tai nạn lao động|bệnh nghề nghiệp|"
     r"an toàn,? vệ sinh lao động|công đoàn|đi làm việc ở nước ngoài|dịch vụ việc làm|"
@@ -113,6 +118,76 @@ def _structural_context_source(
             return parent_id
         parent_id = parent.get("parent_id")
     return None
+
+
+def _inherit_ancestor_domain(
+    provision_id: str,
+    provisions_by_id: dict[str, dict],
+    decisions_by_id: dict[str, str],
+    *,
+    allow_ancestor_context: bool = True,
+) -> str | None:
+    """Lấy nhãn domain từ ancestor gần nhất đã được phân loại trực tiếp."""
+
+    if not allow_ancestor_context:
+        return None
+    parent_id = provisions_by_id.get(provision_id, {}).get("parent_id")
+    seen: set[str] = set()
+    while isinstance(parent_id, str) and parent_id not in seen:
+        seen.add(parent_id)
+        decision = decisions_by_id.get(parent_id)
+        if decision == "OUT_OF_SCOPE":
+            return None
+        if decision in {"HDLD_LIFECYCLE", "BHTN_TERMINATION", "BHXH_HDLD"}:
+            return decision
+        parent_id = provisions_by_id.get(parent_id, {}).get("parent_id")
+    return None
+
+
+def _document_allows_ancestor_context(title: str) -> bool:
+    """Chỉ cho lan nhãn trong văn bản có tiêu đề domain mạnh."""
+
+    return bool(
+        re.search(
+            r"bộ luật lao động|điều kiện lao động|quan hệ lao động|"
+            r"bảo hiểm thất nghiệp|bảo hiểm xã hội|luật việc làm",
+            title,
+            re.IGNORECASE,
+        )
+    )
+
+
+def _ancestor_child_compatible(text: str, inherited_domain: str) -> bool:
+    """Kiểm tra tín hiệu cục bộ trước khi nhận nhãn từ ancestor."""
+
+    value = " ".join(text.split())
+    bhtn_local = _BHTN_CORE.search(value) and _BHTN_LINK.search(value)
+    bhxh_local = _BHXH_CORE.search(value) and _BHXH_LABOR_LINK.search(value)
+    if _OUT.search(value) and not (bhtn_local or _BHXH_WAGE_CONTRIBUTION.search(value)):
+        return False
+    if _HEALTH_CARE.search(value) and not (bhtn_local or bhxh_local):
+        return False
+    if inherited_domain == "HDLD_LIFECYCLE":
+        return bool(
+            _HDLD.search(value)
+            or re.search(
+                r"người lao động|người sử dụng lao động|hợp đồng|tiền lương|thời giờ|"
+                r"nghỉ|việc làm|đối thoại|tranh chấp|thương lượng|kỷ luật",
+                value,
+                re.IGNORECASE,
+            )
+        )
+    if inherited_domain == "BHTN_TERMINATION":
+        return bool(
+            bhtn_local
+            or re.search(r"trợ cấp|hưởng|hồ sơ|thời gian", value, re.IGNORECASE)
+        )
+    if inherited_domain == "BHXH_HDLD":
+        return bool(
+            bhxh_local
+            or re.search(r"đóng|tham gia|bảo lưu|xác nhận|chốt", value, re.IGNORECASE)
+        )
+    return False
 
 
 def _transition_domain_decision(
@@ -523,6 +598,40 @@ def build_domain_scope(
                 "normative_gold_eligible": False,
             }
         )
+    decisions_by_id = {
+        row["provision_id"]: row["domain_decision"]
+        for row in provision_rows
+        if isinstance(row.get("provision_id"), str)
+    }
+    ancestor_context_by_document = {
+        document_id: _document_allows_ancestor_context(
+            identity_by_id.get(document_id, {}).get("title", "")
+        )
+        for document_id in identity_by_id
+    }
+    for row in sorted(provision_rows, key=lambda item: len(item.get("path_raw") or [])):
+        provision_id = row.get("provision_id")
+        if (
+            not isinstance(provision_id, str)
+            or row.get("domain_decision") != "UNKNOWN"
+            or not text_by_provision.get(provision_id)
+            or status_by_provision.get(provision_id, set()) & {"UNKNOWN", "CONFLICT"}
+        ):
+            continue
+        inherited = _inherit_ancestor_domain(
+            provision_id,
+            provision_by_id,
+            decisions_by_id,
+            allow_ancestor_context=ancestor_context_by_document.get(row.get("document_id"), False),
+        )
+        if inherited is not None and _ancestor_child_compatible(
+            "\n".join(text_by_provision[provision_id]), inherited
+        ):
+            row["domain_decision"] = inherited
+            row["domain_cluster"] = inherited
+            row["labor_domain_eligible"] = True
+            row["domain_decision_basis"] = "STRUCTURAL_ANCESTOR_CONTEXT"
+            decisions_by_id[provision_id] = inherited
     boundary_rows = _verified_boundary_rows(
         [Path(adjudication_dir), reconstruction, Path(promotion_dir)], catalog, identity_by_id
     )
