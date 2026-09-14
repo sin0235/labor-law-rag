@@ -441,6 +441,24 @@ def test_build_seed_catalog_uses_config_without_a_hidden_second_regex_gate(
     assert "title" in decision["matched_fields"][cluster]
 
 
+def test_configured_nexus_defers_weak_topic_but_keeps_registry(tmp_path):
+    scope_path = _write_bootstrap(tmp_path)
+    scope = json.loads(scope_path.read_text(encoding="utf-8"))
+    for pattern in scope["selection"]["cluster_patterns"].values():
+        pattern["nexus_pattern"] = "tín hiệu không có trong fixture"
+    scope_path.write_text(json.dumps(scope, ensure_ascii=False), encoding="utf-8")
+    build_seed_catalog(scope_path, tmp_path / "seed.json")
+    report = json.loads((tmp_path / "seed.discovery.json").read_text(encoding="utf-8"))
+    assert any(
+        row["reason"] == "TOPIC_WITHOUT_DOMAIN_NEXUS" and row["decision"] == "REVIEW_REQUIRED"
+        for row in report["decisions"]
+    )
+    catalog = json.loads((tmp_path / "seed.json").read_text(encoding="utf-8"))
+    assert {row["source_id"] for row in scope["document_registry"]} <= {
+        row["source_id"] for row in catalog["artifacts"]
+    }
+
+
 def test_build_seed_catalog_requires_ho_chi_minh_snapshot_timezone(tmp_path):
     scope_path = _write_bootstrap(tmp_path)
     scope = json.loads(scope_path.read_text(encoding="utf-8"))

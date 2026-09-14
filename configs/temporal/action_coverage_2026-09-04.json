@@ -1,0 +1,28 @@
+{
+  "snapshot_cutoff": "2026-09-04",
+  "target_document_numbers": [
+    "45/2019/QH14",
+    "145/2020/NĐ-CP",
+    "05/2015/NĐ-CP",
+    "95/2013/NĐ-CP",
+    "92/2015/QH13",
+    "23/2015/TT-BLĐTBXH",
+    "25/2008/QH12",
+    "49/2013/NĐ-CP",
+    "08/2020/TT-BLĐTBXH",
+    "58/2020/NĐ-CP",
+    "67/2011/QH12",
+    "84/2015/QH13",
+    "88/2020/NĐ-CP",
+    "212/2025/NĐ-CP"
+  ],
+  "excluded_action_candidate_ids": {
+    "legislative-action-candidate:82cdaf37641ee9093d14a5ad48183ae71d06f73b54d83e2289e35087f6e75403": "Mô tả lịch sử rằng Bộ luật Lao động 45/2019/QH14 đã được sửa đổi theo Luật 71/2025/QH15 và Luật 113/2025/QH15; không phải mệnh đề tác động trực tiếp lên provision.",
+    "legislative-action-candidate:b48c9f9a517d6e30a3cb7108c83ed4d50f74550c8a17740f07e4a09da6d8773b": "Tiêu đề nhóm 'Sửa đổi, bãi bỏ một số điều, khoản...' của Thông tư 23/2015/TT-BLĐTBXH; các mệnh đề con trong cùng nhóm đã được phân giải riêng.",
+    "legislative-action-candidate:8d0ca24b742fdd231c283d98950e523f8a07e04d311960b952e50e2d285f5532": "Tiêu đề nhóm 'Sửa đổi, bãi bỏ một số điều, khoản...' của Thông tư 23/2015/TT-BLĐTBXH; các mệnh đề con trong cùng nhóm đã được phân giải riêng.",
+    "legislative-action-candidate:0ed46bcae12e45f14b657f5ec36c8f5eec1c398c07086e6dafc12d141a7281de": "Tiêu đề nhóm 'Sửa đổi, bổ sung một số điều của Luật bảo hiểm y tế'; các mệnh đề con trong cùng nhóm đã được phân giải riêng.",
+    "legislative-action-candidate:ed2d49b6f74eb28d9d228884f597cb17388ccfa26a9486f920a6448cf67601d4": "Tiêu đề nhóm 'Sửa đổi, bổ sung một số điều của Luật An toàn, vệ sinh lao động'; các mệnh đề con trong cùng nhóm đã được phân giải riêng.",
+    "legislative-action-candidate:9aec70d5748283d8dafdbee1b4c6c4ba3dd73979c523ffbfe30f9900cdc3610d": "Tiêu đề nhóm 'Sửa đổi, bổ sung một số điều của Nghị định 58/2020/NĐ-CP'; các mệnh đề con trong cùng nhóm đã được phân giải riêng.",
+    "legislative-action-candidate:ef92f1f722980a5e9990e630d4d9485a5aa5e85929fcdda444f61e38e0731ca7": "Tiêu đề nhóm 'Sửa đổi, bổ sung một số điều của Nghị định 88/2020/NĐ-CP'; các mệnh đề con trong cùng nhóm đã được phân giải riêng."
+  }
+}

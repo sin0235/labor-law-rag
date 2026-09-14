@@ -170,6 +170,14 @@ def _metadata_candidates(
     if not all(isinstance(value, str) and value for value in document_types):
         raise CatalogBuildError("selection.document_types must be a string array")
     patterns = _validate_patterns(selection)
+    nexus_patterns = {}
+    for cluster, spec in selection["cluster_patterns"].items():
+        if "nexus_pattern" in spec:
+            pattern = _required(spec, "nexus_pattern", str)
+            try:
+                nexus_patterns[cluster] = re.compile(pattern, re.IGNORECASE)
+            except re.error as error:
+                raise CatalogBuildError(f"invalid nexus_pattern: {cluster}") from error
     raw_excluded = selection.get("excluded_source_ids", [])
     if not isinstance(raw_excluded, list) or not all(
         isinstance(value, str) and value.strip() for value in raw_excluded
@@ -257,6 +265,13 @@ def _metadata_candidates(
                 decision, reason = "REVIEW_REQUIRED", "MISSING_IDENTITY"
             elif sql_reason != "ELIGIBLE":
                 decision = "REVIEW_REQUIRED"
+            elif not any(
+                "registry_reference" in channels
+                or cluster not in nexus_patterns
+                or nexus_patterns[cluster].search(title)
+                for cluster, channels in matches.items()
+            ):
+                decision, reason = "REVIEW_REQUIRED", "TOPIC_WITHOUT_DOMAIN_NEXUS"
             else:
                 decision, reason = "CANDIDATE", "TOPIC_OR_REFERENCE"
         clusters = sorted(matches)

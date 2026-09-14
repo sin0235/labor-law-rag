@@ -482,3 +482,149 @@ def test_resolve_action_targets_rejects_changed_action_candidates(tmp_path):
 
     with pytest.raises(ActionTargetError, match="action candidates"):
         resolve_action_targets(catalog_path, legal_dir, identity_dir, tmp_path / "action-targets")
+
+
+def test_matches_covers_legacy_and_inter_ministerial_formats():
+    """Kiểm tra nhận dạng đầy đủ các định dạng số hiệu văn bản liên tịch và lịch sử."""
+    numbers = {
+        "148/2007/TTLT/BQP-BCA-BLĐTBXH": ["document:148"],
+        "370/HĐBT": ["document:370"],
+        "744/TTG": ["document:744"],
+        "858/QĐ-TTG": ["document:858"],
+        "215/QĐ": ["document:215"],
+        "200/NQ-TVQH": ["document:200"],
+        "14-LĐ/TT": ["document:14"],
+    }
+    issue_dates = {doc_id: None for ids in numbers.values() for doc_id in ids}
+    documents = {doc_id: {} for ids in numbers.values() for doc_id in ids}
+
+    samples = [
+        (
+            "Sửa đổi Thông tư liên tịch số 148/2007/TTLT/BQP-BCA-BLĐTBXH",
+            "148/2007/TTLT/BQP-BCA-BLĐTBXH",
+            ["document:148"],
+        ),
+        ("Bãi bỏ Quyết định số 370/HĐBT ngày 20 tháng 10 năm 1980", "370/HĐBT", ["document:370"]),
+        ("Bãi bỏ Quyết định số 744/TTg", "744/TTG", ["document:744"]),
+        ("Thay thế Quyết định số 858/QĐ-TTg", "858/QĐ-TTG", ["document:858"]),
+        ("Sửa đổi Quyết định số 215/QĐ", "215/QĐ", ["document:215"]),
+        ("Bãi bỏ Nghị quyết số 200/NQ-TVQH", "200/NQ-TVQH", ["document:200"]),
+        ("Thay thế Thông tư số 14-LĐ/TT", "14-LĐ/TT", ["document:14"]),
+    ]
+    for text, expected_number, expected_ids in samples:
+        matches = _matches(text, numbers, issue_dates, documents, "AMEND")
+        assert len(matches) == 1, f"Không khớp đúng 1 match cho {text}"
+        assert matches[0]["canonical_number_normalized"] == expected_number
+        assert matches[0]["candidate_document_ids"] == expected_ids
+
+
+def test_resolve_action_targets_prevents_collateral_demotion(tmp_path):
+    """Kiểm tra hành vi không bị giáng cấp khi có cả văn bản trong và ngoài snapshot."""
+    catalog_path, legal_dir, identity_dir = _fixture(tmp_path)
+    output_dir = tmp_path / "collateral-action-targets"
+
+    # Thêm action có cả số hiệu trong snapshot (145/2020/NĐ-CP) và ngoài snapshot (999/2026/NĐ-CP)
+    actions_path = legal_dir / "legislative_action_candidates.jsonl"
+    mixed_action = {
+        "action_candidate_id": "action-mixed",
+        "action_type": "AMEND",
+        "asserting_document_id": "document:source",
+        "source_context": "Sửa đổi Nghị định số 145/2020/NĐ-CP và Nghị định số 999/2026/NĐ-CP.",
+    }
+    actions_path.write_text(json.dumps(mixed_action) + "\n", encoding="utf-8")
+    (legal_dir / "run.json").write_text(
+        json.dumps(
+            {
+                "status": "SUCCEEDED",
+                "catalog_sha256": hashlib.sha256(catalog_path.read_bytes()).hexdigest(),
+                "output_sha256": {
+                    actions_path.name: hashlib.sha256(actions_path.read_bytes()).hexdigest(),
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    result = resolve_action_targets(catalog_path, legal_dir, identity_dir, output_dir)
+    rows = [
+        json.loads(line)
+        for line in (output_dir / "action_target_candidates.jsonl").read_text().splitlines()
+    ]
+
+    assert result["counts"]["unique_exact_number"] == 1
+    assert result["counts"]["no_snapshot_document_number"] == 0
+    assert rows[0]["target_resolution_status"] == "CANDIDATE_UNIQUE_EXACT_NUMBER"
+    assert rows[0]["candidate_document_ids"] == ["document:decree"]
+    assert len(rows[0]["number_matches"]) == 2
+
+
+def test_repeal_ignores_document_numbers_embedded_in_target_title():
+    numbers = {
+        "47/2015/TT-BLĐTXH": [],
+        "05/2015/NĐ-CP": ["document:decree"],
+    }
+    issue_dates = {"document:decree": "2015-01-12"}
+    documents = {"document:decree": {"number_normalized": "05/2015/NĐ-CP"}}
+
+    matches = _matches(
+        (
+            "Bãi bỏ Điều 7 của Thông tư số 47/2015/TT-BLĐTXH hướng dẫn thực hiện "
+            "Nghị định số 05/2015/NĐ-CP."
+        ),
+        numbers,
+        issue_dates,
+        documents,
+        "REPEAL",
+    )
+
+    assert [match["number_raw"] for match in matches] == ["47/2015/TT-BLĐTXH"]
+    assert matches[0]["candidate_document_ids"] == []
+
+
+def test_matches_known_typo_alias_for_official_circular_number():
+    numbers = {"47/2015/TT-BLĐTBXH": ["document:circular"]}
+    issue_dates = {"document:circular": "2015-11-16"}
+    documents = {"document:circular": {"number_normalized": "47/2015/TT-BLĐTBXH"}}
+
+    matches = _matches(
+        "Bãi bỏ Thông tư số 47/2015/TT-BLĐTXH ngày 16 tháng 11 năm 2015.",
+        numbers,
+        issue_dates,
+        documents,
+        "REPEAL",
+    )
+
+    assert matches[0]["canonical_number_normalized"] == "47/2015/TT-BLĐTBXH"
+    assert matches[0]["candidate_document_ids"] == ["document:circular"]
+
+
+def test_matches_official_labor_code_number_typo_with_explicit_basis():
+    numbers = {"45/2019/QH14": ["document:labor-code"]}
+    documents = {
+        "document:labor-code": {
+            "number_normalized": "45/2019/QH14",
+            "title": "Bộ luật Lao động số 45/2019/QH14",
+        }
+    }
+
+    matches = _matches(
+        "Sửa đổi khoản 1 Điều 139 của Bộ luật Lao động số 49/2019/QH14 như sau",
+        numbers,
+        {},
+        documents,
+        "AMEND",
+    )
+
+    assert matches[0]["number_normalized"] == "49/2019/QH14"
+    assert matches[0]["canonical_number_normalized"] == "45/2019/QH14"
+    assert matches[0]["match_basis"] == "OFFICIAL_SOURCE_NUMBER_TYPO_CORRECTION"
+    assert matches[0]["candidate_document_ids"] == ["document:labor-code"]
+
+
+def test_repeal_preserves_conjoined_provisions_in_a_second_document():
+    matches = _matches(
+        "Bãi bỏ Điều 16 tại Nghị định số 68/2008/NĐ-CP và Điểm b Khoản 3 Điều 5 "
+        "của Nghị định số 195/CP ngày 31 tháng 12 năm 1994.",
+        {"68/2008/NĐ-CP": ["first"], "195/CP": ["second"]}, {}, {}, "REPEAL",
+    )
+    assert [m["candidate_document_ids"] for m in matches] == [["first"], ["second"]]

@@ -27,8 +27,7 @@ _OUTPUTS = (
     "domain_normative_legislative_actions.jsonl",
 )
 _HDLD = re.compile(
-    r"hợp đồng lao động|quan hệ lao động|giao kết|thực hiện hợp đồng|sửa đổi hợp đồng|"
-    r"tạm hoãn hợp đồng|chấm dứt hợp đồng|đơn phương chấm dứt|kỷ luật lao động|"
+    r"hợp đồng lao động|quan hệ lao động|đơn phương chấm dứt hợp đồng lao động|kỷ luật lao động|"
     r"mất việc|tranh chấp lao động|thời giờ làm việc|thời giờ nghỉ ngơi|"
     r"đối thoại tại nơi làm việc|thương lượng tập thể|thỏa ước lao động tập thể|đình công",
     re.IGNORECASE,
@@ -54,7 +53,7 @@ _BHXH_WAGE_CONTRIBUTION = re.compile(
     re.IGNORECASE,
 )
 _OUT = re.compile(
-    r"hưu trí|thai sản|ốm đau|tử tuất|tai nạn lao động|bệnh nghề nghiệp|"
+    r"hưu trí|lương hưu|nghỉ hưu|thai sản|ốm đau|tử tuất|tai nạn lao động|bệnh nghề nghiệp|"
     r"an toàn,? vệ sinh lao động|công đoàn|đi làm việc ở nước ngoài|dịch vụ việc làm|"
     r"thị trường lao động|tạo việc làm",
     re.IGNORECASE,
@@ -181,7 +180,7 @@ def classify_provision(
 
     if verification_status in {"UNKNOWN", "CONFLICT"} or relation_status in {"UNKNOWN", "CONFLICT"}:
         return "UNKNOWN"
-    value = f"{document_title}\n{text}"
+    value = " ".join(text.split())
     if _BHTN_CORE.search(value) and _BHTN_LINK.search(value):
         return "BHTN_TERMINATION"
     # Tên quỹ không loại quy định tỷ lệ đóng từ tiền lương khỏi phạm vi nghĩa vụ BHXH.
@@ -193,7 +192,45 @@ def classify_provision(
         return "BHXH_HDLD"
     if _HDLD.search(value):
         return "HDLD_LIFECYCLE"
+    # Ngữ cảnh chỉ bổ sung chủ đề; nội dung phải có tín hiệu nghiệp vụ riêng.
+    if (
+        _BHTN_CORE.search(document_title)
+        and _BHTN_LINK.search(value)
+        and not re.search(
+            r"đầu tư|gửi tiền|ngân hàng|trái phiếu", document_title + " " + value, re.IGNORECASE
+        )
+    ):
+        return "BHTN_TERMINATION"
+    if (
+        _BHXH_CORE.search(document_title)
+        and not _BHTN_CORE.search(value)
+        and _BHXH_LABOR_LINK.search(value)
+        and _BHXH_LINK.search(value)
+    ):
+        return "BHXH_HDLD"
+    if (
+        re.search(r"hợp đồng lao động|quan hệ lao động", document_title, re.IGNORECASE)
+        and not re.search(r"hợp đồng (?:mua bán|tín dụng|vay|thuê|dịch vụ)", value, re.IGNORECASE)
+        and re.search(r"hợp đồng|người lao động|người sử dụng lao động", value, re.IGNORECASE)
+        and re.search(
+            r"giao kết|ký kết|thực hiện|sửa đổi|tạm hoãn|chấm dứt|thời hạn", value, re.IGNORECASE
+        )
+    ):
+        return "HDLD_LIFECYCLE"
     return "UNKNOWN"
+
+
+def _action_target_domain(
+    action: dict, versions_by_id: dict[str, dict], contexts: dict[str, str] | None = None
+) -> str:
+    """Xét nội dung version đích; bãi bỏ dùng version bị chấm dứt."""
+    version_id = action.get("creates_version_id") or action.get("ends_version_id")
+    version = versions_by_id.get(version_id, {})
+    return classify_provision(
+        version.get("text_normalized") or version.get("text") or "",
+        (contexts or {}).get(version.get("provision_id"), ""),
+        verification_status=version.get("verification_status"),
+    )
 
 
 def _verified_boundary_gate(relation: dict) -> bool:
@@ -303,6 +340,13 @@ def _stage_check(directory: Path, catalog_sha256: str, scope_hash: str) -> None:
         raise ValueError(f"stage scope_config_sha256 is invalid: {directory}")
     if recorded_scope != scope_hash:
         raise ValueError(f"stage scope_config_sha256 mismatch: {directory}")
+    outputs = run.get("output_sha256")
+    if not isinstance(outputs, dict) or not outputs:
+        raise ValueError(f"missing stage output checksums: {directory}")
+    for name, expected in outputs.items():
+        path = directory / name
+        if not path.is_file() or _sha256(path) != expected:
+            raise ValueError(f"stage output checksum mismatch: {path}")
 
 
 def _verified_boundary_rows(
@@ -402,11 +446,40 @@ def build_domain_scope(
     identity_by_id: dict[str, dict] = {}
     for row in identity_rows:
         document_id = row.get("document_id")
-        if isinstance(document_id, str):
+        if isinstance(document_id, str) and (
+            document_id not in identity_by_id or row.get("is_canonical") is True
+        ):
             identity_by_id[document_id] = row
     reconstruction = Path(reconstruction_dir)
     provisions = _load_jsonl(reconstruction / "provision_identities.jsonl")
     versions = _load_jsonl(reconstruction / "provision_versions.jsonl")
+    # Chỉ lấy nội dung nguồn trực tiếp của ancestor, không lấy bản gộp các sibling.
+    direct_text: dict[str, list[str]] = defaultdict(list)
+    for version in versions:
+        if version.get("version_kind") == "SOURCE_SNAPSHOT_CANDIDATE" and version.get(
+            "verification_status"
+        ) not in {"UNKNOWN", "CONFLICT"}:
+            direct_text[version["provision_id"]].append(version.get("text_normalized") or "")
+    provision_by_id = {row["provision_id"]: row for row in provisions}
+    contexts = {}
+    for provision in provisions:
+        title = identity_by_id.get(provision["document_id"], {}).get("title", "")
+        parent_id = provision.get("parent_id")
+        seen = set()
+        while parent_id in provision_by_id and parent_id not in seen:
+            seen.add(parent_id)
+            parent = provision_by_id[parent_id]
+            if parent["document_id"] != provision["document_id"]:
+                break
+            parent_text = "\n".join(direct_text.get(parent_id, []))
+            if classify_provision(parent_text) == "OUT_OF_SCOPE":
+                title = ""
+                break
+            if _strong_title_terms(parent_text):
+                title = parent_text
+                break
+            parent_id = parent.get("parent_id")
+        contexts[provision["provision_id"]] = title
     text_by_provision: dict[str, list[str]] = defaultdict(list)
     status_by_provision: dict[str, set[str]] = defaultdict(set)
     for version in versions:
@@ -431,7 +504,7 @@ def build_domain_scope(
         blocked = statuses & {"UNKNOWN", "CONFLICT"}
         decision = classify_provision(
             text,
-            title,
+            contexts.get(provision_id, title),
             verification_status=("UNKNOWN" if blocked else provision.get("verification_status")),
         )
         eligible = decision in {"HDLD_LIFECYCLE", "BHTN_TERMINATION", "BHXH_HDLD", "BOUNDARY"}
@@ -478,17 +551,15 @@ def build_domain_scope(
                 document_id, {"document_id": document_id, "domain_clusters": []}
             )
             document["domain_clusters"] = sorted(set(document["domain_clusters"]) | {"BOUNDARY"})
-    provision_decisions_by_id = {
-        row["provision_id"]: row
-        for row in provision_rows
-        if isinstance(row.get("provision_id"), str)
-    }
+    promotion = Path(promotion_dir)
+    promoted_versions = _load_jsonl(promotion / "normative_provision_versions.jsonl")
+    versions_by_id = {row["version_id"]: row for row in versions}
+    versions_by_id.update({row["version_id"]: row for row in promoted_versions})
     action_rows = []
     boundary_ids = {row.get("relation_id") or row.get("action_id") for row in boundary_rows}
     for action in _load_jsonl(Path(promotion_dir) / "normative_legislative_actions.jsonl"):
         action_id = action.get("relation_id") or action.get("action_id")
-        provision = provision_decisions_by_id.get(action.get("asserted_by_provision_id"), {})
-        provision_decision = provision.get("domain_decision")
+        provision_decision = _action_target_domain(action, versions_by_id, contexts)
         if action_id in boundary_ids and _verified_boundary_gate(action):
             decision = "IN_SCOPE_SOURCE_BACKED"
         elif provision_decision in {"HDLD_LIFECYCLE", "BHTN_TERMINATION", "BHXH_HDLD"}:
@@ -517,12 +588,34 @@ def build_domain_scope(
         }
         for row in boundary_rows
     )
-    promotion = Path(promotion_dir)
     selected_versions = [
         row
-        for row in _load_jsonl(promotion / "normative_provision_versions.jsonl")
-        if row.get("provision_id") in eligible_provisions
+        for row in promoted_versions
+        if _action_target_domain(
+            {"creates_version_id": row["version_id"]}, versions_by_id, contexts
+        )
+        in {"HDLD_LIFECYCLE", "BHTN_TERMINATION", "BHXH_HDLD"}
     ]
+    # Version bổ sung có thể chưa có identity trong cây reconstruction ban đầu.
+    document_by_provision = {row["provision_id"]: row["document_id"] for row in provisions}
+    target_by_version = {
+        row["creates_version_id"]: row["target_entity_id"]
+        for row in action_rows
+        if row.get("creates_version_id") and row.get("target_entity_type") == "DOCUMENT"
+    }
+    for version in selected_versions:
+        document_id = document_by_provision.get(version["provision_id"]) or target_by_version.get(
+            version["version_id"]
+        )
+        if document_id not in identity_by_id:
+            raise ValueError(f"missing selected version document: {version['version_id']}")
+        decision = _action_target_domain(
+            {"creates_version_id": version["version_id"]}, versions_by_id, contexts
+        )
+        document = documents.setdefault(
+            document_id, {"document_id": document_id, "domain_clusters": []}
+        )
+        document["domain_clusters"] = sorted(set(document["domain_clusters"]) | {decision})
     selected_intervals = [
         row
         for row in _load_jsonl(promotion / "normative_effectivity_intervals.jsonl")

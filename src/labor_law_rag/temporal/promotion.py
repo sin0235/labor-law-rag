@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import tempfile
@@ -26,6 +27,8 @@ _TRANSITION_OUTPUTS = (
 
 
 _RECONSTRUCTION_INPUTS = (
+    "provision_identities.jsonl",
+    "provision_versions.jsonl",
     "document_effectivity.jsonl",
     "effectivity_intervals.jsonl",
     "legislative_actions.jsonl",
@@ -88,18 +91,27 @@ def _review_transition(
 
     reasons = []
     replacement = transition.get("chain_status") == "CHAIN_READY_REPLACEMENT"
+    addition = transition.get("chain_status") == "CHAIN_READY_ADDITION"
     repeal = transition.get("chain_status") == "CHAIN_READY_REPEAL"
-    if not replacement and not repeal:
+    if not replacement and not repeal and not addition:
         reasons.append("TRANSITION_NOT_CHAIN_READY")
-    if transition.get("target_resolution_status") != "EXACT_UNIQUE":
+    if transition.get("target_resolution_status") != (
+        "EXACT_ANCHOR_MATCH" if addition else "EXACT_UNIQUE"
+    ):
         reasons.append("PROVISION_TARGET_NOT_EXACT_UNIQUE")
     if replacement and transition.get("content_status") != "FULL_REPLACEMENT_EXTRACTED":
         reasons.append("REPLACEMENT_CONTENT_NOT_COMPLETE")
     if repeal and transition.get("content_status") != "REPEAL_END_ONLY":
         reasons.append("REPEAL_CONTENT_STATUS_INVALID")
-    if not transition.get("predecessor_version_id"):
+    if addition and (
+        transition.get("action_type") != "ADD"
+        or transition.get("content_status") != "FULL_ADDITION_EXTRACTED"
+        or transition.get("predecessor_version_id") is not None
+    ):
+        reasons.append("ADDITION_GENESIS_INVALID")
+    if not addition and not transition.get("predecessor_version_id"):
         reasons.append("PREDECESSOR_VERSION_MISSING")
-    if replacement != bool(transition.get("successor_version_id")):
+    if (replacement or addition) != bool(transition.get("successor_version_id")):
         reasons.append("SUCCESSOR_VERSION_INCONSISTENT")
 
     source_action_id = transition.get("source_action_candidate_id")
@@ -124,7 +136,10 @@ def _review_transition(
     if effectivity.get("document_id") != document_id:
         reasons.append("EFFECTIVITY_DOCUMENT_MISMATCH")
     dates = effectivity.get("verified_dates") or []
-    if effectivity.get("reconciliation_status") != "VERIFIED_UNIQUE_SOURCE_DATE" or len(dates) != 1:
+    if effectivity.get("reconciliation_status") not in {
+        "VERIFIED_UNIQUE_SOURCE_DATE",
+        "PARTIAL_VERIFIED_SOURCE_DATE",
+    } or len(dates) != 1:
         reasons.append("EFFECTIVITY_NOT_UNIQUE_VERIFIED")
     elif dates[0] != transition.get("effective_date"):
         reasons.append("ACTION_EFFECTIVE_DATE_MISMATCH")
@@ -132,7 +147,7 @@ def _review_transition(
         reasons.append("EFFECTIVITY_EVIDENCE_MISSING")
 
     expected = set()
-    if transition.get("predecessor_effectivity_status") != "NEVER_EFFECTIVE":
+    if not addition and transition.get("predecessor_effectivity_status") != "NEVER_EFFECTIVE":
         expected.add(
             (
                 transition.get("predecessor_version_id"),
@@ -143,7 +158,7 @@ def _review_transition(
                 "KNOWN",
             )
         )
-    if replacement:
+    if replacement or addition:
         expected.add(
             (
                 transition.get("successor_version_id"),
@@ -166,6 +181,20 @@ def _review_transition(
         for item in adjustments
         if item.get("transition_candidate_id") == transition.get("transition_candidate_id")
     }
+    adjustment_rows = [
+        (
+            item.get("version_id"),
+            item.get("adjustment_type"),
+            item.get("valid_from"),
+            item.get("valid_to"),
+            item.get("start_bound_state"),
+            item.get("end_bound_state"),
+        )
+        for item in adjustments
+        if item.get("transition_candidate_id") == transition.get("transition_candidate_id")
+    ]
+    if len(adjustment_rows) != len(set(adjustment_rows)):
+        reasons.append("DUPLICATE_INTERVAL_ADJUSTMENTS")
     if actual != expected:
         reasons.append("INTERVAL_ADJUSTMENTS_INCONSISTENT")
 
@@ -237,8 +266,26 @@ def _materialize(
             candidate = successors.get(successor_id)
             if candidate is None:
                 raise TransitionPromotionError(f"missing successor version: {successor_id}")
+            if candidate.get("provision_id") != transition.get("provision_id"):
+                raise TransitionPromotionError(f"successor provision mismatch: {successor_id}")
+            text = candidate.get("text_normalized")
+            content_hash = candidate.get("content_hash")
+            if not isinstance(text, str) or not text or not isinstance(content_hash, str):
+                raise TransitionPromotionError(f"successor content is incomplete: {successor_id}")
+            if hashlib.sha256(text.encode()).hexdigest() != content_hash:
+                raise TransitionPromotionError(f"successor content hash mismatch: {successor_id}")
+            if (
+                successor_id.startswith("provision-version:")
+                and _stable_id("provision-version", candidate["provision_id"], content_hash)
+                != successor_id
+            ):
+                raise TransitionPromotionError(f"successor version id mismatch: {successor_id}")
+            if not isinstance(candidate.get("evidence"), list) or not candidate["evidence"]:
+                raise TransitionPromotionError(f"successor evidence is missing: {successor_id}")
             promoted = candidate | {
-                "version_kind": "AMENDING_SOURCE_FULL_REPLACEMENT",
+                "version_kind": "ADDING_SOURCE_NEW_PROVISION"
+                if transition.get("action_type") == "ADD"
+                else "AMENDING_SOURCE_FULL_REPLACEMENT",
                 "verification_status": "VERIFIED_LEGISLATIVE_TRANSITION",
                 "normative_transition_eligible": True,
                 "normative_gold_eligible": False,
@@ -247,7 +294,8 @@ def _materialize(
                 promoted["evidence"] = [
                     evidence
                     for evidence in candidate["evidence"]
-                    if evidence.get("source_action_candidate_id") in creators[successor_id]
+                    if evidence.get("source_action_candidate_id")
+                    in creators.get(successor_id, set())
                 ]
                 if not promoted["evidence"]:
                     raise TransitionPromotionError(
@@ -308,6 +356,19 @@ def _materialize(
 
     for provision_id, events in sorted(by_provision.items()):
         events.sort(key=lambda row: (row["effective_date"], row["action_id"]))
+        if events[0].get("chain_status") == "CHAIN_READY_ADDITION":
+            if len(events) != 1 or events[0]["predecessor_version_id"] is not None:
+                raise TransitionPromotionError(f"invalid addition genesis: {provision_id}")
+            event = events[0]
+            add_interval(
+                event["successor_version_id"],
+                event["effective_date"],
+                None,
+                event["action_id"],
+                None,
+                None,
+            )
+            continue
         current_version_id = events[0]["predecessor_version_id"]
         base = base_by_version.get(current_version_id)
         if (
@@ -317,6 +378,11 @@ def _materialize(
         ):
             raise TransitionPromotionError(f"missing known base interval for {provision_id}")
         current_start = base["valid_from"]
+        first_effective_date = events[0]["effective_date"]
+        if isinstance(base.get("valid_to"), str) and first_effective_date > base["valid_to"]:
+            raise TransitionPromotionError(
+                f"transition starts after known base end: {provision_id}"
+            )
         start_action_id = None
         start_provision_id = base.get("legal_basis_provision_id")
         for event in events:
@@ -418,6 +484,11 @@ def promote_transitions(
         if transition_run.get("inputs", {}).get(f"reconstruction_{name}") != checksum:
             raise TransitionPromotionError(f"transition run does not match reconstruction {name}")
         input_checksums[f"reconstruction_{name}"] = checksum
+    coverage_checksum = transition_run.get("inputs", {}).get("reconstruction_action_coverage.jsonl")
+    if isinstance(coverage_checksum, str):
+        if reconstruction_run.get("inputs", {}).get("action_coverage.jsonl") != coverage_checksum:
+            raise TransitionPromotionError("transition run does not match reconstruction action coverage")
+        input_checksums["reconstruction_action_coverage.jsonl"] = coverage_checksum
 
     queue_sha256 = _verified_output(
         adjudication_dir, adjudication_run, "priority_review_queue.jsonl"
@@ -439,7 +510,8 @@ def promote_transitions(
             transitions_dir / "provision_transition_candidates.jsonl",
             "transition_candidate_id",
         )
-        if row.get("chain_status") in {"CHAIN_READY_REPLACEMENT", "CHAIN_READY_REPEAL"}
+        if row.get("chain_status")
+        in {"CHAIN_READY_REPLACEMENT", "CHAIN_READY_REPEAL", "CHAIN_READY_ADDITION"}
     ]
     transition_ids = {row["transition_candidate_id"] for row in transitions}
     source_action_ids = {row["source_action_candidate_id"] for row in transitions}

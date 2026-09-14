@@ -76,8 +76,10 @@ Metadata có chủ đề liên quan nhưng thiếu ngày/phạm vi/loại/địn
 chưa tự thêm vào catalog. Văn bản địa phương được nhận diện rõ, loại ngoài allow-list và ngày sau
 cutoff có lý do loại riêng. Ngày hiệu lực trong metadata bootstrap không phải căn cứ hiệu lực pháp lý.
 
-`selection.cluster_patterns` là nguồn regex duy nhất: title hoặc lĩnh vực khớp chủ đề là đủ để đề
-xuất ứng viên; không có tầng `_CLUSTER_SIGNALS` hardcode phủ quyết config. Số hiệu registry được
+`selection.cluster_patterns` là nguồn regex duy nhất: title hoặc lĩnh vực phải khớp chủ đề;
+nếu cấu hình `nexus_pattern`, tiêu đề phải có thêm tín hiệu liên hệ domain. Tín hiệu chủ đề
+thiếu liên hệ này được giữ trong audit với `REVIEW_REQUIRED` / `TOPIC_WITHOUT_DOMAIN_NEXUS`.
+Config không khai báo `nexus_pattern` giữ behavior discovery cũ. Số hiệu registry được
 nhắc chính xác trong title cũng là tín hiệu discovery và được lưu riêng. Đây chưa phải quan hệ
 `VERIFIED`. Registry tiếp tục bổ sung các seed bắt buộc; domain ở cấp provision vẫn phải qua gate.
 
@@ -121,9 +123,23 @@ extract source assertions
 → build retrieval units và indexes
 ```
 
+`labor-law-reconstruct` chỉ mở provision thuộc văn bản `Hết hiệu lực một phần` khi được truyền
+`--action-coverage <file.jsonl>`. Mỗi dòng `COMPLETE` phải có `snapshot_cutoff`, artifact nguồn,
+`verified_action_ids`, `affected_version_ids`, `unresolved_action_candidate_ids=[]` và
+`coverage_certificate_id`; thiếu chứng chỉ thì các biên còn lại vẫn là `UNKNOWN`.
+Sinh chứng chỉ bằng `labor-law-build-action-coverage` sau bước provision targets; config versioned
+được dùng để ghi rõ action nào bị loại khỏi coverage vì chỉ là mô tả lịch sử, không phải mệnh đề
+tác động trực tiếp.
+
 Các bước xử lý hiệu lực và quan hệ phải giữ `UNKNOWN`/`CONFLICT` ở trạng thái fail-closed. Dataset
 ngoài chỉ dùng để tìm candidate, tạo seed query, baseline hoặc external evaluation; không thay
 thế artifact chính thức và không tự tạo normative gold.
+
+Offline corpus giữ lại `PROVISION_VERSION` có nội dung và provenance hợp lệ kể cả khi khoảng
+thời gian chưa đóng. `normative_retrieval_eligible` được ghi riêng để C1/P1 lọc theo `legal_as_of`
+hoặc `legal_interval`; B0 có thể dùng content corpus chung để không biến thiếu ngày kết thúc
+thành mất toàn bộ quy định hiện hành. `UNKNOWN`/`CONFLICT` vẫn không được dùng để khẳng định
+applicability hay benchmark gold.
 
 ## Kiểm tra đầu vào relation candidates
 

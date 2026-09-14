@@ -97,6 +97,32 @@ _CHECKSUM_EXCLUDED_FIELDS = {
 }
 
 
+def _unique_action_rows(rows: list[dict]) -> dict[str, dict]:
+    """Gom một action tác động nhiều version; giữ một provenance chung ổn định."""
+
+    actions: dict[str, dict] = {}
+    common_fields = (
+        "action_type",
+        "artifact_id",
+        "artifact_locator",
+        "source_span_start",
+        "source_span_end",
+        "asserted_by_provision_id",
+        "target_entity_id",
+    )
+    for row in rows:
+        action_id = row.get("action_id")
+        if not isinstance(action_id, str) or not action_id:
+            raise ValueError("action thiếu action_id")
+        previous = actions.get(action_id)
+        if previous is None:
+            actions[action_id] = row
+            continue
+        if any(previous.get(field) != row.get(field) for field in common_fields):
+            raise ValueError(f"action ID trùng nhưng provenance không nhất quán: {action_id}")
+    return actions
+
+
 def _utc_now() -> str:
     return datetime.now(UTC).isoformat()
 
@@ -463,9 +489,7 @@ def build_double_review_packets(
     manifest = _load_json(manifest_path)
     artifacts = {row["artifact_id"]: row for row in manifest["artifacts"]}
     action_rows = _load_jsonl(scope_actions_path) + _load_jsonl(boundary_actions_path)
-    actions = {row["action_id"]: row for row in action_rows}
-    if len(actions) != len(action_rows):
-        raise ValueError("action ID trùng trong double review")
+    actions = _unique_action_rows(action_rows)
     queue_rows = _load_jsonl(temporal_queue_path)
     temporal_queue = {row["version_id"]: row for row in queue_rows}
     if len(temporal_queue) != len(queue_rows):

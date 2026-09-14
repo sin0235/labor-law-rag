@@ -32,7 +32,7 @@ from labor_law_rag.temporal.manual_review_master import (
 
 _HTML_ELEMENT = re.compile(r"html_elements\[(\d+)\]$")
 _PDF_LOCATOR = re.compile(r"^pdf\.pages\[\d+\]\.lines\[\d+\]$")
-_OFFICIAL_HOSTS = {"vbpl.vn", "phapluat.gov.vn"}
+_OFFICIAL_HOSTS = {"vbpl.vn", "phapluat.gov.vn", "cdnchinhphu.vn"}
 _END_BOUND_TYPES = {"BOUNDARY_END_BOUND", "DOMAIN_SCOPE_END_BOUND"}
 
 
@@ -77,8 +77,12 @@ def _normalize(value: str) -> str:
 def _official_url(value: str) -> bool:
     parsed = urlsplit(value)
     host = (parsed.hostname or "").casefold()
+    if host.endswith(".cdnchinhphu.vn"):
+        # Công báo snapshot hiện dùng CDN HTTP; checksum manifest vẫn là căn cứ integrity.
+        return parsed.scheme in {"http", "https"}
     return parsed.scheme == "https" and (
-        host in _OFFICIAL_HOSTS or host.endswith((".moj.gov.vn", ".chinhphu.vn"))
+        host in _OFFICIAL_HOSTS
+        or host.endswith((".moj.gov.vn", ".chinhphu.vn"))
     )
 
 
@@ -172,10 +176,11 @@ def _artifact_check(root: Path, row: dict, cache: dict[Path, tuple[str, dict | N
         return result
     start = row.get("source_span_start", "")
     end = row.get("source_span_end", "")
+    if bool(start) != bool(end):
+        result["locator_and_span_check"] = "INSUFFICIENT"
+        return result
     try:
-        offsets_valid = (
-            not start and not end or 0 <= int(start) <= int(end) <= len(normalized_fulltext)
-        )
+        offsets_valid = not start and not end or 0 <= int(start) <= int(end) <= len(normalized_fulltext)
     except ValueError:
         offsets_valid = False
     result["locator_and_span_check"] = "PASS" if offsets_valid else "FAIL"

@@ -731,7 +731,12 @@ def review_domain_relations(
     elif review_source_queue_path is not None:
         raise ValueError("review source queue requires review decisions")
 
-    documents = {row["document_id"]: row for row in _load_jsonl(identity_dir / "documents.jsonl")}
+    documents = {}
+    for row in _load_jsonl(identity_dir / "documents.jsonl"):
+        document_id = row["document_id"]
+        current = documents.get(document_id)
+        if current is None or row.get("is_canonical") is True:
+            documents[document_id] = row
     domain_ids = {
         row["document_id"] for row in _load_jsonl(domain_scope_dir / "domain_documents.jsonl")
     }

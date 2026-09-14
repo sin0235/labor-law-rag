@@ -8,6 +8,8 @@ import pytest
 from labor_law_rag.temporal.reconstruct import (
     ReconstructionError,
     _labelled_content,
+    _load_action_coverage,
+    _metadata_effectivity,
     _summarize_effectivity,
     _write_structure_snapshot,
 )
@@ -74,6 +76,15 @@ def _walk(tmp_path, nodes):
     return written, counts
 
 
+def _structure_file(tmp_path, nodes):
+    path = tmp_path / "structure_candidates.jsonl"
+    path.write_text(
+        "".join(json.dumps(node, ensure_ascii=False) + "\n" for node in nodes),
+        encoding="utf-8",
+    )
+    return path
+
+
 def test_effectivity_summary_never_promotes_partial_or_conflicting_dates():
     verified = _summarize_effectivity(
         {
@@ -97,6 +108,67 @@ def test_effectivity_summary_never_promotes_partial_or_conflicting_dates():
     assert verified["reconciliation_status"] == "VERIFIED_UNIQUE_SOURCE_DATE"
     assert partial["reconciliation_status"] == "PARTIAL_VERIFIED_SOURCE_DATE"
     assert conflict["reconciliation_status"] == "CONFLICT_MULTIPLE_VERIFIED_DATES"
+
+
+def test_official_document_metadata_fills_missing_start_and_end_bounds():
+    document = {
+        "document_id": "document-current",
+        "artifact_id": "artifact-current",
+        "effective_from": "2022-01-01",
+        "effective_to": "2026-09-10",
+        "effectivity_status_raw": "Còn hiệu lực",
+    }
+
+    result = _metadata_effectivity(document, {"reconciliation_status": "UNRESOLVED"}, "2026-09-04")
+
+    assert result["valid_from"] == "2022-01-01"
+    assert result["valid_to"] == "2026-09-10"
+    assert result["start_bound_state"] == "KNOWN"
+    assert result["end_bound_state"] == "KNOWN"
+    assert result["verification_status"] == "VERIFIED_BOUNDED_OFFICIAL_DOCUMENT_EXPIRY"
+    assert result["end_bound_artifact_locator"] == "$.data.effTo"
+
+
+def test_official_document_metadata_does_not_override_conflicting_adjudication():
+    document = {
+        "document_id": "document-conflict",
+        "artifact_id": "artifact-conflict",
+        "effective_from": "2022-01-01",
+        "effectivity_status_raw": "Còn hiệu lực",
+    }
+
+    assert _metadata_effectivity(
+        document,
+        {
+            "reconciliation_status": "CONFLICT_SOURCE_DECISIONS",
+            "verified_dates": [],
+        },
+        "2026-09-04",
+    ) is None
+
+
+def test_action_coverage_rejects_complete_certificate_with_unresolved_candidates(tmp_path):
+    coverage = tmp_path / "action_coverage.jsonl"
+    coverage.write_text(
+        json.dumps(
+            {
+                "document_id": "document-partial",
+                "snapshot_cutoff": "2026-09-04",
+                "coverage_status": "COMPLETE",
+                "coverage_basis": "OFFICIAL_ACTION_COVERAGE_THROUGH_SNAPSHOT",
+                "coverage_certificate_id": "coverage:document-partial:2026-09-04",
+                "source_artifact_ids": ["artifact-1"],
+                "verified_action_ids": [],
+                "unresolved_action_candidate_ids": ["action-candidate-1"],
+                "affected_version_ids": [],
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ReconstructionError, match="còn candidate chưa giải quyết"):
+        _load_action_coverage(coverage, "2026-09-04")
 
 
 def test_labelled_content_restores_the_marker_stripped_by_the_parser():
@@ -154,6 +226,57 @@ def test_article_holding_only_clauses_still_gets_a_base_version(tmp_path):
     assert counts["provision_versions_composed"] == 1
     assert counts["provision_identities_without_direct_content"] == 1
     assert len(written["effectivity_intervals.jsonl"]) == 3
+
+
+def test_structure_snapshot_opens_unaffected_partial_document_version(tmp_path):
+    node = _node(
+        "partial-article",
+        "ARTICLE",
+        label="1",
+        heading="Điều 1.",
+        direct_content="Nội dung còn lại.",
+    )
+    node["document_id"] = "document-partial"
+    documents = {
+        "document-partial": {
+            "document_id": "document-partial",
+            "artifact_id": "artifact-1",
+            "artifact_locator": "$.data",
+            "effectivity_status_raw": "Hết hiệu lực một phần",
+        }
+    }
+    files = {name: StringIO() for name in _OUTPUT_NAMES}
+    counts = Counter()
+    _write_structure_snapshot(
+        files,
+        counts,
+        {
+            "document-partial": {
+                "reconciliation_status": "VERIFIED_UNIQUE_SOURCE_DATE",
+                "verified_dates": ["2021-01-01"],
+                "evidence": [{"asserting_node_candidate_id": "partial-article"}],
+            }
+        },
+        _structure_file(tmp_path, [node]),
+        documents,
+        "2026-09-04",
+        {
+            "document-partial": {
+                "coverage_status": "COMPLETE",
+                "snapshot_cutoff": "2026-09-04",
+                "coverage_basis": "OFFICIAL_ACTION_COVERAGE_THROUGH_SNAPSHOT",
+                "coverage_certificate_id": "coverage:document-partial:2026-09-04",
+                "source_artifact_ids": ["artifact-1"],
+                "verified_action_ids": [],
+                "unresolved_action_candidate_ids": [],
+                "affected_version_ids": [],
+            }
+        },
+    )
+
+    interval = json.loads(files["effectivity_intervals.jsonl"].getvalue())
+    assert interval["end_bound_state"] == "OPEN_ENDED_VERIFIED"
+    assert interval["closure_basis"] == "OFFICIAL_ACTION_COVERAGE_THROUGH_SNAPSHOT"
 
 
 def test_composition_reaches_points_nested_under_clauses(tmp_path):

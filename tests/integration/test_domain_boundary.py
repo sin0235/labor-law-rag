@@ -203,6 +203,9 @@ def test_domain_boundary_materialization_fails_closed():
         "artifact_locator": "$.data[0]",
     }
     _validate_action(action)
+    _validate_action(action | {"action_type": "ADD", "ends_version_id": None})
+    with pytest.raises(ValueError, match="not safe"):
+        _validate_action(action | {"action_type": "ADD"})
     assert _version_has_direct_source(
         {
             "evidence": [
@@ -233,6 +236,15 @@ def test_domain_boundary_materialization_fails_closed():
             "verification_status": "VERIFIED_START_END_UNKNOWN",
         }
     ) == ("UNKNOWN_END_BOUND", False)
+    assert _temporal_status(
+        {
+            "valid_from": "2025-01-01",
+            "valid_to": None,
+            "start_bound_state": "KNOWN",
+            "end_bound_state": "OPEN_ENDED_VERIFIED",
+            "verification_status": "OPEN_ENDED_VERIFIED",
+        }
+    ) == ("OPEN_ENDED_VERIFIED", True)
 
     with pytest.raises(ValueError, match="missing or duplicate"):
         _unique_index([{"id": "same"}, {"id": "same"}], "id", "rows")
@@ -300,6 +312,81 @@ def test_document_expiry_requires_matching_official_assertions():
         None,
         "DOCUMENT_EXPIRY_DATE_NOT_AFTER_VERSION_START",
     )
+
+
+def test_current_document_metadata_closes_interval_open_ended():
+    document = {
+        "document_id": "document-current",
+        "document_candidate_id": "vbpl:current",
+        "artifact_id": "artifact-current",
+        "effectivity_status_raw": "Còn hiệu lực",
+        "effective_to": None,
+    }
+    bound, reason = _document_expiry_decision(
+        document,
+        [
+            {
+                "assertion_id": "status-current",
+                "subject_id": "vbpl:current",
+                "artifact_id": "artifact-current",
+                "artifact_locator": "$.data.effStatus.name",
+                "field": "effectivity_status",
+                "normalized_value": "Còn hiệu lực",
+            }
+        ],
+        "2025-01-01",
+        "2026-09-04",
+    )
+
+    assert reason is None
+    assert bound == {
+        "valid_to": None,
+        "end_bound_state": "OPEN_ENDED_VERIFIED",
+        "verification_status": "OPEN_ENDED_VERIFIED",
+        "end_bound_source": "VBPL_OFFICIAL_EFFECTIVITY_STATUS_ASSERTION",
+        "end_bound_assertion_id": "status-current",
+        "end_bound_artifact_id": "artifact-current",
+        "end_bound_artifact_locator": "$.data.effStatus.name",
+        "closure_basis": "OFFICIAL_EFFECTIVITY_STATUS_WITHOUT_EFFECTIVE_TO",
+        "closure_verified_through": "2026-09-04",
+        "closure_certificate_id": "open-ended:document-current:status-current",
+    }
+
+
+def test_current_document_metadata_accepts_future_effective_to():
+    document = {
+        "document_id": "document-current-future",
+        "document_candidate_id": "vbpl:current-future",
+        "artifact_id": "artifact-current-future",
+        "effectivity_status_raw": "Còn hiệu lực",
+        "effective_to": "2026-09-10",
+    }
+    assertions = [
+        {
+            "assertion_id": "status-current-future",
+            "subject_id": "vbpl:current-future",
+            "artifact_id": "artifact-current-future",
+            "artifact_locator": "$.data.effStatus.name",
+            "field": "effectivity_status",
+            "normalized_value": "Còn hiệu lực",
+        },
+        {
+            "assertion_id": "date-current-future",
+            "subject_id": "vbpl:current-future",
+            "artifact_id": "artifact-current-future",
+            "artifact_locator": "$.data.effTo",
+            "field": "effective_to",
+            "normalized_value": "2026-09-10",
+        },
+    ]
+
+    bound, reason = _document_expiry_decision(
+        document, assertions, "2022-01-01", "2026-09-04"
+    )
+
+    assert reason is None
+    assert bound["valid_to"] == "2026-09-10"
+    assert bound["verification_status"] == "VERIFIED_BOUNDED_OFFICIAL_DOCUMENT_EXPIRY"
 
 
 def test_partial_expiry_context_only_reports_later_non_creator_actions():

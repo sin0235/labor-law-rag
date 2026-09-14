@@ -11,6 +11,7 @@ from labor_law_rag.cross_document.adjudication import (
     _resolve_relative_effectivity,
     _review_item,
     _rule_assisted_decision,
+    _target_chain_complete,
     build_review_queue,
     export_review,
     finalize_adjudications,
@@ -802,7 +803,12 @@ def test_relative_anchor_evidence_reads_official_chinhphu_html(tmp_path):
         encoding="utf-8",
     )
 
-    evidence = _relative_anchor_evidence(catalog, manifest, catalog_sha256)
+    evidence = _relative_anchor_evidence(
+        catalog,
+        manifest,
+        catalog_sha256,
+        {"doc": {"number": "17/2009/TT-BLĐTBXH", "issue_date": "2009-05-26"}},
+    )
     anchor = evidence[("17/2009/TT-BLĐTBXH", "SIGNED_ISSUE_ANCHOR")]
 
     assert anchor["relative_anchor_date_candidate"] == "2009-05-26"
@@ -811,7 +817,7 @@ def test_relative_anchor_evidence_reads_official_chinhphu_html(tmp_path):
     assert anchor["relative_anchor_source_span_start"] < anchor["relative_anchor_source_span_end"]
 
 
-def test_build_queue_resolves_official_relative_effectivity_anchor(tmp_path):
+def test_build_queue_does_not_resolve_metadata_relative_effectivity_anchor(tmp_path):
     catalog, identity, legal, targets = _fixture(tmp_path)
     effectivity_path = legal / "effectivity_candidates.jsonl"
     effectivity = [json.loads(line) for line in effectivity_path.read_text().splitlines()]
@@ -851,9 +857,9 @@ def test_build_queue_resolves_official_relative_effectivity_anchor(tmp_path):
         if json.loads(line)["subject_id"] == "effectivity:official-anchor"
     )
 
-    assert row["date_normalized_candidate"] == "2026-02-16"
-    assert row["date_resolution_status"] == "DATE_RESOLVED_FROM_SIGNED_ISSUE_ANCHOR"
-    assert row["date_resolution_basis"] == "SIGNED_ISSUE_ANCHOR"
+    assert row["date_normalized_candidate"] is None
+    assert row["date_resolution_status"] == "RELATIVE_OFFSET_UNRESOLVED"
+    assert row["date_resolution_basis"] is None
 
 
 def test_rule_review_marks_relative_effectivity_mismatch_as_conflict():
@@ -873,7 +879,7 @@ def test_rule_review_marks_relative_effectivity_mismatch_as_conflict():
         "relative_anchor_date_candidate": "2026-01-02",
         "relative_anchor_assertion_id": "assertion:issue-date",
         "relative_anchor_artifact_id": "artifact:issue-date",
-        "relative_anchor_artifact_locator": "$.data.issueDate",
+        "relative_anchor_artifact_locator": "https://congbao.example.test/signed-anchor.pdf",
         "relative_anchor_source_content_sha256": "1" * 64,
         "relative_anchor_source_span_start": 0,
         "relative_anchor_source_span_end": 10,
@@ -915,7 +921,7 @@ def test_rule_review_marks_anchor_assertion_mismatch_as_conflict():
         "relative_anchor_date_candidate": "2026-01-02",
         "relative_anchor_assertion_id": "assertion:issue-date",
         "relative_anchor_artifact_id": "artifact:issue-date",
-        "relative_anchor_artifact_locator": "$.data.issueDate",
+        "relative_anchor_artifact_locator": "https://congbao.example.test/signed-anchor.pdf",
         "relative_anchor_source_content_sha256": "1" * 64,
         "relative_anchor_source_span_start": 0,
         "relative_anchor_source_span_end": 10,
@@ -1123,3 +1129,95 @@ def test_review_queue_decides_all_items_and_isolates_conflicts(tmp_path):
     assert source_override["review_rule"] == "VERIFY_DIRECT_EFFECTIVITY_SOURCE_OVERRIDES_METADATA"
     assert all(row["review_rule"] and row["review_evidence"] for row in adjudications)
     assert all(row["normative_gold_eligible"] is False for row in adjudications)
+
+
+def test_rule_assisted_decision_rejects_false_positives():
+    """Kiểm tra quy tắc rà soát tự động loại bỏ các candidate giả (lead-in, boilerplate, biểu mẫu, tòa án)."""
+    from labor_law_rag.cross_document.adjudication import _rule_assisted_decision
+
+    base_action = {
+        "review_item_id": "review:1",
+        "subject_type": "LEGISLATIVE_ACTION_CANDIDATE",
+        "subject_id": "action:1",
+        "candidate_sha256": "dummy",
+        "asserting_document": {"title": "Nghị định số 01/2020/NĐ-CP", "document_type": "Nghị định"},
+        "ancestor_context": [],
+        "candidate_target_documents": [],
+    }
+
+    # 1. Lead-in header
+    item_header = base_action | {
+        "source_context": "2. Sửa đổi, bãi bỏ các quy định sau đây:",
+    }
+    decision = _rule_assisted_decision(item_header, "reviewer", "2026-09-10T12:00:00+07:00")
+    assert decision["decision"] == "REJECTED"
+    assert decision["review_rule"] == "REJECT_LEAD_IN_HEADER"
+
+    # 2. Generic boilerplate repeal without target documents
+    item_boilerplate = base_action | {
+        "source_context": "Bãi bỏ những quy định trước đây trái với Nghị định này.",
+    }
+    decision = _rule_assisted_decision(item_boilerplate, "reviewer", "2026-09-10T12:00:00+07:00")
+    assert decision["decision"] == "REJECTED"
+    assert decision["review_rule"] == "REJECT_GENERIC_CONFLICT_REPEAL"
+
+    # 3. Operational template or CV
+    item_template = base_action | {
+        "source_context": "Bỏ các mẫu chứng từ: (1) Bảng kê quỹ BHYT để lại cho y tế cơ sở",
+    }
+    decision = _rule_assisted_decision(item_template, "reviewer", "2026-09-10T12:00:00+07:00")
+    assert decision["decision"] == "REJECTED"
+    assert decision["review_rule"] == "REJECT_OPERATIONAL_TEMPLATE_OR_INTERNAL_DISPATCH"
+
+    # 4. Court decision effectivity
+    item_court = {
+        "review_item_id": "review:2",
+        "subject_type": "EFFECTIVITY_CANDIDATE",
+        "subject_id": "effectivity:1",
+        "candidate_sha256": "dummy",
+        "identity_status": "UNIQUE_NUMBER",
+        "asserting_document": {"title": "Luật", "document_type": "Luật"},
+        "source_context": "Quyết định của Toà án quy định tại khoản 1 Điều này có hiệu lực thi hành ngay.",
+    }
+    decision = _rule_assisted_decision(item_court, "reviewer", "2026-09-10T12:00:00+07:00")
+    assert decision["decision"] == "REJECTED"
+    assert decision["review_rule"] == "REJECT_EMBEDDED_EFFECTIVITY_SUBJECT_TYPE_MISMATCH"
+
+    # 5. Provision-specific postponed effectivity
+    item_provision = {
+        "review_item_id": "review:3",
+        "subject_type": "EFFECTIVITY_CANDIDATE",
+        "subject_id": "effectivity:2",
+        "candidate_sha256": "dummy",
+        "identity_status": "UNIQUE_NUMBER",
+        "asserting_document": {"title": "Nghị định", "document_type": "Nghị định"},
+        "source_context": (
+            "Các chế độ quy định tại Điều 9 và Điều 10 của Nghị định này có hiệu lực thi hành "
+            "từ ngày 01 tháng 01 năm 2022."
+        ),
+    }
+    decision = _rule_assisted_decision(item_provision, "reviewer", "2026-09-10T12:00:00+07:00")
+    assert decision["decision"] == "REJECTED"
+    assert decision["review_rule"] == "REJECT_EMBEDDED_EFFECTIVITY_SUBJECT_TYPE_MISMATCH"
+
+
+def test_target_chain_accepts_official_source_typo_correction():
+    item = {
+        "target_resolution_status": "CANDIDATE_UNIQUE_EXACT_NUMBER",
+        "target_resolution_basis": "OFFICIAL_SOURCE_NUMBER_TYPO_CORRECTION",
+        "candidate_target_document_ids": ["document:2"],
+        "candidate_target_documents": [
+            {
+                "document_id": "document:2",
+                "identity_status": "UNIQUE_NUMBER",
+                "official_source_url": "https://vbpl.vn/example",
+            }
+        ],
+        "number_matches": [
+            {
+                "candidate_document_ids": ["document:2"],
+                "match_status": "CANDIDATE_UNIQUE_EXACT_NUMBER",
+            }
+        ],
+    }
+    assert _target_chain_complete(item)

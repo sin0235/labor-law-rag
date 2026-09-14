@@ -209,3 +209,89 @@ def test_resolve_identity_rejects_changed_extraction_documents(tmp_path):
 
     with pytest.raises(IdentityResolutionError, match="verified catalog-matching"):
         resolve_identity(catalog_path, extraction_dir, tmp_path / "identity")
+
+
+def test_resolve_identity_reconciles_spacing_typo_duplicates_and_marks_canonical(tmp_path):
+    """Kiểm tra hai bản ghi cùng văn bản nhưng một bản ghi có lỗi gõ thừa khoảng trắng quanh dấu gạch chéo."""
+    catalog_path = tmp_path / "catalog.json"
+    catalog = {
+        "schema_version": 1,
+        "snapshot_cutoff": "2026-08-04",
+        "sources": {
+            "vbpl": {
+                "source_url": "https://vbpl.example.test/",
+                "access": "public_ungated",
+                "license": "not_declared",
+                "revision": None,
+                "limitations": ["Test source."],
+                "allowed_hosts": ["vbpl.example.test"],
+            }
+        },
+        "artifacts": [
+            {
+                "artifact_key": "vbpl-142644",
+                "source": "vbpl",
+                "url": "https://vbpl.example.test/142644",
+            },
+            {
+                "artifact_key": "vbpl-180536",
+                "source": "vbpl",
+                "url": "https://vbpl.example.test/180536",
+            },
+        ],
+    }
+    catalog_path.write_text(json.dumps(catalog_v2(catalog)), encoding="utf-8")
+    documents = [
+        {
+            "document_candidate_id": "vbpl:142644",
+            "external_id": "142644",
+            "artifact_id": "artifact-142644",
+            "artifact_locator": "$.data",
+            "number_raw": "41 /2019/TT-BLĐTBXH",
+            "number_normalized": "41 /2019/TT-BLĐTBXH",
+            "issue_date": "2019-12-30",
+            "type_raw": "Thông tư",
+            "issuer_name_raw": "Bộ Lao động - Thương binh và Xã hội",
+            "title": "Thông tư số 41 /2019/TT-BLĐTBXH Sửa đổi Thông tư 38/2015",
+        },
+        {
+            "document_candidate_id": "vbpl:180536",
+            "external_id": "180536",
+            "artifact_id": "artifact-180536",
+            "artifact_locator": "$.data",
+            "number_raw": "41/2019/TT-BLĐTBXH",
+            "number_normalized": "41/2019/TT-BLĐTBXH",
+            "issue_date": "2019-12-30",
+            "type_raw": "Thông tư",
+            "issuer_name_raw": "Bộ Lao động - Thương binh và Xã hội",
+            "title": "Thông tư số 41/2019/TT-BLĐTBXH Sửa đổi Thông tư 38/2015",
+        },
+    ]
+    extraction_dir = tmp_path / "vbpl"
+    extraction_dir.mkdir()
+    doc_path = extraction_dir / "documents.jsonl"
+    doc_path.write_text("".join(json.dumps(item) + "\n" for item in documents), encoding="utf-8")
+    (extraction_dir / "run.json").write_text(
+        json.dumps(
+            {
+                "status": "SUCCEEDED",
+                "catalog_sha256": hashlib.sha256(catalog_path.read_bytes()).hexdigest(),
+                "extraction_run_id": "extract-dup",
+                "output_sha256": {
+                    "documents.jsonl": hashlib.sha256(doc_path.read_bytes()).hexdigest()
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    output_dir = tmp_path / "identity"
+    resolve_identity(catalog_path, extraction_dir, output_dir)
+
+    rows = {item["document_candidate_id"]: item for item in _jsonl(output_dir / "documents.jsonl")}
+    # Cả hai bản ghi đều trỏ về cùng document_id
+    assert rows["vbpl:142644"]["document_id"] == rows["vbpl:180536"]["document_id"]
+    assert rows["vbpl:142644"]["identity_status"] == "EXACT_DUPLICATE"
+    assert rows["vbpl:180536"]["identity_status"] == "EXACT_DUPLICATE"
+    # Bản ghi chuẩn 180536 được gắn cờ canonical, bản ghi lỗi 142644 không phải canonical
+    assert rows["vbpl:180536"]["is_canonical"] is True
+    assert rows["vbpl:142644"]["is_canonical"] is False

@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
   "snapshot_cutoff": "2026-09-04",
-  "catalog_sha256": "f3a3352c7f0fa05883eec53dff85a56400f523d91b764ec90b4dda57a33db8ea",
+  "catalog_sha256": "f1d642610b14cead963b34355f51b5184c0f55d06015d8a8fe2556e6dc2acf4c",
   "source_endpoint_queue_path": "../../data/interim/extraction/2026-09-04/relation_assertions.jsonl",
-  "source_endpoint_queue_sha256": "c8f3b21502219f51e791f873f05fede87a4b7702f3eda2e5b08b06220a497240",
+  "source_endpoint_queue_sha256": "76f8a003ca1ce611e76a92bbf7bea47ea0ca41b904972e4b57469a6a569dff5d",
   "aliases": [
     {
       "legacy_external_id": "10637",

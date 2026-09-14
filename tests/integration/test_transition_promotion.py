@@ -3,7 +3,10 @@ import json
 from copy import deepcopy
 from pathlib import Path
 
+import pytest
+
 from labor_law_rag.temporal.promotion import (
+    TransitionPromotionError,
     _materialize,
     _review_transition,
     promote_transitions,
@@ -79,6 +82,45 @@ def _fixture():
     return transition, action, adjudication, effectivity, adjustments
 
 
+def _successor(version_id="version-new", provision_id="provision-1", text="Nội dung mới"):
+    content_hash = hashlib.sha256(text.encode()).hexdigest()
+    return {
+        "version_id": version_id,
+        "provision_id": provision_id,
+        "text_normalized": text,
+        "content_hash": content_hash,
+        "evidence": [{"source_action_candidate_id": "action-candidate-1"}],
+    }
+
+
+def test_addition_promotes_start_without_ending_parent_or_open_ended_interval():
+    transition, action, adjudication, effectivity, adjustments = _fixture()
+    transition.update(
+        action_type="ADD",
+        chain_status="CHAIN_READY_ADDITION",
+        target_resolution_status="EXACT_ANCHOR_MATCH",
+        content_status="FULL_ADDITION_EXTRACTED",
+        predecessor_version_id=None,
+        predecessor_effectivity_status="NOT_APPLICABLE_ADDITION",
+    )
+    decision = _review_transition(transition, action, adjudication, effectivity, adjustments[1:])
+    assert decision["legal_transition_decision"] == "VERIFIED"
+    versions, intervals, actions = _materialize(
+        [decision], [transition], [_successor()], adjustments[1:], [], [{"action_id": "action-1"}]
+    )
+    assert len(versions) == len(intervals) == 1
+    assert intervals[0]["valid_from"] == "2025-08-03"
+    assert intervals[0]["valid_to"] is None
+    assert intervals[0]["end_bound_state"] == "UNKNOWN"
+    assert actions[0]["ends_version_id"] is None
+    assert (
+        _review_transition(transition, action, adjudication, effectivity, adjustments)[
+            "legal_transition_decision"
+        ]
+        != "VERIFIED"
+    )
+
+
 def test_review_ignores_bootstrap_scope_but_rejects_effectivity_mismatch():
     transition, action, adjudication, effectivity, adjustments = _fixture()
 
@@ -108,6 +150,13 @@ def test_review_ignores_bootstrap_scope_but_rejects_effectivity_mismatch():
     assert rejected["normative_transition_eligible"] is False
 
 
+def test_review_accepts_unique_action_date_when_other_effectivity_candidate_needs_source():
+    transition, action, adjudication, effectivity, adjustments = _fixture()
+    effectivity["reconciliation_status"] = "PARTIAL_VERIFIED_SOURCE_DATE"
+    decision = _review_transition(transition, action, adjudication, effectivity, adjustments)
+    assert decision["legal_transition_decision"] == "VERIFIED"
+
+
 def test_materialize_preserves_unknown_end_bound():
     transition, action, adjudication, effectivity, adjustments = _fixture()
     decision = _review_transition(transition, action, adjudication, effectivity, adjustments)
@@ -115,11 +164,9 @@ def test_materialize_preserves_unknown_end_bound():
         [decision],
         [transition],
         [
-            {
+            _successor()
+            | {
                 "version_id": "version-new",
-                "provision_id": "provision-1",
-                "text_normalized": "Nội dung mới",
-                "content_hash": "sha256-new",
                 "evidence": [
                     {"source_action_candidate_id": "action-candidate-1"},
                     {"source_action_candidate_id": "no-content-change-action"},
@@ -152,6 +199,58 @@ def test_materialize_preserves_unknown_end_bound():
     assert all(row["normative_gold_eligible"] is False for row in versions + intervals + actions)
 
 
+@pytest.mark.parametrize("mutation", ["provision", "hash", "version_id"])
+def test_materialize_rejects_tampered_successor(tmp_path, mutation):
+    transition, action, adjudication, effectivity, adjustments = _fixture()
+    decision = _review_transition(transition, action, adjudication, effectivity, adjustments)
+    candidate = _successor()
+    if mutation == "provision":
+        candidate["provision_id"] = "provision-other"
+    elif mutation == "hash":
+        candidate["content_hash"] = "0" * 64
+    else:
+        candidate["version_id"] = "provision-version:tampered"
+    with pytest.raises(TransitionPromotionError, match="successor"):
+        _materialize(
+            [decision],
+            [transition],
+            [candidate],
+            adjustments,
+            [
+                {
+                    "version_id": "version-old",
+                    "valid_from": "2020-01-01",
+                    "valid_to": None,
+                    "start_bound_state": "KNOWN",
+                    "end_bound_state": "UNKNOWN",
+                }
+            ],
+            [{"action_id": "action-1"}],
+        )
+
+
+def test_materialize_rejects_transition_after_known_base_end():
+    transition, action, adjudication, effectivity, adjustments = _fixture()
+    decision = _review_transition(transition, action, adjudication, effectivity, adjustments)
+    with pytest.raises(TransitionPromotionError, match="base end"):
+        _materialize(
+            [decision],
+            [transition],
+            [_successor()],
+            adjustments,
+            [
+                {
+                    "version_id": "version-old",
+                    "valid_from": "2020-01-01",
+                    "valid_to": "2025-01-01",
+                    "start_bound_state": "KNOWN",
+                    "end_bound_state": "KNOWN",
+                }
+            ],
+            [{"action_id": "action-1"}],
+        )
+
+
 def test_never_effective_predecessor_does_not_create_an_empty_interval():
     transition, action, adjudication, effectivity, adjustments = _fixture()
     transition["predecessor_effectivity_status"] = "NEVER_EFFECTIVE"
@@ -161,7 +260,7 @@ def test_never_effective_predecessor_does_not_create_an_empty_interval():
     _versions, intervals, actions = _materialize(
         [decision],
         [transition],
-        [{"version_id": "version-new", "provision_id": "provision-1"}],
+        [_successor() | {"version_id": "version-new"}],
         adjustments,
         [
             {
@@ -184,6 +283,7 @@ def test_reinstated_content_keeps_disjoint_intervals():
             "transition_candidate_id": "transition-1",
             "provision_id": "provision-1",
             "action_id": "action-1",
+            "source_action_candidate_id": "action-1",
             "effective_date": "2017-03-30",
             "predecessor_version_id": "version-a",
             "successor_version_id": "version-b",
@@ -193,6 +293,7 @@ def test_reinstated_content_keeps_disjoint_intervals():
             "transition_candidate_id": "transition-2",
             "provision_id": "provision-1",
             "action_id": "action-2",
+            "source_action_candidate_id": "action-2",
             "effective_date": "2023-02-15",
             "predecessor_version_id": "version-b",
             "successor_version_id": "version-a",
@@ -228,8 +329,20 @@ def test_reinstated_content_keeps_disjoint_intervals():
         decisions,
         transitions,
         [
-            {"version_id": "version-a", "provision_id": "provision-1"},
-            {"version_id": "version-b", "provision_id": "provision-1"},
+            {
+                "version_id": "version-a",
+                "provision_id": "provision-1",
+                "text_normalized": "A",
+                "content_hash": hashlib.sha256(b"A").hexdigest(),
+                "evidence": [{"source_action_candidate_id": "action-2"}],
+            },
+            {
+                "version_id": "version-b",
+                "provision_id": "provision-1",
+                "text_normalized": "B",
+                "content_hash": hashlib.sha256(b"B").hexdigest(),
+                "evidence": [{"source_action_candidate_id": "action-1"}],
+            },
         ],
         adjustments,
         [
@@ -290,6 +403,8 @@ def test_runner_writes_checksum_bound_outputs(tmp_path):
     )
 
     reconstruction_rows = {
+        "provision_identities.jsonl": [{"provision_id": "provision-1"}],
+        "provision_versions.jsonl": [_successor("version-old", "provision-1", "Nội dung cũ")],
         "document_effectivity.jsonl": [effectivity],
         "effectivity_intervals.jsonl": [
             {
@@ -320,14 +435,7 @@ def test_runner_writes_checksum_bound_outputs(tmp_path):
 
     transition_rows = {
         "provision_transition_candidates.jsonl": [transition],
-        "successor_version_candidates.jsonl": [
-            {
-                "version_id": "version-new",
-                "provision_id": "provision-1",
-                "text_normalized": "Nội dung mới",
-                "content_hash": "sha256-new",
-            }
-        ],
+        "successor_version_candidates.jsonl": [_successor()],
         "interval_adjustment_candidates.jsonl": adjustments,
     }
     transition_sha = {

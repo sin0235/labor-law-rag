@@ -441,6 +441,54 @@
       ],
       "role": "required_seed",
       "fulltext_artifact_key": "chinhphu-58-tc-hcsn-pdf"
+    },
+    {
+      "document_key": "71/2025/QH15",
+      "source_id": "179989",
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
+      "role": "required_seed"
+    },
+    {
+      "document_key": "113/2025/QH15",
+      "source_id": "6fa2fd20-597e-11f1-add2-7717d93a2118",
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
+      "role": "required_seed"
+    },
+    {
+      "document_key": "124/2025/QH15",
+      "source_id": "187742",
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
+      "role": "required_seed"
+    },
+    {
+      "document_key": "35/2022/NĐ-CP",
+      "source_id": "158798",
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
+      "role": "required_seed"
+    },
+    {
+      "document_key": "10/2024/NĐ-CP",
+      "source_id": "165573",
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
+      "role": "required_seed"
+    },
+    {
+      "document_key": "129/2025/NĐ-CP",
+      "source_id": "178294",
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
+      "role": "required_seed"
     }
   ],
   "selection": {
@@ -477,15 +525,18 @@
     "cluster_patterns": {
       "HDLD_LIFECYCLE": {
         "field_pattern": "hợp đồng lao động|quan hệ lao động",
-        "title_pattern": "bộ luật lao động|hợp đồng lao động|quan hệ lao động"
+        "title_pattern": "bộ luật lao động|hợp đồng lao động|quan hệ lao động",
+        "nexus_pattern": "bộ luật lao động|hợp đồng lao động|quan hệ lao động|giao kết|chấm dứt|kỷ luật lao động|tranh chấp lao động|thời giờ làm việc|thời giờ nghỉ ngơi"
       },
       "BHTN_TERMINATION": {
         "field_pattern": "bảo hiểm thất nghiệp",
-        "title_pattern": "bảo hiểm thất nghiệp|luật việc làm"
+        "title_pattern": "bảo hiểm thất nghiệp|luật việc làm",
+        "nexus_pattern": "luật việc làm|bảo hiểm thất nghiệp|trợ cấp thất nghiệp|chấm dứt|mất việc|thôi việc|nghỉ việc"
       },
       "BHXH_HDLD": {
         "field_pattern": "bảo hiểm xã hội",
-        "title_pattern": "bảo hiểm xã hội"
+        "title_pattern": "bảo hiểm xã hội",
+        "nexus_pattern": "luật bảo hiểm xã hội|hợp đồng lao động|người lao động|người sử dụng lao động|đối tượng|tham gia|đóng|căn cứ đóng|thời gian đóng|sổ bảo hiểm|xác nhận|bảo lưu"
       }
     }
   },
@@ -2493,6 +2544,703 @@
       "url": "https://datafiles.chinhphu.vn/cpp/files/vbpq/2006/07/2693_tt58btc.rtf",
       "expected_media_types": [
         "application/pdf"
+      ],
+      "min_bytes": 1000
+    },
+    {
+      "artifact_key": "chinhphu-02-2008-tt-bldtbxh-detail",
+      "source": "chinhphu",
+      "source_id": "84833",
+      "document_key": "02/2008/TT-BLĐTBXH",
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
+      "role": "official_fallback_detail",
+      "locator": "https://vanban.chinhphu.vn/default.aspx?docid=84833&pageid=27160",
+      "url": "https://vanban.chinhphu.vn/default.aspx?docid=84833&pageid=27160",
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "02/2008/TT-BLĐTBXH"
+      ],
+      "min_bytes": 1000
+    },
+    {
+      "artifact_key": "chinhphu-04-2005-nd-cp-detail",
+      "source": "chinhphu",
+      "source_id": "14315",
+      "document_key": "04/2005/NĐ-CP",
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
+      "role": "official_fallback_detail",
+      "locator": "https://vanban.chinhphu.vn/default.aspx?docid=14315&pageid=27160",
+      "url": "https://vanban.chinhphu.vn/default.aspx?docid=14315&pageid=27160",
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "04/2005/NĐ-CP"
+      ],
+      "min_bytes": 1000
+    },
+    {
+      "artifact_key": "chinhphu-06-2008-tt-bldtbxh-detail",
+      "source": "chinhphu",
+      "source_id": "65880",
+      "document_key": "06/2008/TT-BLĐTBXH",
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
+      "role": "official_fallback_detail",
+      "locator": "https://vanban.chinhphu.vn/default.aspx?docid=65880&pageid=27160",
+      "url": "https://vanban.chinhphu.vn/default.aspx?docid=65880&pageid=27160",
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "06/2008/TT-BLĐTBXH"
+      ],
+      "min_bytes": 1000
+    },
+    {
+      "artifact_key": "chinhphu-105-2003-nd-cp-detail",
+      "source": "chinhphu",
+      "source_id": "12232",
+      "document_key": "105/2003/NĐ-CP",
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
+      "role": "official_fallback_detail",
+      "locator": "https://vanban.chinhphu.vn/default.aspx?docid=12232&pageid=27160",
+      "url": "https://vanban.chinhphu.vn/default.aspx?docid=12232&pageid=27160",
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "105/2003/NĐ-CP"
+      ],
+      "min_bytes": 1000
+    },
+    {
+      "artifact_key": "chinhphu-107-2007-qd-ttg-detail",
+      "source": "chinhphu",
+      "source_id": "33576",
+      "document_key": "107/2007/QĐ-TTG",
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
+      "role": "official_fallback_detail",
+      "locator": "https://vanban.chinhphu.vn/default.aspx?docid=33576&pageid=27160",
+      "url": "https://vanban.chinhphu.vn/default.aspx?docid=33576&pageid=27160",
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "107/2007/QĐ-TTG"
+      ],
+      "min_bytes": 1000
+    },
+    {
+      "artifact_key": "chinhphu-117-2005-nd-cp-detail",
+      "source": "chinhphu",
+      "source_id": "14865",
+      "document_key": "117/2005/NĐ-CP",
+      "domain_clusters": [
+        "BHXH_HDLD"
+      ],
+      "role": "official_fallback_detail",
+      "locator": "https://vanban.chinhphu.vn/default.aspx?docid=14865&pageid=27160",
+      "url": "https://vanban.chinhphu.vn/default.aspx?docid=14865&pageid=27160",
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "117/2005/NĐ-CP"
+      ],
+      "min_bytes": 1000
+    },
+    {
+      "artifact_key": "chinhphu-12-2008-nd-cp-detail",
+      "source": "chinhphu",
+      "source_id": "57139",
+      "document_key": "12/2008/NĐ-CP",
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
+      "role": "official_fallback_detail",
+      "locator": "https://vanban.chinhphu.vn/default.aspx?docid=57139&pageid=27160",
+      "url": "https://vanban.chinhphu.vn/default.aspx?docid=57139&pageid=27160",
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "12/2008/NĐ-CP"
+      ],
+      "min_bytes": 1000
+    },
+    {
+      "artifact_key": "moit-122-2008-nd-cp-fallback",
+      "source": "moit",
+      "source_id": "122-2008-nd-cp",
+      "document_key": "122/2008/NĐ-CP",
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
+      "role": "official_fallback_fulltext",
+      "locator": "https://moit.gov.vn/van-ban-phap-luat/van-ban-phap-quy/-nghi-dinh-ve-viec-thuc-hien-phu-cap-khu-vuc-doi-voi-nguoi-h.html",
+      "url": "https://moit.gov.vn/van-ban-phap-luat/van-ban-phap-quy/-nghi-dinh-ve-viec-thuc-hien-phu-cap-khu-vuc-doi-voi-nguoi-h.html",
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "122/2008/NĐ-CP"
+      ],
+      "min_bytes": 1000
+    },
+    {
+      "artifact_key": "chinhphu-133-2007-nd-cp-detail",
+      "source": "chinhphu",
+      "source_id": "35738",
+      "document_key": "133/2007/NĐ-CP",
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
+      "role": "official_fallback_detail",
+      "locator": "https://vanban.chinhphu.vn/default.aspx?docid=35738&pageid=27160",
+      "url": "https://vanban.chinhphu.vn/default.aspx?docid=35738&pageid=27160",
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "133/2007/NĐ-CP"
+      ],
+      "min_bytes": 1000
+    },
+    {
+      "artifact_key": "chinhphu-134-2008-nd-cp-detail",
+      "source": "chinhphu",
+      "source_id": "82469",
+      "document_key": "134/2008/NĐ-CP",
+      "domain_clusters": [
+        "BHXH_HDLD"
+      ],
+      "role": "official_fallback_detail",
+      "locator": "https://vanban.chinhphu.vn/default.aspx?docid=82469&pageid=27160",
+      "url": "https://vanban.chinhphu.vn/default.aspx?docid=82469&pageid=27160",
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "134/2008/NĐ-CP"
+      ],
+      "min_bytes": 1000
+    },
+    {
+      "artifact_key": "chinhphu-135-2007-nd-cp-detail",
+      "source": "chinhphu",
+      "source_id": "36637",
+      "document_key": "135/2007/NĐ-CP",
+      "domain_clusters": [
+        "BHXH_HDLD",
+        "HDLD_LIFECYCLE"
+      ],
+      "role": "official_fallback_detail",
+      "locator": "https://vanban.chinhphu.vn/default.aspx?docid=36637&pageid=27160",
+      "url": "https://vanban.chinhphu.vn/default.aspx?docid=36637&pageid=27160",
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "135/2007/NĐ-CP"
+      ],
+      "min_bytes": 1000
+    },
+    {
+      "artifact_key": "chinhphu-139-2006-nd-cp-detail",
+      "source": "chinhphu",
+      "source_id": "18675",
+      "document_key": "139/2006/NĐ-CP",
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
+      "role": "official_fallback_detail",
+      "locator": "https://vanban.chinhphu.vn/default.aspx?docid=18675&pageid=27160",
+      "url": "https://vanban.chinhphu.vn/default.aspx?docid=18675&pageid=27160",
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "139/2006/NĐ-CP"
+      ],
+      "min_bytes": 1000
+    },
+    {
+      "artifact_key": "chinhphu-145-2004-nd-cp-detail",
+      "source": "chinhphu",
+      "source_id": "13096",
+      "document_key": "145/2004/NĐ-CP",
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
+      "role": "official_fallback_detail",
+      "locator": "https://vanban.chinhphu.vn/default.aspx?docid=13096&pageid=27160",
+      "url": "https://vanban.chinhphu.vn/default.aspx?docid=13096&pageid=27160",
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "145/2004/NĐ-CP"
+      ],
+      "min_bytes": 1000
+    },
+    {
+      "artifact_key": "chinhphu-153-2007-qd-ttg-detail",
+      "source": "chinhphu",
+      "source_id": "39911",
+      "document_key": "153/2007/QĐ-TTG",
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
+      "role": "official_fallback_detail",
+      "locator": "https://vanban.chinhphu.vn/default.aspx?docid=39911&pageid=27160",
+      "url": "https://vanban.chinhphu.vn/default.aspx?docid=39911&pageid=27160",
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "153/2007/QĐ-TTG"
+      ],
+      "min_bytes": 1000
+    },
+    {
+      "artifact_key": "chinhphu-182-2004-qd-ttg-detail",
+      "source": "chinhphu",
+      "source_id": "13490",
+      "document_key": "182/2004/QĐ-TTG",
+      "domain_clusters": [
+        "BHXH_HDLD"
+      ],
+      "role": "official_fallback_detail",
+      "locator": "https://vanban.chinhphu.vn/default.aspx?docid=13490&pageid=27160",
+      "url": "https://vanban.chinhphu.vn/default.aspx?docid=13490&pageid=27160",
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "182/2004/QĐ-TTG"
+      ],
+      "min_bytes": 1000
+    },
+    {
+      "artifact_key": "chinhphu-190-2007-nd-cp-detail",
+      "source": "chinhphu",
+      "source_id": "53515",
+      "document_key": "190/2007/NĐ-CP",
+      "domain_clusters": [
+        "BHXH_HDLD",
+        "HDLD_LIFECYCLE"
+      ],
+      "role": "official_fallback_detail",
+      "locator": "https://vanban.chinhphu.vn/default.aspx?docid=53515&pageid=27160",
+      "url": "https://vanban.chinhphu.vn/default.aspx?docid=53515&pageid=27160",
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "190/2007/NĐ-CP"
+      ],
+      "min_bytes": 1000
+    },
+    {
+      "artifact_key": "chinhphu-31-2007-tt-bldtbxh-detail",
+      "source": "chinhphu",
+      "source_id": "53339",
+      "document_key": "31/2007/TT-BLĐTBXH",
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
+      "role": "official_fallback_detail",
+      "locator": "https://vanban.chinhphu.vn/default.aspx?docid=53339&pageid=27160",
+      "url": "https://vanban.chinhphu.vn/default.aspx?docid=53339&pageid=27160",
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "31/2007/TT-BLĐTBXH"
+      ],
+      "min_bytes": 1000
+    },
+    {
+      "artifact_key": "chinhphu-33-2003-nd-cp-detail",
+      "source": "chinhphu",
+      "source_id": "11722",
+      "document_key": "33/2003/NĐ-CP",
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
+      "role": "official_fallback_detail",
+      "locator": "https://vanban.chinhphu.vn/default.aspx?docid=11722&pageid=27160",
+      "url": "https://vanban.chinhphu.vn/default.aspx?docid=11722&pageid=27160",
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "33/2003/NĐ-CP"
+      ],
+      "min_bytes": 1000
+    },
+    {
+      "artifact_key": "chinhphu-39-2003-nd-cp-detail",
+      "source": "chinhphu",
+      "source_id": "11759",
+      "document_key": "39/2003/NĐ-CP",
+      "domain_clusters": [
+        "BHXH_HDLD",
+        "HDLD_LIFECYCLE"
+      ],
+      "role": "official_fallback_detail",
+      "locator": "https://vanban.chinhphu.vn/default.aspx?docid=11759&pageid=27160",
+      "url": "https://vanban.chinhphu.vn/default.aspx?docid=11759&pageid=27160",
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "39/2003/NĐ-CP"
+      ],
+      "min_bytes": 1000
+    },
+    {
+      "artifact_key": "chinhphu-41-2007-qd-ttg-detail",
+      "source": "chinhphu",
+      "source_id": "21495",
+      "document_key": "41/2007/QĐ-TTG",
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
+      "role": "official_fallback_detail",
+      "locator": "https://vanban.chinhphu.vn/default.aspx?docid=21495&pageid=27160",
+      "url": "https://vanban.chinhphu.vn/default.aspx?docid=21495&pageid=27160",
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "41/2007/QĐ-TTG"
+      ],
+      "min_bytes": 1000
+    },
+    {
+      "artifact_key": "chinhphu-68-2007-nd-cp-detail",
+      "source": "chinhphu",
+      "source_id": "23335",
+      "document_key": "68/2007/NĐ-CP",
+      "domain_clusters": [
+        "BHXH_HDLD"
+      ],
+      "role": "official_fallback_detail",
+      "locator": "https://vanban.chinhphu.vn/default.aspx?docid=23335&pageid=27160",
+      "url": "https://vanban.chinhphu.vn/default.aspx?docid=23335&pageid=27160",
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "68/2007/NĐ-CP"
+      ],
+      "min_bytes": 1000
+    },
+    {
+      "artifact_key": "chinhphu-68-2007-qd-ttg-detail",
+      "source": "chinhphu",
+      "source_id": "25818",
+      "document_key": "68/2007/QĐ-TTG",
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
+      "role": "official_fallback_detail",
+      "locator": "https://vanban.chinhphu.vn/default.aspx?docid=25818&pageid=27160",
+      "url": "https://vanban.chinhphu.vn/default.aspx?docid=25818&pageid=27160",
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "68/2007/QĐ-TTG"
+      ],
+      "min_bytes": 1000
+    },
+    {
+      "artifact_key": "chinhphu-81-2003-nd-cp-detail",
+      "source": "chinhphu",
+      "source_id": "12085",
+      "document_key": "81/2003/NĐ-CP",
+      "domain_clusters": [
+        "BHXH_HDLD",
+        "HDLD_LIFECYCLE"
+      ],
+      "role": "official_fallback_detail",
+      "locator": "https://vanban.chinhphu.vn/default.aspx?docid=12085&pageid=27160",
+      "url": "https://vanban.chinhphu.vn/default.aspx?docid=12085&pageid=27160",
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "81/2003/NĐ-CP"
+      ],
+      "min_bytes": 1000
+    },
+    {
+      "artifact_key": "chinhphu-83-2008-nd-cp-detail",
+      "source": "chinhphu",
+      "source_id": "73139",
+      "document_key": "83/2008/NĐ-CP",
+      "domain_clusters": [
+        "BHXH_HDLD"
+      ],
+      "role": "official_fallback_detail",
+      "locator": "https://vanban.chinhphu.vn/default.aspx?docid=73139&pageid=27160",
+      "url": "https://vanban.chinhphu.vn/default.aspx?docid=73139&pageid=27160",
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "83/2008/NĐ-CP"
+      ],
+      "min_bytes": 1000
+    },
+    {
+      "artifact_key": "moit-84-2007-qh11-fallback",
+      "source": "moit",
+      "source_id": "84-2007-qh11",
+      "document_key": "84/2007/QH11",
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
+      "role": "official_fallback_fulltext",
+      "locator": "https://moit.gov.vn/van-ban-phap-luat/van-ban-phap-quy/-luat-sua-doi-bo-sung-dieu-73-cua-bo-luat-lao-dong-cua-quoc-.html",
+      "url": "https://moit.gov.vn/van-ban-phap-luat/van-ban-phap-quy/-luat-sua-doi-bo-sung-dieu-73-cua-bo-luat-lao-dong-cua-quoc-.html",
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "84/2007/QH11"
+      ],
+      "min_bytes": 1000
+    },
+    {
+      "artifact_key": "chinhphu-93-2006-nd-cp-detail",
+      "source": "chinhphu",
+      "source_id": "15776",
+      "document_key": "93/2006/NĐ-CP",
+      "domain_clusters": [
+        "BHXH_HDLD"
+      ],
+      "role": "official_fallback_detail",
+      "locator": "https://vanban.chinhphu.vn/default.aspx?docid=15776&pageid=27160",
+      "url": "https://vanban.chinhphu.vn/default.aspx?docid=15776&pageid=27160",
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "93/2006/NĐ-CP"
+      ],
+      "min_bytes": 1000
+    },
+    {
+      "artifact_key": "chinhphu-96-2006-nd-cp-detail",
+      "source": "chinhphu",
+      "source_id": "15916",
+      "document_key": "96/2006/NĐ-CP",
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
+      "role": "official_fallback_detail",
+      "locator": "https://vanban.chinhphu.vn/default.aspx?docid=15916&pageid=27160",
+      "url": "https://vanban.chinhphu.vn/default.aspx?docid=15916&pageid=27160",
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "96/2006/NĐ-CP"
+      ],
+      "min_bytes": 1000
+    },
+    {
+      "artifact_key": "congbao-02-2011-qd-ttg-detail",
+      "source": "congbao",
+      "source_id": "02",
+      "document_key": "02/2011/QĐ-TTG",
+      "domain_clusters": [
+        "BHTN_TERMINATION"
+      ],
+      "role": "publication_detail",
+      "locator": "https://congbao.chinhphu.vn/van-ban/quyet-dinh-so-02-2011-qd-ttg-7213.htm",
+      "url": "https://congbao.chinhphu.vn/van-ban/quyet-dinh-so-02-2011-qd-ttg-7213.htm",
+      "expected_media_types": [
+        "text/html"
+      ],
+      "min_bytes": 1000
+    },
+    {
+      "artifact_key": "chinhphu-151-qd-ttg-detail",
+      "source": "chinhphu",
+      "source_id": "83285",
+      "document_key": "151/QĐ-TTG",
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
+      "role": "official_fallback_detail",
+      "locator": "https://vanban.chinhphu.vn/default.aspx?docid=83285&pageid=27160",
+      "url": "https://vanban.chinhphu.vn/default.aspx?docid=83285&pageid=27160",
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "151/QĐ-TTG"
+      ],
+      "min_bytes": 1000
+    },
+    {
+      "artifact_key": "chinhphu-20-2002-qd-ttg-detail",
+      "source": "chinhphu",
+      "source_id": "10285",
+      "document_key": "20/2002/QĐ-TTG",
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
+      "role": "official_fallback_detail",
+      "locator": "https://vanban.chinhphu.vn/default.aspx?docid=10285&pageid=27160",
+      "url": "https://vanban.chinhphu.vn/default.aspx?docid=10285&pageid=27160",
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "20/2002/QĐ-TTG"
+      ],
+      "min_bytes": 1000
+    },
+    {
+      "artifact_key": "chinhphu-32-2008-qd-ttg-detail",
+      "source": "chinhphu",
+      "source_id": "58643",
+      "document_key": "32/2008/QĐ-TTG",
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
+      "role": "official_fallback_detail",
+      "locator": "https://vanban.chinhphu.vn/default.aspx?docid=58643&pageid=27160",
+      "url": "https://vanban.chinhphu.vn/default.aspx?docid=58643&pageid=27160",
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "32/2008/QĐ-TTG"
+      ],
+      "min_bytes": 1000
+    },
+    {
+      "artifact_key": "chinhphu-41-2009-qd-ttg-detail",
+      "source": "chinhphu",
+      "source_id": "84589",
+      "document_key": "41/2009/QĐ-TTG",
+      "domain_clusters": [
+        "BHXH_HDLD"
+      ],
+      "role": "official_fallback_detail",
+      "locator": "https://vanban.chinhphu.vn/?docid=84589&pageid=27160",
+      "url": "https://vanban.chinhphu.vn/?docid=84589&pageid=27160",
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "41/2009/QĐ-TTG"
+      ],
+      "min_bytes": 1000
+    },
+    {
+      "artifact_key": "chinhphu-459-qd-ttg-detail",
+      "source": "chinhphu",
+      "source_id": "94098",
+      "document_key": "459/QĐ-TTG",
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
+      "role": "official_fallback_detail",
+      "locator": "https://vanban.chinhphu.vn/default.aspx?docid=94098&pageid=27160",
+      "url": "https://vanban.chinhphu.vn/default.aspx?docid=94098&pageid=27160",
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "459/QĐ-TTG"
+      ],
+      "min_bytes": 1000
+    },
+    {
+      "artifact_key": "chinhphu-70-2008-ttlt-btc-btnmt-detail",
+      "source": "chinhphu",
+      "source_id": "72578",
+      "document_key": "70/2008/TTLT-BTC-BTNMT",
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
+      "role": "official_fallback_detail",
+      "locator": "https://vanban.chinhphu.vn/default.aspx?docid=72578&pageid=27160",
+      "url": "https://vanban.chinhphu.vn/default.aspx?docid=72578&pageid=27160",
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "70/2008/TTLT-BTC-BTNMT"
+      ],
+      "min_bytes": 1000
+    },
+    {
+      "artifact_key": "congbao-89-2025-ubtvqh15-detail",
+      "source": "congbao",
+      "source_id": "89",
+      "document_key": "89/2025/UBTVQH15",
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
+      "role": "publication_detail",
+      "locator": "https://congbao.chinhphu.vn/van-ban/nghi-quyet-so-89-2025-ubtvqh15-45738.htm",
+      "url": "https://congbao.chinhphu.vn/van-ban/nghi-quyet-so-89-2025-ubtvqh15-45738.htm",
+      "expected_media_types": [
+        "text/html"
+      ],
+      "min_bytes": 1000
+    },
+    {
+      "artifact_key": "congbao-2016-qd-ttg-pdf",
+      "source": "congbao",
+      "source_id": "2016-qd-ttg",
+      "document_key": "2016/QĐ-TTg",
+      "domain_clusters": [
+        "BHXH_HDLD"
+      ],
+      "role": "official_publication_pdf",
+      "locator": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2011/11/13337/8579-1-2011597-598-2016qd-ttgpdf",
+      "url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2011/11/13337/8579-1-2011597-598-2016qd-ttgpdf",
+      "expected_media_types": [
+        "application/pdf",
+        "application/octet-stream"
+      ],
+      "min_bytes": 1000
+    },
+    {
+      "artifact_key": "congbao-233-2025-nd-cp-pdf",
+      "source": "congbao",
+      "source_id": "233-2025-nd-cp",
+      "document_key": "233/2025/NĐ-CP",
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
+      "role": "official_publication_pdf",
+      "locator": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2025/8/46022/58623-1-20251271-1272233-2025-nd-cp.pdf",
+      "url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2025/8/46022/58623-1-20251271-1272233-2025-nd-cp.pdf",
+      "expected_media_types": [
+        "application/pdf",
+        "application/octet-stream"
       ],
       "min_bytes": 1000
     }

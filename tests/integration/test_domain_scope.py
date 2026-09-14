@@ -4,6 +4,7 @@ import pytest
 
 from labor_law_rag.cross_document.domain_scope import (
     DOMAIN_SCOPE_VALUES,
+    _action_target_domain,
     _endpoint_document_id,
     _provision_content_terms,
     _provision_domain_decision,
@@ -13,6 +14,105 @@ from labor_law_rag.cross_document.domain_scope import (
     _verified_boundary_rows,
     classify_provision,
 )
+
+
+def test_title_cannot_override_provision_content():
+    title = "Xử phạt lao động, bảo hiểm xã hội, đi làm việc ở nước ngoài"
+    assert classify_provision("Buộc giao kết hợp đồng lao động bằng văn bản", title) == (
+        "HDLD_LIFECYCLE"
+    )
+    assert classify_provision("Điều khoản thi hành", "Hợp đồng lao động") == "UNKNOWN"
+
+
+def test_context_does_not_mix_investment_or_other_insurance():
+    assert (
+        classify_provision(
+            "Hồ sơ gửi tiền tại ngân hàng thương mại",
+            "Hoạt động đầu tư từ quỹ bảo hiểm xã hội, bảo hiểm y tế, bảo hiểm thất nghiệp",
+        )
+        == "UNKNOWN"
+    )
+    assert (
+        classify_provision(
+            "Người sử dụng lao động đóng bảo hiểm thất nghiệp hằng tháng",
+            "Luật Bảo hiểm xã hội",
+        )
+        == "UNKNOWN"
+    )
+
+
+def test_context_requires_local_business_signal():
+    assert classify_provision("Thời hạn thực hiện hợp đồng", "Hợp đồng lao động") == (
+        "HDLD_LIFECYCLE"
+    )
+    assert classify_provision("Hồ sơ và điều kiện hưởng", "Bảo hiểm thất nghiệp") == (
+        "BHTN_TERMINATION"
+    )
+    assert classify_provision("Người sử dụng lao động phải đóng hằng tháng", "Bảo hiểm xã hội") == (
+        "BHXH_HDLD"
+    )
+    assert classify_provision("Giao kết hợp đồng mua bán trái phiếu", "Hợp đồng lao động") == (
+        "UNKNOWN"
+    )
+    assert (
+        classify_provision(
+            "Hồ sơ và điều kiện hưởng", "Bảo hiểm thất nghiệp", verification_status="CONFLICT"
+        )
+        == "UNKNOWN"
+    )
+
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        ("Giao kết hợp đồng mua bán trái phiếu", "UNKNOWN"),
+        (
+            "Điều kiện hưởng lương hưu của người lao động có thời gian đóng bảo hiểm xã hội",
+            "OUT_OF_SCOPE",
+        ),
+    ],
+)
+def test_unrelated_contracts_and_pensions_are_not_labor_scope(text, expected):
+    assert classify_provision(text) == expected
+
+
+def test_action_scope_uses_successor_then_repealed_version():
+    versions = {
+        "old": {"text_normalized": "Giao kết hợp đồng lao động"},
+        "new": {"text_normalized": "Điều kiện hưởng lương hưu"},
+    }
+    action = {"asserted_by_provision_id": "unrelated-source", "ends_version_id": "old"}
+    assert _action_target_domain(action, versions) == "HDLD_LIFECYCLE"
+    assert _action_target_domain(action | {"creates_version_id": "new"}, versions) == (
+        "OUT_OF_SCOPE"
+    )
+    assert _action_target_domain(action | {"creates_version_id": "missing"}, versions) == (
+        "UNKNOWN"
+    )
+
+
+def test_stage_rejects_changed_output(tmp_path):
+    import hashlib
+
+    output = tmp_path / "documents.jsonl"
+    output.write_text("original", encoding="utf-8")
+    (tmp_path / "run.json").write_text(
+        json.dumps(
+            {
+                "status": "SUCCEEDED",
+                "catalog_sha256": "c",
+                "scope_config_sha256": "a" * 64,
+                "output_sha256": {
+                    "documents.jsonl": hashlib.sha256(output.read_bytes()).hexdigest()
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    _stage_check(tmp_path, "c", "a" * 64)
+    output.write_text("changed", encoding="utf-8")
+    with pytest.raises(ValueError, match="checksum mismatch"):
+        _stage_check(tmp_path, "c", "a" * 64)
 
 
 def test_domain_enum_is_exactly_the_three_current_clusters_and_gates():

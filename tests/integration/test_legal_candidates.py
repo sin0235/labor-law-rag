@@ -8,9 +8,34 @@ from labor_law_rag.cross_document.legal_candidates import (
     LegalCandidateError,
     _context,
     _is_direct_action,
+    _target_references,
     extract_legal_candidates,
 )
 from tests.integration.catalog_fixture import catalog_v2
+
+
+def test_target_references_stop_before_replacement_content():
+    from labor_law_rag.cross_document.provision_targets import _reference_paths
+
+    source = (
+        "Sửa đổi điểm a khoản 1 Điều 6 như sau: “a) Tiền lương giờ thực trả của ngày "
+        "làm việc bình thường được xác định trên cơ sở tiền lương thực trả theo công việc "
+        "đang làm của tháng mà người lao động làm thêm giờ chia cho số giờ thực tế làm "
+        "việc trong tháng (điều kiện lao động, môi trường lao động bình thường và không "
+        "kể số giờ làm thêm).”"
+    )
+    references, complete = _reference_paths(_target_references(source))
+    assert complete
+    assert [r["structure_key"] for r in references] == [["ARTICLE:6", "CLAUSE:1", "POINT:a"]]
+    assert _target_references("Thay cụm từ “cũ” bằng “mới” tại khoản 2 Điều 8") == [
+        "khoản 2 Điều 8"
+    ]
+    assert _target_references('Bãi bỏ quy định: "Nội dung bị bãi bỏ” tại khoản 9 Điều 4') == [
+        "khoản 9 Điều 4"
+    ]
+    assert _target_references('" 23-Khoản 3 Điều 107 được sửa đổi như sau: "3. Nội dung mới') == [
+        "Khoản 3 Điều 107 được sửa đổi"
+    ]
 
 
 def test_context_preserves_decimal_structural_labels():
@@ -566,3 +591,88 @@ def test_extract_legal_candidates_defers_vbhn_notes_to_reconciliation(tmp_path):
     assert _jsonl(output_dir / "legislative_action_candidates.jsonl") == []
     assert _jsonl(output_dir / "effectivity_candidates.jsonl") == []
     assert result["counts"]["vbhn_structure_nodes_skipped"] == 1
+
+
+def test_extract_legal_candidates_tolerates_drafting_typos_in_effectivity(tmp_path):
+    """Kiểm tra nhận dạng mốc hiệu lực khi văn bản nguồn có lỗi chính tả lập quy."""
+    catalog_path, structure_dir = _fixture(tmp_path)
+    nodes_path = structure_dir / "structure_candidates.jsonl"
+
+    nodes = [
+        {
+            "node_candidate_id": "node:1",
+            "document_id": "document:one",
+            "document_candidate_id": "vbpl:1",
+            "identity_status": "UNIQUE_NUMBER",
+            "artifact_id": "artifact-1",
+            "source_locator": "$.data.p1",
+            "direct_content": "Thông tư này có hiệu lực thi hành sau 45, kể từ ngày ký ban hành.",
+            "direct_content_sha256": hashlib.sha256(
+                "Thông tư này có hiệu lực thi hành sau 45, kể từ ngày ký ban hành.".encode()
+            ).hexdigest(),
+        },
+        {
+            "node_candidate_id": "node:2",
+            "document_id": "document:one",
+            "document_candidate_id": "vbpl:1",
+            "identity_status": "UNIQUE_NUMBER",
+            "artifact_id": "artifact-1",
+            "source_locator": "$.data.p2",
+            "direct_content": "Nghị định này có hiệu lực thi hành sau ngày 15 ngày, kể từ ngày đăng Công báo.",
+            "direct_content_sha256": hashlib.sha256(
+                "Nghị định này có hiệu lực thi hành sau ngày 15 ngày, kể từ ngày đăng Công báo.".encode()
+            ).hexdigest(),
+        },
+        {
+            "node_candidate_id": "node:3",
+            "document_id": "document:one",
+            "document_candidate_id": "vbpl:1",
+            "identity_status": "UNIQUE_NUMBER",
+            "artifact_id": "artifact-1",
+            "source_locator": "$.data.p3",
+            "direct_content": "Luật này có hiệu lực thi hành từ ngày 01 tháng 01 ngày 2012.",
+            "direct_content_sha256": hashlib.sha256(
+                "Luật này có hiệu lực thi hành từ ngày 01 tháng 01 ngày 2012.".encode()
+            ).hexdigest(),
+        },
+    ]
+    nodes_path.write_text("".join(json.dumps(n) + "\n" for n in nodes), encoding="utf-8")
+    run_path = structure_dir / "run.json"
+    run = json.loads(run_path.read_text())
+    run["output_sha256"][nodes_path.name] = hashlib.sha256(nodes_path.read_bytes()).hexdigest()
+    run_path.write_text(json.dumps(run), encoding="utf-8")
+
+    output_dir = tmp_path / "typo-effectivity"
+    extract_legal_candidates(catalog_path, structure_dir, output_dir)
+    effectivities = _jsonl(output_dir / "effectivity_candidates.jsonl")
+
+    assert len(effectivities) == 3
+    # Ca 1: sau 45, kể từ ngày ký ban hành
+    assert effectivities[0]["relative_offset_days"] == 45
+    assert effectivities[0]["relative_anchor_raw"] == "ký ban hành"
+    assert effectivities[0]["date_resolution_status"] == "RELATIVE_OFFSET_UNRESOLVED"
+
+    # Ca 2: sau ngày 15 ngày, kể từ ngày đăng Công báo
+    assert effectivities[1]["relative_offset_days"] == 15
+    assert effectivities[1]["relative_anchor_raw"] == "đăng Công báo"
+    assert (
+        effectivities[1]["date_resolution_status"] == "RELATIVE_OFFSET_PUBLICATION_DATE_UNRESOLVED"
+    )
+
+    # Ca 3: từ ngày 01 tháng 01 ngày 2012
+    assert effectivities[2]["date_normalized_candidate"] == "2012-01-01"
+    assert effectivities[2]["date_resolution_status"] == "DATE_PARSED"
+
+
+def test_effectivity_keeps_source_offsets_when_co_hieu_is_joined():
+    from labor_law_rag.cross_document.legal_candidates import (
+        _EFFECTIVITY_PATTERN,
+        _effectivity_subject,
+    )
+
+    text = "Luật này cóhiệu lực thi hành kể từ ngày 01 tháng 01 năm 2003."
+    match = _EFFECTIVITY_PATTERN.search(text)
+    assert match is not None
+    assert match["date"] == "01 tháng 01 năm 2003"
+    assert text[match.start() : match.end()] == match.group()
+    assert _effectivity_subject(text, match.group()) is not None

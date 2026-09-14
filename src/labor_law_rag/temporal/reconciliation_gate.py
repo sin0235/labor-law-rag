@@ -193,10 +193,14 @@ def _verified_reconstruction(
     directory: Path, catalog_sha256: str, upstream_checksums: dict[str, str]
 ) -> tuple[dict, dict[str, str]]:
     run = _run(directory, "reconstruction")
+    expected_inputs = dict(upstream_checksums)
+    coverage_checksum = run.get("inputs", {}).get("action_coverage.jsonl")
+    if isinstance(coverage_checksum, str):
+        expected_inputs["action_coverage.jsonl"] = coverage_checksum
     if (
         run.get("status") != "SUCCEEDED"
         or run.get("catalog_sha256") != catalog_sha256
-        or run.get("inputs") != upstream_checksums
+        or run.get("inputs") != expected_inputs
         or run.get("normative_snapshot_status") != "NOT_READY"
     ):
         raise ReconciliationGateError("reconstruction is not verified against current inputs")
@@ -207,6 +211,8 @@ def _verified_reconstruction(
         if not isinstance(expected, str) or not path.is_file() or _sha256(path) != expected:
             raise ReconciliationGateError(f"reconstruction output is not verified: {path}")
         checksums[name] = expected
+    if isinstance(coverage_checksum, str):
+        checksums["action_coverage.jsonl"] = coverage_checksum
     return run, checksums
 
 
@@ -778,7 +784,14 @@ def _verified_domain_boundary(
             and interval.get("end_bound_state") == "UNKNOWN"
             and interval.get("verification_status") == "VERIFIED_START_END_UNKNOWN"
         )
-        if not common_valid or not (bounded or unknown):
+        open_ended = (
+            status == "OPEN_ENDED_VERIFIED"
+            and query_eligible is True
+            and interval.get("valid_to") is None
+            and interval.get("end_bound_state") == "OPEN_ENDED_VERIFIED"
+            and interval.get("verification_status") == "OPEN_ENDED_VERIFIED"
+        )
+        if not common_valid or not (bounded or open_ended or unknown):
             raise ReconciliationGateError("invalid domain boundary temporal state")
         if interval.get("verification_status") == "VERIFIED_BOUNDED_OFFICIAL_DOCUMENT_EXPIRY" and (
             interval.get("end_bound_source") != "VBPL_OFFICIAL_EFFECTIVE_TO_ASSERTION"
@@ -791,6 +804,39 @@ def _verified_domain_boundary(
             raise ReconciliationGateError("official document expiry evidence is incomplete")
         if interval.get("verification_status") == "VERIFIED_BOUNDED_OFFICIAL_DOCUMENT_EXPIRY":
             official_intervals.append(interval)
+        if interval.get("verification_status") == "OPEN_ENDED_VERIFIED":
+            required = (
+                "end_bound_assertion_id",
+                "end_bound_artifact_id",
+                "end_bound_artifact_locator",
+                "closure_basis",
+                "closure_verified_through",
+                "closure_certificate_id",
+            )
+            basis = interval.get("closure_basis")
+            action_coverage = basis == "OFFICIAL_ACTION_COVERAGE_THROUGH_SNAPSHOT"
+            if (
+                interval.get("end_bound_source")
+                != "VBPL_OFFICIAL_EFFECTIVITY_STATUS_ASSERTION"
+                or any(not isinstance(interval.get(key), str) for key in required)
+                or basis
+                not in {
+                    "OFFICIAL_EFFECTIVITY_STATUS_WITHOUT_EFFECTIVE_TO",
+                    "OFFICIAL_ACTION_COVERAGE_THROUGH_SNAPSHOT",
+                }
+                or interval.get("closure_verified_through") != run.get("snapshot_cutoff")
+                or (
+                    action_coverage
+                    and (
+                        not isinstance(interval.get("closure_action_ids"), list)
+                        or not all(
+                            isinstance(action_id, str)
+                            for action_id in interval["closure_action_ids"]
+                        )
+                    )
+                )
+            ):
+                raise ReconciliationGateError("open-ended temporal evidence is incomplete")
         if interval.get("verification_status") == "VERIFIED_BOUNDED_REVIEWED_SOURCE_REPLACEMENT":
             required = (
                 "end_bound_decision_id",
@@ -832,6 +878,7 @@ def _verified_domain_boundary(
         "PARTIAL_EXPIRY_LATER_ACTION_TRANSITION_UNRESOLVED",
         "PARTIAL_EXPIRY_NO_MAPPED_LATER_PROVISION_ACTION",
         "CURRENT_NO_LATER_END_ASSERTION",
+        "CURRENT_EFFECTIVE_TO_INCONSISTENT",
         "FULL_EXPIRY_DATE_MISSING",
         "DOCUMENT_EFFECTIVITY_STATUS_ASSERTION_UNRESOLVED",
         "DOCUMENT_EFFECTIVITY_STATUS_UNRESOLVED",
@@ -886,6 +933,14 @@ def _verified_domain_boundary(
             and isinstance(interval.get("valid_from"), str)
             and interval.get("valid_to") is None
         )
+        open_ended = (
+            status == "OPEN_ENDED_VERIFIED"
+            and eligible is True
+            and interval.get("start_bound_state") == "KNOWN"
+            and interval.get("end_bound_state") == "OPEN_ENDED_VERIFIED"
+            and interval.get("valid_to") is None
+            and interval.get("verification_status") == "OPEN_ENDED_VERIFIED"
+        )
         if (
             interval.get("domain_origin") != expected_origin
             or version.get("domain_origin") != expected_origin
@@ -893,7 +948,7 @@ def _verified_domain_boundary(
             or version.get("normative_temporal_query_eligible") is not eligible
             or interval.get("normative_gold_eligible") is not False
             or version.get("normative_gold_eligible") is not False
-            or not (bounded or unknown)
+            or not (bounded or open_ended or unknown)
         ):
             raise ReconciliationGateError("invalid unified domain temporal state")
     candidate_review_reasons = {
@@ -1150,7 +1205,12 @@ def _verified_domain_boundary(
         "boundary_temporal_unreviewed": sum(
             item["review_status"] == "UNREVIEWED" for item in queue
         ),
-        "boundary_temporal:VERIFIED_BOUNDED": len(intervals) - len(unknown_ids),
+        "boundary_temporal:VERIFIED_BOUNDED": sum(
+            item.get("boundary_temporal_status") == "VERIFIED_BOUNDED" for item in intervals
+        ),
+        "boundary_temporal:OPEN_ENDED_VERIFIED": sum(
+            item.get("boundary_temporal_status") == "OPEN_ENDED_VERIFIED" for item in intervals
+        ),
         "boundary_temporal:UNKNOWN_END_BOUND": len(unknown_ids),
         "boundary_temporal_official_document_expiry": sum(
             interval.get("verification_status") == "VERIFIED_BOUNDED_OFFICIAL_DOCUMENT_EXPIRY"
@@ -1170,7 +1230,14 @@ def _verified_domain_boundary(
         "domain_temporal_unreviewed": sum(
             item["review_status"] == "UNREVIEWED" for item in domain_queue
         ),
-        "domain_temporal:VERIFIED_BOUNDED": len(domain_intervals) - len(domain_unknown_ids),
+        "domain_temporal:VERIFIED_BOUNDED": sum(
+            item.get("domain_temporal_status") == "VERIFIED_BOUNDED"
+            for item in domain_intervals
+        ),
+        "domain_temporal:OPEN_ENDED_VERIFIED": sum(
+            item.get("domain_temporal_status") == "OPEN_ENDED_VERIFIED"
+            for item in domain_intervals
+        ),
         "domain_temporal:UNKNOWN_END_BOUND": len(domain_unknown_ids),
     }
     if any(counts.get(key, 0) != value for key, value in expected_counts.items()):
@@ -1300,13 +1367,20 @@ def _verified_relation_intervals(
         ):
             raise ReconciliationGateError("invalid relation temporal decision")
         if eligible:
-            if (
-                item.get("start_bound_state") != "KNOWN"
-                or item.get("end_bound_state") != "KNOWN"
-                or not isinstance(item.get("valid_from"), str)
-                or not isinstance(item.get("valid_to"), str)
-                or item["valid_from"] >= item["valid_to"]
-            ):
+            bounded = (
+                item.get("start_bound_state") == "KNOWN"
+                and item.get("end_bound_state") == "KNOWN"
+                and isinstance(item.get("valid_from"), str)
+                and isinstance(item.get("valid_to"), str)
+                and item["valid_from"] < item["valid_to"]
+            )
+            open_ended = (
+                item.get("start_bound_state") == "KNOWN"
+                and item.get("end_bound_state") == "OPEN_ENDED_VERIFIED"
+                and isinstance(item.get("valid_from"), str)
+                and item.get("valid_to") is None
+            )
+            if not (bounded or open_ended):
                 raise ReconciliationGateError("eligible relation has an unsafe interval")
             expected_normative_ids.add(item["relation_id"])
         elif (
@@ -1646,7 +1720,9 @@ def _blocked_transition_count(counts: dict) -> int:
     resolved = (
         counts.get("chain_status:CHAIN_READY_REPLACEMENT", 0)
         + counts.get("chain_status:CHAIN_READY_REPEAL", 0)
+        + counts.get("chain_status:CHAIN_READY_ADDITION", 0)
         + counts.get("chain_status:CHAIN_NO_CONTENT_CHANGE", 0)
+        + counts.get("chain_status:CHAIN_DUPLICATE_SOURCE_EVENT", 0)
     )
     return counts["transition_candidates"] - resolved
 
@@ -1809,6 +1885,8 @@ def reconciliation_gate(
             **{
                 f"reconstruction_{name}": reconstruction_checksums[name]
                 for name in (
+                    "provision_identities.jsonl",
+                    "provision_versions.jsonl",
                     "document_effectivity.jsonl",
                     "effectivity_intervals.jsonl",
                     "legislative_actions.jsonl",
@@ -1816,6 +1894,10 @@ def reconciliation_gate(
             },
             **{f"transition_{name}": transition_checksums[name] for name in _TRANSITION_OUTPUTS},
         }
+        if "action_coverage.jsonl" in reconstruction_checksums:
+            promotion_inputs["reconstruction_action_coverage.jsonl"] = reconstruction_checksums[
+                "action_coverage.jsonl"
+            ]
         promotion_run, promotion_checksums = _verified_promotion(
             Path(promotion_dir), catalog_sha256, dict(sorted(promotion_inputs.items()))
         )
@@ -2173,6 +2255,7 @@ def reconciliation_gate(
         transition_counts = transitions_run["counts"]
         chain_ready = transition_counts.get("chain_status:CHAIN_READY_REPLACEMENT", 0) + (
             transition_counts.get("chain_status:CHAIN_READY_REPEAL", 0)
+            + transition_counts.get("chain_status:CHAIN_READY_ADDITION", 0)
         )
         blockers.extend(
             [

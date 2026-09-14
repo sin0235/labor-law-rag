@@ -145,21 +145,21 @@ _DIRECT_ACTION_CONTEXT = {
     ),
 }
 _EFFECTIVITY_PATTERN = re.compile(
-    r"\bcó\s+hiệu\s+lực(?:\s+thi\s+hành)?"
+    r"\bcó\s*hiệu\s+lực(?:\s+thi\s+hành)?"
     r"(?:"
     r"\s+(?P<immediate_raw>ngay)"
-    r"|\s+sau\s+(?P<relative_offset_raw>"
+    r"|\s+sau(?:\s+ngày)?\s+(?P<relative_offset_raw>"
     r"(?:\d{1,3}|mười\s+(?:lăm|năm)|bốn\s+mươi\s+lăm|ba\s+mươi|mười|bảy|năm)"
     r"(?:\s*\((?:\d{1,3}|mười\s+(?:lăm|năm)|bốn\s+mươi\s+lăm|ba\s+mươi|mười|bảy|năm)\))?)"
-    r"\s+ngày(?:\s*\((?:\d{1,3}|mười\s+(?:lăm|năm)|bốn\s+mươi\s+lăm|ba\s+mươi|mười|bảy|năm)\s+ngày\))?"
+    r"(?:\s+ngày(?:\s*\((?:\d{1,3}|mười\s+(?:lăm|năm)|bốn\s+mươi\s+lăm|ba\s+mươi|mười|bảy|năm)\s+ngày\))?)?"
     r"(?:\s*,?\s*(?:(?:(?:kể|kế)\s+từ|từ|tính\s+từ)\s*(?:ngày\s+)?|được\s+)?"
     r"(?P<relative_anchor_raw>(?:được\s+)?k[ýí](?:\s+ban\s+hành)?|ban\s+hành|"
     r"công\s+bố|đăng(?:\s+(?:trên|ký))?\s+Công\s+báo|"
-    r"\d{1,2}\s+tháng\s+\d{1,2}\s+năm\s+\d{4}|"
+    r"\d{1,2}\s+tháng\s+\d{1,2}\s+(?:năm|ngày)\s+\d{4}|"
     r"\d{1,2}\s*[/-]\s*\d{1,2}\s*[/-]\s*\d{4}))?"
-    r"|\s+(?:kể\s+ngày\s+)?(?:(?:kể\s+từ|từ|kể)\s+)?(?:ngày\s+)?"
+    r"|\s+(?:kể\s+ngày\s+)?(?:(?:kể\s+từ|tõ|từ|kể)\s+)?(?:ngày\s+)?"
     r"(?P<date>(?:\d{1,2}\s*[/-]\s*\d{1,2}\s*[/-]\s*\d{4})|"
-    r"(?:\d{1,2}\s*tháng\s+\d{1,2}\s+năm\s+\d{4})|"
+    r"(?:\d{1,2}\s*tháng\s+\d{1,2}\s+(?:năm|ngày)\s+\d{4})|"
     r"(?:được\s+)?k[ýí](?:\s+ban\s+hành)?|ban\s+hành|công\s+bố|"
     r"đăng\s+Công\s+báo|(?:được\s+)?(?:(?:Quốc\s+hội)\s+)?thông\s+qua)"
     r"|\s+(?:kể\s+từ|từ)\s+năm\s+ngân\s+sách\s+(?P<year_raw>\d{4})"
@@ -168,7 +168,9 @@ _EFFECTIVITY_PATTERN = re.compile(
     r")",
     re.IGNORECASE,
 )
-_VIETNAMESE_DATE = re.compile(r"^(\d{1,2})\s*tháng\s+(\d{1,2})\s+năm\s+(\d{4})$", re.IGNORECASE)
+_VIETNAMESE_DATE = re.compile(
+    r"^(\d{1,2})\s*tháng\s+(\d{1,2})\s+(?:năm|ngày)\s+(\d{4})$", re.IGNORECASE
+)
 _NUMERIC_DATE = re.compile(r"^(\d{1,2})\s*[/-]\s*(\d{1,2})\s*[/-]\s*(\d{4})$")
 _PARENTHETICAL_DATE = re.compile(r"^\s*\(\s*(?P<date>\d{1,2}[/-]\d{1,2}[/-]\d{4})\s*\)")
 _TARGET_REFERENCE = re.compile(
@@ -295,6 +297,12 @@ def _context(text: str, start: int, end: int) -> tuple[str, int, int]:
 
 
 def _target_references(context: str) -> list[str]:
+    # Không biến dẫn chiếu trong nội dung thay thế thành target của hành động.
+    parts = re.split(r'\bnhư\s+sau\b|:\s*[“"]', context, maxsplit=1, flags=re.IGNORECASE)
+    if len(parts) > 1 and _TARGET_REFERENCE.search(parts[0]):
+        context = parts[0]
+    else:
+        context = re.sub(r'[“"][^”"]*(?:[”"]|$)', " ", context)
     return list(
         dict.fromkeys(match.group().strip() for match in _TARGET_REFERENCE.finditer(context))
     )
