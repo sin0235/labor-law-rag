@@ -101,6 +101,11 @@ def test_domain_relation_review_requires_exact_endpoint_span_and_type():
         False,
         None,
     )
+    assert _decision(
+        candidate | {"relation_type_raw": 9},
+        [{"context_relation_type": "REFERENCES"}],
+        [],
+    ) == ("VERIFIED_SOURCE_SPAN_TYPE_CORRECTED", True, {"context_relation_type": "REFERENCES"})
 
 
 def test_domain_relation_review_can_read_legal_basis_only_from_document_preamble():
