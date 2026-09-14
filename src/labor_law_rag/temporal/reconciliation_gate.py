@@ -1727,6 +1727,17 @@ def _blocked_transition_count(counts: dict) -> int:
     return counts["transition_candidates"] - resolved
 
 
+def _unresolved_provision_target_count(counts: dict) -> int:
+    """Đếm target chưa resolve, không tính anchor ADD đã khớp chính xác."""
+
+    return max(
+        0,
+        counts.get("action_document_targets", 0)
+        - counts.get("resolution_status:EXACT_UNIQUE", 0)
+        - counts.get("resolution_status:EXACT_ANCHOR_MATCH", 0),
+    )
+
+
 def reconciliation_gate(
     catalog_path: str | Path,
     identity_dir: str | Path,
@@ -2231,8 +2242,7 @@ def reconciliation_gate(
         blockers.append(
             {
                 "code": "ACTION_PROVISION_TARGETS_UNRESOLVED",
-                "count": target_resolution_counts["action_document_targets"]
-                - target_resolution_counts.get("resolution_status:EXACT_UNIQUE", 0),
+                "count": _unresolved_provision_target_count(target_resolution_counts),
                 "next_step": (
                     "Review only unresolved or ambiguous structural paths; exact candidates still "
                     "require predecessor/successor content and temporal bounds before promotion."

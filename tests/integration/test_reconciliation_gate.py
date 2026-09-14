@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+import labor_law_rag.temporal.reconciliation_gate as reconciliation_module
 from labor_law_rag.temporal.reconciliation_gate import (
     ReconciliationGateError,
     _blocked_transition_count,
@@ -145,6 +146,18 @@ def _fixture(tmp_path: Path) -> tuple[Path, dict[str, Path]]:
         sha256,
     )
     return catalog_path, directories
+
+
+def test_unresolved_provision_target_count_excludes_resolved_add_anchors():
+    helper = getattr(reconciliation_module, "_unresolved_provision_target_count", None)
+    assert callable(helper)
+    assert helper(
+        {
+            "action_document_targets": 507,
+            "resolution_status:EXACT_UNIQUE": 355,
+            "resolution_status:EXACT_ANCHOR_MATCH": 72,
+        }
+    ) == 80
 
 
 def test_reconciliation_gate_blocks_candidate_only_snapshot(tmp_path):
