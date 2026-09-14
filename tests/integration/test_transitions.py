@@ -537,6 +537,30 @@ def test_assembled_direct_content_skips_untouched_when_already_complete():
     assert assembled_text == node["direct_content"]
 
 
+def test_assembled_direct_content_accepts_labeled_child_with_full_replacement():
+    node = {
+        "node_candidate_id": "provision-candidate:parent",
+        "direct_content": "Sửa đổi Điều 32 như sau:",
+    }
+    children_by_parent = {
+        "provision-candidate:parent": [
+            {
+                "node_type": "POINT",
+                "label_raw": "a",
+                "node_order": 1,
+                "direct_content": 'Sửa đổi, bổ sung tên điều như sau: “Điều 32. Nội dung mới.”',
+            }
+        ]
+    }
+
+    assembled_text, used = _assembled_direct_content(node, children_by_parent)
+
+    assert used == 1
+    assert _replacement_content(assembled_text, ["ARTICLE:32"], allow_article=True)["status"] == (
+        "FULL_REPLACEMENT_EXTRACTED"
+    )
+
+
 def test_same_day_amendment_marks_predecessor_never_effective():
     assert (
         _predecessor_effectivity_status("2026-01-01", "2026-01-01", is_base_version=True)

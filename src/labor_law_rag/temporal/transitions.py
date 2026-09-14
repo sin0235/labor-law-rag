@@ -357,11 +357,16 @@ def _assembled_direct_content(
         if not isinstance(child_content, str):
             break
         label_pattern = {"POINT": _POINT_LABEL, "CLAUSE": _CLAUSE_LABEL}.get(child.get("node_type"))
-        if label_pattern and child.get("label_raw"):
-            label = label_pattern.match(child_content)
-            if label is None or label["label"].casefold() != child["label_raw"].casefold():
-                # Không dựng toàn văn từ body đã mất nhãn; cần parse lại trích dẫn nguồn.
-                return node["direct_content"], 0
+        label = label_pattern.match(child_content) if label_pattern and child.get("label_raw") else None
+        if (
+            label_pattern
+            and child.get("label_raw")
+            and (label is None or label["label"].casefold() != child["label_raw"].casefold())
+            and not _FULL_REPLACEMENT.search(child_content)
+        ):
+            # Node con có thể giữ nguyên mệnh đề hành động nhưng mất nhãn cấu trúc;
+            # chỉ nhận khi chính node đó đã có quote đầy đủ để bước sau kiểm tra nhãn.
+            return node["direct_content"], 0
         text = text + " " + child_content
         used += 1
         if _FULL_REPLACEMENT.search(text):
