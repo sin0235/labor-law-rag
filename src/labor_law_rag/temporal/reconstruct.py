@@ -208,11 +208,17 @@ def _metadata_effectivity(
     if document is None:
         return None
     valid_from = document.get("effective_from")
+    status = document.get("effectivity_status_raw")
+    valid_to = document.get("effective_to")
     artifact_id = document.get("artifact_id")
     if not isinstance(valid_from, str) or not isinstance(artifact_id, str):
         return None
     verified_dates = (summary or {}).get("verified_dates") or []
-    if verified_dates and (len(verified_dates) != 1 or verified_dates[0] != valid_from):
+    if verified_dates and (len(verified_dates) != 1 or verified_dates[0] != valid_from) and not (
+        status == "Hết hiệu lực toàn bộ"
+        and isinstance(valid_to, str)
+        and valid_to > valid_from
+    ):
         return None
     if (summary or {}).get("reconciliation_status", "").startswith("CONFLICT"):
         return None
@@ -228,8 +234,6 @@ def _metadata_effectivity(
         "end_bound_state": "UNKNOWN",
         "verification_status": "PARTIAL_START_VERIFIED_END_UNKNOWN",
     }
-    status = document.get("effectivity_status_raw")
-    valid_to = document.get("effective_to")
     if status == "Còn hiệu lực" and valid_to is None:
         status_assertion_id = _stable_id("assertion", artifact_id, status_locator)
         return result | {
@@ -419,8 +423,30 @@ def _write_version(
         "verification_status": interval_status,
         "normative_gold_eligible": False,
     }
-    if metadata is not None and (valid_from is None or valid_from == metadata["valid_from"]):
-        interval = interval | metadata
+    if metadata is not None:
+        if valid_from is None or valid_from == metadata["valid_from"]:
+            interval = interval | metadata
+        elif (
+            document
+            and document.get("effectivity_status_raw") == "Hết hiệu lực toàn bộ"
+            and metadata.get("end_bound_state") == "KNOWN"
+        ):
+            # Ngày bắt đầu từ Action vẫn giữ nguyên; chỉ lấy biên cuối metadata chính thức.
+            interval = interval | {
+                key: metadata[key]
+                for key in (
+                    "valid_to",
+                    "end_bound_state",
+                    "verification_status",
+                    "end_bound_source",
+                    "end_bound_assertion_id",
+                    "end_bound_artifact_id",
+                    "end_bound_artifact_locator",
+                    "end_bound_status_assertion_id",
+                    "end_bound_status_artifact_locator",
+                )
+                if key in metadata
+            }
     partial_open = _partial_document_open_ended(
         document,
         {

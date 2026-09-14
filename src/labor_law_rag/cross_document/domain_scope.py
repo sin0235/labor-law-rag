@@ -32,6 +32,12 @@ _HDLD = re.compile(
     r"đối thoại tại nơi làm việc|thương lượng tập thể|thỏa ước lao động tập thể|đình công",
     re.IGNORECASE,
 )
+_HDLD_REGISTRY = re.compile(
+    r"hợp đồng lao động|quan hệ lao động|tiền lương|thời giờ làm việc|"
+    r"thời giờ nghỉ ngơi|kỷ luật lao động|tranh chấp lao động|"
+    r"thương lượng tập thể|thỏa ước lao động tập thể|đình công|chấm dứt hợp đồng",
+    re.IGNORECASE,
+)
 _BHTN_CORE = re.compile(r"bảo hiểm thất nghiệp|BHTN|trợ cấp thất nghiệp", re.IGNORECASE)
 _BHTN_LINK = re.compile(
     r"mất việc|chấm dứt hợp đồng|thôi việc|nghỉ việc|điều kiện hưởng|hồ sơ|"
@@ -188,6 +194,29 @@ def _ancestor_child_compatible(text: str, inherited_domain: str) -> bool:
             or re.search(r"đóng|tham gia|bảo lưu|xác nhận|chốt", value, re.IGNORECASE)
         )
     return False
+
+
+def _registry_local_domain(text: str, configured_domains: list[str]) -> str | None:
+    """Lấy prior document registry khi nội dung cục bộ chỉ ra đúng một domain."""
+
+    value = " ".join(text.split())
+    matches = []
+    if "HDLD_LIFECYCLE" in configured_domains and _HDLD_REGISTRY.search(value):
+        matches.append("HDLD_LIFECYCLE")
+    if (
+        "BHTN_TERMINATION" in configured_domains
+        and _BHTN_CORE.search(value)
+        and _BHTN_LINK.search(value)
+    ):
+        matches.append("BHTN_TERMINATION")
+    if (
+        "BHXH_HDLD" in configured_domains
+        and _BHXH_CORE.search(value)
+        and _BHXH_LABOR_LINK.search(value)
+        and _BHXH_LINK.search(value)
+    ):
+        matches.append("BHXH_HDLD")
+    return matches[0] if len(matches) == 1 else None
 
 
 def _transition_domain_decision(
@@ -565,6 +594,11 @@ def build_domain_scope(
             status = version.get("verification_status")
             if isinstance(status, str):
                 status_by_provision[version["provision_id"]].add(status)
+    registry_domains = {
+        row.get("document_key"): tuple(row.get("domain_clusters") or [])
+        for row in _scope.get("document_registry", [])
+        if isinstance(row.get("document_key"), str)
+    }
     provision_rows = []
     eligible_provisions: set[str] = set()
     documents: dict[str, dict] = {}
@@ -582,6 +616,14 @@ def build_domain_scope(
             contexts.get(provision_id, title),
             verification_status=("UNKNOWN" if blocked else provision.get("verification_status")),
         )
+        registry_domain = None
+        if decision == "UNKNOWN" and not blocked:
+            registry_domain = _registry_local_domain(
+                text,
+                list(registry_domains.get(identity_by_id.get(document_id, {}).get("number_normalized"), ())),
+            )
+            if registry_domain is not None:
+                decision = registry_domain
         eligible = decision in {"HDLD_LIFECYCLE", "BHTN_TERMINATION", "BHXH_HDLD", "BOUNDARY"}
         if eligible:
             eligible_provisions.add(provision_id)
@@ -597,6 +639,7 @@ def build_domain_scope(
                 "labor_domain_eligible": eligible,
                 "normative_gold_eligible": False,
             }
+            | ({"domain_decision_basis": "DOCUMENT_REGISTRY_LOCAL_CONTENT"} if registry_domain else {})
         )
     decisions_by_id = {
         row["provision_id"]: row["domain_decision"]

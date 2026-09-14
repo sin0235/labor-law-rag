@@ -35,6 +35,25 @@ def test_domain_scope_rejects_unrelated_health_care_child():
     assert not helper("Hợp đồng khám bệnh, chữa bệnh bảo hiểm y tế", "BHTN_TERMINATION")
 
 
+def test_document_registry_prior_requires_one_strong_local_domain_signal():
+    helper = getattr(domain_scope_module, "_registry_local_domain", None)
+    assert callable(helper)
+    assert helper("Điều kiện giao kết hợp đồng lao động", ["HDLD_LIFECYCLE"]) == (
+        "HDLD_LIFECYCLE"
+    )
+    assert helper(
+        "Nhà ở và công trình dịch vụ cho người lao động trong khu công nghiệp",
+        ["HDLD_LIFECYCLE"],
+    ) is None
+    assert helper("Hồ sơ và điều kiện hưởng trợ cấp thất nghiệp", ["BHTN_TERMINATION"]) == (
+        "BHTN_TERMINATION"
+    )
+    assert helper(
+        "Người lao động tham gia và đóng bảo hiểm xã hội, đồng thời lập hồ sơ hưởng bảo hiểm thất nghiệp",
+        ["BHTN_TERMINATION", "BHXH_HDLD"],
+    ) is None
+
+
 def test_title_cannot_override_provision_content():
     title = "Xử phạt lao động, bảo hiểm xã hội, đi làm việc ở nước ngoài"
     assert classify_provision("Buộc giao kết hợp đồng lao động bằng văn bản", title) == (

@@ -147,6 +147,29 @@ def test_official_document_metadata_does_not_override_conflicting_adjudication()
     ) is None
 
 
+def test_full_expiry_metadata_keeps_official_end_when_start_candidate_differs():
+    document = {
+        "document_id": "document-expired",
+        "artifact_id": "artifact-expired",
+        "effective_from": "2024-01-01",
+        "effective_to": "2025-02-28",
+        "effectivity_status_raw": "Hết hiệu lực toàn bộ",
+    }
+
+    result = _metadata_effectivity(
+        document,
+        {
+            "reconciliation_status": "PARTIAL_VERIFIED_SOURCE_DATE",
+            "verified_dates": ["2024-02-15"],
+        },
+        "2026-09-04",
+    )
+
+    assert result["valid_to"] == "2025-02-28"
+    assert result["end_bound_state"] == "KNOWN"
+    assert result["verification_status"] == "VERIFIED_BOUNDED_OFFICIAL_DOCUMENT_EXPIRY"
+
+
 def test_action_coverage_rejects_complete_certificate_with_unresolved_candidates(tmp_path):
     coverage = tmp_path / "action_coverage.jsonl"
     coverage.write_text(
