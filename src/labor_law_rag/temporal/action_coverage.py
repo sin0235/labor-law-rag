@@ -76,6 +76,53 @@ def _version_ids_by_provision(reconstruction_dir: Path) -> dict[str, list[str]]:
     return {key: sorted(value) for key, value in result.items()}
 
 
+def _version_ids_by_scope(
+    reconstruction_dir: Path,
+) -> dict[tuple[str, tuple[str, ...]], list[str]]:
+    identity_path = reconstruction_dir / "provision_identities.jsonl"
+    if not identity_path.exists():
+        return {}
+    paths = {}
+    for row in _load_jsonl(identity_path):
+        provision_id = row.get("provision_id")
+        path_raw = row.get("path_raw")
+        if isinstance(provision_id, str) and isinstance(path_raw, list) and all(
+            isinstance(part, str) for part in path_raw
+        ):
+            document_id = row.get("document_id")
+            if isinstance(document_id, str):
+                paths[provision_id] = (document_id, tuple(path_raw))
+    result = defaultdict(list)
+    for row in _load_jsonl(reconstruction_dir / "provision_versions.jsonl"):
+        version_id = row.get("version_id")
+        document_path = paths.get(row.get("provision_id"))
+        if not isinstance(version_id, str) or document_path is None:
+            continue
+        document_id, path = document_path
+        for end in range(1, len(path) + 1):
+            result[(document_id, path[:end])].append(version_id)
+    return {key: sorted(value) for key, value in result.items()}
+
+
+def _provision_scopes(reconstruction_dir: Path) -> dict[str, tuple[str, tuple[str, ...]]]:
+    identity_path = reconstruction_dir / "provision_identities.jsonl"
+    if not identity_path.exists():
+        return {}
+    result = {}
+    for row in _load_jsonl(identity_path):
+        provision_id = row.get("provision_id")
+        document_id = row.get("document_id")
+        path_raw = row.get("path_raw")
+        if (
+            isinstance(provision_id, str)
+            and isinstance(document_id, str)
+            and isinstance(path_raw, list)
+            and all(isinstance(part, str) for part in path_raw)
+        ):
+            result[provision_id] = (document_id, tuple(path_raw))
+    return result
+
+
 def _covered_row(row: dict) -> bool:
     action_type = row.get("action_type")
     status = row.get("resolution_status")
@@ -109,6 +156,8 @@ def build_action_coverage(
     numbers, excluded = _load_config(config_path, snapshot_cutoff)
     documents = _documents(identity_dir, numbers)
     versions_by_provision = _version_ids_by_provision(reconstruction_dir)
+    versions_by_scope = _version_ids_by_scope(reconstruction_dir)
+    provision_scopes = _provision_scopes(reconstruction_dir)
     rows_by_document: dict[str, list[dict]] = {document_id: [] for document_id in documents}
     for row in _load_jsonl(provision_targets_dir / "action_provision_targets.jsonl"):
         document_id = row.get("target_document_id")
@@ -147,8 +196,18 @@ def build_action_coverage(
                         if isinstance(key, list) and all(isinstance(part, str) for part in key):
                             coverage_scope_paths.add(tuple(key))
                     if row.get("action_type") != "ADD":
-                        for provision_id in row.get("candidate_provision_ids") or []:
-                            affected_version_ids.update(versions_by_provision.get(provision_id, []))
+                        scoped_versions = {
+                            version_id
+                            for provision_id in row.get("candidate_provision_ids") or []
+                            for version_id in versions_by_scope.get(
+                                provision_scopes.get(provision_id, (None, ())), []
+                            )
+                        }
+                        if scoped_versions:
+                            affected_version_ids.update(scoped_versions)
+                        else:
+                            for provision_id in row.get("candidate_provision_ids") or []:
+                                affected_version_ids.update(versions_by_provision.get(provision_id, []))
                     evidence.append(
                         {
                             "action_id": action_id,

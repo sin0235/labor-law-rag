@@ -98,6 +98,98 @@ def test_action_coverage_keeps_add_out_of_affected_versions(tmp_path):
     assert row["excluded_action_candidate_ids"] == {"action-historical": "historical note"}
 
 
+def test_action_coverage_marks_descendant_versions_under_full_scope(tmp_path):
+    identity = tmp_path / "identity"
+    reconstruction = tmp_path / "reconstruction"
+    targets = tmp_path / "targets"
+    for directory in (identity, reconstruction, targets):
+        directory.mkdir()
+    config = tmp_path / "config.json"
+    config.write_text(
+        json.dumps(
+            {
+                "snapshot_cutoff": "2026-09-04",
+                "target_document_numbers": ["08/2020/TT-BLĐTBXH"],
+                "excluded_action_candidate_ids": {},
+            }
+        ),
+        encoding="utf-8",
+    )
+    _write_jsonl(
+        identity / "documents.jsonl",
+        [
+            {
+                "document_id": "doc-08",
+                "number_normalized": "08/2020/TT-BLĐTBXH",
+                "effectivity_status_raw": "Hết hiệu lực một phần",
+                "artifact_id": "artifact-08",
+                "is_canonical": True,
+            },
+            {
+                "document_id": "doc-other",
+                "number_normalized": "09/2020/TT-BLĐTBXH",
+                "effectivity_status_raw": "Hết hiệu lực một phần",
+                "artifact_id": "artifact-other",
+                "is_canonical": True,
+            },
+        ],
+    )
+    _write_jsonl(
+        reconstruction / "provision_identities.jsonl",
+        [
+            {
+                "provision_id": "article-6",
+                "document_id": "doc-08",
+                "path_raw": ["CHAPTER:I", "ARTICLE:6"],
+            },
+            {
+                "provision_id": "clause-6-1",
+                "document_id": "doc-08",
+                "path_raw": ["CHAPTER:I", "ARTICLE:6", "CLAUSE:1"],
+            },
+            {
+                "provision_id": "other-article-6",
+                "document_id": "doc-other",
+                "path_raw": ["CHAPTER:I", "ARTICLE:6"],
+            },
+        ],
+    )
+    _write_jsonl(
+        reconstruction / "provision_versions.jsonl",
+        [
+            {"version_id": "version-article-6", "provision_id": "article-6"},
+            {"version_id": "version-clause-6-1", "provision_id": "clause-6-1"},
+            {"version_id": "version-other-article-6", "provision_id": "other-article-6"},
+        ],
+    )
+    _write_jsonl(
+        targets / "action_provision_targets.jsonl",
+        [
+            {
+                "source_action_candidate_id": "action-repeal",
+                "target_document_id": "doc-08",
+                "action_type": "REPEAL",
+                "resolution_status": "EXACT_UNIQUE",
+                "candidate_provision_ids": ["article-6"],
+                "complete_scope_keys": [["ARTICLE:6"]],
+                "artifact_id": "artifact-repeal",
+            }
+        ],
+    )
+
+    build_action_coverage(
+        identity,
+        reconstruction,
+        targets,
+        tmp_path / "action_coverage.jsonl",
+        config,
+        "2026-09-04",
+    )
+
+    row = json.loads((tmp_path / "action_coverage.jsonl").read_text(encoding="utf-8"))
+    assert row["affected_version_ids"] == ["version-article-6", "version-clause-6-1"]
+
+
 def test_action_coverage_requires_partial_canonical_document(tmp_path):
     identity = tmp_path / "identity"
     reconstruction = tmp_path / "reconstruction"
