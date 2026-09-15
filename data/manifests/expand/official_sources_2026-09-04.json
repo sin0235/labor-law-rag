@@ -1475,6 +1475,26 @@
       "skipped": 716,
       "errors": [],
       "ended_at": "2026-09-14T19:44:23.903822+00:00"
+    },
+    {
+      "processing_run_id": "c069266e-9b9f-4bd7-b037-b57117a14efd",
+      "snapshot_cutoff": "2026-09-04",
+      "catalog_path": "data/interim/expand/catalog/2026-09-04/expanded.json",
+      "catalog_sha256": "bcaf5a4b25dc7e1514fa223c56e60663844b3f23ef72b301d37fc9dc770f8b03",
+      "code_commit": "72939f20af5f5139d6053d95e18d6836f0291c92",
+      "code_dirty": false,
+      "tool_versions": {
+        "acquisition": "1",
+        "python": "3.13.14"
+      },
+      "started_at": "2026-09-15T06:53:27.459560+00:00",
+      "status": "SUCCEEDED",
+      "requested": 716,
+      "succeeded": 0,
+      "failed": 0,
+      "skipped": 716,
+      "errors": [],
+      "ended_at": "2026-09-15T06:53:28.948269+00:00"
     }
   ],
   "fetch_runs": [
