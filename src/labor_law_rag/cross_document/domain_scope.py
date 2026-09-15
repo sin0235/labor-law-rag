@@ -27,10 +27,15 @@ _OUTPUTS = (
     "domain_normative_legislative_actions.jsonl",
 )
 _HDLD = re.compile(
-    r"hợp đồng lao động|quan hệ lao động|giao kết|thực hiện hợp đồng|sửa đổi hợp đồng|"
-    r"tạm hoãn hợp đồng|chấm dứt hợp đồng|đơn phương chấm dứt|kỷ luật lao động|"
+    r"hợp đồng lao động|quan hệ lao động|đơn phương chấm dứt hợp đồng lao động|kỷ luật lao động|"
     r"mất việc|tranh chấp lao động|thời giờ làm việc|thời giờ nghỉ ngơi|"
     r"đối thoại tại nơi làm việc|thương lượng tập thể|thỏa ước lao động tập thể|đình công",
+    re.IGNORECASE,
+)
+_HDLD_REGISTRY = re.compile(
+    r"hợp đồng lao động|quan hệ lao động|tiền lương|thời giờ làm việc|"
+    r"thời giờ nghỉ ngơi|kỷ luật lao động|tranh chấp lao động|"
+    r"thương lượng tập thể|thỏa ước lao động tập thể|đình công|chấm dứt hợp đồng",
     re.IGNORECASE,
 )
 _BHTN_CORE = re.compile(r"bảo hiểm thất nghiệp|BHTN|trợ cấp thất nghiệp", re.IGNORECASE)
@@ -48,12 +53,77 @@ _BHXH_LABOR_LINK = re.compile(
     r"hợp đồng lao động|người lao động|quan hệ lao động|người sử dụng lao động",
     re.IGNORECASE,
 )
+_BHXH_WAGE_CONTRIBUTION = re.compile(
+    r"\d+(?:[.,]\d+)?\s*%\s+tiền lương làm căn cứ đóng bảo hiểm xã hội"
+    r"(?:\s+bắt buộc)?\s+vào quỹ",
+    re.IGNORECASE,
+)
+_HEALTH_CARE = re.compile(
+    r"bảo hiểm y tế|BHYT|khám bệnh|chữa bệnh|bệnh viện|thuốc|vật tư y tế|"
+    r"dịch vụ kỹ thuật|chi phí KCB",
+    re.IGNORECASE,
+)
 _OUT = re.compile(
-    r"hưu trí|thai sản|ốm đau|tử tuất|tai nạn lao động|bệnh nghề nghiệp|"
+    r"hưu trí|lương hưu|nghỉ hưu|thai sản|ốm đau|tử tuất|tai nạn lao động|bệnh nghề nghiệp|"
     r"an toàn,? vệ sinh lao động|công đoàn|đi làm việc ở nước ngoài|dịch vụ việc làm|"
     r"thị trường lao động|tạo việc làm",
     re.IGNORECASE,
 )
+_NON_LABOR_DOCUMENT_TITLE = re.compile(
+    r"hiến pháp|bộ luật tố tụng|bộ luật dân sự|bộ luật hàng hải|"
+    r"luật (?:doanh nghiệp|đầu tư|giáo dục|ngân sách|giao thông|đường sắt|"
+    r"an ninh mạng|lưu trữ|dữ liệu|cư trú|phí và lệ phí|hộ tịch|"
+    r"tài nguyên nước|trọng tài thương mại|tiếp cận thông tin|tiếp công dân|"
+    r"ban hành văn bản|xử lý vi phạm hành chính|trách nhiệm bồi thường|"
+    r"hôn nhân và gia đình|bảo vệ quyền lợi người tiêu dùng|"
+    r"bảo vệ và phát triển rừng|các tổ chức tín dụng|quản lý, sử dụng vốn nhà nước|"
+    r"khám bệnh, chữa bệnh|bảo hiểm y tế|giao dịch điện tử|đầu tư từ quỹ bảo hiểm|"
+    r"cơ chế tài chính về bảo hiểm|quản lý tài chính về bảo hiểm|"
+    r"cấp, quản lý sổ bảo hiểm|lĩnh vực y tế)",
+    re.IGNORECASE,
+)
+_DIRECT_LABOR_SCOPE = re.compile(
+    r"hợp đồng lao động|quan hệ lao động|người lao động|người sử dụng lao động|"
+    r"bảo hiểm xã hội|bảo hiểm thất nghiệp|trợ cấp thất nghiệp|tiền lương|"
+    r"việc làm|thỏa ước lao động|kỷ luật lao động|thời giờ làm việc|"
+    r"thời giờ nghỉ ngơi|đình công|chấm dứt hợp đồng lao động|cho thuê lại lao động|"
+    r"bộ luật lao động|học nghề|dạy nghề|an toàn,? vệ sinh lao động|"
+    r"pháp luật lao động|BLĐTBXH|Bộ Lao động",
+    re.IGNORECASE,
+)
+_METADATA_LABOR_CONTEXT = re.compile(
+    r"lao động|việc làm|tiền lương|phụ cấp|bảo hiểm xã hội|bảo hiểm thất nghiệp|"
+    r"trợ cấp thất nghiệp|học nghề|dạy nghề|giáo dục nghề nghiệp|"
+    r"an toàn,? vệ sinh lao động|công đoàn|hợp đồng lao động|người lao động|"
+    r"người sử dụng lao động|quan hệ lao động|thời giờ|đình công|tranh chấp lao động|"
+    r"pháp luật lao động|BLĐTBXH|Bộ Lao động|người nước ngoài làm việc|"
+    r"làm việc tại Việt Nam|tuyển dụng lao động",
+    re.IGNORECASE,
+)
+_FULL_LABOR_DOCUMENT_TITLE = re.compile(
+    r"bộ luật lao động\s+số|bộ luật lao động\s+(?:về|và)|"
+    r"điều kiện lao động và quan hệ lao động|pháp luật lao động|"
+    r"bảo hiểm xã hội|bảo hiểm thất nghiệp|luật việc làm|"
+    r"an toàn,? vệ sinh lao động|giáo dục nghề nghiệp|dạy nghề|"
+    r"xử phạt .* lĩnh vực lao động|hợp đồng lao động(?: điện tử)?|"
+    r"tranh chấp lao động|lao động nước ngoài|lao động nữ|lao động chưa thành niên|"
+    r"thời giờ làm việc|thời giờ nghỉ ngơi|tiền lương|"
+    r"cho thuê lại lao động|thỏa ước lao động tập thể|kỷ luật lao động|"
+    r"quy chế dân chủ ở cơ sở tại nơi làm việc|người lao động Việt Nam đi làm việc",
+    re.IGNORECASE,
+)
+_METADATA_NON_LABOR_TITLE = re.compile(
+    r"bảo hiểm y tế|lĩnh vực y tế|khám bệnh|chữa bệnh|đầu tư từ quỹ|"
+    r"cơ chế tài chính|quản lý tài chính|giao dịch điện tử|mức chi|chi phí quản lý|"
+    r"quy trình kiểm tra lĩnh vực",
+    re.IGNORECASE,
+)
+_LEGAL_INSTRUMENT_TITLE = re.compile(
+    r"^(?:hiến pháp|văn bản hợp nhất|bộ luật|luật|pháp lệnh|nghị định|quyết định|"
+    r"thông tư|chỉ thị|nghị quyết|thông tư liên tịch|quyết định liên tịch)",
+    re.IGNORECASE,
+)
+_LABOR_ISSUER = re.compile(r"Bộ Lao động|BLĐTBXH", re.IGNORECASE)
 
 
 def _strong_title_terms(title: str) -> list[str]:
@@ -74,6 +144,52 @@ def _strong_title_terms(title: str) -> list[str]:
     return sorted(term for needle, term in terms.items() if needle in value)
 
 
+def _official_metadata_out_of_scope(title: str, text: str, issuer: str = "") -> bool:
+    """Đóng ngoài scope khi metadata chính thức và nội dung đều không chạm labor."""
+
+    return bool(
+        not _FULL_LABOR_DOCUMENT_TITLE.search(title)
+        and (
+            _NON_LABOR_DOCUMENT_TITLE.search(title)
+            or (
+                _LEGAL_INSTRUMENT_TITLE.search(title)
+                and not _METADATA_LABOR_CONTEXT.search(title)
+                and not _LABOR_ISSUER.search(issuer)
+            )
+        )
+        and not _DIRECT_LABOR_SCOPE.search(text)
+    )
+
+
+def _official_metadata_domain(title: str) -> str | None:
+    """Suy ra domain mặc định khi tiêu đề chính thức chỉ rõ một cụm duy nhất."""
+
+    value = title.casefold()
+    if _METADATA_NON_LABOR_TITLE.search(value) and not re.search(
+        r"bộ luật lao động|hợp đồng lao động|quan hệ lao động|người lao động",
+        value,
+        re.IGNORECASE,
+    ):
+        return None
+    has_bhtn = bool(re.search(r"bảo hiểm thất nghiệp|luật việc làm|\bviệc làm\b", value))
+    has_bhxh = bool(re.search(r"bảo hiểm xã hội|\bbhxh\b", value))
+    if has_bhtn and has_bhxh:
+        return None
+    if has_bhtn:
+        return "BHTN_TERMINATION"
+    if has_bhxh:
+        return "BHXH_HDLD"
+    if _FULL_LABOR_DOCUMENT_TITLE.search(title):
+        return "HDLD_LIFECYCLE"
+    return None
+
+
+def _official_metadata_labor_scope(title: str) -> bool:
+    """Nhận diện văn bản mà tiêu đề chính thức đã khóa trong phạm vi lao động."""
+
+    return _official_metadata_domain(title) is not None
+
+
 def _requires_provision_scope(title: str) -> bool:
     """Đánh dấu tiêu đề cần xét ở cấp provision thay vì cấp văn bản."""
 
@@ -88,7 +204,7 @@ def _provision_content_terms(text: str, document_title: str = "") -> list[str]:
     """Trả về tín hiệu nội dung dùng cho compatibility của pipeline cũ."""
 
     value = f"{document_title}\n{text}"
-    if _OUT.search(value) and not (_BHTN_CORE.search(value) and _BHTN_LINK.search(value)):
+    if classify_provision(text, document_title) == "OUT_OF_SCOPE":
         return []
     return _strong_title_terms(value)
 
@@ -109,6 +225,95 @@ def _structural_context_source(
             return parent_id
         parent_id = parent.get("parent_id")
     return None
+
+
+def _inherit_ancestor_domain(
+    provision_id: str,
+    provisions_by_id: dict[str, dict],
+    decisions_by_id: dict[str, str],
+    *,
+    allow_ancestor_context: bool = True,
+) -> str | None:
+    """Lấy nhãn domain từ ancestor gần nhất đã được phân loại trực tiếp."""
+
+    if not allow_ancestor_context:
+        return None
+    parent_id = provisions_by_id.get(provision_id, {}).get("parent_id")
+    seen: set[str] = set()
+    while isinstance(parent_id, str) and parent_id not in seen:
+        seen.add(parent_id)
+        decision = decisions_by_id.get(parent_id)
+        if decision == "OUT_OF_SCOPE":
+            return None
+        if decision in {"HDLD_LIFECYCLE", "BHTN_TERMINATION", "BHXH_HDLD"}:
+            return decision
+        parent_id = provisions_by_id.get(parent_id, {}).get("parent_id")
+    return None
+
+
+def _document_allows_ancestor_context(title: str) -> bool:
+    """Chỉ cho lan nhãn trong văn bản có tiêu đề domain mạnh."""
+
+    return bool(
+        re.search(
+            r"bộ luật lao động|điều kiện lao động|quan hệ lao động|"
+            r"bảo hiểm thất nghiệp|bảo hiểm xã hội|luật việc làm",
+            title,
+            re.IGNORECASE,
+        )
+    )
+
+
+def _ancestor_child_compatible(text: str, inherited_domain: str) -> bool:
+    """Kiểm tra tín hiệu cục bộ trước khi nhận nhãn từ ancestor."""
+
+    value = " ".join(text.split())
+    bhtn_local = _BHTN_CORE.search(value) and _BHTN_LINK.search(value)
+    bhxh_local = _BHXH_CORE.search(value) and _BHXH_LABOR_LINK.search(value)
+    if _OUT.search(value) and not (bhtn_local or _BHXH_WAGE_CONTRIBUTION.search(value)):
+        return False
+    if _HEALTH_CARE.search(value) and not (bhtn_local or bhxh_local):
+        return False
+    if inherited_domain == "HDLD_LIFECYCLE":
+        return bool(
+            _HDLD.search(value)
+            or re.search(
+                r"người lao động|người sử dụng lao động|hợp đồng|tiền lương|thời giờ|"
+                r"nghỉ|việc làm|đối thoại|tranh chấp|thương lượng|kỷ luật",
+                value,
+                re.IGNORECASE,
+            )
+        )
+    if inherited_domain == "BHTN_TERMINATION":
+        return bool(bhtn_local or re.search(r"trợ cấp|hưởng|hồ sơ|thời gian", value, re.IGNORECASE))
+    if inherited_domain == "BHXH_HDLD":
+        return bool(
+            bhxh_local or re.search(r"đóng|tham gia|bảo lưu|xác nhận|chốt", value, re.IGNORECASE)
+        )
+    return False
+
+
+def _registry_local_domain(text: str, configured_domains: list[str]) -> str | None:
+    """Lấy prior document registry khi nội dung cục bộ chỉ ra đúng một domain."""
+
+    value = " ".join(text.split())
+    matches = []
+    if "HDLD_LIFECYCLE" in configured_domains and _HDLD_REGISTRY.search(value):
+        matches.append("HDLD_LIFECYCLE")
+    if (
+        "BHTN_TERMINATION" in configured_domains
+        and _BHTN_CORE.search(value)
+        and _BHTN_LINK.search(value)
+    ):
+        matches.append("BHTN_TERMINATION")
+    if (
+        "BHXH_HDLD" in configured_domains
+        and _BHXH_CORE.search(value)
+        and _BHXH_LABOR_LINK.search(value)
+        and _BHXH_LINK.search(value)
+    ):
+        matches.append("BHXH_HDLD")
+    return matches[0] if len(matches) == 1 else None
 
 
 def _transition_domain_decision(
@@ -176,16 +381,57 @@ def classify_provision(
 
     if verification_status in {"UNKNOWN", "CONFLICT"} or relation_status in {"UNKNOWN", "CONFLICT"}:
         return "UNKNOWN"
-    value = f"{document_title}\n{text}"
+    value = " ".join(text.split())
     if _BHTN_CORE.search(value) and _BHTN_LINK.search(value):
         return "BHTN_TERMINATION"
+    # Tên quỹ không loại quy định tỷ lệ đóng từ tiền lương khỏi phạm vi nghĩa vụ BHXH.
+    if _BHXH_WAGE_CONTRIBUTION.search(" ".join(text.split())):
+        return "BHXH_HDLD"
     if _OUT.search(value):
         return "OUT_OF_SCOPE"
     if _BHXH_CORE.search(value) and _BHXH_LABOR_LINK.search(value) and _BHXH_LINK.search(value):
         return "BHXH_HDLD"
     if _HDLD.search(value):
         return "HDLD_LIFECYCLE"
+    # Ngữ cảnh chỉ bổ sung chủ đề; nội dung phải có tín hiệu nghiệp vụ riêng.
+    if (
+        _BHTN_CORE.search(document_title)
+        and _BHTN_LINK.search(value)
+        and not re.search(
+            r"đầu tư|gửi tiền|ngân hàng|trái phiếu", document_title + " " + value, re.IGNORECASE
+        )
+    ):
+        return "BHTN_TERMINATION"
+    if (
+        _BHXH_CORE.search(document_title)
+        and not _BHTN_CORE.search(value)
+        and _BHXH_LABOR_LINK.search(value)
+        and _BHXH_LINK.search(value)
+    ):
+        return "BHXH_HDLD"
+    if (
+        re.search(r"hợp đồng lao động|quan hệ lao động", document_title, re.IGNORECASE)
+        and not re.search(r"hợp đồng (?:mua bán|tín dụng|vay|thuê|dịch vụ)", value, re.IGNORECASE)
+        and re.search(r"hợp đồng|người lao động|người sử dụng lao động", value, re.IGNORECASE)
+        and re.search(
+            r"giao kết|ký kết|thực hiện|sửa đổi|tạm hoãn|chấm dứt|thời hạn", value, re.IGNORECASE
+        )
+    ):
+        return "HDLD_LIFECYCLE"
     return "UNKNOWN"
+
+
+def _action_target_domain(
+    action: dict, versions_by_id: dict[str, dict], contexts: dict[str, str] | None = None
+) -> str:
+    """Xét nội dung version đích; bãi bỏ dùng version bị chấm dứt."""
+    version_id = action.get("creates_version_id") or action.get("ends_version_id")
+    version = versions_by_id.get(version_id, {})
+    return classify_provision(
+        version.get("text_normalized") or version.get("text") or "",
+        (contexts or {}).get(version.get("provision_id"), ""),
+        verification_status=version.get("verification_status"),
+    )
 
 
 def _verified_boundary_gate(relation: dict) -> bool:
@@ -295,6 +541,13 @@ def _stage_check(directory: Path, catalog_sha256: str, scope_hash: str) -> None:
         raise ValueError(f"stage scope_config_sha256 is invalid: {directory}")
     if recorded_scope != scope_hash:
         raise ValueError(f"stage scope_config_sha256 mismatch: {directory}")
+    outputs = run.get("output_sha256")
+    if not isinstance(outputs, dict) or not outputs:
+        raise ValueError(f"missing stage output checksums: {directory}")
+    for name, expected in outputs.items():
+        path = directory / name
+        if not path.is_file() or _sha256(path) != expected:
+            raise ValueError(f"stage output checksum mismatch: {path}")
 
 
 def _verified_boundary_rows(
@@ -394,11 +647,40 @@ def build_domain_scope(
     identity_by_id: dict[str, dict] = {}
     for row in identity_rows:
         document_id = row.get("document_id")
-        if isinstance(document_id, str):
+        if isinstance(document_id, str) and (
+            document_id not in identity_by_id or row.get("is_canonical") is True
+        ):
             identity_by_id[document_id] = row
     reconstruction = Path(reconstruction_dir)
     provisions = _load_jsonl(reconstruction / "provision_identities.jsonl")
     versions = _load_jsonl(reconstruction / "provision_versions.jsonl")
+    # Chỉ lấy nội dung nguồn trực tiếp của ancestor, không lấy bản gộp các sibling.
+    direct_text: dict[str, list[str]] = defaultdict(list)
+    for version in versions:
+        if version.get("version_kind") == "SOURCE_SNAPSHOT_CANDIDATE" and version.get(
+            "verification_status"
+        ) not in {"UNKNOWN", "CONFLICT"}:
+            direct_text[version["provision_id"]].append(version.get("text_normalized") or "")
+    provision_by_id = {row["provision_id"]: row for row in provisions}
+    contexts = {}
+    for provision in provisions:
+        title = identity_by_id.get(provision["document_id"], {}).get("title", "")
+        parent_id = provision.get("parent_id")
+        seen = set()
+        while parent_id in provision_by_id and parent_id not in seen:
+            seen.add(parent_id)
+            parent = provision_by_id[parent_id]
+            if parent["document_id"] != provision["document_id"]:
+                break
+            parent_text = "\n".join(direct_text.get(parent_id, []))
+            if classify_provision(parent_text) == "OUT_OF_SCOPE":
+                title = ""
+                break
+            if _strong_title_terms(parent_text):
+                title = parent_text
+                break
+            parent_id = parent.get("parent_id")
+        contexts[provision["provision_id"]] = title
     text_by_provision: dict[str, list[str]] = defaultdict(list)
     status_by_provision: dict[str, set[str]] = defaultdict(set)
     for version in versions:
@@ -409,6 +691,11 @@ def build_domain_scope(
             status = version.get("verification_status")
             if isinstance(status, str):
                 status_by_provision[version["provision_id"]].add(status)
+    registry_domains = {
+        row.get("document_key"): tuple(row.get("domain_clusters") or [])
+        for row in _scope.get("document_registry", [])
+        if isinstance(row.get("document_key"), str)
+    }
     provision_rows = []
     eligible_provisions: set[str] = set()
     documents: dict[str, dict] = {}
@@ -423,9 +710,33 @@ def build_domain_scope(
         blocked = statuses & {"UNKNOWN", "CONFLICT"}
         decision = classify_provision(
             text,
-            title,
+            contexts.get(provision_id, title),
             verification_status=("UNKNOWN" if blocked else provision.get("verification_status")),
         )
+        metadata_out_of_scope = False
+        metadata_labor_scope = False
+        registry_domain = None
+        if decision == "UNKNOWN" and not blocked:
+            registry_domain = _registry_local_domain(
+                text,
+                list(
+                    registry_domains.get(
+                        identity_by_id.get(document_id, {}).get("number_normalized"), ()
+                    )
+                ),
+            )
+            if registry_domain is not None:
+                decision = registry_domain
+            elif (metadata_domain := _official_metadata_domain(title)) is not None:
+                decision = metadata_domain
+                metadata_labor_scope = True
+            elif _official_metadata_out_of_scope(
+                title,
+                text,
+                identity_by_id.get(document_id, {}).get("issuer_name_raw", ""),
+            ):
+                decision = "OUT_OF_SCOPE"
+                metadata_out_of_scope = True
         eligible = decision in {"HDLD_LIFECYCLE", "BHTN_TERMINATION", "BHXH_HDLD", "BOUNDARY"}
         if eligible:
             eligible_provisions.add(provision_id)
@@ -441,7 +752,56 @@ def build_domain_scope(
                 "labor_domain_eligible": eligible,
                 "normative_gold_eligible": False,
             }
+            | (
+                {"domain_decision_basis": "DOCUMENT_REGISTRY_LOCAL_CONTENT"}
+                if registry_domain
+                else {}
+            )
+            | (
+                {"domain_decision_basis": "OFFICIAL_METADATA_LABOR_SCOPE"}
+                if metadata_labor_scope
+                else {}
+            )
+            | (
+                {"domain_decision_basis": "OFFICIAL_METADATA_OUT_OF_SCOPE"}
+                if metadata_out_of_scope
+                else {}
+            )
         )
+    decisions_by_id = {
+        row["provision_id"]: row["domain_decision"]
+        for row in provision_rows
+        if isinstance(row.get("provision_id"), str)
+    }
+    ancestor_context_by_document = {
+        document_id: _document_allows_ancestor_context(
+            identity_by_id.get(document_id, {}).get("title", "")
+        )
+        for document_id in identity_by_id
+    }
+    for row in sorted(provision_rows, key=lambda item: len(item.get("path_raw") or [])):
+        provision_id = row.get("provision_id")
+        if (
+            not isinstance(provision_id, str)
+            or row.get("domain_decision") != "UNKNOWN"
+            or not text_by_provision.get(provision_id)
+            or status_by_provision.get(provision_id, set()) & {"UNKNOWN", "CONFLICT"}
+        ):
+            continue
+        inherited = _inherit_ancestor_domain(
+            provision_id,
+            provision_by_id,
+            decisions_by_id,
+            allow_ancestor_context=ancestor_context_by_document.get(row.get("document_id"), False),
+        )
+        if inherited is not None and _ancestor_child_compatible(
+            "\n".join(text_by_provision[provision_id]), inherited
+        ):
+            row["domain_decision"] = inherited
+            row["domain_cluster"] = inherited
+            row["labor_domain_eligible"] = True
+            row["domain_decision_basis"] = "STRUCTURAL_ANCESTOR_CONTEXT"
+            decisions_by_id[provision_id] = inherited
     boundary_rows = _verified_boundary_rows(
         [Path(adjudication_dir), reconstruction, Path(promotion_dir)], catalog, identity_by_id
     )
@@ -470,17 +830,15 @@ def build_domain_scope(
                 document_id, {"document_id": document_id, "domain_clusters": []}
             )
             document["domain_clusters"] = sorted(set(document["domain_clusters"]) | {"BOUNDARY"})
-    provision_decisions_by_id = {
-        row["provision_id"]: row
-        for row in provision_rows
-        if isinstance(row.get("provision_id"), str)
-    }
+    promotion = Path(promotion_dir)
+    promoted_versions = _load_jsonl(promotion / "normative_provision_versions.jsonl")
+    versions_by_id = {row["version_id"]: row for row in versions}
+    versions_by_id.update({row["version_id"]: row for row in promoted_versions})
     action_rows = []
     boundary_ids = {row.get("relation_id") or row.get("action_id") for row in boundary_rows}
     for action in _load_jsonl(Path(promotion_dir) / "normative_legislative_actions.jsonl"):
         action_id = action.get("relation_id") or action.get("action_id")
-        provision = provision_decisions_by_id.get(action.get("asserted_by_provision_id"), {})
-        provision_decision = provision.get("domain_decision")
+        provision_decision = _action_target_domain(action, versions_by_id, contexts)
         if action_id in boundary_ids and _verified_boundary_gate(action):
             decision = "IN_SCOPE_SOURCE_BACKED"
         elif provision_decision in {"HDLD_LIFECYCLE", "BHTN_TERMINATION", "BHXH_HDLD"}:
@@ -509,12 +867,34 @@ def build_domain_scope(
         }
         for row in boundary_rows
     )
-    promotion = Path(promotion_dir)
     selected_versions = [
         row
-        for row in _load_jsonl(promotion / "normative_provision_versions.jsonl")
-        if row.get("provision_id") in eligible_provisions
+        for row in promoted_versions
+        if _action_target_domain(
+            {"creates_version_id": row["version_id"]}, versions_by_id, contexts
+        )
+        in {"HDLD_LIFECYCLE", "BHTN_TERMINATION", "BHXH_HDLD"}
     ]
+    # Version bổ sung có thể chưa có identity trong cây reconstruction ban đầu.
+    document_by_provision = {row["provision_id"]: row["document_id"] for row in provisions}
+    target_by_version = {
+        row["creates_version_id"]: row["target_entity_id"]
+        for row in action_rows
+        if row.get("creates_version_id") and row.get("target_entity_type") == "DOCUMENT"
+    }
+    for version in selected_versions:
+        document_id = document_by_provision.get(version["provision_id"]) or target_by_version.get(
+            version["version_id"]
+        )
+        if document_id not in identity_by_id:
+            raise ValueError(f"missing selected version document: {version['version_id']}")
+        decision = _action_target_domain(
+            {"creates_version_id": version["version_id"]}, versions_by_id, contexts
+        )
+        document = documents.setdefault(
+            document_id, {"document_id": document_id, "domain_clusters": []}
+        )
+        document["domain_clusters"] = sorted(set(document["domain_clusters"]) | {decision})
     selected_intervals = [
         row
         for row in _load_jsonl(promotion / "normative_effectivity_intervals.jsonl")

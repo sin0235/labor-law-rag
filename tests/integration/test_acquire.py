@@ -12,6 +12,7 @@ import pytest
 from labor_law_rag.ingestion.acquire import (
     AcquisitionValidationError,
     _load_manifest,
+    _normalize_document_key,
     _open_checked,
     _write_manifest,
     acquire,
@@ -287,6 +288,60 @@ def test_catalog_reconciles_stale_and_duplicate_manifest_artifacts(tmp_path, mon
     assert result["skipped"] == 1
     assert [item["artifact_id"] for item in manifest["artifacts"]] == ["latest"]
     assert manifest["fetch_runs"] == []
+
+
+def test_targeted_catalog_run_keeps_manifest_partial_until_full_catalog_is_acquired(
+    tmp_path, monkeypatch
+):
+    cutoff = datetime.now(UTC).date().isoformat()
+    first_url = "https://example.test/first.json"
+    second_url = "https://example.test/second.json"
+    catalog = {
+        "schema_version": 2,
+        "catalog_stage": "SEED",
+        "snapshot_cutoff": cutoff,
+        "catalog_lineage": {
+            "scope_config_sha256": "a" * 64,
+            "parent_catalog_sha256": None,
+            "verified_relation_queue_sha256": None,
+        },
+        "sources": {"vbpl": source_policy("example.test")},
+        "artifacts": [
+            {
+                "artifact_key": key,
+                "source": "vbpl",
+                "source_id": source_id,
+                "document_key": "45/2019/QH14",
+                "catalog_stage": "SEED",
+                "selection_verification_status": "CANDIDATE",
+                "selection_reason": "fixture",
+                "url": url,
+                "expected_media_types": ["application/json"],
+                "required_json_paths": ["success", "data.id"],
+            }
+            for key, source_id, url in (
+                ("first-artifact", "1", first_url),
+                ("second-artifact", "2", second_url),
+            )
+        ],
+    }
+    catalog_path = tmp_path / "catalog.json"
+    catalog_path.write_text(json.dumps(catalog), encoding="utf-8")
+    monkeypatch.setattr(
+        "labor_law_rag.ingestion.acquire._already_acquired",
+        lambda *args: True,
+    )
+    result = run_catalog(
+        catalog_path,
+        raw_root=tmp_path / "raw",
+        manifest_root=tmp_path / "manifests",
+        artifact_keys={"first-artifact"},
+    )
+    manifest = json.loads(
+        (tmp_path / "manifests" / f"official_sources_{cutoff}.json").read_text(encoding="utf-8")
+    )
+    assert result["status"] == "SUCCEEDED"
+    assert manifest["status"] == "PARTIAL"
 
 
 def test_load_manifest_applies_requested_catalog_hash(tmp_path):
@@ -567,3 +622,37 @@ def test_redirect_policy_and_magic_validation_are_enforced(tmp_path, monkeypatch
             document_key="01/2026/QH14",
         )
     assert len(list((raw_root / "quarantine" / "congbao" / cutoff).glob("*.part"))) == 1
+
+
+def test_normalize_document_key_strips_legal_prefixes():
+    """Kiểm tra việc chuẩn hóa khóa văn bản loại bỏ tiền tố loại văn bản."""
+    assert (
+        _normalize_document_key("Nghị quyết số: 528/2018/UBTVQH14")
+        == _normalize_document_key("528/2018/UBTVQH14")
+        == "528/2018/UBTVQH14"
+    )
+    assert (
+        _normalize_document_key("Nghị định số 145/2020/NĐ-CP")
+        == _normalize_document_key("145/2020/NĐ-CP")
+        == "145/2020/NĐ-CP"
+    )
+    assert _normalize_document_key("Thông tư số: 06/2021/TT-BLĐTBXH") == "06/2021/TT-BLĐTBXH"
+    assert _normalize_document_key("Không số") == "KHÔNGSỐ"
+    assert (
+        _normalize_document_key("Bộ Pháp điển điện tử 2026-06-30") == "BỘPHÁPĐIỂNĐIỆNTỬ2026-06-30"
+    )
+
+
+def test_manifest_writer_preserves_previous_bytes(tmp_path):
+    path = tmp_path / "official_sources_2026-09-04.json"
+    first = {"schema_version": 3, "status": "PARTIAL"}
+    second = {"schema_version": 3, "status": "SUCCEEDED"}
+
+    _write_manifest(path, first)
+    first_bytes = path.read_bytes()
+    _write_manifest(path, second)
+
+    backups = list((tmp_path / ".history").glob("official_sources_2026-09-04.json.*.bak"))
+    assert len(backups) == 1
+    assert backups[0].read_bytes() == first_bytes
+    assert json.loads(path.read_text(encoding="utf-8")) == second

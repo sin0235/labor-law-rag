@@ -11,6 +11,7 @@ from labor_law_rag.cross_document.adjudication import (
     _resolve_relative_effectivity,
     _review_item,
     _rule_assisted_decision,
+    _target_chain_complete,
     build_review_queue,
     export_review,
     finalize_adjudications,
@@ -36,6 +37,60 @@ def _run(directory: Path, catalog_sha256: str, outputs: dict[str, str], **extra)
             }
         ),
         encoding="utf-8",
+    )
+
+
+def _structure_evidence(directory, catalog_sha256, rows):
+    structure = directory / "source-structure"
+    structure.mkdir(exist_ok=True)
+    nodes = {}
+    for row in rows:
+        nodes[row["asserting_node_candidate_id"]] = {
+            "node_candidate_id": row["asserting_node_candidate_id"],
+            "artifact_id": row["artifact_id"],
+            "source_locator": row["artifact_locator"],
+            "direct_content": row["source_context"],
+            "direct_content_sha256": row["source_content_sha256"],
+        }
+    checksum = _write_jsonl(structure / "structure_candidates.jsonl", list(nodes.values()))
+    raw = structure / "raw.json"
+    raw.write_text(json.dumps(list(nodes.values())), encoding="utf-8")
+    manifest = structure / "manifest.json"
+    manifest.write_text(
+        json.dumps(
+            {
+                "artifacts": [
+                    {
+                        "artifact_id": artifact_id,
+                        "quality_status": "PASSED",
+                        "storage_path": str(raw),
+                        "sha256": hashlib.sha256(raw.read_bytes()).hexdigest(),
+                    }
+                    for artifact_id in {node["artifact_id"] for node in nodes.values()}
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    _run(
+        structure,
+        catalog_sha256,
+        {"structure_candidates.jsonl": checksum},
+        manifest_path=str(manifest),
+        manifest_sha256=hashlib.sha256(manifest.read_bytes()).hexdigest(),
+    )
+    return structure, checksum
+
+
+def _seal_queue(queue_path, catalog, rows):
+    catalog_sha = hashlib.sha256(catalog.read_bytes()).hexdigest()
+    structure, checksum = _structure_evidence(queue_path.parent, catalog_sha, rows)
+    _run(
+        queue_path.parent,
+        catalog_sha,
+        {queue_path.name: _write_jsonl(queue_path, rows)},
+        structure_dir=str(structure),
+        structure_candidates_sha256=checksum,
     )
 
 
@@ -107,12 +162,12 @@ def _fixture(
         "identity_status": "UNIQUE_NUMBER",
         "artifact_id": "artifact:1",
         "artifact_locator": "$.data",
-        "source_content_sha256": "a" * 64,
+        "source_content_sha256": hashlib.sha256("Bãi bỏ văn bản số 2.".encode()).hexdigest(),
         "source_span_start": 0,
-        "source_span_end": 7,
+        "source_span_end": len("Bãi bỏ"),
         "source_span_text": "Bãi bỏ",
         "source_context_start": 0,
-        "source_context_end": 20,
+        "source_context_end": len("Bãi bỏ văn bản số 2."),
         "source_context": "Bãi bỏ văn bản số 2.",
         "candidate_basis": "TEST",
         "verification_status": "CANDIDATE",
@@ -133,13 +188,14 @@ def _fixture(
         "asserting_document_candidate_id": "vbpl:uuid-with-hyphens",
         "expression_raw": "có hiệu lực ngày 01/02/2026",
         "date_raw": "01/02/2026",
-        "date_normalized_candidate": "2026-02-01",
+        "date_normalized_candidate": "2026-01-01",
         "date_resolution_status": "DATE_PARSED",
         "effectivity_subject_scope": "ASSERTING_DOCUMENT",
         "effectivity_subject_raw": "Nghị định này",
         "effectivity_subject_kind": "DOCUMENT",
     }
     effectivity_sha = _write_jsonl(legal_dir / "effectivity_candidates.jsonl", [effectivity])
+    structure, structure_hash = _structure_evidence(tmp_path, catalog_sha256, [action, effectivity])
     _run(
         legal_dir,
         catalog_sha256,
@@ -147,6 +203,8 @@ def _fixture(
             "legislative_action_candidates.jsonl": action_sha,
             "effectivity_candidates.jsonl": effectivity_sha,
         },
+        structure_dir=str(structure),
+        input_structure_candidates_sha256=structure_hash,
     )
 
     target_dir = tmp_path / "targets"
@@ -191,6 +249,100 @@ def test_review_item_uses_string_key_for_missing_document_id():
     )
 
     assert item["asserting_document"] == {"document_id": None}
+
+
+def test_review_rejects_queue_changed_since_build(tmp_path):
+    catalog, identity, legal, targets = _fixture(tmp_path)
+    output = tmp_path / "queue"
+    build_review_queue(catalog, identity, legal, targets, output)
+    queue = output / "priority_review_queue.jsonl"
+    rows = list(map(json.loads, queue.read_text().splitlines()))
+    rows[0]["source_content_sha256"] = "0" * 64
+    _write_jsonl(queue, rows)
+    with pytest.raises(AdjudicationError, match="queue.*checksum"):
+        review_queue(queue, tmp_path / "review", "reviewer@example.test")
+
+
+@pytest.mark.parametrize(
+    "field,value", [("source_content_sha256", "0" * 64), ("source_span_text", "sai span")]
+)
+def test_review_checks_source_even_if_queue_hash_is_updated(tmp_path, field, value):
+    catalog, identity, legal, targets = _fixture(tmp_path)
+    output = tmp_path / "queue"
+    build_review_queue(catalog, identity, legal, targets, output)
+    path = output / "priority_review_queue.jsonl"
+    rows = list(map(json.loads, path.read_text().splitlines()))
+    rows[0][field] = value
+    checksum = _write_jsonl(path, rows)
+    run = json.loads((output / "run.json").read_text())
+    run["output_sha256"][path.name] = checksum
+    (output / "run.json").write_text(json.dumps(run), encoding="utf-8")
+    with pytest.raises(AdjudicationError, match="source"):
+        review_queue(path, tmp_path / "review", "reviewer@example.test")
+
+
+def test_review_checks_raw_artifact_checksum(tmp_path):
+    catalog, identity, legal, targets = _fixture(tmp_path)
+    output = tmp_path / "queue"
+    build_review_queue(catalog, identity, legal, targets, output)
+    structure = tmp_path / "source-structure"
+    manifest = tmp_path / "manifest.json"
+    raw = tmp_path / "raw.json"
+    raw.write_text("changed raw", encoding="utf-8")
+    manifest.write_text(
+        json.dumps(
+            {
+                "artifacts": [
+                    {
+                        "artifact_id": "artifact:1",
+                        "quality_status": "PASSED",
+                        "storage_path": str(raw),
+                        "sha256": hashlib.sha256(b"original raw").hexdigest(),
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    run_path = structure / "run.json"
+    run = json.loads(run_path.read_text())
+    run.update(
+        manifest_path=str(manifest),
+        manifest_sha256=hashlib.sha256(manifest.read_bytes()).hexdigest(),
+    )
+    run_path.write_text(json.dumps(run), encoding="utf-8")
+    with pytest.raises(AdjudicationError, match="source artifact checksum"):
+        review_queue(
+            output / "priority_review_queue.jsonl", tmp_path / "review", "reviewer@example.test"
+        )
+
+
+def test_build_queue_includes_static_seed_without_promoting_it(tmp_path):
+    catalog, identity, legal, targets = _fixture(tmp_path, "static_seed")
+    output = tmp_path / "queue"
+    build_review_queue(catalog, identity, legal, targets, output)
+    rows = list(map(json.loads, (output / "priority_review_queue.jsonl").read_text().splitlines()))
+    assert len(rows) == 2
+    assert rows[1]["selection_reason"] == "static_seed"
+    assert rows[1]["verification_status"] == "CANDIDATE"
+
+
+def test_validate_rebuilds_evidence_from_queue_not_decision(tmp_path):
+    catalog, identity, legal, targets = _fixture(tmp_path)
+    output = tmp_path / "queue"
+    build_review_queue(catalog, identity, legal, targets, output)
+    queue = output / "priority_review_queue.jsonl"
+    rows = list(map(json.loads, queue.read_text().splitlines()))
+    decisions = [
+        _rule_assisted_decision(row, "reviewer@example.test", "2026-08-07T12:00:00+07:00")
+        for row in rows
+    ]
+    decisions[0]["review_evidence"]["artifact_id"] = "wrong-artifact"
+    path = tmp_path / "decisions.jsonl"
+    _write_jsonl(path, decisions)
+    validate_adjudications(queue, path, tmp_path / "validated.jsonl")
+    validated = list(map(json.loads, (tmp_path / "validated.jsonl").read_text().splitlines()))
+    assert validated[0]["review_evidence"]["artifact_id"] == rows[0]["artifact_id"]
 
 
 def test_build_queue_and_validate_complete_pilot(tmp_path):
@@ -248,7 +400,18 @@ def test_build_queue_and_validate_complete_pilot(tmp_path):
     assert all(item["normative_gold_eligible"] is False for item in verified)
 
 
-@pytest.mark.parametrize("selection_reason", ["static_seed", "relation_candidate"])
+def test_build_queue_can_disable_stratified_sample(tmp_path):
+    catalog, identity, legal, targets = _fixture(tmp_path)
+    output = tmp_path / "adjudication-no-sample"
+
+    result = build_review_queue(catalog, identity, legal, targets, output, 0)
+
+    assert result["counts"]["pilot_items"] == 0
+    assert (output / "priority_review_queue.jsonl").read_text(encoding="utf-8").strip()
+    assert not (output / "adjudication_template.jsonl").read_text(encoding="utf-8").strip()
+
+
+@pytest.mark.parametrize("selection_reason", ["relation_candidate"])
 def test_build_queue_excludes_unpromoted_closure_candidates(tmp_path, selection_reason):
     catalog, identity, legal, targets = _fixture(tmp_path, selection_reason)
     output = tmp_path / selection_reason
@@ -302,7 +465,10 @@ def test_finalize_downgrades_human_verified_without_machine_evidence(tmp_path):
         "target_resolution_basis": "VBPL_REFERENCE_TYPE_10_UNIQUE_TARGET",
         "relation_assertion_ids": ["relation:metadata"],
     }
-    _write_jsonl(queue_path, queue_rows)
+    queue_checksum = _write_jsonl(queue_path, queue_rows)
+    queue_run = json.loads((source / "run.json").read_text())
+    queue_run["output_sha256"][queue_path.name] = queue_checksum
+    (source / "run.json").write_text(json.dumps(queue_run), encoding="utf-8")
     with (source / "pilot_review.csv").open(encoding="utf-8", newline="") as file:
         rows = list(csv.DictReader(file))
     for row in rows:
@@ -399,7 +565,7 @@ def test_validate_rejects_verified_relation_only_target(tmp_path):
         "number_matches": [],
     }
     queue_path = tmp_path / "relation-only-queue.jsonl"
-    _write_jsonl(queue_path, [item])
+    _seal_queue(queue_path, catalog, [item])
     decision = {
         "review_item_id": item["review_item_id"],
         "subject_type": item["subject_type"],
@@ -444,7 +610,7 @@ def test_validate_accepts_verified_asserting_title_target(tmp_path):
         },
     }
     queue_path = tmp_path / "title-queue.jsonl"
-    _write_jsonl(queue_path, [item])
+    _seal_queue(queue_path, catalog, [item])
     decision_path = tmp_path / "title-decisions.jsonl"
     _write_jsonl(
         decision_path,
@@ -648,7 +814,12 @@ def test_relative_anchor_evidence_reads_official_chinhphu_html(tmp_path):
         encoding="utf-8",
     )
 
-    evidence = _relative_anchor_evidence(catalog, manifest, catalog_sha256)
+    evidence = _relative_anchor_evidence(
+        catalog,
+        manifest,
+        catalog_sha256,
+        {"doc": {"number": "17/2009/TT-BLĐTBXH", "issue_date": "2009-05-26"}},
+    )
     anchor = evidence[("17/2009/TT-BLĐTBXH", "SIGNED_ISSUE_ANCHOR")]
 
     assert anchor["relative_anchor_date_candidate"] == "2009-05-26"
@@ -657,7 +828,7 @@ def test_relative_anchor_evidence_reads_official_chinhphu_html(tmp_path):
     assert anchor["relative_anchor_source_span_start"] < anchor["relative_anchor_source_span_end"]
 
 
-def test_build_queue_resolves_official_relative_effectivity_anchor(tmp_path):
+def test_build_queue_does_not_resolve_metadata_relative_effectivity_anchor(tmp_path):
     catalog, identity, legal, targets = _fixture(tmp_path)
     effectivity_path = legal / "effectivity_candidates.jsonl"
     effectivity = [json.loads(line) for line in effectivity_path.read_text().splitlines()]
@@ -697,9 +868,9 @@ def test_build_queue_resolves_official_relative_effectivity_anchor(tmp_path):
         if json.loads(line)["subject_id"] == "effectivity:official-anchor"
     )
 
-    assert row["date_normalized_candidate"] == "2026-02-16"
-    assert row["date_resolution_status"] == "DATE_RESOLVED_FROM_SIGNED_ISSUE_ANCHOR"
-    assert row["date_resolution_basis"] == "SIGNED_ISSUE_ANCHOR"
+    assert row["date_normalized_candidate"] is None
+    assert row["date_resolution_status"] == "RELATIVE_OFFSET_UNRESOLVED"
+    assert row["date_resolution_basis"] is None
 
 
 def test_rule_review_marks_relative_effectivity_mismatch_as_conflict():
@@ -711,7 +882,7 @@ def test_rule_review_marks_relative_effectivity_mismatch_as_conflict():
         "identity_status": "UNIQUE_NUMBER",
         "effectivity_subject_scope": "ASSERTING_DOCUMENT",
         "effectivity_subject_kind": "DOCUMENT",
-        "date_normalized_candidate": "2026-02-01",
+        "date_normalized_candidate": "2026-01-01",
         "date_resolution_status": "DATE_RESOLVED_FROM_SIGNED_ISSUE_ANCHOR",
         "date_resolution_basis": "SIGNED_ISSUE_ANCHOR",
         "relative_offset_days": 45,
@@ -719,7 +890,7 @@ def test_rule_review_marks_relative_effectivity_mismatch_as_conflict():
         "relative_anchor_date_candidate": "2026-01-02",
         "relative_anchor_assertion_id": "assertion:issue-date",
         "relative_anchor_artifact_id": "artifact:issue-date",
-        "relative_anchor_artifact_locator": "$.data.issueDate",
+        "relative_anchor_artifact_locator": "https://congbao.example.test/signed-anchor.pdf",
         "relative_anchor_source_content_sha256": "1" * 64,
         "relative_anchor_source_span_start": 0,
         "relative_anchor_source_span_end": 10,
@@ -761,7 +932,7 @@ def test_rule_review_marks_anchor_assertion_mismatch_as_conflict():
         "relative_anchor_date_candidate": "2026-01-02",
         "relative_anchor_assertion_id": "assertion:issue-date",
         "relative_anchor_artifact_id": "artifact:issue-date",
-        "relative_anchor_artifact_locator": "$.data.issueDate",
+        "relative_anchor_artifact_locator": "https://congbao.example.test/signed-anchor.pdf",
         "relative_anchor_source_content_sha256": "1" * 64,
         "relative_anchor_source_span_start": 0,
         "relative_anchor_source_span_end": 10,
@@ -782,6 +953,44 @@ def test_rule_review_marks_anchor_assertion_mismatch_as_conflict():
     decision = _rule_assisted_decision(item, "RULE_ASSISTED_BASELINE", "2026-08-07T12:00:00+00:00")
     assert decision["decision"] == "CONFLICT"
     assert decision["review_rule"] == "CONFLICT_RELATIVE_EFFECTIVITY_DATE"
+
+
+def test_rule_review_accepts_official_issue_date_metadata_with_explicit_provenance():
+    item = {
+        "review_item_id": "review-item:official-metadata-date",
+        "subject_type": "EFFECTIVITY_CANDIDATE",
+        "subject_id": "effectivity:official-metadata-date",
+        "candidate_sha256": "0" * 64,
+        "identity_status": "UNIQUE_NUMBER",
+        "selection_basis": "CURATED_STATIC_SEED",
+        "effectivity_subject_scope": "ASSERTING_DOCUMENT",
+        "effectivity_subject_kind": "DOCUMENT",
+        "date_normalized_candidate": "2026-01-01",
+        "date_resolution_status": "DATE_RESOLVED_FROM_ISSUE_DATE",
+        "date_resolution_basis": "ASSERTING_DOCUMENT_ISSUE_DATE",
+        "asserting_document": {
+            "document_id": "document:source",
+            "official_source_url": (
+                "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/123"
+            ),
+            "issue_date": "2026-01-01",
+            "effective_from_asserted": "2026-01-01",
+        },
+        "artifact_id": "artifact:source",
+        "artifact_locator": "$.data.documentContent.content.html_elements[1]",
+        "source_content_sha256": "1" * 64,
+        "source_span_start": 0,
+        "source_span_end": 12,
+        "source_span_text": "có hiệu lực",
+        "source_context": "Văn bản này có hiệu lực kể từ ngày ban hành.",
+        "expression_raw": "có hiệu lực kể từ ngày ban hành",
+    }
+
+    decision = _rule_assisted_decision(item, "reviewer@example.test", "2026-08-07T12:00:00+00:00")
+
+    assert decision["decision"] == "VERIFIED"
+    assert decision["review_rule"] == "VERIFY_OFFICIAL_METADATA_ISSUE_DATE"
+    assert decision["normative_gold_eligible"] is False
 
 
 def test_review_queue_decides_all_items_and_isolates_conflicts(tmp_path):
@@ -913,7 +1122,15 @@ def test_review_queue_decides_all_items_and_isolates_conflicts(tmp_path):
         issue_date_only,
     ]
     queue_path = tmp_path / "complete-queue.jsonl"
-    _write_jsonl(queue_path, rows)
+    for row in rows:
+        row["asserting_node_candidate_id"] = "node:" + row["subject_id"]
+        row["source_content_sha256"] = hashlib.sha256(row["source_context"].encode()).hexdigest()
+        row["source_context_start"] = 0
+        row["source_context_end"] = len(row["source_context"])
+        row["source_span_start"] = 0
+        row["source_span_end"] = len(row["source_span_text"])
+        row["source_span_text"] = row["source_context"][: row["source_span_end"]]
+    _seal_queue(queue_path, catalog, rows)
 
     output = tmp_path / "reviewed"
     result = review_queue(
@@ -930,6 +1147,12 @@ def test_review_queue_decides_all_items_and_isolates_conflicts(tmp_path):
         "VERIFIED": 6,
     }
     assert result["manual_review_required"] == 3
+    assert result["needs_source_count"] == 4
+    assert result["unresolved_review_items"] == 7
+    assert (
+        len(list(map(json.loads, (output / "needs_source_review.jsonl").read_text().splitlines())))
+        == 4
+    )
     assert result["validation"]["counts"] == result["counts"]
     severe = [
         json.loads(line)
@@ -955,3 +1178,95 @@ def test_review_queue_decides_all_items_and_isolates_conflicts(tmp_path):
     assert source_override["review_rule"] == "VERIFY_DIRECT_EFFECTIVITY_SOURCE_OVERRIDES_METADATA"
     assert all(row["review_rule"] and row["review_evidence"] for row in adjudications)
     assert all(row["normative_gold_eligible"] is False for row in adjudications)
+
+
+def test_rule_assisted_decision_rejects_false_positives():
+    """Kiểm tra quy tắc rà soát tự động loại bỏ các candidate giả (lead-in, boilerplate, biểu mẫu, tòa án)."""
+    from labor_law_rag.cross_document.adjudication import _rule_assisted_decision
+
+    base_action = {
+        "review_item_id": "review:1",
+        "subject_type": "LEGISLATIVE_ACTION_CANDIDATE",
+        "subject_id": "action:1",
+        "candidate_sha256": "dummy",
+        "asserting_document": {"title": "Nghị định số 01/2020/NĐ-CP", "document_type": "Nghị định"},
+        "ancestor_context": [],
+        "candidate_target_documents": [],
+    }
+
+    # 1. Lead-in header
+    item_header = base_action | {
+        "source_context": "2. Sửa đổi, bãi bỏ các quy định sau đây:",
+    }
+    decision = _rule_assisted_decision(item_header, "reviewer", "2026-09-10T12:00:00+07:00")
+    assert decision["decision"] == "REJECTED"
+    assert decision["review_rule"] == "REJECT_LEAD_IN_HEADER"
+
+    # 2. Generic boilerplate repeal without target documents
+    item_boilerplate = base_action | {
+        "source_context": "Bãi bỏ những quy định trước đây trái với Nghị định này.",
+    }
+    decision = _rule_assisted_decision(item_boilerplate, "reviewer", "2026-09-10T12:00:00+07:00")
+    assert decision["decision"] == "REJECTED"
+    assert decision["review_rule"] == "REJECT_GENERIC_CONFLICT_REPEAL"
+
+    # 3. Operational template or CV
+    item_template = base_action | {
+        "source_context": "Bỏ các mẫu chứng từ: (1) Bảng kê quỹ BHYT để lại cho y tế cơ sở",
+    }
+    decision = _rule_assisted_decision(item_template, "reviewer", "2026-09-10T12:00:00+07:00")
+    assert decision["decision"] == "REJECTED"
+    assert decision["review_rule"] == "REJECT_OPERATIONAL_TEMPLATE_OR_INTERNAL_DISPATCH"
+
+    # 4. Court decision effectivity
+    item_court = {
+        "review_item_id": "review:2",
+        "subject_type": "EFFECTIVITY_CANDIDATE",
+        "subject_id": "effectivity:1",
+        "candidate_sha256": "dummy",
+        "identity_status": "UNIQUE_NUMBER",
+        "asserting_document": {"title": "Luật", "document_type": "Luật"},
+        "source_context": "Quyết định của Toà án quy định tại khoản 1 Điều này có hiệu lực thi hành ngay.",
+    }
+    decision = _rule_assisted_decision(item_court, "reviewer", "2026-09-10T12:00:00+07:00")
+    assert decision["decision"] == "REJECTED"
+    assert decision["review_rule"] == "REJECT_EMBEDDED_EFFECTIVITY_SUBJECT_TYPE_MISMATCH"
+
+    # 5. Provision-specific postponed effectivity
+    item_provision = {
+        "review_item_id": "review:3",
+        "subject_type": "EFFECTIVITY_CANDIDATE",
+        "subject_id": "effectivity:2",
+        "candidate_sha256": "dummy",
+        "identity_status": "UNIQUE_NUMBER",
+        "asserting_document": {"title": "Nghị định", "document_type": "Nghị định"},
+        "source_context": (
+            "Các chế độ quy định tại Điều 9 và Điều 10 của Nghị định này có hiệu lực thi hành "
+            "từ ngày 01 tháng 01 năm 2022."
+        ),
+    }
+    decision = _rule_assisted_decision(item_provision, "reviewer", "2026-09-10T12:00:00+07:00")
+    assert decision["decision"] == "REJECTED"
+    assert decision["review_rule"] == "REJECT_EMBEDDED_EFFECTIVITY_SUBJECT_TYPE_MISMATCH"
+
+
+def test_target_chain_accepts_official_source_typo_correction():
+    item = {
+        "target_resolution_status": "CANDIDATE_UNIQUE_EXACT_NUMBER",
+        "target_resolution_basis": "OFFICIAL_SOURCE_NUMBER_TYPO_CORRECTION",
+        "candidate_target_document_ids": ["document:2"],
+        "candidate_target_documents": [
+            {
+                "document_id": "document:2",
+                "identity_status": "UNIQUE_NUMBER",
+                "official_source_url": "https://vbpl.vn/example",
+            }
+        ],
+        "number_matches": [
+            {
+                "candidate_document_ids": ["document:2"],
+                "match_status": "CANDIDATE_UNIQUE_EXACT_NUMBER",
+            }
+        ],
+    }
+    assert _target_chain_complete(item)

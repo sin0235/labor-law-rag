@@ -97,6 +97,8 @@ def _summarize_effectivity(bucket: dict) -> dict:
     unresolved = decisions["CONFLICT"] + decisions["NEEDS_SOURCE"]
     if len(verified_dates) > 1:
         status = "CONFLICT_MULTIPLE_VERIFIED_DATES"
+    elif decisions["CONFLICT"]:
+        status = "CONFLICT_SOURCE_DECISIONS"
     elif len(verified_dates) == 1 and not unresolved:
         status = "VERIFIED_UNIQUE_SOURCE_DATE"
     elif len(verified_dates) == 1:
@@ -199,6 +201,202 @@ def _effectivity_bounds(summary: dict | None) -> tuple[str | None, str, str | No
     return None, "UNKNOWN", None, "UNKNOWN"
 
 
+def _metadata_effectivity(
+    document: dict | None, summary: dict | None, snapshot_cutoff: str
+) -> dict | None:
+    """Dùng metadata hiệu lực chính thức khi candidate không có ngày mâu thuẫn."""
+    if document is None:
+        return None
+    valid_from = document.get("effective_from")
+    status = document.get("effectivity_status_raw")
+    valid_to = document.get("effective_to")
+    artifact_id = document.get("artifact_id")
+    if not isinstance(valid_from, str) or not isinstance(artifact_id, str):
+        return None
+    verified_dates = (summary or {}).get("verified_dates") or []
+    if (
+        verified_dates
+        and (len(verified_dates) != 1 or verified_dates[0] != valid_from)
+        and not (status in {"Còn hiệu lực", "Hết hiệu lực một phần"} and valid_to is None)
+        and not (
+            status == "Hết hiệu lực toàn bộ" and isinstance(valid_to, str) and valid_to > valid_from
+        )
+    ):
+        return None
+    if (summary or {}).get("reconciliation_status", "").startswith("CONFLICT"):
+        return None
+    start_locator = "$.data.effFrom"
+    status_locator = "$.data.effStatus.name"
+    result = {
+        "valid_from": valid_from,
+        "start_bound_state": "KNOWN",
+        "start_bound_source": "VBPL_OFFICIAL_EFFECTIVE_FROM_ASSERTION",
+        "start_bound_assertion_id": _stable_id("assertion", artifact_id, start_locator),
+        "start_bound_artifact_id": artifact_id,
+        "start_bound_artifact_locator": start_locator,
+        "end_bound_state": "UNKNOWN",
+        "verification_status": "PARTIAL_START_VERIFIED_END_UNKNOWN",
+        "snapshot_eligibility": {
+            "Còn hiệu lực": "ELIGIBLE_BY_OFFICIAL_STATUS",
+            "Hết hiệu lực một phần": "PARTIAL_BY_OFFICIAL_STATUS",
+            "Hết hiệu lực toàn bộ": "INELIGIBLE_BY_OFFICIAL_STATUS",
+            "Ngưng hiệu lực": "INELIGIBLE_BY_OFFICIAL_STATUS",
+            "Không còn phù hợp": "INELIGIBLE_BY_OFFICIAL_STATUS",
+        }.get(status, "UNKNOWN"),
+    }
+    if status == "Còn hiệu lực" and valid_to is None:
+        status_assertion_id = _stable_id("assertion", artifact_id, status_locator)
+        return result | {
+            "valid_to": None,
+            "end_bound_state": "OPEN_ENDED_VERIFIED",
+            "verification_status": "OPEN_ENDED_VERIFIED",
+            "end_bound_source": "VBPL_OFFICIAL_EFFECTIVITY_STATUS_ASSERTION",
+            "end_bound_assertion_id": status_assertion_id,
+            "end_bound_artifact_id": artifact_id,
+            "end_bound_artifact_locator": status_locator,
+            "closure_basis": "OFFICIAL_EFFECTIVITY_STATUS_WITHOUT_EFFECTIVE_TO",
+            "closure_verified_through": snapshot_cutoff,
+            "closure_certificate_id": (
+                f"open-ended:{document['document_id']}:{status_assertion_id}"
+            ),
+        }
+    if not isinstance(valid_to, str) or valid_to <= valid_from:
+        return result | {"valid_to": None}
+    if status == "Còn hiệu lực" and valid_to <= snapshot_cutoff:
+        return result | {"valid_to": None}
+    end_locator = "$.data.effTo"
+    status_assertion_id = _stable_id("assertion", artifact_id, status_locator)
+    return result | {
+        "valid_to": valid_to,
+        "end_bound_state": "KNOWN",
+        "verification_status": "VERIFIED_BOUNDED_OFFICIAL_DOCUMENT_EXPIRY",
+        "end_bound_source": "VBPL_OFFICIAL_EFFECTIVE_TO_ASSERTION",
+        "end_bound_assertion_id": _stable_id("assertion", artifact_id, end_locator),
+        "end_bound_artifact_id": artifact_id,
+        "end_bound_artifact_locator": end_locator,
+        "end_bound_status_assertion_id": status_assertion_id,
+        "end_bound_status_artifact_locator": status_locator,
+    }
+
+
+def _partial_document_open_ended(
+    document: dict | None,
+    version: dict,
+    interval: dict,
+    coverage: dict | None,
+    snapshot_cutoff: str,
+) -> dict | None:
+    """Mở biên cho phần không bị tác động sau khi coverage Action đã hoàn tất."""
+    if (
+        document is None
+        or document.get("effectivity_status_raw") != "Hết hiệu lực một phần"
+        or not isinstance(coverage, dict)
+        or coverage.get("coverage_status") != "COMPLETE"
+        or coverage.get("snapshot_cutoff") != snapshot_cutoff
+        or coverage.get("coverage_basis") != "OFFICIAL_ACTION_COVERAGE_THROUGH_SNAPSHOT"
+        or not isinstance(coverage.get("coverage_certificate_id"), str)
+        or not isinstance(coverage.get("source_artifact_ids"), list)
+        or document.get("artifact_id") not in coverage["source_artifact_ids"]
+        or not isinstance(coverage.get("verified_action_ids"), list)
+        or coverage.get("unresolved_action_candidate_ids") != []
+        or not isinstance(coverage.get("affected_version_ids"), list)
+        or version.get("version_id") in coverage["affected_version_ids"]
+        or version.get("artifact_id") != document.get("artifact_id")
+        or interval.get("end_bound_state") != "UNKNOWN"
+        or interval.get("valid_to") is not None
+        or not isinstance(interval.get("valid_from"), str)
+        or interval["valid_from"] >= snapshot_cutoff
+        or not isinstance(document.get("artifact_locator"), str)
+    ):
+        return None
+    artifact_id = document["artifact_id"]
+    status_locator = "$.data.effStatus.name"
+    status_assertion_id = _stable_id("assertion", artifact_id, status_locator)
+    return interval | {
+        "end_bound_state": "OPEN_ENDED_VERIFIED",
+        "verification_status": "OPEN_ENDED_VERIFIED",
+        "end_bound_source": "VBPL_OFFICIAL_EFFECTIVITY_STATUS_ASSERTION",
+        "end_bound_assertion_id": status_assertion_id,
+        "end_bound_artifact_id": artifact_id,
+        "end_bound_artifact_locator": status_locator,
+        "closure_basis": coverage["coverage_basis"],
+        "closure_verified_through": snapshot_cutoff,
+        "closure_certificate_id": coverage["coverage_certificate_id"],
+        "closure_action_ids": sorted(coverage["verified_action_ids"]),
+    }
+
+
+def _load_action_coverage(
+    path: Path | None, snapshot_cutoff: str
+) -> tuple[dict[str, dict], str | None]:
+    """Đọc chứng chỉ coverage đã review; không suy coverage từ hàng Action vắng mặt."""
+    if path is None:
+        return {}, None
+    coverage: dict[str, dict] = {}
+    with path.open(encoding="utf-8") as source:
+        for line_number, line in enumerate(source, 1):
+            row = json.loads(line)
+            if not isinstance(row, dict):
+                raise ReconstructionError(
+                    f"action coverage không phải object tại dòng {line_number}"
+                )
+            document_id = row.get("document_id")
+            if not isinstance(document_id, str) or document_id in coverage:
+                raise ReconstructionError(
+                    f"action coverage document_id trùng/thiếu tại dòng {line_number}"
+                )
+            if row.get("snapshot_cutoff") != snapshot_cutoff:
+                raise ReconstructionError(f"action coverage khác snapshot tại dòng {line_number}")
+            if row.get("coverage_status") not in {"COMPLETE", "INCOMPLETE", "CONFLICT"}:
+                raise ReconstructionError(
+                    f"action coverage status không hợp lệ tại dòng {line_number}"
+                )
+            if row.get("coverage_status") == "COMPLETE":
+                required = (
+                    "coverage_basis",
+                    "coverage_certificate_id",
+                    "source_artifact_ids",
+                    "verified_action_ids",
+                    "unresolved_action_candidate_ids",
+                    "affected_version_ids",
+                )
+                if any(key not in row for key in required):
+                    raise ReconstructionError(
+                        f"action coverage COMPLETE thiếu trường tại dòng {line_number}"
+                    )
+                if row["coverage_basis"] != "OFFICIAL_ACTION_COVERAGE_THROUGH_SNAPSHOT":
+                    raise ReconstructionError(
+                        f"action coverage basis không hợp lệ tại dòng {line_number}"
+                    )
+                for key in ("source_artifact_ids", "verified_action_ids", "affected_version_ids"):
+                    if not isinstance(row[key], list) or not all(
+                        isinstance(value, str) for value in row[key]
+                    ):
+                        raise ReconstructionError(
+                            f"action coverage {key} không hợp lệ tại dòng {line_number}"
+                        )
+                if row["unresolved_action_candidate_ids"] != []:
+                    raise ReconstructionError(
+                        f"action coverage COMPLETE còn candidate chưa giải quyết tại dòng {line_number}"
+                    )
+            coverage[document_id] = row
+    return coverage, _sha256(path)
+
+
+def _identity_documents(identity_dir: Path) -> dict[str, dict]:
+    documents = {}
+    with (identity_dir / "documents.jsonl").open(encoding="utf-8") as source:
+        for line in source:
+            document = json.loads(line)
+            document_id = document.get("document_id")
+            if not isinstance(document_id, str):
+                raise ReconstructionError(f"identity document is missing: {document_id}")
+            current = documents.get(document_id)
+            if current is None or document.get("is_canonical") is True:
+                documents[document_id] = document
+    return documents
+
+
 def _write_version(
     files: dict,
     counts: Counter,
@@ -210,6 +408,9 @@ def _write_version(
     version_kind: str,
     source_element_indexes: list,
     extra: dict | None = None,
+    document: dict | None = None,
+    snapshot_cutoff: str | None = None,
+    action_coverage: dict[str, dict] | None = None,
 ) -> None:
     """Ghi một phiên bản ứng viên kèm interval hiệu lực tương ứng."""
     version_id = _stable_id("provision-version", provision_id, content_hash)
@@ -232,37 +433,101 @@ def _write_version(
         }
         | (extra or {}),
     )
-    valid_from, start_state, basis, interval_status = _effectivity_bounds(
-        effectivity_summary.get(node["document_id"])
+    summary = effectivity_summary.get(node["document_id"])
+    valid_from, start_state, basis, interval_status = _effectivity_bounds(summary)
+    metadata = _metadata_effectivity(document, summary, snapshot_cutoff or "")
+    interval = {
+        "interval_id": _stable_id("effectivity-interval", version_id, 0),
+        "version_id": version_id,
+        "valid_from": valid_from,
+        "valid_to": None,
+        "start_bound_state": start_state,
+        "end_bound_state": "UNKNOWN",
+        "legal_basis_provision_id": basis,
+        "verification_status": interval_status,
+        "normative_gold_eligible": False,
+        "snapshot_eligibility": "UNKNOWN",
+    }
+    if metadata is not None:
+        if valid_from is None or valid_from == metadata["valid_from"]:
+            interval = interval | metadata
+        elif (
+            document
+            and document.get("effectivity_status_raw") == "Còn hiệu lực"
+            and metadata.get("end_bound_state") == "OPEN_ENDED_VERIFIED"
+        ):
+            # Giữ ngày bắt đầu đã có căn cứ; trạng thái hiện hành vẫn khóa biên mở.
+            interval = interval | {
+                key: metadata[key]
+                for key in (
+                    "end_bound_state",
+                    "verification_status",
+                    "end_bound_source",
+                    "end_bound_assertion_id",
+                    "end_bound_artifact_id",
+                    "end_bound_artifact_locator",
+                    "closure_basis",
+                    "closure_verified_through",
+                    "closure_certificate_id",
+                )
+                if key in metadata
+            }
+        elif (
+            document
+            and document.get("effectivity_status_raw") == "Hết hiệu lực toàn bộ"
+            and metadata.get("end_bound_state") == "KNOWN"
+        ):
+            # Ngày bắt đầu từ Action vẫn giữ nguyên; chỉ lấy biên cuối metadata chính thức.
+            interval = interval | {
+                key: metadata[key]
+                for key in (
+                    "valid_to",
+                    "end_bound_state",
+                    "verification_status",
+                    "end_bound_source",
+                    "end_bound_assertion_id",
+                    "end_bound_artifact_id",
+                    "end_bound_artifact_locator",
+                    "end_bound_status_assertion_id",
+                    "end_bound_status_artifact_locator",
+                )
+                if key in metadata
+            }
+    partial_open = _partial_document_open_ended(
+        document,
+        {
+            "version_id": version_id,
+            "artifact_id": node["artifact_id"],
+        },
+        interval,
+        (action_coverage or {}).get(node["document_id"]),
+        snapshot_cutoff or "",
     )
+    if partial_open is not None:
+        interval = partial_open
+        counts["effectivity_intervals:OPEN_ENDED_VERIFIED_PARTIAL_DOCUMENT_COVERAGE"] += 1
     _write_line(
         files["effectivity_intervals.jsonl"],
-        {
-            "interval_id": _stable_id("effectivity-interval", version_id, 0),
-            "version_id": version_id,
-            "valid_from": valid_from,
-            "valid_to": None,
-            "start_bound_state": start_state,
-            "end_bound_state": "UNKNOWN",
-            "legal_basis_provision_id": basis,
-            "verification_status": interval_status,
-            "normative_gold_eligible": False,
-        },
+        interval,
     )
     counts["provision_versions"] += 1
-    counts[f"effectivity_intervals:{interval_status}"] += 1
+    counts[f"effectivity_intervals:{interval['verification_status']}"] += 1
 
 
-def _flush_composed(files: dict, counts: Counter, effectivity_summary: dict, entry: dict) -> None:
-    """Phát sinh phiên bản tổng hợp cho node container theo ADR-0001.
-
-    Structural parser chỉ gắn direct_content cho node lá, nên một Điều có toàn bộ
-    nội dung nằm ở các khoản con sẽ không có phiên bản nào. Khi đó tầng chuyển
-    tiếp báo BLOCKED_BASE_VERSION_MISSING_OR_MULTIPLE dù văn bản thực sự tồn tại.
-    Hàm này ghép lại nội dung hậu duệ đã parse từ cùng một artifact, không suy
-    diễn thêm nội dung mới, và giữ nguyên nguyên tắc fail-closed.
-    """
-    if not entry["composable"] or not entry["parts"]:
+def _flush_composed(
+    files: dict,
+    counts: Counter,
+    effectivity_summary: dict,
+    entry: dict,
+    documents: dict[str, dict] | None = None,
+    snapshot_cutoff: str | None = None,
+    action_coverage: dict[str, dict] | None = None,
+) -> None:
+    """Ghi duy nhất một version gồm nội dung trực tiếp và hậu duệ của container."""
+    if not entry["composable"]:
+        return
+    if not entry["parts"] or not entry["has_content"]:
+        counts[f"provision_identities_without_version:{entry['node']['node_type']}"] += 1
         return
     parts = entry["parts"]
     heading = entry["node"].get("heading_text")
@@ -271,6 +536,7 @@ def _flush_composed(files: dict, counts: Counter, effectivity_summary: dict, ent
     text = " ".join(parts)
     if len(text) > _MAX_COMPOSED_CHARACTERS:
         counts["provision_versions_composed_skipped_too_large"] += 1
+        counts[f"provision_identities_without_version:{entry['node']['node_type']}"] += 1
         return
     _write_version(
         files,
@@ -281,17 +547,26 @@ def _flush_composed(files: dict, counts: Counter, effectivity_summary: dict, ent
         text,
         hashlib.sha256(text.encode()).hexdigest(),
         _COMPOSED_VERSION_KIND,
-        entry["element_indexes"],
+        sorted(set(entry["element_indexes"])),
         {
             "composed_from_provision_ids": entry["provision_ids"],
             "composed_descendant_count": len(entry["provision_ids"]),
         },
+        documents.get(entry["node"]["document_id"]) if documents else None,
+        snapshot_cutoff,
+        action_coverage,
     )
     counts["provision_versions_composed"] += 1
 
 
 def _write_structure_snapshot(
-    files: dict, counts: Counter, effectivity_summary: dict, structure_path: Path
+    files: dict,
+    counts: Counter,
+    effectivity_summary: dict,
+    structure_path: Path,
+    documents: dict[str, dict] | None = None,
+    snapshot_cutoff: str | None = None,
+    action_coverage: dict[str, dict] | None = None,
 ) -> None:
     """Duyệt tiền thứ tự cây cấu trúc và ghi identity, phiên bản, interval.
 
@@ -301,13 +576,54 @@ def _write_structure_snapshot(
     """
     open_path: list[dict] = []
     with structure_path.open(encoding="utf-8") as source:
+        parents_with_children = {
+            json.loads(line).get("parent_node_candidate_id") for line in source
+        }
+    seen: set[str] = set()
+    with structure_path.open(encoding="utf-8") as source:
         for line in source:
             node = json.loads(line)
+            node_id = node["node_candidate_id"]
+            if node_id in seen:
+                raise ReconstructionError(f"duplicate structure node: {node_id}")
+            seen.add(node_id)
             provision_id = _provision_id(node["node_candidate_id"])
             parent_candidate_id = node.get("parent_node_candidate_id")
             parent_id = _provision_id(parent_candidate_id)
             while open_path and open_path[-1]["node_candidate_id"] != parent_candidate_id:
-                _flush_composed(files, counts, effectivity_summary, open_path.pop())
+                _flush_composed(
+                    files,
+                    counts,
+                    effectivity_summary,
+                    open_path.pop(),
+                    documents,
+                    snapshot_cutoff,
+                    action_coverage,
+                )
+            if parent_candidate_id is not None:
+                if not open_path:
+                    raise ReconstructionError(f"missing or unordered parent: {node_id}")
+                parent = open_path[-1]["node"]
+                if any(
+                    node[key] != parent[key]
+                    for key in ("document_id", "artifact_id", "source_content_sha256")
+                ):
+                    raise ReconstructionError(f"cross-source structure parent: {node_id}")
+                if node["structure_path"][:-1] != parent["structure_path"]:
+                    raise ReconstructionError(f"structure parent path mismatch: {node_id}")
+                if node["node_order"] <= parent["node_order"]:
+                    raise ReconstructionError(f"structure parent order mismatch: {node_id}")
+                heading_indexes = node.get("source_element_indexes") or []
+                for ancestor in open_path:
+                    direct_indexes = ancestor["node"].get("direct_content_element_indexes") or []
+                    if (
+                        direct_indexes
+                        and heading_indexes
+                        and max(direct_indexes) >= min(heading_indexes)
+                    ):
+                        raise ReconstructionError(
+                            f"interleaved source order requires reparse: {node_id}"
+                        )
             _write_line(
                 files["provision_identities.jsonl"],
                 {
@@ -325,40 +641,74 @@ def _write_structure_snapshot(
             )
             counts["provision_identities"] += 1
             text = node.get("direct_content")
+            composable = (
+                node_id in parents_with_children and node["node_type"] in _COMPOSABLE_NODE_TYPES
+            )
+            heading_indexes = node.get("source_element_indexes", [])
             if text:
+                if hashlib.sha256(text.encode()).hexdigest() != node.get("direct_content_sha256"):
+                    raise ReconstructionError(f"structure content hash mismatch: {node_id}")
                 labelled = _labelled_content(node)
                 indexes = node["direct_content_element_indexes"]
                 for ancestor in open_path:
                     if ancestor["composable"]:
+                        ancestor["has_content"] = True
                         ancestor["parts"].append(labelled)
                         ancestor["provision_ids"].append(provision_id)
                         ancestor["element_indexes"].extend(indexes)
-                _write_version(
-                    files,
-                    counts,
-                    effectivity_summary,
-                    node,
-                    provision_id,
-                    text,
-                    node.get("direct_content_sha256") or hashlib.sha256(text.encode()).hexdigest(),
-                    "SOURCE_SNAPSHOT_CANDIDATE",
-                    indexes,
-                )
+                if not composable:
+                    _write_version(
+                        files,
+                        counts,
+                        effectivity_summary,
+                        node,
+                        provision_id,
+                        text,
+                        node["direct_content_sha256"],
+                        "SOURCE_SNAPSHOT_CANDIDATE",
+                        indexes,
+                        document=documents.get(node["document_id"]) if documents else None,
+                        snapshot_cutoff=snapshot_cutoff,
+                        action_coverage=action_coverage,
+                    )
             else:
                 counts["provision_identities_without_direct_content"] += 1
+                if not composable:
+                    counts[f"provision_identities_without_version:{node['node_type']}"] += 1
+                if (
+                    composable
+                    and node["node_type"] in {"CLAUSE", "POINT"}
+                    and node.get("label_raw")
+                ):
+                    marker = f"{node['label_raw']}{'.' if node['node_type'] == 'CLAUSE' else ')'}"
+                    for ancestor in open_path:
+                        if ancestor["composable"]:
+                            ancestor["parts"].append(marker)
+                            ancestor["provision_ids"].append(provision_id)
+                            ancestor["element_indexes"].extend(heading_indexes)
             open_path.append(
                 {
                     "node_candidate_id": node["node_candidate_id"],
                     "node": node,
                     "provision_id": provision_id,
-                    "composable": not text and node["node_type"] in _COMPOSABLE_NODE_TYPES,
-                    "parts": [],
+                    "composable": composable,
+                    "has_content": bool(text),
+                    "parts": [text] if text else [],
                     "provision_ids": [],
-                    "element_indexes": [],
+                    "element_indexes": list(heading_indexes)
+                    + list(node.get("direct_content_element_indexes") or []),
                 }
             )
     while open_path:
-        _flush_composed(files, counts, effectivity_summary, open_path.pop())
+        _flush_composed(
+            files,
+            counts,
+            effectivity_summary,
+            open_path.pop(),
+            documents,
+            snapshot_cutoff,
+            action_coverage,
+        )
 
 
 def reconstruct(
@@ -370,6 +720,7 @@ def reconstruct(
     action_targets_dir: str | Path,
     adjudication_dir: str | Path,
     output_dir: str | Path,
+    action_coverage_path: str | Path | None = None,
 ) -> dict:
     """Tạo các bảng quy phạm chỉ chứa ứng viên; không biến biên chưa phân giải thành biên mở."""
 
@@ -389,8 +740,13 @@ def reconstruct(
     scope_config_sha256 = catalog["catalog_lineage"]["scope_config_sha256"]
     if catalog_sha256 != input_gate["catalog_sha256"]:
         raise ReconstructionError("input gate catalog hash differs from reconstruction catalog")
+    documents = _identity_documents(Path(identity_dir))
     adjudication_dir = Path(adjudication_dir)
     effectivity, actions, decision_count = _load_adjudicated_candidates(adjudication_dir)
+    action_coverage, action_coverage_sha256 = _load_action_coverage(
+        Path(action_coverage_path) if action_coverage_path is not None else None,
+        input_gate["snapshot_cutoff"],
+    )
     effectivity_summary = {
         document_id: _summarize_effectivity(bucket)
         | {"evidence": sorted(bucket["evidence"], key=lambda item: item["adjudication_id"])}
@@ -426,6 +782,9 @@ def reconstruct(
             counts,
             effectivity_summary,
             Path(structure_dir) / "structure_candidates.jsonl",
+            documents,
+            input_gate["snapshot_cutoff"],
+            action_coverage,
         )
 
         for item, decision in actions:
@@ -436,6 +795,13 @@ def reconstruct(
                 if summary and summary["reconciliation_status"] == "VERIFIED_UNIQUE_SOURCE_DATE"
                 else None
             )
+            metadata = _metadata_effectivity(
+                documents.get(asserting_document_id),
+                summary,
+                input_gate["snapshot_cutoff"],
+            )
+            if effective_date is None and metadata is not None:
+                effective_date = metadata["valid_from"]
             effective_date_state = "KNOWN" if effective_date else "UNKNOWN"
             for target in item["candidate_target_documents"]:
                 action_id = _stable_id(
@@ -457,6 +823,23 @@ def reconstruct(
                         "event_date": None,
                         "effective_date": effective_date,
                         "effective_date_bound_state": effective_date_state,
+                        "effective_date_source": (
+                            "ADJUDICATED_EFFECTIVITY_CANDIDATE"
+                            if summary
+                            and summary["reconciliation_status"] == "VERIFIED_UNIQUE_SOURCE_DATE"
+                            else "VBPL_OFFICIAL_EFFECTIVE_FROM_ASSERTION"
+                            if metadata is not None
+                            else None
+                        ),
+                        "effective_date_assertion_id": (
+                            metadata.get("start_bound_assertion_id") if metadata else None
+                        ),
+                        "effective_date_artifact_id": (
+                            metadata.get("start_bound_artifact_id") if metadata else None
+                        ),
+                        "effective_date_artifact_locator": (
+                            metadata.get("start_bound_artifact_locator") if metadata else None
+                        ),
                         "creates_version_id": None,
                         "ends_version_id": None,
                         "artifact_id": decision["review_evidence"]["artifact_id"],
@@ -511,6 +894,7 @@ def reconstruct(
         for name, temporary_path in temporary_paths.items():
             temporary_path.replace(output_dir / name)
     finally:
+        actions.close()
         for file in files.values():
             if not file.closed:
                 file.close()
@@ -543,6 +927,9 @@ def reconstruct(
         "ended_at": _utc_now(),
         "output_sha256": output_sha256,
     }
+    if action_coverage_sha256 is not None:
+        run["inputs"] = dict(run["inputs"])
+        run["inputs"]["action_coverage.jsonl"] = action_coverage_sha256
     run_path = output_dir / "run.json"
     with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=output_dir, delete=False) as file:
         json.dump(run, file, ensure_ascii=False, indent=2)
@@ -564,6 +951,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("action_targets_dir")
     parser.add_argument("adjudication_dir")
     parser.add_argument("output_dir")
+    parser.add_argument("--action-coverage", dest="action_coverage_path")
     args = parser.parse_args(argv)
     try:
         result = reconstruct(
@@ -575,6 +963,7 @@ def main(argv: list[str] | None = None) -> None:
             args.action_targets_dir,
             args.adjudication_dir,
             args.output_dir,
+            args.action_coverage_path,
         )
     except (OSError, ValueError) as error:
         parser.exit(1, f"error: {error}\n")

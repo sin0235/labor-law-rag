@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import tempfile
 import uuid
 from collections import defaultdict
@@ -25,7 +26,11 @@ def _utc_now() -> str:
 
 def _normalized(value: object) -> str | None:
     value = _text(value)
-    return value.casefold() if value else None
+    if not value:
+        return None
+    value = re.sub(r"\s*/\s*", "/", value)
+    value = re.sub(r"\s*-\s*", "-", value)
+    return value.casefold()
 
 
 def _identity_key(document: dict) -> tuple[str | None, ...]:
@@ -144,11 +149,23 @@ def resolve_identity(
                     if len(signatures) == 1
                     else "COMPOSITE_KEY_MATCH"
                 )
-                for document in key_members:
+                # Sắp xếp để bản ghi chuẩn (không lỗi gõ dấu cách ở số hiệu) làm canonical
+                key_members.sort(
+                    key=lambda doc: (
+                        bool(re.search(r"\s/\s|\s/|/\s", doc.get("number_raw") or "")),
+                        -(
+                            int(doc["external_id"])
+                            if (doc.get("external_id") or "").isdigit()
+                            else 0
+                        ),
+                    )
+                )
+                for index, document in enumerate(key_members):
                     resolved[document["document_candidate_id"]] = {
                         "document_id": document_id,
                         "canonical_key": _canonical_key(identity_key),
                         "identity_status": identity_status,
+                        "is_canonical": index == 0,
                     }
             continue
 
@@ -160,6 +177,7 @@ def resolve_identity(
                 "document_id": document_id,
                 "canonical_key": None,
                 "identity_status": "CONFLICT_UNRESOLVED",
+                "is_canonical": False,
             }
             candidates.append(_conflict_candidate(document, document_id))
         conflicts.append(

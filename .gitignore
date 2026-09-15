@@ -27,6 +27,8 @@ data/external/**
 !data/external/.gitkeep
 data/interim/**
 !data/interim/.gitkeep
+data/manifests/**/.history/**
+configs/**/.history/**
 data/processed/**
 !data/processed/.gitkeep
 
@@ -51,6 +53,7 @@ CLAUDE.md
 .claude/
 
 # Trạng thái agent cục bộ
+.codex/
 .tokensave/
 .serena/
 
@@ -66,3 +69,4 @@ site/
 # Tài liệu sinh trong workflow cục bộ
 docs/superpowers/*
 outputs
+.cache/

@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 
 from labor_law_rag.chunking.logical_units import build_logical_units
+from labor_law_rag.temporal.reconstruct import _partial_document_open_ended
 from tests.integration.catalog_fixture import catalog_v2
 
 
@@ -32,7 +33,85 @@ def _stage(directory: Path, catalog_sha: str, outputs: dict[str, list[dict]], in
     return checksums
 
 
-def test_logical_units_exclude_unknown_versions_and_lock_provenance(tmp_path):
+def test_partial_document_requires_complete_action_coverage_before_opening_interval():
+    document = {
+        "document_id": "document-partial",
+        "artifact_id": "artifact-1",
+        "artifact_locator": "$.data",
+        "effectivity_status_raw": "Hết hiệu lực một phần",
+    }
+    version = {"version_id": "version-1", "artifact_id": "artifact-1"}
+    interval = {
+        "valid_from": "2021-01-01",
+        "valid_to": None,
+        "end_bound_state": "UNKNOWN",
+        "verification_status": "PARTIAL_START_VERIFIED_END_UNKNOWN",
+    }
+
+    assert _partial_document_open_ended(document, version, interval, None, "2026-09-04") is None
+    assert (
+        _partial_document_open_ended(
+            document,
+            version,
+            interval,
+            {
+                "coverage_status": "INCOMPLETE",
+                "snapshot_cutoff": "2026-09-04",
+            },
+            "2026-09-04",
+        )
+        is None
+    )
+
+
+def test_partial_document_opens_only_unaffected_version_after_coverage():
+    document = {
+        "document_id": "document-partial",
+        "artifact_id": "artifact-1",
+        "artifact_locator": "$.data",
+        "effectivity_status_raw": "Hết hiệu lực một phần",
+    }
+    interval = {
+        "valid_from": "2021-01-01",
+        "valid_to": None,
+        "end_bound_state": "UNKNOWN",
+        "verification_status": "PARTIAL_START_VERIFIED_END_UNKNOWN",
+    }
+    coverage = {
+        "coverage_status": "COMPLETE",
+        "snapshot_cutoff": "2026-09-04",
+        "affected_version_ids": ["version-affected"],
+        "coverage_basis": "OFFICIAL_ACTION_COVERAGE_THROUGH_SNAPSHOT",
+        "coverage_certificate_id": "coverage:document-partial:2026-09-04",
+        "source_artifact_ids": ["artifact-1"],
+        "verified_action_ids": [],
+        "unresolved_action_candidate_ids": [],
+    }
+
+    opened = _partial_document_open_ended(
+        document,
+        {"version_id": "version-unaffected", "artifact_id": "artifact-1"},
+        interval,
+        coverage,
+        "2026-09-04",
+    )
+    assert opened is not None
+    assert opened["end_bound_state"] == "OPEN_ENDED_VERIFIED"
+    assert opened["verification_status"] == "OPEN_ENDED_VERIFIED"
+    assert opened["closure_basis"] == "OFFICIAL_ACTION_COVERAGE_THROUGH_SNAPSHOT"
+    assert (
+        _partial_document_open_ended(
+            document,
+            {"version_id": "version-affected", "artifact_id": "artifact-1"},
+            interval,
+            coverage,
+            "2026-09-04",
+        )
+        is None
+    )
+
+
+def test_logical_units_keep_content_when_temporal_end_is_unknown(tmp_path):
     catalog = tmp_path / "catalog.json"
     catalog_sha = _write_json(
         catalog,
@@ -169,6 +248,8 @@ def test_logical_units_exclude_unknown_versions_and_lock_provenance(tmp_path):
             "version_id": "version-unknown",
             "provision_id": "provision-version-source",
             "text_normalized": "Nội dung chưa biết ngày kết thúc.",
+            "artifact_id": "artifact-1",
+            "artifact_locator": "$.unknown",
             "normative_temporal_query_eligible": False,
             "normative_gold_eligible": False,
         },
@@ -254,9 +335,163 @@ def test_logical_units_exclude_unknown_versions_and_lock_provenance(tmp_path):
     ]
 
     assert run["counts"]["logical_unit_decisions"] == 4
-    assert run["counts"]["logical_retrieval_units"] == 3
-    excluded = next(row for row in decisions if row["source_entity_id"] == "version-unknown")
-    assert excluded["decision"] == "EXCLUDED_TEMPORAL_UNKNOWN"
-    assert excluded["unit_id"] is None
+    assert run["counts"]["logical_retrieval_units"] == 4
+    kept = next(row for row in decisions if row["source_entity_id"] == "version-unknown")
+    assert kept["decision"] == "INCLUDED"
+    assert kept["normative_retrieval_eligible"] is False
+    unknown_unit = next(row for row in units if row["source_entity_id"] == "version-unknown")
+    assert unknown_unit["temporal"]["end_bound_state"] == "UNKNOWN"
     assert all(row["normative_gold_eligible"] is False for row in decisions + units)
     assert all(row["token_count_status"] == "PENDING_MODEL_TOKENIZER" for row in units)
+
+
+def test_logical_units_resolves_promoted_addition_from_boundary_decisions(tmp_path):
+    catalog = tmp_path / "catalog.json"
+    catalog_sha = _write_json(
+        catalog,
+        catalog_v2(
+            {
+                "schema_version": 2,
+                "snapshot_cutoff": "2026-08-04",
+                "sources": {
+                    "vbpl": {
+                        "source_url": "https://vbpl.vn/",
+                        "access": "public",
+                        "license": "not_declared",
+                        "allowed_hosts": ["vbpl.vn"],
+                        "limitations": [],
+                    }
+                },
+                "artifacts": [
+                    {
+                        "artifact_key": "vbpl-test-record",
+                        "source": "vbpl",
+                        "url": "https://vbpl.vn/test",
+                    }
+                ],
+            }
+        ),
+    )
+    manifest = tmp_path / "manifest.json"
+    _write_json(
+        manifest,
+        {
+            "schema_version": 3,
+            "snapshot_cutoff": "2026-08-04",
+            "timezone": "Asia/Ho_Chi_Minh",
+            "status": "SUCCEEDED",
+            "active_catalog_sha256": catalog_sha,
+            "catalog_sha256": catalog_sha,
+            "processing_runs": [],
+            "fetch_runs": [],
+            "artifacts": [
+                {
+                    "artifact_id": "artifact-1",
+                    "artifact_key": "vbpl-test-record",
+                    "sha256": "a" * 64,
+                    "source_url": "https://vbpl.vn/test",
+                    "storage_path": "data/raw/test.json",
+                    "source_id": "fixture-0",
+                    "document_key": "FIXTURE/0",
+                    "validation": {"status": "PASSED"},
+                    "byte_size": 1,
+                }
+            ],
+        },
+    )
+    directories = {
+        name: tmp_path / name
+        for name in ("identity", "reconstruction", "scope", "boundary", "relations", "out")
+    }
+    for directory in directories.values():
+        directory.mkdir()
+
+    _stage(
+        directories["identity"],
+        catalog_sha,
+        {
+            "documents.jsonl": [
+                {
+                    "document_id": "document-target",
+                    "number_normalized": "02/2025/TT-X",
+                    "title": "Văn bản đích",
+                }
+            ]
+        },
+    )
+    _stage(directories["reconstruction"], catalog_sha, {"provision_identities.jsonl": []})
+    scope_checksums = _stage(
+        directories["scope"],
+        catalog_sha,
+        {"domain_normative_legislative_actions.jsonl": []},
+    )
+    boundary_checksums = _stage(
+        directories["boundary"],
+        catalog_sha,
+        {
+            "boundary_normative_legislative_actions.jsonl": [],
+            "boundary_provision_domain_decisions.jsonl": [
+                {
+                    "provision_id": "added-provision:xyz",
+                    "document_id": "document-target",
+                    "path_raw": ["ARTICLE:22a"],
+                    "node_type": "ARTICLE",
+                    "label_raw": "22a",
+                }
+            ],
+            "domain_temporal_provision_versions.jsonl": [
+                {
+                    "version_id": "version-added",
+                    "provision_id": "added-provision:xyz",
+                    "text_normalized": "Nội dung điều 22a bổ sung.",
+                    "artifact_id": "artifact-1",
+                    "artifact_locator": "$.added",
+                    "normative_temporal_query_eligible": True,
+                    "normative_gold_eligible": False,
+                }
+            ],
+            "domain_temporal_effectivity_intervals.jsonl": [
+                {
+                    "version_id": "version-added",
+                    "valid_from": "2025-01-01",
+                    "valid_to": "2026-01-01",
+                    "start_bound_state": "KNOWN",
+                    "end_bound_state": "KNOWN",
+                    "normative_temporal_query_eligible": True,
+                }
+            ],
+        },
+        {
+            "domain_scope_normative_actions.jsonl": scope_checksums[
+                "domain_normative_legislative_actions.jsonl"
+            ]
+        },
+    )
+    _stage(
+        directories["relations"],
+        catalog_sha,
+        {"normative_domain_relations.jsonl": []},
+        {
+            "domain_temporal_intervals": boundary_checksums[
+                "domain_temporal_effectivity_intervals.jsonl"
+            ]
+        },
+    )
+
+    run = build_logical_units(
+        catalog,
+        manifest,
+        directories["identity"],
+        directories["reconstruction"],
+        directories["scope"],
+        directories["boundary"],
+        directories["relations"],
+        directories["out"],
+    )
+    units = [
+        json.loads(line)
+        for line in (directories["out"] / "logical_retrieval_units.jsonl").read_text().splitlines()
+    ]
+    assert run["counts"]["logical_retrieval_units"] == 1
+    assert units[0]["source_entity_id"] == "version-added"
+    assert "[STRUCTURE] ARTICLE:22a" in units[0]["context_header"]

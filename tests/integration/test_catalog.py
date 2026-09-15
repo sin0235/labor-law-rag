@@ -1,5 +1,6 @@
 import hashlib
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -7,8 +8,13 @@ import pytest
 from labor_law_rag.ingestion.acquire import validate_catalog
 from labor_law_rag.ingestion.catalog import (
     CatalogBuildError,
+    _metadata_candidates,
+    _write_catalog,
     build_expanded_catalog,
     build_seed_catalog,
+)
+from labor_law_rag.ingestion.catalog import (
+    main as catalog_main,
 )
 
 duckdb = pytest.importorskip("duckdb")
@@ -150,9 +156,9 @@ def test_build_seed_catalog_uses_registry_and_cluster_specific_metadata(tmp_path
     assert result == {
         "status": "BUILT",
         "output": output_path.as_posix(),
-        "vbpl_documents": 4,
+        "vbpl_documents": 5,
         "static_artifacts": 0,
-        "artifacts": 4,
+        "artifacts": 5,
     }
     assert catalog["schema_version"] == 2
     assert catalog["catalog_stage"] == "SEED"
@@ -161,11 +167,11 @@ def test_build_seed_catalog_uses_registry_and_cluster_specific_metadata(tmp_path
         "parent_catalog_sha256": None,
         "verified_relation_queue_sha256": None,
     }
-    assert list(artifacts) == ["100", "200", "300", "900"]
+    assert list(artifacts) == ["100", "200", "300", "500", "900"]
     assert artifacts["100"]["domain_clusters"] == ["HDLD_LIFECYCLE"]
     assert artifacts["200"]["domain_clusters"] == ["BHTN_TERMINATION"]
     assert artifacts["300"]["domain_clusters"] == ["BHXH_HDLD"]
-    assert "500" not in artifacts
+    assert artifacts["500"]["selection_reason"] == "scope_metadata"
     assert artifacts["900"]["selection_reason"] == "required_seed"
     assert all(item["catalog_stage"] == "SEED" for item in artifacts.values())
     assert all(item["selection_verification_status"] == "CANDIDATE" for item in artifacts.values())
@@ -197,6 +203,160 @@ def test_build_seed_catalog_links_required_fulltext_companion(tmp_path):
     artifacts = {item["artifact_key"]: item for item in catalog["artifacts"]}
     assert artifacts["vbpl-900-record"]["required_companion_artifact_key"] == "vbpl-900-fulltext"
     validate_catalog(catalog)
+
+
+def test_discovery_retains_predecessors_and_writes_review_reasons(tmp_path):
+    scope_path = _write_bootstrap(tmp_path)
+    output = tmp_path / "seed.json"
+    build_seed_catalog(scope_path, output)
+    catalog = json.loads(output.read_text(encoding="utf-8"))
+    assert "500" in {a["source_id"] for a in catalog["artifacts"]}
+    report = json.loads(output.with_suffix(".discovery.json").read_text(encoding="utf-8"))
+    decisions = {r["source_id"]: r for r in report["decisions"]}
+    assert decisions["500"]["decision"] == "CANDIDATE"
+    assert decisions["500"]["predates_evaluation"] is True
+    assert decisions["700"]["reason"] == "AFTER_CUTOFF"
+    assert decisions["600"]["reason"] == "NO_TOPIC_SIGNAL"
+    assert sum(report["decision_counts"].values()) == report["metadata_rows"]
+
+
+@pytest.mark.parametrize(
+    "cluster,title",
+    [
+        ("HDLD_LIFECYCLE", "Bộ luật Lao động số 45/2019/QH14"),
+        ("HDLD_LIFECYCLE", "Quy định chi tiết thi hành Bộ luật Lao động về hợp đồng lao động"),
+        (
+            "BHTN_TERMINATION",
+            "Quy định chi tiết một số điều của Luật Việc làm về bảo hiểm thất nghiệp",
+        ),
+        ("BHTN_TERMINATION", "Luật Việc làm số 74/2025/QH15"),
+        ("BHXH_HDLD", "Luật Bảo hiểm xã hội"),
+        ("BHXH_HDLD", "Quy định chi tiết về bảo hiểm xã hội bắt buộc"),
+    ],
+)
+def test_discovery_patterns_accept_official_topic_titles_without_case_facts(cluster, title):
+    scope = json.loads(
+        Path("configs/acquisition/labor_law_scope_2026-09-04.json").read_text(encoding="utf-8")
+    )
+    pattern = scope["selection"]["cluster_patterns"][cluster]["title_pattern"]
+    assert re.search(pattern, title, re.IGNORECASE)
+
+
+@pytest.mark.parametrize(
+    "issued,scope,kind,key,decision,reason",
+    [
+        (None, "Trung ương", "Thông tư", "01/2020/TT-X", "REVIEW_REQUIRED", "UNKNOWN_ISSUE_DATE"),
+        (
+            "không rõ",
+            "Trung ương",
+            "Thông tư",
+            "01/2020/TT-X",
+            "REVIEW_REQUIRED",
+            "UNKNOWN_ISSUE_DATE",
+        ),
+        ("01/01/2020", None, "Thông tư", "01/2020/TT-X", "REVIEW_REQUIRED", "UNKNOWN_SCOPE"),
+        ("01/01/2020", "Trung ương", None, "01/2020/TT-X", "REVIEW_REQUIRED", "UNKNOWN_TYPE"),
+        ("01/01/2020", "Trung ương", "Thông tư", None, "REVIEW_REQUIRED", "MISSING_IDENTITY"),
+        ("01/01/2020", "Địa phương", "Thông tư", "01/2020/TT-X", "REJECTED", "LOCAL_SCOPE"),
+        ("01/01/2020", "Trung ương", "Công văn", "01/2020/TT-X", "REJECTED", "UNSUPPORTED_TYPE"),
+        ("01/01/2027", "Trung ương", "Thông tư", "01/2020/TT-X", "REJECTED", "AFTER_CUTOFF"),
+    ],
+)
+def test_discovery_records_uncertainty_without_promoting_it(
+    tmp_path, issued, scope, kind, key, decision, reason
+):
+    scope_path = _write_bootstrap(tmp_path)
+    config = json.loads(scope_path.read_text(encoding="utf-8"))
+    metadata_path = tmp_path / "review.parquet"
+    connection = duckdb.connect()
+    try:
+        connection.execute(
+            """
+            CREATE TABLE review_metadata AS SELECT '820' AS id, 'Giao kết hợp đồng lao động' AS title,
+                ?::VARCHAR AS ngay_ban_hanh, ?::VARCHAR AS pham_vi,
+                ?::VARCHAR AS loai_van_ban, ?::VARCHAR AS so_ky_hieu,
+                'Quan hệ lao động' AS linh_vuc
+            """,
+            [issued, scope, kind, key],
+        )
+        connection.execute("COPY review_metadata TO ? (FORMAT PARQUET)", [str(metadata_path)])
+    finally:
+        connection.close()
+    manifest_path = Path(config["bootstrap"]["manifest_path"])
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["files"][0] = {
+        "path": str(metadata_path),
+        "bytes": metadata_path.stat().st_size,
+        "sha256": _sha256(metadata_path),
+    }
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    config["bootstrap"]["metadata_path"] = str(metadata_path)
+    scope_path.write_text(json.dumps(config), encoding="utf-8")
+    output = tmp_path / "seed.json"
+    build_seed_catalog(scope_path, output)
+    catalog = json.loads(output.read_text(encoding="utf-8"))
+    assert "820" not in {a["source_id"] for a in catalog["artifacts"]}
+    report = json.loads(output.with_suffix(".discovery.json").read_text(encoding="utf-8"))
+    assert report["decisions"][0]["decision"] == decision
+    assert report["decisions"][0]["reason"] == reason
+    assert report["normative_gold_eligible"] is False
+    assert catalog["discovery_report"]["sha256"] == _sha256(output.with_suffix(".discovery.json"))
+
+
+def test_discovery_uses_exact_registry_reference_and_records_field_only_match(tmp_path):
+    config = json.loads(_write_bootstrap(tmp_path).read_text(encoding="utf-8"))
+    config["selection"]["cluster_patterns"]["BHTN_TERMINATION"]["field_pattern"] = (
+        "bảo hiểm thất nghiệp"
+    )
+    metadata = tmp_path / "references.parquet"
+    connection = duckdb.connect()
+    try:
+        connection.execute(
+            """
+            COPY (SELECT * FROM (VALUES
+                ('1', 'Đính chính 45/2019/QH14', '01/2020/TT-X', 'Khác'),
+                ('2', 'Đính chính 145/2019/QH14', '02/2020/TT-X', 'Khác'),
+                ('3', 'Quy định hồ sơ hưởng', '03/2020/TT-X', 'Bảo hiểm thất nghiệp')
+            ) AS t(id, title, so_ky_hieu, linh_vuc)
+            CROSS JOIN (SELECT '01/01/2020' AS ngay_ban_hanh,
+                'Trung ương' AS pham_vi, 'Thông tư' AS loai_van_ban)) TO ? (FORMAT PARQUET)
+            """,
+            [str(metadata)],
+        )
+    finally:
+        connection.close()
+    audit = []
+    candidates = _metadata_candidates(config, metadata, audit=audit)
+    assert [row["source_id"] for row in candidates] == ["1", "3"]
+    assert audit[0]["reference_numbers"] == ["45/2019/QH14"]
+    assert audit[0]["matched_fields"] == {"HDLD_LIFECYCLE": ["registry_reference"]}
+    assert audit[1]["reason"] == "NO_TOPIC_SIGNAL"
+    assert audit[2]["matched_fields"] == {"BHTN_TERMINATION": ["field"]}
+
+
+def test_static_source_policy_merges_matching_discovery_but_rejects_conflicts(tmp_path):
+    scope_path = _write_bootstrap(tmp_path)
+    output = tmp_path / "seed.json"
+    build_seed_catalog(scope_path, output)
+    candidate = next(
+        row for row in json.loads(output.read_text())["artifacts"] if row["source_id"] == "100"
+    )
+    config = json.loads(scope_path.read_text())
+    config["static_artifacts"] = [
+        candidate | {"min_bytes": 500, "role": "official_relation_target"}
+    ]
+    scope_path.write_text(json.dumps(config), encoding="utf-8")
+    build_seed_catalog(scope_path, output)
+    artifacts = json.loads(output.read_text())["artifacts"]
+    assert len(artifacts) == 5
+    merged = next(row for row in artifacts if row["source_id"] == "100")
+    assert merged["min_bytes"] == 500
+    assert merged["role"] == "official_relation_target"
+    assert merged["selection_verification_status"] == "CANDIDATE"
+    config["static_artifacts"][0]["document_key"] = "wrong-number"
+    scope_path.write_text(json.dumps(config), encoding="utf-8")
+    with pytest.raises(CatalogBuildError, match="conflicting static artifact"):
+        build_seed_catalog(scope_path, output)
 
 
 def test_snapshot_scope_builds_moit_fallback_artifact(tmp_path):
@@ -262,7 +422,7 @@ def test_build_seed_catalog_rejects_generic_cluster_pattern(tmp_path):
         ("HDLD_LIFECYCLE", "bảo hiểm xã hội", "810"),
     ],
 )
-def test_build_seed_catalog_enforces_mandatory_cluster_signals(
+def test_build_seed_catalog_uses_config_without_a_hidden_second_regex_gate(
     tmp_path, cluster, pattern, source_id
 ):
     scope_path = _write_bootstrap(tmp_path)
@@ -276,7 +436,31 @@ def test_build_seed_catalog_enforces_mandatory_cluster_signals(
     build_seed_catalog(scope_path, tmp_path / "seed.json")
 
     catalog = json.loads((tmp_path / "seed.json").read_text(encoding="utf-8"))
-    assert source_id not in {item["source_id"] for item in catalog["artifacts"]}
+    artifact = next(item for item in catalog["artifacts"] if item["source_id"] == source_id)
+    assert cluster in artifact["domain_clusters"]
+    assert artifact["selection_verification_status"] == "CANDIDATE"
+    assert artifact["role"] == "official_record_candidate"
+    report = json.loads((tmp_path / "seed.discovery.json").read_text(encoding="utf-8"))
+    decision = next(item for item in report["decisions"] if item["source_id"] == source_id)
+    assert "title" in decision["matched_fields"][cluster]
+
+
+def test_configured_nexus_defers_weak_topic_but_keeps_registry(tmp_path):
+    scope_path = _write_bootstrap(tmp_path)
+    scope = json.loads(scope_path.read_text(encoding="utf-8"))
+    for pattern in scope["selection"]["cluster_patterns"].values():
+        pattern["nexus_pattern"] = "tín hiệu không có trong fixture"
+    scope_path.write_text(json.dumps(scope, ensure_ascii=False), encoding="utf-8")
+    build_seed_catalog(scope_path, tmp_path / "seed.json")
+    report = json.loads((tmp_path / "seed.discovery.json").read_text(encoding="utf-8"))
+    assert any(
+        row["reason"] == "TOPIC_WITHOUT_DOMAIN_NEXUS" and row["decision"] == "REVIEW_REQUIRED"
+        for row in report["decisions"]
+    )
+    catalog = json.loads((tmp_path / "seed.json").read_text(encoding="utf-8"))
+    assert {row["source_id"] for row in scope["document_registry"]} <= {
+        row["source_id"] for row in catalog["artifacts"]
+    }
 
 
 def test_build_seed_catalog_requires_ho_chi_minh_snapshot_timezone(tmp_path):
@@ -344,6 +528,7 @@ def test_build_expanded_catalog_adds_only_verified_required_resolved_relations(t
     queue = {
         "schema_version": 1,
         "snapshot_cutoff": "2026-09-03",
+        "source_catalog_sha256": _sha256(seed_path),
         "relations": relations,
     }
     queue_path = tmp_path / "relations.json"
@@ -355,7 +540,7 @@ def test_build_expanded_catalog_adds_only_verified_required_resolved_relations(t
     catalog = json.loads(output_path.read_text(encoding="utf-8"))
     artifacts = {item["source_id"]: item for item in catalog["artifacts"]}
     assert result["added_relation_artifacts"] == 1
-    assert list(artifacts) == ["100", "200", "300", "900", "910"]
+    assert list(artifacts) == ["100", "200", "300", "500", "900", "910"]
     assert catalog["catalog_stage"] == "EXPANDED"
     assert catalog["catalog_lineage"] == {
         "scope_config_sha256": _sha256(scope_path),
@@ -367,6 +552,43 @@ def test_build_expanded_catalog_adds_only_verified_required_resolved_relations(t
     assert artifacts["910"]["url"] == "https://example.test/doc/910"
     assert all(item["catalog_stage"] == "EXPANDED" for item in artifacts.values())
     assert all(item["selection_verification_status"] == "VERIFIED" for item in artifacts.values())
+
+
+def test_build_expanded_catalog_rejects_stale_relation_queue_catalog_hash(tmp_path):
+    scope_path = _write_bootstrap(tmp_path)
+    seed_path = tmp_path / "seed.json"
+    build_seed_catalog(scope_path, seed_path)
+    queue_path = tmp_path / "relations.json"
+    queue_path.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "snapshot_cutoff": "2026-09-03",
+                "source_catalog_sha256": "b" * 64,
+                "relations": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(CatalogBuildError, match="source_catalog_sha256"):
+        build_expanded_catalog(seed_path, queue_path, tmp_path / "expanded.json")
+
+
+def test_current_scope_keeps_bhxh_contribution_provisions_with_fund_names():
+    config = json.loads(
+        Path("configs/acquisition/labor_law_scope_2026-09-04.json").read_text(encoding="utf-8")
+    )
+    pattern = config["selection"]["cluster_patterns"]["BHXH_HDLD"]["title_pattern"]
+    assert re.search(
+        pattern,
+        "Quy định đóng bảo hiểm xã hội của người sử dụng lao động vào quỹ ốm đau và thai sản",
+        re.IGNORECASE,
+    )
+    assert re.search(
+        pattern,
+        "Quy định xử lý trốn đóng bảo hiểm xã hội của người sử dụng lao động",
+        re.IGNORECASE,
+    )
 
 
 def test_build_expanded_catalog_rejects_invalid_seed_artifact_contract(tmp_path):
@@ -384,3 +606,78 @@ def test_build_expanded_catalog_rejects_invalid_seed_artifact_contract(tmp_path)
 
     with pytest.raises(CatalogBuildError, match="seed catalog artifact"):
         build_expanded_catalog(seed_path, queue_path, tmp_path / "expanded.json")
+
+
+def test_build_seed_catalog_filters_excluded_source_ids(tmp_path):
+    """Kiểm tra loại trừ văn bản theo danh sách selection.excluded_source_ids."""
+    scope_path = _write_bootstrap(tmp_path)
+    scope = json.loads(scope_path.read_text(encoding="utf-8"))
+    scope["selection"]["excluded_source_ids"] = ["100"]
+    scope_path.write_text(json.dumps(scope, ensure_ascii=False), encoding="utf-8")
+    output_path = tmp_path / "seed.json"
+
+    result = build_seed_catalog(scope_path, output_path)
+
+    catalog = json.loads(output_path.read_text(encoding="utf-8"))
+    artifact_ids = {item["source_id"] for item in catalog["artifacts"]}
+    assert "100" not in artifact_ids
+    assert result["artifacts"] == 4
+
+    discovery_path = tmp_path / "seed.discovery.json"
+    discovery = json.loads(discovery_path.read_text(encoding="utf-8"))
+    excluded_row = next(item for item in discovery["decisions"] if item["source_id"] == "100")
+    assert excluded_row["decision"] == "REJECTED"
+    assert excluded_row["reason"] == "EXCLUDED_SOURCE_ID"
+
+
+def test_build_seed_catalog_rejects_invalid_excluded_source_ids_type(tmp_path):
+    """Kiểm tra cấu hình excluded_source_ids sai kiểu dữ liệu."""
+    scope_path = _write_bootstrap(tmp_path)
+    scope = json.loads(scope_path.read_text(encoding="utf-8"))
+    scope["selection"]["excluded_source_ids"] = [123]
+    scope_path.write_text(json.dumps(scope, ensure_ascii=False), encoding="utf-8")
+
+    with pytest.raises(
+        CatalogBuildError, match="selection.excluded_source_ids must be a string array"
+    ):
+        build_seed_catalog(scope_path, tmp_path / "seed.json")
+
+
+def test_build_seed_catalog_rejects_excluded_source_id_overlapping_registry(tmp_path):
+    """Kiểm tra không cho phép loại trừ văn bản nằm trong registry bắt buộc."""
+    scope_path = _write_bootstrap(tmp_path)
+    scope = json.loads(scope_path.read_text(encoding="utf-8"))
+    scope["selection"]["excluded_source_ids"] = ["900"]
+    scope_path.write_text(json.dumps(scope, ensure_ascii=False), encoding="utf-8")
+
+    with pytest.raises(
+        CatalogBuildError, match="excluded_source_ids contains required seed registry id"
+    ):
+        build_seed_catalog(scope_path, tmp_path / "seed.json")
+
+
+def test_catalog_writer_preserves_previous_bytes(tmp_path):
+    output = tmp_path / "expanded.json"
+    first = {"schema_version": 2, "catalog_stage": "EXPANDED", "version": 1}
+    second = {"schema_version": 2, "catalog_stage": "EXPANDED", "version": 2}
+
+    _write_catalog(output, first)
+    first_bytes = output.read_bytes()
+    _write_catalog(output, second)
+
+    backups = list((tmp_path / ".history").glob("expanded.json.*.bak"))
+    assert len(backups) == 1
+    assert backups[0].read_bytes() == first_bytes
+    assert json.loads(output.read_text(encoding="utf-8")) == second
+
+
+def test_catalog_cli_requires_canonical_expanded_filename(tmp_path):
+    with pytest.raises(SystemExit):
+        catalog_main(
+            [
+                "expand",
+                str(tmp_path / "seed.json"),
+                str(tmp_path / "relations.json"),
+                str(tmp_path / "expanded_available_v6.json"),
+            ]
+        )

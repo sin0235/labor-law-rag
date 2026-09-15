@@ -3,7 +3,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from labor_law_rag.parsing.source_text import extract_pdf_lines, resolve_source_locator
+from labor_law_rag.parsing.source_text import (
+    _parse_pdf_xml,
+    extract_pdf_lines,
+    resolve_source_locator,
+)
 
 _PDF_XML = """<?xml version="1.0" encoding="UTF-8"?>
 <pdf2xml>
@@ -15,6 +19,39 @@ _PDF_XML = """<?xml version="1.0" encoding="UTF-8"?>
   </page>
 </pdf2xml>
 """
+
+
+@pytest.mark.parametrize(("left", "expected"), [(30, "khôngđược"), (35, "không được")])
+def test_pdf_fragment_spacing_uses_geometry(left, expected):
+    xml = (
+        '<pdf2xml><page number="1">'
+        '<text top="10" left="10" width="20" height="12">không</text>'
+        f'<text top="10" left="{left}" width="20" height="12">được</text>'
+        "</page></pdf2xml>"
+    )
+    assert _parse_pdf_xml(xml)[0]["text"] == expected
+
+
+def test_pdf_bold_article_label_survives_long_plain_title():
+    from labor_law_rag.parsing.structure import _pdf_heading_kinds
+
+    xml = (
+        '<pdf2xml><page number="1">'
+        '<text top="10" left="10" width="200" height="12">'
+        "<b>Điều 1. </b>Tiêu đề dài không được in đậm trong toàn bộ phần còn lại"
+        "</text></page></pdf2xml>"
+    )
+    assert _pdf_heading_kinds(_parse_pdf_xml(xml)) == ["ARTICLE"]
+
+
+def test_pdf_fragment_spacing_does_not_split_clause_label():
+    xml = (
+        '<pdf2xml><page number="1">'
+        '<text top="10" left="10" width="5" height="12">1</text>'
+        '<text top="10" left="20" width="80" height="12">. Nội dung khoản</text>'
+        "</page></pdf2xml>"
+    )
+    assert _parse_pdf_xml(xml)[0]["text"] == "1. Nội dung khoản"
 
 
 def test_extract_pdf_lines_keeps_page_line_and_bold_metadata(tmp_path, monkeypatch):

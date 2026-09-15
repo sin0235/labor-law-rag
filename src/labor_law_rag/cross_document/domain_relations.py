@@ -47,7 +47,7 @@ _ACTION_RELATION_TYPES = {
     "REPLACE": "REPLACES",
     "CORRECT": "CORRECTS",
 }
-_DIRECT_SOURCE_CONTEXT_TYPES = {"AMENDS", "REPEALS", "REPLACES", "CORRECTS"}
+_DIRECT_SOURCE_CONTEXT_TYPES = {"AMENDS", "REPEALS", "REPLACES", "CORRECTS", "REFERENCES"}
 _REVIEWED_OUT_DECISIONS = {
     "REVIEWED_OUT_RELATION_TYPE_FALSE_POSITIVE",
     "REVIEWED_OUT_UNSUPPORTED_IMPLEMENTATION_RELATION",
@@ -55,6 +55,10 @@ _REVIEWED_OUT_DECISIONS = {
 }
 _MANUAL_VERIFIED_DECISION = "VERIFIED_DIRECT_OFFICIAL_SOURCE"
 _REVIEWED_UNRESOLVED_DECISION = "REVIEWED_NO_DIRECT_SOURCE_FOUND"
+_AUTO_OUT_OF_SCOPE_ENDPOINT = re.compile(
+    r"luật doanh nghiệp|bộ giáo dục và đào tạo|luật tổ chức quốc hội|hiến pháp",
+    re.IGNORECASE,
+)
 _CHECKED_SOURCE_SCOPE = "FULL_OFFICIAL_SOURCE_DOCUMENT_AND_ENDPOINT"
 _CHECKED_SOURCE_ONLY_SCOPE = "FULL_OFFICIAL_SOURCE_DOCUMENT_ENDPOINT_UNAVAILABLE"
 _PREAMBLE_END = re.compile(
@@ -106,7 +110,11 @@ def _load_relation_review_decisions(
             or not decision["review_basis"]
             or not isinstance(decision.get("official_source_url"), str)
             or not decision["official_source_url"].startswith(
-                ("https://vbpl.vn/", "https://congbao.chinhphu.vn/")
+                (
+                    "https://vbpl.vn/",
+                    "https://vbpl-bientap-gateway.moj.gov.vn/",
+                    "https://congbao.chinhphu.vn/",
+                )
             )
         ):
             raise ValueError(f"invalid domain relation review decision: {candidate_id}")
@@ -228,6 +236,20 @@ def _manual_source_evidence(review: dict, records_by_key: dict[str, dict]) -> di
     locator = review["evidence_locator"]
     if locator.startswith("pdf.pages["):
         source_span = resolve_source_locator(source_path, locator, expected_sha256=record["sha256"])
+    elif source_path.suffix == ".json" and locator.startswith("$.data.references["):
+        match = re.fullmatch(r"\$\.data\.references\[(\d+)\]", locator)
+        if match is None:
+            raise ValueError(
+                f"invalid relation evidence locator: {review['relation_candidate_id']}"
+            )
+        payload = json.loads(source_path.read_text(encoding="utf-8"))
+        references = (payload.get("data") or {}).get("references") or []
+        index = int(match.group(1))
+        if index >= len(references):
+            raise ValueError(
+                f"relation evidence reference missing: {review['relation_candidate_id']}"
+            )
+        source_span = json.dumps(references[index], ensure_ascii=False, sort_keys=True)
     else:
         if source_path.suffix == ".json":
             payload = json.loads(source_path.read_text(encoding="utf-8"))
@@ -595,6 +617,8 @@ def _decision(
     candidate: dict, evidence: list[dict], action_ids: list[str]
 ) -> tuple[str, bool, dict | None]:
     if candidate.get("endpoint_resolution_status") != "RESOLVED_EXTERNAL_ALIAS":
+        if _AUTO_OUT_OF_SCOPE_ENDPOINT.search(candidate.get("target_title_raw") or ""):
+            return "REVIEWED_OUT_RELATION_TYPE_FALSE_POSITIVE", False, None
         return "NEEDS_ENDPOINT", False, None
     if action_ids:
         return "VERIFIED_ACTION_BACKED", True, None
@@ -731,7 +755,12 @@ def review_domain_relations(
     elif review_source_queue_path is not None:
         raise ValueError("review source queue requires review decisions")
 
-    documents = {row["document_id"]: row for row in _load_jsonl(identity_dir / "documents.jsonl")}
+    documents = {}
+    for row in _load_jsonl(identity_dir / "documents.jsonl"):
+        document_id = row["document_id"]
+        current = documents.get(document_id)
+        if current is None or row.get("is_canonical") is True:
+            documents[document_id] = row
     domain_ids = {
         row["document_id"] for row in _load_jsonl(domain_scope_dir / "domain_documents.jsonl")
     }
@@ -1030,7 +1059,19 @@ def review_domain_relations(
         evidence = evidence_by_candidate.get(candidate["relation_candidate_id"], [])
         decision, source_verified, selected_evidence = _decision(candidate, evidence, action_ids)
         review = review_decisions.get(candidate["relation_candidate_id"])
-        reviewed_out = review is not None and review["decision_status"] in _REVIEWED_OUT_DECISIONS
+        if (
+            review is not None
+            and review["decision_status"] == _REVIEWED_UNRESOLVED_DECISION
+            and _AUTO_OUT_OF_SCOPE_ENDPOINT.search(candidate.get("target_title_raw") or "")
+        ):
+            review = None
+            decision = "REVIEWED_OUT_RELATION_TYPE_FALSE_POSITIVE"
+            source_verified = False
+            selected_evidence = None
+        auto_reviewed_out = review is None and decision in _REVIEWED_OUT_DECISIONS
+        reviewed_out = auto_reviewed_out or (
+            review is not None and review["decision_status"] in _REVIEWED_OUT_DECISIONS
+        )
         reviewed_unresolved = (
             review is not None and review["decision_status"] == _REVIEWED_UNRESOLVED_DECISION
         )
@@ -1083,7 +1124,9 @@ def review_domain_relations(
             "reviewed_out_decision": review if reviewed_out else None,
             "reviewed_unresolved_decision": review if reviewed_unresolved else None,
             "review_status": (
-                "REVIEWED_OUT"
+                "AUTO_REVIEWED_OUT"
+                if auto_reviewed_out
+                else "REVIEWED_OUT"
                 if reviewed_out
                 else "REVIEWED_UNRESOLVED"
                 if reviewed_unresolved
@@ -1171,7 +1214,7 @@ def review_domain_relations(
                 verified_row["source_relation_candidate_ids"].append(
                     candidate["relation_candidate_id"]
                 )
-        elif review is None:
+        elif review is None and not auto_reviewed_out:
             queue.append(
                 row
                 | {

@@ -48,6 +48,26 @@ def _unique_index(rows: list[dict], key: str, label: str) -> dict[str, dict]:
     return result
 
 
+def _canonical_document_index(rows: list[dict], label: str) -> dict[str, dict]:
+    """Chọn bản ghi canonical khi identity giữ lại bản sao trùng định danh."""
+
+    result: dict[str, dict] = {}
+    for row in rows:
+        document_id = row.get("document_id")
+        if not isinstance(document_id, str):
+            raise TypeError(f"{label} has a missing document_id: {document_id}")
+        current = result.get(document_id)
+        if current is None or (
+            row.get("is_canonical") is True and current.get("is_canonical") is not True
+        ):
+            result[document_id] = row
+        elif current.get("is_canonical") is True and row.get("is_canonical") is not True:
+            continue
+        else:
+            raise ValueError(f"{label} has a duplicate canonical document_id: {document_id}")
+    return result
+
+
 def _require_exact(actual: set[str], expected: set[str], label: str) -> None:
     if actual != expected:
         missing = sorted(expected - actual)[:3]
@@ -66,8 +86,10 @@ def _validate_action(action: dict) -> None:
     creates = action.get("creates_version_id")
     ends = action.get("ends_version_id")
     valid_shape = (
-        action_type == "AMEND" and isinstance(creates, str) and isinstance(ends, str)
-    ) or (action_type == "REPEAL" and creates is None and isinstance(ends, str))
+        (action_type == "AMEND" and isinstance(creates, str) and isinstance(ends, str))
+        or (action_type == "REPEAL" and creates is None and isinstance(ends, str))
+        or (action_type == "ADD" and isinstance(creates, str) and ends is None)
+    )
     if (
         not valid_shape
         or action.get("verification_status") != "VERIFIED_LEGISLATIVE_TRANSITION"
@@ -93,6 +115,7 @@ def _temporal_status(interval: dict) -> tuple[str, bool]:
             "VERIFIED_BOUNDED_OFFICIAL_DOCUMENT_EXPIRY",
             "VERIFIED_BOUNDED_REVIEWED_SOURCE_REPLACEMENT",
             "VERIFIED_START_END_UNKNOWN",
+            "OPEN_ENDED_VERIFIED",
         }
     ):
         raise ValueError(f"interval has an unsafe start or verification state: {interval}")
@@ -102,6 +125,12 @@ def _temporal_status(interval: dict) -> tuple[str, bool]:
         return "VERIFIED_BOUNDED", True
     if end_state == "UNKNOWN" and interval.get("valid_to") is None:
         return "UNKNOWN_END_BOUND", False
+    if end_state == "OPEN_ENDED_VERIFIED" and interval.get("valid_to") is None:
+        if interval.get("verification_status") != "OPEN_ENDED_VERIFIED":
+            raise ValueError(
+                f"open-ended interval has an inconsistent verification state: {interval}"
+            )
+        return "OPEN_ENDED_VERIFIED", True
     raise ValueError(f"interval has an inconsistent end bound: {interval}")
 
 
@@ -139,7 +168,7 @@ def _official_source_url(catalog: dict, document: dict) -> str:
 
 
 def _document_expiry_decision(
-    document: dict, assertions: list[dict], valid_from: str
+    document: dict, assertions: list[dict], valid_from: str, snapshot_cutoff: str | None = None
 ) -> tuple[dict | None, str | None]:
     relevant = [
         assertion
@@ -156,7 +185,60 @@ def _document_expiry_decision(
     if status == "Hết hiệu lực một phần":
         return None, "PARTIAL_EXPIRY_REQUIRES_PROVISION_ACTION"
     if status == "Còn hiệu lực":
-        return None, "CURRENT_NO_LATER_END_ASSERTION"
+        effective_to = document.get("effective_to")
+        date_rows = [row for row in relevant if row.get("field") == "effective_to"]
+        if effective_to is not None:
+            if (
+                not isinstance(effective_to, str)
+                or len(date_rows) != 1
+                or date_rows[0].get("normalized_value") != effective_to
+                or not isinstance(date_rows[0].get("assertion_id"), str)
+                or not isinstance(date_rows[0].get("artifact_locator"), str)
+                or effective_to <= valid_from
+                or (snapshot_cutoff is not None and effective_to <= snapshot_cutoff)
+            ):
+                return None, "CURRENT_EFFECTIVE_TO_INCONSISTENT"
+            status_row = status_rows[0]
+            return (
+                {
+                    "valid_to": effective_to,
+                    "end_bound_state": "KNOWN",
+                    "verification_status": "VERIFIED_BOUNDED_OFFICIAL_DOCUMENT_EXPIRY",
+                    "end_bound_source": "VBPL_OFFICIAL_EFFECTIVE_TO_ASSERTION",
+                    "end_bound_assertion_id": date_rows[0]["assertion_id"],
+                    "end_bound_artifact_id": date_rows[0]["artifact_id"],
+                    "end_bound_artifact_locator": date_rows[0]["artifact_locator"],
+                    "end_bound_status_assertion_id": status_row["assertion_id"],
+                    "end_bound_status_artifact_locator": status_row["artifact_locator"],
+                },
+                None,
+            )
+        if date_rows:
+            return None, "CURRENT_EFFECTIVE_TO_INCONSISTENT"
+        status_row = status_rows[0]
+        if (
+            not isinstance(status_row.get("assertion_id"), str)
+            or not isinstance(status_row.get("artifact_id"), str)
+            or not isinstance(status_row.get("artifact_locator"), str)
+        ):
+            return None, "DOCUMENT_EFFECTIVITY_STATUS_ASSERTION_UNRESOLVED"
+        return (
+            {
+                "valid_to": None,
+                "end_bound_state": "OPEN_ENDED_VERIFIED",
+                "verification_status": "OPEN_ENDED_VERIFIED",
+                "end_bound_source": "VBPL_OFFICIAL_EFFECTIVITY_STATUS_ASSERTION",
+                "end_bound_assertion_id": status_row["assertion_id"],
+                "end_bound_artifact_id": status_row["artifact_id"],
+                "end_bound_artifact_locator": status_row["artifact_locator"],
+                "closure_basis": "OFFICIAL_EFFECTIVITY_STATUS_WITHOUT_EFFECTIVE_TO",
+                "closure_verified_through": snapshot_cutoff,
+                "closure_certificate_id": (
+                    f"open-ended:{document['document_id']}:{status_row['assertion_id']}"
+                ),
+            },
+            None,
+        )
     if status != "Hết hiệu lực toàn bộ":
         return None, "DOCUMENT_EFFECTIVITY_STATUS_UNRESOLVED"
 
@@ -299,14 +381,15 @@ def _reviewed_end_bound(
     decision: dict,
     interval: dict,
     version: dict,
-    actions: dict[str, dict],
+    actions: list[dict] | dict[str, dict],
     documents: dict[str, dict],
     nodes: dict[str, dict],
     assertions: dict[str, dict],
 ) -> dict:
+    action_list = actions if isinstance(actions, list) else list(actions.values())
     creating_actions = [
         action
-        for action in actions.values()
+        for action in action_list
         if action.get("creates_version_id") == version["version_id"]
     ]
     target = documents.get(decision["target_document_id"])
@@ -693,13 +776,11 @@ def materialize_domain_boundary(
         "boundary intervals",
     )
     _require_exact(set(interval_by_version), version_ids, "boundary intervals")
-    baseline_action_by_id = _unique_index(
-        _load_selected(
-            domain_scope_dir / "domain_normative_legislative_actions.jsonl", "action_id"
-        ),
-        "action_id",
-        "baseline actions",
+    baseline_actions = _load_selected(
+        domain_scope_dir / "domain_normative_legislative_actions.jsonl", "action_id"
     )
+    for action in baseline_actions:
+        _validate_action(action)
     baseline_version_by_id = _unique_index(
         _load_selected(
             domain_scope_dir / "domain_normative_provision_versions.jsonl", "version_id"
@@ -714,7 +795,11 @@ def materialize_domain_boundary(
         "version_id",
         "baseline intervals",
     )
-    baseline_action_ids = set(baseline_action_by_id)
+    baseline_action_ids = {
+        action["action_id"]
+        for action in baseline_actions
+        if isinstance(action.get("action_id"), str)
+    }
     baseline_version_ids = set(baseline_version_by_id)
     baseline_interval_ids = set(baseline_interval_by_version)
     _require_exact(baseline_version_ids, baseline_interval_ids, "baseline temporal entities")
@@ -722,13 +807,14 @@ def materialize_domain_boundary(
     _require_disjoint(version_ids, baseline_version_ids, "boundary versions")
     _require_disjoint(version_ids, baseline_interval_ids, "boundary intervals")
 
-    all_action_by_id = baseline_action_by_id | action_by_id
+    all_actions = baseline_actions + list(action_by_id.values())
     all_version_by_id = baseline_version_by_id | version_by_id
     all_interval_by_version = baseline_interval_by_version | interval_by_version
 
     action_ids_by_version: dict[str, set[str]] = defaultdict(set)
     action_ids_by_provision: dict[str, set[str]] = defaultdict(set)
-    for action_id, action in all_action_by_id.items():
+    for action in all_actions:
+        action_id = action["action_id"]
         action_ids_by_provision[action["asserted_by_provision_id"]].add(action_id)
         for version_id in (action.get("creates_version_id"), action.get("ends_version_id")):
             if isinstance(version_id, str) and version_id in all_version_by_id:
@@ -752,6 +838,38 @@ def materialize_domain_boundary(
         "provision_id",
         "boundary provisions",
     )
+    # Provision mới chỉ có trong output ADD đã promote, chưa tồn tại ở cây snapshot gốc.
+    for action in all_actions:
+        if action.get("action_type") != "ADD":
+            continue
+        version = all_version_by_id.get(action.get("creates_version_id"), {})
+        provision_id = version.get("provision_id")
+        if provision_id not in provision_ids or provision_id in provision_by_id:
+            continue
+        source = provision_by_id.get(action.get("asserted_by_provision_id"))
+        path = version.get("structure_key")
+        if (
+            not source
+            or version.get("version_kind") != "ADDING_SOURCE_NEW_PROVISION"
+            or version.get("target_document_id") != action.get("target_entity_id")
+            or version.get("source_action_candidate_id") != action.get("source_action_candidate_id")
+            or not isinstance(path, list)
+            or not path
+            or not all(isinstance(part, str) and ":" in part for part in path)
+        ):
+            raise ValueError(f"invalid promoted addition identity: {provision_id}")
+        node_type, label = path[-1].split(":", 1)
+        provision_by_id[provision_id] = {
+            "provision_id": provision_id,
+            "document_id": version["target_document_id"],
+            "path_raw": path,
+            "node_type": node_type,
+            "label_raw": label,
+            "source_node_candidate_id": source["source_node_candidate_id"],
+            "identity_status": "PROMOTED_ADDITION",
+            "source_action_candidate_id": action["source_action_candidate_id"],
+            "normative_gold_eligible": False,
+        }
     _require_exact(set(provision_by_id), provision_ids, "boundary provisions")
     if provision_targets_dir is not None and structure_dir is None:
         raise ValueError("partial-expiry review packets require structure inputs")
@@ -825,13 +943,12 @@ def materialize_domain_boundary(
                 for provision_id in matched:
                     partial_candidates_by_provision[provision_id].append(candidate)
 
-    candidate_asserting_documents = _unique_index(
+    candidate_asserting_documents = _canonical_document_index(
         _load_selected(
             identity_dir / "documents.jsonl",
             "document_id",
             candidate_asserting_document_ids,
         ),
-        "document_id",
         "partial-expiry candidate asserting documents",
     )
     _require_exact(
@@ -844,15 +961,36 @@ def materialize_domain_boundary(
         row["document_id"]
         for row in _load_selected(domain_scope_dir / "domain_documents.jsonl", "document_id")
     }
+    all_identity_documents = _load_selected(identity_dir / "documents.jsonl", "__all__")
+    version_artifact_ids = {
+        artifact_id
+        for version in all_version_by_id.values()
+        for artifact_id in _version_direct_source_artifact_ids(version)
+    } | {
+        action["artifact_id"]
+        for action in all_actions
+        if isinstance(action.get("artifact_id"), str)
+    }
+    artifact_document_ids = {
+        doc["document_id"]
+        for doc in all_identity_documents
+        if doc.get("artifact_id") in version_artifact_ids
+    }
+    companion_nodes = []
+    if structure_dir is not None:
+        companion_nodes = _load_selected(
+            structure_dir / "structure_candidates.jsonl", "artifact_id", version_artifact_ids
+        )
+        artifact_document_ids.update(node["document_id"] for node in companion_nodes)
     document_ids = (
         domain_scope_document_ids
         | {row["document_id"] for row in provision_by_id.values()}
-        | {action["target_entity_id"] for action in all_action_by_id.values()}
+        | {action["target_entity_id"] for action in all_actions}
         | {decision["source_document_id"] for decision in temporal_decisions.values()}
+        | artifact_document_ids
     )
-    document_by_id = _unique_index(
+    document_by_id = _canonical_document_index(
         _load_selected(identity_dir / "documents.jsonl", "document_id", document_ids),
-        "document_id",
         "boundary documents",
     )
     _require_exact(set(document_by_id), document_ids, "boundary documents")
@@ -873,6 +1011,10 @@ def materialize_domain_boundary(
     boundary_artifact_ids = {document.get("artifact_id") for document in document_by_id.values()}
     if None in boundary_artifact_ids:
         raise ValueError("boundary document lacks artifact provenance")
+    # PDF companion đã được structure xác minh có artifact khác record định danh VBPL.
+    boundary_artifact_ids.update(
+        node["artifact_id"] for node in companion_nodes if node["document_id"] in document_by_id
+    )
     for action_id, action in action_by_id.items():
         source_document = document_by_id[relation_paths[action_id]["source_document_id"]]
         relation = source_relations[relation_paths[action_id]["relation_id"]]
@@ -918,6 +1060,7 @@ def materialize_domain_boundary(
     temporal_review_context = {}
     creating_action_by_version = {}
     official_expiry_version_ids = set()
+    open_ended_version_ids = set()
     reviewed_end_bound_version_ids = set()
     for version_id, interval in all_interval_by_version.items():
         temporal_status, _ = _temporal_status(interval)
@@ -931,7 +1074,7 @@ def materialize_domain_boundary(
                 decision,
                 interval,
                 all_version_by_id[version_id],
-                all_action_by_id,
+                all_actions,
                 document_by_id,
                 end_bound_nodes,
                 assertions_by_id,
@@ -939,40 +1082,57 @@ def materialize_domain_boundary(
             reviewed_end_bound_version_ids.add(version_id)
             continue
         creating_actions = [
-            action
-            for action in all_action_by_id.values()
-            if action.get("creates_version_id") == version_id
+            action for action in all_actions if action.get("creates_version_id") == version_id
         ]
-        if len(creating_actions) != 1:
-            if version_id not in version_ids:
-                creating_action_by_version[version_id] = {}
-                temporal_review_reason[version_id] = "UNKNOWN_END_BOUND"
-                continue
+        if len(creating_actions) > 1:
+            raise ValueError(f"unknown-end version has multiple creating actions: {version_id}")
+        if len(creating_actions) == 1:
+            creating_action_by_version[version_id] = creating_actions[0]
+        elif version_id in version_ids:
             raise ValueError(f"unknown-end version lacks one creating action: {version_id}")
-        creating_action_by_version[version_id] = creating_actions[0]
-        document = document_by_id[creating_actions[0]["target_entity_id"]]
+        else:
+            creating_action_by_version[version_id] = {}
+        provision = provision_by_id.get(all_version_by_id[version_id].get("provision_id"))
+        document = document_by_id.get((provision or {}).get("document_id"))
+        if document is None:
+            temporal_review_reason[version_id] = "DOCUMENT_EFFECTIVITY_STATUS_ASSERTION_UNRESOLVED"
+            continue
+        if any(action.get("ends_version_id") == version_id for action in all_actions):
+            temporal_review_reason[version_id] = "UNKNOWN_END_BOUND"
+            continue
         end_bound, review_reason = _document_expiry_decision(
             document,
             assertions_by_artifact.get(document["artifact_id"], []),
             interval["valid_from"],
+            catalog["snapshot_cutoff"],
         )
         if end_bound is None:
             if review_reason == "PARTIAL_EXPIRY_REQUIRES_PROVISION_ACTION":
                 if provision_targets_dir is None:
                     raise ValueError("partial expiry classification requires provision targets")
-                context = _partial_expiry_review_context(
-                    interval,
-                    creating_actions[0],
-                    partial_candidates_by_provision[all_version_by_id[version_id]["provision_id"]],
-                    candidate_asserting_documents,
-                )
-                temporal_review_reason[version_id] = context["review_reason"]
-                temporal_review_context[version_id] = context
+                if creating_actions:
+                    context = _partial_expiry_review_context(
+                        interval,
+                        creating_actions[0],
+                        partial_candidates_by_provision[
+                            all_version_by_id[version_id]["provision_id"]
+                        ],
+                        candidate_asserting_documents,
+                    )
+                    temporal_review_reason[version_id] = context["review_reason"]
+                    temporal_review_context[version_id] = context
+                else:
+                    temporal_review_reason[version_id] = (
+                        "PARTIAL_EXPIRY_NO_MAPPED_LATER_PROVISION_ACTION"
+                    )
             else:
                 temporal_review_reason[version_id] = review_reason
         else:
             all_interval_by_version[version_id] = interval | end_bound
-            official_expiry_version_ids.add(version_id)
+            if end_bound["verification_status"] == "OPEN_ENDED_VERIFIED":
+                open_ended_version_ids.add(version_id)
+            else:
+                official_expiry_version_ids.add(version_id)
     temporal_by_version = {
         version_id: _temporal_status(interval)
         for version_id, interval in all_interval_by_version.items()
@@ -1009,6 +1169,9 @@ def materialize_domain_boundary(
     for decision in temporal_decisions.values():
         document_roles[decision["source_document_id"]].add("TEMPORAL_END_BOUND_SOURCE")
         document_roles[decision["target_document_id"]].add("TEMPORAL_END_BOUND_TARGET")
+    for doc_id in artifact_document_ids:
+        if not document_roles[doc_id]:
+            document_roles[doc_id].add("VERSION_SOURCE")
 
     transition_rows = []
     action_rows = []
@@ -1072,9 +1235,10 @@ def materialize_domain_boundary(
             "domain_decision": (
                 "IN_SCOPE_VERIFIED_RELATION_PATH"
                 if domain_origin == "DOMAIN_BOUNDARY"
-                else baseline_domain_decision_by_provision[
-                    all_version_by_id[version_id]["provision_id"]
-                ]
+                else baseline_domain_decision_by_provision.get(
+                    all_version_by_id[version_id]["provision_id"],
+                    "IN_SCOPE_TARGET_PROVISION_SOURCE",
+                )
             ),
             "domain_origin": domain_origin,
             "domain_action_ids": action_refs,
@@ -1123,7 +1287,7 @@ def materialize_domain_boundary(
                 )
             candidate_actions.sort(key=lambda item: item["candidate_action_id"])
             document_later_actions = []
-            creator_candidate_id = creating_action_by_version[version_id].get(
+            creator_candidate_id = creating_action_by_version.get(version_id, {}).get(
                 "source_action_candidate_id"
             )
             for candidate in document_candidates_by_target[document["document_id"]]:
@@ -1267,6 +1431,7 @@ def materialize_domain_boundary(
             "boundary_temporal_reviewed_source_replacement": len(
                 reviewed_end_bound_version_ids & version_ids
             ),
+            "boundary_temporal_open_ended_verified": len(open_ended_version_ids & version_ids),
             "domain_temporal_provision_versions": len(domain_version_rows),
             "domain_temporal_effectivity_intervals": len(domain_interval_rows),
             "domain_temporal_review_queue": len(temporal_queue),
@@ -1284,6 +1449,7 @@ def materialize_domain_boundary(
             ),
             "domain_temporal_official_document_expiry": len(official_expiry_version_ids),
             "domain_temporal_reviewed_source_replacement": len(reviewed_end_bound_version_ids),
+            "domain_temporal_open_ended_verified": len(open_ended_version_ids),
         }
     )
     run = {

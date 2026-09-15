@@ -10,6 +10,7 @@ import mimetypes
 import os
 import platform
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -36,6 +37,16 @@ _CATALOG_STAGES = frozenset({"SEED", "EXPANDED"})
 _TIMEZONE = "Asia/Ho_Chi_Minh"
 _USER_AGENT = "vietnamese-labor-law-rag-acquisition/1"
 _REDIRECT_CODES = frozenset({301, 302, 303, 307, 308})
+_DOCUMENT_KEY_PREFIX_RE = re.compile(
+    r"^(?:"
+    r"(?:bộ\s+luật|luật|nghị\s+quyết|nghị\s+định|thông\s+tư|quyết\s+định|chỉ\s+thị|pháp\s+lệnh|văn\s+bản(?:\s+hợp\s+nhất)?)"
+    r"(?:\s+(?:số|kèm\s+theo\s+quyết\s+định\s+số))?"
+    r"|"
+    r"số"
+    r")"
+    r"[:.\s-]*",
+    re.IGNORECASE,
+)
 
 
 class AcquisitionValidationError(ValueError):
@@ -357,6 +368,15 @@ def _reconcile_manifest_artifacts(manifest: dict, catalog: dict) -> int:
 
 def _write_manifest(path: Path, manifest: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists() and not path.is_file():
+        raise AcquisitionValidationError(f"manifest path is not a regular file: {path}")
+    if path.exists():
+        history = path.parent / ".history"
+        history.mkdir(parents=True, exist_ok=True)
+        digest = _file_sha256(path)
+        backup = history / f"{path.name}.{digest}.bak"
+        if not backup.exists():
+            shutil.copy2(path, backup)
     # Chỉ cập nhật trong một tiến trình; chỉ thêm khóa khi đưa vào các tác vụ chạy đồng thời.
     with tempfile.NamedTemporaryFile("w", dir=path.parent, encoding="utf-8", delete=False) as file:
         json.dump(manifest, file, ensure_ascii=False, indent=2)
@@ -382,9 +402,13 @@ def _slug(value: str, *, limit: int) -> str:
 
 
 def _normalize_document_key(value: object) -> str:
+    """Chuẩn hóa khóa văn bản để so khớp đối soát (loại bỏ tiền tố loại văn bản và khoảng trắng)."""
     if not isinstance(value, str):
         return ""
-    return re.sub(r"\s+", "", value).upper()
+    normalized = unicodedata.normalize("NFKC", value).strip()
+    stripped = _DOCUMENT_KEY_PREFIX_RE.sub("", normalized).strip()
+    target = stripped if stripped else normalized
+    return re.sub(r"\s+", "", target).upper()
 
 
 def _artifact_spec_sha256(artifact: dict) -> str:
@@ -663,6 +687,30 @@ def _record_fetch_success(
         _write_manifest(manifest_path, manifest)
 
 
+def _manifest_is_complete(manifest: dict, catalog: dict) -> bool:
+    """Chỉ coi manifest hoàn tất khi mọi artifact hiện hành có file đã kiểm tra."""
+
+    records = {
+        record.get("artifact_key"): record
+        for record in manifest.get("artifacts", [])
+        if isinstance(record, dict)
+    }
+    for artifact in catalog["artifacts"]:
+        record = records.get(artifact["artifact_key"])
+        storage_path = Path(record.get("storage_path", "")) if isinstance(record, dict) else None
+        if (
+            not isinstance(record, dict)
+            or record.get("source_url") != artifact["url"]
+            or record.get("quality_status") != "PASSED"
+            or storage_path is None
+            or not storage_path.is_file()
+            or not isinstance(record.get("sha256"), str)
+            or _file_sha256(storage_path) != record["sha256"]
+        ):
+            return False
+    return True
+
+
 def _fetch_entry(
     artifact: dict,
     policy: dict,
@@ -874,7 +922,7 @@ def acquire(
         max_bytes=max_bytes,
     )
     result["catalog_sha256"] = catalog_sha256
-    manifest["status"] = "SUCCEEDED"
+    manifest["status"] = "SUCCEEDED" if _manifest_is_complete(manifest, catalog) else "PARTIAL"
     _write_manifest(manifest_path, manifest)
     return result
 
@@ -1196,7 +1244,13 @@ def run_catalog(
         processing_run["status"] = "PARTIAL"
     else:
         processing_run["status"] = "SUCCEEDED"
-    manifest["status"] = processing_run["status"]
+    manifest["status"] = (
+        processing_run["status"]
+        if processing_run["status"] != "SUCCEEDED"
+        else "SUCCEEDED"
+        if _manifest_is_complete(manifest, catalog)
+        else "PARTIAL"
+    )
     _write_manifest(manifest_path, manifest)
     return dict(processing_run)
 

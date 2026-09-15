@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "snapshot_cutoff": "2026-09-04",
+  "catalog_sha256": "bcaf5a4b25dc7e1514fa223c56e60663844b3f23ef72b301d37fc9dc770f8b03",
+  "source_endpoint_queue_path": "../../data/interim/extraction/2026-09-04/relation_assertions.jsonl",
+  "source_endpoint_queue_sha256": "76f8a003ca1ce611e76a92bbf7bea47ea0ca41b904972e4b57469a6a569dff5d",
+  "aliases": [
+    {
+      "legacy_external_id": "10637",
+      "canonical_external_id": "9628",
+      "expected_document_number": "90/CP",
+      "official_source_url": "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=9628",
+      "resolution_basis": "Nghị định 90/CP có legacy ID 10637 trên VBPL, canonical ID trong snapshot là 9628",
+      "reviewer": "Trần Phúc Toàn",
+      "reviewed_at": "2026-09-10T16:00:00+07:00"
+    },
+    {
+      "legacy_external_id": "96035",
+      "canonical_external_id": "70824",
+      "expected_document_number": "93/2015/QH13",
+      "official_source_url": "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=70824",
+      "resolution_basis": "Luật 93/2015/QH13 có legacy ID 96035 trên VBPL, canonical ID trong snapshot là 70824",
+      "reviewer": "Trần Phúc Toàn",
+      "reviewed_at": "2026-09-10T16:00:00+07:00"
+    }
+  ]
+}

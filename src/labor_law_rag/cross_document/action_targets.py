@@ -22,20 +22,44 @@ class ActionTargetError(ValueError):
 
 
 _DOCUMENT_NUMBER = re.compile(
-    r"(?<![\w/])(?:\d{1,4}/\d{2,4}/[A-ZĐ](?:[A-ZĐ0-9-]*[A-ZĐ0-9])?"
-    r"|\d{1,4}/(?:CP|TT-[A-ZĐ-]+|[A-ZĐ-]+-(?:TT|QĐ)))(?![\w/-])",
+    r"(?<![\w/])(?:"
+    r"\d{1,4}/\d{2,4}/[A-ZĐ](?:[A-ZĐ0-9/-]*[A-ZĐ0-9])?"
+    r"|\d{1,4}/(?:CP|HĐBT|TTg|QĐ|QĐ-TTg|NQ-TVQH|TT-[A-ZĐ-]+|[A-ZĐ-]+-(?:TT|QĐ))"
+    r"|\d{1,4}-[A-ZĐ-]+/(?:TT|QĐ)"
+    r"|KHÔNG\s+SỐ"
+    r")(?![\w/-])",
     re.IGNORECASE,
 )
 _DOCUMENT_NUMBER_ALIASES = {
     "198/CP": "198-CP",
     "06/LĐ-TBXH-TT": "06/TT-LĐTBXH",
     "12/2001/BLĐTBXH-TT": "12/2001/TT-BLĐTBXH",
+    "47/2015/TT-BLĐTXH": "47/2015/TT-BLĐTBXH",
+}
+_OFFICIAL_SOURCE_NUMBER_TYPO_ALIASES = {
+    "49/2019/QH14": "45/2019/QH14",
 }
 _TITLE_NUMBER_ALIASES = {
     (
         "19/2008/TT-BLĐTBXH",
         "03/2007/TT-LLĐTBXH",
     ): "03/2007/TT-BLĐTBXH",
+    (
+        "35/2002/QH10",
+        "Bộ luật Lao động",
+    ): "KHÔNG SỐ",
+    (
+        "44/2009/QH12",
+        "Luật Giáo dục",
+    ): "38/2005/QH11",
+    (
+        "46/2014/QH13",
+        "Luật bảo hiểm y tế",
+    ): "25/2008/QH12",
+    (
+        "48/2014/QH13",
+        "Luật Giao thông đường thủy nội địa",
+    ): "23/2004/QH11",
 }
 _PASSIVE_HISTORY = re.compile(
     r"\((?:đã\s+)?được\s+(?:sửa\s+đổi(?:,\s*bổ\s+sung)?|bổ\s+sung|thay\s+thế|bãi\s+bỏ)[^)]*\)"
@@ -45,7 +69,8 @@ _PASSIVE_HISTORY = re.compile(
 )
 _NEW_CONTENT = re.compile(r"\b(?:như\s+sau|thành)\b", re.IGNORECASE)
 _CONJOINED_DOCUMENT = re.compile(
-    r"(?:,|\bvà)\s+(?:Thông\s+tư|Nghị\s+định|Quyết\s+định|Luật|Bộ\s+luật)\s+số\s*$",
+    r"(?:,|\bvà)\s+(?:(?:Điều|Khoản|Điểm)\s+[^.;:]{1,80}\s+(?:của|tại)\s+)?"
+    r"(?:Thông\s+tư|Nghị\s+định|Quyết\s+định|Luật|Bộ\s+luật)\s+số\s*$",
     re.IGNORECASE,
 )
 _ISSUE_DATE_AFTER_NUMBER = re.compile(
@@ -222,7 +247,7 @@ def _matches(
     if action_type in {"ADD", "AMEND"}:
         direct_context = _NEW_CONTENT.split(direct_context, maxsplit=1)[0]
     number_matches = list(_DOCUMENT_NUMBER.finditer(direct_context))
-    if action_type in {"ADD", "AMEND", "REPLACE"} and number_matches:
+    if action_type in {"ADD", "AMEND", "REPEAL", "REPLACE"} and number_matches:
         number_matches = [number_matches[0]] + [
             match
             for match in number_matches[1:]
@@ -236,6 +261,15 @@ def _matches(
             continue
         normalized = _normalized_number(raw)
         canonical = _DOCUMENT_NUMBER_ALIASES.get(normalized or "", normalized)
+        typo_corrected = False
+        if (
+            canonical not in numbers
+            and canonical in _OFFICIAL_SOURCE_NUMBER_TYPO_ALIASES
+            and "bộ luật lao động" in _normalized_text(direct_context)
+            and _OFFICIAL_SOURCE_NUMBER_TYPO_ALIASES[canonical] in numbers
+        ):
+            canonical = _OFFICIAL_SOURCE_NUMBER_TYPO_ALIASES[canonical]
+            typo_corrected = True
         document_ids = numbers.get(canonical or "", [])
         source_issue_date = _source_issue_date(direct_context, number_match.end())
         date_matches = [
@@ -262,7 +296,9 @@ def _matches(
                 "candidate_document_ids": document_ids,
                 "source_issue_date": source_issue_date,
                 "match_basis": (
-                    "EXACT_NUMBER_AND_SOURCE_ISSUE_DATE"
+                    "OFFICIAL_SOURCE_NUMBER_TYPO_CORRECTION"
+                    if typo_corrected
+                    else "EXACT_NUMBER_AND_SOURCE_ISSUE_DATE"
                     if len(date_matches) == 1
                     else identity_basis
                     if identity_basis is not None
@@ -476,12 +512,10 @@ def resolve_action_targets(
                     ):
                         status = "AMBIGUOUS_EXACT_NUMBER"
                         counts["ambiguous_exact_number"] += 1
-                    elif any(
-                        match["match_status"] == "NO_SNAPSHOT_DOCUMENT_NUMBER" for match in matches
-                    ):
+                    elif not candidate_ids:
                         status = "NO_SNAPSHOT_DOCUMENT_NUMBER"
                         counts["no_snapshot_document_number"] += 1
-                    elif len(matches) > 1:
+                    elif len(candidate_ids) > 1:
                         status = "CANDIDATE_MULTIPLE_UNIQUE_EXACT_NUMBERS"
                         counts["multiple_unique_exact_numbers"] += 1
                     elif len(candidate_ids) == 1:
@@ -506,6 +540,12 @@ def resolve_action_targets(
                             "target_resolution_basis": (
                                 "ASSERTING_DOCUMENT_TITLE_EXACT_NUMBER"
                                 if title_evidence
+                                else "OFFICIAL_SOURCE_NUMBER_TYPO_CORRECTION"
+                                if any(
+                                    match.get("match_basis")
+                                    == "OFFICIAL_SOURCE_NUMBER_TYPO_CORRECTION"
+                                    for match in matches
+                                )
                                 else "VBPL_REFERENCE_TYPE_10_UNIQUE_TARGET"
                                 if relation_assertion_ids
                                 else "SOURCE_OR_ANCESTOR_EXACT_NUMBER"

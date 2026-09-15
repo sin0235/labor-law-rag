@@ -67,6 +67,41 @@ def test_pre_review_artifact_check_resolves_pdf_locator(tmp_path, monkeypatch):
     assert result["locator_and_span_check"] == "PASS"
 
 
+def test_pre_review_accepts_official_congbao_cdn_and_partial_offsets(tmp_path, monkeypatch):
+    path, sha256 = _pdf_record(tmp_path)
+    monkeypatch.setattr(
+        "labor_law_rag.temporal.pre_review.resolve_source_locator",
+        lambda *_args, **_kwargs: "Điều 1. Phạm vi",
+    )
+    row = {
+        "storage_path": path.name,
+        "artifact_sha256": sha256,
+        "official_source_url": "http://g7.cdnchinhphu.vn/api/download/stream?Url=source",
+        "artifact_locator": "pdf.pages[3].lines[1]",
+        "source_span_text": "Điều 1. Phạm vi",
+        "source_span_start": "",
+        "source_span_end": "54",
+    }
+    result = _artifact_check(tmp_path, row, {})
+    assert result["official_source_url_check"] == "PASS"
+    assert result["locator_and_span_check"] == "PASS"
+
+    html_path = tmp_path / "source.json"
+    html_path.write_text(
+        '{"data":{"documentContent":{"content":"<p>Điều 1. Phạm vi</p>"}}}',
+        encoding="utf-8",
+    )
+    html_row = row | {
+        "storage_path": html_path.name,
+        "artifact_sha256": hashlib.sha256(html_path.read_bytes()).hexdigest(),
+        "artifact_locator": "$.data.documentContent.content.html_elements[0]",
+        "source_span_start": "",
+        "source_span_end": "54",
+    }
+    partial = _artifact_check(tmp_path, html_row, {})
+    assert partial["locator_and_span_check"] == "INSUFFICIENT"
+
+
 def test_ai_advisory_source_evidence_resolves_pdf_locator(tmp_path, monkeypatch):
     path, _ = _pdf_record(tmp_path)
     monkeypatch.setattr(

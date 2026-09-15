@@ -227,6 +227,102 @@ def test_manual_review_master_rejects_stale_queue(tmp_path):
         build_manual_review_master(report, tmp_path / "master.csv", tmp_path)
 
 
+def test_manual_review_master_uses_explicit_source_coverage_queue(tmp_path):
+    report, _ = _fixture(tmp_path)
+    source_coverage_queue = (
+        tmp_path / "expand" / "source_coverage" / "official_source_gap_queue.jsonl"
+    )
+    source_coverage_queue.parent.mkdir(parents=True)
+    source_coverage_queue.write_text(
+        json.dumps({"source_id": "source-gap-1", "selection_reason": "missing_official"}) + "\n",
+        encoding="utf-8",
+    )
+
+    output = tmp_path / "master.csv"
+    result = build_manual_review_master(
+        report,
+        output,
+        tmp_path,
+        source_coverage_queue=source_coverage_queue,
+    )
+
+    with output.open(encoding="utf-8", newline="") as handle:
+        rows = list(csv.DictReader(handle))
+    assert result["by_case_type"]["SOURCE_COVERAGE"] == 1
+    assert any(row["case_type"] == "SOURCE_COVERAGE" for row in rows)
+
+
+def test_manual_review_master_keeps_transition_source_evidence(tmp_path):
+    report, _ = _fixture(tmp_path)
+    stages = {
+        "reconstruction": {
+            "provision_identities.jsonl": [
+                {"provision_id": "provision-1", "document_id": "document-source"}
+            ],
+            "provision_versions.jsonl": [
+                {"version_id": "version-1", "provision_id": "provision-1"}
+            ],
+            "effectivity_intervals.jsonl": [],
+        },
+        "provision_targets": {"action_provision_targets.jsonl": []},
+        "transitions": {
+            "provision_transition_candidates.jsonl": [
+                {
+                    "transition_candidate_id": "transition-1",
+                    "provision_id": "provision-1",
+                    "action_type": "AMEND",
+                    "chain_status": "BLOCKED_UNSUPPORTED_EVENT",
+                    "artifact_id": "artifact-adjudication",
+                    "artifact_locator": "$.items[1]",
+                }
+            ]
+        },
+        "promotion": {
+            "transition_promotion_decisions.jsonl": [
+                {
+                    "promotion_decision_id": "promotion-1",
+                    "transition_candidate_id": "transition-1",
+                    "legal_transition_decision": "NEEDS_REVIEW",
+                    "reason_codes": ["EFFECTIVITY_EVIDENCE_MISSING"],
+                }
+            ]
+        },
+        "domain_scope": {
+            "provision_domain_decisions.jsonl": [
+                {
+                    "provision_id": "provision-1",
+                    "document_id": "document-source",
+                    "domain_decision": "HDLD_LIFECYCLE",
+                }
+            ],
+            "domain_documents.jsonl": [{"document_id": "document-source"}],
+            "promoted_transition_domain_decisions.jsonl": [],
+        },
+    }
+    payload = json.loads(report.read_text(encoding="utf-8"))
+    for stage, files in stages.items():
+        stage_dir = tmp_path / stage
+        stage_dir.mkdir()
+        payload["inputs"][stage] = {"path": str(stage_dir)}
+        output_hashes = {}
+        for name, rows in files.items():
+            output_hashes[name] = _write_jsonl(stage_dir / name, rows)
+        _write_json(stage_dir / "run.json", {"status": "SUCCEEDED", "output_sha256": output_hashes})
+    _write_json(report, payload)
+
+    output = tmp_path / "master.csv"
+    build_manual_review_master(report, output, tmp_path)
+
+    with output.open(encoding="utf-8", newline="") as handle:
+        rows = list(csv.DictReader(handle))
+    transition = next(
+        row for row in rows if row["review_case_id"] == "TRANSITION_CHAIN:transition-1"
+    )
+    assert transition["artifact_key"] == "vbpl-adjudication"
+    assert transition["artifact_locator"] == "$.items[1]"
+    assert transition["official_source_url"] == "https://vbpl.vn/adjudication"
+
+
 def test_manual_review_master_accepts_finalized_adjudication_output(tmp_path):
     report, _ = _fixture(tmp_path)
     adjudication_dir = tmp_path / "adjudication"

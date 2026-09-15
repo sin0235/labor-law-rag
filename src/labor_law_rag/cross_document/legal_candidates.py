@@ -145,21 +145,21 @@ _DIRECT_ACTION_CONTEXT = {
     ),
 }
 _EFFECTIVITY_PATTERN = re.compile(
-    r"\bcó\s+hiệu\s+lực(?:\s+thi\s+hành)?"
+    r"\bcó\s*hiệu\s+lực(?:\s+thi\s+hành)?"
     r"(?:"
     r"\s+(?P<immediate_raw>ngay)"
-    r"|\s+sau\s+(?P<relative_offset_raw>"
+    r"|\s+sau(?:\s+ngày)?\s+(?P<relative_offset_raw>"
     r"(?:\d{1,3}|mười\s+(?:lăm|năm)|bốn\s+mươi\s+lăm|ba\s+mươi|mười|bảy|năm)"
     r"(?:\s*\((?:\d{1,3}|mười\s+(?:lăm|năm)|bốn\s+mươi\s+lăm|ba\s+mươi|mười|bảy|năm)\))?)"
-    r"\s+ngày(?:\s*\((?:\d{1,3}|mười\s+(?:lăm|năm)|bốn\s+mươi\s+lăm|ba\s+mươi|mười|bảy|năm)\s+ngày\))?"
+    r"(?:\s+ngày(?:\s*\((?:\d{1,3}|mười\s+(?:lăm|năm)|bốn\s+mươi\s+lăm|ba\s+mươi|mười|bảy|năm)\s+ngày\))?)?"
     r"(?:\s*,?\s*(?:(?:(?:kể|kế)\s+từ|từ|tính\s+từ)\s*(?:ngày\s+)?|được\s+)?"
     r"(?P<relative_anchor_raw>(?:được\s+)?k[ýí](?:\s+ban\s+hành)?|ban\s+hành|"
     r"công\s+bố|đăng(?:\s+(?:trên|ký))?\s+Công\s+báo|"
-    r"\d{1,2}\s+tháng\s+\d{1,2}\s+năm\s+\d{4}|"
+    r"\d{1,2}\s+tháng\s+\d{1,2}\s+(?:năm|ngày)\s+\d{4}|"
     r"\d{1,2}\s*[/-]\s*\d{1,2}\s*[/-]\s*\d{4}))?"
-    r"|\s+(?:kể\s+ngày\s+)?(?:(?:kể\s+từ|từ|kể)\s+)?(?:ngày\s+)?"
+    r"|\s+(?:kể\s+ngày\s+)?(?:(?:kể\s+từ|tõ|từ|kể)\s+)?(?:ngày\s+)?"
     r"(?P<date>(?:\d{1,2}\s*[/-]\s*\d{1,2}\s*[/-]\s*\d{4})|"
-    r"(?:\d{1,2}\s*tháng\s+\d{1,2}\s+năm\s+\d{4})|"
+    r"(?:\d{1,2}\s*tháng\s+\d{1,2}\s+(?:năm|ngày)\s+\d{4})|"
     r"(?:được\s+)?k[ýí](?:\s+ban\s+hành)?|ban\s+hành|công\s+bố|"
     r"đăng\s+Công\s+báo|(?:được\s+)?(?:(?:Quốc\s+hội)\s+)?thông\s+qua)"
     r"|\s+(?:kể\s+từ|từ)\s+năm\s+ngân\s+sách\s+(?P<year_raw>\d{4})"
@@ -168,7 +168,9 @@ _EFFECTIVITY_PATTERN = re.compile(
     r")",
     re.IGNORECASE,
 )
-_VIETNAMESE_DATE = re.compile(r"^(\d{1,2})\s*tháng\s+(\d{1,2})\s+năm\s+(\d{4})$", re.IGNORECASE)
+_VIETNAMESE_DATE = re.compile(
+    r"^(\d{1,2})\s*tháng\s+(\d{1,2})\s+(?:năm|ngày)\s+(\d{4})$", re.IGNORECASE
+)
 _NUMERIC_DATE = re.compile(r"^(\d{1,2})\s*[/-]\s*(\d{1,2})\s*[/-]\s*(\d{4})$")
 _PARENTHETICAL_DATE = re.compile(r"^\s*\(\s*(?P<date>\d{1,2}[/-]\d{1,2}[/-]\d{4})\s*\)")
 _TARGET_REFERENCE = re.compile(
@@ -282,9 +284,9 @@ def _structure_nodes(structure_dir: Path, catalog_sha256: str) -> tuple[dict, Pa
 
 
 def _context(text: str, start: int, end: int) -> tuple[str, int, int]:
-    left = max(text.rfind(mark, 0, start) for mark in (".", ";", "\n")) + 1
-    right_candidates = [text.find(mark, end) for mark in (".", ";", "\n")]
-    right = min((item for item in right_candidates if item >= 0), default=len(text)) + 1
+    boundaries = [match.start() for match in re.finditer(r"(?<!\d)\.|\.(?!\d)|[;\n]", text)]
+    left = max((position for position in boundaries if position < start), default=-1) + 1
+    right = next((position + 1 for position in boundaries if position >= end), len(text))
     if right - left > 1200:
         left = max(left, start - 500)
         right = min(right, end + 500)
@@ -295,6 +297,12 @@ def _context(text: str, start: int, end: int) -> tuple[str, int, int]:
 
 
 def _target_references(context: str) -> list[str]:
+    # Không biến dẫn chiếu trong nội dung thay thế thành target của hành động.
+    parts = re.split(r'\bnhư\s+sau\b|:\s*[“"]', context, maxsplit=1, flags=re.IGNORECASE)
+    if len(parts) > 1 and _TARGET_REFERENCE.search(parts[0]):
+        context = parts[0]
+    else:
+        context = re.sub(r'[“"][^”"]*(?:[”"]|$)', " ", context)
     return list(
         dict.fromkeys(match.group().strip() for match in _TARGET_REFERENCE.finditer(context))
     )
@@ -330,7 +338,11 @@ def _is_direct_action(
     if direct_match is None and passive_match is not None:
         direct_match = passive_match.search(action_context)
     compound_match = _COMPOUND_ACTION_CONTEXT.search(action_context)
-    if compound_match is not None and match_start == 0:
+    if (
+        compound_match is not None
+        and match_start < compound_match.end()
+        and not (action_type == "ADD" and re.match(r"^Sửa\s+đổi", action_context, re.IGNORECASE))
+    ):
         direct_match = compound_match
     if (
         _NON_NORMATIVE_ACTION_OBJECT.search(action_context)
@@ -465,7 +477,7 @@ def _source(
         "source_context": context,
         "ancestor_context": ancestor_context,
         "verification_status": "CANDIDATE",
-        "candidate_basis": "STRUCTURE_TEXT_CONTEXT_RULES_V15",
+        "candidate_basis": "STRUCTURE_TEXT_CONTEXT_RULES_V16",
     }
 
 
@@ -495,6 +507,7 @@ def extract_legal_candidates(
     legal_candidates_run_id = str(uuid.uuid4())
     current_document_id = None
     headings_by_path: dict[tuple[str, ...], dict] = {}
+    ancestors_by_id: dict[str, list[dict]] = {}
 
     try:
         for name in names:
@@ -519,6 +532,7 @@ def extract_legal_candidates(
                 if document_id != current_document_id:
                     current_document_id = document_id
                     headings_by_path.clear()
+                    ancestors_by_id.clear()
                 structure_path = node.get("structure_path")
                 path = (
                     tuple(structure_path)
@@ -531,6 +545,15 @@ def extract_legal_candidates(
                     for depth in range(1, len(path))
                     if (prefix := path[:depth]) in headings_by_path
                 ]
+                if "parent_node_candidate_id" in node:
+                    parent_id = node["parent_node_candidate_id"]
+                    if parent_id is not None and parent_id not in ancestors_by_id:
+                        raise LegalCandidateError(
+                            f"missing or unordered parent at line {line_number}"
+                        )
+                    ancestor_context = ancestors_by_id[parent_id] if parent_id is not None else []
+                if node["node_candidate_id"] in ancestors_by_id:
+                    raise LegalCandidateError(f"duplicate structure node at line {line_number}")
                 heading_text = node.get("heading_text")
                 if path and isinstance(heading_text, str) and heading_text:
                     headings_by_path[path] = {
@@ -540,6 +563,11 @@ def extract_legal_candidates(
                         "heading_text": heading_text,
                         "source_locator": node.get("source_locator"),
                     }
+                ancestors_by_id[node["node_candidate_id"]] = ancestor_context + (
+                    [headings_by_path[path]]
+                    if path and isinstance(heading_text, str) and heading_text
+                    else []
+                )
                 content = node.get("direct_content")
                 if not isinstance(content, str) or not content:
                     continue
@@ -628,7 +656,9 @@ def extract_legal_candidates(
                             re.IGNORECASE,
                         ):
                             date_status = "RELATIVE_OFFSET_UNRESOLVED"
-                        elif _VIETNAMESE_DATE.fullmatch(relative_anchor_raw):
+                        elif _VIETNAMESE_DATE.fullmatch(
+                            relative_anchor_raw
+                        ) or _NUMERIC_DATE.fullmatch(relative_anchor_raw):
                             date_status = "RELATIVE_OFFSET_EXPLICIT_DATE_UNRESOLVED"
                         else:
                             date_status = "RELATIVE_OFFSET_PUBLICATION_DATE_UNRESOLVED"
@@ -689,7 +719,7 @@ def extract_legal_candidates(
                             "effectivity_subject_scope": subject_scope,
                             "effectivity_subject_raw": subject_raw,
                             "effectivity_subject_kind": subject_kind,
-                            "candidate_basis": "STRUCTURE_TEXT_CONTEXT_RULES_V11",
+                            "candidate_basis": "STRUCTURE_TEXT_CONTEXT_RULES_V12",
                         },
                     )
                     counts["effectivity_candidates"] += 1

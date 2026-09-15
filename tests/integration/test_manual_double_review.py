@@ -4,6 +4,7 @@ from labor_law_rag.temporal.manual_double_review import (
     _load_base_rule_selection,
     _packet_rows,
     _select_cases,
+    _unique_action_rows,
 )
 from labor_law_rag.temporal.manual_review_master import _sha256
 
@@ -96,3 +97,20 @@ def test_double_review_loads_only_blinded_checksum_verified_base_rule_cases(tmp_
     assert selected == [(case, "BASE_RULE_AUDIT_SAMPLE", "BASE_RULE::TEST::opaque")]
     assert evidence["BASE_RULE:item"]["base_rule_context_json"] == "{}"
     assert run_sha == _sha256(directory / "run.json")
+
+
+def test_unique_action_rows_collapses_multi_provision_action():
+    common = {
+        "action_id": "action-1",
+        "action_type": "AMEND",
+        "artifact_id": "artifact-1",
+        "artifact_locator": "$.data[0]",
+        "source_span_start": 0,
+        "source_span_end": 2,
+        "asserted_by_provision_id": "provision-1",
+        "target_entity_id": "document-1",
+    }
+    result = _unique_action_rows(
+        [common | {"creates_version_id": "version-1"}, common | {"creates_version_id": "version-2"}]
+    )
+    assert list(result) == ["action-1"]

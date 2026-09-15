@@ -16,6 +16,7 @@ from collections import Counter, defaultdict
 from contextlib import contextmanager
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from labor_law_rag.ingestion.acquire import _slug, load_catalog
 from labor_law_rag.parsing.source_text import (
@@ -30,7 +31,7 @@ class AdjudicationError(ValueError):
     """Đầu vào đã cũ, chưa đầy đủ hoặc vi phạm hợp đồng phán quyết."""
 
 
-_CORE_REASONS = {"required_seed", "scope_metadata", "candidate_seed"}
+_CORE_REASONS = {"required_seed", "scope_metadata", "candidate_seed", "static_seed"}
 _SAFE_IDENTITIES = {
     "UNIQUE_NUMBER",
     "UNIQUE_COMPOSITE_KEY",
@@ -52,6 +53,7 @@ _DIRECT_EFFECTIVITY_DATES = {
 _SELECTION_BASIS = {
     "required_seed": "CURATED_REQUIRED_SEED",
     "candidate_seed": "CURATED_CANDIDATE_SEED",
+    "static_seed": "CURATED_STATIC_SEED",
     "scope_metadata": "BOOTSTRAP_METADATA_CANDIDATE",
     "relation_candidate": "BOOTSTRAP_RELATION_CLOSURE_CANDIDATE",
 }
@@ -124,6 +126,18 @@ _META_ACTION_CONTEXT = re.compile(
 )
 _META_ACTION_HEADING = re.compile(
     r"\bhình\s+thức\s+xử\s+lý\s+(?:nội\s+dung\s+)?văn\s+bản\b",
+    re.IGNORECASE,
+)
+_LEAD_IN_HEADER_CONTEXT = re.compile(
+    r"^(?:(?:\d+\.|\w\))\s*)?(?:(?:Sửa\s+đổi(?:,\s*bãi\s+bỏ)?|Thay\s+thế|Bãi\s+bỏ|Bỏ)\s+(?:các\s+)?(?:văn\s+bản|quy\s+định|cụm\s+từ)[^:]{0,50}(?:sau\s+đây|như\s+sau|sau)|Thông\s+tư\s+này\s+bãi\s+bỏ)\s*:\s*(?:[a-z]\.)?\s*$",
+    re.IGNORECASE,
+)
+_GENERIC_CONFLICT_REPEAL_CONTEXT = re.compile(
+    r"\bBãi\s+bỏ\s+(?:những|các)?\s*quy\s+định\s+trước\s+đây\s+(?:của\s+Bộ\s+)?trái\s+với\s+(?:(?:Bộ\s+Luật\s+Lao\s+động\s+và\s+)?(?:Thông\s+tư|Quyết\s+định|Nghị\s+định)\s+này\b|quy\s+định\s+tại\s+Thông\s+tư\s+này)",
+    re.IGNORECASE,
+)
+_OPERATIONAL_TEMPLATE_OR_CV_CONTEXT = re.compile(
+    r"^(?:(?:\d+[-\.]\s*)?(?:Bỏ\s+các\s+mẫu\s+chứng\s+từ|Bổ\s+sung\s+thêm\s+các\s+mẫu\s+sổ|Sửa\s+đổi\s+nội\s+dung,\s*kết\s+cấu\s+các\s+mẫu\s+sổ)\b|(?:\d+\.\s*)?Bãi\s+bỏ\s+Công\s+văn\s+số\s+\d+)",
     re.IGNORECASE,
 )
 
@@ -578,13 +592,18 @@ def _atomic_copy(source: Path, destination: Path) -> None:
         temporary.replace(destination)
 
 
+def _anchor_document_number(text: str, document_number: str) -> re.Match[str] | None:
+    """Khớp toàn bộ số hiệu, không nhận số hiệu nằm trong một số khác."""
+    return re.search(rf"(?<![\w/]){re.escape(document_number)}(?![\w/-])", text, re.IGNORECASE)
+
+
 def _anchor_date(text: str, document_number: str, kind: str) -> str | None:
     context = text
     if kind == "SIGNED_ISSUE_ANCHOR":
-        position = text.casefold().find(document_number.casefold())
-        if position < 0:
+        document_match = _anchor_document_number(text, document_number)
+        if document_match is None:
             return None
-        context = text[position + len(document_number) :]
+        context = text[document_match.end() :]
     patterns = (
         r"\b(\d{1,2})\s*[-/.]\s*(\d{1,2})\s*[-/.]\s*(\d{4})\b",
         r"\b(\d{1,2})\D{1,12}(\d{1,2})\D{1,12}(\d{4})\b",
@@ -601,17 +620,17 @@ def _anchor_date(text: str, document_number: str, kind: str) -> str | None:
 
 
 def _signed_issue_anchor_span(text: str, document_number: str) -> tuple[str, int, int, str] | None:
-    document_position = text.casefold().find(document_number.casefold())
-    if document_position < 0:
+    document_match = _anchor_document_number(text, document_number)
+    if document_match is None:
         return None
     label = re.search(
         r"\bngày\s+ban\s+hành\b",
-        text[document_position + len(document_number) :],
+        text[document_match.end() :],
         re.IGNORECASE,
     )
     if label is None:
         return None
-    date_start = document_position + len(document_number) + label.end()
+    date_start = document_match.end() + label.end()
     match = re.search(
         r"\b\d{1,2}\s*[-/.]\s*\d{1,2}\s*[-/.]\s*\d{4}\b",
         text[date_start : date_start + 80],
@@ -629,8 +648,94 @@ def _signed_issue_anchor_span(text: str, document_number: str) -> tuple[str, int
     return anchor_date, span_start, span_end, match.group(0)
 
 
+def _vbpl_issue_anchor_span(
+    text: str, document_number: str, expected_year: str | None
+) -> tuple[str, int, int, str] | None:
+    """Tìm ngày trên phần đầu toàn văn VBPL, không dùng trường metadata issueDate."""
+    head = text[:1600]
+    tokens = [token for token in re.split(r"[-/\s]+", document_number) if token]
+    separator = r"[\s/-]+"
+    number_pattern = (
+        rf"(?<!\w){separator.join(re.escape(token) for token in tokens)}(?![\w/-])"
+        if tokens
+        else r"(?!)"
+    )
+    number_match = re.search(number_pattern, head, re.IGNORECASE)
+    number_end = number_match.end() if number_match is not None else None
+    if number_match is None and tokens:
+        compact_head = "".join(char for char in head if char.isalnum()).replace("Ð", "Đ")
+        compact_number = "".join(char for char in document_number if char.isalnum()).replace(
+            "Ð", "Đ"
+        )
+        compact_match = re.search(re.escape(compact_number), compact_head, re.IGNORECASE)
+        if compact_match is not None:
+            compact_offsets = [index for index, char in enumerate(head) if char.isalnum()]
+            original_start = compact_offsets[compact_match.start()]
+            original_end = compact_offsets[compact_match.end() - 1] + 1
+            if (original_start == 0 or not head[original_start - 1].isalnum()) and (
+                original_end == len(head) or not head[original_end].isalnum()
+            ):
+                number_end = original_end
+    # Không suy ngày từ tiêu đề chung: hồ sơ VBPL có thể chứa văn bản khác
+    # hoặc số hiệu bị lệch, khi đó ngày gần nhất không phải ngày ký của hồ sơ.
+    if number_end is None:
+        return None
+    window = head[number_end : number_end + 280]
+    candidates = list(
+        re.finditer(
+            r"(?P<date>\d{1,2}\s+THÁNG\s+\d{1,2}\s+NĂM\s+\d{4}|"
+            r"\d{1,2}\s*[-/.]\s*\d{1,2}\s*[-/.]\s*\d{4}|"
+            r"\d{1,2}\s+\d{1,2}\s+\d{4})",
+            window,
+            re.IGNORECASE,
+        )
+    )
+    offset = number_end
+    for match in candidates:
+        raw = match.group("date")
+        normalized = re.sub(r"\s+THÁNG\s+", "/", raw, flags=re.IGNORECASE)
+        normalized = re.sub(r"\s+NĂM\s+", "/", normalized, flags=re.IGNORECASE)
+        normalized = re.sub(r"\s+", "/", normalized)
+        parts = re.split(r"\s*[-/.]\s*|/", normalized)
+        if len(parts) != 3:
+            continue
+        try:
+            anchor_date = date(int(parts[2]), int(parts[1]), int(parts[0])).isoformat()
+        except ValueError:
+            continue
+        if expected_year and not anchor_date.startswith(f"{expected_year}-"):
+            continue
+        return anchor_date, offset + match.start("date"), offset + match.end("date"), raw
+    return None
+
+
+def _html_issue_anchor_span(
+    text: str, expected_year: str | None
+) -> tuple[str, int, int, str] | None:
+    """Tìm mốc ban hành trên trang chi tiết Công báo."""
+    match = re.search(
+        r"\b(?:ban\s+hành|ngày\s+ban\s+hành)\s*[:：]?\s*"
+        r"(?P<date>\d{1,2}\s*[-/.]\s*\d{1,2}\s*[-/.]\s*\d{4})",
+        text[:3000],
+        re.IGNORECASE,
+    )
+    if match is None:
+        return None
+    raw = match.group("date")
+    try:
+        anchor_date = date(*map(int, reversed(re.split(r"\s*[-/.]\s*", raw)))).isoformat()
+    except ValueError:
+        return None
+    if expected_year and not anchor_date.startswith(f"{expected_year}-"):
+        return None
+    return anchor_date, match.start("date"), match.end("date"), raw
+
+
 def _relative_anchor_evidence(
-    catalog: dict, manifest_path: str | Path | None, catalog_sha256: str
+    catalog: dict,
+    manifest_path: str | Path | None,
+    catalog_sha256: str,
+    documents: dict | None = None,
 ) -> dict[tuple[str, str], dict]:
     if manifest_path is None:
         return {}
@@ -648,7 +753,14 @@ def _relative_anchor_evidence(
         (record.get("artifact_key"), record.get("source_url")): record
         for record in manifest.get("artifacts", [])
     }
-    evidence: dict[tuple[str, str], dict] = {}
+    expected_dates: dict[str, set[str]] = defaultdict(set)
+    expected_dates_by_artifact: dict[str, set[str]] = defaultdict(set)
+    for document in (documents or {}).values():
+        if isinstance(document.get("number"), str) and isinstance(document.get("issue_date"), str):
+            expected_dates[document["number"].upper()].add(document["issue_date"])
+            if isinstance(document.get("artifact_id"), str):
+                expected_dates_by_artifact[document["artifact_id"]].add(document["issue_date"])
+    evidence: dict[tuple[str, str], list[dict]] = defaultdict(list)
     for artifact in catalog.get("artifacts", []):
         source = artifact.get("source")
         role = artifact.get("role")
@@ -656,8 +768,87 @@ def _relative_anchor_evidence(
         record = latest.get((artifact.get("artifact_key"), artifact.get("url")))
         if not isinstance(document_key, str) or not isinstance(record, dict):
             continue
+        canonical_number = document_key.upper()
+        issue_dates = expected_dates_by_artifact.get(
+            record.get("artifact_id")
+        ) or expected_dates.get(canonical_number, set())
+        if len(issue_dates) != 1:
+            continue
+        expected_issue_date = next(iter(issue_dates))
         source_path = Path(record.get("storage_path", ""))
         if record.get("quality_status") != "PASSED" or not source_path.is_file():
+            continue
+
+        if source == "vbpl":
+            try:
+                if _sha256(source_path) != record.get("sha256"):
+                    continue
+                payload = json.loads(source_path.read_text(encoding="utf-8"))
+                data = payload.get("data") if isinstance(payload, dict) else None
+                document_content = data.get("documentContent") if isinstance(data, dict) else None
+                content = (
+                    document_content.get("content") if isinstance(document_content, dict) else None
+                )
+                if not isinstance(content, str):
+                    continue
+                visible = visible_html_text(content)
+                anchor = _vbpl_issue_anchor_span(visible, document_key, expected_issue_date[:4])
+            except (OSError, UnicodeError, json.JSONDecodeError):
+                continue
+            if anchor is not None:
+                anchor_date, span_start, span_end, span_text = anchor
+                evidence[(canonical_number, "SIGNED_ISSUE_ANCHOR")].append(
+                    {
+                        "relative_anchor_date_candidate": anchor_date,
+                        "relative_anchor_assertion_id": _stable_id(
+                            "relative-anchor",
+                            record.get("artifact_id"),
+                            "SIGNED_ISSUE_ANCHOR",
+                            span_start,
+                        ),
+                        "relative_anchor_artifact_id": record.get("artifact_id"),
+                        "relative_anchor_artifact_locator": "$.data.documentContent.content",
+                        "relative_anchor_source_content_sha256": hashlib.sha256(
+                            visible.encode("utf-8")
+                        ).hexdigest(),
+                        "relative_anchor_source_span_start": span_start,
+                        "relative_anchor_source_span_end": span_end,
+                        "relative_anchor_source_span_text": span_text,
+                    }
+                )
+            continue
+
+        if source == "congbao" and role == "publication_detail":
+            try:
+                if _sha256(source_path) != record.get("sha256"):
+                    continue
+                text = visible_html_text(source_path.read_text(encoding="utf-8"))
+            except (OSError, UnicodeError):
+                continue
+            anchor = _html_issue_anchor_span(text, expected_issue_date[:4])
+            if anchor is None:
+                continue
+            anchor_date, span_start, span_end, span_text = anchor
+            evidence[(canonical_number, "SIGNED_ISSUE_ANCHOR")].append(
+                {
+                    "relative_anchor_date_candidate": anchor_date,
+                    "relative_anchor_assertion_id": _stable_id(
+                        "relative-anchor",
+                        record.get("artifact_id"),
+                        "SIGNED_ISSUE_ANCHOR",
+                        span_start,
+                    ),
+                    "relative_anchor_artifact_id": record.get("artifact_id"),
+                    "relative_anchor_artifact_locator": record.get("locator")
+                    or record.get("source_url"),
+                    "relative_anchor_source_content_sha256": hashlib.sha256(
+                        text.encode("utf-8")
+                    ).hexdigest(),
+                    "relative_anchor_source_span_start": span_start,
+                    "relative_anchor_source_span_end": span_end,
+                    "relative_anchor_source_span_text": span_text,
+                }
+            )
             continue
 
         if source == "chinhphu" and role == "official_fallback_detail":
@@ -671,21 +862,28 @@ def _relative_anchor_evidence(
             if anchor is None:
                 continue
             anchor_date, span_start, span_end, span_text = anchor
-            evidence[(document_key, "SIGNED_ISSUE_ANCHOR")] = {
-                "relative_anchor_date_candidate": anchor_date,
-                "relative_anchor_assertion_id": _stable_id(
-                    "relative-anchor", record.get("artifact_id"), "SIGNED_ISSUE_ANCHOR", span_start
-                ),
-                "relative_anchor_artifact_id": record.get("artifact_id"),
-                "relative_anchor_artifact_locator": record.get("locator")
-                or record.get("source_url"),
-                "relative_anchor_source_content_sha256": hashlib.sha256(
-                    text.encode("utf-8")
-                ).hexdigest(),
-                "relative_anchor_source_span_start": span_start,
-                "relative_anchor_source_span_end": span_end,
-                "relative_anchor_source_span_text": span_text,
-            }
+            if anchor_date != expected_issue_date:
+                continue
+            evidence[(canonical_number, "SIGNED_ISSUE_ANCHOR")].append(
+                {
+                    "relative_anchor_date_candidate": anchor_date,
+                    "relative_anchor_assertion_id": _stable_id(
+                        "relative-anchor",
+                        record.get("artifact_id"),
+                        "SIGNED_ISSUE_ANCHOR",
+                        span_start,
+                    ),
+                    "relative_anchor_artifact_id": record.get("artifact_id"),
+                    "relative_anchor_artifact_locator": record.get("locator")
+                    or record.get("source_url"),
+                    "relative_anchor_source_content_sha256": hashlib.sha256(
+                        text.encode("utf-8")
+                    ).hexdigest(),
+                    "relative_anchor_source_span_start": span_start,
+                    "relative_anchor_source_span_end": span_end,
+                    "relative_anchor_source_span_text": span_text,
+                }
+            )
             continue
 
         if source != "congbao" or role not in {
@@ -697,6 +895,18 @@ def _relative_anchor_evidence(
             lines, metadata = extract_pdf_lines(source_path, expected_sha256=record.get("sha256"))
         except (OSError, SourceTextError):
             continue
+        # Metadata chỉ ràng buộc định danh, không thay bằng chứng ngày trong PDF.
+        signed_dates = {
+            value
+            for line in lines
+            if (
+                value := _anchor_date(
+                    str(line.get("text") or ""), document_key, "SIGNED_ISSUE_ANCHOR"
+                )
+            )
+        }
+        if signed_dates != {expected_issue_date}:
+            continue
         for kind in ("OFFICIAL_PUBLICATION_ANCHOR", "SIGNED_ISSUE_ANCHOR"):
             for line in lines:
                 text = str(line.get("text") or "")
@@ -706,21 +916,27 @@ def _relative_anchor_evidence(
                 if anchor_date is None:
                     continue
                 line_number = line.get("global_line", line.get("line"))
-                evidence[(document_key, kind)] = {
-                    "relative_anchor_date_candidate": anchor_date,
-                    "relative_anchor_assertion_id": _stable_id(
-                        "relative-anchor", record.get("artifact_id"), kind, line_number
-                    ),
-                    "relative_anchor_artifact_id": record.get("artifact_id"),
-                    "relative_anchor_artifact_locator": record.get("locator")
-                    or record.get("source_url"),
-                    "relative_anchor_source_content_sha256": metadata["source_content_sha256"],
-                    "relative_anchor_source_span_start": line_number,
-                    "relative_anchor_source_span_end": line_number,
-                    "relative_anchor_source_span_text": text,
-                }
+                evidence[(canonical_number, kind)].append(
+                    {
+                        "relative_anchor_date_candidate": anchor_date,
+                        "relative_anchor_assertion_id": _stable_id(
+                            "relative-anchor", record.get("artifact_id"), kind, line_number
+                        ),
+                        "relative_anchor_artifact_id": record.get("artifact_id"),
+                        "relative_anchor_artifact_locator": record.get("locator")
+                        or record.get("source_url"),
+                        "relative_anchor_source_content_sha256": metadata["source_content_sha256"],
+                        "relative_anchor_source_span_start": line_number,
+                        "relative_anchor_source_span_end": line_number,
+                        "relative_anchor_source_span_text": text,
+                    }
+                )
                 break
-    return evidence
+    return {
+        key: values[0]
+        for key, values in evidence.items()
+        if len({value["relative_anchor_date_candidate"] for value in values}) == 1
+    }
 
 
 def finalize_adjudications(
@@ -733,6 +949,7 @@ def finalize_adjudications(
 
     queue_path = Path(queue_path)
     human_decisions_path = Path(human_decisions_path)
+    _verify_review_queue(queue_path)
     rule_baseline_path = Path(rule_baseline_path)
     output_dir = Path(output_dir)
     queue = list(_json_lines(queue_path, "review queue"))
@@ -877,10 +1094,10 @@ def build_review_queue(
     pilot_per_stratum: int = 10,
     manifest_path: str | Path | None = None,
 ) -> dict:
-    """Tạo hàng đợi ưu tiên và mẫu thử xác định; không bao giờ thăng hạng ứng viên."""
+    """Tạo hàng đợi ưu tiên; mẫu review phân tầng là tùy chọn và không phải gold."""
 
-    if pilot_per_stratum < 1:
-        raise AdjudicationError("pilot_per_stratum must be positive")
+    if pilot_per_stratum < 0:
+        raise AdjudicationError("pilot_per_stratum must be non-negative")
     catalog, catalog_sha256 = load_catalog(catalog_path)
     identity_dir = Path(identity_dir)
     legal_candidates_dir = Path(legal_candidates_dir)
@@ -913,7 +1130,6 @@ def build_review_queue(
         catalog_sha256,
         "action target candidates",
     )
-    relative_anchor_evidence = _relative_anchor_evidence(catalog, manifest_path, catalog_sha256)
     if targets_run.get("input_action_candidates_sha256") not in (
         None,
         legal_run["output_sha256"][actions_path.name],
@@ -922,6 +1138,9 @@ def build_review_queue(
 
     reasons, source_urls = _catalog_records(catalog)
     documents, external_ids = _documents(documents_path, source_urls)
+    relative_anchor_evidence = _relative_anchor_evidence(
+        catalog, manifest_path, catalog_sha256, documents
+    )
     output_dir.mkdir(parents=True, exist_ok=True)
     counts = {
         "subjects": Counter(),
@@ -950,11 +1169,12 @@ def build_review_queue(
             counts["priorities"][item["review_priority"]] += 1
             counts["strata"][item["review_stratum"]] += 1
             counts["selection_reasons"][item["selection_reason"] or "UNMAPPED"] += 1
-            score = hashlib.sha256(item["review_item_id"].encode()).hexdigest()
-            reservoir = pilot[item["review_stratum"]]
-            reservoir.append((score, item))
-            reservoir.sort(key=lambda pair: pair[0])
-            del reservoir[pilot_per_stratum:]
+            if pilot_per_stratum:
+                score = hashlib.sha256(item["review_item_id"].encode()).hexdigest()
+                reservoir = pilot[item["review_stratum"]]
+                reservoir.append((score, item))
+                reservoir.sort(key=lambda pair: pair[0])
+                del reservoir[pilot_per_stratum:]
 
         actions = _json_lines(actions_path, "action candidate")
         targets = _json_lines(targets_path, "action target candidate")
@@ -965,21 +1185,40 @@ def build_review_queue(
             add(_review_item(action, target, documents, external_ids, reasons))
         for candidate in _json_lines(effectivity_path, "effectivity candidate"):
             candidate_for_review = dict(candidate)
-            document_number = documents.get(candidate.get("asserting_document_id"), {}).get(
-                "number"
+            asserting_doc_id = candidate.get("asserting_document_id")
+            asserting_doc = (
+                documents.get(asserting_doc_id) if isinstance(asserting_doc_id, str) else None
+            )
+            document_number = asserting_doc.get("number") if asserting_doc else None
+            anchor_raw = str(
+                candidate.get("relative_anchor_raw") or candidate.get("date_raw") or ""
             )
             anchor_kind = (
                 "OFFICIAL_PUBLICATION_ANCHOR"
-                if "công báo" in str(candidate.get("relative_anchor_raw") or "").casefold()
+                if "công báo" in anchor_raw.casefold()
                 else "SIGNED_ISSUE_ANCHOR"
-                if "ký" in str(candidate.get("relative_anchor_raw") or "").casefold()
+                if re.search(r"k[ýí]|ban\s+hành|thông\s+qua", anchor_raw, re.IGNORECASE)
                 else None
             )
             if isinstance(document_number, str) and anchor_kind is not None:
-                for key, value in relative_anchor_evidence.get(
-                    (document_number, anchor_kind), {}
-                ).items():
-                    candidate_for_review.setdefault(key, value)
+                anchor_evidence = relative_anchor_evidence.get(
+                    (document_number.upper(), anchor_kind), {}
+                )
+                if anchor_evidence:
+                    candidate_for_review.update(anchor_evidence)
+                    candidate_for_review["relative_anchor_raw"] = anchor_raw
+                    if anchor_kind == "SIGNED_ISSUE_ANCHOR":
+                        candidate_for_review["date_normalized_candidate"] = None
+                        candidate_for_review["date_resolution_status"] = (
+                            "RELATIVE_OFFSET_UNRESOLVED"
+                            if candidate_for_review.get("relative_offset_days") is not None
+                            else "RELATIVE_DATE_UNRESOLVED"
+                        )
+                        candidate_for_review["date_resolution_basis"] = None
+                        candidate_for_review.setdefault("relative_offset_days", 0)
+                elif candidate.get("date_resolution_status") == "RELATIVE_DATE_UNRESOLVED":
+                    candidate_for_review.setdefault("relative_anchor_raw", anchor_raw)
+                    candidate_for_review.setdefault("relative_offset_days", 0)
             add(_review_item(candidate_for_review, None, documents, external_ids, reasons))
 
         for file, _ in buckets.values():
@@ -1040,11 +1279,19 @@ def build_review_queue(
         "catalog_path": Path(catalog_path).as_posix(),
         "catalog_sha256": catalog_sha256,
         "scope_config_sha256": catalog["catalog_lineage"]["scope_config_sha256"],
+        "structure_dir": legal_run.get("structure_dir"),
+        "structure_candidates_sha256": legal_run.get("input_structure_candidates_sha256"),
         "inputs": {
             "identity_documents_sha256": identity_run["output_sha256"][documents_path.name],
             "action_candidates_sha256": legal_run["output_sha256"][actions_path.name],
             "effectivity_candidates_sha256": legal_run["output_sha256"][effectivity_path.name],
             "action_targets_sha256": targets_run["output_sha256"][targets_path.name],
+        },
+        "input_paths": {
+            "identity_documents_sha256": str(documents_path.resolve()),
+            "action_candidates_sha256": str(actions_path.resolve()),
+            "effectivity_candidates_sha256": str(effectivity_path.resolve()),
+            "action_targets_sha256": str(targets_path.resolve()),
         },
         "pilot_per_stratum": pilot_per_stratum,
         "counts": {name: dict(sorted(values.items())) for name, values in counts.items()}
@@ -1077,9 +1324,12 @@ def _aware_iso8601(value: object) -> bool:
 
 def _resolve_relative_effectivity(candidate: dict) -> tuple[str | None, str | None, str | None]:
     status = candidate.get("date_resolution_status")
+    if candidate.get("relative_anchor_artifact_locator") == "$.data.issueDate":
+        return None, status, candidate.get("date_resolution_basis")
     if status not in {
         "RELATIVE_OFFSET_PUBLICATION_DATE_UNRESOLVED",
         "RELATIVE_OFFSET_UNRESOLVED",
+        "RELATIVE_DATE_UNRESOLVED",
     }:
         return (
             candidate.get("date_normalized_candidate"),
@@ -1087,7 +1337,7 @@ def _resolve_relative_effectivity(candidate: dict) -> tuple[str | None, str | No
             candidate.get("date_resolution_basis"),
         )
     anchor_date = candidate.get("relative_anchor_date_candidate")
-    offset = candidate.get("relative_offset_days")
+    offset = 0 if status == "RELATIVE_DATE_UNRESOLVED" else candidate.get("relative_offset_days")
     evidence_fields = (
         "relative_anchor_assertion_id",
         "relative_anchor_artifact_id",
@@ -1131,10 +1381,21 @@ def _resolve_relative_effectivity(candidate: dict) -> tuple[str | None, str | No
 
 def _official_source_evidence(item: dict) -> bool:
     asserting = item.get("asserting_document")
+    try:
+        url = (
+            urlsplit(str((asserting or {}).get("official_source_url") or ""))
+            if isinstance(asserting, dict)
+            else None
+        )
+    except ValueError:
+        return False
     start = item.get("source_span_start")
     end = item.get("source_span_end")
     return bool(
         isinstance(asserting, dict)
+        and url is not None
+        and url.scheme in {"http", "https"}
+        and url.hostname
         and _nonempty(asserting.get("official_source_url"))
         and _nonempty(item.get("artifact_id"))
         and _nonempty(item.get("artifact_locator"))
@@ -1144,6 +1405,26 @@ def _official_source_evidence(item: dict) -> bool:
         and isinstance(end, int)
         and 0 <= start < end
         and _nonempty(item.get("source_span_text"))
+    )
+
+
+def _official_metadata_issue_date_evidence(item: dict) -> bool:
+    """Cho phép dùng ngày ban hành metadata chính thức với provenance đầy đủ."""
+
+    asserting = item.get("asserting_document")
+    if not isinstance(asserting, dict):
+        return False
+    try:
+        hostname = urlsplit(str(asserting.get("official_source_url") or "")).hostname
+    except ValueError:
+        return False
+    return bool(
+        _official_source_evidence(item)
+        and hostname in {"vbpl.vn", "vbpl-bientap-gateway.moj.gov.vn", "congbao.chinhphu.vn"}
+        and item.get("date_resolution_status") == "DATE_RESOLVED_FROM_ISSUE_DATE"
+        and item.get("date_resolution_basis") == "ASSERTING_DOCUMENT_ISSUE_DATE"
+        and isinstance(asserting.get("issue_date"), str)
+        and asserting["issue_date"] == item.get("date_normalized_candidate")
     )
 
 
@@ -1161,7 +1442,26 @@ def _clear_false_positive(item: dict) -> str | None:
         return "REJECT_OPERATIONAL_OR_POLICY_LANGUAGE"
     if _META_ACTION_CONTEXT.search(context) or _META_ACTION_HEADING.search(headings):
         return "REJECT_META_RULE_NOT_EXECUTED_ACTION"
+    if _LEAD_IN_HEADER_CONTEXT.search(context):
+        return "REJECT_LEAD_IN_HEADER"
+    if _GENERIC_CONFLICT_REPEAL_CONTEXT.search(context) and not item.get(
+        "candidate_target_documents"
+    ):
+        return "REJECT_GENERIC_CONFLICT_REPEAL"
+    if _OPERATIONAL_TEMPLATE_OR_CV_CONTEXT.search(context):
+        return "REJECT_OPERATIONAL_TEMPLATE_OR_INTERNAL_DISPATCH"
     return None
+
+
+def _non_document_effectivity_context(item: dict) -> bool:
+    context = str(item.get("source_context") or "")
+    return bool(
+        re.search(
+            r"\bQuyết\s+định\s+của\s+Toà\s+án\b|\bCác\s+chế\s+độ\s+quy\s+định\s+tại\s+Điều\b",
+            context,
+            re.IGNORECASE,
+        )
+    )
 
 
 def _effectivity_subject_type_mismatch(item: dict) -> bool:
@@ -1186,19 +1486,38 @@ def _embedded_effectivity_context(item: dict) -> bool:
         for ancestor in (item.get("ancestor_context") or [])
     ):
         return True
-    if item.get("asserting_node_type") == "ARTICLE" and re.search(
-        r"\b(?:sửa\s+đổi|bổ\s+sung|thay\s+thế|bãi\s+bỏ|đính\s+chính)\b",
-        str(item.get("asserting_heading_text") or ""),
-        re.IGNORECASE,
+    heading = str(item.get("asserting_heading_text") or "")
+    context = str(item.get("source_context") or "")
+    has_direct_doc_effectivity = bool(
+        re.search(
+            r"\b(?:(?:Nghị\s+định|Quyết\s+định|Thông\s+tư|Luật|Bộ\s+luật|Văn\s+bản)\s+này)\s+có\s+hiệu\s+lực\b",
+            heading,
+            re.IGNORECASE,
+        )
+    )
+    # Mốc hiệu lực trực tiếp của chính văn bản khẳng định xuất hiện trong context (ví dụ QĐ 38/2019 Điều 2 dính vào Khoản 10)
+    has_direct_doc_effectivity_in_context = bool(
+        re.search(
+            r"\b(?:(?:Nghị\s+định|Quyết\s+định|Thông\s+tư|Luật|Bộ\s+luật|Văn\s+bản)\s+này)\s+có\s+hiệu\s+lực\b",
+            context,
+            re.IGNORECASE,
+        )
+    )
+    if (
+        item.get("asserting_node_type") == "ARTICLE"
+        and not has_direct_doc_effectivity
+        and re.search(
+            r"\b(?:sửa\s+đổi|bổ\s+sung|thay\s+thế|bãi\s+bỏ|đính\s+chính)\b",
+            heading,
+            re.IGNORECASE,
+        )
     ):
         return True
-    context = str(item.get("source_context") or "")
     if re.search(r"\bVăn\s+bản\s+này\s+có\s+hiệu\s+lực", context, re.IGNORECASE) and any(
         isinstance(ancestor, dict) and ancestor.get("node_type") == "APPENDIX"
         for ancestor in (item.get("ancestor_context") or [])
     ):
         return True
-    heading = str(item.get("asserting_heading_text") or "")
     if (
         item.get("asserting_node_type") in {"CLAUSE", "POINT"}
         and re.search(
@@ -1217,11 +1536,15 @@ def _embedded_effectivity_context(item: dict) -> bool:
             heading,
             re.IGNORECASE,
         )
-        if not starts_execution_section and not closed_replacement:
+        if (
+            not starts_execution_section
+            and not closed_replacement
+            and not has_direct_doc_effectivity_in_context
+        ):
             return True
     title = str(item.get("asserting_document", {}).get("title") or "")
     expression = str(item.get("expression_raw") or "")
-    prefix = context.partition(expression)[0]
+    prefix = context.partition(expression)[0] if expression else context
     return bool(
         re.search(r"\bđính\s+chính\b", title, re.IGNORECASE)
         and re.search(
@@ -1286,16 +1609,30 @@ def _target_chain_complete(item: dict) -> bool:
             number and number in evidence_text.casefold() for number in target_numbers
         ):
             return False
-    elif basis != "SOURCE_OR_ANCESTOR_EXACT_NUMBER":
+    elif basis not in {
+        "SOURCE_OR_ANCESTOR_EXACT_NUMBER",
+        "OFFICIAL_SOURCE_NUMBER_TYPO_CORRECTION",
+    }:
         return False
     if not isinstance(matches, list):
         return False
+    snapshot_matches = [
+        match
+        for match in matches
+        if isinstance(match, dict) and match.get("match_status") != "NO_SNAPSHOT_DOCUMENT_NUMBER"
+    ]
     if status == "CANDIDATE_UNIQUE_EXACT_NUMBER":
-        return len(targets) == len(matches) == 1
-    return status == "CANDIDATE_MULTIPLE_UNIQUE_EXACT_NUMBERS" and len(matches) > 1
+        return len(targets) == len(snapshot_matches) == 1
+    return (
+        status == "CANDIDATE_MULTIPLE_UNIQUE_EXACT_NUMBERS"
+        and len(snapshot_matches) > 1
+        and len(targets) == len(snapshot_matches)
+    )
 
 
 def _relative_effectivity_evidence_error(item: dict) -> str | None:
+    if item.get("relative_anchor_artifact_locator") == "$.data.issueDate":
+        return "metadata issueDate is not an independent or signed source anchor"
     status = item.get("date_resolution_status")
     if status not in {
         "DATE_RESOLVED_FROM_OFFICIAL_PUBLICATION_ANCHOR",
@@ -1324,14 +1661,16 @@ def _relative_effectivity_evidence_error(item: dict) -> str | None:
         return "relative anchor span is invalid"
     if not re.fullmatch(r"[0-9a-f]{64}", str(item.get("relative_anchor_source_content_sha256"))):
         return "relative anchor content hash is invalid"
-    raw_anchor = str(item.get("relative_anchor_raw") or "").casefold()
+    raw_anchor = str(item.get("relative_anchor_raw") or item.get("date_raw") or "").casefold()
     expected_anchor = "đăng công báo" if "PUBLICATION" in status else "ký"
-    if expected_anchor not in raw_anchor:
+    if expected_anchor not in raw_anchor and (
+        "PUBLICATION" in status or not re.search(r"ban\s+hành|thông\s+qua", raw_anchor)
+    ):
         return "relative anchor kind is inconsistent"
+    offset = item.get("relative_offset_days") or 0
     try:
         expected_date = (
-            date.fromisoformat(str(item["relative_anchor_date_candidate"]))
-            + timedelta(days=item["relative_offset_days"])
+            date.fromisoformat(str(item["relative_anchor_date_candidate"])) + timedelta(days=offset)
         ).isoformat()
         date.fromisoformat(str(item["date_normalized_candidate"]))
     except (KeyError, TypeError, ValueError):
@@ -1410,6 +1749,7 @@ def _verified_evidence_error(item: dict) -> str | None:
         if item.get("target_resolution_basis") not in {
             "SOURCE_OR_ANCESTOR_EXACT_NUMBER",
             "ASSERTING_DOCUMENT_TITLE_EXACT_NUMBER",
+            "OFFICIAL_SOURCE_NUMBER_TYPO_CORRECTION",
         }:
             return "target is not named by an exact number in the source span or ancestor"
         if item.get("target_resolution_status") not in {
@@ -1427,7 +1767,9 @@ def _verified_evidence_error(item: dict) -> str | None:
             return "effectivity subject is not the asserting document"
         if item.get("effectivity_subject_kind") != "DOCUMENT":
             return "effectivity subject is not document-level"
-        if item.get("date_resolution_status") not in _DIRECT_EFFECTIVITY_DATES:
+        if item.get(
+            "date_resolution_status"
+        ) not in _DIRECT_EFFECTIVITY_DATES and not _official_metadata_issue_date_evidence(item):
             return "effectivity date is not directly present in official source context"
         if not _nonempty(item.get("date_normalized_candidate")):
             return "effectivity date is unresolved"
@@ -1490,16 +1832,21 @@ def _rule_assisted_decision(item: dict, reviewer: str, decided_at: str) -> dict:
             rule = "REJECT_EMBEDDED_EFFECTIVITY_CONTEXT"
             legal_basis = "REVIEW_PROTOCOL_2025_ASSERTING_DOCUMENT_SCOPE"
             notes = "Mốc hiệu lực thuộc nội dung đính chính hoặc biểu mẫu nhúng, không phải hiệu lực của văn bản khẳng định."
-        elif _effectivity_subject_type_mismatch(item):
+        elif _effectivity_subject_type_mismatch(item) or _non_document_effectivity_context(item):
             verdict = "REJECTED"
             rule = "REJECT_EMBEDDED_EFFECTIVITY_SUBJECT_TYPE_MISMATCH"
             legal_basis = "REVIEW_PROTOCOL_2025_ASSERTING_DOCUMENT_SCOPE"
-            notes = "Chủ thể hiệu lực nêu trong span khác loại văn bản nguồn; đây là nội dung nhúng hoặc biểu mẫu, không phải hiệu lực của văn bản khẳng định."
+            notes = "Chủ thể hiệu lực nêu trong span khác loại văn bản nguồn hoặc chỉ áp dụng cục bộ phán quyết/chế độ; không phải hiệu lực của văn bản khẳng định."
         elif _relative_effectivity_conflict(item):
             verdict = "CONFLICT"
             rule = "CONFLICT_RELATIVE_EFFECTIVITY_DATE"
             legal_basis = "CORPUS_PROTOCOL_EFFECTIVITY_DATE_CONFLICT"
             notes = "Ngày hiệu lực không khớp với ngày neo cộng offset trong source evidence."
+        elif _official_metadata_issue_date_evidence(item):
+            verdict = "VERIFIED"
+            rule = "VERIFY_OFFICIAL_METADATA_ISSUE_DATE"
+            legal_basis = "REVIEW_PROTOCOL_2025_OFFICIAL_METADATA_DATE"
+            notes = "Ngày ban hành lấy từ metadata chính thức, có artifact và source span; giữ ngoài normative gold để đối soát pháp lý riêng."
         elif item.get("date_resolution_status") == "DATE_RESOLVED_FROM_ISSUE_DATE":
             verdict = "NEEDS_SOURCE"
             rule = "NEEDS_SOURCE_ISSUE_DATE_CORROBORATION"
@@ -1546,6 +1893,87 @@ def _rule_assisted_decision(item: dict, reviewer: str, decided_at: str) -> dict:
     }
 
 
+def _verify_review_queue(queue_path: Path) -> dict:
+    """Khóa queue hoặc pilot theo manifest của bước tạo, trước khi dùng quyết định."""
+    run = _load_run(queue_path.parent, "adjudication queue")
+    if run.get("status") != "SUCCEEDED" or run.get("output_sha256", {}).get(
+        queue_path.name
+    ) != _sha256(queue_path):
+        raise AdjudicationError("review queue checksum mismatch; rebuild the queue")
+    for key, source_path in run.get("input_paths", {}).items():
+        path = Path(source_path)
+        if not path.is_file() or _sha256(path) != run.get("inputs", {}).get(key):
+            raise AdjudicationError(f"review queue input checksum mismatch: {key}")
+    structure_dir = run.get("structure_dir")
+    if not isinstance(structure_dir, str) or not structure_dir:
+        raise AdjudicationError("review queue lacks structure evidence; rebuild the queue")
+    structure = Path(structure_dir)
+    structure_run = _load_run(structure, "structure evidence")
+    catalog_sha256 = run.get("catalog_sha256")
+    if not isinstance(catalog_sha256, str) or not catalog_sha256:
+        raise AdjudicationError("review queue lacks catalog_sha256; rebuild the queue")
+    nodes_path = _verified_output(
+        structure_run,
+        structure,
+        "structure_candidates.jsonl",
+        catalog_sha256,
+        "structure evidence",
+    )
+    if run.get("structure_candidates_sha256") != _sha256(nodes_path):
+        raise AdjudicationError("review queue structure lineage mismatch")
+    items = list(_json_lines(queue_path, "review queue"))
+    needed = {item.get("asserting_node_candidate_id") for item in items}
+    nodes = {
+        node["node_candidate_id"]: node
+        for node in _json_lines(nodes_path, "structure evidence")
+        if node.get("node_candidate_id") in needed
+    }
+    manifest_name = structure_run.get("manifest_path")
+    if not isinstance(manifest_name, str) or not manifest_name:
+        raise AdjudicationError("structure source manifest is required; rebuild the structure")
+    if manifest_name:
+        manifest_path = Path(manifest_name)
+        if not manifest_path.is_file() or _sha256(manifest_path) != structure_run.get(
+            "manifest_sha256"
+        ):
+            raise AdjudicationError("structure source manifest checksum mismatch")
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        records = {record["artifact_id"]: record for record in manifest.get("artifacts", [])}
+        for artifact_id in {node.get("artifact_id") for node in nodes.values()}:
+            record = records.get(artifact_id)
+            if not record or record.get("quality_status") != "PASSED":
+                raise AdjudicationError(f"source artifact is not verified: {artifact_id}")
+            raw_path = Path(record.get("storage_path") or "")
+            if not raw_path.is_file() or _sha256(raw_path) != record.get("sha256"):
+                raise AdjudicationError(f"source artifact checksum mismatch: {artifact_id}")
+    for item in items:
+        node = nodes.get(item.get("asserting_node_candidate_id"))
+        if node is None:
+            raise AdjudicationError("review queue source node is missing")
+        content = node.get("direct_content")
+        if (
+            not isinstance(content, str)
+            or hashlib.sha256(content.encode()).hexdigest() != item.get("source_content_sha256")
+            or node.get("direct_content_sha256") != item.get("source_content_sha256")
+            or node.get("artifact_id") != item.get("artifact_id")
+            or node.get("source_locator") != item.get("artifact_locator")
+        ):
+            raise AdjudicationError("review queue source content or provenance mismatch")
+        for prefix, text_field in (
+            ("source_span", "source_span_text"),
+            ("source_context", "source_context"),
+        ):
+            start, end = item.get(f"{prefix}_start"), item.get(f"{prefix}_end")
+            if (
+                type(start) is not int
+                or type(end) is not int
+                or not 0 <= start < end <= len(content)
+                or content[start:end] != item.get(text_field)
+            ):
+                raise AdjudicationError(f"review queue {prefix} mismatch")
+    return run
+
+
 def review_queue(
     queue_path: str | Path,
     output_dir: str | Path,
@@ -1560,12 +1988,14 @@ def review_queue(
     if not _aware_iso8601(decided_at):
         raise AdjudicationError("timezone-aware decided_at is required")
     queue_path = Path(queue_path)
+    _verify_review_queue(queue_path)
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
     decisions_path = output_dir / "rule_assisted_decisions.jsonl"
     adjudications_path = output_dir / "adjudications.jsonl"
     severe_path = output_dir / "manual_review_required.jsonl"
     severe_summary_path = output_dir / "manual_review_summary.json"
+    needs_source_path = output_dir / "needs_source_review.jsonl"
     decision_counts = Counter()
     rule_counts = Counter()
     conflict_causes = Counter()
@@ -1581,6 +2011,18 @@ def review_queue(
             yield decision
 
     _atomic_jsonl(decisions_path, decisions())
+    _atomic_jsonl(
+        needs_source_path,
+        (
+            item | {"adjudication": decision}
+            for item, decision in zip(
+                _json_lines(queue_path, "review queue"),
+                _json_lines(decisions_path, "rule-assisted decision"),
+                strict=True,
+            )
+            if decision["decision"] == "NEEDS_SOURCE"
+        ),
+    )
 
     def severe_items():
         queue = _json_lines(queue_path, "review queue")
@@ -1600,10 +2042,10 @@ def review_queue(
                     and target.get("identity_status") not in _SAFE_IDENTITIES
                 ]
                 effectivity_conflict = (
-                    decision.get("review_rule") == "CONFLICT_EFFECTIVITY_SOURCE_ASSERTION"
+                    decision.get("review_rule") == "CONFLICT_RELATIVE_EFFECTIVITY_DATE"
                 )
                 cause = (
-                    "EFFECTIVITY_SOURCE_ASSERTION"
+                    "RELATIVE_EFFECTIVITY_DATE"
                     if effectivity_conflict
                     else "ASSERTING_AND_TARGET"
                     if bad_asserting and bad_targets
@@ -1663,12 +2105,21 @@ def review_queue(
         "counts": dict(sorted(decision_counts.items())),
         "rule_counts": dict(sorted(rule_counts.items())),
         "manual_review_required": decision_counts["CONFLICT"],
+        "needs_source_count": decision_counts["NEEDS_SOURCE"],
+        "unresolved_review_items": decision_counts["CONFLICT"] + decision_counts["NEEDS_SOURCE"],
+        "human_review_status": "NOT_ESTABLISHED_BY_RULE_REVIEW",
         "manual_review_identity_clusters": len(clusters),
         "validation": validation,
         "status": "SUCCEEDED",
         "output_sha256": {
             path.name: _sha256(path)
-            for path in (decisions_path, adjudications_path, severe_path, severe_summary_path)
+            for path in (
+                decisions_path,
+                adjudications_path,
+                severe_path,
+                severe_summary_path,
+                needs_source_path,
+            )
         },
     }
     _atomic_json(output_dir / "decision_run.json", run)
@@ -1691,6 +2142,7 @@ def validate_adjudications(
     """Xác thực các quyết định đầy đủ dựa trên hàng đợi hoặc mẫu rà soát bất biến."""
 
     queue_path = Path(queue_path)
+    _verify_review_queue(queue_path)
     decisions_path = Path(decisions_path)
     output_path = Path(output_path)
     decision_counts = Counter()
@@ -1753,7 +2205,7 @@ def validate_adjudications(
                     "decided_at": decision["decided_at"],
                     "candidate_sha256": item["candidate_sha256"],
                     "review_rule": decision.get("review_rule"),
-                    "review_evidence": decision.get("review_evidence"),
+                    "review_evidence": _review_evidence(item),
                     "notes": decision.get("notes"),
                     "catalog_selection_reason": item.get("selection_reason"),
                     "catalog_selection_basis": item.get("selection_basis"),
@@ -1780,7 +2232,8 @@ def validate_adjudications(
         },
         "precision_proxy": decision_counts["VERIFIED"] / denominator if denominator else None,
         "precision_proxy_note": (
-            "Diagnostic only: VERIFIED / (VERIFIED + REJECTED); unresolved decisions excluded."
+            "Diagnostic only: VERIFIED / (VERIFIED + REJECTED); unresolved decisions excluded. "
+            "Not measured precision without independent reference labels."
         ),
     }
 

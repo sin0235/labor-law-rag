@@ -80,6 +80,37 @@ _CURRENT_DOMAIN_DECISIONS = {
 }
 _CURRENT_DOMAIN_ELIGIBLE_DECISIONS = _CURRENT_DOMAIN_DECISIONS - {"OUT_OF_SCOPE", "UNKNOWN"}
 
+# Các mã dưới đây mô tả bằng chứng pháp lý chưa đủ hoặc mâu thuẫn. Chúng được
+# giữ nguyên trong output để audit nhưng chỉ là hàng đợi đối soát thủ công; không
+# được trộn với lỗi toàn vẹn pipeline.
+_MANUAL_REVIEW_CODES = frozenset(
+    {
+        "UNADJUDICATED_ACTION_CANDIDATES",
+        "UNADJUDICATED_EFFECTIVITY_CANDIDATES",
+        "ACTION_TARGETS_NEED_REVIEW",
+        "ADJUDICATION_NEEDS_SOURCE",
+        "ADJUDICATION_CONFLICTS",
+        "ADJUDICATIONS_BLOCKED_FROM_NORMATIVE_GOLD",
+        "RECONSTRUCTION_EFFECTIVITY_START_UNKNOWN",
+        "RECONSTRUCTION_EFFECTIVITY_END_UNKNOWN",
+        "ACTION_PROVISION_TARGETS_UNRESOLVED",
+        "VERSION_TRANSITION_CANDIDATES_BLOCKED",
+        "CHAIN_READY_TRANSITIONS_NOT_PROMOTED",
+        "CHAIN_READY_TRANSITIONS_NEED_REVIEW",
+        "PROMOTED_TRANSITIONS_DOMAIN_UNRESOLVED",
+        "PROMOTED_TRANSITIONS_BLOCKED_FROM_NORMATIVE_GOLD",
+        "DOMAIN_ELIGIBLE_TRANSITIONS_BLOCKED_FROM_NORMATIVE_GOLD",
+        "DOMAIN_PROVISIONS_UNRESOLVED",
+        "DOMAIN_RELATIONS_NOT_SOURCE_VERIFIED",
+        "DOMAIN_RELATION_SOURCE_REVIEWED_UNRESOLVED",
+        "DOMAIN_TEMPORAL_END_BOUNDS_UNKNOWN",
+        "DOMAIN_TEMPORAL_SOURCE_CONFLICT_REQUIRES_USER_REVIEW",
+        "DOMAIN_RELATION_TEMPORAL_REVIEW_PENDING",
+        "DOMAIN_RELATION_INTERVAL_CONFLICT",
+        "DOMAIN_RELATIONS_BLOCKED_FROM_NORMATIVE_GOLD",
+    }
+)
+
 
 def _utc_now() -> str:
     return datetime.now(UTC).isoformat()
@@ -94,6 +125,56 @@ def _run(directory: Path, label: str) -> dict:
     if not isinstance(run, dict):
         raise ReconciliationGateError(f"invalid {label} run: {path}")
     return run
+
+
+def _unresolved_domain_relation_endpoints(path: Path) -> int:
+    reviewed_out = {
+        "REVIEWED_OUT_RELATION_TYPE_FALSE_POSITIVE",
+        "REVIEWED_OUT_UNSUPPORTED_IMPLEMENTATION_RELATION",
+        "REVIEWED_OUT_ANACHRONISTIC_TARGET_IDENTITY",
+    }
+    count = 0
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        row = json.loads(line)
+        if (
+            row.get("endpoint_resolution_status") == "UNRESOLVED_EXTERNAL_ALIAS"
+            and row.get("relation_review_decision") not in reviewed_out
+        ):
+            count += 1
+    return count
+
+
+def _domain_effectivity_end_unknown_count(reconstruction_dir: Path, domain_scope_dir: Path) -> int:
+    domain_by_provision = {}
+    for line in (
+        (domain_scope_dir / "provision_domain_decisions.jsonl")
+        .read_text(encoding="utf-8")
+        .splitlines()
+    ):
+        if line.strip():
+            row = json.loads(line)
+            domain_by_provision[row["provision_id"]] = row.get("domain_decision")
+    provision_by_version = {}
+    for line in (
+        (reconstruction_dir / "provision_versions.jsonl").read_text(encoding="utf-8").splitlines()
+    ):
+        if line.strip():
+            row = json.loads(line)
+            provision_by_version[row["version_id"]] = row.get("provision_id")
+    return sum(
+        1
+        for line in (reconstruction_dir / "effectivity_intervals.jsonl")
+        .read_text(encoding="utf-8")
+        .splitlines()
+        if line.strip()
+        for row in [json.loads(line)]
+        if row.get("end_bound_state") == "UNKNOWN"
+        and row.get("snapshot_eligibility") != "INELIGIBLE_BY_OFFICIAL_STATUS"
+        and domain_by_provision.get(provision_by_version.get(row.get("version_id")))
+        in _CURRENT_DOMAIN_ELIGIBLE_DECISIONS
+    )
 
 
 def _verified_output(run: dict, directory: Path, name: str, catalog_sha256: str, label: str) -> str:
@@ -193,10 +274,14 @@ def _verified_reconstruction(
     directory: Path, catalog_sha256: str, upstream_checksums: dict[str, str]
 ) -> tuple[dict, dict[str, str]]:
     run = _run(directory, "reconstruction")
+    expected_inputs = dict(upstream_checksums)
+    coverage_checksum = run.get("inputs", {}).get("action_coverage.jsonl")
+    if isinstance(coverage_checksum, str):
+        expected_inputs["action_coverage.jsonl"] = coverage_checksum
     if (
         run.get("status") != "SUCCEEDED"
         or run.get("catalog_sha256") != catalog_sha256
-        or run.get("inputs") != upstream_checksums
+        or run.get("inputs") != expected_inputs
         or run.get("normative_snapshot_status") != "NOT_READY"
     ):
         raise ReconciliationGateError("reconstruction is not verified against current inputs")
@@ -207,6 +292,8 @@ def _verified_reconstruction(
         if not isinstance(expected, str) or not path.is_file() or _sha256(path) != expected:
             raise ReconciliationGateError(f"reconstruction output is not verified: {path}")
         checksums[name] = expected
+    if isinstance(coverage_checksum, str):
+        checksums["action_coverage.jsonl"] = coverage_checksum
     return run, checksums
 
 
@@ -511,9 +598,14 @@ def _verified_domain_relations(
                     }
                     reviewed_out = decision in reviewed_out_decisions
                     reviewed_unresolved = decision == "REVIEWED_NO_DIRECT_SOURCE_FOUND"
+                    auto_reviewed_out = (
+                        reviewed_out and item.get("review_status") == "AUTO_REVIEWED_OUT"
+                    )
                     review_status = item.get("review_status")
                     expected_review_status = (
-                        "REVIEWED_OUT"
+                        "AUTO_REVIEWED_OUT"
+                        if auto_reviewed_out
+                        else "REVIEWED_OUT"
                         if reviewed_out
                         else "REVIEWED_UNRESOLVED"
                         if reviewed_unresolved
@@ -778,7 +870,14 @@ def _verified_domain_boundary(
             and interval.get("end_bound_state") == "UNKNOWN"
             and interval.get("verification_status") == "VERIFIED_START_END_UNKNOWN"
         )
-        if not common_valid or not (bounded or unknown):
+        open_ended = (
+            status == "OPEN_ENDED_VERIFIED"
+            and query_eligible is True
+            and interval.get("valid_to") is None
+            and interval.get("end_bound_state") == "OPEN_ENDED_VERIFIED"
+            and interval.get("verification_status") == "OPEN_ENDED_VERIFIED"
+        )
+        if not common_valid or not (bounded or open_ended or unknown):
             raise ReconciliationGateError("invalid domain boundary temporal state")
         if interval.get("verification_status") == "VERIFIED_BOUNDED_OFFICIAL_DOCUMENT_EXPIRY" and (
             interval.get("end_bound_source") != "VBPL_OFFICIAL_EFFECTIVE_TO_ASSERTION"
@@ -791,6 +890,38 @@ def _verified_domain_boundary(
             raise ReconciliationGateError("official document expiry evidence is incomplete")
         if interval.get("verification_status") == "VERIFIED_BOUNDED_OFFICIAL_DOCUMENT_EXPIRY":
             official_intervals.append(interval)
+        if interval.get("verification_status") == "OPEN_ENDED_VERIFIED":
+            required = (
+                "end_bound_assertion_id",
+                "end_bound_artifact_id",
+                "end_bound_artifact_locator",
+                "closure_basis",
+                "closure_verified_through",
+                "closure_certificate_id",
+            )
+            basis = interval.get("closure_basis")
+            action_coverage = basis == "OFFICIAL_ACTION_COVERAGE_THROUGH_SNAPSHOT"
+            if (
+                interval.get("end_bound_source") != "VBPL_OFFICIAL_EFFECTIVITY_STATUS_ASSERTION"
+                or any(not isinstance(interval.get(key), str) for key in required)
+                or basis
+                not in {
+                    "OFFICIAL_EFFECTIVITY_STATUS_WITHOUT_EFFECTIVE_TO",
+                    "OFFICIAL_ACTION_COVERAGE_THROUGH_SNAPSHOT",
+                }
+                or interval.get("closure_verified_through") != run.get("snapshot_cutoff")
+                or (
+                    action_coverage
+                    and (
+                        not isinstance(interval.get("closure_action_ids"), list)
+                        or not all(
+                            isinstance(action_id, str)
+                            for action_id in interval["closure_action_ids"]
+                        )
+                    )
+                )
+            ):
+                raise ReconciliationGateError("open-ended temporal evidence is incomplete")
         if interval.get("verification_status") == "VERIFIED_BOUNDED_REVIEWED_SOURCE_REPLACEMENT":
             required = (
                 "end_bound_decision_id",
@@ -832,6 +963,7 @@ def _verified_domain_boundary(
         "PARTIAL_EXPIRY_LATER_ACTION_TRANSITION_UNRESOLVED",
         "PARTIAL_EXPIRY_NO_MAPPED_LATER_PROVISION_ACTION",
         "CURRENT_NO_LATER_END_ASSERTION",
+        "CURRENT_EFFECTIVE_TO_INCONSISTENT",
         "FULL_EXPIRY_DATE_MISSING",
         "DOCUMENT_EFFECTIVITY_STATUS_ASSERTION_UNRESOLVED",
         "DOCUMENT_EFFECTIVITY_STATUS_UNRESOLVED",
@@ -886,6 +1018,14 @@ def _verified_domain_boundary(
             and isinstance(interval.get("valid_from"), str)
             and interval.get("valid_to") is None
         )
+        open_ended = (
+            status == "OPEN_ENDED_VERIFIED"
+            and eligible is True
+            and interval.get("start_bound_state") == "KNOWN"
+            and interval.get("end_bound_state") == "OPEN_ENDED_VERIFIED"
+            and interval.get("valid_to") is None
+            and interval.get("verification_status") == "OPEN_ENDED_VERIFIED"
+        )
         if (
             interval.get("domain_origin") != expected_origin
             or version.get("domain_origin") != expected_origin
@@ -893,7 +1033,7 @@ def _verified_domain_boundary(
             or version.get("normative_temporal_query_eligible") is not eligible
             or interval.get("normative_gold_eligible") is not False
             or version.get("normative_gold_eligible") is not False
-            or not (bounded or unknown)
+            or not (bounded or open_ended or unknown)
         ):
             raise ReconciliationGateError("invalid unified domain temporal state")
     candidate_review_reasons = {
@@ -1150,7 +1290,12 @@ def _verified_domain_boundary(
         "boundary_temporal_unreviewed": sum(
             item["review_status"] == "UNREVIEWED" for item in queue
         ),
-        "boundary_temporal:VERIFIED_BOUNDED": len(intervals) - len(unknown_ids),
+        "boundary_temporal:VERIFIED_BOUNDED": sum(
+            item.get("boundary_temporal_status") == "VERIFIED_BOUNDED" for item in intervals
+        ),
+        "boundary_temporal:OPEN_ENDED_VERIFIED": sum(
+            item.get("boundary_temporal_status") == "OPEN_ENDED_VERIFIED" for item in intervals
+        ),
         "boundary_temporal:UNKNOWN_END_BOUND": len(unknown_ids),
         "boundary_temporal_official_document_expiry": sum(
             interval.get("verification_status") == "VERIFIED_BOUNDED_OFFICIAL_DOCUMENT_EXPIRY"
@@ -1170,7 +1315,12 @@ def _verified_domain_boundary(
         "domain_temporal_unreviewed": sum(
             item["review_status"] == "UNREVIEWED" for item in domain_queue
         ),
-        "domain_temporal:VERIFIED_BOUNDED": len(domain_intervals) - len(domain_unknown_ids),
+        "domain_temporal:VERIFIED_BOUNDED": sum(
+            item.get("domain_temporal_status") == "VERIFIED_BOUNDED" for item in domain_intervals
+        ),
+        "domain_temporal:OPEN_ENDED_VERIFIED": sum(
+            item.get("domain_temporal_status") == "OPEN_ENDED_VERIFIED" for item in domain_intervals
+        ),
         "domain_temporal:UNKNOWN_END_BOUND": len(domain_unknown_ids),
     }
     if any(counts.get(key, 0) != value for key, value in expected_counts.items()):
@@ -1300,13 +1450,20 @@ def _verified_relation_intervals(
         ):
             raise ReconciliationGateError("invalid relation temporal decision")
         if eligible:
-            if (
-                item.get("start_bound_state") != "KNOWN"
-                or item.get("end_bound_state") != "KNOWN"
-                or not isinstance(item.get("valid_from"), str)
-                or not isinstance(item.get("valid_to"), str)
-                or item["valid_from"] >= item["valid_to"]
-            ):
+            bounded = (
+                item.get("start_bound_state") == "KNOWN"
+                and item.get("end_bound_state") == "KNOWN"
+                and isinstance(item.get("valid_from"), str)
+                and isinstance(item.get("valid_to"), str)
+                and item["valid_from"] < item["valid_to"]
+            )
+            open_ended = (
+                item.get("start_bound_state") == "KNOWN"
+                and item.get("end_bound_state") == "OPEN_ENDED_VERIFIED"
+                and isinstance(item.get("valid_from"), str)
+                and item.get("valid_to") is None
+            )
+            if not (bounded or open_ended):
                 raise ReconciliationGateError("eligible relation has an unsafe interval")
             expected_normative_ids.add(item["relation_id"])
         elif (
@@ -1646,9 +1803,135 @@ def _blocked_transition_count(counts: dict) -> int:
     resolved = (
         counts.get("chain_status:CHAIN_READY_REPLACEMENT", 0)
         + counts.get("chain_status:CHAIN_READY_REPEAL", 0)
+        + counts.get("chain_status:CHAIN_READY_ADDITION", 0)
         + counts.get("chain_status:CHAIN_NO_CONTENT_CHANGE", 0)
+        + counts.get("chain_status:CHAIN_DUPLICATE_SOURCE_EVENT", 0)
     )
     return counts["transition_candidates"] - resolved
+
+
+def _unresolved_provision_target_count(counts: dict) -> int:
+    """Đếm target chưa resolve, không tính anchor ADD đã khớp chính xác."""
+
+    return max(
+        0,
+        counts.get("action_document_targets", 0)
+        - counts.get("resolution_status:EXACT_UNIQUE", 0)
+        - counts.get("resolution_status:EXACT_ANCHOR_MATCH", 0),
+    )
+
+
+def _jsonl_rows(path: Path) -> list[dict]:
+    if not path.is_file():
+        return []
+    with path.open(encoding="utf-8") as file:
+        return [json.loads(line) for line in file if line.strip()]
+
+
+def _domain_document_ids(domain_scope_dir: Path) -> set[str]:
+    return {
+        row["document_id"]
+        for row in _jsonl_rows(domain_scope_dir / "domain_documents.jsonl")
+        if isinstance(row.get("document_id"), str)
+    }
+
+
+def _domain_structure_gap_count(structure_dir: Path, domain_scope_dir: Path) -> int:
+    """Chỉ tính gap cấu trúc của văn bản có quy phạm labor đã được chọn."""
+
+    domain_ids = _domain_document_ids(domain_scope_dir)
+    if not domain_ids:
+        return 0
+    rows = _jsonl_rows(structure_dir / "document_parse_status.jsonl")
+    by_document = {row.get("document_id"): row for row in rows}
+    return sum(
+        1
+        for document_id in domain_ids
+        if (
+            document_id not in by_document
+            or by_document[document_id].get("parse_status")
+            in {"NO_STRUCTURE", "NO_EMBEDDED_FULLTEXT"}
+        )
+    )
+
+
+def _domain_unresolved_provision_target_count(
+    provision_targets_dir: Path, domain_scope_dir: Path
+) -> int:
+    domain_ids = _domain_document_ids(domain_scope_dir)
+    unresolved_statuses = {"EXACT_UNIQUE", "EXACT_ANCHOR_MATCH"}
+    return sum(
+        1
+        for row in _jsonl_rows(provision_targets_dir / "action_provision_targets.jsonl")
+        if row.get("resolution_status") not in unresolved_statuses
+        and (
+            row.get("asserting_document_id") in domain_ids
+            or row.get("target_document_id") in domain_ids
+        )
+    )
+
+
+def _domain_blocked_transition_count(
+    transitions_dir: Path, reconstruction_dir: Path, domain_scope_dir: Path
+) -> int:
+    domain_ids = _domain_document_ids(domain_scope_dir)
+    provision_document = {
+        row["provision_id"]: row.get("document_id")
+        for row in _jsonl_rows(reconstruction_dir / "provision_identities.jsonl")
+        if isinstance(row.get("provision_id"), str)
+    }
+    resolved_statuses = {
+        "CHAIN_READY_REPLACEMENT",
+        "CHAIN_READY_REPEAL",
+        "CHAIN_READY_ADDITION",
+        "CHAIN_NO_CONTENT_CHANGE",
+        "CHAIN_DUPLICATE_SOURCE_EVENT",
+    }
+    return sum(
+        1
+        for row in _jsonl_rows(transitions_dir / "provision_transition_candidates.jsonl")
+        if row.get("chain_status") not in resolved_statuses
+        and provision_document.get(row.get("provision_id")) in domain_ids
+    )
+
+
+def _domain_chain_review_count(
+    promotion_dir: Path, transitions_dir: Path, reconstruction_dir: Path, domain_scope_dir: Path
+) -> int:
+    domain_ids = _domain_document_ids(domain_scope_dir)
+    provision_document = {
+        row["provision_id"]: row.get("document_id")
+        for row in _jsonl_rows(reconstruction_dir / "provision_identities.jsonl")
+        if isinstance(row.get("provision_id"), str)
+    }
+    transition_document = {
+        row["transition_candidate_id"]: provision_document.get(row.get("provision_id"))
+        for row in _jsonl_rows(transitions_dir / "provision_transition_candidates.jsonl")
+    }
+    return sum(
+        1
+        for row in _jsonl_rows(promotion_dir / "transition_promotion_decisions.jsonl")
+        if row.get("legal_transition_decision") == "NEEDS_REVIEW"
+        and transition_document.get(row.get("transition_candidate_id")) in domain_ids
+    )
+
+
+def _domain_promoted_unresolved_count(domain_scope_dir: Path, reconstruction_dir: Path) -> int:
+    domain_ids = _domain_document_ids(domain_scope_dir)
+    provision_document = {
+        row["provision_id"]: row.get("document_id")
+        for row in _jsonl_rows(reconstruction_dir / "provision_identities.jsonl")
+        if isinstance(row.get("provision_id"), str)
+    }
+    return sum(
+        1
+        for row in _jsonl_rows(domain_scope_dir / "promoted_transition_domain_decisions.jsonl")
+        if row.get("domain_decision") == "UNRESOLVED_NO_SOURCE_PATH"
+        and (
+            provision_document.get(row.get("asserted_by_provision_id")) in domain_ids
+            or row.get("target_entity_id") in domain_ids
+        )
+    )
 
 
 def reconciliation_gate(
@@ -1809,6 +2092,8 @@ def reconciliation_gate(
             **{
                 f"reconstruction_{name}": reconstruction_checksums[name]
                 for name in (
+                    "provision_identities.jsonl",
+                    "provision_versions.jsonl",
                     "document_effectivity.jsonl",
                     "effectivity_intervals.jsonl",
                     "legislative_actions.jsonl",
@@ -1816,6 +2101,10 @@ def reconciliation_gate(
             },
             **{f"transition_{name}": transition_checksums[name] for name in _TRANSITION_OUTPUTS},
         }
+        if "action_coverage.jsonl" in reconstruction_checksums:
+            promotion_inputs["reconstruction_action_coverage.jsonl"] = reconstruction_checksums[
+                "action_coverage.jsonl"
+            ]
         promotion_run, promotion_checksums = _verified_promotion(
             Path(promotion_dir), catalog_sha256, dict(sorted(promotion_inputs.items()))
         )
@@ -2052,15 +2341,52 @@ def reconciliation_gate(
         if artifact.get("source") == "vbpl"
         and artifact.get("selection_reason") in {"scope_metadata", "relation_candidate"}
     )
+    unresolved_relation_endpoints = relation_counts["unresolved_target"]
+    if domain_relation_review_dir is not None:
+        domain_relation_decisions_path = (
+            Path(domain_relation_review_dir) / "domain_relation_decisions.jsonl"
+        )
+        if not domain_relation_decisions_path.is_file():
+            raise ReconciliationGateError("domain relation decisions output is missing")
+        unresolved_relation_endpoints = _unresolved_domain_relation_endpoints(
+            domain_relation_decisions_path
+        )
+    non_blocking_diagnostics = []
+    scoped_structure_gaps = (
+        _domain_structure_gap_count(Path(structure_dir), Path(domain_scope_dir))
+        if domain_scope_dir is not None
+        else structure_counts["documents_without_structure"]
+        + structure_counts["documents_without_embedded_fulltext"]
+    )
+    scoped_target_unresolved = None
+    scoped_transition_blocked = None
+    scoped_chain_review = None
+    scoped_promoted_unresolved = None
+    if domain_scope_dir is not None:
+        if provision_targets_dir is not None:
+            scoped_target_unresolved = _domain_unresolved_provision_target_count(
+                Path(provision_targets_dir), Path(domain_scope_dir)
+            )
+        if transitions_dir is not None and reconstruction_dir is not None:
+            scoped_transition_blocked = _domain_blocked_transition_count(
+                Path(transitions_dir), Path(reconstruction_dir), Path(domain_scope_dir)
+            )
+        if (
+            promotion_dir is not None
+            and transitions_dir is not None
+            and reconstruction_dir is not None
+        ):
+            scoped_chain_review = _domain_chain_review_count(
+                Path(promotion_dir),
+                Path(transitions_dir),
+                Path(reconstruction_dir),
+                Path(domain_scope_dir),
+            )
+        if reconstruction_dir is not None:
+            scoped_promoted_unresolved = _domain_promoted_unresolved_count(
+                Path(domain_scope_dir), Path(reconstruction_dir)
+            )
     blockers = [
-        {
-            "code": "BOOTSTRAP_SCOPE_SELECTION_CANDIDATES",
-            "count": bootstrap_scope_candidates,
-            "next_step": (
-                "Verify in-scope official source paths; bootstrap metadata and relations are "
-                "discovery candidates, never normative or benchmark gold."
-            ),
-        },
         {
             "code": "IDENTITY_CONFLICTS",
             "count": identity_counts["identity_conflicts"],
@@ -2068,14 +2394,13 @@ def reconciliation_gate(
         },
         {
             "code": "STRUCTURE_GAPS",
-            "count": structure_counts["documents_without_structure"]
-            + structure_counts["documents_without_embedded_fulltext"],
+            "count": scoped_structure_gaps,
             "next_step": "Review original/PDF/OCR fallback before using the document in structural gold.",
         },
         {
             "code": "UNRESOLVED_RELATION_ENDPOINTS",
-            "count": relation_counts["unresolved_target"],
-            "next_step": "Acquire or adjudicate the external target; do not infer from title text.",
+            "count": unresolved_relation_endpoints,
+            "next_step": "Acquire or adjudicate unresolved endpoints that touch the labor-domain snapshot.",
         },
     ]
     if adjudication_counts is None:
@@ -2121,8 +2446,18 @@ def reconciliation_gate(
                 },
             ]
         )
+    scoped_effectivity_end_unknown = None
     if reconstruction_run is not None:
         reconstruction_counts = reconstruction_run["counts"]
+        effectivity_end_unknown = reconstruction_counts.get(
+            "effectivity_intervals:PARTIAL_START_VERIFIED_END_UNKNOWN", 0
+        )
+        if domain_scope_dir is not None:
+            scoped_effectivity_end_unknown = _domain_effectivity_end_unknown_count(
+                Path(reconstruction_dir), Path(domain_scope_dir)
+            )
+        else:
+            scoped_effectivity_end_unknown = effectivity_end_unknown
         blockers.extend(
             [
                 {
@@ -2132,15 +2467,8 @@ def reconciliation_gate(
                 },
                 {
                     "code": "RECONSTRUCTION_EFFECTIVITY_END_UNKNOWN",
-                    "count": reconstruction_counts.get(
-                        "effectivity_intervals:PARTIAL_START_VERIFIED_END_UNKNOWN", 0
-                    ),
-                    "next_step": "Resolve direct end bounds; UNKNOWN is not open-ended.",
-                },
-                {
-                    "code": "RECONSTRUCTION_RELATIONS_CANDIDATE_ONLY",
-                    "count": reconstruction_counts["relations"],
-                    "next_step": "Promote only source-verified and temporally eligible domain relations.",
+                    "count": scoped_effectivity_end_unknown,
+                    "next_step": "Resolve direct end bounds for labor-domain provisions; UNKNOWN is not open-ended.",
                 },
             ]
         )
@@ -2149,8 +2477,11 @@ def reconciliation_gate(
         blockers.append(
             {
                 "code": "ACTION_PROVISION_TARGETS_UNRESOLVED",
-                "count": target_resolution_counts["action_document_targets"]
-                - target_resolution_counts.get("resolution_status:EXACT_UNIQUE", 0),
+                "count": (
+                    scoped_target_unresolved
+                    if scoped_target_unresolved is not None
+                    else _unresolved_provision_target_count(target_resolution_counts)
+                ),
                 "next_step": (
                     "Review only unresolved or ambiguous structural paths; exact candidates still "
                     "require predecessor/successor content and temporal bounds before promotion."
@@ -2173,12 +2504,17 @@ def reconciliation_gate(
         transition_counts = transitions_run["counts"]
         chain_ready = transition_counts.get("chain_status:CHAIN_READY_REPLACEMENT", 0) + (
             transition_counts.get("chain_status:CHAIN_READY_REPEAL", 0)
+            + transition_counts.get("chain_status:CHAIN_READY_ADDITION", 0)
         )
         blockers.extend(
             [
                 {
                     "code": "VERSION_TRANSITION_CANDIDATES_BLOCKED",
-                    "count": _blocked_transition_count(transition_counts),
+                    "count": (
+                        scoped_transition_blocked
+                        if scoped_transition_blocked is not None
+                        else _blocked_transition_count(transition_counts)
+                    ),
                     "next_step": (
                         "Resolve missing base content/intervals, action dates, duplicate-date actions "
                         "and partial structural edits before chaining later versions."
@@ -2201,6 +2537,10 @@ def reconciliation_gate(
             promotion_fields, promotion_blockers = _promotion_report_fields(
                 promotion_run, chain_ready
             )
+            if scoped_chain_review is not None:
+                for item in promotion_blockers:
+                    if item["code"] == "CHAIN_READY_TRANSITIONS_NEED_REVIEW":
+                        item["count"] = scoped_chain_review
             blockers.extend(promotion_blockers)
     domain_fields = {
         "labor_domain_eligible_transitions": 0,
@@ -2220,6 +2560,10 @@ def reconciliation_gate(
             domain_scope_run,
             promotion_run["counts"]["normative_legislative_actions"],
         )
+        if scoped_promoted_unresolved is not None:
+            for item in domain_blockers:
+                if item["code"] == "PROMOTED_TRANSITIONS_DOMAIN_UNRESOLVED":
+                    item["count"] = scoped_promoted_unresolved
         blockers.extend(domain_blockers)
     domain_relation_fields = {
         "domain_relation_candidates_reviewed": 0,
@@ -2421,14 +2765,71 @@ def reconciliation_gate(
             if item["code"] != "DOMAIN_SOURCE_VERIFIED_RELATIONS_TEMPORAL_UNRESOLVED"
         ]
         blockers.extend(relation_interval_blockers)
+        relation_action_only = relation_interval_fields["domain_relation_temporal_action_only"]
+        blockers = [item for item in blockers if item["code"] != "DOMAIN_RELATION_ACTION_PATH_ONLY"]
+        if relation_action_only:
+            non_blocking_diagnostics.append(
+                {
+                    "code": "DOMAIN_RELATION_ACTION_PATH_ONLY",
+                    "count": relation_action_only,
+                    "reason": "Đã có action path đã xác minh; không cần materialize thêm relation edge.",
+                }
+            )
     blockers = [item for item in blockers if item["count"] > 0]
+    manual_review = [item for item in blockers if item["code"] in _MANUAL_REVIEW_CODES]
+    hard_blockers = [item for item in blockers if item["code"] not in _MANUAL_REVIEW_CODES]
+    if bootstrap_scope_candidates:
+        non_blocking_diagnostics.append(
+            {
+                "code": "BOOTSTRAP_SCOPE_SELECTION_CANDIDATES",
+                "count": bootstrap_scope_candidates,
+                "reason": "Ứng viên discovery; không chặn labor snapshot và không được dùng làm normative gold.",
+            }
+        )
+    structure_gap_total = (
+        structure_counts["documents_without_structure"]
+        + structure_counts["documents_without_embedded_fulltext"]
+    )
+    if structure_gap_total > scoped_structure_gaps:
+        non_blocking_diagnostics.append(
+            {
+                "code": "OUT_OF_SCOPE_STRUCTURE_GAPS",
+                "count": structure_gap_total - scoped_structure_gaps,
+                "reason": "Không thuộc domain labor; không chặn labor snapshot.",
+            }
+        )
+    if reconstruction_run is not None:
+        relation_candidates = reconstruction_run["counts"].get("relations", 0)
+        if relation_candidates:
+            non_blocking_diagnostics.append(
+                {
+                    "code": "RECONSTRUCTION_RELATIONS_CANDIDATE_ONLY",
+                    "count": relation_candidates,
+                    "reason": "Giữ ở corpus tổng; labor graph dùng tập relation đã xác minh nguồn và temporal gate.",
+                }
+            )
+    if reconstruction_run is not None and scoped_effectivity_end_unknown is not None:
+        full_effectivity_end_unknown = reconstruction_run["counts"].get(
+            "effectivity_intervals:PARTIAL_START_VERIFIED_END_UNKNOWN", 0
+        )
+        if full_effectivity_end_unknown > scoped_effectivity_end_unknown:
+            non_blocking_diagnostics.append(
+                {
+                    "code": "OUT_OF_SCOPE_EFFECTIVITY_END_UNKNOWN",
+                    "count": full_effectivity_end_unknown - scoped_effectivity_end_unknown,
+                    "reason": "Không chặn labor snapshot; vẫn giữ UNKNOWN trong corpus tổng.",
+                }
+            )
     report = {
         "schema_version": 2,
         "reconciliation_gate_run_id": str(uuid.uuid4()),
         "snapshot_cutoff": catalog["snapshot_cutoff"],
         "catalog_path": Path(catalog_path).as_posix(),
         "catalog_sha256": catalog_sha256,
-        "status": "BLOCKED_FOR_RECONCILIATION",
+        "status": "READY_FOR_MANUAL_REVIEW" if not hard_blockers else "BLOCKED_FOR_RECONCILIATION",
+        "closure_status": (
+            "CONTENT_CLOSED_REVIEW_PENDING" if not hard_blockers else "HARD_BLOCKED"
+        ),
         "normative_snapshot_status": "NOT_READY",
         **promotion_fields,
         **domain_fields,
@@ -2474,7 +2875,10 @@ def reconciliation_gate(
                 relation_interval_run.get("counts") if relation_interval_run else None
             ),
         },
-        "blockers": blockers,
+        "blockers": hard_blockers,
+        "hard_blockers": hard_blockers,
+        "manual_review": manual_review,
+        "non_blocking_diagnostics": non_blocking_diagnostics,
         "generated_at": _utc_now(),
     }
     if adjudication_dir is not None:

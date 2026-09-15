@@ -275,7 +275,7 @@ def test_relation_intervals_fail_closed_and_do_not_copy_target_interval(tmp_path
         "SOURCE_VERSION_END_UNKNOWN"
     )
     assert decisions["relation-no-version"]["relation_temporal_decision"] == (
-        "NO_SOURCE_VERSION_BINDING"
+        "NON_OPERATIVE_PROVENANCE_RELATION"
     )
     assert all(
         row["normative_graph_eligible"] is False
@@ -448,3 +448,10 @@ def test_schema_v2_can_audit_relation_without_source_version(tmp_path, monkeypat
     )
 
     assert loaded["relation-no-version"]["source_version_id"] is None
+
+
+def test_provenance_relations_without_source_version_are_non_operative():
+    for relation_type in ("REFERENCES", "DETAILS_OR_GUIDES"):
+        assert _classify({"relation_type": relation_type}, None) == (
+            "NON_OPERATIVE_PROVENANCE_RELATION"
+        )

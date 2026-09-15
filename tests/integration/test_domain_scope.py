@@ -2,9 +2,15 @@ import json
 
 import pytest
 
+import labor_law_rag.cross_document.domain_scope as domain_scope_module
 from labor_law_rag.cross_document.domain_scope import (
     DOMAIN_SCOPE_VALUES,
+    _action_target_domain,
     _endpoint_document_id,
+    _official_metadata_domain,
+    _official_metadata_labor_scope,
+    _official_metadata_out_of_scope,
+    _provision_content_terms,
     _provision_domain_decision,
     _source_backed_closure,
     _stage_check,
@@ -12,6 +18,191 @@ from labor_law_rag.cross_document.domain_scope import (
     _verified_boundary_rows,
     classify_provision,
 )
+
+
+def test_domain_scope_inherits_verified_ancestor_for_unclassified_child():
+    provisions = {
+        "article": {"provision_id": "article", "parent_id": None},
+        "clause": {"provision_id": "clause", "parent_id": "article"},
+    }
+    decisions = {"article": "HDLD_LIFECYCLE"}
+    helper = getattr(domain_scope_module, "_inherit_ancestor_domain", None)
+    assert callable(helper)
+    assert helper("clause", provisions, decisions) == "HDLD_LIFECYCLE"
+    assert helper("clause", provisions, decisions, allow_ancestor_context=False) is None
+
+
+def test_domain_scope_rejects_unrelated_health_care_child():
+    helper = getattr(domain_scope_module, "_ancestor_child_compatible", None)
+    assert callable(helper)
+    assert not helper("Hợp đồng khám bệnh, chữa bệnh bảo hiểm y tế", "BHTN_TERMINATION")
+
+
+def test_document_registry_prior_requires_one_strong_local_domain_signal():
+    helper = getattr(domain_scope_module, "_registry_local_domain", None)
+    assert callable(helper)
+    assert helper("Điều kiện giao kết hợp đồng lao động", ["HDLD_LIFECYCLE"]) == ("HDLD_LIFECYCLE")
+    assert (
+        helper(
+            "Nhà ở và công trình dịch vụ cho người lao động trong khu công nghiệp",
+            ["HDLD_LIFECYCLE"],
+        )
+        is None
+    )
+    assert helper("Hồ sơ và điều kiện hưởng trợ cấp thất nghiệp", ["BHTN_TERMINATION"]) == (
+        "BHTN_TERMINATION"
+    )
+    assert (
+        helper(
+            "Người lao động tham gia và đóng bảo hiểm xã hội, đồng thời lập hồ sơ hưởng bảo hiểm thất nghiệp",
+            ["BHTN_TERMINATION", "BHXH_HDLD"],
+        )
+        is None
+    )
+
+
+def test_title_cannot_override_provision_content():
+    title = "Xử phạt lao động, bảo hiểm xã hội, đi làm việc ở nước ngoài"
+    assert classify_provision("Buộc giao kết hợp đồng lao động bằng văn bản", title) == (
+        "HDLD_LIFECYCLE"
+    )
+    assert classify_provision("Điều khoản thi hành", "Hợp đồng lao động") == "UNKNOWN"
+
+
+def test_official_metadata_negative_scope_requires_no_local_labor_signal():
+    assert _official_metadata_out_of_scope(
+        "Luật Doanh nghiệp số 59/2020/QH14", "Điều khoản về vốn và cổ phần."
+    )
+    assert not _official_metadata_out_of_scope(
+        "Luật Doanh nghiệp số 59/2020/QH14",
+        "Người sử dụng lao động giao kết hợp đồng lao động.",
+    )
+
+
+def test_official_metadata_scope_accepts_core_labor_documents():
+    assert _official_metadata_labor_scope(
+        "Nghị định số 145/2020/NĐ-CP Quy định chi tiết và hướng dẫn thi hành một số điều "
+        "của Bộ luật Lao động về điều kiện lao động và quan hệ lao động"
+    )
+    assert _official_metadata_labor_scope("Bộ Luật lao động số 45/2019/QH14")
+    assert not _official_metadata_labor_scope("Luật Tố tụng hành chính số 93/2015/QH13")
+
+
+def test_official_metadata_domain_accepts_single_labor_cluster_only():
+    assert _official_metadata_domain("Luật Bảo hiểm xã hội số 58/2014/QH13") == "BHXH_HDLD"
+    assert _official_metadata_domain("Luật Việc làm số 38/2013/QH13") == "BHTN_TERMINATION"
+    assert _official_metadata_domain("Bộ luật Lao động số 45/2019/QH14") == "HDLD_LIFECYCLE"
+    assert _official_metadata_domain("Nghị định về bảo hiểm xã hội và bảo hiểm thất nghiệp") is None
+    assert (
+        _official_metadata_domain("Nghị định quy định cơ chế tài chính về bảo hiểm xã hội") is None
+    )
+    assert (
+        _official_metadata_domain("Thông tư hướng dẫn Luật Bảo hiểm xã hội về lĩnh vực y tế")
+        is None
+    )
+
+
+def test_metadata_negative_scope_preserves_labor_issuer_context():
+    assert not _official_metadata_out_of_scope(
+        "Thông tư số 11/2005/TTLT/BNV-BLĐTBXH-BTC-UBDT Hướng dẫn phụ cấp khu vực",
+        "Điều khoản về mức hưởng.",
+        "Bộ Lao động - Thương binh và Xã hội",
+    )
+
+
+def test_official_metadata_marks_constitution_out_of_scope():
+    assert _official_metadata_out_of_scope("Hiến pháp năm 2013", "Điều khoản về tổ chức nhà nước.")
+
+
+def test_context_does_not_mix_investment_or_other_insurance():
+    assert (
+        classify_provision(
+            "Hồ sơ gửi tiền tại ngân hàng thương mại",
+            "Hoạt động đầu tư từ quỹ bảo hiểm xã hội, bảo hiểm y tế, bảo hiểm thất nghiệp",
+        )
+        == "UNKNOWN"
+    )
+    assert (
+        classify_provision(
+            "Người sử dụng lao động đóng bảo hiểm thất nghiệp hằng tháng",
+            "Luật Bảo hiểm xã hội",
+        )
+        == "UNKNOWN"
+    )
+
+
+def test_context_requires_local_business_signal():
+    assert classify_provision("Thời hạn thực hiện hợp đồng", "Hợp đồng lao động") == (
+        "HDLD_LIFECYCLE"
+    )
+    assert classify_provision("Hồ sơ và điều kiện hưởng", "Bảo hiểm thất nghiệp") == (
+        "BHTN_TERMINATION"
+    )
+    assert classify_provision("Người sử dụng lao động phải đóng hằng tháng", "Bảo hiểm xã hội") == (
+        "BHXH_HDLD"
+    )
+    assert classify_provision("Giao kết hợp đồng mua bán trái phiếu", "Hợp đồng lao động") == (
+        "UNKNOWN"
+    )
+    assert (
+        classify_provision(
+            "Hồ sơ và điều kiện hưởng", "Bảo hiểm thất nghiệp", verification_status="CONFLICT"
+        )
+        == "UNKNOWN"
+    )
+
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        ("Giao kết hợp đồng mua bán trái phiếu", "UNKNOWN"),
+        (
+            "Điều kiện hưởng lương hưu của người lao động có thời gian đóng bảo hiểm xã hội",
+            "OUT_OF_SCOPE",
+        ),
+    ],
+)
+def test_unrelated_contracts_and_pensions_are_not_labor_scope(text, expected):
+    assert classify_provision(text) == expected
+
+
+def test_action_scope_uses_successor_then_repealed_version():
+    versions = {
+        "old": {"text_normalized": "Giao kết hợp đồng lao động"},
+        "new": {"text_normalized": "Điều kiện hưởng lương hưu"},
+    }
+    action = {"asserted_by_provision_id": "unrelated-source", "ends_version_id": "old"}
+    assert _action_target_domain(action, versions) == "HDLD_LIFECYCLE"
+    assert _action_target_domain(action | {"creates_version_id": "new"}, versions) == (
+        "OUT_OF_SCOPE"
+    )
+    assert _action_target_domain(action | {"creates_version_id": "missing"}, versions) == (
+        "UNKNOWN"
+    )
+
+
+def test_stage_rejects_changed_output(tmp_path):
+    import hashlib
+
+    output = tmp_path / "documents.jsonl"
+    output.write_text("original", encoding="utf-8")
+    (tmp_path / "run.json").write_text(
+        json.dumps(
+            {
+                "status": "SUCCEEDED",
+                "catalog_sha256": "c",
+                "scope_config_sha256": "a" * 64,
+                "output_sha256": {
+                    "documents.jsonl": hashlib.sha256(output.read_bytes()).hexdigest()
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    _stage_check(tmp_path, "c", "a" * 64)
+    output.write_text("changed", encoding="utf-8")
+    with pytest.raises(ValueError, match="checksum mismatch"):
+        _stage_check(tmp_path, "c", "a" * 64)
 
 
 def test_domain_enum_is_exactly_the_three_current_clusters_and_gates():
@@ -51,6 +242,40 @@ def test_provision_classifier_rejects_independent_domains_and_conflicts():
     assert classify_provision("Quy định chung về bảo hiểm thất nghiệp") == "UNKNOWN"
     assert classify_provision("Chế độ bảo hiểm xã hội") == "UNKNOWN"
     assert classify_provision("Hợp đồng lao động", verification_status="CONFLICT") == "UNKNOWN"
+
+
+@pytest.mark.parametrize("fund,rate", [("ốm đau và thai sản", "3"), ("hưu trí và tử tuất", "22")])
+def test_wage_contribution_rates_are_not_excluded_by_fund_names(fund, rate):
+    # Điều 32 khoản 1 Luật 41/2024/QH15: tỷ lệ đóng, không phải điều kiện hưởng chế độ.
+    text = f"{rate}% tiền lương làm căn cứ đóng bảo hiểm xã hội vào quỹ {fund}"
+    assert classify_provision(text, "Luật Bảo hiểm xã hội") == "BHXH_HDLD"
+    assert classify_provision(text.replace(" ", "\n")) == "BHXH_HDLD"
+    assert "bảo hiểm xã hội" in _provision_content_terms(text)
+    assert _provision_domain_decision(text, document_title="Luật Bảo hiểm xã hội") == (
+        "BHXH_HDLD",
+        True,
+    )
+    for status in ("UNKNOWN", "CONFLICT"):
+        assert classify_provision(text, verification_status=status) == "UNKNOWN"
+        assert classify_provision(text, relation_status=status) == "UNKNOWN"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "22% thu nhập làm căn cứ đóng bảo hiểm xã hội vào quỹ hưu trí và tử tuất",
+        "Trợ cấp thai sản bằng 100% mức bình quân tiền lương làm căn cứ đóng bảo hiểm xã hội",
+        "Người lao động đã đóng bảo hiểm xã hội đủ sáu tháng được hưởng chế độ thai sản",
+    ],
+)
+def test_contribution_signal_does_not_admit_voluntary_insurance_or_benefit_conditions(text):
+    assert classify_provision(text, "Luật Bảo hiểm xã hội") == "OUT_OF_SCOPE"
+    assert _provision_content_terms(text, "Luật Bảo hiểm xã hội") == []
+
+
+def test_contribution_title_alone_does_not_override_an_independent_benefit():
+    title = "3% tiền lương làm căn cứ đóng bảo hiểm xã hội vào quỹ ốm đau và thai sản"
+    assert classify_provision("Điều kiện hưởng chế độ thai sản", title) == "OUT_OF_SCOPE"
 
 
 def test_boundary_requires_verified_one_hop_source_span_and_endpoint():

@@ -96,6 +96,11 @@ def _parse_pdf_xml(xml_text: str) -> list[dict]:
                     "width": float(node.attrib.get("width", 0)),
                     "height": float(node.attrib.get("height", 0)),
                     "text": text,
+                    "bold_prefix": (
+                        "".join(node[0].itertext())
+                        if len(node) and node[0].tag == "b" and not (node.text or "").strip()
+                        else ""
+                    ),
                     "bold_text": "".join(
                         value for child in node.findall(".//b") for value in child.itertext()
                     ),
@@ -110,7 +115,20 @@ def _parse_pdf_xml(xml_text: str) -> list[dict]:
                 rows.append([fragment])
         for line_number, row in enumerate(rows):
             row.sort(key=lambda item: item["left"])
-            text = " ".join("".join(item["text"] for item in row).split())
+            parts = []
+            for index, item in enumerate(row):
+                if index:
+                    previous = row[index - 1]
+                    gap = item["left"] - previous["left"] - previous["width"]
+                    # Heuristic theo chiều cao chữ; không tự suy diễn ranh giới cột/bảng.
+                    if (
+                        gap > 0.15 * max(item["height"], previous["height"])
+                        and item["text"][0] not in ".,;:!?)]}"
+                        and not previous["text"].endswith(("(", "[", "{"))
+                    ):
+                        parts.append(" ")
+                parts.append(item["text"])
+            text = " ".join("".join(parts).split())
             char_count = len(text)
             bold_count = sum(len(item["bold_text"]) for item in row)
             lines.append(
@@ -125,6 +143,11 @@ def _parse_pdf_xml(xml_text: str) -> list[dict]:
                     - min(item["left"] for item in row),
                     "height": max(item["height"] for item in row),
                     "bold_ratio": bold_count / char_count if char_count else 0.0,
+                    "article_label_bold": bool(
+                        re.match(
+                            r"^\s*Điều\s+\d+[A-ZĐ]?\s*[.:]", row[0]["bold_prefix"], re.IGNORECASE
+                        )
+                    ),
                 }
             )
     return lines

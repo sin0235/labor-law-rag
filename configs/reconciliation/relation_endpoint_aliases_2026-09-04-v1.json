@@ -1,7 +1,0 @@
-{
-  "schema_version": 1,
-  "snapshot_cutoff": "2026-09-04",
-  "catalog_sha256": "10114b0fe53b213741a82854f92caa88b2035bf7b6884dfc4e186b63742150a3",
-  "source_endpoint_queue_sha256": "9d26265f68c58ccc25255852ac56cfff4a080f37f035df5360d23b4639de2a1f",
-  "aliases": []
-}

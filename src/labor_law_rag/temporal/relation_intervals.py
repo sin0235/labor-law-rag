@@ -305,6 +305,10 @@ def _classify(relation: dict, interval_entry: tuple[list[dict], str] | None) -> 
     relation_type = relation.get("relation_type")
     if relation_type in _PROVENANCE_TYPES:
         return "NON_OPERATIVE_PROVENANCE_RELATION"
+    if relation_type in _SOURCE_INTERVAL_TYPES and not isinstance(
+        relation.get("source_version_id"), str
+    ):
+        return "NON_OPERATIVE_PROVENANCE_RELATION"
     if relation_type in _CAUSAL_TYPES:
         return "NEEDS_VERIFIED_ACTION_BINDING"
     if relation_type not in _SOURCE_INTERVAL_TYPES:
@@ -324,6 +328,13 @@ def _classify(relation: dict, interval_entry: tuple[list[dict], str] | None) -> 
         interval.get("valid_from"), str
     ):
         return "SOURCE_VERSION_START_UNKNOWN"
+    if interval.get("end_bound_state") == "OPEN_ENDED_VERIFIED":
+        if (
+            interval.get("valid_to") is not None
+            or interval.get("verification_status") != "OPEN_ENDED_VERIFIED"
+        ):
+            return "SOURCE_VERSION_END_UNKNOWN"
+        return "VERIFIED_SOURCE_VERSION_INTERVAL"
     if interval.get("end_bound_state") != "KNOWN" or not isinstance(interval.get("valid_to"), str):
         return "SOURCE_VERSION_END_UNKNOWN"
     if interval["valid_from"] >= interval["valid_to"]:
@@ -502,7 +513,9 @@ def build_relation_intervals(
             "valid_from": interval.get("valid_from") if eligible and interval else None,
             "valid_to": interval.get("valid_to") if eligible and interval else None,
             "start_bound_state": "KNOWN" if eligible else "UNKNOWN",
-            "end_bound_state": "KNOWN" if eligible else "UNKNOWN",
+            "end_bound_state": (
+                interval.get("end_bound_state", "UNKNOWN") if eligible else "UNKNOWN"
+            ),
             "source_interval_start_bound_state": (
                 interval.get("start_bound_state") if interval else "UNKNOWN"
             ),

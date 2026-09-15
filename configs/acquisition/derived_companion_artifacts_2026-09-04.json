@@ -1,0 +1,48 @@
+{
+  "schema_version": 1,
+  "snapshot_cutoff": "2026-09-04",
+  "reviewer": "Trần Phúc Toàn",
+  "created_at": "2026-09-10T06:06:09.948860+00:00",
+  "conversions": [
+    {
+      "artifact_key": "chinhphu-82-2008-tt-btc-pdf",
+      "document_key": "82/2008/TT-BTC",
+      "source": "chinhphu",
+      "source_id": "78399",
+      "source_locator": "https://vanban.chinhphu.vn/default.aspx?docid=78399&pageid=27160",
+      "source_url": "https://datafiles.chinhphu.vn/cpp/files/vbpq/2008/10/80638_tt82btc.doc",
+      "source_format": "application/msword",
+      "source_sha256": "78e72527e2d24f5085f69fe87748f9bb1284516d387c48777629f53cafe65751",
+      "source_byte_size": 70144,
+      "converted_format": "application/pdf",
+      "converted_sha256": "a0cb6ed371d41358efdc17e0bcea79016b6aa36cd31063698a42e01a32cb2d08",
+      "converted_byte_size": 97277,
+      "storage_path": "data/raw/chinhphu/2026-09-04/chinhphu__82-2008-tt-btc__78399__a0cb6ed371d4.pdf",
+      "conversion_method": "LIBREOFFICE_HEADLESS_CONVERSION",
+      "encoding_normalization": "NONE_NATIVE_UNICODE",
+      "conversion_tool": "LibreOffice 26.2.6.3",
+      "converted_at": "2026-09-10T06:06:09.573117+00:00",
+      "reviewer": "Trần Phúc Toàn"
+    },
+    {
+      "artifact_key": "chinhphu-58-tc-hcsn-pdf",
+      "document_key": "58-TC/HCSN",
+      "source": "chinhphu",
+      "source_id": "2693",
+      "source_locator": "https://chinhphu.vn/default.aspx?docid=2693&pageid=27160",
+      "source_url": "https://datafiles.chinhphu.vn/cpp/files/vbpq/2006/07/2693_tt58btc.rtf",
+      "source_format": "text/rtf",
+      "source_sha256": "220e1a6f5c0b9e331307a4972667a56a7228b7b3fe39ae724dee0fd71a2e7fb1",
+      "source_byte_size": 22153,
+      "converted_format": "application/pdf",
+      "converted_sha256": "620513532c78e8c17e000757c1d458ec7f260071ee41dc1350020e589d8f9941",
+      "converted_byte_size": 39306,
+      "storage_path": "data/raw/chinhphu/2026-09-04/chinhphu__58-tc-hcsn__2693__620513532c78.pdf",
+      "conversion_method": "TCVN3_TO_UNICODE_LIBREOFFICE_HEADLESS_CONVERSION",
+      "encoding_normalization": "TCVN3_TO_UTF8",
+      "conversion_tool": "LibreOffice 26.2.6.3",
+      "converted_at": "2026-09-10T06:06:09.948844+00:00",
+      "reviewer": "Trần Phúc Toàn"
+    }
+  ]
+}

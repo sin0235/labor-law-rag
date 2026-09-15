@@ -74,6 +74,7 @@ def _documents(rows: list[dict]) -> dict[str, dict]:
             raise TypeError("document thiếu document_id")
         current = documents.get(document_id)
         rank = (
+            not row.get("is_canonical", False),
             row.get("number_normalized") or row.get("number_raw") or "",
             row.get("title") or "",
             row.get("document_candidate_id") or "",
@@ -107,7 +108,7 @@ def _unit(
         "chunker_version": "logical-structure-v1",
         "token_count": None,
         "token_count_status": "PENDING_MODEL_TOKENIZER",
-        "index_status": "PENDING_MODEL_PILOT",
+        "index_status": "PENDING_MODEL_INDEX",
         "normative_gold_eligible": False,
     }
 
@@ -147,27 +148,32 @@ def build_logical_units(
     _, identity_checksums, identity_rows = _verified_stage(
         identity_dir, "identity", catalog_sha256, ("documents.jsonl",)
     )
-    _, reconstruction_checksums, _ = _verified_stage(
-        reconstruction_dir,
-        "reconstruction",
-        catalog_sha256,
-        ("provision_identities.jsonl",),
+    reconstruction_names = ["provision_identities.jsonl"]
+    if (reconstruction_dir / "provision_versions.jsonl").exists():
+        reconstruction_names.extend(("provision_versions.jsonl", "effectivity_intervals.jsonl"))
+    _, reconstruction_checksums, reconstruction_rows = _verified_stage(
+        reconstruction_dir, "reconstruction", catalog_sha256, tuple(reconstruction_names)
     )
+    scope_names = [
+        "domain_normative_legislative_actions.jsonl",
+        "provision_domain_decisions.jsonl",
+    ]
+    scope_names = [name for name in scope_names if (domain_scope_dir / name).exists()]
     _, scope_checksums, scope_rows = _verified_stage(
-        domain_scope_dir,
-        "domain scope",
-        catalog_sha256,
-        ("domain_normative_legislative_actions.jsonl",),
+        domain_scope_dir, "domain scope", catalog_sha256, tuple(scope_names)
     )
+    boundary_names = [
+        "boundary_normative_legislative_actions.jsonl",
+        "domain_temporal_provision_versions.jsonl",
+        "domain_temporal_effectivity_intervals.jsonl",
+    ]
+    if (domain_boundary_dir / "boundary_provision_domain_decisions.jsonl").exists():
+        boundary_names.append("boundary_provision_domain_decisions.jsonl")
     boundary_run, boundary_checksums, boundary_rows = _verified_stage(
         domain_boundary_dir,
         "domain boundary",
         catalog_sha256,
-        (
-            "boundary_normative_legislative_actions.jsonl",
-            "domain_temporal_provision_versions.jsonl",
-            "domain_temporal_effectivity_intervals.jsonl",
-        ),
+        tuple(boundary_names),
     )
     relation_run, relation_checksums, relation_rows = _verified_stage(
         relation_intervals_dir,
@@ -193,12 +199,48 @@ def build_logical_units(
     )
     if set(versions) != set(intervals):
         raise ValueError("version và interval nội miền không khép kín")
-    actions = _unique(
+    # Base versions tạo thành corpus nội dung độc lập với đường transition.
+    # Temporal eligibility vẫn được lưu riêng và chỉ C1/P1 dùng làm hard filter.
+    if "provision_versions.jsonl" in reconstruction_rows:
+        domain_provision_ids = {
+            row["provision_id"]
+            for row in scope_rows.get("provision_domain_decisions.jsonl", [])
+            if row.get("labor_domain_eligible") is True
+        }
+        for version in reconstruction_rows["provision_versions.jsonl"]:
+            if (
+                version.get("provision_id") in domain_provision_ids
+                and isinstance(version.get("version_id"), str)
+                and version["version_id"] not in versions
+            ):
+                versions[version["version_id"]] = version
+                interval = next(
+                    (
+                        row
+                        for row in reconstruction_rows.get("effectivity_intervals.jsonl", [])
+                        if row.get("version_id") == version["version_id"]
+                    ),
+                    {
+                        "version_id": version["version_id"],
+                        "valid_from": None,
+                        "valid_to": None,
+                        "start_bound_state": "UNKNOWN",
+                        "end_bound_state": "UNKNOWN",
+                        "normative_temporal_query_eligible": False,
+                    },
+                )
+                intervals[version["version_id"]] = interval
+    action_rows = (
         scope_rows["domain_normative_legislative_actions.jsonl"]
-        + boundary_rows["boundary_normative_legislative_actions.jsonl"],
-        "action_id",
-        "action",
+        + boundary_rows["boundary_normative_legislative_actions.jsonl"]
     )
+    actions: dict[str, dict] = {}
+    for row in action_rows:
+        action_id = row.get("action_id")
+        if not isinstance(action_id, str):
+            raise TypeError(f"action có action_id không hợp lệ: {row}")
+        if action_id not in actions:
+            actions[action_id] = row
     relations = _unique(
         relation_rows["normative_domain_relations.jsonl"], "relation_id", "relation"
     )
@@ -206,43 +248,131 @@ def build_logical_units(
     wanted_provisions = {row["provision_id"] for row in versions.values()} | {
         row["asserted_by_provision_id"] for row in actions.values()
     }
+    boundary_provisions = {
+        row["provision_id"]: row
+        for row in boundary_rows.get("boundary_provision_domain_decisions.jsonl", [])
+        if isinstance(row.get("provision_id"), str)
+    }
     provision_rows = {}
-    provision_path = reconstruction_dir / "provision_identities.jsonl"
-    with _disk_jsonl_index(provision_path, "provision identity", "provision_id", ValueError) as (
-        index,
-        _,
-    ):
-        for provision_id in sorted(wanted_provisions):
-            found = index.execute(
-                "SELECT payload FROM records WHERE key = ?", (provision_id,)
-            ).fetchone()
-            if found is None:
-                raise ValueError(f"không tìm thấy provision identity: {provision_id}")
-            provision_rows[provision_id] = json.loads(found[0])
+    remaining_provisions = set()
+    for provision_id in wanted_provisions:
+        if provision_id in boundary_provisions:
+            provision_rows[provision_id] = boundary_provisions[provision_id]
+        else:
+            remaining_provisions.add(provision_id)
+
+    if remaining_provisions:
+        provision_path = reconstruction_dir / "provision_identities.jsonl"
+        with _disk_jsonl_index(
+            provision_path, "provision identity", "provision_id", ValueError
+        ) as (
+            index,
+            _,
+        ):
+            for provision_id in sorted(remaining_provisions):
+                found = index.execute(
+                    "SELECT payload FROM records WHERE key = ?", (provision_id,)
+                ).fetchone()
+                if found is None:
+                    raise ValueError(f"không tìm thấy provision identity: {provision_id}")
+                provision_rows[provision_id] = json.loads(found[0])
+
+    ending_version_ids = {
+        action.get("ends_version_id")
+        for action in action_rows
+        if isinstance(action.get("ends_version_id"), str)
+    }
+    open_ended_version_ids = set()
+    for version_id, version in versions.items():
+        interval = intervals[version_id]
+        provision = provision_rows.get(version.get("provision_id"))
+        document = documents.get((provision or {}).get("document_id"))
+        if (
+            interval.get("end_bound_state") == "UNKNOWN"
+            and interval.get("valid_to") is None
+            and isinstance(interval.get("valid_from"), str)
+            and document is not None
+            and document.get("effectivity_status_raw") == "Còn hiệu lực"
+            and document.get("effective_to") is None
+            and isinstance(document.get("artifact_id"), str)
+            and isinstance(document.get("artifact_locator"), str)
+            and version.get("artifact_id") == document["artifact_id"]
+            and version_id not in ending_version_ids
+        ):
+            intervals[version_id] = interval | {
+                "end_bound_state": "OPEN_ENDED_VERIFIED",
+                "verification_status": "OPEN_ENDED_VERIFIED",
+                "end_bound_source": "VBPL_OFFICIAL_EFFECTIVITY_STATUS_METADATA",
+                "end_bound_artifact_id": document["artifact_id"],
+                "end_bound_artifact_locator": document["artifact_locator"],
+                "closure_basis": "OFFICIAL_EFFECTIVITY_STATUS_WITHOUT_EFFECTIVE_TO",
+                "closure_verified_through": snapshot,
+                "closure_certificate_id": (
+                    f"open-ended:{document['document_id']}:{document['artifact_id']}"
+                ),
+                "normative_temporal_query_eligible": True,
+            }
+            versions[version_id] = version | {"normative_temporal_query_eligible": True}
+            open_ended_version_ids.add(version_id)
+    open_ended_version_ids.update(
+        version_id
+        for version_id, interval in intervals.items()
+        if interval.get("end_bound_state") == "OPEN_ENDED_VERIFIED"
+    )
 
     decisions: list[dict] = []
     units: list[dict] = []
     for version_id, version in sorted(versions.items()):
         interval = intervals[version_id]
-        eligible = (
-            version.get("normative_temporal_query_eligible") is True
-            and interval.get("normative_temporal_query_eligible") is True
-            and interval.get("start_bound_state") == "KNOWN"
-            and interval.get("end_bound_state") == "KNOWN"
+        interval_temporal_proof = interval.get("verification_status") in {
+            "VERIFIED_BOUNDED",
+            "VERIFIED_BOUNDED_OFFICIAL_DOCUMENT_EXPIRY",
+            "VERIFIED_BOUNDED_REVIEWED_SOURCE_REPLACEMENT",
+            "OPEN_ENDED_VERIFIED",
+        }
+        temporal_eligible = (
+            (
+                version.get("normative_temporal_query_eligible") is True
+                and interval.get("normative_temporal_query_eligible") is True
+            )
+            or interval_temporal_proof
+        ) and (
+            interval.get("start_bound_state") == "KNOWN"
             and isinstance(interval.get("valid_from"), str)
-            and isinstance(interval.get("valid_to"), str)
-            and interval["valid_from"] < interval["valid_to"]
+            and (
+                (
+                    interval.get("end_bound_state") == "KNOWN"
+                    and isinstance(interval.get("valid_to"), str)
+                    and interval["valid_from"] < interval["valid_to"]
+                )
+                or (
+                    interval.get("end_bound_state") == "OPEN_ENDED_VERIFIED"
+                    and interval.get("valid_to") is None
+                    and interval.get("verification_status") == "OPEN_ENDED_VERIFIED"
+                )
+            )
         )
+        content_eligible = bool(
+            (version.get("text_raw") or version.get("text_normalized"))
+            and (
+                isinstance(version.get("artifact_id"), str)
+                or any(
+                    isinstance(row.get("artifact_id"), str) for row in version.get("evidence", [])
+                )
+            )
+        )
+        eligible = content_eligible
         unit_id = _stable_id("logical-unit", "PROVISION_VERSION", version_id) if eligible else None
         decisions.append(
             {
                 "decision_id": _stable_id("logical-unit-decision", "PROVISION_VERSION", version_id),
                 "source_entity_type": "PROVISION_VERSION",
                 "source_entity_id": version_id,
-                "decision": "INCLUDED" if eligible else "EXCLUDED_TEMPORAL_UNKNOWN",
-                "reason": "KNOWN_INTERVAL" if eligible else "TEMPORAL_INTERVAL_NOT_KNOWN_KNOWN",
+                "decision": "INCLUDED" if eligible else "EXCLUDED_CONTENT_UNVERIFIED",
+                "reason": "CONTENT_SOURCE_BOUND" if eligible else "MISSING_CONTENT_OR_PROVENANCE",
                 "unit_id": unit_id,
-                "normative_retrieval_eligible": eligible,
+                "content_retrieval_eligible": eligible,
+                "normative_retrieval_eligible": temporal_eligible,
                 "normative_gold_eligible": False,
             }
         )
@@ -255,6 +385,12 @@ def build_logical_units(
         text_raw = version.get("text_raw") or version.get("text_normalized")
         if not isinstance(text_raw, str) or not text_raw.strip():
             raise ValueError(f"version đủ điều kiện nhưng thiếu nội dung: {version_id}")
+        temporal_label = (
+            f"{interval['valid_from']} đến {interval['valid_to']}"
+            if isinstance(interval.get("valid_from"), str)
+            and isinstance(interval.get("valid_to"), str)
+            else "chưa đóng khoảng thời gian"
+        )
         units.append(
             _unit(
                 source_type="PROVISION_VERSION",
@@ -264,7 +400,7 @@ def build_logical_units(
                     f"[DOCUMENT] {_document_label(documents.get(provision['document_id']))}",
                     f"[STRUCTURE] {' > '.join(provision.get('path_raw') or [])}",
                     "[TYPE] PROVISION_VERSION",
-                    f"[TEMPORAL] {interval['valid_from']} đến {interval['valid_to']}",
+                    f"[TEMPORAL] {temporal_label}",
                 ],
                 text_raw=text_raw,
                 provenance=_artifact_fields(artifacts, artifact_id)
@@ -275,8 +411,17 @@ def build_logical_units(
                 temporal={
                     "valid_from": interval["valid_from"],
                     "valid_to": interval["valid_to"],
-                    "start_bound_state": "KNOWN",
-                    "end_bound_state": "KNOWN",
+                    "start_bound_state": interval.get("start_bound_state", "UNKNOWN"),
+                    "end_bound_state": interval.get("end_bound_state", "UNKNOWN"),
+                    "verification_status": interval.get("verification_status"),
+                    "end_bound_source": interval.get("end_bound_source"),
+                    "end_bound_artifact_id": interval.get("end_bound_artifact_id"),
+                    "end_bound_artifact_locator": interval.get("end_bound_artifact_locator"),
+                    "closure_basis": interval.get("closure_basis"),
+                    "closure_verified_through": interval.get("closure_verified_through"),
+                    "closure_certificate_id": interval.get("closure_certificate_id"),
+                    "normative_temporal_query_eligible": temporal_eligible,
+                    "content_retrieval_eligible": True,
                 },
             )
         )
@@ -329,9 +474,18 @@ def build_logical_units(
         if (
             relation.get("normative_graph_eligible") is not True
             or relation.get("start_bound_state") != "KNOWN"
-            or relation.get("end_bound_state") != "KNOWN"
             or not isinstance(relation.get("valid_from"), str)
-            or not isinstance(relation.get("valid_to"), str)
+            or not (
+                (
+                    relation.get("end_bound_state") == "KNOWN"
+                    and isinstance(relation.get("valid_to"), str)
+                    and relation["valid_from"] < relation["valid_to"]
+                )
+                or (
+                    relation.get("end_bound_state") == "OPEN_ENDED_VERIFIED"
+                    and relation.get("valid_to") is None
+                )
+            )
         ):
             raise ValueError(f"relation nội miền không đủ điều kiện: {relation_id}")
         unit_id = _stable_id("logical-unit", "RELATION", relation_id)
@@ -356,7 +510,9 @@ def build_logical_units(
                     f"[DOCUMENT] {_document_label(documents.get(relation['source_entity_id']))}",
                     f"[TYPE] {relation['relation_type']}",
                     f"[TARGET] {_document_label(documents.get(relation['target_entity_id']))}",
-                    f"[TEMPORAL] {relation['valid_from']} đến {relation['valid_to']}",
+                    f"[TEMPORAL] {relation['valid_from']} đến {relation['valid_to']}"
+                    if relation.get("valid_to") is not None
+                    else f"[TEMPORAL] từ {relation['valid_from']} đến hết snapshot",
                 ],
                 text_raw=relation["source_span_text"],
                 provenance=_artifact_fields(artifacts, relation.get("artifact_id"))
@@ -365,7 +521,7 @@ def build_logical_units(
                     "valid_from": relation["valid_from"],
                     "valid_to": relation["valid_to"],
                     "start_bound_state": "KNOWN",
-                    "end_bound_state": "KNOWN",
+                    "end_bound_state": relation.get("end_bound_state", "UNKNOWN"),
                 },
             )
         )
@@ -404,6 +560,17 @@ def build_logical_units(
         ],
         "normative_domain_relations.jsonl": relation_checksums["normative_domain_relations.jsonl"],
     }
+    for name in ("provision_versions.jsonl", "effectivity_intervals.jsonl"):
+        if name in reconstruction_checksums:
+            inputs[f"reconstruction_{name}"] = reconstruction_checksums[name]
+    if "provision_domain_decisions.jsonl" in scope_checksums:
+        inputs["domain_scope_provision_decisions.jsonl"] = scope_checksums[
+            "provision_domain_decisions.jsonl"
+        ]
+    if "boundary_provision_domain_decisions.jsonl" in boundary_checksums:
+        inputs["boundary_provision_domain_decisions.jsonl"] = boundary_checksums[
+            "boundary_provision_domain_decisions.jsonl"
+        ]
     run = {
         "schema_version": 1,
         "logical_units_run_id": str(uuid.uuid4()),
@@ -414,10 +581,19 @@ def build_logical_units(
         "counts": {
             "logical_unit_decisions": len(decisions),
             "logical_retrieval_units": len(units),
+            "content_retrieval_units": sum(
+                row.get("content_retrieval_eligible") is True for row in decisions
+            ),
+            "normative_temporal_units": sum(
+                row.get("normative_retrieval_eligible") is True for row in decisions
+            ),
+            "open_ended_verified_units": sum(
+                row.get("source_entity_id") in open_ended_version_ids for row in decisions
+            ),
             **{f"decision:{key}": value for key, value in sorted(counts.items())},
             **{f"unit_type:{key}": value for key, value in sorted(type_counts.items())},
         },
-        "pilot_status": "PARTIAL_VERIFIED_SUBSET_ONLY",
+        "closure_status": "CONTENT_CORPUS_WITH_PARTIAL_TEMPORAL_CLOSURE",
         "normative_gold_status": "BLOCKED_PENDING_BENCHMARK_ADJUDICATION",
         "output_sha256": output_sha256,
         "started_at": started_at,
