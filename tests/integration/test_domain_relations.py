@@ -102,6 +102,15 @@ def test_domain_relation_review_requires_exact_endpoint_span_and_type():
         None,
     )
     assert _decision(
+        candidate
+        | {
+            "endpoint_resolution_status": "UNRESOLVED",
+            "target_title_raw": "Luật Doanh nghiệp số 59/2020/QH14",
+        },
+        evidence,
+        [],
+    ) == ("REVIEWED_OUT_RELATION_TYPE_FALSE_POSITIVE", False, None)
+    assert _decision(
         candidate | {"relation_type_raw": 9},
         [{"context_relation_type": "REFERENCES"}],
         [],

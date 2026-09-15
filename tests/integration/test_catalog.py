@@ -9,8 +9,12 @@ from labor_law_rag.ingestion.acquire import validate_catalog
 from labor_law_rag.ingestion.catalog import (
     CatalogBuildError,
     _metadata_candidates,
+    _write_catalog,
     build_expanded_catalog,
     build_seed_catalog,
+)
+from labor_law_rag.ingestion.catalog import (
+    main as catalog_main,
 )
 
 duckdb = pytest.importorskip("duckdb")
@@ -650,3 +654,30 @@ def test_build_seed_catalog_rejects_excluded_source_id_overlapping_registry(tmp_
         CatalogBuildError, match="excluded_source_ids contains required seed registry id"
     ):
         build_seed_catalog(scope_path, tmp_path / "seed.json")
+
+
+def test_catalog_writer_preserves_previous_bytes(tmp_path):
+    output = tmp_path / "expanded.json"
+    first = {"schema_version": 2, "catalog_stage": "EXPANDED", "version": 1}
+    second = {"schema_version": 2, "catalog_stage": "EXPANDED", "version": 2}
+
+    _write_catalog(output, first)
+    first_bytes = output.read_bytes()
+    _write_catalog(output, second)
+
+    backups = list((tmp_path / ".history").glob("expanded.json.*.bak"))
+    assert len(backups) == 1
+    assert backups[0].read_bytes() == first_bytes
+    assert json.loads(output.read_text(encoding="utf-8")) == second
+
+
+def test_catalog_cli_requires_canonical_expanded_filename(tmp_path):
+    with pytest.raises(SystemExit):
+        catalog_main(
+            [
+                "expand",
+                str(tmp_path / "seed.json"),
+                str(tmp_path / "relations.json"),
+                str(tmp_path / "expanded_available_v6.json"),
+            ]
+        )

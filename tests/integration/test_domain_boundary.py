@@ -4,6 +4,7 @@ import json
 import pytest
 
 from labor_law_rag.temporal.domain_boundary import (
+    _canonical_document_index,
     _document_expiry_decision,
     _load_end_bound_decisions,
     _load_unresolved_end_bound_reviews,
@@ -19,6 +20,19 @@ from labor_law_rag.temporal.domain_boundary import (
     materialize_domain_boundary,
 )
 from tests.integration.catalog_fixture import catalog_v2
+
+
+def test_canonical_document_index_collapses_identity_duplicates():
+    rows = [
+        {"document_id": "document-1", "is_canonical": False},
+        {"document_id": "document-1", "is_canonical": True},
+    ]
+    assert _canonical_document_index(rows, "documents")["document-1"]["is_canonical"] is True
+    with pytest.raises(ValueError, match="duplicate canonical"):
+        _canonical_document_index(
+            [{"document_id": "document-1", "is_canonical": True}] * 2,
+            "documents",
+        )
 
 
 def _write_empty_stage(directory, names, catalog_sha256, inputs=None):
@@ -380,9 +394,7 @@ def test_current_document_metadata_accepts_future_effective_to():
         },
     ]
 
-    bound, reason = _document_expiry_decision(
-        document, assertions, "2022-01-01", "2026-09-04"
-    )
+    bound, reason = _document_expiry_decision(document, assertions, "2022-01-01", "2026-09-04")
 
     assert reason is None
     assert bound["valid_to"] == "2026-09-10"

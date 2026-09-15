@@ -137,14 +137,39 @@ def test_official_document_metadata_does_not_override_conflicting_adjudication()
         "effectivity_status_raw": "Còn hiệu lực",
     }
 
-    assert _metadata_effectivity(
+    assert (
+        _metadata_effectivity(
+            document,
+            {
+                "reconciliation_status": "CONFLICT_SOURCE_DECISIONS",
+                "verified_dates": [],
+            },
+            "2026-09-04",
+        )
+        is None
+    )
+
+
+def test_current_metadata_keeps_open_end_when_verified_start_differs():
+    document = {
+        "document_id": "document-current-mismatch",
+        "artifact_id": "artifact-current-mismatch",
+        "effective_from": "2025-06-30",
+        "effective_to": None,
+        "effectivity_status_raw": "Còn hiệu lực",
+    }
+
+    result = _metadata_effectivity(
         document,
         {
-            "reconciliation_status": "CONFLICT_SOURCE_DECISIONS",
-            "verified_dates": [],
+            "reconciliation_status": "VERIFIED_UNIQUE_SOURCE_DATE",
+            "verified_dates": ["2025-07-01"],
         },
         "2026-09-04",
-    ) is None
+    )
+
+    assert result["valid_from"] == "2025-06-30"
+    assert result["end_bound_state"] == "OPEN_ENDED_VERIFIED"
 
 
 def test_full_expiry_metadata_keeps_official_end_when_start_candidate_differs():
@@ -168,6 +193,22 @@ def test_full_expiry_metadata_keeps_official_end_when_start_candidate_differs():
     assert result["valid_to"] == "2025-02-28"
     assert result["end_bound_state"] == "KNOWN"
     assert result["verification_status"] == "VERIFIED_BOUNDED_OFFICIAL_DOCUMENT_EXPIRY"
+
+
+def test_full_expiry_metadata_without_date_excludes_current_snapshot_only():
+    document = {
+        "document_id": "document-expired-without-date",
+        "artifact_id": "artifact-expired-without-date",
+        "effective_from": "2024-01-01",
+        "effective_to": None,
+        "effectivity_status_raw": "Hết hiệu lực toàn bộ",
+    }
+
+    result = _metadata_effectivity(document, {"reconciliation_status": "UNRESOLVED"}, "2026-09-04")
+
+    assert result["valid_to"] is None
+    assert result["end_bound_state"] == "UNKNOWN"
+    assert result["snapshot_eligibility"] == "INELIGIBLE_BY_OFFICIAL_STATUS"
 
 
 def test_action_coverage_rejects_complete_certificate_with_unresolved_candidates(tmp_path):

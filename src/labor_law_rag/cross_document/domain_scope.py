@@ -69,6 +69,61 @@ _OUT = re.compile(
     r"thị trường lao động|tạo việc làm",
     re.IGNORECASE,
 )
+_NON_LABOR_DOCUMENT_TITLE = re.compile(
+    r"hiến pháp|bộ luật tố tụng|bộ luật dân sự|bộ luật hàng hải|"
+    r"luật (?:doanh nghiệp|đầu tư|giáo dục|ngân sách|giao thông|đường sắt|"
+    r"an ninh mạng|lưu trữ|dữ liệu|cư trú|phí và lệ phí|hộ tịch|"
+    r"tài nguyên nước|trọng tài thương mại|tiếp cận thông tin|tiếp công dân|"
+    r"ban hành văn bản|xử lý vi phạm hành chính|trách nhiệm bồi thường|"
+    r"hôn nhân và gia đình|bảo vệ quyền lợi người tiêu dùng|"
+    r"bảo vệ và phát triển rừng|các tổ chức tín dụng|quản lý, sử dụng vốn nhà nước|"
+    r"khám bệnh, chữa bệnh|bảo hiểm y tế|giao dịch điện tử|đầu tư từ quỹ bảo hiểm|"
+    r"cơ chế tài chính về bảo hiểm|quản lý tài chính về bảo hiểm|"
+    r"cấp, quản lý sổ bảo hiểm|lĩnh vực y tế)",
+    re.IGNORECASE,
+)
+_DIRECT_LABOR_SCOPE = re.compile(
+    r"hợp đồng lao động|quan hệ lao động|người lao động|người sử dụng lao động|"
+    r"bảo hiểm xã hội|bảo hiểm thất nghiệp|trợ cấp thất nghiệp|tiền lương|"
+    r"việc làm|thỏa ước lao động|kỷ luật lao động|thời giờ làm việc|"
+    r"thời giờ nghỉ ngơi|đình công|chấm dứt hợp đồng lao động|cho thuê lại lao động|"
+    r"bộ luật lao động|học nghề|dạy nghề|an toàn,? vệ sinh lao động|"
+    r"pháp luật lao động|BLĐTBXH|Bộ Lao động",
+    re.IGNORECASE,
+)
+_METADATA_LABOR_CONTEXT = re.compile(
+    r"lao động|việc làm|tiền lương|phụ cấp|bảo hiểm xã hội|bảo hiểm thất nghiệp|"
+    r"trợ cấp thất nghiệp|học nghề|dạy nghề|giáo dục nghề nghiệp|"
+    r"an toàn,? vệ sinh lao động|công đoàn|hợp đồng lao động|người lao động|"
+    r"người sử dụng lao động|quan hệ lao động|thời giờ|đình công|tranh chấp lao động|"
+    r"pháp luật lao động|BLĐTBXH|Bộ Lao động|người nước ngoài làm việc|"
+    r"làm việc tại Việt Nam|tuyển dụng lao động",
+    re.IGNORECASE,
+)
+_FULL_LABOR_DOCUMENT_TITLE = re.compile(
+    r"bộ luật lao động\s+số|bộ luật lao động\s+(?:về|và)|"
+    r"điều kiện lao động và quan hệ lao động|pháp luật lao động|"
+    r"bảo hiểm xã hội|bảo hiểm thất nghiệp|luật việc làm|"
+    r"an toàn,? vệ sinh lao động|giáo dục nghề nghiệp|dạy nghề|"
+    r"xử phạt .* lĩnh vực lao động|hợp đồng lao động(?: điện tử)?|"
+    r"tranh chấp lao động|lao động nước ngoài|lao động nữ|lao động chưa thành niên|"
+    r"thời giờ làm việc|thời giờ nghỉ ngơi|tiền lương|"
+    r"cho thuê lại lao động|thỏa ước lao động tập thể|kỷ luật lao động|"
+    r"quy chế dân chủ ở cơ sở tại nơi làm việc|người lao động Việt Nam đi làm việc",
+    re.IGNORECASE,
+)
+_METADATA_NON_LABOR_TITLE = re.compile(
+    r"bảo hiểm y tế|lĩnh vực y tế|khám bệnh|chữa bệnh|đầu tư từ quỹ|"
+    r"cơ chế tài chính|quản lý tài chính|giao dịch điện tử|mức chi|chi phí quản lý|"
+    r"quy trình kiểm tra lĩnh vực",
+    re.IGNORECASE,
+)
+_LEGAL_INSTRUMENT_TITLE = re.compile(
+    r"^(?:hiến pháp|văn bản hợp nhất|bộ luật|luật|pháp lệnh|nghị định|quyết định|"
+    r"thông tư|chỉ thị|nghị quyết|thông tư liên tịch|quyết định liên tịch)",
+    re.IGNORECASE,
+)
+_LABOR_ISSUER = re.compile(r"Bộ Lao động|BLĐTBXH", re.IGNORECASE)
 
 
 def _strong_title_terms(title: str) -> list[str]:
@@ -87,6 +142,52 @@ def _strong_title_terms(title: str) -> list[str]:
         "kỷ luật lao động": "kỷ luật lao động",
     }
     return sorted(term for needle, term in terms.items() if needle in value)
+
+
+def _official_metadata_out_of_scope(title: str, text: str, issuer: str = "") -> bool:
+    """Đóng ngoài scope khi metadata chính thức và nội dung đều không chạm labor."""
+
+    return bool(
+        not _FULL_LABOR_DOCUMENT_TITLE.search(title)
+        and (
+            _NON_LABOR_DOCUMENT_TITLE.search(title)
+            or (
+                _LEGAL_INSTRUMENT_TITLE.search(title)
+                and not _METADATA_LABOR_CONTEXT.search(title)
+                and not _LABOR_ISSUER.search(issuer)
+            )
+        )
+        and not _DIRECT_LABOR_SCOPE.search(text)
+    )
+
+
+def _official_metadata_domain(title: str) -> str | None:
+    """Suy ra domain mặc định khi tiêu đề chính thức chỉ rõ một cụm duy nhất."""
+
+    value = title.casefold()
+    if _METADATA_NON_LABOR_TITLE.search(value) and not re.search(
+        r"bộ luật lao động|hợp đồng lao động|quan hệ lao động|người lao động",
+        value,
+        re.IGNORECASE,
+    ):
+        return None
+    has_bhtn = bool(re.search(r"bảo hiểm thất nghiệp|luật việc làm|\bviệc làm\b", value))
+    has_bhxh = bool(re.search(r"bảo hiểm xã hội|\bbhxh\b", value))
+    if has_bhtn and has_bhxh:
+        return None
+    if has_bhtn:
+        return "BHTN_TERMINATION"
+    if has_bhxh:
+        return "BHXH_HDLD"
+    if _FULL_LABOR_DOCUMENT_TITLE.search(title):
+        return "HDLD_LIFECYCLE"
+    return None
+
+
+def _official_metadata_labor_scope(title: str) -> bool:
+    """Nhận diện văn bản mà tiêu đề chính thức đã khóa trong phạm vi lao động."""
+
+    return _official_metadata_domain(title) is not None
 
 
 def _requires_provision_scope(title: str) -> bool:
@@ -184,14 +285,10 @@ def _ancestor_child_compatible(text: str, inherited_domain: str) -> bool:
             )
         )
     if inherited_domain == "BHTN_TERMINATION":
-        return bool(
-            bhtn_local
-            or re.search(r"trợ cấp|hưởng|hồ sơ|thời gian", value, re.IGNORECASE)
-        )
+        return bool(bhtn_local or re.search(r"trợ cấp|hưởng|hồ sơ|thời gian", value, re.IGNORECASE))
     if inherited_domain == "BHXH_HDLD":
         return bool(
-            bhxh_local
-            or re.search(r"đóng|tham gia|bảo lưu|xác nhận|chốt", value, re.IGNORECASE)
+            bhxh_local or re.search(r"đóng|tham gia|bảo lưu|xác nhận|chốt", value, re.IGNORECASE)
         )
     return False
 
@@ -616,14 +713,30 @@ def build_domain_scope(
             contexts.get(provision_id, title),
             verification_status=("UNKNOWN" if blocked else provision.get("verification_status")),
         )
+        metadata_out_of_scope = False
+        metadata_labor_scope = False
         registry_domain = None
         if decision == "UNKNOWN" and not blocked:
             registry_domain = _registry_local_domain(
                 text,
-                list(registry_domains.get(identity_by_id.get(document_id, {}).get("number_normalized"), ())),
+                list(
+                    registry_domains.get(
+                        identity_by_id.get(document_id, {}).get("number_normalized"), ()
+                    )
+                ),
             )
             if registry_domain is not None:
                 decision = registry_domain
+            elif (metadata_domain := _official_metadata_domain(title)) is not None:
+                decision = metadata_domain
+                metadata_labor_scope = True
+            elif _official_metadata_out_of_scope(
+                title,
+                text,
+                identity_by_id.get(document_id, {}).get("issuer_name_raw", ""),
+            ):
+                decision = "OUT_OF_SCOPE"
+                metadata_out_of_scope = True
         eligible = decision in {"HDLD_LIFECYCLE", "BHTN_TERMINATION", "BHXH_HDLD", "BOUNDARY"}
         if eligible:
             eligible_provisions.add(provision_id)
@@ -639,7 +752,21 @@ def build_domain_scope(
                 "labor_domain_eligible": eligible,
                 "normative_gold_eligible": False,
             }
-            | ({"domain_decision_basis": "DOCUMENT_REGISTRY_LOCAL_CONTENT"} if registry_domain else {})
+            | (
+                {"domain_decision_basis": "DOCUMENT_REGISTRY_LOCAL_CONTENT"}
+                if registry_domain
+                else {}
+            )
+            | (
+                {"domain_decision_basis": "OFFICIAL_METADATA_LABOR_SCOPE"}
+                if metadata_labor_scope
+                else {}
+            )
+            | (
+                {"domain_decision_basis": "OFFICIAL_METADATA_OUT_OF_SCOPE"}
+                if metadata_out_of_scope
+                else {}
+            )
         )
     decisions_by_id = {
         row["provision_id"]: row["domain_decision"]

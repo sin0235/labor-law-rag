@@ -344,7 +344,7 @@ QueryPlan {
 
 Bốn intent chính là `LEGAL_STATE`, `CHANGE_HISTORY`, `INTERDOCUMENT_APPLICATION` và `APPLICABILITY_WITH_FACTS`. Rule, regex, alias dictionary và parser ngày chạy trước; structured output chỉ hỗ trợ phân rã khi rule chưa đủ. Mọi ngày, số hiệu và tình tiết phải ánh xạ được về input span.
 
-Temporal eligibility materialize `eligible_version_ids` trước BM25 hoặc dense scoring. Việc lấy top-k toàn corpus rồi mới loại phiên bản sai không được sử dụng vì gold có thể đã rơi khỏi candidate pool. Pilot ưu tiên exact dense scoring trên embedding matrix đã mask; FAISS chỉ được dùng khi cần tăng tốc và vẫn bảo toàn metadata filter [40]. Các nghiên cứu temporal legal search cũng cho thấy thời điểm áp dụng cần tham gia trực tiếp vào quá trình tìm kiếm [12].
+Temporal eligibility materialize `eligible_version_ids` trước BM25 hoặc dense scoring. Việc lấy top-k toàn corpus rồi mới loại phiên bản sai không được sử dụng vì gold có thể đã rơi khỏi candidate pool. Hệ thống ưu tiên exact dense scoring trên embedding matrix đã mask; FAISS chỉ được dùng khi cần tăng tốc và vẫn bảo toàn metadata filter [40]. Các nghiên cứu temporal legal search cũng cho thấy thời điểm áp dụng cần tham gia trực tiếp vào quá trình tìm kiếm [12].
 
 Bộ lọc dùng `Applicability` theo từng `issue_id`; hợp các tập đủ điều kiện để retrieval nhưng giữ ánh xạ version–issue và căn cứ áp dụng. Không thay bằng một mask `Active(v, legal_as_of)` toàn cục. `time_basis` chỉ định mốc đã resolve và nguồn của mốc từ input hoặc quy tắc chính thức; thiếu dữ kiện quyết định phải làm rõ trước khi chọn nhánh. Quy tắc chuyển tiếp được nạp từ các record đã xác minh bằng identity/reference và phạm vi trong query plan trước scoring; LLM không tự tạo quy tắc. Căn cứ hiệu lực/chuyển tiếp và Action lịch sử được lưu theo vai trò giải thích, không bị trình bày như quy định nội dung hiện hành.
 
@@ -517,7 +517,15 @@ Không tạo thêm nhãn trung gian chỉ để đổi tên cùng một trạng 
 
 Quy trình closure không chạy trực tiếp trên metadata thứ cấp. Mọi candidate mở rộng phải quay lại artifact chính thức, source span và endpoint đã resolve trước khi được materialize thành graph edge.
 
-Điểm dừng closure phải có danh mục quy phạm trọng tâm, chiều mở rộng, các nguồn đã đối soát và rejection/unresolved ledger. Closure offline có thể lặp nhiều lượt để tìm đủ văn bản sửa đổi và căn cứ hỗ trợ; hop budget online không phải bằng chứng closure đã hoàn tất. Các candidate còn có thể thay đổi kết quả trong phạm vi phải chặn nghiệm thu hoặc được ghi rõ thành coverage gap. Tập con đã xác minh được dùng cho pilot với coverage công bố riêng, không được gọi là toàn bộ corpus đã đóng.
+Đối với domain scope, metadata hiệu lực và tiêu đề chính thức của cổng VBPL được dùng như tín hiệu phân luồng ở cấp quy phạm. Một quy phạm chỉ được đóng `OUT_OF_SCOPE` tự động khi tiêu đề văn bản là công cụ pháp luật ngoài ba cụm và nội dung cục bộ không có tín hiệu lao động; ngược lại, nhóm văn bản có tiêu đề xác định trực tiếp về Bộ luật Lao động, quan hệ lao động hoặc hợp đồng lao động được nhận `HDLD_LIFECYCLE` với provenance `OFFICIAL_METADATA_LABOR_SCOPE`. Hai quyết định này chỉ xác định phạm vi truy xuất, không mở `valid_to`, không nâng `UNKNOWN` thành chứng cứ hiệu lực và không tạo benchmark gold.
+
+Relation `REFERENCES` hoặc `DETAILS_OR_GUIDES` không có `source_version_id` được giữ là provenance không vận hành (`NON_OPERATIVE_PROVENANCE_RELATION`). Chỉ relation có endpoint, source span và interval đã xác minh mới đi vào normative graph; conflict, end bound thiếu hoặc endpoint chưa resolve vẫn giữ `UNKNOWN` và nằm trong hàng đợi đối soát.
+
+Điểm dừng closure phải có danh mục quy phạm trọng tâm, chiều mở rộng, các nguồn đã đối soát và rejection/unresolved ledger. Closure offline có thể lặp nhiều lượt để tìm đủ văn bản sửa đổi và căn cứ hỗ trợ; hop budget online không phải bằng chứng closure đã hoàn tất. Các candidate còn có thể thay đổi kết quả trong phạm vi phải chặn nghiệm thu hoặc được ghi rõ thành coverage gap. Đề tài thực hiện đóng hoàn chỉnh toàn bộ (full closure) cho danh mục quy phạm trọng tâm thuộc ba cụm; không dùng tập con thử nghiệm cắt lát (pilot) để thay thế cho yêu cầu hoàn thiện corpus.
+
+Gate tách riêng **tính toàn vẹn của snapshot** khỏi **đủ điều kiện normative gold**. `READY_FOR_MANUAL_REVIEW` chỉ được cấp khi mọi stage, checksum, manifest và provenance đã khớp, không còn hard blocker kỹ thuật, và mọi `UNKNOWN`/`CONFLICT` còn lại đã được materialize thành master review queue có định danh ổn định. Trạng thái này không nâng các hàng chưa đối soát thành normative evidence: `normative_snapshot_status` vẫn là `NOT_READY`, còn benchmark gold chỉ được mở sau khi hoàn tất quyết định thủ công và reconciliation tương ứng. Nhờ đó, việc dừng nạp thêm artifact không làm mất dấu các coverage gap hoặc biến dữ liệu thiếu thành kết luận pháp lý.
+
+Master review phân biệt `requires_user_decision=true` với `DEFERRED_COVERAGE_GAP`. Hàng deferred vẫn giữ `UNKNOWN`, bị loại khỏi normative path và chỉ phục vụ audit; chúng không tạo thành công việc rà soát thủ công từng dòng. Chỉ conflict, target/action, transition và relation temporal có ảnh hưởng trực tiếp tới evidence path mới bắt buộc quyết định của người đối soát.
 
 ## 3.5. Dataset thứ cấp
 
@@ -543,7 +551,7 @@ Dữ liệu huấn luyện gồm ba strata:
 
 Split được khóa theo version/action family trước khi sinh query hoặc mine negative. Synthetic data chỉ đi vào train. Benchmark item chứa query, `legal_as_of` hoặc `legal_interval`, case facts, gold status, alternative evidence sets, source spans và ordered path edges. `answerable` được suy từ `gold_status=ANSWERED`; `gold_reason_code` chỉ áp dụng cho `INSUFFICIENT_EVIDENCE`.
 
-Hai thành viên gán nhãn độc lập cho các câu hỏi temporal và inter-document; GVHD phân xử bất đồng. Hướng dẫn gán nhãn phải mô tả đơn vị quy phạm, positive set, evidence role, version, source span, trạng thái thiếu căn cứ và cách xử lý alternative evidence. Ước lượng ngân sách và quy mô benchmark từ pilot annotation ngay trong giai đoạn xây corpus; khóa thiết kế lấy mẫu trước đánh giá chính. Chỉ nhận gold có căn cứ hoàn chỉnh, nhưng không chờ mọi hàng của corpus được giải quyết mới bắt đầu thiết kế benchmark.
+Hai thành viên gán nhãn độc lập cho các câu hỏi temporal và inter-document; GVHD phân xử bất đồng. Hướng dẫn gán nhãn phải mô tả đơn vị quy phạm, positive set, evidence role, version, source span, trạng thái thiếu căn cứ và cách xử lý alternative evidence. Ước lượng ngân sách và quy mô benchmark từ mẫu gán nhãn ban đầu ngay trong giai đoạn xây corpus; khóa thiết kế lấy mẫu trước đánh giá chính. Chỉ nhận gold có căn cứ hoàn chỉnh, nhưng không chờ mọi hàng của corpus được giải quyết mới bắt đầu thiết kế benchmark.
 
 Quy trình chuyển ba strata thành dữ liệu contrastive được trình bày tại Phụ lục C. Mỗi bản ghi train phải truy ngược được tới snapshot, source unit, source span, split family, positive set và căn cứ chọn từng negative; benchmark gold vẫn là artifact độc lập với dữ liệu train.
 
@@ -680,11 +688,11 @@ Kế hoạch giữ nguyên ba domain, B0/C1/P1, 12 ablation và sáu perturbatio
 |---|---|---|
 | 1 | Khóa applicability, domain và schema version tái dựng | Case chính thức về hồ sơ chưa có quyết định, nghĩa vụ đóng qua mốc luật, quy phạm hỗn hợp trong cùng Điều và sửa từng phần; kiểm tra cả `TRUE/FALSE/UNKNOWN` |
 | 2 | Xây corpus nội dung và đối soát thời gian theo phạm vi | Raw/hash/identity đúng; base versions có đường xuất độc lập; thống kê giữ/mất dữ liệu và xử lý cả quy định đang hiệu lực; thiếu quan hệ không dừng text pipeline |
-| 3 | Dựng lát cắt hoàn chỉnh cho cả ba domain, B0 và C1 | Query → mask theo issue → retrieval → evidence packet → citation; có căn cứ cho câu hỏi hiện hành và lịch sử; so sánh cùng snapshot/budget; báo riêng coverage pilot và phần chưa đóng |
+| 3 | Dựng lát cắt hoàn chỉnh cho cả ba domain, B0 và C1 | Query → mask theo issue → retrieval → evidence packet → citation; có căn cứ cho câu hỏi hiện hành và lịch sử; so sánh cùng snapshot/budget; đóng hoàn chỉnh toàn bộ danh mục quy phạm ba domain, không để dở dang phần chưa đóng |
 | 4 | Khóa family split, tạo train data và huấn luyện P1 | Đủ positive/negative đã xác minh, kiểm tra leakage và split attrition; chỉ thay dense retriever so với C1 |
 | 5 | Chạy protocol cuối và hoàn thiện prototype | Main comparison, ablation/perturbation, thống kê, error analysis và artifact tái lập; giữ sealed test đến khi khóa cấu hình |
 
-Đây là lộ trình đích, không xác nhận các module đã chạy. CLI thành công, classifier gán domain và test phần mềm pass không thay cho nghiệm thu pháp lý. Trước mỗi chặng phải công bố phần đã có code, phần đã chạy và phần đã được chấp nhận. Nếu tốc độ source review/annotation không đủ để dành thời gian cho thực nghiệm và tuần báo cáo, phải báo rủi ro và xin quyết định phạm vi; không giảm scope âm thầm. Ưu tiên bảng dữ liệu/adjacency và scoring đã mask ở quy mô pilot trước khi tối ưu hạ tầng.
+Đây là lộ trình đích, không xác nhận các module đã chạy. CLI thành công, classifier gán domain và test phần mềm pass không thay cho nghiệm thu pháp lý. Trước mỗi chặng phải công bố phần đã có code, phần đã chạy và phần đã được chấp nhận. Nếu tốc độ source review/annotation không đủ để dành thời gian cho thực nghiệm và tuần báo cáo, phải báo rủi ro và xin quyết định phạm vi; không giảm scope âm thầm. Ưu tiên bảng dữ liệu/adjacency và scoring đã mask trên toàn bộ corpus đã đóng trước khi tối ưu hạ tầng.
 
 Nghiệm thu offline dựa trên một tập câu hỏi kiểm chứng riêng với sealed test, có căn cứ được
 đọc trực tiếp từ nguồn. Tập này phải phủ cả ba domain và tối thiểu các tình huống: quy phạm gốc
@@ -1562,7 +1570,7 @@ Snapshot được đóng băng cùng báo cáo phạm vi đã xác minh và ph�
 | Provenance index | `(artifact_id, locator)` | Truy ngược source span |
 | Rejection ledger | Candidate ID | Unresolved reason và review history |
 
-Adjacency chỉ materialize ID và metadata lọc; text pháp lý vẫn lấy từ `PROVISION_VERSION` để tránh nhân bản nội dung. Graph RAG chỉ duyệt edge có `verification_status=VERIFIED`, `normative_graph_eligible=true` và căn cứ thời gian/applicability phù hợp với từng vấn đề. Mỗi endpoint được kiểm tra lại theo Mục 2.1 trước khi trở thành evidence; truy vấn lịch sử giữ vai trò lịch sử riêng. Pilot dùng node/edge tables và incoming/outgoing adjacency; chỉ cân nhắc graph database chuyên dụng khi benchmark quy mô và latency chứng minh cần thiết.
+Adjacency chỉ materialize ID và metadata lọc; text pháp lý vẫn lấy từ `PROVISION_VERSION` để tránh nhân bản nội dung. Graph RAG chỉ duyệt edge có `verification_status=VERIFIED`, `normative_graph_eligible=true` và căn cứ thời gian/applicability phù hợp với từng vấn đề. Mỗi endpoint được kiểm tra lại theo Mục 2.1 trước khi trở thành evidence; truy vấn lịch sử giữ vai trò lịch sử riêng. Hệ thống dùng node/edge tables và incoming/outgoing adjacency; chỉ cân nhắc graph database chuyên dụng khi benchmark quy mô và latency chứng minh cần thiết.
 
 # PHỤ LỤC C. XÂY DỰNG DỮ LIỆU HUẤN LUYỆN CONTRASTIVE RETRIEVER
 

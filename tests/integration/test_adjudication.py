@@ -188,7 +188,7 @@ def _fixture(
         "asserting_document_candidate_id": "vbpl:uuid-with-hyphens",
         "expression_raw": "có hiệu lực ngày 01/02/2026",
         "date_raw": "01/02/2026",
-        "date_normalized_candidate": "2026-02-01",
+        "date_normalized_candidate": "2026-01-01",
         "date_resolution_status": "DATE_PARSED",
         "effectivity_subject_scope": "ASSERTING_DOCUMENT",
         "effectivity_subject_raw": "Nghị định này",
@@ -398,6 +398,17 @@ def test_build_queue_and_validate_complete_pilot(tmp_path):
     assert summary["precision_proxy"] == 1.0
     verified = [json.loads(line) for line in (tmp_path / "verified.jsonl").read_text().splitlines()]
     assert all(item["normative_gold_eligible"] is False for item in verified)
+
+
+def test_build_queue_can_disable_stratified_sample(tmp_path):
+    catalog, identity, legal, targets = _fixture(tmp_path)
+    output = tmp_path / "adjudication-no-sample"
+
+    result = build_review_queue(catalog, identity, legal, targets, output, 0)
+
+    assert result["counts"]["pilot_items"] == 0
+    assert (output / "priority_review_queue.jsonl").read_text(encoding="utf-8").strip()
+    assert not (output / "adjudication_template.jsonl").read_text(encoding="utf-8").strip()
 
 
 @pytest.mark.parametrize("selection_reason", ["relation_candidate"])
@@ -871,7 +882,7 @@ def test_rule_review_marks_relative_effectivity_mismatch_as_conflict():
         "identity_status": "UNIQUE_NUMBER",
         "effectivity_subject_scope": "ASSERTING_DOCUMENT",
         "effectivity_subject_kind": "DOCUMENT",
-        "date_normalized_candidate": "2026-02-01",
+        "date_normalized_candidate": "2026-01-01",
         "date_resolution_status": "DATE_RESOLVED_FROM_SIGNED_ISSUE_ANCHOR",
         "date_resolution_basis": "SIGNED_ISSUE_ANCHOR",
         "relative_offset_days": 45,
@@ -942,6 +953,44 @@ def test_rule_review_marks_anchor_assertion_mismatch_as_conflict():
     decision = _rule_assisted_decision(item, "RULE_ASSISTED_BASELINE", "2026-08-07T12:00:00+00:00")
     assert decision["decision"] == "CONFLICT"
     assert decision["review_rule"] == "CONFLICT_RELATIVE_EFFECTIVITY_DATE"
+
+
+def test_rule_review_accepts_official_issue_date_metadata_with_explicit_provenance():
+    item = {
+        "review_item_id": "review-item:official-metadata-date",
+        "subject_type": "EFFECTIVITY_CANDIDATE",
+        "subject_id": "effectivity:official-metadata-date",
+        "candidate_sha256": "0" * 64,
+        "identity_status": "UNIQUE_NUMBER",
+        "selection_basis": "CURATED_STATIC_SEED",
+        "effectivity_subject_scope": "ASSERTING_DOCUMENT",
+        "effectivity_subject_kind": "DOCUMENT",
+        "date_normalized_candidate": "2026-01-01",
+        "date_resolution_status": "DATE_RESOLVED_FROM_ISSUE_DATE",
+        "date_resolution_basis": "ASSERTING_DOCUMENT_ISSUE_DATE",
+        "asserting_document": {
+            "document_id": "document:source",
+            "official_source_url": (
+                "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/123"
+            ),
+            "issue_date": "2026-01-01",
+            "effective_from_asserted": "2026-01-01",
+        },
+        "artifact_id": "artifact:source",
+        "artifact_locator": "$.data.documentContent.content.html_elements[1]",
+        "source_content_sha256": "1" * 64,
+        "source_span_start": 0,
+        "source_span_end": 12,
+        "source_span_text": "có hiệu lực",
+        "source_context": "Văn bản này có hiệu lực kể từ ngày ban hành.",
+        "expression_raw": "có hiệu lực kể từ ngày ban hành",
+    }
+
+    decision = _rule_assisted_decision(item, "reviewer@example.test", "2026-08-07T12:00:00+00:00")
+
+    assert decision["decision"] == "VERIFIED"
+    assert decision["review_rule"] == "VERIFY_OFFICIAL_METADATA_ISSUE_DATE"
+    assert decision["normative_gold_eligible"] is False
 
 
 def test_review_queue_decides_all_items_and_isolates_conflicts(tmp_path):

@@ -8,6 +8,7 @@ import pytest
 from labor_law_rag.cross_document.source_coverage import (
     _TOPICS,
     SourceCoverageError,
+    _document_key_match,
     _is_fallback_eligible,
     _verify_manifest,
     build_source_coverage,
@@ -25,6 +26,12 @@ def test_fallback_is_limited_to_seed_or_verified_expanded_endpoint():
         {"catalog_stage": "EXPANDED", "selection_verification_status": "VERIFIED"}
     )
     assert not _is_fallback_eligible({"selection_reason": "relation_candidate"})
+
+
+def test_document_key_match_handles_official_case_and_diacritic_variants():
+    assert _document_key_match("02/2011/QĐ-TTg", "02/2011/QĐ-TTG")
+    assert _document_key_match("101/2014/TTLT-BQP-BCA-BLĐTBXH -", "101/2014/TTLT-BQP-BCA-BLĐTBXH")
+    assert not _document_key_match("Không số", "KHONG-SO")
 
 
 def test_manifest_requires_success_and_catalog_hash(tmp_path):

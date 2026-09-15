@@ -41,20 +41,26 @@ minh.
 ```bash
 labor-law-build-catalog seed \
   configs/acquisition/labor_law_scope_2026-09-04.json \
-  data/interim/catalog/2026-09-04/seed.json
+  data/interim/<baseline-or-expand>/catalog/2026-09-04/seed.json
 
 labor-law-acquire validate \
-  data/interim/catalog/2026-09-04/seed.json
+  data/interim/<baseline-or-expand>/catalog/2026-09-04/seed.json
 
 labor-law-acquire run \
   data/interim/catalog/2026-09-04/seed.json \
   --workers 4
 
 labor-law-build-catalog expand \
-  data/interim/catalog/2026-09-04/seed.json \
-  data/interim/relations/verified_relation_queue.json \
-  data/interim/catalog/2026-09-04/expanded.json
+  data/interim/<baseline-or-expand>/catalog/2026-09-04/seed.json \
+  data/interim/<baseline-or-expand>/relations/verified_relation_queue.json \
+  data/interim/<baseline-or-expand>/catalog/2026-09-04/expanded.json
 ```
+
+Tên output được khóa: `seed.json` cho SEED và `expanded.json` cho EXPANDED. Mọi lần ghi đè
+catalog hoặc manifest đều giữ bản cũ trong thư mục `.history/` theo SHA-256; rerun không được
+xóa raw, catalog hoặc manifest cũ.
+Mỗi stage của snapshot dùng đúng thư mục `data/interim/<stage>/2026-09-04/`; tên có hậu tố
+`v6`, `available`, `historical` hoặc `recovered` chỉ được giữ trong archive provenance.
 
 Hàng đợi relation cho bước `expand` phải chứa relation đã có `VERIFIED`, source span hợp lệ,
 endpoint đã resolve và `required_for_domain=true`. Chỉ relation như vậy mới được đưa vào catalog
@@ -175,9 +181,9 @@ không chứng minh đã có người xác nhận và chưa đủ để dùng l�
 ```bash
 labor-law-build-source-coverage \
   configs/acquisition/labor_law_scope_2026-09-04.json \
-  data/interim/catalog/2026-09-04/seed.json \
-  data/manifests/official_sources_2026-09-04.json \
-  data/interim/source_coverage/2026-09-04 \
+  data/interim/<baseline-or-expand>/catalog/2026-09-04/seed.json \
+  data/manifests/<baseline-or-expand>/official_sources_2026-09-04.json \
+  data/interim/<baseline-or-expand>/source_coverage/2026-09-04 \
   --decisions configs/acquisition/official_source_gap_decisions_2026-09-04.json
 ```
 

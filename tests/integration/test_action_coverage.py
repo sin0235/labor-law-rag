@@ -1,8 +1,6 @@
 import json
 
-import pytest
-
-from labor_law_rag.temporal.action_coverage import ActionCoverageError, build_action_coverage
+from labor_law_rag.temporal.action_coverage import build_action_coverage
 
 
 def _write_jsonl(path, rows):
@@ -190,7 +188,7 @@ def test_action_coverage_marks_descendant_versions_under_full_scope(tmp_path):
     assert row["affected_version_ids"] == ["version-article-6", "version-clause-6-1"]
 
 
-def test_action_coverage_requires_partial_canonical_document(tmp_path):
+def test_action_coverage_records_missing_partial_document_as_gap(tmp_path):
     identity = tmp_path / "identity"
     reconstruction = tmp_path / "reconstruction"
     targets = tmp_path / "targets"
@@ -211,7 +209,11 @@ def test_action_coverage_requires_partial_canonical_document(tmp_path):
         encoding="utf-8",
     )
 
-    with pytest.raises(ActionCoverageError, match="không tìm thấy"):
-        build_action_coverage(
-            identity, reconstruction, targets, tmp_path / "out.jsonl", config, "2026-09-04"
-        )
+    output = tmp_path / "out.jsonl"
+    build_action_coverage(identity, reconstruction, targets, output, config, "2026-09-04")
+    run = json.loads((output.parent / "action_coverage_run.json").read_text(encoding="utf-8"))
+    assert output.read_text(encoding="utf-8") == ""
+    assert run["counts"]["coverage_gaps"] == 1
+    assert run["coverage_gaps"]["45/2019/QH14"]["reason_code"] == (
+        "NO_CANONICAL_DOCUMENT_IN_SNAPSHOT"
+    )

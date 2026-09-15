@@ -450,7 +450,7 @@ def build_double_review_packets(
     output_dir = _resolve(root, str(output_dir))
     output_dir.mkdir(parents=True, exist_ok=True)
     report = _load_json(report_path)
-    if report.get("status") != "BLOCKED_FOR_RECONCILIATION":
+    if report.get("status") not in {"BLOCKED_FOR_RECONCILIATION", "READY_FOR_MANUAL_REVIEW"}:
         raise ValueError("reconciliation report không ở trạng thái review")
     report_sha256 = _sha256(report_path)
     master_sha256 = _sha256(master_path)

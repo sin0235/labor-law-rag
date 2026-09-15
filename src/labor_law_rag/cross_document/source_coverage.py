@@ -31,6 +31,7 @@ _GAP_DECISION_FIELDS = (
     "decided_at",
 )
 _ITEM_ID = re.compile(r"[?&]ItemID=([0-9]+)", re.IGNORECASE)
+_GENERIC_DOCUMENT_KEYS = {"khongso"}
 
 
 def _sha256(path: Path) -> str:
@@ -91,6 +92,20 @@ def _manifest_records(manifest: dict) -> dict[str, dict]:
                 raise SourceCoverageError(f"artifact checksum mismatch: {key}")
             records[key] = record
     return records
+
+
+def _document_key_match(left: object, right: object) -> bool:
+    """Đối sánh số hiệu khác kiểu hoa thường, dấu và ký tự Đ/ D."""
+
+    if not isinstance(left, str) or not isinstance(right, str):
+        return False
+    if left == right:
+        return True
+    normalized = lambda value: re.sub(
+        r"[^\w]+", "", value.casefold().replace("đ", "d"), flags=re.UNICODE
+    )
+    left_key, right_key = normalized(left), normalized(right)
+    return left_key == right_key and left_key not in _GENERIC_DOCUMENT_KEYS
 
 
 class _CitationParser(HTMLParser):
@@ -278,8 +293,8 @@ def build_source_coverage(
         for other in catalog["artifacts"]:
             if other is artifact or other.get("source") not in _CORROBORATING_SOURCES:
                 continue
-            if other.get("source_id") == source_id or other.get("document_key") == artifact.get(
-                "document_key"
+            if other.get("source_id") == source_id or _document_key_match(
+                other.get("document_key"), artifact.get("document_key")
             ):
                 record = records.get(other.get("artifact_key"))
                 if isinstance(record, dict):

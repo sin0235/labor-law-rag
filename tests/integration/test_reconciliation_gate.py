@@ -151,13 +151,16 @@ def _fixture(tmp_path: Path) -> tuple[Path, dict[str, Path]]:
 def test_unresolved_provision_target_count_excludes_resolved_add_anchors():
     helper = getattr(reconciliation_module, "_unresolved_provision_target_count", None)
     assert callable(helper)
-    assert helper(
-        {
-            "action_document_targets": 507,
-            "resolution_status:EXACT_UNIQUE": 355,
-            "resolution_status:EXACT_ANCHOR_MATCH": 72,
-        }
-    ) == 80
+    assert (
+        helper(
+            {
+                "action_document_targets": 507,
+                "resolution_status:EXACT_UNIQUE": 355,
+                "resolution_status:EXACT_ANCHOR_MATCH": 72,
+            }
+        )
+        == 80
+    )
 
 
 def test_reconciliation_gate_blocks_candidate_only_snapshot(tmp_path):
@@ -181,13 +184,17 @@ def test_reconciliation_gate_blocks_candidate_only_snapshot(tmp_path):
     assert report["domain_normative_versions"] == 0
     assert report["counts"]["bootstrap_scope_selection_candidates"] == 1
     assert {item["code"] for item in report["blockers"]} == {
-        "BOOTSTRAP_SCOPE_SELECTION_CANDIDATES",
         "IDENTITY_CONFLICTS",
         "STRUCTURE_GAPS",
         "UNRESOLVED_RELATION_ENDPOINTS",
+    }
+    assert {item["code"] for item in report["manual_review"]} == {
         "UNADJUDICATED_ACTION_CANDIDATES",
         "UNADJUDICATED_EFFECTIVITY_CANDIDATES",
         "ACTION_TARGETS_NEED_REVIEW",
+    }
+    assert {item["code"] for item in report["non_blocking_diagnostics"]} == {
+        "BOOTSTRAP_SCOPE_SELECTION_CANDIDATES"
     }
     assert (
         json.loads(output.read_text())["reconciliation_gate_run_id"]
@@ -283,7 +290,10 @@ def test_reconciliation_gate_reports_verified_current_adjudication(tmp_path):
 
     codes = {item["code"] for item in report["blockers"]}
     assert "UNADJUDICATED_ACTION_CANDIDATES" not in codes
-    assert "ADJUDICATIONS_BLOCKED_FROM_NORMATIVE_GOLD" in codes
+    assert "ADJUDICATIONS_BLOCKED_FROM_NORMATIVE_GOLD" not in codes
+    assert "ADJUDICATIONS_BLOCKED_FROM_NORMATIVE_GOLD" in {
+        item["code"] for item in report["manual_review"]
+    }
     assert report["counts"]["adjudication"]["normative_gold_eligible"] == 0
 
     reconstruction = tmp_path / "reconstruction"
@@ -333,9 +343,16 @@ def test_reconciliation_gate_reports_verified_current_adjudication(tmp_path):
     )
 
     reconstructed_codes = {item["code"] for item in reconstructed_report["blockers"]}
-    assert "RECONSTRUCTION_EFFECTIVITY_START_UNKNOWN" in reconstructed_codes
-    assert "RECONSTRUCTION_EFFECTIVITY_END_UNKNOWN" in reconstructed_codes
-    assert "RECONSTRUCTION_RELATIONS_CANDIDATE_ONLY" in reconstructed_codes
+    assert "RECONSTRUCTION_EFFECTIVITY_START_UNKNOWN" in {
+        item["code"] for item in reconstructed_report["manual_review"]
+    }
+    assert "RECONSTRUCTION_EFFECTIVITY_END_UNKNOWN" in {
+        item["code"] for item in reconstructed_report["manual_review"]
+    }
+    assert "RECONSTRUCTION_RELATIONS_CANDIDATE_ONLY" not in reconstructed_codes
+    assert "RECONSTRUCTION_RELATIONS_CANDIDATE_ONLY" in {
+        item["code"] for item in reconstructed_report["non_blocking_diagnostics"]
+    }
     assert reconstructed_report["inputs"]["reconstruction"]["run_id"] == ("reconstruction-test")
 
 

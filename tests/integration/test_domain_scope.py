@@ -7,6 +7,9 @@ from labor_law_rag.cross_document.domain_scope import (
     DOMAIN_SCOPE_VALUES,
     _action_target_domain,
     _endpoint_document_id,
+    _official_metadata_domain,
+    _official_metadata_labor_scope,
+    _official_metadata_out_of_scope,
     _provision_content_terms,
     _provision_domain_decision,
     _source_backed_closure,
@@ -38,20 +41,24 @@ def test_domain_scope_rejects_unrelated_health_care_child():
 def test_document_registry_prior_requires_one_strong_local_domain_signal():
     helper = getattr(domain_scope_module, "_registry_local_domain", None)
     assert callable(helper)
-    assert helper("Điều kiện giao kết hợp đồng lao động", ["HDLD_LIFECYCLE"]) == (
-        "HDLD_LIFECYCLE"
+    assert helper("Điều kiện giao kết hợp đồng lao động", ["HDLD_LIFECYCLE"]) == ("HDLD_LIFECYCLE")
+    assert (
+        helper(
+            "Nhà ở và công trình dịch vụ cho người lao động trong khu công nghiệp",
+            ["HDLD_LIFECYCLE"],
+        )
+        is None
     )
-    assert helper(
-        "Nhà ở và công trình dịch vụ cho người lao động trong khu công nghiệp",
-        ["HDLD_LIFECYCLE"],
-    ) is None
     assert helper("Hồ sơ và điều kiện hưởng trợ cấp thất nghiệp", ["BHTN_TERMINATION"]) == (
         "BHTN_TERMINATION"
     )
-    assert helper(
-        "Người lao động tham gia và đóng bảo hiểm xã hội, đồng thời lập hồ sơ hưởng bảo hiểm thất nghiệp",
-        ["BHTN_TERMINATION", "BHXH_HDLD"],
-    ) is None
+    assert (
+        helper(
+            "Người lao động tham gia và đóng bảo hiểm xã hội, đồng thời lập hồ sơ hưởng bảo hiểm thất nghiệp",
+            ["BHTN_TERMINATION", "BHXH_HDLD"],
+        )
+        is None
+    )
 
 
 def test_title_cannot_override_provision_content():
@@ -60,6 +67,51 @@ def test_title_cannot_override_provision_content():
         "HDLD_LIFECYCLE"
     )
     assert classify_provision("Điều khoản thi hành", "Hợp đồng lao động") == "UNKNOWN"
+
+
+def test_official_metadata_negative_scope_requires_no_local_labor_signal():
+    assert _official_metadata_out_of_scope(
+        "Luật Doanh nghiệp số 59/2020/QH14", "Điều khoản về vốn và cổ phần."
+    )
+    assert not _official_metadata_out_of_scope(
+        "Luật Doanh nghiệp số 59/2020/QH14",
+        "Người sử dụng lao động giao kết hợp đồng lao động.",
+    )
+
+
+def test_official_metadata_scope_accepts_core_labor_documents():
+    assert _official_metadata_labor_scope(
+        "Nghị định số 145/2020/NĐ-CP Quy định chi tiết và hướng dẫn thi hành một số điều "
+        "của Bộ luật Lao động về điều kiện lao động và quan hệ lao động"
+    )
+    assert _official_metadata_labor_scope("Bộ Luật lao động số 45/2019/QH14")
+    assert not _official_metadata_labor_scope("Luật Tố tụng hành chính số 93/2015/QH13")
+
+
+def test_official_metadata_domain_accepts_single_labor_cluster_only():
+    assert _official_metadata_domain("Luật Bảo hiểm xã hội số 58/2014/QH13") == "BHXH_HDLD"
+    assert _official_metadata_domain("Luật Việc làm số 38/2013/QH13") == "BHTN_TERMINATION"
+    assert _official_metadata_domain("Bộ luật Lao động số 45/2019/QH14") == "HDLD_LIFECYCLE"
+    assert _official_metadata_domain("Nghị định về bảo hiểm xã hội và bảo hiểm thất nghiệp") is None
+    assert (
+        _official_metadata_domain("Nghị định quy định cơ chế tài chính về bảo hiểm xã hội") is None
+    )
+    assert (
+        _official_metadata_domain("Thông tư hướng dẫn Luật Bảo hiểm xã hội về lĩnh vực y tế")
+        is None
+    )
+
+
+def test_metadata_negative_scope_preserves_labor_issuer_context():
+    assert not _official_metadata_out_of_scope(
+        "Thông tư số 11/2005/TTLT/BNV-BLĐTBXH-BTC-UBDT Hướng dẫn phụ cấp khu vực",
+        "Điều khoản về mức hưởng.",
+        "Bộ Lao động - Thương binh và Xã hội",
+    )
+
+
+def test_official_metadata_marks_constitution_out_of_scope():
+    assert _official_metadata_out_of_scope("Hiến pháp năm 2013", "Điều khoản về tổ chức nhà nước.")
 
 
 def test_context_does_not_mix_investment_or_other_insurance():

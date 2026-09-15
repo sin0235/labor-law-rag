@@ -5,7 +5,10 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
+import shutil
+import tempfile
 from collections import Counter
 from datetime import date
 from pathlib import Path
@@ -13,6 +16,8 @@ from pathlib import Path
 _SEED_CLUSTERS = ("HDLD_LIFECYCLE", "BHTN_TERMINATION", "BHXH_HDLD")
 _EXPANDED_CLUSTERS = frozenset((*_SEED_CLUSTERS, "BOUNDARY"))
 _SHA256_RE = re.compile(r"[0-9a-f]{64}")
+CANONICAL_SEED_FILENAME = "seed.json"
+CANONICAL_EXPANDED_FILENAME = "expanded.json"
 
 
 class CatalogBuildError(ValueError):
@@ -326,7 +331,30 @@ def _vbpl_artifact(document: dict, api_template: str, stage: str, status: str) -
 def _write_catalog(path: str | Path, catalog: dict) -> Path:
     output = Path(path)
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(json.dumps(catalog, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    if output.exists() and not output.is_file():
+        raise CatalogBuildError(f"catalog output is not a regular file: {output}")
+    if output.exists():
+        history = output.parent / ".history"
+        history.mkdir(parents=True, exist_ok=True)
+        digest = _sha256(output)
+        backup = history / f"{output.name}.{digest}.bak"
+        if not backup.exists():
+            shutil.copy2(output, backup)
+    temporary_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            "w", encoding="utf-8", dir=output.parent, delete=False
+        ) as file:
+            temporary_path = Path(file.name)
+            json.dump(catalog, file, ensure_ascii=False, indent=2)
+            file.write("\n")
+            file.flush()
+            os.fsync(file.fileno())
+        temporary_path.replace(output)
+        temporary_path = None
+    finally:
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
     return output
 
 
@@ -657,6 +685,11 @@ def main(argv: list[str] | None = None) -> None:
     expand.add_argument("verified_relation_queue")
     expand.add_argument("output")
     args = parser.parse_args(argv)
+    expected_name = (
+        CANONICAL_SEED_FILENAME if args.command == "seed" else CANONICAL_EXPANDED_FILENAME
+    )
+    if Path(args.output).name != expected_name:
+        parser.error(f"{args.command} output must be named {expected_name}")
     try:
         if args.command == "seed":
             result = build_seed_catalog(args.scope, args.output)

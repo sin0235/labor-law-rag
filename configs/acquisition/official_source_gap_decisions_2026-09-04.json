@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "snapshot_cutoff": "2026-09-04",
-  "catalog_sha256": "6d9daa534140ca22488183f1a691b7cc0b485ed4cab3dcf1a6a03a39bb9cdcd8",
+  "catalog_sha256": "bcaf5a4b25dc7e1514fa223c56e60663844b3f23ef72b301d37fc9dc770f8b03",
   "decisions": [
     {
       "artifact_key": "vbpl-17362-record",

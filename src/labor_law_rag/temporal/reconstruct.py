@@ -214,10 +214,13 @@ def _metadata_effectivity(
     if not isinstance(valid_from, str) or not isinstance(artifact_id, str):
         return None
     verified_dates = (summary or {}).get("verified_dates") or []
-    if verified_dates and (len(verified_dates) != 1 or verified_dates[0] != valid_from) and not (
-        status == "Hết hiệu lực toàn bộ"
-        and isinstance(valid_to, str)
-        and valid_to > valid_from
+    if (
+        verified_dates
+        and (len(verified_dates) != 1 or verified_dates[0] != valid_from)
+        and not (status in {"Còn hiệu lực", "Hết hiệu lực một phần"} and valid_to is None)
+        and not (
+            status == "Hết hiệu lực toàn bộ" and isinstance(valid_to, str) and valid_to > valid_from
+        )
     ):
         return None
     if (summary or {}).get("reconciliation_status", "").startswith("CONFLICT"):
@@ -233,6 +236,13 @@ def _metadata_effectivity(
         "start_bound_artifact_locator": start_locator,
         "end_bound_state": "UNKNOWN",
         "verification_status": "PARTIAL_START_VERIFIED_END_UNKNOWN",
+        "snapshot_eligibility": {
+            "Còn hiệu lực": "ELIGIBLE_BY_OFFICIAL_STATUS",
+            "Hết hiệu lực một phần": "PARTIAL_BY_OFFICIAL_STATUS",
+            "Hết hiệu lực toàn bộ": "INELIGIBLE_BY_OFFICIAL_STATUS",
+            "Ngưng hiệu lực": "INELIGIBLE_BY_OFFICIAL_STATUS",
+            "Không còn phù hợp": "INELIGIBLE_BY_OFFICIAL_STATUS",
+        }.get(status, "UNKNOWN"),
     }
     if status == "Còn hiệu lực" and valid_to is None:
         status_assertion_id = _stable_id("assertion", artifact_id, status_locator)
@@ -316,7 +326,9 @@ def _partial_document_open_ended(
     }
 
 
-def _load_action_coverage(path: Path | None, snapshot_cutoff: str) -> tuple[dict[str, dict], str | None]:
+def _load_action_coverage(
+    path: Path | None, snapshot_cutoff: str
+) -> tuple[dict[str, dict], str | None]:
     """Đọc chứng chỉ coverage đã review; không suy coverage từ hàng Action vắng mặt."""
     if path is None:
         return {}, None
@@ -325,14 +337,20 @@ def _load_action_coverage(path: Path | None, snapshot_cutoff: str) -> tuple[dict
         for line_number, line in enumerate(source, 1):
             row = json.loads(line)
             if not isinstance(row, dict):
-                raise ReconstructionError(f"action coverage không phải object tại dòng {line_number}")
+                raise ReconstructionError(
+                    f"action coverage không phải object tại dòng {line_number}"
+                )
             document_id = row.get("document_id")
             if not isinstance(document_id, str) or document_id in coverage:
-                raise ReconstructionError(f"action coverage document_id trùng/thiếu tại dòng {line_number}")
+                raise ReconstructionError(
+                    f"action coverage document_id trùng/thiếu tại dòng {line_number}"
+                )
             if row.get("snapshot_cutoff") != snapshot_cutoff:
                 raise ReconstructionError(f"action coverage khác snapshot tại dòng {line_number}")
             if row.get("coverage_status") not in {"COMPLETE", "INCOMPLETE", "CONFLICT"}:
-                raise ReconstructionError(f"action coverage status không hợp lệ tại dòng {line_number}")
+                raise ReconstructionError(
+                    f"action coverage status không hợp lệ tại dòng {line_number}"
+                )
             if row.get("coverage_status") == "COMPLETE":
                 required = (
                     "coverage_basis",
@@ -343,14 +361,20 @@ def _load_action_coverage(path: Path | None, snapshot_cutoff: str) -> tuple[dict
                     "affected_version_ids",
                 )
                 if any(key not in row for key in required):
-                    raise ReconstructionError(f"action coverage COMPLETE thiếu trường tại dòng {line_number}")
+                    raise ReconstructionError(
+                        f"action coverage COMPLETE thiếu trường tại dòng {line_number}"
+                    )
                 if row["coverage_basis"] != "OFFICIAL_ACTION_COVERAGE_THROUGH_SNAPSHOT":
-                    raise ReconstructionError(f"action coverage basis không hợp lệ tại dòng {line_number}")
+                    raise ReconstructionError(
+                        f"action coverage basis không hợp lệ tại dòng {line_number}"
+                    )
                 for key in ("source_artifact_ids", "verified_action_ids", "affected_version_ids"):
                     if not isinstance(row[key], list) or not all(
                         isinstance(value, str) for value in row[key]
                     ):
-                        raise ReconstructionError(f"action coverage {key} không hợp lệ tại dòng {line_number}")
+                        raise ReconstructionError(
+                            f"action coverage {key} không hợp lệ tại dòng {line_number}"
+                        )
                 if row["unresolved_action_candidate_ids"] != []:
                     raise ReconstructionError(
                         f"action coverage COMPLETE còn candidate chưa giải quyết tại dòng {line_number}"
@@ -422,10 +446,32 @@ def _write_version(
         "legal_basis_provision_id": basis,
         "verification_status": interval_status,
         "normative_gold_eligible": False,
+        "snapshot_eligibility": "UNKNOWN",
     }
     if metadata is not None:
         if valid_from is None or valid_from == metadata["valid_from"]:
             interval = interval | metadata
+        elif (
+            document
+            and document.get("effectivity_status_raw") == "Còn hiệu lực"
+            and metadata.get("end_bound_state") == "OPEN_ENDED_VERIFIED"
+        ):
+            # Giữ ngày bắt đầu đã có căn cứ; trạng thái hiện hành vẫn khóa biên mở.
+            interval = interval | {
+                key: metadata[key]
+                for key in (
+                    "end_bound_state",
+                    "verification_status",
+                    "end_bound_source",
+                    "end_bound_assertion_id",
+                    "end_bound_artifact_id",
+                    "end_bound_artifact_locator",
+                    "closure_basis",
+                    "closure_verified_through",
+                    "closure_certificate_id",
+                )
+                if key in metadata
+            }
         elif (
             document
             and document.get("effectivity_status_raw") == "Hết hiệu lực toàn bộ"

@@ -108,7 +108,7 @@ def _unit(
         "chunker_version": "logical-structure-v1",
         "token_count": None,
         "token_count_status": "PENDING_MODEL_TOKENIZER",
-        "index_status": "PENDING_MODEL_PILOT",
+        "index_status": "PENDING_MODEL_INDEX",
         "normative_gold_eligible": False,
     }
 
@@ -588,13 +588,12 @@ def build_logical_units(
                 row.get("normative_retrieval_eligible") is True for row in decisions
             ),
             "open_ended_verified_units": sum(
-                row.get("source_entity_id") in open_ended_version_ids
-                for row in decisions
+                row.get("source_entity_id") in open_ended_version_ids for row in decisions
             ),
             **{f"decision:{key}": value for key, value in sorted(counts.items())},
             **{f"unit_type:{key}": value for key, value in sorted(type_counts.items())},
         },
-        "pilot_status": "CONTENT_CORPUS_WITH_PARTIAL_TEMPORAL_CLOSURE",
+        "closure_status": "CONTENT_CORPUS_WITH_PARTIAL_TEMPORAL_CLOSURE",
         "normative_gold_status": "BLOCKED_PENDING_BENCHMARK_ADJUDICATION",
         "output_sha256": output_sha256,
         "started_at": started_at,

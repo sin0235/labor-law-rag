@@ -3243,6 +3243,460 @@
         "application/octet-stream"
       ],
       "min_bytes": 1000
+    },
+    {
+      "artifact_key": "congbao-10-2024-nd-cp-detail",
+      "source": "congbao",
+      "source_id": "41263",
+      "document_key": "10/2024/NĐ-CP",
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
+      "role": "publication_detail",
+      "locator": "https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-10-2024-nd-cp-41263.htm",
+      "url": "https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-10-2024-nd-cp-41263.htm",
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "10/2024/NĐ-CP"
+      ],
+      "min_bytes": 1000
+    },
+    {
+      "artifact_key": "congbao-129-2025-nd-cp-detail",
+      "source": "congbao",
+      "source_id": "45076",
+      "document_key": "129/2025/NĐ-CP",
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
+      "role": "publication_detail",
+      "locator": "https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-129-2025-nd-cp-45076.htm",
+      "url": "https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-129-2025-nd-cp-45076.htm",
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "129/2025/NĐ-CP"
+      ],
+      "min_bytes": 1000
+    },
+    {
+      "artifact_key": "congbao-71-2025-qh15-detail",
+      "source": "congbao",
+      "source_id": "45555",
+      "document_key": "71/2025/QH15",
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
+      "role": "publication_detail",
+      "locator": "https://congbao.chinhphu.vn/van-ban/luat-so-71-2025-qh15-45555.htm",
+      "url": "https://congbao.chinhphu.vn/van-ban/luat-so-71-2025-qh15-45555.htm",
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "71/2025/QH15"
+      ],
+      "min_bytes": 1000
+    },
+    {
+      "artifact_key": "congbao-124-2025-qh15-detail",
+      "source": "congbao",
+      "source_id": "468685",
+      "document_key": "124/2025/QH15",
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
+      "role": "publication_detail",
+      "locator": "https://congbao.chinhphu.vn/van-ban/luat-so-124-2025-qh15-468685.htm",
+      "url": "https://congbao.chinhphu.vn/van-ban/luat-so-124-2025-qh15-468685.htm",
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "124/2025/QH15"
+      ],
+      "min_bytes": 1000
+    },
+    {
+      "artifact_key": "congbao-113-2025-qh15-detail",
+      "source": "congbao",
+      "source_id": "468675",
+      "document_key": "113/2025/QH15",
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
+      "role": "publication_detail",
+      "locator": "https://congbao.chinhphu.vn/van-ban/luat-so-113-2025-qh15-468675.htm",
+      "url": "https://congbao.chinhphu.vn/van-ban/luat-so-113-2025-qh15-468675.htm",
+      "expected_media_types": [
+        "text/html"
+      ],
+      "required_text": [
+        "113/2025/QH15"
+      ],
+      "min_bytes": 1000
+    },
+    {
+      "artifact_key": "congbao-124-2025-qh15-pdf",
+      "source": "congbao",
+      "source_id": "468685-pdf",
+      "document_key": "124/2025/QH15",
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
+      "role": "official_publication_pdf",
+      "locator": "https://g7.cdnchinhphu.vn/api/download/stream?Url=tm-8mq6BhNw0NbrKRhTDAaHMpvrqWaeHuYm7lW3HNfzTzww8Myg35dDL_fJB4izwC7aRyiJ9kU8QcAF1Flo_F2mcKSeM-I4WPXtFvaIogwQ-cwSKQ7mofqgtQg1QcvW9hLRgpIFuxPU2XIYqK6_Ovw~~&file_name=2026_36_124%2f2025%2fQH15.pdf",
+      "url": "https://congbaocdn.chinhphu.vn/180507251028987904/2026/1/24/124signed-17692389053721694633254.pdf",
+      "expected_media_types": [
+        "application/pdf",
+        "application/octet-stream"
+      ],
+      "expected_magic_hex": "25504446",
+      "expected_sha256": "ef5595ede5796729ad7e7bb7c7a8efd4202b1edd161d03871e0e1cec805699e4",
+      "min_bytes": 1000,
+      "required_companion_artifact_key": "congbao-124-2025-qh15-detail"
+    },
+    {
+      "artifact_key": "congbao-113-2025-qh15-pdf",
+      "source": "congbao",
+      "source_id": "468675-pdf",
+      "document_key": "113/2025/QH15",
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
+      "role": "official_publication_pdf",
+      "locator": "https://g7.cdnchinhphu.vn/api/download/stream?Url=tm-8mq6BhNw0NbrKRhTDAaHMpvrqWaeHuYm7lW3HNfzTzww8Myg35dDL_fJB4izwnh4bZRiRiTEQaM794U2sjC6WrXqm-aUgtKjTUY0kHZPQKmBXuwlRnnyj_lO67RDt&file_name=2026_35_113%2f2025%2fQH15.pdf",
+      "url": "https://congbaocdn.chinhphu.vn/180507251028987904/2026/1/23/113signed-176916373445848348042.pdf",
+      "expected_media_types": [
+        "application/pdf",
+        "application/octet-stream"
+      ],
+      "expected_magic_hex": "25504446",
+      "expected_sha256": "07b5a4deba3f078e8a3c4b6c0978731378fc2e53694f8db33d39e51c5c0fdd14",
+      "min_bytes": 1000,
+      "required_companion_artifact_key": "congbao-113-2025-qh15-detail"
+    },
+    {
+      "artifact_key": "congbao-71-2025-qh15-pdf",
+      "source": "congbao",
+      "source_id": "45555-pdf",
+      "document_key": "71/2025/QH15",
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
+      "role": "official_publication_pdf",
+      "locator": "https://g7.cdnchinhphu.vn/api/download/stream?Url=tm-8mq6BhNw0NbrKRhTDAQWsKg3tuqaY0aWypnY78U6M2BY68Ekp0Gvvr483flbRJ8HsKazeBOWKdWfSJhiAWm3Ns5EYZtKFW1rXh3MDbAO9WKSx4ssL3FpomkD0WAKY40d9NXifXQ9-we502Mz0SA~~&file_name=2025_965+%2b+966_71-2025-QH15.pdf",
+      "url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2025/6/45555/57751-1-2025965-96671-2025-qh15.pdf",
+      "expected_media_types": [
+        "application/pdf",
+        "application/octet-stream"
+      ],
+      "expected_magic_hex": "25504446",
+      "expected_sha256": "d65911c89cedad9cb0948824d742363776b9a39428969200951af089ea217468",
+      "min_bytes": 1000,
+      "required_companion_artifact_key": "congbao-71-2025-qh15-detail"
+    },
+    {
+      "artifact_key": "vbpl-10076-record",
+      "source": "vbpl",
+      "source_id": "10076",
+      "document_key": "58/TTg",
+      "role": "official_relation_target",
+      "locator": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/10076",
+      "url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/10076",
+      "expected_media_types": [
+        "application/json"
+      ],
+      "required_json_paths": [
+        "success",
+        "statusCode",
+        "data.id",
+        "data.docNum",
+        "data.title"
+      ],
+      "min_bytes": 100,
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ]
+    },
+    {
+      "artifact_key": "vbpl-10628-record",
+      "source": "vbpl",
+      "source_id": "10628",
+      "document_key": "96/CP",
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
+      "role": "official_relation_target",
+      "locator": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/10628",
+      "url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/10628",
+      "expected_media_types": [
+        "application/json"
+      ],
+      "required_json_paths": [
+        "success",
+        "statusCode",
+        "data.id",
+        "data.docNum",
+        "data.title"
+      ],
+      "min_bytes": 100
+    },
+    {
+      "artifact_key": "vbpl-113732-record",
+      "source": "vbpl",
+      "source_id": "113732",
+      "document_key": "138/2016/NĐ-CP",
+      "role": "official_relation_target",
+      "locator": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/113732",
+      "url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/113732",
+      "expected_media_types": [
+        "application/json"
+      ],
+      "required_json_paths": [
+        "success",
+        "statusCode",
+        "data.id",
+        "data.docNum",
+        "data.title"
+      ],
+      "min_bytes": 100,
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ]
+    },
+    {
+      "artifact_key": "vbpl-123128-record",
+      "source": "vbpl",
+      "source_id": "123128",
+      "document_key": "14/2017/TT-BLĐTBXH",
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
+      "role": "official_relation_target",
+      "locator": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/123128",
+      "url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/123128",
+      "expected_media_types": [
+        "application/json"
+      ],
+      "required_json_paths": [
+        "success",
+        "statusCode",
+        "data.id",
+        "data.docNum",
+        "data.title"
+      ],
+      "min_bytes": 100
+    },
+    {
+      "artifact_key": "vbpl-135400-record",
+      "source": "vbpl",
+      "source_id": "135400",
+      "document_key": "44/2019/NĐ-CP",
+      "role": "official_relation_target",
+      "locator": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/135400",
+      "url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/135400",
+      "expected_media_types": [
+        "application/json"
+      ],
+      "required_json_paths": [
+        "success",
+        "statusCode",
+        "data.id",
+        "data.docNum",
+        "data.title"
+      ],
+      "min_bytes": 100,
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ]
+    },
+    {
+      "artifact_key": "vbpl-148955-record",
+      "source": "vbpl",
+      "source_id": "148955",
+      "document_key": "20/2021/NĐ-CP",
+      "role": "official_relation_target",
+      "locator": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/148955",
+      "url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/148955",
+      "expected_media_types": [
+        "application/json"
+      ],
+      "required_json_paths": [
+        "success",
+        "statusCode",
+        "data.id",
+        "data.docNum",
+        "data.title"
+      ],
+      "min_bytes": 100,
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ]
+    },
+    {
+      "artifact_key": "vbpl-2315-record",
+      "source": "vbpl",
+      "source_id": "2315",
+      "document_key": "21-LCT/HDNN8",
+      "role": "official_relation_target",
+      "locator": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/2315",
+      "url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/2315",
+      "expected_media_types": [
+        "application/json"
+      ],
+      "required_json_paths": [
+        "success",
+        "statusCode",
+        "data.id",
+        "data.docNum",
+        "data.title"
+      ],
+      "min_bytes": 100,
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ]
+    },
+    {
+      "artifact_key": "vbpl-26353-record",
+      "source": "vbpl",
+      "source_id": "26353",
+      "document_key": "56/2010/QH12",
+      "role": "official_relation_target",
+      "locator": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/26353",
+      "url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/26353",
+      "expected_media_types": [
+        "application/json"
+      ],
+      "required_json_paths": [
+        "success",
+        "statusCode",
+        "data.id",
+        "data.docNum",
+        "data.title"
+      ],
+      "min_bytes": 100,
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ]
+    },
+    {
+      "artifact_key": "vbpl-26601-record",
+      "source": "vbpl",
+      "source_id": "26601",
+      "document_key": "15/2011/TT-BLĐTBXH",
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
+      "role": "official_relation_target",
+      "locator": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/26601",
+      "url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/26601",
+      "expected_media_types": [
+        "application/json"
+      ],
+      "required_json_paths": [
+        "success",
+        "statusCode",
+        "data.id",
+        "data.docNum",
+        "data.title"
+      ],
+      "min_bytes": 100
+    },
+    {
+      "artifact_key": "vbpl-7648-record",
+      "source": "vbpl",
+      "source_id": "7648",
+      "document_key": "49/1998/NĐ-CP",
+      "role": "official_relation_target",
+      "locator": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/7648",
+      "url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/7648",
+      "expected_media_types": [
+        "application/json"
+      ],
+      "required_json_paths": [
+        "success",
+        "statusCode",
+        "data.id",
+        "data.docNum",
+        "data.title"
+      ],
+      "min_bytes": 100,
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ]
+    },
+    {
+      "artifact_key": "vbpl-7980-record",
+      "source": "vbpl",
+      "source_id": "7980",
+      "document_key": "03/1998/NĐ-CP",
+      "role": "official_relation_target",
+      "locator": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/7980",
+      "url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/7980",
+      "expected_media_types": [
+        "application/json"
+      ],
+      "required_json_paths": [
+        "success",
+        "statusCode",
+        "data.id",
+        "data.docNum",
+        "data.title"
+      ],
+      "min_bytes": 100,
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ]
+    },
+    {
+      "artifact_key": "vbpl-92723-record",
+      "source": "vbpl",
+      "source_id": "92723",
+      "document_key": "38/2015/TT-BLĐTBXH",
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ],
+      "role": "official_relation_target",
+      "locator": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/92723",
+      "url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/92723",
+      "expected_media_types": [
+        "application/json"
+      ],
+      "required_json_paths": [
+        "success",
+        "statusCode",
+        "data.id",
+        "data.docNum",
+        "data.title"
+      ],
+      "min_bytes": 100
+    },
+    {
+      "artifact_key": "vbpl-9444-record",
+      "source": "vbpl",
+      "source_id": "9444",
+      "document_key": "12/TTLB",
+      "role": "official_relation_target",
+      "locator": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/9444",
+      "url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/9444",
+      "expected_media_types": [
+        "application/json"
+      ],
+      "required_json_paths": [
+        "success",
+        "statusCode",
+        "data.id",
+        "data.docNum",
+        "data.title"
+      ],
+      "min_bytes": 100,
+      "domain_clusters": [
+        "HDLD_LIFECYCLE"
+      ]
     }
   ]
 }

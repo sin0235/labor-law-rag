@@ -50,20 +50,43 @@ def _load_config(path: Path, snapshot_cutoff: str) -> tuple[set[str], dict[str, 
     return set(numbers), excluded
 
 
-def _documents(identity_dir: Path, numbers: set[str]) -> dict[str, dict]:
-    selected = {}
+def _documents(identity_dir: Path, numbers: set[str]) -> tuple[dict[str, dict], dict[str, dict]]:
+    """Chọn văn bản partial và ghi nhận target không thuộc tập partial hiện hành."""
+    canonical_by_number: dict[str, list[dict]] = defaultdict(list)
     for row in _load_jsonl(identity_dir / "documents.jsonl"):
         number = row.get("number_normalized")
-        if (
-            number in numbers
-            and row.get("is_canonical") is True
-            and row.get("effectivity_status_raw") == "Hết hiệu lực một phần"
-        ):
-            selected[row["document_id"]] = row
-    missing = numbers - {row["number_normalized"] for row in selected.values()}
-    if missing:
-        raise ActionCoverageError(f"không tìm thấy văn bản partial canonical: {sorted(missing)}")
-    return selected
+        if number in numbers and row.get("is_canonical") is True:
+            canonical_by_number[number].append(row)
+
+    selected = {}
+    coverage_gaps = {}
+    for number in sorted(numbers):
+        candidates = canonical_by_number.get(number, [])
+        partial = [
+            row
+            for row in candidates
+            if row.get("effectivity_status_raw") == "Hết hiệu lực một phần"
+        ]
+        if partial:
+            selected.update({row["document_id"]: row for row in partial})
+            continue
+        if not candidates:
+            coverage_gaps[number] = {
+                "reason_code": "NO_CANONICAL_DOCUMENT_IN_SNAPSHOT",
+                "document_ids": [],
+                "observed_statuses": [],
+            }
+            continue
+        coverage_gaps[number] = {
+            "reason_code": "NON_PARTIAL_CANONICAL",
+            "document_ids": sorted(
+                row["document_id"] for row in candidates if isinstance(row.get("document_id"), str)
+            ),
+            "observed_statuses": sorted(
+                {row.get("effectivity_status_raw") or "UNKNOWN" for row in candidates}
+            ),
+        }
+    return selected, coverage_gaps
 
 
 def _version_ids_by_provision(reconstruction_dir: Path) -> dict[str, list[str]]:
@@ -86,8 +109,10 @@ def _version_ids_by_scope(
     for row in _load_jsonl(identity_path):
         provision_id = row.get("provision_id")
         path_raw = row.get("path_raw")
-        if isinstance(provision_id, str) and isinstance(path_raw, list) and all(
-            isinstance(part, str) for part in path_raw
+        if (
+            isinstance(provision_id, str)
+            and isinstance(path_raw, list)
+            and all(isinstance(part, str) for part in path_raw)
         ):
             document_id = row.get("document_id")
             if isinstance(document_id, str):
@@ -127,9 +152,10 @@ def _covered_row(row: dict) -> bool:
     action_type = row.get("action_type")
     status = row.get("resolution_status")
     if action_type == "ADD":
-        return status in {"EXACT_ANCHOR_MATCH", "EXACT_UNIQUE"} and row.get(
-            "addition_anchor_status"
-        ) == "EXACT_ANCHOR_MATCH"
+        return (
+            status in {"EXACT_ANCHOR_MATCH", "EXACT_UNIQUE"}
+            and row.get("addition_anchor_status") == "EXACT_ANCHOR_MATCH"
+        )
     if action_type in {"AMEND", "REPEAL", "REPLACE"}:
         return status == "EXACT_UNIQUE"
     return False
@@ -154,7 +180,7 @@ def build_action_coverage(
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
     numbers, excluded = _load_config(config_path, snapshot_cutoff)
-    documents = _documents(identity_dir, numbers)
+    documents, coverage_gaps = _documents(identity_dir, numbers)
     versions_by_provision = _version_ids_by_provision(reconstruction_dir)
     versions_by_scope = _version_ids_by_scope(reconstruction_dir)
     provision_scopes = _provision_scopes(reconstruction_dir)
@@ -164,7 +190,10 @@ def build_action_coverage(
         if document_id in rows_by_document:
             rows_by_document[document_id].append(row)
 
-    counts = Counter(action_coverage_documents=len(documents))
+    counts = Counter(
+        action_coverage_documents=len(documents),
+        coverage_gaps=len(coverage_gaps),
+    )
     with tempfile.NamedTemporaryFile(
         "w", encoding="utf-8", dir=output_path.parent, delete=False
     ) as file:
@@ -207,7 +236,9 @@ def build_action_coverage(
                             affected_version_ids.update(scoped_versions)
                         else:
                             for provision_id in row.get("candidate_provision_ids") or []:
-                                affected_version_ids.update(versions_by_provision.get(provision_id, []))
+                                affected_version_ids.update(
+                                    versions_by_provision.get(provision_id, [])
+                                )
                     evidence.append(
                         {
                             "action_id": action_id,
@@ -272,6 +303,7 @@ def build_action_coverage(
         },
         "output_sha256": {"action_coverage.jsonl": _sha256(output_path)},
         "counts": dict(counts),
+        "coverage_gaps": coverage_gaps,
     }
     (output_path.parent / "action_coverage_run.json").write_text(
         json.dumps(run, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"

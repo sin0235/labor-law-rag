@@ -784,7 +784,11 @@ def _relative_anchor_evidence(
                 if _sha256(source_path) != record.get("sha256"):
                     continue
                 payload = json.loads(source_path.read_text(encoding="utf-8"))
-                content = (payload.get("data") or {}).get("documentContent", {}).get("content")
+                data = payload.get("data") if isinstance(payload, dict) else None
+                document_content = data.get("documentContent") if isinstance(data, dict) else None
+                content = (
+                    document_content.get("content") if isinstance(document_content, dict) else None
+                )
                 if not isinstance(content, str):
                     continue
                 visible = visible_html_text(content)
@@ -1090,10 +1094,10 @@ def build_review_queue(
     pilot_per_stratum: int = 10,
     manifest_path: str | Path | None = None,
 ) -> dict:
-    """Tạo hàng đợi ưu tiên và mẫu thử xác định; không bao giờ thăng hạng ứng viên."""
+    """Tạo hàng đợi ưu tiên; mẫu review phân tầng là tùy chọn và không phải gold."""
 
-    if pilot_per_stratum < 1:
-        raise AdjudicationError("pilot_per_stratum must be positive")
+    if pilot_per_stratum < 0:
+        raise AdjudicationError("pilot_per_stratum must be non-negative")
     catalog, catalog_sha256 = load_catalog(catalog_path)
     identity_dir = Path(identity_dir)
     legal_candidates_dir = Path(legal_candidates_dir)
@@ -1165,11 +1169,12 @@ def build_review_queue(
             counts["priorities"][item["review_priority"]] += 1
             counts["strata"][item["review_stratum"]] += 1
             counts["selection_reasons"][item["selection_reason"] or "UNMAPPED"] += 1
-            score = hashlib.sha256(item["review_item_id"].encode()).hexdigest()
-            reservoir = pilot[item["review_stratum"]]
-            reservoir.append((score, item))
-            reservoir.sort(key=lambda pair: pair[0])
-            del reservoir[pilot_per_stratum:]
+            if pilot_per_stratum:
+                score = hashlib.sha256(item["review_item_id"].encode()).hexdigest()
+                reservoir = pilot[item["review_stratum"]]
+                reservoir.append((score, item))
+                reservoir.sort(key=lambda pair: pair[0])
+                del reservoir[pilot_per_stratum:]
 
         actions = _json_lines(actions_path, "action candidate")
         targets = _json_lines(targets_path, "action target candidate")
@@ -1400,6 +1405,26 @@ def _official_source_evidence(item: dict) -> bool:
         and isinstance(end, int)
         and 0 <= start < end
         and _nonempty(item.get("source_span_text"))
+    )
+
+
+def _official_metadata_issue_date_evidence(item: dict) -> bool:
+    """Cho phép dùng ngày ban hành metadata chính thức với provenance đầy đủ."""
+
+    asserting = item.get("asserting_document")
+    if not isinstance(asserting, dict):
+        return False
+    try:
+        hostname = urlsplit(str(asserting.get("official_source_url") or "")).hostname
+    except ValueError:
+        return False
+    return bool(
+        _official_source_evidence(item)
+        and hostname in {"vbpl.vn", "vbpl-bientap-gateway.moj.gov.vn", "congbao.chinhphu.vn"}
+        and item.get("date_resolution_status") == "DATE_RESOLVED_FROM_ISSUE_DATE"
+        and item.get("date_resolution_basis") == "ASSERTING_DOCUMENT_ISSUE_DATE"
+        and isinstance(asserting.get("issue_date"), str)
+        and asserting["issue_date"] == item.get("date_normalized_candidate")
     )
 
 
@@ -1742,7 +1767,9 @@ def _verified_evidence_error(item: dict) -> str | None:
             return "effectivity subject is not the asserting document"
         if item.get("effectivity_subject_kind") != "DOCUMENT":
             return "effectivity subject is not document-level"
-        if item.get("date_resolution_status") not in _DIRECT_EFFECTIVITY_DATES:
+        if item.get(
+            "date_resolution_status"
+        ) not in _DIRECT_EFFECTIVITY_DATES and not _official_metadata_issue_date_evidence(item):
             return "effectivity date is not directly present in official source context"
         if not _nonempty(item.get("date_normalized_candidate")):
             return "effectivity date is unresolved"
@@ -1815,6 +1842,11 @@ def _rule_assisted_decision(item: dict, reviewer: str, decided_at: str) -> dict:
             rule = "CONFLICT_RELATIVE_EFFECTIVITY_DATE"
             legal_basis = "CORPUS_PROTOCOL_EFFECTIVITY_DATE_CONFLICT"
             notes = "Ngày hiệu lực không khớp với ngày neo cộng offset trong source evidence."
+        elif _official_metadata_issue_date_evidence(item):
+            verdict = "VERIFIED"
+            rule = "VERIFY_OFFICIAL_METADATA_ISSUE_DATE"
+            legal_basis = "REVIEW_PROTOCOL_2025_OFFICIAL_METADATA_DATE"
+            notes = "Ngày ban hành lấy từ metadata chính thức, có artifact và source span; giữ ngoài normative gold để đối soát pháp lý riêng."
         elif item.get("date_resolution_status") == "DATE_RESOLVED_FROM_ISSUE_DATE":
             verdict = "NEEDS_SOURCE"
             rule = "NEEDS_SOURCE_ISSUE_DATE_CORROBORATION"

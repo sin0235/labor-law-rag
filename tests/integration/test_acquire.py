@@ -641,3 +641,18 @@ def test_normalize_document_key_strips_legal_prefixes():
     assert (
         _normalize_document_key("Bộ Pháp điển điện tử 2026-06-30") == "BỘPHÁPĐIỂNĐIỆNTỬ2026-06-30"
     )
+
+
+def test_manifest_writer_preserves_previous_bytes(tmp_path):
+    path = tmp_path / "official_sources_2026-09-04.json"
+    first = {"schema_version": 3, "status": "PARTIAL"}
+    second = {"schema_version": 3, "status": "SUCCEEDED"}
+
+    _write_manifest(path, first)
+    first_bytes = path.read_bytes()
+    _write_manifest(path, second)
+
+    backups = list((tmp_path / ".history").glob("official_sources_2026-09-04.json.*.bak"))
+    assert len(backups) == 1
+    assert backups[0].read_bytes() == first_bytes
+    assert json.loads(path.read_text(encoding="utf-8")) == second

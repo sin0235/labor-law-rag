@@ -10,6 +10,7 @@ import mimetypes
 import os
 import platform
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -367,6 +368,15 @@ def _reconcile_manifest_artifacts(manifest: dict, catalog: dict) -> int:
 
 def _write_manifest(path: Path, manifest: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists() and not path.is_file():
+        raise AcquisitionValidationError(f"manifest path is not a regular file: {path}")
+    if path.exists():
+        history = path.parent / ".history"
+        history.mkdir(parents=True, exist_ok=True)
+        digest = _file_sha256(path)
+        backup = history / f"{path.name}.{digest}.bak"
+        if not backup.exists():
+            shutil.copy2(path, backup)
     # Chỉ cập nhật trong một tiến trình; chỉ thêm khóa khi đưa vào các tác vụ chạy đồng thời.
     with tempfile.NamedTemporaryFile("w", dir=path.parent, encoding="utf-8", delete=False) as file:
         json.dump(manifest, file, ensure_ascii=False, indent=2)

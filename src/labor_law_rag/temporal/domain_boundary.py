@@ -48,6 +48,26 @@ def _unique_index(rows: list[dict], key: str, label: str) -> dict[str, dict]:
     return result
 
 
+def _canonical_document_index(rows: list[dict], label: str) -> dict[str, dict]:
+    """Chọn bản ghi canonical khi identity giữ lại bản sao trùng định danh."""
+
+    result: dict[str, dict] = {}
+    for row in rows:
+        document_id = row.get("document_id")
+        if not isinstance(document_id, str):
+            raise TypeError(f"{label} has a missing document_id: {document_id}")
+        current = result.get(document_id)
+        if current is None or (
+            row.get("is_canonical") is True and current.get("is_canonical") is not True
+        ):
+            result[document_id] = row
+        elif current.get("is_canonical") is True and row.get("is_canonical") is not True:
+            continue
+        else:
+            raise ValueError(f"{label} has a duplicate canonical document_id: {document_id}")
+    return result
+
+
 def _require_exact(actual: set[str], expected: set[str], label: str) -> None:
     if actual != expected:
         missing = sorted(expected - actual)[:3]
@@ -107,7 +127,9 @@ def _temporal_status(interval: dict) -> tuple[str, bool]:
         return "UNKNOWN_END_BOUND", False
     if end_state == "OPEN_ENDED_VERIFIED" and interval.get("valid_to") is None:
         if interval.get("verification_status") != "OPEN_ENDED_VERIFIED":
-            raise ValueError(f"open-ended interval has an inconsistent verification state: {interval}")
+            raise ValueError(
+                f"open-ended interval has an inconsistent verification state: {interval}"
+            )
         return "OPEN_ENDED_VERIFIED", True
     raise ValueError(f"interval has an inconsistent end bound: {interval}")
 
@@ -921,13 +943,12 @@ def materialize_domain_boundary(
                 for provision_id in matched:
                     partial_candidates_by_provision[provision_id].append(candidate)
 
-    candidate_asserting_documents = _unique_index(
+    candidate_asserting_documents = _canonical_document_index(
         _load_selected(
             identity_dir / "documents.jsonl",
             "document_id",
             candidate_asserting_document_ids,
         ),
-        "document_id",
         "partial-expiry candidate asserting documents",
     )
     _require_exact(
@@ -968,9 +989,8 @@ def materialize_domain_boundary(
         | {decision["source_document_id"] for decision in temporal_decisions.values()}
         | artifact_document_ids
     )
-    document_by_id = _unique_index(
+    document_by_id = _canonical_document_index(
         _load_selected(identity_dir / "documents.jsonl", "document_id", document_ids),
-        "document_id",
         "boundary documents",
     )
     _require_exact(set(document_by_id), document_ids, "boundary documents")
@@ -1102,7 +1122,9 @@ def materialize_domain_boundary(
                     temporal_review_reason[version_id] = context["review_reason"]
                     temporal_review_context[version_id] = context
                 else:
-                    temporal_review_reason[version_id] = "PARTIAL_EXPIRY_NO_MAPPED_LATER_PROVISION_ACTION"
+                    temporal_review_reason[version_id] = (
+                        "PARTIAL_EXPIRY_NO_MAPPED_LATER_PROVISION_ACTION"
+                    )
             else:
                 temporal_review_reason[version_id] = review_reason
         else:

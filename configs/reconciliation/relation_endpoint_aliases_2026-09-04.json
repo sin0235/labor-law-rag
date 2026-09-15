@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "snapshot_cutoff": "2026-09-04",
-  "catalog_sha256": "f1d642610b14cead963b34355f51b5184c0f55d06015d8a8fe2556e6dc2acf4c",
+  "catalog_sha256": "bcaf5a4b25dc7e1514fa223c56e60663844b3f23ef72b301d37fc9dc770f8b03",
   "source_endpoint_queue_path": "../../data/interim/extraction/2026-09-04/relation_assertions.jsonl",
   "source_endpoint_queue_sha256": "76f8a003ca1ce611e76a92bbf7bea47ea0ca41b904972e4b57469a6a569dff5d",
   "aliases": [
