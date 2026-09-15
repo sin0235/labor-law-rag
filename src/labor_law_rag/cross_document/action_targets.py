@@ -298,8 +298,7 @@ def _matches(
                 "match_basis": (
                     "OFFICIAL_SOURCE_NUMBER_TYPO_CORRECTION"
                     if typo_corrected
-                    else
-                    "EXACT_NUMBER_AND_SOURCE_ISSUE_DATE"
+                    else "EXACT_NUMBER_AND_SOURCE_ISSUE_DATE"
                     if len(date_matches) == 1
                     else identity_basis
                     if identity_basis is not None

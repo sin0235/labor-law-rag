@@ -418,13 +418,17 @@ def _explicit_action_scope_keys(item: dict, references: list[dict]) -> list[list
         if len(candidate) == 1:
             context_article_candidates.append(candidate)
             break
-    articles = context_article_candidates[0] if context_article_candidates else {
-        ref["structure_key"][0]
-        for text in texts
-        if text
-        for ref in _reference_paths([text])[0]
-        if ref["structure_key"] and ref["structure_key"][0].startswith("ARTICLE:")
-    }
+    articles = (
+        context_article_candidates[0]
+        if context_article_candidates
+        else {
+            ref["structure_key"][0]
+            for text in texts
+            if text
+            for ref in _reference_paths([text])[0]
+            if ref["structure_key"] and ref["structure_key"][0].startswith("ARTICLE:")
+        }
+    )
     if len(articles) != 1:
         return [list(key) for key in sorted(keys)]
     article = next(iter(articles)).split(":", 1)[1]
@@ -441,9 +445,7 @@ def _explicit_action_scope_keys(item: dict, references: list[dict]) -> list[list
             if any(part.startswith("ARTICLE:") for part in ref["structure_key"])
         )
     specific = {
-        key
-        for key in keys
-        if not any(other != key and other[: len(key)] == key for other in keys)
+        key for key in keys if not any(other != key and other[: len(key)] == key for other in keys)
     }
     return [list(key) for key in sorted(specific)]
 

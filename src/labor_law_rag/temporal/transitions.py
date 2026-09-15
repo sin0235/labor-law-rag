@@ -29,8 +29,8 @@ class TransitionCandidateError(ValueError):
 
 # ponytail: một cặp ngoặc kép; cần parser trích dẫn lồng nhau trước khi mở rộng.
 _FULL_REPLACEMENT = re.compile(
-    r'''^(?:(?!'')[^“”"])*?(?:như\s+sau\b\s*[:;]?|bằng|:)\s*(?:[“"]|'')'''
-    r'''(?P<body>(?:(?!'')[^“”"])+)(?:[”"]|'')\s*[;.]?\s*$''',
+    r"""^(?:(?!'')[^“”"])*?(?:như\s+sau\b\s*[:;]?|bằng|:)\s*(?:[“"]|'')"""
+    r"""(?P<body>(?:(?!'')[^“”"])+)(?:[”"]|'')\s*[;.]?\s*$""",
     re.IGNORECASE | re.DOTALL,
 )
 _CLAUSE_LABEL = re.compile(
@@ -49,9 +49,7 @@ _OUTPUTS = (
 )
 
 
-_ARTICLE_LABEL = re.compile(
-    r"^Điều\s*(?P<label>\d+[a-zđ]?)(?=\s|[.:])\s*[.:]?", re.IGNORECASE
-)
+_ARTICLE_LABEL = re.compile(r"^Điều\s*(?P<label>\d+[a-zđ]?)(?=\s|[.:])\s*[.:]?", re.IGNORECASE)
 
 
 def _has_composed_base_version(base_versions: dict, provision_id: str) -> bool:
@@ -156,15 +154,18 @@ def _utc_now() -> str:
 def _separate_replacement_quotes(text: str) -> list[re.Match]:
     """Chỉ nhận chuỗi khép kín gồm nhiều trích dẫn, không có chỉ dẫn xen giữa."""
     header = re.match(
-        r'''^(?:(?!'')[^“”"])*?(?:như\s+sau\b\s*[:;]?|bằng|:)\s*''',
-        text, re.IGNORECASE,
+        r"""^(?:(?!'')[^“”"])*?(?:như\s+sau\b\s*[:;]?|bằng|:)\s*""",
+        text,
+        re.IGNORECASE,
     )
     if header is None:
         return []
     # Dùng match trên chuỗi gốc để các offset luôn trỏ về bằng chứng nguồn.
-    quotes = list(re.compile(
-        r'''(?:[“"]|'')(?P<body>(?:(?!'')[^“”"])+)(?:[”"]|'')'''
-    ).finditer(text, header.end()))
+    quotes = list(
+        re.compile(r"""(?:[“"]|'')(?P<body>(?:(?!'')[^“”"])+)(?:[”"]|'')""").finditer(
+            text, header.end()
+        )
+    )
     if len(quotes) < 2:
         return []
     offset = header.end()
@@ -172,13 +173,14 @@ def _separate_replacement_quotes(text: str) -> list[re.Match]:
         if re.match(
             r"\s*(?:\d+[a-zđ]?\s*[.)]|[a-zđ]\))\s*"
             r"(?:Bãi\s+bỏ\s+(?:khoản|điểm)|Sửa\s+(?:khoản|điểm))\b",
-            quote["body"], re.IGNORECASE,
+            quote["body"],
+            re.IGNORECASE,
         ):
             return []
-        if text[offset:quote.start()].strip(' \t\n;,.'):
+        if text[offset : quote.start()].strip(" \t\n;,."):
             return []
         offset = quote.end()
-    return [] if text[offset:].strip(' \t\n;,.') else quotes
+    return [] if text[offset:].strip(" \t\n;,.") else quotes
 
 
 def _action_local_content(text: str, item: dict) -> str:
@@ -190,14 +192,15 @@ def _action_local_content(text: str, item: dict) -> str:
     if not 0 <= start <= action_start < len(text):
         return text
     header = re.match(
-        r'''(?:Sửa\s*đổi(?:\s*,?\s*bổ\s*sung)?|Bổ\s*sung|Thay\s*thế)'''
-        r'''[^“”"']*?(?:như\s+sau\s*:|:)\s*(?=[“"]|'')''',
-        text[start:], re.IGNORECASE,
+        r"""(?:Sửa\s*đổi(?:\s*,?\s*bổ\s*sung)?|Bổ\s*sung|Thay\s*thế)"""
+        r"""[^“”"']*?(?:như\s+sau\s*:|:)\s*(?=[“"]|'')""",
+        text[start:],
+        re.IGNORECASE,
     )
     if header is None or not start <= action_start < start + header.end():
         return text
     position = start + header.end()
-    quote = re.compile(r'''(?:[“"]|'')(?:(?!'')[^“”"])+(?:[”"]|'')''')
+    quote = re.compile(r"""(?:[“"]|'')(?:(?!'')[^“”"])+(?:[”"]|'')""")
     end = None
     while match := quote.match(text, position):
         end = match.end()
@@ -207,14 +210,18 @@ def _action_local_content(text: str, item: dict) -> str:
         return text
     if position < len(text) and not re.match(
         r"(?:\d+\s*[.)-]\s*)?(?:Sửa\s*đổi|Bổ\s*sung|Bãi\s*bỏ|Thay\s*thế)\b",
-        text[position:], re.IGNORECASE,
+        text[position:],
+        re.IGNORECASE,
     ):
         return text
     return " " * start + text[start:end] + " " * (len(text) - end)
 
 
 def _replacement_content(
-    direct_content: str, structure_key: list[str], *, allow_article: bool = False,
+    direct_content: str,
+    structure_key: list[str],
+    *,
+    allow_article: bool = False,
     article_reference: str | None = None,
 ) -> dict:
     # Cấp lá không phụ thuộc độ sâu: cấu trúc cũ có thêm Phần/Mục.
@@ -246,18 +253,17 @@ def _replacement_content(
     if leaf_kind == "ARTICLE":
         article_match = _ARTICLE_LABEL.match(body)
         if article_match is None:
-            header = direct_content[:match.start("body")].rstrip(" \t\n“\"'")
+            header = direct_content[: match.start("body")].rstrip(" \t\n“\"'")
             target = r"Điều\s+" + re.escape(expected)
             # Chỉ dùng dẫn chiếu nguyên văn từ action đã resolve, không bỏ tùy ý phần đuôi.
             if article_reference and re.match(
                 target + r"\s+(?:của\s+)?(?:Nghị\s+định|Thông\s+tư|Luật|Bộ\s+luật)\b",
-                article_reference, re.IGNORECASE,
+                article_reference,
+                re.IGNORECASE,
             ):
                 target = re.escape(article_reference)
             whole_article = re.fullmatch(
-                r"\s*Sửa\s*đổi(?:\s*,?\s*bổ\s*sung)?\s+"
-                + target
-                + r"\s*(?:như\s+sau\s*)?:\s*",
+                r"\s*Sửa\s*đổi(?:\s*,?\s*bổ\s*sung)?\s+" + target + r"\s*(?:như\s+sau\s*)?:\s*",
                 header,
                 re.IGNORECASE,
             )
@@ -275,8 +281,9 @@ def _replacement_content(
             if marker[1].casefold() == expected:
                 end = markers[index + 1].start() if index + 1 < len(markers) else len(match["body"])
                 return _extracted(
-                    match["body"][marker.end():end],
-                    match.start("body") + marker.start(), match.start("body") + end,
+                    match["body"][marker.end() : end],
+                    match.start("body") + marker.start(),
+                    match.start("body") + end,
                 )
         return {"status": "REPLACEMENT_LABEL_MISMATCH"}
     if leaf_kind == "CLAUSE" or not label_match or label_match["label"].casefold() != expected:
@@ -289,10 +296,10 @@ def _replacement_content(
             for marker in _CLAUSE_MARKER.finditer(raw_body)
             if raw_body[: marker.start()].strip().casefold() != "điều"
             and raw_body[: marker.start()].count("(") <= raw_body[: marker.start()].count(")")
-            and not re.search(r"\bví\s+dụ\s*$", raw_body[:marker.start()], re.IGNORECASE)
+            and not re.search(r"\bví\s+dụ\s*$", raw_body[: marker.start()], re.IGNORECASE)
         ]
         if not article_match and not label_match:
-            header = direct_content[:match.start("body")]
+            header = direct_content[: match.start("body")]
             if (
                 not markers
                 and not _POINT_LABEL.match(body)
@@ -357,7 +364,9 @@ def _assembled_direct_content(
         if not isinstance(child_content, str):
             break
         label_pattern = {"POINT": _POINT_LABEL, "CLAUSE": _CLAUSE_LABEL}.get(child.get("node_type"))
-        label = label_pattern.match(child_content) if label_pattern and child.get("label_raw") else None
+        label = (
+            label_pattern.match(child_content) if label_pattern and child.get("label_raw") else None
+        )
         if (
             label_pattern
             and child.get("label_raw")
@@ -403,8 +412,13 @@ def _supports_multi_clause_replacement(
 
 
 def _unique_child_replacement(
-    source: dict, children: list[dict], provision_id: str, key: list[str],
-    row: dict, effective_date: str | None, child_targets: dict,
+    source: dict,
+    children: list[dict],
+    provision_id: str,
+    key: list[str],
+    row: dict,
+    effective_date: str | None,
+    child_targets: dict,
 ) -> tuple[dict, dict] | None:
     """Gắn mệnh đề cha với đúng lệnh con đã resolve, không ghép các sửa đổi từng phần."""
     text = source.get("direct_content", "")
@@ -676,7 +690,8 @@ def build_transition_candidates(
                     list(next(iter(keys))),
                     allow_article=allow_article,
                     article_reference=(item.get("target_references_raw") or [None])[0]
-                    if len(item.get("target_references_raw") or []) == 1 else None,
+                    if len(item.get("target_references_raw") or []) == 1
+                    else None,
                 )
                 if content["status"] != "FULL_REPLACEMENT_EXTRACTED":
                     assembled_text, assembled_child_count = _assembled_direct_content(
@@ -692,12 +707,17 @@ def build_transition_candidates(
                             assembled_content["assembled_child_count"] = assembled_child_count
                             content = assembled_content
             if (
-                source_node and len(keys) == 1
+                source_node
+                and len(keys) == 1
                 and content["status"] in {"NO_FULL_REPLACEMENT_QUOTE", "MULTI_PROVISION_ACTION"}
             ):
                 child_match = _unique_child_replacement(
-                    source_node, action_node_children.get(asserting_node_id, []),
-                    provision_id, list(next(iter(keys))), row, action["effective_date"],
+                    source_node,
+                    action_node_children.get(asserting_node_id, []),
+                    provision_id,
+                    list(next(iter(keys))),
+                    row,
+                    action["effective_date"],
                     child_targets,
                 )
                 if child_match:

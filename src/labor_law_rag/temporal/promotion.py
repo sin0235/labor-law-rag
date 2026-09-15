@@ -136,10 +136,14 @@ def _review_transition(
     if effectivity.get("document_id") != document_id:
         reasons.append("EFFECTIVITY_DOCUMENT_MISMATCH")
     dates = effectivity.get("verified_dates") or []
-    if effectivity.get("reconciliation_status") not in {
-        "VERIFIED_UNIQUE_SOURCE_DATE",
-        "PARTIAL_VERIFIED_SOURCE_DATE",
-    } or len(dates) != 1:
+    if (
+        effectivity.get("reconciliation_status")
+        not in {
+            "VERIFIED_UNIQUE_SOURCE_DATE",
+            "PARTIAL_VERIFIED_SOURCE_DATE",
+        }
+        or len(dates) != 1
+    ):
         reasons.append("EFFECTIVITY_NOT_UNIQUE_VERIFIED")
     elif dates[0] != transition.get("effective_date"):
         reasons.append("ACTION_EFFECTIVE_DATE_MISMATCH")
@@ -487,7 +491,9 @@ def promote_transitions(
     coverage_checksum = transition_run.get("inputs", {}).get("reconstruction_action_coverage.jsonl")
     if isinstance(coverage_checksum, str):
         if reconstruction_run.get("inputs", {}).get("action_coverage.jsonl") != coverage_checksum:
-            raise TransitionPromotionError("transition run does not match reconstruction action coverage")
+            raise TransitionPromotionError(
+                "transition run does not match reconstruction action coverage"
+            )
         input_checksums["reconstruction_action_coverage.jsonl"] = coverage_checksum
 
     queue_sha256 = _verified_output(

@@ -81,8 +81,7 @@ def _official_url(value: str) -> bool:
         # Công báo snapshot hiện dùng CDN HTTP; checksum manifest vẫn là căn cứ integrity.
         return parsed.scheme in {"http", "https"}
     return parsed.scheme == "https" and (
-        host in _OFFICIAL_HOSTS
-        or host.endswith((".moj.gov.vn", ".chinhphu.vn"))
+        host in _OFFICIAL_HOSTS or host.endswith((".moj.gov.vn", ".chinhphu.vn"))
     )
 
 
@@ -180,7 +179,9 @@ def _artifact_check(root: Path, row: dict, cache: dict[Path, tuple[str, dict | N
         result["locator_and_span_check"] = "INSUFFICIENT"
         return result
     try:
-        offsets_valid = not start and not end or 0 <= int(start) <= int(end) <= len(normalized_fulltext)
+        offsets_valid = (
+            not start and not end or 0 <= int(start) <= int(end) <= len(normalized_fulltext)
+        )
     except ValueError:
         offsets_valid = False
     result["locator_and_span_check"] = "PASS" if offsets_valid else "FAIL"

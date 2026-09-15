@@ -361,13 +361,15 @@ def test_legacy_clause_dash_does_not_match_numeric_range():
 def test_decimal_subitems_preserve_parent_content_without_false_duplicate_clauses():
     nodes, _ = _parse_html(
         {"document_id": "test", "document_candidate_id": "vbpl:test", "artifact_id": "raw"},
-        '<p>I. CHẾ ĐỘ</p><p>1. Trợ cấp:</p><p>1.1. Điều kiện:</p>'
-        '<p>a) Điều kiện một;</p><p>1.2. Thời gian:</p><p>a) Thời gian một.</p>'
-        '<p>2. Học nghề:</p><p>a) Điểm trực tiếp của khoản 2.</p>',
+        "<p>I. CHẾ ĐỘ</p><p>1. Trợ cấp:</p><p>1.1. Điều kiện:</p>"
+        "<p>a) Điều kiện một;</p><p>1.2. Thời gian:</p><p>a) Thời gian một.</p>"
+        "<p>2. Học nghề:</p><p>a) Điểm trực tiếp của khoản 2.</p>",
     )
     assert [n["structure_path"] for n in nodes] == [
-        ["SECTION:I"], ["SECTION:I", "CLAUSE:1"],
-        ["SECTION:I", "CLAUSE:2"], ["SECTION:I", "CLAUSE:2", "POINT:a"],
+        ["SECTION:I"],
+        ["SECTION:I", "CLAUSE:1"],
+        ["SECTION:I", "CLAUSE:2"],
+        ["SECTION:I", "CLAUSE:2", "POINT:a"],
     ]
     assert nodes[1]["direct_content"] == (
         "Trợ cấp: 1.1. Điều kiện: a) Điều kiện một; 1.2. Thời gian: a) Thời gian một."
@@ -378,7 +380,7 @@ def test_decimal_subitems_preserve_parent_content_without_false_duplicate_clause
 def test_decimal_subitems_do_not_append_content_across_existing_child_nodes():
     nodes, _ = _parse_html(
         {"document_id": "test", "document_candidate_id": "vbpl:test", "artifact_id": "raw"},
-        '<p>I. CHẾ ĐỘ</p><p>1. Khoản cha</p><p>a) Điểm đã có.</p><p>1.1. Nội dung sau.</p>',
+        "<p>I. CHẾ ĐỘ</p><p>1. Khoản cha</p><p>a) Điểm đã có.</p><p>1.1. Nội dung sau.</p>",
     )
     assert nodes[1]["direct_content"] == "Khoản cha"
     assert nodes[1]["direct_content_element_indexes"] == [1]
@@ -391,11 +393,13 @@ def test_malformed_earlier_quote_does_not_hide_later_complete_replacement():
         '<p>Điều 1. Sửa đổi</p><p>1. Sửa đổi Điều 33: "Điều 33. Thiếu dấu đóng.</p>'
         '<p>2. Sửa đổi Điều 34 như sau:</p><p>"Điều 34. Nội dung</p>'
         '<p>1. Quy định thứ nhất.</p><p>2. Quy định thứ hai."</p>'
-        '<p>3. Bãi bỏ Điều 35.</p>',
+        "<p>3. Bãi bỏ Điều 35.</p>",
     )
     assert [n["structure_path"] for n in nodes] == [
-        ["ARTICLE:1"], ["ARTICLE:1", "CLAUSE:1"],
-        ["ARTICLE:1", "CLAUSE:2"], ["ARTICLE:1", "CLAUSE:3"],
+        ["ARTICLE:1"],
+        ["ARTICLE:1", "CLAUSE:1"],
+        ["ARTICLE:1", "CLAUSE:2"],
+        ["ARTICLE:1", "CLAUSE:3"],
     ]
     assert nodes[2]["direct_content"].endswith(
         '"Điều 34. Nội dung 1. Quy định thứ nhất. 2. Quy định thứ hai."'
@@ -432,39 +436,43 @@ def test_money_lines_remain_content_without_duplicate_clause_paths(amount_class)
         "<p>2. 1.000 đồng là mức hỗ trợ.</p>",
     )
     assert [node["structure_path"] for node in nodes] == [
-        ["ARTICLE:1"], ["ARTICLE:1", "CLAUSE:1"], ["ARTICLE:1", "CLAUSE:2"]
+        ["ARTICLE:1"],
+        ["ARTICLE:1", "CLAUSE:1"],
+        ["ARTICLE:1", "CLAUSE:2"],
     ]
     assert nodes[1]["direct_content"] == (
-        "Cách tính: 1.980.000đ 1.980.000 x 14% "
-        "5.850.000 đồng + 8.809.920 đồng = 14.659.920 đồng"
+        "Cách tính: 1.980.000đ 1.980.000 x 14% 5.850.000 đồng + 8.809.920 đồng = 14.659.920 đồng"
     )
     assert nodes[1]["direct_content_element_indexes"] == [1, 2, 3, 4]
     assert nodes[2]["direct_content"] == "1.000 đồng là mức hỗ trợ."
     assert not detail["duplicate_structure_paths"]
 
 
-@pytest.mark.parametrize("opening_quote,closing_quote", [("“", "”"), ("“", '"'), ("''", "''"), ("''", '"')])
+@pytest.mark.parametrize(
+    "opening_quote,closing_quote", [("“", "”"), ("“", '"'), ("''", "''"), ("''", '"')]
+)
 def test_replacement_quote_preserves_inner_labels_and_next_action(opening_quote, closing_quote):
     nodes, _ = _parse_html(
         {"document_id": "test", "document_candidate_id": "vbpl:test", "artifact_id": "raw"},
-        '<p>Điều 1. Sửa đổi</p><p>1. Sửa đổi, bổ sung Điều 25:</p>'
-        f'<p>{opening_quote}Điều 25. Hỗ trợ học nghề</p><p>1. Người lao động được hỗ trợ:</p>'
-        f'<p>a) Chi phí học nghề;</p><p>b) Chi phí đi lại.{closing_quote}</p>'
-        '<p>2. Bãi bỏ Điều 26.</p>',
+        "<p>Điều 1. Sửa đổi</p><p>1. Sửa đổi, bổ sung Điều 25:</p>"
+        f"<p>{opening_quote}Điều 25. Hỗ trợ học nghề</p><p>1. Người lao động được hỗ trợ:</p>"
+        f"<p>a) Chi phí học nghề;</p><p>b) Chi phí đi lại.{closing_quote}</p>"
+        "<p>2. Bãi bỏ Điều 26.</p>",
     )
     assert [n["structure_path"] for n in nodes] == [
-        ["ARTICLE:1"], ["ARTICLE:1", "CLAUSE:1"], ["ARTICLE:1", "CLAUSE:2"]
+        ["ARTICLE:1"],
+        ["ARTICLE:1", "CLAUSE:1"],
+        ["ARTICLE:1", "CLAUSE:2"],
     ]
-    assert '1. Người lao động' in nodes[1]["direct_content"]
-    assert f'a) Chi phí học nghề; b) Chi phí đi lại.{closing_quote}' in nodes[1]["direct_content"]
+    assert "1. Người lao động" in nodes[1]["direct_content"]
+    assert f"a) Chi phí học nghề; b) Chi phí đi lại.{closing_quote}" in nodes[1]["direct_content"]
     assert len(nodes[1]["direct_content_element_indexes"]) == 5
 
 
 def test_unclosed_replacement_quote_does_not_swallow_next_clause():
     nodes, _ = _parse_html(
         {"document_id": "test", "document_candidate_id": "vbpl:test", "artifact_id": "raw"},
-        '<p>Điều 1. Sửa đổi</p><p>1. Sửa đổi Điều 25: “Điều 25.</p>'
-        '<p>2. Bãi bỏ Điều 26.</p>',
+        "<p>Điều 1. Sửa đổi</p><p>1. Sửa đổi Điều 25: “Điều 25.</p><p>2. Bãi bỏ Điều 26.</p>",
     )
     assert nodes[-1]["structure_path"] == ["ARTICLE:1", "CLAUSE:2"]
 
@@ -481,8 +489,8 @@ def test_unclosed_quote_cannot_use_next_actions_opening_quote_as_closure():
 def test_leaf_article_sentence_in_heading_is_not_discarded():
     nodes, _ = _parse_html(
         {"document_id": "test", "document_candidate_id": "vbpl:test", "artifact_id": "raw"},
-        '<p>Điều 35. Hàng tháng, cơ quan Tài chính có trách nhiệm đóng bảo hiểm xã hội.</p>'
-        '<p>Điều 36. Quyền được hưởng bảo hiểm xã hội</p>',
+        "<p>Điều 35. Hàng tháng, cơ quan Tài chính có trách nhiệm đóng bảo hiểm xã hội.</p>"
+        "<p>Điều 36. Quyền được hưởng bảo hiểm xã hội</p>",
     )
     assert nodes[0]["direct_content"] == (
         "Hàng tháng, cơ quan Tài chính có trách nhiệm đóng bảo hiểm xã hội."
@@ -493,16 +501,18 @@ def test_leaf_article_sentence_in_heading_is_not_discarded():
 def test_historical_spaced_dash_separates_actions_outside_quote():
     nodes, _ = _parse_html(
         {"document_id": "test", "document_candidate_id": "vbpl:test", "artifact_id": "raw"},
-        '<p>Điều 1</p><p>11 -Điều 47 được sửa đổi, bổ sung như sau:</p>'
+        "<p>Điều 1</p><p>11 -Điều 47 được sửa đổi, bổ sung như sau:</p>"
         '<p>"Điều47</p><p>1 - Người lao động được hỗ trợ.</p>'
         '<p>2 - Người sử dụng lao động phải thực hiện."</p>'
-        '<p>12 -Điều 48 được bãi bỏ.</p><p>1 - 2 ngày</p>',
+        "<p>12 -Điều 48 được bãi bỏ.</p><p>1 - 2 ngày</p>",
     )
     assert [n["structure_path"] for n in nodes] == [
-        ["ARTICLE:1"], ["ARTICLE:1", "CLAUSE:11"], ["ARTICLE:1", "CLAUSE:12"]
+        ["ARTICLE:1"],
+        ["ARTICLE:1", "CLAUSE:11"],
+        ["ARTICLE:1", "CLAUSE:12"],
     ]
-    assert '2 - Người sử dụng lao động' in nodes[1]["direct_content"]
-    assert nodes[-1]["direct_content"].endswith('1 - 2 ngày')
+    assert "2 - Người sử dụng lao động" in nodes[1]["direct_content"]
+    assert nodes[-1]["direct_content"].endswith("1 - 2 ngày")
 
 
 def test_article_class_without_article_label_is_content_not_synthetic_article():

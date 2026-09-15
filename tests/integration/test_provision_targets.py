@@ -143,12 +143,35 @@ def test_add_clause_after_anchor_inherits_nearest_unique_article():
 @pytest.mark.parametrize(
     ("action_type", "raw", "heading", "expected"),
     [
-        ("ADD", "Điểm đ Khoản 4", "9. Sửa đổi, bổ sung Điểm đ Khoản 4 Điều 9", [["ARTICLE:9", "CLAUSE:4", "POINT:đ"]]),
-        ("AMEND", "điểm b, d, đ, e, h khoản 1", "9. Sửa đổi, bổ sung điểm b, d, đ, e, h khoản 1; khoản 2; khoản 5 Điều 21", [["ARTICLE:21", "CLAUSE:1", "POINT:b"], ["ARTICLE:21", "CLAUSE:1", "POINT:d"], ["ARTICLE:21", "CLAUSE:1", "POINT:đ"], ["ARTICLE:21", "CLAUSE:1", "POINT:e"], ["ARTICLE:21", "CLAUSE:1", "POINT:h"]]),
-        ("AMEND", "khoản 6 và bổ sung khoản 6a sau khoản 6 Điều 36", "15. Sửa đổi, bổ sung khoản 6 và bổ sung khoản 6a sau khoản 6 Điều 36", [["ARTICLE:36", "CLAUSE:6"]]),
+        (
+            "ADD",
+            "Điểm đ Khoản 4",
+            "9. Sửa đổi, bổ sung Điểm đ Khoản 4 Điều 9",
+            [["ARTICLE:9", "CLAUSE:4", "POINT:đ"]],
+        ),
+        (
+            "AMEND",
+            "điểm b, d, đ, e, h khoản 1",
+            "9. Sửa đổi, bổ sung điểm b, d, đ, e, h khoản 1; khoản 2; khoản 5 Điều 21",
+            [
+                ["ARTICLE:21", "CLAUSE:1", "POINT:b"],
+                ["ARTICLE:21", "CLAUSE:1", "POINT:d"],
+                ["ARTICLE:21", "CLAUSE:1", "POINT:đ"],
+                ["ARTICLE:21", "CLAUSE:1", "POINT:e"],
+                ["ARTICLE:21", "CLAUSE:1", "POINT:h"],
+            ],
+        ),
+        (
+            "AMEND",
+            "khoản 6 và bổ sung khoản 6a sau khoản 6 Điều 36",
+            "15. Sửa đổi, bổ sung khoản 6 và bổ sung khoản 6a sau khoản 6 Điều 36",
+            [["ARTICLE:36", "CLAUSE:6"]],
+        ),
     ],
 )
-def test_action_reference_paths_infer_only_unique_heading_article(action_type, raw, heading, expected):
+def test_action_reference_paths_infer_only_unique_heading_article(
+    action_type, raw, heading, expected
+):
     item = {
         "action_type": action_type,
         "target_references_raw": [raw],
@@ -451,8 +474,18 @@ def test_reference_paths_ignore_editorial_and_historical_amendment_citations():
     ("action_type", "raw", "expected", "basis"),
     [
         ("AMEND", "Điều 1", "EXACT_UNIQUE", "ASSERTING_DOCUMENT_TITLE_EXACT_NUMBER"),
-        ("ADD", "khoản 4 vào Điều 1", "EXACT_ANCHOR_MATCH", "ASSERTING_DOCUMENT_TITLE_EXACT_NUMBER"),
-        ("ADD", "khoản 4 vào Điều 2", "NO_STRUCTURE_MATCH", "ASSERTING_DOCUMENT_TITLE_EXACT_NUMBER"),
+        (
+            "ADD",
+            "khoản 4 vào Điều 1",
+            "EXACT_ANCHOR_MATCH",
+            "ASSERTING_DOCUMENT_TITLE_EXACT_NUMBER",
+        ),
+        (
+            "ADD",
+            "khoản 4 vào Điều 2",
+            "NO_STRUCTURE_MATCH",
+            "ASSERTING_DOCUMENT_TITLE_EXACT_NUMBER",
+        ),
         ("ADD", "Điều 1", "EXACT_UNIQUE", "ASSERTING_DOCUMENT_TITLE_EXACT_NUMBER"),
         ("AMEND", "Điều 1", "EXACT_UNIQUE", "OFFICIAL_SOURCE_NUMBER_TYPO_CORRECTION"),
     ],

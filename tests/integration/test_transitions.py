@@ -151,7 +151,7 @@ def test_colon_replacement_preserves_exact_content_and_rejects_incomplete_quote(
         ]
         == "NO_FULL_REPLACEMENT_QUOTE"
     )
-    unlabelled = 'Sửa đổi, bổ sung khoản 2 Điều 4 như sau: “Nội dung khoản 2 mới.”'
+    unlabelled = "Sửa đổi, bổ sung khoản 2 Điều 4 như sau: “Nội dung khoản 2 mới.”"
     result = _replacement_content(unlabelled, ["ARTICLE:4", "CLAUSE:2"])
     assert result["status"] == "FULL_REPLACEMENT_EXTRACTED"
     assert result["text_normalized"] == "Nội dung khoản 2 mới."
@@ -166,34 +166,48 @@ def test_colon_replacement_preserves_exact_content_and_rejects_incomplete_quote(
     ],
 )
 def test_legacy_replacement_uses_leaf_kind_and_preserves_source_span(key, label):
-    source = f'Sửa đổi như sau: “{label} Nội dung mới.”'
+    source = f"Sửa đổi như sau: “{label} Nội dung mới.”"
     result = _replacement_content(source, key)
     assert result["status"] == "FULL_REPLACEMENT_EXTRACTED"
     assert result["text_normalized"] == "Nội dung mới."
-    assert source[result["source_span_start"]:result["source_span_end"]] == (
+    assert source[result["source_span_start"] : result["source_span_end"]] == (
         f"{label} Nội dung mới."
     )
     wrong = "b)" if label == "a)" else "9."
     assert _replacement_content(source.replace(label, wrong), key)["status"] == (
         "REPLACEMENT_LABEL_MISMATCH"
     )
-    assert _replacement_content(
-        'Sửa đổi như sau: “Điều 8. Tên điều 8. Nội dung mới.”', key
-    )["status"] == "REPLACEMENT_LABEL_MISMATCH"
+    assert (
+        _replacement_content("Sửa đổi như sau: “Điều 8. Tên điều 8. Nội dung mới.”", key)["status"]
+        == "REPLACEMENT_LABEL_MISMATCH"
+    )
 
 
 def test_child_replacement_requires_same_target_date_and_unique_verified_mapping():
-    node = {"node_candidate_id": "parent", "artifact_id": "raw", "direct_content": "Sửa đổi như sau:"}
-    child = {"node_candidate_id": "child", "artifact_id": "raw",
-             "direct_content": 'Sửa đổi khoản 2: “2. Nội dung mới.”'}
-    row = {"resolution_status": "EXACT_UNIQUE", "action_type": "AMEND",
-           "target_document_id": "doc", "candidate_provision_ids": ["p"]}
+    node = {
+        "node_candidate_id": "parent",
+        "artifact_id": "raw",
+        "direct_content": "Sửa đổi như sau:",
+    }
+    child = {
+        "node_candidate_id": "child",
+        "artifact_id": "raw",
+        "direct_content": "Sửa đổi khoản 2: “2. Nội dung mới.”",
+    }
+    row = {
+        "resolution_status": "EXACT_UNIQUE",
+        "action_type": "AMEND",
+        "target_document_id": "doc",
+        "candidate_provision_ids": ["p"],
+    }
     args = (node, [child], "p", ["ARTICLE:5", "CLAUSE:2"], row, "2020-01-01")
     choices = {"child": [(row, "2020-01-01")]}
     assert _unique_child_replacement(*args, choices)[1]["text_normalized"] == "Nội dung mới."
-    for changed, date in [(row | {"target_document_id": "other"}, "2020-01-01"),
-                          (row | {"resolution_status": "PARTIAL_EXACT_MATCH"}, "2020-01-01"),
-                          (row, "2020-02-01")]:
+    for changed, date in [
+        (row | {"target_document_id": "other"}, "2020-01-01"),
+        (row | {"resolution_status": "PARTIAL_EXACT_MATCH"}, "2020-01-01"),
+        (row, "2020-02-01"),
+    ]:
         assert _unique_child_replacement(*args, {"child": [(changed, date)]}) is None
     assert _unique_child_replacement(*args, {"child": choices["child"] * 2}) is None
 
@@ -239,7 +253,7 @@ def test_multiple_quotes_allow_multiple_clauses_but_require_every_quote_to_be_bo
     assert result["text_normalized"] == "a) A; b) B."
     assert source[result["source_span_start"] : result["source_span_end"]] == "5. a) A; b) B."
     assert not _supports_multi_clause_replacement(source + " “6. Ngoài phạm vi.”", keys)
-    assert not _supports_multi_clause_replacement(source + ' “5. Trùng nhãn.”', keys)
+    assert not _supports_multi_clause_replacement(source + " “5. Trùng nhãn.”", keys)
 
 
 def test_assembly_rejects_child_content_that_lost_its_structural_label():
@@ -355,75 +369,104 @@ def test_two_apostrophes_are_source_quotes_with_unchanged_offsets(closing):
     result = _replacement_content(text, ["ARTICLE:27", "CLAUSE:2"])
     assert result["status"] == "FULL_REPLACEMENT_EXTRACTED"
     assert result["text_normalized"] == "Người lao động được hỗ trợ."
-    assert text[result["source_span_start"]:result["source_span_end"]] == (
+    assert text[result["source_span_start"] : result["source_span_end"]] == (
         "2. Người lao động được hỗ trợ."
     )
-    assert _replacement_content(text + " Nội dung khác", ["ARTICLE:27", "CLAUSE:2"])[
-        "status"
-    ] == "NO_FULL_REPLACEMENT_QUOTE"
+    assert (
+        _replacement_content(text + " Nội dung khác", ["ARTICLE:27", "CLAUSE:2"])["status"]
+        == "NO_FULL_REPLACEMENT_QUOTE"
+    )
 
 
 def test_action_local_quote_preserves_offsets_and_does_not_swallow_next_action():
     from labor_law_rag.temporal.transitions import _action_local_content
 
-    first = 'Sửa đổi Điều 4 như sau: “Điều 4. Nội dung mới.”'
-    second = 'Bổ sung Điều 4a như sau: “Điều 4a. Nội dung bổ sung.”'
-    text = first + ' ' + second
-    for start, key, expected in [(0, "4", "Điều 4. Nội dung mới."),
-                                 (len(first) + 1, "4a", "Điều 4a. Nội dung bổ sung.")]:
-        local = _action_local_content(text, {"source_context_start": start, "source_span_start": start})
+    first = "Sửa đổi Điều 4 như sau: “Điều 4. Nội dung mới.”"
+    second = "Bổ sung Điều 4a như sau: “Điều 4a. Nội dung bổ sung.”"
+    text = first + " " + second
+    for start, key, expected in [
+        (0, "4", "Điều 4. Nội dung mới."),
+        (len(first) + 1, "4a", "Điều 4a. Nội dung bổ sung."),
+    ]:
+        local = _action_local_content(
+            text, {"source_context_start": start, "source_span_start": start}
+        )
         result = _replacement_content(local, ["ARTICLE:" + key], allow_article=True)
         assert result["text_normalized"] == expected
-        assert text[result["source_span_start"]:result["source_span_end"]] == expected
+        assert text[result["source_span_start"] : result["source_span_end"]] == expected
         assert len(local) == len(text)
-    malformed = 'Sửa đổi Điều 4 như sau: “Điều 4. Chưa đóng. ' + second
-    assert _action_local_content(malformed, {"source_context_start": 0, "source_span_start": 0}) == malformed
-    partial = first + ' Trừ khoản 2 của Điều này.'
-    assert _action_local_content(partial, {"source_context_start": 0, "source_span_start": 0}) == partial
+    malformed = "Sửa đổi Điều 4 như sau: “Điều 4. Chưa đóng. " + second
+    assert (
+        _action_local_content(malformed, {"source_context_start": 0, "source_span_start": 0})
+        == malformed
+    )
+    partial = first + " Trừ khoản 2 của Điều này."
+    assert (
+        _action_local_content(partial, {"source_context_start": 0, "source_span_start": 0})
+        == partial
+    )
 
 
 def test_separate_historical_quotes_and_semicolon_introducer():
     text = "Sửa đổi khoản 1 và 2 Điều 19 như sau; ''1. Nội dung một.'' ''2. Nội dung hai.''"
-    keys = {k: {("ARTICLE:19", "CLAUSE:" + k)} for k in ['1', '2']}
+    keys = {k: {("ARTICLE:19", "CLAUSE:" + k)} for k in ["1", "2"]}
     assert _supports_multi_clause_replacement(text, keys)
     for k in keys:
         result = _replacement_content(text, ["ARTICLE:19", "CLAUSE:" + k])
-        assert result['text_normalized'] in text[result['source_span_start']:result['source_span_end']]
-    instructions = text.replace('2. Nội dung hai.', '2. Bãi bỏ khoản 2 và sửa khoản 3 thành khoản 2.')
+        assert (
+            result["text_normalized"]
+            in text[result["source_span_start"] : result["source_span_end"]]
+        )
+    instructions = text.replace(
+        "2. Nội dung hai.", "2. Bãi bỏ khoản 2 và sửa khoản 3 thành khoản 2."
+    )
     assert not _supports_multi_clause_replacement(instructions, keys)
-    assert _replacement_content(
-        'Sửa đổi điểm d khoản 5 Điều 13 như sau; "d) Nội dung mới.".',
-        ["ARTICLE:13", "CLAUSE:5", "POINT:d"],
-    )['status'] == 'FULL_REPLACEMENT_EXTRACTED'
+    assert (
+        _replacement_content(
+            'Sửa đổi điểm d khoản 5 Điều 13 như sau; "d) Nội dung mới.".',
+            ["ARTICLE:13", "CLAUSE:5", "POINT:d"],
+        )["status"]
+        == "FULL_REPLACEMENT_EXTRACTED"
+    )
 
 
 def test_multiple_points_bind_disjoint_spans_under_one_clause():
-    text = 'Sửa đổi điểm a và b khoản 1 Điều 9 như sau: “a) Nội dung a; b) Nội dung b.”'
-    keys = {p: {("ARTICLE:9", "CLAUSE:1", "POINT:" + p)} for p in ['a', 'b']}
+    text = "Sửa đổi điểm a và b khoản 1 Điều 9 như sau: “a) Nội dung a; b) Nội dung b.”"
+    keys = {p: {("ARTICLE:9", "CLAUSE:1", "POINT:" + p)} for p in ["a", "b"]}
     assert _supports_multi_clause_replacement(text, keys)
     result = _replacement_content(text, ["ARTICLE:9", "CLAUSE:1", "POINT:b"])
     assert result["text_normalized"] == "Nội dung b."
-    assert text[result["source_span_start"]:result["source_span_end"]] == "b) Nội dung b."
-    keys['b'] = {("ARTICLE:9", "CLAUSE:2", "POINT:b")}
+    assert text[result["source_span_start"] : result["source_span_end"]] == "b) Nội dung b."
+    keys["b"] = {("ARTICLE:9", "CLAUSE:2", "POINT:b")}
     assert not _supports_multi_clause_replacement(text, keys)
 
 
 def test_unlabelled_article_with_verified_reference_preserves_source_offsets():
     reference = "Điều 1 Nghị định số 212/2025/NĐ-CP ngày 25 tháng 7 năm 2025"
-    source = f'Sửa đổi {reference} như sau: “Nghị định này quy định phạm vi.”'
+    source = f"Sửa đổi {reference} như sau: “Nghị định này quy định phạm vi.”"
     result = _replacement_content(
         source, ["ARTICLE:1"], allow_article=True, article_reference=reference
     )
     assert result["status"] == "FULL_REPLACEMENT_EXTRACTED"
-    assert source[result["source_span_start"]:result["source_span_end"]] == result["text_normalized"]
-    for changed in [source.replace("Sửa đổi Điều", "Sửa đổi tiêu đề Điều"),
-                    source.replace("như sau", "đoạn cuối như sau")]:
-        assert _replacement_content(
-            changed, ["ARTICLE:1"], allow_article=True, article_reference=reference
-        )["status"] != "FULL_REPLACEMENT_EXTRACTED"
-    assert _replacement_content(
-        source, ["ARTICLE:2"], allow_article=True, article_reference=reference
-    )["status"] == "REPLACEMENT_LABEL_MISMATCH"
+    assert (
+        source[result["source_span_start"] : result["source_span_end"]] == result["text_normalized"]
+    )
+    for changed in [
+        source.replace("Sửa đổi Điều", "Sửa đổi tiêu đề Điều"),
+        source.replace("như sau", "đoạn cuối như sau"),
+    ]:
+        assert (
+            _replacement_content(
+                changed, ["ARTICLE:1"], allow_article=True, article_reference=reference
+            )["status"]
+            != "FULL_REPLACEMENT_EXTRACTED"
+        )
+    assert (
+        _replacement_content(
+            source, ["ARTICLE:2"], allow_article=True, article_reference=reference
+        )["status"]
+        == "REPLACEMENT_LABEL_MISMATCH"
+    )
 
 
 def test_unlabelled_article_body_requires_explicit_whole_article_header():
@@ -431,14 +474,21 @@ def test_unlabelled_article_body_requires_explicit_whole_article_header():
     result = _replacement_content(text, ["ARTICLE:18"], allow_article=True)
     assert result["status"] == "FULL_REPLACEMENT_EXTRACTED"
     assert result["text_normalized"] == "1. Nội dung mới. 2. Nghĩa vụ mới."
-    for header in ['Sửa đổi khổ cuối Điều 18', 'Sửa đổi tiêu đề Điều 18', 'Sửa đổi Điều 19']:
-        assert _replacement_content(
-            header + ' như sau: "Nội dung mới."', ["ARTICLE:18"], allow_article=True
-        )["status"] == "REPLACEMENT_LABEL_MISMATCH"
-    assert _replacement_content(
-        'Sửa đổi Điều 18 như sau: "Điều 19. Nội dung khác."',
-        ["ARTICLE:18"], allow_article=True,
-    )["status"] == "REPLACEMENT_LABEL_MISMATCH"
+    for header in ["Sửa đổi khổ cuối Điều 18", "Sửa đổi tiêu đề Điều 18", "Sửa đổi Điều 19"]:
+        assert (
+            _replacement_content(
+                header + ' như sau: "Nội dung mới."', ["ARTICLE:18"], allow_article=True
+            )["status"]
+            == "REPLACEMENT_LABEL_MISMATCH"
+        )
+    assert (
+        _replacement_content(
+            'Sửa đổi Điều 18 như sau: "Điều 19. Nội dung khác."',
+            ["ARTICLE:18"],
+            allow_article=True,
+        )["status"]
+        == "REPLACEMENT_LABEL_MISMATCH"
+    )
 
 
 def test_replacement_introducer_without_colon_preserves_quote_requirement():
@@ -446,21 +496,27 @@ def test_replacement_introducer_without_colon_preserves_quote_requirement():
     assert _replacement_content(text, ["ARTICLE:49", "CLAUSE:3"])["status"] == (
         "FULL_REPLACEMENT_EXTRACTED"
     )
-    assert _replacement_content(text.replace('"', ''), ["ARTICLE:49", "CLAUSE:3"])[
-        "status"
-    ] == "NO_FULL_REPLACEMENT_QUOTE"
+    assert (
+        _replacement_content(text.replace('"', ""), ["ARTICLE:49", "CLAUSE:3"])["status"]
+        == "NO_FULL_REPLACEMENT_QUOTE"
+    )
 
 
 def test_separate_replacement_quotes_bind_unique_labels_and_original_offsets():
-    text = 'Sửa đổi điểm a khoản 2 và khoản 4 Điều 25 như sau: “a) Nội dung điểm.” “4. Nội dung khoản.”'
-    keys = {"point": {("ARTICLE:25", "CLAUSE:2", "POINT:a")},
-            "clause": {("ARTICLE:25", "CLAUSE:4")}}
+    text = "Sửa đổi điểm a khoản 2 và khoản 4 Điều 25 như sau: “a) Nội dung điểm.” “4. Nội dung khoản.”"
+    keys = {
+        "point": {("ARTICLE:25", "CLAUSE:2", "POINT:a")},
+        "clause": {("ARTICLE:25", "CLAUSE:4")},
+    }
     assert _supports_multi_clause_replacement(text, keys)
     for paths in keys.values():
         result = _replacement_content(text, list(next(iter(paths))))
         assert result["status"] == "FULL_REPLACEMENT_EXTRACTED"
-        assert result["text_normalized"] in text[result["source_span_start"]:result["source_span_end"]]
-    ambiguous = text + ' “a) Nội dung khác.”'
+        assert (
+            result["text_normalized"]
+            in text[result["source_span_start"] : result["source_span_end"]]
+        )
+    ambiguous = text + " “a) Nội dung khác.”"
     assert not _supports_multi_clause_replacement(ambiguous, keys)
     assert _replacement_content(ambiguous, ["ARTICLE:25", "CLAUSE:2", "POINT:a"])["status"] == (
         "NO_FULL_REPLACEMENT_QUOTE"
@@ -548,7 +604,7 @@ def test_assembled_direct_content_accepts_labeled_child_with_full_replacement():
                 "node_type": "POINT",
                 "label_raw": "a",
                 "node_order": 1,
-                "direct_content": 'Sửa đổi, bổ sung tên điều như sau: “Điều 32. Nội dung mới.”',
+                "direct_content": "Sửa đổi, bổ sung tên điều như sau: “Điều 32. Nội dung mới.”",
             }
         ]
     }
@@ -632,13 +688,17 @@ def test_explicit_but_incomplete_scope_cannot_clear_addition_blocker():
     from labor_law_rag.temporal.transitions import _addition_lifecycle_blockers
 
     addition = {
-        "structure_key": ["ARTICLE:34a"], "target_document_id": "target",
-        "source_action_candidate_id": "addition", "effective_date": "2020-01-01",
+        "structure_key": ["ARTICLE:34a"],
+        "target_document_id": "target",
+        "source_action_candidate_id": "addition",
+        "effective_date": "2020-01-01",
     }
     row = {
-        "target_document_id": "target", "source_action_candidate_id": "other",
+        "target_document_id": "target",
+        "source_action_candidate_id": "other",
         "resolution_status": "UNSUPPORTED_TARGET_RESOLUTION",
-        "explicit_scope_keys": [["ARTICLE:14"]], "parsed_references": [],
+        "explicit_scope_keys": [["ARTICLE:14"]],
+        "parsed_references": [],
     }
     blockers = _addition_lifecycle_blockers(addition, [row], {})
     assert blockers[0]["reason"] == "OTHER_ACTION_SCOPE_UNRESOLVED"

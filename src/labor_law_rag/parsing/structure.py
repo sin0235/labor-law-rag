@@ -56,9 +56,7 @@ _HEADING_PATTERNS = {
     "SECTION": re.compile(r"^MỤC\s+([IVXLCDM]+|\d+)\b\s*(.*)$", re.IGNORECASE),
     "SUBSECTION": re.compile(r"^TIỂU\s+MỤC\s+([IVXLCDM]+|\d+)\b\s*(.*)$", re.IGNORECASE),
     "ARTICLE": re.compile(r"^ĐIỀU\s+(\d+[A-ZĐ]?)\s*[.:]?\s*(.*)$", re.IGNORECASE),
-    "CLAUSE": re.compile(
-        r"^(\d+[A-ZĐ]?)(?:\.\s*|\s*-\s*(?!\s*\d))(.*)$", re.IGNORECASE
-    ),
+    "CLAUSE": re.compile(r"^(\d+[A-ZĐ]?)(?:\.\s*|\s*-\s*(?!\s*\d))(.*)$", re.IGNORECASE),
     "POINT": re.compile(r"^([A-ZĐ])\)\s*(.*)$", re.IGNORECASE),
     "APPENDIX": re.compile(r"^PHỤ\s+LỤC\s*(.*)$", re.IGNORECASE),
 }
@@ -234,8 +232,8 @@ def _replacement_continuation_indexes(elements: list[dict]) -> set[int]:
     text = " ".join(element["text"] for element in elements)
     # Chưa ghép trích dẫn lồng nhau hoặc thiếu dấu đóng vì ranh giới chưa chắc chắn.
     quote = (
-        r'''(?:[“"]|'')(?:Điều\s*\d|\d+[a-zđ]?\s*[.)\-]|[a-zđ]\))'''
-        r'''(?:(?!'')[^“”"])*(?:[”"]|'')'''
+        r"""(?:[“"]|'')(?:Điều\s*\d|\d+[a-zđ]?\s*[.)\-]|[a-zđ]\))"""
+        r"""(?:(?!'')[^“”"])*(?:[”"]|'')"""
     )
     pattern = re.compile(
         r'(?:sửa\s*đổi|bổ\s*sung|thay\s*thế)[^“”":]{0,400}:\s*'
@@ -295,14 +293,20 @@ def _parse_html(document: dict, content: str) -> tuple[list[dict], dict]:
             continue
         decimal = re.match(r"^(\d+)(?:\.\d+)+\.\s+\S", text)
         if decimal:
-            parent_index = next((i for i in range(len(stack) - 1, -1, -1)
-                                 if stack[i]["node_type"] == "CLAUSE"
-                                 and stack[i]["label_raw"] == decimal[1]
-                                 and not re.match(r"^\d+\.\d", stack[i]["heading_text"])
-                                 and stack[i]["node_candidate_id"] not in parents_with_children), None)
+            parent_index = next(
+                (
+                    i
+                    for i in range(len(stack) - 1, -1, -1)
+                    if stack[i]["node_type"] == "CLAUSE"
+                    and stack[i]["label_raw"] == decimal[1]
+                    and not re.match(r"^\d+\.\d", stack[i]["heading_text"])
+                    and stack[i]["node_candidate_id"] not in parents_with_children
+                ),
+                None,
+            )
             if parent_index is not None:
                 # Chưa định danh tiểu mục số: giữ cả nhãn và nội dung trong Khoản cha.
-                del stack[parent_index + 1:]
+                del stack[parent_index + 1 :]
                 decimal_parent = stack[-1]
                 _append_content(decimal_parent, text, element["index"])
                 continue

@@ -625,6 +625,9 @@ def test_repeal_preserves_conjoined_provisions_in_a_second_document():
     matches = _matches(
         "Bãi bỏ Điều 16 tại Nghị định số 68/2008/NĐ-CP và Điểm b Khoản 3 Điều 5 "
         "của Nghị định số 195/CP ngày 31 tháng 12 năm 1994.",
-        {"68/2008/NĐ-CP": ["first"], "195/CP": ["second"]}, {}, {}, "REPEAL",
+        {"68/2008/NĐ-CP": ["first"], "195/CP": ["second"]},
+        {},
+        {},
+        "REPEAL",
     )
     assert [m["candidate_document_ids"] for m in matches] == [["first"], ["second"]]
