@@ -357,12 +357,15 @@ B0 dùng biểu diễn cấp Điều của cùng corpus nội dung, không đư�
 ```text
 [DOCUMENT] Số/ký hiệu — tên văn bản
 [STRUCTURE] Chương > Mục > Điều > Khoản > Điểm
-[TYPE] normative | action | relation
-[TEMPORAL] Interval hoặc ngày Action/relation
+[UNIT_TYPE] PROVISION_VERSION | LEGISLATIVE_ACTION | RELATION_SUMMARY
+[VALID_FROM] YYYY-MM-DD hoặc trạng thái biên
+[VALID_TO] YYYY-MM-DD | OPEN_ENDED_VERIFIED | UNKNOWN
+[START_BOUND_STATE] KNOWN | UNKNOWN | CONFLICT
+[END_BOUND_STATE] KNOWN | OPEN_ENDED_VERIFIED | UNKNOWN | CONFLICT
 [TEXT] Nội dung trực tiếp hoặc summary xác định từ trường nguồn
 ```
 
-Khoản và Điểm là unit độc lập nhưng giữ ancestor header. Điều không có node con được giữ ở cấp Điều. Node dài được chia thành các cửa sổ cùng `version_id` rồi aggregate về logical unit. `text_raw` là nội dung version chưa chuẩn hóa, có thể trích trực tiếp hoặc tái dựng có provenance theo A.3.4; `retrieval_text` bổ sung header cho dense retrieval và reranking. Citation của version tái dựng phải truy về từng nguồn nền/sửa đổi, không gán toàn bộ nội dung ghép cho một source span.
+Action bổ sung `[ACTION_TYPE]`, `[TARGET]`, `[EVENT_DATE]` và `[EFFECTIVE_DATE]`; relation summary bổ sung `[SOURCE]`, `[RELATION_TYPE]` và `[TARGET]`. Khoản và Điểm là unit độc lập nhưng giữ ancestor header. Điều không có node con được giữ ở cấp Điều. Node dài được chia thành các cửa sổ cùng `version_id` rồi aggregate về logical unit. `text_raw` là nội dung version trực tiếp hoặc nội dung canonical thay thế khi nguồn chỉ có `text_normalized`; trường `provenance.content_origin` phải ghi rõ `RAW` hoặc `NORMALIZED`. `retrieval_text` bổ sung header cho dense retrieval và reranking. `content_hash` được tính trên `retrieval_text` đã canonicalize. Citation của version tái dựng phải truy về từng nguồn nền/sửa đổi, không gán toàn bộ nội dung ghép cho một source span.
 
 Ba kênh seed gồm exact-reference, BM25 và dense retrieval. Dense retriever khởi tạo bằng `BAAI/bge-m3`, một embedding model đa ngôn ngữ và hỗ trợ văn bản dài [5]. Các danh sách được hợp nhất bằng weighted RRF:
 
@@ -1625,7 +1628,7 @@ Các artifact này thuộc tầng Derived. Chúng không thay đổi node/edge n
 
 Split được khóa trước khi sinh synthetic query hoặc mine hard negative:
 
-1. **Đóng băng snapshot:** Ghi `snapshot_id`, cutoff, checksum node/edge table và revision của retrieval-unit serializer.
+1. **Đóng băng snapshot:** Ghi `snapshot_cutoff`, checksum catalog/node/edge table và revision của retrieval-unit serializer.
 2. **Tạo version family:** Gom mọi `PROVISION_VERSION` của cùng `provision_identity` cùng các Action trực tiếp tạo, kết thúc hoặc ảnh hưởng các version đó vào một `family_id`.
 3. **Gán split theo family:** Mọi thành viên của một family chỉ thuộc một trong `train`, `dev` hoặc `test`; không split theo từng query hay từng version.
 4. **Kiểm tra query liên văn bản:** Chỉ nhận một query khi mọi endpoint bắt buộc của positive evidence path nằm trong cùng split. Nếu khác split, query bị loại hoặc cả family được gán lại trước khi khóa manifest.
@@ -1633,7 +1636,7 @@ Split được khóa trước khi sinh synthetic query hoặc mine hard negative
 6. **Khóa benchmark:** Test family và query text được niêm phong trước query generation, paraphrase và negative mining.
 7. **Giới hạn synthetic data:** Synthetic query chỉ được tạo từ train family và chỉ xuất hiện trong train.
 
-Mỗi bước lưu `family_id`, `split`, `assignment_reason`, `snapshot_id` và checksum. Mọi overlap family hoặc exact/near-duplicate query xuyên split là lỗi chặn phát hành dataset.
+Mỗi bước lưu `family_id`, `split`, `assignment_reason`, `snapshot_cutoff` và checksum. Mọi overlap family hoặc exact/near-duplicate query xuyên split là lỗi chặn phát hành dataset.
 
 Trước khi khóa split, đo số family, kích thước nhóm liên kết, tỷ lệ query bị loại do endpoint khác split và coverage còn lại theo domain/intent. Quy phạm định nghĩa/hướng dẫn dùng chung có thể nối nhiều family; không âm thầm loại phần lớn câu hỏi liên văn bản để đạt zero overlap. Nếu phân bố không đủ cho đánh giá, điều chỉnh cách gom/gán family trên dữ liệu chuẩn bị và ghi quyết định trước khi niêm phong; không dùng kết quả sealed test để chọn split, không cho phép train đọc test family nhằm cứu coverage. Các số đo và hạn chế phải được báo cùng benchmark cuối.
 
@@ -1646,7 +1649,7 @@ Trước khi khóa split, đo số family, kích thước nhóm liên kết, t�
 | `PROVISION_VERSION` | Node version và structural path | Heading có phạm vi, direct text, document identity và interval | Version và source span phù hợp query đã xác minh |
 | `LEGISLATIVE_ACTION` | Action cùng asserted-by span | Action type, target, effective date và nội dung tạo/kết thúc version | Query hỏi thay đổi, chuyển tiếp hoặc lịch sử |
 | `RELATION_SUMMARY` | Edge đã xác minh | Source, relation type, target và source span; không sinh thêm nội dung pháp lý | Chỉ dùng khi direct relation retrieval được benchmark |
-| `IDENTITY_AUX` | Identity đã resolve | Document, structural path và text hiện có ở cấp identity | Chỉ làm semantic auxiliary; không mang temporal gold |
+| `IDENTITY_AUX` | Identity đã resolve | Document, structural path và text hiện có ở cấp identity | Unit semantic auxiliary tùy chọn; không thuộc retrieval core và không mang temporal gold |
 
 `effectivity_interval` và relation là metadata dẫn xuất; chúng không trở thành node mới chỉ để tạo training data. `RELATION_SUMMARY` phải materialize từ edge `VERIFIED` và nguyên văn source span, không phải tóm tắt tự do của LLM.
 
@@ -1659,7 +1662,9 @@ Một `PROVISION_VERSION` được serialize theo thứ tự cố định:
 [DOCUMENT] <loại văn bản, số/ký hiệu, tên văn bản>
 [STRUCTURE] <Phần > Chương > Mục > Điều > Khoản > Điểm>
 [VALID_FROM] <YYYY-MM-DD hoặc trạng thái biên>
-[VALID_TO] <YYYY-MM-DD hoặc OPEN_ENDED_VERIFIED>
+[VALID_TO] <YYYY-MM-DD | OPEN_ENDED_VERIFIED | UNKNOWN | CONFLICT>
+[START_BOUND_STATE] <KNOWN | UNKNOWN | CONFLICT>
+[END_BOUND_STATE] <KNOWN | OPEN_ENDED_VERIFIED | UNKNOWN | CONFLICT>
 [TEXT] <direct content của version>
 ```
 
@@ -1670,16 +1675,20 @@ Schema tối thiểu:
 | Trường | Kiểu | Ý nghĩa |
 |---|---|---|
 | `unit_id` | `id` | Khóa duy nhất của retrieval unit |
-| `unit_type` | `enum` | Một trong bốn loại unit trên |
-| `source_entity_id` | `id` | `version_id`, `action_id`, `edge_id` hoặc `provision_id` nguồn |
-| `family_id` | `id` | Family dùng để khóa split |
-| `split` | `enum` | `train`, `dev` hoặc `test` |
+| `snapshot_cutoff` | `date` | Snapshot mà unit thuộc về |
+| `source_entity_type` | `enum` | Loại entity nguồn của unit |
+| `unit_type` | `enum` | `PROVISION_VERSION`, `LEGISLATIVE_ACTION` hoặc `RELATION_SUMMARY` |
+| `source_entity_id` | `id` | `version_id`, `action_id` hoặc `relation_id` nguồn |
+| `text_raw` | `string` | Nội dung canonical của source entity |
 | `retrieval_text` | `string` | Serialization đưa vào encoder/index |
-| `legal_interval` | `object/null` | Interval đã xác minh nếu unit có temporal semantics |
-| `artifact_id` | `id` | Artifact chính thức chứa căn cứ |
-| `source_locator` | `string` | Vị trí truy ngược source span |
-| `content_hash` | `string` | Checksum của nội dung canonical |
-| `verification_status` | `enum` | Trạng thái xác minh của source entity |
+| `content_hash` | `string` | Checksum của `retrieval_text` canonical |
+| `verification_status` | `enum` | Trạng thái xác minh của source entity; không thay cho trạng thái interval |
+| `normative_retrieval_eligible` | `boolean` | Cờ dẫn xuất cho temporal/graph eligibility |
+| `normative_gold_eligible` | `boolean` | Luôn `false` ở bước tạo logical unit |
+| `provenance` | `object` | `artifact_id`/`artifact_ids`, `source_locator`/`source_locators`, source content hash và `content_origin` |
+| `temporal` | `object` | `legal_interval` cho version/relation; event/effective date cho Action |
+
+`family_id` và `split` được gán ở bước khóa dataset huấn luyện, không ghi vào logical-unit artifact. `IDENTITY_AUX` chỉ là unit semantic auxiliary tùy chọn và không thuộc ba loại retrieval core.
 
 ## C.4. Tạo query
 

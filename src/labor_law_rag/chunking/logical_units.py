@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import tempfile
@@ -57,6 +58,91 @@ def _artifact_fields(artifacts: dict[str, dict], artifact_id: str | None) -> dic
     }
 
 
+def _artifact_ids(artifacts: dict[str, dict], entity: dict, primary_artifact_id: str) -> list[str]:
+    values = [primary_artifact_id]
+    values.extend(
+        value for value in (entity.get("source_artifact_ids") or []) if isinstance(value, str)
+    )
+    for field in ("evidence", "source_segments"):
+        values.extend(
+            item["artifact_id"]
+            for item in (entity.get(field) or [])
+            if isinstance(item, dict) and isinstance(item.get("artifact_id"), str)
+        )
+    result = sorted(set(values))
+    missing = [artifact_id for artifact_id in result if artifact_id not in artifacts]
+    if missing:
+        raise ValueError(f"artifact không thuộc catalog: {missing}")
+    return result
+
+
+def _source_locators(entity: dict) -> list[str]:
+    values = []
+    for field in ("source_locator", "artifact_locator"):
+        if isinstance(entity.get(field), str):
+            values.append(entity[field])
+    for field in ("evidence", "source_segments"):
+        values.extend(
+            item[field_name]
+            for item in (entity.get(field) or [])
+            if isinstance(item, dict)
+            for field_name in ("source_locator", "artifact_locator")
+            if isinstance(item.get(field_name), str)
+        )
+    return list(dict.fromkeys(values))
+
+
+def _source_span(entity: dict) -> dict | None:
+    start = entity.get("normalized_text_span_start")
+    end = entity.get("normalized_text_span_end")
+    if not isinstance(start, int) or not isinstance(end, int):
+        start = entity.get("source_span_start")
+        end = entity.get("source_span_end")
+    text = entity.get("source_span_text")
+    if not any(value is not None for value in (start, end, text)):
+        return None
+    result = {
+        "start": start,
+        "end": end,
+        "text": text,
+    }
+    content_hash = entity.get("source_content_hash") or entity.get("source_content_sha256")
+    if isinstance(content_hash, str):
+        result["content_hash"] = content_hash
+    return result
+
+
+def _provenance(
+    artifacts: dict[str, dict],
+    entity: dict,
+    primary_artifact_id: str,
+    *,
+    content_origin: str,
+) -> dict:
+    result = _artifact_fields(artifacts, primary_artifact_id)
+    result["artifact_ids"] = _artifact_ids(artifacts, entity, primary_artifact_id)
+    locators = _source_locators(entity)
+    if locators:
+        result["source_locator"] = locators[0]
+        result["source_locators"] = locators
+        # Giữ alias để các consumer cũ đọc được output trong giai đoạn chuyển schema.
+        result["artifact_locator"] = locators[0]
+    source_content_hash = entity.get("source_content_hash") or entity.get("source_content_sha256")
+    if isinstance(source_content_hash, str):
+        result["source_content_hash"] = source_content_hash
+    source_span = _source_span(entity)
+    if source_span is not None:
+        result["source_span"] = source_span
+    result["content_origin"] = content_origin
+    return result
+
+
+def _bound_label(value: object, state: object) -> str:
+    if isinstance(value, str):
+        return value
+    return state if isinstance(state, str) else "UNKNOWN"
+
+
 def _document_label(document: dict | None) -> str:
     if document is None:
         raise ValueError("không tìm thấy document cho retrieval unit")
@@ -84,6 +170,31 @@ def _documents(rows: list[dict]) -> dict[str, dict]:
     return {document_id: item[1] for document_id, item in documents.items()}
 
 
+def _provision_label(provision: dict, documents: dict[str, dict]) -> str:
+    document_label = _document_label(documents.get(provision.get("document_id")))
+    path = " > ".join(provision.get("path_raw") or [])
+    return f"{document_label} — {path}" if path else document_label
+
+
+def _entity_label(
+    entity_id: str,
+    documents: dict[str, dict],
+    provisions: dict[str, dict],
+    versions: dict[str, dict],
+) -> str:
+    if entity_id in documents:
+        return _document_label(documents[entity_id])
+    provision = provisions.get(entity_id)
+    if provision is not None:
+        return _provision_label(provision, documents)
+    version = versions.get(entity_id)
+    if version is not None:
+        provision = provisions.get(version.get("provision_id"))
+        if provision is not None:
+            return f"{_provision_label(provision, documents)} [version:{entity_id}]"
+    raise ValueError(f"không tìm thấy endpoint cho retrieval unit: {entity_id}")
+
+
 def _unit(
     *,
     source_type: str,
@@ -93,19 +204,27 @@ def _unit(
     text_raw: str,
     provenance: dict,
     temporal: dict,
+    snapshot_cutoff: str,
+    verification_status: str,
+    normative_retrieval_eligible: bool,
 ) -> dict:
     context_header = "\n".join(header_lines)
+    retrieval_text = f"{context_header}\n[TEXT] {text_raw}"
     return {
         "unit_id": _stable_id("logical-unit", source_type, source_id),
+        "snapshot_cutoff": snapshot_cutoff,
         "source_entity_type": source_type,
         "source_entity_id": source_id,
         "unit_type": unit_type,
         "context_header": context_header,
         "text_raw": text_raw,
-        "retrieval_text": f"{context_header}\n[TEXT] {text_raw}",
+        "retrieval_text": retrieval_text,
+        "content_hash": hashlib.sha256(retrieval_text.encode("utf-8")).hexdigest(),
+        "verification_status": verification_status,
+        "normative_retrieval_eligible": normative_retrieval_eligible,
         "provenance": provenance,
         "temporal": temporal,
-        "chunker_version": "logical-structure-v1",
+        "chunker_version": "logical-structure-v2",
         "token_count": None,
         "token_count_status": "PENDING_MODEL_TOKENIZER",
         "index_status": "PENDING_MODEL_INDEX",
@@ -382,38 +501,46 @@ def build_logical_units(
         artifact_id = version.get("artifact_id")
         if artifact_id is None and version.get("evidence"):
             artifact_id = version["evidence"][0].get("artifact_id")
-        text_raw = version.get("text_raw") or version.get("text_normalized")
+        text_raw = version.get("text_raw")
+        content_origin = "RAW"
+        if not isinstance(text_raw, str) or not text_raw.strip():
+            text_raw = version.get("text_normalized")
+            content_origin = "NORMALIZED"
         if not isinstance(text_raw, str) or not text_raw.strip():
             raise ValueError(f"version đủ điều kiện nhưng thiếu nội dung: {version_id}")
-        temporal_label = (
-            f"{interval['valid_from']} đến {interval['valid_to']}"
-            if isinstance(interval.get("valid_from"), str)
-            and isinstance(interval.get("valid_to"), str)
-            else "chưa đóng khoảng thời gian"
-        )
+        start_bound_state = interval.get("start_bound_state", "UNKNOWN")
+        end_bound_state = interval.get("end_bound_state", "UNKNOWN")
+        interval_verification_status = interval.get("verification_status") or "UNKNOWN"
+        legal_interval = {
+            "valid_from": interval.get("valid_from"),
+            "valid_to": interval.get("valid_to"),
+            "start_bound_state": start_bound_state,
+            "end_bound_state": end_bound_state,
+            "verification_status": interval_verification_status,
+        }
         units.append(
             _unit(
                 source_type="PROVISION_VERSION",
                 source_id=version_id,
-                unit_type="PROVISION",
+                unit_type="PROVISION_VERSION",
                 header_lines=[
                     f"[DOCUMENT] {_document_label(documents.get(provision['document_id']))}",
                     f"[STRUCTURE] {' > '.join(provision.get('path_raw') or [])}",
-                    "[TYPE] PROVISION_VERSION",
-                    f"[TEMPORAL] {temporal_label}",
+                    "[UNIT_TYPE] PROVISION_VERSION",
+                    f"[VALID_FROM] {_bound_label(interval.get('valid_from'), start_bound_state)}",
+                    f"[VALID_TO] {_bound_label(interval.get('valid_to'), end_bound_state)}",
+                    f"[START_BOUND_STATE] {start_bound_state}",
+                    f"[END_BOUND_STATE] {end_bound_state}",
                 ],
                 text_raw=text_raw,
-                provenance=_artifact_fields(artifacts, artifact_id)
-                | {
-                    "artifact_locator": version.get("artifact_locator")
-                    or (version.get("evidence") or [{}])[0].get("artifact_locator")
-                },
+                provenance=_provenance(
+                    artifacts,
+                    version,
+                    artifact_id,
+                    content_origin=content_origin,
+                ),
                 temporal={
-                    "valid_from": interval["valid_from"],
-                    "valid_to": interval["valid_to"],
-                    "start_bound_state": interval.get("start_bound_state", "UNKNOWN"),
-                    "end_bound_state": interval.get("end_bound_state", "UNKNOWN"),
-                    "verification_status": interval.get("verification_status"),
+                    "legal_interval": legal_interval,
                     "end_bound_source": interval.get("end_bound_source"),
                     "end_bound_artifact_id": interval.get("end_bound_artifact_id"),
                     "end_bound_artifact_locator": interval.get("end_bound_artifact_locator"),
@@ -423,6 +550,9 @@ def build_logical_units(
                     "normative_temporal_query_eligible": temporal_eligible,
                     "content_retrieval_eligible": True,
                 },
+                snapshot_cutoff=snapshot,
+                verification_status=version.get("verification_status") or "UNKNOWN",
+                normative_retrieval_eligible=temporal_eligible,
             )
         )
 
@@ -455,18 +585,28 @@ def build_logical_units(
                 header_lines=[
                     f"[DOCUMENT] {_document_label(documents.get(provision['document_id']))}",
                     f"[STRUCTURE] {' > '.join(provision.get('path_raw') or [])}",
-                    f"[TYPE] {action['action_type']}",
-                    f"[TARGET] {_document_label(documents.get(action['target_entity_id']))}",
-                    f"[TEMPORAL] hiệu lực từ {action['effective_date']}",
+                    "[UNIT_TYPE] LEGISLATIVE_ACTION",
+                    f"[ACTION_TYPE] {action['action_type']}",
+                    f"[TARGET] {_entity_label(action['target_entity_id'], documents, provision_rows, versions)}",
+                    f"[EVENT_DATE] {action.get('event_date') or 'UNKNOWN'}",
+                    f"[EFFECTIVE_DATE] {action['effective_date']}",
                 ],
                 text_raw=" ".join(action["affected_span"]),
-                provenance=_artifact_fields(artifacts, action.get("artifact_id"))
-                | {"artifact_locator": action.get("artifact_locator")},
+                provenance=_provenance(
+                    artifacts,
+                    action,
+                    action["artifact_id"],
+                    content_origin="SOURCE_SPAN",
+                ),
                 temporal={
+                    "legal_interval": None,
                     "event_date": action.get("event_date"),
                     "effective_date": action["effective_date"],
-                    "effective_date_bound_state": "KNOWN",
+                    "effective_date_bound_state": action.get("effective_date_bound_state", "KNOWN"),
                 },
+                snapshot_cutoff=snapshot,
+                verification_status=action.get("verification_status") or "UNKNOWN",
+                normative_retrieval_eligible=True,
             )
         )
 
@@ -505,24 +645,36 @@ def build_logical_units(
             _unit(
                 source_type="RELATION",
                 source_id=relation_id,
-                unit_type="LEGAL_RELATION",
+                unit_type="RELATION_SUMMARY",
                 header_lines=[
-                    f"[DOCUMENT] {_document_label(documents.get(relation['source_entity_id']))}",
-                    f"[TYPE] {relation['relation_type']}",
-                    f"[TARGET] {_document_label(documents.get(relation['target_entity_id']))}",
-                    f"[TEMPORAL] {relation['valid_from']} đến {relation['valid_to']}"
-                    if relation.get("valid_to") is not None
-                    else f"[TEMPORAL] từ {relation['valid_from']} đến hết snapshot",
+                    "[UNIT_TYPE] RELATION_SUMMARY",
+                    f"[SOURCE] {_entity_label(relation['source_entity_id'], documents, provision_rows, versions)}",
+                    f"[RELATION_TYPE] {relation['relation_type']}",
+                    f"[TARGET] {_entity_label(relation['target_entity_id'], documents, provision_rows, versions)}",
+                    f"[VALID_FROM] {_bound_label(relation.get('valid_from'), relation.get('start_bound_state'))}",
+                    f"[VALID_TO] {_bound_label(relation.get('valid_to'), relation.get('end_bound_state'))}",
+                    f"[START_BOUND_STATE] {relation.get('start_bound_state', 'UNKNOWN')}",
+                    f"[END_BOUND_STATE] {relation.get('end_bound_state', 'UNKNOWN')}",
                 ],
                 text_raw=relation["source_span_text"],
-                provenance=_artifact_fields(artifacts, relation.get("artifact_id"))
-                | {"artifact_locator": relation.get("artifact_locator")},
+                provenance=_provenance(
+                    artifacts,
+                    relation,
+                    relation["artifact_id"],
+                    content_origin="SOURCE_SPAN",
+                ),
                 temporal={
-                    "valid_from": relation["valid_from"],
-                    "valid_to": relation["valid_to"],
-                    "start_bound_state": "KNOWN",
-                    "end_bound_state": relation.get("end_bound_state", "UNKNOWN"),
+                    "legal_interval": {
+                        "valid_from": relation.get("valid_from"),
+                        "valid_to": relation.get("valid_to"),
+                        "start_bound_state": relation.get("start_bound_state", "UNKNOWN"),
+                        "end_bound_state": relation.get("end_bound_state", "UNKNOWN"),
+                        "verification_status": relation.get("verification_status") or "UNKNOWN",
+                    },
                 },
+                snapshot_cutoff=snapshot,
+                verification_status=relation.get("verification_status") or "UNKNOWN",
+                normative_retrieval_eligible=True,
             )
         )
 
@@ -540,7 +692,7 @@ def build_logical_units(
     _atomic_outputs(output_dir, output_rows)
     output_sha256 = {name: _sha256(output_dir / name) for name in _OUTPUTS}
     counts = Counter(row["decision"] for row in decisions)
-    type_counts = Counter(row["source_entity_type"] for row in units)
+    unit_type_counts = Counter(row["unit_type"] for row in units)
     inputs = {
         "catalog.json": catalog_sha256,
         "source_manifest.json": source_manifest_sha256,
@@ -572,7 +724,7 @@ def build_logical_units(
             "boundary_provision_domain_decisions.jsonl"
         ]
     run = {
-        "schema_version": 1,
+        "schema_version": 2,
         "logical_units_run_id": str(uuid.uuid4()),
         "status": "SUCCEEDED",
         "snapshot_cutoff": snapshot,
@@ -591,7 +743,7 @@ def build_logical_units(
                 row.get("source_entity_id") in open_ended_version_ids for row in decisions
             ),
             **{f"decision:{key}": value for key, value in sorted(counts.items())},
-            **{f"unit_type:{key}": value for key, value in sorted(type_counts.items())},
+            **{f"unit_type:{key}": value for key, value in sorted(unit_type_counts.items())},
         },
         "closure_status": "CONTENT_CORPUS_WITH_PARTIAL_TEMPORAL_CLOSURE",
         "normative_gold_status": "BLOCKED_PENDING_BENCHMARK_ADJUDICATION",
