@@ -293,10 +293,13 @@ def test_logical_units_keep_content_when_temporal_end_is_unknown(tmp_path):
             "normative_domain_relations.jsonl": [
                 {
                     "relation_id": "relation-1",
-                    "source_entity_id": "document-source",
-                    "target_entity_id": "document-target",
+                    "source_entity_id": "provision-version-source",
+                    "target_entity_id": "version-known",
                     "relation_type": "REFERENCES",
                     "source_span_text": "Dẫn chiếu văn bản đích.",
+                    "source_span_start": 0,
+                    "source_span_end": 24,
+                    "source_content_hash": "source-content-hash",
                     "artifact_id": "artifact-1",
                     "artifact_locator": "$.relation",
                     "valid_from": "2025-01-01",
@@ -336,11 +339,47 @@ def test_logical_units_keep_content_when_temporal_end_is_unknown(tmp_path):
 
     assert run["counts"]["logical_unit_decisions"] == 4
     assert run["counts"]["logical_retrieval_units"] == 4
+    assert run["schema_version"] == 2
+    assert run["counts"]["unit_type:RELATION_SUMMARY"] == 1
+    assert "unit_type:RELATION" not in run["counts"]
     kept = next(row for row in decisions if row["source_entity_id"] == "version-unknown")
     assert kept["decision"] == "INCLUDED"
     assert kept["normative_retrieval_eligible"] is False
     unknown_unit = next(row for row in units if row["source_entity_id"] == "version-unknown")
-    assert unknown_unit["temporal"]["end_bound_state"] == "UNKNOWN"
+    known_unit = next(row for row in units if row["source_entity_id"] == "version-known")
+    action_unit = next(row for row in units if row["source_entity_id"] == "action-1")
+    relation_unit = next(row for row in units if row["source_entity_id"] == "relation-1")
+
+    assert known_unit["unit_type"] == "PROVISION_VERSION"
+    assert unknown_unit["unit_type"] == "PROVISION_VERSION"
+    assert action_unit["unit_type"] == "LEGISLATIVE_ACTION"
+    assert relation_unit["unit_type"] == "RELATION_SUMMARY"
+    assert unknown_unit["snapshot_cutoff"] == "2026-08-04"
+    assert unknown_unit["verification_status"] == "UNKNOWN"
+    assert unknown_unit["normative_retrieval_eligible"] is False
+    assert unknown_unit["provenance"]["source_locator"] == "$.unknown"
+    assert unknown_unit["provenance"]["content_origin"] == "NORMALIZED"
+    assert unknown_unit["chunker_version"] == "logical-structure-v2"
+    assert unknown_unit["temporal"]["legal_interval"]["end_bound_state"] == "UNKNOWN"
+    assert "[UNIT_TYPE] PROVISION_VERSION" in unknown_unit["context_header"]
+    assert "[VALID_TO] UNKNOWN" in unknown_unit["context_header"]
+    assert action_unit["temporal"]["legal_interval"] is None
+    assert "[UNIT_TYPE] LEGISLATIVE_ACTION" in action_unit["context_header"]
+    assert "[EFFECTIVE_DATE] 2025-01-01" in action_unit["context_header"]
+    assert "[UNIT_TYPE] RELATION_SUMMARY" in relation_unit["context_header"]
+    assert "ARTICLE:1" in relation_unit["context_header"]
+    assert "[version:version-known]" in relation_unit["context_header"]
+    assert relation_unit["provenance"]["source_span"] == {
+        "start": 0,
+        "end": 24,
+        "text": "Dẫn chiếu văn bản đích.",
+        "content_hash": "source-content-hash",
+    }
+    assert (
+        unknown_unit["content_hash"]
+        == hashlib.sha256(unknown_unit["retrieval_text"].encode("utf-8")).hexdigest()
+    )
+    assert unknown_unit["temporal"]["legal_interval"]["end_bound_state"] == "UNKNOWN"
     assert all(row["normative_gold_eligible"] is False for row in decisions + units)
     assert all(row["token_count_status"] == "PENDING_MODEL_TOKENIZER" for row in units)
 
