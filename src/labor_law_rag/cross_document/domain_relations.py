@@ -667,6 +667,18 @@ def review_domain_relations(
     domain_scope_dir = Path(domain_scope_dir)
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
+    if review_decisions_path is None and review_source_queue_path is None:
+        saved_decisions = output_dir / "review_decisions.json"
+        if saved_decisions.is_file():
+            saved = json.loads(saved_decisions.read_text(encoding="utf-8"))
+            queue_name = saved.get("review_source_queue_path")
+            if saved.get("migration", {}).get("input_equivalence_verified") is True and isinstance(
+                queue_name, str
+            ):
+                saved_queue = output_dir / queue_name
+                if saved_queue.is_file():
+                    review_decisions_path = saved_decisions
+                    review_source_queue_path = saved_queue
     catalog, catalog_sha256 = load_catalog(catalog_path)
     runs = {
         "identity": _run(identity_dir / "run.json", "identity run"),

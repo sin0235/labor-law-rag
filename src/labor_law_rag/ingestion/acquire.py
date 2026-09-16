@@ -985,7 +985,7 @@ def _git_state() -> tuple[str | None, bool | None]:
             timeout=5,
         )
         status = subprocess.run(
-            ["git", "status", "--porcelain"],
+            ["git", "status", "--porcelain", "--untracked-files=no"],
             check=False,
             capture_output=True,
             text=True,
