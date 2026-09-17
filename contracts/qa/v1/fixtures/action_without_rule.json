@@ -1,0 +1,77 @@
+{
+  "contract_version": "qa.v1",
+  "case_id": "action_without_rule",
+  "description": "Action đứng một mình không chứng minh nội dung quy tắc.",
+  "request": {
+    "question": "Theo văn bản mô phỏng, quy tắc áp dụng là gì?",
+    "legal_as_of": "2025-06-01",
+    "snapshot_cutoff": "2026-09-04"
+  },
+  "retrieved_units": [
+    {
+      "unit_id": "fixture:unit:action-a",
+      "unit_type": "LEGISLATIVE_ACTION",
+      "source_entity_id": "fixture:entity:action-a",
+      "text_raw": "Văn bản mô phỏng B sửa Điều 2 của văn bản A.",
+      "retrieval_text": "[UNIT_TYPE] LEGISLATIVE_ACTION\n[TEXT] Văn bản mô phỏng B sửa Điều 2 của văn bản A.",
+      "verification_status": "VERIFIED_LEGISLATIVE_TRANSITION",
+      "normative_retrieval_eligible": true,
+      "normative_gold_eligible": false,
+      "snapshot_cutoff": "2026-09-04",
+      "provenance": {
+        "artifact_id": "fixture:artifact:action-a",
+        "source_locator": "$.synthetic.action-a",
+        "official_source_url": null,
+        "content_origin": "SYNTHETIC"
+      },
+      "temporal": {
+        "legal_interval": null,
+        "event_date": "2025-01-01",
+        "effective_date": "2025-01-01",
+        "effective_date_bound_state": "KNOWN"
+      }
+    }
+  ],
+  "support_links": [],
+  "expected": {
+    "qa_response": {
+      "answer": null,
+      "evidence": [
+        {
+          "evidence_id": "ev-1",
+          "unit_id": "fixture:unit:action-a",
+          "unit_type": "LEGISLATIVE_ACTION",
+          "source_entity_id": "fixture:entity:action-a",
+          "excerpt": "Văn bản mô phỏng B sửa Điều 2 của văn bản A.",
+          "verification_status": "VERIFIED_LEGISLATIVE_TRANSITION",
+          "normative_retrieval_eligible": true,
+          "provenance": {
+            "artifact_id": "fixture:artifact:action-a",
+            "source_locator": "$.synthetic.action-a",
+            "official_source_url": null,
+            "content_origin": "SYNTHETIC"
+          },
+          "temporal": {
+            "legal_interval": null,
+            "event_date": "2025-01-01",
+            "effective_date": "2025-01-01",
+            "effective_date_bound_state": "KNOWN"
+          }
+        }
+      ],
+      "citations": [],
+      "evidence_path": [],
+      "status": "INSUFFICIENT_EVIDENCE"
+    },
+    "qa_response_verifier": {
+      "verdict": "PASS",
+      "error_codes": []
+    },
+    "semantic_assertions": [
+      {
+        "kind": "status",
+        "text": "INSUFFICIENT_EVIDENCE"
+      }
+    ]
+  }
+}
