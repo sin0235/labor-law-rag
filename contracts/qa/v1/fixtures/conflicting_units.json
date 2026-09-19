@@ -1,0 +1,133 @@
+{
+  "contract_version": "qa.v1",
+  "case_id": "conflicting_units",
+  "description": "Hai quy tắc giả lập cùng thời gian trái nhau.",
+  "request": {
+    "question": "Theo văn bản mô phỏng, quy tắc áp dụng là gì?",
+    "legal_as_of": "2025-06-01",
+    "snapshot_cutoff": "2026-09-04"
+  },
+  "retrieved_units": [
+    {
+      "unit_id": "fixture:unit:rule-a",
+      "unit_type": "PROVISION_VERSION",
+      "source_entity_id": "fixture:entity:rule-a",
+      "text_raw": "Thời hạn gửi thông báo là 10 ngày kể từ ngày nhận yêu cầu.",
+      "retrieval_text": "[UNIT_TYPE] PROVISION_VERSION\n[TEXT] Thời hạn gửi thông báo là 10 ngày kể từ ngày nhận yêu cầu.",
+      "verification_status": "VERIFIED_LEGISLATIVE_TRANSITION",
+      "normative_retrieval_eligible": true,
+      "normative_gold_eligible": false,
+      "snapshot_cutoff": "2026-09-04",
+      "provenance": {
+        "artifact_id": "fixture:artifact:rule-a",
+        "source_locator": "$.synthetic.rule-a",
+        "official_source_url": null,
+        "content_origin": "SYNTHETIC"
+      },
+      "temporal": {
+        "legal_interval": {
+          "valid_from": "2025-01-01",
+          "valid_to": "2026-01-01",
+          "start_bound_state": "KNOWN",
+          "end_bound_state": "KNOWN",
+          "verification_status": "VERIFIED_BOUNDED"
+        }
+      }
+    },
+    {
+      "unit_id": "fixture:unit:rule-opposite",
+      "unit_type": "PROVISION_VERSION",
+      "source_entity_id": "fixture:entity:rule-opposite",
+      "text_raw": "Thời hạn gửi thông báo là 20 ngày kể từ ngày nhận yêu cầu.",
+      "retrieval_text": "[UNIT_TYPE] PROVISION_VERSION\n[TEXT] Thời hạn gửi thông báo là 20 ngày kể từ ngày nhận yêu cầu.",
+      "verification_status": "VERIFIED_LEGISLATIVE_TRANSITION",
+      "normative_retrieval_eligible": true,
+      "normative_gold_eligible": false,
+      "snapshot_cutoff": "2026-09-04",
+      "provenance": {
+        "artifact_id": "fixture:artifact:rule-opposite",
+        "source_locator": "$.synthetic.rule-opposite",
+        "official_source_url": null,
+        "content_origin": "SYNTHETIC"
+      },
+      "temporal": {
+        "legal_interval": {
+          "valid_from": "2025-01-01",
+          "valid_to": "2026-01-01",
+          "start_bound_state": "KNOWN",
+          "end_bound_state": "KNOWN",
+          "verification_status": "VERIFIED_BOUNDED"
+        }
+      }
+    }
+  ],
+  "support_links": [],
+  "expected": {
+    "qa_response": {
+      "answer": null,
+      "evidence": [
+        {
+          "evidence_id": "ev-1",
+          "unit_id": "fixture:unit:rule-a",
+          "unit_type": "PROVISION_VERSION",
+          "source_entity_id": "fixture:entity:rule-a",
+          "excerpt": "Thời hạn gửi thông báo là 10 ngày kể từ ngày nhận yêu cầu.",
+          "verification_status": "VERIFIED_LEGISLATIVE_TRANSITION",
+          "normative_retrieval_eligible": true,
+          "provenance": {
+            "artifact_id": "fixture:artifact:rule-a",
+            "source_locator": "$.synthetic.rule-a",
+            "official_source_url": null,
+            "content_origin": "SYNTHETIC"
+          },
+          "temporal": {
+            "legal_interval": {
+              "valid_from": "2025-01-01",
+              "valid_to": "2026-01-01",
+              "start_bound_state": "KNOWN",
+              "end_bound_state": "KNOWN",
+              "verification_status": "VERIFIED_BOUNDED"
+            }
+          }
+        },
+        {
+          "evidence_id": "ev-2",
+          "unit_id": "fixture:unit:rule-opposite",
+          "unit_type": "PROVISION_VERSION",
+          "source_entity_id": "fixture:entity:rule-opposite",
+          "excerpt": "Thời hạn gửi thông báo là 20 ngày kể từ ngày nhận yêu cầu.",
+          "verification_status": "VERIFIED_LEGISLATIVE_TRANSITION",
+          "normative_retrieval_eligible": true,
+          "provenance": {
+            "artifact_id": "fixture:artifact:rule-opposite",
+            "source_locator": "$.synthetic.rule-opposite",
+            "official_source_url": null,
+            "content_origin": "SYNTHETIC"
+          },
+          "temporal": {
+            "legal_interval": {
+              "valid_from": "2025-01-01",
+              "valid_to": "2026-01-01",
+              "start_bound_state": "KNOWN",
+              "end_bound_state": "KNOWN",
+              "verification_status": "VERIFIED_BOUNDED"
+            }
+          }
+        }
+      ],
+      "citations": [],
+      "evidence_path": [],
+      "status": "CONFLICTING_EVIDENCE"
+    },
+    "qa_response_verifier": {
+      "verdict": "PASS",
+      "error_codes": []
+    },
+    "semantic_assertions": [
+      {
+        "kind": "status",
+        "text": "CONFLICTING_EVIDENCE"
+      }
+    ]
+  }
+}

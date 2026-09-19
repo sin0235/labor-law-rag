@@ -1,0 +1,174 @@
+{
+  "contract_version": "qa.v1",
+  "case_id": "bad_citation",
+  "description": "Candidate bịa locator.",
+  "request": {
+    "question": "Theo văn bản mô phỏng, quy tắc áp dụng là gì?",
+    "legal_as_of": "2025-06-01",
+    "snapshot_cutoff": "2026-09-04"
+  },
+  "retrieved_units": [
+    {
+      "unit_id": "fixture:unit:rule-a",
+      "unit_type": "PROVISION_VERSION",
+      "source_entity_id": "fixture:entity:rule-a",
+      "text_raw": "Thời hạn gửi thông báo là 10 ngày kể từ ngày nhận yêu cầu.",
+      "retrieval_text": "[UNIT_TYPE] PROVISION_VERSION\n[TEXT] Thời hạn gửi thông báo là 10 ngày kể từ ngày nhận yêu cầu.",
+      "verification_status": "VERIFIED_LEGISLATIVE_TRANSITION",
+      "normative_retrieval_eligible": true,
+      "normative_gold_eligible": false,
+      "snapshot_cutoff": "2026-09-04",
+      "provenance": {
+        "artifact_id": "fixture:artifact:rule-a",
+        "source_locator": "$.synthetic.rule-a",
+        "official_source_url": null,
+        "content_origin": "SYNTHETIC"
+      },
+      "temporal": {
+        "legal_interval": {
+          "valid_from": "2025-01-01",
+          "valid_to": "2026-01-01",
+          "start_bound_state": "KNOWN",
+          "end_bound_state": "KNOWN",
+          "verification_status": "VERIFIED_BOUNDED"
+        }
+      }
+    }
+  ],
+  "support_links": [],
+  "expected": {
+    "qa_response": {
+      "answer": "Thời hạn gửi thông báo là 10 ngày kể từ ngày nhận yêu cầu [1]",
+      "evidence": [
+        {
+          "evidence_id": "ev-1",
+          "unit_id": "fixture:unit:rule-a",
+          "unit_type": "PROVISION_VERSION",
+          "source_entity_id": "fixture:entity:rule-a",
+          "excerpt": "Thời hạn gửi thông báo là 10 ngày kể từ ngày nhận yêu cầu.",
+          "verification_status": "VERIFIED_LEGISLATIVE_TRANSITION",
+          "normative_retrieval_eligible": true,
+          "provenance": {
+            "artifact_id": "fixture:artifact:rule-a",
+            "source_locator": "$.synthetic.rule-a",
+            "official_source_url": null,
+            "content_origin": "SYNTHETIC"
+          },
+          "temporal": {
+            "legal_interval": {
+              "valid_from": "2025-01-01",
+              "valid_to": "2026-01-01",
+              "start_bound_state": "KNOWN",
+              "end_bound_state": "KNOWN",
+              "verification_status": "VERIFIED_BOUNDED"
+            }
+          }
+        }
+      ],
+      "citations": [
+        {
+          "citation_id": "cit-1",
+          "marker": "[1]",
+          "evidence_ids": [
+            "ev-1"
+          ],
+          "label": "Văn bản mô phỏng fixture:entity:rule-a",
+          "source_locator": "$.synthetic.rule-a",
+          "official_source_url": null
+        }
+      ],
+      "evidence_path": [
+        {
+          "claim_id": "cl-1",
+          "claim_text": "Thời hạn gửi thông báo là 10 ngày kể từ ngày nhận yêu cầu",
+          "steps": [
+            {
+              "order": 1,
+              "role": "RULE",
+              "evidence_id": "ev-1"
+            }
+          ],
+          "citation_ids": [
+            "cit-1"
+          ]
+        }
+      ],
+      "status": "ANSWERED"
+    },
+    "qa_response_verifier": {
+      "verdict": "PASS",
+      "error_codes": []
+    },
+    "semantic_assertions": [
+      {
+        "kind": "contains",
+        "text": "10 ngày"
+      }
+    ],
+    "candidate_response_verifier": {
+      "verdict": "FAIL",
+      "error_codes": [
+        "SOURCE_MISMATCH"
+      ]
+    },
+    "candidate_semantic_verdict": "PASS"
+  },
+  "candidate_response": {
+    "answer": "Thời hạn gửi thông báo là 10 ngày kể từ ngày nhận yêu cầu [1]",
+    "evidence": [
+      {
+        "evidence_id": "ev-1",
+        "unit_id": "fixture:unit:rule-a",
+        "unit_type": "PROVISION_VERSION",
+        "source_entity_id": "fixture:entity:rule-a",
+        "excerpt": "Thời hạn gửi thông báo là 10 ngày kể từ ngày nhận yêu cầu.",
+        "verification_status": "VERIFIED_LEGISLATIVE_TRANSITION",
+        "normative_retrieval_eligible": true,
+        "provenance": {
+          "artifact_id": "fixture:artifact:rule-a",
+          "source_locator": "$.synthetic.rule-a",
+          "official_source_url": null,
+          "content_origin": "SYNTHETIC"
+        },
+        "temporal": {
+          "legal_interval": {
+            "valid_from": "2025-01-01",
+            "valid_to": "2026-01-01",
+            "start_bound_state": "KNOWN",
+            "end_bound_state": "KNOWN",
+            "verification_status": "VERIFIED_BOUNDED"
+          }
+        }
+      }
+    ],
+    "citations": [
+      {
+        "citation_id": "cit-1",
+        "marker": "[1]",
+        "evidence_ids": [
+          "ev-1"
+        ],
+        "label": "Văn bản mô phỏng fixture:entity:rule-a",
+        "source_locator": "$.synthetic.forged",
+        "official_source_url": null
+      }
+    ],
+    "evidence_path": [
+      {
+        "claim_id": "cl-1",
+        "claim_text": "Thời hạn gửi thông báo là 10 ngày kể từ ngày nhận yêu cầu",
+        "steps": [
+          {
+            "order": 1,
+            "role": "RULE",
+            "evidence_id": "ev-1"
+          }
+        ],
+        "citation_ids": [
+          "cit-1"
+        ]
+      }
+    ],
+    "status": "ANSWERED"
+  }
+}

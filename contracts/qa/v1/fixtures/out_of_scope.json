@@ -1,0 +1,31 @@
+{
+  "contract_version": "qa.v1",
+  "case_id": "out_of_scope",
+  "description": "Câu hỏi ngoài ba cụm của README.",
+  "request": {
+    "question": "Quy định về thuế nhập khẩu hàng hóa là gì?",
+    "legal_as_of": "2025-06-01",
+    "snapshot_cutoff": "2026-09-04"
+  },
+  "retrieved_units": [],
+  "support_links": [],
+  "expected": {
+    "qa_response": {
+      "answer": null,
+      "evidence": [],
+      "citations": [],
+      "evidence_path": [],
+      "status": "OUT_OF_SCOPE"
+    },
+    "qa_response_verifier": {
+      "verdict": "PASS",
+      "error_codes": []
+    },
+    "semantic_assertions": [
+      {
+        "kind": "status",
+        "text": "OUT_OF_SCOPE"
+      }
+    ]
+  }
+}
