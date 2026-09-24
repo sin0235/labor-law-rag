@@ -1,0 +1,171 @@
+import hashlib
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+_SCRIPT = Path(__file__).parents[2] / "scripts/kaggle/prepare_dense_kaggle.py"
+_GIT_SHA = "a" * 40
+
+
+def _write_b0_input(path: Path, *, blockers: int = 0) -> None:
+    path.mkdir(parents=True)
+    units = path / "windows.jsonl"
+    units.write_text(
+        json.dumps(
+            {"unit_id": "window-1", "source_entity_id": "article-1", "retrieval_text": "text"}
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    coverage = path / "coverage.json"
+    coverage.write_text(
+        json.dumps(
+            {
+                "status": "SUCCEEDED" if blockers == 0 else "BLOCKED",
+                "counts": {"blocker_count": blockers},
+            }
+        ),
+        encoding="utf-8",
+    )
+    (path / "run.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 2,
+                "status": "SUCCEEDED",
+                "snapshot_cutoff": "2026-09-04",
+                "output_sha256": {
+                    units.name: hashlib.sha256(units.read_bytes()).hexdigest(),
+                    coverage.name: hashlib.sha256(coverage.read_bytes()).hexdigest(),
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+
+def test_prepare_private_kaggle_dataset_checks_b0_gate_and_lineage(tmp_path):
+    input_dir = tmp_path / "data" / "interim" / "expand" / "b0"
+    output_dir = tmp_path / "dataset"
+    _write_b0_input(input_dir)
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(_SCRIPT),
+            "dataset",
+            str(input_dir),
+            str(output_dir),
+            "--dataset-id",
+            "owner/tlcn-b0-input",
+            "--git-sha",
+            _GIT_SHA,
+            "--units-name",
+            "windows.jsonl",
+            "--coverage-name",
+            "coverage.json",
+        ],
+        check=False,
+        text=True,
+        capture_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    bundle = json.loads((output_dir / "input_manifest.json").read_text(encoding="utf-8"))
+    dataset = json.loads((output_dir / "dataset-metadata.json").read_text(encoding="utf-8"))
+    assert bundle["expected_git_sha"] == _GIT_SHA
+    assert bundle["snapshot_cutoff"] == "2026-09-04"
+    assert dataset["id"] == "owner/tlcn-b0-input"
+    assert dataset["licenses"] == [{"name": "other"}]
+    assert (output_dir / "windows.jsonl").is_file()
+
+
+def test_prepare_kaggle_dataset_rejects_blocked_coverage(tmp_path):
+    input_dir = tmp_path / "data" / "interim" / "expand" / "b0"
+    output_dir = tmp_path / "dataset"
+    _write_b0_input(input_dir, blockers=1)
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(_SCRIPT),
+            "dataset",
+            str(input_dir),
+            str(output_dir),
+            "--dataset-id",
+            "owner/tlcn-b0-input",
+            "--git-sha",
+            _GIT_SHA,
+            "--units-name",
+            "windows.jsonl",
+            "--coverage-name",
+            "coverage.json",
+        ],
+        check=False,
+        text=True,
+        capture_output=True,
+    )
+
+    assert result.returncode != 0
+    assert "coverage gate" in result.stderr
+    assert not output_dir.exists()
+
+
+def test_prepare_kaggle_dataset_rejects_non_expand_namespace(tmp_path):
+    input_dir = tmp_path / "data" / "interim" / "baseline" / "b0"
+    output_dir = tmp_path / "dataset"
+    _write_b0_input(input_dir)
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(_SCRIPT),
+            "dataset",
+            str(input_dir),
+            str(output_dir),
+            "--dataset-id",
+            "owner/tlcn-b0-input",
+            "--git-sha",
+            _GIT_SHA,
+            "--units-name",
+            "windows.jsonl",
+            "--coverage-name",
+            "coverage.json",
+        ],
+        check=False,
+        text=True,
+        capture_output=True,
+    )
+
+    assert result.returncode != 0
+    assert "namespace data/interim/expand" in result.stderr
+    assert not output_dir.exists()
+
+
+def test_prepare_kernel_sets_private_gpu_and_dataset_metadata(tmp_path):
+    output_dir = tmp_path / "kernel"
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(_SCRIPT),
+            "kernel",
+            str(output_dir),
+            "--dataset-id",
+            "owner/tlcn-b0-input",
+            "--kernel-id",
+            "owner/tlcn-b0-index",
+        ],
+        check=False,
+        text=True,
+        capture_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    metadata = json.loads((output_dir / "kernel-metadata.json").read_text(encoding="utf-8"))
+    assert metadata["is_private"] == "true"
+    assert metadata["enable_gpu"] == "true"
+    assert metadata["enable_internet"] == "true"
+    assert metadata["machine_shape"] == "NvidiaTeslaT4"
+    assert metadata["dataset_sources"] == ["owner/tlcn-b0-input"]
+    assert (output_dir / "dense_index.ipynb").is_file()

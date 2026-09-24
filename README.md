@@ -206,3 +206,74 @@ và tiêu chí chi tiết được mô tả trong proposal chính thức của �
 - Proposal: `docs/proposal/Research_Proposal_TLCN_RAG_Luat_Lao_Dong_Non_official.md`.
 - Thiết kế và kế hoạch nội bộ: `docs/architecture/` và `docs/superpowers/plans/`.
 - Manifest dataset ngoài: `data/manifests/`.
+
+## Dense index B0 trên Kaggle
+
+Builder `labor-law-build-dense-index` tạo embedding BGE-M3 cho B0 windows và lưu ma trận
+`float32`, row mapping cùng `dense_manifest.json`. Lệnh từ chối input sai checksum, snapshot,
+namespace hoặc coverage. `labor-law-verify-dense-index` kiểm tra checksum, shape, chuẩn hóa,
+mapping và Git commit sau khi artifact được tải về. Model revision và giới hạn 8192 token được
+cố định trong manifest; GPU OOM làm batch giảm từ 4 xuống 2 rồi 1, không rút ngắn văn bản.
+
+Sau khi builder B0 hoàn tất, lấy tên file JSONL windows và coverage report từ output của bước đó.
+Kaggle API CLI đọc token hiện có ở `~/.kaggle/access_token`; không đưa token vào lệnh, notebook,
+metadata hay Git. Dùng slug Kaggle của tài khoản đang đăng nhập:
+
+```bash
+KAGGLE_ID="<owner>/tlcn-b0-dense-input"
+KERNEL_ID="<owner>/tlcn-b0-dense-index"
+MAIN_SHA="$(rtk git rev-parse HEAD)"
+
+rtk python scripts/kaggle/prepare_dense_kaggle.py dataset \
+  data/interim/expand/b0_articles/2026-09-04 \
+  data/interim/expand/kaggle/b0-input \
+  --dataset-id "$KAGGLE_ID" \
+  --git-sha "$MAIN_SHA" \
+  --units-name logical_retrieval_units.jsonl \
+  --coverage-name coverage_report.json
+
+rtk kaggle datasets create -p data/interim/expand/kaggle/b0-input -q -t
+```
+
+Dataset riêng tư là mặc định. Khi cập nhật input, dùng `rtk kaggle datasets version -p
+data/interim/expand/kaggle/b0-input -m "B0 expand 2026-09-04" -q -t`.
+
+Thêm Kaggle Secret `GH_TOKEN` một lần trong Notebook Editor tại **Add-ons → Secrets**; secret
+cần quyền đọc repo private `sin0235/labor-law-rag`. Chuẩn bị metadata kernel và chạy GPU T4:
+
+```bash
+rtk python scripts/kaggle/prepare_dense_kaggle.py kernel \
+  /tmp/tlcn-b0-dense-kernel \
+  --dataset-id "$KAGGLE_ID" \
+  --kernel-id "$KERNEL_ID"
+
+rtk kaggle kernels push -p /tmp/tlcn-b0-dense-kernel \
+  --accelerator NvidiaTeslaT4 -t 21600
+rtk kaggle kernels status "$KERNEL_ID"
+```
+
+Notebook clone nhánh `main` bằng URL sạch, kiểm tra commit theo input manifest, cài `.[dense]`,
+gọi CLI rồi đóng gói `dense_b0_index.zip` dưới `/kaggle/working/`. Ghi lại Dataset version và
+kernel version từ lần push thành công, rồi tải đúng version về:
+
+```bash
+KERNEL_VERSION="<version>"
+DATASET_VERSION="<version>"
+DOWNLOAD_DIR="artifacts/runs/expand/2026-09-04/b0-dense/kaggle-output"
+INDEX_PARENT="artifacts/indexes/expand/2026-09-04/b0-dense"
+rtk kaggle kernels output "$KERNEL_ID/$KERNEL_VERSION" -p "$DOWNLOAD_DIR" -o
+rtk python -m zipfile -e "$DOWNLOAD_DIR/dense_b0_index.zip" "$INDEX_PARENT"
+rtk labor-law-verify-dense-index "$INDEX_PARENT/dense_b0_index" \
+  --expected-git-sha "$MAIN_SHA" --namespace expand
+rtk python scripts/kaggle/prepare_dense_kaggle.py record \
+  "$INDEX_PARENT/dense_b0_index" \
+  "$DOWNLOAD_DIR/dense_b0_index.zip" \
+  artifacts/runs/expand/2026-09-04/b0-dense/kaggle_run_receipt.json \
+  --dataset-id "$KAGGLE_ID" --dataset-version "$DATASET_VERSION" \
+  --kernel-id "$KERNEL_ID" --kernel-version "$KERNEL_VERSION" \
+  --expected-git-sha "$MAIN_SHA"
+```
+
+Chỉ dùng kết quả khi coverage B0 `PASSED` với 0 blocker và lệnh verify trả `VERIFIED`. Nếu tài
+khoản Kaggle chưa cấp GPU hoặc Secret chưa có, notebook dừng trước khi tạo index; không fallback
+sang CPU.
