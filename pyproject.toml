@@ -40,6 +40,8 @@ labor-law-build-double-review = "labor_law_rag.temporal.manual_double_review:mai
 labor-law-build-pre-review-audit = "labor_law_rag.temporal.pre_review:main"
 labor-law-ai-advisory-review = "labor_law_rag.temporal.ai_advisory_review:main"
 labor-law-build-logical-units = "labor_law_rag.chunking.logical_units:main"
+labor-law-build-dense-index = "labor_law_rag.indexing.dense:main"
+labor-law-verify-dense-index = "labor_law_rag.indexing.dense:verify_main"
 
 [project.optional-dependencies]
 dev = [
@@ -51,6 +53,11 @@ acquisition = [
 ]
 ai-review = [
   "anthropic>=0.121,<1",
+]
+dense = [
+  "FlagEmbedding==1.4.2",
+  "huggingface-hub>=0.25,<1",
+  "numpy>=1.26,<3",
 ]
 
 [tool.setuptools.packages.find]
