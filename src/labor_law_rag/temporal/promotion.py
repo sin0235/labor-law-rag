@@ -16,6 +16,7 @@ from labor_law_rag.parsing.vbpl import _sha256, _stable_id, _write_line
 from labor_law_rag.temporal.review_resolution import (
     ReviewResolutionError,
     apply_owned_resolutions,
+    is_fail_closed_decision,
     load_resolution,
 )
 
@@ -270,6 +271,7 @@ def _materialize(
         transition_by_id[decision["transition_candidate_id"]]
         for decision in decisions
         if decision["legal_transition_decision"] == "VERIFIED"
+        and not is_fail_closed_decision(decision.get("review_status"))
     ]
     creators: dict[str, set[str]] = {}
     for transition in verified:

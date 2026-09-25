@@ -772,6 +772,101 @@ def test_b0_maps_appendix_descendants_to_outside_scope(tmp_path):
     assert report["source_comparison"]["c1_p1_versions_outside_article_scope"] == 1
 
 
+def test_b0_excludes_article_versions_under_appendix(tmp_path):
+    inputs, output_dir = _b0_fixture(tmp_path)
+    identity_path = inputs[3] / "provision_identities.jsonl"
+    identities = [json.loads(line) for line in identity_path.read_text().splitlines()]
+    identities.extend(
+        [
+            {
+                "provision_id": "appendix-1",
+                "document_id": "document-1",
+                "parent_id": None,
+                "node_type": "APPENDIX",
+                "label_raw": "I",
+                "path_raw": ["APPENDIX:I"],
+            },
+            {
+                "provision_id": "appendix-article-1",
+                "document_id": "document-1",
+                "parent_id": "appendix-1",
+                "node_type": "ARTICLE",
+                "label_raw": "1",
+                "path_raw": ["APPENDIX:I", "ARTICLE:1"],
+            },
+            {
+                "provision_id": "appendix-clause-1",
+                "document_id": "document-1",
+                "parent_id": "appendix-article-1",
+                "node_type": "CLAUSE",
+                "label_raw": "1",
+                "path_raw": ["APPENDIX:I", "ARTICLE:1", "CLAUSE:1"],
+            },
+        ]
+    )
+    _write_rows(identity_path, identities)
+    version_path = inputs[3] / "provision_versions.jsonl"
+    versions = [json.loads(line) for line in version_path.read_text().splitlines()]
+    versions.extend(
+        [
+            {
+                "version_id": "appendix-article-v1",
+                "provision_id": "appendix-article-1",
+                "text_normalized": "Điều phụ lục. Khoản phụ lục.",
+                "artifact_id": "artifact-base",
+                "artifact_locator": "$.appendix.article1",
+                "source_element_indexes": [200, 201],
+                "composed_from_provision_ids": ["appendix-clause-1"],
+            },
+            {
+                "version_id": "appendix-clause-v1",
+                "provision_id": "appendix-clause-1",
+                "text_normalized": "Khoản phụ lục.",
+                "artifact_id": "artifact-base",
+                "artifact_locator": "$.appendix.article1.clause1",
+                "source_element_indexes": [201],
+            },
+        ]
+    )
+    _write_rows(version_path, versions)
+    _append_logical_unit(
+        inputs,
+        "appendix-article-v1",
+        "Điều phụ lục. Khoản phụ lục.",
+        "APPENDIX:I > ARTICLE:1",
+    )
+    _append_logical_unit(
+        inputs,
+        "appendix-clause-v1",
+        "Khoản phụ lục.",
+        "APPENDIX:I > ARTICLE:1 > CLAUSE:1",
+    )
+
+    run = build_b0_articles(*inputs, output_dir)
+    coverage = {
+        row["source_version_id"]: row
+        for row in (
+            json.loads(line)
+            for line in (output_dir / "source_coverage.jsonl").read_text().splitlines()
+        )
+    }
+    article_versions = [
+        json.loads(line)
+        for line in (output_dir / "b0_article_versions.jsonl").read_text().splitlines()
+    ]
+    report = json.loads((output_dir / "coverage_report.json").read_text())
+
+    assert run["status"] == "SUCCEEDED", report["blockers"]
+    for version_id in ("appendix-article-v1", "appendix-clause-v1"):
+        assert coverage[version_id]["status"] == "OUTSIDE_ARTICLE_SCOPE"
+        assert coverage[version_id]["reason"] == "APPENDIX_DESCENDANT"
+        assert coverage[version_id]["article_version_ids"] == []
+    assert not any(
+        {"appendix-article-v1", "appendix-clause-v1"} & set(row["source_version_ids"])
+        for row in article_versions
+    )
+
+
 def test_b0_maps_repeated_content_with_composition_and_source_indexes(tmp_path):
     inputs, output_dir = _b0_fixture(tmp_path)
     identity_path = inputs[3] / "provision_identities.jsonl"
