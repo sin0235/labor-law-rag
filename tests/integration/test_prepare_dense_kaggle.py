@@ -1,3 +1,4 @@
+import ast
 import hashlib
 import json
 import subprocess
@@ -5,6 +6,7 @@ import sys
 from pathlib import Path
 
 _SCRIPT = Path(__file__).parents[2] / "scripts/kaggle/prepare_dense_kaggle.py"
+_NOTEBOOK = Path(__file__).parents[2] / "notebooks/kaggle/dense_index.ipynb"
 _GIT_SHA = "a" * 40
 
 
@@ -42,6 +44,41 @@ def _write_b0_input(path: Path, *, blockers: int = 0) -> None:
         ),
         encoding="utf-8",
     )
+
+
+def test_kaggle_notebook_finds_manifest_in_nested_dataset_mount(tmp_path):
+    input_root = tmp_path / "input"
+    manifest = (
+        input_root
+        / "datasets"
+        / "phctontrn"
+        / "tlcn-b0-dense-input-2026-09-04"
+        / "input_manifest.json"
+    )
+    manifest.parent.mkdir(parents=True)
+    manifest.touch()
+
+    notebook = json.loads(_NOTEBOOK.read_text(encoding="utf-8"))
+    source = "\n".join(
+        line for cell in notebook["cells"] if cell["cell_type"] == "code" for line in cell["source"]
+    )
+    module = ast.parse(source)
+    assignment = next(
+        node
+        for node in ast.walk(module)
+        if isinstance(node, ast.Assign)
+        and any(
+            isinstance(target, ast.Name) and target.id == "manifest_paths"
+            for target in node.targets
+        )
+    )
+    discovery = assignment.value.args[0]
+    assert isinstance(discovery, ast.Call)
+    assert isinstance(discovery.func, ast.Attribute)
+    assert isinstance(discovery.func.value, ast.Call)
+    matches = list(getattr(input_root, discovery.func.attr)(ast.literal_eval(discovery.args[0])))
+
+    assert matches == [manifest]
 
 
 def test_prepare_private_kaggle_dataset_checks_b0_gate_and_lineage(tmp_path):
