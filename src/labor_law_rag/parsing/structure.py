@@ -55,7 +55,7 @@ _HEADING_PATTERNS = {
     "CHAPTER": re.compile(r"^CHƯƠNG\s+([IVXLCDM]+|\d+)\b\s*(.*)$", re.IGNORECASE),
     "SECTION": re.compile(r"^MỤC\s+([IVXLCDM]+|\d+)\b\s*(.*)$", re.IGNORECASE),
     "SUBSECTION": re.compile(r"^TIỂU\s+MỤC\s+([IVXLCDM]+|\d+)\b\s*(.*)$", re.IGNORECASE),
-    "ARTICLE": re.compile(r"^ĐIỀU\s+(\d+[A-ZĐ]?)\s*[.:]?\s*(.*)$", re.IGNORECASE),
+    "ARTICLE": re.compile(r"^ĐIỀU\s*(\d+[A-ZĐ]?)\s*[.:]?\s*(.*)$", re.IGNORECASE),
     "CLAUSE": re.compile(
         r"^(\d+[A-ZĐ]?)(?:\.\s*|\s*-\s+(?!\s*\d)|\s+-\s*(?!\s*\d))(.*)$",
         re.IGNORECASE,
@@ -339,7 +339,7 @@ def _parse_html(document: dict, content: str) -> tuple[list[dict], dict]:
             ):
                 kind = None
             # Chỉ hiệu chỉnh class sai khi có heading Điều tường minh, không phải dẫn chiếu.
-            if label is None and re.match(r"^Điều\s+\d+[A-ZĐ]?[.:]\s", text, re.IGNORECASE):
+            if label is None and re.match(r"^Điều\s*\d+[A-ZĐ]?[.:]\s", text, re.IGNORECASE):
                 kind = "ARTICLE"
                 label, trailing = _heading(kind, text)
                 source = "TEXT_HEADING_CLASS_CONFLICT"
@@ -503,7 +503,7 @@ def _pdf_heading_kinds(lines: list[dict]) -> list[str | None]:
                 kind = candidate
                 break
         if kind is None:
-            article = re.match(r"^ĐIỀU\s+(\d+[A-ZĐ]?)\s*[.:]\s*(.*)$", text, re.IGNORECASE)
+            article = re.match(r"^ĐIỀU\s*(\d+[A-ZĐ]?)\s*[.:]\s*(.*)$", text, re.IGNORECASE)
             if article is not None and (bold or line.get("article_label_bold", False)):
                 label = _text(article.group(1))
                 order = _pdf_label_order(label or "")

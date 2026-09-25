@@ -43,6 +43,23 @@ def test_legacy_headings_do_not_reinterpret_article_content():
     assert not any(n["node_type"] == "PART" for n in nodes)
 
 
+def test_html_article_heading_without_space_after_label_is_recognized():
+    document = {
+        "document_id": "doc",
+        "document_candidate_id": "candidate",
+        "artifact_id": "artifact",
+    }
+    nodes, _ = _parse_html(
+        document,
+        '<p>Điều1. Phạm vi điều chỉnh</p><p class="prov-article">Điều2. Đối tượng áp dụng</p>',
+    )
+
+    assert [(node["node_type"], node["label_raw"]) for node in nodes] == [
+        ("ARTICLE", "1"),
+        ("ARTICLE", "2"),
+    ]
+
+
 def _jsonl(path: Path) -> list[dict]:
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
 
@@ -314,6 +331,12 @@ def test_pdf_heading_order_is_scoped_to_article_not_previous_clause():
     )
 
     assert kinds == ["ARTICLE", "CLAUSE", "CLAUSE", None]
+
+
+def test_pdf_article_heading_without_space_after_label_is_recognized():
+    kinds = _pdf_heading_kinds([{"text": "Điều1. Phạm vi", "bold_ratio": 1.0}])
+
+    assert kinds == ["ARTICLE"]
 
 
 def test_leaf_article_keeps_normative_sentence_in_direct_content():
