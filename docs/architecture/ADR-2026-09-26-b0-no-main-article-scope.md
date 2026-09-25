@@ -20,4 +20,6 @@ Plan ban đầu chỉ cho phép loại container không phải Điều và hậu
 
 ## Hệ quả
 
-Sau khi áp dụng, 908 blocker (399 POINT, 509 CLAUSE) được loại theo decision đã duyệt; ledger ghi tổng cộng 1.043 source versions của 54 văn bản với reason `DOCUMENT_HAS_NO_MAIN_ARTICLE_STRUCTURE`, gồm thêm 135 container versions đã từng có reason riêng. Trước khi áp dụng, B0 có 24.400 mapped, 1.430 excluded và 908 blocked; bundle mới phải đạt 0 blocker và được xác minh đầy đủ trước khi tạo index. Index cũ dùng windows SHA `864984...` không được dùng cho corpus mới.
+54 văn bản trong đợt rà soát ban đầu tạo 908 blocker (399 POINT, 509 CLAUSE). Đối chiếu toàn bộ active coverage cho thấy 1.043 source versions mang reason `DOCUMENT_HAS_NO_MAIN_ARTICLE_STRUCTURE` trước lần sửa cuối; các version này trải trên 62 identity `document_id` và 61 số hiệu văn bản, nên con số 54 là tập văn bản gây blocker chứ không phải tổng identity ID trong coverage. Review cuối phát hiện thêm 22 source versions từ ba văn bản chỉ có ARTICLE dưới `APPENDIX` trước đó bị map nhầm; coverage cuối ghi 1.065 version theo reason trên và thêm 66 version với reason `APPENDIX_DESCENDANT`.
+
+B0 cuối có 24.312 source versions mapped, 2.426 ngoài phạm vi, 0 blocker, 5.276 Điều-version và 6.509 windows. Trong đó 2.975 source versions vẫn có trạng thái thời gian chưa xác định; chúng không chặn B0 và phải được xử lý riêng ở C1/P1. Index cũ dùng windows SHA `864984...` không được dùng cho corpus mới.
