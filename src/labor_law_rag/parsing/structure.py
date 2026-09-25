@@ -69,6 +69,12 @@ _NORMATIVE_ARTICLE_TRAILING = re.compile(
     r"\s+này\b|Bãi\s+bỏ\b|Thay\s+thế\b|Sửa\s+đổi\b)",
     re.IGNORECASE,
 )
+_FORM_APPENDIX_HEADING = re.compile(
+    r"^MẪU\s+SỐ\s+(\d+[A-ZĐ]?(?:/[A-Z0-9Đ]+)?)"
+    r"(?:\s*(?:[:.\-–—])\s*(.*)|\s+(\(.*\)))?$",
+    re.IGNORECASE,
+)
+_MODEL_APPENDIX_HEADING = re.compile(r"^BẢN\s+MẪU\s*[:.]?$", re.IGNORECASE)
 _MONEY_LINE = re.compile(
     r"^\d{1,3}(?:\.\d{3})+(?:,\d+)?\s*(?:đ(?:ồng)?\b|[x×*/:+=−–-])", re.IGNORECASE
 )
@@ -191,6 +197,12 @@ def _identity_documents(identity_dir: Path, catalog_sha256: str) -> tuple[dict, 
 def _heading(kind: str, text: str) -> tuple[str | None, str | None]:
     if kind == "CLAUSE" and _MONEY_LINE.match(text):
         return None, None
+    if kind == "APPENDIX":
+        form = _FORM_APPENDIX_HEADING.fullmatch(text)
+        if form:
+            return f"MẪU SỐ {form.group(1).upper()}", _text(form.group(2) or form.group(3))
+        if _MODEL_APPENDIX_HEADING.fullmatch(text):
+            return "BẢN MẪU", None
     match = _HEADING_PATTERNS[kind].match(text)
     if not match:
         return None, None

@@ -347,6 +347,28 @@ def test_numbered_appendices_have_distinct_paths():
     assert nodes[3]["structure_path"] == ["APPENDIX:II", "CLAUSE:1"]
 
 
+def test_form_titles_are_appendix_boundaries():
+    document = {"document_id": "test", "document_candidate_id": "vbpl:test", "artifact_id": "raw"}
+    nodes, _ = _parse_html(
+        document,
+        "<p>Điều 1. Quy định chính</p>"
+        "<p>Mẫu số 1 kèm theo Thông tư này.</p>"
+        "<p>Mẫu số 1:</p><p>Điều 1. Nội dung mẫu</p>",
+    )
+    appendices = [node for node in nodes if node["node_type"] == "APPENDIX"]
+    assert len(appendices) == 1
+    assert appendices[0]["source_element_indexes"] == [2]
+    assert "Mẫu số 1 kèm theo Thông tư này." in nodes[0]["direct_content"]
+    assert nodes[2]["structure_path"] == ["APPENDIX:MẪU SỐ 1", "ARTICLE:1"]
+
+    nodes, _ = _parse_html(
+        document,
+        "<p>Điều 1. Quy định chính</p><p>BẢN MẪU</p><p>Điều 1. Nội dung mẫu</p>",
+    )
+    assert nodes[1]["node_type"] == "APPENDIX"
+    assert nodes[2]["structure_path"] == ["APPENDIX:BẢN MẪU", "ARTICLE:1"]
+
+
 def test_appendix_part_keeps_appendix_ancestry():
     nodes, _ = _parse_html(
         {"document_id": "test", "document_candidate_id": "vbpl:test", "artifact_id": "raw"},
