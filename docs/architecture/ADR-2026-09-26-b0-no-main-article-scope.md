@@ -20,5 +20,4 @@ Plan ban đầu chỉ cho phép loại container không phải Điều và hậu
 
 ## Hệ quả
 
-Sau khi áp dụng, 908 source versions chuyển từ blocker sang exclusion đã duyệt. Trước rebuild, B0 có 24.400 mapped, 1.430 excluded và 908 blocked; bundle B0 mới vẫn phải đạt 0 blocker và được xác minh đầy đủ trước khi tạo index. Index cũ dùng windows SHA `864984...` không được dùng cho corpus mới.
-
+Sau khi áp dụng, 908 blocker (399 POINT, 509 CLAUSE) được loại theo decision đã duyệt; ledger ghi tổng cộng 1.043 source versions của 54 văn bản với reason `DOCUMENT_HAS_NO_MAIN_ARTICLE_STRUCTURE`, gồm thêm 135 container versions đã từng có reason riêng. Trước khi áp dụng, B0 có 24.400 mapped, 1.430 excluded và 908 blocked; bundle mới phải đạt 0 blocker và được xác minh đầy đủ trước khi tạo index. Index cũ dùng windows SHA `864984...` không được dùng cho corpus mới.
