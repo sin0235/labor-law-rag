@@ -1,5 +1,6 @@
 import csv
 import hashlib
+import inspect
 import json
 from pathlib import Path
 
@@ -18,7 +19,63 @@ from labor_law_rag.cross_document.adjudication import (
     review_queue,
     validate_adjudications,
 )
+from labor_law_rag.temporal.review_resolution import (
+    ResolutionBundle,
+    ReviewResolutionError,
+    apply_owned_resolutions,
+)
 from tests.integration.catalog_fixture import catalog_v2
+
+
+def test_adjudication_finalize_accepts_review_resolution_path():
+    assert "review_resolution_path" in inspect.signature(finalize_adjudications).parameters
+
+
+def _resolution_bundle(case_type: str, decision: str) -> ResolutionBundle:
+    return ResolutionBundle(
+        Path("review_resolution.jsonl"),
+        "a" * 64,
+        (
+            {
+                "review_case_id": f"{case_type}:review-1",
+                "case_type": case_type,
+                "case_checksum": "b" * 64,
+                "final_decision": decision,
+                "decision_basis": "Bằng chứng đã được đối soát.",
+                "decided_at": "2026-09-25T10:00:00+00:00",
+                "reviewers": ["Trần Phúc Toàn"],
+                "requires_upstream_validation": True,
+            },
+        ),
+    )
+
+
+def test_adjudication_resolution_marks_fail_closed_row():
+    rows = [{"review_item_id": "review-1", "decision": "CONFLICT"}]
+    apply_owned_resolutions(
+        rows,
+        _resolution_bundle("ADJUDICATION_CONFLICT", "REVIEWED_OUT"),
+        "adjudication",
+        case_fields={"ADJUDICATION_CONFLICT": ("review_item_id",)},
+        case_types={"ADJUDICATION_CONFLICT"},
+    )
+    assert rows[0]["review_status"] == "REVIEWED_OUT"
+    assert rows[0]["normative_graph_eligible"] is False
+    assert rows[0]["review_case_id"] == "ADJUDICATION_CONFLICT:review-1"
+
+
+def test_adjudication_positive_resolution_requires_existing_verified_evidence():
+    with pytest.raises(ReviewResolutionError, match="STRUCTURED_PAYLOAD_REQUIRED"):
+        apply_owned_resolutions(
+            [{"review_item_id": "review-1", "decision": "CONFLICT"}],
+            _resolution_bundle("ADJUDICATION_CONFLICT", "ACQUIRE_DIRECT_OFFICIAL_EVIDENCE"),
+            "adjudication",
+            case_fields={"ADJUDICATION_CONFLICT": ("review_item_id",)},
+            positive_predicates={
+                "ADJUDICATION_CONFLICT": lambda row: row["decision"] == "VERIFIED"
+            },
+            case_types={"ADJUDICATION_CONFLICT"},
+        )
 
 
 def _write_jsonl(path: Path, rows: list[dict]) -> str:
@@ -397,7 +454,7 @@ def test_build_queue_and_validate_complete_pilot(tmp_path):
     assert summary["counts"] == {"VERIFIED": 2}
     assert summary["precision_proxy"] == 1.0
     verified = [json.loads(line) for line in (tmp_path / "verified.jsonl").read_text().splitlines()]
-    assert all(item["normative_gold_eligible"] is False for item in verified)
+    assert all("normative_gold_eligible" not in item for item in verified)
 
 
 def test_build_queue_can_disable_stratified_sample(tmp_path):
@@ -500,7 +557,7 @@ def test_finalize_downgrades_human_verified_without_machine_evidence(tmp_path):
     ]
     assert {row["reviewer_decision"] for row in decisions} == {"VERIFIED"}
     assert {row["decision"] for row in decisions} == {"NEEDS_SOURCE", "VERIFIED"}
-    assert all(row["normative_gold_eligible"] is False for row in decisions)
+    assert all("normative_gold_eligible" not in row for row in decisions)
 
 
 def test_validate_keeps_previous_output_when_a_decision_is_missing(tmp_path):
@@ -990,7 +1047,7 @@ def test_rule_review_accepts_official_issue_date_metadata_with_explicit_provenan
 
     assert decision["decision"] == "VERIFIED"
     assert decision["review_rule"] == "VERIFY_OFFICIAL_METADATA_ISSUE_DATE"
-    assert decision["normative_gold_eligible"] is False
+    assert "normative_gold_eligible" not in decision
 
 
 def test_review_queue_decides_all_items_and_isolates_conflicts(tmp_path):
@@ -1177,7 +1234,7 @@ def test_review_queue_decides_all_items_and_isolates_conflicts(tmp_path):
     assert source_override["decision"] == "VERIFIED"
     assert source_override["review_rule"] == "VERIFY_DIRECT_EFFECTIVITY_SOURCE_OVERRIDES_METADATA"
     assert all(row["review_rule"] and row["review_evidence"] for row in adjudications)
-    assert all(row["normative_gold_eligible"] is False for row in adjudications)
+    assert all("normative_gold_eligible" not in row for row in adjudications)
 
 
 def test_rule_assisted_decision_rejects_false_positives():

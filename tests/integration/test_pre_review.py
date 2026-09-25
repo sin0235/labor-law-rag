@@ -9,7 +9,7 @@ from labor_law_rag.temporal.manual_double_review import (
     _case_checksum,
 )
 from labor_law_rag.temporal.manual_review_master import _sha256
-from labor_law_rag.temporal.pre_review import build_pre_review_audit
+from labor_law_rag.temporal.pre_review import _artifact_check, build_pre_review_audit
 
 
 def _write_csv(path, fields, rows):
@@ -50,7 +50,6 @@ def _setup_review(tmp_path):
         "source_span_end": str(len(source_span.casefold())),
         "source_span_text": source_span,
         "normative_graph_eligible": "false",
-        "normative_gold_eligible": "false",
     }
     master_path = tmp_path / "master.csv"
     _write_csv(master_path, list(master), [master])
@@ -125,6 +124,35 @@ def _setup_review(tmp_path):
     return packet_dir, relation_dir, tmp_path / "output"
 
 
+def test_artifact_check_rejects_span_from_a_different_html_element(tmp_path):
+    artifact = tmp_path / "source.json"
+    artifact.write_text(
+        json.dumps(
+            {
+                "data": {
+                    "documentContent": {
+                        "content": "<p>First paragraph.</p><p>Second paragraph.</p>"
+                    }
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    row = {
+        "storage_path": artifact.as_posix(),
+        "artifact_locator": "$.data.documentContent.content.html_elements[0]",
+        "artifact_sha256": _sha256(artifact),
+        "official_source_url": "https://vbpl.gov.vn/document/1",
+        "source_span_start": "0",
+        "source_span_end": str(len("Second paragraph.")),
+        "source_span_text": "Second paragraph.",
+    }
+
+    result = _artifact_check(tmp_path, row, {})
+
+    assert result["locator_and_span_check"] == "FAIL"
+
+
 def _write_resolutions(tmp_path, resolution):
     path = tmp_path / "endpoint-resolutions.json"
     path.write_text(
@@ -176,7 +204,7 @@ def test_pre_review_checks_packet_and_keeps_endpoint_audit_candidate_only(tmp_pa
     assert run["human_decision_fields_written"] == 0
     catalog = json.loads((output_dir / "official_endpoint_fallback_catalog.json").read_text())
     assert catalog["artifacts"][0]["selection_verification_status"] == "CANDIDATE"
-    assert catalog["selection_provenance"]["normative_gold_eligible"] is False
+    assert "normative_gold_eligible" not in catalog["selection_provenance"]
 
 
 def test_pre_review_maps_legacy_id_to_current_phapluat_id(tmp_path):

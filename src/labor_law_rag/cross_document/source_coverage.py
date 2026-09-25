@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import json
 import re
+import uuid
 from collections import Counter, defaultdict
 from datetime import UTC, datetime
 from html.parser import HTMLParser
@@ -13,6 +14,11 @@ from pathlib import Path
 from zipfile import ZipFile
 
 from labor_law_rag.ingestion.acquire import load_catalog
+from labor_law_rag.temporal.review_resolution import (
+    ReviewResolutionError,
+    application_marker,
+    load_resolution,
+)
 
 
 class SourceCoverageError(ValueError):
@@ -230,8 +236,6 @@ def _load_gap_decisions(
             raise SourceCoverageError(f"unsupported source gap decision: {artifact_key}")
         if decision.get("unresolved_reason") != "NO_DIRECT_OFFICIAL_SOURCE_FOUND":
             raise SourceCoverageError(f"unsupported unresolved reason: {artifact_key}")
-        if decision.get("normative_gold_eligible") is not False:
-            raise SourceCoverageError(f"source gap decision must remain non-gold: {artifact_key}")
         for field in ("reviewer", "decided_at"):
             value = decision.get(field)
             if not isinstance(value, str) or not value.strip():
@@ -256,6 +260,36 @@ def _load_gap_decisions(
     return decisions
 
 
+def _load_review_resolutions(
+    path: str | Path | None, snapshot_cutoff: str, catalog_sha256: str
+) -> tuple[dict[str, dict], dict | None]:
+    """Đọc quyết định SOURCE_COVERAGE từ resolution đã khóa theo snapshot."""
+
+    if path is None:
+        return {}, None
+    try:
+        bundle = load_resolution(
+            path,
+            snapshot_cutoff=snapshot_cutoff,
+            catalog_sha256=catalog_sha256,
+            allow_legacy=True,
+        )
+    except ReviewResolutionError as error:
+        raise SourceCoverageError(str(error)) from error
+    decisions = {}
+    for row in bundle.rows:
+        if row["case_type"] != "SOURCE_COVERAGE":
+            continue
+        prefix = "SOURCE_COVERAGE:"
+        case_id = row["review_case_id"]
+        if not case_id.startswith(prefix) or case_id[len(prefix) :] in decisions:
+            raise SourceCoverageError(
+                f"SOURCE_COVERAGE resolution has invalid review_case_id: {case_id}"
+            )
+        decisions[case_id[len(prefix) :]] = row
+    return decisions, {"path": bundle.path.as_posix(), "sha256": bundle.sha256}
+
+
 def build_source_coverage(
     scope_path: str | Path,
     catalog_path: str | Path,
@@ -263,8 +297,9 @@ def build_source_coverage(
     output_dir: str | Path,
     *,
     decisions_path: str | Path | None = None,
+    review_resolution_path: str | Path | None = None,
 ) -> dict:
-    """Đối soát coverage; không nâng nguồn phụ thành căn cứ quy phạm."""
+    """Đối soát coverage và ghi nhận quyết định review đã gắn với resolution."""
 
     scope, scope_hash = _load_scope(scope_path)
     catalog, catalog_sha256 = load_catalog(catalog_path)
@@ -272,6 +307,9 @@ def build_source_coverage(
         raise SourceCoverageError("catalog scope_config_sha256 mismatch")
     manifest = _verify_manifest(Path(manifest_path), catalog, catalog_sha256)
     decisions = _load_gap_decisions(decisions_path, scope["snapshot_cutoff"], catalog_sha256)
+    review_decisions, resolution_input = _load_review_resolutions(
+        review_resolution_path, scope["snapshot_cutoff"], catalog_sha256
+    )
     records = _manifest_records(manifest)
     phapdien_artifact = next(
         (row for row in catalog["artifacts"] if row.get("source") == "phapdien"), None
@@ -322,7 +360,6 @@ def build_source_coverage(
             "selection_reason": artifact.get("selection_reason"),
             "source_coverage_status": status,
             "official_source_support": official,
-            "normative_gold_eligible": False,
         }
         rows.append(row)
         if status == "UNRESOLVED" and _is_fallback_eligible(artifact):
@@ -332,7 +369,6 @@ def build_source_coverage(
                     "source_id": source_id,
                     "document_key": artifact.get("document_key"),
                     "selection_reason": artifact.get("selection_reason"),
-                    "normative_gold_eligible": False,
                 }
             )
     rows_by_key = {row["artifact_key"]: row for row in rows}
@@ -350,20 +386,55 @@ def build_source_coverage(
         if "notes" in decision:
             row["notes"] = decision["notes"]
             gap["notes"] = decision["notes"]
+    for artifact_key, decision in review_decisions.items():
+        row = rows_by_key.get(artifact_key)
+        if row is None:
+            raise SourceCoverageError(
+                f"review resolution does not target a catalog artifact: {artifact_key}"
+            )
+        status = row["source_coverage_status"]
+        support_sources = {item.get("source") for item in row["official_source_support"]}
+        expected_status = {
+            "VERIFIED_DIRECT_OFFICIAL_SOURCE": "DIRECT_OFFICIAL_CORROBORATION",
+            "OFFICIAL_FALLBACK_ONLY": "OFFICIAL_FALLBACK_ONLY",
+            "KEEP_UNRESOLVED": "UNRESOLVED",
+        }[decision["final_decision"]]
+        if status != expected_status:
+            raise SourceCoverageError(
+                f"review decision does not match official source support: {artifact_key}"
+            )
+        if decision["final_decision"] == "VERIFIED_DIRECT_OFFICIAL_SOURCE" and not (
+            support_sources & {"phapdien", "congbao"}
+        ):
+            raise SourceCoverageError(f"direct official source support is missing: {artifact_key}")
+        if decision["final_decision"] == "OFFICIAL_FALLBACK_ONLY" and not (
+            support_sources & _CORROBORATING_SOURCES
+        ):
+            raise SourceCoverageError(f"official fallback support is missing: {artifact_key}")
+        gap = gaps_by_key.get(artifact_key)
+        if decision["final_decision"] == "KEEP_UNRESOLVED" and (gap is None or support_sources):
+            raise SourceCoverageError(f"unresolved source gap was not retained: {artifact_key}")
+        annotation = application_marker(decision)
+        row.update(annotation)
+        if gap is not None:
+            gap.update(annotation)
     rows.sort(key=lambda row: row["artifact_key"])
     gaps.sort(key=lambda row: row["artifact_key"])
     output = Path(output_dir)
     output.mkdir(parents=True, exist_ok=True)
+    output_hashes = {}
     for name, values in (
         ("document_source_coverage.jsonl", rows),
         ("official_source_gap_queue.jsonl", gaps),
     ):
-        (output / name).write_text(
+        path = output / name
+        path.write_text(
             "".join(
                 json.dumps(value, ensure_ascii=False, sort_keys=True) + "\n" for value in values
             ),
             encoding="utf-8",
         )
+        output_hashes[name] = _sha256(path)
     report = {
         "schema_version": 2,
         "status": "SUCCEEDED",
@@ -372,15 +443,50 @@ def build_source_coverage(
         "scope_config_sha256": scope_hash,
         "catalog_sha256": catalog_sha256,
         "manifest_sha256": _sha256(Path(manifest_path)),
-        "normative_gold_eligible": False,
+        "review_resolution_sha256": resolution_input["sha256"] if resolution_input else None,
+        "output_sha256": output_hashes,
         "coverage_status_counts": dict(sorted(status_counts.items())),
         "phapdien_topics": topic_stats,
         "unresolved_artifacts": status_counts["UNRESOLVED"],
         "fallback_candidate_count": len(gaps),
         "fallback_policy": "SEED_OR_VERIFIED_ONE_HOP_ONLY",
     }
-    (output / "source_coverage_report.json").write_text(
+    report_path = output / "source_coverage_report.json"
+    report_path.write_text(
         json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    run = {
+        "schema_version": 1,
+        "source_coverage_run_id": str(uuid.uuid4()),
+        "status": "SUCCEEDED",
+        "snapshot_cutoff": scope["snapshot_cutoff"],
+        "catalog_sha256": catalog_sha256,
+        "inputs": {
+            "scope_config": {"path": Path(scope_path).as_posix(), "sha256": scope_hash},
+            "catalog": {"path": Path(catalog_path).as_posix(), "sha256": catalog_sha256},
+            "source_manifest": {
+                "path": Path(manifest_path).as_posix(),
+                "sha256": report["manifest_sha256"],
+            },
+            **({"review_resolution": resolution_input} if resolution_input else {}),
+            **(
+                {
+                    "legacy_gap_decisions": {
+                        "path": Path(decisions_path).as_posix(),
+                        "sha256": _sha256(Path(decisions_path)),
+                    }
+                }
+                if decisions_path is not None
+                else {}
+            ),
+        },
+        "output_sha256": {
+            **output_hashes,
+            report_path.name: _sha256(report_path),
+        },
+    }
+    (output / "run.json").write_text(
+        json.dumps(run, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
     return report
 
@@ -392,6 +498,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("manifest")
     parser.add_argument("output_dir")
     parser.add_argument("--decisions")
+    parser.add_argument("--review-resolution")
     args = parser.parse_args(argv)
     print(
         json.dumps(
@@ -401,6 +508,7 @@ def main(argv: list[str] | None = None) -> int:
                 args.manifest,
                 args.output_dir,
                 decisions_path=args.decisions,
+                review_resolution_path=args.review_resolution,
             ),
             ensure_ascii=False,
             indent=2,

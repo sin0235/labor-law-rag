@@ -460,7 +460,6 @@ def build_seed_catalog(scope_path: str | Path, output_path: str | Path) -> dict:
             "scope_config_sha256": catalog["catalog_lineage"]["scope_config_sha256"],
             "bootstrap_revision": config["bootstrap"]["revision"],
             "metadata_sha256": _sha256(metadata_path),
-            "normative_gold_eligible": False,
             "metadata_rows": len(discovery_decisions),
             "decision_counts": dict(Counter(row["decision"] for row in discovery_decisions)),
             "sql_reason_counts": dict(Counter(row["sql_reason"] for row in discovery_decisions)),

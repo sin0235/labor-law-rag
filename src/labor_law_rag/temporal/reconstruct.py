@@ -17,6 +17,11 @@ from labor_law_rag.cross_document.adjudication import _disk_jsonl_index
 from labor_law_rag.ingestion.acquire import load_catalog
 from labor_law_rag.parsing.vbpl import _sha256, _stable_id, _write_line
 from labor_law_rag.temporal.reconciliation_gate import reconciliation_gate
+from labor_law_rag.temporal.review_resolution import (
+    ReviewResolutionError,
+    apply_owned_resolutions,
+    load_resolution,
+)
 
 
 class ReconstructionError(ValueError):
@@ -429,7 +434,6 @@ def _write_version(
             "source_element_indexes": source_element_indexes,
             "source_content_sha256": node["source_content_sha256"],
             "verification_status": "CANDIDATE_TRANSITION_UNRESOLVED",
-            "normative_gold_eligible": False,
         }
         | (extra or {}),
     )
@@ -445,7 +449,6 @@ def _write_version(
         "end_bound_state": "UNKNOWN",
         "legal_basis_provision_id": basis,
         "verification_status": interval_status,
-        "normative_gold_eligible": False,
         "snapshot_eligibility": "UNKNOWN",
     }
     if metadata is not None:
@@ -636,7 +639,6 @@ def _write_structure_snapshot(
                     "path_raw": node["structure_path"],
                     "source_node_candidate_id": node["node_candidate_id"],
                     "identity_status": "CANDIDATE_SOURCE_STRUCTURE",
-                    "normative_gold_eligible": False,
                 },
             )
             counts["provision_identities"] += 1
@@ -675,17 +677,14 @@ def _write_structure_snapshot(
                 counts["provision_identities_without_direct_content"] += 1
                 if not composable:
                     counts[f"provision_identities_without_version:{node['node_type']}"] += 1
-                if (
-                    composable
-                    and node["node_type"] in {"CLAUSE", "POINT"}
-                    and node.get("label_raw")
-                ):
-                    marker = f"{node['label_raw']}{'.' if node['node_type'] == 'CLAUSE' else ')'}"
+                if composable and node["node_type"] in {"CLAUSE", "POINT"}:
                     for ancestor in open_path:
                         if ancestor["composable"]:
-                            ancestor["parts"].append(marker)
-                            ancestor["provision_ids"].append(provision_id)
                             ancestor["element_indexes"].extend(heading_indexes)
+                            if node.get("label_raw"):
+                                marker = f"{node['label_raw']}{'.' if node['node_type'] == 'CLAUSE' else ')'}"
+                                ancestor["parts"].append(marker)
+                                ancestor["provision_ids"].append(provision_id)
             open_path.append(
                 {
                     "node_candidate_id": node["node_candidate_id"],
@@ -721,6 +720,8 @@ def reconstruct(
     adjudication_dir: str | Path,
     output_dir: str | Path,
     action_coverage_path: str | Path | None = None,
+    *,
+    review_resolution_path: str | Path | None = None,
 ) -> dict:
     """Tạo các bảng quy phạm chỉ chứa ứng viên; không biến biên chưa phân giải thành biên mở."""
 
@@ -740,6 +741,15 @@ def reconstruct(
     scope_config_sha256 = catalog["catalog_lineage"]["scope_config_sha256"]
     if catalog_sha256 != input_gate["catalog_sha256"]:
         raise ReconstructionError("input gate catalog hash differs from reconstruction catalog")
+    resolution = (
+        load_resolution(
+            review_resolution_path,
+            snapshot_cutoff=input_gate["snapshot_cutoff"],
+            catalog_sha256=catalog_sha256,
+        )
+        if review_resolution_path is not None
+        else None
+    )
     documents = _identity_documents(Path(identity_dir))
     adjudication_dir = Path(adjudication_dir)
     effectivity, actions, decision_count = _load_adjudicated_candidates(adjudication_dir)
@@ -772,7 +782,6 @@ def reconstruct(
                     "document_id": document_id,
                     **summary,
                     "verification_status": "CANDIDATE_RECONCILED",
-                    "normative_gold_eligible": False,
                 },
             )
             counts[f"document_effectivity:{summary['reconciliation_status']}"] += 1
@@ -848,7 +857,6 @@ def reconstruct(
                         "source_span_end": decision["review_evidence"]["source_span_end"],
                         "verification_status": "EVIDENCE_VERIFIED_TRANSITION_UNRESOLVED",
                         "normative_graph_eligible": False,
-                        "normative_gold_eligible": False,
                     },
                 )
                 counts["legislative_actions"] += 1
@@ -882,7 +890,6 @@ def reconstruct(
                         "artifact_locator": candidate.get("artifact_locator"),
                         "verification_status": "CANDIDATE",
                         "normative_graph_eligible": False,
-                        "normative_gold_eligible": False,
                     },
                 )
                 counts["relations"] += 1
@@ -893,6 +900,33 @@ def reconstruct(
             file.close()
         for name, temporary_path in temporary_paths.items():
             temporary_path.replace(output_dir / name)
+        if resolution is not None:
+            interval_path = output_dir / "effectivity_intervals.jsonl"
+            rows = [
+                json.loads(line)
+                for line in interval_path.read_text(encoding="utf-8").splitlines()
+                if line.strip()
+            ]
+            try:
+                apply_owned_resolutions(
+                    rows,
+                    resolution,
+                    "reconstruction",
+                    case_fields={"RECONSTRUCTION_END_BOUND": ("version_id",)},
+                    positive_predicates={
+                        "RECONSTRUCTION_END_BOUND": lambda row: (
+                            row.get("end_bound_state") == "KNOWN"
+                            and isinstance(row.get("valid_to"), str)
+                            and bool(row["valid_to"])
+                        )
+                    },
+                )
+            except ReviewResolutionError as error:
+                raise ReconstructionError(str(error)) from error
+            interval_path.write_text(
+                "".join(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n" for row in rows),
+                encoding="utf-8",
+            )
     finally:
         actions.close()
         for file in files.values():
@@ -910,7 +944,19 @@ def reconstruct(
         "catalog_sha256": catalog_sha256,
         "scope_config_sha256": scope_config_sha256,
         "input_gate_run_id": input_gate["reconciliation_gate_run_id"],
-        "inputs": input_gate["output_sha256"],
+        "inputs": {
+            **input_gate["output_sha256"],
+            **(
+                {
+                    "review_resolution": {
+                        "path": resolution.path.as_posix(),
+                        "sha256": resolution.sha256,
+                    }
+                }
+                if resolution is not None
+                else {}
+            ),
+        },
         "status": "SUCCEEDED",
         "normative_snapshot_status": "NOT_READY",
         "verified_normative_versions": 0,
@@ -952,6 +998,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("adjudication_dir")
     parser.add_argument("output_dir")
     parser.add_argument("--action-coverage", dest="action_coverage_path")
+    parser.add_argument("--review-resolution")
     args = parser.parse_args(argv)
     try:
         result = reconstruct(
@@ -964,6 +1011,7 @@ def main(argv: list[str] | None = None) -> None:
             args.adjudication_dir,
             args.output_dir,
             args.action_coverage_path,
+            review_resolution_path=args.review_resolution,
         )
     except (OSError, ValueError) as error:
         parser.exit(1, f"error: {error}\n")

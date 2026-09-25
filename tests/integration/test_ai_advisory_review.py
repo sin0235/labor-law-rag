@@ -69,7 +69,6 @@ def _packet_fixture(tmp_path: Path) -> Path:
         "counter_evidence_actions_json": "[]",
         "base_rule_context_json": "{}",
         "normative_graph_eligible": "false",
-        "normative_gold_eligible": "false",
     }
     master_fields = [
         field
@@ -153,7 +152,7 @@ def test_load_blind_cases_verifies_packet_and_extracts_locator_evidence(tmp_path
     assert len(cases) == 1
     assert cases[0]["source_evidence"] == {"text": "Nguồn trực tiếp"}
     assert cases[0]["normative_graph_eligible"] is False
-    assert cases[0]["normative_gold_eligible"] is False
+    assert "normative_gold_eligible" not in cases[0]
 
 
 def test_load_blind_cases_reconstructs_base_rule_checksum_from_json_source(tmp_path):
@@ -309,7 +308,7 @@ def test_compare_reviews_keeps_empty_human_reviews_fail_closed(tmp_path):
     assert rows[0]["comparison_class"] == "MISSING_OR_INVALID_REVIEW"
     assert rows[0]["requires_human_adjudication"] is True
     assert rows[0]["normative_graph_eligible"] is False
-    assert rows[0]["normative_gold_eligible"] is False
+    assert "normative_gold_eligible" not in rows[0]
 
 
 class _FakeBatches:
@@ -365,7 +364,7 @@ def test_submit_advisory_batch_resumes_without_duplicate_submit(tmp_path):
     assert batches.create_calls == 1
     assert first["status"] == "SUBMITTED"
     assert first["normative_graph_eligible"] is False
-    assert first["normative_gold_eligible"] is False
+    assert "normative_gold_eligible" not in first
 
 
 def test_collect_advisory_batch_writes_valid_decisions_and_missing_errors(tmp_path):
@@ -391,7 +390,7 @@ def test_collect_advisory_batch_writes_valid_decisions_and_missing_errors(tmp_pa
     ]
     assert decisions[0]["review_role"] == "ADVISORY"
     assert decisions[0]["normative_graph_eligible"] is False
-    assert decisions[0]["normative_gold_eligible"] is False
+    assert "normative_gold_eligible" not in decisions[0]
 
 
 def test_collect_advisory_batch_fails_closed_on_refusal(tmp_path):

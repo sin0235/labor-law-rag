@@ -347,6 +347,28 @@ def test_numbered_appendices_have_distinct_paths():
     assert nodes[3]["structure_path"] == ["APPENDIX:II", "CLAUSE:1"]
 
 
+def test_appendix_part_keeps_appendix_ancestry():
+    nodes, _ = _parse_html(
+        {"document_id": "test", "document_candidate_id": "vbpl:test", "artifact_id": "raw"},
+        "<p>Phụ lục I</p><p>Phần I</p><p>1. Thông tin</p>"
+        "<p>Điều 1. Mẫu</p><p>Phụ lục II</p><p>Phần I</p>",
+    )
+
+    assert nodes[1]["structure_path"] == ["APPENDIX:I", "PART:I"]
+    assert nodes[2]["structure_path"] == ["APPENDIX:I", "PART:I", "CLAUSE:1"]
+    assert nodes[4]["structure_path"] == ["APPENDIX:II"]
+    assert nodes[5]["structure_path"] == ["APPENDIX:II", "PART:I"]
+
+
+def test_document_number_with_hyphen_is_not_a_clause_heading():
+    nodes, _ = _parse_html(
+        {"document_id": "test", "document_candidate_id": "vbpl:test", "artifact_id": "raw"},
+        "<p>198-CP CỦA CHÍNH PHỦ QUY ĐỊNH CHI TIẾT</p><p>Điều 1. Phạm vi</p>",
+    )
+
+    assert [node["node_type"] for node in nodes] == ["ARTICLE"]
+
+
 def test_legacy_clause_dash_does_not_match_numeric_range():
     nodes, _ = _parse_html(
         {"document_id": "test", "document_candidate_id": "vbpl:test", "artifact_id": "raw"},

@@ -39,14 +39,14 @@ _CLASS_TYPES = {
     "prov-appendix": "APPENDIX",
 }
 _RANKS = {
-    "PART": 0,
     "APPENDIX": 0,
-    "CHAPTER": 1,
-    "SECTION": 2,
-    "SUBSECTION": 3,
-    "ARTICLE": 4,
-    "CLAUSE": 5,
-    "POINT": 6,
+    "PART": 1,
+    "CHAPTER": 2,
+    "SECTION": 3,
+    "SUBSECTION": 4,
+    "ARTICLE": 5,
+    "CLAUSE": 6,
+    "POINT": 7,
 }
 # Giữ các nhãn parser đã hỗ trợ, nhưng đặt Đ sau D thay vì theo mã Unicode.
 _POINT_ORDER = "ABCDĐEFGHIJKLMNOPQRSTUVWXYZ"
@@ -56,7 +56,10 @@ _HEADING_PATTERNS = {
     "SECTION": re.compile(r"^MỤC\s+([IVXLCDM]+|\d+)\b\s*(.*)$", re.IGNORECASE),
     "SUBSECTION": re.compile(r"^TIỂU\s+MỤC\s+([IVXLCDM]+|\d+)\b\s*(.*)$", re.IGNORECASE),
     "ARTICLE": re.compile(r"^ĐIỀU\s+(\d+[A-ZĐ]?)\s*[.:]?\s*(.*)$", re.IGNORECASE),
-    "CLAUSE": re.compile(r"^(\d+[A-ZĐ]?)(?:\.\s*|\s*-\s*(?!\s*\d))(.*)$", re.IGNORECASE),
+    "CLAUSE": re.compile(
+        r"^(\d+[A-ZĐ]?)(?:\.\s*|\s*-\s+(?!\s*\d)|\s+-\s*(?!\s*\d))(.*)$",
+        re.IGNORECASE,
+    ),
     "POINT": re.compile(r"^([A-ZĐ])\)\s*(.*)$", re.IGNORECASE),
     "APPENDIX": re.compile(r"^PHỤ\s+LỤC\s*(.*)$", re.IGNORECASE),
 }

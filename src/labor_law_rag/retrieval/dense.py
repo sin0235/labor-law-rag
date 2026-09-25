@@ -1,0 +1,295 @@
+"""Truy vấn dense BGE-M3 từ embedding index đã dựng."""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+import numpy as np
+
+from labor_law_rag.indexing.dense import _MODEL_REVISION, _load_model
+from labor_law_rag.indexing.metadata import (
+    MetadataIndexError,
+    _load_index_metadata,
+    _load_verified_run,
+    _read_json,
+    _sha256,
+)
+from labor_law_rag.retrieval._ranking import eligible_rows, rank_channel_hits, validate_limit
+
+_REVISION = re.compile(r"^[0-9a-f]{40}$")
+
+
+class DenseRetrievalError(ValueError):
+    """Lỗi truy vấn hoặc artifact dense không hợp lệ."""
+
+
+class DenseRetriever:
+    """Nạp một dense index và tái sử dụng model cho nhiều câu hỏi."""
+
+    def __init__(
+        self,
+        index_dir: str | Path,
+        metadata_dir: str | Path,
+        *,
+        namespace: str = "expand",
+    ):
+        index_dir = Path(index_dir)
+        metadata_dir = Path(metadata_dir)
+        try:
+            manifest = _read_json(index_dir / "dense_manifest.json", "dense index manifest")
+        except MetadataIndexError as error:
+            raise DenseRetrievalError(str(error)) from error
+        if (
+            namespace != "expand"
+            or manifest.get("schema_version") != 1
+            or manifest.get("status") != "SUCCEEDED"
+            or manifest.get("index_type") != "DENSE_BGE_M3"
+            or manifest.get("namespace") != namespace
+        ):
+            raise DenseRetrievalError("dense index manifest chưa hợp lệ")
+
+        outputs = manifest.get("output_sha256")
+        if not isinstance(outputs, dict) or not outputs:
+            raise DenseRetrievalError("dense index manifest thiếu output checksums")
+        for name, expected in outputs.items():
+            relative_path = Path(name)
+            path = index_dir / relative_path
+            if relative_path.is_absolute() or ".." in relative_path.parts:
+                raise DenseRetrievalError("dense index manifest có đường dẫn output không hợp lệ")
+            if not path.is_file() or _sha256(path) != expected:
+                raise DenseRetrievalError(f"checksum {name} không khớp dense index manifest")
+
+        inputs = manifest.get("inputs") or {}
+        metadata_input = inputs.get("metadata_index_manifest.json")
+        units_input = inputs.get("logical_retrieval_units.jsonl")
+        if not isinstance(units_input, dict) or not isinstance(units_input.get("sha256"), str):
+            raise DenseRetrievalError("dense index manifest thiếu logical units lineage")
+        metadata_manifest_path = metadata_dir / "index_manifest.json"
+        try:
+            metadata_manifest = _read_json(metadata_manifest_path, "metadata index manifest")
+        except MetadataIndexError as error:
+            raise DenseRetrievalError(str(error)) from error
+        metadata_units = (metadata_manifest.get("inputs") or {}).get(
+            "logical_retrieval_units.jsonl"
+        )
+        if not isinstance(metadata_units, dict) or metadata_units.get("sha256") != units_input.get(
+            "sha256"
+        ):
+            raise DenseRetrievalError("dense index khác logical units của metadata")
+        units_path = Path(str(metadata_units.get("path")))
+
+        mapping_path = index_dir / "row_id_to_unit_id.json"
+        legacy_mapping_path = index_dir / "row_id_to_unit_id.jsonl"
+        legacy_mapping = legacy_mapping_path.is_file() and not mapping_path.exists()
+        if legacy_mapping:
+            if metadata_input is not None or not isinstance(
+                inputs.get("input_manifest.json"), dict
+            ):
+                raise DenseRetrievalError("dense index có nhiều schema lineage/mapping")
+            for name in ("run.json", "coverage_report.json"):
+                input_file = inputs.get(name)
+                local_file = units_path.parent / name
+                if (
+                    not isinstance(input_file, dict)
+                    or not local_file.is_file()
+                    or input_file.get("sha256") != _sha256(local_file)
+                ):
+                    raise DenseRetrievalError(f"dense index khác input B0 {name}")
+            try:
+                _, run_snapshot, run_units_sha = _load_verified_run(units_path)
+                coverage = _read_json(units_path.parent / "coverage_report.json", "coverage report")
+            except (MetadataIndexError, OSError, json.JSONDecodeError) as error:
+                raise DenseRetrievalError(str(error)) from error
+            if run_snapshot != manifest.get("snapshot_cutoff") or run_units_sha != units_input.get(
+                "sha256"
+            ):
+                raise DenseRetrievalError("dense index khác snapshot hoặc run B0")
+            coverage_counts = coverage.get("counts") or {}
+            if coverage.get("status") != "SUCCEEDED" or coverage_counts.get("blocker_count") != 0:
+                raise DenseRetrievalError("dense index input coverage chưa đạt gate")
+            runtime = manifest.get("runtime") or {}
+            if not isinstance(runtime.get("git_sha"), str) or not _REVISION.fullmatch(
+                runtime["git_sha"]
+            ):
+                raise DenseRetrievalError("dense index manifest thiếu Git commit SHA")
+            try:
+                mapping_rows = [
+                    json.loads(line)
+                    for line in legacy_mapping_path.read_text(encoding="utf-8").splitlines()
+                ]
+            except (OSError, json.JSONDecodeError) as error:
+                raise DenseRetrievalError("không đọc được dense row mapping JSONL") from error
+            if any(
+                not isinstance(row, dict)
+                or type(row.get("row_id")) is not int
+                or row["row_id"] != row_id
+                or not isinstance(row.get("unit_id"), str)
+                or not row["unit_id"]
+                or not isinstance(row.get("source_entity_id"), str)
+                or not row["source_entity_id"]
+                for row_id, row in enumerate(mapping_rows)
+            ):
+                raise DenseRetrievalError("dense row mapping JSONL sai schema hoặc thứ tự")
+            unit_ids = [row["unit_id"] for row in mapping_rows]
+            if len(unit_ids) != len(set(unit_ids)):
+                raise DenseRetrievalError("dense row mapping JSONL trùng unit_id")
+            expected_unit_ids = sorted(unit_ids)
+        elif mapping_path.is_file() and not legacy_mapping_path.exists():
+            if (
+                not isinstance(metadata_input, dict)
+                or Path(str(metadata_input.get("path"))).resolve()
+                != metadata_manifest_path.resolve()
+                or metadata_input.get("sha256") != _sha256(metadata_manifest_path)
+            ):
+                raise DenseRetrievalError("dense index khác metadata index manifest")
+            try:
+                mapping = _read_json(mapping_path, "dense row ID mapping")
+            except MetadataIndexError as error:
+                raise DenseRetrievalError(str(error)) from error
+            if mapping.get("schema_version") != 1 or not isinstance(
+                mapping.get("vector_row_ids"), list
+            ):
+                raise DenseRetrievalError("dense row mapping chưa hợp lệ")
+            expected_unit_ids = mapping.get("unit_ids")
+        else:
+            raise DenseRetrievalError("dense index thiếu hoặc trùng schema row mapping")
+
+        try:
+            metadata_manifest, self.metadata = _load_index_metadata(
+                units_path,
+                metadata_dir,
+                namespace,
+                expected_unit_ids,
+                str(units_input.get("sha256")),
+            )
+        except (MetadataIndexError, OSError, json.JSONDecodeError, TypeError) as error:
+            raise DenseRetrievalError(str(error)) from error
+        if (
+            (
+                not legacy_mapping
+                and units_input.get("path")
+                != (metadata_manifest.get("inputs") or {})
+                .get("logical_retrieval_units.jsonl", {})
+                .get("path")
+            )
+            or units_input.get("sha256")
+            != (metadata_manifest.get("inputs") or {})
+            .get("logical_retrieval_units.jsonl", {})
+            .get("sha256")
+            or manifest.get("snapshot_cutoff") != metadata_manifest.get("snapshot_cutoff")
+            or (not legacy_mapping and mapping.get("row_ids") != list(range(len(self.metadata))))
+            or (legacy_mapping and len(mapping_rows) != len(self.metadata))
+            or (
+                not legacy_mapping
+                and mapping.get("unit_ids") != [row["unit_id"] for row in self.metadata]
+            )
+        ):
+            raise DenseRetrievalError("dense index mapping hoặc lineage không khớp metadata")
+        if legacy_mapping:
+            rows_by_unit = {row["unit_id"]: row for row in self.metadata}
+            if any(
+                row["unit_id"] not in rows_by_unit
+                or row["source_entity_id"] != rows_by_unit[row["unit_id"]]["source_entity_id"]
+                for row in mapping_rows
+            ):
+                raise DenseRetrievalError("dense row mapping không khớp metadata Điều-version")
+            vector_row_ids = [rows_by_unit[row["unit_id"]]["row_id"] for row in mapping_rows]
+        else:
+            vector_row_ids = mapping["vector_row_ids"]
+        if (
+            not vector_row_ids
+            or any(type(row_id) is not int for row_id in vector_row_ids)
+            or any(row_id < 0 or row_id >= len(self.metadata) for row_id in vector_row_ids)
+            or set(vector_row_ids) != set(range(len(self.metadata)))
+        ):
+            raise DenseRetrievalError("dense vector mapping thiếu hoặc có row_id ngoài metadata")
+
+        model_spec = manifest.get("model") or {}
+        revision = model_spec.get("revision")
+        self.encoding = manifest.get("encoding")
+        if legacy_mapping:
+            self.encoding = {
+                "dimension": model_spec.get("embedding_dimension"),
+                "max_seq_length": model_spec.get("max_length"),
+                "normalize_embeddings": model_spec.get("normalization") == "L2",
+            }
+        if (
+            model_spec.get("name") != "BAAI/bge-m3"
+            or revision != _MODEL_REVISION
+            or not isinstance(revision, str)
+            or not _REVISION.fullmatch(revision)
+            or not isinstance(self.encoding, dict)
+            or self.encoding.get("normalize_embeddings") is not True
+        ):
+            raise DenseRetrievalError("dense index thiếu model revision hoặc encoding config")
+        self.vector_row_ids = np.asarray(vector_row_ids, dtype=np.int64)
+        try:
+            self.embeddings = np.load(
+                index_dir / "embeddings.npy", mmap_mode="r", allow_pickle=False
+            )
+        except (OSError, ValueError) as error:
+            raise DenseRetrievalError("không đọc được embeddings.npy") from error
+        if (
+            self.embeddings.ndim != 2
+            or self.embeddings.shape[0] != len(self.vector_row_ids)
+            or self.embeddings.shape[1] != self.encoding.get("dimension")
+            or self.embeddings.dtype != np.float32
+        ):
+            raise DenseRetrievalError("embedding matrix không khớp dense manifest")
+        self.model, self.tokenizer, _ = _load_model()
+
+    def retrieve(
+        self,
+        query: str,
+        *,
+        eligible_row_ids: set[int] | None = None,
+        limit: int = 100,
+    ) -> list[dict]:
+        """Trả dense seed sau mask eligibility và gộp cửa sổ cùng source entity."""
+        validate_limit(limit, DenseRetrievalError)
+        if not isinstance(query, str):
+            raise DenseRetrievalError("query phải là chuỗi")
+        allowed = eligible_rows(eligible_row_ids, len(self.metadata), DenseRetrievalError)
+        if not allowed or not query.strip():
+            return []
+        if (
+            len(self.tokenizer.encode(query, add_special_tokens=True, truncation=False))
+            > self.encoding["max_seq_length"]
+        ):
+            raise DenseRetrievalError("query vượt quá max_seq_length của BGE-M3")
+        encoded = self.model.encode(
+            [query],
+            batch_size=1,
+            max_length=self.encoding["max_seq_length"],
+            return_dense=True,
+            return_sparse=False,
+            return_colbert_vecs=False,
+        )
+        query_vectors = encoded.get("dense_vecs") if isinstance(encoded, dict) else None
+        if hasattr(query_vectors, "detach"):
+            query_vectors = query_vectors.detach().cpu().numpy()
+        query_vector = np.asarray(query_vectors, dtype=np.float32)
+        if (
+            query_vector.shape != (1, self.embeddings.shape[1])
+            or not np.isfinite(query_vector).all()
+        ):
+            raise DenseRetrievalError("BGE-M3 trả query embedding sai shape hoặc không hữu hạn")
+        norm = np.linalg.norm(query_vector[0])
+        if norm == 0:
+            raise DenseRetrievalError("BGE-M3 trả query embedding vector 0")
+        query_vector[0] /= norm
+
+        allowed_vector_mask = np.isin(self.vector_row_ids, np.fromiter(allowed, dtype=np.int64))
+        vector_indices = np.flatnonzero(allowed_vector_mask)
+        if not len(vector_indices):
+            return []
+        window_scores = self.embeddings[vector_indices] @ query_vector[0]
+        scores_by_row: dict[int, float] = {}
+        for vector_index, score in zip(vector_indices, window_scores, strict=True):
+            row_id = int(self.vector_row_ids[vector_index])
+            value = float(score)
+            if np.isfinite(value):
+                scores_by_row[row_id] = max(scores_by_row.get(row_id, -np.inf), value)
+        return rank_channel_hits("dense", scores_by_row, self.metadata, limit)

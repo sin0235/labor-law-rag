@@ -229,7 +229,6 @@ def test_logical_units_keep_content_when_temporal_end_is_unknown(tmp_path):
                     "artifact_id": "artifact-1",
                     "artifact_locator": "$.action",
                     "normative_graph_eligible": True,
-                    "normative_gold_eligible": False,
                 }
             ]
         },
@@ -242,7 +241,6 @@ def test_logical_units_keep_content_when_temporal_end_is_unknown(tmp_path):
             "artifact_id": "artifact-1",
             "artifact_locator": "$.known",
             "normative_temporal_query_eligible": True,
-            "normative_gold_eligible": False,
         },
         {
             "version_id": "version-unknown",
@@ -251,7 +249,6 @@ def test_logical_units_keep_content_when_temporal_end_is_unknown(tmp_path):
             "artifact_id": "artifact-1",
             "artifact_locator": "$.unknown",
             "normative_temporal_query_eligible": False,
-            "normative_gold_eligible": False,
         },
     ]
     intervals = [
@@ -307,7 +304,6 @@ def test_logical_units_keep_content_when_temporal_end_is_unknown(tmp_path):
                     "start_bound_state": "KNOWN",
                     "end_bound_state": "KNOWN",
                     "normative_graph_eligible": True,
-                    "normative_gold_eligible": False,
                 }
             ]
         },
@@ -380,8 +376,8 @@ def test_logical_units_keep_content_when_temporal_end_is_unknown(tmp_path):
         == hashlib.sha256(unknown_unit["retrieval_text"].encode("utf-8")).hexdigest()
     )
     assert unknown_unit["temporal"]["legal_interval"]["end_bound_state"] == "UNKNOWN"
-    assert all(row["normative_gold_eligible"] is False for row in decisions + units)
-    assert all(row["token_count_status"] == "PENDING_MODEL_TOKENIZER" for row in units)
+    assert all("normative_gold_eligible" not in row for row in decisions + units)
+    assert all("token_count_status" not in row for row in units)
 
 
 def test_logical_units_resolves_promoted_addition_from_boundary_decisions(tmp_path):
@@ -486,7 +482,6 @@ def test_logical_units_resolves_promoted_addition_from_boundary_decisions(tmp_pa
                     "artifact_id": "artifact-1",
                     "artifact_locator": "$.added",
                     "normative_temporal_query_eligible": True,
-                    "normative_gold_eligible": False,
                 }
             ],
             "domain_temporal_effectivity_intervals.jsonl": [

@@ -11,6 +11,11 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from labor_law_rag.ingestion.acquire import load_catalog
+from labor_law_rag.temporal.review_resolution import (
+    ReviewResolutionError,
+    apply_owned_resolutions,
+    load_resolution,
+)
 
 _SHA256_RE = re.compile(r"[0-9a-f]{64}")
 
@@ -596,7 +601,6 @@ def _verified_boundary_rows(
                     | {
                         "domain_decision": "BOUNDARY",
                         "labor_domain_eligible": True,
-                        "normative_gold_eligible": False,
                     }
                 )
     return sorted(rows, key=lambda row: row.get("relation_id") or row.get("action_id"))
@@ -628,6 +632,8 @@ def build_domain_scope(
     reconstruction_dir: str | Path,
     promotion_dir: str | Path,
     output_dir: str | Path,
+    *,
+    review_resolution_path: str | Path | None = None,
 ) -> dict:
     """Dựng quyết định domain theo provision, không dùng whole-document anchor."""
 
@@ -635,6 +641,15 @@ def build_domain_scope(
     catalog, catalog_sha256 = load_catalog(catalog_path)
     if catalog["catalog_lineage"]["scope_config_sha256"] != scope_hash:
         raise ValueError("catalog scope_config_sha256 mismatch")
+    resolution = (
+        load_resolution(
+            review_resolution_path,
+            snapshot_cutoff=catalog["snapshot_cutoff"],
+            catalog_sha256=catalog_sha256,
+        )
+        if review_resolution_path is not None
+        else None
+    )
     directories = [
         Path(identity_dir),
         Path(adjudication_dir),
@@ -750,7 +765,6 @@ def build_domain_scope(
                 "domain_decision": decision,
                 "domain_cluster": decision if decision in DOMAIN_SCOPE_VALUES else "UNKNOWN",
                 "labor_domain_eligible": eligible,
-                "normative_gold_eligible": False,
             }
             | (
                 {"domain_decision_basis": "DOCUMENT_REGISTRY_LOCAL_CONTENT"}
@@ -822,7 +836,6 @@ def build_domain_scope(
                 "target_document_id": target_document_id,
                 "source_span": boundary["source_span"],
                 "labor_domain_eligible": True,
-                "normative_gold_eligible": False,
             }
         )
         for document_id in (source_document_id, target_document_id):
@@ -854,7 +867,6 @@ def build_domain_scope(
                 "labor_domain_eligible": decision
                 in {"IN_SCOPE_SOURCE_BACKED", "IN_SCOPE_TARGET_PROVISION_SOURCE"},
                 "normative_transition_eligible": True,
-                "normative_gold_eligible": False,
             }
         )
     action_rows.extend(
@@ -863,7 +875,6 @@ def build_domain_scope(
             "domain_decision": "IN_SCOPE_SOURCE_BACKED",
             "labor_domain_eligible": True,
             "normative_transition_eligible": True,
-            "normative_gold_eligible": False,
         }
         for row in boundary_rows
     )
@@ -901,11 +912,41 @@ def build_domain_scope(
         if row.get("version_id") in {item.get("version_id") for item in selected_versions}
     ]
     selected_actions = [row for row in action_rows if row["labor_domain_eligible"]]
+    if resolution is not None:
+        try:
+            apply_owned_resolutions(
+                action_rows,
+                resolution,
+                "domain_scope",
+                case_fields={"DOMAIN_TRANSITION": ("action_id",)},
+                positive_predicates={
+                    "DOMAIN_TRANSITION": lambda row: str(row.get("domain_decision", "")).startswith(
+                        "IN_SCOPE"
+                    )
+                },
+                case_types={"DOMAIN_TRANSITION"},
+            )
+            apply_owned_resolutions(
+                provision_rows,
+                resolution,
+                "domain_scope",
+                case_fields={"DOMAIN_SCOPE": ("provision_id",)},
+                positive_predicates={
+                    "DOMAIN_SCOPE": lambda row: (
+                        row.get("domain_decision")
+                        in {"HDLD_LIFECYCLE", "BHTN_TERMINATION", "BHXH_HDLD"}
+                    )
+                },
+                case_types={"DOMAIN_SCOPE"},
+            )
+        except ReviewResolutionError as error:
+            raise ValueError(str(error)) from error
+        selected_actions = [row for row in action_rows if row["labor_domain_eligible"]]
     output = Path(output_dir)
     output.mkdir(parents=True, exist_ok=True)
     rows_by_name = {
         "domain_documents.jsonl": [
-            row | {"labor_domain_eligible": True, "normative_gold_eligible": False}
+            row | {"labor_domain_eligible": True}
             for row in sorted(documents.values(), key=lambda row: row["document_id"])
         ],
         "verified_action_domain_decisions.jsonl": selected_actions,
@@ -984,8 +1025,12 @@ def build_domain_scope(
         "counts": dict(sorted(counts.items())),
         "output_sha256": output_sha256,
         "generated_at": datetime.now(UTC).isoformat(),
-        "normative_gold_eligible": False,
     }
+    if resolution is not None:
+        run["inputs"]["review_resolution"] = {
+            "path": resolution.path.as_posix(),
+            "sha256": resolution.sha256,
+        }
     (output / "run.json").write_text(
         json.dumps(run, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
@@ -1001,8 +1046,19 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("reconstruction_dir")
     parser.add_argument("promotion_dir")
     parser.add_argument("output_dir")
+    parser.add_argument("--review-resolution")
     args = parser.parse_args(argv)
-    print(json.dumps(build_domain_scope(*vars(args).values()), ensure_ascii=False, indent=2))
+    result = build_domain_scope(
+        args.scope,
+        args.catalog,
+        args.identity_dir,
+        args.adjudication_dir,
+        args.reconstruction_dir,
+        args.promotion_dir,
+        args.output_dir,
+        review_resolution_path=args.review_resolution,
+    )
+    print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0
 
 

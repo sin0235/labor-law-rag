@@ -21,6 +21,11 @@ from labor_law_rag.temporal.reconstruct import (
     _load_adjudicated_candidates,
     _provision_id,
 )
+from labor_law_rag.temporal.review_resolution import (
+    ReviewResolutionError,
+    apply_owned_resolutions,
+    load_resolution,
+)
 
 
 class TransitionCandidateError(ValueError):
@@ -489,6 +494,8 @@ def build_transition_candidates(
     reconstruction_dir: str | Path,
     provision_targets_dir: str | Path,
     output_dir: str | Path,
+    *,
+    review_resolution_path: str | Path | None = None,
 ) -> dict:
     """Ghi các ứng viên chuyển tiếp; không ứng viên nào được thăng hạng để dùng làm quy phạm."""
 
@@ -506,6 +513,15 @@ def build_transition_candidates(
         adjudication_dir,
         reconstruction_dir,
         provision_targets_dir,
+    )
+    resolution = (
+        load_resolution(
+            review_resolution_path,
+            snapshot_cutoff=input_gate["snapshot_cutoff"],
+            catalog_sha256=input_gate["catalog_sha256"],
+        )
+        if review_resolution_path is not None
+        else None
     )
     target_rows = _load_jsonl(Path(provision_targets_dir) / "action_provision_targets.jsonl")
     actions = {
@@ -638,7 +654,6 @@ def build_transition_candidates(
                         else None,
                         "status": reason,
                         "verification_status": "CANDIDATE",
-                        "normative_gold_eligible": False,
                     }
                 )
         provision_keys = defaultdict(set)
@@ -766,7 +781,6 @@ def build_transition_candidates(
                         "version_kind": "AMENDING_SOURCE_FULL_REPLACEMENT_CANDIDATE",
                         "evidence": evidence,
                         "verification_status": "CANDIDATE_CHAIN_UNRESOLVED",
-                        "normative_gold_eligible": False,
                     }
                 else:
                     existing["evidence"].extend(evidence)
@@ -794,7 +808,6 @@ def build_transition_candidates(
                 "artifact_locator": row["artifact_locator"],
                 "verification_status": "CANDIDATE",
                 "normative_transition_eligible": False,
-                "normative_gold_eligible": False,
             }
             events_by_provision[provision_id].append(event)
             counts[f"content_status:{content['status']}"] += 1
@@ -888,7 +901,6 @@ def build_transition_candidates(
                         "end_bound_state": "KNOWN",
                         "legal_basis_action_id": event["action_id"],
                         "verification_status": "CANDIDATE_CHAIN_READY",
-                        "normative_gold_eligible": False,
                     }
                 )
             current_version_id = event["successor_version_id"]
@@ -907,7 +919,6 @@ def build_transition_candidates(
                         "end_bound_state": "UNKNOWN",
                         "legal_basis_action_id": event["action_id"],
                         "verification_status": "CANDIDATE_CHAIN_READY_END_UNKNOWN",
-                        "normative_gold_eligible": False,
                     }
                 )
 
@@ -986,7 +997,6 @@ def build_transition_candidates(
                         "artifact_locator"
                     ],
                     "verification_status": "CANDIDATE",
-                    "normative_gold_eligible": False,
                 }
             )
             successors[addition["version_id"]] = addition | {
@@ -1014,7 +1024,6 @@ def build_transition_candidates(
                     "end_bound_state": "UNKNOWN",
                     "legal_basis_action_id": action["action_id"],
                     "verification_status": "CANDIDATE_CHAIN_READY",
-                    "normative_gold_eligible": False,
                 }
             )
             counts["chain_status:CHAIN_READY_ADDITION"] += 1
@@ -1029,6 +1038,23 @@ def build_transition_candidates(
             interval_adjustments, key=lambda item: item["interval_adjustment_candidate_id"]
         ),
     }
+    if resolution is not None:
+        try:
+            apply_owned_resolutions(
+                output_rows["provision_transition_candidates.jsonl"],
+                resolution,
+                "transitions",
+                case_fields={"TRANSITION_CHAIN": ("transition_candidate_id",)},
+                positive_predicates={
+                    "TRANSITION_CHAIN": lambda row: (
+                        str(row.get("chain_status", "")).startswith("CHAIN_")
+                        or row.get("chain_status") == "CHAIN_NO_CONTENT_CHANGE"
+                    )
+                },
+                case_types={"TRANSITION_CHAIN"},
+            )
+        except ReviewResolutionError as error:
+            raise TransitionCandidateError(str(error)) from error
     temporary_paths = {}
     try:
         for name, rows in output_rows.items():
@@ -1052,7 +1078,19 @@ def build_transition_candidates(
         "snapshot_cutoff": input_gate["snapshot_cutoff"],
         "catalog_path": Path(catalog_path).as_posix(),
         "catalog_sha256": input_gate["catalog_sha256"],
-        "inputs": input_gate["output_sha256"],
+        "inputs": {
+            **input_gate["output_sha256"],
+            **(
+                {
+                    "review_resolution": {
+                        "path": resolution.path.as_posix(),
+                        "sha256": resolution.sha256,
+                    }
+                }
+                if resolution is not None
+                else {}
+            ),
+        },
         "status": "SUCCEEDED",
         "counts": dict(sorted(counts.items())),
         "started_at": started_at,
@@ -1081,6 +1119,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("reconstruction_dir")
     parser.add_argument("provision_targets_dir")
     parser.add_argument("output_dir")
+    parser.add_argument("--review-resolution")
     args = parser.parse_args(argv)
     try:
         result = build_transition_candidates(
@@ -1094,6 +1133,7 @@ def main(argv: list[str] | None = None) -> None:
             args.reconstruction_dir,
             args.provision_targets_dir,
             args.output_dir,
+            review_resolution_path=args.review_resolution,
         )
     except (OSError, ValueError) as error:
         parser.exit(1, f"error: {error}\n")

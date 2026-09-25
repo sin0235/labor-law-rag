@@ -19,6 +19,11 @@ from labor_law_rag.temporal.promotion import (
     _run,
     _verified_output,
 )
+from labor_law_rag.temporal.review_resolution import (
+    ReviewResolutionError,
+    apply_owned_resolutions,
+    load_resolution,
+)
 
 _OUTPUTS = (
     "relation_interval_decisions.jsonl",
@@ -189,7 +194,6 @@ def _load_reviews(
         or data.get("catalog_sha256") != catalog_sha256
         or data.get("snapshot_cutoff") != catalog.get("snapshot_cutoff")
         or data.get("normative_graph_eligible") is not False
-        or data.get("normative_gold_eligible") is not False
         or not isinstance(data.get("reviews"), list)
     ):
         raise ValueError("relation temporal review không khớp snapshot")
@@ -352,12 +356,23 @@ def build_relation_intervals(
     output_dir: str | Path,
     review_decisions_path: str | Path | None = None,
     source_manifest_path: str | Path | None = None,
+    *,
+    review_resolution_path: str | Path | None = None,
 ) -> dict:
     """Phân loại theo thời gian cho mọi quan hệ đã xác minh nguồn theo nguyên tắc đóng khi lỗi."""
 
     started_at = _utc_now()
     catalog, catalog_sha256 = load_catalog(catalog_path)
     snapshot = catalog["snapshot_cutoff"]
+    resolution = (
+        load_resolution(
+            review_resolution_path,
+            snapshot_cutoff=snapshot,
+            catalog_sha256=catalog_sha256,
+        )
+        if review_resolution_path is not None
+        else None
+    )
     relation_dir = Path(domain_relations_dir)
     reconstruction_dir = Path(reconstruction_dir)
     promotion_dir = Path(promotion_dir)
@@ -530,7 +545,6 @@ def build_relation_intervals(
                 else None
             ),
             "normative_graph_eligible": eligible,
-            "normative_gold_eligible": False,
         }
         row = relation | temporal
         decisions.append(row)
@@ -595,6 +609,45 @@ def build_relation_intervals(
         row["relation_id"] for row in queue + normative if row.get("temporal_review") is not None
     }:
         raise ValueError("review chỉ được phép áp dụng cho relation temporal chưa giải quyết")
+    if resolution is not None:
+        try:
+            apply_owned_resolutions(
+                decisions,
+                resolution,
+                "relation_intervals",
+                case_fields={"RELATION_TEMPORAL": ("relation_id",)},
+                positive_predicates={
+                    "RELATION_TEMPORAL": lambda row: row.get("normative_graph_eligible") is True
+                },
+                case_types={"RELATION_TEMPORAL"},
+            )
+        except ReviewResolutionError as error:
+            raise ValueError(str(error)) from error
+        queue_by_id = {row["relation_id"]: row for row in queue}
+        for row in decisions:
+            if not isinstance(row.get("review_case_id"), str):
+                continue
+            final_decision = row.get("final_decision")
+            if final_decision != "VERIFIED_INTERVAL_OR_ACTION":
+                row["relation_temporal_decision"] = final_decision
+                row["normative_graph_eligible"] = False
+                queue_row = queue_by_id.get(row["relation_id"])
+                if queue_row is None:
+                    queue_row = row | {
+                        "source_version_content_hash": row.get("source_version_content_hash"),
+                        "manual_review_priority": "NORMAL",
+                        "manual_review_focus": "REVIEW_RESOLUTION",
+                    }
+                    queue.append(queue_row)
+                    queue_by_id[row["relation_id"]] = queue_row
+                else:
+                    queue_row.update(row)
+            elif row["relation_id"] in queue_by_id:
+                queue_by_id[row["relation_id"]].update(row)
+        normative = [row for row in decisions if row.get("normative_graph_eligible") is True]
+        counts["review_resolution_applied"] = sum(
+            isinstance(row.get("review_case_id"), str) for row in decisions
+        )
     output_rows = {
         "relation_interval_decisions.jsonl": decisions,
         "normative_domain_relations.jsonl": normative,
@@ -626,12 +679,16 @@ def build_relation_intervals(
         "inputs": dict(sorted(inputs.items())),
         "status": "SUCCEEDED",
         "normative_graph_status": "PARTIAL_TEMPORAL_CLOSURE",
-        "normative_gold_status": "BLOCKED_PENDING_BENCHMARK_ADJUDICATION",
         "counts": dict(sorted(counts.items())),
         "started_at": started_at,
         "ended_at": _utc_now(),
         "output_sha256": {name: _sha256(output_dir / name) for name in _OUTPUTS},
     }
+    if resolution is not None:
+        run["inputs"]["review_resolution"] = {
+            "path": resolution.path.as_posix(),
+            "sha256": resolution.sha256,
+        }
     with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=output_dir, delete=False) as file:
         json.dump(run, file, ensure_ascii=False, indent=2)
         file.write("\n")
@@ -653,6 +710,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("output_dir")
     parser.add_argument("--review-decisions")
     parser.add_argument("--source-manifest")
+    parser.add_argument("--review-resolution")
     args = parser.parse_args(argv)
     try:
         result = build_relation_intervals(
@@ -665,6 +723,7 @@ def main(argv: list[str] | None = None) -> None:
             args.output_dir,
             args.review_decisions,
             args.source_manifest,
+            review_resolution_path=args.review_resolution,
         )
     except (OSError, ValueError) as error:
         parser.exit(1, f"error: {error}\n")
