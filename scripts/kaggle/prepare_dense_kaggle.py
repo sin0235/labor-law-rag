@@ -30,11 +30,24 @@ def _prepare_dataset(args: argparse.Namespace) -> None:
     source = Path(args.input_dir)
     output = Path(args.output_dir)
     source_parts = source.resolve().parts
-    if not any(
+    in_active_expand = any(
         source_parts[index : index + 3] == ("data", "interim", "expand")
         for index in range(len(source_parts) - 2)
-    ):
-        raise SystemExit("input B0 phải nằm trong namespace data/interim/expand")
+    )
+    try:
+        run_parts = source.resolve().relative_to(Path.cwd().resolve() / "tmp").parts
+    except ValueError:
+        run_parts = ()
+    in_promotion_run = (
+        len(run_parts) >= 3
+        and run_parts[0].startswith("expand-interim-promotion-")
+        and run_parts[1] == "expand"
+    )
+    if source_parts.count("expand") != 1 or not (in_active_expand or in_promotion_run):
+        raise SystemExit(
+            "input B0 phải nằm trong namespace data/interim/expand hoặc "
+            "tmp/expand-interim-promotion-*/expand"
+        )
     units_path = source / args.units_name
     run_path = source / "run.json"
     coverage_path = source / args.coverage_name
