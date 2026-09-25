@@ -1122,7 +1122,7 @@ def _outside_article_scope_reason(
         return "NON_ARTICLE_CONTAINER"
     document_id = identity["document_id"]
     if document_id not in article_documents:
-        return "DOCUMENT_HAS_NO_MAIN_ARTICLE_STRUCTURE"
+        return None
     artifact_id = version.get("artifact_id")
     first_article_index = first_article_indexes.get((document_id, artifact_id))
     if first_article_index is None:

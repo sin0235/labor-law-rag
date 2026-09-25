@@ -12,6 +12,7 @@ from labor_law_rag.chunking.b0_units import (
     _article_reference,
     _identities,
     _load_actions,
+    _outside_article_scope_reason,
     _sibling_identities,
     _window_slices,
     build_b0_articles,
@@ -699,6 +700,18 @@ def test_b0_blocks_clause_and_point_versions_without_article_ancestor_inside_art
     assert coverage["orphan-point-v1"]["reason"] == "ARTICLE_ANCESTOR_UNRESOLVED"
     assert report["source_comparison"]["c1_p1_versions_blocked"] == 2
     assert len(report["blockers"]) == 2
+
+
+def test_b0_does_not_exclude_clause_when_document_has_no_article_structure():
+    reason = _outside_article_scope_reason(
+        {"artifact_id": "artifact-base", "source_element_indexes": [1]},
+        {"document_id": "document-legacy", "node_type": "CLAUSE"},
+        ["PART:I", "CLAUSE:1"],
+        set(),
+        {},
+    )
+
+    assert reason is None
 
 
 def test_b0_maps_appendix_descendants_to_outside_scope(tmp_path):
