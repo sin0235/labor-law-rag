@@ -442,6 +442,10 @@ Sau khi builder B0 hoàn tất, lấy tên file JSONL windows và coverage repor
 Kaggle API CLI đọc token hiện có ở `~/.kaggle/access_token`; không đưa token vào lệnh, notebook,
 metadata hay Git. Dùng slug Kaggle của tài khoản đang đăng nhập:
 
+Với B0 đang nghiệm thu trong promotion run tạm, có thể đóng gói trực tiếp từ
+`tmp/expand-interim-promotion-<run-id>/expand/b0_articles/2026-09-04`; script chỉ nhận namespace
+`expand` và vẫn kiểm tra run status, checksum cùng coverage trước khi tạo Dataset.
+
 ```bash
 KAGGLE_ID="<owner>/tlcn-b0-dense-input"
 KERNEL_ID="<owner>/tlcn-b0-dense-index"

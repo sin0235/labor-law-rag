@@ -117,6 +117,48 @@ def test_prepare_private_kaggle_dataset_checks_b0_gate_and_lineage(tmp_path):
     assert (output_dir / "windows.jsonl").is_file()
 
 
+def test_prepare_private_kaggle_dataset_accepts_checked_promotion_run_input(tmp_path):
+    input_dir = (
+        tmp_path
+        / "tmp"
+        / "expand-interim-promotion-94e89c93-a911-414a-80c0-ee33f939562a"
+        / "expand"
+        / "b0_articles"
+        / "2026-09-04"
+    )
+    output_dir = tmp_path / "dataset"
+    _write_b0_input(input_dir)
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(_SCRIPT),
+            "dataset",
+            str(input_dir),
+            str(output_dir),
+            "--dataset-id",
+            "owner/tlcn-b0-input",
+            "--git-sha",
+            _GIT_SHA,
+            "--units-name",
+            "windows.jsonl",
+            "--coverage-name",
+            "coverage.json",
+        ],
+        check=False,
+        cwd=tmp_path,
+        text=True,
+        capture_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    manifest = json.loads((output_dir / "input_manifest.json").read_text(encoding="utf-8"))
+    assert (
+        manifest["input_sha256"]["windows.jsonl"]
+        == hashlib.sha256((input_dir / "windows.jsonl").read_bytes()).hexdigest()
+    )
+
+
 def test_prepare_kaggle_dataset_rejects_blocked_coverage(tmp_path):
     input_dir = tmp_path / "data" / "interim" / "expand" / "b0"
     output_dir = tmp_path / "dataset"

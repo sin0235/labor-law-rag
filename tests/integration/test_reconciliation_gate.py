@@ -17,6 +17,7 @@ from labor_law_rag.temporal.reconciliation_gate import (
     _verified_domain_relations,
     _verified_domain_scope,
     _verified_promotion,
+    _verified_reconstruction,
     _verified_relation_intervals,
     reconciliation_gate,
 )
@@ -306,6 +307,65 @@ def test_reconciliation_gate_binds_post_review_resolution(tmp_path):
             directories["action_targets"],
             tmp_path / "blocked_post_review_gate.json",
             review_resolution_path=resolution_path,
+        )
+
+
+def test_verified_reconstruction_accepts_hash_bound_review_resolution(tmp_path):
+    reconstruction = tmp_path / "reconstruction"
+    reconstruction.mkdir()
+    review_resolution = tmp_path / "review_resolution.jsonl"
+    review_resolution.write_text("resolution\n", encoding="utf-8")
+    review_sha256 = hashlib.sha256(review_resolution.read_bytes()).hexdigest()
+    output_names = (
+        "provision_identities.jsonl",
+        "provision_versions.jsonl",
+        "document_effectivity.jsonl",
+        "effectivity_intervals.jsonl",
+        "legislative_actions.jsonl",
+        "relations.jsonl",
+    )
+    output_sha256 = {}
+    for name in output_names:
+        (reconstruction / name).write_text("", encoding="utf-8")
+        output_sha256[name] = hashlib.sha256(b"").hexdigest()
+    upstream = {"identity_documents": "identity-sha"}
+    (reconstruction / "run.json").write_text(
+        json.dumps(
+            {
+                "status": "SUCCEEDED",
+                "catalog_sha256": "catalog-sha",
+                "inputs": {
+                    **upstream,
+                    "review_resolution": {
+                        "path": review_resolution.as_posix(),
+                        "sha256": review_sha256,
+                    },
+                },
+                "normative_snapshot_status": "NOT_READY",
+                "output_sha256": output_sha256,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    binding = {"path": review_resolution.resolve().as_posix(), "sha256": review_sha256}
+    run, checksums = _verified_reconstruction(reconstruction, "catalog-sha", upstream, binding)
+
+    assert run["status"] == "SUCCEEDED"
+    assert checksums == output_sha256
+    with pytest.raises(ReconciliationGateError, match="current inputs"):
+        _verified_reconstruction(reconstruction, "catalog-sha", upstream, None)
+    other_resolution = tmp_path / "other_resolution.jsonl"
+    other_resolution.write_text("different\n", encoding="utf-8")
+    with pytest.raises(ReconciliationGateError, match="current inputs"):
+        _verified_reconstruction(
+            reconstruction,
+            "catalog-sha",
+            upstream,
+            {
+                "path": other_resolution.resolve().as_posix(),
+                "sha256": hashlib.sha256(other_resolution.read_bytes()).hexdigest(),
+            },
         )
 
 

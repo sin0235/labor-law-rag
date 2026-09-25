@@ -1199,6 +1199,27 @@ def _make_source_coverage(
                 }
             )
         else:
+            identity = identities.get((version or {}).get("provision_id"))
+            outside_reason = _outside_article_scope_reason(
+                version or {}, identity, structure_path, article_documents, first_article_indexes
+            )
+            if outside_reason == "PRE_ARTICLE_MATERIAL":
+                outside_reason = None
+            if outside_reason:
+                rows.append(
+                    {
+                        "source_version_id": version_id,
+                        "source_membership": "C1_P1_LOGICAL_UNITS",
+                        "status": "OUTSIDE_ARTICLE_SCOPE",
+                        "reason": outside_reason,
+                        "structure_path": structure_path,
+                        "source_provenance": _version_provenance(
+                            version_id, version or {}, identities
+                        ),
+                        "article_version_ids": [],
+                    }
+                )
+                continue
             article_versions = sorted(set(by_version.get(version_id, [])))
             if not article_versions:
                 _add_blocker(
@@ -1472,6 +1493,7 @@ def build_b0_articles(
     _register_verified_article_additions(
         eligible_actions, versions, artifacts, documents, identities, structure_paths, blockers
     )
+    article_documents, first_article_indexes = _main_article_source_bounds(versions, identities)
 
     scope_differences: list[dict] = []
     article_targets: dict[str, dict] = {}
@@ -1485,6 +1507,25 @@ def build_b0_articles(
         article, structure_path, reason = _article_reference(version, identities, structure_paths)
         if reason:
             _add_blocker(blockers, reason, source_version_id=version_id)
+            continue
+        outside_reason = _outside_article_scope_reason(
+            version,
+            identities.get(version.get("provision_id")),
+            structure_path,
+            article_documents,
+            first_article_indexes,
+        )
+        if article is not None and outside_reason == "PRE_ARTICLE_MATERIAL":
+            outside_reason = None
+        if outside_reason:
+            source_article_ids[version_id] = None
+            scope_differences.append(
+                {
+                    "source_version_id": version_id,
+                    "reason": outside_reason,
+                    "structure_path": structure_path,
+                }
+            )
         elif article is None:
             source_article_ids[version_id] = None
             scope_differences.append(
@@ -1515,6 +1556,23 @@ def build_b0_articles(
         article, structure_path, reason = _article_reference(endpoint, identities, structure_paths)
         if reason:
             _add_blocker(blockers, reason, action_id=action["action_id"])
+            continue
+        outside_reason = _outside_article_scope_reason(
+            endpoint,
+            identities.get(endpoint.get("provision_id")),
+            structure_path,
+            article_documents,
+            first_article_indexes,
+        )
+        if outside_reason:
+            scope_differences.append(
+                {
+                    "action_id": action["action_id"],
+                    "reason": "ACTION_OUTSIDE_ARTICLE_SCOPE",
+                    "outside_scope_reason": outside_reason,
+                    "structure_path": structure_path,
+                }
+            )
             continue
         if article is None:
             scope_differences.append(
