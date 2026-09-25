@@ -369,6 +369,18 @@ def test_form_titles_are_appendix_boundaries():
     assert nodes[2]["structure_path"] == ["APPENDIX:BẢN MẪU", "ARTICLE:1"]
 
 
+def test_appendix_article_headings_do_not_disable_legacy_sections():
+    nodes, _ = _parse_html(
+        {"document_id": "test", "document_candidate_id": "vbpl:test", "artifact_id": "raw"},
+        "<p>I. QUY ĐỊNH CHUNG</p><p>1. Nội dung áp dụng.</p>"
+        "<p>BẢN MẪU</p><p>Điều 1. Trường hợp trong biểu mẫu.</p>",
+    )
+
+    assert nodes[0]["structure_path"] == ["SECTION:I"]
+    assert nodes[1]["structure_path"] == ["SECTION:I", "CLAUSE:1"]
+    assert nodes[3]["structure_path"] == ["APPENDIX:BẢN MẪU", "ARTICLE:1"]
+
+
 def test_appendix_part_keeps_appendix_ancestry():
     nodes, _ = _parse_html(
         {"document_id": "test", "document_candidate_id": "vbpl:test", "artifact_id": "raw"},

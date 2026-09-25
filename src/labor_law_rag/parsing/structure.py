@@ -283,11 +283,14 @@ def _parse_html(document: dict, content: str) -> tuple[list[dict], dict]:
     parser.feed(content)
     parser.close()
     # Văn bản cũ không chia Điều dùng A./B. cho Phần và I./II. cho Mục.
-    legacy_sections = not any(
-        _class_type(element["classes"]) == "ARTICLE"
-        or _heading("ARTICLE", element["text"])[0] is not None
-        for element in parser.elements
-    )
+    legacy_sections = True
+    for element in parser.elements:
+        kind = _class_type(element["classes"])
+        if kind == "APPENDIX" or _heading("APPENDIX", element["text"])[0] is not None:
+            break
+        if kind == "ARTICLE" or _heading("ARTICLE", element["text"])[0] is not None:
+            legacy_sections = False
+            break
     stack: list[dict] = []
     nodes: list[dict] = []
     unattached = 0
