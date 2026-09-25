@@ -12,6 +12,7 @@ from labor_law_rag.chunking.b0_units import (
     _article_reference,
     _identities,
     _load_actions,
+    _make_source_coverage,
     _outside_article_scope_reason,
     _sibling_identities,
     _window_slices,
@@ -770,6 +771,53 @@ def test_b0_maps_appendix_descendants_to_outside_scope(tmp_path):
         "CLAUSE:1",
     ]
     assert report["source_comparison"]["c1_p1_versions_outside_article_scope"] == 1
+
+
+def test_source_with_article_ancestor_is_not_excluded_as_pre_article_material():
+    identities = {
+        "article-1": {
+            "provision_id": "article-1",
+            "document_id": "document-1",
+            "parent_id": None,
+            "node_type": "ARTICLE",
+            "path_raw": ["ARTICLE:1"],
+        },
+        "clause-1": {
+            "provision_id": "clause-1",
+            "document_id": "document-1",
+            "parent_id": "article-1",
+            "node_type": "CLAUSE",
+            "path_raw": ["ARTICLE:1", "CLAUSE:1"],
+        },
+    }
+    source_versions = {
+        "article-source-v1": {
+            "version_id": "article-source-v1",
+            "provision_id": "article-1",
+            "artifact_id": "artifact-1",
+            "source_element_indexes": [10],
+        },
+        "clause-source-v1": {
+            "version_id": "clause-source-v1",
+            "provision_id": "clause-1",
+            "artifact_id": "artifact-1",
+            "source_element_indexes": [1],
+        },
+    }
+    coverage = _make_source_coverage(
+        ["clause-source-v1"],
+        source_versions,
+        identities,
+        {
+            ("document-1", ("ARTICLE:1",)): identities["article-1"],
+            ("document-1", ("ARTICLE:1", "CLAUSE:1")): identities["clause-1"],
+        },
+        [{"article_version_id": "article-version-1", "source_version_ids": ["clause-source-v1"]}],
+        [],
+    )
+
+    assert coverage[0]["status"] == "MAPPED"
+    assert coverage[0]["article_version_ids"] == ["article-version-1"]
 
 
 def test_b0_excludes_article_versions_under_appendix(tmp_path):

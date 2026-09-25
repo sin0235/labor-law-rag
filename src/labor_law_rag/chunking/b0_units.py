@@ -1203,6 +1203,8 @@ def _make_source_coverage(
             outside_reason = _outside_article_scope_reason(
                 version or {}, identity, structure_path, article_documents, first_article_indexes
             )
+            if outside_reason == "PRE_ARTICLE_MATERIAL":
+                outside_reason = None
             if outside_reason:
                 rows.append(
                     {
@@ -1513,6 +1515,8 @@ def build_b0_articles(
             article_documents,
             first_article_indexes,
         )
+        if article is not None and outside_reason == "PRE_ARTICLE_MATERIAL":
+            outside_reason = None
         if outside_reason:
             source_article_ids[version_id] = None
             scope_differences.append(
