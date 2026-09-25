@@ -1,9 +1,17 @@
+import inspect
 import json
 
 import pytest
 
 from labor_law_rag.cross_document import provision_targets
 from labor_law_rag.cross_document.provision_targets import _node_key, _reference_paths
+
+
+def test_provision_target_stage_accepts_review_resolution_path():
+    assert (
+        "review_resolution_path"
+        in inspect.signature(provision_targets.resolve_provision_targets).parameters
+    )
 
 
 def test_spaced_article_suffix_does_not_target_existing_article():

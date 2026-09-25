@@ -1,4 +1,5 @@
 import hashlib
+import inspect
 import json
 from pathlib import Path
 
@@ -10,6 +11,12 @@ from labor_law_rag.temporal.relation_intervals import (
     _load_reviews,
     build_relation_intervals,
 )
+
+
+def test_relation_intervals_accepts_shared_review_resolution_path():
+    assert "review_resolution_path" in inspect.signature(build_relation_intervals).parameters
+
+
 from tests.integration.catalog_fixture import catalog_v2
 
 

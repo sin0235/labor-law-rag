@@ -24,6 +24,7 @@ docs/proposal/            # Proposal và phạm vi nghiên cứu
 python -m venv .venv
 .venv/bin/python -m pip install -e '.[dev]'
 .venv/bin/python -m pip install -e '.[acquisition]'
+.venv/bin/python -m pip install -e '.[dense]'  # BGE-M3 embedding index/retrieval
 .venv/bin/python -m pytest
 .venv/bin/python -m ruff check .
 .venv/bin/python -m ruff format --check .
@@ -41,22 +42,25 @@ minh.
 ```bash
 labor-law-build-catalog seed \
   configs/acquisition/labor_law_scope_2026-09-04.json \
-  data/interim/<baseline-or-expand>/catalog/2026-09-04/seed.json
+  data/interim/expand/catalog/2026-09-04/seed.json
 
 labor-law-acquire validate \
-  data/interim/<baseline-or-expand>/catalog/2026-09-04/seed.json
+  data/interim/expand/catalog/2026-09-04/seed.json
 
 labor-law-acquire run \
-  data/interim/catalog/2026-09-04/seed.json \
+  data/interim/expand/catalog/2026-09-04/seed.json \
   --workers 4
 
 labor-law-build-catalog expand \
-  data/interim/<baseline-or-expand>/catalog/2026-09-04/seed.json \
-  data/interim/<baseline-or-expand>/relations/verified_relation_queue.json \
-  data/interim/<baseline-or-expand>/catalog/2026-09-04/expanded.json
+  data/interim/expand/catalog/2026-09-04/seed.json \
+  data/interim/expand/relations/verified_relation_queue.json \
+  data/interim/expand/catalog/2026-09-04/augmented/expanded.json
 ```
 
-Tên output được khóa: `seed.json` cho SEED và `expanded.json` cho EXPANDED. Mọi lần ghi đè
+Tên output được khóa: `seed.json` cho SEED và `augmented/expanded.json` cho catalog active EXPANDED.
+Manifest active tương ứng là
+`data/manifests/expand/augmented/official_sources_2026-09-04.json`; lineage 716 artifact
+không có `augmented/` chỉ là bản cũ, không dùng cho pipeline active. Mọi lần ghi đè
 catalog hoặc manifest đều giữ bản cũ trong thư mục `.history/` theo SHA-256; rerun không được
 xóa raw, catalog hoặc manifest cũ.
 Mỗi stage của snapshot dùng đúng thư mục `data/interim/<stage>/2026-09-04/`; tên có hậu tố
@@ -129,6 +133,131 @@ extract source assertions
 → build retrieval units và indexes
 ```
 
+Sau khi hoàn tất review, tạo normative certificate rồi materialize graph của namespace
+`expand`:
+
+```bash
+labor-law-materialize-graph \
+  data/interim/expand \
+  data/processed/graph/expand/2026-09-04 \
+  2026-09-04 \
+  --normative-gate data/interim/expand/normative_closure/2026-09-04/normative_gate.json
+```
+
+Lệnh này chỉ đưa record đủ `VERIFIED`, endpoint và temporal provenance vào
+`graph_edges.jsonl`; candidate, `UNKNOWN`, `CONFLICT` và relation chưa đủ gate
+được giữ trong `rejected_and_unresolved_ledger.jsonl`. Chạy chuẩn yêu cầu chứng nhận
+`normative_gate.json` có hash và lineage khớp; input gate bị block sẽ dừng trước khi tạo
+output. Chỉ dùng `--allow-partial` để tạo graph audit mang nhãn `PARTIAL`.
+
+Để có graph trình diễn trước khi normative snapshot được chứng nhận, dùng `--demo-only`
+và một thư mục output riêng:
+
+```bash
+labor-law-materialize-graph \
+  data/interim/expand \
+  data/processed/graph/expand/demo/2026-09-04 \
+  2026-09-04 \
+  --demo-only
+```
+
+Chế độ này bỏ qua riêng `normative_gate.json`; vẫn kiểm tra trạng thái stage, snapshot,
+catalog, manifest và checksum. Chỉ cạnh đủ `VERIFIED`, endpoint và provenance được ghi
+vào graph; candidate, `UNKNOWN`, `CONFLICT` và cạnh thiếu căn cứ nằm trong ledger. Mọi
+JSONL và `run.json` đều mang `demo_only=true`; `graph_role=DEMO_ONLY`,
+`normative_graph_status=NOT_CERTIFIED`, và cạnh không đủ điều kiện làm benchmark gold.
+Không dùng output này như normative graph. Lệnh từ chối ghi đè thư mục đang chứa graph
+normative hoặc dữ liệu chưa được đánh dấu demo.
+
+### Review và chốt normative snapshot `expand`
+
+`final_gate.json` là báo cáo tiền review và được giữ nguyên. Sau khi hai reviewer
+hoàn tất worksheet, đối soát packet A/B:
+
+```bash
+labor-law-reconcile-review \
+  data/interim/expand/manual_review/2026-09-04/manual_review_master.csv \
+  data/interim/expand/double_review/2026-09-04/lineage_repair_2026-09-25/run.json \
+  data/interim/expand/double_review/2026-09-04/lineage_repair_2026-09-25/reviewer_A.csv \
+  data/interim/expand/double_review/2026-09-04/lineage_repair_2026-09-25/reviewer_B.csv \
+  data/interim/expand/reconciliation/2026-09-04/review_resolution \
+  --project-root . \
+  --decisions data/interim/expand/reconciliation/2026-09-04/human_reconciliation.csv
+```
+
+Áp dụng quyết định qua input có cấu trúc tương ứng của từng stage rồi chạy lại lineage phụ thuộc.
+Resolution chỉ xác nhận quyết định và provenance; nó không tự suy ngày hiệu lực hoặc endpoint từ
+`decision_basis`. Tạo gate mới ở
+`post_review_gate.json` bằng `labor-law-check-reconciliation` và truyền
+`--review-resolution` trỏ đến `review_resolution.jsonl` cùng `--project-root .`; gate sẽ khóa
+checksum resolution, xác minh artifact/span chính thức và đối chiếu từng quyết định với output
+stage theo `case_type`. Mỗi case trong `review_decision_application` ghi hash run/output đã được
+đối chiếu. Quyết định `KEEP_UNKNOWN` phải xuất hiện tường minh trong output; trạng thái `UNKNOWN`
+cũ hoặc `REVIEWED_UNRESOLVED` cũ không được tính là đã áp dụng.
+
+Với case `SOURCE_COVERAGE`, chạy lại stage bằng resolution đã đối soát:
+
+```bash
+labor-law-build-source-coverage \
+  configs/acquisition/labor_law_scope_2026-09-04.json \
+  data/interim/expand/catalog/2026-09-04/augmented/expanded.json \
+  data/manifests/expand/augmented/official_sources_2026-09-04.json \
+  data/interim/expand/source_coverage/2026-09-04 \
+  --review-resolution data/interim/expand/reconciliation/2026-09-04/review_resolution/review_resolution.jsonl
+```
+
+Truyền thêm `--source-coverage-dir data/interim/expand/source_coverage/2026-09-04` cho gate hậu
+review. Gate kiểm tra run manifest, checksums của report/outputs, hash source manifest, hash
+resolution và việc `final_decision` khớp source support. Nếu stage chưa phản ánh quyết định, gate ghi
+blocker và không thể seal.
+`REVIEW_INCOMPLETE`,
+`RECONCILIATION_REQUIRED` và `EXPANSION_REQUIRED` đều không thể seal; mẫu audit
+báo lỗi yêu cầu review toàn bộ stratum.
+
+Sau khi post-review gate không còn blocker ảnh hưởng normative, khóa tập câu hỏi
+nghiệm thu và closure assessment kèm unresolved ledger (nếu còn `UNKNOWN` ngoài
+normative path), rồi tạo chứng nhận riêng:
+
+```bash
+labor-law-seal-normative-snapshot \
+  data/interim/expand/reconciliation/2026-09-04/final_gate.json \
+  data/interim/expand/reconciliation/2026-09-04/review_resolution \
+  data/interim/expand/reconciliation/2026-09-04/post_review_gate.json \
+  data/interim/expand/manual_review/2026-09-04/post_review_master.csv \
+  data/interim/expand/reconciliation/2026-09-04/closure_assessment.json \
+  data/interim/expand/normative_closure/2026-09-04 \
+  --project-root .
+```
+
+Chứng nhận chỉ đặt `normative_snapshot_status=READY`; benchmark gold không phải
+thuộc tính của corpus offline và không được tạo bởi bước seal. Materializer chuẩn mặc định yêu cầu chứng nhận tại
+`data/interim/expand/normative_closure/2026-09-04/normative_gate.json`; hash hoặc
+lineage sai sẽ dừng trước khi tạo output. `--allow-partial` chỉ tạo graph audit
+mang nhãn `PARTIAL`.
+
+### Audit trạng thái offline
+
+Lệnh chỉ đọc dưới đây là nguồn kiểm tra duy nhất cho lifecycle active `expand`:
+
+```bash
+labor-law-audit-offline-state \
+  --project-root . \
+  --snapshot-cutoff 2026-09-04
+```
+
+Mã thoát `0` vẫn được trả khi chỉ còn work queue đã có owner; `1` chỉ khi consumer
+được yêu cầu chưa sẵn sàng và `2` khi checksum/lineage không toàn vẹn. Có thể dùng
+`--consumer normative_snapshot|graph|index` để kiểm tra riêng một consumer.
+Packet active hiện là `lineage_repair_2026-09-25`: reviewer A đã hoàn tất 791/791,
+reviewer B còn 0/791 và là hành động con người tiếp theo. Code không tự điền hoặc
+giả lập reviewer B. Audit cũng báo benchmark là lifecycle riêng của `evaluation`,
+không phải blocker của offline snapshot.
+
+Sau khi B hoàn tất, reconciliation và mọi stage rebuild phải ghi vào thư mục output
+mới; không ghi đè pre-review gate, packet hoặc master CSV đã khóa. Gate hậu review phải
+nhận `--offline-acceptance-questions <file.jsonl>`; bộ câu hỏi có ID duy nhất, đủ cả
+ba domain và được khóa checksum trong gate.
+
 `labor-law-reconstruct` chỉ mở provision thuộc văn bản `Hết hiệu lực một phần` khi được truyền
 `--action-coverage <file.jsonl>`. Mỗi dòng `COMPLETE` phải có `snapshot_cutoff`, artifact nguồn,
 `verified_action_ids`, `affected_version_ids`, `unresolved_action_candidate_ids=[]` và
@@ -174,6 +303,100 @@ phạm vi normative. `relation_candidate` vẫn bị loại theo chính sách hi
 `precision_proxy` không phải precision đo bằng nhãn độc lập; `VERIFIED` của rule review
 không chứng minh đã có người xác nhận và chưa đủ để dùng làm normative gold.
 
+## Tập retrieval B0 cấp Điều-version
+
+Sau khi có `logical_units`, dựng riêng artifact B0 từ các stage `expand` đã xác minh:
+
+```bash
+labor-law-build-b0-articles \
+  data/interim/expand/catalog/2026-09-04/augmented/expanded.json \
+  data/manifests/expand/augmented/official_sources_2026-09-04.json \
+  data/interim/expand/identity/2026-09-04 \
+  data/interim/expand/reconstruction/2026-09-04 \
+  data/interim/expand/domain_scope/2026-09-04 \
+  data/interim/expand/domain_boundary/2026-09-04 \
+  data/interim/expand/logical_units/2026-09-04 \
+  data/interim/expand/b0_articles/2026-09-04
+```
+
+Artifact gồm nội dung Điều-version đầy đủ, cửa sổ structure-blind 512 từ chồng 64 từ,
+coverage từng version nguồn và `coverage_report.json` so B0 với unit C1/P1. Header truy xuất
+chỉ có số hiệu/tên văn bản và Điều; temporal, cấu trúc dưới Điều, Action và graph nằm ngoài
+`retrieval_text`. Chỉ dùng tập cho index khi `run.json` có `status=SUCCEEDED`; `BLOCKED` giữ
+nguyên coverage và blocker để xử lý trước khi công bố tập B0 chính. Ở retrieval, gọi
+`collapse_b0_window_hits` riêng cho từng kênh để lấy điểm lớn nhất theo Điều-version trước RRF.
+
+Khi B0 `SUCCEEDED`, tạo metadata/exact lookup và BM25 riêng; hai lệnh tự kiểm tra trạng thái
+`run.json` cùng checksum đầu vào:
+
+```bash
+labor-law-build-metadata-index \
+  data/interim/expand/b0_articles/2026-09-04/logical_retrieval_units.jsonl \
+  data/interim/expand/catalog/2026-09-04/augmented/expanded.json \
+  artifacts/indexes/expand/2026-09-04/b0/metadata \
+  --namespace expand
+
+labor-law-build-sparse-index \
+  data/interim/expand/b0_articles/2026-09-04/logical_retrieval_units.jsonl \
+  artifacts/indexes/expand/2026-09-04/b0/metadata \
+  artifacts/indexes/expand/2026-09-04/b0/sparse \
+  --namespace expand
+
+labor-law-build-dense-index \
+  data/interim/expand/b0_articles/2026-09-04/logical_retrieval_units.jsonl \
+  artifacts/indexes/expand/2026-09-04/b0/metadata \
+  artifacts/indexes/expand/2026-09-04/b0/dense \
+  --namespace expand
+```
+
+### BM25 và dense seed retrieval
+
+Nạp mỗi retriever một lần để dùng cho nhiều câu hỏi. C1/P1 truyền `eligible_row_ids` sau
+temporal eligibility; B0 truyền `None`. Dense index lưu model commit để truy vấn dùng đúng revision:
+
+```python
+from labor_law_rag.retrieval import BM25Retriever, DenseRetriever
+
+bm25 = BM25Retriever(
+    "artifacts/indexes/expand/2026-09-04/c1/sparse",
+    "artifacts/indexes/expand/2026-09-04/c1/metadata",
+)
+dense = DenseRetriever(
+    "artifacts/indexes/expand/2026-09-04/c1/dense",
+    "artifacts/indexes/expand/2026-09-04/c1/metadata",
+)
+bm25_seeds = bm25.retrieve(question, eligible_row_ids=eligible_row_ids, limit=100)
+dense_seeds = dense.retrieve(question, eligible_row_ids=eligible_row_ids, limit=100)
+```
+
+Mỗi kênh trả `{channel, rank, row_id, unit_id, source_entity_id, score}`; truy vấn gộp cửa sổ
+cùng `source_entity_id` trước giới hạn top-100. BM25 dùng tokenizer đã lưu trong sparse manifest.
+
+### Exact-reference seed retrieval
+
+Query Compiler truyền các tham chiếu có cấu trúc vào exact retriever:
+
+```python
+from labor_law_rag.retrieval import retrieve_exact_reference_seeds, weighted_rrf
+
+seeds = retrieve_exact_reference_seeds(
+    query_plan,
+    "artifacts/indexes/expand/2026-09-04/metadata",
+    namespace="expand",
+    eligible_row_ids=eligible_row_ids,  # None cho B0
+    limit=100,
+)
+
+fused_seeds = weighted_rrf(seeds, dense_seeds, bm25_seeds, limit=100)
+```
+
+`explicit_document_refs` và `explicit_provision_refs` do Query Compiler tạo; retriever chỉ
+resolve lookup đã kiểm tra checksum và lineage. C1/P1 truyền `eligible_row_ids` sau temporal
+eligibility, còn B0 truyền `None`. Exact channel được collapse theo Điều-version trước khi
+đưa vào weighted RRF; retriever không tự parse câu hỏi, lọc temporal hay fusion. Fusion dùng
+trọng số mặc định `3:2:1` theo thứ tự exact-reference, dense, BM25 và trả tối đa 100 seed có
+`source_entity_id`, `rank`, `score` cùng các hit gốc trong `channel_hits`.
+
 ## Source coverage
 
 Đối soát coverage và nạp quyết định source gap đã khóa theo catalog:
@@ -181,9 +404,9 @@ không chứng minh đã có người xác nhận và chưa đủ để dùng l�
 ```bash
 labor-law-build-source-coverage \
   configs/acquisition/labor_law_scope_2026-09-04.json \
-  data/interim/<baseline-or-expand>/catalog/2026-09-04/seed.json \
-  data/manifests/<baseline-or-expand>/official_sources_2026-09-04.json \
-  data/interim/<baseline-or-expand>/source_coverage/2026-09-04 \
+  data/interim/expand/catalog/2026-09-04/augmented/expanded.json \
+  data/manifests/expand/augmented/official_sources_2026-09-04.json \
+  data/interim/expand/source_coverage/2026-09-04 \
   --decisions configs/acquisition/official_source_gap_decisions_2026-09-04.json
 ```
 
@@ -203,7 +426,7 @@ và tiêu chí chi tiết được mô tả trong proposal chính thức của �
 
 ## Tài liệu
 
-- Proposal: `docs/proposal/Research_Proposal_TLCN_RAG_Luat_Lao_Dong_Non_official.md`.
+- Proposal: `docs/proposal/Research_Proposal.md`.
 - Thiết kế và kế hoạch nội bộ: `docs/architecture/` và `docs/superpowers/plans/`.
 - Manifest dataset ngoài: `data/manifests/`.
 

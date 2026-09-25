@@ -70,3 +70,4 @@ site/
 docs/superpowers/*
 outputs
 .cache/
+tmp/

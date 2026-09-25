@@ -162,7 +162,6 @@ def _base_case(
         "audit_scope": "BASE_RULE_AUDIT_SAMPLE",
         "selection_stratum": opaque_stratum,
         "normative_graph_eligible": "false",
-        "normative_gold_eligible": "false",
     }
     row.update(artifact_fields)
     return row
@@ -431,7 +430,10 @@ def build_base_rule_review_cases(
         if row.get("source_entity_type") == "PROVISION_VERSION"
     }
 
-    salt = report_sha256
+    # Chỉ đổi mẫu khi dữ liệu lấy mẫu đổi, không khi gate đổi run ID hoặc thời điểm tạo.
+    salt = hashlib.sha256(
+        _canonical([rules_sha, relation_sha, temporal_sha, relation_interval_sha]).encode()
+    ).hexdigest()
     adjudication_selected, adjudication_population, adjudication_strata = _sample_jsonl(
         rules_path,
         layer="ADJUDICATION",

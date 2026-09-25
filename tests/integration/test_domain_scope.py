@@ -1,3 +1,4 @@
+import inspect
 import json
 
 import pytest
@@ -16,8 +17,13 @@ from labor_law_rag.cross_document.domain_scope import (
     _stage_check,
     _verified_boundary_gate,
     _verified_boundary_rows,
+    build_domain_scope,
     classify_provision,
 )
+
+
+def test_domain_scope_accepts_review_resolution_path():
+    assert "review_resolution_path" in inspect.signature(build_domain_scope).parameters
 
 
 def test_domain_scope_inherits_verified_ancestor_for_unclassified_child():

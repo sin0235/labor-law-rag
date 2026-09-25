@@ -1,4 +1,5 @@
 import hashlib
+import inspect
 import json
 
 import pytest
@@ -15,7 +16,12 @@ from labor_law_rag.cross_document.domain_relations import (
     _slice_name,
     _title_guidance_evidence,
     _title_reference_evidence,
+    review_domain_relations,
 )
+
+
+def test_domain_relation_review_accepts_shared_review_resolution_path():
+    assert "review_resolution_path" in inspect.signature(review_domain_relations).parameters
 
 
 def test_source_span_binds_only_to_one_exact_provision_version():
@@ -246,7 +252,6 @@ def test_domain_relation_review_decisions_are_snapshot_locked(tmp_path):
                 "snapshot_cutoff": "2026-08-04",
                 "catalog_sha256": "catalog-sha",
                 "normative_graph_eligible": False,
-                "normative_gold_eligible": False,
                 "decisions": [
                     {
                         "relation_candidate_id": "candidate-1",
@@ -359,7 +364,6 @@ def test_positive_domain_relation_review_requires_schema_v2(tmp_path):
         "snapshot_cutoff": "2026-08-04",
         "catalog_sha256": "catalog-sha",
         "normative_graph_eligible": False,
-        "normative_gold_eligible": False,
         "decisions": [decision],
     }
     path.write_text(json.dumps(root), encoding="utf-8")
@@ -419,7 +423,6 @@ def test_schema_v3_review_requires_complete_locked_source_queue(tmp_path):
         "review_source_queue_sha256": queue_sha256,
         "review_source_queue_count": 1,
         "normative_graph_eligible": False,
-        "normative_gold_eligible": False,
         "decisions": [decision],
     }
     path = tmp_path / "reviews.json"

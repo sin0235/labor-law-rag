@@ -225,10 +225,6 @@ def _unit(
         "provenance": provenance,
         "temporal": temporal,
         "chunker_version": "logical-structure-v2",
-        "token_count": None,
-        "token_count_status": "PENDING_MODEL_TOKENIZER",
-        "index_status": "PENDING_MODEL_INDEX",
-        "normative_gold_eligible": False,
     }
 
 
@@ -492,7 +488,6 @@ def build_logical_units(
                 "unit_id": unit_id,
                 "content_retrieval_eligible": eligible,
                 "normative_retrieval_eligible": temporal_eligible,
-                "normative_gold_eligible": False,
             }
         )
         if not eligible:
@@ -574,7 +569,6 @@ def build_logical_units(
                 "reason": "VERIFIED_DOMAIN_ACTION",
                 "unit_id": unit_id,
                 "normative_retrieval_eligible": True,
-                "normative_gold_eligible": False,
             }
         )
         units.append(
@@ -638,7 +632,6 @@ def build_logical_units(
                 "reason": "VERIFIED_KNOWN_RELATION_INTERVAL",
                 "unit_id": unit_id,
                 "normative_retrieval_eligible": True,
-                "normative_gold_eligible": False,
             }
         )
         units.append(
@@ -746,7 +739,6 @@ def build_logical_units(
             **{f"unit_type:{key}": value for key, value in sorted(unit_type_counts.items())},
         },
         "closure_status": "CONTENT_CORPUS_WITH_PARTIAL_TEMPORAL_CLOSURE",
-        "normative_gold_status": "BLOCKED_PENDING_BENCHMARK_ADJUDICATION",
         "output_sha256": output_sha256,
         "started_at": started_at,
         "finished_at": _utc_now(),
