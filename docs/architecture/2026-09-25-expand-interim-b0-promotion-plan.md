@@ -10,6 +10,10 @@
 
 **Spec:** `docs/architecture/2026-09-25-expand-data-flow-audit-plan.md`, `docs/architecture/2026-09-25-offline-gate-lifecycle-design.md`, `docs/DOUBLE_REVIEW_MANUAL_REVIEW_RULES.md`, và yêu cầu bảo toàn review A trong hội thoại.
 
+## Quyết định phạm vi bổ sung (2026-09-26)
+
+Theo [ADR-2026-09-26](ADR-2026-09-26-b0-no-main-article-scope.md), snapshot này loại source versions thuộc toàn bộ văn bản không có ARTICLE chính khỏi comparison universe của cả B0, C1 và P1; coverage ghi reason `DOCUMENT_HAS_NO_MAIN_ARTICLE_STRUCTURE`. Logical units C1/P1 vẫn được giữ cho retrieval/audit, nhưng primary metrics phải áp dụng cùng exclusion ledger. Khoản/Điểm thiếu ARTICLE ancestor trong văn bản có ARTICLE chính vẫn là blocker; không dựng ARTICLE giả.
+
 ## Global Constraints
 
 - Chỉ xử lý namespace `expand`, snapshot `2026-09-04`; B0 không dùng temporal eligibility, C1/P1 vẫn phải fail-closed với `UNKNOWN`/`CONFLICT`.
@@ -23,7 +27,7 @@
 
 1. Cùng `artifact_key` nhưng byte SHA khác: giữ cả hai raw, đối chiếu source/revision/locator và chặn việc chọn một bản chỉ theo timestamp (Task 1).
 2. Input của một case A đổi: không tự carry-forward quyết định; lập danh sách đúng các case bị ảnh hưởng và giữ nguyên packet A cũ (Task 2).
-3. Khoản/Điểm thiếu Điều ngoài phụ lục bị ghi `OUTSIDE_ARTICLE_SCOPE`: phải thành blocker có source ID và path; container thật sự ngoài Điều phải có reason cụ thể (Task 3).
+3. Source version có ancestor ARTICLE duy nhất được map. Container không phải ARTICLE, hậu duệ APPENDIX, và source version thuộc văn bản không có ARTICLE chính đã được ADR duyệt được ghi `OUTSIDE_ARTICLE_SCOPE` trong ledger. Khoản/Điểm ngoài phụ lục trong văn bản có ARTICLE chính mà thiếu ancestor phải thành blocker (Task 3).
 4. Chỉ thay dense hoặc sai một trong ba SHA của bundle B0: metadata/BM25/dense không được coi là một release dùng được (Task 4–5).
 5. `tmp` chứa raw byte hoặc output Kaggle duy nhất: cleanup phải giữ bản đó hoặc lưu vào archive có checksum trước khi xóa (Task 6).
 
@@ -68,9 +72,9 @@ Diff B0 hiện đo được: 16 source-version ID chỉ ở active, 6 chỉ ở 
 
 - [ ] Lập producer → consumer inventory từ `run.json` theo kế hoạch audit; tìm stage đầu tiên có input SHA khác manifest/candidate canonical. Active `logical_units` và B0 hiện ghi `source_manifest.json=3b1db7...`, vì vậy tối thiểu hai stage này cần thay; nếu mismatch bắt đầu sớm hơn thì rebuild chuỗi từ producer đó.
 - [ ] Khóa code dùng để rebuild: lấy đúng thay đổi task-owned, kể cả file untracked cần thiết, từ dirty worktree vào worktree/commit riêng; commit các file cần cho corpus/index và notebook wrapper trước lần build cuối. Không đưa các xóa/sửa tài liệu, `full_review.xls`, review CSV hoặc file ngoài task vào commit. Nếu cần Kaggle clone `main`, fetch/rebase và push fast-forward, kiểm remote SHA đúng commit; không force-push.
-- [ ] Nếu audit phát hiện bug, viết một test tái hiện ở owner rồi sửa: ancestor Điều, document identity, source provenance, Action, hoặc scope/temporal. Kiểm 42 blocker của lượt E2E đầu bằng source path thật; `NO_ARTICLE_ANCESTOR` ngoài các loại exclusion hợp lệ phải fail-closed. Không đổi `UNKNOWN` thành open-ended để qua gate.
+- [ ] Nếu audit phát hiện bug, viết một test tái hiện ở owner rồi sửa: ancestor Điều, document identity, source provenance, Action, hoặc scope/temporal. Kiểm 42 blocker của lượt E2E đầu bằng source path thật; `NO_ARTICLE_ANCESTOR` ngoài các loại exclusion hợp lệ phải fail-closed. Áp dụng exclusion được ADR duyệt cho toàn bộ văn bản không có ARTICLE chính; giữ exclusion ledger có document/source ID và path, và loại cùng tập khỏi primary comparison universe B0/C1/P1. Không đổi `UNKNOWN` thành open-ended hay dựng ARTICLE để qua gate.
 - [ ] Chạy lại các CLI hiện có trong README/`pyproject.toml` theo DAG, từ producer đầu tiên bị ảnh hưởng đến `logical_units` và `labor-law-build-b0-articles`; mỗi output stage ghi vào thư mục mới dưới run root. Sau mỗi stage kiểm `SUCCEEDED`, input/output SHA, snapshot, catalog và manifest. Không trộn stage active với stage temp khác lineage.
-- [ ] B0 gate: `blocker_count=0`, mọi source version có đúng một coverage outcome và reason, các derivation/source element indexes truy được, cửa sổ 512 từ chồng 64 phủ toàn Điều, `retrieval_text` chỉ có DOCUMENT/ARTICLE/TEXT. So lại 16+6 ID, 24 mapping, 2 article ID, 20 window ID và 2.089 exclusion reason với mốc; mọi delta mới có record và source span. Rerun cùng input phải byte-identical với các file nội dung, bỏ qua run ID/timestamp.
+- [ ] B0 gate: `blocker_count=0`, mọi source version có đúng một coverage outcome và reason, các derivation/source element indexes truy được, cửa sổ 512 từ chồng 64 phủ toàn Điều, `retrieval_text` chỉ có DOCUMENT/ARTICLE/TEXT. So lại 16+6 ID, 24 mapping, 2 article ID, 20 window ID và exclusion ledger với mốc; ghi riêng 54 văn bản/908 source versions được ADR duyệt và xác nhận primary comparison universe B0/C1/P1 áp dụng cùng exclusion. Mọi delta mới có record và source span. Rerun cùng input phải byte-identical với các file nội dung, bỏ qua run ID/timestamp.
 
 ### Task 4: Dựng và xác minh đủ ba kênh B0
 

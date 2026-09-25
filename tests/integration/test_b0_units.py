@@ -702,7 +702,7 @@ def test_b0_blocks_clause_and_point_versions_without_article_ancestor_inside_art
     assert len(report["blockers"]) == 2
 
 
-def test_b0_does_not_exclude_clause_when_document_has_no_article_structure():
+def test_b0_excludes_clause_when_document_has_no_main_article_structure():
     reason = _outside_article_scope_reason(
         {"artifact_id": "artifact-base", "source_element_indexes": [1]},
         {"document_id": "document-legacy", "node_type": "CLAUSE"},
@@ -711,7 +711,7 @@ def test_b0_does_not_exclude_clause_when_document_has_no_article_structure():
         {},
     )
 
-    assert reason is None
+    assert reason == "DOCUMENT_HAS_NO_MAIN_ARTICLE_STRUCTURE"
 
 
 def test_b0_maps_appendix_descendants_to_outside_scope(tmp_path):

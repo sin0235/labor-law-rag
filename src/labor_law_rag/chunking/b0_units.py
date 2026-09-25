@@ -1115,14 +1115,14 @@ def _outside_article_scope_reason(
 ) -> str | None:
     if identity is None or not isinstance(identity.get("document_id"), str):
         return None
+    document_id = identity["document_id"]
+    if document_id not in article_documents:
+        return "DOCUMENT_HAS_NO_MAIN_ARTICLE_STRUCTURE"
     if any(part.startswith("APPENDIX:") for part in structure_path):
         return "APPENDIX_DESCENDANT"
     node_type = identity.get("node_type")
     if node_type in {"APPENDIX", "PART", "CHAPTER", "SECTION", "SUBSECTION"}:
         return "NON_ARTICLE_CONTAINER"
-    document_id = identity["document_id"]
-    if document_id not in article_documents:
-        return None
     artifact_id = version.get("artifact_id")
     first_article_index = first_article_indexes.get((document_id, artifact_id))
     if first_article_index is None:
