@@ -1,0 +1,2 @@
+{"case_id":"fixture:legal_state","complete_evidence_alternatives":[["fixture:v_rule","fixture:v_guide"]],"covered_roles":["DIRECT_RULE","GUIDANCE"],"evidence_entity_ids":["fixture:v_rule","fixture:v_guide"],"packet_status":"READY","required_paths_any":[[{"edge_id":"fixture:e_guidance","edge_type":"DETAILS_OR_GUIDES","traversal_direction":"INCOMING"}]]}
+{"case_id":"fixture:unsupported_history","packet_status":"UNSUPPORTED","reason_code":"UNSUPPORTED_PROFILE"}
