@@ -7,9 +7,18 @@ import hashlib
 import json
 from typing import Any
 
-from .graph import (GraphInputError, GraphStore, SCHEMA_VERSION, SEMANTIC_EDGES,
-                    CONTEXT_EDGES, runtime_gate, traversal_policy, expand_from_seeds,
-                    _unit_interval_reason, _date)
+from .graph import (
+    CONTEXT_EDGES,
+    SCHEMA_VERSION,
+    SEMANTIC_EDGES,
+    GraphInputError,
+    GraphStore,
+    _date,
+    _unit_interval_reason,
+    expand_from_seeds,
+    runtime_gate,
+    traversal_policy,
+)
 
 
 def _id(prefix: str, *parts: Any) -> str:

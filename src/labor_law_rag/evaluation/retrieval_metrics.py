@@ -32,7 +32,7 @@ def _gold_keys(value: object, field: str) -> set[tuple[str, str]] | None:
     if value is None:
         return None
     if not isinstance(value, list):
-        raise ValueError(f"{field} must be a list when supplied")
+        raise TypeError(f"{field} must be a list when supplied")
     keys = {_typed_key(row) for row in value if isinstance(row, dict)}
     if len(keys) != len(value):
         raise ValueError(f"{field} contains malformed or duplicate entities")
@@ -95,7 +95,7 @@ def evaluate_ranked_retrieval(candidates: Sequence[dict], gold: Mapping,
     NOT_COMPUTED, never a fabricated zero.
     """
     if not isinstance(candidates, (list, tuple)) or not isinstance(gold, Mapping):
-        raise ValueError("candidates must be a sequence and gold must be a mapping")
+        raise TypeError("candidates must be a sequence and gold must be a mapping")
     if not cutoffs or any(type(k) is not int or k < 1 for k in cutoffs) or len(set(cutoffs)) != len(cutoffs):
         raise ValueError("cutoffs must be distinct positive integers")
     native: list[tuple[str, str]] = []

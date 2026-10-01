@@ -11,7 +11,10 @@ from labor_law_rag.evaluation.adapters import FixtureInputAdapter
 from labor_law_rag.evaluation.fixture_builder import build
 from labor_law_rag.retrieval.evidence import build_packet
 from labor_law_rag.retrieval.graph import (
-    GraphInputError, GraphStore, expand_from_seeds, validate_endpoint_links,
+    GraphInputError,
+    GraphStore,
+    expand_from_seeds,
+    validate_endpoint_links,
 )
 
 

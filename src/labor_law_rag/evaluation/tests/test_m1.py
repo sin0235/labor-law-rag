@@ -13,7 +13,12 @@ from labor_law_rag.evaluation.fixture_builder import build
 from labor_law_rag.evaluation.metrics import summarize
 from labor_law_rag.evaluation.runner import run_fixture
 from labor_law_rag.retrieval.evidence import build_packet, validate_packet
-from labor_law_rag.retrieval.graph import GraphInputError, GraphStore, expand_from_seeds, runtime_gate
+from labor_law_rag.retrieval.graph import (
+    GraphInputError,
+    GraphStore,
+    expand_from_seeds,
+    runtime_gate,
+)
 
 
 def rows(path):

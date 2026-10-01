@@ -78,8 +78,8 @@ def summarize(records: list[dict]) -> dict:
         expected_accept = Counter()
         actual_accept = Counter()
         for row in labelled:
-            def signature(decision: dict) -> tuple:
-                return (row["case_id"], decision.get("edge_id"), decision.get("direction"), decision.get("from_entity_id"), decision.get("to_entity_id"))
+            def signature(decision: dict, case_id: str = row["case_id"]) -> tuple:
+                return (case_id, decision.get("edge_id"), decision.get("direction"), decision.get("from_entity_id"), decision.get("to_entity_id"))
             expected_accept.update(signature(decision) for decision in row["expected_checks"]["decision_labels"][stage] if decision.get("reason_code") == "ACCEPTED")
             actual_accept.update(signature(decision) for decision in row.get("decisions", []) if decision.get("stage") == stage and decision.get("reason_code") == "ACCEPTED")
         true_positive = sum((expected_accept & actual_accept).values())

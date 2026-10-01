@@ -5,17 +5,18 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import logging
 import sys
 import time
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from labor_law_rag.retrieval.evidence import build_packet
 from labor_law_rag.retrieval.graph import GraphInputError, GraphStore, expand_from_seeds
 
 from .adapters import FixtureInputAdapter, PacketInputAdapter
-from .metrics import evaluate, case_metrics, summarize
+from .metrics import case_metrics, evaluate, summarize
 from .records import atomic_write, json_bytes, jsonl_bytes, sha256
 
 
@@ -58,7 +59,7 @@ def run_fixture(fixtures: Path, output_root: Path, *, packet_dir: Path | None = 
         if hashes.get(name) != sha256(fixtures / name):
             raise GraphInputError("CHECKSUM_MISMATCH", name)
     units, cases = _read_jsonl(fixtures / "units.jsonl"), _read_jsonl(fixtures / "cases.jsonl")
-    run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ") + "-" + uuid.uuid4().hex[:8]
+    run_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ") + "-" + uuid.uuid4().hex[:8]
     run_dir = output_root / run_id
     run_dir.mkdir(parents=True, exist_ok=False)
     adapter = FixtureInputAdapter() if packet_dir is None else PacketInputAdapter()
@@ -138,6 +139,7 @@ def run_fixture(fixtures: Path, output_root: Path, *, packet_dir: Path | None = 
             record["rejected_reason_codes"] = sorted({row["reason_code"] for row in record["decisions"] if row["reason_code"] != "ACCEPTED"})
             record["decision_stage"] = ("PACKET_VALIDATION" if packet_dir is not None else "TRAVERSAL") if expansion["status"] == "OK" else "PROFILE"
         except Exception as exc:
+            logging.exception("Consumer failed for case %s at stage %s", case_id, stage)
             _record_error(record, exc, stage)
             if stage_started is not None and stage in {"ADAPTER", "TRAVERSAL", "PACKET"}:
                 key = {"ADAPTER": "adapter", "TRAVERSAL": "expansion", "PACKET": "packet"}[stage]
@@ -180,9 +182,11 @@ def run_fixture(fixtures: Path, output_root: Path, *, packet_dir: Path | None = 
                                           "trace": trace_path.relative_to(run_dir).as_posix()}
                 record["stage_latency_ms"]["evaluation"] = round((time.perf_counter() - stage_started) * 1000, 3)
             except Exception as exc:
+                logging.exception("Evaluation failed for case %s", case_id)
                 _record_error(record, exc, "EVALUATION")
                 record["stage_latency_ms"]["evaluation"] = round((time.perf_counter() - stage_started) * 1000, 3)
     except Exception as exc:
+        logging.exception("Oracle evaluation failed")
         for record in records:
             if record["outcome"] == "ERROR":
                 record["oracle_error"] = {"type": type(exc).__name__, "message": str(exc)}

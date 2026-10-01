@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 import copy
-import math
 import json
+import math
 from pathlib import Path
-from typing import Any
 
-from labor_law_rag.retrieval.graph import GraphInputError, SEMANTIC_EDGES
+from labor_law_rag.retrieval.graph import SEMANTIC_EDGES, GraphInputError
 
 
 def validate_query(query: dict) -> dict:

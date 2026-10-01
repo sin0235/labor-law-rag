@@ -6,8 +6,8 @@ roles and verified point-in-time metadata can make a candidate usable.
 
 from __future__ import annotations
 
-import hashlib
 import copy
+import hashlib
 import json
 from collections import defaultdict, deque
 from dataclasses import dataclass
@@ -124,9 +124,10 @@ def _edge_link_error(edge: dict, nodes: dict[tuple[str, str], dict]) -> str | No
         action = nodes.get(("LEGISLATIVE_ACTION", action_id)) if isinstance(action_id, str) else None
         if (not action or action.get("verification_status") != "VERIFIED" or action.get("ends_version_id") != sid or action.get("creates_version_id") != tid or source.get("provision_id") != target.get("provision_id")):
             return "UNPROVEN_SUCCESSION"
-    if kind in {"REFERENCES", "DETAILS_OR_GUIDES", "DEFINES_OR_EXPLAINS"}:
-        if edge.get("source_version_binding_status") != "BOUND" or edge.get("source_version_id") != sid:
-            return "UNRESOLVED_SOURCE_BINDING"
+    if kind in {"REFERENCES", "DETAILS_OR_GUIDES", "DEFINES_OR_EXPLAINS"} and (
+        edge.get("source_version_binding_status") != "BOUND" or edge.get("source_version_id") != sid
+    ):
+        return "UNRESOLVED_SOURCE_BINDING"
     if kind == "DETAILS_OR_GUIDES" and not edge.get("guidance_role"):
         return "MISSING_EDGE_ROLE"
     if kind == "DEFINES_OR_EXPLAINS" and not (edge.get("defined_term") and edge.get("definition_scope")):
@@ -195,7 +196,7 @@ class GraphStore:
     incoming: dict[tuple[str, str], tuple[str, ...]]
 
     @classmethod
-    def load(cls, root: Path, *, project_root: Path | None = None) -> "GraphStore":
+    def load(cls, root: Path, *, project_root: Path | None = None) -> GraphStore:
         root = Path(root)
         run_path = root / "manifest.json"
         if not run_path.is_file():
@@ -485,7 +486,7 @@ def expand_from_seeds(graph: GraphStore, units: dict[str, dict], query: dict, se
             if any(unit.get("unit_type") != "RELATION_SUMMARY" or unit.get("content_hash") != seed.get("lineage_hash") for unit in relation_units):
                 decisions.append({"stage": "SEED", "reason_code": "UNRESOLVED_RELATION_MAPPING", "seed_id": key[1]})
                 continue
-            def same_lineage(unit: dict) -> bool:
+            def same_lineage(unit: dict, edge: dict = edge) -> bool:
                 provenance = unit.get("provenance")
                 if not isinstance(provenance, dict):
                     return False
@@ -559,9 +560,9 @@ def expand_from_seeds(graph: GraphStore, units: dict[str, dict], query: dict, se
                              for role in candidate["roles"] if role in roles
                              if any(unit_reasons[uid] is None for uid in candidate["unit_ids"])}
             missing_roles = [role for role in roles if role not in covered_roles]
-            semantic_chain = tuple([*(step["edge_type"] for step in steps
+            semantic_chain = (*(step["edge_type"] for step in steps
                                      if step["edge_type"] in SEMANTIC_EDGES),
-                                    *([edge["edge_type"]] if edge["edge_type"] in SEMANTIC_EDGES else [])])
+                                    *([edge["edge_type"]] if edge["edge_type"] in SEMANTIC_EDGES else []))
             chain_required = next_hops == 2 and semantic_chain in required_chains
             if next_hops == 2 and not missing_roles and not chain_required:
                 decisions.append({**decision, "reason_code": "HOP_NOT_REQUIRED"})

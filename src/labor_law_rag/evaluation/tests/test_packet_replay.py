@@ -1,8 +1,8 @@
 """Independent packet ingestion and regression tests for the M1 boundary."""
 
 import copy
-import json
 import hashlib
+import json
 
 import pytest
 
