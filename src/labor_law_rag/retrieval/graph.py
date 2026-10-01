@@ -7,6 +7,7 @@ roles and verified point-in-time metadata can make a candidate usable.
 from __future__ import annotations
 
 import hashlib
+import copy
 import json
 from collections import defaultdict, deque
 from dataclasses import dataclass
@@ -14,7 +15,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from labor_law_rag.graph.materialize import GraphMaterializationError, validate_graph
+from .snapshot_validation import SnapshotValidationError, validate_graph
 
 SCHEMA_VERSION = "graph-evidence.m1"
 NODE_TYPES = frozenset({"SOURCE_ARTIFACT", "DOCUMENT", "PROVISION_IDENTITY", "PROVISION_VERSION", "LEGISLATIVE_ACTION"})
@@ -36,6 +37,27 @@ EDGE_ENDPOINTS = {
 PROVENANCE_EDGES = frozenset({"AFFECTS", "CREATES_VERSION", "ENDS_VERSION", "VERSION_SUCCESSION", "REFERENCES", "DETAILS_OR_GUIDES", "DEFINES_OR_EXPLAINS", "LEGAL_BASIS", "CONSOLIDATES"})
 SEMANTIC_EDGES = frozenset({"AFFECTS", "CREATES_VERSION", "ENDS_VERSION", "VERSION_SUCCESSION", "REFERENCES", "DETAILS_OR_GUIDES", "DEFINES_OR_EXPLAINS"})
 DIRECT_ROLES = frozenset({"DIRECT_RULE", "GUIDANCE", "DEFINITION"})
+INCOMING_EDGES = frozenset({"HAS_VERSION", "STRUCTURAL_PARENT", "ASSERTED_BY",
+                            "DETAILS_OR_GUIDES", "DEFINES_OR_EXPLAINS",
+                            "CREATES_VERSION", "ENDS_VERSION"})
+CONTEXT_EDGES = frozenset({"LEGAL_BASIS", "CONSOLIDATES"})
+
+
+def traversal_policy(edge: dict, query: dict, direction: str) -> str | None:
+    """Shared LEGAL_STATE policy; provenance edges are terminal context only."""
+    if query.get("intent") != "LEGAL_STATE":
+        return "UNSUPPORTED_PROFILE"
+    if direction not in {"INCOMING", "OUTGOING"}:
+        return "DIRECTION_NOT_ALLOWED"
+    if direction == "INCOMING" and edge["edge_type"] not in INCOMING_EDGES:
+        return "DIRECTION_NOT_ALLOWED"
+    roles = set(query.get("required_evidence_roles", []))
+    roles.update(issue["evidence_role"] for issue in query.get("issues", []))
+    chains = {kind for chain in query.get("required_edge_chains", []) for kind in chain}
+    role = {"DETAILS_OR_GUIDES": "GUIDANCE", "DEFINES_OR_EXPLAINS": "DEFINITION"}.get(edge["edge_type"])
+    if role and role not in roles and edge["edge_type"] not in chains:
+        return "EDGE_ROLE_NOT_REQUIRED"
+    return None
 
 
 class GraphInputError(ValueError):
@@ -220,7 +242,7 @@ class GraphStore:
         nodes, edges = (_read_jsonl(root / name) for name in names)
         try:
             validate_graph(nodes, edges, snapshot_id)
-        except (GraphMaterializationError, TypeError, KeyError) as exc:
+        except (SnapshotValidationError, TypeError, KeyError) as exc:
             raise GraphInputError("INVALID_GRAPH", str(exc)) from exc
         validate_endpoint_links(nodes, edges)
         by_key = {(n["entity_type"], n["entity_id"]): n for n in nodes}
@@ -270,12 +292,20 @@ def runtime_gate(edge: dict, graph: GraphStore, query: dict, *, role: str | None
             if _date(start, "effective_date") > legal_as_of:
                 return "FUTURE_ACTION"
         elif start is not None:
+            if edge.get("start_bound_state") != "KNOWN":
+                return "UNKNOWN_BOUND"
             if _date(start, "valid_from") > legal_as_of:
                 return "OUTSIDE_INTERVAL"
+            if end is not None and edge.get("end_bound_state") != "KNOWN":
+                return "UNKNOWN_BOUND"
             if end is not None and legal_as_of >= _date(end, "valid_to"):
                 return "OUTSIDE_INTERVAL"
             if end is None and edge.get("end_bound_state") != "OPEN_ENDED_VERIFIED":
                 return "UNKNOWN_BOUND"
+            if end is None:
+                closure = edge.get("closure_verified_through")
+                if not closure or _date(closure, "closure_verified_through") < _date(graph.manifest["snapshot_cutoff"], "snapshot_cutoff"):
+                    return "CLOSURE_NOT_VERIFIED"
         elif edge["edge_type"] in {"REFERENCES", "DETAILS_OR_GUIDES", "DEFINES_OR_EXPLAINS", "VERSION_SUCCESSION"}:
             return "UNKNOWN_BOUND"
     return None
@@ -348,6 +378,15 @@ def _unit_evidence_reason(graph: GraphStore, unit: dict) -> str | None:
                     and graph.edges[edge_id]["target_entity_id"] == artifact_id]
         if not asserted and (graph.manifest["graph_role"] == "NORMATIVE" or source_node.get("artifact_id") != artifact_id):
             return "UNLINKED_PROVENANCE"
+        # A node's artifact_id may supply fixture lineage only when no explicit
+        # assertion exists. It must never override rejected/ineligible proof.
+        if asserted:
+            verified = [edge for edge in asserted if edge.get("verification_status") == "VERIFIED"]
+            if not verified:
+                return "UNVERIFIED_EDGE"
+            asserted = [edge for edge in verified if edge.get("normative_graph_eligible") is True]
+            if not asserted:
+                return "EDGE_NOT_ELIGIBLE"
         if source_node.get("artifact_id") == artifact_id and source_node.get("source_content_hash") not in (None, source_hash):
             return "PROVENANCE_HASH_MISMATCH"
         if asserted and not any(edge.get("artifact_locator") == locator
@@ -489,7 +528,7 @@ def expand_from_seeds(graph: GraphStore, units: dict[str, dict], query: dict, se
         if current not in candidates:
             continue
         # An artifact is a terminal trace node, never a bridge to other provisions.
-        if current[0] == "SOURCE_ARTIFACT":
+        if current[0] == "SOURCE_ARTIFACT" or (steps and steps[-1]["edge_type"] in CONTEXT_EDGES):
             continue
         state = (current, seed_key, tuple(s["edge_id"] for s in steps))
         if state in seen_states:
@@ -507,8 +546,9 @@ def expand_from_seeds(graph: GraphStore, units: dict[str, dict], query: dict, se
             if other in visited:
                 decisions.append({**decision, "reason_code": "CYCLE_PREVENTED"})
                 continue
-            if direction == "INCOMING" and edge["edge_type"] not in {"HAS_VERSION", "STRUCTURAL_PARENT", "ASSERTED_BY", "DETAILS_OR_GUIDES", "DEFINES_OR_EXPLAINS", "CREATES_VERSION", "ENDS_VERSION"}:
-                decisions.append({**decision, "reason_code": "DIRECTION_NOT_ALLOWED"})
+            policy_reason = traversal_policy(edge, query, direction)
+            if policy_reason:
+                decisions.append({**decision, "reason_code": policy_reason})
                 continue
             next_hops = semantic_hops + (edge["edge_type"] in SEMANTIC_EDGES)
             if next_hops > max_hops:
@@ -580,4 +620,4 @@ def expand_from_seeds(graph: GraphStore, units: dict[str, dict], query: dict, se
                 frontier.append((other, seed_key, next_steps, (*visited, other), next_hops, physical_steps + 1))
     for decision in decisions:
         decision.setdefault("policy_version", policy_version)
-    return {"schema_version": SCHEMA_VERSION, "status": "OK", "graph_snapshot_id": graph.manifest["graph_snapshot_id"], "snapshot_cutoff": graph.manifest["snapshot_cutoff"], "graph_role": graph.manifest["graph_role"], "candidates": list(candidates.values()), "paths": paths, "decisions": decisions, "budget": {"policy_version": policy_version, "max_hops": max_hops, "max_nodes": max_nodes, "candidate_budget": candidate_budget, "max_paths": max_paths, "max_physical_steps": max_steps, "candidate_count": len(candidates), "path_count": len(paths)}}
+    return {"schema_version": SCHEMA_VERSION, "status": "OK", "traversal_seeds": copy.deepcopy(seeds), "graph_snapshot_id": graph.manifest["graph_snapshot_id"], "snapshot_cutoff": graph.manifest["snapshot_cutoff"], "graph_role": graph.manifest["graph_role"], "candidates": list(candidates.values()), "paths": paths, "decisions": decisions, "budget": {"policy_version": policy_version, "max_hops": max_hops, "max_nodes": max_nodes, "candidate_budget": candidate_budget, "max_paths": max_paths, "max_physical_steps": max_steps, "candidate_count": len(candidates), "path_count": len(paths)}}

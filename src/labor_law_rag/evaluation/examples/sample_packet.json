@@ -6,8 +6,73 @@
     "max_nodes": 30,
     "max_paths": 100,
     "max_physical_steps": 3,
-    "path_count": 8
+    "path_count": 6,
+    "policy_version": "m1"
   },
+  "candidate_refs": [
+    {
+      "entity_id": "fixture:v_rule",
+      "entity_type": "PROVISION_VERSION",
+      "origin": "SEED",
+      "rank": 1,
+      "roles": [
+        "DIRECT_RULE"
+      ],
+      "seed_id": "fixture:v_rule",
+      "unit_ids": [
+        "fixture:u_rule"
+      ]
+    },
+    {
+      "entity_id": "fixture:action",
+      "entity_type": "LEGISLATIVE_ACTION",
+      "origin": "EXPANSION",
+      "rank": null,
+      "roles": [],
+      "seed_id": "fixture:v_rule",
+      "unit_ids": []
+    },
+    {
+      "entity_id": "fixture:v_guide",
+      "entity_type": "PROVISION_VERSION",
+      "origin": "EXPANSION",
+      "rank": null,
+      "roles": [
+        "GUIDANCE"
+      ],
+      "seed_id": "fixture:v_rule",
+      "unit_ids": [
+        "fixture:u_guide"
+      ]
+    },
+    {
+      "entity_id": "fixture:rule",
+      "entity_type": "PROVISION_IDENTITY",
+      "origin": "EXPANSION",
+      "rank": null,
+      "roles": [],
+      "seed_id": "fixture:v_rule",
+      "unit_ids": []
+    },
+    {
+      "entity_id": "fixture:artifact",
+      "entity_type": "SOURCE_ARTIFACT",
+      "origin": "EXPANSION",
+      "rank": null,
+      "roles": [],
+      "seed_id": "fixture:v_rule",
+      "unit_ids": []
+    },
+    {
+      "entity_id": "fixture:guide",
+      "entity_type": "PROVISION_IDENTITY",
+      "origin": "EXPANSION",
+      "rank": null,
+      "roles": [],
+      "seed_id": "fixture:v_rule",
+      "unit_ids": []
+    }
+  ],
   "covered_roles": [
     "DIRECT_RULE",
     "GUIDANCE"
@@ -16,178 +81,152 @@
     {
       "direction": "INCOMING",
       "edge_id": "fixture:e_creates",
+      "expansion_reason": "EXPLICIT_ROLE_POLICY",
       "from_entity_id": "fixture:v_rule",
+      "missing_roles": [],
       "path_id": "path:6fa124685376c0f7ace7",
+      "policy_version": "m1",
       "reason_code": "ACCEPTED",
-      "stage": "RUNTIME_GATE",
+      "required_edge_chain": null,
+      "stage": "TRAVERSAL",
       "to_entity_id": "fixture:action"
     },
     {
       "direction": "INCOMING",
       "edge_id": "fixture:e_guidance",
+      "expansion_reason": "EXPLICIT_ROLE_POLICY",
       "from_entity_id": "fixture:v_rule",
+      "missing_roles": [],
       "path_id": "path:c88ff31a7edd15f702cc",
+      "policy_version": "m1",
       "reason_code": "ACCEPTED",
-      "stage": "RUNTIME_GATE",
+      "required_edge_chain": null,
+      "stage": "TRAVERSAL",
       "to_entity_id": "fixture:v_guide"
     },
     {
       "direction": "INCOMING",
       "edge_id": "fixture:e_has_rule",
+      "expansion_reason": "EXPLICIT_ROLE_POLICY",
       "from_entity_id": "fixture:v_rule",
+      "missing_roles": [],
       "path_id": "path:57d3c6bfe09fe9747884",
+      "policy_version": "m1",
       "reason_code": "ACCEPTED",
-      "stage": "RUNTIME_GATE",
+      "required_edge_chain": null,
+      "stage": "TRAVERSAL",
       "to_entity_id": "fixture:rule"
     },
     {
       "direction": "OUTGOING",
       "edge_id": "fixture:e_source_rule",
+      "expansion_reason": "EXPLICIT_ROLE_POLICY",
       "from_entity_id": "fixture:v_rule",
+      "missing_roles": [],
       "path_id": "path:321fb23f71ae35bf5855",
+      "policy_version": "m1",
       "reason_code": "ACCEPTED",
-      "stage": "RUNTIME_GATE",
+      "required_edge_chain": null,
+      "stage": "TRAVERSAL",
       "to_entity_id": "fixture:artifact"
     },
     {
       "direction": "OUTGOING",
       "edge_id": "fixture:e_affects",
       "from_entity_id": "fixture:action",
+      "policy_version": "m1",
       "reason_code": "HOP_BUDGET",
-      "stage": "RUNTIME_GATE",
+      "stage": "TRAVERSAL",
       "to_entity_id": "fixture:rule"
     },
     {
       "direction": "OUTGOING",
       "edge_id": "fixture:e_creates",
       "from_entity_id": "fixture:action",
+      "policy_version": "m1",
       "reason_code": "CYCLE_PREVENTED",
-      "stage": "RUNTIME_GATE",
+      "stage": "TRAVERSAL",
       "to_entity_id": "fixture:v_rule"
     },
     {
       "direction": "OUTGOING",
       "edge_id": "fixture:e_guidance",
       "from_entity_id": "fixture:v_guide",
+      "policy_version": "m1",
       "reason_code": "CYCLE_PREVENTED",
-      "stage": "RUNTIME_GATE",
+      "stage": "TRAVERSAL",
       "to_entity_id": "fixture:v_rule"
     },
     {
       "direction": "INCOMING",
       "edge_id": "fixture:e_has_guide",
+      "expansion_reason": "EXPLICIT_ROLE_POLICY",
       "from_entity_id": "fixture:v_guide",
+      "missing_roles": [],
       "path_id": "path:db57ae3857af9c6808f1",
+      "policy_version": "m1",
       "reason_code": "ACCEPTED",
-      "stage": "RUNTIME_GATE",
+      "required_edge_chain": null,
+      "stage": "TRAVERSAL",
       "to_entity_id": "fixture:guide"
     },
     {
       "direction": "OUTGOING",
       "edge_id": "fixture:e_source_guide",
+      "expansion_reason": "EXPLICIT_ROLE_POLICY",
       "from_entity_id": "fixture:v_guide",
+      "missing_roles": [],
       "path_id": "path:7740d385f52b9da5448c",
+      "policy_version": "m1",
       "reason_code": "ACCEPTED",
-      "stage": "RUNTIME_GATE",
+      "required_edge_chain": null,
+      "stage": "TRAVERSAL",
       "to_entity_id": "fixture:artifact"
     },
     {
       "direction": "INCOMING",
       "edge_id": "fixture:e_affects",
       "from_entity_id": "fixture:rule",
+      "policy_version": "m1",
       "reason_code": "DIRECTION_NOT_ALLOWED",
-      "stage": "RUNTIME_GATE",
+      "stage": "TRAVERSAL",
       "to_entity_id": "fixture:action"
     },
     {
       "direction": "INCOMING",
       "edge_id": "fixture:e_contains_rule",
       "from_entity_id": "fixture:rule",
+      "policy_version": "m1",
       "reason_code": "DIRECTION_NOT_ALLOWED",
-      "stage": "RUNTIME_GATE",
+      "stage": "TRAVERSAL",
       "to_entity_id": "fixture:doc"
     },
     {
       "direction": "OUTGOING",
       "edge_id": "fixture:e_has_rule",
       "from_entity_id": "fixture:rule",
+      "policy_version": "m1",
       "reason_code": "CYCLE_PREVENTED",
-      "stage": "RUNTIME_GATE",
-      "to_entity_id": "fixture:v_rule"
-    },
-    {
-      "direction": "INCOMING",
-      "edge_id": "fixture:e_source_guide",
-      "from_entity_id": "fixture:artifact",
-      "path_id": "path:b0f7b6ad39aa1850d0b9",
-      "reason_code": "ACCEPTED",
-      "stage": "RUNTIME_GATE",
-      "to_entity_id": "fixture:v_guide"
-    },
-    {
-      "direction": "INCOMING",
-      "edge_id": "fixture:e_source_rule",
-      "from_entity_id": "fixture:artifact",
-      "reason_code": "CYCLE_PREVENTED",
-      "stage": "RUNTIME_GATE",
+      "stage": "TRAVERSAL",
       "to_entity_id": "fixture:v_rule"
     },
     {
       "direction": "INCOMING",
       "edge_id": "fixture:e_contains_guide",
       "from_entity_id": "fixture:guide",
+      "policy_version": "m1",
       "reason_code": "DIRECTION_NOT_ALLOWED",
-      "stage": "RUNTIME_GATE",
+      "stage": "TRAVERSAL",
       "to_entity_id": "fixture:doc"
     },
     {
       "direction": "OUTGOING",
       "edge_id": "fixture:e_has_guide",
       "from_entity_id": "fixture:guide",
+      "policy_version": "m1",
       "reason_code": "CYCLE_PREVENTED",
-      "stage": "RUNTIME_GATE",
+      "stage": "TRAVERSAL",
       "to_entity_id": "fixture:v_guide"
-    },
-    {
-      "direction": "INCOMING",
-      "edge_id": "fixture:e_source_guide",
-      "from_entity_id": "fixture:artifact",
-      "reason_code": "CYCLE_PREVENTED",
-      "stage": "RUNTIME_GATE",
-      "to_entity_id": "fixture:v_guide"
-    },
-    {
-      "direction": "INCOMING",
-      "edge_id": "fixture:e_source_rule",
-      "from_entity_id": "fixture:artifact",
-      "reason_code": "CYCLE_PREVENTED",
-      "stage": "RUNTIME_GATE",
-      "to_entity_id": "fixture:v_rule"
-    },
-    {
-      "direction": "OUTGOING",
-      "edge_id": "fixture:e_guidance",
-      "from_entity_id": "fixture:v_guide",
-      "reason_code": "CYCLE_PREVENTED",
-      "stage": "RUNTIME_GATE",
-      "to_entity_id": "fixture:v_rule"
-    },
-    {
-      "direction": "INCOMING",
-      "edge_id": "fixture:e_has_guide",
-      "from_entity_id": "fixture:v_guide",
-      "path_id": "path:2a32179a15a1740d3ec3",
-      "reason_code": "ACCEPTED",
-      "stage": "RUNTIME_GATE",
-      "to_entity_id": "fixture:guide"
-    },
-    {
-      "direction": "OUTGOING",
-      "edge_id": "fixture:e_source_guide",
-      "from_entity_id": "fixture:v_guide",
-      "reason_code": "CYCLE_PREVENTED",
-      "stage": "RUNTIME_GATE",
-      "to_entity_id": "fixture:artifact"
     }
   ],
   "evaluation_mode": "FIXTURE",
@@ -299,6 +338,7 @@
           "edge_type": "CREATES_VERSION",
           "eligibility_decision": "ACCEPTED",
           "expansion_reason": "EXPLICIT_ROLE_POLICY",
+          "policy_version": "m1",
           "source_content_hash": "fixture:source-hash",
           "source_entity_id": "fixture:action",
           "source_entity_type": "LEGISLATIVE_ACTION",
@@ -336,6 +376,7 @@
           "edge_type": "DETAILS_OR_GUIDES",
           "eligibility_decision": "ACCEPTED",
           "expansion_reason": "EXPLICIT_ROLE_POLICY",
+          "policy_version": "m1",
           "source_content_hash": "fixture:source-hash",
           "source_entity_id": "fixture:v_guide",
           "source_entity_type": "PROVISION_VERSION",
@@ -373,6 +414,7 @@
           "edge_type": "HAS_VERSION",
           "eligibility_decision": "ACCEPTED",
           "expansion_reason": "EXPLICIT_ROLE_POLICY",
+          "policy_version": "m1",
           "source_content_hash": null,
           "source_entity_id": "fixture:rule",
           "source_entity_type": "PROVISION_IDENTITY",
@@ -410,6 +452,7 @@
           "edge_type": "ASSERTED_BY",
           "eligibility_decision": "ACCEPTED",
           "expansion_reason": "EXPLICIT_ROLE_POLICY",
+          "policy_version": "m1",
           "source_content_hash": "fixture:source-hash",
           "source_entity_id": "fixture:v_rule",
           "source_entity_type": "PROVISION_VERSION",
@@ -451,6 +494,7 @@
           "edge_type": "DETAILS_OR_GUIDES",
           "eligibility_decision": "ACCEPTED",
           "expansion_reason": "EXPLICIT_ROLE_POLICY",
+          "policy_version": "m1",
           "source_content_hash": "fixture:source-hash",
           "source_entity_id": "fixture:v_guide",
           "source_entity_type": "PROVISION_VERSION",
@@ -467,6 +511,7 @@
           "edge_type": "HAS_VERSION",
           "eligibility_decision": "ACCEPTED",
           "expansion_reason": "EXPLICIT_ROLE_POLICY",
+          "policy_version": "m1",
           "source_content_hash": null,
           "source_entity_id": "fixture:guide",
           "source_entity_type": "PROVISION_IDENTITY",
@@ -508,6 +553,7 @@
           "edge_type": "DETAILS_OR_GUIDES",
           "eligibility_decision": "ACCEPTED",
           "expansion_reason": "EXPLICIT_ROLE_POLICY",
+          "policy_version": "m1",
           "source_content_hash": "fixture:source-hash",
           "source_entity_id": "fixture:v_guide",
           "source_entity_type": "PROVISION_VERSION",
@@ -524,6 +570,7 @@
           "edge_type": "ASSERTED_BY",
           "eligibility_decision": "ACCEPTED",
           "expansion_reason": "EXPLICIT_ROLE_POLICY",
+          "policy_version": "m1",
           "source_content_hash": "fixture:source-hash",
           "source_entity_id": "fixture:v_guide",
           "source_entity_type": "PROVISION_VERSION",
@@ -532,140 +579,6 @@
           "target_entity_id": "fixture:artifact",
           "target_entity_type": "SOURCE_ARTIFACT",
           "traversal_direction": "OUTGOING"
-        }
-      ]
-    },
-    {
-      "node_refs": [
-        {
-          "entity_id": "fixture:v_rule",
-          "entity_type": "PROVISION_VERSION"
-        },
-        {
-          "entity_id": "fixture:artifact",
-          "entity_type": "SOURCE_ARTIFACT"
-        },
-        {
-          "entity_id": "fixture:v_guide",
-          "entity_type": "PROVISION_VERSION"
-        }
-      ],
-      "path_id": "path:b0f7b6ad39aa1850d0b9",
-      "physical_edge_count": 2,
-      "seed": {
-        "entity_id": "fixture:v_rule",
-        "entity_type": "PROVISION_VERSION"
-      },
-      "semantic_hop_count": 0,
-      "steps": [
-        {
-          "artifact_id": "fixture:artifact",
-          "artifact_locator": "fixture:line:1",
-          "edge_id": "fixture:e_source_rule",
-          "edge_type": "ASSERTED_BY",
-          "eligibility_decision": "ACCEPTED",
-          "expansion_reason": "EXPLICIT_ROLE_POLICY",
-          "source_content_hash": "fixture:source-hash",
-          "source_entity_id": "fixture:v_rule",
-          "source_entity_type": "PROVISION_VERSION",
-          "source_span_end": 12,
-          "source_span_start": 0,
-          "target_entity_id": "fixture:artifact",
-          "target_entity_type": "SOURCE_ARTIFACT",
-          "traversal_direction": "OUTGOING"
-        },
-        {
-          "artifact_id": "fixture:artifact",
-          "artifact_locator": "fixture:line:1",
-          "edge_id": "fixture:e_source_guide",
-          "edge_type": "ASSERTED_BY",
-          "eligibility_decision": "ACCEPTED",
-          "expansion_reason": "EXPLICIT_ROLE_POLICY",
-          "source_content_hash": "fixture:source-hash",
-          "source_entity_id": "fixture:v_guide",
-          "source_entity_type": "PROVISION_VERSION",
-          "source_span_end": 12,
-          "source_span_start": 0,
-          "target_entity_id": "fixture:artifact",
-          "target_entity_type": "SOURCE_ARTIFACT",
-          "traversal_direction": "INCOMING"
-        }
-      ]
-    },
-    {
-      "node_refs": [
-        {
-          "entity_id": "fixture:v_rule",
-          "entity_type": "PROVISION_VERSION"
-        },
-        {
-          "entity_id": "fixture:artifact",
-          "entity_type": "SOURCE_ARTIFACT"
-        },
-        {
-          "entity_id": "fixture:v_guide",
-          "entity_type": "PROVISION_VERSION"
-        },
-        {
-          "entity_id": "fixture:guide",
-          "entity_type": "PROVISION_IDENTITY"
-        }
-      ],
-      "path_id": "path:2a32179a15a1740d3ec3",
-      "physical_edge_count": 3,
-      "seed": {
-        "entity_id": "fixture:v_rule",
-        "entity_type": "PROVISION_VERSION"
-      },
-      "semantic_hop_count": 0,
-      "steps": [
-        {
-          "artifact_id": "fixture:artifact",
-          "artifact_locator": "fixture:line:1",
-          "edge_id": "fixture:e_source_rule",
-          "edge_type": "ASSERTED_BY",
-          "eligibility_decision": "ACCEPTED",
-          "expansion_reason": "EXPLICIT_ROLE_POLICY",
-          "source_content_hash": "fixture:source-hash",
-          "source_entity_id": "fixture:v_rule",
-          "source_entity_type": "PROVISION_VERSION",
-          "source_span_end": 12,
-          "source_span_start": 0,
-          "target_entity_id": "fixture:artifact",
-          "target_entity_type": "SOURCE_ARTIFACT",
-          "traversal_direction": "OUTGOING"
-        },
-        {
-          "artifact_id": "fixture:artifact",
-          "artifact_locator": "fixture:line:1",
-          "edge_id": "fixture:e_source_guide",
-          "edge_type": "ASSERTED_BY",
-          "eligibility_decision": "ACCEPTED",
-          "expansion_reason": "EXPLICIT_ROLE_POLICY",
-          "source_content_hash": "fixture:source-hash",
-          "source_entity_id": "fixture:v_guide",
-          "source_entity_type": "PROVISION_VERSION",
-          "source_span_end": 12,
-          "source_span_start": 0,
-          "target_entity_id": "fixture:artifact",
-          "target_entity_type": "SOURCE_ARTIFACT",
-          "traversal_direction": "INCOMING"
-        },
-        {
-          "artifact_id": null,
-          "artifact_locator": null,
-          "edge_id": "fixture:e_has_guide",
-          "edge_type": "HAS_VERSION",
-          "eligibility_decision": "ACCEPTED",
-          "expansion_reason": "EXPLICIT_ROLE_POLICY",
-          "source_content_hash": null,
-          "source_entity_id": "fixture:guide",
-          "source_entity_type": "PROVISION_IDENTITY",
-          "source_span_end": null,
-          "source_span_start": null,
-          "target_entity_id": "fixture:v_guide",
-          "target_entity_type": "PROVISION_VERSION",
-          "traversal_direction": "INCOMING"
         }
       ]
     }

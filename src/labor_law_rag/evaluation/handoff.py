@@ -26,7 +26,7 @@ def create_bundle(output: Path, fixtures: Path) -> dict:
         raise ValueError("fixture input directory does not exist")
     selected = [root / "KE_HOACH_GRAPH_EVIDENCE_EVALUATION.md"]
     selected += [root / "src" / "labor_law_rag" / "retrieval" / name
-                 for name in ("__init__.py", "graph.py", "evidence.py")]
+                 for name in ("__init__.py", "graph.py", "evidence.py", "snapshot_validation.py")]
     evaluation = root / "src" / "labor_law_rag" / "evaluation"
     selected += [path for path in evaluation.rglob("*")
                  if path.is_file() and path.suffix in SOURCE_SUFFIXES and "__pycache__" not in path.parts]

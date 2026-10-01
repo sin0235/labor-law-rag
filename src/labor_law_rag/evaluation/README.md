@@ -1,6 +1,6 @@
 # Graph evidence evaluation M1
 
-Đây là bộ khung chạy độc lập với dữ liệu tổng hợp. `graph.py` đọc snapshot có checksum, gọi `validate_graph` công khai của materializer, kiểm thêm endpoint/liên kết theo proposal A.6, rồi duyệt graph có ngân sách. `evidence.py` tạo packet nội bộ và kiểm lại text, provenance, snapshot, path. Adapter nhận hit đã có và logical units; runner chỉ dùng fixture. Không có index, model, QA bridge hoặc khẳng định đúng sai pháp luật trong M1.
+Đây là bộ khung chạy độc lập với dữ liệu tổng hợp. `graph.py` đọc snapshot có checksum, gọi validator độc lập trong `retrieval/snapshot_validation.py`, kiểm thêm endpoint/liên kết theo proposal A.6, rồi duyệt graph có ngân sách. Không phụ thuộc import materializer offline. `evidence.py` tạo packet nội bộ và kiểm lại text, provenance, snapshot, path. Runner nhận hits giả lập hoặc packet JSON có sẵn. Không có index, model, QA bridge hoặc khẳng định đúng sai pháp luật trong M1.
 
 ## Contract đã triển khai
 
@@ -27,14 +27,31 @@ python -m labor_law_rag.evaluation.runner --adapter fixture --fixtures artifacts
 
 Builder không ghi đè file đã khóa nếu nội dung khác. Khi thay fixture, chọn version output mới. `fixture_specs/expected.jsonl` là oracle viết riêng; builder chỉ sao chép nó. Runner chạy toàn bộ consumer trước khi mở expected, rồi ghi `records.jsonl`, `summary.json`, packet, trace, `REPORT.md`, `run.json` vào run ID mới. Run manifest có hash input/config/source/output. Các artifact đầy đủ ở `artifacts/runs/**` bị `.gitignore` bỏ qua; mã builder, oracle, mẫu packet/record và tài liệu nằm trong source để bàn giao.
 
-Lỗi từng case sau khi tạo thư mục run vẫn tạo record; lỗi oracle trong giai đoạn chấm được ghi vào run `FAILED`. `stage_latency_ms` tách adapter/expansion/packet/evaluation/consumer, và `source_hashes` gồm cả `graph/materialize.py`. Run cũ không phản ánh mã hiện tại; các thay đổi sau review 27/09/2026 chưa được chạy lại kiểm thử hoặc probe.
+Lỗi từng case sau khi tạo thư mục run vẫn tạo record; lỗi oracle trong giai đoạn chấm được ghi vào run `FAILED`. Packet/trace gắn với chỉ số bản ghi; case trùng ID luôn giữ `ERROR / INVALID_CASE_ID`, kể cả khi oracle khai báo lỗi đó. `stage_latency_ms` ghi các stage đã thực thi; kiểm tra traversal của packet hai hop được tính trong stage validation. `source_hashes` gồm các module retrieval/evaluation và validator snapshot. Kết quả chạy lại ngày 01/10/2026 nằm trong `KE_HOACH_GRAPH_EVIDENCE_EVALUATION.md` tại root dự án.
+
+## Đọc packet JSON có sẵn
+
+`PacketInputAdapter.adapt(path, units, graph)` đọc packet, kiểm schema version, query, snapshot, graph role, evidence và từng cạnh trong path. Adapter không nhận expected. Chế độ CLI dùng `cases.jsonl` để xác định thứ tự `case_000.json`, `case_001.json`, ...; query và budget phải khớp case đã khóa. Các trường hits vẫn thuộc envelope fixture nhưng không được dùng để chạy retrieval/traversal khi replay.
+
+```powershell
+$env:PYTHONPATH = 'src'
+python -m labor_law_rag.evaluation.runner --adapter packet --fixtures artifacts/runs/implementation_20261001/inputs_v2 --packets artifacts/runs/implementation_20261001/runs/20261001T081042358347Z-a6f56cd5/packets --output-root artifacts/runs/implementation_20261001/runs
+```
+
+Mỗi lần chạy tạo thư mục mới, có `records.jsonl`, `summary.json`, `run.json`, `REPORT.md`, packets và traces cho case đánh giá được. Manifest giữ hash packet đầu vào, graph/unit/oracle/config/source/output. Packet lỗi tạo record ERROR và case sau vẫn được xử lý. Fixture mới dùng thư mục/version mới vì các input cũ được khóa checksum.
+
+Policy `LEGAL_STATE` dùng chung giữa traversal và packet validator: guidance/definition chỉ mở khi role tương ứng được yêu cầu hoặc nằm trong chuỗi cạnh tường minh; reverse traversal có allow-list. `LEGAL_BASIS`/`CONSOLIDATES` chỉ đến context cuối path, không được mở tiếp tới quy phạm của văn bản căn cứ. Relation có interval phải có biên KNOWN; biên mở cần chứng nhận closure tới snapshot. Packet validator kiểm lại eligibility/thời gian của edge và endpoint version, chu trình, context terminal và budget. Vai trò evidence vẫn là input có trách nhiệm từ query policy, không được tự suy ra tính đúng pháp lý.
+
+Packet chứa path hai hop phải có `traversal_seeds`: bản sao danh sách seed trước traversal, gồm cả seed bị loại hoặc thay thế bởi budget. Validator chạy lại `expand_from_seeds` với query, registry, graph và budget của packet, rồi đối chiếu toàn bộ ordered paths và candidates. Nhờ vậy, điều kiện thiếu role được kiểm tại đúng thời điểm mở hop, không suy từ coverage cuối hoặc tin diagnostics. Packet hai hop cũ thiếu seed phải được tạo lại; packet tối đa một hop vẫn tương thích. Seed do producer cung cấp vẫn là ranh giới tin cậy, chưa được chứng nhận bởi hits độc lập.
+
+Nguồn evidence phải có ít nhất một cạnh `ASSERTED_BY` vừa `VERIFIED`, vừa `normative_graph_eligible=true`, vừa khớp locator/hash cho mỗi provenance entry có cạnh truy nguồn. Cạnh bị từ chối không được thay bằng fallback `artifact_id` của node. Chỉ khi không có cạnh truy nguồn, graph không phải `NORMATIVE` mới giữ fallback node artifact hiện có; graph `NORMATIVE` luôn yêu cầu cạnh truy nguồn.
 
 Snapshot lỗi mẫu ở `inputs/malformed/wrong_has_version`: checksum vẫn đúng nhưng liên kết `HAS_VERSION` sai và loader phải trả `ENDPOINT_LINK_MISMATCH`. Runtime gate được thử riêng bằng cạnh injected trong test, không đưa cạnh hỏng vào graph snapshot hợp lệ.
 
 ## Giới hạn căn cứ hiện có
 
-- Materializer có `VERSION_SUCCESSION` trong allowlist nhưng chưa phát sinh cạnh và envelope chưa lưu `derived_from_action_id`. Loader chỉ chấp nhận succession khi có Action verified với `ends_version_id` và `creates_version_id` khớp. Không tự tạo cạnh từ ngày.
-- Một số edge property A.6 như `guidance_role`, `reference_kind`, `defined_term` hiện không được `_edge` của materializer giữ. Strict loader sẽ từ chối các relation edge thiếu property tương ứng; cần owner materializer cung cấp property có lineage trước khi nối graph thật.
+- Workspace ban đầu thiếu mã materializer. Đợt sửa này tách validator nhận snapshot, không triển khai lại pipeline materialize offline. Loader chỉ chấp nhận succession khi có Action verified với `ends_version_id`, `creates_version_id` khớp và `derived_from_action_id`; không tự tạo cạnh từ ngày.
+- Owner materializer cần cung cấp property A.6 như `guidance_role`, `reference_kind`, `defined_term`, interval/closure và lineage trước khi nối graph thật. Chưa chứng nhận toàn bộ schema offline/graph thật chỉ bằng fixture M1.
 - Provision temporal interval được lấy từ logical unit, không từ graph node. Open interval cần `OPEN_ENDED_VERIFIED` và `closure_verified_through` phủ ngày hỏi cùng snapshot. Thiếu dữ kiện thì loại có lý do.
 - `CHANGE_HISTORY`, applicability/transition và QA bridge thuộc M2. Fixture chỉ kiểm logic và cách tính metric, không là gold corpus.
 - Fixture hiện có hai case end-to-end: một `LEGAL_STATE`, một `UNSUPPORTED`. Test bổ sung cover snapshot lỗi, runtime injection, adapter, biên thời gian, packet tamper và oracle isolation. Chưa có benchmark cho 13 loại cạnh trên corpus thực.

@@ -7,7 +7,9 @@ import hashlib
 import json
 from typing import Any
 
-from .graph import GraphInputError, GraphStore, SCHEMA_VERSION, SEMANTIC_EDGES, _unit_interval_reason, _date
+from .graph import (GraphInputError, GraphStore, SCHEMA_VERSION, SEMANTIC_EDGES,
+                    CONTEXT_EDGES, runtime_gate, traversal_policy, expand_from_seeds,
+                    _unit_interval_reason, _date)
 
 
 def _id(prefix: str, *parts: Any) -> str:
@@ -40,6 +42,7 @@ def build_packet(graph: GraphStore, units: dict[str, dict], query: dict, expansi
             "graph_role": graph.manifest["graph_role"], "evaluation_mode": graph.manifest.get("evaluation_mode"),
             "evidence_nodes": [], "candidate_refs": copy.deepcopy(expansion.get("candidates", [])),
             "paths": copy.deepcopy(expansion.get("paths", [])),
+            "traversal_seeds": copy.deepcopy(expansion.get("traversal_seeds", [])),
             "diagnostics": copy.deepcopy(expansion.get("decisions", [])), "budget": copy.deepcopy(expansion.get("budget", {})),
             "covered_roles": [], "missing_roles": [], "warnings": []}
     if expansion["status"] == "UNSUPPORTED":
@@ -84,6 +87,13 @@ def build_packet(graph: GraphStore, units: dict[str, dict], query: dict, expansi
 
 
 def validate_packet(packet: dict, graph: GraphStore, units: dict[str, dict]) -> None:
+    if not isinstance(packet, dict) or packet.get("schema_version") != SCHEMA_VERSION:
+        raise GraphInputError("INVALID_PACKET_SCHEMA", "schema_version")
+    for field in ("evidence_nodes", "candidate_refs", "paths", "diagnostics"):
+        if not isinstance(packet.get(field), list) or any(not isinstance(row, dict) for row in packet[field]):
+            raise GraphInputError("INVALID_PACKET_SCHEMA", field)
+    if packet.get("evaluation_mode") != graph.manifest.get("evaluation_mode"):
+        raise GraphInputError("PACKET_GRAPH_ROLE_MISMATCH", "evaluation_mode")
     if packet.get("graph_snapshot_id") != graph.manifest["graph_snapshot_id"] or packet.get("snapshot_cutoff") != graph.manifest["snapshot_cutoff"]:
         raise GraphInputError("PACKET_SNAPSHOT_MISMATCH", "packet")
     if packet.get("graph_role") != graph.manifest["graph_role"]:
@@ -91,8 +101,19 @@ def validate_packet(packet: dict, graph: GraphStore, units: dict[str, dict]) -> 
     query = packet.get("query_context")
     if not isinstance(query, dict):
         raise GraphInputError("INVALID_PACKET_QUERY", "query_context")
+    unsupported = query.get("intent") != "LEGAL_STATE" or any(
+        issue.get("time_basis") not in (None, "LEGAL_STATE") for issue in query.get("issues", []))
+    if unsupported:
+        if (packet.get("status") != "UNSUPPORTED" or packet.get("reason_code") != "UNSUPPORTED_PROFILE"
+                or any(packet[field] for field in ("evidence_nodes", "candidate_refs", "paths", "covered_roles", "missing_roles"))
+                or query.get("graph_snapshot_id") != packet["graph_snapshot_id"]
+                or query.get("snapshot_cutoff") != packet["snapshot_cutoff"]):
+            raise GraphInputError("PACKET_STATUS_MISMATCH", "unsupported profile")
+        return
     legal_as_of = _date(query.get("legal_as_of"), "legal_as_of")
     cutoff = _date(query.get("snapshot_cutoff"), "snapshot_cutoff")
+    if legal_as_of > cutoff:
+        raise GraphInputError("AFTER_SNAPSHOT", "packet")
     if query.get("graph_snapshot_id") != packet["graph_snapshot_id"] or cutoff != _date(packet["snapshot_cutoff"], "snapshot_cutoff"):
         raise GraphInputError("PACKET_SNAPSHOT_MISMATCH", "query_context")
     required = list(dict.fromkeys([*query.get("required_evidence_roles", []),
@@ -165,6 +186,9 @@ def validate_packet(packet: dict, graph: GraphStore, units: dict[str, dict]) -> 
             raise GraphInputError("BROKEN_PATH", path["path_id"])
         if any(ref.get("entity_type") == "SOURCE_ARTIFACT" for ref in refs[:-1]):
             raise GraphInputError("BROKEN_PATH", path["path_id"])
+        if (len({(ref["entity_type"], ref["entity_id"]) for ref in refs}) != len(refs)
+                or any(step.get("edge_type") in CONTEXT_EDGES for step in steps[:-1])):
+            raise GraphInputError("BROKEN_PATH", path["path_id"])
         if path.get("physical_edge_count") != len(steps) or path.get("semantic_hop_count") != sum(step.get("edge_type") in SEMANTIC_EDGES for step in steps):
             raise GraphInputError("BROKEN_PATH", path["path_id"])
         expected_path_id = "path:" + hashlib.sha256(json.dumps(
@@ -177,6 +201,21 @@ def validate_packet(packet: dict, graph: GraphStore, units: dict[str, dict]) -> 
             edge = graph.edges.get(step.get("edge_id"))
             if edge is None or step.get("edge_type") != edge["edge_type"]:
                 raise GraphInputError("BROKEN_PATH", path["path_id"])
+            reason = traversal_policy(edge, query, step.get("traversal_direction")) or runtime_gate(edge, graph, query)
+            if reason:
+                raise GraphInputError(reason, path["path_id"])
+            if step.get("eligibility_decision") != "ACCEPTED":
+                raise GraphInputError("PATH_METADATA_MISMATCH", path["path_id"])
+            for ref in (left, right):
+                if ref["entity_type"] == "PROVISION_VERSION":
+                    candidate = by_candidate[(ref["entity_type"], ref["entity_id"])]
+                    endpoint_units = [units[uid] for uid in candidate["unit_ids"] if uid in units
+                                      and units[uid].get("source_entity_id") == ref["entity_id"]
+                                      and units[uid].get("source_entity_type") == "PROVISION_VERSION"
+                                      and units[uid].get("snapshot_cutoff") == packet["snapshot_cutoff"]]
+                    if not endpoint_units or all(_unit_interval_reason(unit, legal_as_of, cutoff, graph)
+                                                 for unit in endpoint_units):
+                        raise GraphInputError("ENDPOINT_NOT_ELIGIBLE", path["path_id"])
             source = (edge["source_entity_type"], edge["source_entity_id"])
             target = (edge["target_entity_type"], edge["target_entity_id"])
             pair = ((left.get("entity_type"), left.get("entity_id")), (right.get("entity_type"), right.get("entity_id")))
@@ -205,6 +244,8 @@ def validate_packet(packet: dict, graph: GraphStore, units: dict[str, dict]) -> 
         raise GraphInputError("INVALID_PACKET_BUDGET", "budget")
     if not isinstance(budget.get("policy_version"), str) or not budget["policy_version"]:
         raise GraphInputError("INVALID_PACKET_BUDGET", "policy_version")
+    if budget["max_hops"] not in (1, 2) or not 1 <= budget["candidate_budget"] <= 100:
+        raise GraphInputError("INVALID_PACKET_BUDGET", "policy limits")
     if any(step.get("policy_version") != budget["policy_version"] for path in packet["paths"] for step in path["steps"]):
         raise GraphInputError("INVALID_PACKET_BUDGET", "path policy_version")
     if (len(candidates) != budget["candidate_count"]
@@ -214,3 +255,15 @@ def validate_packet(packet: dict, graph: GraphStore, units: dict[str, dict]) -> 
             or any(path["physical_edge_count"] > budget["max_physical_steps"]
                    or path["semantic_hop_count"] > budget["max_hops"] for path in packet["paths"])):
         raise GraphInputError("BUDGET_EXCEEDED", "packet")
+    if any(path["semantic_hop_count"] == 2 for path in packet["paths"]):
+        # Final coverage cannot explain whether a role was missing when hop 2
+        # opened. Replay the shared stateful policy, including evicted seeds.
+        seeds = packet.get("traversal_seeds")
+        if not isinstance(seeds, list) or not seeds or any(not isinstance(seed, dict) for seed in seeds):
+            raise GraphInputError("INVALID_PACKET_SEEDS", "two-hop replay requires traversal_seeds")
+        try:
+            replay = expand_from_seeds(graph, units, query, seeds, budget)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise GraphInputError("INVALID_PACKET_SEEDS", str(exc)) from exc
+        if replay["paths"] != packet["paths"] or replay["candidates"] != candidates:
+            raise GraphInputError("PACKET_TRAVERSAL_MISMATCH", "stateful two-hop policy")

@@ -86,7 +86,8 @@ def build(output: Path) -> dict:
         _edge("fixture:e_source_rule", "ASSERTED_BY", "PROVISION_VERSION", "fixture:v_rule", "SOURCE_ARTIFACT", "fixture:artifact", provenance=True),
         _edge("fixture:e_source_guide", "ASSERTED_BY", "PROVISION_VERSION", "fixture:v_guide", "SOURCE_ARTIFACT", "fixture:artifact", provenance=True),
         _edge("fixture:e_guidance", "DETAILS_OR_GUIDES", "PROVISION_VERSION", "fixture:v_guide", "PROVISION_VERSION", "fixture:v_rule", provenance=True,
-              valid_from="2024-01-01", end_bound_state="OPEN_ENDED_VERIFIED", guidance_role="DETAILS"),
+              valid_from="2024-01-01", start_bound_state="KNOWN", end_bound_state="OPEN_ENDED_VERIFIED",
+              closure_verified_through="2026-09-01", guidance_role="DETAILS"),
         _edge("fixture:e_affects", "AFFECTS", "LEGISLATIVE_ACTION", "fixture:action", "PROVISION_IDENTITY", "fixture:rule", provenance=True),
         _edge("fixture:e_creates", "CREATES_VERSION", "LEGISLATIVE_ACTION", "fixture:action", "PROVISION_VERSION", "fixture:v_rule", provenance=True),
     ]

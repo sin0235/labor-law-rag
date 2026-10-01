@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import copy
 import math
+import json
+from pathlib import Path
 from typing import Any
 
 from labor_law_rag.retrieval.graph import GraphInputError, SEMANTIC_EDGES
@@ -126,3 +128,25 @@ class FixtureInputAdapter(RetrievalInputAdapter):
     def adapt_case(self, case: dict, units: list[dict], graph_manifest: dict, relation_mapping: dict | None = None) -> tuple[dict, list[dict], dict[str, dict]]:
         consumer = {key: copy.deepcopy(value) for key, value in case.items() if key != "expected"}
         return self.adapt(consumer["query"], consumer["hits"], units, graph_manifest, relation_mapping)
+
+
+class PacketInputAdapter:
+    """Load an existing packet without access to expected labels or retrieval."""
+
+    name = "packet"
+
+    def adapt(self, path: Path, units: list[dict], graph) -> dict:
+        from labor_law_rag.retrieval.evidence import validate_packet
+
+        try:
+            packet = json.loads(Path(path).read_text(encoding="utf-8"))
+            if not isinstance(packet, dict):
+                raise GraphInputError("INVALID_PACKET_SCHEMA", "packet must be an object")
+            validate_query(packet.get("query_context"))
+            registry = _registry(units, graph.manifest["snapshot_cutoff"])
+            validate_packet(packet, graph, registry)
+        except GraphInputError:
+            raise
+        except (ValueError, TypeError, KeyError, AttributeError) as exc:
+            raise GraphInputError("INVALID_PACKET_SCHEMA", str(exc)) from exc
+        return copy.deepcopy(packet)
