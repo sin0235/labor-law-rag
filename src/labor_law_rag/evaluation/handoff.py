@@ -24,11 +24,16 @@ def create_bundle(output: Path, fixtures: Path) -> dict:
     if not fixtures.is_dir():
         raise ValueError("fixture input directory does not exist")
     selected = [root / "KE_HOACH_GRAPH_EVIDENCE_EVALUATION.md"]
-    selected += [root / "src" / "labor_law_rag" / "retrieval" / name
-                 for name in ("__init__.py", "graph.py", "evidence.py", "snapshot_validation.py")]
+    selected += [
+        root / "src" / "labor_law_rag" / "retrieval" / name
+        for name in ("__init__.py", "graph.py", "evidence.py", "snapshot_validation.py")
+    ]
     evaluation = root / "src" / "labor_law_rag" / "evaluation"
-    selected += [path for path in evaluation.rglob("*")
-                 if path.is_file() and path.suffix in SOURCE_SUFFIXES and "__pycache__" not in path.parts]
+    selected += [
+        path
+        for path in evaluation.rglob("*")
+        if path.is_file() and path.suffix in SOURCE_SUFFIXES and "__pycache__" not in path.parts
+    ]
     selected += [path for path in fixtures.rglob("*") if path.is_file()]
     files: dict[str, bytes] = {}
     for path in selected:
@@ -37,11 +42,15 @@ def create_bundle(output: Path, fixtures: Path) -> dict:
             raise ValueError(f"invalid bundle member: {path}")
         name = resolved.relative_to(root).as_posix()
         files[name] = resolved.read_bytes()
-    manifest = {"schema_version": "graph-evidence.local-handoff.v1",
-                "scope": "M1 source, independent expected labels, synthetic fixture inputs",
-                "git_or_network_used": False,
-                "files": {name: _sha256(data) for name, data in sorted(files.items())}}
-    manifest_bytes = (json.dumps(manifest, ensure_ascii=False, sort_keys=True, indent=2) + "\n").encode("utf-8")
+    manifest = {
+        "schema_version": "graph-evidence.local-handoff.v1",
+        "scope": "M1 source, independent expected labels, synthetic fixture inputs",
+        "git_or_network_used": False,
+        "files": {name: _sha256(data) for name, data in sorted(files.items())},
+    }
+    manifest_bytes = (
+        json.dumps(manifest, ensure_ascii=False, sort_keys=True, indent=2) + "\n"
+    ).encode("utf-8")
     output.parent.mkdir(parents=True, exist_ok=True)
     sidecar = output.with_name(output.name + ".sha256")
     if output.exists() or sidecar.exists():
@@ -54,8 +63,12 @@ def create_bundle(output: Path, fixtures: Path) -> dict:
             bundle.writestr(info, data, compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
     digest = _sha256(output.read_bytes())
     sidecar.write_text(f"{digest}  {output.name}\n", encoding="utf-8")
-    return {"bundle": str(output), "sha256": digest, "file_count": len(files),
-            "sha256_file": str(sidecar)}
+    return {
+        "bundle": str(output),
+        "sha256": digest,
+        "file_count": len(files),
+        "sha256_file": str(sidecar),
+    }
 
 
 def main() -> None:

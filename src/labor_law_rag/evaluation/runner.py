@@ -19,6 +19,8 @@ from .adapters import FixtureInputAdapter, PacketInputAdapter
 from .metrics import case_metrics, evaluate, summarize
 from .records import atomic_write, json_bytes, jsonl_bytes, sha256
 
+logger = logging.getLogger(__name__)
+
 
 def _read_jsonl(path: Path) -> list[dict]:
     rows = []
@@ -34,13 +36,17 @@ def _read_jsonl(path: Path) -> list[dict]:
 def _record_error(record: dict, exc: Exception, stage: str) -> None:
     record["outcome"] = "ERROR"
     record["error_type"] = type(exc).__name__
-    record["error_reason_code"] = exc.reason_code if isinstance(exc, GraphInputError) else "PIPELINE_ERROR"
+    record["error_reason_code"] = (
+        exc.reason_code if isinstance(exc, GraphInputError) else "PIPELINE_ERROR"
+    )
     record["error_message"] = str(exc)
     record["decision_stage"] = stage
     record["decisions"] = [{"stage": stage, "reason_code": record["error_reason_code"]}]
 
 
-def run_fixture(fixtures: Path, output_root: Path, *, packet_dir: Path | None = None) -> tuple[Path, dict]:
+def run_fixture(
+    fixtures: Path, output_root: Path, *, packet_dir: Path | None = None
+) -> tuple[Path, dict]:
     fixtures = Path(fixtures).resolve()
     output_root = Path(output_root).resolve()
     project_root = Path(__file__).resolve().parents[3]
@@ -50,10 +56,22 @@ def run_fixture(fixtures: Path, output_root: Path, *, packet_dir: Path | None = 
         raise GraphInputError("INVALID_OUTPUT_PATH", "run output must be outside fixture inputs")
     if packet_dir is not None:
         packet_dir = Path(packet_dir).resolve()
-        if not packet_dir.is_dir() or output_root == packet_dir or packet_dir in output_root.parents:
-            raise GraphInputError("INVALID_OUTPUT_PATH", "packet input directory must exist and be separate")
+        if (
+            not packet_dir.is_dir()
+            or output_root == packet_dir
+            or packet_dir in output_root.parents
+        ):
+            raise GraphInputError(
+                "INVALID_OUTPUT_PATH", "packet input directory must exist and be separate"
+            )
     graph = GraphStore.load(fixtures)
-    files = ("graph_nodes.jsonl", "graph_edges.jsonl", "units.jsonl", "cases.jsonl", "expected.jsonl")
+    files = (
+        "graph_nodes.jsonl",
+        "graph_edges.jsonl",
+        "units.jsonl",
+        "cases.jsonl",
+        "expected.jsonl",
+    )
     hashes = graph.manifest["output_sha256"]
     for name in files:
         if hashes.get(name) != sha256(fixtures / name):
@@ -75,18 +93,39 @@ def run_fixture(fixtures: Path, output_root: Path, *, packet_dir: Path | None = 
         if not isinstance(case_id, str) or not case_id:
             case_id = f"invalid-case-{index:03d}"
         query_input = case.get("query") if isinstance(case.get("query"), dict) else {}
-        record = {"schema_version": "graph-evidence.m1", "run_id": run_id, "case_id": case_id,
-                  "evaluation_mode": graph.manifest.get("evaluation_mode"), "adapter_name": adapter.name,
-                  "query_id": query_input.get("query_id"), "intent": query_input.get("intent"),
-                  "snapshot_cutoff": graph.manifest["snapshot_cutoff"], "graph_snapshot_id": graph.manifest["graph_snapshot_id"],
-                  "input_hashes": {name: hashes[name] for name in files},
-                  "config_hash": None, "policy_version": None,
-                  "pipeline_version": "graph-evidence.m1",
-                  "seed_ids": [], "expanded_ids": [], "selected_evidence_ids": [], "path_ids": [],
-                  "packet_status": None, "decision_stage": None, "rejected_reason_codes": [],
-                  "expected_checks": None, "actual_checks": None, "check_results": None,
-                  "outcome": "ERROR", "error_type": None, "error_reason_code": None, "error_message": None, "metrics": None,
-                  "metric_denominators": None, "stage_latency_ms": {}, "output_paths": {}}
+        record = {
+            "schema_version": "graph-evidence.m1",
+            "run_id": run_id,
+            "case_id": case_id,
+            "evaluation_mode": graph.manifest.get("evaluation_mode"),
+            "adapter_name": adapter.name,
+            "query_id": query_input.get("query_id"),
+            "intent": query_input.get("intent"),
+            "snapshot_cutoff": graph.manifest["snapshot_cutoff"],
+            "graph_snapshot_id": graph.manifest["graph_snapshot_id"],
+            "input_hashes": {name: hashes[name] for name in files},
+            "config_hash": None,
+            "policy_version": None,
+            "pipeline_version": "graph-evidence.m1",
+            "seed_ids": [],
+            "expanded_ids": [],
+            "selected_evidence_ids": [],
+            "path_ids": [],
+            "packet_status": None,
+            "decision_stage": None,
+            "rejected_reason_codes": [],
+            "expected_checks": None,
+            "actual_checks": None,
+            "check_results": None,
+            "outcome": "ERROR",
+            "error_type": None,
+            "error_reason_code": None,
+            "error_message": None,
+            "metrics": None,
+            "metric_denominators": None,
+            "stage_latency_ms": {},
+            "output_paths": {},
+        }
         stage = "CASE_SCHEMA"
         stage_started = None
         try:
@@ -103,16 +142,22 @@ def run_fixture(fixtures: Path, output_root: Path, *, packet_dir: Path | None = 
             stage_started = time.perf_counter()
             if packet_dir is None:
                 query, seeds, registry = adapter.adapt_case(case, units, graph.manifest)
-                record["stage_latency_ms"]["adapter"] = round((time.perf_counter() - stage_started) * 1000, 3)
+                record["stage_latency_ms"]["adapter"] = round(
+                    (time.perf_counter() - stage_started) * 1000, 3
+                )
                 record["seed_ids"] = [seed["source_entity_id"] for seed in seeds]
                 stage = "TRAVERSAL"
                 stage_started = time.perf_counter()
                 expansion = expand_from_seeds(graph, registry, query, seeds, case["config"])
-                record["stage_latency_ms"]["expansion"] = round((time.perf_counter() - stage_started) * 1000, 3)
+                record["stage_latency_ms"]["expansion"] = round(
+                    (time.perf_counter() - stage_started) * 1000, 3
+                )
                 stage = "PACKET"
                 stage_started = time.perf_counter()
                 packet = build_packet(graph, registry, query, expansion)
-                record["stage_latency_ms"]["packet"] = round((time.perf_counter() - stage_started) * 1000, 3)
+                record["stage_latency_ms"]["packet"] = round(
+                    (time.perf_counter() - stage_started) * 1000, 3
+                )
             else:
                 path = packet_dir / f"case_{index:03d}.json"
                 packet_hashes[path.name] = sha256(path)
@@ -124,32 +169,56 @@ def run_fixture(fixtures: Path, output_root: Path, *, packet_dir: Path | None = 
                     packet["budget"].get(key) != value for key, value in case["config"].items()
                 ):
                     raise GraphInputError("INVALID_PACKET_BUDGET", "case config")
-                record["stage_latency_ms"]["adapter"] = round((time.perf_counter() - stage_started) * 1000, 3)
-                record["seed_ids"] = [row["entity_id"] for row in packet["candidate_refs"] if row["origin"] == "SEED"]
-                expansion = {"status": "UNSUPPORTED" if packet["status"] == "UNSUPPORTED" else "OK",
-                             "candidates": packet["candidate_refs"], "decisions": packet["diagnostics"],
-                             "paths": packet["paths"], "source": "PACKET_REPLAY"}
+                record["stage_latency_ms"]["adapter"] = round(
+                    (time.perf_counter() - stage_started) * 1000, 3
+                )
+                record["seed_ids"] = [
+                    row["entity_id"] for row in packet["candidate_refs"] if row["origin"] == "SEED"
+                ]
+                expansion = {
+                    "status": "UNSUPPORTED" if packet["status"] == "UNSUPPORTED" else "OK",
+                    "candidates": packet["candidate_refs"],
+                    "decisions": packet["diagnostics"],
+                    "paths": packet["paths"],
+                    "source": "PACKET_REPLAY",
+                }
             packets[index] = packet
             traces[index] = expansion
             record["expanded_ids"] = [row["entity_id"] for row in expansion["candidates"]]
-            record["selected_evidence_ids"] = [row["evidence_id"] for row in packet["evidence_nodes"]]
+            record["selected_evidence_ids"] = [
+                row["evidence_id"] for row in packet["evidence_nodes"]
+            ]
             record["path_ids"] = [row["path_id"] for row in packet["paths"]]
             record["packet_status"] = packet["status"]
             record["decisions"] = expansion.get("decisions", [])
-            record["rejected_reason_codes"] = sorted({row["reason_code"] for row in record["decisions"] if row["reason_code"] != "ACCEPTED"})
-            record["decision_stage"] = ("PACKET_VALIDATION" if packet_dir is not None else "TRAVERSAL") if expansion["status"] == "OK" else "PROFILE"
+            record["rejected_reason_codes"] = sorted(
+                {
+                    row["reason_code"]
+                    for row in record["decisions"]
+                    if row["reason_code"] != "ACCEPTED"
+                }
+            )
+            record["decision_stage"] = (
+                ("PACKET_VALIDATION" if packet_dir is not None else "TRAVERSAL")
+                if expansion["status"] == "OK"
+                else "PROFILE"
+            )
         except Exception as exc:
-            logging.exception("Consumer failed for case %s at stage %s", case_id, stage)
+            logger.exception("Consumer failed for case %s at stage %s", case_id, stage)
             _record_error(record, exc, stage)
             if stage_started is not None and stage in {"ADAPTER", "TRAVERSAL", "PACKET"}:
                 key = {"ADAPTER": "adapter", "TRAVERSAL": "expansion", "PACKET": "packet"}[stage]
-                record["stage_latency_ms"].setdefault(key, round((time.perf_counter() - stage_started) * 1000, 3))
+                record["stage_latency_ms"].setdefault(
+                    key, round((time.perf_counter() - stage_started) * 1000, 3)
+                )
         record["stage_latency_ms"]["consumer"] = round((time.perf_counter() - started) * 1000, 3)
         records.append(record)
     try:
         expected_rows = _read_jsonl(fixtures / "expected.jsonl")
         expected = {row["case_id"]: row for row in expected_rows}
-        if len(expected) != len(expected_rows) or set(expected) != {row["case_id"] for row in records}:
+        if len(expected) != len(expected_rows) or set(expected) != {
+            row["case_id"] for row in records
+        }:
             raise GraphInputError("INVALID_ORACLE", "case IDs")
         for index, record in enumerate(records):
             case_id = record["case_id"]
@@ -172,21 +241,31 @@ def run_fixture(fixtures: Path, output_root: Path, *, packet_dir: Path | None = 
                 record["check_results"] = checks
                 record["outcome"] = outcome
                 record["metrics"] = case_metrics(packet, oracle)
-                record["metric_denominators"] = {key: value["denominator"] for key, value in record["metrics"].items() if isinstance(value, dict) and "denominator" in value}
+                record["metric_denominators"] = {
+                    key: value["denominator"]
+                    for key, value in record["metrics"].items()
+                    if isinstance(value, dict) and "denominator" in value
+                }
                 safe_name = f"case_{index:03d}"
                 packet_path = run_dir / "packets" / f"{safe_name}.json"
                 trace_path = run_dir / "traces" / f"{safe_name}.json"
                 atomic_write(packet_path, json_bytes(packet))
                 atomic_write(trace_path, json_bytes(traces[index]))
-                record["output_paths"] = {"packet": packet_path.relative_to(run_dir).as_posix(),
-                                          "trace": trace_path.relative_to(run_dir).as_posix()}
-                record["stage_latency_ms"]["evaluation"] = round((time.perf_counter() - stage_started) * 1000, 3)
+                record["output_paths"] = {
+                    "packet": packet_path.relative_to(run_dir).as_posix(),
+                    "trace": trace_path.relative_to(run_dir).as_posix(),
+                }
+                record["stage_latency_ms"]["evaluation"] = round(
+                    (time.perf_counter() - stage_started) * 1000, 3
+                )
             except Exception as exc:
-                logging.exception("Evaluation failed for case %s", case_id)
+                logger.exception("Evaluation failed for case %s", case_id)
                 _record_error(record, exc, "EVALUATION")
-                record["stage_latency_ms"]["evaluation"] = round((time.perf_counter() - stage_started) * 1000, 3)
+                record["stage_latency_ms"]["evaluation"] = round(
+                    (time.perf_counter() - stage_started) * 1000, 3
+                )
     except Exception as exc:
-        logging.exception("Oracle evaluation failed")
+        logger.exception("Oracle evaluation failed")
         for record in records:
             if record["outcome"] == "ERROR":
                 record["oracle_error"] = {"type": type(exc).__name__, "message": str(exc)}
@@ -195,11 +274,37 @@ def run_fixture(fixtures: Path, output_root: Path, *, packet_dir: Path | None = 
     summary = summarize(records)
     atomic_write(run_dir / "records.jsonl", jsonl_bytes(records))
     atomic_write(run_dir / "summary.json", json_bytes(summary))
-    run_status = "SUCCEEDED" if not summary["outcomes"]["FAIL"] and not summary["outcomes"]["ERROR"] else "FAILED"
-    accepted = next((step for packet in packets.values() for path in packet.get("paths", []) for step in path["steps"]), None)
-    rejected = next((decision for trace in traces.values() for decision in trace.get("decisions", []) if decision.get("reason_code") != "ACCEPTED"), None)
-    accepted_text = f"`{accepted['edge_id']}` ({accepted['edge_type']}, {accepted['traversal_direction']})" if accepted else "không có"
-    rejected_text = f"`{rejected.get('edge_id')}` → `{rejected['reason_code']}`" if rejected else "không có"
+    run_status = (
+        "SUCCEEDED"
+        if not summary["outcomes"]["FAIL"] and not summary["outcomes"]["ERROR"]
+        else "FAILED"
+    )
+    accepted = next(
+        (
+            step
+            for packet in packets.values()
+            for path in packet.get("paths", [])
+            for step in path["steps"]
+        ),
+        None,
+    )
+    rejected = next(
+        (
+            decision
+            for trace in traces.values()
+            for decision in trace.get("decisions", [])
+            if decision.get("reason_code") != "ACCEPTED"
+        ),
+        None,
+    )
+    accepted_text = (
+        f"`{accepted['edge_id']}` ({accepted['edge_type']}, {accepted['traversal_direction']})"
+        if accepted
+        else "không có"
+    )
+    rejected_text = (
+        f"`{rejected.get('edge_id')}` → `{rejected['reason_code']}`" if rejected else "không có"
+    )
     report = (
         f"# Tổng kết chạy fixture\n\nRun ID: `{run_id}`. Trạng thái: `{run_status}`.\n\n"
         f"## Thành phần đã chạy trong run này\n\nAdapter `{adapter.name}`; GraphStore, kiểm tra evidence packet và evaluation runner. "
@@ -220,18 +325,34 @@ def run_fixture(fixtures: Path, output_root: Path, *, packet_dir: Path | None = 
     source_root = Path(__file__).resolve().parents[1]
     source_files = sorted((source_root / "retrieval").glob("*.py"))
     source_files += sorted((source_root / "evaluation").glob("*.py"))
-    run = {"schema_version": "graph-evidence.m1", "run_id": run_id,
-           "status": run_status,
-           "evaluation_mode": graph.manifest.get("evaluation_mode"), "graph_role": graph.manifest["graph_role"],
-           "adapter_name": adapter.name, "packet_input_hashes": packet_hashes,
-           "graph_snapshot_id": graph.manifest["graph_snapshot_id"],
-           "input_hashes": {name: sha256(fixtures / name) for name in (*files, "manifest.json")},
-           "config_hashes": {row["case_id"]: row["config_hash"] for row in records},
-           "source_hashes": {path.relative_to(source_root).as_posix(): sha256(path) for path in source_files},
-           "git": {"revision": None, "dirty": None, "status_available": False,
-                   "reason": "DISABLED_FOR_LOCAL_REVIEW"},
-           "python": sys.version, "summary": summary,
-           "output_hashes": {path.relative_to(run_dir).as_posix(): sha256(path) for path in sorted(run_dir.rglob("*")) if path.is_file()}}
+    run = {
+        "schema_version": "graph-evidence.m1",
+        "run_id": run_id,
+        "status": run_status,
+        "evaluation_mode": graph.manifest.get("evaluation_mode"),
+        "graph_role": graph.manifest["graph_role"],
+        "adapter_name": adapter.name,
+        "packet_input_hashes": packet_hashes,
+        "graph_snapshot_id": graph.manifest["graph_snapshot_id"],
+        "input_hashes": {name: sha256(fixtures / name) for name in (*files, "manifest.json")},
+        "config_hashes": {row["case_id"]: row["config_hash"] for row in records},
+        "source_hashes": {
+            path.relative_to(source_root).as_posix(): sha256(path) for path in source_files
+        },
+        "git": {
+            "revision": None,
+            "dirty": None,
+            "status_available": False,
+            "reason": "DISABLED_FOR_LOCAL_REVIEW",
+        },
+        "python": sys.version,
+        "summary": summary,
+        "output_hashes": {
+            path.relative_to(run_dir).as_posix(): sha256(path)
+            for path in sorted(run_dir.rglob("*"))
+            if path.is_file()
+        },
+    }
     atomic_write(run_dir / "run.json", json_bytes(run))
     return run_dir, run
 
@@ -239,7 +360,9 @@ def run_fixture(fixtures: Path, output_root: Path, *, packet_dir: Path | None = 
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--adapter", choices=["fixture", "packet"], default="fixture")
-    parser.add_argument("--packets", type=Path, help="Directory with case_000.json etc., ordered as cases.jsonl")
+    parser.add_argument(
+        "--packets", type=Path, help="Directory with case_000.json etc., ordered as cases.jsonl"
+    )
     parser.add_argument("--fixtures", type=Path, required=True)
     parser.add_argument("--output-root", type=Path, required=True)
     args = parser.parse_args()
@@ -249,7 +372,13 @@ def main() -> None:
         run_dir, run = run_fixture(args.fixtures, args.output_root, packet_dir=args.packets)
     except (GraphInputError, ValueError, OSError) as exc:
         parser.error(str(exc))
-    print(json.dumps({"run_dir": str(run_dir), "status": run["status"], "summary": run["summary"]}, ensure_ascii=False, indent=2))
+    print(
+        json.dumps(
+            {"run_dir": str(run_dir), "status": run["status"], "summary": run["summary"]},
+            ensure_ascii=False,
+            indent=2,
+        )
+    )
     if run["status"] != "SUCCEEDED":
         raise SystemExit(1)
 

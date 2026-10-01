@@ -65,12 +65,22 @@ Ví dụ tối thiểu (ID là mô phỏng):
 ```python
 from labor_law_rag.evaluation.retrieval_metrics import evaluate_ranked_retrieval
 
-candidates = [{"rank": 1, "score": 0.8, "entity_type": "PROVISION_VERSION",
-               "entity_id": "fixture:v1", "parent_article_version_id": "fixture:article:v1"}]
-gold = {"relevant_entities": [{"entity_type": "PROVISION_VERSION", "entity_id": "fixture:v1"}],
-        "relevant_articles": ["fixture:article:v1"],
-        "correct_versions": [{"entity_type": "PROVISION_VERSION", "entity_id": "fixture:v1"}],
-        "complete_article_sets": [["fixture:article:v1"]], "ndcg_relevance_mode": "binary"}
+candidates = [
+    {
+        "rank": 1,
+        "score": 0.8,
+        "entity_type": "PROVISION_VERSION",
+        "entity_id": "fixture:v1",
+        "parent_article_version_id": "fixture:article:v1",
+    }
+]
+gold = {
+    "relevant_entities": [{"entity_type": "PROVISION_VERSION", "entity_id": "fixture:v1"}],
+    "relevant_articles": ["fixture:article:v1"],
+    "correct_versions": [{"entity_type": "PROVISION_VERSION", "entity_id": "fixture:v1"}],
+    "complete_article_sets": [["fixture:article:v1"]],
+    "ndcg_relevance_mode": "binary",
+}
 metrics = evaluate_ranked_retrieval(candidates, gold)
 ```
 
