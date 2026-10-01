@@ -13,6 +13,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from labor_law_rag.parsing.vbpl import _sha256, _stable_id, _write_line
+from labor_law_rag.temporal.review_resolution import (
+    ReviewResolutionError,
+    apply_owned_resolutions,
+    is_fail_closed_decision,
+    load_resolution,
+)
 
 
 class TransitionPromotionError(ValueError):
@@ -40,6 +46,13 @@ _OUTPUTS = (
     "normative_provision_versions.jsonl",
     "normative_effectivity_intervals.jsonl",
     "normative_legislative_actions.jsonl",
+)
+_LEGACY_FIELDS = (
+    "token_count",
+    "token_count" + "_status",
+    "index" + "_status",
+    "normative" + "_gold_eligible",
+    "normative" + "_gold_status",
 )
 
 
@@ -221,7 +234,6 @@ def _review_transition(
         "catalog_selection_basis": action.get("selection_basis"),
         "labor_domain_status": "REQUIRES_SEPARATE_SOURCE_REVIEW",
         "normative_transition_eligible": decision == "VERIFIED",
-        "normative_gold_eligible": False,
     }
 
 
@@ -233,6 +245,11 @@ def _unique_by(rows: list[dict], key: str) -> dict[str, dict]:
             raise TransitionPromotionError(f"invalid or duplicate {key}: {value}")
         indexed[value] = row
     return indexed
+
+
+def _drop_legacy_fields(row: dict) -> dict:
+    """Không sao chép cờ tiến trình/gold cũ từ input migration sang output."""
+    return {key: value for key, value in row.items() if key not in _LEGACY_FIELDS}
 
 
 def _materialize(
@@ -254,6 +271,7 @@ def _materialize(
         transition_by_id[decision["transition_candidate_id"]]
         for decision in decisions
         if decision["legal_transition_decision"] == "VERIFIED"
+        and not is_fail_closed_decision(decision.get("review_status"))
     ]
     creators: dict[str, set[str]] = {}
     for transition in verified:
@@ -270,6 +288,7 @@ def _materialize(
             candidate = successors.get(successor_id)
             if candidate is None:
                 raise TransitionPromotionError(f"missing successor version: {successor_id}")
+            candidate = _drop_legacy_fields(candidate)
             if candidate.get("provision_id") != transition.get("provision_id"):
                 raise TransitionPromotionError(f"successor provision mismatch: {successor_id}")
             text = candidate.get("text_normalized")
@@ -292,7 +311,6 @@ def _materialize(
                 else "AMENDING_SOURCE_FULL_REPLACEMENT",
                 "verification_status": "VERIFIED_LEGISLATIVE_TRANSITION",
                 "normative_transition_eligible": True,
-                "normative_gold_eligible": False,
             }
             if "evidence" in candidate:
                 promoted["evidence"] = [
@@ -310,6 +328,7 @@ def _materialize(
         source_action = actions_by_id.get(transition["action_id"])
         if source_action is None:
             raise TransitionPromotionError(f"missing legislative action: {transition['action_id']}")
+        source_action = _drop_legacy_fields(source_action)
         actions.append(
             source_action
             | {
@@ -317,7 +336,6 @@ def _materialize(
                 "ends_version_id": predecessor_id,
                 "verification_status": "VERIFIED_LEGISLATIVE_TRANSITION",
                 "normative_graph_eligible": True,
-                "normative_gold_eligible": False,
             }
         )
 
@@ -354,7 +372,6 @@ def _materialize(
                     "VERIFIED_BOUNDED" if end_state == "KNOWN" else "VERIFIED_START_END_UNKNOWN"
                 ),
                 "normative_transition_eligible": True,
-                "normative_gold_eligible": False,
             }
         )
 
@@ -452,6 +469,8 @@ def promote_transitions(
     reconstruction_dir: str | Path,
     transitions_dir: str | Path,
     output_dir: str | Path,
+    *,
+    review_resolution_path: str | Path | None = None,
 ) -> dict:
     """Rà soát mọi chuyển tiếp sẵn sàng theo chuỗi và ghi các kết quả hiện thực hóa đã xác minh nguồn."""
 
@@ -477,6 +496,15 @@ def promote_transitions(
         "scope_config_sha256"
     ):
         raise TransitionPromotionError("promotion inputs do not share one scope configuration")
+    resolution = (
+        load_resolution(
+            review_resolution_path,
+            snapshot_cutoff=transition_run["snapshot_cutoff"],
+            catalog_sha256=catalog_sha256,
+        )
+        if review_resolution_path is not None
+        else None
+    )
 
     input_checksums = {}
     for name in _TRANSITION_OUTPUTS:
@@ -582,6 +610,22 @@ def promote_transitions(
             )
         )
     decisions.sort(key=lambda row: row["transition_candidate_id"])
+    if resolution is not None:
+        try:
+            apply_owned_resolutions(
+                decisions,
+                resolution,
+                "promotion",
+                case_fields={"TRANSITION_PROMOTION": ("transition_candidate_id",)},
+                positive_predicates={
+                    "TRANSITION_PROMOTION": lambda row: (
+                        row.get("legal_transition_decision") == "VERIFIED"
+                    )
+                },
+                case_types={"TRANSITION_PROMOTION"},
+            )
+        except ReviewResolutionError as error:
+            raise TransitionPromotionError(str(error)) from error
     versions, intervals, actions = _materialize(
         decisions,
         transitions,
@@ -615,7 +659,19 @@ def promote_transitions(
         "snapshot_cutoff": transition_run.get("snapshot_cutoff"),
         "catalog_sha256": catalog_sha256,
         "scope_config_sha256": scope_config_sha256,
-        "inputs": dict(sorted(input_checksums.items())),
+        "inputs": {
+            **dict(sorted(input_checksums.items())),
+            **(
+                {
+                    "review_resolution": {
+                        "path": resolution.path.as_posix(),
+                        "sha256": resolution.sha256,
+                    }
+                }
+                if resolution is not None
+                else {}
+            ),
+        },
         "status": "SUCCEEDED",
         "normative_snapshot_status": "PARTIAL_TRANSITIONS_VERIFIED",
         "counts": dict(sorted(counts.items())),
@@ -639,6 +695,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("reconstruction_dir")
     parser.add_argument("transitions_dir")
     parser.add_argument("output_dir")
+    parser.add_argument("--review-resolution")
     args = parser.parse_args(argv)
     try:
         result = promote_transitions(
@@ -646,6 +703,7 @@ def main(argv: list[str] | None = None) -> None:
             args.reconstruction_dir,
             args.transitions_dir,
             args.output_dir,
+            review_resolution_path=args.review_resolution,
         )
     except (OSError, ValueError) as error:
         parser.exit(1, f"error: {error}\n")

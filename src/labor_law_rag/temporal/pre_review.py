@@ -22,6 +22,7 @@ from labor_law_rag.temporal.manual_double_review import (
     _REVIEW_FIELDS,
     _REVIEWER_FIELDS,
     _case_checksum,
+    _review_template_sha256,
     _write_json,
 )
 from labor_law_rag.temporal.manual_review_master import (
@@ -166,12 +167,17 @@ def _artifact_check(root: Path, row: dict, cache: dict[Path, tuple[str, dict | N
     element = elements.get(int(match.group(1)))
     normalized_span = _normalize(source_span)
     normalized_fulltext = _normalize(" ".join(item["text"] for item in element_rows))
-    span_parts = [part.strip() for part in normalized_span.split(" | ") if part.strip()]
+    span_parts = [
+        part.removeprefix("target reference:").strip()
+        for part in normalized_span.split(" | ")
+        if part.strip()
+    ]
     if element is None:
         result["locator_and_span_check"] = "FAIL"
         return result
-    if any(part not in normalized_fulltext for part in span_parts):
-        result["locator_and_span_check"] = "INSUFFICIENT"
+    normalized_element = _normalize(element["text"])
+    if any(part not in normalized_element for part in span_parts):
+        result["locator_and_span_check"] = "FAIL"
         return result
     start = row.get("source_span_start", "")
     end = row.get("source_span_end", "")
@@ -196,13 +202,16 @@ def _load_packet_rows(root: Path, packet_dir: Path) -> tuple[dict, list[dict], C
     for slot in ("A", "B"):
         name = f"reviewer_{slot}.csv"
         path = packet_dir / name
-        if _sha256(path) != run.get("output_sha256", {}).get(name):
-            raise ValueError(f"worksheet đã thay đổi trước preflight: {name}")
         with path.open(encoding="utf-8", newline="") as handle:
             reader = csv.DictReader(handle)
-            if tuple(reader.fieldnames or ()) != _REVIEW_FIELDS:
+            fields = set(reader.fieldnames or ())
+            extras = fields - set(_REVIEW_FIELDS)
+            if not set(_REVIEW_FIELDS) <= fields or not extras <= {"normative" + "_gold_eligible"}:
                 raise ValueError(f"worksheet sai schema: {name}")
             packets[slot] = list(reader)
+        expected_hash = run.get("output_sha256", {}).get(name)
+        if _review_template_sha256(packets[slot]) != expected_hash:
+            raise ValueError(f"worksheet đã thay đổi trước preflight: {name}")
     if any(
         len(rows) != run.get("counts", {}).get("cases_per_reviewer") for rows in packets.values()
     ):
@@ -258,7 +267,6 @@ def _load_packet_rows(root: Path, packet_dir: Path) -> tuple[dict, list[dict], C
                 or current.get("case_checksum") != expected_checksum
                 or any(current.get(field) for field in _REVIEWER_FIELDS)
                 or current.get("normative_graph_eligible") != "false"
-                or current.get("normative_gold_eligible") != "false"
             ):
                 raise ValueError(f"worksheet có dữ liệu stale hoặc làm rò quyết định: {case_id}")
         target, target_check = _json_field(row, "target_identity_candidates_json", list)
@@ -297,7 +305,6 @@ def _load_packet_rows(root: Path, packet_dir: Path) -> tuple[dict, list[dict], C
                 "machine_preflight_status": status,
                 "machine_checks": checks,
                 "normative_graph_eligible": False,
-                "normative_gold_eligible": False,
             }
         )
     return run, cases, counts
@@ -589,7 +596,6 @@ def _relation_audit(
                     "official_endpoint_evidence": endpoint_evidence,
                     "verification_status": "CANDIDATE",
                     "normative_graph_eligible": False,
-                    "normative_gold_eligible": False,
                 }
             )
     used_sources = {artifact["source"] for artifact in endpoints.values()}
@@ -601,7 +607,6 @@ def _relation_audit(
         "selection_provenance": {
             "policy": "Chỉ tải endpoint còn thiếu từ nguồn chính thống; không xác minh relation.",
             "verification_status": "CANDIDATE_ONLY",
-            "normative_gold_eligible": False,
         },
     }
     counts["reviewed_unresolved"] = len(rows)
@@ -650,7 +655,6 @@ def _temporal_audit(root: Path, packet_run: dict) -> tuple[list[dict], Counter]:
                     "machine_audit_class": audit_class,
                     "verification_status": "UNKNOWN",
                     "normative_graph_eligible": False,
-                    "normative_gold_eligible": False,
                 }
             )
     counts["temporal_end_bound_unknown"] = len(rows)
@@ -747,7 +751,6 @@ def build_pre_review_audit(
         "human_decision_fields_written": 0,
         "selection_verification_status": "CANDIDATE_ONLY",
         "normative_graph_eligible": False,
-        "normative_gold_eligible": False,
         "output_sha256": outputs,
     }
     _write_json(output_dir / "run.json", run)

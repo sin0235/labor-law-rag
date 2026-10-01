@@ -13,6 +13,10 @@ from labor_law_rag.cross_document.source_coverage import (
     _verify_manifest,
     build_source_coverage,
 )
+from labor_law_rag.temporal.normative_closure import (
+    NormativeClosureError,
+    _verify_review_decisions_applied,
+)
 
 
 def test_source_coverage_reads_only_three_phapdien_topics():
@@ -180,6 +184,11 @@ def test_source_coverage_accepts_moit_as_official_fallback(tmp_path, unresolved)
                 "artifacts": [
                     {
                         "artifact_key": key,
+                        "source": {
+                            "phapdien-snapshot": "phapdien",
+                            "vbpl-14589-record": "vbpl",
+                            "moit-03-2007-tt-bldtbxh-doc": "moit",
+                        }[key],
                         "quality_status": "PASSED",
                         "storage_path": path.as_posix(),
                         "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
@@ -197,6 +206,24 @@ def test_source_coverage_accepts_moit_as_official_fallback(tmp_path, unresolved)
 
     output_dir = tmp_path / "coverage"
     report = build_source_coverage(scope_path, catalog_path, manifest_path, output_dir)
+    coverage_path = output_dir / "document_source_coverage.jsonl"
+    gap_path = output_dir / "official_source_gap_queue.jsonl"
+    run = json.loads((output_dir / "run.json").read_text(encoding="utf-8"))
+    assert run["status"] == "SUCCEEDED"
+    assert run["snapshot_cutoff"] == cutoff
+    assert run["catalog_sha256"] == catalog_hash
+    assert (
+        run["inputs"]["source_manifest"]["sha256"]
+        == hashlib.sha256(manifest_path.read_bytes()).hexdigest()
+    )
+    assert report["output_sha256"] == {
+        coverage_path.name: hashlib.sha256(coverage_path.read_bytes()).hexdigest(),
+        gap_path.name: hashlib.sha256(gap_path.read_bytes()).hexdigest(),
+    }
+    assert (
+        run["output_sha256"]["source_coverage_report.json"]
+        == hashlib.sha256((output_dir / "source_coverage_report.json").read_bytes()).hexdigest()
+    )
     if unresolved:
         assert report["coverage_status_counts"] == {"UNRESOLVED": 1}
         assert report["unresolved_artifacts"] == 1
@@ -208,6 +235,86 @@ def test_source_coverage_accepts_moit_as_official_fallback(tmp_path, unresolved)
     assert row["source_coverage_status"] == "OFFICIAL_FALLBACK_ONLY"
     assert row["official_source_support"][0]["source"] == "moit"
     assert not (output_dir / "official_source_gap_queue.jsonl").read_text(encoding="utf-8")
+    review_resolution_path = tmp_path / "review_resolution.jsonl"
+    review_resolution = {
+        "review_case_id": "SOURCE_COVERAGE:vbpl-14589-record",
+        "case_type": "SOURCE_COVERAGE",
+        "case_checksum": "c" * 64,
+        "final_decision": "OFFICIAL_FALLBACK_ONLY",
+        "decision_basis": "Nguồn fallback chính thức đã đối chiếu.",
+        "decided_at": "2026-09-24T12:00:00Z",
+        "reviewers": ["Reviewer A", "Reviewer B"],
+        "review_evidence": {"input": {"subject_id": "14589"}},
+    }
+    review_resolution_path.write_text(
+        json.dumps(review_resolution, ensure_ascii=False) + "\n", encoding="utf-8"
+    )
+    resolution_hash = hashlib.sha256(review_resolution_path.read_bytes()).hexdigest()
+    (tmp_path / "run.json").write_text(
+        json.dumps(
+            {
+                "status": "SUCCEEDED",
+                "snapshot_cutoff": cutoff,
+                "catalog_sha256": catalog_hash,
+                "output_sha256": {review_resolution_path.name: resolution_hash},
+            }
+        ),
+        encoding="utf-8",
+    )
+    reviewed_output = tmp_path / "coverage-reviewed"
+    build_source_coverage(
+        scope_path,
+        catalog_path,
+        manifest_path,
+        reviewed_output,
+        review_resolution_path=review_resolution_path,
+    )
+    applied = _verify_review_decisions_applied(
+        tmp_path,
+        {
+            "snapshot_cutoff": cutoff,
+            "catalog_sha256": catalog_hash,
+            "inputs": {
+                "source_coverage": {"path": reviewed_output.relative_to(tmp_path).as_posix()},
+                "source_manifest": {
+                    "path": manifest_path.relative_to(tmp_path).as_posix(),
+                    "sha256": hashlib.sha256(manifest_path.read_bytes()).hexdigest(),
+                },
+                "review_resolution": {
+                    "path": review_resolution_path.relative_to(tmp_path).as_posix(),
+                    "sha256": resolution_hash,
+                },
+            },
+        },
+        [review_resolution],
+        None,
+    )
+    assert applied["by_case_type"] == {"SOURCE_COVERAGE": 1}
+    coverage_path = reviewed_output / "document_source_coverage.jsonl"
+    coverage_path.write_text(
+        coverage_path.read_text().replace("OFFICIAL_FALLBACK_ONLY", "UNRESOLVED")
+    )
+    with pytest.raises(NormativeClosureError, match="SOURCE_COVERAGE output checksum"):
+        _verify_review_decisions_applied(
+            tmp_path,
+            {
+                "snapshot_cutoff": cutoff,
+                "catalog_sha256": catalog_hash,
+                "inputs": {
+                    "source_coverage": {"path": reviewed_output.relative_to(tmp_path).as_posix()},
+                    "source_manifest": {
+                        "path": manifest_path.relative_to(tmp_path).as_posix(),
+                        "sha256": hashlib.sha256(manifest_path.read_bytes()).hexdigest(),
+                    },
+                    "review_resolution": {
+                        "path": review_resolution_path.relative_to(tmp_path).as_posix(),
+                        "sha256": resolution_hash,
+                    },
+                },
+            },
+            [review_resolution],
+            None,
+        )
 
 
 def test_source_coverage_keeps_durable_unresolved_decision(tmp_path, monkeypatch):
@@ -350,4 +457,78 @@ def test_source_coverage_keeps_durable_unresolved_decision(tmp_path, monkeypatch
     assert row["unresolved_reason"] == "NO_DIRECT_OFFICIAL_SOURCE_FOUND"
     gap = json.loads((output_dir / "official_source_gap_queue.jsonl").read_text(encoding="utf-8"))
     assert gap["reviewer"] == "Trần Phúc Toàn"
-    assert gap["normative_gold_eligible"] is False
+    assert "normative_gold_eligible" not in gap
+
+    review_resolution_path = tmp_path / "review_resolution.jsonl"
+    review_resolution_path.write_text(
+        json.dumps(
+            {
+                "review_case_id": "SOURCE_COVERAGE:vbpl-17362-record",
+                "case_type": "SOURCE_COVERAGE",
+                "case_checksum": "a" * 64,
+                "final_decision": "KEEP_UNRESOLVED",
+                "decision_basis": "Không tìm thấy nguồn chính thức trực tiếp.",
+                "decided_at": "2026-09-24T12:00:00Z",
+                "reviewers": ["Reviewer A", "Reviewer B"],
+                "review_evidence": {"input": {"subject_id": "17362"}},
+            },
+            ensure_ascii=False,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    resolution_hash = hashlib.sha256(review_resolution_path.read_bytes()).hexdigest()
+    (tmp_path / "run.json").write_text(
+        json.dumps(
+            {
+                "status": "SUCCEEDED",
+                "snapshot_cutoff": cutoff,
+                "catalog_sha256": catalog_hash,
+                "output_sha256": {review_resolution_path.name: resolution_hash},
+            }
+        ),
+        encoding="utf-8",
+    )
+    reviewed_output = tmp_path / "coverage-reviewed"
+    build_source_coverage(
+        scope_path,
+        catalog_path,
+        manifest_path,
+        reviewed_output,
+        review_resolution_path=review_resolution_path,
+    )
+    reviewed_row = json.loads(
+        (reviewed_output / "document_source_coverage.jsonl").read_text(encoding="utf-8")
+    )
+    reviewed_run = json.loads((reviewed_output / "run.json").read_text(encoding="utf-8"))
+    assert reviewed_row["final_decision"] == "KEEP_UNRESOLVED"
+    assert reviewed_row["case_checksum"] == "a" * 64
+    assert reviewed_run["inputs"]["review_resolution"]["sha256"] == resolution_hash
+    applied = _verify_review_decisions_applied(
+        tmp_path,
+        {
+            "snapshot_cutoff": cutoff,
+            "catalog_sha256": catalog_hash,
+            "inputs": {
+                "source_coverage": {"path": reviewed_output.relative_to(tmp_path).as_posix()},
+                "source_manifest": {
+                    "path": manifest_path.relative_to(tmp_path).as_posix(),
+                    "sha256": hashlib.sha256(manifest_path.read_bytes()).hexdigest(),
+                },
+                "review_resolution": {
+                    "path": review_resolution_path.relative_to(tmp_path).as_posix(),
+                    "sha256": resolution_hash,
+                },
+            },
+        },
+        [json.loads(review_resolution_path.read_text(encoding="utf-8"))],
+        [
+            {
+                "review_case_id": "SOURCE_COVERAGE:vbpl-17362-record",
+                "impact_scope": "source coverage only",
+                "normative_path_excluded": True,
+                "blocker_codes": [],
+            }
+        ],
+    )
+    assert applied["by_case_type"] == {"SOURCE_COVERAGE": 1}

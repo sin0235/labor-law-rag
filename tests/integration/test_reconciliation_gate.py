@@ -1,4 +1,5 @@
 import hashlib
+import inspect
 import json
 from pathlib import Path
 
@@ -16,10 +17,54 @@ from labor_law_rag.temporal.reconciliation_gate import (
     _verified_domain_relations,
     _verified_domain_scope,
     _verified_promotion,
+    _verified_reconstruction,
     _verified_relation_intervals,
     reconciliation_gate,
 )
 from tests.integration.catalog_fixture import catalog_v2
+
+
+def _acceptance_questions(tmp_path: Path, mutation: str) -> Path:
+    path = tmp_path / "acceptance.jsonl"
+    rows = [
+        {
+            "question_id": "Q-HDLD",
+            "domain": "HDLD_LIFECYCLE",
+            "question": "Quy định nào áp dụng?",
+            "expected_evidence_ids": ["E-1"],
+            "legal_as_of": "2026-09-04",
+        },
+        {
+            "question_id": "Q-BHTN",
+            "domain": "BHTN_TERMINATION",
+            "question": "Điều kiện hưởng là gì?",
+            "expected_evidence_ids": ["E-2"],
+            "legal_as_of": "2026-09-04",
+        },
+        {
+            "question_id": "Q-BHXH",
+            "domain": "BHXH_HDLD",
+            "question": "Đối tượng tham gia là ai?",
+            "expected_evidence_ids": ["E-3"],
+            "legal_as_of": "2026-09-04",
+        },
+    ]
+    if mutation == "empty":
+        rows = []
+    elif mutation == "duplicate_id":
+        rows[1]["question_id"] = rows[0]["question_id"]
+    elif mutation == "missing_domain":
+        rows[0]["domain"] = "UNKNOWN"
+    elif mutation == "missing_time":
+        rows[0].pop("legal_as_of")
+    elif mutation == "outside_root":
+        path = tmp_path.parent / "outside-acceptance.jsonl"
+    path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+    return path
+
+
+def test_reconciliation_gate_supports_immutable_acceptance_input_and_reruns():
+    assert "offline_acceptance_questions_path" in inspect.signature(reconciliation_gate).parameters
 
 
 def _write_output(directory: Path, name: str, content: str, counts: dict, catalog_sha256: str):
@@ -202,6 +247,128 @@ def test_reconciliation_gate_blocks_candidate_only_snapshot(tmp_path):
     )
 
 
+def test_reconciliation_gate_binds_post_review_resolution(tmp_path):
+    catalog_path, directories = _fixture(tmp_path)
+    catalog = json.loads(catalog_path.read_text())
+    catalog_sha256 = hashlib.sha256(catalog_path.read_bytes()).hexdigest()
+    resolution_dir = tmp_path / "resolution"
+    resolution_dir.mkdir()
+    resolution_path = resolution_dir / "review_resolution.jsonl"
+    resolution_path.write_text('{"review_case_id":"CASE-1"}\n', encoding="utf-8")
+    resolution_sha256 = hashlib.sha256(resolution_path.read_bytes()).hexdigest()
+    (resolution_dir / "run.json").write_text(
+        json.dumps(
+            {
+                "status": "SUCCEEDED",
+                "snapshot_cutoff": catalog["snapshot_cutoff"],
+                "catalog_sha256": catalog_sha256,
+                "counts": {
+                    "pending_cases": 0,
+                    "unresolved_disagreements": 0,
+                    "expansion_required": 0,
+                },
+                "output_sha256": {resolution_path.name: resolution_sha256},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    report = reconciliation_gate(
+        catalog_path,
+        directories["identity"],
+        directories["structure"],
+        directories["relations"],
+        directories["legal_candidates"],
+        directories["action_targets"],
+        tmp_path / "post_review_gate.json",
+        review_resolution_path=resolution_path,
+    )
+
+    assert report["inputs"]["review_resolution"] == {
+        "path": resolution_path.as_posix(),
+        "sha256": resolution_sha256,
+    }
+    assert report["review_decision_application"]["status"] == "BLOCKED"
+    assert any(
+        blocker["code"] == "REVIEW_RESOLUTION_APPLICATION_BLOCKED"
+        for blocker in report["hard_blockers"]
+    )
+    resolution_run = json.loads((resolution_dir / "run.json").read_text())
+    resolution_run["status"] = "EXPANSION_REQUIRED"
+    (resolution_dir / "run.json").write_text(json.dumps(resolution_run), encoding="utf-8")
+
+    with pytest.raises(ReconciliationGateError, match="review resolution chưa hoàn tất"):
+        reconciliation_gate(
+            catalog_path,
+            directories["identity"],
+            directories["structure"],
+            directories["relations"],
+            directories["legal_candidates"],
+            directories["action_targets"],
+            tmp_path / "blocked_post_review_gate.json",
+            review_resolution_path=resolution_path,
+        )
+
+
+def test_verified_reconstruction_accepts_hash_bound_review_resolution(tmp_path):
+    reconstruction = tmp_path / "reconstruction"
+    reconstruction.mkdir()
+    review_resolution = tmp_path / "review_resolution.jsonl"
+    review_resolution.write_text("resolution\n", encoding="utf-8")
+    review_sha256 = hashlib.sha256(review_resolution.read_bytes()).hexdigest()
+    output_names = (
+        "provision_identities.jsonl",
+        "provision_versions.jsonl",
+        "document_effectivity.jsonl",
+        "effectivity_intervals.jsonl",
+        "legislative_actions.jsonl",
+        "relations.jsonl",
+    )
+    output_sha256 = {}
+    for name in output_names:
+        (reconstruction / name).write_text("", encoding="utf-8")
+        output_sha256[name] = hashlib.sha256(b"").hexdigest()
+    upstream = {"identity_documents": "identity-sha"}
+    (reconstruction / "run.json").write_text(
+        json.dumps(
+            {
+                "status": "SUCCEEDED",
+                "catalog_sha256": "catalog-sha",
+                "inputs": {
+                    **upstream,
+                    "review_resolution": {
+                        "path": review_resolution.as_posix(),
+                        "sha256": review_sha256,
+                    },
+                },
+                "normative_snapshot_status": "NOT_READY",
+                "output_sha256": output_sha256,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    binding = {"path": review_resolution.resolve().as_posix(), "sha256": review_sha256}
+    run, checksums = _verified_reconstruction(reconstruction, "catalog-sha", upstream, binding)
+
+    assert run["status"] == "SUCCEEDED"
+    assert checksums == output_sha256
+    with pytest.raises(ReconciliationGateError, match="current inputs"):
+        _verified_reconstruction(reconstruction, "catalog-sha", upstream, None)
+    other_resolution = tmp_path / "other_resolution.jsonl"
+    other_resolution.write_text("different\n", encoding="utf-8")
+    with pytest.raises(ReconciliationGateError, match="current inputs"):
+        _verified_reconstruction(
+            reconstruction,
+            "catalog-sha",
+            upstream,
+            {
+                "path": other_resolution.resolve().as_posix(),
+                "sha256": hashlib.sha256(other_resolution.read_bytes()).hexdigest(),
+            },
+        )
+
+
 def test_reconciliation_gate_rejects_changed_input(tmp_path):
     catalog_path, directories = _fixture(tmp_path)
     with (directories["relations"] / "document_relation_candidates.jsonl").open(
@@ -221,6 +388,66 @@ def test_reconciliation_gate_rejects_changed_input(tmp_path):
         )
 
 
+def test_reconciliation_gate_rerun_is_byte_idempotent_and_rejects_conflict(tmp_path):
+    catalog_path, directories = _fixture(tmp_path)
+    output = tmp_path / "final_gate.json"
+    first = reconciliation_gate(
+        catalog_path,
+        directories["identity"],
+        directories["structure"],
+        directories["relations"],
+        directories["legal_candidates"],
+        directories["action_targets"],
+        output,
+    )
+    first_bytes = output.read_bytes()
+    second = reconciliation_gate(
+        catalog_path,
+        directories["identity"],
+        directories["structure"],
+        directories["relations"],
+        directories["legal_candidates"],
+        directories["action_targets"],
+        output,
+    )
+    assert second == first
+    assert output.read_bytes() == first_bytes
+    identity_run_path = directories["identity"] / "run.json"
+    identity_run = json.loads(identity_run_path.read_text())
+    identity_run["identity_run_id"] = "changed"
+    identity_run_path.write_text(json.dumps(identity_run), encoding="utf-8")
+    with pytest.raises(ReconciliationGateError, match="output path mới"):
+        reconciliation_gate(
+            catalog_path,
+            directories["identity"],
+            directories["structure"],
+            directories["relations"],
+            directories["legal_candidates"],
+            directories["action_targets"],
+            output,
+        )
+
+
+@pytest.mark.parametrize(
+    "mutation", ["empty", "duplicate_id", "missing_domain", "missing_time", "outside_root"]
+)
+def test_reconciliation_gate_rejects_invalid_acceptance_questions(tmp_path, mutation):
+    catalog_path, directories = _fixture(tmp_path)
+    questions = _acceptance_questions(tmp_path, mutation)
+    with pytest.raises(ReconciliationGateError, match="acceptance"):
+        reconciliation_gate(
+            catalog_path,
+            directories["identity"],
+            directories["structure"],
+            directories["relations"],
+            directories["legal_candidates"],
+            directories["action_targets"],
+            tmp_path / f"gate-{mutation}.json",
+            offline_acceptance_questions_path=questions,
+            project_root=tmp_path,
+        )
+
+
 def test_reconciliation_gate_reports_verified_current_adjudication(tmp_path):
     catalog_path, directories = _fixture(tmp_path)
     catalog_sha256 = hashlib.sha256(catalog_path.read_bytes()).hexdigest()
@@ -228,7 +455,6 @@ def test_reconciliation_gate_reports_verified_current_adjudication(tmp_path):
     adjudication.mkdir()
     normalized = (
         '{"subject_type":"LEGISLATIVE_ACTION_CANDIDATE","decision":"VERIFIED",'
-        '"normative_gold_eligible":false,'
         '"normative_use_status":"BLOCKED_PENDING_VERSION_RELATION_EFFECTIVITY_RECONCILIATION"}\n'
     )
     queue = "{}\n"
@@ -294,7 +520,7 @@ def test_reconciliation_gate_reports_verified_current_adjudication(tmp_path):
     assert "ADJUDICATIONS_BLOCKED_FROM_NORMATIVE_GOLD" in {
         item["code"] for item in report["manual_review"]
     }
-    assert report["counts"]["adjudication"]["normative_gold_eligible"] == 0
+    assert "normative_gold_eligible" not in report["counts"]["adjudication"]
 
     reconstruction = tmp_path / "reconstruction"
     reconstruction.mkdir()

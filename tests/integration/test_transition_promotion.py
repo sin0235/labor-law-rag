@@ -1,4 +1,5 @@
 import hashlib
+import inspect
 import json
 from copy import deepcopy
 from pathlib import Path
@@ -11,6 +12,10 @@ from labor_law_rag.temporal.promotion import (
     _review_transition,
     promote_transitions,
 )
+
+
+def test_promotion_stage_accepts_review_resolution_path():
+    assert "review_resolution_path" in inspect.signature(promote_transitions).parameters
 
 
 def _fixture():
@@ -128,7 +133,7 @@ def test_review_ignores_bootstrap_scope_but_rejects_effectivity_mismatch():
     assert verified["legal_transition_decision"] == "VERIFIED"
     assert verified["labor_domain_status"] == "REQUIRES_SEPARATE_SOURCE_REVIEW"
     assert verified["normative_transition_eligible"] is True
-    assert verified["normative_gold_eligible"] is False
+    assert "normative_gold_eligible" not in verified
 
     bootstrap_action = deepcopy(action)
     bootstrap_action["selection_reason"] = "relation_candidate"
@@ -196,7 +201,41 @@ def test_materialize_preserves_unknown_end_bound():
     assert intervals[0]["end_bound_state"] == "UNKNOWN"
     assert actions[0]["creates_version_id"] == "version-new"
     assert actions[0]["ends_version_id"] == "version-old"
-    assert all(row["normative_gold_eligible"] is False for row in versions + intervals + actions)
+    assert all("normative_gold_eligible" not in row for row in versions + intervals + actions)
+
+
+def test_reviewed_out_transition_is_retained_as_decision_but_not_materialized():
+    transition, action, adjudication, effectivity, adjustments = _fixture()
+    decision = _review_transition(transition, action, adjudication, effectivity, adjustments)
+    decision.update(
+        review_case_id="TRANSITION_PROMOTION:transition-1",
+        review_status="REVIEWED_OUT",
+        review_resolution={"final_decision": "REVIEWED_OUT"},
+        normative_transition_eligible=False,
+    )
+
+    versions, intervals, actions = _materialize(
+        [decision],
+        [transition],
+        [_successor()],
+        adjustments,
+        [
+            {
+                "version_id": "version-old",
+                "valid_from": "2020-01-01",
+                "valid_to": None,
+                "start_bound_state": "KNOWN",
+                "end_bound_state": "UNKNOWN",
+            }
+        ],
+        [{"action_id": "action-1"}],
+    )
+
+    assert decision["review_status"] == "REVIEWED_OUT"
+    assert decision["review_resolution"]["final_decision"] == "REVIEWED_OUT"
+    assert versions == []
+    assert intervals == []
+    assert actions == []
 
 
 @pytest.mark.parametrize("mutation", ["provision", "hash", "version_id"])

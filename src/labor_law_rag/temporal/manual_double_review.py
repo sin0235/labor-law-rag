@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import csv
 import hashlib
+import io
 import json
 import os
 import tempfile
@@ -58,7 +59,6 @@ _REVIEW_FIELDS = (
     "counter_evidence_actions_json",
     "base_rule_context_json",
     "normative_graph_eligible",
-    "normative_gold_eligible",
     "reviewer_name",
     "identity_check",
     "artifact_checksum_check",
@@ -95,6 +95,19 @@ _CHECKSUM_EXCLUDED_FIELDS = {
     "base_rule_context_json",
     *_REVIEWER_FIELDS,
 }
+
+
+def _review_template_sha256(rows: list[dict[str, str]]) -> str:
+    """Hash packet sau khi bỏ các cột reviewer có thể thay đổi."""
+    fields = tuple(rows[0]) if rows else _REVIEW_FIELDS
+    stream = io.StringIO(newline="")
+    writer = csv.DictWriter(stream, fieldnames=fields)
+    writer.writeheader()
+    writer.writerows(
+        {field: "" if field in _REVIEWER_FIELDS else row.get(field, "") for field in fields}
+        for row in rows
+    )
+    return hashlib.sha256(stream.getvalue().encode("utf-8")).hexdigest()
 
 
 def _unique_action_rows(rows: list[dict]) -> dict[str, dict]:
@@ -174,21 +187,33 @@ def _canonical_json(value: object) -> str:
 
 
 def _case_checksum(row: dict) -> str:
+    checksum_row = dict(row)
+    if checksum_row.get("case_type") == "BASE_RULE_AUDIT":
+        # CSV biến None thành chuỗi rỗng và số thành chuỗi; khôi phục kiểu của JSON nguồn.
+        for field in ("target_document_number", "target_document_title", "source_span_text"):
+            if checksum_row.get(field) == "":
+                checksum_row[field] = None
+        for field in ("source_span_start", "source_span_end"):
+            value = checksum_row.get(field, "")
+            if value == "":
+                checksum_row[field] = None
+            elif isinstance(value, str):
+                checksum_row[field] = int(value)
     immutable = {
-        field: row.get(field, "")
+        field: checksum_row.get(field, "")
         for field in _REVIEW_FIELDS
         if field not in _CHECKSUM_EXCLUDED_FIELDS
     }
     immutable |= {
-        field: row.get(field, "")
+        field: checksum_row.get(field, "")
         for field in (
             "target_identity_candidates_json",
             "temporal_context_json",
             "counter_evidence_actions_json",
         )
     }
-    if row.get("base_rule_context_json"):
-        immutable["base_rule_context_json"] = row["base_rule_context_json"]
+    if checksum_row.get("base_rule_context_json"):
+        immutable["base_rule_context_json"] = checksum_row["base_rule_context_json"]
     return hashlib.sha256(_canonical_json(immutable).encode()).hexdigest()
 
 
@@ -310,7 +335,6 @@ def _packet_rows(
                 "case_checksum": case_checksum,
                 "master_sha256": master_sha256,
                 "normative_graph_eligible": "false",
-                "normative_gold_eligible": "false",
             }
         )
     rows.sort(key=lambda row: _stable_rank(reviewer_slot, row["review_case_id"]))
@@ -335,7 +359,7 @@ def _write_csv(path: Path, rows: list[dict]) -> str:
     finally:
         if temporary_path is not None:
             temporary_path.unlink(missing_ok=True)
-    return _sha256(path)
+    return _review_template_sha256(rows)
 
 
 def _write_json(path: Path, value: dict) -> None:
@@ -417,7 +441,6 @@ def _load_base_rule_selection(
             not isinstance(case_id, str)
             or row.get("audit_scope") != "BASE_RULE_AUDIT_SAMPLE"
             or row.get("normative_graph_eligible") != "false"
-            or row.get("normative_gold_eligible") != "false"
             for case_id, row in zip(case_ids, rows, strict=True)
         )
     ):
@@ -449,6 +472,10 @@ def build_double_review_packets(
     report_path = _resolve(root, str(reconciliation_report))
     output_dir = _resolve(root, str(output_dir))
     output_dir.mkdir(parents=True, exist_ok=True)
+    protected = ("reviewer_A.csv", "reviewer_B.csv", "REVIEW_PROTOCOL.md", "run.json")
+    existing = [name for name in protected if (output_dir / name).exists()]
+    if existing:
+        raise ValueError(f"packet review đã tồn tại, không ghi đè: {', '.join(existing)}")
     report = _load_json(report_path)
     if report.get("status") not in {"BLOCKED_FOR_RECONCILIATION", "READY_FOR_MANUAL_REVIEW"}:
         raise ValueError("reconciliation report không ở trạng thái review")
@@ -459,7 +486,6 @@ def build_double_review_packets(
     if not master_rows or any(
         row.get("reconciliation_sha256") != report_sha256
         or row.get("normative_graph_eligible") != "false"
-        or row.get("normative_gold_eligible") != "false"
         for row in master_rows
     ):
         raise ValueError("master review không khớp reconciliation hoặc làm rò eligibility")

@@ -1,4 +1,5 @@
 import hashlib
+import inspect
 import json
 from collections import Counter
 from io import StringIO
@@ -12,7 +13,13 @@ from labor_law_rag.temporal.reconstruct import (
     _metadata_effectivity,
     _summarize_effectivity,
     _write_structure_snapshot,
+    reconstruct,
 )
+
+
+def test_reconstruction_accepts_review_resolution_path():
+    assert "review_resolution_path" in inspect.signature(reconstruct).parameters
+
 
 _OUTPUT_NAMES = (
     "provision_identities.jsonl",
@@ -286,7 +293,7 @@ def test_article_holding_only_clauses_still_gets_a_base_version(tmp_path):
     assert composed[0]["text_normalized"] == "Điều 5. Hợp đồng 1. Khoản một. 2. Khoản hai."
     assert composed[0]["composed_descendant_count"] == 2
     assert composed[0]["source_element_indexes"] == [10, 11, 12]
-    assert composed[0]["normative_gold_eligible"] is False
+    assert "normative_gold_eligible" not in composed[0]
     assert counts["provision_versions_composed"] == 1
     assert counts["provision_identities_without_direct_content"] == 1
     assert len(written["effectivity_intervals.jsonl"]) == 3
@@ -369,6 +376,51 @@ def test_composition_reaches_points_nested_under_clauses(tmp_path):
 
     assert len(composed) == 2
     assert set(composed.values()) == {"a) Điểm a.", "Điều 6. 1. a) Điểm a."}
+
+
+def test_article_composition_preserves_heading_indexes_of_unlabelled_descendants(tmp_path):
+    written, _ = _walk(
+        tmp_path,
+        [
+            _node("article", "ARTICLE", label="1", heading="Điều 1.", element_index=20),
+            _node(
+                "clause",
+                "CLAUSE",
+                parent="article",
+                heading="Khoản không có nhãn",
+                order=2,
+                element_index=21,
+            ),
+            _node(
+                "point",
+                "POINT",
+                parent="clause",
+                label="a",
+                direct_content="Điểm a.",
+                order=3,
+                element_index=22,
+            ),
+        ],
+    )
+
+    article = next(
+        row
+        for row in written["provision_versions.jsonl"]
+        if row["text_normalized"].startswith("Điều 1.")
+    )
+    clause = next(
+        row
+        for row in written["provision_versions.jsonl"]
+        if row["provision_id"]
+        == next(
+            identity["provision_id"]
+            for identity in written["provision_identities.jsonl"]
+            if identity["node_type"] == "CLAUSE"
+        )
+    )
+
+    assert article["source_element_indexes"] == [20, 21, 22]
+    assert clause["source_element_indexes"] == [21, 22]
 
 
 def test_a_node_with_its_own_content_never_gets_a_second_version(tmp_path):
