@@ -197,12 +197,13 @@ def _adjudication_cases(
                     legal_object_type=queue.get("action_type") or decision["subject_type"],
                     artifact_fields=_artifact(artifacts, queue.get("artifact_id")),
                     artifact_locator=queue.get("artifact_locator"),
-                    source_span_start=queue.get("source_context_start"),
-                    source_span_end=queue.get("source_context_end"),
-                    source_span_text=queue.get("source_context") or queue.get("source_span_text"),
+                    source_span_start=queue.get("source_span_start"),
+                    source_span_end=queue.get("source_span_end"),
+                    source_span_text=queue.get("source_span_text"),
                     target_candidates=targets,
                     context={
                         "target_references_raw": queue.get("target_references_raw"),
+                        "source_context": queue.get("source_context"),
                         "effectivity_expression_raw": queue.get("effectivity_expression_raw"),
                         "effective_date_candidate": queue.get("effective_date_candidate"),
                     },
@@ -279,7 +280,8 @@ def _domain_temporal_cases(
                 artifact_locator=provenance.get("artifact_locator"),
                 source_span_start=None,
                 source_span_end=None,
-                source_span_text=unit.get("text_raw"),
+                # Đơn vị dài không phải một source span tại locator đơn lẻ.
+                source_span_text=None,
                 target_candidates=[],
                 context={
                     "domain_origin": interval.get("domain_origin"),

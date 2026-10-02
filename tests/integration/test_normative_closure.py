@@ -515,7 +515,7 @@ def test_reconcile_rejects_timestamp_without_utc_timezone(tmp_path: Path) -> Non
         )
 
 
-def test_reconcile_requires_expansion_for_changed_audit_sample(tmp_path: Path) -> None:
+def test_reconcile_records_changed_audit_without_expansion(tmp_path: Path) -> None:
     master, run, reviewers, _ = _review_packet(
         tmp_path,
         ("VERIFIED_END_BOUND", "VERIFIED_END_BOUND"),
@@ -526,12 +526,15 @@ def test_reconcile_requires_expansion_for_changed_audit_sample(tmp_path: Path) -
         master, run, reviewers[0], reviewers[1], tmp_path / "resolution", project_root=tmp_path
     )
 
-    assert result["status"] == "EXPANSION_REQUIRED"
-    assert result["expansion_strata"] == ["END_BOUND::DOMAIN_SCOPE_END_BOUND::UNKNOWN_END_BOUND"]
-    assert result["expansion_stratum_case_ids"] == ["CASE-1"]
+    assert result["status"] == "SUCCEEDED"
+    assert result["expansion_strata"] == []
+    assert result["expansion_stratum_case_ids"] == []
+    assert result["counts"]["expansion_required"] == 0
+    assert result["qc_diagnostics"][0]["decision_changed"] is True
+    assert result["normative_promotion_authorized"] is False
 
 
-def test_reconcile_expands_audit_stratum_when_review_check_fails(tmp_path: Path) -> None:
+def test_reconcile_records_failed_audit_check_without_expansion(tmp_path: Path) -> None:
     master, run, reviewers, decisions = _review_packet(
         tmp_path,
         ("VERIFIED_END_BOUND", "VERIFIED_END_BOUND"),
@@ -554,12 +557,14 @@ def test_reconcile_expands_audit_stratum_when_review_check_fails(tmp_path: Path)
         project_root=tmp_path,
     )
 
-    assert result["status"] == "EXPANSION_REQUIRED"
-    assert result["expansion_strata"] == ["END_BOUND::DOMAIN_SCOPE_END_BOUND::UNKNOWN_END_BOUND"]
-    assert result["expansion_stratum_case_ids"] == ["CASE-1"]
+    assert result["status"] == "SUCCEEDED"
+    assert result["expansion_strata"] == []
+    assert result["expansion_stratum_case_ids"] == []
+    assert result["qc_diagnostics"][0]["failed_checks"] == ["artifact_checksum_check"]
+    assert result["qc_diagnostics"][0]["upstream_error_confirmed"] is False
 
 
-def test_base_rule_audit_keeps_opaque_stratum_for_expansion() -> None:
+def test_base_rule_audit_keeps_opaque_stratum_for_diagnostics() -> None:
     row = {
         "case_type": "BASE_RULE_AUDIT",
         "selection_stratum": "base-rule:8f790a",
@@ -568,7 +573,7 @@ def test_base_rule_audit_keeps_opaque_stratum_for_expansion() -> None:
     assert _audit_selection_stratum(row) == "base-rule:8f790a"
 
 
-def test_base_rule_audit_error_requires_full_stratum_review(tmp_path: Path) -> None:
+def test_base_rule_audit_rejection_does_not_require_full_stratum_review(tmp_path: Path) -> None:
     master, run, reviewers, _ = _review_packet(
         tmp_path,
         ("REJECTED", "REJECTED"),
@@ -583,9 +588,10 @@ def test_base_rule_audit_error_requires_full_stratum_review(tmp_path: Path) -> N
         master, run, reviewers[0], reviewers[1], tmp_path / "resolution", project_root=tmp_path
     )
 
-    assert result["status"] == "EXPANSION_REQUIRED"
-    assert result["expansion_strata"] == ["base-rule:8f790a"]
-    assert result["expansion_scope_complete"] is False
+    assert result["status"] == "SUCCEEDED"
+    assert result["expansion_strata"] == []
+    assert result["expansion_scope_complete"] is True
+    assert result["qc_diagnostics"] == []
 
 
 def test_end_bound_resolution_cannot_be_applied_by_review_status_alone() -> None:

@@ -2007,12 +2007,26 @@ def _verify_review_queue(queue_path: Path) -> dict:
         if node is None:
             raise AdjudicationError("review queue source node is missing")
         content = node.get("direct_content")
+        locator_matches_segment = any(
+            isinstance(segment, dict)
+            and segment.get("locator") == item.get("artifact_locator")
+            and type(segment.get("start")) is int
+            and type(segment.get("end")) is int
+            and type(item.get("source_span_start")) is int
+            and type(item.get("source_span_end")) is int
+            and segment["start"] <= item["source_span_start"]
+            and item["source_span_end"] <= segment["end"]
+            for segment in node.get("direct_content_segments", [])
+        )
         if (
             not isinstance(content, str)
             or hashlib.sha256(content.encode()).hexdigest() != item.get("source_content_sha256")
             or node.get("direct_content_sha256") != item.get("source_content_sha256")
             or node.get("artifact_id") != item.get("artifact_id")
-            or node.get("source_locator") != item.get("artifact_locator")
+            or (
+                node.get("source_locator") != item.get("artifact_locator")
+                and not locator_matches_segment
+            )
         ):
             raise AdjudicationError("review queue source content or provenance mismatch")
         for prefix, text_field in (

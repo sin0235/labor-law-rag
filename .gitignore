@@ -13,6 +13,7 @@ htmlcov/
 venv/
 .env
 .env-hf
+/gh.env
 
 # IDE / hệ điều hành
 .idea/
@@ -31,6 +32,17 @@ data/manifests/**/.history/**
 configs/**/.history/**
 data/processed/**
 !data/processed/.gitkeep
+
+# Reviewer copy ở root không phải packet active.
+/reviewer_A.csv
+/reviewer_B.csv
+
+# Báo cáo và bảng đối soát phát sinh cục bộ.
+/docs/reports/**
+/danh_sach_470_van_ban_can_nguon_doi_chung.csv
+/danh_sach_60_van_ban_can_nguon_doi_chung.csv
+/danh_sach_60_van_ban_can_nguon_doi_chung.xlsx
+/.~lock.danh_sach_470_van_ban_can_nguon_doi_chung.csv#
 
 # Artifact sinh tự động
 artifacts/indexes/**
@@ -71,3 +83,4 @@ docs/superpowers/*
 outputs
 .cache/
 tmp/
+/.superpowers/

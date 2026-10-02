@@ -9,12 +9,13 @@ import os
 import tempfile
 import uuid
 from collections import Counter
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 from labor_law_rag.cross_document.adjudication import _disk_jsonl_index
 from labor_law_rag.ingestion.acquire import load_catalog
 from labor_law_rag.parsing.vbpl import _sha256, _stable_id
+from labor_law_rag.temporal.eligibility import _verified_provenance, _verified_version_content
 from labor_law_rag.temporal.promotion import _atomic_outputs, _load_selected, _run, _verified_output
 
 _OUTPUTS: tuple[str, ...] = ("logical_unit_decisions.jsonl", "logical_retrieval_units.jsonl")
@@ -137,10 +138,153 @@ def _provenance(
     return result
 
 
+def _source_content_verification(version: dict, text_raw: str, provenance: dict) -> dict | None:
+    """Chuyển proof nội dung nếu checksum của version khớp text unit thực tế."""
+    proof = version.get("source_content_verification")
+    if not isinstance(proof, dict):
+        return None
+    indexes = proof.get("source_element_indexes")
+    version_content_sha256 = hashlib.sha256(text_raw.encode("utf-8")).hexdigest()
+    if (
+        proof.get("status") != "SOURCE_CONTENT_VERIFIED"
+        or proof.get("artifact_id") != provenance.get("artifact_id")
+        or proof.get("artifact_sha256") != provenance.get("artifact_sha256")
+        or proof.get("source_content_sha256") != provenance.get("source_content_hash")
+        or proof.get("source_locator") != provenance.get("source_locator")
+        or proof.get("version_content_sha256") != version_content_sha256
+        or not isinstance(indexes, list)
+        or not indexes
+        or any(type(index) is not int or index < 0 for index in indexes)
+        or proof.get("verification_basis") != "VALIDATED_STRUCTURE_STAGE_BINDING"
+    ):
+        return None
+    return proof
+
+
 def _bound_label(value: object, state: object) -> str:
     if isinstance(value, str):
         return value
     return state if isinstance(state, str) else "UNKNOWN"
+
+
+def _explicit_temporal_disable(version: dict, interval: dict) -> bool:
+    return any(row.get("normative_temporal_query_eligible") is False for row in (version, interval))
+
+
+def _temporal_eligible(version: dict, interval: dict) -> bool:
+    """Cờ false tường minh chặn eligibility dù interval có nhãn chứng nhận."""
+    if _explicit_temporal_disable(version, interval):
+        return False
+    interval_temporal_proof = interval.get("verification_status") in {
+        "VERIFIED_BOUNDED",
+        "VERIFIED_BOUNDED_OFFICIAL_DOCUMENT_EXPIRY",
+        "VERIFIED_BOUNDED_REVIEWED_SOURCE_REPLACEMENT",
+        "OPEN_ENDED_VERIFIED",
+    }
+    if not (
+        (
+            version.get("normative_temporal_query_eligible") is True
+            and interval.get("normative_temporal_query_eligible") is True
+        )
+        or interval_temporal_proof
+    ):
+        return False
+    if interval.get("start_bound_state") != "KNOWN" or not isinstance(
+        interval.get("valid_from"), str
+    ):
+        return False
+    return (
+        interval.get("end_bound_state") == "KNOWN"
+        and isinstance(interval.get("valid_to"), str)
+        and interval["valid_from"] < interval["valid_to"]
+    ) or (
+        interval.get("end_bound_state") == "OPEN_ENDED_VERIFIED"
+        and interval.get("valid_to") is None
+        and interval.get("verification_status") == "OPEN_ENDED_VERIFIED"
+    )
+
+
+def _reviewed_window_candidate(
+    version: dict,
+    interval: dict,
+    provenance: dict,
+    text_raw: str,
+    source_content_verification: dict | None,
+) -> bool:
+    """Đánh dấu khả năng xét cửa sổ khi biên cuối chưa biết nhưng nguồn đã được xác minh."""
+    try:
+        valid_from = interval.get("valid_from")
+        parsed_start = date.fromisoformat(valid_from) if isinstance(valid_from, str) else None
+    except ValueError:
+        return False
+    candidate_unit = {
+        "verification_status": version.get("verification_status"),
+        "source_content_verification": source_content_verification,
+        "provenance": provenance,
+        "text_raw": text_raw,
+    }
+    return bool(
+        not _explicit_temporal_disable(version, interval)
+        and interval.get("source_role") == "NORMATIVE_DOCUMENT"
+        and interval.get("verification_status")
+        in {"PARTIAL_START_VERIFIED_END_UNKNOWN", "VERIFIED_START_END_UNKNOWN"}
+        and interval.get("start_bound_state") == "KNOWN"
+        and parsed_start is not None
+        and parsed_start.isoformat() == valid_from
+        and interval.get("end_bound_state") == "UNKNOWN"
+        and interval.get("valid_to") is None
+        and _verified_version_content(candidate_unit)
+        and _verified_provenance(candidate_unit)
+    )
+
+
+def _bound_official_status_assertion(
+    interval: dict, provenance: dict, artifacts: dict[str, dict] | None = None
+) -> dict | None:
+    assertion = interval.get("official_status_assertion")
+    observed_at = assertion.get("observed_at") if isinstance(assertion, dict) else None
+    if observed_at is not None:
+        try:
+            datetime.fromisoformat(observed_at)
+        except (TypeError, ValueError):
+            return None
+    if not isinstance(assertion, dict):
+        return None
+    artifact_id = assertion.get("artifact_id")
+    assertion_document_id = assertion.get("document_id")
+    content_artifact_id = provenance.get("artifact_id")
+    if assertion_document_id is not None:
+        if assertion_document_id != interval.get("document_id"):
+            return None
+        source_artifact = (artifacts or {}).get(artifact_id)
+        source_sha256 = source_artifact.get("sha256") if isinstance(source_artifact, dict) else None
+        if source_sha256 is None and artifact_id == content_artifact_id:
+            source_sha256 = provenance.get("artifact_sha256")
+        if not isinstance(source_sha256, str) or assertion.get("artifact_sha256") != source_sha256:
+            return None
+    else:
+        if artifact_id != content_artifact_id:
+            return None
+        source_sha256 = provenance.get("artifact_sha256")
+        if assertion.get("artifact_sha256", source_sha256) != source_sha256:
+            return None
+    if (
+        assertion.get("bound_scope") == "DOCUMENT"
+        and assertion.get("artifact_locator") == "$.data.effStatus.name"
+        and isinstance(assertion.get("assertion_id"), str)
+        and assertion["assertion_id"].strip()
+        and isinstance(assertion.get("status_raw"), str)
+        and assertion["status_raw"].strip()
+        and assertion.get("source_role") == interval.get("source_role")
+        and assertion.get("source_role")
+        in {"NORMATIVE_DOCUMENT", "CONSOLIDATED_TEXT", "SOURCE_REFERENCE_ONLY", "UNKNOWN"}
+        and (
+            "source_updated_at" not in assertion
+            or assertion.get("source_updated_at_locator") == "$.data.updatedDate"
+        )
+    ):
+        return assertion
+    return None
 
 
 def _document_label(document: dict | None) -> str:
@@ -207,10 +351,11 @@ def _unit(
     snapshot_cutoff: str,
     verification_status: str,
     normative_retrieval_eligible: bool,
+    source_content_verification: dict | None = None,
 ) -> dict:
     context_header = "\n".join(header_lines)
     retrieval_text = f"{context_header}\n[TEXT] {text_raw}"
-    return {
+    unit = {
         "unit_id": _stable_id("logical-unit", source_type, source_id),
         "snapshot_cutoff": snapshot_cutoff,
         "source_entity_type": source_type,
@@ -226,6 +371,9 @@ def _unit(
         "temporal": temporal,
         "chunker_version": "logical-structure-v2",
     }
+    if source_content_verification is not None:
+        unit["source_content_verification"] = source_content_verification
+    return unit
 
 
 def build_logical_units(
@@ -392,81 +540,17 @@ def build_logical_units(
                     raise ValueError(f"không tìm thấy provision identity: {provision_id}")
                 provision_rows[provision_id] = json.loads(found[0])
 
-    ending_version_ids = {
-        action.get("ends_version_id")
-        for action in action_rows
-        if isinstance(action.get("ends_version_id"), str)
-    }
-    open_ended_version_ids = set()
-    for version_id, version in versions.items():
-        interval = intervals[version_id]
-        provision = provision_rows.get(version.get("provision_id"))
-        document = documents.get((provision or {}).get("document_id"))
-        if (
-            interval.get("end_bound_state") == "UNKNOWN"
-            and interval.get("valid_to") is None
-            and isinstance(interval.get("valid_from"), str)
-            and document is not None
-            and document.get("effectivity_status_raw") == "Còn hiệu lực"
-            and document.get("effective_to") is None
-            and isinstance(document.get("artifact_id"), str)
-            and isinstance(document.get("artifact_locator"), str)
-            and version.get("artifact_id") == document["artifact_id"]
-            and version_id not in ending_version_ids
-        ):
-            intervals[version_id] = interval | {
-                "end_bound_state": "OPEN_ENDED_VERIFIED",
-                "verification_status": "OPEN_ENDED_VERIFIED",
-                "end_bound_source": "VBPL_OFFICIAL_EFFECTIVITY_STATUS_METADATA",
-                "end_bound_artifact_id": document["artifact_id"],
-                "end_bound_artifact_locator": document["artifact_locator"],
-                "closure_basis": "OFFICIAL_EFFECTIVITY_STATUS_WITHOUT_EFFECTIVE_TO",
-                "closure_verified_through": snapshot,
-                "closure_certificate_id": (
-                    f"open-ended:{document['document_id']}:{document['artifact_id']}"
-                ),
-                "normative_temporal_query_eligible": True,
-            }
-            versions[version_id] = version | {"normative_temporal_query_eligible": True}
-            open_ended_version_ids.add(version_id)
-    open_ended_version_ids.update(
+    open_ended_version_ids = {
         version_id
         for version_id, interval in intervals.items()
         if interval.get("end_bound_state") == "OPEN_ENDED_VERIFIED"
-    )
+    }
 
     decisions: list[dict] = []
     units: list[dict] = []
     for version_id, version in sorted(versions.items()):
         interval = intervals[version_id]
-        interval_temporal_proof = interval.get("verification_status") in {
-            "VERIFIED_BOUNDED",
-            "VERIFIED_BOUNDED_OFFICIAL_DOCUMENT_EXPIRY",
-            "VERIFIED_BOUNDED_REVIEWED_SOURCE_REPLACEMENT",
-            "OPEN_ENDED_VERIFIED",
-        }
-        temporal_eligible = (
-            (
-                version.get("normative_temporal_query_eligible") is True
-                and interval.get("normative_temporal_query_eligible") is True
-            )
-            or interval_temporal_proof
-        ) and (
-            interval.get("start_bound_state") == "KNOWN"
-            and isinstance(interval.get("valid_from"), str)
-            and (
-                (
-                    interval.get("end_bound_state") == "KNOWN"
-                    and isinstance(interval.get("valid_to"), str)
-                    and interval["valid_from"] < interval["valid_to"]
-                )
-                or (
-                    interval.get("end_bound_state") == "OPEN_ENDED_VERIFIED"
-                    and interval.get("valid_to") is None
-                    and interval.get("verification_status") == "OPEN_ENDED_VERIFIED"
-                )
-            )
-        )
+        temporal_eligible = _temporal_eligible(version, interval)
         content_eligible = bool(
             (version.get("text_raw") or version.get("text_normalized"))
             and (
@@ -478,18 +562,17 @@ def build_logical_units(
         )
         eligible = content_eligible
         unit_id = _stable_id("logical-unit", "PROVISION_VERSION", version_id) if eligible else None
-        decisions.append(
-            {
-                "decision_id": _stable_id("logical-unit-decision", "PROVISION_VERSION", version_id),
-                "source_entity_type": "PROVISION_VERSION",
-                "source_entity_id": version_id,
-                "decision": "INCLUDED" if eligible else "EXCLUDED_CONTENT_UNVERIFIED",
-                "reason": "CONTENT_SOURCE_BOUND" if eligible else "MISSING_CONTENT_OR_PROVENANCE",
-                "unit_id": unit_id,
-                "content_retrieval_eligible": eligible,
-                "normative_retrieval_eligible": temporal_eligible,
-            }
-        )
+        decision = {
+            "decision_id": _stable_id("logical-unit-decision", "PROVISION_VERSION", version_id),
+            "source_entity_type": "PROVISION_VERSION",
+            "source_entity_id": version_id,
+            "decision": "INCLUDED" if eligible else "EXCLUDED_CONTENT_UNVERIFIED",
+            "reason": "CONTENT_SOURCE_BOUND" if eligible else "MISSING_CONTENT_OR_PROVENANCE",
+            "unit_id": unit_id,
+            "content_retrieval_eligible": eligible,
+            "normative_retrieval_eligible": temporal_eligible,
+        }
+        decisions.append(decision)
         if not eligible:
             continue
         provision = provision_rows[version["provision_id"]]
@@ -503,6 +586,24 @@ def build_logical_units(
             content_origin = "NORMALIZED"
         if not isinstance(text_raw, str) or not text_raw.strip():
             raise ValueError(f"version đủ điều kiện nhưng thiếu nội dung: {version_id}")
+        provenance = _provenance(
+            artifacts,
+            version,
+            artifact_id,
+            content_origin=content_origin,
+        )
+        source_content_verification = _source_content_verification(version, text_raw, provenance)
+        reviewed_window_candidate = _reviewed_window_candidate(
+            version, interval, provenance, text_raw, source_content_verification
+        )
+        official_status_assertion = _bound_official_status_assertion(
+            interval, provenance, artifacts
+        )
+        decision["source_content_verification_status"] = (
+            "SOURCE_CONTENT_VERIFIED"
+            if source_content_verification is not None
+            else "SOURCE_CONTENT_PROOF_ABSENT"
+        )
         start_bound_state = interval.get("start_bound_state", "UNKNOWN")
         end_bound_state = interval.get("end_bound_state", "UNKNOWN")
         interval_verification_status = interval.get("verification_status") or "UNKNOWN"
@@ -512,6 +613,25 @@ def build_logical_units(
             "start_bound_state": start_bound_state,
             "end_bound_state": end_bound_state,
             "verification_status": interval_verification_status,
+        }
+        if isinstance(interval.get("bound_scope"), str):
+            legal_interval["bound_scope"] = interval["bound_scope"]
+        temporal = {
+            "legal_interval": legal_interval,
+            "end_bound_source": interval.get("end_bound_source"),
+            "end_bound_artifact_id": interval.get("end_bound_artifact_id"),
+            "end_bound_artifact_locator": interval.get("end_bound_artifact_locator"),
+            "closure_basis": interval.get("closure_basis"),
+            "closure_verified_through": interval.get("closure_verified_through"),
+            "closure_certificate_id": interval.get("closure_certificate_id"),
+            "normative_temporal_query_eligible": temporal_eligible,
+            "reviewed_window_candidate": reviewed_window_candidate,
+            "document_id": interval.get("document_id"),
+            "ordinary_metadata_blocked": interval.get("ordinary_metadata_blocked"),
+            "source_role": interval.get("source_role"),
+            "official_status_assertion": official_status_assertion,
+            "upstream_temporal_disabled": _explicit_temporal_disable(version, interval),
+            "content_retrieval_eligible": True,
         }
         units.append(
             _unit(
@@ -528,26 +648,12 @@ def build_logical_units(
                     f"[END_BOUND_STATE] {end_bound_state}",
                 ],
                 text_raw=text_raw,
-                provenance=_provenance(
-                    artifacts,
-                    version,
-                    artifact_id,
-                    content_origin=content_origin,
-                ),
-                temporal={
-                    "legal_interval": legal_interval,
-                    "end_bound_source": interval.get("end_bound_source"),
-                    "end_bound_artifact_id": interval.get("end_bound_artifact_id"),
-                    "end_bound_artifact_locator": interval.get("end_bound_artifact_locator"),
-                    "closure_basis": interval.get("closure_basis"),
-                    "closure_verified_through": interval.get("closure_verified_through"),
-                    "closure_certificate_id": interval.get("closure_certificate_id"),
-                    "normative_temporal_query_eligible": temporal_eligible,
-                    "content_retrieval_eligible": True,
-                },
+                provenance=provenance,
+                temporal=temporal,
                 snapshot_cutoff=snapshot,
                 verification_status=version.get("verification_status") or "UNKNOWN",
                 normative_retrieval_eligible=temporal_eligible,
+                source_content_verification=source_content_verification,
             )
         )
 
@@ -686,6 +792,23 @@ def build_logical_units(
     output_sha256 = {name: _sha256(output_dir / name) for name in _OUTPUTS}
     counts = Counter(row["decision"] for row in decisions)
     unit_type_counts = Counter(row["unit_type"] for row in units)
+    source_content_counts = Counter(
+        row["source_content_verification_status"]
+        for row in decisions
+        if row.get("source_entity_type") == "PROVISION_VERSION"
+    )
+    provision_units = [row for row in units if row.get("source_entity_type") == "PROVISION_VERSION"]
+    source_role_counts = Counter(
+        (row.get("temporal") or {}).get("source_role") or "UNKNOWN" for row in provision_units
+    )
+    official_status_counts = Counter(
+        assertion.get("status_raw")
+        if isinstance(assertion, dict) and isinstance(assertion.get("status_raw"), str)
+        else "ABSENT"
+        for assertion in (
+            (row.get("temporal") or {}).get("official_status_assertion") for row in provision_units
+        )
+    )
     inputs = {
         "catalog.json": catalog_sha256,
         "source_manifest.json": source_manifest_sha256,
@@ -735,6 +858,19 @@ def build_logical_units(
             "open_ended_verified_units": sum(
                 row.get("source_entity_id") in open_ended_version_ids for row in decisions
             ),
+            "reviewed_window_candidates": sum(
+                (row.get("temporal") or {}).get("reviewed_window_candidate") is True
+                for row in provision_units
+            ),
+            **{f"source_role:{key}": value for key, value in sorted(source_role_counts.items())},
+            **{
+                f"observed_official_status:{key}": value
+                for key, value in sorted(official_status_counts.items())
+            },
+            **{
+                f"source_content_verification:{key}": value
+                for key, value in sorted(source_content_counts.items())
+            },
             **{f"decision:{key}": value for key, value in sorted(counts.items())},
             **{f"unit_type:{key}": value for key, value in sorted(unit_type_counts.items())},
         },

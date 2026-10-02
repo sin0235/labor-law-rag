@@ -8,6 +8,7 @@ import pytest
 from labor_law_rag.cross_document.source_coverage import (
     _TOPICS,
     SourceCoverageError,
+    _deduplicate_support,
     _document_key_match,
     _is_fallback_eligible,
     _verify_manifest,
@@ -36,6 +37,34 @@ def test_document_key_match_handles_official_case_and_diacritic_variants():
     assert _document_key_match("02/2011/QĐ-TTg", "02/2011/QĐ-TTG")
     assert _document_key_match("101/2014/TTLT-BQP-BCA-BLĐTBXH -", "101/2014/TTLT-BQP-BCA-BLĐTBXH")
     assert not _document_key_match("Không số", "KHONG-SO")
+
+
+def test_source_support_aliases_do_not_count_one_raw_twice():
+    support = [
+        {
+            "source": "congbao",
+            "artifact_key": "alias-a",
+            "artifact_sha256": "a" * 64,
+            "locator": "url",
+        },
+        {
+            "source": "congbao",
+            "artifact_key": "alias-b",
+            "artifact_sha256": "a" * 64,
+            "locator": "url",
+        },
+        {
+            "source": "congbao",
+            "artifact_key": "revision",
+            "artifact_sha256": "b" * 64,
+            "locator": "url",
+        },
+    ]
+
+    assert [item["artifact_key"] for item in _deduplicate_support(support)] == [
+        "alias-a",
+        "revision",
+    ]
 
 
 def test_manifest_requires_success_and_catalog_hash(tmp_path):

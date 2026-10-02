@@ -43,6 +43,23 @@ def test_legacy_headings_do_not_reinterpret_article_content():
     assert not any(n["node_type"] == "PART" for n in nodes)
 
 
+def test_clause_heading_without_space_after_dash_preserves_numbered_items():
+    document = {
+        "document_id": "doc",
+        "document_candidate_id": "candidate",
+        "artifact_id": "artifact",
+    }
+    nodes, _ = _parse_html(
+        document,
+        "<p>Điều 1. Sửa đổi</p><p>35-Khoản được sửa</p><p>38- Bổ sung</p>"
+        "<p>39-Điều được thay thế</p><p>1.000- 500 đồng</p>"
+        "<p>Phụ lục</p><p>40-Điều trong biểu mẫu</p>",
+    )
+    clauses = [node for node in nodes if node["node_type"] == "CLAUSE"]
+    assert [node["label_raw"] for node in clauses] == ["35", "38", "39", "40"]
+    assert clauses[-1]["structure_path"][:2] == ["APPENDIX:PHỤ LỤC", "CLAUSE:40"]
+
+
 def test_html_article_heading_without_space_after_label_is_recognized():
     document = {
         "document_id": "doc",
@@ -331,6 +348,22 @@ def test_pdf_heading_order_is_scoped_to_article_not_previous_clause():
     )
 
     assert kinds == ["ARTICLE", "CLAUSE", "CLAUSE", None]
+
+
+def test_pdf_effectivity_article_without_bold_starts_new_node():
+    kinds = _pdf_heading_kinds(
+        [
+            {"text": "Điều 1. Sửa đổi quy định", "bold_ratio": 1.0},
+            {"text": "10. Sửa đổi khoản 1", "bold_ratio": 0.0},
+            {
+                "text": "Điều 2. Quyết định này có hiệu lực thi hành từ ngày 20 tháng 02 năm 2020.",
+                "bold_ratio": 0.1,
+                "article_label_bold": False,
+            },
+            {"text": "Điều 3. Nội dung dẫn chiếu", "bold_ratio": 0.0},
+        ]
+    )
+    assert kinds == ["ARTICLE", "CLAUSE", "ARTICLE", None]
 
 
 def test_pdf_article_heading_without_space_after_label_is_recognized():

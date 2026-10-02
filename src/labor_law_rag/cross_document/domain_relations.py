@@ -897,6 +897,35 @@ def review_domain_relations(
 
     evidence_by_candidate: dict[str, list[dict]] = defaultdict(list)
     versions_by_element: dict[tuple[str, str, int], list[dict]] = defaultdict(list)
+    raw_elements_by_artifact: dict[str, dict[int, str]] = {}
+
+    def version_source_numbers(version: dict) -> dict[str, list[tuple[int, str]]]:
+        """Ánh xạ số hiệu trong version về đúng phần tử raw đã kiểm checksum."""
+        artifact_id = version.get("artifact_id")
+        record = source_records.get(artifact_id)
+        if record is None or not str(record.get("storage_path", "")).endswith(".json"):
+            return {}
+        if artifact_id not in raw_elements_by_artifact:
+            source_path = Path(record["storage_path"])
+            if _sha256(source_path) != record["sha256"]:
+                raise ValueError(f"source artifact checksum mismatch: {artifact_id}")
+            payload = json.loads(source_path.read_text(encoding="utf-8"))
+            content = ((payload.get("data") or {}).get("documentContent") or {}).get("content")
+            if not isinstance(content, str):
+                return {}
+            raw_elements_by_artifact[artifact_id] = {
+                element["index"]: element["text"] for element in _elements_and_preamble(content)[0]
+            }
+        by_number: dict[str, list[tuple[int, str]]] = defaultdict(list)
+        elements = raw_elements_by_artifact[artifact_id]
+        for index in dict.fromkeys(version.get("source_element_indexes") or []):
+            text = elements.get(index, "")
+            for match in _DOCUMENT_NUMBER.finditer(text):
+                number = _normalized_number(match.group())
+                if number:
+                    by_number[number].append((index, match.group()))
+        return by_number
+
     with (reconstruction_dir / "provision_versions.jsonl").open(encoding="utf-8") as file:
         for line in file:
             version = json.loads(line)
@@ -908,22 +937,40 @@ def review_domain_relations(
                     version
                 )
             text = version.get("text_normalized") or ""
-            for match in _DOCUMENT_NUMBER.finditer(text):
+            matches = list(_DOCUMENT_NUMBER.finditer(text))
+            text_counts = Counter(_normalized_number(match.group()) for match in matches)
+            raw_numbers = version_source_numbers(version) if source_records else {}
+            ordinal_by_number: Counter[str] = Counter()
+            for match in matches:
                 number = _normalized_number(match.group())
+                ordinal = ordinal_by_number[number]
+                ordinal_by_number[number] += 1
                 candidate_ids = candidates_by_source_number[source_id].get(number or "")
                 if not candidate_ids:
                     continue
                 context_type, context = _relation_context_kind(text, match.start(), match.end())
+                raw_matches = raw_numbers.get(number or "", [])
+                if source_records and len(raw_matches) != text_counts[number]:
+                    continue
+                if source_records:
+                    element_index, raw_span = raw_matches[ordinal]
+                    if raw_span != match.group():
+                        continue
+                    locator = f"$.data.documentContent.content.html_elements[{element_index}]"
+                else:
+                    locator = version.get("artifact_locator")
+                    raw_span = context
                 evidence = {
                     "legal_basis_provision_id": version["provision_id"],
                     "source_version_id": version["version_id"],
                     "source_version_content_hash": version["content_hash"],
                     "source_version_binding_status": "DIRECT_PROVISION_VERSION",
                     "artifact_id": version.get("artifact_id"),
-                    "artifact_locator": version.get("artifact_locator"),
+                    "artifact_locator": locator,
                     "normalized_text_span_start": match.start(),
                     "normalized_text_span_end": match.end(),
-                    "source_span_text": context,
+                    "source_span_text": raw_span,
+                    "source_context_text": context,
                     "context_relation_type": context_type,
                 }
                 for candidate_id in candidate_ids:

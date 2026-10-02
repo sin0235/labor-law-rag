@@ -2,7 +2,307 @@ import hashlib
 import json
 from pathlib import Path
 
-from labor_law_rag.chunking.logical_units import build_logical_units
+from labor_law_rag.chunking.logical_units import (
+    _bound_official_status_assertion,
+    _reviewed_window_candidate,
+    _source_content_verification,
+    _temporal_eligible,
+    _unit,
+    build_logical_units,
+)
+from labor_law_rag.temporal.applicability import produce_applicability
+from labor_law_rag.temporal.eligibility import materialize_eligibility
+
+
+def test_explicit_false_temporal_flag_overrides_verified_interval():
+    interval = {
+        "valid_from": "2025-01-01",
+        "valid_to": "2026-01-01",
+        "start_bound_state": "KNOWN",
+        "end_bound_state": "KNOWN",
+        "verification_status": "VERIFIED_BOUNDED_OFFICIAL_DOCUMENT_EXPIRY",
+    }
+    assert _temporal_eligible({}, interval) is True
+    assert _temporal_eligible({"normative_temporal_query_eligible": False}, interval) is False
+    assert _temporal_eligible({}, interval | {"normative_temporal_query_eligible": False}) is False
+
+
+def test_reviewed_window_candidate_requires_verified_content_and_ordinary_unknown_end():
+    text_raw = "Nội dung đã xác minh"
+    provenance = {
+        "artifact_id": "artifact-1",
+        "artifact_sha256": "a" * 64,
+        "source_content_hash": "b" * 64,
+        "source_locator": "$.data.content",
+    }
+    proof = {
+        "status": "SOURCE_CONTENT_VERIFIED",
+        "artifact_id": provenance["artifact_id"],
+        "artifact_sha256": provenance["artifact_sha256"],
+        "source_content_sha256": provenance["source_content_hash"],
+        "version_content_sha256": hashlib.sha256(text_raw.encode()).hexdigest(),
+        "source_locator": provenance["source_locator"],
+        "source_element_indexes": [1],
+        "verification_basis": "VALIDATED_STRUCTURE_STAGE_BINDING",
+    }
+    version = {
+        "verification_status": "CANDIDATE_TRANSITION_UNRESOLVED",
+        "source_content_verification": proof,
+    }
+    interval = {
+        "valid_from": "2024-01-02",
+        "valid_to": None,
+        "start_bound_state": "KNOWN",
+        "end_bound_state": "UNKNOWN",
+        "verification_status": "VERIFIED_START_END_UNKNOWN",
+        "source_role": "NORMATIVE_DOCUMENT",
+    }
+    assert _reviewed_window_candidate(version, interval, provenance, text_raw, proof) is True
+    assert (
+        _reviewed_window_candidate(
+            version, interval | {"source_role": "CONSOLIDATED_TEXT"}, provenance, text_raw, proof
+        )
+        is False
+    )
+    assert (
+        _reviewed_window_candidate(
+            version | {"normative_temporal_query_eligible": False},
+            interval,
+            provenance,
+            text_raw,
+            proof,
+        )
+        is False
+    )
+    assert (
+        _reviewed_window_candidate(
+            version,
+            interval | {"normative_temporal_query_eligible": False},
+            provenance,
+            text_raw,
+            proof,
+        )
+        is False
+    )
+    assert (
+        _reviewed_window_candidate(
+            version,
+            interval | {"verification_status": "UNKNOWN"},
+            provenance,
+            text_raw,
+            proof,
+        )
+        is False
+    )
+    assert (
+        _reviewed_window_candidate(
+            version,
+            interval | {"end_bound_state": "CONFLICT"},
+            provenance,
+            text_raw,
+            proof,
+        )
+        is False
+    )
+    assert (
+        _reviewed_window_candidate(
+            version, interval | {"valid_from": "2024-02-30"}, provenance, text_raw, proof
+        )
+        is False
+    )
+    assert (
+        _reviewed_window_candidate(
+            version,
+            interval,
+            provenance,
+            text_raw + " ",
+            proof,
+        )
+        is False
+    )
+
+
+def test_legacy_verified_content_can_be_window_candidate_with_checked_provenance():
+    provenance = {
+        "artifact_id": "artifact-1",
+        "artifact_sha256": "a" * 64,
+        "source_content_hash": "b" * 64,
+        "source_locator": "$.data.content",
+    }
+    interval = {
+        "valid_from": "2024-01-02",
+        "valid_to": None,
+        "start_bound_state": "KNOWN",
+        "end_bound_state": "UNKNOWN",
+        "verification_status": "PARTIAL_START_VERIFIED_END_UNKNOWN",
+        "source_role": "NORMATIVE_DOCUMENT",
+    }
+    assert (
+        _reviewed_window_candidate(
+            {"verification_status": "VERIFIED"},
+            interval,
+            provenance,
+            "Nội dung đã xác minh",
+            None,
+        )
+        is True
+    )
+    assert (
+        _reviewed_window_candidate(
+            {"verification_status": "VERIFIED"},
+            interval,
+            provenance | {"source_content_hash": None},
+            "Nội dung đã xác minh",
+            None,
+        )
+        is False
+    )
+
+
+def test_status_assertion_copy_requires_document_artifact_binding():
+    assertion = {
+        "status_raw": "Còn hiệu lực",
+        "assertion_id": "status-1",
+        "artifact_id": "artifact-1",
+        "artifact_sha256": "a" * 64,
+        "artifact_locator": "$.data.effStatus.name",
+        "bound_scope": "DOCUMENT",
+        "observed_at": None,
+        "source_role": "CONSOLIDATED_TEXT",
+    }
+    provenance = {"artifact_id": "artifact-1", "artifact_sha256": "a" * 64}
+    interval = {
+        "official_status_assertion": assertion,
+        "source_role": "CONSOLIDATED_TEXT",
+    }
+
+    assert _bound_official_status_assertion(interval, provenance) is assertion
+    assert _bound_official_status_assertion(interval, provenance | {"artifact_id": "other"}) is None
+    assert (
+        _bound_official_status_assertion(
+            interval,
+            provenance | {"artifact_sha256": "c" * 64},
+        )
+        is None
+    )
+    assert (
+        _bound_official_status_assertion(
+            interval | {"source_role": "NORMATIVE_DOCUMENT"},
+            provenance,
+        )
+        is None
+    )
+    assert _bound_official_status_assertion(
+        interval
+        | {
+            "source_role": "SOURCE_REFERENCE_ONLY",
+            "official_status_assertion": assertion | {"source_role": "SOURCE_REFERENCE_ONLY"},
+        },
+        provenance,
+    ) == assertion | {"source_role": "SOURCE_REFERENCE_ONLY"}
+
+
+def test_status_assertion_can_bind_canonical_document_metadata_artifact():
+    assertion = {
+        "status_raw": "Còn hiệu lực",
+        "assertion_id": "status-source-artifact",
+        "document_id": "document-source",
+        "artifact_id": "metadata-artifact",
+        "artifact_sha256": "b" * 64,
+        "artifact_locator": "$.data.effStatus.name",
+        "bound_scope": "DOCUMENT",
+        "observed_at": None,
+        "source_role": "CONSOLIDATED_TEXT",
+        "source_updated_at": "not-a-date",
+        "source_updated_at_locator": "$.data.updatedDate",
+    }
+    interval = {
+        "document_id": "document-source",
+        "source_role": "CONSOLIDATED_TEXT",
+        "official_status_assertion": assertion,
+    }
+    provenance = {"artifact_id": "content-attachment", "artifact_sha256": "a" * 64}
+    artifacts = {"metadata-artifact": {"sha256": "b" * 64}}
+
+    assert _bound_official_status_assertion(interval, provenance, artifacts) is assertion
+    assert (
+        _bound_official_status_assertion(
+            interval | {"document_id": "document-other"}, provenance, artifacts
+        )
+        is None
+    )
+    assert (
+        _bound_official_status_assertion(
+            interval, provenance, {"metadata-artifact": {"sha256": "c" * 64}}
+        )
+        is None
+    )
+
+
+def test_source_content_proof_binds_unit_text_and_official_provenance():
+    text_raw = "Nội dung quy phạm"
+    proof = {
+        "status": "SOURCE_CONTENT_VERIFIED",
+        "artifact_id": "artifact-1",
+        "artifact_sha256": "a" * 64,
+        "source_content_sha256": "b" * 64,
+        "version_content_sha256": hashlib.sha256(text_raw.encode()).hexdigest(),
+        "source_locator": "$.data.content.elements[4]",
+        "source_element_indexes": [4],
+        "verification_basis": "VALIDATED_STRUCTURE_STAGE_BINDING",
+    }
+    version = {
+        "source_content_verification": proof,
+        "verification_status": "CANDIDATE_TRANSITION_UNRESOLVED",
+    }
+    provenance = {
+        "artifact_id": "artifact-1",
+        "artifact_sha256": "a" * 64,
+        "source_content_hash": "b" * 64,
+        "source_locator": "$.data.content.elements[4]",
+    }
+
+    assert _source_content_verification(version, text_raw, provenance) == proof
+    assert _source_content_verification(version, text_raw + " ", provenance) is None
+    assert (
+        _source_content_verification(version, text_raw, provenance | {"artifact_sha256": "c" * 64})
+        is None
+    )
+
+
+def test_logical_unit_forwards_source_proof_without_changing_retrieval_hash():
+    text_raw = "Nội dung quy phạm"
+    proof = {
+        "status": "SOURCE_CONTENT_VERIFIED",
+        "artifact_id": "artifact-1",
+        "artifact_sha256": "a" * 64,
+        "source_content_sha256": "b" * 64,
+        "version_content_sha256": hashlib.sha256(text_raw.encode()).hexdigest(),
+        "source_locator": "$.data.content.elements[4]",
+        "source_element_indexes": [4],
+        "verification_basis": "VALIDATED_STRUCTURE_STAGE_BINDING",
+    }
+    unit = _unit(
+        source_type="PROVISION_VERSION",
+        source_id="version-1",
+        unit_type="PROVISION_VERSION",
+        header_lines=["[UNIT_TYPE] PROVISION_VERSION"],
+        text_raw=text_raw,
+        provenance={},
+        temporal={},
+        snapshot_cutoff="2026-09-04",
+        verification_status="CANDIDATE_TRANSITION_UNRESOLVED",
+        normative_retrieval_eligible=True,
+        source_content_verification=proof,
+    )
+
+    assert unit["text_raw"] == text_raw
+    assert unit["source_content_verification"] == proof
+    assert unit["verification_status"] == "CANDIDATE_TRANSITION_UNRESOLVED"
+    assert unit["content_hash"] == hashlib.sha256(unit["retrieval_text"].encode()).hexdigest()
+    assert unit["content_hash"] != proof["version_content_sha256"]
+
+
 from labor_law_rag.temporal.reconstruct import _partial_document_open_ended
 from tests.integration.catalog_fixture import catalog_v2
 
@@ -84,7 +384,7 @@ def test_partial_document_opens_only_unaffected_version_after_coverage():
         "coverage_basis": "OFFICIAL_ACTION_COVERAGE_THROUGH_SNAPSHOT",
         "coverage_certificate_id": "coverage:document-partial:2026-09-04",
         "source_artifact_ids": ["artifact-1"],
-        "verified_action_ids": [],
+        "verified_action_ids": ["action-amend"],
         "unresolved_action_candidate_ids": [],
     }
 
@@ -187,6 +487,11 @@ def test_logical_units_keep_content_when_temporal_end_is_unknown(tmp_path):
             "document_id": "document-source",
             "number_normalized": "01/2025/TT-X",
             "title": "Văn bản nguồn",
+            "type_raw": "Thông tư",
+            "artifact_id": "artifact-1",
+            "artifact_locator": "$.data",
+            "effectivity_status_raw": "Còn hiệu lực",
+            "effective_to": None,
         },
         {
             "document_id": "document-target",
@@ -233,6 +538,18 @@ def test_logical_units_keep_content_when_temporal_end_is_unknown(tmp_path):
             ]
         },
     )
+    window_text = "Nội dung có nguồn xác minh, biên cuối chưa biết."
+    window_source_hash = "b" * 64
+    window_proof = {
+        "status": "SOURCE_CONTENT_VERIFIED",
+        "artifact_id": "artifact-1",
+        "artifact_sha256": "a" * 64,
+        "source_content_sha256": window_source_hash,
+        "version_content_sha256": hashlib.sha256(window_text.encode()).hexdigest(),
+        "source_locator": "$.window",
+        "source_element_indexes": [3],
+        "verification_basis": "VALIDATED_STRUCTURE_STAGE_BINDING",
+    }
     versions = [
         {
             "version_id": "version-known",
@@ -250,6 +567,16 @@ def test_logical_units_keep_content_when_temporal_end_is_unknown(tmp_path):
             "artifact_locator": "$.unknown",
             "normative_temporal_query_eligible": False,
         },
+        {
+            "version_id": "version-window-candidate",
+            "provision_id": "provision-version-source",
+            "text_raw": window_text,
+            "source_content_hash": window_source_hash,
+            "source_content_verification": window_proof,
+            "verification_status": "CANDIDATE_TRANSITION_UNRESOLVED",
+            "artifact_id": "artifact-1",
+            "artifact_locator": "$.window",
+        },
     ]
     intervals = [
         {
@@ -258,15 +585,51 @@ def test_logical_units_keep_content_when_temporal_end_is_unknown(tmp_path):
             "valid_to": "2026-01-01",
             "start_bound_state": "KNOWN",
             "end_bound_state": "KNOWN",
+            "bound_scope": "DOCUMENT",
             "normative_temporal_query_eligible": True,
         },
         {
             "version_id": "version-unknown",
+            "document_id": "document-source",
             "valid_from": "2025-01-01",
             "valid_to": None,
             "start_bound_state": "KNOWN",
             "end_bound_state": "UNKNOWN",
+            "verification_status": "VERIFIED_START_END_UNKNOWN",
+            "source_role": "NORMATIVE_DOCUMENT",
+            "official_status_assertion": {
+                "status_raw": "Còn hiệu lực",
+                "assertion_id": "status-unknown",
+                "artifact_id": "artifact-1",
+                "artifact_sha256": "a" * 64,
+                "artifact_locator": "$.data.effStatus.name",
+                "bound_scope": "DOCUMENT",
+                "observed_at": None,
+                "source_role": "NORMATIVE_DOCUMENT",
+            },
+            "ordinary_metadata_blocked": True,
             "normative_temporal_query_eligible": False,
+        },
+        {
+            "version_id": "version-window-candidate",
+            "document_id": "document-source",
+            "valid_from": "2025-01-01",
+            "valid_to": None,
+            "start_bound_state": "KNOWN",
+            "end_bound_state": "UNKNOWN",
+            "verification_status": "VERIFIED_START_END_UNKNOWN",
+            "source_role": "NORMATIVE_DOCUMENT",
+            "official_status_assertion": {
+                "status_raw": "Còn hiệu lực",
+                "assertion_id": "status-window",
+                "artifact_id": "artifact-1",
+                "artifact_sha256": "a" * 64,
+                "artifact_locator": "$.data.effStatus.name",
+                "bound_scope": "DOCUMENT",
+                "observed_at": None,
+                "source_role": "NORMATIVE_DOCUMENT",
+            },
+            "ordinary_metadata_blocked": False,
         },
     ]
     boundary_checksums = _stage(
@@ -333,23 +696,134 @@ def test_logical_units_keep_content_when_temporal_end_is_unknown(tmp_path):
         for line in (directories["out"] / "logical_retrieval_units.jsonl").read_text().splitlines()
     ]
 
-    assert run["counts"]["logical_unit_decisions"] == 4
-    assert run["counts"]["logical_retrieval_units"] == 4
+    assert run["counts"]["logical_unit_decisions"] == 5
+    assert run["counts"]["logical_retrieval_units"] == 5
     assert run["schema_version"] == 2
     assert run["counts"]["unit_type:RELATION_SUMMARY"] == 1
+    assert run["counts"]["source_content_verification:SOURCE_CONTENT_PROOF_ABSENT"] == 2
+    assert run["counts"]["source_content_verification:SOURCE_CONTENT_VERIFIED"] == 1
+    assert run["counts"]["reviewed_window_candidates"] == 1
+    assert run["counts"]["source_role:NORMATIVE_DOCUMENT"] == 2
+    assert run["counts"]["source_role:UNKNOWN"] == 1
+    assert run["counts"]["observed_official_status:Còn hiệu lực"] == 2
+    assert run["counts"]["observed_official_status:ABSENT"] == 1
     assert "unit_type:RELATION" not in run["counts"]
     kept = next(row for row in decisions if row["source_entity_id"] == "version-unknown")
     assert kept["decision"] == "INCLUDED"
+    assert kept["source_content_verification_status"] == "SOURCE_CONTENT_PROOF_ABSENT"
     assert kept["normative_retrieval_eligible"] is False
     unknown_unit = next(row for row in units if row["source_entity_id"] == "version-unknown")
     known_unit = next(row for row in units if row["source_entity_id"] == "version-known")
     action_unit = next(row for row in units if row["source_entity_id"] == "action-1")
     relation_unit = next(row for row in units if row["source_entity_id"] == "relation-1")
+    window_unit = next(
+        row for row in units if row["source_entity_id"] == "version-window-candidate"
+    )
 
     assert known_unit["unit_type"] == "PROVISION_VERSION"
     assert unknown_unit["unit_type"] == "PROVISION_VERSION"
     assert action_unit["unit_type"] == "LEGISLATIVE_ACTION"
     assert relation_unit["unit_type"] == "RELATION_SUMMARY"
+    assert window_unit["normative_retrieval_eligible"] is False
+    assert window_unit["temporal"]["reviewed_window_candidate"] is True
+    assert window_unit["temporal"]["upstream_temporal_disabled"] is False
+    assert window_unit["temporal"]["source_role"] == "NORMATIVE_DOCUMENT"
+    assert window_unit["temporal"]["official_status_assertion"]["assertion_id"] == "status-window"
+    assert window_unit["temporal"]["ordinary_metadata_blocked"] is False
+    assert window_unit["source_content_verification"] == window_proof
+    logical_units_sha256 = hashlib.sha256(
+        (directories["out"] / "logical_retrieval_units.jsonl").read_bytes()
+    ).hexdigest()
+    query_plan = {
+        "issues": [
+            {
+                "issue_id": "issue-window",
+                "time_basis": "LEGAL_AS_OF:2025-06-01 (fixture)",
+                "legal_as_of": "2025-06-01",
+                "legal_interval": None,
+                "case_fact_ids": [],
+                "time_basis_fact_ids": [],
+            }
+        ],
+        "case_facts": [],
+    }
+    provenance = window_unit["provenance"]
+    source_proof = {
+        "source_entity_id": window_unit["source_entity_id"],
+        "artifact_id": provenance["artifact_id"],
+        "artifact_sha256": provenance["artifact_sha256"],
+        "source_locator": provenance["source_locator"],
+        "source_content_hash": provenance["source_content_hash"],
+    }
+    reviewed_policy = {
+        "policy_id": "policy:version-window-candidate",
+        "source_entity_id": window_unit["source_entity_id"],
+        "verification_status": "VERIFIED",
+        "reviewer": "Trần Phúc Toàn",
+        "decided_at": "2026-10-01T12:00:00+07:00",
+        "coverage": {
+            "start": "2025-01-01",
+            "end": "2025-12-31",
+            "transition_review": "COMPLETE",
+            "effectivity_review": "VERIFIED_QUERY_WINDOW",
+        },
+        "ordinary_conditions": [],
+        "transitions": [],
+        "source_spans": [source_proof],
+    }
+    applicability_rules = {
+        "schema_version": 1,
+        "namespace": "expand",
+        "snapshot_cutoff": "2026-08-04",
+        "logical_units_sha256": logical_units_sha256,
+        "policies": [reviewed_policy],
+    }
+    applicability = produce_applicability(
+        query_plan,
+        units,
+        applicability_rules,
+        snapshot_cutoff="2026-08-04",
+        units_sha256=logical_units_sha256,
+    )
+    eligibility = materialize_eligibility(
+        query_plan,
+        units,
+        applicability["receipt"],
+        snapshot_cutoff="2026-08-04",
+        units_sha256=logical_units_sha256,
+    )
+    candidate_result = next(
+        row
+        for row in eligibility["decisions"]
+        if row["source_entity_id"] == "version-window-candidate"
+    )
+    assert candidate_result["status"] == "TRUE"
+    assert candidate_result["reason_code"] == "ELIGIBLE_REVIEWED_WINDOW"
+    assert window_unit["temporal"]["legal_interval"]["end_bound_state"] == "UNKNOWN"
+    assert window_unit["temporal"]["legal_interval"]["valid_to"] is None
+    no_policy = produce_applicability(
+        query_plan,
+        units,
+        None,
+        snapshot_cutoff="2026-08-04",
+        units_sha256=logical_units_sha256,
+    )
+    no_policy_eligibility = materialize_eligibility(
+        query_plan,
+        units,
+        no_policy["receipt"],
+        snapshot_cutoff="2026-08-04",
+        units_sha256=logical_units_sha256,
+    )
+    no_policy_result = next(
+        row
+        for row in no_policy_eligibility["decisions"]
+        if row["source_entity_id"] == "version-window-candidate"
+    )
+    assert (no_policy_result["status"], no_policy_result["reason_code"]) == (
+        "UNKNOWN",
+        "UNKNOWN_METADATA_TIME",
+    )
     assert unknown_unit["snapshot_cutoff"] == "2026-08-04"
     assert unknown_unit["verification_status"] == "UNKNOWN"
     assert unknown_unit["normative_retrieval_eligible"] is False
@@ -357,6 +831,12 @@ def test_logical_units_keep_content_when_temporal_end_is_unknown(tmp_path):
     assert unknown_unit["provenance"]["content_origin"] == "NORMALIZED"
     assert unknown_unit["chunker_version"] == "logical-structure-v2"
     assert unknown_unit["temporal"]["legal_interval"]["end_bound_state"] == "UNKNOWN"
+    assert unknown_unit["temporal"]["source_role"] == "NORMATIVE_DOCUMENT"
+    assert unknown_unit["temporal"]["official_status_assertion"]["status_raw"] == "Còn hiệu lực"
+    assert unknown_unit["temporal"]["ordinary_metadata_blocked"] is True
+    assert unknown_unit["temporal"]["upstream_temporal_disabled"] is True
+    assert unknown_unit["temporal"]["reviewed_window_candidate"] is False
+    assert known_unit["temporal"]["legal_interval"]["bound_scope"] == "DOCUMENT"
     assert "[UNIT_TYPE] PROVISION_VERSION" in unknown_unit["context_header"]
     assert "[VALID_TO] UNKNOWN" in unknown_unit["context_header"]
     assert action_unit["temporal"]["legal_interval"] is None

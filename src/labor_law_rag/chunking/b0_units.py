@@ -274,6 +274,8 @@ def _article_reference(
         or not isinstance(document_id, str)
     ):
         return None, [], "STRUCTURE_IDENTITY_MISSING"
+    if any(part.startswith("APPENDIX:") for part in structure_path):
+        return None, structure_path, None
     article_indexes = [
         index for index, part in enumerate(structure_path) if part.startswith("ARTICLE:")
     ]
@@ -1115,14 +1117,14 @@ def _outside_article_scope_reason(
 ) -> str | None:
     if identity is None or not isinstance(identity.get("document_id"), str):
         return None
-    document_id = identity["document_id"]
-    if document_id not in article_documents:
-        return "DOCUMENT_HAS_NO_MAIN_ARTICLE_STRUCTURE"
     if any(part.startswith("APPENDIX:") for part in structure_path):
         return "APPENDIX_DESCENDANT"
     node_type = identity.get("node_type")
     if node_type in {"APPENDIX", "PART", "CHAPTER", "SECTION", "SUBSECTION"}:
         return "NON_ARTICLE_CONTAINER"
+    document_id = identity["document_id"]
+    if document_id not in article_documents:
+        return "DOCUMENT_HAS_NO_MAIN_ARTICLE_STRUCTURE"
     artifact_id = version.get("artifact_id")
     first_article_index = first_article_indexes.get((document_id, artifact_id))
     if first_article_index is None:
@@ -1331,7 +1333,9 @@ def build_b0_articles(
         snapshot,
         ("logical_retrieval_units.jsonl",),
     )
-    if logical_run.get("schema_version") != 2:
+    if logical_run.get("schema_version") != 2 or not isinstance(
+        logical_run.get("logical_units_run_id"), str
+    ):
         raise B0ArticleError("logical units sai schema")
     expected_inputs = (
         (
@@ -1945,7 +1949,7 @@ def build_b0_articles(
             output_hashes = {name: _sha256(staging / name) for name in output_names}
             run = {
                 "schema_version": 2,
-                "logical_units_run_id": str(uuid.uuid4()),
+                "logical_units_run_id": logical_run["logical_units_run_id"],
                 "b0_article_run_id": str(uuid.uuid4()),
                 "status": report["status"],
                 "snapshot_cutoff": snapshot,

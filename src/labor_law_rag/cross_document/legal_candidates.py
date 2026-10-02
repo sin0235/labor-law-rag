@@ -457,6 +457,11 @@ def _source(
     context_end: int,
     ancestor_context: list[dict],
 ) -> dict:
+    locator = node.get("source_locator")
+    for segment in node.get("direct_content_segments", []):
+        if segment["start"] <= start and end <= segment["end"]:
+            locator = segment["locator"]
+            break
     return {
         "asserting_node_candidate_id": node["node_candidate_id"],
         "asserting_node_type": node.get("node_type"),
@@ -467,7 +472,7 @@ def _source(
         "asserting_document_candidate_id": node.get("document_candidate_id"),
         "identity_status": node.get("identity_status"),
         "artifact_id": node.get("artifact_id"),
-        "artifact_locator": node.get("source_locator"),
+        "artifact_locator": locator,
         "source_content_sha256": node.get("direct_content_sha256"),
         "source_span_start": start,
         "source_span_end": end,
@@ -477,7 +482,7 @@ def _source(
         "source_context": context,
         "ancestor_context": ancestor_context,
         "verification_status": "CANDIDATE",
-        "candidate_basis": "STRUCTURE_TEXT_CONTEXT_RULES_V16",
+        "candidate_basis": "STRUCTURE_TEXT_CONTEXT_RULES_V17",
     }
 
 

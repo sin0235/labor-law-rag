@@ -57,7 +57,7 @@ _HEADING_PATTERNS = {
     "SUBSECTION": re.compile(r"^TIỂU\s+MỤC\s+([IVXLCDM]+|\d+)\b\s*(.*)$", re.IGNORECASE),
     "ARTICLE": re.compile(r"^ĐIỀU\s*(\d+[A-ZĐ]?)\s*[.:]?\s*(.*)$", re.IGNORECASE),
     "CLAUSE": re.compile(
-        r"^(\d+[A-ZĐ]?)(?:\.\s*|\s*-\s+(?!\s*\d)|\s+-\s*(?!\s*\d))(.*)$",
+        r"^(\d+[A-ZĐ]?)(?:\.\s*|\s*-\s*(?=[^\d\s]))(.*)$",
         re.IGNORECASE,
     ),
     "POINT": re.compile(r"^([A-ZĐ])\)\s*(.*)$", re.IGNORECASE),
@@ -78,6 +78,7 @@ _MODEL_APPENDIX_HEADING = re.compile(r"^BẢN\s+MẪU\s*[:.]?$", re.IGNORECASE)
 _MONEY_LINE = re.compile(
     r"^\d{1,3}(?:\.\d{3})+(?:,\d+)?\s*(?:đ(?:ồng)?\b|[x×*/:+=−–-])", re.IGNORECASE
 )
+_DOCUMENT_NUMBER_LINE = re.compile(r"^\d{1,4}\s*-\s*[A-ZĐ]{2,}\b")
 
 
 class _HtmlElements(HTMLParser):
@@ -195,7 +196,7 @@ def _identity_documents(identity_dir: Path, catalog_sha256: str) -> tuple[dict, 
 
 
 def _heading(kind: str, text: str) -> tuple[str | None, str | None]:
-    if kind == "CLAUSE" and _MONEY_LINE.match(text):
+    if kind == "CLAUSE" and (_MONEY_LINE.match(text) or _DOCUMENT_NUMBER_LINE.match(text)):
         return None, None
     if kind == "APPENDIX":
         form = _FORM_APPENDIX_HEADING.fullmatch(text)
@@ -443,8 +444,23 @@ def _parse_html(document: dict, content: str) -> tuple[list[dict], dict]:
                 and trailing not in node["direct_parts"]
             ):
                 _prepend_content(node, trailing, node["source_element_indexes"][0])
-        direct_content = _text(" ".join(node.pop("direct_parts")))
+        direct_parts = node.pop("direct_parts")
+        direct_content = _text(" ".join(direct_parts))
         direct_indexes = node.pop("direct_element_indexes")
+        segments = []
+        offset = 0
+        for part, index in zip(direct_parts, direct_indexes, strict=True):
+            segments.append(
+                {
+                    "start": offset,
+                    "end": offset + len(part),
+                    "element_index": index,
+                    "locator": f"{document.get('content_locator')}.html_elements[{index}]",
+                }
+            )
+            offset += len(part) + 1
+        if direct_content is not None and direct_content != " ".join(direct_parts):
+            raise StructureParsingError("không thể ánh xạ direct_content về phần tử nguồn")
         output.append(
             node
             | {
@@ -453,6 +469,7 @@ def _parse_html(document: dict, content: str) -> tuple[list[dict], dict]:
                 if direct_content
                 else None,
                 "direct_content_element_indexes": direct_indexes,
+                "direct_content_segments": segments,
             }
         )
     status = (
@@ -504,7 +521,12 @@ def _pdf_heading_kinds(lines: list[dict]) -> list[str | None]:
                 break
         if kind is None:
             article = re.match(r"^ĐIỀU\s*(\d+[A-ZĐ]?)\s*[.:]\s*(.*)$", text, re.IGNORECASE)
-            if article is not None and (bold or line.get("article_label_bold", False)):
+            normative_heading = article is not None and bool(
+                _NORMATIVE_ARTICLE_TRAILING.match(article.group(2))
+            )
+            if article is not None and (
+                bold or line.get("article_label_bold", False) or normative_heading
+            ):
                 label = _text(article.group(1))
                 order = _pdf_label_order(label or "")
                 if (
@@ -578,6 +600,10 @@ def _parse_pdf(document: dict, lines: list[dict], metadata: dict, artifact_id: s
             lines[index].get("global_line", lines[index]["line"])
             for index in node["direct_content_element_indexes"]
         ]
+        for segment in node["direct_content_segments"]:
+            source_line = lines[segment["element_index"]]
+            segment["element_index"] = source_line.get("global_line", source_line["line"])
+            segment["locator"] = pdf_locator(source_line["page"], source_line["line"])
         heading_line = source_lines[0]
         node["source_locator"] = pdf_locator(heading_line["page"], heading_line["line"])
         node["parser"] = "PDF_XML_LAYOUT"

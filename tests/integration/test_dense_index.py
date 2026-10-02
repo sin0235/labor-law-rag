@@ -4,8 +4,8 @@ import json
 import numpy as np
 import pytest
 
-from labor_law_rag.indexing import dense
-from labor_law_rag.indexing.dense import (
+from labor_law_rag.indexing import b0_dense as dense
+from labor_law_rag.indexing.b0_dense import (
     DenseIndexError,
     _build_dense_index,
     search_dense,
@@ -131,7 +131,7 @@ def test_build_dense_index_retries_smaller_batch_and_records_provenance(tmp_path
     vectors = np.load(output_dir / "embeddings.npy")
     assert vectors.shape == (3, 1024)
     assert np.allclose(np.linalg.norm(vectors, axis=1), 1.0)
-    assert encoder.calls == [(3, 4), (2, 2), (1, 2)]
+    assert encoder.calls == [(3, 32), (3, 16), (3, 8), (3, 4), (2, 2), (1, 2)]
     assert manifest["status"] == "SUCCEEDED"
     assert manifest["counts"]["windows"] == 3
     assert (

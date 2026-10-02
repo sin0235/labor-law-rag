@@ -25,6 +25,7 @@ python -m venv .venv
 .venv/bin/python -m pip install -e '.[dev]'
 .venv/bin/python -m pip install -e '.[acquisition]'
 .venv/bin/python -m pip install -e '.[dense]'  # BGE-M3 embedding index/retrieval
+.venv/bin/python -m pip install -e '.[dense-b0]'  # dựng B0 dense trên Kaggle
 .venv/bin/python -m pytest
 .venv/bin/python -m ruff check .
 .venv/bin/python -m ruff format --check .
@@ -176,10 +177,10 @@ hoàn tất worksheet, đối soát packet A/B:
 
 ```bash
 labor-law-reconcile-review \
-  data/interim/expand/manual_review/2026-09-04/manual_review_master.csv \
-  data/interim/expand/double_review/2026-09-04/lineage_repair_2026-09-25/run.json \
-  data/interim/expand/double_review/2026-09-04/lineage_repair_2026-09-25/reviewer_A.csv \
-  data/interim/expand/double_review/2026-09-04/lineage_repair_2026-09-25/reviewer_B.csv \
+  data/interim/expand/manual_review/2026-09-04/remediation_2026-09-26_v4/manual_review_master.csv \
+  data/interim/expand/double_review/2026-09-04/run.json \
+  data/interim/expand/double_review/2026-09-04/reviewer_A.csv \
+  data/interim/expand/double_review/2026-09-04/reviewer_B.csv \
   data/interim/expand/reconciliation/2026-09-04/review_resolution \
   --project-root . \
   --decisions data/interim/expand/reconciliation/2026-09-04/human_reconciliation.csv
@@ -248,12 +249,15 @@ labor-law-audit-offline-state \
 Mã thoát `0` vẫn được trả khi chỉ còn work queue đã có owner; `1` chỉ khi consumer
 được yêu cầu chưa sẵn sàng và `2` khi checksum/lineage không toàn vẹn. Có thể dùng
 `--consumer normative_snapshot|graph|index` để kiểm tra riêng một consumer.
-Packet active hiện là `lineage_repair_2026-09-25`: reviewer A đã hoàn tất 791/791,
-reviewer B còn 0/791 và là hành động con người tiếp theo. Code không tự điền hoặc
-giả lập reviewer B. Audit cũng báo benchmark là lifecycle riêng của `evaluation`,
+`--consumer index` kiểm đủ ba kênh metadata, sparse và dense của B0 trên cùng
+SHA cửa sổ, độc lập với review normative. Graph chuẩn được đọc tại
+`data/processed/graph/expand/2026-09-04/` và phải khớp chứng nhận normative.
+Packet review hiện nằm trực tiếp tại `data/interim/expand/double_review/2026-09-04/`:
+reviewer A đã hoàn tất 466/916, còn 450 case A; reviewer B còn 916 case.
+Code không tự điền hoặc giả lập quyết định reviewer. Audit cũng báo benchmark là lifecycle riêng của `evaluation`,
 không phải blocker của offline snapshot.
 
-Sau khi B hoàn tất, reconciliation và mọi stage rebuild phải ghi vào thư mục output
+Sau khi A và B hoàn tất, reconciliation và mọi stage rebuild phải ghi vào thư mục output
 mới; không ghi đè pre-review gate, packet hoặc master CSV đã khóa. Gate hậu review phải
 nhận `--offline-acceptance-questions <file.jsonl>`; bộ câu hỏi có ID duy nhất, đủ cả
 ba domain và được khóa checksum trong gate.
@@ -262,6 +266,8 @@ ba domain và được khóa checksum trong gate.
 `--action-coverage <file.jsonl>`. Mỗi dòng `COMPLETE` phải có `snapshot_cutoff`, artifact nguồn,
 `verified_action_ids`, `affected_version_ids`, `unresolved_action_candidate_ids=[]` và
 `coverage_certificate_id`; thiếu chứng chỉ thì các biên còn lại vẫn là `UNKNOWN`.
+Trạng thái `Còn hiệu lực` ở cấp văn bản cũng không tự chứng nhận biên mở của từng
+provision; các version thiếu chứng cứ closure giữ `UNKNOWN` và không eligible cho C1/P1.
 Sinh chứng chỉ bằng `labor-law-build-action-coverage` sau bước provision targets; config versioned
 được dùng để ghi rõ action nào bị loại khỏi coverage vì chỉ là mô tả lịch sử, không phải mệnh đề
 tác động trực tiếp.
@@ -312,10 +318,10 @@ labor-law-build-b0-articles \
   data/interim/expand/catalog/2026-09-04/augmented/expanded.json \
   data/manifests/expand/augmented/official_sources_2026-09-04.json \
   data/interim/expand/identity/2026-09-04 \
-  data/interim/expand/reconstruction/2026-09-04 \
-  data/interim/expand/domain_scope/2026-09-04 \
-  data/interim/expand/domain_boundary/2026-09-04 \
-  data/interim/expand/logical_units/2026-09-04 \
+  data/interim/expand/reconstruction/2026-09-04/remediation_2026-09-26_v3 \
+  data/interim/expand/domain_scope/2026-09-04/remediation_2026-09-26_v3 \
+  data/interim/expand/domain_boundary/2026-09-04/remediation_2026-09-26_v2 \
+  data/interim/expand/logical_units/2026-09-04/remediation_2026-09-26_v4 \
   data/interim/expand/b0_articles/2026-09-04
 ```
 
@@ -327,46 +333,57 @@ nguyên coverage và blocker để xử lý trước khi công bố tập B0 ch�
 `collapse_b0_window_hits` riêng cho từng kênh để lấy điểm lớn nhất theo Điều-version trước RRF.
 
 Khi B0 `SUCCEEDED`, tạo metadata/exact lookup và BM25 riêng; hai lệnh tự kiểm tra trạng thái
-`run.json` cùng checksum đầu vào:
+`run.json` cùng checksum đầu vào. Dựng vào thư mục run mới, không ghi lên bundle active:
 
 ```bash
+B0_DIR=data/interim/expand/b0_articles/2026-09-04/your_new_run
+INDEX_DIR=artifacts/indexes/expand/2026-09-04/b0/your_new_run
 labor-law-build-metadata-index \
-  data/interim/expand/b0_articles/2026-09-04/logical_retrieval_units.jsonl \
+  "$B0_DIR/logical_retrieval_units.jsonl" \
   data/interim/expand/catalog/2026-09-04/augmented/expanded.json \
-  artifacts/indexes/expand/2026-09-04/b0/metadata \
+  "$INDEX_DIR/metadata" \
   --namespace expand
 
 labor-law-build-sparse-index \
-  data/interim/expand/b0_articles/2026-09-04/logical_retrieval_units.jsonl \
-  artifacts/indexes/expand/2026-09-04/b0/metadata \
-  artifacts/indexes/expand/2026-09-04/b0/sparse \
+  "$B0_DIR/logical_retrieval_units.jsonl" \
+  "$INDEX_DIR/metadata" \
+  "$INDEX_DIR/sparse" \
   --namespace expand
 
-labor-law-build-dense-index \
-  data/interim/expand/b0_articles/2026-09-04/logical_retrieval_units.jsonl \
-  artifacts/indexes/expand/2026-09-04/b0/metadata \
-  artifacts/indexes/expand/2026-09-04/b0/dense \
+# Chạy trong Kaggle notebook sau khi gắn Dataset B0 và checkout đúng
+# expected_git_sha trong input_manifest.json; bản dựng mới bắt đầu batch 32
+# và tự giảm batch khi CUDA hết bộ nhớ. Mỗi commit mới cần input bundle mới.
+INPUT_DIR=/kaggle/input/datasets/your-expand-b0-input-dataset
+labor-law-build-b0-dense-index \
+  "$INPUT_DIR/logical_retrieval_units.jsonl" \
+  "$INPUT_DIR/run.json" \
+  "$INPUT_DIR/coverage_report.json" \
+  "$INPUT_DIR/input_manifest.json" \
+  /kaggle/working/dense_b0_index \
   --namespace expand
 ```
 
 ### BM25 và dense seed retrieval
 
-Nạp mỗi retriever một lần để dùng cho nhiều câu hỏi. C1/P1 truyền `eligible_row_ids` sau
-temporal eligibility; B0 truyền `None`. Dense index lưu model commit để truy vấn dùng đúng revision:
+Nạp mỗi retriever một lần để dùng cho nhiều câu hỏi. B0 dùng cả ba index dưới
+`artifacts/indexes/expand/2026-09-04/b0/binary-scope-2026-10-01/` và không lọc temporal;
+C1/P1 chỉ truyền
+`eligible_row_ids` vào các index provision-level cùng row space sau temporal eligibility.
+Dense manifest khóa model revision để truy vấn dùng đúng model:
 
 ```python
 from labor_law_rag.retrieval import BM25Retriever, DenseRetriever
 
 bm25 = BM25Retriever(
-    "artifacts/indexes/expand/2026-09-04/c1/sparse",
-    "artifacts/indexes/expand/2026-09-04/c1/metadata",
+    "artifacts/indexes/expand/2026-09-04/b0/binary-scope-2026-10-01/sparse",
+    "artifacts/indexes/expand/2026-09-04/b0/binary-scope-2026-10-01/metadata",
 )
 dense = DenseRetriever(
-    "artifacts/indexes/expand/2026-09-04/c1/dense",
-    "artifacts/indexes/expand/2026-09-04/c1/metadata",
+    "artifacts/indexes/expand/2026-09-04/b0/binary-scope-2026-10-01/dense",
+    "artifacts/indexes/expand/2026-09-04/b0/binary-scope-2026-10-01/metadata",
 )
-bm25_seeds = bm25.retrieve(question, eligible_row_ids=eligible_row_ids, limit=100)
-dense_seeds = dense.retrieve(question, eligible_row_ids=eligible_row_ids, limit=100)
+bm25_seeds = bm25.retrieve(question, limit=100)
+dense_seeds = dense.retrieve(question, limit=100)
 ```
 
 Mỗi kênh trả `{channel, rank, row_id, unit_id, source_entity_id, score}`; truy vấn gộp cửa sổ
@@ -381,9 +398,8 @@ from labor_law_rag.retrieval import retrieve_exact_reference_seeds, weighted_rrf
 
 seeds = retrieve_exact_reference_seeds(
     query_plan,
-    "artifacts/indexes/expand/2026-09-04/metadata",
+    "artifacts/indexes/expand/2026-09-04/b0/binary-scope-2026-10-01/metadata",
     namespace="expand",
-    eligible_row_ids=eligible_row_ids,  # None cho B0
     limit=100,
 )
 
@@ -391,13 +407,212 @@ fused_seeds = weighted_rrf(seeds, dense_seeds, bm25_seeds, limit=100)
 ```
 
 `explicit_document_refs` và `explicit_provision_refs` do Query Compiler tạo; retriever chỉ
-resolve lookup đã kiểm tra checksum và lineage. C1/P1 truyền `eligible_row_ids` sau temporal
-eligibility, còn B0 truyền `None`. Exact channel được collapse theo Điều-version trước khi
-đưa vào weighted RRF; retriever không tự parse câu hỏi, lọc temporal hay fusion. Fusion dùng
+resolve lookup đã kiểm tra checksum và lineage. B0 exact-reference, BM25 và dense đều dùng
+cùng tập Điều-version rồi collapse cửa sổ trước weighted RRF. Không trộn hit từ index B0 với
+row IDs của index khác. C1/P1 cần metadata và exact lookup provision-level riêng trước khi
+truyền `eligible_row_ids` sau temporal eligibility. Retriever không tự parse câu hỏi, lọc temporal hay fusion. Fusion dùng
 trọng số mặc định `3:2:1` theo thứ tự exact-reference, dense, BM25 và trả tối đa 100 seed có
 `source_entity_id`, `rank`, `score` cùng các hit gốc trong `channel_hits`.
 
+### Truy vấn B0 đến evidence context
+
+Chạy B0 từ câu hỏi đến context bằng index đã dựng. Cài extra `dense` trước khi dùng CLI;
+`--context-token-budget` là bắt buộc và chỉ dành cho evidence context:
+
+```bash
+.venv/bin/python -m labor_law_rag.retrieval.b0_pipeline \
+  "Điều 36 của Bộ luật 45/2019/QH14 quy định về đơn phương chấm dứt hợp đồng lao động như thế nào?" \
+  --context-token-budget 4096 \
+  --legal-as-of 2026-09-04
+```
+
+Tokenizer mặc định khóa revision `Qwen/Qwen3-8B-AWQ` tại
+`4da05a8edb55c6046cce958586c33b61da07bb79`; reranker cố định
+`BAAI/bge-reranker-v2-m3` tại `953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e`, khởi tạo
+`max_length=1024`, `batch_size=4`. Query compiler hiện dùng rule, regex và alias đã index; phần
+chưa phân giải được nằm trong `unresolved_fields`. Ngày áp dụng và tình tiết đi vào `QueryPlan`
+để audit; B0 không dùng chúng để lọc retrieval. Budget không tính system prompt, câu hỏi hay
+output; caller của generator phải dành chỗ riêng cho các phần đó. Kết quả kết thúc ở context,
+không xác nhận đủ căn cứ hay sinh câu trả lời. Có thể truyền `--case-facts <file.json>` khi cần
+bổ sung tình tiết caller.
+
+API Python dùng cùng luồng và cho phép truyền tokenizer context đã nạp sẵn:
+
+```python
+from labor_law_rag.retrieval.b0_pipeline import B0Pipeline
+
+pipeline = B0Pipeline(context_token_budget=4096)
+result = pipeline.retrieve(
+    "Điều 36 của Bộ luật 45/2019/QH14 quy định về đơn phương chấm dứt hợp đồng lao động như thế nào?",
+    legal_as_of="2026-09-04",
+)
+```
+
+## Tập index provision-level
+
+Dựng metadata/exact-reference, BM25 và dense thành một bundle riêng cho các logical units cấp
+provision. Index giữ nguyên mọi unit `PROVISION_VERSION`, `LEGISLATIVE_ACTION` và
+`RELATION_SUMMARY`, kể cả record có `normative_retrieval_eligible=false`; temporal eligibility
+được áp dụng lúc truy vấn. Mặc định model revision được khóa cùng B0.
+
+```bash
+UNITS=data/interim/expand/logical_units/2026-09-04/remediation_2026-09-26_v4/logical_retrieval_units.jsonl
+CATALOG=data/interim/expand/catalog/2026-09-04/augmented/expanded.json
+INDEX=artifacts/indexes/expand/2026-09-04/c1/your_new_run
+
+# Metadata/exact và BM25; provision_manifest.json ở trạng thái PREPARED.
+labor-law-build-provision-indexes "$UNITS" "$CATALOG" "$INDEX" --prepare-only
+
+# Chạy sau khi có môi trường phù hợp để dựng dense bằng model revision đã khóa.
+labor-law-build-provision-indexes "$UNITS" "$CATALOG" "$INDEX" --finalize-only
+```
+
+Lệnh đầy đủ có thể chạy một lần nếu muốn dựng cả ba channel. Chọn run directory mới cho mỗi
+lần dựng; lệnh từ chối ghi lên thư mục đã tồn tại. `SUCCEEDED` xác nhận đủ ba channel content
+index và row/vector mapping, còn `normative_snapshot_status=NOT_CERTIFIED` nên chưa xác nhận
+C1 hoặc mức sẵn sàng normative.
+
+Để dựng dense trên Kaggle GPU, helper đóng gói source và code snapshot cùng manifest/checksum; notebook dùng trực tiếp snapshot đã xác minh, không clone GitHub hoặc dùng Kaggle Secrets.
+Nếu thao tác ngoài notebook cần credential GitHub, chỉ import tại máy từ `/run/media/sin235/ShareData/Projects/TLCN/gh.env` theo `AGENTS.md`; không đưa credential vào notebook.
+
+```bash
+.venv/bin/python scripts/kaggle_provision_index.py prepare \
+  --input-dir /path/to/c1-input \
+  --kernel-dir /path/to/c1-kernel \
+  --source-local-git-sha "$(git rev-parse HEAD)"
+```
+
+Sau khi Kaggle trả `provision_c1_bundle.zip` và `kaggle_run_receipt.json`, giữ `input_manifest.json`,
+`source_bundle.zip` và `code_snapshot.zip` cùng thư mục input rồi nhập vào một run directory mới:
+
+```bash
+UNITS=data/interim/expand/logical_units/2026-09-04/remediation_2026-09-26_v4/logical_retrieval_units.jsonl
+CATALOG=data/interim/expand/catalog/2026-09-04/augmented/expanded.json
+IMPORT_INDEX=artifacts/indexes/expand/2026-09-04/c1/gpu-import-2026-10-01
+.venv/bin/python scripts/import_provision_kaggle.py \
+  /path/to/provision_c1_bundle.zip \
+  /path/to/kaggle_run_receipt.json \
+  /path/to/c1-input/input_manifest.json \
+  "$UNITS" "$CATALOG" "$IMPORT_INDEX"
+```
+
+Importer tạo lại metadata/BM25 local, giữ nguyên byte embeddings và row mapping từ Kaggle, rồi nạp
+lại ba retriever. Bundle hoàn tất vẫn là `scope=CONTENT_INDEX` với
+`normative_snapshot_status=NOT_CERTIFIED`; transfer receipt và bản manifest nguồn nằm ngoài bundle.
+
+### Truy vấn C1 đến logical seed
+
+C1 biên dịch câu hỏi theo issue, áp dụng temporal eligibility trước exact-reference, BM25 và dense,
+hợp nhất tối đa 100 provision-version bằng weighted RRF `3:2:1`, rồi dùng reranker cố định.
+`--applicability-rules` và `--applicability-decisions` là tùy chọn; truyền chúng khi query cần
+predicate theo case facts hoặc nhánh transition đã review:
+
+```bash
+INDEX=artifacts/indexes/expand/2026-09-04/c1/binary-scope-2026-10-01
+labor-law-retrieve-c1 \
+  "Điều kiện chấm dứt hợp đồng lao động tại ngày 2026-09-04 là gì?" \
+  --index-dir "$INDEX" \
+  --legal-as-of 2026-09-04
+```
+
+Có thể truyền receipt đã review thay rules bằng `--applicability-decisions`; hai cờ loại trừ nhau.
+Thiếu policy không tự chặn ordinary query: interval đã xác minh cho phép xét ngày điểm hoặc
+`HISTORY` overlap. Khi `valid_to` còn `UNKNOWN`, metadata trạng thái chính thức “Còn hiệu lực” chỉ
+hỗ trợ ordinary tại một ngày điểm nếu assertion được bind vào đúng canonical `document_id`, artifact
+riêng có SHA-256 và locator, `role=NORMATIVE_DOCUMENT`, `bound_scope=DOCUMENT`,
+`ordinary_metadata_blocked=false`, interval không `CONFLICT`, và ngày query nằm trong cửa sổ gồm cả
+hai đầu:
+
+```text
+max(valid_from, DATE(data.updatedDate)) <= legal_as_of <= min(DATE(observed_at), snapshot_cutoff)
+```
+
+`data.updatedDate` là mốc revision nguồn suy luận từ field metadata để giới hạn cửa sổ status tại
+ngày điểm; nó không chứng minh status pháp lý bắt đầu từ ngày đó, không phải ngày hiệu lực và không
+phải `retrieved_at`. Metadata không mở `valid_to`; biên kết thúc version đã xác minh thắng trạng
+thái cấp văn bản. Assertion chính thức mâu thuẫn cùng canonical document/scope không được tự chọn:
+giữ `UNKNOWN` cho đến khi phân xử. “Hết hiệu lực toàn bộ” có thể cho kết luận âm tại ngày điểm đủ
+căn cứ nhưng không tạo ngày kết thúc giả. “Hết hiệu lực một phần” không loại toàn văn bản/provision
+nếu chưa có liên kết xác định tới provision bị ảnh hưởng. Query lịch sử cần interval đã xác minh;
+cửa sổ hữu hạn được review là ngoại lệ tùy chọn khi cần xử lý `HISTORY` với biên chưa rõ, còn
+metadata point-in-time không thay thế chứng cứ lịch sử. Policy tường minh điều khiển predicate và
+transition, không bị metadata fallback bỏ qua. Thiếu policy tự nó không phải lý do chặn ordinary;
+producer cũng không tự suy ra rằng mọi điều kiện pháp lý đã được mô hình hóa khi policy vắng mặt.
+Temporal bound, official evidence hoặc applicability còn unresolved vẫn cho `UNKNOWN`. Thời gian
+hoặc facts cần làm rõ được trả riêng.
+`RETRIEVAL_COMPLETE` chỉ có nghĩa là đã xếp hạng được logical candidates. Luồng này dừng tại
+`RERANKER`, chưa chạy graph expansion, evidence-set selection, sinh câu trả lời hay xác nhận
+normative readiness. Schema receipt/rules và giới hạn consumer nằm trong
+[`docs/architecture/2026-10-01-c1-retrieval-pipeline.md`](docs/architecture/2026-10-01-c1-retrieval-pipeline.md).
+
 ## Source coverage
+
+### Khóa đầu vào so sánh B0–C1
+
+C1 full chạy graph trước reranker và chọn tập evidence nguyên vẹn trong budget:
+
+```bash
+labor-law-retrieve-c1 "Điểm a khoản 1 Điều 36 Bộ luật 45/2019/QH14 quy định gì?" \
+  --mode full --legal-as-of 2026-09-04 \
+  --graph-dir artifacts/indexes/expand/2026-09-04/c1/binary-scope-2026-10-01-graph-r3 \
+  --graph-config configs/retrieval/c1_full.json --context-token-budget 4096
+```
+
+`--mode seed` giữ behavior cũ. Trong full mode, graph có pool mở rộng tối đa 200
+ứng viên mỗi issue; admission trên toàn query vẫn chỉ đưa tối đa 100 provision versions
+vào reranker. Với HISTORY, evidence và path giữ đoạn thời gian có căn cứ; selector
+báo `HISTORY_COVERAGE_GAP` khi các đoạn chưa phủ hết khoảng hỏi theo vai trò bắt buộc.
+
+Receipt mới đối chiếu checksum logical-units, source coverage, ba index và model/budget
+của hai hệ thống. Không tái sử dụng binding trong báo cáo coverage 01/10 cho revision mới:
+Mặc định lệnh binding dùng graph C1 r3 tại
+artifacts/indexes/expand/2026-09-04/c1/binary-scope-2026-10-01-graph-r3.
+
+```bash
+labor-law-compare-b0-c1 binding \
+  --project-root . \
+  --c1-graph-dir artifacts/indexes/expand/2026-09-04/c1/binary-scope-2026-10-01-graph-r3 \
+  --c1-graph-config configs/retrieval/c1_full.json \
+  --output artifacts/reports/expand/2026-09-04/b0_c1_binding_new.json
+```
+
+`freeze_comparison_inputs` khóa query/gold/evidence; `join_frozen_coverage` giữ nguyên
+mọi query và gold thiếu coverage. `run_paired_retrieval` yêu cầu luồng C1 đầy đủ,
+không nhận kết quả C1 seed làm metric chính. Khi chưa có bộ gold đã review,
+receipt chỉ chứng minh binding và coverage hiện tại; metric giữ `NOT_COMPUTED`.
+Xem [quyết định tích hợp](docs/architecture/2026-10-02-c1-full-pipeline-and-comparison.md).
+
+Khi đã có bộ nhãn được người phụ trách review, chạy tuần tự bằng các đường dẫn của bộ đó:
+
+```bash
+labor-law-compare-b0-c1 freeze \
+  --binding-receipt /path/to/binding.json \
+  --queries /path/to/queries.jsonl --gold /path/to/gold.jsonl \
+  --evidence /path/to/evidence.jsonl --review-receipt /path/to/review_receipt.json \
+  --context-token-budget 4096 --output /path/to/frozen_manifest.json
+labor-law-compare-b0-c1 join \
+  --frozen-manifest /path/to/frozen_manifest.json --output /path/to/coverage_join.json
+labor-law-compare-b0-c1 run \
+  --frozen-manifest /path/to/frozen_manifest.json --coverage-join /path/to/coverage_join.json \
+  --output-results /path/to/paired_results.jsonl --output-metrics /path/to/paired_metrics.json \
+  --device cuda
+```
+
+Mỗi query có `query_id`, `question`, mốc `legal_as_of` hoặc `legal_interval`,
+`case_facts` nếu cần, `query_plan_sha256` và
+`query_plan_source=labor_law_rag.retrieval.query_compiler.compile_query.v1`.
+Freeze biên dịch lại với map alias chung đã bind để kiểm hash trước khi chạy model.
+Gold dùng nhãn metric hiện có (`relevant_articles`, `relevant_entities`,
+`correct_versions`, `article_grades`, `complete_article_sets`); evidence giữ
+`evidence_entities` và `paths` với `node_refs` có kiểu entity. Mỗi bộ giữ cùng tập `query_id`.
+Receipt review có `status=HUMAN_REVIEWED`, `reviewer`, `reviewed_at`, `protocol_version`
+và SHA-256 của cả ba file query/gold/evidence. Không tự tạo receipt này khi chưa có review.
+Nếu cần policy chuyển tiếp hoặc predicates theo case facts, thêm
+`--applicability-rules /path/to/reviewed_rules.json` lúc freeze; manifest khóa cả file hash
+và digest đã được producer kiểm tra. Run chỉ truyền policy này cho C1. Khi bỏ cờ,
+manifest ghi rõ `AUTO_ORDINARY`, không tự thay policy giữa các lần chạy.
+Harness giữ query lỗi, làm rõ hoặc thiếu coverage trong mẫu số; aggregate chưa đủ căn cứ
+được ghi `NOT_COMPUTED` cùng lý do, thay vì chỉ lấy trung bình các case thuận lợi.
 
 Đối soát coverage và nạp quyết định source gap đã khóa theo catalog:
 
@@ -427,80 +642,46 @@ và tiêu chí chi tiết được mô tả trong proposal chính thức của �
 ## Tài liệu
 
 - Proposal: `docs/proposal/Research_Proposal.md`.
-- Thiết kế và kế hoạch nội bộ: `docs/architecture/` và `docs/superpowers/plans/`.
+- Thiết kế hiện hành: `docs/architecture/`.
 - Manifest dataset ngoài: `data/manifests/`.
 
-## Dense index B0 trên Kaggle
+## Contract QA và demo upstream
 
-Builder `labor-law-build-dense-index` tạo embedding BGE-M3 cho B0 windows và lưu ma trận
-`float32`, row mapping cùng `dense_manifest.json`. Lệnh từ chối input sai checksum, snapshot,
-namespace hoặc coverage. `labor-law-verify-dense-index` kiểm tra checksum, shape, chuẩn hóa,
-mapping và Git commit sau khi artifact được tải về. Model revision và giới hạn 8192 token được
-cố định trong manifest; GPU OOM làm batch giảm từ 4 xuống 2 rồi 1, không rút ngắn văn bản.
+Contract và fixture của phần graph/evidence/evaluation nằm trong `contracts/qa/v1/`;
+xem `contracts/qa/v1/README.md` và `src/labor_law_rag/evaluation/README.md`.
+Các demo độc lập chưa xác nhận generator thực tế đã nối với pipeline B0/C1.
 
-Sau khi builder B0 hoàn tất, lấy tên file JSONL windows và coverage report từ output của bước đó.
-Kaggle API CLI đọc token hiện có ở `~/.kaggle/access_token`; không đưa token vào lệnh, notebook,
-metadata hay Git. Dùng slug Kaggle của tài khoản đang đăng nhập:
+### QA runtime dùng chung cho B0 và C1
 
-Với B0 đang nghiệm thu trong promotion run tạm, có thể đóng gói trực tiếp từ
-`tmp/expand-interim-promotion-<run-id>/expand/b0_articles/2026-09-04`; script chỉ nhận namespace
-`expand` và vẫn kiểm tra run status, checksum cùng coverage trước khi tạo Dataset.
-
-```bash
-KAGGLE_ID="<owner>/tlcn-b0-dense-input"
-KERNEL_ID="<owner>/tlcn-b0-dense-index"
-MAIN_SHA="$(rtk git rev-parse HEAD)"
-
-rtk python scripts/kaggle/prepare_dense_kaggle.py dataset \
-  data/interim/expand/b0_articles/2026-09-04 \
-  data/interim/expand/kaggle/b0-input \
-  --dataset-id "$KAGGLE_ID" \
-  --git-sha "$MAIN_SHA" \
-  --units-name logical_retrieval_units.jsonl \
-  --coverage-name coverage_report.json
-
-rtk kaggle datasets create -p data/interim/expand/kaggle/b0-input -q -t
-```
-
-Dataset riêng tư là mặc định. Khi cập nhật input, dùng `rtk kaggle datasets version -p
-data/interim/expand/kaggle/b0-input -m "B0 expand 2026-09-04" -q -t`.
-
-Thêm Kaggle Secret `GH_TOKEN` một lần trong Notebook Editor tại **Add-ons → Secrets**; secret
-cần quyền đọc repo private `sin0235/labor-law-rag`. Chuẩn bị metadata kernel và chạy GPU T4:
+Runtime mới dùng `generation.qa.QAPipeline`, giữ contract câu trả lời theo proposal;
+contract QA v1 upstream vẫn là DRAFT. Generator cố định `Qwen/Qwen3-8B-AWQ`
+tại revision `4da05a8edb55c6046cce958586c33b61da07bb79`; NLI cố định
+`MoritzLaurer/mDeBERTa-v3-base-mnli-xnli` tại
+`8adb042d524ecd5c26d3e3ba0e3fbcf7e2d0864c`. Cài extra `dense,generation`
+trong môi trường GPU riêng để tránh đổi runtime đang dùng cho ingestion:
 
 ```bash
-rtk python scripts/kaggle/prepare_dense_kaggle.py kernel \
-  /tmp/tlcn-b0-dense-kernel \
-  --dataset-id "$KAGGLE_ID" \
-  --kernel-id "$KERNEL_ID"
-
-rtk kaggle kernels push -p /tmp/tlcn-b0-dense-kernel \
-  --accelerator NvidiaTeslaT4 -t 21600
-rtk kaggle kernels status "$KERNEL_ID"
+python -m pip install -e '.[dense,generation]'
+labor-law-answer \
+  "Điểm a khoản 1 Điều 36 Bộ luật 45/2019/QH14 quy định gì?" \
+  --system C1 \
+  --graph-dir artifacts/indexes/expand/2026-09-04/c1/binary-scope-2026-10-01-graph-r3 \
+  --graph-config configs/retrieval/c1_full.json \
+  --legal-as-of 2026-09-04 \
+  --context-token-budget 4096
 ```
 
-Notebook clone nhánh `main` bằng URL sạch, kiểm tra commit theo input manifest, cài `.[dense]`,
-gọi CLI rồi đóng gói `dense_b0_index.zip` dưới `/kaggle/working/`. Ghi lại Dataset version và
-kernel version từ lần push thành công, rồi tải đúng version về:
+C1 phải dựng graph cùng logical-units trước khi dùng lệnh trên. QA gọi retrieval
+full, rồi kiểm projection/eligibility, sinh claims gắn ID, render citation từ corpus
+và chạy NLI. Clarification hoặc evidence không đủ sẽ kết thúc trước khi gọi generator.
+`--system B0` dùng cùng generator/verifier và budget, giữ context phẳng của B0.
+`--include-trace` bổ sung trace kiểm chứng; mặc định chỉ trả response.
 
-```bash
-KERNEL_VERSION="<version>"
-DATASET_VERSION="<version>"
-DOWNLOAD_DIR="artifacts/runs/expand/2026-09-04/b0-dense/kaggle-output"
-INDEX_PARENT="artifacts/indexes/expand/2026-09-04/b0-dense"
-rtk kaggle kernels output "$KERNEL_ID/$KERNEL_VERSION" -p "$DOWNLOAD_DIR" -o
-rtk python -m zipfile -e "$DOWNLOAD_DIR/dense_b0_index.zip" "$INDEX_PARENT"
-rtk labor-law-verify-dense-index "$INDEX_PARENT/dense_b0_index" \
-  --expected-git-sha "$MAIN_SHA" --namespace expand
-rtk python scripts/kaggle/prepare_dense_kaggle.py record \
-  "$INDEX_PARENT/dense_b0_index" \
-  "$DOWNLOAD_DIR/dense_b0_index.zip" \
-  artifacts/runs/expand/2026-09-04/b0-dense/kaggle_run_receipt.json \
-  --dataset-id "$KAGGLE_ID" --dataset-version "$DATASET_VERSION" \
-  --kernel-id "$KERNEL_ID" --kernel-version "$KERNEL_VERSION" \
-  --expected-git-sha "$MAIN_SHA"
-```
+Budget 4096 áp dụng evidence body `[evidence_id]\ntext`; giới hạn model kiểm thêm toàn
+prompt và phần output. NLI dùng FP32, chấm các cửa sổ có chồng lấn để phủ hết evidence
+dài. Ngưỡng NLI hiện là policy chẩn đoán chưa hiệu chuẩn bằng gold pháp luật;
+smoke backend hoặc test phần mềm không xác nhận chất lượng benchmark.
 
-Chỉ dùng kết quả khi coverage B0 `PASSED` với 0 blocker và lệnh verify trả `VERIFIED`. Nếu tài
-khoản Kaggle chưa cấp GPU hoặc Secret chưa có, notebook dừng trước khi tạo index; không fallback
-sang CPU.
+Notebook `notebooks/kaggle/dense_index.ipynb` là workflow B0 cũ được giữ để
+đối chiếu upstream. Workflow active dùng snapshot đã xác minh, không dùng
+Kaggle Add-ons/Secrets; xem phần index provision-level và `AGENTS.md`.

@@ -298,6 +298,7 @@ def _b0_fixture(tmp_path: Path) -> tuple[tuple[Path, ...], Path]:
     logical_run_path = logical_dir / "run.json"
     logical_run = json.loads(logical_run_path.read_text())
     logical_run["schema_version"] = 2
+    logical_run["logical_units_run_id"] = "fixture-logical-run"
     _write_json(logical_run_path, logical_run)
     return (
         catalog_path,
@@ -388,6 +389,7 @@ def test_build_b0_article_artifact_projects_verified_changes_without_temporal_fe
     report = json.loads((output_dir / "coverage_report.json").read_text())
 
     assert run["status"] == "SUCCEEDED"
+    assert run["logical_units_run_id"] == "fixture-logical-run"
     assert len(article_versions) == 2
     assert len(units) == 2
     assert {row["text_raw"] for row in article_versions} == {
@@ -414,6 +416,23 @@ def test_build_b0_article_artifact_projects_verified_changes_without_temporal_fe
     )
     assert metadata["counts"]["metadata_rows"] == 2
     assert sparse["counts"]["documents"] == 2
+
+
+def test_b0_does_not_map_article_inside_appendix():
+    identity = {
+        "provision_id": "appendix-article",
+        "document_id": "document-1",
+        "node_type": "ARTICLE",
+        "path_raw": ["APPENDIX:MẪU SỐ 13/KT", "ARTICLE:3"],
+    }
+
+    article, path, reason = _article_reference(
+        {"provision_id": "appendix-article"}, {"appendix-article": identity}, {}
+    )
+
+    assert article is None
+    assert path == identity["path_raw"]
+    assert reason is None
 
 
 def test_b0_build_keeps_source_provenance_and_rebuild_is_stable(tmp_path):

@@ -331,7 +331,7 @@ def test_document_expiry_requires_matching_official_assertions():
     )
 
 
-def test_current_document_metadata_closes_interval_open_ended():
+def test_current_document_metadata_does_not_certify_provision_closure():
     document = {
         "document_id": "document-current",
         "document_candidate_id": "vbpl:current",
@@ -355,19 +355,8 @@ def test_current_document_metadata_closes_interval_open_ended():
         "2026-09-04",
     )
 
-    assert reason is None
-    assert bound == {
-        "valid_to": None,
-        "end_bound_state": "OPEN_ENDED_VERIFIED",
-        "verification_status": "OPEN_ENDED_VERIFIED",
-        "end_bound_source": "VBPL_OFFICIAL_EFFECTIVITY_STATUS_ASSERTION",
-        "end_bound_assertion_id": "status-current",
-        "end_bound_artifact_id": "artifact-current",
-        "end_bound_artifact_locator": "$.data.effStatus.name",
-        "closure_basis": "OFFICIAL_EFFECTIVITY_STATUS_WITHOUT_EFFECTIVE_TO",
-        "closure_verified_through": "2026-09-04",
-        "closure_certificate_id": "open-ended:document-current:status-current",
-    }
+    assert bound is None
+    assert reason == "PROVISION_CLOSURE_NOT_CERTIFIED_BY_DOCUMENT_STATUS"
 
 
 def test_current_document_metadata_accepts_future_effective_to():

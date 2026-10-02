@@ -114,6 +114,20 @@ def _document_key_match(left: object, right: object) -> bool:
     return left_key == right_key and left_key not in _GENERIC_DOCUMENT_KEYS
 
 
+def _deduplicate_support(items: list[dict]) -> list[dict]:
+    """Một raw artifact tại cùng locator chỉ là một nguồn đối soát."""
+    unique = {}
+    for item in items:
+        sha = item.get("artifact_sha256")
+        key = (
+            item.get("source"),
+            sha if isinstance(sha, str) and sha else item.get("artifact_key"),
+            item.get("locator"),
+        )
+        unique.setdefault(key, item)
+    return list(unique.values())
+
+
 class _CitationParser(HTMLParser):
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
@@ -345,6 +359,7 @@ def build_source_coverage(
                             "locator": other.get("locator") or other.get("url"),
                         }
                     )
+        official = _deduplicate_support(official)
         sources = {item["source"] for item in official}
         status = (
             "DIRECT_OFFICIAL_CORROBORATION"

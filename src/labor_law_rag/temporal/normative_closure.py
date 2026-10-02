@@ -461,7 +461,6 @@ def reconcile_manual_review(
     resolution_rows = []
     pending = []
     needs_resolution = []
-    incomplete_expansion_strata = set()
     for case_id in case_ids:
         a, b = reviewers["A"][case_id], reviewers["B"][case_id]
         if _case_checksum(a) != _case_checksum(b) or a.get("case_checksum") != b.get(
@@ -550,49 +549,44 @@ def reconcile_manual_review(
             }
         )
 
-    expansions = []
-    expansion_strata = set()
+    qc_diagnostics = []
     for row in resolution_rows:
         if row["audit_scope"] in {"QUALITY_CONTROL_SAMPLE", "BASE_RULE_AUDIT_SAMPLE"}:
             source = master_by_id.get(row["review_case_id"]) or base_rule_by_id.get(
                 row["review_case_id"], {}
             )
             checks = row["review_evidence"]["checks"]
-            failed_check = any(
-                value in {"FAIL", "INSUFFICIENT"}
-                for reviewer_checks in checks.values()
-                for value in reviewer_checks.values()
+            failed_checks = sorted(
+                {
+                    field
+                    for reviewer_checks in checks.values()
+                    for field, value in reviewer_checks.items()
+                    if value in {"FAIL", "INSUFFICIENT"}
+                }
             )
-            if row["case_type"] == "BASE_RULE_AUDIT":
-                if row["final_decision"] != "VERIFIED" or failed_check:
-                    expansions.append(row["review_case_id"])
-                    expansion_strata.add(row["selection_stratum"])
-                    incomplete_expansion_strata.add(row["selection_stratum"])
-                continue
             existing_decision = source.get("existing_decision")
-            if not existing_decision:
+            if row["case_type"] != "BASE_RULE_AUDIT" and not existing_decision:
                 raise NormativeClosureError(
                     f"master thiếu existing_decision: {row['review_case_id']}"
                 )
-            if row["final_decision"] != existing_decision or failed_check:
-                expansions.append(row["review_case_id"])
-                expansion_strata.add(row["selection_stratum"])
-    expansion_case_ids = sorted(
-        {
-            case_id
-            for case_id, source in (master_by_id | base_rule_by_id).items()
-            if _audit_selection_stratum(source) in expansion_strata
-        }
-        | set(expansions)
-    )
+            decision_changed = (
+                bool(existing_decision) and row["final_decision"] != existing_decision
+            )
+            if failed_checks or decision_changed:
+                # Bất thường cần khoanh ảnh hưởng, không tự chứng minh lỗi upstream.
+                qc_diagnostics.append(
+                    {
+                        "review_case_id": row["review_case_id"],
+                        "case_checksum": row["case_checksum"],
+                        "selection_stratum": row["selection_stratum"],
+                        "failed_checks": failed_checks,
+                        "decision_changed": decision_changed,
+                        "upstream_error_confirmed": False,
+                        "automatic_review_required": False,
+                    }
+                )
     status = (
-        "REVIEW_INCOMPLETE"
-        if pending
-        else "EXPANSION_REQUIRED"
-        if expansions
-        else "RECONCILIATION_REQUIRED"
-        if unresolved
-        else "SUCCEEDED"
+        "REVIEW_INCOMPLETE" if pending else "RECONCILIATION_REQUIRED" if unresolved else "SUCCEEDED"
     )
     output_rows = sorted(resolution_rows, key=lambda row: row["review_case_id"])
     output_path = output_dir / "review_resolution.jsonl"
@@ -605,6 +599,9 @@ def reconcile_manual_review(
     run = {
         "schema_version": 1,
         "status": status,
+        "qc_policy_revision": "BOUNDED_QC_V1",
+        "manual_review_complete": not pending and not unresolved,
+        "normative_promotion_authorized": False,
         "snapshot_cutoff": snapshot,
         "catalog_sha256": catalog_sha256,
         "review_batch_id": review_run.get("review_batch_id"),
@@ -622,14 +619,17 @@ def reconcile_manual_review(
             "pending_cases": len(pending),
             "needs_resolution": len(needs_resolution),
             "unresolved_disagreements": len(unresolved),
-            "expansion_required": len(expansions),
+            "expansion_required": 0,
+            "qc_diagnostics": len(qc_diagnostics),
         },
         "pending_case_ids": pending,
         "unresolved_case_ids": unresolved,
-        "expansion_case_ids": expansions,
-        "expansion_stratum_case_ids": expansion_case_ids,
-        "expansion_scope_complete": not incomplete_expansion_strata,
-        "expansion_strata": sorted(expansion_strata),
+        # Giữ field cũ để consumer đọc được; chính sách mới không sinh expansion.
+        "expansion_case_ids": [],
+        "expansion_stratum_case_ids": [],
+        "expansion_scope_complete": True,
+        "expansion_strata": [],
+        "qc_diagnostics": qc_diagnostics,
         "output_sha256": {output_path.name: output_hash},
     }
     _atomic_write(
@@ -1235,6 +1235,17 @@ def _verify_review_decisions_applied(
             or row.get("review_case_id") == case_id
         ]
         matched = [row for _, _, row in matched_bindings]
+        if is_fail_closed_decision(decision) and any(
+            row.get(field) is True
+            for row in matched
+            for field in (
+                "normative_retrieval_eligible",
+                "normative_graph_eligible",
+                "normative_temporal_query_eligible",
+                "normative_transition_eligible",
+            )
+        ):
+            raise NormativeClosureError(f"record bị loại vẫn ở normative path: {case_id}")
         if not matched or not _review_decision_is_applied(case_type, decision, matched):
             raise NormativeClosureError(f"review decision not applied in stage output: {case_id}")
         stage_run_hashes = {}
@@ -1535,11 +1546,11 @@ def _verify_resolution_evidence(
             )
         verify_artifact(artifact, source_url)
         source_checks = _artifact_check(root, source, {})
+        expected_span_check = "INSUFFICIENT" if missing_span else "PASS"
         if (
             source_checks.get("artifact_checksum_check") != "PASS"
             or source_checks.get("official_source_url_check") != "PASS"
-            or source_checks.get("locator_and_span_check")
-            != ("INSUFFICIENT" if missing_span else "PASS")
+            or source_checks.get("locator_and_span_check") != expected_span_check
         ):
             raise NormativeClosureError(
                 f"review source span không khớp artifact/locator: {row.get('review_case_id')}"
@@ -1547,15 +1558,14 @@ def _verify_resolution_evidence(
         for slot in ("A", "B"):
             reviewer_checks = checks.get(slot)
             if not isinstance(reviewer_checks, dict) or any(
-                value not in _CHECK_VALUES for value in reviewer_checks.values()
+                reviewer_checks.get(field) not in _CHECK_VALUES for field in _CHECK_FIELDS
             ):
                 raise NormativeClosureError(
                     f"review checks không hợp lệ: {row.get('review_case_id')}:{slot}"
                 )
-            if any(
-                reviewer_checks.get(field) != "PASS" for field in ("artifact_checksum_check",)
-            ) or reviewer_checks.get("locator_and_span_check") != (
-                "INSUFFICIENT" if missing_span else "PASS"
+            if (
+                reviewer_checks.get("artifact_checksum_check") != "PASS"
+                or reviewer_checks.get("locator_and_span_check") != expected_span_check
             ):
                 raise NormativeClosureError(
                     f"review source check chưa PASS: {row.get('review_case_id')}:{slot}"

@@ -182,7 +182,7 @@ Phương pháp tuân theo bốn nguyên tắc:
 1. **Ràng buộc trước điểm số:** Hiệu lực là điều kiện hợp lệ, không phải soft feature để reranker hoặc generator tự cân nhắc.
 2. **Graph đề xuất, nguồn chứng minh:** Graph mở rộng candidate; artifact chính thức và source span đã xác minh mới tạo bằng chứng chuẩn tắc.
 3. **Cô lập biến thực nghiệm:** Dense retriever là thành phần duy nhất thay đổi khi đánh giá contrastive fine-tuning.
-4. **Giới hạn kết luận theo bằng chứng:** dữ liệu thiếu không bị xóa khỏi corpus hoặc dừng mọi bước xử lý. Chỉ ngăn kết luận phụ thuộc vào thuộc tính chưa xác minh; mâu thuẫn và thiếu nguồn phải hiện rõ trong kết quả. Nội dung có nguồn, applicability và benchmark gold được đánh giá riêng.
+4. **Giới hạn kết luận theo bằng chứng:** giữ nguồn và dấu vết audit; có thể loại dữ liệu không phù hợp hoặc chưa đủ căn cứ khỏi tập sử dụng. Chỉ ngăn kết luận phụ thuộc vào thuộc tính chưa xác minh; mâu thuẫn và thiếu nguồn phải hiện rõ trong kết quả. Nội dung có nguồn, applicability và benchmark gold được đánh giá riêng. Lưu một candidate không tạo nghĩa vụ review thủ công candidate đó.
 
 Pipeline online của C1/P1 dùng thứ tự sau; thứ tự này không phải chuỗi điều kiện chặn xây dựng corpus offline, và B0 không dùng temporal eligibility:
 
@@ -506,7 +506,9 @@ Corpus lưu cả thế hệ văn bản tiền nhiệm và hiện hành để t�
 | **B — Quy phạm hỗ trợ trực tiếp** | Quy phạm sửa đổi, chuyển tiếp, định nghĩa, quy định chi tiết, hướng dẫn hoặc dẫn chiếu trực tiếp | Hoàn thành evidence path cho câu hỏi Tầng A |
 | **C — Dữ liệu nghiên cứu phụ trợ** | Query seed, training data, synthetic data và external evaluation | Train, dev, baseline và đối chứng |
 
-Normative closure bắt đầu từ các văn bản trọng tâm, mở rộng theo legislative Action và relation đã xác minh, rồi dừng khi không còn candidate có thể làm thay đổi nội dung, hiệu lực hoặc evidence path trong phạm vi nghiên cứu. Quy phạm `UNKNOWN` hoặc `CONFLICT` vẫn được lưu cho audit nhưng không được dùng làm normative evidence hay gold.
+Phạm vi corpus thực nghiệm được khóa bằng danh mục quy phạm, nhóm vấn đề, khoảng thời gian và phụ thuộc cần thiết thuộc cả ba domain. Danh mục này xuất phát từ chức năng pháp lý ở Mục 1.2 và các thế hệ văn bản ở Mục 3.3, được chốt trước khi xem kết quả sealed test; số hàng đã thu thập không quyết định phạm vi cần chứng nhận. Báo cáo kết luận cho danh mục đã công bố, không tuyên bố bao phủ toàn bộ pháp luật thuộc ba domain.
+
+Normative closure được thực hiện cho từng quy phạm và khoảng thời gian trong danh mục đó. Chỉ mở rộng theo Action hoặc relation có khả năng thay đổi nội dung, applicability hoặc căn cứ hỗ trợ cần thiết của quy phạm đã chọn. Cùng văn bản, cùng rule, cùng stratum hoặc có một dẫn chiếu không tự tạo nghĩa vụ mở rộng. Candidate chưa xác minh có thể kích hoạt kiểm tra phụ thuộc, nhưng phải có căn cứ relevance trước khi đưa vào hàng đợi review bắt buộc. Quy phạm `UNKNOWN` hoặc `CONFLICT` vẫn được lưu cho audit và bị loại khỏi normative evidence/gold khi thuộc tính chưa biết là điều kiện cần để sử dụng.
 
 Closure được đánh giá theo quy phạm và khoảng thời gian cần trả lời, không phải điều kiện
 mọi hàng trong catalog đều đã được xử lý. Một endpoint chưa resolve chỉ chặn những câu hỏi
@@ -522,13 +524,39 @@ Quy trình closure không chạy trực tiếp trên metadata thứ cấp. Mọi
 
 Đối với domain scope, metadata hiệu lực và tiêu đề chính thức của cổng VBPL được dùng như tín hiệu phân luồng ở cấp quy phạm. Một quy phạm chỉ được đóng `OUT_OF_SCOPE` tự động khi tiêu đề văn bản là công cụ pháp luật ngoài ba cụm và nội dung cục bộ không có tín hiệu lao động; ngược lại, nhóm văn bản có tiêu đề xác định trực tiếp về Bộ luật Lao động, quan hệ lao động hoặc hợp đồng lao động được nhận `HDLD_LIFECYCLE` với provenance `OFFICIAL_METADATA_LABOR_SCOPE`. Hai quyết định này chỉ xác định phạm vi truy xuất, không mở `valid_to`, không nâng `UNKNOWN` thành chứng cứ hiệu lực và không tạo benchmark gold.
 
-Relation `REFERENCES` hoặc `DETAILS_OR_GUIDES` không có `source_version_id` được giữ là provenance không vận hành (`NON_OPERATIVE_PROVENANCE_RELATION`). Chỉ relation có endpoint, source span và interval đã xác minh mới đi vào normative graph; conflict, end bound thiếu hoặc endpoint chưa resolve vẫn giữ `UNKNOWN` và nằm trong hàng đợi đối soát.
+Relation `REFERENCES` hoặc `DETAILS_OR_GUIDES` không có `source_version_id` được giữ là provenance không vận hành (`NON_OPERATIVE_PROVENANCE_RELATION`). Relation đi vào normative traversal phải có endpoint, source span và căn cứ thời gian theo đúng loại cạnh và vấn đề truy vấn, như Mục 2.4.4; không ép mọi cạnh provenance có một interval quy phạm. Conflict, end bound thiếu hoặc endpoint chưa resolve chỉ tạo việc đối soát bắt buộc khi có phụ thuộc tới danh mục sử dụng; các trường hợp còn lại giữ audit/deferred.
 
-Điểm dừng closure phải có danh mục quy phạm trọng tâm, chiều mở rộng, các nguồn đã đối soát và rejection/unresolved ledger. Closure offline có thể lặp nhiều lượt để tìm đủ văn bản sửa đổi và căn cứ hỗ trợ; hop budget online không phải bằng chứng closure đã hoàn tất. Các candidate còn có thể thay đổi kết quả trong phạm vi phải chặn nghiệm thu hoặc được ghi rõ thành coverage gap. Đề tài thực hiện đóng hoàn chỉnh toàn bộ (full closure) cho danh mục quy phạm trọng tâm thuộc ba cụm; không dùng tập con thử nghiệm cắt lát (pilot) để thay thế cho yêu cầu hoàn thiện corpus.
+Điểm dừng closure là danh mục sử dụng đã khóa có căn cứ về nội dung, thời gian và phụ thuộc cần thiết, hoặc có coverage gap được ghi và chặn đúng quy phạm/query bị ảnh hưởng. Không yêu cầu full closure mọi quy phạm trong kho hoặc mọi candidate thu được. Hết ngân sách xử lý thì kết thúc đợt với phần unresolved bị loại khỏi kết luận phụ thuộc; không tiếp tục mở rộng vô hạn, không gọi phần chưa đóng là đã hoàn tất. Hop budget online không chứng minh closure offline.
 
-Gate tách riêng **tính toàn vẹn của snapshot** khỏi **đủ điều kiện normative gold**. `READY_FOR_MANUAL_REVIEW` chỉ được cấp khi mọi stage, checksum, manifest và provenance đã khớp, không còn hard blocker kỹ thuật, và mọi `UNKNOWN`/`CONFLICT` còn lại đã được materialize thành master review queue có định danh ổn định. Trạng thái này không nâng các hàng chưa đối soát thành normative evidence: `normative_snapshot_status` vẫn là `NOT_READY`, còn benchmark gold chỉ được mở sau khi hoàn tất quyết định thủ công và reconciliation tương ứng. Nhờ đó, việc dừng nạp thêm artifact không làm mất dấu các coverage gap hoặc biến dữ liệu thiếu thành kết luận pháp lý.
+Phân luồng dữ liệu trước khi giao review:
 
-Master review phân biệt `requires_user_decision=true` với `DEFERRED_COVERAGE_GAP`. Hàng deferred vẫn giữ `UNKNOWN`, bị loại khỏi normative path và chỉ phục vụ audit; chúng không tạo thành công việc rà soát thủ công từng dòng. Chỉ conflict, target/action, transition và relation temporal có ảnh hưởng trực tiếp tới evidence path mới bắt buộc quyết định của người đối soát.
+| Loại dữ liệu | Cách xử lý | Khi nào cần review thủ công |
+|---|---|---|
+| Trùng cùng identity, nội dung và provenance đã chứng minh | Gom ở output dẫn xuất, giữ ánh xạ ID và bản nguồn | Khi có mâu thuẫn identity/nội dung; không merge chỉ vì trùng tiêu đề |
+| Ngoài ba domain hoặc không phải phụ thuộc cần thiết của danh mục sử dụng | Loại khỏi tập retrieval/normative được công bố bằng căn cứ phạm vi; giữ audit | Khi còn tranh chấp relevance có thể đổi danh mục sử dụng |
+| Candidate đã bị bác có căn cứ, sai loại hoặc lỗi parser/lineage tái hiện được | Không materialize thành evidence; sửa producer một lần và rebuild phụ thuộc | Khi cần phân định nội dung pháp lý, không review lại từng hàng chỉ để xác nhận cùng lỗi kỹ thuật |
+| Chưa đủ nguồn/identity/thời gian và chưa có phụ thuộc được chứng minh | Giữ `UNKNOWN`/deferred, không đưa vào tập sử dụng hoặc hàng đợi bắt buộc | Khi xác định được phụ thuộc cần thiết hoặc có evidence mới làm thay đổi quyết định |
+| Thiếu hoặc xung đột căn cứ cần thiết cho quy phạm/query đã khóa | Chặn đúng phạm vi bị ảnh hưởng; ưu tiên xử lý nguồn và nguyên nhân | Review phần bất đồng còn lại; tái sử dụng verdict hợp lệ trên input/evidence không đổi |
+
+Loại khỏi tập sử dụng không có nghĩa xóa raw, packet hoặc lịch sử review, và không đổi `UNKNOWN` thành `OUT_OF_SCOPE`, `REJECTED` hay `VERIFIED` để giảm số việc. Mỗi loại trừ lưu ID/checksum, lý do, căn cứ, revision và consumer bị ảnh hưởng theo schema/ledger hiện có. Loại theo nhóm chỉ khi predicate và phạm vi ảnh hưởng đã được chứng minh. Nếu mất evidence cần cho một câu hỏi benchmark đã khóa, giữ câu hỏi trong mẫu số và báo coverage failure/abstention; không bỏ câu khó sau khi thấy kết quả. B0/C1/P1 dùng cùng chính sách chọn corpus và cùng snapshot; B0 vẫn giữ định nghĩa không temporal filter/graph.
+
+Gate tách riêng **tính toàn vẹn của snapshot**, **đủ điều kiện sử dụng của consumer** và **normative gold**. `READY_FOR_MANUAL_REVIEW` yêu cầu input của packet và các stage phụ thuộc khớp checksum/manifest/provenance; lỗi ở output không liên quan không chặn packet đó. Master review có thể lưu toàn bộ gap với định danh ổn định, nhưng hàng đợi bắt buộc chỉ gồm ca có phụ thuộc tới danh mục sử dụng và mẫu QC có mục tiêu. Số hàng master không phải số hàng cần người review. Chỉ mở normative/gold cho tập có căn cứ và reconciliation tương ứng; phần unresolved giữ chặn cục bộ. Cờ toàn snapshot `NOT_READY` không được diễn giải thành cấm mọi consumer sử dụng phần đã đủ điều kiện, cũng không được đổi thành `READY` để che gap. Đây là yêu cầu thiết kế gate theo phạm vi; sửa proposal không tự thay trạng thái gate đang chạy.
+
+Master review phân biệt `requires_user_decision=true` với `DEFERRED_COVERAGE_GAP`. Hàng deferred vẫn giữ `UNKNOWN`, bị loại khỏi normative path và chỉ phục vụ audit; chúng không tạo thành công việc rà soát thủ công từng dòng. Chỉ conflict, target/action, transition và relation temporal có ảnh hưởng trực tiếp tới evidence path mới bắt buộc quyết định của người đối soát. Tên case type hoặc trạng thái upstream đơn thuần không đủ để gán `requires_user_decision=true`; phải lưu quy phạm/consumer phụ thuộc hoặc mục tiêu QC tương ứng. Double review độc lập áp dụng cho packet pháp lý và nhãn gold được chọn; checksum, schema, trùng lặp và lỗi kỹ thuật tái hiện được xử lý tất định, không buộc hai người đọc nguồn cho từng hàng chỉ vì nó có trong kho.
+
+QC của các quyết định rule và provenance được xử lý theo nguyên nhân tại producer
+và phạm vi consumer bị ảnh hưởng. Lỗi xác nhận trong mẫu phân tầng kích hoạt
+phân tích nguyên nhân và khoanh tập ảnh hưởng; không tự buộc review thủ công mọi
+member của stratum hoặc tiếp tục mở rộng qua nhiều lượt. Với đợt TLCN hiện tại,
+mỗi nguyên nhân có tối đa một lượt chẩn đoán bổ sung và một lượt kiểm tra sau
+sửa, mỗi lượt không quá 20 record; tổng đợt không quá 100 record thủ công mới.
+Đây là ngân sách công việc, không phải mức chấp nhận lỗi hay ước lượng thống kê.
+Finding chưa giải quyết được giữ chặn đúng phạm vi nghi vấn và ghi điều kiện
+đóng. Kết thúc audit không đồng nghĩa normative closure hoặc benchmark gate đã
+đạt; coverage gap ảnh hưởng quy phạm trọng tâm vẫn phải được báo cáo và xử lý.
+Quy tắc vận hành và thay đổi so với protocol packet cũ được lưu trong
+[chính sách QC](../QC_BOUNDED_REVIEW_POLICY.md) và
+[ADR ngày 01/10/2026](../architecture/2026-10-01-bounded-qc-review.md).
 
 ## 3.5. Dataset thứ cấp
 
@@ -681,21 +709,21 @@ Test temporal và inter-document được hai thành viên gán nhãn độc l�
 
 Prototype hỗ trợ nghiên cứu, tra cứu và kiểm chứng căn cứ trong corpus đã công bố; kết quả không thay thế việc thẩm tra văn bản chính thức hoặc tư vấn pháp lý cá biệt. Coverage phụ thuộc vào mức hoàn chỉnh của corpus, độ chính xác của identity, interval, relation và benchmark. Phải đo cả nhận nhầm lẫn loại nhầm bằng chứng. Abstention quá mức và việc loại quy định hiện hành chỉ vì thiếu ngày kết thúc là lỗi cần phân tích, không phải thành tích bảo đảm chất lượng.
 
-Trong khóa luận tốt nghiệp, hướng phát triển chính là mở rộng và tối ưu Graph RAG, benchmark và nghiên cứu fine-tune generator để cải thiện diễn đạt. Fine-tune generator chỉ được chấp nhận khi đầu ra vẫn bị ràng buộc bởi `EvidencePacketInternal`, canonical citation và verifier; mô hình sinh không được tự sửa, bổ sung hoặc suy diễn quy phạm ngoài corpus.
+Trong khóa luận tốt nghiệp, hướng phát triển chính là mở rộng coverage quy phạm và khoảng thời gian ngoài danh mục TLCN đã khóa, tối ưu Graph RAG, mở rộng benchmark và nghiên cứu fine-tune generator để cải thiện diễn đạt. Full closure phạm vi rộng hơn là công việc mở rộng phải có ngân sách riêng, không phải điều kiện chặn thực nghiệm TLCN. Fine-tune generator chỉ được chấp nhận khi đầu ra vẫn bị ràng buộc bởi `EvidencePacketInternal`, canonical citation và verifier; mô hình sinh không được tự sửa, bổ sung hoặc suy diễn quy phạm ngoài corpus.
 
 ## 4.10. Thứ tự triển khai và điều kiện nghiệm thu
 
-Kế hoạch giữ nguyên ba domain, B0/C1/P1, 12 ablation và sáu perturbation. Mười ba tuần kỹ thuật thuộc TLCN được dùng để triển khai và đo kết quả; tuần 14–15 dành cho báo cáo, slide và bảo vệ. Việc hoãn một phần hợp đồng nghiên cứu sang KLTN phải có quyết định tường minh, không được thay bằng một tập pilot rồi gọi là hoàn thành phạm vi.
+Kế hoạch giữ nguyên ba domain, B0/C1/P1, 12 ablation và sáu perturbation. Mười ba tuần kỹ thuật thuộc TLCN được dùng để triển khai và đo kết quả; tuần 14–15 dành cho báo cáo, slide và bảo vệ. Theo điều chỉnh ngày 01/10/2026, corpus TLCN được nghiệm thu trên danh mục sử dụng hữu hạn ở Mục 3.4, với coverage và gap báo tường minh; không yêu cầu hoàn thiện toàn bộ kho thu thập trước khi thực nghiệm. Mở rộng ngoài danh mục này được hoãn sang KLTN. Danh mục phải phủ cả ba domain và các tình huống kiểm chứng bên dưới; không chọn lại theo kết quả test. Quyết định và khác biệt với yêu cầu full closure cũ được lưu tại [ADR](../architecture/2026-10-01-bounded-qc-review.md).
 
 | Thứ tự | Công việc | Bằng chứng để đi tiếp |
 |---|---|---|
-| 1 | Khóa applicability, domain và schema version tái dựng | Case chính thức về hồ sơ chưa có quyết định, nghĩa vụ đóng qua mốc luật, quy phạm hỗn hợp trong cùng Điều và sửa từng phần; kiểm tra cả `TRUE/FALSE/UNKNOWN` |
+| 1 | Khóa danh mục sử dụng, applicability, domain và schema version tái dựng | Danh mục quy phạm/thời gian/phụ thuộc và tiêu chí loại trừ trước sealed test; case chính thức về hồ sơ chưa có quyết định, nghĩa vụ đóng qua mốc luật, quy phạm hỗn hợp và sửa từng phần; kiểm tra cả `TRUE/FALSE/UNKNOWN` |
 | 2 | Xây corpus nội dung và đối soát thời gian theo phạm vi | Raw/hash/identity đúng; base versions có đường xuất độc lập; thống kê giữ/mất dữ liệu và xử lý cả quy định đang hiệu lực; thiếu quan hệ không dừng text pipeline |
-| 3 | Dựng lát cắt hoàn chỉnh cho cả ba domain, B0 và C1 | Query → mask theo issue → retrieval → evidence packet → citation; có căn cứ cho câu hỏi hiện hành và lịch sử; so sánh cùng snapshot/budget; đóng hoàn chỉnh toàn bộ danh mục quy phạm ba domain, không để dở dang phần chưa đóng |
+| 3 | Dựng corpus thực nghiệm đã khóa cho cả ba domain, B0 và C1 | Query → mask theo issue → retrieval → evidence packet → citation; có căn cứ cho câu hỏi hiện hành và lịch sử; so sánh cùng snapshot/budget; công bố phần đủ điều kiện, phần loại trừ và gap trên mẫu số đã khóa; chỉ chặn phần phụ thuộc gap |
 | 4 | Khóa family split, tạo train data và huấn luyện P1 | Đủ positive/negative đã xác minh, kiểm tra leakage và split attrition; chỉ thay dense retriever so với C1 |
 | 5 | Chạy protocol cuối và hoàn thiện prototype | Main comparison, ablation/perturbation, thống kê, error analysis và artifact tái lập; giữ sealed test đến khi khóa cấu hình |
 
-Đây là lộ trình đích, không xác nhận các module đã chạy. CLI thành công, classifier gán domain và test phần mềm pass không thay cho nghiệm thu pháp lý. Trước mỗi chặng phải công bố phần đã có code, phần đã chạy và phần đã được chấp nhận. Nếu tốc độ source review/annotation không đủ để dành thời gian cho thực nghiệm và tuần báo cáo, phải báo rủi ro và xin quyết định phạm vi; không giảm scope âm thầm. Ưu tiên bảng dữ liệu/adjacency và scoring đã mask trên toàn bộ corpus đã đóng trước khi tối ưu hạ tầng.
+Đây là lộ trình đích, không xác nhận các module đã chạy. CLI thành công, classifier gán domain và test phần mềm pass không thay cho nghiệm thu pháp lý. Trước mỗi chặng phải công bố phần đã có code, phần đã chạy và phần đã được chấp nhận. Source review ưu tiên phụ thuộc của danh mục đã khóa, xử lý lỗi chung tại producer và dùng lại verdict hợp lệ; không dồn hết 13 tuần vào làm sạch kho. Hết ngân sách QC thì giữ finding chưa xử lý ở phạm vi tương ứng và tiếp tục consumer đủ điều kiện. Thay đổi danh mục sử dụng hoặc protocol thực nghiệm phải có revision và báo tác động; không cắt câu hỏi sau khi thấy kết quả. Ưu tiên bảng dữ liệu/adjacency và scoring trên tập sử dụng trước khi tối ưu hạ tầng.
 
 Nghiệm thu offline dựa trên một tập câu hỏi kiểm chứng riêng với sealed test, có căn cứ được
 đọc trực tiếp từ nguồn. Tập này phải phủ cả ba domain và tối thiểu các tình huống: quy phạm gốc
@@ -1375,7 +1403,7 @@ predecessor.valid_to = action.effective_date
 successor.valid_from = action.effective_date
 ```
 
-Interval dùng dạng nửa kín `[valid_from, valid_to)`. `valid_to=null` chỉ nhận `OPEN_ENDED_VERIFIED` khi closure đến `snapshot_cutoff` đã hoàn thành và không phát hiện Action kết thúc trong phần corpus đã khóa. `UNKNOWN` không được đổi thành open-ended. Query nằm sau `snapshot_cutoff` phải trả `CORPUS_COVERAGE_GAP` thay vì giả định tương lai.
+Interval dùng dạng nửa kín `[valid_from, valid_to)`. `valid_to=null` chỉ nhận `OPEN_ENDED_VERIFIED` khi đã đối soát các căn cứ sửa đổi/chấm dứt cần thiết của đúng quy phạm đến `snapshot_cutoff` trong phạm vi nguồn được công bố, không có xung đột chưa giải quyết và không phát hiện Action kết thúc. Không đòi closure toàn catalog, nhưng việc parser không tìm thấy candidate hoặc hết ngân sách không đủ chứng minh biên mở. `UNKNOWN` không được đổi thành open-ended. Query nằm sau `snapshot_cutoff` phải trả `CORPUS_COVERAGE_GAP` thay vì giả định tương lai.
 
 Biên mở không có nghĩa là đã chứng minh hiệu lực vĩnh viễn và không đòi hỏi nguồn tuyên bố
 "không bao giờ hết hiệu lực". Nó xác nhận chưa có mốc kết thúc trong phạm vi đã đối soát tới
@@ -1547,7 +1575,7 @@ Nếu target provision có nhiều match, ngày hiệu lực mâu thuẫn hoặc
 | Document identity xung đột | `CONFLICT_UNRESOLVED` | Không merge và không resolve endpoint |
 | Không có full text/cấu trúc | `NO_STRUCTURE` | Giữ document, không tạo provision bằng suy đoán |
 | Regex match nhưng context phi pháp lý | `REJECTED` với `reason_code=FALSE_POSITIVE` | Không tạo Action/relation |
-| Target document không có trong snapshot | `UNRESOLVED_EXTERNAL_ALIAS` | Giữ candidate để mở closure |
+| Target document không có trong snapshot | `UNRESOLVED_EXTERNAL_ALIAS` | Giữ audit; chỉ mở closure khi target là phụ thuộc cần thiết của danh mục sử dụng |
 | Nhiều target cùng khớp | `AMBIGUOUS_EXACT_NUMBER` hoặc `AMBIGUOUS_STRUCTURE_MATCH` | Không chọn ngẫu nhiên |
 | Chỉ resolve được một phần structural path | `PARTIAL_EXACT_MATCH` | Không gán tác động cho phần mơ hồ; phần độc lập chỉ được xử lý nếu chứng minh tách được phạm vi |
 | Ngày tương đối chưa resolve | `UNKNOWN` | Không tạo interval mở |

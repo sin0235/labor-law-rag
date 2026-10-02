@@ -219,30 +219,8 @@ def _document_expiry_decision(
             )
         if date_rows:
             return None, "CURRENT_EFFECTIVE_TO_INCONSISTENT"
-        status_row = status_rows[0]
-        if (
-            not isinstance(status_row.get("assertion_id"), str)
-            or not isinstance(status_row.get("artifact_id"), str)
-            or not isinstance(status_row.get("artifact_locator"), str)
-        ):
-            return None, "DOCUMENT_EFFECTIVITY_STATUS_ASSERTION_UNRESOLVED"
-        return (
-            {
-                "valid_to": None,
-                "end_bound_state": "OPEN_ENDED_VERIFIED",
-                "verification_status": "OPEN_ENDED_VERIFIED",
-                "end_bound_source": "VBPL_OFFICIAL_EFFECTIVITY_STATUS_ASSERTION",
-                "end_bound_assertion_id": status_row["assertion_id"],
-                "end_bound_artifact_id": status_row["artifact_id"],
-                "end_bound_artifact_locator": status_row["artifact_locator"],
-                "closure_basis": "OFFICIAL_EFFECTIVITY_STATUS_WITHOUT_EFFECTIVE_TO",
-                "closure_verified_through": snapshot_cutoff,
-                "closure_certificate_id": (
-                    f"open-ended:{document['document_id']}:{status_row['assertion_id']}"
-                ),
-            },
-            None,
-        )
+        # Trạng thái cấp văn bản không chứng minh từng provision chưa bị sửa đổi.
+        return None, "PROVISION_CLOSURE_NOT_CERTIFIED_BY_DOCUMENT_STATUS"
     if status != "Hết hiệu lực toàn bộ":
         return None, "DOCUMENT_EFFECTIVITY_STATUS_UNRESOLVED"
 

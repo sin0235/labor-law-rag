@@ -4,6 +4,7 @@ import json
 import numpy as np
 import pytest
 
+from labor_law_rag.indexing import dense as dense_index
 from labor_law_rag.indexing.metadata import build_metadata_index
 from labor_law_rag.indexing.sparse import build_sparse_index
 from labor_law_rag.retrieval import collapse_b0_window_hits
@@ -68,7 +69,7 @@ def test_bm25_retrieval_rejects_tampered_row_mapping(tmp_path):
 
 
 class _WhitespaceTokenizer:
-    def encode(self, text, add_special_tokens=False, **kwargs):
+    def encode(self, text, add_special_tokens=False):
         return text.split()
 
     def decode(self, tokens, **kwargs):
@@ -98,14 +99,43 @@ class _FakeSentenceTransformer:
         return vectors / np.linalg.norm(vectors, axis=1, keepdims=True)
 
 
-class _FakeFlagEmbeddingModel(_FakeSentenceTransformer):
-    def encode(self, texts, **kwargs):
-        return {"dense_vecs": super().encode(texts, **kwargs)}
+def test_dense_index_windows_long_units_and_filters_before_ranking(tmp_path, monkeypatch):
+    model = _FakeSentenceTransformer()
+    monkeypatch.setattr(dense_index, "_resolve_model_revision", lambda: "a" * 40)
+    monkeypatch.setattr(dense_index, "_load_model", lambda revision: model)
+    monkeypatch.setattr(dense_retrieval, "_load_model", lambda revision: model)
+    units_path, metadata_dir = _prepare_units(
+        tmp_path,
+        [
+            ("unit-a", "article-1", "quartz"),
+            ("unit-b", "article-2", "quartz quartz quartz"),
+            ("unit-c", "article-1", "cobalt " * 8300),
+        ],
+    )
+    index_dir = tmp_path / "artifacts/indexes/expand/2026-09-04/dense"
+
+    manifest = dense_index.build_dense_index(units_path, metadata_dir, index_dir, "expand")
+    retriever = DenseRetriever(index_dir, metadata_dir)
+    allowed = retriever.retrieve("quartz", eligible_row_ids={0, 2}, limit=100)
+    long_unit = retriever.retrieve("cobalt", eligible_row_ids={2})
+
+    assert manifest["counts"]["documents"] == 3
+    assert manifest["counts"]["vectors"] > manifest["counts"]["documents"]
+    assert [hit["unit_id"] for hit in allowed] == ["unit-a"]
+    assert "unit-b" not in {hit["unit_id"] for hit in allowed}
+    assert [hit["unit_id"] for hit in long_unit] == ["unit-c"]
+    assert long_unit[0]["score"] == pytest.approx(1.0)
+    long_windows = [
+        text.split("[TEXT] ", 1)[1].split() for text in model.encoded_texts if "cobalt " in text
+    ]
+    assert len(long_windows) == 2
+    assert long_windows[0][-256:] == long_windows[1][:256]
+    assert len(long_windows[0]) + len(long_windows[1]) - 256 == 8300
 
 
 def test_dense_retriever_loads_kaggle_v9_jsonl_mapping_and_collapses_windows(tmp_path, monkeypatch):
-    model = _FakeFlagEmbeddingModel()
-    monkeypatch.setattr(dense_retrieval, "_load_model", lambda: (model, model.tokenizer, object()))
+    model = _FakeSentenceTransformer()
+    monkeypatch.setattr(dense_retrieval, "_load_model", lambda revision: model)
     units_path, metadata_dir = _prepare_units(
         tmp_path,
         [
@@ -153,9 +183,9 @@ def test_dense_retriever_loads_kaggle_v9_jsonl_mapping_and_collapses_windows(tmp
         "snapshot_cutoff": "2026-09-04",
         "model": {
             "name": "BAAI/bge-m3",
-            "revision": "5617a9f61b028005a4858fdac845db406aefb181",
+            "revision": "a" * 40,
             "embedding_dimension": 2,
-            "max_length": 8192,
+            "max_length": model.max_seq_length,
             "use_fp16": True,
             "normalization": "L2",
         },
@@ -194,6 +224,20 @@ def test_dense_retriever_loads_kaggle_v9_jsonl_mapping_and_collapses_windows(tmp
     assert hits[0]["score"] == pytest.approx(1.0)
 
 
+def test_dense_retrieval_rejects_tampered_embeddings(tmp_path, monkeypatch):
+    model = _FakeSentenceTransformer()
+    monkeypatch.setattr(dense_index, "_resolve_model_revision", lambda: "a" * 40)
+    monkeypatch.setattr(dense_index, "_load_model", lambda revision: model)
+    units_path, metadata_dir = _prepare_units(tmp_path, [("unit-a", "article-1", "quartz")])
+    index_dir = tmp_path / "artifacts/indexes/expand/2026-09-04/dense"
+    dense_index.build_dense_index(units_path, metadata_dir, index_dir, "expand")
+    with (index_dir / "embeddings.npy").open("ab") as handle:
+        handle.write(b"tampered")
+
+    with pytest.raises(ValueError, match="checksum"):
+        DenseRetriever(index_dir, metadata_dir)
+
+
 def test_b0_window_collapse_is_stable_before_limit():
     hits = collapse_b0_window_hits(
         [
@@ -215,3 +259,39 @@ def test_b0_window_collapse_is_stable_before_limit():
             "best_window_unit_id": "window-c",
         },
     ]
+
+
+def test_dense_batches_group_similar_lengths_and_preserve_input_rows():
+    batches = dense_index._length_sorted_batches([8192, 100, 105, 600, 1000])
+
+    assert batches == [[1, 2, 3, 4], [0]]
+    assert [len(batch) for batch in dense_index._length_sorted_batches([1024] * 129)] == [128, 1]
+    assert [len(batch) for batch in dense_index._length_sorted_batches([8192] * 5)] == [4, 1]
+
+
+def test_dense_index_halves_batch_after_cuda_oom(tmp_path, monkeypatch):
+    model = _FakeSentenceTransformer()
+    encode = model.encode
+
+    def encode_with_oom(texts, **kwargs):
+        if len(texts) > 1:
+            raise RuntimeError("CUDA out of memory")
+        return encode(texts, **kwargs)
+
+    model.encode = encode_with_oom
+    monkeypatch.setattr(dense_index, "_resolve_model_revision", lambda: "a" * 40)
+    monkeypatch.setattr(dense_index, "_load_model", lambda revision: model)
+    units_path, metadata_dir = _prepare_units(
+        tmp_path,
+        [("unit-a", "article-1", "quartz"), ("unit-b", "article-2", "cobalt")],
+    )
+
+    manifest = dense_index.build_dense_index(
+        units_path,
+        metadata_dir,
+        tmp_path / "artifacts/indexes/expand/2026-09-04/dense",
+        "expand",
+    )
+
+    assert manifest["counts"]["vectors"] == 2
+    assert manifest["encoding"]["batch_sizes_used"] == [1]

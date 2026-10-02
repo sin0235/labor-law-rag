@@ -102,6 +102,7 @@ _MANUAL_REVIEW_CODES = frozenset(
         "DOMAIN_ELIGIBLE_TRANSITIONS_BLOCKED_FROM_NORMATIVE_GOLD",
         "DOMAIN_PROVISIONS_UNRESOLVED",
         "DOMAIN_RELATIONS_NOT_SOURCE_VERIFIED",
+        "DOMAIN_RELATION_PRIORITY_QUEUE",
         "DOMAIN_RELATION_SOURCE_REVIEWED_UNRESOLVED",
         "DOMAIN_TEMPORAL_END_BOUNDS_UNKNOWN",
         "DOMAIN_TEMPORAL_SOURCE_CONFLICT_REQUIRES_USER_REVIEW",
@@ -3008,6 +3009,8 @@ def reconciliation_gate(
             "CONTENT_CLOSED_REVIEW_PENDING" if not hard_blockers else "HARD_BLOCKED"
         ),
         "normative_snapshot_status": "NOT_READY",
+        "qc_policy_revision": "BOUNDED_QC_V1",
+        "automatic_full_stratum_review": False,
         **promotion_fields,
         **domain_fields,
         **domain_relation_fields,
@@ -3144,6 +3147,9 @@ def reconciliation_gate(
             "path": review_resolution_path.as_posix(),
             "sha256": review_resolution_sha256,
         }
+        # Hoàn tất packet không đồng nghĩa với chứng nhận normative snapshot.
+        report["manual_review_complete"] = True
+        report["qc_diagnostics"] = resolution_run.get("qc_diagnostics", [])
         try:
             from labor_law_rag.temporal.normative_closure import (
                 _read_jsonl,

@@ -407,9 +407,12 @@ chất lượng có phân tầng.
 Hai reviewer không trao đổi hoặc xem worksheet của nhau trước khi hoàn tất. Không sửa các cột trước
 `reviewer_name`; `case_checksum` phải giữ nguyên. Mọi case bất đồng, thiếu căn cứ, hoặc có check
 `FAIL/INSUFFICIENT` vẫn fail-closed và chuyển sang đối soát chung. Nếu một mẫu
-`QUALITY_CONTROL_SAMPLE` hoặc `BASE_RULE_AUDIT_SAMPLE` phát hiện upstream sai, mở rộng review 100%
-stratum tương ứng; không suy rộng kết quả từ các stratum khác. Chỉ sau khi hai file hoàn tất mới
-join theo `review_case_id` và `case_checksum` để tính agreement.
+`QUALITY_CONTROL_SAMPLE` hoặc `BASE_RULE_AUDIT_SAMPLE` cho thấy bất thường, xác định nguyên nhân
+và phạm vi consumer chịu ảnh hưởng theo `docs/QC_BOUNDED_REVIEW_POLICY.md`; không tự mở rộng
+100% stratum. Nhãn chưa VERIFIED hoặc một check FAIL/INSUFFICIENT chưa tự chứng minh upstream
+sai. Giữ record thiếu căn cứ ngoài normative path, dùng lại verdict hợp lệ và sửa lỗi chung
+tại producer. Chỉ sau khi hai file hoàn tất mới join theo `review_case_id` và `case_checksum`
+để tính agreement. Hoàn tất review không tự mở normative/benchmark gate.
 """
 
 

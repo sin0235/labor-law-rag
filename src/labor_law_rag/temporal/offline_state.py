@@ -14,8 +14,6 @@ DEFAULT_SNAPSHOT = "2026-09-04"
 _NAMESPACE = "expand"
 _ACTIVE_CATALOG = "data/interim/expand/catalog/{snapshot}/augmented/expanded.json"
 _ACTIVE_MANIFEST = "data/manifests/expand/augmented/official_sources_{snapshot}.json"
-_B0_INDEX = "artifacts/indexes/expand/{snapshot}/b0"
-_B0_ARTICLES = "data/interim/expand/b0_articles/{snapshot}"
 _CONSUMERS = frozenset({"normative_snapshot", "graph", "index"})
 _REVIEWER_FIELDS = frozenset(
     {
@@ -117,236 +115,6 @@ def _review_template_sha256(path: Path) -> str:
     return hashlib.sha256(stream.getvalue().encode("utf-8")).hexdigest()
 
 
-def _manifest_input_sha(manifest: dict, name: str) -> str:
-    value = (manifest.get("inputs") or {}).get(name)
-    checksum = value.get("sha256") if isinstance(value, dict) else None
-    if (
-        not isinstance(checksum, str)
-        or len(checksum) != 64
-        or any(char not in "0123456789abcdef" for char in checksum)
-    ):
-        raise OfflineStateIntegrityError(f"index manifest thiếu checksum input {name}")
-    return checksum
-
-
-def _verified_index_outputs(directory: Path, manifest: dict, required: set[str]) -> None:
-    outputs = manifest.get("output_sha256")
-    if not isinstance(outputs, dict) or not required <= outputs.keys():
-        raise OfflineStateIntegrityError(f"index manifest thiếu output checksums: {directory}")
-    root = directory.resolve()
-    for name, checksum in outputs.items():
-        relative = Path(name)
-        path = (directory / relative).resolve()
-        if (
-            relative.is_absolute()
-            or ".." in relative.parts
-            or not path.is_relative_to(root)
-            or not isinstance(checksum, str)
-            or not path.is_file()
-            or _sha256(path) != checksum
-        ):
-            raise OfflineStateIntegrityError(f"checksum output index sai: {directory / name}")
-
-
-def _jsonl_count(path: Path, label: str) -> int:
-    count = 0
-    try:
-        with path.open(encoding="utf-8") as handle:
-            for line_number, line in enumerate(handle, 1):
-                if line.strip():
-                    json.loads(line)
-                    count += 1
-    except (OSError, json.JSONDecodeError) as error:
-        raise OfflineStateIntegrityError(f"không đọc được {label}: {path}") from error
-    if not count:
-        raise OfflineStateIntegrityError(f"{label} rỗng: {path}")
-    return count
-
-
-def _index_manifest(
-    directory: Path,
-    filename: str,
-    index_type: str,
-    namespace: str,
-    snapshot_cutoff: str,
-    catalog_sha256: str | None,
-) -> dict:
-    manifest = _read_json(directory / filename, f"{index_type} manifest")
-    if (
-        manifest.get("schema_version") != 1
-        or manifest.get("status") != "SUCCEEDED"
-        or manifest.get("index_type") != index_type
-        or manifest.get("namespace") != namespace
-        or manifest.get("snapshot_cutoff") != snapshot_cutoff
-        or (catalog_sha256 is not None and manifest.get("catalog_sha256") != catalog_sha256)
-    ):
-        raise OfflineStateIntegrityError(f"{index_type} manifest khác active snapshot")
-    return manifest
-
-
-def _b0_index_state(root: Path, snapshot_cutoff: str, catalog_sha256: str) -> dict:
-    """Xác minh B0 cùng metadata/exact, BM25 và dense như một bundle."""
-    index_root = root / _B0_INDEX.format(snapshot=snapshot_cutoff)
-    directories = {
-        "metadata": (index_root / "metadata", "index_manifest.json", "METADATA_EXACT"),
-        "sparse": (index_root / "sparse", "sparse_manifest.json", "SPARSE_BM25"),
-        "dense": (index_root / "dense", "dense_manifest.json", "DENSE_BGE_M3"),
-    }
-    manifest_paths = [directory / filename for directory, filename, _ in directories.values()]
-    if not all(path.is_file() for path in manifest_paths):
-        return {
-            "status": "NOT_BUILT",
-            "artifact": index_root,
-            "reason_code": "INCOMPLETE_B0_INDEX_BUNDLE",
-        }
-
-    b0_directory = root / _B0_ARTICLES.format(snapshot=snapshot_cutoff)
-    run_path = b0_directory / "run.json"
-    if not run_path.is_file():
-        return {
-            "status": "NOT_BUILT",
-            "artifact": index_root,
-            "reason_code": "B0_CORPUS_NOT_BUILT",
-        }
-    b0_run = _read_json(run_path, "B0 run")
-    if b0_run.get("status") != "SUCCEEDED":
-        return {
-            "status": "BLOCKED",
-            "artifact": run_path,
-            "reason_code": "B0_CORPUS_NOT_SUCCEEDED",
-        }
-    if (
-        b0_run.get("snapshot_cutoff") != snapshot_cutoff
-        or b0_run.get("catalog_sha256") != catalog_sha256
-    ):
-        raise OfflineStateIntegrityError("B0 corpus khác active snapshot")
-
-    b0_outputs = b0_run.get("output_sha256")
-    units_path = b0_directory / "logical_retrieval_units.jsonl"
-    coverage_path = b0_directory / "coverage_report.json"
-    if not isinstance(b0_outputs, dict) or any(
-        not path.is_file() or _sha256(path) != b0_outputs.get(path.name)
-        for path in (units_path, coverage_path)
-    ):
-        raise OfflineStateIntegrityError("B0 window hoặc coverage checksum sai")
-    coverage = _read_json(coverage_path, "B0 coverage report")
-    counts = b0_run.get("counts")
-    coverage_counts = coverage.get("counts")
-    if not isinstance(counts, dict):
-        raise OfflineStateIntegrityError("B0 run thiếu counts")
-    windows = counts.get("retrieval_windows")
-    if (
-        coverage.get("status") != "SUCCEEDED"
-        or coverage.get("snapshot_cutoff") != snapshot_cutoff
-        or counts.get("blocker_count") != 0
-        or not isinstance(coverage_counts, dict)
-        or coverage_counts.get("blocker_count") != 0
-        or coverage_counts.get("retrieval_windows") != windows
-        or type(windows) is not int
-        or windows < 1
-        or _jsonl_count(units_path, "B0 logical retrieval units") != windows
-    ):
-        raise OfflineStateIntegrityError("B0 coverage hoặc số retrieval windows không hợp lệ")
-
-    metadata_dir, _, _ = directories["metadata"]
-    sparse_dir, _, _ = directories["sparse"]
-    dense_dir, _, _ = directories["dense"]
-    metadata = _index_manifest(
-        metadata_dir,
-        "index_manifest.json",
-        "METADATA_EXACT",
-        _NAMESPACE,
-        snapshot_cutoff,
-        catalog_sha256,
-    )
-    sparse = _index_manifest(
-        sparse_dir,
-        "sparse_manifest.json",
-        "SPARSE_BM25",
-        _NAMESPACE,
-        snapshot_cutoff,
-        catalog_sha256,
-    )
-    dense = _index_manifest(
-        dense_dir, "dense_manifest.json", "DENSE_BGE_M3", _NAMESPACE, snapshot_cutoff, None
-    )
-    units_sha = _sha256(units_path)
-    coverage_sha = _sha256(coverage_path)
-    run_sha = _sha256(run_path)
-    if (
-        _manifest_input_sha(metadata, "logical_retrieval_units.jsonl") != units_sha
-        or _manifest_input_sha(metadata, "run.json") != run_sha
-        or _manifest_input_sha(metadata, "catalog.json") != catalog_sha256
-        or metadata.get("source_run_id") != b0_run.get("logical_units_run_id")
-        or _manifest_input_sha(sparse, "logical_retrieval_units.jsonl") != units_sha
-        or _manifest_input_sha(sparse, "metadata_index_manifest.json")
-        != _sha256(metadata_dir / "index_manifest.json")
-        or _manifest_input_sha(dense, "logical_retrieval_units.jsonl") != units_sha
-        or _manifest_input_sha(dense, "run.json") != run_sha
-        or _manifest_input_sha(dense, "coverage_report.json") != coverage_sha
-    ):
-        raise OfflineStateIntegrityError("ba index không cùng B0 corpus/run/coverage")
-
-    _verified_index_outputs(
-        metadata_dir, metadata, {"metadata.jsonl", "exact_reference_lookup.json"}
-    )
-    metadata_rows = (metadata.get("counts") or {}).get("metadata_rows")
-    if (
-        metadata_rows != windows
-        or _jsonl_count(metadata_dir / "metadata.jsonl", "metadata index") != windows
-    ):
-        raise OfflineStateIntegrityError("metadata row count không khớp B0 windows")
-
-    _verified_index_outputs(sparse_dir, sparse, {"row_id_to_unit_id.json", "tokenizer.json"})
-    sparse_native_files = [
-        name for name in (sparse.get("output_sha256") or {}) if name.startswith("bm25/")
-    ]
-    sparse_counts = sparse.get("counts") or {}
-    statistics = sparse.get("document_statistics") or {}
-    sparse_mapping = _read_json(sparse_dir / "row_id_to_unit_id.json", "BM25 unit mapping")
-    sparse_ids = sparse_mapping.get("unit_ids")
-    row_ids = sparse_mapping.get("row_ids")
-    if (
-        not sparse_native_files
-        or sparse_counts.get("native_index_files") != len(sparse_native_files)
-        or sparse_counts.get("documents") != windows
-        or statistics.get("documents") != windows
-        or not isinstance(sparse_ids, list)
-        or any(not isinstance(value, str) for value in sparse_ids)
-        or len(sparse_ids) != windows
-        or len(set(sparse_ids)) != windows
-        or row_ids != list(range(windows))
-    ):
-        raise OfflineStateIntegrityError("BM25 mapping/count không khớp B0 windows")
-
-    _verified_index_outputs(dense_dir, dense, {"embeddings.npy", "row_id_to_unit_id.jsonl"})
-    model = dense.get("model") or {}
-    dense_counts = dense.get("counts") or {}
-    if (
-        model.get("name") != "BAAI/bge-m3"
-        or model.get("embedding_dimension") != 1024
-        or dense_counts.get("windows") != windows
-        or dense_counts.get("article_versions") != counts.get("article_versions")
-        or _jsonl_count(dense_dir / "row_id_to_unit_id.jsonl", "dense unit mapping") != windows
-    ):
-        raise OfflineStateIntegrityError("dense counts/model/mapping không khớp B0 windows")
-    _manifest_input_sha(dense, "input_manifest.json")
-    dense_coverage = dense.get("coverage") or {}
-    if dense_coverage.get("status") != "SUCCEEDED" or dense_coverage.get("blocker_count") != 0:
-        raise OfflineStateIntegrityError("dense index không dùng B0 coverage đã đạt gate")
-
-    return {
-        "status": "READY",
-        "artifact": index_root,
-        "reason_code": None,
-        "windows": windows,
-        "article_versions": counts.get("article_versions"),
-        "metadata_rows": metadata_rows,
-        "sparse_documents": sparse_counts["documents"],
-        "dense_revision": model.get("revision"),
-    }
-
-
 def _scan_status_fields(values: list[tuple[Path, object]]) -> tuple[list[str], list[str]]:
     """Liệt kê field cũ và field trạng thái không nhận diện được trong manifest nhỏ."""
     legacy: set[str] = set()
@@ -406,11 +174,151 @@ def _stage(
 
 def _active_review_run(root: Path, snapshot_cutoff: str) -> Path:
     base = root / "data" / "interim" / _NAMESPACE / "double_review" / snapshot_cutoff
-    candidates = [base / "lineage_repair_2026-09-25" / "run.json", base / "run.json"]
-    for path in candidates:
-        if path.is_file():
-            return path
-    raise OfflineStateIntegrityError(f"thiếu double-review run: {candidates[0]}")
+    path = base / "run.json"
+    if not path.is_file():
+        raise OfflineStateIntegrityError(f"thiếu double-review run: {path}")
+    return path
+
+
+def _verified_index_manifest(path: Path, index_type: str, snapshot: str) -> dict:
+    manifest = _read_json(path, f"{index_type} manifest")
+    if (
+        manifest.get("status") != "SUCCEEDED"
+        or manifest.get("namespace") != _NAMESPACE
+        or manifest.get("snapshot_cutoff") != snapshot
+        or manifest.get("index_type") != index_type
+        or not isinstance(manifest.get("output_sha256"), dict)
+        or not manifest["output_sha256"]
+    ):
+        raise OfflineStateIntegrityError(f"{index_type} manifest không hợp lệ")
+    for name, expected in manifest["output_sha256"].items():
+        relative = Path(name)
+        if relative.is_absolute() or ".." in relative.parts:
+            raise OfflineStateIntegrityError(f"{index_type} output path không hợp lệ")
+        output = path.parent / relative
+        if not output.is_file() or _sha256(output) != expected:
+            raise OfflineStateIntegrityError(f"{index_type} output SHA không khớp: {name}")
+    return manifest
+
+
+def _b0_index_ready(root: Path, snapshot: str, catalog_sha256: str) -> tuple[bool, Path]:
+    """Chỉ báo READY khi ba kênh cùng trỏ một corpus B0 đã khóa hash."""
+    legacy_base = root / "artifacts" / "indexes" / _NAMESPACE / snapshot / "b0"
+    current_base = legacy_base / "binary-scope-2026-10-01"
+    base = current_base if current_base.is_dir() else legacy_base
+    paths = {
+        "metadata": base / "metadata" / "index_manifest.json",
+        "sparse": base / "sparse" / "sparse_manifest.json",
+        "dense": base / "dense" / "dense_manifest.json",
+    }
+    if not all(path.is_file() for path in paths.values()):
+        return False, base
+    legacy_b0_dir = root / "data" / "interim" / _NAMESPACE / "b0_articles" / snapshot
+    current_b0_dir = legacy_b0_dir / "binary-scope-2026-10-01"
+    b0_dir = current_b0_dir if (current_b0_dir / "run.json").is_file() else legacy_b0_dir
+    run_path = b0_dir / "run.json"
+    units_path = b0_dir / "logical_retrieval_units.jsonl"
+    coverage_path = b0_dir / "coverage_report.json"
+    run = _read_json(run_path, "B0 run")
+    coverage = _read_json(coverage_path, "B0 coverage")
+    units_sha = _sha256(units_path) if units_path.is_file() else None
+    if (
+        run.get("status") != "SUCCEEDED"
+        or run.get("catalog_sha256") != catalog_sha256
+        or run.get("snapshot_cutoff") != snapshot
+        or run.get("output_sha256", {}).get("logical_retrieval_units.jsonl") != units_sha
+        or run.get("counts", {}).get("blocker_count") != 0
+        or coverage.get("status") != "SUCCEEDED"
+        or coverage.get("counts", {}).get("blocker_count") != 0
+    ):
+        raise OfflineStateIntegrityError("B0 corpus hoặc coverage không hợp lệ")
+    manifests = {
+        "metadata": _verified_index_manifest(paths["metadata"], "METADATA_EXACT", snapshot),
+        "sparse": _verified_index_manifest(paths["sparse"], "SPARSE_BM25", snapshot),
+        "dense": _verified_index_manifest(paths["dense"], "DENSE_BGE_M3", snapshot),
+    }
+    metadata, sparse, dense = (manifests[name] for name in paths)
+    metadata_sha = _sha256(paths["metadata"])
+    expected_count = run["counts"]["retrieval_windows"]
+    if (
+        any(
+            manifest.get("catalog_sha256", catalog_sha256) != catalog_sha256
+            for manifest in manifests.values()
+        )
+        or metadata.get("inputs", {}).get("logical_retrieval_units.jsonl", {}).get("sha256")
+        != units_sha
+        or metadata.get("inputs", {}).get("run.json", {}).get("sha256") != _sha256(run_path)
+        or sparse.get("inputs", {}).get("logical_retrieval_units.jsonl", {}).get("sha256")
+        != units_sha
+        or sparse.get("inputs", {}).get("metadata_index_manifest.json", {}).get("sha256")
+        != metadata_sha
+        or dense.get("inputs", {}).get("logical_retrieval_units.jsonl", {}).get("sha256")
+        != units_sha
+        or metadata.get("counts", {}).get("metadata_rows") != expected_count
+        or sparse.get("counts", {}).get("documents") != expected_count
+        or dense.get("counts", {}).get("windows", dense.get("counts", {}).get("documents"))
+        != expected_count
+    ):
+        raise OfflineStateIntegrityError("ba index B0 không cùng lineage hoặc row count")
+    dense_inputs = dense["inputs"]
+    if "run.json" in dense_inputs:
+        if dense_inputs["run.json"].get("sha256") != _sha256(run_path) or dense_inputs.get(
+            "coverage_report.json", {}
+        ).get("sha256") != _sha256(coverage_path):
+            raise OfflineStateIntegrityError("dense index khác B0 run hoặc coverage")
+    elif dense_inputs.get("metadata_index_manifest.json", {}).get("sha256") != metadata_sha:
+        raise OfflineStateIntegrityError("dense index khác metadata index")
+    receipt_path = paths["dense"].parent / "kaggle_run_receipt.json"
+    if receipt_path.is_file():
+        receipt = _read_json(receipt_path, "dense receipt")
+        if (
+            receipt.get("status") != "VERIFIED"
+            or receipt.get("artifact", {}).get("manifest_sha256") != _sha256(paths["dense"])
+            or receipt.get("dataset", {}).get("b0_windows_sha256") != units_sha
+        ):
+            raise OfflineStateIntegrityError("dense receipt không khớp bundle B0")
+    try:
+        import numpy as np
+
+        metadata_rows = [
+            json.loads(line)
+            for line in (paths["metadata"].parent / "metadata.jsonl").read_text().splitlines()
+        ]
+        unit_ids = [row["unit_id"] for row in metadata_rows]
+        sparse_ids = _read_json(
+            paths["sparse"].parent / "row_id_to_unit_id.json", "sparse row mapping"
+        )["unit_ids"]
+        dense_json = paths["dense"].parent / "row_id_to_unit_id.json"
+        if dense_json.is_file():
+            dense_ids = _read_json(dense_json, "dense row mapping")["unit_ids"]
+        else:
+            dense_ids = [
+                json.loads(line)["unit_id"]
+                for line in (paths["dense"].parent / "row_id_to_unit_id.jsonl")
+                .read_text()
+                .splitlines()
+            ]
+        embeddings = np.load(
+            paths["dense"].parent / "embeddings.npy", mmap_mode="r", allow_pickle=False
+        )
+        if (
+            len(unit_ids) != expected_count
+            or len(set(unit_ids)) != expected_count
+            or unit_ids != sparse_ids
+            or len(dense_ids) != expected_count
+            or set(dense_ids) != set(unit_ids)
+            or embeddings.shape != (expected_count, 1024)
+            or embeddings.dtype != np.float32
+            or not np.isfinite(embeddings).all()
+        ):
+            raise OfflineStateIntegrityError("B0 row mapping hoặc dense matrix không hợp lệ")
+    except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError) as error:
+        if isinstance(error, OfflineStateIntegrityError):
+            raise
+        raise OfflineStateIntegrityError(
+            "không đọc được B0 row mapping hoặc dense matrix"
+        ) from error
+    return True, base
 
 
 def audit_offline_state(
@@ -507,13 +415,15 @@ def audit_offline_state(
             if isinstance(expected, str) and expected not in actual_hashes:
                 raise OfflineStateIntegrityError(f"checksum packet reviewer {slot} không khớp")
 
+        pending_reviewer = next(
+            (slot for slot in ("A", "B") if report["reviewers"][slot]["completed"] < total),
+            None,
+        )
         report["stages"]["manual_review"] = _stage(
-            status=("READY" if report["reviewers"]["B"]["completed"] == total else "WAITING"),
+            status="WAITING" if pending_reviewer else "READY",
             owner="reviewer_A/reviewer_B",
             artifact=review_run_path,
-            reason_code=(
-                None if report["reviewers"]["B"]["completed"] == total else "WAITING_FOR_REVIEWER_B"
-            ),
+            reason_code=f"WAITING_FOR_REVIEWER_{pending_reviewer}" if pending_reviewer else None,
             blocking_scope="review_queue",
             root=root,
         ) | {"counts": report["reviewers"]}
@@ -540,18 +450,46 @@ def audit_offline_state(
         certificate = None
         if certificate_path.is_file():
             certificate = _read_json(certificate_path, "normative snapshot certificate")
+            input_hashes = certificate.get("input_hashes")
             if (
                 certificate.get("status") != "READY"
                 or certificate.get("normative_snapshot_status") != "READY"
                 or certificate.get("snapshot_cutoff") != snapshot_cutoff
                 or certificate.get("catalog_sha256") != catalog_sha256
+                or pending_reviewer is not None
+                or not resolution_path.is_file()
+                or certificate.get("pre_review_gate_sha256") != _sha256(pre_gate_path)
+                or certificate.get("review_resolution_sha256") != _sha256(resolution_path)
+                or not isinstance(input_hashes, dict)
+                or any(
+                    input_hashes.get(path.relative_to(root).as_posix()) != _sha256(path)
+                    for path in (review_run_path, reviewer_a, reviewer_b)
+                )
             ):
                 raise OfflineStateIntegrityError("normative certificate không khớp active snapshot")
+            for relative, expected in input_hashes.items():
+                if not isinstance(relative, str) or not isinstance(expected, str):
+                    raise OfflineStateIntegrityError(
+                        "normative certificate có input hash không hợp lệ"
+                    )
+                path = _inside(root, relative, "normative certificate input")
+                if not path.is_file() or _sha256(path) != expected:
+                    raise OfflineStateIntegrityError(
+                        "normative certificate có input SHA không khớp"
+                    )
         report["stages"]["review_resolution"] = _stage(
-            status="READY" if resolution_path.is_file() else "NOT_READY",
+            status="READY"
+            if resolution_path.is_file() and pending_reviewer is None
+            else "NOT_READY",
             owner="temporal.normative_closure",
             artifact=resolution_path if resolution_path.is_file() else review_run_path,
-            reason_code=None if resolution_path.is_file() else "RECONCILIATION_REQUIRED",
+            reason_code=(
+                f"WAITING_FOR_REVIEWER_{pending_reviewer}"
+                if pending_reviewer
+                else None
+                if resolution_path.is_file()
+                else "RECONCILIATION_REQUIRED"
+            ),
             blocking_scope="normative_snapshot",
             root=root,
         )
@@ -559,13 +497,48 @@ def audit_offline_state(
             status="READY" if certificate is not None else "NOT_READY",
             owner="temporal.normative_closure",
             artifact=certificate_path if certificate is not None else resolution_path,
-            reason_code=None if certificate is not None else "WAITING_FOR_REVIEWER_B",
+            reason_code=(
+                None
+                if certificate is not None
+                else f"WAITING_FOR_REVIEWER_{pending_reviewer}"
+                if pending_reviewer
+                else "NORMATIVE_CERTIFICATE_REQUIRED"
+            ),
             blocking_scope="normative_snapshot",
             root=root,
         )
-        graph_dir = root / "data" / "processed" / _NAMESPACE / snapshot_cutoff
+        graph_dir = root / "data" / "processed" / "graph" / _NAMESPACE / snapshot_cutoff
         graph_run = graph_dir / "run.json"
-        index_state = _b0_index_state(root, snapshot_cutoff, catalog_sha256)
+        if graph_run.is_file():
+            graph = _read_json(graph_run, "normative graph run")
+            if (
+                certificate is None
+                or graph.get("status") != "SUCCEEDED"
+                or graph.get("normative_graph_status") != "READY"
+                or graph.get("graph_role") != "NORMATIVE"
+                or graph.get("snapshot_cutoff") != snapshot_cutoff
+                or not isinstance(graph.get("output_sha256"), dict)
+                or not graph["output_sha256"]
+                or (graph.get("input_hashes") or {}).get(
+                    certificate_path.relative_to(root).as_posix()
+                )
+                != _sha256(certificate_path)
+                or (graph.get("input_hashes") or {}).get(manifest_path.relative_to(root).as_posix())
+                != _sha256(manifest_path)
+            ):
+                raise OfflineStateIntegrityError("graph chuẩn không khớp active snapshot")
+            for name, expected in (graph.get("output_sha256") or {}).items():
+                relative = Path(name)
+                path = graph_dir / relative
+                if (
+                    relative.is_absolute()
+                    or ".." in relative.parts
+                    or not isinstance(expected, str)
+                    or not path.is_file()
+                    or _sha256(path) != expected
+                ):
+                    raise OfflineStateIntegrityError("graph chuẩn có output SHA không khớp")
+        index_ready, b0_index_dir = _b0_index_ready(root, snapshot_cutoff, catalog_sha256)
         report["stages"]["graph"] = _stage(
             status="READY" if graph_run.is_file() else "NOT_BUILT",
             owner="graph.materialize",
@@ -575,17 +548,15 @@ def audit_offline_state(
             root=root,
         )
         report["stages"]["index"] = _stage(
-            status=index_state["status"],
+            status="READY" if index_ready else "NOT_BUILT",
             owner="indexing.metadata/indexing.sparse/indexing.dense",
-            artifact=index_state["artifact"],
-            reason_code=index_state["reason_code"],
-            blocking_scope="index",
+            artifact=b0_index_dir / "metadata" / "index_manifest.json"
+            if index_ready
+            else b0_index_dir,
+            reason_code=None if index_ready else "B0_INDEX_BUNDLE_INCOMPLETE",
+            blocking_scope="b0_index",
             root=root,
-        ) | {
-            key: value
-            for key, value in index_state.items()
-            if key not in {"status", "artifact", "reason_code"}
-        }
+        )
         report["benchmark"] = {
             "status": "OUT_OF_SCOPE",
             "owner": "evaluation",
@@ -642,8 +613,12 @@ def audit_offline_state(
         return report, 2
 
     if consumer is not None:
-        consumer_stage = "normative_snapshot" if consumer == "normative_snapshot" else consumer
-        if report.get("stages", {}).get(consumer_stage, {}).get("status") != "READY":
+        stage = (
+            report.get("normative_snapshot")
+            if consumer == "normative_snapshot"
+            else report["stages"].get(consumer)
+        )
+        if not stage or stage.get("status") != "READY":
             return report, 1
     return report, 0
 
