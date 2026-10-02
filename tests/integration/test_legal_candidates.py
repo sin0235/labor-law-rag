@@ -8,10 +8,29 @@ from labor_law_rag.cross_document.legal_candidates import (
     LegalCandidateError,
     _context,
     _is_direct_action,
+    _source,
     _target_references,
     extract_legal_candidates,
 )
 from tests.integration.catalog_fixture import catalog_v2
+
+
+def test_candidate_locator_points_to_line_containing_full_span():
+    content = "Hiệu lực thi hành Nghị định này có hiệu lực."
+    start = content.index("Nghị định")
+    node = {
+        "node_candidate_id": "node-1",
+        "direct_content": content,
+        "source_locator": "pdf.pages[4].lines[3]",
+        "direct_content_segments": [
+            {"start": 0, "end": start - 1, "locator": "pdf.pages[4].lines[3]"},
+            {"start": start, "end": len(content), "locator": "pdf.pages[4].lines[4]"},
+        ],
+    }
+
+    candidate = _source(node, start, len(content), content, 0, len(content), [])
+
+    assert candidate["artifact_locator"] == "pdf.pages[4].lines[4]"
 
 
 def test_target_references_stop_before_replacement_content():

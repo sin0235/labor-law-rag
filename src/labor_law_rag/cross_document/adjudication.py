@@ -25,6 +25,11 @@ from labor_law_rag.parsing.source_text import (
     visible_html_text,
 )
 from labor_law_rag.parsing.vbpl import _sha256, _stable_id, _write_line
+from labor_law_rag.temporal.review_resolution import (
+    ReviewResolutionError,
+    apply_owned_resolutions,
+    load_resolution,
+)
 
 
 class AdjudicationError(ValueError):
@@ -944,15 +949,26 @@ def finalize_adjudications(
     human_decisions_path: str | Path,
     rule_baseline_path: str | Path,
     output_dir: str | Path,
+    *,
+    review_resolution_path: str | Path | None = None,
 ) -> dict:
     """Chuẩn hóa review người dùng, hạ VERIFIED thiếu evidence và ghi run manifest."""
 
     queue_path = Path(queue_path)
     human_decisions_path = Path(human_decisions_path)
-    _verify_review_queue(queue_path)
+    queue_run = _verify_review_queue(queue_path)
     rule_baseline_path = Path(rule_baseline_path)
     output_dir = Path(output_dir)
     queue = list(_json_lines(queue_path, "review queue"))
+    resolution = (
+        load_resolution(
+            review_resolution_path,
+            snapshot_cutoff=queue_run["snapshot_cutoff"],
+            catalog_sha256=queue_run["catalog_sha256"],
+        )
+        if review_resolution_path is not None
+        else None
+    )
     queue_by_id = {}
     for item in queue:
         review_id = item.get("review_item_id")
@@ -1036,7 +1052,6 @@ def finalize_adjudications(
                 "notes": human.get("notes") or "",
                 "catalog_selection_reason": item.get("selection_reason"),
                 "catalog_selection_basis": item.get("selection_basis"),
-                "normative_gold_eligible": False,
                 "normative_use_status": (
                     "BLOCKED_PENDING_VERSION_RELATION_EFFECTIVITY_RECONCILIATION"
                 ),
@@ -1053,6 +1068,41 @@ def finalize_adjudications(
     _atomic_jsonl(adjudications_path, adjudications)
     if rule_baseline_path.resolve() != baseline_output_path.resolve():
         _atomic_copy(rule_baseline_path, baseline_output_path)
+    if resolution is not None:
+        try:
+            for path, case_types in (
+                (
+                    adjudications_path,
+                    {"ADJUDICATION_CONFLICT", "ADJUDICATION_SOURCE_GAP"},
+                ),
+                (baseline_output_path, {"BASE_RULE_AUDIT"}),
+            ):
+                rows = list(_json_lines(path, path.name))
+                apply_owned_resolutions(
+                    rows,
+                    resolution,
+                    "adjudication",
+                    case_fields={
+                        "ADJUDICATION_CONFLICT": ("review_item_id",),
+                        "ADJUDICATION_SOURCE_GAP": ("review_item_id",),
+                        "BASE_RULE_AUDIT": ("review_item_id",),
+                    },
+                    positive_predicates={
+                        case_type: lambda row: (
+                            row.get("decision") == "VERIFIED"
+                            or row.get("reviewer_decision") == "VERIFIED"
+                        )
+                        for case_type in (
+                            "ADJUDICATION_CONFLICT",
+                            "ADJUDICATION_SOURCE_GAP",
+                            "BASE_RULE_AUDIT",
+                        )
+                    },
+                    case_types=case_types,
+                )
+                _atomic_jsonl(path, rows)
+        except ReviewResolutionError as error:
+            raise AdjudicationError(str(error)) from error
     output_sha256 = {
         baseline_output_path.name: _sha256(baseline_output_path),
         human_output_path.name: _sha256(human_output_path),
@@ -1081,6 +1131,13 @@ def finalize_adjudications(
         "status": "SUCCEEDED",
         "output_sha256": output_sha256,
     }
+    if resolution is not None:
+        run["inputs"] = {
+            "review_resolution": {
+                "path": resolution.path.as_posix(),
+                "sha256": resolution.sha256,
+            }
+        }
     _atomic_json(output_dir / "decision_run.json", run)
     return run
 
@@ -1889,7 +1946,6 @@ def _rule_assisted_decision(item: dict, reviewer: str, decided_at: str) -> dict:
         "review_evidence": _review_evidence(item),
         "notes": notes,
         "selection_basis": item.get("selection_basis"),
-        "normative_gold_eligible": False,
     }
 
 
@@ -1951,12 +2007,26 @@ def _verify_review_queue(queue_path: Path) -> dict:
         if node is None:
             raise AdjudicationError("review queue source node is missing")
         content = node.get("direct_content")
+        locator_matches_segment = any(
+            isinstance(segment, dict)
+            and segment.get("locator") == item.get("artifact_locator")
+            and type(segment.get("start")) is int
+            and type(segment.get("end")) is int
+            and type(item.get("source_span_start")) is int
+            and type(item.get("source_span_end")) is int
+            and segment["start"] <= item["source_span_start"]
+            and item["source_span_end"] <= segment["end"]
+            for segment in node.get("direct_content_segments", [])
+        )
         if (
             not isinstance(content, str)
             or hashlib.sha256(content.encode()).hexdigest() != item.get("source_content_sha256")
             or node.get("direct_content_sha256") != item.get("source_content_sha256")
             or node.get("artifact_id") != item.get("artifact_id")
-            or node.get("source_locator") != item.get("artifact_locator")
+            or (
+                node.get("source_locator") != item.get("artifact_locator")
+                and not locator_matches_segment
+            )
         ):
             raise AdjudicationError("review queue source content or provenance mismatch")
         for prefix, text_field in (
@@ -2209,7 +2279,6 @@ def validate_adjudications(
                     "notes": decision.get("notes"),
                     "catalog_selection_reason": item.get("selection_reason"),
                     "catalog_selection_basis": item.get("selection_basis"),
-                    "normative_gold_eligible": False,
                     "normative_use_status": (
                         "BLOCKED_PENDING_VERSION_RELATION_EFFECTIVITY_RECONCILIATION"
                     ),
@@ -2262,6 +2331,7 @@ def main(argv: list[str] | None = None) -> None:
     finalize.add_argument("human_csv")
     finalize.add_argument("rule_baseline")
     finalize.add_argument("output_dir")
+    finalize.add_argument("--review-resolution")
     review = subparsers.add_parser(
         "review", help="review every queue item conservatively and validate all decisions"
     )
@@ -2287,7 +2357,11 @@ def main(argv: list[str] | None = None) -> None:
             result = export_review(args.queue, args.output, args.seed_decisions)
         elif args.command == "finalize":
             result = finalize_adjudications(
-                args.queue, args.human_csv, args.rule_baseline, args.output_dir
+                args.queue,
+                args.human_csv,
+                args.rule_baseline,
+                args.output_dir,
+                review_resolution_path=args.review_resolution,
             )
         else:
             result = review_queue(args.queue, args.output_dir, args.reviewer, args.decided_at)

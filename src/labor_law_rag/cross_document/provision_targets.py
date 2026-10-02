@@ -16,6 +16,11 @@ from pathlib import Path
 from labor_law_rag.parsing.vbpl import _sha256, _stable_id, _write_line
 from labor_law_rag.temporal.reconciliation_gate import reconciliation_gate
 from labor_law_rag.temporal.reconstruct import _load_adjudicated_candidates, _provision_id
+from labor_law_rag.temporal.review_resolution import (
+    ReviewResolutionError,
+    apply_owned_resolutions,
+    load_resolution,
+)
 
 
 class ProvisionTargetError(ValueError):
@@ -512,6 +517,8 @@ def resolve_provision_targets(
     action_targets_dir: str | Path,
     adjudication_dir: str | Path,
     output_dir: str | Path,
+    *,
+    review_resolution_path: str | Path | None = None,
 ) -> dict:
     """Phân giải chính xác ứng viên cấu trúc mà không tạo chuyển tiếp quy phạm."""
 
@@ -527,6 +534,15 @@ def resolve_provision_targets(
         action_targets_dir,
         output_dir / "input_gate.json",
         adjudication_dir,
+    )
+    resolution = (
+        load_resolution(
+            review_resolution_path,
+            snapshot_cutoff=input_gate["snapshot_cutoff"],
+            catalog_sha256=input_gate["catalog_sha256"],
+        )
+        if review_resolution_path is not None
+        else None
     )
     actions = _load_adjudicated_candidates(Path(adjudication_dir))[1]
     prepared = []
@@ -725,7 +741,6 @@ def resolve_provision_targets(
                         "source_span_end": decision["review_evidence"]["source_span_end"],
                         "verification_status": "CANDIDATE_TRANSITION_MAPPING",
                         "normative_transition_eligible": False,
-                        "normative_gold_eligible": False,
                     },
                 )
         except BaseException:
@@ -734,6 +749,30 @@ def resolve_provision_targets(
         file.flush()
         os.fsync(file.fileno())
     temporary_path.replace(output_path)
+    if resolution is not None:
+        rows = [
+            json.loads(line)
+            for line in output_path.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+        try:
+            apply_owned_resolutions(
+                rows,
+                resolution,
+                "provision_targets",
+                case_fields={"PROVISION_TARGET": ("action_provision_target_id",)},
+                positive_predicates={
+                    "PROVISION_TARGET": lambda row: (
+                        row.get("resolution_status") in {"EXACT_UNIQUE", "EXACT_ANCHOR_MATCH"}
+                    )
+                },
+            )
+        except ReviewResolutionError as error:
+            raise ProvisionTargetError(str(error)) from error
+        output_path.write_text(
+            "".join(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n" for row in rows),
+            encoding="utf-8",
+        )
 
     run = {
         "schema_version": 1,
@@ -741,7 +780,19 @@ def resolve_provision_targets(
         "snapshot_cutoff": input_gate["snapshot_cutoff"],
         "catalog_path": Path(catalog_path).as_posix(),
         "catalog_sha256": input_gate["catalog_sha256"],
-        "inputs": input_gate["output_sha256"],
+        "inputs": {
+            **input_gate["output_sha256"],
+            **(
+                {
+                    "review_resolution": {
+                        "path": resolution.path.as_posix(),
+                        "sha256": resolution.sha256,
+                    }
+                }
+                if resolution is not None
+                else {}
+            ),
+        },
         "status": "SUCCEEDED",
         "counts": dict(sorted(counts.items())),
         "started_at": started_at,
@@ -768,6 +819,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("action_targets_dir")
     parser.add_argument("adjudication_dir")
     parser.add_argument("output_dir")
+    parser.add_argument("--review-resolution")
     args = parser.parse_args(argv)
     try:
         result = resolve_provision_targets(
@@ -779,6 +831,7 @@ def main(argv: list[str] | None = None) -> None:
             args.action_targets_dir,
             args.adjudication_dir,
             args.output_dir,
+            review_resolution_path=args.review_resolution,
         )
     except (OSError, ValueError) as error:
         parser.exit(1, f"error: {error}\n")

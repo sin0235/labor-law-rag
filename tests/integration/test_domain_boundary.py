@@ -1,4 +1,5 @@
 import hashlib
+import inspect
 import json
 
 import pytest
@@ -20,6 +21,10 @@ from labor_law_rag.temporal.domain_boundary import (
     materialize_domain_boundary,
 )
 from tests.integration.catalog_fixture import catalog_v2
+
+
+def test_domain_boundary_accepts_shared_review_resolution_path():
+    assert "review_resolution_path" in inspect.signature(materialize_domain_boundary).parameters
 
 
 def test_canonical_document_index_collapses_identity_duplicates():
@@ -187,7 +192,6 @@ def test_unresolved_end_bound_reviews_are_snapshot_locked_and_non_normative(
         "schema_version": schema_version,
         "snapshot_cutoff": "2026-08-04",
         "catalog_sha256": "catalog-sha",
-        "normative_gold_eligible": False,
         "decisions": [],
         "unresolved_reviews": [review],
     }
@@ -210,7 +214,6 @@ def test_domain_boundary_materialization_fails_closed():
         "ends_version_id": "version-1",
         "verification_status": "VERIFIED_LEGISLATIVE_TRANSITION",
         "normative_graph_eligible": True,
-        "normative_gold_eligible": False,
         "effective_date": "2025-01-01",
         "effective_date_bound_state": "KNOWN",
         "artifact_id": "artifact-1",
@@ -328,7 +331,7 @@ def test_document_expiry_requires_matching_official_assertions():
     )
 
 
-def test_current_document_metadata_closes_interval_open_ended():
+def test_current_document_metadata_does_not_certify_provision_closure():
     document = {
         "document_id": "document-current",
         "document_candidate_id": "vbpl:current",
@@ -352,19 +355,8 @@ def test_current_document_metadata_closes_interval_open_ended():
         "2026-09-04",
     )
 
-    assert reason is None
-    assert bound == {
-        "valid_to": None,
-        "end_bound_state": "OPEN_ENDED_VERIFIED",
-        "verification_status": "OPEN_ENDED_VERIFIED",
-        "end_bound_source": "VBPL_OFFICIAL_EFFECTIVITY_STATUS_ASSERTION",
-        "end_bound_assertion_id": "status-current",
-        "end_bound_artifact_id": "artifact-current",
-        "end_bound_artifact_locator": "$.data.effStatus.name",
-        "closure_basis": "OFFICIAL_EFFECTIVITY_STATUS_WITHOUT_EFFECTIVE_TO",
-        "closure_verified_through": "2026-09-04",
-        "closure_certificate_id": "open-ended:document-current:status-current",
-    }
+    assert bound is None
+    assert reason == "PROVISION_CLOSURE_NOT_CERTIFIED_BY_DOCUMENT_STATUS"
 
 
 def test_current_document_metadata_accepts_future_effective_to():

@@ -299,7 +299,7 @@ def test_discovery_records_uncertainty_without_promoting_it(
     report = json.loads(output.with_suffix(".discovery.json").read_text(encoding="utf-8"))
     assert report["decisions"][0]["decision"] == decision
     assert report["decisions"][0]["reason"] == reason
-    assert report["normative_gold_eligible"] is False
+    assert "normative_gold_eligible" not in report
     assert catalog["discovery_report"]["sha256"] == _sha256(output.with_suffix(".discovery.json"))
 
 

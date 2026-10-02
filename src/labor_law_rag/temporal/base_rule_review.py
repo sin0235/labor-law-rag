@@ -162,7 +162,6 @@ def _base_case(
         "audit_scope": "BASE_RULE_AUDIT_SAMPLE",
         "selection_stratum": opaque_stratum,
         "normative_graph_eligible": "false",
-        "normative_gold_eligible": "false",
     }
     row.update(artifact_fields)
     return row
@@ -198,12 +197,13 @@ def _adjudication_cases(
                     legal_object_type=queue.get("action_type") or decision["subject_type"],
                     artifact_fields=_artifact(artifacts, queue.get("artifact_id")),
                     artifact_locator=queue.get("artifact_locator"),
-                    source_span_start=queue.get("source_context_start"),
-                    source_span_end=queue.get("source_context_end"),
-                    source_span_text=queue.get("source_context") or queue.get("source_span_text"),
+                    source_span_start=queue.get("source_span_start"),
+                    source_span_end=queue.get("source_span_end"),
+                    source_span_text=queue.get("source_span_text"),
                     target_candidates=targets,
                     context={
                         "target_references_raw": queue.get("target_references_raw"),
+                        "source_context": queue.get("source_context"),
                         "effectivity_expression_raw": queue.get("effectivity_expression_raw"),
                         "effective_date_candidate": queue.get("effective_date_candidate"),
                     },
@@ -280,7 +280,8 @@ def _domain_temporal_cases(
                 artifact_locator=provenance.get("artifact_locator"),
                 source_span_start=None,
                 source_span_end=None,
-                source_span_text=unit.get("text_raw"),
+                # Đơn vị dài không phải một source span tại locator đơn lẻ.
+                source_span_text=None,
                 target_candidates=[],
                 context={
                     "domain_origin": interval.get("domain_origin"),
@@ -431,7 +432,10 @@ def build_base_rule_review_cases(
         if row.get("source_entity_type") == "PROVISION_VERSION"
     }
 
-    salt = report_sha256
+    # Chỉ đổi mẫu khi dữ liệu lấy mẫu đổi, không khi gate đổi run ID hoặc thời điểm tạo.
+    salt = hashlib.sha256(
+        _canonical([rules_sha, relation_sha, temporal_sha, relation_interval_sha]).encode()
+    ).hexdigest()
     adjudication_selected, adjudication_population, adjudication_strata = _sample_jsonl(
         rules_path,
         layer="ADJUDICATION",

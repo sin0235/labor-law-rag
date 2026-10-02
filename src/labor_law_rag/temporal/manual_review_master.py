@@ -11,6 +11,8 @@ import tempfile
 from collections import Counter
 from pathlib import Path
 
+from labor_law_rag.temporal.review_resolution import is_fail_closed_decision
+
 _FIELDS = (
     "snapshot_cutoff",
     "reconciliation_sha256",
@@ -45,7 +47,6 @@ _FIELDS = (
     "existing_basis",
     "allowed_decisions",
     "normative_graph_eligible",
-    "normative_gold_eligible",
     "final_decision",
     "decision_basis",
     "decided_at",
@@ -199,7 +200,6 @@ def _base(
         "reason_code": reason_code,
         "workflow_action": workflow_action,
         "normative_graph_eligible": "false",
-        "normative_gold_eligible": "false",
     }
 
 
@@ -834,10 +834,7 @@ def build_manual_review_master(
     case_ids = [row["review_case_id"] for row in rows]
     if len(case_ids) != len(set(case_ids)):
         raise ValueError("master review chứa review_case_id trùng")
-    if any(
-        row["normative_graph_eligible"] != "false" or row["normative_gold_eligible"] != "false"
-        for row in rows
-    ):
+    if any(row["normative_graph_eligible"] != "false" for row in rows):
         raise ValueError("master review chứa case đủ điều kiện normative")
     rows.sort(key=lambda row: (_PRIORITY[row["priority"]], row["review_case_id"]))
 
@@ -877,6 +874,204 @@ def build_manual_review_master(
         "input_bundle_sha256": input_bundle_sha,
     }
     return result
+
+
+_POST_REVIEW_FIELDS = _FIELDS + (
+    "impact_scope",
+    "normative_path_excluded",
+    "blocker_codes",
+)
+_IMPACT_SCOPE = {
+    "SOURCE_COVERAGE": "official source coverage",
+    "DOMAIN_SCOPE": "domain scope eligibility",
+    "DOMAIN_TRANSITION": "domain transition eligibility",
+    "DOMAIN_RELATION_SOURCE": "domain relation source path",
+    "DOMAIN_SCOPE_END_BOUND": "domain temporal eligibility",
+    "BOUNDARY_END_BOUND": "boundary temporal eligibility",
+    "RELATION_TEMPORAL": "relation temporal eligibility",
+    "RECONSTRUCTION_END_BOUND": "reconstruction temporal eligibility",
+}
+
+
+def _post_review_rows(path: Path) -> list[dict[str, str]]:
+    try:
+        with path.open(encoding="utf-8", newline="") as handle:
+            reader = csv.DictReader(handle)
+            if reader.fieldnames is None or not set(_FIELDS) <= set(reader.fieldnames):
+                raise ValueError(f"post-review master input thiếu schema: {path}")
+            rows = list(reader)
+    except OSError as error:
+        raise ValueError(f"không đọc được pre-review master: {path}") from error
+    if any(not row.get("review_case_id") for row in rows):
+        raise ValueError("pre-review master có review_case_id thiếu")
+    if len({row["review_case_id"] for row in rows}) != len(rows):
+        raise ValueError("pre-review master có review_case_id trùng")
+    return rows
+
+
+def build_post_review_master(
+    post_review_gate: str | Path,
+    review_resolution: str | Path,
+    output_csv: str | Path,
+    *,
+    project_root: str | Path = ".",
+) -> dict:
+    """Tạo master sau review từ resolution và proof stage, không sửa master đầu vào."""
+
+    root = Path(project_root).resolve()
+    gate_path = _resolve(root, str(post_review_gate)).resolve()
+    resolution_path = _resolve(root, str(review_resolution)).resolve()
+    output_path = _resolve(root, str(output_csv)).resolve()
+    if not gate_path.is_relative_to(root) or not resolution_path.is_relative_to(root):
+        raise ValueError("post-review input nằm ngoài project root")
+    gate = _load_json(gate_path)
+    application = gate.get("review_decision_application")
+    if gate.get("status") != "READY_FOR_MANUAL_REVIEW" or not isinstance(application, dict):
+        raise ValueError("post-review gate chưa có application proof")
+    if application.get("status") != "APPLIED" or not resolution_path.is_file():
+        raise ValueError("post-review gate chưa ở trạng thái APPLIED")
+    resolution_run = _load_json(resolution_path.parent / "run.json")
+    expected_hash = (resolution_run.get("output_sha256") or {}).get(resolution_path.name)
+    if (
+        resolution_run.get("status") != "SUCCEEDED"
+        or not isinstance(expected_hash, str)
+        or _sha256(resolution_path) != expected_hash
+        or resolution_run.get("counts", {}).get("pending_cases", 0) != 0
+        or resolution_run.get("counts", {}).get("unresolved_disagreements", 0) != 0
+        or resolution_run.get("counts", {}).get("expansion_required", 0) != 0
+    ):
+        raise ValueError("review resolution chưa hoàn tất")
+    input_resolution = gate.get("inputs", {}).get("review_resolution")
+    if (
+        not isinstance(input_resolution, dict)
+        or input_resolution.get("sha256") != expected_hash
+        or input_resolution.get("path") not in {resolution_path.as_posix(), str(review_resolution)}
+    ):
+        raise ValueError("post-review gate không khóa đúng review resolution")
+    master_value = resolution_run.get("master_csv_path")
+    if not isinstance(master_value, str):
+        raise TypeError("review resolution thiếu master_csv_path")
+    master_path = _resolve(root, master_value).resolve()
+    if not master_path.is_relative_to(root):
+        raise ValueError("master review nằm ngoài project root")
+    rows = _post_review_rows(master_path)
+    resolution_rows = _load_jsonl(resolution_path)
+    resolution_by_id = {row.get("review_case_id"): row for row in resolution_rows}
+    if len(resolution_by_id) != len(resolution_rows) or any(
+        not isinstance(case_id, str) for case_id in resolution_by_id
+    ):
+        raise ValueError("review resolution có case ID thiếu hoặc trùng")
+    applied_cases = application.get("cases")
+    if not isinstance(applied_cases, list):
+        raise TypeError("post-review gate thiếu application cases")
+    applied_ids = {row.get("review_case_id") for row in applied_cases if isinstance(row, dict)}
+    if applied_ids != set(resolution_by_id):
+        raise ValueError("application proof không bao phủ toàn bộ review resolution")
+    by_id = {row["review_case_id"]: row for row in rows}
+    unknown_ids = set(resolution_by_id) - set(by_id)
+    if unknown_ids:
+        raise ValueError(f"review resolution không thuộc master: {sorted(unknown_ids)[:3]}")
+    reconciliation_sha = _sha256(gate_path)
+    unresolved_ledger = []
+    remaining_required = 0
+    output_rows = []
+    for row in rows:
+        case_id = row["review_case_id"]
+        resolution = resolution_by_id.get(case_id)
+        case_type = row.get("case_type") or "UNKNOWN"
+        if resolution is None:
+            if row.get("requires_user_decision") == "true":
+                remaining_required += 1
+                final_decision = ""
+                decision_basis = ""
+                reviewed_status = "UNREVIEWED"
+            else:
+                final_decision = row.get("existing_decision") or "KEEP_UNKNOWN"
+                decision_basis = row.get("existing_basis") or "Chưa có resolution; giữ fail-closed."
+                reviewed_status = "REVIEWED_UNRESOLVED"
+            blocker_codes = [row["reason_code"]] if row.get("reason_code") else []
+            normative_excluded = "true"
+            decided_at = ""
+        else:
+            final_decision = resolution.get("final_decision") or ""
+            decision_basis = resolution.get("decision_basis") or ""
+            decided_at = resolution.get("decided_at") or ""
+            reviewed_status = (
+                "REVIEWED_UNRESOLVED" if is_fail_closed_decision(final_decision) else "APPLIED"
+            )
+            normative_excluded = "true" if reviewed_status == "REVIEWED_UNRESOLVED" else "false"
+            blocker_codes = (
+                [row["reason_code"]]
+                if normative_excluded == "true" and row.get("reason_code")
+                else []
+            )
+        row.update(
+            {
+                "requires_user_decision": "false",
+                "review_status": reviewed_status,
+                "final_decision": final_decision,
+                "decision_basis": decision_basis,
+                "decided_at": decided_at,
+                "reconciliation_sha256": reconciliation_sha,
+                "impact_scope": _IMPACT_SCOPE.get(case_type, "offline review record"),
+                "normative_path_excluded": normative_excluded,
+                "blocker_codes": json.dumps(blocker_codes, ensure_ascii=False),
+            }
+        )
+        if reviewed_status == "REVIEWED_UNRESOLVED":
+            unresolved_ledger.append(
+                {
+                    "review_case_id": case_id,
+                    "impact_scope": row["impact_scope"],
+                    "normative_path_excluded": True,
+                    "blocker_codes": blocker_codes,
+                }
+            )
+        output_rows.append(row)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    temporary_path = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            "w", encoding="utf-8", newline="", dir=output_path.parent, delete=False
+        ) as temporary:
+            temporary_path = Path(temporary.name)
+            writer = csv.DictWriter(
+                temporary, fieldnames=_POST_REVIEW_FIELDS, extrasaction="ignore"
+            )
+            writer.writeheader()
+            writer.writerows(output_rows)
+        os.replace(temporary_path, output_path)
+    finally:
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
+    return {
+        "status": "SUCCEEDED",
+        "output_path": output_path.as_posix(),
+        "output_sha256": _sha256(output_path),
+        "rows": len(output_rows),
+        "remaining_required_decisions": remaining_required,
+        "unresolved_ledger": unresolved_ledger,
+        "reconciliation_sha256": reconciliation_sha,
+    }
+
+
+def post_review_main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description="Tạo master sau review từ application proof.")
+    parser.add_argument("post_review_gate")
+    parser.add_argument("review_resolution")
+    parser.add_argument("output_csv")
+    parser.add_argument("--project-root", default=".")
+    args = parser.parse_args(argv)
+    try:
+        result = build_post_review_master(
+            args.post_review_gate,
+            args.review_resolution,
+            args.output_csv,
+            project_root=args.project_root,
+        )
+    except (OSError, TypeError, ValueError) as error:
+        parser.exit(1, f"error: {error}\n")
+    print(json.dumps(result, ensure_ascii=False, indent=2))
 
 
 def main(argv: list[str] | None = None) -> None:

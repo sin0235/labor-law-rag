@@ -215,7 +215,6 @@ def load_blind_cases(
             row.get("review_batch_id") != run.get("review_batch_id")
             or row.get("case_checksum") != _case_checksum(checksum_input)
             or row.get("normative_graph_eligible") != "false"
-            or row.get("normative_gold_eligible") != "false"
         ):
             raise ValueError(f"case checksum hoặc eligibility không hợp lệ: {case_id}")
 
@@ -237,7 +236,6 @@ def load_blind_cases(
         case |= parsed_evidence | {
             "source_evidence": _source_evidence(artifact_path, row.get("artifact_locator", "")),
             "normative_graph_eligible": False,
-            "normative_gold_eligible": False,
         }
         cases.append(case)
     return run, cases
@@ -301,11 +299,7 @@ def build_blind_requests(packet_run: dict, cases: list[dict], model: str) -> lis
     requests = []
     for case in sorted(cases, key=lambda item: item["review_case_id"]):
         allowed = [value.strip() for value in case["allowed_decisions"].split("|") if value.strip()]
-        payload = {
-            key: value
-            for key, value in case.items()
-            if key not in {"normative_graph_eligible", "normative_gold_eligible"}
-        }
+        payload = {key: value for key, value in case.items() if key != "normative_graph_eligible"}
         requests.append(
             {
                 "custom_id": _custom_id(case),
@@ -401,10 +395,7 @@ def validate_advisory_output(case: dict, value: object) -> dict:
         fail_closed and value["requires_human_adjudication"] is not True
     ):
         raise ValueError("AI advisory output phải yêu cầu human adjudication")
-    return value | {
-        "normative_graph_eligible": False,
-        "normative_gold_eligible": False,
-    }
+    return value | {"normative_graph_eligible": False}
 
 
 def _classify(decision_a: str, decision_b: str, decision_ai: str) -> str:
@@ -454,7 +445,6 @@ def compare_reviews(cases: list[dict], advisory: dict[str, dict]) -> list[dict]:
                     or any(check in {"FAIL", "INSUFFICIENT"} for check in checks)
                 ),
                 "normative_graph_eligible": False,
-                "normative_gold_eligible": False,
             }
         )
     return rows
@@ -515,7 +505,6 @@ def _atomic_csv(path: Path, rows: list[dict]) -> str:
         "comparison_class",
         "requires_human_adjudication",
         "normative_graph_eligible",
-        "normative_gold_eligible",
     )
     temporary_path = None
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -635,7 +624,6 @@ def submit_advisory_batch(
         "counts": {"requested": len(cases)},
         "normative_use_status": "BLOCKED_PENDING_HUMAN_RECONCILIATION",
         "normative_graph_eligible": False,
-        "normative_gold_eligible": False,
     }
     _atomic_json(run_path, run)
     return run
@@ -760,7 +748,6 @@ def collect_advisory_batch(
         "output_sha256": output_sha256,
         "normative_use_status": "BLOCKED_PENDING_HUMAN_RECONCILIATION",
         "normative_graph_eligible": False,
-        "normative_gold_eligible": False,
     }
     _atomic_json(run_path, run)
     return run

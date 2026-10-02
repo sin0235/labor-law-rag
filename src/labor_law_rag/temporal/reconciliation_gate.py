@@ -8,7 +8,7 @@ import os
 import tempfile
 import uuid
 from collections import Counter
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 from labor_law_rag.ingestion.acquire import load_catalog
@@ -102,6 +102,7 @@ _MANUAL_REVIEW_CODES = frozenset(
         "DOMAIN_ELIGIBLE_TRANSITIONS_BLOCKED_FROM_NORMATIVE_GOLD",
         "DOMAIN_PROVISIONS_UNRESOLVED",
         "DOMAIN_RELATIONS_NOT_SOURCE_VERIFIED",
+        "DOMAIN_RELATION_PRIORITY_QUEUE",
         "DOMAIN_RELATION_SOURCE_REVIEWED_UNRESOLVED",
         "DOMAIN_TEMPORAL_END_BOUNDS_UNKNOWN",
         "DOMAIN_TEMPORAL_SOURCE_CONFLICT_REQUIRES_USER_REVIEW",
@@ -114,6 +115,91 @@ _MANUAL_REVIEW_CODES = frozenset(
 
 def _utc_now() -> str:
     return datetime.now(UTC).isoformat()
+
+
+_ACCEPTANCE_DOMAINS = frozenset({"HDLD_LIFECYCLE", "BHTN_TERMINATION", "BHXH_HDLD"})
+
+
+def _semantic_gate(report: dict) -> dict:
+    """Bỏ các trường nhận dạng lần chạy khi so sánh gate đã khóa."""
+
+    return {
+        key: value
+        for key, value in report.items()
+        if key not in {"reconciliation_gate_run_id", "generated_at"}
+    }
+
+
+def _acceptance_questions_input(path: str | Path, project_root: Path) -> dict:
+    """Đọc và khóa tập câu hỏi nghiệm thu offline trong project root."""
+
+    question_path = Path(path)
+    if not question_path.is_absolute():
+        question_path = project_root / question_path
+    question_path = question_path.resolve()
+    if not question_path.is_relative_to(project_root) or not question_path.is_file():
+        raise ReconciliationGateError("acceptance question set phải nằm trong project root")
+    lines = [
+        line for line in question_path.read_text(encoding="utf-8").splitlines() if line.strip()
+    ]
+    if not lines:
+        raise ReconciliationGateError("acceptance question set không được rỗng")
+    question_ids: set[str] = set()
+    domains: set[str] = set()
+    for line_number, line in enumerate(lines, 1):
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError as error:
+            raise ReconciliationGateError(
+                f"acceptance question JSON sai tại dòng {line_number}"
+            ) from error
+        if not isinstance(row, dict):
+            raise ReconciliationGateError(
+                f"acceptance question không phải object tại dòng {line_number}"
+            )
+        question_id = row.get("question_id")
+        domain = row.get("domain")
+        evidence_ids = row.get("expected_evidence_ids")
+        if (
+            not isinstance(question_id, str)
+            or not question_id.strip()
+            or question_id in question_ids
+            or domain not in _ACCEPTANCE_DOMAINS
+            or not isinstance(row.get("question"), str)
+            or not row["question"].strip()
+            or not isinstance(evidence_ids, list)
+            or not evidence_ids
+            or any(not isinstance(value, str) or not value.strip() for value in evidence_ids)
+        ):
+            raise ReconciliationGateError(
+                f"acceptance question schema không hợp lệ tại dòng {line_number}"
+            )
+        has_as_of = isinstance(row.get("legal_as_of"), str)
+        has_interval = isinstance(row.get("legal_interval"), dict)
+        if has_as_of == has_interval:
+            raise ReconciliationGateError(
+                f"acceptance question phải có đúng một mốc thời gian tại dòng {line_number}"
+            )
+        try:
+            if has_as_of:
+                date.fromisoformat(row["legal_as_of"])
+            else:
+                interval = row["legal_interval"]
+                start = interval.get("valid_from")
+                end = interval.get("valid_to")
+                if not isinstance(start, str) or not isinstance(end, str):
+                    raise ValueError
+                if date.fromisoformat(start) >= date.fromisoformat(end):
+                    raise ValueError
+        except (TypeError, ValueError) as error:
+            raise ReconciliationGateError(
+                f"acceptance question có mốc thời gian không hợp lệ tại dòng {line_number}"
+            ) from error
+        question_ids.add(question_id)
+        domains.add(domain)
+    if domains != _ACCEPTANCE_DOMAINS:
+        raise ReconciliationGateError("acceptance question set phải bao phủ đủ ba domain")
+    return {"path": question_path.as_posix(), "sha256": _sha256(question_path)}
 
 
 def _run(directory: Path, label: str) -> dict:
@@ -240,14 +326,12 @@ def _adjudication_counts(
 
     by_subject_and_decision: Counter[tuple[str, str]] = Counter()
     actual_decisions: Counter[str] = Counter()
-    gold_eligible = 0
     not_blocked = 0
     with (directory / "adjudications.jsonl").open(encoding="utf-8") as file:
         for line in file:
             item = json.loads(line)
             by_subject_and_decision[(item["subject_type"], item["decision"])] += 1
             actual_decisions[item["decision"]] += 1
-            gold_eligible += item.get("normative_gold_eligible") is True
             not_blocked += (
                 item.get("normative_use_status")
                 != "BLOCKED_PENDING_VERSION_RELATION_EFFECTIVITY_RECONCILIATION"
@@ -264,7 +348,6 @@ def _adjudication_counts(
             f"{subject}:{decision}": count
             for (subject, decision), count in sorted(by_subject_and_decision.items())
         },
-        "normative_gold_eligible": gold_eligible,
         "normative_use_not_blocked": not_blocked,
     }
     return counts, {"queue": queue_sha256, **output_checksums}
@@ -356,7 +439,6 @@ def _verified_transitions(
             for line in file:
                 item = json.loads(line)
                 normative_eligible += item.get("normative_transition_eligible") is True
-                normative_eligible += item.get("normative_gold_eligible") is True
                 actual_counts[name] += 1
                 if name == "provision_transition_candidates.jsonl":
                     actual_counts[f"chain_status:{item['chain_status']}"] += 1
@@ -400,8 +482,6 @@ def _verified_promotion(
         with path.open(encoding="utf-8") as file:
             for line in file:
                 item = json.loads(line)
-                if item.get("normative_gold_eligible") is not False:
-                    raise ReconciliationGateError("transition promotion crossed the gold boundary")
                 actual[name] += 1
                 if name == "transition_promotion_decisions.jsonl":
                     decision = item.get("legal_transition_decision")
@@ -450,8 +530,6 @@ def _verified_domain_scope(
         with path.open(encoding="utf-8") as file:
             for line in file:
                 item = json.loads(line)
-                if item.get("normative_gold_eligible") is not False:
-                    raise ReconciliationGateError("domain scope crossed the gold boundary")
                 actual[name] += 1
                 if name == "domain_documents.jsonl":
                     if item.get("labor_domain_eligible") is not True:
@@ -545,7 +623,6 @@ def _verified_domain_relations(
         or run.get("catalog_sha256") != catalog_sha256
         or run.get("inputs") != upstream_checksums
         or run.get("normative_graph_status") != "BLOCKED_PENDING_TEMPORAL_RELATION_RECONCILIATION"
-        or run.get("normative_gold_status") != "BLOCKED_PENDING_BENCHMARK_ADJUDICATION"
     ):
         raise ReconciliationGateError("domain relation review does not match current inputs")
 
@@ -579,10 +656,7 @@ def _verified_domain_relations(
         with path.open(encoding="utf-8") as file:
             for line in file:
                 item = json.loads(line)
-                if (
-                    item.get("normative_graph_eligible") is not False
-                    or item.get("normative_gold_eligible") is not False
-                ):
+                if item.get("normative_graph_eligible") is not False:
                     raise ReconciliationGateError(
                         "domain relation review crossed a normative boundary"
                     )
@@ -730,7 +804,6 @@ def _verified_domain_boundary(
         or run.get("inputs") != upstream_checksums
         or run.get("normative_overlay_status")
         not in {"PARTIAL_TEMPORAL_CLOSURE", "TEMPORAL_CLOSURE_VERIFIED"}
-        or run.get("normative_gold_status") != "BLOCKED_PENDING_BENCHMARK_ADJUDICATION"
     ):
         raise ReconciliationGateError("domain boundary promotion does not match current inputs")
 
@@ -744,8 +817,6 @@ def _verified_domain_boundary(
         checksums[name] = expected
         with path.open(encoding="utf-8") as file:
             rows[name] = [json.loads(line) for line in file]
-        if any(item.get("normative_gold_eligible") is not False for item in rows[name]):
-            raise ReconciliationGateError("domain boundary output crossed the gold boundary")
 
     transitions = rows["boundary_transition_domain_decisions.jsonl"]
     actions = rows["boundary_normative_legislative_actions.jsonl"]
@@ -990,7 +1061,6 @@ def _verified_domain_boundary(
         != ("DOMAIN_BOUNDARY" if item["version_id"] in version_ids else "DOMAIN_SCOPE")
         or item.get("review_status") not in {"UNREVIEWED", "REVIEWED_UNRESOLVED"}
         or item.get("normative_temporal_query_eligible") is not False
-        or item.get("normative_gold_eligible") is not False
         for item in domain_queue
     ):
         raise ReconciliationGateError("unified domain temporal queue is not closed")
@@ -1031,8 +1101,6 @@ def _verified_domain_boundary(
             or version.get("domain_origin") != expected_origin
             or version.get("domain_temporal_status") != status
             or version.get("normative_temporal_query_eligible") is not eligible
-            or interval.get("normative_gold_eligible") is not False
-            or version.get("normative_gold_eligible") is not False
             or not (bounded or open_ended or unknown)
         ):
             raise ReconciliationGateError("invalid unified domain temporal state")
@@ -1387,7 +1455,6 @@ def _verified_relation_intervals(
         or run.get("catalog_sha256") != catalog_sha256
         or run.get("inputs") != upstream_checksums
         or run.get("normative_graph_status") != "PARTIAL_TEMPORAL_CLOSURE"
-        or run.get("normative_gold_status") != "BLOCKED_PENDING_BENCHMARK_ADJUDICATION"
     ):
         raise ReconciliationGateError("relation intervals do not match current inputs")
 
@@ -1443,11 +1510,7 @@ def _verified_relation_intervals(
     for item in decisions:
         decision = item.get("relation_temporal_decision")
         eligible = decision == "VERIFIED_SOURCE_VERSION_INTERVAL"
-        if (
-            decision not in allowed
-            or item.get("normative_graph_eligible") is not eligible
-            or item.get("normative_gold_eligible") is not False
-        ):
+        if decision not in allowed or item.get("normative_graph_eligible") is not eligible:
             raise ReconciliationGateError("invalid relation temporal decision")
         if eligible:
             bounded = (
@@ -1491,14 +1554,12 @@ def _verified_relation_intervals(
             item.get("relation_temporal_decision") != "VERIFIED_SOURCE_VERSION_INTERVAL"
             or item.get("temporal_verification_status") != "VERIFIED_SOURCE_VERSION_INTERVAL"
             or item.get("normative_graph_eligible") is not True
-            or item.get("normative_gold_eligible") is not False
         ):
             raise ReconciliationGateError("invalid normative relation")
     for item in queue:
         if (
             item.get("relation_temporal_decision") not in reviewable
             or item.get("normative_graph_eligible") is not False
-            or item.get("normative_gold_eligible") is not False
         ):
             raise ReconciliationGateError("invalid relation temporal review queue")
 
@@ -1956,9 +2017,19 @@ def reconciliation_gate(
     domain_relation_decisions_path: str | Path | None = None,
     relation_intervals_dir: str | Path | None = None,
     relation_temporal_reviews_path: str | Path | None = None,
+    review_resolution_path: str | Path | None = None,
+    project_root: str | Path = ".",
+    source_coverage_dir: str | Path | None = None,
+    offline_acceptance_questions_path: str | Path | None = None,
 ) -> dict:
     """Ghi báo cáo chặn; cổng này không bao giờ thăng hạng ứng viên thành dữ liệu pháp lý đã xác minh."""
 
+    project_root = Path(project_root).resolve()
+    acceptance_questions_input = (
+        _acceptance_questions_input(offline_acceptance_questions_path, project_root)
+        if offline_acceptance_questions_path is not None
+        else None
+    )
     catalog, catalog_sha256 = load_catalog(catalog_path)
     directories = {
         "identity": Path(identity_dir),
@@ -2820,6 +2891,28 @@ def reconciliation_gate(
                     "reason": "Không chặn labor snapshot; vẫn giữ UNKNOWN trong corpus tổng.",
                 }
             )
+    review_resolution_sha256 = None
+    if review_resolution_path is not None:
+        review_resolution_path = Path(review_resolution_path)
+        resolution_run = _run(review_resolution_path.parent, "review resolution")
+        resolution_hash = resolution_run.get("output_sha256", {}).get(review_resolution_path.name)
+        resolution_counts = resolution_run.get("counts", {})
+        if (
+            resolution_run.get("status") != "SUCCEEDED"
+            or resolution_run.get("snapshot_cutoff") != catalog["snapshot_cutoff"]
+            or resolution_run.get("catalog_sha256") != catalog_sha256
+            or any(
+                resolution_counts.get(field) != 0
+                for field in ("pending_cases", "unresolved_disagreements", "expansion_required")
+            )
+            or not isinstance(resolution_hash, str)
+            or not review_resolution_path.is_file()
+            or _sha256(review_resolution_path) != resolution_hash
+        ):
+            raise ReconciliationGateError(
+                "review resolution chưa hoàn tất hoặc khác snapshot/catalog hiện hành"
+            )
+        review_resolution_sha256 = resolution_hash
     report = {
         "schema_version": 2,
         "reconciliation_gate_run_id": str(uuid.uuid4()),
@@ -2831,6 +2924,8 @@ def reconciliation_gate(
             "CONTENT_CLOSED_REVIEW_PENDING" if not hard_blockers else "HARD_BLOCKED"
         ),
         "normative_snapshot_status": "NOT_READY",
+        "qc_policy_revision": "BOUNDED_QC_V1",
+        "automatic_full_stratum_review": False,
         **promotion_fields,
         **domain_fields,
         **domain_relation_fields,
@@ -2953,8 +3048,74 @@ def reconciliation_gate(
             "path": Path(relation_temporal_reviews_path).as_posix(),
             "sha256": _sha256(Path(relation_temporal_reviews_path)),
         }
+    if source_coverage_dir is not None:
+        source_coverage_directory = Path(source_coverage_dir)
+        source_coverage_run = _run(source_coverage_directory, "source coverage")
+        report["inputs"]["source_coverage"] = {
+            "path": source_coverage_directory.as_posix(),
+            "run_id": source_coverage_run.get("source_coverage_run_id"),
+        }
+    if acceptance_questions_input is not None:
+        report["inputs"]["offline_acceptance_questions"] = acceptance_questions_input
+    if review_resolution_path is not None:
+        report["inputs"]["review_resolution"] = {
+            "path": review_resolution_path.as_posix(),
+            "sha256": review_resolution_sha256,
+        }
+        # Hoàn tất packet không phải chứng nhận upstream hoặc normative snapshot.
+        report["manual_review_complete"] = True
+        report["qc_diagnostics"] = resolution_run.get("qc_diagnostics", [])
+        try:
+            from labor_law_rag.temporal.normative_closure import (
+                _read_jsonl,
+                _verify_resolution_evidence,
+                _verify_review_resolution,
+                verify_review_decisions_applied,
+            )
+
+            root = project_root
+            resolution_rows = _read_jsonl(review_resolution_path, "review resolution")
+            _verify_review_resolution(root, resolution_run, review_resolution_path, resolution_rows)
+            manifest_input = report["inputs"].get("source_manifest")
+            if not isinstance(manifest_input, dict) or not isinstance(
+                manifest_input.get("path"), str
+            ):
+                raise ReconciliationGateError("post-review gate thiếu source manifest")
+            manifest_path = Path(manifest_input["path"])
+            if not manifest_path.is_absolute():
+                manifest_path = root / manifest_path
+            _verify_resolution_evidence(root, resolution_rows, manifest_path.resolve())
+            report["review_decision_application"] = {
+                "status": "APPLIED",
+                **verify_review_decisions_applied(root, report, resolution_rows, None),
+            }
+        except (OSError, ValueError, KeyError) as error:
+            blocker = {
+                "code": "REVIEW_RESOLUTION_APPLICATION_BLOCKED",
+                "count": 1,
+                "reason": str(error),
+            }
+            report["review_decision_application"] = {
+                "status": "BLOCKED",
+                "reason": str(error),
+            }
+            report["status"] = "BLOCKED_FOR_RECONCILIATION"
+            report["closure_status"] = "HARD_BLOCKED"
+            report["hard_blockers"].append(blocker)
     output_path = Path(output_path)
     output_path.parent.mkdir(parents=True, exist_ok=True)
+    if output_path.is_file():
+        try:
+            existing = json.loads(output_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as error:
+            raise ReconciliationGateError(
+                f"gate output đã tồn tại và không đọc được; dùng output path mới: {output_path}"
+            ) from error
+        if isinstance(existing, dict) and _semantic_gate(existing) == _semantic_gate(report):
+            return existing
+        raise ReconciliationGateError(
+            f"gate output đã khóa với payload khác; dùng output path mới: {output_path}"
+        )
     with tempfile.NamedTemporaryFile(
         "w", encoding="utf-8", dir=output_path.parent, delete=False
     ) as file:
@@ -2990,6 +3151,10 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--domain-relation-decisions")
     parser.add_argument("--relation-intervals-dir")
     parser.add_argument("--relation-temporal-reviews")
+    parser.add_argument("--review-resolution")
+    parser.add_argument("--project-root", default=".")
+    parser.add_argument("--source-coverage-dir")
+    parser.add_argument("--offline-acceptance-questions")
     args = parser.parse_args(argv)
     try:
         result = reconciliation_gate(
@@ -3014,6 +3179,10 @@ def main(argv: list[str] | None = None) -> None:
             args.domain_relation_decisions,
             args.relation_intervals_dir,
             args.relation_temporal_reviews,
+            args.review_resolution,
+            args.project_root,
+            args.source_coverage_dir,
+            args.offline_acceptance_questions,
         )
     except (OSError, ValueError) as error:
         parser.exit(1, f"error: {error}\n")

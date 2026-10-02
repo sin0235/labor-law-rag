@@ -1,7 +1,14 @@
+import inspect
 import json
+from pathlib import Path
 
 import pytest
 
+from labor_law_rag.temporal.review_resolution import (
+    ResolutionBundle,
+    ReviewResolutionError,
+    apply_owned_resolutions,
+)
 from labor_law_rag.temporal.transitions import (
     _assembled_direct_content,
     _is_no_content_change,
@@ -9,7 +16,106 @@ from labor_law_rag.temporal.transitions import (
     _replacement_content,
     _supports_multi_clause_replacement,
     _unique_child_replacement,
+    build_transition_candidates,
 )
+
+
+def test_transition_stage_accepts_review_resolution_path():
+    assert "review_resolution_path" in inspect.signature(build_transition_candidates).parameters
+
+
+@pytest.mark.parametrize(
+    ("case_type", "owner", "case_id", "row", "fields"),
+    [
+        (
+            "TRANSITION_CHAIN",
+            "transitions",
+            "TRANSITION_CHAIN:transition-1",
+            {"transition_candidate_id": "transition-1", "chain_status": "BLOCKED"},
+            ("transition_candidate_id",),
+        ),
+        (
+            "TRANSITION_PROMOTION",
+            "promotion",
+            "TRANSITION_PROMOTION:transition-1",
+            {
+                "transition_candidate_id": "transition-1",
+                "legal_transition_decision": "NEEDS_REVIEW",
+            },
+            ("transition_candidate_id",),
+        ),
+        (
+            "DOMAIN_TRANSITION",
+            "domain_scope",
+            "DOMAIN_TRANSITION:action-1:target-1:0",
+            {"action_id": "action-1", "domain_decision": "UNRESOLVED_NO_SOURCE_PATH"},
+            ("action_id",),
+        ),
+        (
+            "DOMAIN_SCOPE",
+            "domain_scope",
+            "DOMAIN_SCOPE:provision-1",
+            {"provision_id": "provision-1", "domain_decision": "UNKNOWN"},
+            ("provision_id",),
+        ),
+    ],
+)
+def test_stage_resolution_is_terminal_and_fail_closed(case_type, owner, case_id, row, fields):
+    decision = (
+        "OUT_OF_SCOPE_TARGET_PROVISION_REVIEWED"
+        if case_type == "DOMAIN_TRANSITION"
+        else ("OUT_OF_SCOPE" if case_type == "DOMAIN_SCOPE" else "REVIEWED_OUT")
+    )
+    resolution = ResolutionBundle(
+        Path("review_resolution.jsonl"),
+        "a" * 64,
+        (
+            {
+                "review_case_id": case_id,
+                "case_type": case_type,
+                "case_checksum": "b" * 64,
+                "final_decision": decision,
+                "decision_basis": "Không đủ bằng chứng cấu trúc.",
+                "decided_at": "2026-09-25T10:00:00+00:00",
+                "reviewers": ["Trần Phúc Toàn"],
+                "requires_upstream_validation": True,
+            },
+        ),
+    )
+    apply_owned_resolutions([row], resolution, owner, case_fields={case_type: fields})
+    assert row["final_decision"] == decision
+    assert row["normative_graph_eligible"] is False
+
+
+def test_positive_stage_resolution_rejects_missing_structured_candidate():
+    resolution = ResolutionBundle(
+        Path("review_resolution.jsonl"),
+        "a" * 64,
+        (
+            {
+                "review_case_id": "TRANSITION_CHAIN:transition-1",
+                "case_type": "TRANSITION_CHAIN",
+                "case_checksum": "b" * 64,
+                "final_decision": "VERIFIED",
+                "decision_basis": "Reviewer đồng ý.",
+                "decided_at": "2026-09-25T10:00:00+00:00",
+                "reviewers": ["Trần Phúc Toàn"],
+                "requires_upstream_validation": True,
+            },
+        ),
+    )
+    with pytest.raises(ReviewResolutionError, match="STRUCTURED_PAYLOAD_REQUIRED"):
+        apply_owned_resolutions(
+            [{"transition_candidate_id": "transition-1", "chain_status": "BLOCKED"}],
+            resolution,
+            "transitions",
+            case_fields={"TRANSITION_CHAIN": ("transition_candidate_id",)},
+            positive_predicates={
+                "TRANSITION_CHAIN": lambda item: str(item.get("chain_status", "")).startswith(
+                    "CHAIN_"
+                )
+            },
+        )
 
 
 @pytest.mark.parametrize("action_type", ["AMEND", "REPEAL"])
@@ -110,7 +216,8 @@ def test_multi_provision_chain_keeps_temporal_and_normative_guards(
     assert len(events) == 2
     assert {r["chain_status"] for r in events} == {expected}
     assert all(
-        not r["normative_gold_eligible"] and not r["normative_transition_eligible"] for r in events
+        "normative_gold_eligible" not in r and not r["normative_transition_eligible"]
+        for r in events
     )
     successors = [
         json.loads(line)

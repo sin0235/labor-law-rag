@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import sqlite3
 import tempfile
 import uuid
@@ -16,7 +17,20 @@ from pathlib import Path
 from labor_law_rag.cross_document.adjudication import _disk_jsonl_index
 from labor_law_rag.ingestion.acquire import load_catalog
 from labor_law_rag.parsing.vbpl import _sha256, _stable_id, _write_line
+from labor_law_rag.temporal.action_coverage import (
+    _load_jsonl as _load_coverage_jsonl,
+)
+from labor_law_rag.temporal.action_coverage import (
+    _provision_scopes,
+    _unresolved_scope,
+    _version_ids_by_scope,
+)
 from labor_law_rag.temporal.reconciliation_gate import reconciliation_gate
+from labor_law_rag.temporal.review_resolution import (
+    ReviewResolutionError,
+    apply_owned_resolutions,
+    load_resolution,
+)
 
 
 class ReconstructionError(ValueError):
@@ -213,6 +227,8 @@ def _metadata_effectivity(
     artifact_id = document.get("artifact_id")
     if not isinstance(valid_from, str) or not isinstance(artifact_id, str):
         return None
+    if status == "Hết hiệu lực một phần":
+        valid_to = None
     verified_dates = (summary or {}).get("verified_dates") or []
     if (
         verified_dates
@@ -229,6 +245,7 @@ def _metadata_effectivity(
     status_locator = "$.data.effStatus.name"
     result = {
         "valid_from": valid_from,
+        "bound_scope": "DOCUMENT",
         "start_bound_state": "KNOWN",
         "start_bound_source": "VBPL_OFFICIAL_EFFECTIVE_FROM_ASSERTION",
         "start_bound_assertion_id": _stable_id("assertion", artifact_id, start_locator),
@@ -244,22 +261,6 @@ def _metadata_effectivity(
             "Không còn phù hợp": "INELIGIBLE_BY_OFFICIAL_STATUS",
         }.get(status, "UNKNOWN"),
     }
-    if status == "Còn hiệu lực" and valid_to is None:
-        status_assertion_id = _stable_id("assertion", artifact_id, status_locator)
-        return result | {
-            "valid_to": None,
-            "end_bound_state": "OPEN_ENDED_VERIFIED",
-            "verification_status": "OPEN_ENDED_VERIFIED",
-            "end_bound_source": "VBPL_OFFICIAL_EFFECTIVITY_STATUS_ASSERTION",
-            "end_bound_assertion_id": status_assertion_id,
-            "end_bound_artifact_id": artifact_id,
-            "end_bound_artifact_locator": status_locator,
-            "closure_basis": "OFFICIAL_EFFECTIVITY_STATUS_WITHOUT_EFFECTIVE_TO",
-            "closure_verified_through": snapshot_cutoff,
-            "closure_certificate_id": (
-                f"open-ended:{document['document_id']}:{status_assertion_id}"
-            ),
-        }
     if not isinstance(valid_to, str) or valid_to <= valid_from:
         return result | {"valid_to": None}
     if status == "Còn hiệu lực" and valid_to <= snapshot_cutoff:
@@ -298,8 +299,9 @@ def _partial_document_open_ended(
         or not isinstance(coverage.get("source_artifact_ids"), list)
         or document.get("artifact_id") not in coverage["source_artifact_ids"]
         or not isinstance(coverage.get("verified_action_ids"), list)
-        or coverage.get("unresolved_action_candidate_ids") != []
+        or not coverage["verified_action_ids"]
         or not isinstance(coverage.get("affected_version_ids"), list)
+        or not coverage["affected_version_ids"]
         or version.get("version_id") in coverage["affected_version_ids"]
         or version.get("artifact_id") != document.get("artifact_id")
         or interval.get("end_bound_state") != "UNKNOWN"
@@ -308,6 +310,25 @@ def _partial_document_open_ended(
         or interval["valid_from"] >= snapshot_cutoff
         or not isinstance(document.get("artifact_locator"), str)
     ):
+        return None
+    unresolved_ids = coverage.get("unresolved_action_candidate_ids", [])
+    unresolved_scopes = coverage.get("unresolved_action_scopes", [])
+    if (
+        not isinstance(unresolved_ids, list)
+        or not all(isinstance(value, str) for value in unresolved_ids)
+        or not isinstance(unresolved_scopes, list)
+        or len(unresolved_scopes) != len(set(unresolved_ids))
+        or {item.get("action_candidate_id") for item in unresolved_scopes if isinstance(item, dict)}
+        != set(unresolved_ids)
+    ):
+        return None
+    blocked_version_ids = {
+        version_id
+        for item in unresolved_scopes
+        for version_id in item.get("blocked_version_ids", [])
+        if isinstance(item, dict) and isinstance(version_id, str)
+    }
+    if version.get("version_id") in blocked_version_ids:
         return None
     artifact_id = document["artifact_id"]
     status_locator = "$.data.effStatus.name"
@@ -324,6 +345,121 @@ def _partial_document_open_ended(
         "closure_certificate_id": coverage["coverage_certificate_id"],
         "closure_action_ids": sorted(coverage["verified_action_ids"]),
     }
+
+
+def _validated_coverage_scope_inputs(
+    path: Path, snapshot_cutoff: str
+) -> tuple[dict, dict, list[dict], list[dict]]:
+    """Đọc lại đúng các đầu vào đã sinh certificate để kiểm chứng scope."""
+    run_path = path.parent / "action_coverage_run.json"
+    try:
+        run = json.loads(run_path.read_text(encoding="utf-8"))
+        records = run["scope_source_records"]
+        outputs = run["output_sha256"]
+        inputs = run["inputs"]
+        if (
+            run.get("status") != "SUCCEEDED"
+            or run.get("snapshot_cutoff") != snapshot_cutoff
+            or outputs.get("action_coverage.jsonl") != _sha256(path)
+        ):
+            raise ValueError
+        source_paths = {}
+        input_keys = {
+            "provision_identities": "reconstruction_provision_identities",
+            "provision_versions": "reconstruction_provision_versions",
+            "provision_targets": "provision_targets",
+        }
+        for key, input_key in input_keys.items():
+            record = records.get(key)
+            if (
+                not isinstance(record, dict)
+                or not isinstance(record.get("path"), str)
+                or not _sha256_value(record.get("sha256"))
+                or inputs.get(input_key) != record["sha256"]
+            ):
+                raise ValueError
+            source_path = Path(record["path"])
+            if not source_path.is_file() or _sha256(source_path) != record["sha256"]:
+                raise ValueError
+            source_paths[key] = source_path
+        identity_path = source_paths["provision_identities"]
+        version_path = source_paths["provision_versions"]
+        target_path = source_paths["provision_targets"]
+        if identity_path.parent != version_path.parent:
+            raise ValueError
+        scopes = _provision_scopes(identity_path.parent)
+        versions_by_scope = _version_ids_by_scope(identity_path.parent)
+        version_rows = _load_coverage_jsonl(version_path)
+        target_rows = _load_coverage_jsonl(target_path)
+        return scopes, versions_by_scope, version_rows, target_rows
+    except (OSError, KeyError, TypeError, ValueError, json.JSONDecodeError) as error:
+        raise ReconstructionError(
+            "action coverage COMPLETE không bind được đầu vào để kiểm chứng scope"
+        ) from error
+
+
+def _validate_scoped_action_coverage(
+    row: dict,
+    path: Path,
+    snapshot_cutoff: str,
+    line_number: int,
+) -> None:
+    unresolved_ids = row.get("unresolved_action_candidate_ids")
+    scopes = row.get("unresolved_action_scopes")
+    if not isinstance(unresolved_ids, list) or not all(
+        isinstance(value, str) and value for value in unresolved_ids
+    ):
+        raise ReconstructionError(
+            f"action coverage COMPLETE unresolved IDs không hợp lệ tại dòng {line_number}"
+        )
+    if not unresolved_ids:
+        return
+    if (
+        not isinstance(scopes, list)
+        or len(scopes) != len(unresolved_ids)
+        or len(set(unresolved_ids)) != len(unresolved_ids)
+        or not all(isinstance(item, dict) for item in scopes)
+    ):
+        raise ReconstructionError(
+            f"action coverage COMPLETE còn candidate chưa giải quyết tại dòng {line_number}"
+        )
+    provision_scopes, versions_by_scope, version_rows, target_rows = (
+        _validated_coverage_scope_inputs(path, snapshot_cutoff)
+    )
+    by_action = {}
+    for target in target_rows:
+        action_id = target.get("source_action_candidate_id")
+        document_id = target.get("target_document_id")
+        if isinstance(action_id, str) and isinstance(document_id, str):
+            by_action.setdefault((document_id, action_id), []).append(target)
+    observed = set()
+    for scope in scopes:
+        action_id = scope.get("action_candidate_id")
+        if not isinstance(action_id, str) or action_id in observed:
+            raise ReconstructionError(
+                f"action coverage COMPLETE unresolved scope trùng/thiếu tại dòng {line_number}"
+            )
+        observed.add(action_id)
+        targets = by_action.get((row["document_id"], action_id), [])
+        if len(targets) != 1:
+            raise ReconstructionError(
+                f"action coverage COMPLETE unresolved scope thiếu target nguồn tại dòng {line_number}"
+            )
+        expected = _unresolved_scope(
+            targets[0],
+            row["document_id"],
+            provision_scopes,
+            versions_by_scope,
+            version_rows,
+        )
+        if expected != scope:
+            raise ReconstructionError(
+                f"action coverage COMPLETE unresolved scope không khớp nguồn tại dòng {line_number}"
+            )
+    if observed != set(unresolved_ids):
+        raise ReconstructionError(
+            f"action coverage COMPLETE unresolved scope thiếu candidate tại dòng {line_number}"
+        )
 
 
 def _load_action_coverage(
@@ -351,6 +487,7 @@ def _load_action_coverage(
                 raise ReconstructionError(
                     f"action coverage status không hợp lệ tại dòng {line_number}"
                 )
+            row.pop("_unresolved_action_scopes_validated", None)
             if row.get("coverage_status") == "COMPLETE":
                 required = (
                     "coverage_basis",
@@ -375,10 +512,35 @@ def _load_action_coverage(
                         raise ReconstructionError(
                             f"action coverage {key} không hợp lệ tại dòng {line_number}"
                         )
-                if row["unresolved_action_candidate_ids"] != []:
+                _validate_scoped_action_coverage(
+                    row,
+                    path,
+                    snapshot_cutoff,
+                    line_number,
+                )
+                row["_unresolved_action_scopes_validated"] = True
+                if not row["verified_action_ids"]:
                     raise ReconstructionError(
-                        f"action coverage COMPLETE còn candidate chưa giải quyết tại dòng {line_number}"
+                        f"action coverage COMPLETE thiếu Action xác minh tại dòng {line_number}"
                     )
+                if not row["affected_version_ids"]:
+                    raise ReconstructionError(
+                        f"action coverage COMPLETE thiếu version bị tác động tại dòng {line_number}"
+                    )
+            else:
+                unresolved_ids = row.get("unresolved_action_candidate_ids")
+                if isinstance(unresolved_ids, list) and unresolved_ids:
+                    try:
+                        _validate_scoped_action_coverage(
+                            row,
+                            path,
+                            snapshot_cutoff,
+                            line_number,
+                        )
+                    except ReconstructionError:
+                        pass
+                    else:
+                        row["_unresolved_action_scopes_validated"] = True
             coverage[document_id] = row
     return coverage, _sha256(path)
 
@@ -397,6 +559,266 @@ def _identity_documents(identity_dir: Path) -> dict[str, dict]:
     return documents
 
 
+def _sha256_value(value: object) -> bool:
+    return isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) is not None
+
+
+def _source_role(document: dict) -> str:
+    """Phân biệt văn bản quy phạm với văn bản hợp nhất và bản dịch theo loại nguồn."""
+    document_type = document.get("type_raw")
+    if document_type == "Văn bản hợp nhất":
+        return "CONSOLIDATED_TEXT"
+    if document_type == "Bản dịch văn bản":
+        return "SOURCE_REFERENCE_ONLY"
+    if isinstance(document_type, str) and document_type.strip():
+        return "NORMATIVE_DOCUMENT"
+    return "UNKNOWN"
+
+
+def _official_status_assertion(
+    document: dict | None,
+    document_id: str,
+    artifact_metadata_by_id: dict[str, dict] | None,
+) -> dict | None:
+    status = document.get("effectivity_status_raw") if document else None
+    document_artifact_id = document.get("artifact_id") if document else None
+    if (
+        not isinstance(status, str)
+        or not status.strip()
+        or not isinstance(document_id, str)
+        or document.get("document_id") != document_id
+        or not isinstance(document_artifact_id, str)
+    ):
+        return None
+    role = _source_role(document)
+    artifact_metadata = (artifact_metadata_by_id or {}).get(document_artifact_id, {})
+    artifact_sha256 = artifact_metadata.get("sha256")
+    if not _sha256_value(artifact_sha256):
+        return None
+    assertion = {
+        "status_raw": status,
+        "assertion_id": _stable_id("assertion", document_artifact_id, "$.data.effStatus.name"),
+        "document_id": document_id,
+        "artifact_id": document_artifact_id,
+        "artifact_locator": "$.data.effStatus.name",
+        "bound_scope": "DOCUMENT",
+        "observed_at": artifact_metadata.get("retrieved_at"),
+        "source_role": role,
+        "artifact_sha256": artifact_sha256,
+    }
+    if "source_updated_at" in artifact_metadata:
+        assertion["source_updated_at"] = artifact_metadata["source_updated_at"]
+        assertion["source_updated_at_locator"] = "$.data.updatedDate"
+    return assertion
+
+
+def _structure_artifact_hashes(
+    structure_dir: Path,
+    catalog: dict,
+    catalog_sha256: str,
+    artifact_metadata_by_id: dict[str, dict] | None = None,
+    additional_artifact_ids: set[str] | None = None,
+) -> dict[str, str]:
+    """Lấy checksum artifact từ manifest đã được run cấu trúc khóa lại."""
+    try:
+        run = json.loads((structure_dir / "run.json").read_text(encoding="utf-8"))
+        if not isinstance(run, dict) or not isinstance(run.get("output_sha256"), dict):
+            return {}
+        manifest_path = Path(run["manifest_path"])
+        if (
+            run.get("status") != "SUCCEEDED"
+            or run.get("catalog_sha256") != catalog_sha256
+            or not _sha256_value(run.get("manifest_sha256"))
+            or _sha256(manifest_path) != run["manifest_sha256"]
+            or not _sha256_value(run.get("output_sha256", {}).get("structure_candidates.jsonl"))
+            or _sha256(structure_dir / "structure_candidates.jsonl")
+            != run["output_sha256"]["structure_candidates.jsonl"]
+        ):
+            return {}
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        if (
+            not isinstance(manifest, dict)
+            or manifest.get("snapshot_cutoff") != catalog.get("snapshot_cutoff")
+            or not isinstance(manifest.get("artifacts"), list)
+        ):
+            return {}
+        latest = {
+            (item.get("artifact_key"), item.get("source_url")): item
+            for item in manifest["artifacts"]
+            if isinstance(item, dict)
+        }
+        used_artifact_ids = set()
+        with (structure_dir / "structure_candidates.jsonl").open(encoding="utf-8") as source:
+            for line in source:
+                row = json.loads(line)
+                artifact_id = row.get("artifact_id")
+                if isinstance(artifact_id, str):
+                    used_artifact_ids.add(artifact_id)
+        used_artifact_ids.update(
+            artifact_id
+            for artifact_id in additional_artifact_ids or set()
+            if isinstance(artifact_id, str)
+        )
+        hashes = {}
+        ambiguous = set()
+        for artifact in catalog.get("artifacts", []):
+            record = latest.get((artifact.get("artifact_key"), artifact.get("url")))
+            if (
+                not isinstance(record, dict)
+                or record.get("quality_status") != "PASSED"
+                or record.get("artifact_id") not in used_artifact_ids
+                or not isinstance(record.get("artifact_id"), str)
+                or not _sha256_value(record.get("sha256"))
+            ):
+                continue
+            artifact_path = Path(record.get("storage_path", ""))
+            try:
+                if not artifact_path.is_file() or type(record.get("byte_size")) is not int:
+                    continue
+                raw_bytes = artifact_path.read_bytes()
+                if (
+                    len(raw_bytes) != record["byte_size"]
+                    or hashlib.sha256(raw_bytes).hexdigest() != record["sha256"]
+                ):
+                    continue
+            except OSError:
+                continue
+            source_updated_at = None
+            has_source_updated_at = False
+            try:
+                payload = json.loads(raw_bytes)
+                data = payload.get("data") if isinstance(payload, dict) else None
+                if isinstance(data, dict) and "updatedDate" in data:
+                    source_updated_at = data["updatedDate"]
+                    has_source_updated_at = True
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                pass
+            artifact_id = record["artifact_id"]
+            previous = hashes.get(artifact_id)
+            if previous is not None and previous != record["sha256"]:
+                hashes.pop(artifact_id)
+                if artifact_metadata_by_id is not None:
+                    artifact_metadata_by_id.pop(artifact_id, None)
+                ambiguous.add(artifact_id)
+            elif artifact_id not in ambiguous:
+                hashes[artifact_id] = record["sha256"]
+                if artifact_metadata_by_id is not None:
+                    retrieved_at = record.get("retrieved_at")
+                    try:
+                        if isinstance(retrieved_at, str):
+                            datetime.fromisoformat(retrieved_at)
+                        else:
+                            retrieved_at = None
+                    except ValueError:
+                        retrieved_at = None
+                    metadata = artifact_metadata_by_id.get(artifact_id)
+                    current_metadata = {
+                        "sha256": record["sha256"],
+                        "retrieved_at": retrieved_at,
+                    }
+                    if has_source_updated_at:
+                        current_metadata.update(
+                            {
+                                "source_updated_at": source_updated_at,
+                                "source_updated_at_locator": "$.data.updatedDate",
+                            }
+                        )
+                    if metadata:
+                        for key in (
+                            "retrieved_at",
+                            "source_updated_at",
+                            "source_updated_at_locator",
+                        ):
+                            if metadata.get(key) != current_metadata.get(key):
+                                metadata[key] = None
+                    else:
+                        artifact_metadata_by_id[artifact_id] = current_metadata
+        return hashes
+    except (OSError, TypeError, KeyError, ValueError):
+        return {}
+
+
+def _source_content_verification(
+    node: dict,
+    text: str,
+    content_hash: str,
+    source_element_indexes: list,
+    artifact_sha256_by_id: dict[str, str] | None,
+) -> dict | None:
+    artifact_id = node.get("artifact_id")
+    source_content_sha256 = node.get("source_content_sha256")
+    source_locator = node.get("source_locator")
+    version_content_sha256 = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    indexes = source_element_indexes
+    artifact_sha256 = (artifact_sha256_by_id or {}).get(artifact_id)
+    if (
+        not isinstance(artifact_id, str)
+        or not _sha256_value(artifact_sha256)
+        or not _sha256_value(source_content_sha256)
+        or not _sha256_value(content_hash)
+        or content_hash != version_content_sha256
+        or not isinstance(source_locator, str)
+        or not source_locator.strip()
+        or not isinstance(indexes, list)
+        or not indexes
+        or any(type(index) is not int or index < 0 for index in indexes)
+    ):
+        return None
+    return {
+        "status": "SOURCE_CONTENT_VERIFIED",
+        "artifact_id": artifact_id,
+        "artifact_sha256": artifact_sha256,
+        "source_content_sha256": source_content_sha256,
+        "version_content_sha256": version_content_sha256,
+        "source_locator": source_locator,
+        "source_element_indexes": indexes,
+        "verification_basis": "VALIDATED_STRUCTURE_STAGE_BINDING",
+    }
+
+
+def _ordinary_metadata_blocked(version_id: str, coverage: dict | None) -> bool:
+    """Chặn metadata tự động đúng version có Action tác động hoặc scope chưa rõ."""
+    if not isinstance(coverage, dict):
+        return False
+    if coverage.get("coverage_status") == "CONFLICT":
+        return True
+    affected = coverage.get("affected_version_ids")
+    if isinstance(affected, list) and all(isinstance(value, str) for value in affected):
+        if version_id in affected:
+            return True
+    elif "affected_version_ids" in coverage or coverage.get("coverage_status") == "COMPLETE":
+        return True
+
+    candidates = coverage.get("unresolved_action_candidate_ids")
+    if candidates is None:
+        return coverage.get("coverage_reason_code") == "UNRESOLVED_ACTION_TARGETS"
+    valid_candidates = isinstance(candidates, list) and all(
+        isinstance(value, str) and value for value in candidates
+    )
+    if not isinstance(candidates, list):
+        return True
+    if not candidates:
+        return coverage.get("coverage_reason_code") == "UNRESOLVED_ACTION_TARGETS"
+    if not valid_candidates:
+        return True
+    scopes = coverage.get("unresolved_action_scopes")
+    if (
+        coverage.get("_unresolved_action_scopes_validated") is not True
+        or not isinstance(scopes, list)
+        or len(scopes) != len(candidates)
+        or {item.get("action_candidate_id") for item in scopes if isinstance(item, dict)}
+        != set(candidates)
+    ):
+        return True
+    for scope in scopes:
+        blocked = scope.get("blocked_version_ids") if isinstance(scope, dict) else None
+        if not isinstance(blocked, list) or not all(isinstance(value, str) for value in blocked):
+            return True
+        if version_id in blocked:
+            return True
+    return False
+
+
 def _write_version(
     files: dict,
     counts: Counter,
@@ -411,9 +833,18 @@ def _write_version(
     document: dict | None = None,
     snapshot_cutoff: str | None = None,
     action_coverage: dict[str, dict] | None = None,
+    artifact_sha256_by_id: dict[str, str] | None = None,
+    artifact_metadata_by_id: dict[str, dict] | None = None,
 ) -> None:
     """Ghi một phiên bản ứng viên kèm interval hiệu lực tương ứng."""
     version_id = _stable_id("provision-version", provision_id, content_hash)
+    source_content_verification = _source_content_verification(
+        node, text, content_hash, source_element_indexes, artifact_sha256_by_id
+    )
+    if source_content_verification is None:
+        counts["source_content_verification:SOURCE_CONTENT_PROOF_ABSENT"] += 1
+    else:
+        counts["source_content_verification:SOURCE_CONTENT_VERIFIED"] += 1
     _write_line(
         files["provision_versions.jsonl"],
         {
@@ -429,8 +860,12 @@ def _write_version(
             "source_element_indexes": source_element_indexes,
             "source_content_sha256": node["source_content_sha256"],
             "verification_status": "CANDIDATE_TRANSITION_UNRESOLVED",
-            "normative_gold_eligible": False,
         }
+        | (
+            {"source_content_verification": source_content_verification}
+            if source_content_verification is not None
+            else {}
+        )
         | (extra or {}),
     )
     summary = effectivity_summary.get(node["document_id"])
@@ -439,39 +874,28 @@ def _write_version(
     interval = {
         "interval_id": _stable_id("effectivity-interval", version_id, 0),
         "version_id": version_id,
+        "document_id": node["document_id"],
         "valid_from": valid_from,
         "valid_to": None,
         "start_bound_state": start_state,
         "end_bound_state": "UNKNOWN",
         "legal_basis_provision_id": basis,
         "verification_status": interval_status,
-        "normative_gold_eligible": False,
         "snapshot_eligibility": "UNKNOWN",
+        "ordinary_metadata_blocked": _ordinary_metadata_blocked(
+            version_id, (action_coverage or {}).get(node["document_id"])
+        ),
     }
+    if document and document.get("document_id") == node.get("document_id"):
+        interval["source_role"] = _source_role(document)
+        status_assertion = _official_status_assertion(
+            document, node["document_id"], artifact_metadata_by_id
+        )
+        if status_assertion is not None:
+            interval["official_status_assertion"] = status_assertion
     if metadata is not None:
         if valid_from is None or valid_from == metadata["valid_from"]:
             interval = interval | metadata
-        elif (
-            document
-            and document.get("effectivity_status_raw") == "Còn hiệu lực"
-            and metadata.get("end_bound_state") == "OPEN_ENDED_VERIFIED"
-        ):
-            # Giữ ngày bắt đầu đã có căn cứ; trạng thái hiện hành vẫn khóa biên mở.
-            interval = interval | {
-                key: metadata[key]
-                for key in (
-                    "end_bound_state",
-                    "verification_status",
-                    "end_bound_source",
-                    "end_bound_assertion_id",
-                    "end_bound_artifact_id",
-                    "end_bound_artifact_locator",
-                    "closure_basis",
-                    "closure_verified_through",
-                    "closure_certificate_id",
-                )
-                if key in metadata
-            }
         elif (
             document
             and document.get("effectivity_status_raw") == "Hết hiệu lực toàn bộ"
@@ -522,6 +946,8 @@ def _flush_composed(
     documents: dict[str, dict] | None = None,
     snapshot_cutoff: str | None = None,
     action_coverage: dict[str, dict] | None = None,
+    artifact_sha256_by_id: dict[str, str] | None = None,
+    artifact_metadata_by_id: dict[str, dict] | None = None,
 ) -> None:
     """Ghi duy nhất một version gồm nội dung trực tiếp và hậu duệ của container."""
     if not entry["composable"]:
@@ -555,6 +981,8 @@ def _flush_composed(
         documents.get(entry["node"]["document_id"]) if documents else None,
         snapshot_cutoff,
         action_coverage,
+        artifact_sha256_by_id,
+        artifact_metadata_by_id,
     )
     counts["provision_versions_composed"] += 1
 
@@ -567,6 +995,8 @@ def _write_structure_snapshot(
     documents: dict[str, dict] | None = None,
     snapshot_cutoff: str | None = None,
     action_coverage: dict[str, dict] | None = None,
+    artifact_sha256_by_id: dict[str, str] | None = None,
+    artifact_metadata_by_id: dict[str, dict] | None = None,
 ) -> None:
     """Duyệt tiền thứ tự cây cấu trúc và ghi identity, phiên bản, interval.
 
@@ -599,6 +1029,8 @@ def _write_structure_snapshot(
                     documents,
                     snapshot_cutoff,
                     action_coverage,
+                    artifact_sha256_by_id,
+                    artifact_metadata_by_id,
                 )
             if parent_candidate_id is not None:
                 if not open_path:
@@ -636,7 +1068,6 @@ def _write_structure_snapshot(
                     "path_raw": node["structure_path"],
                     "source_node_candidate_id": node["node_candidate_id"],
                     "identity_status": "CANDIDATE_SOURCE_STRUCTURE",
-                    "normative_gold_eligible": False,
                 },
             )
             counts["provision_identities"] += 1
@@ -670,22 +1101,21 @@ def _write_structure_snapshot(
                         document=documents.get(node["document_id"]) if documents else None,
                         snapshot_cutoff=snapshot_cutoff,
                         action_coverage=action_coverage,
+                        artifact_sha256_by_id=artifact_sha256_by_id,
+                        artifact_metadata_by_id=artifact_metadata_by_id,
                     )
             else:
                 counts["provision_identities_without_direct_content"] += 1
                 if not composable:
                     counts[f"provision_identities_without_version:{node['node_type']}"] += 1
-                if (
-                    composable
-                    and node["node_type"] in {"CLAUSE", "POINT"}
-                    and node.get("label_raw")
-                ):
-                    marker = f"{node['label_raw']}{'.' if node['node_type'] == 'CLAUSE' else ')'}"
+                if composable and node["node_type"] in {"CLAUSE", "POINT"}:
                     for ancestor in open_path:
                         if ancestor["composable"]:
-                            ancestor["parts"].append(marker)
-                            ancestor["provision_ids"].append(provision_id)
                             ancestor["element_indexes"].extend(heading_indexes)
+                            if node.get("label_raw"):
+                                marker = f"{node['label_raw']}{'.' if node['node_type'] == 'CLAUSE' else ')'}"
+                                ancestor["parts"].append(marker)
+                                ancestor["provision_ids"].append(provision_id)
             open_path.append(
                 {
                     "node_candidate_id": node["node_candidate_id"],
@@ -708,6 +1138,8 @@ def _write_structure_snapshot(
             documents,
             snapshot_cutoff,
             action_coverage,
+            artifact_sha256_by_id,
+            artifact_metadata_by_id,
         )
 
 
@@ -721,6 +1153,8 @@ def reconstruct(
     adjudication_dir: str | Path,
     output_dir: str | Path,
     action_coverage_path: str | Path | None = None,
+    *,
+    review_resolution_path: str | Path | None = None,
 ) -> dict:
     """Tạo các bảng quy phạm chỉ chứa ứng viên; không biến biên chưa phân giải thành biên mở."""
 
@@ -740,7 +1174,29 @@ def reconstruct(
     scope_config_sha256 = catalog["catalog_lineage"]["scope_config_sha256"]
     if catalog_sha256 != input_gate["catalog_sha256"]:
         raise ReconstructionError("input gate catalog hash differs from reconstruction catalog")
+    resolution = (
+        load_resolution(
+            review_resolution_path,
+            snapshot_cutoff=input_gate["snapshot_cutoff"],
+            catalog_sha256=catalog_sha256,
+        )
+        if review_resolution_path is not None
+        else None
+    )
     documents = _identity_documents(Path(identity_dir))
+    artifact_metadata_by_id = {}
+    identity_artifact_ids = {
+        document.get("artifact_id")
+        for document in documents.values()
+        if isinstance(document.get("artifact_id"), str)
+    }
+    artifact_sha256_by_id = _structure_artifact_hashes(
+        Path(structure_dir),
+        catalog,
+        catalog_sha256,
+        artifact_metadata_by_id,
+        identity_artifact_ids,
+    )
     adjudication_dir = Path(adjudication_dir)
     effectivity, actions, decision_count = _load_adjudicated_candidates(adjudication_dir)
     action_coverage, action_coverage_sha256 = _load_action_coverage(
@@ -772,7 +1228,6 @@ def reconstruct(
                     "document_id": document_id,
                     **summary,
                     "verification_status": "CANDIDATE_RECONCILED",
-                    "normative_gold_eligible": False,
                 },
             )
             counts[f"document_effectivity:{summary['reconciliation_status']}"] += 1
@@ -785,6 +1240,8 @@ def reconstruct(
             documents,
             input_gate["snapshot_cutoff"],
             action_coverage,
+            artifact_sha256_by_id,
+            artifact_metadata_by_id,
         )
 
         for item, decision in actions:
@@ -848,7 +1305,6 @@ def reconstruct(
                         "source_span_end": decision["review_evidence"]["source_span_end"],
                         "verification_status": "EVIDENCE_VERIFIED_TRANSITION_UNRESOLVED",
                         "normative_graph_eligible": False,
-                        "normative_gold_eligible": False,
                     },
                 )
                 counts["legislative_actions"] += 1
@@ -882,7 +1338,6 @@ def reconstruct(
                         "artifact_locator": candidate.get("artifact_locator"),
                         "verification_status": "CANDIDATE",
                         "normative_graph_eligible": False,
-                        "normative_gold_eligible": False,
                     },
                 )
                 counts["relations"] += 1
@@ -893,6 +1348,33 @@ def reconstruct(
             file.close()
         for name, temporary_path in temporary_paths.items():
             temporary_path.replace(output_dir / name)
+        if resolution is not None:
+            interval_path = output_dir / "effectivity_intervals.jsonl"
+            rows = [
+                json.loads(line)
+                for line in interval_path.read_text(encoding="utf-8").splitlines()
+                if line.strip()
+            ]
+            try:
+                apply_owned_resolutions(
+                    rows,
+                    resolution,
+                    "reconstruction",
+                    case_fields={"RECONSTRUCTION_END_BOUND": ("version_id",)},
+                    positive_predicates={
+                        "RECONSTRUCTION_END_BOUND": lambda row: (
+                            row.get("end_bound_state") == "KNOWN"
+                            and isinstance(row.get("valid_to"), str)
+                            and bool(row["valid_to"])
+                        )
+                    },
+                )
+            except ReviewResolutionError as error:
+                raise ReconstructionError(str(error)) from error
+            interval_path.write_text(
+                "".join(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n" for row in rows),
+                encoding="utf-8",
+            )
     finally:
         actions.close()
         for file in files.values():
@@ -910,7 +1392,19 @@ def reconstruct(
         "catalog_sha256": catalog_sha256,
         "scope_config_sha256": scope_config_sha256,
         "input_gate_run_id": input_gate["reconciliation_gate_run_id"],
-        "inputs": input_gate["output_sha256"],
+        "inputs": {
+            **input_gate["output_sha256"],
+            **(
+                {
+                    "review_resolution": {
+                        "path": resolution.path.as_posix(),
+                        "sha256": resolution.sha256,
+                    }
+                }
+                if resolution is not None
+                else {}
+            ),
+        },
         "status": "SUCCEEDED",
         "normative_snapshot_status": "NOT_READY",
         "verified_normative_versions": 0,
@@ -952,6 +1446,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("adjudication_dir")
     parser.add_argument("output_dir")
     parser.add_argument("--action-coverage", dest="action_coverage_path")
+    parser.add_argument("--review-resolution")
     args = parser.parse_args(argv)
     try:
         result = reconstruct(
@@ -964,6 +1459,7 @@ def main(argv: list[str] | None = None) -> None:
             args.adjudication_dir,
             args.output_dir,
             args.action_coverage_path,
+            review_resolution_path=args.review_resolution,
         )
     except (OSError, ValueError) as error:
         parser.exit(1, f"error: {error}\n")

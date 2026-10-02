@@ -19,6 +19,11 @@ from labor_law_rag.temporal.promotion import (
     _run,
     _verified_output,
 )
+from labor_law_rag.temporal.review_resolution import (
+    ReviewResolutionError,
+    apply_owned_resolutions,
+    load_resolution,
+)
 
 _OUTPUTS = (
     "boundary_transition_domain_decisions.jsonl",
@@ -94,7 +99,6 @@ def _validate_action(action: dict) -> None:
         not valid_shape
         or action.get("verification_status") != "VERIFIED_LEGISLATIVE_TRANSITION"
         or action.get("normative_graph_eligible") is not True
-        or action.get("normative_gold_eligible") is not False
         or action.get("effective_date_bound_state") != "KNOWN"
         or not isinstance(action.get("effective_date"), str)
         or not isinstance(action.get("artifact_id"), str)
@@ -215,30 +219,8 @@ def _document_expiry_decision(
             )
         if date_rows:
             return None, "CURRENT_EFFECTIVE_TO_INCONSISTENT"
-        status_row = status_rows[0]
-        if (
-            not isinstance(status_row.get("assertion_id"), str)
-            or not isinstance(status_row.get("artifact_id"), str)
-            or not isinstance(status_row.get("artifact_locator"), str)
-        ):
-            return None, "DOCUMENT_EFFECTIVITY_STATUS_ASSERTION_UNRESOLVED"
-        return (
-            {
-                "valid_to": None,
-                "end_bound_state": "OPEN_ENDED_VERIFIED",
-                "verification_status": "OPEN_ENDED_VERIFIED",
-                "end_bound_source": "VBPL_OFFICIAL_EFFECTIVITY_STATUS_ASSERTION",
-                "end_bound_assertion_id": status_row["assertion_id"],
-                "end_bound_artifact_id": status_row["artifact_id"],
-                "end_bound_artifact_locator": status_row["artifact_locator"],
-                "closure_basis": "OFFICIAL_EFFECTIVITY_STATUS_WITHOUT_EFFECTIVE_TO",
-                "closure_verified_through": snapshot_cutoff,
-                "closure_certificate_id": (
-                    f"open-ended:{document['document_id']}:{status_row['assertion_id']}"
-                ),
-            },
-            None,
-        )
+        # Trạng thái cấp văn bản không chứng minh từng provision chưa bị sửa đổi.
+        return None, "PROVISION_CLOSURE_NOT_CERTIFIED_BY_DOCUMENT_STATUS"
     if status != "Hết hiệu lực toàn bộ":
         return None, "DOCUMENT_EFFECTIVITY_STATUS_UNRESOLVED"
 
@@ -281,7 +263,6 @@ def _load_end_bound_review_data(path: Path, catalog_sha256: str, snapshot_cutoff
         or data.get("schema_version") not in {1, 2, 3}
         or data.get("catalog_sha256") != catalog_sha256
         or data.get("snapshot_cutoff") != snapshot_cutoff
-        or data.get("normative_gold_eligible") is not False
         or not isinstance(data.get("decisions"), list)
         or (
             data.get("schema_version") in {2, 3}
@@ -504,6 +485,8 @@ def materialize_domain_boundary(
     structure_dir: str | Path | None = None,
     temporal_decisions_path: str | Path | None = None,
     provision_targets_dir: str | Path | None = None,
+    *,
+    review_resolution_path: str | Path | None = None,
 ) -> dict:
     """Ghi lớp phủ bổ sung; các biên thời gian chưa phân giải vẫn không được phép truy vấn."""
 
@@ -524,6 +507,15 @@ def materialize_domain_boundary(
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
     catalog, catalog_sha256 = load_catalog(catalog_path)
+    resolution = (
+        load_resolution(
+            review_resolution_path,
+            snapshot_cutoff=catalog["snapshot_cutoff"],
+            catalog_sha256=catalog_sha256,
+        )
+        if review_resolution_path is not None
+        else None
+    )
     runs = {
         "identity": _run(identity_dir / "run.json", "identity run"),
         "reconstruction": _run(reconstruction_dir / "run.json", "reconstruction run"),
@@ -658,7 +650,6 @@ def materialize_domain_boundary(
             path.get("relation_path_verification_status") != "VERIFIED_ACTION_BACKED_RELATION_PATH"
             or path.get("labor_domain_relation_path_eligible") is not True
             or path.get("normative_graph_eligible") is not False
-            or path.get("normative_gold_eligible") is not False
             or path.get("effective_date_bound_state") != "KNOWN"
             or not isinstance(path.get("relation_id"), str)
         ):
@@ -685,7 +676,6 @@ def materialize_domain_boundary(
             or relation.get("event_date") != path.get("effective_date")
             or relation.get("verification_status") != "VERIFIED_ACTION_BACKED_RELATION"
             or relation.get("normative_graph_eligible") is not False
-            or relation.get("normative_gold_eligible") is not False
             or not isinstance(relation.get("artifact_id"), str)
             or not isinstance(relation.get("artifact_locator"), str)
         ):
@@ -706,7 +696,6 @@ def materialize_domain_boundary(
             transition.get("domain_decision") != "DEFERRED_BOUNDARY_PENDING_VERIFIED_RELATION"
             or transition.get("labor_domain_eligible") is not False
             or transition.get("normative_transition_eligible") is not True
-            or transition.get("normative_gold_eligible") is not False
             or transition.get("transition_candidate_id")
             != relation_paths[action_id].get("transition_candidate_id")
         ):
@@ -762,7 +751,6 @@ def materialize_domain_boundary(
             or not version["text_normalized"].strip()
             or not isinstance(version.get("content_hash"), str)
             or not _version_has_direct_source(version)
-            or version.get("normative_gold_eligible") is not False
         ):
             raise ValueError(f"boundary version lacks direct source content: {version_id}")
 
@@ -868,7 +856,6 @@ def materialize_domain_boundary(
             "source_node_candidate_id": source["source_node_candidate_id"],
             "identity_status": "PROMOTED_ADDITION",
             "source_action_candidate_id": action["source_action_candidate_id"],
-            "normative_gold_eligible": False,
         }
     _require_exact(set(provision_by_id), provision_ids, "boundary provisions")
     if provision_targets_dir is not None and structure_dir is None:
@@ -934,7 +921,6 @@ def materialize_domain_boundary(
                     )
                     or candidate.get("verification_status") != "CANDIDATE_TRANSITION_MAPPING"
                     or candidate.get("normative_transition_eligible") is not False
-                    or candidate.get("normative_gold_eligible") is not False
                 ):
                     raise ValueError(f"unsafe provision target candidate at {path}:{line_number}")
                 candidate_asserting_document_ids.add(candidate["asserting_document_id"])
@@ -1185,7 +1171,6 @@ def materialize_domain_boundary(
                 "relation_metadata_status": path["relation_metadata_status"],
                 "labor_domain_eligible": True,
                 "normative_transition_eligible": True,
-                "normative_gold_eligible": False,
             }
         )
         action_rows.append(
@@ -1195,7 +1180,6 @@ def materialize_domain_boundary(
                 "verified_relation_id": path["relation_id"],
                 "labor_domain_eligible": True,
                 "normative_graph_eligible": True,
-                "normative_gold_eligible": False,
             }
         )
 
@@ -1207,7 +1191,6 @@ def materialize_domain_boundary(
             "boundary_action_ids": sorted(document_action_ids[document_id]),
             "labor_domain_eligible": True,
             "whole_document_normative_eligible": False,
-            "normative_gold_eligible": False,
         }
         for document_id in sorted(new_document_ids)
     ]
@@ -1217,7 +1200,6 @@ def materialize_domain_boundary(
             "domain_decision": "IN_SCOPE_VERIFIED_RELATION_PATH",
             "domain_action_ids": sorted(action_ids_by_provision[provision_id]),
             "labor_domain_eligible": True,
-            "normative_gold_eligible": False,
         }
         for provision_id in sorted(new_provision_ids)
     ]
@@ -1246,7 +1228,6 @@ def materialize_domain_boundary(
             "labor_domain_eligible": True,
             "normative_transition_eligible": True,
             "normative_temporal_query_eligible": query_eligible,
-            "normative_gold_eligible": False,
         }
         domain_version_rows.append(all_version_by_id[version_id] | common)
         domain_interval_rows.append(all_interval_by_version[version_id] | common)
@@ -1362,7 +1343,6 @@ def materialize_domain_boundary(
                 "start_bound_state": "KNOWN",
                 "end_bound_state": "UNKNOWN",
                 "normative_temporal_query_eligible": False,
-                "normative_gold_eligible": False,
             }
             temporal_queue.append(queue_row)
             if domain_origin == "DOMAIN_BOUNDARY":
@@ -1390,6 +1370,61 @@ def materialize_domain_boundary(
         "domain_temporal_effectivity_intervals.jsonl": domain_interval_rows,
         "domain_temporal_review_queue.jsonl": temporal_queue,
     }
+    if resolution is not None:
+        representatives = [
+            row for row in domain_interval_rows if isinstance(row.get("version_id"), str)
+        ]
+        try:
+            apply_owned_resolutions(
+                representatives,
+                resolution,
+                "domain_boundary",
+                case_fields={
+                    "DOMAIN_SCOPE_END_BOUND": ("version_id",),
+                    "BOUNDARY_END_BOUND": ("version_id",),
+                },
+                positive_predicates={
+                    "DOMAIN_SCOPE_END_BOUND": lambda row: (
+                        row.get("end_bound_state") in {"KNOWN", "OPEN_ENDED_VERIFIED"}
+                    ),
+                    "BOUNDARY_END_BOUND": lambda row: (
+                        row.get("end_bound_state") in {"KNOWN", "OPEN_ENDED_VERIFIED"}
+                    ),
+                },
+                case_types={"DOMAIN_SCOPE_END_BOUND", "BOUNDARY_END_BOUND"},
+            )
+        except ReviewResolutionError as error:
+            raise ValueError(str(error)) from error
+        marker_by_version = {
+            row["version_id"]: {
+                key: row[key]
+                for key in (
+                    "review_case_id",
+                    "case_type",
+                    "case_checksum",
+                    "final_decision",
+                    "decision_basis",
+                    "decided_at",
+                    "reviewers",
+                )
+            }
+            for row in representatives
+            if isinstance(row.get("review_case_id"), str)
+        }
+        fail_closed_versions = {
+            version_id
+            for version_id, marker in marker_by_version.items()
+            if marker["final_decision"] != "VERIFIED_END_BOUND"
+        }
+        for rows in output_rows.values():
+            for row in rows:
+                version_id = row.get("version_id")
+                marker = marker_by_version.get(version_id)
+                if marker is None:
+                    continue
+                row.update(marker)
+                if version_id in fail_closed_versions:
+                    row["normative_temporal_query_eligible"] = False
     _atomic_outputs(output_dir, output_rows)
     counts = Counter(
         f"boundary_temporal:{row['boundary_temporal_status']}" for row in interval_rows
@@ -1463,12 +1498,16 @@ def materialize_domain_boundary(
         "normative_overlay_status": (
             "PARTIAL_TEMPORAL_CLOSURE" if temporal_queue else "TEMPORAL_CLOSURE_VERIFIED"
         ),
-        "normative_gold_status": "BLOCKED_PENDING_BENCHMARK_ADJUDICATION",
         "counts": dict(sorted(counts.items())),
         "started_at": started_at,
         "ended_at": _utc_now(),
         "output_sha256": {name: _sha256(output_dir / name) for name in _OUTPUTS},
     }
+    if resolution is not None:
+        run["inputs"]["review_resolution"] = {
+            "path": resolution.path.as_posix(),
+            "sha256": resolution.sha256,
+        }
     with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=output_dir, delete=False) as file:
         json.dump(run, file, ensure_ascii=False, indent=2)
         file.write("\n")
@@ -1492,6 +1531,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--structure-dir")
     parser.add_argument("--temporal-decisions")
     parser.add_argument("--provision-targets-dir")
+    parser.add_argument("--review-resolution")
     args = parser.parse_args(argv)
     try:
         result = materialize_domain_boundary(
@@ -1506,6 +1546,7 @@ def main(argv: list[str] | None = None) -> None:
             args.structure_dir,
             args.temporal_decisions,
             args.provision_targets_dir,
+            review_resolution_path=args.review_resolution,
         )
     except (OSError, ValueError) as error:
         parser.exit(1, f"error: {error}\n")
