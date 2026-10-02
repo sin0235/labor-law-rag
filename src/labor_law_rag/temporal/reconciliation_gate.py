@@ -277,6 +277,42 @@ def _verified_output(run: dict, directory: Path, name: str, catalog_sha256: str,
     return expected_sha256
 
 
+def _run_inputs_match(
+    run: dict,
+    expected_inputs: dict[str, str],
+    review_resolution_binding: dict[str, str] | None = None,
+) -> bool:
+    """So sánh input upstream và xác minh riêng resolution review bổ sung."""
+    inputs = run.get("inputs")
+    if not isinstance(inputs, dict):
+        return False
+    if "review_resolution" in inputs:
+        recorded = inputs["review_resolution"]
+        if (
+            not isinstance(recorded, dict)
+            or set(recorded) != {"path", "sha256"}
+            or not isinstance(recorded.get("path"), str)
+            or not isinstance(recorded.get("sha256"), str)
+            or review_resolution_binding is None
+        ):
+            return False
+        try:
+            path = Path(recorded["path"])
+            if not path.is_file() or _sha256(path) != recorded["sha256"]:
+                return False
+            expected = review_resolution_binding
+            if (
+                set(expected) != {"path", "sha256"}
+                or path.resolve() != Path(expected["path"]).resolve()
+                or recorded["sha256"] != expected["sha256"]
+            ):
+                return False
+        except (OSError, RuntimeError, ValueError):
+            return False
+    upstream_inputs = {key: value for key, value in inputs.items() if key != "review_resolution"}
+    return upstream_inputs == expected_inputs
+
+
 def _adjudication_counts(
     directory: Path,
     catalog_sha256: str,
@@ -354,7 +390,10 @@ def _adjudication_counts(
 
 
 def _verified_reconstruction(
-    directory: Path, catalog_sha256: str, upstream_checksums: dict[str, str]
+    directory: Path,
+    catalog_sha256: str,
+    upstream_checksums: dict[str, str],
+    review_resolution_binding: dict[str, str] | None = None,
 ) -> tuple[dict, dict[str, str]]:
     run = _run(directory, "reconstruction")
     expected_inputs = dict(upstream_checksums)
@@ -364,7 +403,7 @@ def _verified_reconstruction(
     if (
         run.get("status") != "SUCCEEDED"
         or run.get("catalog_sha256") != catalog_sha256
-        or run.get("inputs") != expected_inputs
+        or not _run_inputs_match(run, expected_inputs, review_resolution_binding)
         or run.get("normative_snapshot_status") != "NOT_READY"
     ):
         raise ReconciliationGateError("reconstruction is not verified against current inputs")
@@ -381,7 +420,10 @@ def _verified_reconstruction(
 
 
 def _verified_provision_targets(
-    directory: Path, catalog_sha256: str, upstream_checksums: dict[str, str]
+    directory: Path,
+    catalog_sha256: str,
+    upstream_checksums: dict[str, str],
+    review_resolution_binding: dict[str, str] | None = None,
 ) -> tuple[dict, str]:
     run = _run(directory, "provision targets")
     output_name = "action_provision_targets.jsonl"
@@ -390,7 +432,7 @@ def _verified_provision_targets(
     if (
         run.get("status") != "SUCCEEDED"
         or run.get("catalog_sha256") != catalog_sha256
-        or run.get("inputs") != upstream_checksums
+        or not _run_inputs_match(run, upstream_checksums, review_resolution_binding)
         or not isinstance(expected, str)
         or not output_path.is_file()
         or _sha256(output_path) != expected
@@ -417,13 +459,16 @@ def _verified_provision_targets(
 
 
 def _verified_transitions(
-    directory: Path, catalog_sha256: str, upstream_checksums: dict[str, str]
+    directory: Path,
+    catalog_sha256: str,
+    upstream_checksums: dict[str, str],
+    review_resolution_binding: dict[str, str] | None = None,
 ) -> tuple[dict, dict[str, str]]:
     run = _run(directory, "transition candidates")
     if (
         run.get("status") != "SUCCEEDED"
         or run.get("catalog_sha256") != catalog_sha256
-        or run.get("inputs") != upstream_checksums
+        or not _run_inputs_match(run, upstream_checksums, review_resolution_binding)
     ):
         raise ReconciliationGateError("transition candidates do not match current inputs")
     checksums = {}
@@ -462,13 +507,16 @@ def _verified_transitions(
 
 
 def _verified_promotion(
-    directory: Path, catalog_sha256: str, upstream_checksums: dict[str, str]
+    directory: Path,
+    catalog_sha256: str,
+    upstream_checksums: dict[str, str],
+    review_resolution_binding: dict[str, str] | None = None,
 ) -> tuple[dict, dict[str, str]]:
     run = _run(directory, "transition promotion")
     if (
         run.get("status") != "SUCCEEDED"
         or run.get("catalog_sha256") != catalog_sha256
-        or run.get("inputs") != upstream_checksums
+        or not _run_inputs_match(run, upstream_checksums, review_resolution_binding)
     ):
         raise ReconciliationGateError("transition promotion does not match current inputs")
     checksums = {}
@@ -510,13 +558,16 @@ def _verified_promotion(
 
 
 def _verified_domain_scope(
-    directory: Path, catalog_sha256: str, upstream_checksums: dict[str, str]
+    directory: Path,
+    catalog_sha256: str,
+    upstream_checksums: dict[str, str],
+    review_resolution_binding: dict[str, str] | None = None,
 ) -> tuple[dict, dict[str, str]]:
     run = _run(directory, "domain scope")
     if (
         run.get("status") != "SUCCEEDED"
         or run.get("catalog_sha256") != catalog_sha256
-        or run.get("inputs") != upstream_checksums
+        or not _run_inputs_match(run, upstream_checksums, review_resolution_binding)
     ):
         raise ReconciliationGateError("domain scope does not match current inputs")
     checksums = {}
@@ -615,13 +666,16 @@ def _verified_domain_scope(
 
 
 def _verified_domain_relations(
-    directory: Path, catalog_sha256: str, upstream_checksums: dict[str, str]
+    directory: Path,
+    catalog_sha256: str,
+    upstream_checksums: dict[str, str],
+    review_resolution_binding: dict[str, str] | None = None,
 ) -> tuple[dict, dict[str, str]]:
     run = _run(directory, "domain relation review")
     if (
         run.get("status") != "SUCCEEDED"
         or run.get("catalog_sha256") != catalog_sha256
-        or run.get("inputs") != upstream_checksums
+        or not _run_inputs_match(run, upstream_checksums, review_resolution_binding)
         or run.get("normative_graph_status") != "BLOCKED_PENDING_TEMPORAL_RELATION_RECONCILIATION"
     ):
         raise ReconciliationGateError("domain relation review does not match current inputs")
@@ -796,12 +850,13 @@ def _verified_domain_boundary(
     structure_candidates_path: Path | None = None,
     domain_scope_versions_path: Path | None = None,
     domain_scope_intervals_path: Path | None = None,
+    review_resolution_binding: dict[str, str] | None = None,
 ) -> tuple[dict, dict[str, str]]:
     run = _run(directory, "domain boundary promotion")
     if (
         run.get("status") != "SUCCEEDED"
         or run.get("catalog_sha256") != catalog_sha256
-        or run.get("inputs") != upstream_checksums
+        or not _run_inputs_match(run, upstream_checksums, review_resolution_binding)
         or run.get("normative_overlay_status")
         not in {"PARTIAL_TEMPORAL_CLOSURE", "TEMPORAL_CLOSURE_VERIFIED"}
     ):
@@ -1448,12 +1503,13 @@ def _verified_relation_intervals(
     catalog_sha256: str,
     upstream_checksums: dict[str, str],
     source_relations_path: Path,
+    review_resolution_binding: dict[str, str] | None = None,
 ) -> tuple[dict, dict[str, str]]:
     run = _run(directory, "relation intervals")
     if (
         run.get("status") != "SUCCEEDED"
         or run.get("catalog_sha256") != catalog_sha256
-        or run.get("inputs") != upstream_checksums
+        or not _run_inputs_match(run, upstream_checksums, review_resolution_binding)
         or run.get("normative_graph_status") != "PARTIAL_TEMPORAL_CLOSURE"
     ):
         raise ReconciliationGateError("relation intervals do not match current inputs")
@@ -2031,6 +2087,17 @@ def reconciliation_gate(
         else None
     )
     catalog, catalog_sha256 = load_catalog(catalog_path)
+    review_resolution_path = (
+        Path(review_resolution_path) if review_resolution_path is not None else None
+    )
+    review_resolution_binding = None
+    if review_resolution_path is not None:
+        if not review_resolution_path.is_file():
+            raise ReconciliationGateError("review resolution không tồn tại")
+        review_resolution_binding = {
+            "path": review_resolution_path.resolve().as_posix(),
+            "sha256": _sha256(review_resolution_path),
+        }
     directories = {
         "identity": Path(identity_dir),
         "structure": Path(structure_dir),
@@ -2123,14 +2190,20 @@ def reconciliation_gate(
         if adjudication_counts is None:
             raise ReconciliationGateError("provision targets require current adjudication input")
         provision_targets_run, provision_targets_checksum = _verified_provision_targets(
-            Path(provision_targets_dir), catalog_sha256, checksums
+            Path(provision_targets_dir),
+            catalog_sha256,
+            checksums,
+            review_resolution_binding,
         )
     reconstruction_run = None
     if reconstruction_dir is not None:
         if adjudication_counts is None:
             raise ReconciliationGateError("reconstruction requires current adjudication input")
         reconstruction_run, reconstruction_checksums = _verified_reconstruction(
-            Path(reconstruction_dir), catalog_sha256, checksums
+            Path(reconstruction_dir),
+            catalog_sha256,
+            checksums,
+            review_resolution_binding,
         )
         checksums.update(
             {
@@ -2148,7 +2221,10 @@ def reconciliation_gate(
                 "transition candidates require reconstruction and provision targets"
             )
         transitions_run, transition_checksums = _verified_transitions(
-            Path(transitions_dir), catalog_sha256, checksums
+            Path(transitions_dir),
+            catalog_sha256,
+            checksums,
+            review_resolution_binding,
         )
         checksums.update(
             {f"transition_{name}": checksum for name, checksum in transition_checksums.items()}
@@ -2177,7 +2253,10 @@ def reconciliation_gate(
                 "action_coverage.jsonl"
             ]
         promotion_run, promotion_checksums = _verified_promotion(
-            Path(promotion_dir), catalog_sha256, dict(sorted(promotion_inputs.items()))
+            Path(promotion_dir),
+            catalog_sha256,
+            dict(sorted(promotion_inputs.items())),
+            review_resolution_binding,
         )
         checksums.update(
             {f"promotion_{name}": checksum for name, checksum in promotion_checksums.items()}
@@ -2212,7 +2291,10 @@ def reconciliation_gate(
             ],
         }
         domain_scope_run, domain_scope_checksums = _verified_domain_scope(
-            Path(domain_scope_dir), catalog_sha256, dict(sorted(domain_inputs.items()))
+            Path(domain_scope_dir),
+            catalog_sha256,
+            dict(sorted(domain_inputs.items())),
+            review_resolution_binding,
         )
         checksums.update(
             {f"domain_{name}": checksum for name, checksum in domain_scope_checksums.items()}
@@ -2267,6 +2349,7 @@ def reconciliation_gate(
             Path(domain_relation_review_dir),
             catalog_sha256,
             dict(sorted(domain_relation_inputs.items())),
+            review_resolution_binding,
         )
         checksums.update(
             {
@@ -2344,6 +2427,7 @@ def reconciliation_gate(
             directories["structure"] / "structure_candidates.jsonl",
             Path(domain_scope_dir) / "domain_normative_provision_versions.jsonl",
             Path(domain_scope_dir) / "domain_normative_effectivity_intervals.jsonl",
+            review_resolution_binding,
         )
         checksums.update(
             {
@@ -2394,6 +2478,7 @@ def reconciliation_gate(
             catalog_sha256,
             dict(sorted(relation_interval_inputs.items())),
             Path(domain_relation_review_dir) / "source_verified_domain_relations.jsonl",
+            review_resolution_binding,
         )
         checksums.update(
             {
@@ -3062,7 +3147,7 @@ def reconciliation_gate(
             "path": review_resolution_path.as_posix(),
             "sha256": review_resolution_sha256,
         }
-        # Hoàn tất packet không phải chứng nhận upstream hoặc normative snapshot.
+        # Hoàn tất packet không đồng nghĩa với chứng nhận normative snapshot.
         report["manual_review_complete"] = True
         report["qc_diagnostics"] = resolution_run.get("qc_diagnostics", [])
         try:

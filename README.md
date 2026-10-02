@@ -577,3 +577,13 @@ và tiêu chí chi tiết được mô tả trong proposal chính thức của �
 - Proposal: `docs/proposal/Research_Proposal.md`.
 - Thiết kế hiện hành: `docs/architecture/`.
 - Manifest dataset ngoài: `data/manifests/`.
+
+## Contract QA và demo upstream
+
+Contract và fixture của phần graph/evidence/evaluation nằm trong `contracts/qa/v1/`;
+xem `contracts/qa/v1/README.md` và `src/labor_law_rag/evaluation/README.md`.
+Các demo độc lập chưa xác nhận generator thực tế đã nối với pipeline B0/C1.
+
+Notebook `notebooks/kaggle/dense_index.ipynb` là workflow B0 cũ được giữ để
+đối chiếu upstream. Workflow active dùng snapshot đã xác minh, không dùng
+Kaggle Add-ons/Secrets; xem phần index provision-level và `AGENTS.md`.

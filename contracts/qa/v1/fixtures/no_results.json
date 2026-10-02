@@ -1,0 +1,31 @@
+{
+  "contract_version": "qa.v1",
+  "case_id": "no_results",
+  "description": "Retrieval không trả unit.",
+  "request": {
+    "question": "Theo văn bản mô phỏng, quy tắc áp dụng là gì?",
+    "legal_as_of": "2025-06-01",
+    "snapshot_cutoff": "2026-09-04"
+  },
+  "retrieved_units": [],
+  "support_links": [],
+  "expected": {
+    "qa_response": {
+      "answer": null,
+      "evidence": [],
+      "citations": [],
+      "evidence_path": [],
+      "status": "INSUFFICIENT_EVIDENCE"
+    },
+    "qa_response_verifier": {
+      "verdict": "PASS",
+      "error_codes": []
+    },
+    "semantic_assertions": [
+      {
+        "kind": "status",
+        "text": "INSUFFICIENT_EVIDENCE"
+      }
+    ]
+  }
+}

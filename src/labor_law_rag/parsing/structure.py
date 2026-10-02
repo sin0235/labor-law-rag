@@ -55,7 +55,7 @@ _HEADING_PATTERNS = {
     "CHAPTER": re.compile(r"^CHƯƠNG\s+([IVXLCDM]+|\d+)\b\s*(.*)$", re.IGNORECASE),
     "SECTION": re.compile(r"^MỤC\s+([IVXLCDM]+|\d+)\b\s*(.*)$", re.IGNORECASE),
     "SUBSECTION": re.compile(r"^TIỂU\s+MỤC\s+([IVXLCDM]+|\d+)\b\s*(.*)$", re.IGNORECASE),
-    "ARTICLE": re.compile(r"^ĐIỀU\s+(\d+[A-ZĐ]?)\s*[.:]?\s*(.*)$", re.IGNORECASE),
+    "ARTICLE": re.compile(r"^ĐIỀU\s*(\d+[A-ZĐ]?)\s*[.:]?\s*(.*)$", re.IGNORECASE),
     "CLAUSE": re.compile(
         r"^(\d+[A-ZĐ]?)(?:\.\s*|\s*-\s*(?=[^\d\s]))(.*)$",
         re.IGNORECASE,
@@ -69,6 +69,12 @@ _NORMATIVE_ARTICLE_TRAILING = re.compile(
     r"\s+này\b|Bãi\s+bỏ\b|Thay\s+thế\b|Sửa\s+đổi\b)",
     re.IGNORECASE,
 )
+_FORM_APPENDIX_HEADING = re.compile(
+    r"^MẪU\s+SỐ\s+(\d+[A-ZĐ]?(?:/[A-Z0-9Đ]+)?)"
+    r"(?:\s*(?:[:.\-–—])\s*(.*)|\s+(\(.*\)))?$",
+    re.IGNORECASE,
+)
+_MODEL_APPENDIX_HEADING = re.compile(r"^BẢN\s+MẪU\s*[:.]?$", re.IGNORECASE)
 _MONEY_LINE = re.compile(
     r"^\d{1,3}(?:\.\d{3})+(?:,\d+)?\s*(?:đ(?:ồng)?\b|[x×*/:+=−–-])", re.IGNORECASE
 )
@@ -192,6 +198,12 @@ def _identity_documents(identity_dir: Path, catalog_sha256: str) -> tuple[dict, 
 def _heading(kind: str, text: str) -> tuple[str | None, str | None]:
     if kind == "CLAUSE" and (_MONEY_LINE.match(text) or _DOCUMENT_NUMBER_LINE.match(text)):
         return None, None
+    if kind == "APPENDIX":
+        form = _FORM_APPENDIX_HEADING.fullmatch(text)
+        if form:
+            return f"MẪU SỐ {form.group(1).upper()}", _text(form.group(2) or form.group(3))
+        if _MODEL_APPENDIX_HEADING.fullmatch(text):
+            return "BẢN MẪU", None
     match = _HEADING_PATTERNS[kind].match(text)
     if not match:
         return None, None
@@ -272,11 +284,14 @@ def _parse_html(document: dict, content: str) -> tuple[list[dict], dict]:
     parser.feed(content)
     parser.close()
     # Văn bản cũ không chia Điều dùng A./B. cho Phần và I./II. cho Mục.
-    legacy_sections = not any(
-        _class_type(element["classes"]) == "ARTICLE"
-        or _heading("ARTICLE", element["text"])[0] is not None
-        for element in parser.elements
-    )
+    legacy_sections = True
+    for element in parser.elements:
+        kind = _class_type(element["classes"])
+        if kind == "APPENDIX" or _heading("APPENDIX", element["text"])[0] is not None:
+            break
+        if kind == "ARTICLE" or _heading("ARTICLE", element["text"])[0] is not None:
+            legacy_sections = False
+            break
     stack: list[dict] = []
     nodes: list[dict] = []
     unattached = 0
@@ -325,7 +340,7 @@ def _parse_html(document: dict, content: str) -> tuple[list[dict], dict]:
             ):
                 kind = None
             # Chỉ hiệu chỉnh class sai khi có heading Điều tường minh, không phải dẫn chiếu.
-            if label is None and re.match(r"^Điều\s+\d+[A-ZĐ]?[.:]\s", text, re.IGNORECASE):
+            if label is None and re.match(r"^Điều\s*\d+[A-ZĐ]?[.:]\s", text, re.IGNORECASE):
                 kind = "ARTICLE"
                 label, trailing = _heading(kind, text)
                 source = "TEXT_HEADING_CLASS_CONFLICT"
@@ -505,7 +520,7 @@ def _pdf_heading_kinds(lines: list[dict]) -> list[str | None]:
                 kind = candidate
                 break
         if kind is None:
-            article = re.match(r"^ĐIỀU\s+(\d+[A-ZĐ]?)\s*[.:]\s*(.*)$", text, re.IGNORECASE)
+            article = re.match(r"^ĐIỀU\s*(\d+[A-ZĐ]?)\s*[.:]\s*(.*)$", text, re.IGNORECASE)
             normative_heading = article is not None and bool(
                 _NORMATIVE_ARTICLE_TRAILING.match(article.group(2))
             )

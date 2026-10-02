@@ -204,6 +204,40 @@ def test_materialize_preserves_unknown_end_bound():
     assert all("normative_gold_eligible" not in row for row in versions + intervals + actions)
 
 
+def test_reviewed_out_transition_is_retained_as_decision_but_not_materialized():
+    transition, action, adjudication, effectivity, adjustments = _fixture()
+    decision = _review_transition(transition, action, adjudication, effectivity, adjustments)
+    decision.update(
+        review_case_id="TRANSITION_PROMOTION:transition-1",
+        review_status="REVIEWED_OUT",
+        review_resolution={"final_decision": "REVIEWED_OUT"},
+        normative_transition_eligible=False,
+    )
+
+    versions, intervals, actions = _materialize(
+        [decision],
+        [transition],
+        [_successor()],
+        adjustments,
+        [
+            {
+                "version_id": "version-old",
+                "valid_from": "2020-01-01",
+                "valid_to": None,
+                "start_bound_state": "KNOWN",
+                "end_bound_state": "UNKNOWN",
+            }
+        ],
+        [{"action_id": "action-1"}],
+    )
+
+    assert decision["review_status"] == "REVIEWED_OUT"
+    assert decision["review_resolution"]["final_decision"] == "REVIEWED_OUT"
+    assert versions == []
+    assert intervals == []
+    assert actions == []
+
+
 @pytest.mark.parametrize("mutation", ["provision", "hash", "version_id"])
 def test_materialize_rejects_tampered_successor(tmp_path, mutation):
     transition, action, adjudication, effectivity, adjustments = _fixture()

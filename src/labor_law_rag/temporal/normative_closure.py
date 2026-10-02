@@ -1528,7 +1528,8 @@ def _verify_resolution_evidence(
             not isinstance(artifact_key, str)
             or not artifact_key
             or not isinstance(source_url, str)
-            or (not allow_missing_span and (not isinstance(locator, str) or not locator))
+            or not isinstance(locator, str)
+            or not locator
             or (missing_span and not allow_missing_span)
         ):
             raise NormativeClosureError(
@@ -1544,16 +1545,16 @@ def _verify_resolution_evidence(
                 f"review evidence artifact không khớp manifest: {row.get('review_case_id')}"
             )
         verify_artifact(artifact, source_url)
-        if not allow_missing_span:
-            source_checks = _artifact_check(root, source, {})
-            if (
-                source_checks.get("artifact_checksum_check") != "PASS"
-                or source_checks.get("official_source_url_check") != "PASS"
-                or source_checks.get("locator_and_span_check") != "PASS"
-            ):
-                raise NormativeClosureError(
-                    f"review source span không khớp artifact/locator: {row.get('review_case_id')}"
-                )
+        source_checks = _artifact_check(root, source, {})
+        expected_span_check = "INSUFFICIENT" if missing_span else "PASS"
+        if (
+            source_checks.get("artifact_checksum_check") != "PASS"
+            or source_checks.get("official_source_url_check") != "PASS"
+            or source_checks.get("locator_and_span_check") != expected_span_check
+        ):
+            raise NormativeClosureError(
+                f"review source span không khớp artifact/locator: {row.get('review_case_id')}"
+            )
         for slot in ("A", "B"):
             reviewer_checks = checks.get(slot)
             if not isinstance(reviewer_checks, dict) or any(
@@ -1562,9 +1563,9 @@ def _verify_resolution_evidence(
                 raise NormativeClosureError(
                     f"review checks không hợp lệ: {row.get('review_case_id')}:{slot}"
                 )
-            if not allow_missing_span and (
-                any(reviewer_checks.get(field) != "PASS" for field in ("artifact_checksum_check",))
-                or reviewer_checks.get("locator_and_span_check") != "PASS"
+            if (
+                reviewer_checks.get("artifact_checksum_check") != "PASS"
+                or reviewer_checks.get("locator_and_span_check") != expected_span_check
             ):
                 raise NormativeClosureError(
                     f"review source check chưa PASS: {row.get('review_case_id')}:{slot}"

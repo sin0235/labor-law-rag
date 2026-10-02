@@ -60,6 +60,23 @@ def test_clause_heading_without_space_after_dash_preserves_numbered_items():
     assert clauses[-1]["structure_path"][:2] == ["APPENDIX:PHỤ LỤC", "CLAUSE:40"]
 
 
+def test_html_article_heading_without_space_after_label_is_recognized():
+    document = {
+        "document_id": "doc",
+        "document_candidate_id": "candidate",
+        "artifact_id": "artifact",
+    }
+    nodes, _ = _parse_html(
+        document,
+        '<p>Điều1. Phạm vi điều chỉnh</p><p class="prov-article">Điều2. Đối tượng áp dụng</p>',
+    )
+
+    assert [(node["node_type"], node["label_raw"]) for node in nodes] == [
+        ("ARTICLE", "1"),
+        ("ARTICLE", "2"),
+    ]
+
+
 def _jsonl(path: Path) -> list[dict]:
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
 
@@ -349,6 +366,12 @@ def test_pdf_effectivity_article_without_bold_starts_new_node():
     assert kinds == ["ARTICLE", "CLAUSE", "ARTICLE", None]
 
 
+def test_pdf_article_heading_without_space_after_label_is_recognized():
+    kinds = _pdf_heading_kinds([{"text": "Điều1. Phạm vi", "bold_ratio": 1.0}])
+
+    assert kinds == ["ARTICLE"]
+
+
 def test_leaf_article_keeps_normative_sentence_in_direct_content():
     nodes, _ = _parse_html(
         {"document_id": "test", "document_candidate_id": "vbpl:test", "artifact_id": "raw"},
@@ -378,6 +401,40 @@ def test_numbered_appendices_have_distinct_paths():
     )
     assert nodes[1]["structure_path"] == ["APPENDIX:I", "CLAUSE:1"]
     assert nodes[3]["structure_path"] == ["APPENDIX:II", "CLAUSE:1"]
+
+
+def test_form_titles_are_appendix_boundaries():
+    document = {"document_id": "test", "document_candidate_id": "vbpl:test", "artifact_id": "raw"}
+    nodes, _ = _parse_html(
+        document,
+        "<p>Điều 1. Quy định chính</p>"
+        "<p>Mẫu số 1 kèm theo Thông tư này.</p>"
+        "<p>Mẫu số 1:</p><p>Điều 1. Nội dung mẫu</p>",
+    )
+    appendices = [node for node in nodes if node["node_type"] == "APPENDIX"]
+    assert len(appendices) == 1
+    assert appendices[0]["source_element_indexes"] == [2]
+    assert "Mẫu số 1 kèm theo Thông tư này." in nodes[0]["direct_content"]
+    assert nodes[2]["structure_path"] == ["APPENDIX:MẪU SỐ 1", "ARTICLE:1"]
+
+    nodes, _ = _parse_html(
+        document,
+        "<p>Điều 1. Quy định chính</p><p>BẢN MẪU</p><p>Điều 1. Nội dung mẫu</p>",
+    )
+    assert nodes[1]["node_type"] == "APPENDIX"
+    assert nodes[2]["structure_path"] == ["APPENDIX:BẢN MẪU", "ARTICLE:1"]
+
+
+def test_appendix_article_headings_do_not_disable_legacy_sections():
+    nodes, _ = _parse_html(
+        {"document_id": "test", "document_candidate_id": "vbpl:test", "artifact_id": "raw"},
+        "<p>I. QUY ĐỊNH CHUNG</p><p>1. Nội dung áp dụng.</p>"
+        "<p>BẢN MẪU</p><p>Điều 1. Trường hợp trong biểu mẫu.</p>",
+    )
+
+    assert nodes[0]["structure_path"] == ["SECTION:I"]
+    assert nodes[1]["structure_path"] == ["SECTION:I", "CLAUSE:1"]
+    assert nodes[3]["structure_path"] == ["APPENDIX:BẢN MẪU", "ARTICLE:1"]
 
 
 def test_appendix_part_keeps_appendix_ancestry():

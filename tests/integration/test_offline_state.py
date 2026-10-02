@@ -3,6 +3,8 @@ import hashlib
 import json
 from pathlib import Path
 
+import numpy as np
+
 from labor_law_rag.temporal.offline_state import audit_offline_state
 
 SNAPSHOT = "2026-09-04"
@@ -26,6 +28,123 @@ def _write_reviewer(path: Path, slot: str, total: int, completed: int) -> None:
                     "independent_decision": "KEEP_UNKNOWN" if index < completed else "",
                 }
             )
+
+
+def _write_jsonl(path: Path, rows: list[dict]) -> str:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    content = "".join(json.dumps(row, separators=(",", ":")) + "\n" for row in rows)
+    path.write_text(content, encoding="utf-8")
+    return hashlib.sha256(content.encode()).hexdigest()
+
+
+def _write_complete_b0_index_bundle(root: Path) -> tuple[Path, Path]:
+    catalog_path = root / "data/interim/expand/catalog/2026-09-04/augmented/expanded.json"
+    catalog_sha = hashlib.sha256(catalog_path.read_bytes()).hexdigest()
+    b0_dir = root / "data/interim/expand/b0_articles/2026-09-04/binary-scope-2026-10-01"
+    units_path = b0_dir / "logical_retrieval_units.jsonl"
+    units_sha = _write_jsonl(units_path, [{"unit_id": "window-1"}])
+    coverage_path = b0_dir / "coverage_report.json"
+    coverage_sha = _write_json(
+        coverage_path,
+        {
+            "status": "SUCCEEDED",
+            "counts": {"blocker_count": 0, "retrieval_windows": 1, "article_versions": 1},
+        },
+    )
+    run_path = b0_dir / "run.json"
+    run_sha = _write_json(
+        run_path,
+        {
+            "status": "SUCCEEDED",
+            "snapshot_cutoff": SNAPSHOT,
+            "catalog_sha256": catalog_sha,
+            "counts": {"blocker_count": 0, "retrieval_windows": 1, "article_versions": 1},
+            "output_sha256": {"logical_retrieval_units.jsonl": units_sha},
+        },
+    )
+    index_root = root / "artifacts/indexes/expand/2026-09-04/b0/binary-scope-2026-10-01"
+    metadata_dir = index_root / "metadata"
+    metadata_sha = _write_jsonl(metadata_dir / "metadata.jsonl", [{"unit_id": "window-1"}])
+    lookup_sha = _write_json(
+        metadata_dir / "exact_reference_lookup.json", {"schema_version": 1, "references": {}}
+    )
+    metadata_manifest_path = metadata_dir / "index_manifest.json"
+    metadata_manifest_sha = _write_json(
+        metadata_manifest_path,
+        {
+            "status": "SUCCEEDED",
+            "index_type": "METADATA_EXACT",
+            "namespace": "expand",
+            "snapshot_cutoff": SNAPSHOT,
+            "catalog_sha256": catalog_sha,
+            "inputs": {
+                "logical_retrieval_units.jsonl": {"sha256": units_sha},
+                "run.json": {"sha256": run_sha},
+            },
+            "counts": {"metadata_rows": 1},
+            "output_sha256": {
+                "metadata.jsonl": metadata_sha,
+                "exact_reference_lookup.json": lookup_sha,
+            },
+        },
+    )
+
+    sparse_dir = index_root / "sparse"
+    sparse_content = b'{"unit_ids":["window-1"]}\n'
+    sparse_dir.mkdir(parents=True)
+    (sparse_dir / "row_id_to_unit_id.json").write_bytes(sparse_content)
+    sparse_native = sparse_dir / "bm25/data.bin"
+    sparse_native.parent.mkdir(parents=True)
+    sparse_native.write_bytes(b"bm25-index")
+    sparse_manifest_sha = _write_json(
+        sparse_dir / "sparse_manifest.json",
+        {
+            "status": "SUCCEEDED",
+            "index_type": "SPARSE_BM25",
+            "namespace": "expand",
+            "snapshot_cutoff": SNAPSHOT,
+            "catalog_sha256": catalog_sha,
+            "inputs": {
+                "logical_retrieval_units.jsonl": {"sha256": units_sha},
+                "metadata_index_manifest.json": {"sha256": metadata_manifest_sha},
+            },
+            "counts": {"documents": 1},
+            "output_sha256": {
+                "row_id_to_unit_id.json": hashlib.sha256(sparse_content).hexdigest(),
+                "bm25/data.bin": hashlib.sha256(b"bm25-index").hexdigest(),
+            },
+        },
+    )
+    del sparse_manifest_sha
+
+    dense_dir = index_root / "dense"
+    dense_dir.mkdir(parents=True)
+    embeddings_path = dense_dir / "embeddings.npy"
+    np.save(embeddings_path, np.zeros((1, 1024), dtype=np.float32))
+    dense_mapping = b'{"row_id":0,"unit_id":"window-1"}\n'
+    (dense_dir / "row_id_to_unit_id.jsonl").write_bytes(dense_mapping)
+    _write_json(
+        dense_dir / "dense_manifest.json",
+        {
+            "status": "SUCCEEDED",
+            "index_type": "DENSE_BGE_M3",
+            "namespace": "expand",
+            "snapshot_cutoff": SNAPSHOT,
+            "catalog_sha256": catalog_sha,
+            "model": {"name": "BAAI/bge-m3", "embedding_dimension": 1024},
+            "inputs": {
+                "logical_retrieval_units.jsonl": {"sha256": units_sha},
+                "run.json": {"sha256": run_sha},
+                "coverage_report.json": {"sha256": coverage_sha},
+            },
+            "counts": {"windows": 1},
+            "output_sha256": {
+                "embeddings.npy": hashlib.sha256(embeddings_path.read_bytes()).hexdigest(),
+                "row_id_to_unit_id.jsonl": hashlib.sha256(dense_mapping).hexdigest(),
+            },
+        },
+    )
+    return index_root, embeddings_path
 
 
 def active_review_fixture(tmp_path: Path, *, reviewer_a_done: int, reviewer_b_done: int) -> Path:
@@ -165,6 +284,26 @@ def test_audit_does_not_mark_index_ready_from_one_metadata_manifest(tmp_path):
     assert exit_code == 1
     assert report["stages"]["index"]["status"] == "NOT_BUILT"
     assert report["stages"]["index"]["reason_code"] == "B0_INDEX_BUNDLE_INCOMPLETE"
+
+
+def test_audit_verifies_named_three_channel_b0_bundle(tmp_path):
+    root = active_review_fixture(tmp_path, reviewer_a_done=791, reviewer_b_done=0)
+    index_root, embeddings_path = _write_complete_b0_index_bundle(root)
+
+    report, exit_code = audit_offline_state(root, consumer="index")
+
+    assert exit_code == 0, report["integrity_errors"]
+    assert report["stages"]["index"]["status"] == "READY"
+    assert report["stages"]["index"]["artifact"] == (
+        "artifacts/indexes/expand/2026-09-04/b0/binary-scope-2026-10-01/metadata/index_manifest.json"
+    )
+
+    embeddings_path.write_bytes(b"tampered")
+    report, exit_code = audit_offline_state(root, consumer="index")
+
+    assert exit_code == 2
+    assert report["status"] == "INTEGRITY_ERROR"
+    assert (index_root / "dense/dense_manifest.json").is_file()
 
 
 def test_audit_uses_materializer_graph_path(tmp_path):

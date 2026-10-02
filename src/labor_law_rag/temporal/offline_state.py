@@ -203,7 +203,9 @@ def _verified_index_manifest(path: Path, index_type: str, snapshot: str) -> dict
 
 def _b0_index_ready(root: Path, snapshot: str, catalog_sha256: str) -> tuple[bool, Path]:
     """Chỉ báo READY khi ba kênh cùng trỏ một corpus B0 đã khóa hash."""
-    base = root / "artifacts" / "indexes" / _NAMESPACE / snapshot / "b0"
+    legacy_base = root / "artifacts" / "indexes" / _NAMESPACE / snapshot / "b0"
+    current_base = legacy_base / "binary-scope-2026-10-01"
+    base = current_base if current_base.is_dir() else legacy_base
     paths = {
         "metadata": base / "metadata" / "index_manifest.json",
         "sparse": base / "sparse" / "sparse_manifest.json",
@@ -211,7 +213,9 @@ def _b0_index_ready(root: Path, snapshot: str, catalog_sha256: str) -> tuple[boo
     }
     if not all(path.is_file() for path in paths.values()):
         return False, base
-    b0_dir = root / "data" / "interim" / _NAMESPACE / "b0_articles" / snapshot
+    legacy_b0_dir = root / "data" / "interim" / _NAMESPACE / "b0_articles" / snapshot
+    current_b0_dir = legacy_b0_dir / "binary-scope-2026-10-01"
+    b0_dir = current_b0_dir if (current_b0_dir / "run.json").is_file() else legacy_b0_dir
     run_path = b0_dir / "run.json"
     units_path = b0_dir / "logical_retrieval_units.jsonl"
     coverage_path = b0_dir / "coverage_report.json"
