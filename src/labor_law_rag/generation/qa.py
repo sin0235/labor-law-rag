@@ -23,7 +23,9 @@ from labor_law_rag.generation.verifier import (
 
 _QWEN_MODEL = "Qwen/Qwen3-8B-AWQ"
 _QWEN_REVISION = "4da05a8edb55c6046cce958586c33b61da07bb79"
-_DEFAULT_C1_GRAPH_DIR = Path("artifacts/indexes/expand/2026-09-04/c1/binary-scope-2026-10-01-graph-r3")
+_DEFAULT_C1_GRAPH_DIR = Path(
+    "artifacts/indexes/expand/2026-09-04/c1/binary-scope-2026-10-01-graph-r3"
+)
 _CLARIFICATION_STATUSES = {"NEED_TIME_CLARIFICATION", "NEED_CASE_FACT_CLARIFICATION"}
 _TERMINAL_STATUSES = _CLARIFICATION_STATUSES | {"INSUFFICIENT_EVIDENCE"}
 
