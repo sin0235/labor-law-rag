@@ -2,7 +2,19 @@ from copy import deepcopy
 
 import pytest
 
-from labor_law_rag.retrieval.query_compiler import QueryCompilationError, compile_query
+from labor_law_rag.retrieval.query_compiler import (
+    QueryCompilationError,
+    compile_query,
+    document_aliases_sha256,
+)
+
+
+def test_shared_alias_binding_is_order_independent_and_rejects_invalid_input():
+    first = {"01/2025/TT-X": ["Tên B", "Tên A", "Tên A"], "02/2025/TT-X": ["Tên C"]}
+    second = {"02/2025/TT-X": ["Tên C"], "01/2025/TT-X": ["Tên A", "Tên B"]}
+    assert document_aliases_sha256(first) == document_aliases_sha256(second)
+    with pytest.raises(QueryCompilationError):
+        document_aliases_sha256({"01/2025/TT-X": "Tên A"})
 
 
 def _span(text, fragment, occurrence=0):

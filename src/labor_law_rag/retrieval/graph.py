@@ -1,7 +1,7 @@
-"""Strict snapshot loading and bounded, typed graph expansion for fixture M1.
+"""Nạp graph theo snapshot và mở rộng có giới hạn bằng edge đã xác minh.
 
-This module never infers legal applicability from graph proximity. Only supplied
-roles and verified point-in-time metadata can make a candidate usable.
+Module không suy ra hiệu lực pháp luật từ độ gần trong graph. Role định tuyến
+chỉ dùng bằng chứng đã bind với nguồn hoặc seed retrieval.
 """
 
 from __future__ import annotations
@@ -11,9 +11,19 @@ import hashlib
 import json
 from collections import defaultdict, deque
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
+
+from labor_law_rag.temporal.eligibility import (
+    QueryEligibilityError,
+    _verified_provenance,
+    _verified_version_content,
+    materialize_eligibility,
+    query_applicable_segments,
+    query_plan_sha256,
+)
 
 from .snapshot_validation import SnapshotValidationError, validate_graph
 
@@ -60,7 +70,18 @@ SEMANTIC_EDGES = frozenset(
         "DEFINES_OR_EXPLAINS",
     }
 )
-DIRECT_ROLES = frozenset({"DIRECT_RULE", "GUIDANCE", "DEFINITION"})
+DIRECT_ROLES = frozenset(
+    {
+        "DIRECT_RULE",
+        "GUIDANCE",
+        "DEFINITION",
+        "DEFINITION_SCOPE",
+        "DETAIL_GUIDANCE",
+        "CONDITION_EXCEPTION",
+        "PROCEDURE_BENEFIT",
+        "TRANSITION",
+    }
+)
 INCOMING_EDGES = frozenset(
     {
         "HAS_VERSION",
@@ -76,8 +97,13 @@ CONTEXT_EDGES = frozenset({"LEGAL_BASIS", "CONSOLIDATES"})
 
 
 def traversal_policy(edge: dict, query: dict, direction: str) -> str | None:
-    """Shared LEGAL_STATE policy; provenance edges are terminal context only."""
-    if query.get("intent") != "LEGAL_STATE":
+    """Áp dụng policy LEGAL_STATE; provenance chỉ làm ngữ cảnh cuối đường đi."""
+    supported_intents = {"LEGAL_STATE"}
+    if query.get("_content_query_scoped") is True:
+        supported_intents.update(
+            {"APPLICABILITY_WITH_FACTS", "INTERDOCUMENT_APPLICATION", "CHANGE_HISTORY"}
+        )
+    if query.get("intent") not in supported_intents:
         return "UNSUPPORTED_PROFILE"
     if direction not in {"INCOMING", "OUTGOING"}:
         return "DIRECTION_NOT_ALLOWED"
@@ -86,9 +112,12 @@ def traversal_policy(edge: dict, query: dict, direction: str) -> str | None:
     roles = set(query.get("required_evidence_roles", []))
     roles.update(issue["evidence_role"] for issue in query.get("issues", []))
     chains = {kind for chain in query.get("required_edge_chains", []) for kind in chain}
-    role = {"DETAILS_OR_GUIDES": "GUIDANCE", "DEFINES_OR_EXPLAINS": "DEFINITION"}.get(
-        edge["edge_type"]
+    role_map = (
+        {"DETAILS_OR_GUIDES": "DETAIL_GUIDANCE", "DEFINES_OR_EXPLAINS": "DEFINITION_SCOPE"}
+        if query.get("_content_query_scoped") is True
+        else {"DETAILS_OR_GUIDES": "GUIDANCE", "DEFINES_OR_EXPLAINS": "DEFINITION"}
     )
+    role = role_map.get(edge["edge_type"])
     if role and role not in roles and edge["edge_type"] not in chains:
         return "EDGE_ROLE_NOT_REQUIRED"
     return None
@@ -99,6 +128,219 @@ class GraphInputError(ValueError):
         super().__init__(f"{reason_code}: {detail}")
         self.reason_code = reason_code
         self.detail = detail
+
+
+@dataclass(frozen=True)
+class QueryEligibilityContext:
+    """Receipt eligibility đã được temporal.eligibility kiểm tra theo issue và input hash."""
+
+    query_plan_sha256: str
+    logical_units_sha256: str
+    snapshot_cutoff: str
+    receipt_sha256: str
+    eligible_entity_ids_by_issue: Any
+    decision_status_by_issue_entity: Any
+    reviewed_coverage_by_issue_entity: Any
+    applicable_segments_by_issue_entity: Any
+    source_proof_by_entity: Any
+
+
+def _canonical_sha256(value: Any) -> str:
+    encoded = json.dumps(
+        value,
+        sort_keys=True,
+        ensure_ascii=False,
+        separators=(",", ":"),
+        allow_nan=False,
+    ).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def prepare_query_eligibility_context(
+    query_plan: dict,
+    units: list[dict],
+    applicability_decisions: dict | None,
+    *,
+    snapshot_cutoff: str,
+    units_sha256: str,
+) -> QueryEligibilityContext:
+    """Xác thực receipt bằng cùng temporal gate mà C1 dùng trước khi xếp hạng."""
+    try:
+        receipt = materialize_eligibility(
+            query_plan,
+            units,
+            applicability_decisions,
+            snapshot_cutoff=snapshot_cutoff,
+            units_sha256=units_sha256,
+        )
+    except QueryEligibilityError as exc:
+        raise GraphInputError("INVALID_QUERY_ELIGIBILITY", str(exc)) from exc
+
+    eligible: dict[str, set[str]] = {
+        issue["issue_id"]: set() for issue in query_plan.get("issues", [])
+    }
+    statuses: dict[tuple[str, str], str] = {}
+    reviewed_coverage: dict[tuple[str, str], dict] = {}
+    applicable_segments: dict[tuple[str, str], tuple[dict[str, str], ...]] = {}
+    source_proofs: dict[str, dict] = {}
+    source_proof_conflicts: set[str] = set()
+    unit_by_entity = {
+        unit.get("source_entity_id"): unit
+        for unit in units
+        if unit.get("source_entity_type") == "PROVISION_VERSION"
+    }
+    raw_rows = (applicability_decisions or {}).get("decisions", [])
+    raw_by_key: dict[tuple[str, str], dict] = {}
+    if not isinstance(raw_rows, list):
+        raise GraphInputError("INVALID_QUERY_ELIGIBILITY", "decisions must be a list")
+    for source_row in raw_rows:
+        if not isinstance(source_row, dict):
+            raise GraphInputError("INVALID_QUERY_ELIGIBILITY", "decision row must be an object")
+        source_key = (source_row.get("issue_id"), source_row.get("source_entity_id"))
+        if source_key in raw_by_key:
+            raise GraphInputError("INVALID_QUERY_ELIGIBILITY", "duplicate raw entity decision")
+        raw_by_key[source_key] = source_row
+    issues_by_id = {issue["issue_id"]: issue for issue in query_plan.get("issues", [])}
+    for unit in units:
+        if (
+            unit.get("source_entity_type") == "PROVISION_VERSION"
+            and _verified_version_content(unit)
+            and _verified_provenance(unit)
+        ):
+            proof = unit["source_content_verification"]
+            provenance = unit["provenance"]
+            bound = {
+                key: proof[key]
+                for key in (
+                    "status",
+                    "artifact_id",
+                    "artifact_sha256",
+                    "source_content_sha256",
+                    "version_content_sha256",
+                    "source_locator",
+                    "verification_basis",
+                )
+            }
+            if bound["artifact_id"] != provenance["artifact_id"]:
+                continue
+            if bound["artifact_sha256"] != provenance["artifact_sha256"]:
+                continue
+            if bound["source_content_sha256"] != provenance["source_content_hash"]:
+                continue
+            if bound["source_locator"] != provenance["source_locator"]:
+                continue
+            prior = source_proofs.get(unit["source_entity_id"])
+            if prior is not None and prior != bound:
+                source_proofs.pop(unit["source_entity_id"], None)
+                source_proof_conflicts.add(unit["source_entity_id"])
+                continue
+            if unit["source_entity_id"] not in source_proof_conflicts:
+                source_proofs[unit["source_entity_id"]] = bound
+    for row in receipt["decisions"]:
+        issue_id = row["issue_id"]
+        entity_id = row["source_entity_id"]
+        key = (issue_id, entity_id)
+        if key in statuses and statuses[key] != row["status"]:
+            raise GraphInputError("INVALID_QUERY_ELIGIBILITY", "conflicting entity decisions")
+        statuses[key] = row["status"]
+        if row["status"] == "TRUE":
+            eligible[issue_id].add(entity_id)
+            source_row = raw_by_key.get(key)
+            coverage = source_row.get("reviewed_coverage") if isinstance(source_row, dict) else None
+            if isinstance(coverage, dict):
+                reviewed_coverage[key] = copy.deepcopy(coverage)
+            if isinstance(source_row, dict) and entity_id in unit_by_entity:
+                try:
+                    segments = query_applicable_segments(
+                        unit_by_entity[entity_id],
+                        issues_by_id[issue_id],
+                        source_row,
+                        snapshot_cutoff=snapshot_cutoff,
+                    )
+                except (KeyError, QueryEligibilityError) as exc:
+                    raise GraphInputError("INVALID_QUERY_ELIGIBILITY", str(exc)) from exc
+                if segments:
+                    applicable_segments[key] = tuple(copy.deepcopy(segments))
+
+    return QueryEligibilityContext(
+        query_plan_sha256=receipt["query_plan_sha256"],
+        logical_units_sha256=receipt["logical_units_sha256"],
+        snapshot_cutoff=receipt["snapshot_cutoff"],
+        receipt_sha256=_canonical_sha256(receipt),
+        eligible_entity_ids_by_issue=MappingProxyType(
+            {key: frozenset(value) for key, value in eligible.items()}
+        ),
+        decision_status_by_issue_entity=MappingProxyType(statuses),
+        reviewed_coverage_by_issue_entity=MappingProxyType(reviewed_coverage),
+        applicable_segments_by_issue_entity=MappingProxyType(applicable_segments),
+        source_proof_by_entity=MappingProxyType(source_proofs),
+    )
+
+
+def _content_query_scope(
+    query: dict,
+    graph: GraphStore,
+    eligibility_context: QueryEligibilityContext | None,
+    issue_id: str | None,
+) -> tuple[dict, dict] | None:
+    """Ràng buộc một issue gốc với receipt đã replay và graph cùng snapshot."""
+    if graph.manifest.get("graph_role") != "CONTENT_QUERY_SCOPED":
+        return None
+    if not isinstance(eligibility_context, QueryEligibilityContext) or not isinstance(
+        issue_id, str
+    ):
+        raise GraphInputError("QUERY_ELIGIBILITY_CONTEXT_REQUIRED", "content graph")
+    try:
+        plan_hash = query_plan_sha256(query)
+    except QueryEligibilityError as exc:
+        raise GraphInputError("INVALID_QUERY_PLAN", str(exc)) from exc
+    if plan_hash != eligibility_context.query_plan_sha256:
+        raise GraphInputError("QUERY_PLAN_BINDING_MISMATCH", issue_id)
+    if (
+        eligibility_context.logical_units_sha256 != graph.manifest.get("logical_units_sha256")
+        or eligibility_context.snapshot_cutoff != graph.manifest.get("snapshot_cutoff")
+        or query.get("snapshot_cutoff", eligibility_context.snapshot_cutoff)
+        != eligibility_context.snapshot_cutoff
+    ):
+        raise GraphInputError("QUERY_ELIGIBILITY_BINDING_MISMATCH", issue_id)
+    issues = query.get("issues")
+    if not isinstance(issues, list):
+        raise GraphInputError("INVALID_QUERY_PLAN", "issues")
+    matches = [row for row in issues if isinstance(row, dict) and row.get("issue_id") == issue_id]
+    if len(matches) != 1:
+        raise GraphInputError("UNKNOWN_ISSUE", issue_id)
+    issue = matches[0]
+    if query.get("intent") not in {
+        "LEGAL_STATE",
+        "APPLICABILITY_WITH_FACTS",
+        "INTERDOCUMENT_APPLICATION",
+        "CHANGE_HISTORY",
+    }:
+        raise GraphInputError("UNSUPPORTED_PROFILE", str(query.get("intent")))
+    time_basis = issue.get("time_basis")
+    is_point_date = isinstance(time_basis, str) and time_basis.startswith("LEGAL_AS_OF:")
+    is_history_interval = (
+        isinstance(time_basis, str)
+        and time_basis.startswith("LEGAL_INTERVAL:")
+        and isinstance(issue.get("legal_interval"), dict)
+    )
+    if not is_point_date and not is_history_interval:
+        raise GraphInputError("UNSUPPORTED_GRAPH_TIME_BASIS", str(time_basis))
+    if query.get("intent") == "CHANGE_HISTORY" and not is_history_interval:
+        raise GraphInputError("UNSUPPORTED_GRAPH_TIME_BASIS", str(time_basis))
+    legal_as_of = issue.get("legal_as_of")
+    scoped_query = copy.deepcopy(query)
+    scoped_query["_content_query_scoped"] = True
+    scoped_query["snapshot_cutoff"] = graph.manifest["snapshot_cutoff"]
+    scoped_query["graph_snapshot_id"] = graph.manifest["graph_snapshot_id"]
+    scoped_query["legal_as_of"] = legal_as_of
+    scoped_query["legal_interval"] = copy.deepcopy(issue.get("legal_interval"))
+    scoped_query["issues"] = [copy.deepcopy(issue)]
+    scoped_query["required_evidence_roles"] = list(
+        dict.fromkeys([*issue.get("required_evidence_roles", []), issue.get("evidence_role")])
+    )
+    scoped_query["role_assignments"] = query.get("role_assignments", {})
+    return scoped_query, issue
 
 
 def _date(value: Any, name: str) -> date:
@@ -196,14 +438,197 @@ def _edge_link_error(edge: dict, nodes: dict[tuple[str, str], dict]) -> str | No
     return None
 
 
-def validate_endpoint_links(nodes: list[dict], edges: list[dict]) -> None:
-    """Add A.6 endpoint/link checks to materializer's public validator."""
+def _content_assertion_proof_ok(edge: dict, nodes: dict[tuple[str, str], dict]) -> bool:
+    source = nodes.get((edge.get("source_entity_type"), edge.get("source_entity_id")), {})
+    artifact_id = edge.get("target_entity_id")
+    artifact = nodes.get(("SOURCE_ARTIFACT", artifact_id), {})
+    proof = source.get("source_content_verification")
+    return bool(
+        edge.get("edge_type") == "ASSERTED_BY"
+        and source.get("entity_type") == "PROVISION_VERSION"
+        and isinstance(proof, dict)
+        and proof.get("status") == "SOURCE_CONTENT_VERIFIED"
+        and proof.get("verification_basis") == "VALIDATED_STRUCTURE_STAGE_BINDING"
+        and isinstance(proof.get("version_content_sha256"), str)
+        and isinstance(proof.get("source_element_indexes"), list)
+        and proof["source_element_indexes"]
+        and all(type(index) is int and index >= 0 for index in proof["source_element_indexes"])
+        and edge.get("artifact_id") == artifact_id == proof.get("artifact_id")
+        and edge.get("artifact_locator") == proof.get("source_locator")
+        and edge.get("source_content_hash") == proof.get("source_content_sha256")
+        and source.get("artifact_id") == artifact_id
+        and source.get("artifact_locator") == proof.get("source_locator")
+        and source.get("source_content_hash") == proof.get("source_content_sha256")
+        and artifact.get("sha256") == proof.get("artifact_sha256")
+        and edge.get("source_version_binding_status") == "BOUND"
+        and edge.get("source_version_id") == source.get("entity_id")
+    )
+
+
+def _structure_binding_ok(binding: Any, node: dict, nodes: dict[tuple[str, str], dict]) -> bool:
+    if not isinstance(binding, dict) or not isinstance(node.get("source_structure_binding"), dict):
+        return False
+    if binding != node["source_structure_binding"]:
+        return False
+    candidate_id = binding.get("node_candidate_id")
+    source_locator = binding.get("source_locator")
+    source_hash = binding.get("source_content_sha256")
+    artifact_id = binding.get("artifact_id")
+    artifact_hash = binding.get("artifact_sha256")
+    indexes = binding.get("source_element_indexes")
+    artifact = nodes.get(("SOURCE_ARTIFACT", artifact_id))
+    return bool(
+        isinstance(candidate_id, str)
+        and candidate_id
+        and isinstance(source_locator, str)
+        and source_locator
+        and isinstance(source_hash, str)
+        and len(source_hash) == 64
+        and all(char in "0123456789abcdef" for char in source_hash)
+        and isinstance(artifact_id, str)
+        and isinstance(artifact_hash, str)
+        and artifact
+        and artifact.get("sha256") == artifact_hash
+        and isinstance(indexes, list)
+        and indexes
+        and all(type(index) is int and index >= 0 for index in indexes)
+        and binding.get("structure_verification_status") in {"CANDIDATE", "VERIFIED"}
+        and node.get("source_node_candidate_id") == candidate_id
+    )
+
+
+def _content_structural_proof_ok(edge: dict, graph: GraphStore) -> bool:
+    if (
+        edge.get("verification_status") != "SOURCE_BOUND_STRUCTURAL"
+        or edge.get("verification_basis") != "SOURCE_BOUND_STRUCTURE"
+    ):
+        return False
+    source_key = (edge.get("source_entity_type"), edge.get("source_entity_id"))
+    target_key = (edge.get("target_entity_type"), edge.get("target_entity_id"))
+    source, target = graph.nodes.get(source_key), graph.nodes.get(target_key)
+    if source is None or target is None:
+        return False
+    binding = edge.get("source_structure_binding")
+    if edge.get("edge_type") == "CONTAINS":
+        return bool(
+            source_key[0] == "DOCUMENT"
+            and target_key[0] == "PROVISION_IDENTITY"
+            and _structure_binding_ok(binding, target, graph.nodes)
+            and binding.get("document_id") == source_key[1] == target.get("document_id")
+        )
+    if edge.get("edge_type") == "STRUCTURAL_PARENT":
+        child_binding = binding.get("child") if isinstance(binding, dict) else None
+        parent_binding = binding.get("parent") if isinstance(binding, dict) else None
+        return bool(
+            source_key[0] == target_key[0] == "PROVISION_IDENTITY"
+            and _structure_binding_ok(child_binding, source, graph.nodes)
+            and _structure_binding_ok(parent_binding, target, graph.nodes)
+            and child_binding.get("parent_node_candidate_id")
+            == parent_binding.get("node_candidate_id")
+            and child_binding.get("document_id") == parent_binding.get("document_id")
+            and child_binding.get("artifact_id") == parent_binding.get("artifact_id")
+            and source.get("parent_id") == target_key[1]
+        )
+    if edge.get("edge_type") == "HAS_VERSION":
+        stage_paths = graph.manifest.get("stage_paths", {})
+        stage_inputs = graph.manifest.get("input_hashes", {})
+        reconstruction = (
+            stage_paths.get("reconstruction") if isinstance(stage_paths, dict) else None
+        )
+        versions_path = (
+            str((Path(reconstruction) / "provision_versions.jsonl").resolve())
+            if isinstance(reconstruction, str)
+            else None
+        )
+        return bool(
+            source_key[0] == "PROVISION_IDENTITY"
+            and target_key[0] == "PROVISION_VERSION"
+            and isinstance(binding, dict)
+            and binding.get("provision_id") == source_key[1]
+            and binding.get("version_id") == target_key[1]
+            and target.get("provision_id") == source_key[1]
+            and isinstance(versions_path, str)
+            and binding.get("version_mapping_sha256") == stage_inputs.get(versions_path)
+        )
+    return False
+
+
+def _content_semantic_source_proof_ok(edge: dict, nodes: dict[tuple[str, str], dict]) -> bool:
+    source = nodes.get((edge.get("source_entity_type"), edge.get("source_entity_id")))
+    if source is None or source.get("entity_type") != "PROVISION_VERSION":
+        return isinstance(edge.get("source_content_verification"), dict)
+    proof = source.get("source_content_verification")
+    text = source.get("text_raw")
+    start, end = edge.get("source_span_start"), edge.get("source_span_end")
+    return bool(
+        isinstance(proof, dict)
+        and proof.get("status") == "SOURCE_CONTENT_VERIFIED"
+        and edge.get("source_content_verification") == proof
+        and isinstance(text, str)
+        and type(start) is int
+        and type(end) is int
+        and 0 <= start < end <= len(text)
+        and text[start:end] == edge.get("source_span_text")
+        and edge.get("source_version_binding_status") == "BOUND"
+        and edge.get("source_version_id") == source.get("entity_id")
+        and edge.get("artifact_id") == source.get("artifact_id") == proof.get("artifact_id")
+        and edge.get("artifact_locator")
+        == source.get("artifact_locator")
+        == proof.get("source_locator")
+        and edge.get("source_content_hash")
+        == source.get("source_content_hash")
+        == proof.get("source_content_sha256")
+    )
+
+
+def validate_endpoint_links(
+    nodes: list[dict], edges: list[dict], *, graph_role: str | None = None
+) -> None:
+    """Kiểm tra endpoint, binding và provenance trước khi graph được sử dụng."""
     by_key = {(row["entity_type"], row["entity_id"]): row for row in nodes}
     for edge in edges:
         reason = _edge_link_error(edge, by_key)
         if reason:
             raise GraphInputError(reason, edge["edge_id"])
-        if edge["edge_type"] in PROVENANCE_EDGES | {"ASSERTED_BY"} and not _provenance_ok(edge):
+        if graph_role == "CONTENT_QUERY_SCOPED" and edge.get("edge_type") in {
+            "CONTAINS",
+            "STRUCTURAL_PARENT",
+        }:
+            source, target = (
+                by_key[(edge["source_entity_type"], edge["source_entity_id"])],
+                by_key[(edge["target_entity_type"], edge["target_entity_id"])],
+            )
+            if (
+                edge.get("verification_status") != "SOURCE_BOUND_STRUCTURAL"
+                or edge.get("verification_basis") != "SOURCE_BOUND_STRUCTURE"
+            ):
+                raise GraphInputError("UNVERIFIED_STRUCTURAL_EDGE", edge["edge_id"])
+            if edge["edge_type"] == "CONTAINS":
+                binding = edge.get("source_structure_binding")
+                ok = (
+                    _structure_binding_ok(binding, target, by_key)
+                    and binding.get("document_id") == edge["source_entity_id"]
+                )
+            else:
+                binding = edge.get("source_structure_binding")
+                child = binding.get("child") if isinstance(binding, dict) else None
+                parent = binding.get("parent") if isinstance(binding, dict) else None
+                ok = (
+                    _structure_binding_ok(child, source, by_key)
+                    and _structure_binding_ok(parent, target, by_key)
+                    and child.get("parent_node_candidate_id") == parent.get("node_candidate_id")
+                    and child.get("document_id") == parent.get("document_id")
+                    and child.get("artifact_id") == parent.get("artifact_id")
+                )
+            if not ok:
+                raise GraphInputError("STRUCTURE_BINDING_MISMATCH", edge["edge_id"])
+        if (
+            edge["edge_type"] in PROVENANCE_EDGES | {"ASSERTED_BY"}
+            and not _provenance_ok(edge)
+            and not (
+                graph_role == "CONTENT_QUERY_SCOPED" and _content_assertion_proof_ok(edge, by_key)
+            )
+        ):
             raise GraphInputError("MISSING_PROVENANCE", edge["edge_id"])
         if edge["edge_type"] in PROVENANCE_EDGES | {"ASSERTED_BY"} and (
             "source_version_binding_status" in edge
@@ -270,7 +695,13 @@ class GraphStore:
             raise GraphInputError("INVALID_MANIFEST", "snapshot")
         _date(cutoff, "snapshot_cutoff")
         role = manifest.get("graph_role")
-        if role not in {"NORMATIVE", "DEMO_ONLY", "AUDIT_ONLY", "FIXTURE"}:
+        if role not in {
+            "NORMATIVE",
+            "CONTENT_QUERY_SCOPED",
+            "DEMO_ONLY",
+            "AUDIT_ONLY",
+            "FIXTURE",
+        }:
             raise GraphInputError("INVALID_GRAPH_ROLE", str(role))
         if role == "NORMATIVE" and (
             manifest.get("status") != "SUCCEEDED"
@@ -300,6 +731,40 @@ class GraphStore:
                     raise GraphInputError("LINEAGE_HASH_MISMATCH", str(name))
         if role == "FIXTURE" and manifest.get("evaluation_mode") != "FIXTURE":
             raise GraphInputError("INVALID_GRAPH_ROLE", "fixture label")
+        if role == "CONTENT_QUERY_SCOPED":
+            inputs = manifest.get("input_hashes")
+            roots = manifest.get("source_roots")
+            if (
+                manifest.get("status") != "SUCCEEDED"
+                or manifest.get("normative_graph_status") != "NOT_CERTIFIED"
+                or not isinstance(manifest.get("logical_units_sha256"), str)
+                or len(manifest["logical_units_sha256"]) != 64
+                or not isinstance(inputs, dict)
+                or not inputs
+                or not isinstance(roots, list)
+                or not roots
+                or any(not isinstance(root, str) or not Path(root).is_absolute() for root in roots)
+            ):
+                raise GraphInputError("INVALID_GRAPH_ROLE", "content query-scoped lineage")
+            resolved_roots = [Path(root).resolve() for root in roots]
+            if project_root is None:
+                project_root = next(
+                    (p for p in (root, *root.parents) if (p / "pyproject.toml").is_file()), None
+                )
+            if project_root is None or Path(project_root).resolve() not in resolved_roots:
+                raise GraphInputError("MISSING_LINEAGE", "content source_roots")
+            for name, digest in inputs.items():
+                path = Path(name)
+                if not path.is_absolute():
+                    raise GraphInputError("MISSING_LINEAGE", str(name))
+                path = path.resolve()
+                if (
+                    not any(path.is_relative_to(source_root) for source_root in resolved_roots)
+                    or not path.is_file()
+                    or not isinstance(digest, str)
+                    or _sha256(path) != digest
+                ):
+                    raise GraphInputError("LINEAGE_HASH_MISMATCH", str(name))
         names = ("graph_nodes.jsonl", "graph_edges.jsonl")
         hashes = manifest.get("output_sha256")
         if not isinstance(hashes, dict):
@@ -308,12 +773,22 @@ class GraphStore:
             path = root / name
             if not path.is_file() or hashes.get(name) != _sha256(path):
                 raise GraphInputError("CHECKSUM_MISMATCH", name)
+        if role == "CONTENT_QUERY_SCOPED":
+            for name, digest in hashes.items():
+                if (
+                    not isinstance(name, str)
+                    or Path(name).name != name
+                    or not isinstance(digest, str)
+                    or not (root / name).is_file()
+                    or _sha256(root / name) != digest
+                ):
+                    raise GraphInputError("CHECKSUM_MISMATCH", str(name))
         nodes, edges = (_read_jsonl(root / name) for name in names)
         try:
-            validate_graph(nodes, edges, snapshot_id)
+            validate_graph(nodes, edges, snapshot_id, graph_role=role)
         except (SnapshotValidationError, TypeError, KeyError) as exc:
             raise GraphInputError("INVALID_GRAPH", str(exc)) from exc
-        validate_endpoint_links(nodes, edges)
+        validate_endpoint_links(nodes, edges, graph_role=role)
         by_key = {(n["entity_type"], n["entity_id"]): n for n in nodes}
         outgoing: dict[tuple[str, str], list[str]] = defaultdict(list)
         incoming: dict[tuple[str, str], list[str]] = defaultdict(list)
@@ -330,9 +805,26 @@ class GraphStore:
 
 
 def runtime_gate(
-    edge: dict, graph: GraphStore, query: dict, *, role: str | None = None
+    edge: dict,
+    graph: GraphStore,
+    query: dict,
+    *,
+    role: str | None = None,
+    eligibility_context: QueryEligibilityContext | None = None,
+    issue_id: str | None = None,
+    history_window: tuple[str, str] | None = None,
 ) -> str | None:
-    """Return a rejection reason; also usable with an injected edge in unit tests."""
+    """Trả mã lý do từ chối; cho phép kiểm tra edge tiêm vào trong unit test."""
+    if graph.manifest.get("graph_role") == "CONTENT_QUERY_SCOPED":
+        return _content_runtime_gate(
+            edge,
+            graph,
+            query,
+            eligibility_context,
+            issue_id,
+            role,
+            history_window,
+        )
     reason = _edge_link_error(edge, graph.nodes)
     if reason:
         return reason
@@ -397,6 +889,211 @@ def runtime_gate(
         }:
             return "UNKNOWN_BOUND"
     return None
+
+
+def _content_node_reason(
+    node: dict,
+    graph: GraphStore,
+    context: QueryEligibilityContext,
+    issue_id: str,
+) -> str | None:
+    if node.get("entity_type") != "PROVISION_VERSION":
+        return None
+    entity_id = node.get("entity_id")
+    if entity_id not in context.eligible_entity_ids_by_issue.get(issue_id, frozenset()):
+        status = context.decision_status_by_issue_entity.get((issue_id, entity_id))
+        return "UNKNOWN_APPLICABILITY" if status == "UNKNOWN" else "INELIGIBLE_ENDPOINT"
+    proof = context.source_proof_by_entity.get(entity_id)
+    node_proof = node.get("source_content_verification")
+    if not isinstance(proof, dict) or not isinstance(node_proof, dict):
+        return "SOURCE_CONTENT_PROOF_MISSING"
+    for key, value in proof.items():
+        if node_proof.get(key) != value:
+            return "SOURCE_CONTENT_BINDING_MISMATCH"
+    artifact = graph.nodes.get(("SOURCE_ARTIFACT", proof["artifact_id"]))
+    if (
+        artifact is None
+        or artifact.get("sha256") != proof["artifact_sha256"]
+        or node.get("artifact_id") != proof["artifact_id"]
+        or node.get("artifact_locator") != proof["source_locator"]
+        or node.get("source_content_hash") != proof["source_content_sha256"]
+    ):
+        return "SOURCE_CONTENT_BINDING_MISMATCH"
+    return None
+
+
+def _content_runtime_gate(
+    edge: dict,
+    graph: GraphStore,
+    query: dict,
+    context: QueryEligibilityContext | None,
+    issue_id: str | None,
+    role: str | None,
+    history_window: tuple[str, str] | None = None,
+) -> str | None:
+    if context is None or issue_id is None:
+        return "QUERY_ELIGIBILITY_CONTEXT_REQUIRED"
+    reason = _edge_link_error(edge, graph.nodes)
+    if reason:
+        return reason
+    if edge.get("snapshot_id") != graph.manifest.get("graph_snapshot_id"):
+        return "SNAPSHOT_MISMATCH"
+    if edge.get("edge_type") in {"LEGAL_BASIS", "CONSOLIDATES"} and role in DIRECT_ROLES:
+        return "CONTEXT_ONLY_EDGE"
+    if edge.get("edge_type") == "ASSERTED_BY":
+        if not _content_assertion_proof_ok(edge, graph.nodes):
+            return "MISSING_PROVENANCE"
+        if (
+            isinstance(query.get("legal_interval"), dict)
+            and _content_history_window(edge, graph, query, context, issue_id, history_window)
+            is None
+        ):
+            return "NO_COMMON_TEMPORAL_INTERSECTION"
+        return None
+    structural_edge = edge.get("edge_type") in {
+        "CONTAINS",
+        "STRUCTURAL_PARENT",
+        "HAS_VERSION",
+    }
+    if structural_edge and not _content_structural_proof_ok(edge, graph):
+        return "STRUCTURE_BINDING_MISMATCH"
+    if edge.get("edge_type") in SEMANTIC_EDGES and not _content_semantic_source_proof_ok(
+        edge, graph.nodes
+    ):
+        return "MISSING_SOURCE_CONTENT_PROOF"
+    if edge.get("verification_status") != "VERIFIED" and not structural_edge:
+        return "UNVERIFIED_EDGE"
+    if edge.get("source_version_binding_status") == "UNRESOLVED":
+        return "UNRESOLVED_SOURCE_BINDING"
+    if edge.get("edge_type") in PROVENANCE_EDGES and not _provenance_ok(edge):
+        return "MISSING_PROVENANCE"
+    for prefix in ("source_", "target_"):
+        node = graph.nodes[(edge[prefix + "entity_type"], edge[prefix + "entity_id"])]
+        node_reason = _content_node_reason(node, graph, context, issue_id)
+        if node_reason:
+            return node_reason
+    cutoff = _date(graph.manifest["snapshot_cutoff"], "snapshot_cutoff")
+    interval = query.get("legal_interval")
+    if isinstance(interval, dict):
+        if _content_history_window(edge, graph, query, context, issue_id, history_window) is None:
+            return "NO_COMMON_TEMPORAL_INTERSECTION"
+        return None
+    legal_as_of = _date(query.get("legal_as_of"), "legal_as_of")
+    if legal_as_of > cutoff:
+        return "AFTER_SNAPSHOT"
+    if edge.get("edge_type") in SEMANTIC_EDGES:
+        if edge.get("edge_type") in {"AFFECTS", "CREATES_VERSION", "ENDS_VERSION"}:
+            action = graph.nodes[(edge["source_entity_type"], edge["source_entity_id"])]
+            effective_date = action.get("effective_date")
+            if action.get("effective_date_bound_state") != "KNOWN" or not effective_date:
+                return "UNKNOWN_BOUND"
+            if _date(effective_date, "effective_date") > legal_as_of:
+                return "FUTURE_ACTION"
+        else:
+            start, end = edge.get("valid_from"), edge.get("valid_to")
+            if edge.get("start_bound_state") != "KNOWN" or not start:
+                return "UNKNOWN_BOUND"
+            if _date(start, "valid_from") > legal_as_of:
+                return "OUTSIDE_INTERVAL"
+            if end is not None:
+                if edge.get("end_bound_state") != "KNOWN":
+                    return "UNKNOWN_BOUND"
+                if legal_as_of >= _date(end, "valid_to"):
+                    return "OUTSIDE_INTERVAL"
+            elif edge.get("end_bound_state") != "OPEN_ENDED_VERIFIED":
+                return "UNKNOWN_BOUND"
+            elif not edge.get("closure_verified_through") or legal_as_of > _date(
+                edge["closure_verified_through"], "closure_verified_through"
+            ):
+                return "CLOSURE_NOT_VERIFIED"
+    return None
+
+
+def _intersect_windows(left: tuple[str, str], right: tuple[str, str]) -> tuple[str, str] | None:
+    start = max(left[0], right[0])
+    end = min(left[1], right[1])
+    return (start, end) if start < end else None
+
+
+def _content_history_window(
+    edge: dict | None,
+    graph: GraphStore,
+    query: dict,
+    context: QueryEligibilityContext,
+    issue_id: str,
+    prior_window: tuple[str, str] | None = None,
+    endpoint_keys: list[tuple[str, str]] | None = None,
+) -> tuple[str, str] | None:
+    """Tính giao nửa kín giữa query, endpoint và mọi edge trên đường đi."""
+    interval = query.get("legal_interval")
+    if not isinstance(interval, dict):
+        return None
+    start = _date(interval.get("start"), "legal_interval.start")
+    end_inclusive = _date(interval.get("end"), "legal_interval.end")
+    cutoff = _date(graph.manifest["snapshot_cutoff"], "snapshot_cutoff")
+    if start > end_inclusive or end_inclusive > cutoff:
+        return None
+    query_window = (start.isoformat(), (end_inclusive + timedelta(days=1)).isoformat())
+    window = _intersect_windows(query_window, prior_window) if prior_window else query_window
+    if window is None:
+        return None
+
+    endpoints = list(endpoint_keys or [])
+    if isinstance(edge, dict):
+        endpoints.extend(
+            [
+                (edge.get("source_entity_type"), edge.get("source_entity_id")),
+                (edge.get("target_entity_type"), edge.get("target_entity_id")),
+            ]
+        )
+    for entity_type, entity_id in endpoints:
+        if entity_type != "PROVISION_VERSION":
+            continue
+        segments = context.applicable_segments_by_issue_entity.get((issue_id, entity_id), ())
+        if not segments:
+            return None
+        overlaps = [
+            _intersect_windows(
+                window,
+                (
+                    _date(segment.get("start_inclusive"), "segment.start_inclusive").isoformat(),
+                    _date(segment.get("end_exclusive"), "segment.end_exclusive").isoformat(),
+                ),
+            )
+            for segment in segments
+        ]
+        overlaps = [value for value in overlaps if value is not None]
+        if not overlaps:
+            return None
+        window = max(overlaps, key=lambda value: (value[0], value[1]))
+
+    if isinstance(edge, dict) and edge.get("edge_type") in SEMANTIC_EDGES:
+        if edge.get("edge_type") in {"AFFECTS", "CREATES_VERSION", "ENDS_VERSION"}:
+            action = graph.nodes.get((edge["source_entity_type"], edge["source_entity_id"]))
+            effective = action.get("effective_date") if action else None
+            if not action or action.get("effective_date_bound_state") != "KNOWN" or not effective:
+                return None
+            edge_start = _date(effective, "effective_date")
+            edge_end = cutoff + timedelta(days=1)
+        else:
+            effective = edge.get("valid_from")
+            if edge.get("start_bound_state") != "KNOWN" or not effective:
+                return None
+            edge_start = _date(effective, "edge.valid_from")
+            edge_end_raw = edge.get("valid_to")
+            if edge_end_raw is not None:
+                if edge.get("end_bound_state") != "KNOWN":
+                    return None
+                edge_end = _date(edge_end_raw, "edge.valid_to")
+            else:
+                if edge.get("end_bound_state") != "OPEN_ENDED_VERIFIED":
+                    return None
+                closure = edge.get("closure_verified_through")
+                if not closure or _date(closure, "closure_verified_through") < cutoff:
+                    return None
+                edge_end = _date(closure, "closure_verified_through") + timedelta(days=1)
+        window = _intersect_windows(window, (edge_start.isoformat(), edge_end.isoformat()))
+    return window
 
 
 def _unit_evidence_reason(graph: GraphStore, unit: dict) -> str | None:
@@ -554,6 +1251,82 @@ def _unit_interval_reason(
     return None
 
 
+def _content_unit_reason(
+    unit: dict,
+    graph: GraphStore,
+    context: QueryEligibilityContext,
+    issue_id: str,
+) -> str | None:
+    """Dùng TRUE theo issue và proof nguồn mà không nâng trạng thái unit offline."""
+    entity_type = unit.get("source_entity_type")
+    entity_id = unit.get("source_entity_id")
+    if entity_type != "PROVISION_VERSION":
+        return "DIAGNOSTIC_ONLY_ENTITY"
+    if entity_id not in context.eligible_entity_ids_by_issue.get(issue_id, frozenset()):
+        status = context.decision_status_by_issue_entity.get((issue_id, entity_id))
+        return "UNKNOWN_APPLICABILITY" if status == "UNKNOWN" else "INELIGIBLE_ENDPOINT"
+    if not _verified_version_content(unit) or not _verified_provenance(unit):
+        return "SOURCE_CONTENT_PROOF_MISSING"
+    proof = context.source_proof_by_entity.get(entity_id)
+    if not isinstance(proof, dict):
+        return "SOURCE_CONTENT_PROOF_MISSING"
+    node = graph.nodes.get(("PROVISION_VERSION", entity_id))
+    if node is None:
+        return "MISSING_UNIT_SOURCE"
+    node_reason = _content_node_reason(node, graph, context, issue_id)
+    if node_reason:
+        return node_reason
+    raw_text = unit.get("text_raw")
+    retrieval_text = unit.get("retrieval_text", raw_text)
+    if not isinstance(raw_text, str) or not isinstance(retrieval_text, str):
+        return "UNIT_CONTENT_HASH_MISMATCH"
+    raw_hash = hashlib.sha256(raw_text.encode("utf-8")).hexdigest()
+    retrieval_hash = hashlib.sha256(retrieval_text.encode("utf-8")).hexdigest()
+    if (
+        unit["source_content_verification"].get("version_content_sha256") != raw_hash
+        or node.get("content_hash") != raw_hash
+        or unit.get("content_hash") != retrieval_hash
+        or node.get("retrieval_content_hash") != retrieval_hash
+    ):
+        return "UNIT_CONTENT_HASH_MISMATCH"
+    return None
+
+
+def _validated_content_role_bindings(
+    query_plan: dict,
+    units: dict[str, dict],
+    context: QueryEligibilityContext,
+    issue_id: str,
+    seeds: list[dict],
+    role_assignments: dict[str, list[str]] | None,
+    role_assignment_proofs: list[dict] | None,
+) -> tuple[dict[str, list[str]], list[dict]]:
+    """Replay bộ phân loại cue và bind role với unit, issue cùng seed gốc."""
+    from .c1_evidence import build_source_role_assignments
+
+    seed_entity_ids = {
+        row.get("source_entity_id")
+        for row in seeds
+        if isinstance(row, dict)
+        and row.get("source_entity_type") == "PROVISION_VERSION"
+        and isinstance(row.get("source_entity_id"), str)
+    }
+    expected_by_issue, expected_proofs_by_issue = build_source_role_assignments(
+        query_plan,
+        list(units.values()),
+        context.eligible_entity_ids_by_issue,
+        context.source_proof_by_entity,
+        {issue_id: seed_entity_ids},
+    )
+    expected = expected_by_issue.get(issue_id, {})
+    expected_proofs = expected_proofs_by_issue.get(issue_id, [])
+    if role_assignments is not None and role_assignments != expected:
+        raise GraphInputError("ROLE_ASSIGNMENT_MISMATCH", issue_id)
+    if role_assignment_proofs is not None and role_assignment_proofs != expected_proofs:
+        raise GraphInputError("ROLE_ASSIGNMENT_PROOF_MISMATCH", issue_id)
+    return copy.deepcopy(expected), copy.deepcopy(expected_proofs)
+
+
 def _step(edge: dict, direction: str, reason: str, policy_version: str) -> dict:
     return {
         "edge_id": edge["edge_id"],
@@ -575,11 +1348,55 @@ def _step(edge: dict, direction: str, reason: str, policy_version: str) -> dict:
 
 
 def expand_from_seeds(
-    graph: GraphStore, units: dict[str, dict], query: dict, seeds: list[dict], config: dict
+    graph: GraphStore,
+    units: dict[str, dict],
+    query: dict,
+    seeds: list[dict],
+    config: dict,
+    *,
+    eligibility_context: QueryEligibilityContext | None = None,
+    issue_id: str | None = None,
+    role_assignments: dict[str, list[str]] | None = None,
+    role_assignment_proofs: list[dict] | None = None,
 ) -> dict:
-    """Expand verified LEGAL_STATE seeds; all candidate/path ordering is deterministic."""
-    if query.get("intent") != "LEGAL_STATE" or any(
-        issue.get("time_basis") not in (None, "LEGAL_STATE") for issue in query.get("issues", [])
+    """Mở rộng seed có edge đã xác minh với thứ tự candidate/path ổn định."""
+    content_mode = graph.manifest.get("graph_role") == "CONTENT_QUERY_SCOPED"
+    query_scope = None
+    original_query = query
+    if content_mode:
+        scoped = _content_query_scope(query, graph, eligibility_context, issue_id)
+        if scoped is None:
+            raise GraphInputError("QUERY_ELIGIBILITY_CONTEXT_REQUIRED", "content graph")
+        query, scoped_issue = scoped
+        query_scope = {
+            "issue_id": issue_id,
+            "query_plan_sha256": eligibility_context.query_plan_sha256,
+            "logical_units_sha256": eligibility_context.logical_units_sha256,
+            "receipt_sha256": eligibility_context.receipt_sha256,
+            "legal_as_of": scoped_issue.get("legal_as_of"),
+            "legal_interval": (
+                {
+                    "start": scoped_issue["legal_interval"]["start"],
+                    "end": scoped_issue["legal_interval"]["end"],
+                }
+                if isinstance(scoped_issue.get("legal_interval"), dict)
+                else None
+            ),
+            "time_basis": scoped_issue.get("time_basis"),
+        }
+    if (
+        query.get("intent")
+        not in {
+            "LEGAL_STATE",
+            "APPLICABILITY_WITH_FACTS" if content_mode else "LEGAL_STATE",
+            "INTERDOCUMENT_APPLICATION" if content_mode else "LEGAL_STATE",
+            "CHANGE_HISTORY" if content_mode else "LEGAL_STATE",
+        }
+        or any(
+            issue.get("time_basis") not in (None, "LEGAL_STATE")
+            for issue in query.get("issues", [])
+        )
+        and not content_mode
     ):
         return {
             "status": "UNSUPPORTED",
@@ -589,26 +1406,52 @@ def expand_from_seeds(
             "decisions": [],
             "budget": {"policy_version": config.get("policy_version", "m1")},
         }
-    legal_as_of = _date(query.get("legal_as_of"), "legal_as_of")
     cutoff = _date(query.get("snapshot_cutoff"), "snapshot_cutoff")
+    is_interval_query = content_mode and isinstance(query.get("legal_interval"), dict)
+    legal_as_of = None if is_interval_query else _date(query.get("legal_as_of"), "legal_as_of")
     if (
         cutoff != _date(graph.manifest["snapshot_cutoff"], "snapshot_cutoff")
         or query.get("graph_snapshot_id") != graph.manifest["graph_snapshot_id"]
     ):
         raise GraphInputError("SNAPSHOT_MISMATCH", query.get("query_id", "query"))
-    if legal_as_of > cutoff:
+    if is_interval_query:
+        interval = query["legal_interval"]
+        interval_start = _date(interval.get("start"), "legal_interval.start")
+        interval_end = _date(interval.get("end"), "legal_interval.end")
+        if interval_start > interval_end:
+            raise GraphInputError("INVALID_INTERVAL", query.get("query_id", "query"))
+        if interval_end > cutoff:
+            raise GraphInputError("AFTER_SNAPSHOT", query.get("query_id", "query"))
+    elif legal_as_of > cutoff:
         raise GraphInputError("AFTER_SNAPSHOT", query.get("query_id", "query"))
     max_hops = config.get("max_hops", 1)
     max_nodes = config.get("max_nodes", 100)
     candidate_budget = config.get("candidate_budget", 100)
+    expansion_candidate_budget = candidate_budget
+    expansion_node_budget = max_nodes
+    if content_mode:
+        expansion_candidate_budget = config.get(
+            "expansion_candidate_budget", min(200, candidate_budget * 2)
+        )
+        expansion_node_budget = config.get("expansion_node_budget", min(200, max_nodes * 2))
     max_paths = config.get("max_paths", 200)
     max_steps = config.get("max_physical_steps", 4)
     if (
         any(
             type(value) is not int or value < 1
-            for value in (max_hops, max_nodes, candidate_budget, max_paths, max_steps)
+            for value in (
+                max_hops,
+                max_nodes,
+                candidate_budget,
+                expansion_candidate_budget,
+                expansion_node_budget,
+                max_paths,
+                max_steps,
+            )
         )
         or candidate_budget > 100
+        or expansion_candidate_budget > 200
+        or expansion_node_budget > 200
         or max_hops > 2
     ):
         raise GraphInputError("INVALID_CONFIG", "budgets")
@@ -617,11 +1460,30 @@ def expand_from_seeds(
         by_entity[(unit["source_entity_type"], unit["source_entity_id"])].append(unit)
     for values in by_entity.values():
         values.sort(key=lambda row: row["unit_id"])
-    unit_reasons = {
-        uid: _unit_interval_reason(unit, legal_as_of, cutoff, graph)
-        for uid, unit in units.items()
-        if unit.get("source_entity_type") == "PROVISION_VERSION"
-    }
+    unit_reasons = {}
+    for uid, unit in units.items():
+        if unit.get("source_entity_type") != "PROVISION_VERSION":
+            continue
+        reason = (
+            _content_unit_reason(unit, graph, eligibility_context, issue_id)
+            if content_mode and eligibility_context is not None and issue_id is not None
+            else _unit_interval_reason(unit, legal_as_of, cutoff, graph)
+        )
+        if (
+            reason is None
+            and is_interval_query
+            and _content_history_window(
+                None,
+                graph,
+                query,
+                eligibility_context,
+                issue_id,
+                endpoint_keys=[("PROVISION_VERSION", unit["source_entity_id"])],
+            )
+            is None
+        ):
+            reason = "NO_VERIFIED_APPLICABLE_SEGMENT"
+        unit_reasons[uid] = reason
     roles = tuple(
         dict.fromkeys(
             [
@@ -630,7 +1492,26 @@ def expand_from_seeds(
             ]
         )
     )
-    role_by_entity = query.get("role_assignments", {})
+    validated_role_proofs: list[dict] = []
+    if content_mode:
+        role_by_entity, validated_role_proofs = _validated_content_role_bindings(
+            original_query,
+            units,
+            eligibility_context,
+            issue_id,
+            seeds,
+            role_assignments,
+            role_assignment_proofs,
+        )
+    else:
+        role_by_entity = role_assignments or query.get("role_assignments", {})
+    if not role_by_entity and not content_mode:
+        role_by_entity = {
+            seed.get("source_entity_id"): list(seed.get("roles", []))
+            for seed in seeds
+            if isinstance(seed.get("source_entity_id"), str)
+            and isinstance(seed.get("roles", []), list)
+        }
     required_chains = {tuple(chain) for chain in query.get("required_edge_chains", [])}
     policy_version = config.get("policy_version", "m1")
     if not isinstance(policy_version, str) or not policy_version:
@@ -694,7 +1575,13 @@ def expand_from_seeds(
                     {"stage": "SEED", "reason_code": "RELATION_LINEAGE_MISMATCH", "seed_id": key[1]}
                 )
                 continue
-            gate_reason = runtime_gate(edge, graph, query)
+            gate_reason = runtime_gate(
+                edge,
+                graph,
+                query,
+                eligibility_context=eligibility_context,
+                issue_id=issue_id,
+            )
             if gate_reason:
                 decisions.append({"stage": "SEED", "reason_code": gate_reason, "seed_id": key[1]})
                 continue
@@ -723,12 +1610,15 @@ def expand_from_seeds(
                 )
                 continue
         if key not in candidates:
-            if len(candidates) >= candidate_budget or len(candidates) >= max_nodes:
+            if (
+                len(candidates) >= expansion_candidate_budget
+                or len(candidates) >= expansion_node_budget
+            ):
                 decisions.append(
                     {
                         "stage": "TRAVERSAL",
                         "reason_code": "BUDGET_EXCEEDED"
-                        if len(candidates) >= candidate_budget
+                        if len(candidates) >= expansion_candidate_budget
                         else "NODE_BUDGET",
                         "seed_id": seed["source_entity_id"],
                     }
@@ -743,15 +1633,36 @@ def expand_from_seeds(
                 "roles": role_by_entity.get(key[1], []),
                 "seed_id": seed["source_entity_id"],
             }
-        frontier.append((key, key, (), (key,), 0, 0))
+        initial_window = None
+        if is_interval_query:
+            initial_window = _content_history_window(
+                None,
+                graph,
+                query,
+                eligibility_context,
+                issue_id,
+                endpoint_keys=[key],
+            )
+            if initial_window is None:
+                decisions.append(
+                    {
+                        "stage": "SEED",
+                        "reason_code": "NO_VERIFIED_APPLICABLE_SEGMENT",
+                        "seed_id": seed["source_entity_id"],
+                    }
+                )
+                continue
+        frontier.append((key, key, (), (key,), 0, 0, initial_window))
     while frontier:
-        current, seed_key, steps, visited, semantic_hops, physical_steps = frontier.popleft()
+        current, seed_key, steps, visited, semantic_hops, physical_steps, active_window = (
+            frontier.popleft()
+        )
         if current not in candidates:
             continue
-        # An artifact is a terminal trace node, never a bridge to other provisions.
+        # Artifact chỉ là nút truy vết cuối, không làm cầu nối sang quy định khác.
         if current[0] == "SOURCE_ARTIFACT" or (steps and steps[-1]["edge_type"] in CONTEXT_EDGES):
             continue
-        state = (current, seed_key, tuple(s["edge_id"] for s in steps))
+        state = (current, seed_key, tuple(s["edge_id"] for s in steps), active_window)
         if state in seen_states:
             continue
         seen_states.add(state)
@@ -808,9 +1719,37 @@ def expand_from_seeds(
             if next_hops == 2 and not missing_roles and not chain_required:
                 decisions.append({**decision, "reason_code": "HOP_NOT_REQUIRED"})
                 continue
-            reason = runtime_gate(edge, graph, query)
+            reason = runtime_gate(
+                edge,
+                graph,
+                query,
+                eligibility_context=eligibility_context,
+                issue_id=issue_id,
+                history_window=active_window,
+            )
             if reason:
                 decisions.append({**decision, "stage": "RUNTIME_GATE", "reason_code": reason})
+                continue
+            next_window = (
+                _content_history_window(
+                    edge,
+                    graph,
+                    query,
+                    eligibility_context,
+                    issue_id,
+                    active_window,
+                )
+                if is_interval_query
+                else None
+            )
+            if is_interval_query and next_window is None:
+                decisions.append(
+                    {
+                        **decision,
+                        "stage": "RUNTIME_GATE",
+                        "reason_code": "NO_COMMON_TEMPORAL_INTERSECTION",
+                    }
+                )
                 continue
             if len(paths) >= max_paths:
                 decisions.append({**decision, "reason_code": "PATH_BUDGET"})
@@ -825,10 +1764,11 @@ def expand_from_seeds(
                     decisions.append({**decision, "reason_code": reasons[0]})
                     continue
             if other not in candidates and (
-                len(candidates) >= candidate_budget or len(candidates) >= max_nodes
+                len(candidates) >= expansion_candidate_budget
+                or len(candidates) >= expansion_node_budget
             ):
-                # A graph result covering a missing role may replace the lowest ranked
-                # seed only while that seed has no path or evidence dependency.
+                # Candidate graph bù role còn thiếu có thể thay seed thấp nhất nếu seed
+                # đó chưa được dùng làm đầu mút của path hoặc evidence.
                 evictable = [
                     key
                     for key, candidate in candidates.items()
@@ -869,7 +1809,9 @@ def expand_from_seeds(
                     )
                 else:
                     reason = (
-                        "BUDGET_EXCEEDED" if len(candidates) >= candidate_budget else "NODE_BUDGET"
+                        "BUDGET_EXCEEDED"
+                        if len(candidates) >= expansion_candidate_budget
+                        else "NODE_BUDGET"
                     )
                     decisions.append({**decision, "reason_code": reason})
                     continue
@@ -898,6 +1840,16 @@ def expand_from_seeds(
                     "steps": list(next_steps),
                     "physical_edge_count": physical_steps + 1,
                     "semantic_hop_count": next_hops,
+                    **(
+                        {
+                            "applicable_interval": {
+                                "start_inclusive": next_window[0],
+                                "end_exclusive": next_window[1],
+                            }
+                        }
+                        if next_window is not None
+                        else {}
+                    ),
                 }
             )
             decisions.append(
@@ -922,7 +1874,15 @@ def expand_from_seeds(
                 }
             if other[0] != "SOURCE_ARTIFACT":
                 frontier.append(
-                    (other, seed_key, next_steps, (*visited, other), next_hops, physical_steps + 1)
+                    (
+                        other,
+                        seed_key,
+                        next_steps,
+                        (*visited, other),
+                        next_hops,
+                        physical_steps + 1,
+                        next_window,
+                    )
                 )
     for decision in decisions:
         decision.setdefault("policy_version", policy_version)
@@ -933,14 +1893,20 @@ def expand_from_seeds(
         "graph_snapshot_id": graph.manifest["graph_snapshot_id"],
         "snapshot_cutoff": graph.manifest["snapshot_cutoff"],
         "graph_role": graph.manifest["graph_role"],
+        "query_scope": query_scope,
+        "normative_graph_status": graph.manifest.get("normative_graph_status"),
+        "role_assignments": copy.deepcopy(role_by_entity),
+        "role_assignment_proofs": copy.deepcopy(validated_role_proofs),
         "candidates": list(candidates.values()),
         "paths": paths,
         "decisions": decisions,
         "budget": {
             "policy_version": policy_version,
             "max_hops": max_hops,
-            "max_nodes": max_nodes,
+            "max_nodes": expansion_node_budget,
             "candidate_budget": candidate_budget,
+            "expansion_candidate_budget": expansion_candidate_budget,
+            "expansion_node_budget": expansion_node_budget,
             "max_paths": max_paths,
             "max_physical_steps": max_steps,
             "candidate_count": len(candidates),

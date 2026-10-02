@@ -467,3 +467,21 @@ def test_b0_pipeline_signature_cli_budget_and_entrypoint():
         project["project"]["scripts"]["labor-law-retrieve-b0"]
         == "labor_law_rag.retrieval.b0_pipeline:main"
     )
+
+
+def test_b0_uses_shared_query_aliases_without_changing_its_index(indexed_b0):
+    from labor_law_rag.retrieval.query_compiler import document_aliases_sha256
+
+    index_dir, _, _ = indexed_b0
+    pipeline = _pipeline(index_dir)
+    original_aliases = dict(pipeline.document_aliases)
+    aliases = {"01/1998/TTLT-X": ["Thông tư liên tịch về chương trình việc làm"]}
+    result = pipeline.retrieve(
+        "Thông tư liên tịch về chương trình việc làm quy định những gì?",
+        document_aliases=aliases,
+    )
+
+    assert result["query_plan"]["explicit_document_refs"][0]["number"] == "01/1998/TTLT-X"
+    assert result["query_compiler"]["document_aliases_sha256"] == document_aliases_sha256(aliases)
+    assert pipeline.document_aliases == original_aliases
+    assert result["channels"]["exact_reference"] == []

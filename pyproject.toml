@@ -56,6 +56,8 @@ labor-law-seal-normative-snapshot = "labor_law_rag.temporal.normative_closure:se
 labor-law-audit-offline-state = "labor_law_rag.temporal.offline_state:main"
 labor-law-retrieve-b0 = "labor_law_rag.retrieval.b0_pipeline:main"
 labor-law-retrieve-c1 = "labor_law_rag.retrieval.c1_pipeline:main"
+labor-law-compare-b0-c1 = "labor_law_rag.evaluation.b0_c1_comparison:main"
+labor-law-answer = "labor_law_rag.generation.qa:main"
 
 [project.optional-dependencies]
 dev = [
@@ -76,13 +78,21 @@ dense-b0 = [
   "huggingface-hub>=0.25,<1",
   "numpy>=1.26,<3",
 ]
+generation = [
+  "torch==2.6.0",
+  "transformers==4.51.3",
+  "autoawq==0.2.9",
+  "accelerate==1.6.0",
+  "sentencepiece==0.2.0",
+  "safetensors==0.5.3",
+]
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["."]
+pythonpath = ["src", "."]
 
 [tool.ruff]
 line-length = 100

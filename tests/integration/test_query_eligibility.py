@@ -6,6 +6,7 @@ import pytest
 from labor_law_rag.temporal.eligibility import (
     QueryEligibilityError,
     materialize_eligibility,
+    query_applicable_segments,
     query_plan_sha256,
 )
 
@@ -232,6 +233,56 @@ def test_candidate_content_proof_supports_history_only_with_a_reviewed_receipt()
 
     assert result["eligible_row_ids"] == [0]
     assert result["decisions"][0]["reason_code"] == "HISTORY_INTERVAL_OVERLAP"
+
+
+def test_history_segments_are_half_open_intersections_of_verified_effectivity():
+    plan = _plan("2024-02-01")
+    plan["issues"][0].update(
+        legal_as_of=None,
+        legal_interval={"start": "2023-12-01", "end": "2024-02-01"},
+        time_basis="LEGAL_INTERVAL:2023-12-01..2024-02-01 (request)",
+    )
+    unit = _unit("version-1", "2020-01-01", "2024-01-01")
+    decision = _decision(
+        plan,
+        unit,
+        basis="HISTORY",
+        time_basis=plan["issues"][0]["time_basis"],
+    )
+
+    assert _run(plan, [unit], [decision])["decisions"][0]["status"] == "TRUE"
+    assert query_applicable_segments(
+        unit,
+        plan["issues"][0],
+        decision,
+        snapshot_cutoff=SNAPSHOT,
+    ) == [{"start_inclusive": "2023-12-01", "end_exclusive": "2024-01-01"}]
+
+
+def test_history_segment_projection_refuses_unknown_end_without_reviewed_window():
+    plan = _plan("2024-02-01")
+    plan["issues"][0].update(
+        legal_as_of=None,
+        legal_interval={"start": "2023-12-01", "end": "2024-02-01"},
+        time_basis="LEGAL_INTERVAL:2023-12-01..2024-02-01 (request)",
+    )
+    unit = _reviewed_window_candidate(_unit("version-1", "2020-01-01", None))
+    decision = _decision(
+        plan,
+        unit,
+        basis="HISTORY",
+        time_basis=plan["issues"][0]["time_basis"],
+    )
+
+    assert (
+        query_applicable_segments(
+            unit,
+            plan["issues"][0],
+            decision,
+            snapshot_cutoff=SNAPSHOT,
+        )
+        == []
+    )
 
 
 def test_reviewed_window_receipt_allows_only_exact_scoped_unknown_end_candidate():

@@ -547,6 +547,73 @@ normative readiness. Schema receipt/rules và giới hạn consumer nằm trong
 
 ## Source coverage
 
+### Khóa đầu vào so sánh B0–C1
+
+C1 full chạy graph trước reranker và chọn tập evidence nguyên vẹn trong budget:
+
+```bash
+labor-law-retrieve-c1 "Điểm a khoản 1 Điều 36 Bộ luật 45/2019/QH14 quy định gì?" \
+  --mode full --legal-as-of 2026-09-04 \
+  --graph-dir artifacts/indexes/expand/2026-09-04/c1/binary-scope-2026-10-01-graph-r3 \
+  --graph-config configs/retrieval/c1_full.json --context-token-budget 4096
+```
+
+`--mode seed` giữ behavior cũ. Trong full mode, graph có pool mở rộng tối đa 200
+ứng viên mỗi issue; admission trên toàn query vẫn chỉ đưa tối đa 100 provision versions
+vào reranker. Với HISTORY, evidence và path giữ đoạn thời gian có căn cứ; selector
+báo `HISTORY_COVERAGE_GAP` khi các đoạn chưa phủ hết khoảng hỏi theo vai trò bắt buộc.
+
+Receipt mới đối chiếu checksum logical-units, source coverage, ba index và model/budget
+của hai hệ thống. Không tái sử dụng binding trong báo cáo coverage 01/10 cho revision mới:
+Mặc định lệnh binding dùng graph C1 r3 tại
+artifacts/indexes/expand/2026-09-04/c1/binary-scope-2026-10-01-graph-r3.
+
+```bash
+labor-law-compare-b0-c1 binding \
+  --project-root . \
+  --c1-graph-dir artifacts/indexes/expand/2026-09-04/c1/binary-scope-2026-10-01-graph-r3 \
+  --c1-graph-config configs/retrieval/c1_full.json \
+  --output artifacts/reports/expand/2026-09-04/b0_c1_binding_new.json
+```
+
+`freeze_comparison_inputs` khóa query/gold/evidence; `join_frozen_coverage` giữ nguyên
+mọi query và gold thiếu coverage. `run_paired_retrieval` yêu cầu luồng C1 đầy đủ,
+không nhận kết quả C1 seed làm metric chính. Khi chưa có bộ gold đã review,
+receipt chỉ chứng minh binding và coverage hiện tại; metric giữ `NOT_COMPUTED`.
+Xem [quyết định tích hợp](docs/architecture/2026-10-02-c1-full-pipeline-and-comparison.md).
+
+Khi đã có bộ nhãn được người phụ trách review, chạy tuần tự bằng các đường dẫn của bộ đó:
+
+```bash
+labor-law-compare-b0-c1 freeze \
+  --binding-receipt /path/to/binding.json \
+  --queries /path/to/queries.jsonl --gold /path/to/gold.jsonl \
+  --evidence /path/to/evidence.jsonl --review-receipt /path/to/review_receipt.json \
+  --context-token-budget 4096 --output /path/to/frozen_manifest.json
+labor-law-compare-b0-c1 join \
+  --frozen-manifest /path/to/frozen_manifest.json --output /path/to/coverage_join.json
+labor-law-compare-b0-c1 run \
+  --frozen-manifest /path/to/frozen_manifest.json --coverage-join /path/to/coverage_join.json \
+  --output-results /path/to/paired_results.jsonl --output-metrics /path/to/paired_metrics.json \
+  --device cuda
+```
+
+Mỗi query có `query_id`, `question`, mốc `legal_as_of` hoặc `legal_interval`,
+`case_facts` nếu cần, `query_plan_sha256` và
+`query_plan_source=labor_law_rag.retrieval.query_compiler.compile_query.v1`.
+Freeze biên dịch lại với map alias chung đã bind để kiểm hash trước khi chạy model.
+Gold dùng nhãn metric hiện có (`relevant_articles`, `relevant_entities`,
+`correct_versions`, `article_grades`, `complete_article_sets`); evidence giữ
+`evidence_entities` và `paths` với `node_refs` có kiểu entity. Mỗi bộ giữ cùng tập `query_id`.
+Receipt review có `status=HUMAN_REVIEWED`, `reviewer`, `reviewed_at`, `protocol_version`
+và SHA-256 của cả ba file query/gold/evidence. Không tự tạo receipt này khi chưa có review.
+Nếu cần policy chuyển tiếp hoặc predicates theo case facts, thêm
+`--applicability-rules /path/to/reviewed_rules.json` lúc freeze; manifest khóa cả file hash
+và digest đã được producer kiểm tra. Run chỉ truyền policy này cho C1. Khi bỏ cờ,
+manifest ghi rõ `AUTO_ORDINARY`, không tự thay policy giữa các lần chạy.
+Harness giữ query lỗi, làm rõ hoặc thiếu coverage trong mẫu số; aggregate chưa đủ căn cứ
+được ghi `NOT_COMPUTED` cùng lý do, thay vì chỉ lấy trung bình các case thuận lợi.
+
 Đối soát coverage và nạp quyết định source gap đã khóa theo catalog:
 
 ```bash
@@ -583,6 +650,37 @@ và tiêu chí chi tiết được mô tả trong proposal chính thức của �
 Contract và fixture của phần graph/evidence/evaluation nằm trong `contracts/qa/v1/`;
 xem `contracts/qa/v1/README.md` và `src/labor_law_rag/evaluation/README.md`.
 Các demo độc lập chưa xác nhận generator thực tế đã nối với pipeline B0/C1.
+
+### QA runtime dùng chung cho B0 và C1
+
+Runtime mới dùng `generation.qa.QAPipeline`, giữ contract câu trả lời theo proposal;
+contract QA v1 upstream vẫn là DRAFT. Generator cố định `Qwen/Qwen3-8B-AWQ`
+tại revision `4da05a8edb55c6046cce958586c33b61da07bb79`; NLI cố định
+`MoritzLaurer/mDeBERTa-v3-base-mnli-xnli` tại
+`8adb042d524ecd5c26d3e3ba0e3fbcf7e2d0864c`. Cài extra `dense,generation`
+trong môi trường GPU riêng để tránh đổi runtime đang dùng cho ingestion:
+
+```bash
+python -m pip install -e '.[dense,generation]'
+labor-law-answer \
+  "Điểm a khoản 1 Điều 36 Bộ luật 45/2019/QH14 quy định gì?" \
+  --system C1 \
+  --graph-dir artifacts/indexes/expand/2026-09-04/c1/binary-scope-2026-10-01-graph-r3 \
+  --graph-config configs/retrieval/c1_full.json \
+  --legal-as-of 2026-09-04 \
+  --context-token-budget 4096
+```
+
+C1 phải dựng graph cùng logical-units trước khi dùng lệnh trên. QA gọi retrieval
+full, rồi kiểm projection/eligibility, sinh claims gắn ID, render citation từ corpus
+và chạy NLI. Clarification hoặc evidence không đủ sẽ kết thúc trước khi gọi generator.
+`--system B0` dùng cùng generator/verifier và budget, giữ context phẳng của B0.
+`--include-trace` bổ sung trace kiểm chứng; mặc định chỉ trả response.
+
+Budget 4096 áp dụng evidence body `[evidence_id]\ntext`; giới hạn model kiểm thêm toàn
+prompt và phần output. NLI dùng FP32, chấm các cửa sổ có chồng lấn để phủ hết evidence
+dài. Ngưỡng NLI hiện là policy chẩn đoán chưa hiệu chuẩn bằng gold pháp luật;
+smoke backend hoặc test phần mềm không xác nhận chất lượng benchmark.
 
 Notebook `notebooks/kaggle/dense_index.ipynb` là workflow B0 cũ được giữ để
 đối chiếu upstream. Workflow active dùng snapshot đã xác minh, không dùng

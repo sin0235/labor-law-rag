@@ -10,7 +10,7 @@ import hashlib
 import json
 import math
 import re
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 _STATUSES = {"TRUE", "FALSE", "UNKNOWN"}
@@ -533,6 +533,58 @@ def _effectivity(unit: dict, snapshot_cutoff: str) -> tuple[str | None, str | No
     ):
         return start, None
     return None, "UNKNOWN_EFFECTIVITY_BOUND"
+
+
+def query_applicable_segments(
+    unit: dict,
+    issue: dict,
+    raw_decision: dict | None,
+    *,
+    snapshot_cutoff: str,
+) -> list[dict[str, str]]:
+    """Chiếu giao của query HISTORY với interval đã xác minh; không suy ra đầu mút."""
+    if (
+        not isinstance(unit, dict)
+        or unit.get("source_entity_type") != "PROVISION_VERSION"
+        or unit.get("unit_type") != "PROVISION_VERSION"
+        or not _verified_version_content(unit)
+        or not _verified_provenance(unit)
+        or not isinstance(issue, dict)
+        or not isinstance(raw_decision, dict)
+        or raw_decision.get("status") != "TRUE"
+        or raw_decision.get("basis") != "HISTORY"
+        or raw_decision.get("issue_id") != issue.get("issue_id")
+        or raw_decision.get("source_entity_id") != unit.get("source_entity_id")
+        or raw_decision.get("time_basis") != issue.get("time_basis")
+        or not isinstance(issue.get("legal_interval"), dict)
+    ):
+        return []
+    cutoff = _iso_date(snapshot_cutoff, "snapshot_cutoff")
+    query_start = _iso_date(issue["legal_interval"].get("start"), "legal_interval.start")
+    query_end = _iso_date(issue["legal_interval"].get("end"), "legal_interval.end")
+    if query_start > query_end or query_end > cutoff:
+        return []
+    query_end_exclusive = (date.fromisoformat(query_end) + timedelta(days=1)).isoformat()
+
+    coverage = raw_decision.get("reviewed_coverage")
+    if _reviewed_window_applies(unit, issue, coverage):
+        effective_start = _iso_date(coverage.get("start"), "reviewed_coverage.start")
+        effective_end = (
+            date.fromisoformat(_iso_date(coverage.get("end"), "reviewed_coverage.end"))
+            + timedelta(days=1)
+        ).isoformat()
+    else:
+        effective_start, effective_end = _effectivity(unit, cutoff)
+        if effective_start is None:
+            return []
+        if effective_end is None:
+            effective_end = (date.fromisoformat(cutoff) + timedelta(days=1)).isoformat()
+
+    start = max(query_start, effective_start)
+    end = min(query_end_exclusive, effective_end)
+    if start >= end:
+        return []
+    return [{"start_inclusive": start, "end_exclusive": end}]
 
 
 def _official_status_at(

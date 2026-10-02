@@ -28,7 +28,11 @@ from labor_law_rag.retrieval.exact_reference import (
     _load_exact_reference_index,
     retrieve_exact_reference_seeds,
 )
-from labor_law_rag.retrieval.query_compiler import QueryCompilationError, compile_query
+from labor_law_rag.retrieval.query_compiler import (
+    QueryCompilationError,
+    compile_query,
+    document_aliases_sha256,
+)
 from labor_law_rag.retrieval.reranker import B0Reranker, B0RerankerError, select_b0_context
 
 _SNAPSHOT = "2026-09-04"
@@ -436,15 +440,18 @@ class B0Pipeline:
         legal_as_of: str | None = None,
         legal_interval: dict | None = None,
         case_facts: list[dict] | None = None,
+        document_aliases: dict[str, list[str]] | None = None,
     ) -> dict:
         if not isinstance(question, str) or not question.strip():
             raise B0PipelineError("question phải là chuỗi không rỗng")
+        aliases = self.document_aliases if document_aliases is None else document_aliases
+        aliases_hash = document_aliases_sha256(aliases)
         query_plan = compile_query(
             question,
             legal_as_of=legal_as_of,
             legal_interval=legal_interval,
             case_facts=case_facts,
-            document_aliases=self.document_aliases,
+            document_aliases=aliases,
         )
 
         exact_hits = retrieve_exact_reference_seeds(
@@ -545,6 +552,7 @@ class B0Pipeline:
             "snapshot_cutoff": self.snapshot_cutoff,
             "status": "RETRIEVAL_COMPLETE",
             "query_plan": query_plan,
+            "query_compiler": {"document_aliases_sha256": aliases_hash},
             "channels": channels,
             "fused_candidates": fused,
             "reranked_candidates": candidates,

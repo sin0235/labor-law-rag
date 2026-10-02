@@ -1,8 +1,10 @@
 import hashlib
 import json
+from types import SimpleNamespace
 
 import pytest
 
+from labor_law_rag.generation.qa import QAPipeline
 from labor_law_rag.indexing import dense as dense_index
 from labor_law_rag.indexing.provision import complete_provision_indexes, prepare_provision_indexes
 from labor_law_rag.retrieval import C1Pipeline, C1PipelineError, c1_pipeline
@@ -295,6 +297,53 @@ def test_c1_clarifies_unresolved_issue_time_before_scoring(tmp_path, monkeypatch
     assert result["reason_code"] == "MISSING_LEGAL_TIME"
     assert result["eligibility"]["eligible_row_ids"] == [1]
     assert loaded_revisions == []
+
+
+def test_c1_full_time_clarification_keeps_query_compiler_stage_and_policy_source(
+    tmp_path, monkeypatch
+):
+    index_dir, _units_path, _rows, _units_sha256, _loaded_revisions = _indexed_c1(
+        tmp_path, monkeypatch
+    )
+
+    def load_graph(pipeline):
+        pipeline.graph_binding = {
+            "graph_role": "CONTENT_QUERY_SCOPED",
+            "normative_graph_status": "NOT_CERTIFIED",
+            "logical_units_sha256": "a" * 64,
+            "manifest_sha256": "b" * 64,
+            "config_sha256": "c" * 64,
+        }
+        return object()
+
+    monkeypatch.setattr(C1Pipeline, "_load_content_graph", load_graph)
+    pipeline = C1Pipeline(
+        index_dir,
+        graph_dir=tmp_path / "graph",
+        graph_config={"policy_version": "test"},
+        context_token_budget=4096,
+    )
+    result = pipeline.retrieve(
+        "Điều kiện hưởng BHTN tại ngày 2025-07-01 là gì? Thủ tục nộp hồ sơ thế nào?",
+        mode="full",
+    )
+
+    assert result["status"] == "NEED_TIME_CLARIFICATION"
+    assert result["scope"] == "FULL_C1_RETRIEVAL"
+    assert result["end_stage"] == "QUERY_COMPILER"
+    assert result["stages"] == ["QUERY_COMPILER"]
+    assert result["eligibility"] is None
+    assert result["applicability"] == {
+        "source": "AUTO_ORDINARY",
+        "rules_sha256": None,
+        "evaluations": [],
+    }
+    assert result["graph_binding"]["graph_role"] == "CONTENT_QUERY_SCOPED"
+    assert result["models"]["context_tokenizer"] == {
+        "name": c1_pipeline._CONTEXT_TOKENIZER_NAME,
+        "revision": c1_pipeline._CONTEXT_TOKENIZER_REVISION,
+    }
+    assert result["models"]["context_token_budget"] == 4096
 
 
 def test_c1_requests_ambiguous_event_facts_before_scoring(tmp_path, monkeypatch):
@@ -788,3 +837,265 @@ def test_c1_cli_accepts_rules_file_and_reports_empty_unknown_without_models(
     assert result["reason_code"] == "NO_APPLICABLE_PROVISIONS"
     assert result["applicability"]["source"] == "RULES"
     assert loaded_revisions == []
+
+
+def test_c1_full_admission_reserves_capacity_for_required_graph_path():
+    pipeline = C1Pipeline.__new__(C1Pipeline)
+    issue_id = "issue-1"
+    seeds = [f"seed-{index:03}" for index in range(100)]
+    endpoint = "graph-endpoint"
+    pool = {
+        source_id: {
+            "source_entity_id": source_id,
+            "fusion_rank": index + 1,
+            "issue_roles": {issue_id: ["DIRECT_RULE"]},
+            "graph_rank": {},
+        }
+        for index, source_id in enumerate(seeds)
+    }
+    pool[endpoint] = {
+        "source_entity_id": endpoint,
+        "fusion_rank": None,
+        "issue_roles": {issue_id: ["PROCEDURE_BENEFIT"]},
+        "graph_rank": {issue_id: 1},
+    }
+    paths = [
+        {
+            "path_id": f"seed-path-{index:03}",
+            "node_refs": [{"entity_type": "PROVISION_VERSION", "entity_id": source_id}],
+            "steps": [{"edge_id": f"seed-edge-{index:03}", "edge_type": "IMPLEMENTS"}],
+        }
+        for index, source_id in enumerate(seeds)
+    ]
+    paths.append(
+        {
+            "path_id": "z-required-procedure",
+            "node_refs": [
+                {"entity_type": "PROVISION_VERSION", "entity_id": seeds[0]},
+                {"entity_type": "PROVISION_VERSION", "entity_id": endpoint},
+            ],
+            "steps": [{"edge_id": "required-edge", "edge_type": "IMPLEMENTS"}],
+        }
+    )
+
+    admitted = pipeline._admit_full_candidates(
+        {
+            "issues": [
+                {
+                    "issue_id": issue_id,
+                    "required_evidence_roles": ["DIRECT_RULE", "PROCEDURE_BENEFIT"],
+                }
+            ]
+        },
+        [{"issue_id": issue_id, "paths": paths}],
+        pool,
+    )
+
+    admitted_ids = {row["source_entity_id"] for row in admitted}
+    assert len(admitted_ids) == 100
+    assert seeds[0] in admitted_ids
+    assert endpoint in admitted_ids
+
+
+def test_c1_full_admission_reserves_versions_for_history_interval_coverage():
+    pipeline = C1Pipeline.__new__(C1Pipeline)
+    issue_id = "history-issue"
+    first, second = "history-first", "history-second"
+    filler = [f"filler-{index:03}" for index in range(98)]
+    pool = {
+        source_id: {
+            "source_entity_id": source_id,
+            "fusion_rank": None,
+            "issue_roles": {issue_id: ["DIRECT_RULE"]},
+            "issue_segments": {
+                issue_id: [
+                    {
+                        "issue_id": issue_id,
+                        "start_inclusive": "2020-01-01",
+                        "end_exclusive": "2021-01-01",
+                    }
+                ]
+                if source_id == first
+                else [
+                    {
+                        "issue_id": issue_id,
+                        "start_inclusive": "2021-01-01",
+                        "end_exclusive": "2022-01-01",
+                    }
+                ]
+                if source_id == second
+                else [],
+            },
+            "graph_rank": {issue_id: 1},
+        }
+        for source_id in [first, second, *filler]
+    }
+    paths = [
+        {
+            "path_id": f"history-path-{index}",
+            "node_refs": [{"entity_type": "PROVISION_VERSION", "entity_id": source_id}],
+            "steps": [{"edge_id": f"history-edge-{index}", "edge_type": "IMPLEMENTS"}],
+        }
+        for index, source_id in enumerate((first, second))
+    ]
+
+    admitted = pipeline._admit_full_candidates(
+        {
+            "issues": [
+                {
+                    "issue_id": issue_id,
+                    "required_evidence_roles": ["DIRECT_RULE"],
+                    "legal_interval": {"start": "2020-01-01", "end": "2021-12-31"},
+                }
+            ]
+        },
+        [{"issue_id": issue_id, "paths": paths}],
+        pool,
+    )
+
+    admitted_ids = {row["source_entity_id"] for row in admitted}
+    assert len(admitted_ids) == 100
+    assert {first, second} <= admitted_ids
+
+
+def test_c1_full_result_packet_passes_bound_context_to_qa_generator():
+    pipeline = C1Pipeline.__new__(C1Pipeline)
+    pipeline.snapshot_cutoff = "2026-09-04"
+    pipeline.context_token_budget = 4096
+    pipeline.context_tokenizer = SimpleNamespace(encode=lambda text, add_special_tokens=False: [1])
+    pipeline._context_tokenizer_supplied = True
+    pipeline.graph_binding = {
+        "graph_role": "CONTENT_QUERY_SCOPED",
+        "normative_graph_status": "NOT_CERTIFIED",
+        "logical_units_sha256": "a" * 64,
+        "manifest_sha256": "b" * 64,
+        "config_sha256": "c" * 64,
+    }
+    pipeline.index_input_hashes = {}
+    pipeline.dense_manifest = {"encoding": {"precision": "float16"}}
+    pipeline.reranker = None
+    pipeline.reranker_max_length = 1024
+    pipeline.reranker_batch_size = 4
+    pipeline.device = "cpu"
+
+    source_id = "version-1"
+    unit_id = "unit-1"
+    raw_text = "Người lao động phải đáp ứng điều kiện theo Điều 36."
+    retrieval_text = f"[DOCUMENT] 45/2019/QH14 — Bộ luật mẫu\n[TEXT] {raw_text}"
+    content_hash = hashlib.sha256(retrieval_text.encode("utf-8")).hexdigest()
+    provenance = {
+        "official_source_url": "https://vbpl.vn/example",
+        "artifact_id": "artifact-1",
+        "artifact_sha256": "d" * 64,
+        "source_locator": "$.provisions.version-1",
+    }
+    unit = {
+        "unit_id": unit_id,
+        "unit_type": "PROVISION_VERSION",
+        "source_entity_type": "PROVISION_VERSION",
+        "source_entity_id": source_id,
+        "text_raw": raw_text,
+        "retrieval_text": retrieval_text,
+        "content_hash": content_hash,
+        "provenance": provenance,
+        "temporal": {},
+    }
+    metadata = {
+        "unit_id": unit_id,
+        "document": {"number": "45/2019/QH14", "title": "Bộ luật mẫu"},
+        "structure": {"path": ["ARTICLE:36", "CLAUSE:1", "POINT:a"]},
+    }
+    query_plan = {
+        "question": "Điều kiện tại ngày 2024-01-01 là gì?",
+        "legal_as_of": "2024-01-01",
+        "case_facts": [],
+        "issues": [
+            {
+                "issue_id": "issue-1",
+                "text": "Điều kiện?",
+                "evidence_role": "DIRECT_RULE",
+                "required_evidence_roles": ["DIRECT_RULE"],
+                "time_basis": "LEGAL_AS_OF:2024-01-01",
+                "legal_as_of": "2024-01-01",
+                "legal_interval": None,
+                "case_fact_ids": [],
+            }
+        ],
+    }
+    decision_receipt = {
+        "query_plan_sha256": query_plan_sha256(query_plan),
+        "logical_units_sha256": "a" * 64,
+        "decisions": [{"issue_id": "issue-1", "source_entity_id": source_id, "status": "TRUE"}],
+    }
+    node = {
+        "evidence_id": "graph-evidence-1",
+        "unit_id": unit_id,
+        "unit_type": "PROVISION_VERSION",
+        "source_entity_type": "PROVISION_VERSION",
+        "source_entity_id": source_id,
+        "version_id": source_id,
+        "snapshot_cutoff": "2026-09-04",
+        "text_raw": raw_text,
+        "excerpt": raw_text,
+        "content_hash": content_hash,
+        "provenance": provenance,
+        "temporal": {},
+        "roles": ["DIRECT_RULE"],
+        "issue_ids": ["issue-1"],
+        "origin": "SEED",
+        "seed_id": source_id,
+    }
+    pipeline.units_by_id = {unit_id: unit}
+    pipeline.metadata_by_unit_id = {unit_id: metadata}
+    pipeline.context_token_budget = 4096
+
+    retrieval_result = pipeline._full_result(
+        query_plan,
+        decision_receipt,
+        {"source": "AUTO_ORDINARY", "rules_sha256": None, "evaluations": []},
+        {"exact_reference": [], "dense": [], "bm25": []},
+        [],
+        [{"unit_id": unit_id, "source_entity_id": source_id, "reranker_score": 1.0}],
+        [{"issue_id": "issue-1", "status": "READY", "evidence_nodes": [node], "paths": []}],
+        SimpleNamespace(
+            query_plan_sha256=query_plan_sha256(query_plan),
+            logical_units_sha256="a" * 64,
+            snapshot_cutoff="2026-09-04",
+            receipt_sha256="e" * 64,
+        ),
+        "f" * 64,
+        {},
+        [
+            "QUERY_COMPILER",
+            "ELIGIBILITY",
+            "CHANNELS",
+            "RRF",
+            "GRAPH_EXPANSION",
+            "RERANKER",
+            "EVIDENCE_SELECTION",
+            "CONTEXT_PROJECTION",
+        ],
+    )
+
+    class Retriever:
+        def retrieve(self, _question, **options):
+            assert options == {"mode": "full"}
+            return retrieval_result
+
+    class Generator:
+        def count_evidence_tokens(self, context):
+            assert context == retrieval_result["generator_context"]
+            return 1
+
+        def generate(self, context):
+            assert context == retrieval_result["generator_context"]
+            return "not-json"
+
+    result = QAPipeline(Retriever(), system="C1", generator=Generator()).run(query_plan["question"])
+
+    assert (
+        retrieval_result["evidence_packet"]["generator_context"]
+        == retrieval_result["generator_context"]
+    )
+    assert result["trace"]["generator_output_received"] is True
+    assert result["response"]["reason_code"] == "UNSUPPORTED_CLAIM"

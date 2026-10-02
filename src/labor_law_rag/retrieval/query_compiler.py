@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import math
 import re
 from datetime import date
@@ -477,6 +479,18 @@ def _matching_aliases(
                 }
             )
     return refs, unresolved
+
+
+def document_aliases_sha256(aliases: dict[str, list[str]]) -> str:
+    """Bind cấu hình alias chung, độc lập với coverage của từng retriever."""
+    if not isinstance(aliases, dict):
+        raise QueryCompilationError("document_aliases phải là mapping số hiệu tới danh sách tên")
+    _matching_aliases("", aliases)
+    canonical = {number: sorted(set(titles)) for number, titles in aliases.items()}
+    encoded = json.dumps(
+        canonical, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False
+    ).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
 
 
 def _document_refs(
