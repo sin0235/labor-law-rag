@@ -1,7 +1,7 @@
-"""Snapshot envelope validation, independent of offline materialization.
+"""Kiểm tra bao snapshot tách biệt với bước materialize graph.
 
-This validates supplied metadata; it does not certify source truth or create edges.
-Endpoint semantics are checked separately by graph.validate_endpoint_links.
+Hàm chỉ kiểm tra metadata đã cung cấp, không chứng nhận sự thật nguồn hay tạo edge.
+Ngữ nghĩa endpoint được kiểm tra riêng trong graph.validate_endpoint_links.
 """
 
 from datetime import date
@@ -19,9 +19,16 @@ NODE_TYPES = {
     "LEGISLATIVE_ACTION",
 }
 STATUSES = {"CANDIDATE", "VERIFIED", "REJECTED", "UNKNOWN", "CONFLICT"}
+CONTENT_STRUCTURAL_STATUS = "SOURCE_BOUND_STRUCTURAL"
 
 
-def validate_graph(nodes: list[dict], edges: list[dict], snapshot_id: str) -> None:
+def validate_graph(
+    nodes: list[dict],
+    edges: list[dict],
+    snapshot_id: str,
+    *,
+    graph_role: str = "NORMATIVE",
+) -> None:
     def require(condition: bool, detail: str) -> None:
         if not condition:
             raise SnapshotValidationError(detail)
@@ -57,11 +64,26 @@ def validate_graph(nodes: list[dict], edges: list[dict], snapshot_id: str) -> No
         require(edge["edge_id"] not in seen_edges, "duplicate edge")
         seen_edges.add(edge["edge_id"])
         require(edge.get("snapshot_id") == snapshot_id, "edge snapshot mismatch")
+        edge_status = edge.get("verification_status")
+        structural = edge.get("edge_type") in {"CONTAINS", "STRUCTURAL_PARENT", "HAS_VERSION"}
         require(
-            isinstance(edge.get("verification_status"), str)
-            and edge["verification_status"] in STATUSES,
+            isinstance(edge_status, str)
+            and (
+                edge_status in STATUSES
+                or (
+                    graph_role == "CONTENT_QUERY_SCOPED"
+                    and structural
+                    and edge_status == CONTENT_STRUCTURAL_STATUS
+                )
+            ),
             "invalid verification status",
         )
+        if graph_role == "CONTENT_QUERY_SCOPED" and structural:
+            require(
+                edge_status == CONTENT_STRUCTURAL_STATUS
+                and edge.get("verification_basis") == "SOURCE_BOUND_STRUCTURE",
+                "content structural edge lacks source-bound basis",
+            )
         require(type(edge.get("normative_graph_eligible")) is bool, "invalid eligibility")
         require(
             edge.get("source_version_binding_status") in ("BOUND", "UNRESOLVED", "NOT_APPLICABLE"),

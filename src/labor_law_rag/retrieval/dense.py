@@ -8,7 +8,8 @@ from pathlib import Path
 
 import numpy as np
 
-from labor_law_rag.indexing.dense import _MODEL_REVISION, _load_model
+from labor_law_rag.indexing import b0_dense
+from labor_law_rag.indexing.dense import _load_model
 from labor_law_rag.indexing.metadata import (
     MetadataIndexError,
     _load_index_metadata,
@@ -17,6 +18,7 @@ from labor_law_rag.indexing.metadata import (
     _sha256,
 )
 from labor_law_rag.retrieval._ranking import eligible_rows, rank_channel_hits, validate_limit
+from labor_law_rag.retrieval.b0 import resolve_b0_units_path
 
 _REVISION = re.compile(r"^[0-9a-f]{40}$")
 
@@ -62,6 +64,8 @@ class DenseRetriever:
                 raise DenseRetrievalError(f"checksum {name} không khớp dense index manifest")
 
         inputs = manifest.get("inputs") or {}
+        if not isinstance(inputs, dict):
+            raise DenseRetrievalError("dense index manifest có inputs sai schema")
         metadata_input = inputs.get("metadata_index_manifest.json")
         units_input = inputs.get("logical_retrieval_units.jsonl")
         if not isinstance(units_input, dict) or not isinstance(units_input.get("sha256"), str):
@@ -84,36 +88,82 @@ class DenseRetriever:
         legacy_mapping_path = index_dir / "row_id_to_unit_id.jsonl"
         legacy_mapping = legacy_mapping_path.is_file() and not mapping_path.exists()
         if legacy_mapping:
-            if metadata_input is not None or not isinstance(
-                inputs.get("input_manifest.json"), dict
-            ):
+            bundle_names = set(inputs).difference(
+                {
+                    "metadata_index_manifest.json",
+                    "run.json",
+                    "coverage_report.json",
+                    Path(str(units_input.get("path"))).name,
+                }
+            )
+            if metadata_input is not None or len(bundle_names) != 1:
                 raise DenseRetrievalError("dense index có nhiều schema lineage/mapping")
+            bundle_name = next(iter(bundle_names))
+            bundle_input = inputs.get(bundle_name)
+            if (
+                not isinstance(bundle_input, dict)
+                or not isinstance(bundle_input.get("path"), str)
+                or not isinstance(bundle_input.get("sha256"), str)
+                or not re.fullmatch(r"[0-9a-f]{64}", bundle_input["sha256"])
+            ):
+                raise DenseRetrievalError("dense index thiếu checksum B0 input bundle")
+            bundle_path = Path(bundle_input["path"])
+            if bundle_path.name != bundle_name:
+                raise DenseRetrievalError("dense index bundle path khác tên input bundle")
+            try:
+                corpus_units_path = resolve_b0_units_path(metadata_dir, metadata_manifest)
+            except (FileNotFoundError, ValueError) as error:
+                raise DenseRetrievalError(str(error)) from error
             for name in ("run.json", "coverage_report.json"):
                 input_file = inputs.get(name)
-                local_file = units_path.parent / name
+                local_file = corpus_units_path.parent / name
                 if (
                     not isinstance(input_file, dict)
                     or not local_file.is_file()
                     or input_file.get("sha256") != _sha256(local_file)
                 ):
                     raise DenseRetrievalError(f"dense index khác input B0 {name}")
-            try:
-                _, run_snapshot, run_units_sha = _load_verified_run(units_path)
-                coverage = _read_json(units_path.parent / "coverage_report.json", "coverage report")
-            except (MetadataIndexError, OSError, json.JSONDecodeError) as error:
-                raise DenseRetrievalError(str(error)) from error
+            bundle = None
+            if bundle_path.is_file():
+                if _sha256(bundle_path) != bundle_input["sha256"]:
+                    raise DenseRetrievalError("dense index khác checksum B0 input bundle")
+                try:
+                    _, b0_run, _, bundle = b0_dense._load_units(
+                        corpus_units_path,
+                        corpus_units_path.parent / "run.json",
+                        corpus_units_path.parent / "coverage_report.json",
+                        bundle_path,
+                        namespace,
+                    )
+                except (b0_dense.DenseIndexError, OSError, json.JSONDecodeError) as error:
+                    raise DenseRetrievalError(str(error)) from error
+                run_snapshot = b0_run.get("snapshot_cutoff")
+                run_units_sha = _sha256(corpus_units_path)
+            else:
+                try:
+                    _, run_snapshot, run_units_sha = _load_verified_run(corpus_units_path)
+                    coverage = _read_json(
+                        corpus_units_path.parent / "coverage_report.json", "coverage report"
+                    )
+                except (MetadataIndexError, OSError, json.JSONDecodeError) as error:
+                    raise DenseRetrievalError(str(error)) from error
+                coverage_counts = coverage.get("counts") or {}
+                if (
+                    coverage.get("status") != "SUCCEEDED"
+                    or coverage_counts.get("blocker_count") != 0
+                ):
+                    raise DenseRetrievalError("dense index input coverage chưa đạt gate")
             if run_snapshot != manifest.get("snapshot_cutoff") or run_units_sha != units_input.get(
                 "sha256"
             ):
                 raise DenseRetrievalError("dense index khác snapshot hoặc run B0")
-            coverage_counts = coverage.get("counts") or {}
-            if coverage.get("status") != "SUCCEEDED" or coverage_counts.get("blocker_count") != 0:
-                raise DenseRetrievalError("dense index input coverage chưa đạt gate")
             runtime = manifest.get("runtime") or {}
             if not isinstance(runtime.get("git_sha"), str) or not _REVISION.fullmatch(
                 runtime["git_sha"]
             ):
                 raise DenseRetrievalError("dense index manifest thiếu Git commit SHA")
+            if bundle is not None and bundle.get("expected_git_sha") != runtime["git_sha"]:
+                raise DenseRetrievalError("dense index khác Git SHA của B0 input bundle")
             try:
                 mapping_rows = [
                     json.loads(line)
@@ -217,7 +267,6 @@ class DenseRetriever:
             }
         if (
             model_spec.get("name") != "BAAI/bge-m3"
-            or revision != _MODEL_REVISION
             or not isinstance(revision, str)
             or not _REVISION.fullmatch(revision)
             or not isinstance(self.encoding, dict)
@@ -238,7 +287,9 @@ class DenseRetriever:
             or self.embeddings.dtype != np.float32
         ):
             raise DenseRetrievalError("embedding matrix không khớp dense manifest")
-        self.model, self.tokenizer, _ = _load_model()
+        self.model = _load_model(revision)
+        if self.model.max_seq_length != self.encoding.get("max_seq_length"):
+            raise DenseRetrievalError("BGE-M3 max_seq_length khác dense manifest")
 
     def retrieve(
         self,
@@ -255,22 +306,19 @@ class DenseRetriever:
         if not allowed or not query.strip():
             return []
         if (
-            len(self.tokenizer.encode(query, add_special_tokens=True, truncation=False))
+            len(self.model.tokenizer(query, add_special_tokens=True, truncation=False)["input_ids"])
             > self.encoding["max_seq_length"]
         ):
             raise DenseRetrievalError("query vượt quá max_seq_length của BGE-M3")
-        encoded = self.model.encode(
-            [query],
-            batch_size=1,
-            max_length=self.encoding["max_seq_length"],
-            return_dense=True,
-            return_sparse=False,
-            return_colbert_vecs=False,
+        query_vector = np.asarray(
+            self.model.encode(
+                [query],
+                show_progress_bar=False,
+                convert_to_numpy=True,
+                normalize_embeddings=True,
+            ),
+            dtype=np.float32,
         )
-        query_vectors = encoded.get("dense_vecs") if isinstance(encoded, dict) else None
-        if hasattr(query_vectors, "detach"):
-            query_vectors = query_vectors.detach().cpu().numpy()
-        query_vector = np.asarray(query_vectors, dtype=np.float32)
         if (
             query_vector.shape != (1, self.embeddings.shape[1])
             or not np.isfinite(query_vector).all()

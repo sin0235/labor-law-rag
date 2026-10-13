@@ -4,8 +4,8 @@ import json
 import numpy as np
 import pytest
 
-from labor_law_rag.indexing import dense
-from labor_law_rag.indexing.dense import (
+from labor_law_rag.indexing import b0_dense as dense
+from labor_law_rag.indexing.b0_dense import (
     DenseIndexError,
     _build_dense_index,
     search_dense,

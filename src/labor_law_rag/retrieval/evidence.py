@@ -1,4 +1,4 @@
-"""Internal evidence packets. No QA claims or citations are synthesized here."""
+"""Gói bằng chứng nội bộ; module này không tự tổng hợp claim hoặc citation."""
 
 from __future__ import annotations
 
@@ -13,8 +13,13 @@ from .graph import (
     SEMANTIC_EDGES,
     GraphInputError,
     GraphStore,
+    QueryEligibilityContext,
+    _content_history_window,
+    _content_query_scope,
+    _content_unit_reason,
     _date,
     _unit_interval_reason,
+    _validated_content_role_bindings,
     expand_from_seeds,
     runtime_gate,
     traversal_policy,
@@ -26,8 +31,14 @@ def _id(prefix: str, *parts: Any) -> str:
     return prefix + ":" + hashlib.sha256(raw.encode("utf-8")).hexdigest()[:24]
 
 
-def _unit_node(unit: dict, candidate: dict, query: dict, snapshot_id: str) -> dict:
-    return {
+def _unit_node(
+    unit: dict,
+    candidate: dict,
+    query: dict,
+    snapshot_id: str,
+    applicable_segments: list[dict] | None = None,
+) -> dict:
+    node = {
         "evidence_id": _id("evidence", SCHEMA_VERSION, snapshot_id, unit["unit_id"]),
         "unit_id": unit["unit_id"],
         "unit_type": unit["unit_type"],
@@ -47,16 +58,38 @@ def _unit_node(unit: dict, candidate: dict, query: dict, snapshot_id: str) -> di
         "issue_ids": [
             row["issue_id"]
             for row in query.get("issues", [])
-            if any(role == row.get("evidence_role") for role in candidate.get("roles", []))
+            if query.get("_content_query_scoped") is True
+            or any(role == row.get("evidence_role") for role in candidate.get("roles", []))
         ],
         "origin": candidate["origin"],
         "seed_id": candidate["seed_id"],
         "eligibility_decision": "ACCEPTED",
     }
+    if applicable_segments is not None:
+        node["applicable_segments"] = copy.deepcopy(applicable_segments)
+    return node
 
 
-def build_packet(graph: GraphStore, units: dict[str, dict], query: dict, expansion: dict) -> dict:
+def build_packet(
+    graph: GraphStore,
+    units: dict[str, dict],
+    query: dict,
+    expansion: dict,
+    *,
+    eligibility_context: QueryEligibilityContext | None = None,
+    issue_id: str | None = None,
+    role_assignments: dict[str, list[str]] | None = None,
+    role_assignment_proofs: list[dict] | None = None,
+) -> dict:
     snapshot_id = graph.manifest["graph_snapshot_id"]
+    content_mode = graph.manifest.get("graph_role") == "CONTENT_QUERY_SCOPED"
+    if content_mode:
+        scoped = _content_query_scope(query, graph, eligibility_context, issue_id)
+        if scoped is None:
+            raise GraphInputError("QUERY_ELIGIBILITY_CONTEXT_REQUIRED", "content packet")
+        scoped_query, issue = scoped
+    else:
+        scoped_query, issue = query, None
     base = {
         "schema_version": SCHEMA_VERSION,
         "query_context": copy.deepcopy(query),
@@ -74,10 +107,39 @@ def build_packet(graph: GraphStore, units: dict[str, dict], query: dict, expansi
         "missing_roles": [],
         "warnings": [],
     }
+    if content_mode:
+        expected_scope = {
+            "issue_id": issue_id,
+            "query_plan_sha256": eligibility_context.query_plan_sha256,
+            "logical_units_sha256": eligibility_context.logical_units_sha256,
+            "receipt_sha256": eligibility_context.receipt_sha256,
+            "legal_as_of": issue.get("legal_as_of"),
+            "legal_interval": (
+                {"start": issue["legal_interval"]["start"], "end": issue["legal_interval"]["end"]}
+                if isinstance(issue.get("legal_interval"), dict)
+                else None
+            ),
+            "time_basis": issue.get("time_basis"),
+        }
+        if expansion.get("query_scope") != expected_scope:
+            raise GraphInputError("QUERY_SCOPE_MISMATCH", str(issue_id))
+        base["query_scope"] = expected_scope
+        base["normative_graph_status"] = "NOT_CERTIFIED"
+        base["warnings"].append("CONTENT_QUERY_SCOPED_NOT_NORMATIVE")
+        base["role_assignments"] = copy.deepcopy(
+            expansion.get("role_assignments", {}) if role_assignments is None else role_assignments
+        )
+        base["role_assignment_proofs"] = copy.deepcopy(
+            expansion.get("role_assignment_proofs", [])
+            if role_assignment_proofs is None
+            else role_assignment_proofs
+        )
     if expansion["status"] == "UNSUPPORTED":
         return {**base, "status": "UNSUPPORTED", "reason_code": expansion["reason_code"]}
-    legal_as_of = _date(query["legal_as_of"], "legal_as_of")
-    cutoff = _date(query["snapshot_cutoff"], "snapshot_cutoff")
+    interval_issue = scoped_query.get("issues", [{}])[0] if scoped_query.get("issues") else {}
+    is_interval_query = isinstance(interval_issue.get("legal_interval"), dict)
+    legal_as_of = None if is_interval_query else _date(scoped_query["legal_as_of"], "legal_as_of")
+    cutoff = _date(scoped_query["snapshot_cutoff"], "snapshot_cutoff")
     evidence = []
     for candidate in expansion["candidates"]:
         for unit_id in candidate["unit_ids"]:
@@ -99,25 +161,54 @@ def build_packet(graph: GraphStore, units: dict[str, dict], query: dict, expansi
                     {"stage": "PACKET", "reason_code": "MISSING_TEXT", "unit_id": unit_id}
                 )
                 continue
-            reason = _unit_interval_reason(unit, legal_as_of, cutoff, graph)
+            reason = (
+                _content_unit_reason(unit, graph, eligibility_context, issue_id)
+                if content_mode and eligibility_context is not None and issue_id is not None
+                else _unit_interval_reason(unit, legal_as_of, cutoff, graph)
+            )
             if reason:
                 base["diagnostics"].append(
                     {"stage": "PACKET", "reason_code": reason, "unit_id": unit_id}
                 )
                 continue
+            applicable_segments = None
+            if content_mode and is_interval_query:
+                raw_segments = eligibility_context.applicable_segments_by_issue_entity.get(
+                    (issue_id, candidate["entity_id"]), ()
+                )
+                if not raw_segments:
+                    base["diagnostics"].append(
+                        {
+                            "stage": "PACKET",
+                            "reason_code": "NO_VERIFIED_APPLICABLE_SEGMENT",
+                            "unit_id": unit_id,
+                        }
+                    )
+                    continue
+                applicable_segments = [
+                    {"issue_id": issue_id, **segment} for segment in raw_segments
+                ]
             if unit["source_entity_type"] != "PROVISION_VERSION":
                 base["diagnostics"].append(
                     {"stage": "PACKET", "reason_code": "DIAGNOSTIC_ONLY_ENTITY", "unit_id": unit_id}
                 )
                 continue
-            evidence.append(_unit_node(unit, candidate, query, snapshot_id))
+            evidence.append(
+                _unit_node(
+                    unit,
+                    candidate,
+                    scoped_query,
+                    snapshot_id,
+                    applicable_segments,
+                )
+            )
     unique = {row["evidence_id"]: row for row in evidence}
     base["evidence_nodes"] = list(unique.values())
     required = list(
         dict.fromkeys(
             [
-                *query.get("required_evidence_roles", []),
-                *(issue["evidence_role"] for issue in query.get("issues", [])),
+                *scoped_query.get("required_evidence_roles", []),
+                *(issue["evidence_role"] for issue in scoped_query.get("issues", [])),
             ]
         )
     )
@@ -128,11 +219,26 @@ def build_packet(graph: GraphStore, units: dict[str, dict], query: dict, expansi
     if graph.manifest["graph_role"] in {"DEMO_ONLY", "AUDIT_ONLY"}:
         base["status"] = "INCOMPLETE"
         base["warnings"].append("GRAPH_NOT_NORMATIVE")
-    validate_packet(base, graph, units)
+    validate_packet(
+        base,
+        graph,
+        units,
+        eligibility_context=eligibility_context,
+        role_assignments=role_assignments,
+        role_assignment_proofs=role_assignment_proofs,
+    )
     return base
 
 
-def validate_packet(packet: dict, graph: GraphStore, units: dict[str, dict]) -> None:
+def validate_packet(
+    packet: dict,
+    graph: GraphStore,
+    units: dict[str, dict],
+    *,
+    eligibility_context: QueryEligibilityContext | None = None,
+    role_assignments: dict[str, list[str]] | None = None,
+    role_assignment_proofs: list[dict] | None = None,
+) -> None:
     if not isinstance(packet, dict) or packet.get("schema_version") != SCHEMA_VERSION:
         raise GraphInputError("INVALID_PACKET_SCHEMA", "schema_version")
     for field in ("evidence_nodes", "candidate_refs", "paths", "diagnostics"):
@@ -152,8 +258,55 @@ def validate_packet(packet: dict, graph: GraphStore, units: dict[str, dict]) -> 
     query = packet.get("query_context")
     if not isinstance(query, dict):
         raise GraphInputError("INVALID_PACKET_QUERY", "query_context")
-    unsupported = query.get("intent") != "LEGAL_STATE" or any(
-        issue.get("time_basis") not in (None, "LEGAL_STATE") for issue in query.get("issues", [])
+    content_mode = graph.manifest.get("graph_role") == "CONTENT_QUERY_SCOPED"
+    issue_id = None
+    if content_mode:
+        scope_data = packet.get("query_scope")
+        if not isinstance(scope_data, dict):
+            raise GraphInputError("QUERY_SCOPE_MISMATCH", "missing query_scope")
+        issue_id = scope_data.get("issue_id")
+        scoped = _content_query_scope(query, graph, eligibility_context, issue_id)
+        if scoped is None:
+            raise GraphInputError("QUERY_ELIGIBILITY_CONTEXT_REQUIRED", "packet replay")
+        scoped_query, issue = scoped
+        expected_scope = {
+            "issue_id": issue_id,
+            "query_plan_sha256": eligibility_context.query_plan_sha256,
+            "logical_units_sha256": eligibility_context.logical_units_sha256,
+            "receipt_sha256": eligibility_context.receipt_sha256,
+            "legal_as_of": issue.get("legal_as_of"),
+            "legal_interval": (
+                {"start": issue["legal_interval"]["start"], "end": issue["legal_interval"]["end"]}
+                if isinstance(issue.get("legal_interval"), dict)
+                else None
+            ),
+            "time_basis": issue.get("time_basis"),
+        }
+        if scope_data != expected_scope or packet.get("normative_graph_status") != "NOT_CERTIFIED":
+            raise GraphInputError("QUERY_SCOPE_MISMATCH", str(issue_id))
+        assignments, proofs = _validated_content_role_bindings(
+            query,
+            units,
+            eligibility_context,
+            issue_id,
+            packet.get("traversal_seeds", []),
+            packet.get("role_assignments"),
+            packet.get("role_assignment_proofs"),
+        )
+        if role_assignments is not None and assignments != role_assignments:
+            raise GraphInputError("ROLE_ASSIGNMENT_MISMATCH", str(issue_id))
+        if role_assignment_proofs is not None and proofs != role_assignment_proofs:
+            raise GraphInputError("ROLE_ASSIGNMENT_PROOF_MISMATCH", str(issue_id))
+    else:
+        scoped_query = query
+        assignments = None
+        proofs = None
+    unsupported = (scoped_query.get("intent") != "LEGAL_STATE" and not content_mode) or (
+        any(
+            issue.get("time_basis") not in (None, "LEGAL_STATE")
+            for issue in query.get("issues", [])
+        )
+        and not content_mode
     )
     if unsupported:
         if (
@@ -174,23 +327,35 @@ def validate_packet(packet: dict, graph: GraphStore, units: dict[str, dict]) -> 
         ):
             raise GraphInputError("PACKET_STATUS_MISMATCH", "unsupported profile")
         return
-    legal_as_of = _date(query.get("legal_as_of"), "legal_as_of")
-    cutoff = _date(query.get("snapshot_cutoff"), "snapshot_cutoff")
-    if legal_as_of > cutoff:
+    interval_issue = scoped_query.get("issues", [{}])[0] if scoped_query.get("issues") else {}
+    is_interval_query = content_mode and isinstance(interval_issue.get("legal_interval"), dict)
+    legal_as_of = (
+        None if is_interval_query else _date(scoped_query.get("legal_as_of"), "legal_as_of")
+    )
+    cutoff = _date(scoped_query.get("snapshot_cutoff"), "snapshot_cutoff")
+    if legal_as_of is not None and legal_as_of > cutoff:
         raise GraphInputError("AFTER_SNAPSHOT", "packet")
-    if query.get("graph_snapshot_id") != packet["graph_snapshot_id"] or cutoff != _date(
+    if (
+        is_interval_query
+        and _date(interval_issue["legal_interval"]["end"], "legal_interval.end") > cutoff
+    ):
+        raise GraphInputError("AFTER_SNAPSHOT", "packet")
+    if scoped_query.get("graph_snapshot_id") != packet["graph_snapshot_id"] or cutoff != _date(
         packet["snapshot_cutoff"], "snapshot_cutoff"
     ):
         raise GraphInputError("PACKET_SNAPSHOT_MISMATCH", "query_context")
     required = list(
         dict.fromkeys(
             [
-                *query.get("required_evidence_roles", []),
-                *(issue["evidence_role"] for issue in query.get("issues", [])),
+                *scoped_query.get("required_evidence_roles", []),
+                *(issue["evidence_role"] for issue in scoped_query.get("issues", [])),
             ]
         )
     )
-    assignments = query.get("role_assignments", {})
+    if not content_mode:
+        assignments = (
+            role_assignments or packet.get("role_assignments") or query.get("role_assignments", {})
+        )
     if not isinstance(assignments, dict):
         raise GraphInputError("INVALID_PACKET_QUERY", "role_assignments")
     candidates = packet.get("candidate_refs")
@@ -256,9 +421,24 @@ def validate_packet(packet: dict, graph: GraphStore, units: dict[str, dict]) -> 
             or row.get("content_hash") != unit.get("content_hash")
         ):
             raise GraphInputError("EVIDENCE_METADATA_MISMATCH", row["evidence_id"])
-        reason = _unit_interval_reason(unit, legal_as_of, cutoff, graph)
+        reason = (
+            _content_unit_reason(unit, graph, eligibility_context, issue_id)
+            if content_mode and eligibility_context is not None and issue_id is not None
+            else _unit_interval_reason(unit, legal_as_of, cutoff, graph)
+        )
         if reason:
             raise GraphInputError(reason, row["evidence_id"])
+        if is_interval_query:
+            expected_segments = [
+                {"issue_id": issue_id, **segment}
+                for segment in eligibility_context.applicable_segments_by_issue_entity.get(
+                    (issue_id, row["source_entity_id"]), ()
+                )
+            ]
+            if not expected_segments or row.get("applicable_segments") != expected_segments:
+                raise GraphInputError("APPLICABLE_SEGMENT_MISMATCH", row["evidence_id"])
+        elif content_mode and row.get("applicable_segments"):
+            raise GraphInputError("APPLICABLE_SEGMENT_MISMATCH", row["evidence_id"])
         roles = row.get("roles")
         if not isinstance(roles, list) or any(
             role not in assignments.get(row["source_entity_id"], []) for role in roles
@@ -266,8 +446,8 @@ def validate_packet(packet: dict, graph: GraphStore, units: dict[str, dict]) -> 
             raise GraphInputError("INVALID_EVIDENCE_ROLE", row["evidence_id"])
         expected_issues = [
             issue["issue_id"]
-            for issue in query.get("issues", [])
-            if issue["evidence_role"] in roles
+            for issue in scoped_query.get("issues", [])
+            if content_mode or issue["evidence_role"] in roles
         ]
         if row.get("issue_ids") != expected_issues:
             raise GraphInputError("INVALID_EVIDENCE_ROLE", row["evidence_id"])
@@ -334,15 +514,45 @@ def validate_packet(packet: dict, graph: GraphStore, units: dict[str, dict]) -> 
         )
         if path.get("path_id") != expected_path_id:
             raise GraphInputError("BROKEN_PATH", path["path_id"])
+        active_window = None
+        if is_interval_query:
+            active_window = _content_history_window(
+                None,
+                graph,
+                scoped_query,
+                eligibility_context,
+                issue_id,
+                endpoint_keys=[(seed["entity_type"], seed["entity_id"])],
+            )
+            if active_window is None:
+                raise GraphInputError("NO_COMMON_TEMPORAL_INTERSECTION", path["path_id"])
         for left, right, step in zip(refs, refs[1:], steps):
             edge = graph.edges.get(step.get("edge_id"))
             if edge is None or step.get("edge_type") != edge["edge_type"]:
                 raise GraphInputError("BROKEN_PATH", path["path_id"])
-            reason = traversal_policy(edge, query, step.get("traversal_direction")) or runtime_gate(
-                edge, graph, query
+            reason = traversal_policy(
+                edge, scoped_query, step.get("traversal_direction")
+            ) or runtime_gate(
+                edge,
+                graph,
+                scoped_query,
+                eligibility_context=eligibility_context,
+                issue_id=issue_id,
+                history_window=active_window,
             )
             if reason:
                 raise GraphInputError(reason, path["path_id"])
+            if is_interval_query:
+                active_window = _content_history_window(
+                    edge,
+                    graph,
+                    scoped_query,
+                    eligibility_context,
+                    issue_id,
+                    active_window,
+                )
+                if active_window is None:
+                    raise GraphInputError("NO_COMMON_TEMPORAL_INTERSECTION", path["path_id"])
             if step.get("eligibility_decision") != "ACCEPTED":
                 raise GraphInputError("PATH_METADATA_MISMATCH", path["path_id"])
             for ref in (left, right):
@@ -357,7 +567,9 @@ def validate_packet(packet: dict, graph: GraphStore, units: dict[str, dict]) -> 
                         and units[uid].get("snapshot_cutoff") == packet["snapshot_cutoff"]
                     ]
                     if not endpoint_units or all(
-                        _unit_interval_reason(unit, legal_as_of, cutoff, graph)
+                        _content_unit_reason(unit, graph, eligibility_context, issue_id)
+                        if content_mode and eligibility_context is not None and issue_id is not None
+                        else _unit_interval_reason(unit, legal_as_of, cutoff, graph)
                         for unit in endpoint_units
                     ):
                         raise GraphInputError("ENDPOINT_NOT_ELIGIBLE", path["path_id"])
@@ -386,6 +598,15 @@ def validate_packet(packet: dict, graph: GraphStore, units: dict[str, dict]) -> 
             ):
                 if step.get(field) != edge.get(field):
                     raise GraphInputError("PATH_METADATA_MISMATCH", path["path_id"])
+        if is_interval_query:
+            expected_interval = {
+                "start_inclusive": active_window[0],
+                "end_exclusive": active_window[1],
+            }
+            if path.get("applicable_interval") != expected_interval:
+                raise GraphInputError("PATH_INTERVAL_MISMATCH", path["path_id"])
+        elif "applicable_interval" in path:
+            raise GraphInputError("PATH_INTERVAL_MISMATCH", path["path_id"])
     for row in packet.get("evidence_nodes", []):
         if row["origin"] == "EXPANSION" and not any(
             path["node_refs"][-1]
@@ -419,6 +640,12 @@ def validate_packet(packet: dict, graph: GraphStore, units: dict[str, dict]) -> 
         type(budget.get(field)) is not int or budget[field] < 0 for field in fields
     ):
         raise GraphInputError("INVALID_PACKET_BUDGET", "budget")
+    if content_mode:
+        expansion_fields = ("expansion_candidate_budget", "expansion_node_budget")
+        if any(type(budget.get(field)) is not int for field in expansion_fields) or any(
+            budget[field] < 1 or budget[field] > 200 for field in expansion_fields
+        ):
+            raise GraphInputError("INVALID_PACKET_BUDGET", "graph intermediate limits")
     if not isinstance(budget.get("policy_version"), str) or not budget["policy_version"]:
         raise GraphInputError("INVALID_PACKET_BUDGET", "policy_version")
     if budget["max_hops"] not in (1, 2) or not 1 <= budget["candidate_budget"] <= 100:
@@ -429,21 +656,27 @@ def validate_packet(packet: dict, graph: GraphStore, units: dict[str, dict]) -> 
         for step in path["steps"]
     ):
         raise GraphInputError("INVALID_PACKET_BUDGET", "path policy_version")
-    if (
+    candidate_limit = (
+        min(budget["expansion_candidate_budget"], budget["expansion_node_budget"])
+        if content_mode
+        else min(budget["candidate_budget"], budget["max_nodes"])
+    )
+    over_budget = (
         len(candidates) != budget["candidate_count"]
         or len(packet.get("paths", [])) != budget["path_count"]
         or len(packet["paths"]) > budget["max_paths"]
-        or budget["candidate_count"] > min(budget["candidate_budget"], budget["max_nodes"])
+        or budget["candidate_count"] > candidate_limit
         or any(
             path["physical_edge_count"] > budget["max_physical_steps"]
             or path["semantic_hop_count"] > budget["max_hops"]
             for path in packet["paths"]
         )
-    ):
+    )
+    if over_budget:
         raise GraphInputError("BUDGET_EXCEEDED", "packet")
     if any(path["semantic_hop_count"] == 2 for path in packet["paths"]):
-        # Final coverage cannot explain whether a role was missing when hop 2
-        # opened. Replay the shared stateful policy, including evicted seeds.
+        # Coverage cuối không cho biết role nào còn thiếu khi mở hop thứ hai.
+        # Replay lại policy stateful chung, kể cả seed đã bị loại.
         seeds = packet.get("traversal_seeds")
         if (
             not isinstance(seeds, list)
@@ -452,7 +685,17 @@ def validate_packet(packet: dict, graph: GraphStore, units: dict[str, dict]) -> 
         ):
             raise GraphInputError("INVALID_PACKET_SEEDS", "two-hop replay requires traversal_seeds")
         try:
-            replay = expand_from_seeds(graph, units, query, seeds, budget)
+            replay = expand_from_seeds(
+                graph,
+                units,
+                query,
+                seeds,
+                budget,
+                eligibility_context=eligibility_context,
+                issue_id=issue_id,
+                role_assignments=assignments if content_mode else None,
+                role_assignment_proofs=proofs if content_mode else None,
+            )
         except (KeyError, TypeError, ValueError) as exc:
             raise GraphInputError("INVALID_PACKET_SEEDS", str(exc)) from exc
         if replay["paths"] != packet["paths"] or replay["candidates"] != candidates:

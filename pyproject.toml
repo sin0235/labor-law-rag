@@ -42,8 +42,11 @@ labor-law-build-double-review = "labor_law_rag.temporal.manual_double_review:mai
 labor-law-build-pre-review-audit = "labor_law_rag.temporal.pre_review:main"
 labor-law-ai-advisory-review = "labor_law_rag.temporal.ai_advisory_review:main"
 labor-law-build-logical-units = "labor_law_rag.chunking.logical_units:main"
-labor-law-build-dense-index = "labor_law_rag.indexing.dense:main"
-labor-law-verify-dense-index = "labor_law_rag.indexing.dense:verify_main"
+labor-law-build-dense-index = "labor_law_rag.indexing.b0_dense:main"
+labor-law-verify-dense-index = "labor_law_rag.indexing.b0_dense:verify_main"
+labor-law-build-b0-dense-index = "labor_law_rag.indexing.b0_dense:main"
+labor-law-verify-b0-dense-index = "labor_law_rag.indexing.b0_dense:verify_main"
+labor-law-build-provision-indexes = "labor_law_rag.indexing.provision:main"
 labor-law-build-b0-articles = "labor_law_rag.chunking.b0_units:main"
 labor-law-build-metadata-index = "labor_law_rag.indexing.metadata:main"
 labor-law-build-sparse-index = "labor_law_rag.indexing.sparse:main"
@@ -51,6 +54,9 @@ labor-law-materialize-graph = "labor_law_rag.graph.materialize:main"
 labor-law-reconcile-review = "labor_law_rag.temporal.normative_closure:reconcile_main"
 labor-law-seal-normative-snapshot = "labor_law_rag.temporal.normative_closure:seal_main"
 labor-law-audit-offline-state = "labor_law_rag.temporal.offline_state:main"
+labor-law-retrieve-b0 = "labor_law_rag.retrieval.b0_pipeline:main"
+labor-law-retrieve-c1 = "labor_law_rag.retrieval.c1_pipeline:main"
+labor-law-answer = "labor_law_rag.generation.qa:main"
 
 [project.optional-dependencies]
 dev = [
@@ -64,9 +70,23 @@ ai-review = [
   "anthropic>=0.121,<1",
 ]
 dense = [
+  "sentence-transformers>=5.7,<6",
   "FlagEmbedding==1.4.2",
   "huggingface-hub>=0.25,<1",
   "numpy>=1.26,<3",
+]
+dense-b0 = [
+  "FlagEmbedding==1.4.2",
+  "huggingface-hub>=0.25,<1",
+  "numpy>=1.26,<3",
+]
+generation = [
+  "torch==2.6.0",
+  "transformers==4.51.3",
+  "autoawq==0.2.9",
+  "accelerate==1.6.0",
+  "sentencepiece==0.2.0",
+  "safetensors==0.5.3",
 ]
 
 [tool.setuptools.packages.find]
@@ -74,7 +94,7 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["."]
+pythonpath = ["src", "."]
 
 [tool.ruff]
 line-length = 100

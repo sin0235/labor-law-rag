@@ -1,0 +1,5 @@
+{
+  "selector_policy_version": "c1-bounded-feasibility-v1",
+  "max_search_states": 4096,
+  "max_token_evaluations": 4096
+}

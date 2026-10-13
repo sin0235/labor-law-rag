@@ -1,0 +1,207 @@
+{
+  "fixture_schema": "c1-support-contract-examples-v1",
+  "status": "DESIGN_ACCEPTANCE_ONLY",
+  "label_scope": "SYNTHETIC_CONTROL_FLOW_NOT_LEGAL_GOLD",
+  "support_policy": "c1-support-obligations-v2",
+  "positive": {
+    "generator_context": {
+      "schema_version": 2,
+      "system": "C1",
+      "question": "Synthetic rule and exception?",
+      "legal_as_of": "2024-01-01",
+      "case_facts": [],
+      "issues": [{
+        "issue_id": "issue-1",
+        "text": "Synthetic rule and exception?",
+        "evidence_role": "DIRECT_RULE",
+        "required_evidence_roles": ["DIRECT_RULE", "CONDITION_EXCEPTION"],
+        "time_basis": "LEGAL_AS_OF:2024-01-01",
+        "legal_as_of": "2024-01-01",
+        "legal_interval": null,
+        "case_fact_ids": []
+      }],
+      "evidence": [{
+        "evidence_id": "E1",
+        "text": "Synthetic rule applies to the target provision.",
+        "roles": ["DIRECT_RULE"],
+        "issue_ids": ["issue-1"],
+        "citation": {
+          "document_number": "synthetic-document",
+          "title": "Synthetic source (not legal gold)",
+          "locator": "Article 10",
+          "version_id": "version-1",
+          "url": "https://example.org/rule"
+        }
+      }, {
+        "evidence_id": "E2",
+        "text": "Synthetic exception applies only when the required condition holds.",
+        "roles": ["CONDITION_EXCEPTION"],
+        "issue_ids": ["issue-1"],
+        "citation": {
+          "document_number": "synthetic-document",
+          "title": "Synthetic source (not legal gold)",
+          "locator": "Article 11",
+          "version_id": "version-2",
+          "url": "https://example.org/exception"
+        }
+      }],
+      "evidence_path": [],
+      "support_obligations": [{
+        "obligation_id": "o-rule",
+        "issue_id": "issue-1",
+        "required_role": "DIRECT_RULE",
+        "temporal_scope": {"kind": "POINT", "legal_as_of": "2024-01-01"},
+        "eligible_evidence_ids": ["E1"]
+      }, {
+        "obligation_id": "o-exception",
+        "issue_id": "issue-1",
+        "required_role": "CONDITION_EXCEPTION",
+        "temporal_scope": {"kind": "POINT", "legal_as_of": "2024-01-01"},
+        "eligible_evidence_ids": ["E2"]
+      }],
+      "answer_requirements": [{
+        "requirement_id": "r-rule",
+        "issue_id": "issue-1",
+        "kind": "RULE_CONTENT",
+        "temporal_scope": {"kind": "POINT", "legal_as_of": "2024-01-01"},
+        "target": {
+          "document_number": "synthetic-document",
+          "provision_path": ["ARTICLE:10"],
+          "version_id": "version-1"
+        },
+        "question_span": {"start": 10, "end": 14, "text": "rule"},
+        "required_fact_ids": []
+      }, {
+        "requirement_id": "r-exception",
+        "issue_id": "issue-1",
+        "kind": "RULE_CONTENT",
+        "temporal_scope": {"kind": "POINT", "legal_as_of": "2024-01-01"},
+        "target": {
+          "document_number": "synthetic-document",
+          "provision_path": ["ARTICLE:11"],
+          "version_id": "version-2"
+        },
+        "question_span": {"start": 19, "end": 28, "text": "exception"},
+        "required_fact_ids": []
+      }],
+      "temporal_sources": []
+    },
+    "generator_output": {
+      "schema_version": 2,
+      "claims": [{
+        "claim_id": "c-rule",
+        "claim_type": "RULE",
+        "text": "Synthetic rule applies to the target provision.",
+        "evidence_ids": ["E1"],
+        "case_fact_ids": [],
+        "issue_ids": ["issue-1"],
+        "depends_on": [],
+        "temporal_scope": {"kind": "POINT", "legal_as_of": "2024-01-01"},
+        "obligation_ids": ["o-rule"],
+        "support_group_ids": ["g-rule"],
+        "answer_requirement_ids": ["r-rule"],
+        "temporal_assertion": null
+      }, {
+        "claim_id": "c-exception",
+        "claim_type": "LIMITATION",
+        "text": "Synthetic exception applies only when the required condition holds.",
+        "evidence_ids": ["E2"],
+        "case_fact_ids": [],
+        "issue_ids": ["issue-1"],
+        "depends_on": [],
+        "temporal_scope": {"kind": "POINT", "legal_as_of": "2024-01-01"},
+        "obligation_ids": ["o-exception"],
+        "support_group_ids": ["g-exception"],
+        "answer_requirement_ids": ["r-exception"],
+        "temporal_assertion": null
+      }],
+      "support_groups": [{
+        "group_id": "g-rule",
+        "claim_id": "c-rule",
+        "issue_id": "issue-1",
+        "required_role": "DIRECT_RULE",
+        "temporal_scope": {"kind": "POINT", "legal_as_of": "2024-01-01"},
+        "evidence_ids": ["E1"],
+        "dependency_claim_ids": [],
+        "mode": "ATOMIC"
+      }, {
+        "group_id": "g-exception",
+        "claim_id": "c-exception",
+        "issue_id": "issue-1",
+        "required_role": "CONDITION_EXCEPTION",
+        "temporal_scope": {"kind": "POINT", "legal_as_of": "2024-01-01"},
+        "evidence_ids": ["E2"],
+        "dependency_claim_ids": [],
+        "mode": "ATOMIC"
+      }],
+      "abstain_reason_code": null
+    },
+    "group_nli_scores": {
+      "g-rule": {"entailment": 0.99, "neutral": 0.01, "contradiction": 0.0},
+      "g-exception": {"entailment": 0.99, "neutral": 0.01, "contradiction": 0.0}
+    },
+    "expected": {
+      "status": "ANSWERED",
+      "verdict": "PASS",
+      "resolved_obligation_ids": ["o-rule", "o-exception"],
+      "resolved_requirement_ids": ["r-rule", "r-exception"]
+    }
+  },
+  "negative_mutations": [{
+    "case_id": "N-neutral-exception",
+    "patch": [{"op": "replace", "path": "/group_nli_scores/g-exception",
+               "value": {"entailment": 0.01, "neutral": 0.99, "contradiction": 0.0}}],
+    "expected_stage": "SEMANTIC_SUPPORT",
+    "expected_reason": "UNSUPPORTED_CLAIM",
+    "missing_obligation_ids": ["o-exception"]
+  }, {
+    "case_id": "N-omit-exception",
+    "patch": [{"op": "remove", "path": "/generator_output/claims/1"},
+              {"op": "remove", "path": "/generator_output/support_groups/1"}],
+    "expected_stage": "ANSWER_COMPLETENESS",
+    "expected_reason": "UNSUPPORTED_CLAIM",
+    "missing_obligation_ids": ["o-exception"],
+    "missing_requirement_ids": ["r-exception"]
+  }, {
+    "case_id": "N-relabel-group",
+    "patch": [{"op": "replace", "path": "/generator_output/claims/1/evidence_ids", "value": ["E1"]},
+              {"op": "replace", "path": "/generator_output/support_groups/1/evidence_ids", "value": ["E1"]}],
+    "expected_stage": "CLAIM_BINDING",
+    "expected_reason": "UNSUPPORTED_CLAIM"
+  }, {
+    "case_id": "N-unknown-field",
+    "patch": [{"op": "add", "path": "/generator_output/claims/0/extra", "value": "injected"}],
+    "expected_stage": "CLAIM_SCHEMA",
+    "expected_reason": "UNSUPPORTED_CLAIM"
+  }, {
+    "case_id": "N-missing-field",
+    "patch": [{"op": "remove", "path": "/generator_output/claims/0/temporal_scope"}],
+    "expected_stage": "CLAIM_SCHEMA",
+    "expected_reason": "UNSUPPORTED_CLAIM"
+  }, {
+    "case_id": "N-group-id",
+    "patch": [{"op": "replace", "path": "/generator_output/claims/0/support_group_ids", "value": ["g-fake"]}],
+    "expected_stage": "CLAIM_BINDING",
+    "expected_reason": "UNSUPPORTED_CLAIM"
+  }, {
+    "case_id": "N-shift-scope",
+    "patch": [{"op": "replace", "path": "/generator_output/claims/0/temporal_scope/legal_as_of", "value": "2025-01-01"}],
+    "expected_stage": "CLAIM_BINDING",
+    "expected_reason": "UNSUPPORTED_CLAIM"
+  }, {
+    "case_id": "N-edit-obligation",
+    "patch": [{"op": "replace", "path": "/generator_context/support_obligations/1/required_role", "value": "DIRECT_RULE"}],
+    "expected_stage": "CONTEXT_BINDING",
+    "expected_reason": "INVALID_EVIDENCE_PACKET"
+  }, {
+    "case_id": "N-cycle",
+    "patch": [{"op": "replace", "path": "/generator_output/claims/0/depends_on", "value": ["c-exception"]},
+              {"op": "replace", "path": "/generator_output/claims/1/depends_on", "value": ["c-rule"]},
+              {"op": "replace", "path": "/generator_output/support_groups/0/dependency_claim_ids", "value": ["c-exception"]},
+              {"op": "replace", "path": "/generator_output/support_groups/1/dependency_claim_ids", "value": ["c-rule"]},
+              {"op": "replace", "path": "/generator_output/support_groups/0/mode", "value": "JOINT"},
+              {"op": "replace", "path": "/generator_output/support_groups/1/mode", "value": "JOINT"}],
+    "expected_stage": "DEPENDENCY_BINDING",
+    "expected_reason": "UNSUPPORTED_CLAIM"
+  }]
+}
