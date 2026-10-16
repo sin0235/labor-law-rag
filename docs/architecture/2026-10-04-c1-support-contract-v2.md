@@ -3,6 +3,12 @@
 Ngày: 04/10/2026. Phụ thuộc: [kế hoạch review](2026-10-03-evidence-selection-qa-review-plan.md),
 đặc biệt A1–A3, A5–A6 và cổng sau bước 1.
 
+**Trạng thái hiện tại, 15/10/2026:** producer/context/prompt/parser/verifier v2 đã
+triển khai và được kiểm lại ở [bước 2](2026-10-15-evidence-selection-qa-step-2-receipt.md);
+lưu/replay đã nghiệm thu ở [bước 4](2026-10-15-evidence-selection-qa-step-4-receipt.md).
+Schema nhãn/evaluator của bước 5 còn dự kiến. Các đoạn dưới nói về trạng thái bước 1
+và 3 là ghi nhận lịch sử, không phải trạng thái runtime hiện tại.
+
 **Trạng thái: thiết kế đã chốt để triển khai bước 3 → 2 → 4 → 5.** Đây là contract
 đích, chưa phải schema được runtime chấp nhận. Runtime trong bước 1 vẫn dùng context v1
 và claim bảy trường. Regression F1/F2 có `xfail(strict=True)` chờ bước 2/3; không tính

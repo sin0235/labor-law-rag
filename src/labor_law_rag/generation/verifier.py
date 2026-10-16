@@ -53,7 +53,13 @@ class TransformersNLI:
 
     @property
     def model_info(self) -> dict:
-        return {"name": _NLI_MODEL, "revision": _NLI_REVISION, "dtype": "float32"}
+        return {
+            "name": _NLI_MODEL,
+            "revision": _NLI_REVISION,
+            "dtype": "float32",
+            "device": self.device,
+            "tokenizer": {"name": _NLI_MODEL, "revision": _NLI_REVISION},
+        }
 
     def _load(self) -> None:
         if self._model is not None:

@@ -430,6 +430,52 @@ và tiêu chí chi tiết được mô tả trong proposal chính thức của �
 - Thiết kế và kế hoạch nội bộ: `docs/architecture/` và `docs/superpowers/plans/`.
 - Manifest dataset ngoài: `data/manifests/`.
 
+## QA C1 v2 và lưu/replay kết quả
+
+Đã nghiệm thu support v2 và handoff/replay ở
+[bước 2](docs/architecture/2026-10-15-evidence-selection-qa-step-2-receipt.md) và
+[bước 4](docs/architecture/2026-10-15-evidence-selection-qa-step-4-receipt.md).
+Evaluator evidence cuối/QA đã hoàn tất ở
+[bước 5](docs/architecture/2026-10-16-evidence-selection-qa-step-5-receipt.md).
+Bước tiếp theo là smoke model thật, cần corpus/index và môi trường model đã chuẩn bị.
+PASS của fixture không là benchmark pháp luật.
+
+Thêm `--artifact-dir <thư-mục-mới>` vào lệnh `labor-law-answer` để lưu receipt:
+
+```powershell
+.venv/Scripts/python.exe -m labor_law_rag.generation.qa "Điều 35 Bộ luật 45/2019/QH14 quy định gì?" --system C1 --legal-as-of 2024-01-01 --graph-config configs/retrieval/c1_full.json --artifact-dir artifacts/runs/qa/example-001 --include-trace
+```
+
+Lệnh trên cần index/graph và model thật; nếu đã có retrieval result được khóa,
+Python caller dùng `pipeline.run_from_retrieval(result, artifact_dir=...)` để không
+retrieve lại. B0 dùng thêm registry của retriever đã nạp để dựng citation.
+
+Replay receipt đã lưu, không cần model/index:
+
+```powershell
+.venv/Scripts/python.exe -m labor_law_rag.generation.replay artifacts/runs/qa/example-001
+```
+
+Sau khi cài lại package editable, cũng có lệnh `labor-law-replay-qa`. Kết quả
+`REPLAY_MATCH` xác nhận các gate, verdict, citation và artifacts được tính lại khớp.
+Replay dùng count/output/score đã lưu; không chạy model hoặc traversal graph lại.
+Nguồn code phải khớp hashes trong receipt. Có thể truyền `--manifest-sha256 <hash>`
+đã lưu riêng để kiểm manifest. Mỗi lượt lưu dùng thư mục mới; file đang có không bị
+ghi đè. Các artifacts này chứa câu hỏi, tình tiết và evidence của lượt chạy.
+
+Đánh giá receipt với nhãn độc lập, hoặc bỏ `--gold` để xuất output cho review:
+
+```powershell
+.venv/Scripts/python.exe -m labor_law_rag.evaluation.qa_evaluation --cases cases.json --gold gold.json --output-root artifacts/runs/qa-evaluation
+```
+
+Runner lưu mọi output trước khi mở gold, giữ ca lỗi trong ledger và báo rõ mẫu số
+từng metric. Nhãn thiếu giữ `NOT_COMPUTED`. Xem
+[schema nhãn, định nghĩa metric và paired execution](docs/architecture/2026-10-16-evidence-qa-evaluation-v1.md).
+Demo tổng hợp không cần model/index: `.venv/Scripts/python.exe -m tests.qa_evaluation_demo`.
+Demo dùng fixture và backend thử nghiệm, xuất `REPORT.md`, records và receipts tại
+`artifacts/runs/qa-step5-demo/`.
+
 ## Dense index B0 trên Kaggle
 
 Builder `labor-law-build-dense-index` tạo embedding BGE-M3 cho B0 windows và lưu ma trận

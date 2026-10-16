@@ -57,6 +57,8 @@ labor-law-audit-offline-state = "labor_law_rag.temporal.offline_state:main"
 labor-law-retrieve-b0 = "labor_law_rag.retrieval.b0_pipeline:main"
 labor-law-retrieve-c1 = "labor_law_rag.retrieval.c1_pipeline:main"
 labor-law-answer = "labor_law_rag.generation.qa:main"
+labor-law-replay-qa = "labor_law_rag.generation.replay:main"
+labor-law-evaluate-qa = "labor_law_rag.evaluation.qa_evaluation:main"
 
 [project.optional-dependencies]
 dev = [

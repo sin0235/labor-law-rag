@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 from pathlib import Path
 
@@ -62,6 +63,9 @@ class Qwen3AWQGenerator:
             "max_position_embeddings": getattr(self._config, "max_position_embeddings", None),
             "attn_implementation": "sdpa",
             "enable_thinking": False,
+            "do_sample": False,
+            "device_map": self.device_map,
+            "tokenizer": {"name": _QWEN_MODEL, "revision": _QWEN_REVISION},
         }
 
     def _load_tokenizer_and_config(self) -> None:
@@ -192,13 +196,91 @@ class QAPipeline:
         """Chạy retrieval full rồi sinh câu trả lời hoặc trả trạng thái làm rõ/abstain."""
         return self.run(question, **query_options)["response"]
 
-    def run(self, question: str, **query_options) -> dict:
-        retrieval_result = self._retrieve(question, query_options)
+    def run(self, question: str, *, artifact_dir=None, **query_options) -> dict:
+        from labor_law_rag.generation.replay import QARecord
+
+        if artifact_dir is not None and Path(artifact_dir).exists():
+            raise FileExistsError(f"QA artifact directory already exists: {artifact_dir}")
+        record = QARecord(
+            self.system,
+            self.evidence_token_budget,
+            self.generator,
+            self.semantic_verifier,
+            {"question": question, "query_options": query_options, "input_mode": "LIVE_RETRIEVAL"},
+        )
+        record.start("RETRIEVAL")
+        try:
+            retrieval_result = self._retrieve(question, query_options)
+        except Exception as error:
+            record.finish(error=error)
+            if artifact_dir is not None:
+                record.save(artifact_dir)
+            raise
+        return self._run_captured(retrieval_result, record, artifact_dir=artifact_dir)
+
+    def run_from_retrieval(self, retrieval_result: dict, *, artifact_dir=None) -> dict:
+        """Use one frozen retrieval result, validating the QA handoff without retrieving again."""
+        from labor_law_rag.generation.replay import QARecord
+
+        if artifact_dir is not None and Path(artifact_dir).exists():
+            raise FileExistsError(f"QA artifact directory already exists: {artifact_dir}")
+        record = QARecord(
+            self.system,
+            self.evidence_token_budget,
+            self.generator,
+            self.semantic_verifier,
+            {"input_mode": "FROZEN_RETRIEVAL"},
+        )
+        return self._run_captured(retrieval_result, record, artifact_dir=artifact_dir)
+
+    def _run_captured(self, retrieval_result, record, *, artifact_dir=None):
+        from labor_law_rag.generation.replay import RecordingBackend
+
+        record.start("RETRIEVAL")
+        record.put("retrieval_result", retrieval_result)
+        generator = RecordingBackend(self.generator, record.data["generator_calls"])
+        nli = RecordingBackend(self.semantic_verifier, record.data["nli_calls"])
+        try:
+            if (
+                not isinstance(retrieval_result, dict)
+                or retrieval_result.get("system") != self.system
+            ):
+                raise GenerationError("retriever trả system hoặc schema không khớp")
+            if self.system == "B0":
+                selected = retrieval_result.get("context")
+                windows = selected.get("selected_windows", []) if isinstance(selected, dict) else []
+                windows = windows if isinstance(windows, list) else []
+                unit_ids = {row.get("unit_id") for row in windows if isinstance(row, dict)}
+                registry = getattr(self.retriever, "units_by_id", None)
+                rows = getattr(self.retriever, "metadata_rows", None)
+                record.put(
+                    "b0_registry",
+                    {
+                        "units_by_id": {k: v for k, v in registry.items() if k in unit_ids}
+                        if isinstance(registry, dict)
+                        else registry,
+                        "metadata_rows": [r for r in rows if r.get("unit_id") in unit_ids]
+                        if isinstance(rows, list)
+                        else rows,
+                    },
+                )
+            result = self._execute(copy.deepcopy(retrieval_result), record, generator, nli)
+        except Exception as error:
+            record.finish(error=error)
+            if artifact_dir is not None:
+                record.save(artifact_dir)
+            raise
+        record.finish(result)
+        if artifact_dir is not None:
+            result["trace"]["artifact_manifest"] = record.save(artifact_dir)
+        return result
+
+    def _execute(self, retrieval_result, record, generator, nli):
         trace = {
             "contract": "proposal-output-v2",
             "system": self.system,
             "retrieval_status": retrieval_result.get("status"),
-            "generator_model": getattr(self.generator, "model_info", None),
+            "generator_model": generator.model_info,
             "generator_output_received": False,
             "verification": None,
         }
@@ -219,6 +301,7 @@ class QAPipeline:
             )
             return {"response": response, "trace": trace}
 
+        record.start("CONTEXT_BINDING")
         try:
             if self.system == "B0":
                 context, audit_packet = build_b0_context(retrieval_result, self.retriever)
@@ -229,6 +312,8 @@ class QAPipeline:
                     "query_plan"
                 ) != retrieval_result.get("query_plan"):
                     raise VerificationError("C1 evidence packet khác QueryPlan retrieval")
+            record.put("context", context)
+            record.put("packet", audit_packet)
         except (CitationError, VerificationError, TypeError, ValueError):
             response = _empty_response(
                 "INSUFFICIENT_EVIDENCE", legal_as_of, "INVALID_EVIDENCE_PACKET"
@@ -260,23 +345,32 @@ class QAPipeline:
                 "INSUFFICIENT_EVIDENCE", legal_as_of, "INVALID_EVIDENCE_PACKET"
             )
             return {"response": response, "trace": trace}
+        record.put("prompt", prompt_messages(context))
+        record.start("TOKEN_COUNT")
+        trace["stage"] = "TOKEN_COUNT"
         try:
-            body_tokens = self.generator.count_evidence_tokens(context)
+            body_tokens = generator.count_evidence_tokens(context)
         except (AttributeError, GenerationError, GeneratorContextError, TypeError, ValueError):
             response = _empty_response(
                 "INSUFFICIENT_EVIDENCE", legal_as_of, "TOKENIZER_UNAVAILABLE"
             )
             return {"response": response, "trace": trace}
         trace["evidence_body_tokens"] = body_tokens
+        if type(body_tokens) is not int or body_tokens < 0:
+            response = _empty_response(
+                "INSUFFICIENT_EVIDENCE", legal_as_of, "TOKENIZER_UNAVAILABLE"
+            )
+            return {"response": response, "trace": trace}
         if body_tokens > self.evidence_token_budget:
             response = _empty_response(
                 "INSUFFICIENT_EVIDENCE", legal_as_of, "EVIDENCE_CONTEXT_BUDGET_EXCEEDED"
             )
             return {"response": response, "trace": trace}
 
+        record.start("GENERATION")
         try:
             trace["stage"] = "GENERATION"
-            raw_output = self.generator.generate(context)
+            raw_output = generator.generate(context)
         except PromptBudgetError:
             response = _empty_response(
                 "INSUFFICIENT_EVIDENCE", legal_as_of, "PROMPT_BUDGET_EXCEEDED"
@@ -288,6 +382,8 @@ class QAPipeline:
             )
             return {"response": response, "trace": trace}
         trace["generator_output_received"] = True
+        record.put("raw_output", raw_output)
+        record.start("CLAIM_BINDING")
         try:
             trace["stage"] = "CLAIM_BINDING"
             support_groups = None
@@ -295,11 +391,13 @@ class QAPipeline:
                 from labor_law_rag.generation.support import validate_output
 
                 parsed = _parse_output(raw_output)
+                record.put("parsed_output", parsed)
                 claims, support_groups = validate_output(parsed, context)
                 if not claims:
                     raise VerificationError("generator abstained")
             else:
                 claims = validate_claims(_parse_claims(raw_output), context)
+                record.put("parsed_output", {"claims": claims})
         except VerificationError as error:
             trace["diagnostic"] = str(error)
             response = _empty_response("INSUFFICIENT_EVIDENCE", legal_as_of, "UNSUPPORTED_CLAIM")
@@ -309,11 +407,14 @@ class QAPipeline:
             trace["diagnostic"] = str(error)
             response = _empty_response("INSUFFICIENT_EVIDENCE", legal_as_of, "UNSUPPORTED_CLAIM")
             return {"response": response, "trace": trace}
+        record.put("claims", claims)
+        record.put("support_groups", support_groups)
+        trace["claims"] = copy.deepcopy(claims)
+        trace["support_groups"] = copy.deepcopy(support_groups)
+        record.start("SEMANTIC_SUPPORT")
         try:
             trace["stage"] = "SEMANTIC_SUPPORT"
-            verification = verify_claim_support(
-                claims, context, self.semantic_verifier, support_groups
-            )
+            verification = verify_claim_support(claims, context, nli, support_groups)
         except NLIUnavailable as error:
             trace["diagnostic"] = str(error)
             response = _empty_response(
@@ -326,13 +427,17 @@ class QAPipeline:
             )
             return {"response": response, "trace": trace}
         trace["verification"] = verification
-        trace["generator_model"] = getattr(self.generator, "model_info", None)
+        trace["generator_model"] = generator.model_info
         if verification["verdict"] != "PASS":
             if all(c["verdict"] == "SUPPORTED" for c in verification["claims"]):
                 trace["stage"] = "ANSWER_COMPLETENESS"
+                record.start("ANSWER_COMPLETENESS")
             response = _empty_response("INSUFFICIENT_EVIDENCE", legal_as_of, "UNSUPPORTED_CLAIM")
             return {"response": response, "trace": trace}
 
+        record.start("ANSWER_COMPLETENESS")
+        record.start("RESPONSE")
+        trace["stage"] = "RESPONSE"
         used_evidence_set = {item for claim in claims for item in claim["evidence_ids"]}
         used_issue_ids = {item for claim in claims for item in claim["issue_ids"]}
         selected_paths = []
@@ -508,6 +613,9 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--reranker-batch-size", type=int, default=4)
     parser.add_argument("--max-new-tokens", type=int, default=1024)
     parser.add_argument("--include-trace", action="store_true")
+    parser.add_argument(
+        "--artifact-dir", type=Path, help="New directory for immutable QA replay artifacts"
+    )
     parser.add_argument("--legal-as-of")
     parser.add_argument("--legal-interval", nargs=2, metavar=("START", "END"))
     parser.add_argument("--case-facts", type=Path)
@@ -591,7 +699,7 @@ def main(argv: list[str] | None = None) -> None:
             semantic_verifier=TransformersNLI(device=args.verifier_device),
             evidence_token_budget=args.context_token_budget,
         )
-        result = pipeline.run(args.question, **options)
+        result = pipeline.run(args.question, artifact_dir=args.artifact_dir, **options)
     except (ImportError, OSError, RuntimeError, TypeError, ValueError, KeyError) as error:
         parser.error(str(error))
     output = result if args.include_trace else result["response"]

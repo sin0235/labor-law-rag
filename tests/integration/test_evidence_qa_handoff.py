@@ -13,6 +13,7 @@ import pytest
 
 from labor_law_rag.generation.context import prompt_messages, validate_generator_context
 from labor_law_rag.generation.qa import QAPipeline
+from labor_law_rag.generation.replay import load_record, replay
 from labor_law_rag.generation.verifier import VerificationError, validate_bound_context
 from labor_law_rag.retrieval.c1_evidence import select_c1_evidence
 from labor_law_rag.retrieval.evidence import build_packet, validate_packet
@@ -120,7 +121,7 @@ def _two_edge_graph(unit_suffix=""):
 
 
 @pytest.mark.parametrize("unit_suffix", ["", ":reordered"])
-def test_repeated_relation_type_path_survives_graph_selector_context_and_qa(unit_suffix):
+def test_repeated_relation_type_path_survives_graph_selector_context_and_qa(unit_suffix, tmp_path):
     graph, eligibility, plan, units, issue_packet = _two_edge_graph(unit_suffix)
     validate_packet(issue_packet, graph, units, eligibility_context=eligibility)
     assert issue_packet["status"] == "READY"
@@ -213,7 +214,7 @@ def test_repeated_relation_type_path_survives_graph_selector_context_and_qa(unit
         system="C1",
         generator=Generator(),
         semantic_verifier=ControlledNLI("entailment"),
-    ).run(plan["question"])
+    ).run(plan["question"], artifact_dir=tmp_path / "qa-receipt")
     assert result["response"]["status"] == "ANSWERED"
     assert path in result["response"]["evidence_path"]
     assert {row["version_id"] for row in result["response"]["citations"]} == {
@@ -221,6 +222,13 @@ def test_repeated_relation_type_path_survives_graph_selector_context_and_qa(unit
         "version-b",
         "version-c",
     }
+    assert replay(tmp_path / "qa-receipt")["response"] == result["response"]
+    _, recorded = load_record(tmp_path / "qa-receipt")
+    assert recorded["packet"]["issue_packets"] == [issue_packet]
+    assert recorded["packet"]["selected_paths"] == packet["selected_paths"]
+    assert any(
+        row["classification"] == "PROVENANCE" for row in result["trace"]["citation_classifications"]
+    )
 
 
 @pytest.mark.parametrize("mutation", ["edge-id", "direction", "endpoint", "cycle", "interval"])

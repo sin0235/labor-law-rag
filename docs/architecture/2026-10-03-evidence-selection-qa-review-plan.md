@@ -2,6 +2,12 @@
 
 Ngày: 03/10/2026. Checkout được rà soát: `95b50e2`.
 
+**Tiến độ đối chiếu ngày 16/10/2026:** bước 1, 3, 2, 4 và 5 đã đạt cổng phần mềm;
+bước tiếp theo là bước 6 (smoke model thật). Xem [nghiệm thu bước 2](2026-10-15-evidence-selection-qa-step-2-receipt.md),
+[nghiệm thu bước 4](2026-10-15-evidence-selection-qa-step-4-receipt.md) và
+[nghiệm thu bước 5](2026-10-16-evidence-selection-qa-step-5-receipt.md).
+Các phát hiện và mốc ngày bên dưới giữ nguyên để truy vết lịch sử review.
+
 Audit đối chiếu lại ngày 03/10/2026 trên cùng checkout: giữ sáu bước bên dưới,
 bổ sung ranh giới contract, dependency và tiêu chí kiểm chứng. Chỉ sửa tài liệu;
 không triển khai runtime hoặc regression trong lần audit này.
@@ -475,5 +481,18 @@ và search exhausted; selection trace được giữ qua pipeline. F2 chuyển t
 thường; hai ca F1 tiếp tục `xfail(strict=True)` cho bước 2. Xem
 [biên bản bước 3](2026-10-09-evidence-selection-qa-step-3-receipt.md).
 Bước tiếp theo trong thứ tự đã chọn là **bước 2**; contract/context QA vẫn v1.
+
+Ngày 15/10/2026: đối chiếu code hiện tại xác nhận **bước 2 đã triển khai**, các ca F1
+không còn xfail. Hoàn tất **bước 4** với receipt `qa-replay.v1`, entry point nhận
+retrieval result đã khóa, stage ledger và replay score/binding/citation bằng pipeline
+chung. Bộ nghiệm thu kết hợp đạt **435 passed**. Chi tiết và giới hạn trong hai biên
+bản ngày 15/10 ở đầu tài liệu. **Bước kế tiếp: bước 5**; benchmark/model smoke chưa chạy.
 Nghiệm thu cuối ngày 10/10/2026: **216 passed, 2 xfailed**, Ruff check/format và
 `git diff --check` đạt; hai expected failures đều thuộc F1.
+
+Ngày 16/10/2026: **bước 5 đã hoàn tất cổng phần mềm**: adapter C1/B0 từ receipt,
+schema nhãn độc lập có version và hash binding, metric evidence cuối/claim/citation/
+answer completeness, runner lưu output trước khi mở gold, báo cáo từng query và paired
+comparison có kiểm cấu hình. **498 passed**, gồm 44 ca mới cho evaluator. Demo 5 tình
+huống và CLI replay/scoring đều chạy được. **Bước tiếp theo: bước 6**; chưa có benchmark
+corpus hoặc smoke Qwen/NLI thật. Chi tiết, lệnh tái tạo và giới hạn tại receipt bước 5.

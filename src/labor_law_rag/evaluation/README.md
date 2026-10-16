@@ -1,5 +1,16 @@
 # Graph evidence evaluation M1
 
+Runtime C1 hiện đã có support contract v2 và lưu/replay QA độc lập với runner M1;
+xem [nghiệm thu bước 4](../../../docs/architecture/2026-10-15-evidence-selection-qa-step-4-receipt.md).
+Replay gọi lại gate/aggregation/citation từ model calls đã lưu, không chạy model.
+Evaluator evidence cuối/QA và paired QA execution đã triển khai riêng ở bước 5:
+`qa_projection.py`, `qa_metrics.py`, `qa_evaluation.py`. Xem
+[contract và cách chạy](../../../docs/architecture/2026-10-16-evidence-qa-evaluation-v1.md)
+và [nghiệm thu](../../../docs/architecture/2026-10-16-evidence-selection-qa-step-5-receipt.md).
+Nhãn độc lập chỉ được mở sau khi lưu mọi output; thiếu nhãn giữ `NOT_COMPUTED`.
+Không truyền packet C1 trực tiếp vào metric M1 hoặc coi test M1 là benchmark QA.
+Các mục dưới đây tiếp tục mô tả riêng runner M1 và các giới hạn của M1.
+
 Đây là bộ khung chạy độc lập với dữ liệu tổng hợp. `graph.py` đọc snapshot có checksum, gọi validator độc lập trong `retrieval/snapshot_validation.py`, kiểm thêm endpoint/liên kết theo proposal A.6, rồi duyệt graph có ngân sách. Không phụ thuộc import materializer offline. `evidence.py` tạo packet nội bộ và kiểm lại text, provenance, snapshot, path. Runner nhận hits giả lập hoặc packet JSON có sẵn. Không có index, model, QA bridge hoặc khẳng định đúng sai pháp luật trong M1.
 
 ## Contract đã triển khai
