@@ -19,9 +19,11 @@ from labor_law_rag.indexing.metadata import (
     _publish_index,
     _sha256,
     _validate_namespace,
+    _validate_output_directory,
 )
 
 _TOKENIZER = {
+    "implementation_revision": 2,
     "name": "bm25s.tokenize",
     "lower": True,
     "token_pattern": r"(?u)\b\w+\b",
@@ -58,6 +60,9 @@ def build_sparse_index(
             ((units_path, "logical units"), (metadata_dir, "metadata"), (output_dir, "output")),
             namespace,
         )
+        _validate_output_directory(
+            output_dir, (units_path, units_path.parent / "run.json", metadata_dir)
+        )
     except MetadataIndexError as error:
         raise SparseIndexError(str(error)) from error
     try:
@@ -87,6 +92,7 @@ def build_sparse_index(
             corpus,
             lower=_TOKENIZER["lower"],
             token_pattern=_TOKENIZER["token_pattern"],
+            stopwords=_TOKENIZER["stopwords"],
             show_progress=False,
         )
         retriever = bm25s.BM25(**_BM25)

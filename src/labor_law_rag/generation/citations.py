@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
-from labor_law_rag.generation.context import GeneratorContextError, validate_generator_context
+from labor_law_rag.generation.context import (
+    GeneratorContextError,
+    validate_generator_context,
+    validate_source_window,
+)
 
 
 class CitationError(ValueError):
@@ -30,7 +34,7 @@ def render_citations(context: dict, evidence_ids: list[str]) -> list[dict]:
 
 
 def build_b0_context(retrieval_result: dict, retriever) -> tuple[dict, dict]:
-    """Gắn citation corpus vào context B0 hiện có mà không đưa graph hay thời gian vào prompt."""
+    """Gắn citation nguồn và mốc người dùng nêu, không cấp graph/eligibility cho B0."""
     if not isinstance(retrieval_result, dict) or retrieval_result.get("system") != "B0":
         raise CitationError("cần kết quả retrieval B0")
     plan = retrieval_result.get("query_plan")
@@ -79,6 +83,21 @@ def build_b0_context(retrieval_result: dict, retriever) -> tuple[dict, dict]:
             or unit.get("version_id") != metadata.get("source_entity_id")
         ):
             raise CitationError(f"B0 evidence {evidence_id} sai row/unit mapping")
+        source_window = {}
+        coordinates = ("word_start", "word_end", "total_words")
+        if set(coordinates) & set(unit):
+            try:
+                span = validate_source_window({field: unit.get(field) for field in coordinates})
+            except GeneratorContextError as error:
+                raise CitationError(str(error)) from error
+            if (
+                row.get("source_window") != span
+                or len(unit["text_raw"].split()) != span["word_end"] - span["word_start"]
+            ):
+                raise CitationError(f"B0 source_window {evidence_id} khác unit nguồn")
+            source_window = {"source_window": span}
+        elif "source_window" in row:
+            raise CitationError(f"B0 source_window {evidence_id} không có trong unit nguồn")
         document = metadata.get("document")
         structure = metadata.get("structure")
         path = structure.get("path") if isinstance(structure, dict) else None
@@ -118,7 +137,9 @@ def build_b0_context(retrieval_result: dict, retriever) -> tuple[dict, dict]:
             "version_id": unit.get("version_id"),
             "url": provenance.get("official_source_url"),
         }
-        evidence.append({"evidence_id": evidence_id, "text": row["text"], "citation": citation})
+        evidence.append({
+            "evidence_id": evidence_id, "text": row["text"], "citation": citation, **source_window
+        })
         audit_nodes.append(
             {
                 "evidence_id": evidence_id,
@@ -130,12 +151,19 @@ def build_b0_context(retrieval_result: dict, retriever) -> tuple[dict, dict]:
                 "citation": citation,
                 "text_raw": unit.get("text_raw"),
                 "text": row["text"],
+                **source_window,
             }
         )
     context = {
         "schema_version": 1,
         "system": "B0",
         "question": plan.get("question"),
+        "legal_as_of": plan.get("legal_as_of"),
+        "legal_interval": (
+            {key: plan["legal_interval"].get(key) for key in ("start", "end")}
+            if isinstance(plan.get("legal_interval"), dict)
+            else None
+        ),
         "case_facts": [
             {
                 "fact_id": fact.get("case_fact_id"),

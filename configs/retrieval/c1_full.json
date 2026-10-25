@@ -1,10 +1,12 @@
 {
-  "policy_version": "c1-full-query-scoped-v1",
+  "policy_version": "c1-full-query-scoped-v2",
   "max_hops": 2,
   "max_nodes": 100,
   "candidate_budget": 100,
   "expansion_node_budget": 200,
   "expansion_candidate_budget": 200,
   "max_paths": 200,
-  "max_physical_steps": 4
+  "max_physical_steps": 4,
+  "max_nodes_examined": 2000,
+  "max_edges_examined": 10000
 }

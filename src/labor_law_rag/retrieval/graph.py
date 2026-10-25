@@ -8,22 +8,25 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import heapq
 import json
 from collections import defaultdict, deque
 from dataclasses import dataclass
 from datetime import date, timedelta
+from functools import cached_property
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
+from labor_law_rag.graph.schema import EDGE_ENDPOINTS
 from labor_law_rag.temporal.eligibility import (
     QueryEligibilityError,
     _verified_provenance,
     _verified_version_content,
     materialize_eligibility,
-    query_applicable_segments,
     query_plan_sha256,
 )
+from labor_law_rag.temporal.support_evidence import SUPPORT_TYPES
 
 from .snapshot_validation import SnapshotValidationError, validate_graph
 
@@ -31,21 +34,7 @@ SCHEMA_VERSION = "graph-evidence.m1"
 NODE_TYPES = frozenset(
     {"SOURCE_ARTIFACT", "DOCUMENT", "PROVISION_IDENTITY", "PROVISION_VERSION", "LEGISLATIVE_ACTION"}
 )
-EDGE_ENDPOINTS = {
-    "CONTAINS": ({"DOCUMENT"}, {"PROVISION_IDENTITY"}),
-    "STRUCTURAL_PARENT": ({"PROVISION_IDENTITY"}, {"PROVISION_IDENTITY"}),
-    "HAS_VERSION": ({"PROVISION_IDENTITY"}, {"PROVISION_VERSION"}),
-    "ASSERTED_BY": ({"PROVISION_VERSION", "LEGISLATIVE_ACTION"}, {"SOURCE_ARTIFACT"}),
-    "AFFECTS": ({"LEGISLATIVE_ACTION"}, {"DOCUMENT", "PROVISION_IDENTITY"}),
-    "CREATES_VERSION": ({"LEGISLATIVE_ACTION"}, {"PROVISION_VERSION"}),
-    "ENDS_VERSION": ({"LEGISLATIVE_ACTION"}, {"PROVISION_VERSION"}),
-    "VERSION_SUCCESSION": ({"PROVISION_VERSION"}, {"PROVISION_VERSION"}),
-    "REFERENCES": ({"PROVISION_VERSION"}, {"DOCUMENT", "PROVISION_IDENTITY", "PROVISION_VERSION"}),
-    "DETAILS_OR_GUIDES": ({"PROVISION_VERSION"}, {"PROVISION_IDENTITY", "PROVISION_VERSION"}),
-    "DEFINES_OR_EXPLAINS": ({"PROVISION_VERSION"}, {"PROVISION_IDENTITY", "PROVISION_VERSION"}),
-    "LEGAL_BASIS": ({"DOCUMENT", "PROVISION_VERSION"}, {"DOCUMENT"}),
-    "CONSOLIDATES": ({"DOCUMENT"}, {"DOCUMENT"}),
-}
+
 PROVENANCE_EDGES = frozenset(
     {
         "AFFECTS",
@@ -96,7 +85,13 @@ INCOMING_EDGES = frozenset(
 CONTEXT_EDGES = frozenset({"LEGAL_BASIS", "CONSOLIDATES"})
 
 
-def traversal_policy(edge: dict, query: dict, direction: str) -> str | None:
+def traversal_policy(
+    edge: dict,
+    query: dict,
+    direction: str,
+    *,
+    semantic_chain: tuple[str, ...] = (),
+) -> str | None:
     """Áp dụng policy LEGAL_STATE; provenance chỉ làm ngữ cảnh cuối đường đi."""
     supported_intents = {"LEGAL_STATE"}
     if query.get("_content_query_scoped") is True:
@@ -111,14 +106,21 @@ def traversal_policy(edge: dict, query: dict, direction: str) -> str | None:
         return "DIRECTION_NOT_ALLOWED"
     roles = set(query.get("required_evidence_roles", []))
     roles.update(issue["evidence_role"] for issue in query.get("issues", []))
-    chains = {kind for chain in query.get("required_edge_chains", []) for kind in chain}
+    chains = tuple(tuple(chain) for chain in query.get("required_edge_chains", []))
+    chain_allows_edge = any(
+        edge["edge_type"] in SEMANTIC_EDGES
+        and len(semantic_chain) < len(chain)
+        and chain[: len(semantic_chain)] == semantic_chain
+        and chain[len(semantic_chain)] == edge["edge_type"]
+        for chain in chains
+    )
     role_map = (
         {"DETAILS_OR_GUIDES": "DETAIL_GUIDANCE", "DEFINES_OR_EXPLAINS": "DEFINITION_SCOPE"}
         if query.get("_content_query_scoped") is True
         else {"DETAILS_OR_GUIDES": "GUIDANCE", "DEFINES_OR_EXPLAINS": "DEFINITION"}
     )
     role = role_map.get(edge["edge_type"])
-    if role and role not in roles and edge["edge_type"] not in chains:
+    if role and role not in roles and not chain_allows_edge:
         return "EDGE_ROLE_NOT_REQUIRED"
     return None
 
@@ -143,6 +145,14 @@ class QueryEligibilityContext:
     reviewed_coverage_by_issue_entity: Any
     applicable_segments_by_issue_entity: Any
     source_proof_by_entity: Any
+
+
+@dataclass
+class GraphTraversalBudget:
+    max_nodes_examined: int = 2000
+    max_edges_examined: int = 10000
+    nodes_examined: int = 0
+    edges_examined: int = 0
 
 
 def _canonical_sha256(value: Any) -> str:
@@ -187,7 +197,7 @@ def prepare_query_eligibility_context(
     unit_by_entity = {
         unit.get("source_entity_id"): unit
         for unit in units
-        if unit.get("source_entity_type") == "PROVISION_VERSION"
+        if unit.get("source_entity_type") in {"PROVISION_VERSION", *SUPPORT_TYPES.values()}
     }
     raw_rows = (applicability_decisions or {}).get("decisions", [])
     raw_by_key: dict[tuple[str, str], dict] = {}
@@ -206,6 +216,7 @@ def prepare_query_eligibility_context(
             unit.get("source_entity_type") == "PROVISION_VERSION"
             and _verified_version_content(unit)
             and _verified_provenance(unit)
+            and isinstance(unit.get("source_content_verification"), dict)
         ):
             proof = unit["source_content_verification"]
             provenance = unit["provenance"]
@@ -249,7 +260,13 @@ def prepare_query_eligibility_context(
             coverage = source_row.get("reviewed_coverage") if isinstance(source_row, dict) else None
             if isinstance(coverage, dict):
                 reviewed_coverage[key] = copy.deepcopy(coverage)
-            if isinstance(source_row, dict) and entity_id in unit_by_entity:
+            if (
+                isinstance(source_row, dict)
+                and entity_id in unit_by_entity
+                and isinstance(issues_by_id[issue_id].get("legal_interval"), dict)
+            ):
+                from labor_law_rag.temporal.eligibility import query_applicable_segments
+
                 try:
                     segments = query_applicable_segments(
                         unit_by_entity[entity_id],
@@ -402,18 +419,21 @@ def _edge_link_error(edge: dict, nodes: dict[tuple[str, str], dict]) -> str | No
         return "ENDPOINT_LINK_MISMATCH"
     if kind in {"CREATES_VERSION", "ENDS_VERSION"}:
         field = "creates_version_id" if kind == "CREATES_VERSION" else "ends_version_id"
-        if source.get(field) != tid:
+        transitions = source.get("version_transitions") or [source]
+        if not any(row.get(field) == tid for row in transitions):
             return "ENDPOINT_LINK_MISMATCH"
     if kind == "VERSION_SUCCESSION":
-        action_id = edge.get("derived_from_action_id")
+        action_id = edge.get("derived_from_action_id", edge.get("via_action_id"))
         action = (
             nodes.get(("LEGISLATIVE_ACTION", action_id)) if isinstance(action_id, str) else None
         )
         if (
             not action
             or action.get("verification_status") != "VERIFIED"
-            or action.get("ends_version_id") != sid
-            or action.get("creates_version_id") != tid
+            or not any(
+                row.get("ends_version_id") == sid and row.get("creates_version_id") == tid
+                for row in (action.get("version_transitions") or [action])
+            )
             or source.get("provision_id") != target.get("provision_id")
         ):
             return "UNPROVEN_SUCCESSION"
@@ -438,17 +458,187 @@ def _edge_link_error(edge: dict, nodes: dict[tuple[str, str], dict]) -> str | No
     return None
 
 
-def _content_assertion_proof_ok(edge: dict, nodes: dict[tuple[str, str], dict]) -> bool:
+def _transition_source_proof_ok(
+    proof: dict,
+    version: dict,
+    nodes: dict[tuple[str, str], dict],
+    edges: dict[str, dict],
+    _visited: set[str] | None = None,
+) -> bool:
+    """Kiểm span thay thế qua Action, source version và structure đã xác minh."""
+    from labor_law_rag.graph.materialize import _locator_in_proof
+    from labor_law_rag.parsing.vbpl import _stable_id
+    from labor_law_rag.temporal.transitions import (
+        _apply_text_replacement,
+        _text_replacement_instruction,
+    )
+
+    visited = set(_visited or ())
+    if version.get("entity_id") in visited:
+        return False
+    visited.add(version.get("entity_id"))
+
+    creator = edges.get(proof.get("creator_edge_id"), {})
+    action = nodes.get(("LEGISLATIVE_ACTION", creator.get("source_entity_id")), {})
+    source = nodes.get(("PROVISION_VERSION", creator.get("source_version_id")), {})
+    source_proof = source.get("source_content_verification") or {}
+    replacement = proof.get("replacement_source_binding") or {}
+    text, source_text = version.get("text_raw"), source.get("text_raw")
+    start, end = proof.get("source_span_start"), proof.get("source_span_end")
+    segments = proof.get("source_span_segments")
+    materialized = (
+        source_text[start:end]
+        if (
+            isinstance(source_text, str)
+            and type(start) is int
+            and type(end) is int
+            and 0 <= start < end <= len(source_text)
+        )
+        else None
+    )
+    if proof.get("verification_basis") == "VERIFIED_TRANSITION_TEXT_REPLACEMENT":
+        previous = nodes.get(("PROVISION_VERSION", proof.get("predecessor_version_id")), {})
+        previous_proof = previous.get("source_content_verification") or {}
+        previous_text = previous.get("text_raw")
+        instruction = _text_replacement_instruction(materialized or "")
+        expected_instruction = replacement.get("text_replacement_instruction") or {}
+        if (
+            not isinstance(previous_text, str)
+            or not instruction
+            or previous.get("provision_id") != version.get("provision_id")
+            or previous_proof.get("status") != "SOURCE_CONTENT_VERIFIED"
+            or previous_proof.get("artifact_id") != previous.get("artifact_id")
+            or previous_proof.get("source_locator") != previous.get("artifact_locator")
+            or previous_proof.get("source_content_sha256") != previous.get("source_content_hash")
+            or nodes.get(("SOURCE_ARTIFACT", previous_proof.get("artifact_id")), {}).get("sha256")
+            != previous_proof.get("artifact_sha256")
+            or previous_proof.get("version_content_sha256")
+            != hashlib.sha256(previous_text.encode()).hexdigest()
+            or replacement.get("predecessor_content_hash")
+            != previous_proof.get("version_content_sha256")
+            or replacement.get("predecessor_version_id") != previous.get("entity_id")
+            or any(
+                instruction.get(key) != expected_instruction.get(key)
+                for key in ("old_text", "new_text")
+            )
+            or not any(
+                t.get("creates_version_id") == version.get("entity_id")
+                and t.get("ends_version_id") == previous.get("entity_id")
+                for t in action.get("version_transitions", [])
+            )
+            or (
+                previous_proof.get("verification_basis") != "VALIDATED_STRUCTURE_STAGE_BINDING"
+                and not _transition_source_proof_ok(previous_proof, previous, nodes, edges, visited)
+            )
+        ):
+            return False
+        materialized = _apply_text_replacement(previous_text, instruction)
+    source_identity = nodes.get(("PROVISION_IDENTITY", action.get("asserted_by_provision_id")), {})
+    parent_binding = source_identity.get("source_structure_binding") or {}
+    replacement_candidate = replacement.get("source_node_candidate_id")
+    if replacement_candidate is None:
+        replacement_structure_bound = True
+    elif replacement_candidate == parent_binding.get("node_candidate_id"):
+        replacement_structure_bound = bool(parent_binding)
+    else:
+        replacement_structure_bound = any(
+            identity.get("source_structure_binding", {}).get("node_candidate_id")
+            == replacement_candidate
+            and identity.get("source_structure_binding", {}).get("parent_node_candidate_id")
+            == parent_binding.get("node_candidate_id")
+            and identity.get("source_structure_binding", {}).get("document_id")
+            == parent_binding.get("document_id")
+            and identity.get("source_structure_binding", {}).get("artifact_id")
+            == parent_binding.get("artifact_id")
+            and identity.get("source_structure_binding", {}).get("source_content_sha256")
+            == parent_binding.get("source_content_sha256")
+            for (entity_type, _), identity in nodes.items()
+            if entity_type == "PROVISION_IDENTITY"
+            and isinstance(identity.get("source_structure_binding"), dict)
+        )
+    return bool(
+        proof.get("status") == "SOURCE_CONTENT_VERIFIED"
+        and proof.get("verification_basis")
+        in {"VERIFIED_TRANSITION_REPLACEMENT_SPAN", "VERIFIED_TRANSITION_TEXT_REPLACEMENT"}
+        and version.get("source_verification_status") == "VERIFIED_LEGISLATIVE_TRANSITION"
+        and creator.get("edge_type") == "CREATES_VERSION"
+        and creator.get("verification_status") == "VERIFIED"
+        and creator.get("source_entity_type") == "LEGISLATIVE_ACTION"
+        and creator.get("target_entity_type") == "PROVISION_VERSION"
+        and creator.get("target_entity_id") == version.get("entity_id")
+        and action.get("verification_status") == "VERIFIED"
+        and action.get("action_type") in {"ADD", "AMEND", "REPLACE", "CORRECT"}
+        and isinstance(action.get("source_action_candidate_id"), str)
+        and replacement.get("source_action_candidate_id") == action["source_action_candidate_id"]
+        and replacement.get("artifact_id") == proof.get("artifact_id")
+        and replacement.get("source_content_sha256", source_proof.get("source_content_sha256"))
+        == source_proof.get("source_content_sha256")
+        and _locator_in_proof(replacement.get("artifact_locator"), source_proof)
+        and replacement_structure_bound
+        and isinstance(segments, list)
+        and bool(segments)
+        and all(
+            isinstance(segment, dict) and _locator_in_proof(segment.get("locator"), source_proof)
+            for segment in segments
+        )
+        and action.get("effective_date_bound_state") == "KNOWN"
+        and isinstance(action.get("effective_date"), str)
+        and creator.get("valid_from") == action.get("effective_date")
+        and any(
+            t.get("creates_version_id") == version.get("entity_id")
+            for t in action.get("version_transitions", [])
+        )
+        and source_proof.get("verification_basis") == "VALIDATED_STRUCTURE_STAGE_BINDING"
+        and _content_semantic_source_proof_ok(creator, nodes)
+        and proof.get("source_version_id") == source.get("entity_id")
+        and all(
+            proof.get(key) == source_proof.get(key)
+            for key in (
+                "artifact_id",
+                "artifact_sha256",
+                "source_content_sha256",
+                "source_locator",
+                "source_element_indexes",
+            )
+        )
+        and isinstance(text, str)
+        and bool(text)
+        and isinstance(source_text, str)
+        and type(start) is int
+        and type(end) is int
+        and 0 <= start < end <= len(source_text)
+        and materialized == text
+        and hashlib.sha256(text.encode()).hexdigest() == proof.get("version_content_sha256")
+        and version.get("content_hash") == proof.get("version_content_sha256")
+        and _stable_id(
+            "provision-version", version.get("provision_id"), proof.get("version_content_sha256")
+        )
+        == version.get("entity_id")
+    )
+
+
+def _content_assertion_proof_ok(
+    edge: dict, nodes: dict[tuple[str, str], dict], edges: dict[str, dict] | None = None
+) -> bool:
     source = nodes.get((edge.get("source_entity_type"), edge.get("source_entity_id")), {})
     artifact_id = edge.get("target_entity_id")
     artifact = nodes.get(("SOURCE_ARTIFACT", artifact_id), {})
+    if source.get("entity_type") == "LEGISLATIVE_ACTION":
+        return bool(
+            edge.get("edge_type") == "ASSERTED_BY"
+            and edge.get("artifact_id") == artifact_id == source.get("artifact_id")
+            and _content_semantic_source_proof_ok(edge, nodes)
+        )
     proof = source.get("source_content_verification")
     return bool(
         edge.get("edge_type") == "ASSERTED_BY"
         and source.get("entity_type") == "PROVISION_VERSION"
         and isinstance(proof, dict)
         and proof.get("status") == "SOURCE_CONTENT_VERIFIED"
-        and proof.get("verification_basis") == "VALIDATED_STRUCTURE_STAGE_BINDING"
+        and (
+            proof.get("verification_basis") == "VALIDATED_STRUCTURE_STAGE_BINDING"
+            or _transition_source_proof_ok(proof, source, nodes, edges or {})
+        )
         and isinstance(proof.get("version_content_sha256"), str)
         and isinstance(proof.get("source_element_indexes"), list)
         and proof["source_element_indexes"]
@@ -462,6 +652,7 @@ def _content_assertion_proof_ok(edge: dict, nodes: dict[tuple[str, str], dict]) 
         and artifact.get("sha256") == proof.get("artifact_sha256")
         and edge.get("source_version_binding_status") == "BOUND"
         and edge.get("source_version_id") == source.get("entity_id")
+        and edge.get("source_content_verification") == proof
     )
 
 
@@ -497,7 +688,159 @@ def _structure_binding_ok(binding: Any, node: dict, nodes: dict[tuple[str, str],
     )
 
 
+def _added_identity_binding_ok(binding: Any, identity: dict, nodes: dict, edges: dict) -> bool:
+    """Kiểm identity bổ sung bằng Action tạo version và anchor đã bind nguồn."""
+    from labor_law_rag.parsing.vbpl import _stable_id
+
+    if not isinstance(binding, dict) or identity.get("addition_binding") != binding:
+        return False
+    key = binding.get("structure_key")
+    anchor = binding.get("addition_anchor")
+    document_id = identity.get("document_id")
+    if not isinstance(key, list) or not 1 <= len(key) <= 3:
+        return False
+    parts = []
+    for segment in key:
+        if not isinstance(segment, str) or ":" not in segment:
+            return False
+        structural_type, label = segment.split(":", 1)
+        if not label:
+            return False
+        parts.append((structural_type, label))
+    if tuple(kind for kind, _ in parts) != ("ARTICLE", "CLAUSE", "POINT")[: len(parts)]:
+        return False
+    leaf_type, leaf_label = parts[-1]
+    if (
+        not isinstance(anchor, dict)
+        or anchor.get("new_structure_key") != key
+        or binding.get("document_id") != document_id
+        or identity.get("entity_id") != _stable_id("added-provision", document_id, *key)
+        or binding.get("provision_id") != identity.get("entity_id")
+        or identity.get("structural_type") != leaf_type
+        or identity.get("label") != leaf_label
+        or binding.get("normative_transition_eligible") is not True
+        or binding.get("version_verification_status") != "VERIFIED_LEGISLATIVE_TRANSITION"
+    ):
+        return False
+    creator = edges.get(binding.get("creates_edge_id"), {})
+    action = nodes.get(("LEGISLATIVE_ACTION", creator.get("source_entity_id")), {})
+    version_id = binding.get("version_id")
+    version = nodes.get(("PROVISION_VERSION", version_id), {})
+    text = version.get("text_raw") or version.get("text_normalized")
+    if (
+        creator.get("edge_type") != "CREATES_VERSION"
+        or creator.get("verification_status") != "VERIFIED"
+        or creator.get("start_bound_state") != "KNOWN"
+        or creator.get("target_entity_id") != version_id
+        or action.get("action_type") != "ADD"
+        or action.get("verification_status") != "VERIFIED"
+        or action.get("effective_date_bound_state") != "KNOWN"
+        or creator.get("valid_from") != action.get("effective_date")
+        or (action.get("target_entity_type"), action.get("target_entity_id"))
+        != ("DOCUMENT", document_id)
+        or not any(
+            transition.get("creates_version_id") == version_id
+            for transition in action.get("version_transitions", [])
+        )
+        or not _content_semantic_source_proof_ok(creator, nodes)
+        or version.get("provision_id") != identity.get("entity_id")
+        or not isinstance(text, str)
+        or hashlib.sha256(text.encode()).hexdigest() != binding.get("version_content_hash")
+        or version_id
+        != _stable_id("provision-version", identity["entity_id"], binding["version_content_hash"])
+    ):
+        return False
+
+    anchor_kind = anchor.get("anchor_kind")
+    if anchor_kind == "DOCUMENT":
+        return bool(
+            len(key) == 1
+            and key[0].startswith("ARTICLE:")
+            and anchor.get("resolution_status") == "EXACT_DOCUMENT_ANCHOR"
+            and not anchor.get("source_node_candidate_ids")
+            and identity.get("parent_id") is None
+            and identity.get("path") == key
+        )
+
+    anchor_key = anchor.get("anchor_structure_key")
+    if (
+        not isinstance(anchor_key, list)
+        or not anchor_key
+        or any(not isinstance(segment, str) for segment in anchor_key)
+        or len(anchor_key) > len(key)
+    ):
+        return False
+    anchor_parts = []
+    for segment in anchor_key:
+        if ":" not in segment:
+            return False
+        structural_type, label = segment.split(":", 1)
+        if not label:
+            return False
+        anchor_parts.append((structural_type, label))
+    if (
+        tuple(kind for kind, _ in anchor_parts)
+        != ("ARTICLE", "CLAUSE", "POINT")[: len(anchor_parts)]
+    ):
+        return False
+    anchor_node = nodes.get(("PROVISION_IDENTITY", binding.get("anchor_provision_id")), {})
+    path = anchor_node.get("path")
+    if not (
+        anchor.get("resolution_status") == "EXACT_ANCHOR_MATCH"
+        and anchor.get("source_node_candidate_ids") == [anchor_node.get("source_node_candidate_id")]
+        and anchor_node.get("document_id") == document_id
+        and _structure_binding_ok(anchor_node.get("source_structure_binding"), anchor_node, nodes)
+        and isinstance(path, list)
+        and path[-len(anchor_key) :] == anchor_key
+        and anchor_node.get("structural_type") == anchor_parts[-1][0]
+        and anchor_node.get("label") == anchor_parts[-1][1]
+    ):
+        return False
+
+    if anchor_kind == "PARENT":
+        return bool(
+            len(key) == len(anchor_key) + 1
+            and key[:-1] == anchor_key
+            and (anchor_parts[-1][0], leaf_type) in {("ARTICLE", "CLAUSE"), ("CLAUSE", "POINT")}
+            and identity.get("path") == path + [key[-1]]
+            and identity.get("parent_id") == anchor_node.get("entity_id")
+        )
+    return bool(
+        anchor_kind in {"AFTER", "BEFORE"}
+        and len(key) == len(anchor_key)
+        and key[:-1] == anchor_key[:-1]
+        and identity.get("path") == path[:-1] + key
+        and identity.get("parent_id") == anchor_node.get("parent_id")
+    )
+
+
+def _added_structural_proof_ok(edge: dict, nodes: dict, edges: dict) -> bool:
+    if (edge.get("verification_status"), edge.get("verification_basis")) != (
+        "SOURCE_BOUND_STRUCTURAL",
+        "VERIFIED_ADDITION_ACTION",
+    ):
+        return False
+    identity_id = (
+        edge.get("target_entity_id")
+        if edge.get("edge_type") == "CONTAINS"
+        else edge.get("source_entity_id")
+    )
+    identity = nodes.get(("PROVISION_IDENTITY", identity_id), {})
+    if not _added_identity_binding_ok(edge.get("source_structure_binding"), identity, nodes, edges):
+        return False
+    if edge.get("edge_type") == "CONTAINS":
+        return edge.get("source_entity_id") == identity.get("document_id")
+    return bool(
+        edge.get("edge_type") == "STRUCTURAL_PARENT"
+        and identity.get("parent_id") == edge.get("target_entity_id")
+        and nodes.get(("PROVISION_IDENTITY", identity.get("parent_id")), {}).get("document_id")
+        == identity.get("document_id")
+    )
+
+
 def _content_structural_proof_ok(edge: dict, graph: GraphStore) -> bool:
+    if edge.get("verification_basis") == "VERIFIED_ADDITION_ACTION":
+        return _added_structural_proof_ok(edge, graph.nodes, graph.edges)
     if (
         edge.get("verification_status") != "SOURCE_BOUND_STRUCTURAL"
         or edge.get("verification_basis") != "SOURCE_BOUND_STRUCTURE"
@@ -532,14 +875,105 @@ def _content_structural_proof_ok(edge: dict, graph: GraphStore) -> bool:
     if edge.get("edge_type") == "HAS_VERSION":
         stage_paths = graph.manifest.get("stage_paths", {})
         stage_inputs = graph.manifest.get("input_hashes", {})
+        mapping_stage = (
+            binding.get("version_mapping_stage", "reconstruction")
+            if isinstance(binding, dict)
+            else None
+        )
         reconstruction = (
-            stage_paths.get("reconstruction") if isinstance(stage_paths, dict) else None
+            stage_paths.get(mapping_stage)
+            if isinstance(stage_paths, dict)
+            and mapping_stage in {"reconstruction", "promotion", "structure"}
+            else None
         )
         versions_path = (
-            str((Path(reconstruction) / "provision_versions.jsonl").resolve())
+            str(
+                (
+                    Path(reconstruction)
+                    / (
+                        "structure_candidates.jsonl"
+                        if mapping_stage == "structure"
+                        else "normative_provision_versions.jsonl"
+                        if mapping_stage == "promotion"
+                        else "provision_versions.jsonl"
+                    )
+                ).resolve()
+            )
             if isinstance(reconstruction, str)
             else None
         )
+        context_ok = True
+        if mapping_stage == "structure":
+            from labor_law_rag.parsing.vbpl import _stable_id
+
+            identity_binding = binding.get("source_identity_binding", {})
+            proof = target.get("source_content_verification", {})
+            if not isinstance(identity_binding, dict) or not isinstance(proof, dict):
+                return False
+            candidates = graph._source_context_structure_rows.get(
+                identity_binding.get("node_candidate_id"), []
+            )
+            candidate = candidates[0] if len(candidates) == 1 else {}
+            text = target.get("text_raw")
+            context_ok = bool(
+                _structure_binding_ok(identity_binding, source, graph.nodes)
+                and target.get("content_origin") == "SOURCE_CONTEXT"
+                and target.get("normative_graph_eligible") is False
+                and isinstance(text, str)
+                and text == candidate.get("direct_content")
+                and hashlib.sha256(text.encode()).hexdigest()
+                == target.get("content_hash")
+                == candidate.get("direct_content_sha256")
+                == proof.get("version_content_sha256")
+                and target_key[1]
+                == _stable_id("provision-version", source_key[1], target.get("content_hash"))
+                and proof.get("verification_basis") == "VALIDATED_STRUCTURE_STAGE_BINDING"
+                and proof.get("status") == "SOURCE_CONTENT_VERIFIED"
+                and proof.get("source_element_indexes")
+                == candidate.get("direct_content_element_indexes")
+                and candidate.get("document_id") == source.get("document_id")
+                and candidate.get("structure_path") == source.get("path")
+                and candidate.get("node_type") == source.get("structural_type")
+                and candidate.get("source_locator")
+                == proof.get("source_locator")
+                == identity_binding.get("source_locator")
+                and candidate.get("source_content_sha256")
+                == proof.get("source_content_sha256")
+                == identity_binding.get("source_content_sha256")
+                and candidate.get("artifact_id")
+                == proof.get("artifact_id")
+                == identity_binding.get("artifact_id")
+                and proof.get("artifact_sha256") == identity_binding.get("artifact_sha256")
+            )
+        elif target.get("content_origin") == "SOURCE_CONTEXT":
+            rows = graph._source_context_mapping_rows.get((mapping_stage, target_key[1]), [])
+            owner = rows[0] if len(rows) == 1 else {}
+            proof = target.get("source_content_verification")
+            owner_proof = owner.get("source_content_verification")
+            owner_proof = owner_proof if isinstance(owner_proof, dict) else {}
+            text = owner.get("text_raw") or owner.get("text_normalized")
+            context_ok = bool(
+                isinstance(proof, dict)
+                and isinstance(text, str)
+                and target.get("text_raw") == text
+                and hashlib.sha256(text.encode()).hexdigest()
+                == target.get("content_hash")
+                == owner.get("content_hash")
+                == proof.get("version_content_sha256")
+                and owner.get("provision_id") == source_key[1]
+                and owner.get("artifact_id") == proof.get("artifact_id")
+                and owner.get("artifact_locator") == proof.get("source_locator")
+                and owner.get("source_content_sha256") == proof.get("source_content_sha256")
+                and owner.get("source_element_indexes", owner_proof.get("source_element_indexes"))
+                == proof.get("source_element_indexes")
+                and proof.get("status") == "SOURCE_CONTENT_VERIFIED"
+                and (
+                    proof == owner.get("source_content_verification")
+                    if isinstance(owner.get("source_content_verification"), dict)
+                    else proof.get("verification_basis") == "VALIDATED_STRUCTURE_STAGE_BINDING"
+                )
+                and target.get("normative_graph_eligible") is False
+            )
         return bool(
             source_key[0] == "PROVISION_IDENTITY"
             and target_key[0] == "PROVISION_VERSION"
@@ -549,32 +983,49 @@ def _content_structural_proof_ok(edge: dict, graph: GraphStore) -> bool:
             and target.get("provision_id") == source_key[1]
             and isinstance(versions_path, str)
             and binding.get("version_mapping_sha256") == stage_inputs.get(versions_path)
+            and context_ok
         )
     return False
 
 
 def _content_semantic_source_proof_ok(edge: dict, nodes: dict[tuple[str, str], dict]) -> bool:
-    source = nodes.get((edge.get("source_entity_type"), edge.get("source_entity_id")))
-    if source is None or source.get("entity_type") != "PROVISION_VERSION":
-        return isinstance(edge.get("source_content_verification"), dict)
+    """Kiểm exact span trên version khẳng định Action hoặc quan hệ, kể cả provision ghép."""
+    from labor_law_rag.graph.materialize import _locator_in_proof
+
+    version_id = edge.get("source_version_id")
+    source = nodes.get(("PROVISION_VERSION", version_id))
+    if source is None:
+        return False
+    action_id = (
+        edge.get("source_entity_id")
+        if edge.get("source_entity_type") == "LEGISLATIVE_ACTION"
+        else edge.get("derived_from_action_id", edge.get("via_action_id"))
+    )
+    if action_id is not None:
+        action = nodes.get(("LEGISLATIVE_ACTION", action_id))
+        if not action or action.get("asserted_by_provision_id") != source.get("provision_id"):
+            return False
+    elif edge.get("source_entity_id") != version_id:
+        return False
     proof = source.get("source_content_verification")
     text = source.get("text_raw")
     start, end = edge.get("source_span_start"), edge.get("source_span_end")
+    artifact = nodes.get(("SOURCE_ARTIFACT", edge.get("artifact_id")), {})
     return bool(
         isinstance(proof, dict)
         and proof.get("status") == "SOURCE_CONTENT_VERIFIED"
         and edge.get("source_content_verification") == proof
         and isinstance(text, str)
+        and hashlib.sha256(text.encode()).hexdigest() == proof.get("version_content_sha256")
+        and artifact.get("sha256") == proof.get("artifact_sha256")
         and type(start) is int
         and type(end) is int
         and 0 <= start < end <= len(text)
         and text[start:end] == edge.get("source_span_text")
         and edge.get("source_version_binding_status") == "BOUND"
-        and edge.get("source_version_id") == source.get("entity_id")
         and edge.get("artifact_id") == source.get("artifact_id") == proof.get("artifact_id")
-        and edge.get("artifact_locator")
-        == source.get("artifact_locator")
-        == proof.get("source_locator")
+        and _locator_in_proof(edge.get("artifact_locator"), proof)
+        and source.get("artifact_locator") == proof.get("source_locator")
         and edge.get("source_content_hash")
         == source.get("source_content_hash")
         == proof.get("source_content_sha256")
@@ -586,6 +1037,7 @@ def validate_endpoint_links(
 ) -> None:
     """Kiểm tra endpoint, binding và provenance trước khi graph được sử dụng."""
     by_key = {(row["entity_type"], row["entity_id"]): row for row in nodes}
+    by_edge = {row["edge_id"]: row for row in edges}
     for edge in edges:
         reason = _edge_link_error(edge, by_key)
         if reason:
@@ -594,6 +1046,10 @@ def validate_endpoint_links(
             "CONTAINS",
             "STRUCTURAL_PARENT",
         }:
+            if edge.get("verification_basis") == "VERIFIED_ADDITION_ACTION":
+                if not _added_structural_proof_ok(edge, by_key, by_edge):
+                    raise GraphInputError("ADDITION_BINDING_MISMATCH", edge["edge_id"])
+                continue
             source, target = (
                 by_key[(edge["source_entity_type"], edge["source_entity_id"])],
                 by_key[(edge["target_entity_type"], edge["target_entity_id"])],
@@ -626,7 +1082,8 @@ def validate_endpoint_links(
             edge["edge_type"] in PROVENANCE_EDGES | {"ASSERTED_BY"}
             and not _provenance_ok(edge)
             and not (
-                graph_role == "CONTENT_QUERY_SCOPED" and _content_assertion_proof_ok(edge, by_key)
+                graph_role == "CONTENT_QUERY_SCOPED"
+                and _content_assertion_proof_ok(edge, by_key, by_edge)
             )
         ):
             raise GraphInputError("MISSING_PROVENANCE", edge["edge_id"])
@@ -678,6 +1135,69 @@ class GraphStore:
     outgoing: dict[tuple[str, str], tuple[str, ...]]
     incoming: dict[tuple[str, str], tuple[str, ...]]
 
+    @cached_property
+    def relations_by_id(self) -> dict[str, list[dict]]:
+        """Index identity relation để replay support không quét toàn graph mỗi unit."""
+        result = defaultdict(list)
+        for edge in self.edges.values():
+            for key in {edge.get("relation_id"), edge["edge_id"]} - {None}:
+                result[key].append(edge)
+        return dict(result)
+
+    @cached_property
+    def _source_context_mapping_rows(self) -> dict[tuple[str, str], list[dict]]:
+        """Đối chiếu context có sẵn với record nguyên bản của owner được bind."""
+        wanted = defaultdict(set)
+        for edge in self.edges.values():
+            if edge.get("edge_type") != "HAS_VERSION":
+                continue
+            target_id = edge.get("target_entity_id")
+            node = self.nodes.get(("PROVISION_VERSION", target_id), {})
+            binding = edge.get("source_structure_binding")
+            if node.get("content_origin") != "SOURCE_CONTEXT" or not isinstance(binding, dict):
+                continue
+            stage = binding.get("version_mapping_stage", "reconstruction")
+            if stage in {"reconstruction", "promotion"}:
+                wanted[stage].add(target_id)
+        result = defaultdict(list)
+        for stage, ids in wanted.items():
+            directory = self.manifest.get("stage_paths", {}).get(stage)
+            if not isinstance(directory, str):
+                continue
+            filename = (
+                "normative_provision_versions.jsonl"
+                if stage == "promotion"
+                else "provision_versions.jsonl"
+            )
+            with (Path(directory) / filename).open(encoding="utf-8") as stream:
+                for line in stream:
+                    row = json.loads(line)
+                    if row.get("version_id") in ids:
+                        result[(stage, row["version_id"])].append(row)
+        return dict(result)
+
+    @cached_property
+    def _source_context_structure_rows(self) -> dict[str, list[dict]]:
+        """Đọc một lần node cấu trúc sở hữu version ngữ cảnh nguồn."""
+        candidate_ids = {
+            identity.get("source_node_candidate_id")
+            for (kind, _), version in self.nodes.items()
+            if kind == "PROVISION_VERSION" and version.get("content_origin") == "SOURCE_CONTEXT"
+            for identity in [
+                self.nodes.get(("PROVISION_IDENTITY", version.get("provision_id")), {})
+            ]
+        }
+        directory = self.manifest.get("stage_paths", {}).get("structure")
+        if not isinstance(directory, str):
+            return {}
+        result = defaultdict(list)
+        with (Path(directory) / "structure_candidates.jsonl").open(encoding="utf-8") as stream:
+            for line in stream:
+                row = json.loads(line)
+                if row.get("node_candidate_id") in candidate_ids:
+                    result[row["node_candidate_id"]].append(row)
+        return dict(result)
+
     @classmethod
     def load(cls, root: Path, *, project_root: Path | None = None) -> GraphStore:
         root = Path(root)
@@ -703,10 +1223,7 @@ class GraphStore:
             "FIXTURE",
         }:
             raise GraphInputError("INVALID_GRAPH_ROLE", str(role))
-        if role == "NORMATIVE" and (
-            manifest.get("status") != "SUCCEEDED"
-            or manifest.get("normative_graph_status") != "READY"
-        ):
+        if role == "NORMATIVE" and manifest.get("status") != "SUCCEEDED":
             raise GraphInputError("INVALID_GRAPH_ROLE", "normative certificate")
         if role == "NORMATIVE":
             inputs = manifest.get("input_hashes")
@@ -736,7 +1253,6 @@ class GraphStore:
             roots = manifest.get("source_roots")
             if (
                 manifest.get("status") != "SUCCEEDED"
-                or manifest.get("normative_graph_status") != "NOT_CERTIFIED"
                 or not isinstance(manifest.get("logical_units_sha256"), str)
                 or len(manifest["logical_units_sha256"]) != 64
                 or not isinstance(inputs, dict)
@@ -905,6 +1421,12 @@ def _content_node_reason(
         return "UNKNOWN_APPLICABILITY" if status == "UNKNOWN" else "INELIGIBLE_ENDPOINT"
     proof = context.source_proof_by_entity.get(entity_id)
     node_proof = node.get("source_content_verification")
+    if (
+        proof is None
+        and isinstance(node_proof, dict)
+        and _transition_source_proof_ok(node_proof, node, graph.nodes, graph.edges)
+    ):
+        return None
     if not isinstance(proof, dict) or not isinstance(node_proof, dict):
         return "SOURCE_CONTENT_PROOF_MISSING"
     for key, value in proof.items():
@@ -941,7 +1463,7 @@ def _content_runtime_gate(
     if edge.get("edge_type") in {"LEGAL_BASIS", "CONSOLIDATES"} and role in DIRECT_ROLES:
         return "CONTEXT_ONLY_EDGE"
     if edge.get("edge_type") == "ASSERTED_BY":
-        if not _content_assertion_proof_ok(edge, graph.nodes):
+        if not _content_assertion_proof_ok(edge, graph.nodes, graph.edges):
             return "MISSING_PROVENANCE"
         if (
             isinstance(query.get("legal_interval"), dict)
@@ -982,8 +1504,21 @@ def _content_runtime_gate(
     if legal_as_of > cutoff:
         return "AFTER_SNAPSHOT"
     if edge.get("edge_type") in SEMANTIC_EDGES:
-        if edge.get("edge_type") in {"AFFECTS", "CREATES_VERSION", "ENDS_VERSION"}:
-            action = graph.nodes[(edge["source_entity_type"], edge["source_entity_id"])]
+        if edge.get("edge_type") in {
+            "AFFECTS",
+            "CREATES_VERSION",
+            "ENDS_VERSION",
+            "VERSION_SUCCESSION",
+        }:
+            action_key = (
+                (
+                    "LEGISLATIVE_ACTION",
+                    edge.get("derived_from_action_id", edge.get("via_action_id")),
+                )
+                if edge.get("edge_type") == "VERSION_SUCCESSION"
+                else (edge["source_entity_type"], edge["source_entity_id"])
+            )
+            action = graph.nodes[action_key]
             effective_date = action.get("effective_date")
             if action.get("effective_date_bound_state") != "KNOWN" or not effective_date:
                 return "UNKNOWN_BOUND"
@@ -1039,6 +1574,39 @@ def _content_history_window(
         return None
 
     endpoints = list(endpoint_keys or [])
+    action_event = isinstance(edge, dict) and edge.get("edge_type") in {
+        "AFFECTS",
+        "CREATES_VERSION",
+        "ENDS_VERSION",
+        "VERSION_SUCCESSION",
+    }
+    if action_event:
+        action_id = (
+            edge.get("derived_from_action_id", edge.get("via_action_id"))
+            if edge.get("edge_type") == "VERSION_SUCCESSION"
+            else edge.get("source_entity_id")
+        )
+        action = graph.nodes.get(("LEGISLATIVE_ACTION", action_id), {})
+        if action.get("effective_date_bound_state") != "KNOWN":
+            return None
+        event = _date(action.get("effective_date"), "effective_date")
+        # Endpoint trước/sau không cần cùng có hiệu lực tại đúng mốc thay đổi.
+        if prior_window and not prior_window[0] <= event.isoformat() <= prior_window[1]:
+            return None
+        for prefix in ("source_", "target_"):
+            if edge.get(prefix + "entity_type") != "PROVISION_VERSION":
+                continue
+            segments = context.applicable_segments_by_issue_entity.get(
+                (issue_id, edge[prefix + "entity_id"]), ()
+            )
+            if not any(
+                segment["start_inclusive"] <= event.isoformat() <= segment["end_exclusive"]
+                for segment in segments
+            ):
+                return None
+        return _intersect_windows(
+            query_window, (event.isoformat(), (event + timedelta(days=1)).isoformat())
+        )
     if isinstance(edge, dict):
         endpoints.extend(
             [
@@ -1068,8 +1636,21 @@ def _content_history_window(
         window = max(overlaps, key=lambda value: (value[0], value[1]))
 
     if isinstance(edge, dict) and edge.get("edge_type") in SEMANTIC_EDGES:
-        if edge.get("edge_type") in {"AFFECTS", "CREATES_VERSION", "ENDS_VERSION"}:
-            action = graph.nodes.get((edge["source_entity_type"], edge["source_entity_id"]))
+        if edge.get("edge_type") in {
+            "AFFECTS",
+            "CREATES_VERSION",
+            "ENDS_VERSION",
+            "VERSION_SUCCESSION",
+        }:
+            action_key = (
+                (
+                    "LEGISLATIVE_ACTION",
+                    edge.get("derived_from_action_id", edge.get("via_action_id")),
+                )
+                if edge.get("edge_type") == "VERSION_SUCCESSION"
+                else (edge["source_entity_type"], edge["source_entity_id"])
+            )
+            action = graph.nodes.get(action_key)
             effective = action.get("effective_date") if action else None
             if not action or action.get("effective_date_bound_state") != "KNOWN" or not effective:
                 return None
@@ -1260,15 +1841,14 @@ def _content_unit_reason(
     """Dùng TRUE theo issue và proof nguồn mà không nâng trạng thái unit offline."""
     entity_type = unit.get("source_entity_type")
     entity_id = unit.get("source_entity_id")
+    if unit.get("unit_type") in SUPPORT_TYPES:
+        return _support_source_reason(unit, graph, context, issue_id)
     if entity_type != "PROVISION_VERSION":
         return "DIAGNOSTIC_ONLY_ENTITY"
     if entity_id not in context.eligible_entity_ids_by_issue.get(issue_id, frozenset()):
         status = context.decision_status_by_issue_entity.get((issue_id, entity_id))
         return "UNKNOWN_APPLICABILITY" if status == "UNKNOWN" else "INELIGIBLE_ENDPOINT"
     if not _verified_version_content(unit) or not _verified_provenance(unit):
-        return "SOURCE_CONTENT_PROOF_MISSING"
-    proof = context.source_proof_by_entity.get(entity_id)
-    if not isinstance(proof, dict):
         return "SOURCE_CONTENT_PROOF_MISSING"
     node = graph.nodes.get(("PROVISION_VERSION", entity_id))
     if node is None:
@@ -1283,13 +1863,148 @@ def _content_unit_reason(
     raw_hash = hashlib.sha256(raw_text.encode("utf-8")).hexdigest()
     retrieval_hash = hashlib.sha256(retrieval_text.encode("utf-8")).hexdigest()
     if (
-        unit["source_content_verification"].get("version_content_sha256") != raw_hash
+        (
+            unit.get("source_content_verification") or node.get("source_content_verification") or {}
+        ).get("version_content_sha256")
+        != raw_hash
         or node.get("content_hash") != raw_hash
         or unit.get("content_hash") != retrieval_hash
         or node.get("retrieval_content_hash") != retrieval_hash
     ):
         return "UNIT_CONTENT_HASH_MISMATCH"
     return None
+
+
+def _support_edges(unit: dict, graph: GraphStore) -> list[dict]:
+    """Resolve Action hoặc relation đúng identity, không ghép theo text tương tự."""
+    entity_id = unit.get("source_entity_id")
+    if unit.get("source_entity_type") == "LEGISLATIVE_ACTION":
+        return [
+            graph.edges[key]
+            for key in graph.outgoing.get(("LEGISLATIVE_ACTION", entity_id), ())
+            if graph.edges[key].get("edge_type") in {"AFFECTS", "CREATES_VERSION", "ENDS_VERSION"}
+        ]
+    return graph.relations_by_id.get(entity_id, [])
+
+
+def _support_source_reason(
+    unit: dict, graph: GraphStore, context: QueryEligibilityContext, issue_id: str
+) -> str | None:
+    """Kiểm lại text support trên version khẳng định và endpoint đã resolve."""
+    entity_id = unit.get("source_entity_id")
+    if entity_id not in context.eligible_entity_ids_by_issue.get(issue_id, frozenset()):
+        return "UNKNOWN_SUPPORT_ELIGIBILITY"
+    provenance = unit.get("provenance") or {}
+    if not _verified_provenance(unit):
+        return "MISSING_PROVENANCE"
+    edges = _support_edges(unit, graph)
+    if not edges:
+        return "UNRESOLVED_SUPPORT_MAPPING"
+    if unit.get("unit_type") == "LEGISLATIVE_ACTION":
+        action = graph.nodes.get(("LEGISLATIVE_ACTION", entity_id), {})
+        transitions = unit.get("version_transitions") or [unit]
+        required_fields = {
+            "ADD": [("creates_version_id", "CREATES_VERSION")],
+            "REPEAL": [("ends_version_id", "ENDS_VERSION")],
+            "AMEND": [
+                ("ends_version_id", "ENDS_VERSION"),
+                ("creates_version_id", "CREATES_VERSION"),
+            ],
+            "REPLACE": [
+                ("ends_version_id", "ENDS_VERSION"),
+                ("creates_version_id", "CREATES_VERSION"),
+            ],
+        }.get(unit.get("action_type"), [])
+        if (
+            action.get("verification_status") != "VERIFIED"
+            or not required_fields
+            or not isinstance(transitions, list)
+            or not transitions
+        ):
+            return "UNVERIFIED_ACTION_BINDING"
+        for transition in transitions:
+            for field, kind in required_fields:
+                if (
+                    not isinstance(transition, dict)
+                    or not isinstance(transition.get(field), str)
+                    or not any(
+                        edge.get("edge_type") == kind
+                        and edge.get("target_entity_id") == transition[field]
+                        and not _edge_link_error(edge, graph.nodes)
+                        and edge.get("verification_status") == "VERIFIED"
+                        and _content_semantic_source_proof_ok(edge, graph.nodes)
+                        for edge in edges
+                    )
+                ):
+                    return "UNRESOLVED_ACTION_ENDPOINT"
+    text = unit.get("text_raw")
+    retrieval = unit.get("retrieval_text")
+    if (
+        not isinstance(text, str)
+        or not isinstance(retrieval, str)
+        or hashlib.sha256(retrieval.encode()).hexdigest() != unit.get("content_hash")
+    ):
+        return "UNIT_CONTENT_HASH_MISMATCH"
+    for edge in edges:
+        if (
+            _edge_link_error(edge, graph.nodes)
+            or edge.get("verification_status") != "VERIFIED"
+            or not _content_semantic_source_proof_ok(edge, graph.nodes)
+        ):
+            continue
+        if any(
+            _content_node_reason(
+                graph.nodes[(edge[prefix + "entity_type"], edge[prefix + "entity_id"])],
+                graph,
+                context,
+                issue_id,
+            )
+            for prefix in ("source_", "target_")
+        ):
+            continue
+        source = graph.nodes.get(("PROVISION_VERSION", edge.get("source_version_id")), {})
+        proof = source.get("source_content_verification") or {}
+        span_binding = edge.get("source_action_span_binding") or edge
+        if (
+            provenance.get("artifact_id") != edge.get("artifact_id")
+            or provenance.get("artifact_sha256") != proof.get("artifact_sha256")
+            or provenance.get("source_content_hash") != span_binding.get("source_content_hash")
+            or provenance.get("source_locator") != edge.get("artifact_locator")
+            or not text
+            or text not in source.get("text_raw", "")
+        ):
+            continue
+        span = provenance.get("source_span") or {}
+        if (
+            span.get("text") != edge.get("source_span_text")
+            or span.get("start") != span_binding.get("source_span_start")
+            or span.get("end") != span_binding.get("source_span_end")
+        ):
+            continue
+        if (
+            "source_span_segments" in span_binding
+            and provenance.get("source_span_segments") != span_binding["source_span_segments"]
+        ):
+            continue
+        if unit.get("unit_type") == "RELATION_SUMMARY":
+            interval = (unit.get("temporal") or {}).get("legal_interval") or {}
+            if any(
+                interval.get(key) != edge.get(key)
+                for key in ("valid_from", "valid_to", "start_bound_state", "end_bound_state")
+            ):
+                continue
+        if unit.get("unit_type") == "LEGISLATIVE_ACTION":
+            action = graph.nodes.get(("LEGISLATIVE_ACTION", entity_id), {})
+            if any(
+                action.get(key) != unit.get(key)
+                for key in ("action_type", "target_entity_type", "target_entity_id")
+            ) or any(
+                action.get(key) != (unit.get("temporal") or {}).get(key)
+                for key in ("effective_date", "effective_date_bound_state")
+            ):
+                continue
+        return None
+    return "SUPPORT_SOURCE_BINDING_MISMATCH"
 
 
 def _validated_content_role_bindings(
@@ -1358,8 +2073,47 @@ def expand_from_seeds(
     issue_id: str | None = None,
     role_assignments: dict[str, list[str]] | None = None,
     role_assignment_proofs: list[dict] | None = None,
+    work_budget: GraphTraversalBudget | None = None,
 ) -> dict:
     """Mở rộng seed có edge đã xác minh với thứ tự candidate/path ổn định."""
+    if work_budget is None:
+        work_budget = GraphTraversalBudget(
+            max_nodes_examined=config.get("max_nodes_examined", 2000),
+            max_edges_examined=config.get("max_edges_examined", 10000),
+        )
+    if (
+        not isinstance(work_budget, GraphTraversalBudget)
+        or any(
+            type(value) is not int or value < 0
+            for value in (
+                work_budget.max_nodes_examined,
+                work_budget.max_edges_examined,
+                work_budget.nodes_examined,
+                work_budget.edges_examined,
+            )
+        )
+        or (
+            work_budget.nodes_examined > work_budget.max_nodes_examined
+            or work_budget.edges_examined > work_budget.max_edges_examined
+        )
+    ):
+        raise GraphInputError("INVALID_CONFIG", "work_budget")
+    work_budget_start = {
+        "nodes_examined": work_budget.nodes_examined,
+        "edges_examined": work_budget.edges_examined,
+    }
+
+    def work_budget_result() -> dict:
+        return {
+            "max_nodes_examined": work_budget.max_nodes_examined,
+            "max_edges_examined": work_budget.max_edges_examined,
+            "start": work_budget_start,
+            "end": {
+                "nodes_examined": work_budget.nodes_examined,
+                "edges_examined": work_budget.edges_examined,
+            },
+        }
+
     content_mode = graph.manifest.get("graph_role") == "CONTENT_QUERY_SCOPED"
     query_scope = None
     original_query = query
@@ -1404,7 +2158,10 @@ def expand_from_seeds(
             "candidates": [],
             "paths": [],
             "decisions": [],
-            "budget": {"policy_version": config.get("policy_version", "m1")},
+            "budget": {
+                "policy_version": config.get("policy_version", "m1"),
+                "work_budget": work_budget_result(),
+            },
         }
     cutoff = _date(query.get("snapshot_cutoff"), "snapshot_cutoff")
     is_interval_query = content_mode and isinstance(query.get("legal_interval"), dict)
@@ -1462,7 +2219,10 @@ def expand_from_seeds(
         values.sort(key=lambda row: row["unit_id"])
     unit_reasons = {}
     for uid, unit in units.items():
-        if unit.get("source_entity_type") != "PROVISION_VERSION":
+        if (
+            unit.get("source_entity_type") != "PROVISION_VERSION"
+            and unit.get("unit_type") not in SUPPORT_TYPES
+        ):
             continue
         reason = (
             _content_unit_reason(unit, graph, eligibility_context, issue_id)
@@ -1520,7 +2280,11 @@ def expand_from_seeds(
     paths: list[dict] = []
     decisions: list[dict] = []
     frontier = deque()
+    # Node trung gian vẫn được duyệt; trong C1 chúng không chiếm quota evidence.
+    traversal_nodes: set[tuple[str, str]] = set()
     seen_states: set[tuple] = set()
+    budget_exhaustion_reason = None
+
     for seed in sorted(
         seeds, key=lambda row: (row["rank"], row["source_entity_type"], row["source_entity_id"])
     ):
@@ -1589,7 +2353,7 @@ def expand_from_seeds(
             candidate_unit_ids = [row["unit_id"] for row in by_entity.get(key, [])]
         else:
             candidate_unit_ids = list(seed["unit_ids"])
-        if key[0] == "PROVISION_VERSION":
+        if key[0] in {"PROVISION_VERSION", "LEGISLATIVE_ACTION"}:
             if not candidate_unit_ids:
                 decisions.append(
                     {
@@ -1633,6 +2397,7 @@ def expand_from_seeds(
                 "roles": role_by_entity.get(key[1], []),
                 "seed_id": seed["source_entity_id"],
             }
+        traversal_nodes.add(key)
         initial_window = None
         if is_interval_query:
             initial_window = _content_history_window(
@@ -1654,10 +2419,14 @@ def expand_from_seeds(
                 continue
         frontier.append((key, key, (), (key,), 0, 0, initial_window))
     while frontier:
+        if work_budget.nodes_examined >= work_budget.max_nodes_examined:
+            budget_exhaustion_reason = "MAX_NODES_EXAMINED"
+            break
         current, seed_key, steps, visited, semantic_hops, physical_steps, active_window = (
             frontier.popleft()
         )
-        if current not in candidates:
+        work_budget.nodes_examined += 1
+        if current not in traversal_nodes:
             continue
         # Artifact chỉ là nút truy vết cuối, không làm cầu nối sang quy định khác.
         if current[0] == "SOURCE_ARTIFACT" or (steps and steps[-1]["edge_type"] in CONTEXT_EDGES):
@@ -1675,9 +2444,15 @@ def expand_from_seeds(
                 }
             )
             continue
-        adjacency = [(eid, "OUTGOING") for eid in graph.outgoing.get(current, ())]
-        adjacency += [(eid, "INCOMING") for eid in graph.incoming.get(current, ())]
-        for edge_id, direction in sorted(adjacency):
+        adjacency = heapq.merge(
+            ((edge_id, "OUTGOING") for edge_id in graph.outgoing.get(current, ())),
+            ((edge_id, "INCOMING") for edge_id in graph.incoming.get(current, ())),
+        )
+        for edge_id, direction in adjacency:
+            if work_budget.edges_examined >= work_budget.max_edges_examined:
+                budget_exhaustion_reason = "MAX_EDGES_EXAMINED"
+                break
+            work_budget.edges_examined += 1
             edge = graph.edges[edge_id]
             other = (
                 (edge["target_entity_type"], edge["target_entity_id"])
@@ -1694,7 +2469,10 @@ def expand_from_seeds(
             if other in visited:
                 decisions.append({**decision, "reason_code": "CYCLE_PREVENTED"})
                 continue
-            policy_reason = traversal_policy(edge, query, direction)
+            semantic_prefix = tuple(
+                step["edge_type"] for step in steps if step["edge_type"] in SEMANTIC_EDGES
+            )
+            policy_reason = traversal_policy(edge, query, direction, semantic_chain=semantic_prefix)
             if policy_reason:
                 decisions.append({**decision, "reason_code": policy_reason})
                 continue
@@ -1712,7 +2490,7 @@ def expand_from_seeds(
             }
             missing_roles = [role for role in roles if role not in covered_roles]
             semantic_chain = (
-                *(step["edge_type"] for step in steps if step["edge_type"] in SEMANTIC_EDGES),
+                *semantic_prefix,
                 *([edge["edge_type"]] if edge["edge_type"] in SEMANTIC_EDGES else []),
             )
             chain_required = next_hops == 2 and semantic_chain in required_chains
@@ -1751,11 +2529,8 @@ def expand_from_seeds(
                     }
                 )
                 continue
-            if len(paths) >= max_paths:
-                decisions.append({**decision, "reason_code": "PATH_BUDGET"})
-                continue
             target_units = by_entity.get(other, [])
-            if other[0] == "PROVISION_VERSION":
+            if other[0] in {"PROVISION_VERSION", "LEGISLATIVE_ACTION"}:
                 if not target_units:
                     decisions.append({**decision, "reason_code": "MISSING_UNIT"})
                     continue
@@ -1763,7 +2538,23 @@ def expand_from_seeds(
                 if all(reasons):
                     decisions.append({**decision, "reason_code": reasons[0]})
                     continue
-            if other not in candidates and (
+            evidence_endpoint = other[0] in {"PROVISION_VERSION", *SUPPORT_TYPES.values()} and any(
+                unit_reasons.get(unit["unit_id"]) is None for unit in target_units
+            )
+            # Provenance/identity-only path không được chiếm quota admission.
+            # HAS_VERSION vẫn hợp lệ trong content graph nếu đường đi kết thúc ở evidence.
+            content_path = next_hops > 0 or (
+                content_mode
+                and (
+                    edge["edge_type"] == "HAS_VERSION"
+                    or any(step["edge_type"] == "HAS_VERSION" for step in steps)
+                )
+            )
+            retain_path = content_path and (not content_mode or evidence_endpoint)
+            if retain_path and len(paths) >= max_paths:
+                decisions.append({**decision, "reason_code": "PATH_BUDGET"})
+                continue
+            if retain_path and other not in candidates and (
                 len(candidates) >= expansion_candidate_budget
                 or len(candidates) >= expansion_node_budget
             ):
@@ -1804,6 +2595,7 @@ def expand_from_seeds(
                         }
                     )
                     del candidates[evicted]
+                    traversal_nodes.discard(evicted)
                     frontier = deque(
                         item for item in frontier if item[0] != evicted and item[1] != evicted
                     )
@@ -1823,46 +2615,54 @@ def expand_from_seeds(
                 else "EXPLICIT_ROLE_POLICY"
             )
             next_steps = (*steps, _step(edge, direction, expansion_reason, policy_version))
-            path_id = (
-                "path:"
-                + hashlib.sha256(
-                    json.dumps(
-                        [seed_key, [(s["edge_id"], s["traversal_direction"]) for s in next_steps]],
-                        sort_keys=True,
-                    ).encode()
-                ).hexdigest()[:20]
-            )
-            paths.append(
-                {
-                    "path_id": path_id,
-                    "seed": {"entity_type": seed_key[0], "entity_id": seed_key[1]},
-                    "node_refs": [{"entity_type": t, "entity_id": i} for t, i in (*visited, other)],
-                    "steps": list(next_steps),
-                    "physical_edge_count": physical_steps + 1,
-                    "semantic_hop_count": next_hops,
-                    **(
-                        {
-                            "applicable_interval": {
-                                "start_inclusive": next_window[0],
-                                "end_exclusive": next_window[1],
+            path_id = None
+            if retain_path:
+                path_id = (
+                    "path:"
+                    + hashlib.sha256(
+                        json.dumps(
+                            [
+                                seed_key,
+                                [(s["edge_id"], s["traversal_direction"]) for s in next_steps],
+                            ],
+                            sort_keys=True,
+                        ).encode()
+                    ).hexdigest()[:20]
+                )
+                paths.append(
+                    {
+                        "path_id": path_id,
+                        "seed": {"entity_type": seed_key[0], "entity_id": seed_key[1]},
+                        "node_refs": [
+                            {"entity_type": t, "entity_id": i} for t, i in (*visited, other)
+                        ],
+                        "steps": list(next_steps),
+                        "physical_edge_count": physical_steps + 1,
+                        "semantic_hop_count": next_hops,
+                        **(
+                            {
+                                "applicable_interval": {
+                                    "start_inclusive": next_window[0],
+                                    "end_exclusive": next_window[1],
+                                }
                             }
-                        }
-                        if next_window is not None
-                        else {}
-                    ),
-                }
-            )
+                            if next_window is not None
+                            else {}
+                        ),
+                    }
+                )
             decisions.append(
                 {
                     **decision,
                     "reason_code": "ACCEPTED",
-                    "path_id": path_id,
+                    **({"path_id": path_id} if path_id else {}),
+                    "path_retained": retain_path,
                     "expansion_reason": expansion_reason,
                     "missing_roles": missing_roles if next_hops == 2 else [],
                     "required_edge_chain": list(semantic_chain) if chain_required else None,
                 }
             )
-            if other not in candidates:
+            if other not in candidates and (not content_mode or evidence_endpoint):
                 candidates[other] = {
                     "entity_type": other[0],
                     "entity_id": other[1],
@@ -1872,6 +2672,45 @@ def expand_from_seeds(
                     "roles": role_by_entity.get(other[1], []),
                     "seed_id": seed_key[1],
                 }
+            if other[0] != "SOURCE_ARTIFACT":
+                traversal_nodes.add(other)
+            if content_mode and retain_path:
+                support_refs = []
+                for relation_id in {edge.get("relation_id"), edge["edge_id"]} - {None}:
+                    relation_key = ("RELATION", relation_id)
+                    relation_units = [
+                        row
+                        for row in by_entity.get(relation_key, [])
+                        if unit_reasons.get(row["unit_id"]) is None
+                    ]
+                    if not relation_units:
+                        continue
+                    if relation_key not in candidates and len(candidates) >= min(
+                        expansion_candidate_budget, expansion_node_budget
+                    ):
+                        decisions.append(
+                            {
+                                "stage": "TRAVERSAL",
+                                "reason_code": "BUDGET_EXCEEDED",
+                                "entity_id": relation_id,
+                            }
+                        )
+                        continue
+                    candidates.setdefault(
+                        relation_key,
+                        {
+                            "entity_type": "RELATION",
+                            "entity_id": relation_id,
+                            "unit_ids": [row["unit_id"] for row in relation_units],
+                            "origin": "EXPANSION",
+                            "rank": None,
+                            "roles": role_by_entity.get(relation_id, []),
+                            "seed_id": seed_key[1],
+                        },
+                    )
+                    support_refs.append({"entity_type": "RELATION", "entity_id": relation_id})
+                if support_refs:
+                    paths[-1]["support_entity_refs"] = support_refs
             if other[0] != "SOURCE_ARTIFACT":
                 frontier.append(
                     (
@@ -1884,6 +2723,18 @@ def expand_from_seeds(
                         next_window,
                     )
                 )
+        if budget_exhaustion_reason:
+            break
+    if budget_exhaustion_reason:
+        decisions.append(
+            {
+                "stage": "TRAVERSAL",
+                "reason_code": "LOOKUP_BUDGET_EXHAUSTED",
+                "reason": budget_exhaustion_reason,
+                "nodes_examined": work_budget.nodes_examined,
+                "edges_examined": work_budget.edges_examined,
+            }
+        )
     for decision in decisions:
         decision.setdefault("policy_version", policy_version)
     return {
@@ -1894,7 +2745,6 @@ def expand_from_seeds(
         "snapshot_cutoff": graph.manifest["snapshot_cutoff"],
         "graph_role": graph.manifest["graph_role"],
         "query_scope": query_scope,
-        "normative_graph_status": graph.manifest.get("normative_graph_status"),
         "role_assignments": copy.deepcopy(role_by_entity),
         "role_assignment_proofs": copy.deepcopy(validated_role_proofs),
         "candidates": list(candidates.values()),
@@ -1911,5 +2761,6 @@ def expand_from_seeds(
             "max_physical_steps": max_steps,
             "candidate_count": len(candidates),
             "path_count": len(paths),
+            "work_budget": work_budget_result(),
         },
     }

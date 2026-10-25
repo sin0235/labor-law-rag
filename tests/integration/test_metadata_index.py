@@ -45,16 +45,10 @@ def _unit(unit_id: str, header: str, *, unit_type: str = "PROVISION_VERSION") ->
 def _fixture(tmp_path: Path) -> tuple[Path, Path, Path, list[dict]]:
     units_path = (
         tmp_path
-        / "data"
-        / "interim"
-        / "expand"
-        / "logical_units"
-        / "2026-09-04"
+        / "data/processed/expand/2026-09-04/offline/logical_units"
         / "logical_retrieval_units.jsonl"
     )
-    catalog_path = (
-        tmp_path / "data" / "interim" / "expand" / "catalog" / "2026-09-04" / "expanded.json"
-    )
+    catalog_path = tmp_path / "data/processed/expand/2026-09-04/offline/catalog" / "expanded.json"
     output_dir = tmp_path / "artifacts" / "indexes" / "expand" / "2026-09-04" / "metadata"
     rows = [
         _unit(
@@ -112,6 +106,14 @@ def test_build_metadata_index_rejects_stale_units_checksum(tmp_path):
 
     with pytest.raises(MetadataIndexError, match="logical_retrieval_units.jsonl"):
         build_metadata_index(units_path, catalog_path, output_dir, "expand")
+
+
+def test_metadata_output_cannot_contain_corpus_input(tmp_path):
+    units_path, catalog_path, _, _ = _fixture(tmp_path)
+    before = units_path.read_bytes()
+    with pytest.raises(MetadataIndexError, match="bao chứa input"):
+        build_metadata_index(units_path, catalog_path, units_path.parent, "expand")
+    assert units_path.read_bytes() == before
 
 
 def test_build_metadata_index_accepts_legacy_document_number_formats(tmp_path):
@@ -185,9 +187,7 @@ def test_build_metadata_index_deduplicates_same_document_source_and_target(tmp_p
 
 def test_build_metadata_index_rejects_non_expand_namespace(tmp_path):
     units_path, _, output_dir, _ = _fixture(tmp_path)
-    catalog_path = (
-        tmp_path / "data" / "interim" / "expand" / "catalog" / "2026-09-04" / "expanded.json"
-    )
+    catalog_path = tmp_path / "data/processed/expand/2026-09-04/offline/catalog" / "expanded.json"
     _write_json(catalog_path, {"schema_version": 2, "snapshot_cutoff": "2026-09-04"})
 
     with pytest.raises(MetadataIndexError, match="namespace không hợp lệ"):

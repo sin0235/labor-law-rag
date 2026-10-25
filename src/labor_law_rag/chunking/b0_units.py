@@ -10,7 +10,9 @@ import tempfile
 import uuid
 from collections import Counter, defaultdict
 from difflib import SequenceMatcher
+from fnmatch import fnmatchcase
 from pathlib import Path
+from urllib.parse import urlparse
 
 from labor_law_rag.ingestion.acquire import load_catalog
 from labor_law_rag.parsing.vbpl import _sha256, _stable_id
@@ -480,6 +482,214 @@ def _version_provenance(version_id: str, version: dict, identities: dict[str, di
     }
 
 
+def _article_citation_provenance(
+    article: dict,
+    artifacts: dict[str, dict],
+    catalog_artifacts: dict[str, dict],
+    catalog_sources: dict,
+    source_manifest_sha256: str,
+    catalog_sha256: str,
+) -> dict:
+    """Gắn citation B0 với artifact chính thức và giữ toàn bộ lineage nguồn."""
+    occurrences: dict[str, list[dict]] = defaultdict(list)
+    for field in ("source_artifacts", "source_version_provenance", "derivation_steps"):
+        values = article.get(field)
+        if not isinstance(values, list):
+            raise B0ArticleError(f"article version thiếu {field}")
+        for value in values:
+            if isinstance(value, dict) and isinstance(value.get("artifact_id"), str):
+                occurrences[value["artifact_id"]].append(value)
+    if not occurrences:
+        raise B0ArticleError("article version không có artifact nguồn")
+
+    for artifact_id in list(occurrences):
+        artifact = artifacts.get(artifact_id)
+        if not isinstance(artifact, dict) or artifact.get("derivation") is None:
+            continue
+        derivation = artifact["derivation"]
+        parent_id = derivation.get("source_artifact_id") if isinstance(derivation, dict) else None
+        parent = artifacts.get(parent_id) if isinstance(parent_id, str) else None
+        if (
+            not isinstance(parent, dict)
+            or parent.get("derivation") is not None
+            or not derivation.get("source_sha256")
+            or derivation["source_sha256"] != parent.get("sha256")
+            or any(
+                artifact.get(field) != parent.get(field)
+                for field in ("source", "source_id", "document_key", "source_url")
+            )
+        ):
+            raise B0ArticleError(f"lineage PDF dẫn xuất không khớp raw gốc: {artifact_id}")
+        occurrences.setdefault(parent_id, [])
+
+    bindings = []
+    for artifact_id in sorted(occurrences):
+        artifact = artifacts.get(artifact_id)
+        if not isinstance(artifact, dict):
+            raise B0ArticleError(f"không tìm thấy artifact nguồn: {artifact_id}")
+        artifact_key = artifact.get("artifact_key")
+        catalog_key = (
+            artifacts[artifact["derivation"]["source_artifact_id"]]["artifact_key"]
+            if artifact.get("derivation") is not None
+            else artifact_key
+        )
+        catalog_artifact = catalog_artifacts.get(catalog_key)
+        source = artifact.get("source")
+        source_spec = catalog_sources.get(source) if isinstance(catalog_sources, dict) else None
+        if (
+            not isinstance(catalog_artifact, dict)
+            or catalog_artifact.get("source") != source
+            or catalog_artifact.get("selection_verification_status")
+            not in {"CANDIDATE", "VERIFIED"}
+            or artifact.get("selection_verification_status") not in {"CANDIDATE", "VERIFIED"}
+            or not isinstance(source_spec, dict)
+        ):
+            raise B0ArticleError(f"artifact nguồn không có binding catalog hợp lệ: {artifact_id}")
+        catalog_url = catalog_artifact.get("url")
+        source_url = artifact.get("source_url")
+        resolved_url = artifact.get("resolved_url")
+        allowed_hosts = source_spec.get("allowed_hosts")
+        if (
+            not isinstance(catalog_url, str)
+            or source_url != catalog_url
+            or not isinstance(allowed_hosts, list)
+            or not allowed_hosts
+        ):
+            raise B0ArticleError(f"URL artifact không khớp catalog: {artifact_id}")
+        urls = [url for url in (source_url, resolved_url) if isinstance(url, str)]
+        for url in urls:
+            parsed = urlparse(url)
+            host = parsed.hostname.lower() if parsed.hostname else ""
+            if (
+                parsed.scheme not in {"http", "https"}
+                or not host
+                or parsed.username is not None
+                or parsed.password is not None
+                or not any(fnmatchcase(host, pattern.lower()) for pattern in allowed_hosts)
+            ):
+                raise B0ArticleError(f"URL artifact vượt host catalog: {artifact_id}")
+        official_url = resolved_url or source_url
+        if not isinstance(official_url, str):
+            raise B0ArticleError(f"artifact nguồn thiếu URL chính thức: {artifact_id}")
+
+        detail_fields = (
+            "version_id",
+            "action_id",
+            "artifact_locator",
+            "source_content_sha256",
+            "source_span_start",
+            "source_span_end",
+            "source_element_indexes",
+            "content_hash",
+        )
+        details = []
+        for occurrence in occurrences[artifact_id]:
+            detail = {key: occurrence[key] for key in detail_fields if key in occurrence}
+            if detail:
+                details.append(detail)
+        unique_details = {
+            json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")): value
+            for value in details
+        }
+        binding = {
+            "artifact_id": artifact_id,
+            "artifact_key": artifact_key,
+            "source": source,
+            "document_key": artifact.get("document_key"),
+            "role": artifact.get("role"),
+            "source_url": source_url,
+            "resolved_url": resolved_url,
+            "official_source_url": official_url,
+            "sha256": artifact.get("sha256"),
+            "storage_path": artifact.get("storage_path"),
+            "version_bindings": [unique_details[key] for key in sorted(unique_details)],
+        }
+        if artifact.get("derivation") is not None:
+            binding["derivation"] = artifact["derivation"]
+        bindings.append(binding)
+
+    article_version_id = article.get("article_version_id")
+    version_sources = article["source_version_provenance"]
+    root_rows = [
+        row
+        for row in version_sources
+        if isinstance(row, dict)
+        and row.get("node_type") == "ARTICLE"
+        and row.get("version_id") == article_version_id
+    ]
+    if not root_rows:
+        root_rows = [
+            row
+            for row in version_sources
+            if isinstance(row, dict) and row.get("node_type") == "ARTICLE"
+        ]
+    root_artifact_ids = {
+        row["artifact_id"]
+        for row in root_rows
+        if isinstance(row.get("artifact_id"), str) and row["artifact_id"] in artifacts
+    }
+    if not root_artifact_ids:
+        raise B0ArticleError(
+            f"article version không có artifact nguồn cấp Điều: {article_version_id}"
+        )
+    role_priority = {
+        "official_consolidated_text": 0,
+        "official_record_with_fulltext": 1,
+        "required_seed": 2,
+        "official_fulltext_attachment": 3,
+        "official_record_candidate": 4,
+        "official_relation_target": 5,
+        "official_publication_pdf": 6,
+    }
+    binding_by_id = {row["artifact_id"]: row for row in bindings}
+    primary_id = min(
+        root_artifact_ids,
+        key=lambda value: (
+            role_priority.get(binding_by_id[value]["role"], 99),
+            binding_by_id[value]["source"],
+            binding_by_id[value]["artifact_key"],
+            value,
+        ),
+    )
+    primary_root_rows = [row for row in root_rows if row.get("artifact_id") == primary_id]
+    primary_locator_values = [row.get("artifact_locator") for row in primary_root_rows]
+    if (
+        not primary_root_rows
+        or any(
+            not isinstance(locator, str) or not locator.strip()
+            for locator in primary_locator_values
+        )
+        or len(set(primary_locator_values)) != 1
+    ):
+        raise B0ArticleError(
+            f"artifact primary của Điều thiếu artifact_locator duy nhất: {article_version_id}"
+        )
+    primary_locator = primary_locator_values[0]
+    primary_sha256 = binding_by_id[primary_id].get("sha256")
+    if not isinstance(primary_sha256, str) or re.fullmatch(r"[0-9a-f]{64}", primary_sha256) is None:
+        raise B0ArticleError(f"artifact primary của Điều thiếu SHA-256 hợp lệ: {primary_id}")
+    source_version_ids = set(article.get("source_version_ids", []))
+    source_version_ids.update(
+        row["version_id"]
+        for row in version_sources
+        if isinstance(row, dict) and isinstance(row.get("version_id"), str)
+    )
+    return {
+        "schema_version": 1,
+        "official_source_url": binding_by_id[primary_id]["official_source_url"],
+        "official_source_urls": sorted({row["official_source_url"] for row in bindings}),
+        "primary_artifact_id": primary_id,
+        "artifact_id": primary_id,
+        "artifact_sha256": primary_sha256,
+        "artifact_locator": primary_locator,
+        "source_manifest_sha256": source_manifest_sha256,
+        "catalog_sha256": catalog_sha256,
+        "content_origin": article.get("content_origin"),
+        "source_version_ids": sorted(source_version_ids),
+        "artifact_bindings": bindings,
+    }
+
+
 def _has_article_composition_provenance(article_version: dict, version: dict) -> bool:
     article_provision_ids = article_version.get("composed_from_provision_ids")
     version_provision_ids = version.get("composed_from_provision_ids")
@@ -777,6 +987,24 @@ def _load_actions(paths: tuple[Path, ...]) -> tuple[list[dict], set[str]]:
     conflicts = set()
     for path in paths:
         for row in _iter_jsonl(path):
+            if path.name == "b0_legislative_actions.jsonl" and (
+                row.get("b0_content_required") is not True
+                or row.get("verification_status") != "VERIFIED_LEGISLATIVE_TRANSITION"
+                or row.get("normative_transition_eligible") is not True
+            ):
+                raise B0ArticleError("Action giữ nội dung B0 chưa được xác minh")
+            # Nhãn routing khác nhau không làm thay đổi nội dung Action đã xác minh.
+            row = {
+                key: value
+                for key, value in row.items()
+                if key
+                not in {
+                    "b0_content_required",
+                    "labor_domain_eligible",
+                    "domain_decision",
+                    "verified_relation_id",
+                }
+            }
             action_id = row.get("action_id")
             if not isinstance(action_id, str):
                 raise B0ArticleError(f"Action thiếu action_id: {path}")
@@ -1201,27 +1429,6 @@ def _make_source_coverage(
                 }
             )
         else:
-            identity = identities.get((version or {}).get("provision_id"))
-            outside_reason = _outside_article_scope_reason(
-                version or {}, identity, structure_path, article_documents, first_article_indexes
-            )
-            if outside_reason == "PRE_ARTICLE_MATERIAL":
-                outside_reason = None
-            if outside_reason:
-                rows.append(
-                    {
-                        "source_version_id": version_id,
-                        "source_membership": "C1_P1_LOGICAL_UNITS",
-                        "status": "OUTSIDE_ARTICLE_SCOPE",
-                        "reason": outside_reason,
-                        "structure_path": structure_path,
-                        "source_provenance": _version_provenance(
-                            version_id, version or {}, identities
-                        ),
-                        "article_version_ids": [],
-                    }
-                )
-                continue
             article_versions = sorted(set(by_version.get(version_id, [])))
             if not article_versions:
                 _add_blocker(
@@ -1271,6 +1478,8 @@ def build_b0_articles(
     domain_boundary_dir: str | Path,
     logical_units_dir: str | Path,
     output_dir: str | Path,
+    *,
+    transitions_dir: str | Path | None = None,
 ) -> dict:
     """Tạo Điều-version và cửa sổ B0 từ các output expand đã xác minh."""
     paths = {
@@ -1298,6 +1507,11 @@ def build_b0_articles(
         raise B0ArticleError("source manifest không khớp snapshot")
     source_manifest_sha256 = _sha256(paths["source_manifest"])
     artifacts = _unique_rows(source_manifest["artifacts"], "artifact_id", "artifact")
+    catalog_artifact_rows = catalog.get("artifacts")
+    catalog_sources = catalog.get("sources")
+    if not isinstance(catalog_artifact_rows, list) or not isinstance(catalog_sources, dict):
+        raise B0ArticleError("catalog thiếu artifact hoặc source registry")
+    catalog_artifacts = _unique_rows(catalog_artifact_rows, "artifact_key", "catalog artifact")
 
     _, identity_hashes = _verified_stage(
         paths["identity"], "identity", catalog_sha256, snapshot, ("documents.jsonl",)
@@ -1316,6 +1530,15 @@ def build_b0_articles(
         snapshot,
         ("domain_normative_legislative_actions.jsonl",),
     )
+    b0_scope_names = ("b0_legislative_actions.jsonl", "b0_provision_versions.jsonl")
+    has_b0_scope = scope_run.get("schema_version") == 3 or any(
+        name in scope_run.get("output_sha256", {}) for name in b0_scope_names
+    )
+    if has_b0_scope:
+        _, b0_scope_hashes = _verified_stage(
+            paths["domain_scope"], "domain scope B0", catalog_sha256, snapshot, b0_scope_names
+        )
+        scope_hashes.update(b0_scope_hashes)
     boundary_run, boundary_hashes = _verified_stage(
         paths["domain_boundary"],
         "domain boundary",
@@ -1326,6 +1549,36 @@ def build_b0_articles(
             "domain_temporal_provision_versions.jsonl",
         ),
     )
+    document_endpoints = set()
+    transition_sha = None
+    transition_binding = boundary_run.get("inputs", {}).get(
+        "transition_provision_transition_candidates.jsonl"
+    )
+    if transition_binding is not None and transitions_dir is None:
+        raise B0ArticleError("B0 thiếu transitions cùng lineage của domain boundary")
+    if transitions_dir is not None:
+        _, hashes = _verified_stage(
+            Path(transitions_dir),
+            "transitions",
+            catalog_sha256,
+            snapshot,
+            ("provision_transition_candidates.jsonl",),
+        )
+        transition_sha = hashes["provision_transition_candidates.jsonl"]
+        if transition_binding != transition_sha:
+            raise B0ArticleError("B0 transition dependency checksum mismatch")
+        document_endpoints = {
+            (row["action_id"], row.get("predecessor_version_id"), row.get("successor_version_id"))
+            for row in _iter_jsonl(Path(transitions_dir) / "provision_transition_candidates.jsonl")
+            if row.get("chain_status") == "CHAIN_READY_REPEAL"
+            and row.get("action_type") in {"REPEAL", "REPLACE"}
+            and row.get("target_scope_kind") == "DOCUMENT"
+            and row.get("target_resolution_status") == "EXACT_DOCUMENT_SCOPE"
+            and row.get("reference_scope_complete") is True
+            and row.get("document_scope_operation") in {"REPEAL", "REPLACE"}
+            and row.get("content_status") == "REPEAL_END_ONLY"
+            and row.get("successor_version_id") is None
+        }
     logical_run, logical_hashes = _verified_stage(
         paths["logical_units"],
         "logical units",
@@ -1465,7 +1718,12 @@ def build_b0_articles(
 
     actions, action_conflicts = _load_actions(
         (
-            paths["domain_scope"] / "domain_normative_legislative_actions.jsonl",
+            paths["domain_scope"]
+            / (
+                "b0_legislative_actions.jsonl"
+                if has_b0_scope
+                else "domain_normative_legislative_actions.jsonl"
+            ),
             paths["domain_boundary"] / "boundary_normative_legislative_actions.jsonl",
         )
     )
@@ -1487,6 +1745,18 @@ def build_b0_articles(
     versions = _load_versions(
         paths["reconstruction"] / "provision_versions.jsonl", needed_version_ids
     )
+    if has_b0_scope:
+        retained_versions = _load_versions(
+            paths["domain_scope"] / "b0_provision_versions.jsonl", needed_version_ids
+        )
+        for action in _iter_jsonl(paths["domain_scope"] / "b0_legislative_actions.jsonl"):
+            if any(
+                action.get(key) and action[key] not in retained_versions
+                for key in ("creates_version_id", "ends_version_id")
+            ):
+                raise B0ArticleError("Action giữ nội dung B0 thiếu endpoint trong scope")
+        for version_id, row in retained_versions.items():
+            versions[version_id] = _merge_version_rows(versions.get(version_id), row)
     boundary_versions = _load_versions(
         paths["domain_boundary"] / "domain_temporal_provision_versions.jsonl",
         needed_version_ids,
@@ -1497,7 +1767,6 @@ def build_b0_articles(
     _register_verified_article_additions(
         eligible_actions, versions, artifacts, documents, identities, structure_paths, blockers
     )
-    article_documents, first_article_indexes = _main_article_source_bounds(versions, identities)
 
     scope_differences: list[dict] = []
     article_targets: dict[str, dict] = {}
@@ -1511,25 +1780,6 @@ def build_b0_articles(
         article, structure_path, reason = _article_reference(version, identities, structure_paths)
         if reason:
             _add_blocker(blockers, reason, source_version_id=version_id)
-            continue
-        outside_reason = _outside_article_scope_reason(
-            version,
-            identities.get(version.get("provision_id")),
-            structure_path,
-            article_documents,
-            first_article_indexes,
-        )
-        if article is not None and outside_reason == "PRE_ARTICLE_MATERIAL":
-            outside_reason = None
-        if outside_reason:
-            source_article_ids[version_id] = None
-            scope_differences.append(
-                {
-                    "source_version_id": version_id,
-                    "reason": outside_reason,
-                    "structure_path": structure_path,
-                }
-            )
         elif article is None:
             source_article_ids[version_id] = None
             scope_differences.append(
@@ -1561,23 +1811,6 @@ def build_b0_articles(
         if reason:
             _add_blocker(blockers, reason, action_id=action["action_id"])
             continue
-        outside_reason = _outside_article_scope_reason(
-            endpoint,
-            identities.get(endpoint.get("provision_id")),
-            structure_path,
-            article_documents,
-            first_article_indexes,
-        )
-        if outside_reason:
-            scope_differences.append(
-                {
-                    "action_id": action["action_id"],
-                    "reason": "ACTION_OUTSIDE_ARTICLE_SCOPE",
-                    "outside_scope_reason": outside_reason,
-                    "structure_path": structure_path,
-                }
-            )
-            continue
         if article is None:
             scope_differences.append(
                 {
@@ -1594,6 +1827,33 @@ def build_b0_articles(
                 "ACTION_PROVENANCE_MISSING",
                 action_id=action["action_id"],
                 article_identity_id=article["provision_id"],
+            )
+            continue
+        if (
+            (
+                (transitions_dir is None and action.get("action_type") == "REPLACE")
+                or (
+                    action["action_id"],
+                    action.get("ends_version_id"),
+                    action.get("creates_version_id"),
+                )
+                in document_endpoints
+            )
+            and action.get("target_entity_type") == "DOCUMENT"
+            and action.get("target_entity_id") == article["document_id"]
+            and action.get("creates_version_id") is None
+            and isinstance(action.get("ends_version_id"), str)
+            and action.get("normative_transition_eligible") is True
+            and action.get("verification_status") == "VERIFIED_LEGISLATIVE_TRANSITION"
+        ):
+            # Kết thúc văn bản cũ không tạo nội dung Điều mới để B0 áp sửa.
+            scope_differences.append(
+                {
+                    "action_id": action["action_id"],
+                    "article_identity_id": article["provision_id"],
+                    "ends_version_id": action["ends_version_id"],
+                    "reason": "DOCUMENT_END_ONLY_NO_CONTENT_VERSION",
+                }
             )
             continue
         if _version_structure_path(endpoint, identities) == article.get("path_raw"):
@@ -1843,6 +2103,14 @@ def build_b0_articles(
             ):
                 window_count = 0
                 for article in articles:
+                    citation_provenance = _article_citation_provenance(
+                        article,
+                        artifacts,
+                        catalog_artifacts,
+                        catalog_sources,
+                        source_manifest_sha256,
+                        catalog_sha256,
+                    )
                     article_file.write(_json_line(article))
                     header = (
                         f"[DOCUMENT] {article['document_label']}\n"
@@ -1874,7 +2142,7 @@ def build_b0_articles(
                                     ).hexdigest(),
                                     "verification_status": "B0_SOURCE_BOUND_CONTENT",
                                     "normative_retrieval_eligible": False,
-                                    "provenance": {},
+                                    "provenance": citation_provenance,
                                     "temporal": {},
                                     "window_index": window_index,
                                     "word_start": window["word_start"],
@@ -1955,6 +2223,19 @@ def build_b0_articles(
                 "snapshot_cutoff": snapshot,
                 "catalog_sha256": catalog_sha256,
                 "inputs": {
+                    **(
+                        {"transition_provision_transition_candidates.jsonl": transition_sha}
+                        if transition_sha
+                        else {}
+                    ),
+                    **(
+                        {
+                            "b0_scope_actions.jsonl": scope_hashes["b0_legislative_actions.jsonl"],
+                            "b0_scope_versions.jsonl": scope_hashes["b0_provision_versions.jsonl"],
+                        }
+                        if has_b0_scope
+                        else {}
+                    ),
                     "catalog.json": catalog_sha256,
                     "source_manifest.json": source_manifest_sha256,
                     "identity_documents.jsonl": identity_hashes["documents.jsonl"],
@@ -2005,6 +2286,7 @@ def main(argv: list[str] | None = None) -> None:
         "output_dir",
     ):
         parser.add_argument(name)
+    parser.add_argument("--transitions-dir")
     args = parser.parse_args(argv)
     try:
         result = build_b0_articles(
@@ -2016,6 +2298,7 @@ def main(argv: list[str] | None = None) -> None:
             args.domain_boundary_dir,
             args.logical_units_dir,
             args.output_dir,
+            transitions_dir=args.transitions_dir,
         )
     except (OSError, TypeError, ValueError) as error:
         parser.exit(1, f"error: {error}\n")

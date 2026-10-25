@@ -97,6 +97,21 @@ def _validate_namespace(paths: tuple[tuple[Path, str], ...], namespace: str) -> 
             raise MetadataIndexError(f"namespace của {label} không khớp: cần {namespace}")
 
 
+def _validate_output_directory(output_dir: Path, inputs: tuple[Path, ...]) -> None:
+    """Chặn publisher ghi đè input hoặc đi qua thư mục symlink."""
+    if any(path.is_symlink() for path in (output_dir, *output_dir.parents)):
+        raise MetadataIndexError("output directory không được chứa symlink")
+    output = output_dir.resolve()
+    for path in inputs:
+        source = path.resolve()
+        if (
+            output == source
+            or output in source.parents
+            or (path.is_dir() and source in output.parents)
+        ):
+            raise MetadataIndexError("output directory không được trùng hoặc bao chứa input")
+
+
 def _validate_unit(row: object, line_number: int, snapshot_cutoff: str) -> dict:
     if not isinstance(row, dict):
         raise MetadataIndexError(f"logical unit dòng {line_number} sai schema")
@@ -367,6 +382,9 @@ def build_metadata_index(
     _validate_namespace(
         ((units_path, "logical units"), (catalog_path, "catalog"), (output_dir, "output")),
         namespace,
+    )
+    _validate_output_directory(
+        output_dir, (units_path, catalog_path, units_path.parent / "run.json")
     )
     run, snapshot_cutoff, actual_units_sha256 = _load_verified_run(units_path)
     catalog_sha256 = run.get("catalog_sha256")

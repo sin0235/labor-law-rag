@@ -535,6 +535,49 @@ def _effectivity(unit: dict, snapshot_cutoff: str) -> tuple[str | None, str | No
     return None, "UNKNOWN_EFFECTIVITY_BOUND"
 
 
+def temporal_validity(unit: dict, issue: dict, *, snapshot_cutoff: str) -> dict:
+    """Quan sát hiệu lực toàn cửa sổ; không suy điều kiện vụ việc hoặc đổi mask retrieval."""
+    def result(status, reason):
+        return {"status": status, "reason_code": reason}
+
+    if (unit.get("unit_type") != "PROVISION_VERSION"
+            or unit.get("source_entity_type") != "PROVISION_VERSION"):
+        return result("UNKNOWN", "UNSUPPORTED_ENTITY_TYPE")
+    if not _verified_version_content(unit) or not _verified_provenance(unit):
+        return result("UNKNOWN", "UNVERIFIED_VERSION")
+    temporal = unit.get("temporal")
+    if not isinstance(temporal, dict):
+        return result("UNKNOWN", "UNKNOWN_EFFECTIVITY_BOUND")
+    if (unit.get("normative_retrieval_eligible") is False
+            or temporal.get("upstream_temporal_disabled") is True
+            or temporal.get("blocking_transition_candidate_ids")
+            or _document_interval_blocked(unit)):
+        return result("UNKNOWN", "UNRESOLVED_TEMPORAL_SOURCE_COVERAGE")
+    cutoff = _iso_date(snapshot_cutoff, "snapshot_cutoff")
+    interval = issue.get("legal_interval")
+    if issue.get("time_basis") == "UNRESOLVED":
+        return result("UNKNOWN", "MISSING_LEGAL_TIME")
+    if isinstance(interval, dict) and issue.get("legal_as_of") is None:
+        start = _iso_date(interval.get("start"), "legal_interval.start")
+        end = _iso_date(interval.get("end"), "legal_interval.end")
+        if start > end:
+            _fail("legal_interval starts after it ends")
+    elif issue.get("legal_as_of") is not None and interval is None:
+        start = end = _iso_date(issue["legal_as_of"], "legal_as_of")
+    else:
+        return result("UNKNOWN", "MISSING_OR_AMBIGUOUS_LEGAL_TIME")
+    if end > cutoff:
+        return result("UNKNOWN", "SNAPSHOT_CUTOFF_IN_FUTURE")
+    valid_from, valid_to = _effectivity(unit, cutoff)
+    if valid_from is None:
+        return result("UNKNOWN", valid_to or "UNKNOWN_EFFECTIVITY_BOUND")
+    if end < valid_from or (valid_to is not None and start >= valid_to):
+        return result("FALSE", "OUTSIDE_EFFECTIVITY")
+    if start >= valid_from and (valid_to is None or end < valid_to):
+        return result("TRUE", "WITHIN_VERIFIED_EFFECTIVITY")
+    return result("UNKNOWN", "MIXED_EFFECTIVITY_WITHIN_QUERY_INTERVAL")
+
+
 def query_applicable_segments(
     unit: dict,
     issue: dict,
@@ -543,6 +586,19 @@ def query_applicable_segments(
     snapshot_cutoff: str,
 ) -> list[dict[str, str]]:
     """Chiếu giao của query HISTORY với interval đã xác minh; không suy ra đầu mút."""
+    from .support_evidence import SUPPORT_TYPES, support_segments
+
+    if unit.get("unit_type") in SUPPORT_TYPES:
+        if (
+            not isinstance(raw_decision, dict)
+            or raw_decision.get("status") != "TRUE"
+            or raw_decision.get("basis") != "HISTORY"
+            or raw_decision.get("issue_id") != issue.get("issue_id")
+            or raw_decision.get("source_entity_id") != unit.get("source_entity_id")
+            or raw_decision.get("time_basis") != issue.get("time_basis")
+        ):
+            return []
+        return support_segments(unit, issue, snapshot_cutoff)[0]
     if (
         not isinstance(unit, dict)
         or unit.get("source_entity_type") != "PROVISION_VERSION"
@@ -723,6 +779,21 @@ def _evaluate(
     snapshot_cutoff: str,
     units_by_entity: dict[str, dict],
 ) -> dict:
+    from .support_evidence import SUPPORT_TYPES, support_decision
+
+    if unit.get("unit_type") in SUPPORT_TYPES:
+        if decision is None:
+            return _unknown(row_id, unit, issue, "MISSING_APPLICABILITY_DECISION")
+        if decision["status"] != "TRUE":
+            return _unknown(row_id, unit, issue, decision["reason_code"], decision)
+        expected = support_decision(unit, issue, snapshot_cutoff)
+        if (
+            decision["basis"] != "HISTORY"
+            or decision["source_spans"] != expected["source_spans"]
+            or expected["status"] != "TRUE"
+        ):
+            return _unknown(row_id, unit, issue, expected["reason_code"], decision)
+        return {"row_id": row_id, "unit_id": unit["unit_id"], **expected}
     if (
         unit.get("source_entity_type") != "PROVISION_VERSION"
         or unit.get("unit_type") != "PROVISION_VERSION"
@@ -760,6 +831,10 @@ def _evaluate(
             "reason_code": decision["reason_code"],
         }
 
+    if isinstance(unit.get("temporal"), dict) and unit["temporal"].get(
+        "blocking_transition_candidate_ids"
+    ):
+        return _unknown(row_id, unit, issue, "UPSTREAM_TRANSITION_CHAIN_UNRESOLVED", decision)
     reviewed_window_candidate = _reviewed_window_candidate(unit)
     if (
         isinstance(unit.get("temporal"), dict)
@@ -773,21 +848,15 @@ def _evaluate(
     )
     if metadata_status == "FALSE" and metadata_reason == "OFFICIAL_METADATA_NOT_IN_FORCE":
         return _unknown(row_id, unit, issue, "OFFICIAL_METADATA_CONFLICT", decision)
-    metadata_candidate = metadata_status is not None
     if (
-        (
-            unit.get("normative_retrieval_eligible") is False
-            or isinstance(unit.get("temporal"), dict)
-            and unit["temporal"].get("normative_temporal_query_eligible") is False
-        )
-        and not reviewed_window_candidate
-        and not metadata_candidate
-    ):
+        unit.get("normative_retrieval_eligible") is False
+        or isinstance(unit.get("temporal"), dict)
+        and unit["temporal"].get("normative_temporal_query_eligible") is False
+    ) and not reviewed_window_candidate:
         return _unknown(row_id, unit, issue, "NORMATIVE_RETRIEVAL_DISABLED", decision)
     if (
         unit.get("normative_retrieval_eligible") is not True
         and not reviewed_window_candidate
-        and not metadata_candidate
         or not _verified_version_content(unit)
         or not _verified_provenance(unit)
     ):
@@ -840,19 +909,6 @@ def _evaluate(
 
     valid_from, valid_to_or_reason = _effectivity(unit, snapshot_cutoff)
     if valid_from is None:
-        if metadata_status == "TRUE":
-            return {
-                "row_id": row_id,
-                "unit_id": unit["unit_id"],
-                "source_entity_id": unit["source_entity_id"],
-                "issue_id": issue["issue_id"],
-                "status": "TRUE",
-                "time_basis": issue["time_basis"],
-                "case_fact_ids": decision["case_fact_ids"],
-                "rule_version_ids": decision["rule_version_ids"],
-                "source_spans": decision["source_spans"],
-                "reason_code": "ELIGIBLE_OFFICIAL_METADATA",
-            }
         if metadata_status == "FALSE":
             return _unknown(row_id, unit, issue, "DECISION_CONTRADICTS_EFFECTIVITY", decision)
         return _unknown(
@@ -889,6 +945,58 @@ def _evaluate(
     }
 
 
+def _containment_scopes(units: list[dict]) -> tuple[dict, dict]:
+    """Lập chỉ mục đường cấu trúc trong cùng artifact, không nối các version theo tiêu đề."""
+    from labor_law_rag.indexing.metadata import _parse_header
+
+    ancestors, details = {}, {}
+    for row_id, unit in enumerate(units):
+        if unit.get("unit_type") != "PROVISION_VERSION":
+            continue
+        text, header = unit.get("text_raw"), unit.get("context_header")
+        provenance = unit.get("provenance") or {}
+        artifact, source_hash = provenance.get("artifact_id"), provenance.get("source_content_hash")
+        if (
+            not isinstance(text, str) or not text.strip() or not isinstance(header, str)
+            or not isinstance(artifact, str) or not artifact
+            or not isinstance(source_hash, str) or not _SHA256.fullmatch(source_hash)
+        ):
+            continue
+        document, _, structure = _parse_header(header)
+        path = tuple(structure["path"])
+        if not path:
+            continue
+        source = (artifact, source_hash, (document or {}).get("number"))
+        details[row_id] = (source, path, " ".join(text.split()))
+        ancestors.setdefault((*source, path), []).append(row_id)
+    return ancestors, details
+
+
+def _guard_contained_temporal_unknowns(rows: list[dict], units: list[dict], scopes: tuple) -> None:
+    """Không cho nguyên văn cha đi vòng qua biên thời gian chưa rõ của phần con cùng nguồn."""
+    ancestors, details = scopes
+    by_row = {row["row_id"]: row for row in rows}
+    blocked = set()
+    for row in rows:
+        if row["status"] != "UNKNOWN" or row["row_id"] not in details:
+            continue
+        temporal = units[row["row_id"]].get("temporal") or {}
+        interval = temporal.get("legal_interval") or {}
+        if not (
+            temporal.get("blocking_transition_candidate_ids")
+            or interval.get("start_bound_state") in {"UNKNOWN", "CONFLICT"}
+            or interval.get("end_bound_state") in {"UNKNOWN", "CONFLICT"}
+        ):
+            continue
+        source, child_path, child_text = details[row["row_id"]]
+        for depth in range(1, len(child_path)):
+            for parent_id in ancestors.get((*source, child_path[:depth]), []):
+                if by_row[parent_id]["status"] == "TRUE" and child_text in details[parent_id][2]:
+                    blocked.add(parent_id)
+    for parent_id in blocked:
+        by_row[parent_id].update(status="UNKNOWN", reason_code="UNRESOLVED_CONTAINED_PROVISION")
+
+
 def materialize_eligibility(
     query_plan: dict,
     units: list[dict],
@@ -914,15 +1022,26 @@ def materialize_eligibility(
     )
 
     rows = []
+    scopes = _containment_scopes(units)
     issue_ids_by_row_id: dict[str, list[str]] = {}
     for issue in issues:
+        issue_rows = []
         for row_id in row_ids:
             unit = units[row_id]
             decision = decisions.get((issue["issue_id"], unit["source_entity_id"]))
             output = _evaluate(row_id, unit, issue, decision, snapshot_cutoff, units_by_entity)
-            rows.append(output)
+            issue_rows.append(output)
+        _guard_contained_temporal_unknowns(issue_rows, units, scopes)
+        for output in issue_rows:
+            output["temporal_validity"] = (
+                {"status": "UNKNOWN", "reason_code": "UNRESOLVED_CONTAINED_PROVISION"}
+                if output["reason_code"] == "UNRESOLVED_CONTAINED_PROVISION"
+                else temporal_validity(units[output["row_id"]], issue, snapshot_cutoff=snapshot_cutoff)
+            )
+        rows.extend(issue_rows)
+        for output in issue_rows:
             if output["status"] == "TRUE":
-                issue_ids_by_row_id.setdefault(str(row_id), []).append(issue["issue_id"])
+                issue_ids_by_row_id.setdefault(str(output["row_id"]), []).append(issue["issue_id"])
     eligible_row_ids = sorted(int(row_id) for row_id in issue_ids_by_row_id)
     return {
         "schema_version": 1,

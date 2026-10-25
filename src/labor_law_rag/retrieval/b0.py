@@ -51,7 +51,7 @@ def collapse_b0_window_hits(hits: Iterable[dict]) -> list[dict]:
 
 
 def resolve_b0_units_path(metadata_dir: str | Path, metadata_manifest: dict) -> Path:
-    """Đọc đúng corpus B0, kể cả khi artifact staging cũ đã được dọn."""
+    """Đọc đúng corpus B0 theo path và checksum đã bind trong manifest."""
     from labor_law_rag.indexing.metadata import MetadataIndexError, _load_verified_run, _sha256
 
     inputs = metadata_manifest.get("inputs")
@@ -71,32 +71,7 @@ def resolve_b0_units_path(metadata_dir: str | Path, metadata_manifest: dict) -> 
     snapshot = metadata_manifest.get("snapshot_cutoff")
     if snapshot != _B0_SNAPSHOT:
         raise MetadataIndexError(f"B0 chỉ hỗ trợ snapshot {_B0_SNAPSHOT}")
-    if declared.is_file():
-        units_path = declared
-    else:
-        parts = Path(metadata_dir).absolute().parts
-        repository_root = None
-        for index, part in enumerate(parts):
-            if part == "artifacts" and parts[index : index + 5] == (
-                "artifacts",
-                "indexes",
-                "expand",
-                snapshot,
-                "b0",
-            ):
-                repository_root = Path(*parts[:index]) if index else Path("/")
-                break
-        if repository_root is None:
-            raise MetadataIndexError(f"không tìm thấy B0 units theo manifest: {declared}")
-        units_path = (
-            repository_root
-            / "data"
-            / "interim"
-            / "expand"
-            / "b0_articles"
-            / snapshot
-            / "logical_retrieval_units.jsonl"
-        )
+    units_path = declared
     if not units_path.is_file() or _sha256(units_path) != units_input["sha256"]:
         raise MetadataIndexError("corpus B0 không khớp hash trong metadata manifest")
     run_path = units_path.parent / "run.json"

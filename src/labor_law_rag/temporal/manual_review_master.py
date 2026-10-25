@@ -232,8 +232,12 @@ def build_manual_review_master(
     report_path = _resolve(root, str(reconciliation_report))
     output_path = _resolve(root, str(output_csv))
     report = _load_json(report_path)
-    if report.get("status") not in {"BLOCKED_FOR_RECONCILIATION", "READY_FOR_MANUAL_REVIEW"}:
-        raise ValueError("reconciliation report không ở trạng thái cần review")
+    if report.get("status") not in {
+        "CONTENT_VALIDATED",
+        "BLOCKED_FOR_RECONCILIATION",
+        "READY_FOR_MANUAL_REVIEW",
+    }:
+        raise ValueError("reconciliation report không có trạng thái đối soát hợp lệ")
     inputs = report.get("inputs", {})
     required_inputs = {
         "identity",
@@ -361,10 +365,9 @@ def build_manual_review_master(
         _resolve(root, str(source_coverage_queue))
         if source_coverage_queue is not None
         else root
-        / "data"
-        / "interim"
-        / "source_coverage"
+        / "data/processed/expand"
         / snapshot_cutoff
+        / "offline/source_coverage"
         / "official_source_gap_queue.jsonl"
     )
     source_gap_sha = _sha256(source_gap_path) if source_gap_path.is_file() else None
@@ -677,6 +680,8 @@ def build_manual_review_master(
         artifacts_by_key = {row.get("artifact_key"): row for row in artifacts.values()}
         artifacts_by_source = {row.get("source_id"): row for row in artifacts.values()}
         for item in _load_jsonl(source_gap_path):
+            if item.get("requires_collection") is False:
+                continue
             artifact = artifacts_by_source.get(item.get("source_id")) or artifacts_by_key.get(
                 item.get("artifact_key")
             )

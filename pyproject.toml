@@ -11,10 +11,15 @@ requires-python = ">=3.11"
 dependencies = [
     "bm25s>=0.3.11,<0.4",
     "bs4>=0.0.2",
+    "fastapi>=0.142.2",
     "openpyxl>=3.1.5",
+    "pytest>=9.1.1",
+    "ruff>=0.16.2",
 ]
 
 [project.scripts]
+labor-law-serve = "labor_law_rag.api.server:main"
+labor-law-export-corpus = "labor_law_rag.corpus.export:main"
 labor-law-acquire = "labor_law_rag.ingestion.acquire:main"
 labor-law-build-catalog = "labor_law_rag.ingestion.catalog:main"
 labor-law-build-source-coverage = "labor_law_rag.cross_document.source_coverage:main"
@@ -32,6 +37,7 @@ labor-law-build-transition-candidates = "labor_law_rag.temporal.transitions:main
 labor-law-promote-transitions = "labor_law_rag.temporal.promotion:main"
 labor-law-build-action-coverage = "labor_law_rag.temporal.action_coverage:main"
 labor-law-build-domain-scope = "labor_law_rag.cross_document.domain_scope:main"
+labor-law-build-provision-domain-scope = "labor_law_rag.cross_document.domain_scope:provision_scope_main"
 labor-law-review-domain-relations = "labor_law_rag.cross_document.domain_relations:main"
 labor-law-promote-domain-boundary = "labor_law_rag.temporal.domain_boundary:main"
 labor-law-build-relation-intervals = "labor_law_rag.temporal.relation_intervals:main"
@@ -48,16 +54,18 @@ labor-law-build-sparse-index = "labor_law_rag.indexing.sparse:main"
 labor-law-build-dense-index = "labor_law_rag.indexing.dense:main"
 labor-law-build-b0-dense-index = "labor_law_rag.indexing.b0_dense:main"
 labor-law-build-provision-indexes = "labor_law_rag.indexing.provision:main"
-labor-law-verify-dense-index = "labor_law_rag.indexing.b0_dense:verify_main"
 labor-law-verify-b0-dense-index = "labor_law_rag.indexing.b0_dense:verify_main"
 labor-law-materialize-graph = "labor_law_rag.graph.materialize:main"
 labor-law-reconcile-review = "labor_law_rag.temporal.normative_closure:reconcile_main"
 labor-law-seal-normative-snapshot = "labor_law_rag.temporal.normative_closure:seal_main"
+labor-law-seal-corpus = "labor_law_rag.temporal.normative_closure:corpus_seal_main"
 labor-law-audit-offline-state = "labor_law_rag.temporal.offline_state:main"
 labor-law-retrieve-b0 = "labor_law_rag.retrieval.b0_pipeline:main"
 labor-law-retrieve-c1 = "labor_law_rag.retrieval.c1_pipeline:main"
-labor-law-compare-b0-c1 = "labor_law_rag.evaluation.b0_c1_comparison:main"
-labor-law-answer = "labor_law_rag.generation.qa:main"
+labor-law-build-evaluation-dataset = "labor_law_rag.evaluation.dataset:main"
+labor-law-build-evaluation-cohort = "labor_law_rag.evaluation.cohort:main"
+labor-law-score-evaluation = "labor_law_rag.evaluation.scoring:main"
+labor-law-snapshot-qa = "labor_law_rag.evaluation.runtime:main"
 
 [project.optional-dependencies]
 dev = [
@@ -78,13 +86,11 @@ dense-b0 = [
   "huggingface-hub>=0.25,<1",
   "numpy>=1.26,<3",
 ]
-generation = [
-  "torch==2.6.0",
-  "transformers==4.51.3",
-  "autoawq==0.2.9",
-  "accelerate==1.6.0",
-  "sentencepiece==0.2.0",
-  "safetensors==0.5.3",
+web = [
+  "llguidance==1.3.0",
+  "fastapi>=0.115,<1",
+  "uvicorn>=0.34,<1",
+  "httpx>=0.28,<1",
 ]
 
 [tool.setuptools.packages.find]
@@ -92,7 +98,7 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["src", "."]
+pythonpath = ["."]
 
 [tool.ruff]
 line-length = 100

@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import json
 import re
+from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
 
 from labor_law_rag.indexing import b0_dense
-from labor_law_rag.indexing.dense import _load_model
+from labor_law_rag.indexing.dense import _load_model as _load_encoder
 from labor_law_rag.indexing.metadata import (
     MetadataIndexError,
     _load_index_metadata,
@@ -21,6 +22,12 @@ from labor_law_rag.retrieval._ranking import eligible_rows, rank_channel_hits, v
 from labor_law_rag.retrieval.b0 import resolve_b0_units_path
 
 _REVISION = re.compile(r"^[0-9a-f]{40}$")
+
+
+@lru_cache(maxsize=1)
+def _load_model(revision: str):
+    """Dùng chung encoder cùng revision cho các index, giữ riêng vector và metadata."""
+    return _load_encoder(revision)
 
 
 class DenseRetrievalError(ValueError):
@@ -55,6 +62,13 @@ class DenseRetriever:
         outputs = manifest.get("output_sha256")
         if not isinstance(outputs, dict) or not outputs:
             raise DenseRetrievalError("dense index manifest thiếu output checksums")
+        mapping_name = (
+            "row_id_to_unit_id.jsonl"
+            if (index_dir / "row_id_to_unit_id.jsonl").is_file()
+            else "row_id_to_unit_id.json"
+        )
+        if not {"embeddings.npy", mapping_name}.issubset(outputs):
+            raise DenseRetrievalError("dense index thiếu checksum embedding hoặc row mapping")
         for name, expected in outputs.items():
             relative_path = Path(name)
             path = index_dir / relative_path
@@ -108,8 +122,7 @@ class DenseRetriever:
             ):
                 raise DenseRetrievalError("dense index thiếu checksum B0 input bundle")
             bundle_path = Path(bundle_input["path"])
-            if bundle_path.name != bundle_name:
-                raise DenseRetrievalError("dense index bundle path khác tên input bundle")
+            # Khóa input giữ tên lịch sử sau relocation; path và checksum bind bytes hiện hành.
             try:
                 corpus_units_path = resolve_b0_units_path(metadata_dir, metadata_manifest)
             except (FileNotFoundError, ValueError) as error:
@@ -219,10 +232,7 @@ class DenseRetriever:
         if (
             (
                 not legacy_mapping
-                and units_input.get("path")
-                != (metadata_manifest.get("inputs") or {})
-                .get("logical_retrieval_units.jsonl", {})
-                .get("path")
+                and Path(str(units_input.get("path"))).resolve() != units_path.resolve()
             )
             or units_input.get("sha256")
             != (metadata_manifest.get("inputs") or {})

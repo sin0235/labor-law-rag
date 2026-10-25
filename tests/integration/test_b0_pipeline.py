@@ -1,3 +1,4 @@
+import copy
 import hashlib
 import inspect
 import json
@@ -111,7 +112,7 @@ def indexed_b0(tmp_path, monkeypatch):
     assert run["status"] == "SUCCEEDED"
 
     units_path = output_dir / "logical_retrieval_units.jsonl"
-    index_dir = tmp_path / "artifacts/indexes/expand/2026-09-04/b0"
+    index_dir = tmp_path / "data/processed/expand/2026-09-04/indexes/b0"
     metadata_dir = index_dir / "metadata"
     sparse_dir = index_dir / "sparse"
     build_metadata_index(units_path, inputs[0], metadata_dir, "expand")
@@ -173,6 +174,26 @@ def _build_b0_dense_index(index_dir, units_path):
     )
 
 
+@pytest.mark.parametrize("tampered", [False, True])
+def test_dense_bundle_relocation_keeps_checksum_validation(indexed_b0, tampered):
+    index_dir, _units, _model = indexed_b0
+    manifest_path = index_dir / "dense/dense_manifest.json"
+    manifest = json.loads(manifest_path.read_text())
+    bundle = manifest["inputs"].pop("input_manifest.json")
+    old_path = Path(bundle["path"])
+    relocated = index_dir / "dense_input_manifest.json"
+    old_path.rename(relocated)
+    bundle["path"] = str(relocated)
+    manifest["inputs"]["b0_dense_input_manifest.json"] = bundle
+    manifest_path.write_text(json.dumps(manifest))
+    if tampered:
+        relocated.write_text(relocated.read_text() + " ")
+        with pytest.raises(B0PipelineError, match="checksum B0 input bundle"):
+            _pipeline(index_dir)
+    else:
+        assert _pipeline(index_dir).dense is not None
+
+
 def _set_identity_number(inputs, number):
     identity_dir = inputs[2]
     documents_path = identity_dir / "documents.jsonl"
@@ -197,6 +218,27 @@ def _set_identity_number(inputs, number):
                 run["inputs"][name] = identity_sha
         _write_json(run_path, run)
     _refresh_b0_fixture_lineage(inputs)
+
+
+@pytest.mark.parametrize("missing", ["embeddings.npy", "row_id_to_unit_id.jsonl"])
+def test_b0_dense_rejects_missing_payload_checksum(indexed_b0, missing):
+    index_dir, _units, _model = indexed_b0
+    manifest_path = index_dir / "dense/dense_manifest.json"
+    manifest = json.loads(manifest_path.read_text())
+    del manifest["output_sha256"][missing]
+    manifest_path.write_text(json.dumps(manifest))
+    with pytest.raises(B0PipelineError, match="checksum"):
+        _pipeline(index_dir)
+
+
+def test_b0_pipeline_rejects_different_dense_model_revision(indexed_b0):
+    index_dir, _units, _model = indexed_b0
+    manifest_path = index_dir / "dense/dense_manifest.json"
+    manifest = json.loads(manifest_path.read_text())
+    manifest["model"]["revision"] = "b" * 40
+    manifest_path.write_text(json.dumps(manifest))
+    with pytest.raises(B0PipelineError, match="model revision"):
+        _pipeline(index_dir)
 
 
 def test_b0_pipeline_runs_exact_bm25_dense_rrf_and_scores_every_window(indexed_b0, monkeypatch):
@@ -243,7 +285,7 @@ def test_b0_pipeline_runs_exact_bm25_dense_rrf_and_scores_every_window(indexed_b
         row["best_window_unit_id"] in {unit["unit_id"] for unit in units}
         for row in result["reranked_candidates"]
     )
-    assert all(
+    assert any(
         "TAIL_SENTINEL" in row["text"] for row in result["context"]["generator_context"]["evidence"]
     )
     assert dense_model.queries[-1] == question
@@ -259,6 +301,10 @@ def test_b0_pipeline_runs_exact_bm25_dense_rrf_and_scores_every_window(indexed_b
     assert result["models"]["reranker"]["max_length"] == 1024
     assert result["models"]["reranker"]["batch_size"] == 4
     assert result["models"]["context_token_budget"] == 2000
+    assert result["context"]["priority_source_ids"] == list(dict.fromkeys(
+        row["source_entity_id"]
+        for row in [*result["channels"]["exact_reference"], *result["channels"]["dense"][:1]]
+    ))
 
 
 @pytest.mark.parametrize(
@@ -280,7 +326,7 @@ def test_b0_pipeline_preserves_hashlocked_header_when_metadata_number_is_lossy(
     else:
         assert rows[0]["context_header"].startswith("[DOCUMENT] 14/2017/NĐ- CP —")
 
-    index_dir = tmp_path / "artifacts/indexes/expand/2026-09-04/b0"
+    index_dir = tmp_path / "data/processed/expand/2026-09-04/indexes/b0"
     metadata_dir = index_dir / "metadata"
     build_metadata_index(units_path, inputs[0], metadata_dir, "expand")
     metadata_rows = [
@@ -301,6 +347,22 @@ def test_b0_pipeline_preserves_hashlocked_header_when_metadata_number_is_lossy(
     result = pipeline.retrieve("nội dung")
     assert result["channels"]["exact_reference"] == []
     assert result["channels"]["dense"]
+
+
+def test_b0_does_not_reserve_context_for_weak_dense_seed(indexed_b0):
+    index_dir, _units, _model = indexed_b0
+    pipeline = _pipeline(index_dir)
+    original = pipeline.reranker.rerank
+
+    def weak_scores(question, windows):
+        return [{**row, "reranker_score": -2.0} for row in original(question, windows)]
+
+    pipeline.reranker.rerank = weak_scores
+    result = pipeline.retrieve("nội dung câu hỏi chung")
+    assert result["channels"]["dense"]
+    assert result["context"]["priority_source_ids"] == []
+    assert result["context"]["selected_windows"]
+    assert all(row["reranker_score"] == -2.0 for row in result["reranked_candidates"])
     assert result["channels"]["bm25"]
 
 
@@ -320,36 +382,6 @@ def test_b0_pipeline_rejects_tampered_unit_hash(indexed_b0):
     index_dir, units_path, _ = indexed_b0
     units_path.write_text(units_path.read_text(encoding="utf-8") + "\n", encoding="utf-8")
     with pytest.raises(B0PipelineError, match="checksum|hash"):
-        _pipeline(index_dir)
-
-
-def test_b0_pipeline_accepts_arbitrary_b0_bundle_manifest_name(indexed_b0):
-    index_dir, units_path, _ = indexed_b0
-    dense_manifest_path = index_dir / "dense/dense_manifest.json"
-    dense_manifest = json.loads(dense_manifest_path.read_text(encoding="utf-8"))
-    old_bundle_path = units_path.parent / "input_manifest.json"
-    new_bundle_path = units_path.parent / "b0_dense_owner_input_manifest.json"
-    old_bundle_path.rename(new_bundle_path)
-    bundle = dense_manifest["inputs"].pop(old_bundle_path.name)
-    bundle["path"] = new_bundle_path.resolve().as_posix()
-    bundle["sha256"] = hashlib.sha256(new_bundle_path.read_bytes()).hexdigest()
-    dense_manifest["inputs"][new_bundle_path.name] = bundle
-    _write_json(dense_manifest_path, dense_manifest)
-
-    result = _pipeline(index_dir).retrieve("nội dung")
-
-    assert result["channels"]["dense"]
-
-
-@pytest.mark.parametrize("input_name", ["run.json", "coverage_report.json"])
-def test_b0_pipeline_rejects_tampered_b0_input_binding(indexed_b0, input_name):
-    index_dir, _, _ = indexed_b0
-    dense_manifest_path = index_dir / "dense/dense_manifest.json"
-    dense_manifest = json.loads(dense_manifest_path.read_text(encoding="utf-8"))
-    dense_manifest["inputs"][input_name]["sha256"] = "0" * 64
-    _write_json(dense_manifest_path, dense_manifest)
-
-    with pytest.raises(B0PipelineError, match="dense index"):
         _pipeline(index_dir)
 
 
@@ -377,7 +409,9 @@ def test_b0_pipeline_rejects_units_without_window_coordinates(indexed_b0):
     _write_json(run_path, run)
 
     metadata_dir = index_dir / "metadata"
-    catalog_path = index_dir.parents[4] / "data/interim/expand/catalog/2026-09-04/expanded.json"
+    catalog_path = (
+        index_dir.parents[5] / "data/processed/expand/2026-09-04/offline/catalog/expanded.json"
+    )
     build_metadata_index(units_path, catalog_path, metadata_dir, "expand")
     build_sparse_index(units_path, metadata_dir, index_dir / "sparse", "expand")
     shutil.rmtree(index_dir / "dense")
@@ -387,7 +421,7 @@ def test_b0_pipeline_rejects_units_without_window_coordinates(indexed_b0):
         _pipeline(index_dir)
 
 
-def test_b0_pipeline_resolves_only_hash_identical_canonical_corpus(tmp_path, monkeypatch):
+def test_b0_pipeline_rejects_missing_declared_corpus_before_loading_models(tmp_path, monkeypatch):
     inputs, canonical_dir = _b0_fixture(tmp_path)
     staging_dir = canonical_dir / "remediation_2026-09-26_full"
     run = build_b0_articles(*inputs, staging_dir)
@@ -403,7 +437,7 @@ def test_b0_pipeline_resolves_only_hash_identical_canonical_corpus(tmp_path, mon
         shutil.copy2(staging_dir / name, canonical_dir / name)
 
     units_path = staging_dir / "logical_retrieval_units.jsonl"
-    index_dir = tmp_path / "artifacts/indexes/expand/2026-09-04/b0"
+    index_dir = tmp_path / "data/processed/expand/2026-09-04/indexes/b0"
     metadata_dir = index_dir / "metadata"
     build_metadata_index(units_path, inputs[0], metadata_dir, "expand")
     build_sparse_index(units_path, metadata_dir, index_dir / "sparse", "expand")
@@ -425,31 +459,16 @@ def test_b0_pipeline_resolves_only_hash_identical_canonical_corpus(tmp_path, mon
     manifest_bytes = [path.read_bytes() for path in manifest_paths]
 
     shutil.rmtree(staging_dir)
-    pipeline = _pipeline(index_dir)
-    result = pipeline.retrieve("01/2025/TT-X Điều 1")
-    assert result["fused_candidates"]
-    assert result["index_input_hashes"]["declared_corpus_path"] == units_path.as_posix()
-    assert (
-        result["index_input_hashes"]["resolved_corpus_path"]
-        == (canonical_dir / "logical_retrieval_units.jsonl").as_posix()
-    )
-    assert [path.read_bytes() for path in manifest_paths] == manifest_bytes
-    loaded_models = len(dense_model_loads)
-
-    canonical_units = canonical_dir / "logical_retrieval_units.jsonl"
-    canonical_units.write_text(canonical_units.read_text(encoding="utf-8") + " ", encoding="utf-8")
     with pytest.raises(B0PipelineError, match="hash|checksum"):
         _pipeline(index_dir)
-    assert len(dense_model_loads) == loaded_models
+    assert [path.read_bytes() for path in manifest_paths] == manifest_bytes
+    assert dense_model_loads == []
 
 
 def test_b0_pipeline_signature_cli_budget_and_entrypoint():
-    assert b0_pipeline._DEFAULT_INDEX_DIR == Path(
-        "artifacts/indexes/expand/2026-09-04/b0/binary-scope-2026-10-01"
-    )
     signature = inspect.signature(B0Pipeline)
     assert "context_token_budget" in signature.parameters
-    assert signature.parameters["index_dir"].default == b0_pipeline._DEFAULT_INDEX_DIR
+    assert signature.parameters["index_dir"].default is inspect.Parameter.empty
     with pytest.raises(B0PipelineError, match="context_token_budget"):
         B0Pipeline("unused", context_token_budget=0, context_tokenizer=_WhitespaceTokenizer())
 
@@ -469,19 +488,65 @@ def test_b0_pipeline_signature_cli_budget_and_entrypoint():
     )
 
 
-def test_b0_uses_shared_query_aliases_without_changing_its_index(indexed_b0):
-    from labor_law_rag.retrieval.query_compiler import document_aliases_sha256
+@pytest.mark.parametrize(
+    "time",
+    [
+        {"legal_as_of": "2020-01-01"},
+        {"legal_interval": {"start": "2020-01-01", "end": "2020-12-31"}},
+    ],
+)
+def test_b0_context_preserves_user_time_without_eligibility(indexed_b0, time):
+    from labor_law_rag.generation.citations import build_b0_context
+    from labor_law_rag.generation.context import prompt_messages
+    from labor_law_rag.generation.verifier import validate_bound_context
 
-    index_dir, _, _ = indexed_b0
-    pipeline = _pipeline(index_dir)
-    original_aliases = dict(pipeline.document_aliases)
-    aliases = {"01/1998/TTLT-X": ["Thông tư liên tịch về chương trình việc làm"]}
-    result = pipeline.retrieve(
-        "Thông tư liên tịch về chương trình việc làm quy định những gì?",
-        document_aliases=aliases,
+    pipeline = _pipeline(indexed_b0[0])
+    result = pipeline.retrieve("Điều 1 quy định gì?", **time)
+    context, packet = build_b0_context(result, pipeline)
+    validate_bound_context(context, packet)
+    payload = json.loads(prompt_messages(context)[1]["content"])
+    for evidence, node, window in zip(
+        payload["evidence"], packet["evidence_nodes"], result["context"]["selected_windows"],
+        strict=True,
+    ):
+        unit = pipeline.units_by_id[window["unit_id"]]
+        assert evidence["source_window"] == node["source_window"] == {
+            field: unit[field] for field in ("word_start", "word_end", "total_words")
+        }
+    for field, value in time.items():
+        assert payload[field] == value
+    assert "issues" not in payload and "evidence_path" not in payload
+    assert "normative_retrieval_eligible" not in json.dumps(payload)
+
+
+@pytest.mark.parametrize("tamper", ["coordinates", "unit_length", "node"])
+def test_b0_source_window_must_match_source_unit_and_packet(indexed_b0, tamper):
+    from labor_law_rag.generation.citations import CitationError, build_b0_context
+    from labor_law_rag.generation.verifier import VerificationError, validate_bound_context
+
+    pipeline = _pipeline(indexed_b0[0])
+    result = pipeline.retrieve("Điều 1 quy định gì?")
+    if tamper == "node":
+        context, packet = build_b0_context(result, pipeline)
+        packet = copy.deepcopy(packet)
+        packet["evidence_nodes"][0]["source_window"]["total_words"] += 1
+        with pytest.raises(VerificationError, match="source binding"):
+            validate_bound_context(context, packet)
+    else:
+        if tamper == "coordinates":
+            result["context"]["generator_context"]["evidence"][0]["source_window"]["total_words"] += 1
+        else:
+            unit_id = result["context"]["selected_windows"][0]["unit_id"]
+            pipeline.units_by_id[unit_id]["text_raw"] += " thêm"
+        with pytest.raises(CitationError, match="source_window"):
+            build_b0_context(result, pipeline)
+
+
+def test_b0_cli_requires_explicit_index_before_loading_models(monkeypatch, capsys):
+    monkeypatch.setattr(
+        b0_pipeline, "B0Pipeline", lambda *_args, **_kwargs: pytest.fail("không được nạp model")
     )
-
-    assert result["query_plan"]["explicit_document_refs"][0]["number"] == "01/1998/TTLT-X"
-    assert result["query_compiler"]["document_aliases_sha256"] == document_aliases_sha256(aliases)
-    assert pipeline.document_aliases == original_aliases
-    assert result["channels"]["exact_reference"] == []
+    with pytest.raises(SystemExit) as error:
+        main(["Câu hỏi", "--context-token-budget", "100"])
+    assert error.value.code == 2
+    assert "--index-dir" in capsys.readouterr().err

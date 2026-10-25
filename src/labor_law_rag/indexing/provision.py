@@ -3,19 +3,13 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import re
 import shutil
 import tempfile
-import uuid
 from collections import Counter
 from pathlib import Path
 
-from labor_law_rag.indexing.dense import (
-    DenseIndexError,
-    build_dense_index,
-    refresh_dense_index,
-)
+from labor_law_rag.indexing.dense import DenseIndexError, build_dense_index
 from labor_law_rag.indexing.metadata import (
     MetadataIndexError,
     _atomic_write,
@@ -139,15 +133,19 @@ def _validate_output_path(
         raise ProvisionIndexError("output_dir không được là symbolic link")
     resolved = output_dir.resolve()
     parts = resolved.parts
-    if len(parts) < 7 or parts[-6:-1] != (
-        "artifacts",
-        "indexes",
-        "expand",
-        "2026-09-04",
-        "c1",
+    canonical = ("data", "processed", "expand", "2026-09-04", "indexes", "c1")
+    artifact_parent = any(
+        parent.parts[-3:] == ("artifacts", "indexes", "expand") for parent in resolved.parents
+    )
+    artifact_layout = artifact_parent and (resolved.name == "c1" or resolved.parent.name == "c1")
+    if (
+        not artifact_layout
+        and parts[-len(canonical) :] != canonical
+        and parts[-len(canonical) - 1 : -1] != canonical
     ):
         raise ProvisionIndexError(
-            "bundle phải nằm dưới artifacts/indexes/expand/2026-09-04/c1/<run-id>"
+            "bundle C1 phải thuộc artifacts/indexes/expand với c1 hoặc c1/<run-id>, "
+            "hoặc layout data/processed cũ"
         )
     for path in inputs:
         source = path.resolve()
@@ -278,7 +276,6 @@ def _bundle_manifest(
         "scope": "CONTENT_INDEX",
         "namespace": "expand",
         "snapshot_cutoff": state["snapshot_cutoff"],
-        "normative_snapshot_status": "NOT_CERTIFIED",
         "model": {"name": "BAAI/bge-m3", "revision": model_revision},
         "source": {
             "logical_retrieval_units.jsonl": {
@@ -322,7 +319,6 @@ def _load_prepared_bundle(
         or bundle.get("status") not in {"PREPARED", "SUCCEEDED"}
         or bundle.get("scope") != "CONTENT_INDEX"
         or bundle.get("namespace") != "expand"
-        or bundle.get("normative_snapshot_status") != "NOT_CERTIFIED"
         or bundle.get("snapshot_cutoff") != "2026-09-04"
         or (bundle.get("model") or {}).get("name") != "BAAI/bge-m3"
         or (bundle.get("model") or {}).get("revision") != model_revision
@@ -330,17 +326,23 @@ def _load_prepared_bundle(
         raise ProvisionIndexError("provision bundle manifest sai trạng thái hoặc lineage")
     _, units, state = _input_state(units_path, catalog_path)
     source = bundle.get("source") or {}
-    if source.get("logical_retrieval_units.jsonl") != {
-        "path": units_path.resolve().as_posix(),
-        "sha256": state["units_sha256"],
-    } or source.get("catalog.json") != {
-        "path": catalog_path.resolve().as_posix(),
-        "sha256": state["catalog_sha256"],
-    }:
+    units_source = source.get("logical_retrieval_units.jsonl")
+    catalog_source = source.get("catalog.json")
+    if (
+        not isinstance(units_source, dict)
+        or set(units_source) != {"path", "sha256"}
+        or not _same_resolved_path(units_source.get("path"), units_path)
+        or units_source.get("sha256") != state["units_sha256"]
+        or not isinstance(catalog_source, dict)
+        or set(catalog_source) != {"path", "sha256"}
+        or not _same_resolved_path(catalog_source.get("path"), catalog_path)
+        or catalog_source.get("sha256") != state["catalog_sha256"]
+    ):
         raise ProvisionIndexError("bundle khác logical units hoặc catalog hiện tại")
     run_record = source.get("run.json") or {}
     if (
-        run_record.get("path") != state["run_path"].resolve().as_posix()
+        not isinstance(run_record, dict)
+        or not _same_resolved_path(run_record.get("path"), state["run_path"])
         or run_record.get("sha256") != state["run_sha256"]
         or run_record.get("run_id") != state["run_id"]
         or run_record.get("status") != state["run_status"]
@@ -372,6 +374,13 @@ def _load_prepared_bundle(
             catalog_sha256=state["catalog_sha256"],
         )
     return bundle, units, state, channels
+
+
+def _same_resolved_path(path_value: object, expected_path: Path) -> bool:
+    return (
+        isinstance(path_value, str)
+        and Path(path_value).resolve() == expected_path.resolve()
+    )
 
 
 def prepare_provision_indexes(
@@ -595,302 +604,78 @@ def complete_provision_indexes(
     return final_bundle
 
 
-def reuse_provision_indexes(
-    source_index_dir: str | Path,
-    units_path: str | Path,
-    catalog_path: str | Path,
-    output_dir: str | Path,
-) -> dict:
-    """Dùng lại dense vectors khi nội dung và thứ tự encoder giữ nguyên."""
-    source_index_dir = _validate_output_path(Path(source_index_dir), (), require_absent=False)
-    source_bundle_path = source_index_dir / "provision_manifest.json"
+def refresh_sparse_channel(index_dir: str | Path, output_dir: str | Path) -> dict:
+    """Dựng sparse mới, giữ nguyên corpus và dense của bundle đã kiểm chứng."""
+    index_dir = Path(index_dir).resolve()
+    previous_path = index_dir / "provision_manifest.json"
+    previous = _read_json(previous_path, "provision bundle manifest")
+    if previous.get("status") != "SUCCEEDED":
+        raise ProvisionIndexError("Refresh sparse cần bundle SUCCEEDED")
+    source = previous.get("source") or {}
     try:
-        source_bundle = _read_json(source_bundle_path, "provision bundle manifest")
-    except MetadataIndexError as error:
-        raise ProvisionIndexError(str(error)) from error
-    if (
-        source_bundle.get("status") != "SUCCEEDED"
-        or (source_bundle.get("model") or {}).get("name") != "BAAI/bge-m3"
-        or (source_bundle.get("model") or {}).get("revision") != _MODEL_REVISION
-    ):
-        raise ProvisionIndexError("source bundle phải SUCCEEDED với model revision đã ghim")
-
-    source = source_bundle.get("source") or {}
-    units_record = source.get("logical_retrieval_units.jsonl")
-    catalog_record = source.get("catalog.json")
-    if not isinstance(units_record, dict) or not isinstance(catalog_record, dict):
-        raise ProvisionIndexError("source bundle thiếu logical units hoặc catalog input")
-    old_units_path = Path(str(units_record.get("path")))
-    old_catalog_path = Path(str(catalog_record.get("path")))
-    if (
-        not old_units_path.is_absolute()
-        or not old_catalog_path.is_absolute()
-        or not old_units_path.is_file()
-        or not old_catalog_path.is_file()
-    ):
-        raise ProvisionIndexError("source bundle trỏ tới input không tồn tại hoặc không tuyệt đối")
-
-    units_path = Path(units_path)
-    catalog_path = Path(catalog_path)
+        units_path = Path(source["logical_retrieval_units.jsonl"]["path"])
+        catalog_path = Path(source["catalog.json"]["path"])
+        revision = previous["model"]["revision"]
+    except (KeyError, TypeError) as error:
+        raise ProvisionIndexError("Bundle thiếu input để refresh sparse") from error
     output_dir = _validate_output_path(
-        Path(output_dir),
-        (
-            units_path,
-            catalog_path,
-            units_path.parent / "run.json",
-            source_index_dir,
-            old_units_path,
-            old_catalog_path,
-            old_units_path.parent / "run.json",
-        ),
-        require_absent=True,
+        Path(output_dir), (index_dir, units_path, catalog_path), require_absent=True
     )
-    _, old_units, old_state = _input_state(old_units_path, old_catalog_path)
-    _, new_units, new_state = _input_state(units_path, catalog_path)
-
+    checked, units, state, old_channels = _load_prepared_bundle(
+        units_path, catalog_path, index_dir, revision
+    )
+    dense_source = _validate_dense_artifact(
+        index_dir, units_path, units, state, old_channels, revision, verify_output_hashes=True
+    )
     if (
-        old_state["snapshot_cutoff"] != new_state["snapshot_cutoff"]
-        or old_state["catalog_sha256"] != new_state["catalog_sha256"]
+        checked["counts"].get("dense_vectors") != dense_source["counts"]["vectors"]
+        or checked["counts"].get("windowed_units") != dense_source["counts"]["windowed_documents"]
     ):
-        raise ProvisionIndexError("source và target khác snapshot hoặc catalog")
-    compared_fields = (
-        "unit_id",
-        "source_entity_id",
-        "unit_type",
-        "retrieval_text",
-        "content_hash",
-    )
-    old_projection = [{field: unit[field] for field in compared_fields} for unit in old_units]
-    new_projection = [{field: unit[field] for field in compared_fields} for unit in new_units]
-    if old_projection != new_projection:
-        raise ProvisionIndexError("source và target khác nội dung hoặc thứ tự logical units")
-
-    # Chỉ chấp nhận bundle cũ đã hoàn tất; complete sẽ kiểm tra lại ba channel và mapping.
-    source_bundle = complete_provision_indexes(
-        old_units_path,
-        old_catalog_path,
-        source_index_dir,
-        model_revision=_MODEL_REVISION,
-    )
-    source_dense_manifest_path = source_index_dir / "dense" / "dense_manifest.json"
-    source_dense_manifest = _read_json(source_dense_manifest_path, "dense index manifest")
-    source_dense_dir = source_index_dir / "dense"
-    source_dense_outputs = source_dense_manifest.get("output_sha256") or {}
-    if not isinstance(source_dense_outputs, dict) or not source_dense_outputs:
-        raise ProvisionIndexError("source dense manifest thiếu output checksums")
-
-    prepare_provision_indexes(
-        units_path,
-        catalog_path,
-        output_dir,
-        model_revision=_MODEL_REVISION,
-    )
-    dense_dir = output_dir / "dense"
-    dense_dir.mkdir()
-    for relative_name, expected_sha256 in source_dense_outputs.items():
-        source_file = _safe_output_file(source_dense_dir, relative_name)
-        target_file = _safe_output_file(dense_dir, relative_name)
-        target_file.parent.mkdir(parents=True, exist_ok=True)
-        if (
-            source_file.is_symlink()
-            or not source_file.is_file()
-            or _sha256(source_file) != expected_sha256
-        ):
-            raise ProvisionIndexError(f"source dense output sai checksum: {relative_name}")
-        temporary_file: Path | None = None
-        try:
-            with tempfile.NamedTemporaryFile(dir=target_file.parent, delete=False) as handle:
-                temporary_file = Path(handle.name)
-            shutil.copyfile(source_file, temporary_file)
-            temporary_file.replace(target_file)
-        finally:
-            if temporary_file is not None:
-                temporary_file.unlink(missing_ok=True)
-        if _sha256(target_file) != expected_sha256:
-            raise ProvisionIndexError(
-                f"dense output không được sao chép nguyên vẹn: {relative_name}"
-            )
-
-    dense_manifest = dict(source_dense_manifest)
-    dense_manifest["inputs"] = {
-        **(source_dense_manifest.get("inputs") or {}),
-        "logical_retrieval_units.jsonl": {
-            "path": units_path.resolve().as_posix(),
-            "sha256": new_state["units_sha256"],
-        },
-        "metadata_index_manifest.json": {
-            "path": (output_dir / "metadata" / "index_manifest.json").resolve().as_posix(),
-            "sha256": _sha256(output_dir / "metadata" / "index_manifest.json"),
-        },
-    }
-    dense_manifest["reuse_proof"] = {
-        "source_bundle": {
-            "path": source_bundle_path.resolve().as_posix(),
-            "manifest_sha256": _sha256(source_bundle_path),
-        },
-        "source_dense_manifest": {
-            "path": source_dense_manifest_path.resolve().as_posix(),
-            "manifest_sha256": _sha256(source_dense_manifest_path),
-        },
-        "ordered_unit_projection": {
-            "fields": list(compared_fields),
-            "rows": len(new_projection),
-            "sha256": hashlib.sha256(_json(new_projection).encode("utf-8")).hexdigest(),
-            "source_units_sha256": old_state["units_sha256"],
-            "target_units_sha256": new_state["units_sha256"],
-        },
-    }
-    _atomic_write(dense_dir / "dense_manifest.json", _json(dense_manifest))
-
-    # complete kiểm tra output, manifest, row/vector mapping và smoke test ba channel.
-    return complete_provision_indexes(
-        units_path,
-        catalog_path,
-        output_dir,
-        model_revision=_MODEL_REVISION,
-    )
-
-
-def refresh_provision_indexes(
-    source_index_dir: str | Path,
-    units_path: str | Path,
-    catalog_path: str | Path,
-    output_dir: str | Path,
-) -> dict:
-    """Dựng bundle mới và chỉ mã hóa lại dense windows đã thay đổi."""
-    source_index_dir = _validate_output_path(Path(source_index_dir), (), require_absent=False)
-    source_bundle_path = source_index_dir / "provision_manifest.json"
-    try:
-        source_bundle = _read_json(source_bundle_path, "source provision bundle manifest")
-    except MetadataIndexError as error:
-        raise ProvisionIndexError(str(error)) from error
-    source_record = source_bundle.get("source") or {}
-    units_record = source_record.get("logical_retrieval_units.jsonl")
-    catalog_record = source_record.get("catalog.json")
-    if not isinstance(units_record, dict) or not isinstance(catalog_record, dict):
-        raise ProvisionIndexError("source bundle thiếu logical units hoặc catalog input")
-    source_units_path = Path(str(units_record.get("path")))
-    source_catalog_path = Path(str(catalog_record.get("path")))
-    if (
-        not source_units_path.is_absolute()
-        or not source_catalog_path.is_absolute()
-        or not source_units_path.is_file()
-        or not source_catalog_path.is_file()
-    ):
-        raise ProvisionIndexError("source bundle trỏ tới input không tồn tại hoặc không tuyệt đối")
-
-    units_path = Path(units_path)
-    catalog_path = Path(catalog_path)
-    output_dir = _validate_output_path(
-        Path(output_dir),
-        (
-            units_path,
-            catalog_path,
-            units_path.parent / "run.json",
-            source_index_dir,
-            source_units_path,
-            source_catalog_path,
-            source_units_path.parent / "run.json",
-        ),
-        require_absent=True,
-    )
-    _, source_units, source_state = _input_state(source_units_path, source_catalog_path)
-    _, units, state = _input_state(units_path, catalog_path)
-    if (
-        source_state["snapshot_cutoff"] != state["snapshot_cutoff"]
-        or source_state["catalog_sha256"] != state["catalog_sha256"]
-        or source_bundle.get("status") != "SUCCEEDED"
-        or (source_bundle.get("model") or {}).get("name") != "BAAI/bge-m3"
-        or (source_bundle.get("model") or {}).get("revision") != _MODEL_REVISION
-    ):
-        raise ProvisionIndexError("source bundle không cùng snapshot/catalog/model pin")
-    identity_fields = ("unit_id", "source_entity_id", "unit_type")
-    source_units_by_id = {unit["unit_id"]: unit for unit in source_units}
-    if any(
-        any(
-            target[field] != source_units_by_id[target["unit_id"]][field]
-            for field in identity_fields
-        )
-        for target in units
-        if target["unit_id"] in source_units_by_id
-    ):
-        raise ProvisionIndexError("stable unit identity khác source bundle")
-
-    # Xác nhận đủ checksums và cả ba source channel trước khi tạo run mới.
-    complete_provision_indexes(
-        source_units_path,
-        source_catalog_path,
-        source_index_dir,
-        model_revision=_MODEL_REVISION,
-    )
-    source_dense_dir = source_index_dir / "dense"
-
+        raise ProvisionIndexError("Bundle dense counts khác dense manifest")
     output_dir.parent.mkdir(parents=True, exist_ok=True)
-    staging_dir = output_dir.parent / f".{output_dir.name}.staging-{uuid.uuid4().hex}"
-    try:
-        staged_bundle = prepare_provision_indexes(units_path, catalog_path, staging_dir)
-        dense_manifest = refresh_dense_index(
-            units_path,
-            staging_dir / "metadata",
-            staging_dir / "dense",
-            "expand",
-            source_units_path=source_units_path,
-            source_metadata_dir=source_index_dir / "metadata",
-            source_dense_dir=source_dense_dir,
-            model_revision=_MODEL_REVISION,
-        )
-        channels = staged_bundle["channels"]
-        channels["dense"] = _channel_record(
-            staging_dir / "dense", "dense_manifest.json", dense_manifest
-        )
-        _validate_dense_artifact(
-            staging_dir,
-            units_path,
-            units,
-            state,
-            channels,
-            _MODEL_REVISION,
-            verify_output_hashes=True,
-        )
-        staged_bundle = _bundle_manifest(
-            state,
-            units_path,
-            catalog_path,
-            _MODEL_REVISION,
-            channels,
-            status="SUCCEEDED",
+    with tempfile.TemporaryDirectory(prefix=".sparse-refresh-", dir=output_dir.parent) as name:
+        stage = Path(name)
+        for channel in ("metadata", "dense"):
+            shutil.copytree(index_dir / channel, stage / channel)
+        sparse = build_sparse_index(units_path, index_dir / "metadata", stage / "sparse", "expand")
+        metadata_path = output_dir.resolve() / "metadata" / "index_manifest.json"
+        sparse["inputs"]["metadata_index_manifest.json"]["path"] = str(metadata_path)
+        _atomic_write(stage / "sparse" / "sparse_manifest.json", _json(sparse))
+        dense = _read_json(stage / "dense" / "dense_manifest.json", "dense manifest")
+        dense["inputs"]["metadata_index_manifest.json"]["path"] = str(metadata_path)
+        _atomic_write(stage / "dense" / "dense_manifest.json", _json(dense))
+        channels = {
+            channel: _channel_record(
+                stage / channel, manifest_name,
+                _read_json(stage / channel / manifest_name, f"{channel} manifest"),
+            )
+            for channel, manifest_name in (
+                ("metadata", "index_manifest.json"),
+                ("sparse", "sparse_manifest.json"),
+                ("dense", "dense_manifest.json"),
+            )
+        }
+        bundle = _bundle_manifest(
+            state, units_path, catalog_path, revision, channels, status="SUCCEEDED",
             dense_summary={
-                "dense_vectors": dense_manifest["counts"]["vectors"],
-                "windowed_units": dense_manifest["counts"]["windowed_documents"],
+                "dense_vectors": dense["counts"]["vectors"],
+                "windowed_units": dense["counts"]["windowed_documents"],
             },
         )
-
-        # Cập nhật đường dẫn trước khi công bố bundle bằng phép đổi tên nguyên tử.
-        staged_bundle_path = staging_dir / "provision_manifest.json"
-        for name, manifest_name in (
-            ("sparse", "sparse_manifest.json"),
-            ("dense", "dense_manifest.json"),
-        ):
-            manifest_path = staging_dir / name / manifest_name
-            manifest = _read_json(manifest_path, f"{name} manifest")
-            metadata_input = manifest["inputs"]["metadata_index_manifest.json"]
-            metadata_input["path"] = (
-                (output_dir / "metadata" / "index_manifest.json").resolve().as_posix()
-            )
-            _atomic_write(manifest_path, _json(manifest))
-            channels[name] = _channel_record(staging_dir / name, manifest_name, manifest)
-        _atomic_write(staged_bundle_path, _json(staged_bundle))
-        staging_dir.replace(output_dir)
-    except Exception:
-        shutil.rmtree(staging_dir, ignore_errors=True)
-        raise
-
-    return complete_provision_indexes(
-        units_path,
-        catalog_path,
-        output_dir,
-        model_revision=_MODEL_REVISION,
+        bundle["sparse_refresh"] = {
+            "previous_bundle_sha256": _sha256(previous_path),
+            "implementation_revision": sparse["tokenizer"]["implementation_revision"],
+            "reused_dense_output_sha256": dense["output_sha256"],
+        }
+        _atomic_write(stage / "provision_manifest.json", _json(bundle))
+        stage.rename(output_dir)
+    _, units, state, channels = _load_prepared_bundle(
+        units_path, catalog_path, output_dir, revision
     )
+    _validate_dense_artifact(
+        output_dir, units_path, units, state, channels, revision, verify_output_hashes=True
+    )
+    return bundle
 
 
 def _validate_retrieval_channels(output_dir: Path, units: list[dict]) -> None:

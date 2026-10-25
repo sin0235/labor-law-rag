@@ -3,16 +3,24 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import tempfile
 import uuid
-from collections import Counter
+from collections import Counter, defaultdict
 from datetime import UTC, date, datetime
 from pathlib import Path
 
 from labor_law_rag.ingestion.acquire import load_catalog
 from labor_law_rag.parsing.vbpl import _sha256
+from labor_law_rag.temporal.processing_scope import load_processing_scope, verify_processing_scope
+from labor_law_rag.temporal.review_resolution import (
+    ReviewResolutionError,
+    application_marker,
+    is_fail_closed_decision,
+    load_resolution,
+)
 
 
 class ReconciliationGateError(ValueError):
@@ -80,11 +88,12 @@ _CURRENT_DOMAIN_DECISIONS = {
 }
 _CURRENT_DOMAIN_ELIGIBLE_DECISIONS = _CURRENT_DOMAIN_DECISIONS - {"OUT_OF_SCOPE", "UNKNOWN"}
 
-# Các mã dưới đây mô tả bằng chứng pháp lý chưa đủ hoặc mâu thuẫn. Chúng được
-# giữ nguyên trong output để audit nhưng chỉ là hàng đợi đối soát thủ công; không
-# được trộn với lỗi toàn vẹn pipeline.
-_MANUAL_REVIEW_CODES = frozenset(
+# Thiếu căn cứ chỉ chặn record/consumer liên quan, không phải lỗi toàn vẹn toàn corpus.
+_SOURCE_FINDING_CODES = frozenset(
     {
+        "IDENTITY_CONFLICTS",
+        "STRUCTURE_GAPS",
+        "UNRESOLVED_RELATION_ENDPOINTS",
         "UNADJUDICATED_ACTION_CANDIDATES",
         "UNADJUDICATED_EFFECTIVITY_CANDIDATES",
         "ACTION_TARGETS_NEED_REVIEW",
@@ -107,10 +116,35 @@ _MANUAL_REVIEW_CODES = frozenset(
         "DOMAIN_TEMPORAL_END_BOUNDS_UNKNOWN",
         "DOMAIN_TEMPORAL_SOURCE_CONFLICT_REQUIRES_USER_REVIEW",
         "DOMAIN_RELATION_TEMPORAL_REVIEW_PENDING",
+        "DOMAIN_RELATION_TEMPORAL_REVIEW_UNRESOLVED",
         "DOMAIN_RELATION_INTERVAL_CONFLICT",
         "DOMAIN_RELATIONS_BLOCKED_FROM_NORMATIVE_GOLD",
     }
 )
+
+
+def normalize_source_findings(findings: list[dict]) -> list[dict]:
+    """Finding active diễn tả căn cứ thiếu, không sinh nghĩa vụ review corpus."""
+    aliases = {
+        "ACTION_TARGETS_NEED_REVIEW": "ACTION_TARGETS_UNRESOLVED",
+        "CHAIN_READY_TRANSITIONS_NEED_REVIEW": "TRANSITION_SOURCE_EVIDENCE_UNRESOLVED",
+        "DOMAIN_TEMPORAL_SOURCE_CONFLICT_REQUIRES_USER_REVIEW": "DOMAIN_TEMPORAL_SOURCE_CONFLICT",
+        "DOMAIN_RELATION_TEMPORAL_REVIEW_PENDING": "DOMAIN_RELATION_TEMPORAL_UNRESOLVED",
+        "DOMAIN_RELATION_SOURCE_REVIEWED_UNRESOLVED": "DOMAIN_RELATION_SOURCE_UNRESOLVED",
+        "DOMAIN_RELATION_PRIORITY_QUEUE": "DOMAIN_RELATION_SOURCE_EVIDENCE_UNRESOLVED",
+    }
+    return [
+        {
+            **item,
+            "code": aliases.get(item["code"], item["code"]),
+            "manual_review_required": False,
+            "next_step": (
+                "Xử lý căn cứ nguồn tại producer; giữ UNKNOWN/CONFLICT và khoanh "
+                "record/query/consumer khi bằng chứng chưa đủ. Benchmark/gold xét riêng."
+            ),
+        }
+        for item in findings
+    ]
 
 
 def _utc_now() -> str:
@@ -277,46 +311,39 @@ def _verified_output(run: dict, directory: Path, name: str, catalog_sha256: str,
     return expected_sha256
 
 
-def _run_inputs_match(
-    run: dict,
-    expected_inputs: dict[str, str],
-    review_resolution_binding: dict[str, str] | None = None,
-) -> bool:
-    """So sánh input upstream và xác minh riêng resolution review bổ sung."""
-    inputs = run.get("inputs")
-    if not isinstance(inputs, dict):
-        return False
-    if "review_resolution" in inputs:
-        recorded = inputs["review_resolution"]
-        if (
-            not isinstance(recorded, dict)
-            or set(recorded) != {"path", "sha256"}
-            or not isinstance(recorded.get("path"), str)
-            or not isinstance(recorded.get("sha256"), str)
-            or review_resolution_binding is None
-        ):
-            return False
-        try:
-            path = Path(recorded["path"])
-            if not path.is_file() or _sha256(path) != recorded["sha256"]:
-                return False
-            expected = review_resolution_binding
-            if (
-                set(expected) != {"path", "sha256"}
-                or path.resolve() != Path(expected["path"]).resolve()
-                or recorded["sha256"] != expected["sha256"]
-            ):
-                return False
-        except (OSError, RuntimeError, ValueError):
-            return False
-    upstream_inputs = {key: value for key, value in inputs.items() if key != "review_resolution"}
-    return upstream_inputs == expected_inputs
+def _verified_action_target_semantics(
+    catalog_path: Path, directories: dict, run: dict, checksums: dict
+) -> None:
+    """Replay target trước temporal; checksum đúng không chứng minh đúng chủ thể."""
+    from labor_law_rag.cross_document.action_targets import resolve_action_targets
+
+    expected = {
+        "input_action_candidates_sha256": checksums["actions"],
+        "input_identity_documents_sha256": checksums["identity_documents"],
+    }
+    if run.get("relations_dir") is not None:
+        expected["input_relation_candidates_sha256"] = checksums["relations"]
+    if any(run.get(key) != digest for key, digest in expected.items()):
+        raise ReconciliationGateError("Action target upstream lineage không khớp")
+    with tempfile.TemporaryDirectory(prefix="expand-target-replay-") as temporary:
+        replay = resolve_action_targets(
+            catalog_path,
+            directories["legal_candidates"],
+            directories["identity"],
+            Path(temporary),
+            directories["relations"] if run.get("relations_dir") is not None else None,
+        )
+    if replay["output_sha256"]["action_target_candidates.jsonl"] != checksums["action_targets"]:
+        raise ReconciliationGateError("Action target khác subject/number replay từ nguồn hiện tại")
 
 
 def _adjudication_counts(
     directory: Path,
     catalog_sha256: str,
     upstream_checksums: dict[str, str],
+    *,
+    provision_scope_producer_code_path: str | Path | None = None,
+    queue_producer_code_path: str | Path | None = None,
 ) -> tuple[dict, dict[str, str]]:
     queue_run = _run(directory, "adjudication queue")
     decision_path = directory / "decision_run.json"
@@ -332,6 +359,39 @@ def _adjudication_counts(
         "effectivity_candidates_sha256": upstream_checksums["effectivity"],
         "action_targets_sha256": upstream_checksums["action_targets"],
     }
+    scope_checksums = {}
+    if queue_run.get("schema_version") == 2 or "provision_scope_run_sha256" in queue_run.get(
+        "inputs", {}
+    ):
+        from labor_law_rag.cross_document.adjudication import (
+            verify_domain_processing_partition,
+        )
+        from labor_law_rag.cross_document.domain_scope import load_provision_domain_scope
+
+        try:
+            scope_checksums = verify_domain_processing_partition(
+                directory,
+                queue_run,
+                provision_scope_producer_code_path=provision_scope_producer_code_path,
+                queue_producer_code_path=queue_producer_code_path,
+            )
+            scope_run = load_provision_domain_scope(
+                queue_run["provision_scope_dir"],
+                catalog_sha256,
+                producer_code_path=provision_scope_producer_code_path,
+            )
+            if any(
+                scope_run["inputs"][key]["sha256"] != upstream_checksums[upstream_key]
+                for key, upstream_key in (
+                    ("identity_documents", "identity_documents"),
+                    ("structure_candidates", "structure_candidates"),
+                    ("document_relation_candidates", "relations"),
+                )
+            ):
+                raise ValueError("early scope does not match current gate sources")
+        except (ValueError, KeyError, OSError) as error:
+            raise ReconciliationGateError(str(error)) from error
+        expected_inputs.update(scope_checksums)
     if (
         queue_run.get("status") != "SUCCEEDED"
         or queue_run.get("catalog_sha256") != catalog_sha256
@@ -386,25 +446,42 @@ def _adjudication_counts(
         },
         "normative_use_not_blocked": not_blocked,
     }
-    return counts, {"queue": queue_sha256, **output_checksums}
+    if scope_checksums:
+        counts["domain_input_subjects"] = queue_run["counts"]["domain_input_subjects"]
+        counts["domain_excluded_subjects"] = queue_run["counts"]["domain_excluded_subjects"]
+    return counts, {"queue": queue_sha256, **output_checksums, **scope_checksums}
 
 
 def _verified_reconstruction(
-    directory: Path,
-    catalog_sha256: str,
-    upstream_checksums: dict[str, str],
-    review_resolution_binding: dict[str, str] | None = None,
+    directory: Path, catalog_sha256: str, upstream_checksums: dict[str, str]
 ) -> tuple[dict, dict[str, str]]:
     run = _run(directory, "reconstruction")
     expected_inputs = dict(upstream_checksums)
+    metadata_binding = run.get("inputs", {}).get("official_metadata_manifest")
+    if metadata_binding is not None:
+        if (
+            not isinstance(metadata_binding, dict)
+            or _sha256(Path(metadata_binding["path"])) != metadata_binding["sha256"]
+        ):
+            raise ReconciliationGateError("official metadata manifest binding mismatch")
+        expected_inputs["official_metadata_manifest"] = metadata_binding
+    processing_binding = run.get("inputs", {}).get("temporal_processing_scope")
+    if processing_binding is not None:
+        if (
+            not isinstance(processing_binding, dict)
+            or _sha256(Path(processing_binding["path"]) / "run.json")
+            != processing_binding["sha256"]
+        ):
+            raise ReconciliationGateError("temporal processing binding mismatch")
+        verify_processing_scope(processing_binding["path"], catalog_sha256, upstream_checksums)
+        expected_inputs["temporal_processing_scope"] = processing_binding
     coverage_checksum = run.get("inputs", {}).get("action_coverage.jsonl")
     if isinstance(coverage_checksum, str):
         expected_inputs["action_coverage.jsonl"] = coverage_checksum
     if (
         run.get("status") != "SUCCEEDED"
         or run.get("catalog_sha256") != catalog_sha256
-        or not _run_inputs_match(run, expected_inputs, review_resolution_binding)
-        or run.get("normative_snapshot_status") != "NOT_READY"
+        or run.get("inputs") != expected_inputs
     ):
         raise ReconciliationGateError("reconstruction is not verified against current inputs")
     checksums = {}
@@ -420,10 +497,8 @@ def _verified_reconstruction(
 
 
 def _verified_provision_targets(
-    directory: Path,
-    catalog_sha256: str,
-    upstream_checksums: dict[str, str],
-    review_resolution_binding: dict[str, str] | None = None,
+    directory: Path, catalog_sha256: str, upstream_checksums: dict[str, str],
+    structure_dir: Path | None = None, adjudication_dir: Path | None = None,
 ) -> tuple[dict, str]:
     run = _run(directory, "provision targets")
     output_name = "action_provision_targets.jsonl"
@@ -432,7 +507,7 @@ def _verified_provision_targets(
     if (
         run.get("status") != "SUCCEEDED"
         or run.get("catalog_sha256") != catalog_sha256
-        or not _run_inputs_match(run, upstream_checksums, review_resolution_binding)
+        or run.get("inputs") != upstream_checksums
         or not isinstance(expected, str)
         or not output_path.is_file()
         or _sha256(output_path) != expected
@@ -440,11 +515,58 @@ def _verified_provision_targets(
         raise ReconciliationGateError("provision targets are not verified against current inputs")
     statuses = Counter()
     normative_eligible = 0
+    source_items = {}
+    attached_nodes = defaultdict(list)
+    if structure_dir is not None and adjudication_dir is not None:
+        from labor_law_rag.cross_document.provision_targets import (
+            _attached_instrument_matches,
+            _attached_target_title,
+            _matches_ancestors,
+            _node_key,
+        )
+        from labor_law_rag.temporal.reconstruct import _provision_id
+
+        source_items = {
+            row["subject_id"]: row
+            for row in _jsonl_rows(adjudication_dir / "priority_review_queue.jsonl")
+        }
+        documents = {
+            target["document_id"] for item in source_items.values()
+            for target in item.get("candidate_target_documents", [])
+            if _attached_target_title(item, target["document_id"])
+        }
+        with (structure_dir / "structure_candidates.jsonl").open() as stream:
+            for row in map(json.loads, stream):
+                if row.get("document_id") in documents:
+                    attached_nodes[row["document_id"]].append(row)
     with output_path.open(encoding="utf-8") as file:
         for line in file:
             item = json.loads(line)
             statuses[item["resolution_status"]] += 1
             normative_eligible += item.get("normative_transition_eligible") is True
+            source = source_items.get(item.get("source_action_candidate_id"), {})
+            title = _attached_target_title(source, item["target_document_id"]) if source else None
+            if title:
+                if item.get("target_instrument_title") != title:
+                    raise ReconciliationGateError("Target Điều lệ thiếu tên/phạm vi nguồn")
+                target = next(t for t in source["candidate_target_documents"]
+                              if t["document_id"] == item["target_document_id"])
+                document_nodes = attached_nodes[item["target_document_id"]]
+                for reference in item["parsed_references"]:
+                    nodes = [n for n in document_nodes
+                             if _node_key(n) == tuple(reference["structure_key"])
+                             and _matches_ancestors(reference, n)]
+                    selected, proof = _attached_instrument_matches(
+                        nodes, title, document_nodes, target["number"]
+                    )
+                    if (
+                        reference.get("instrument_scope_evidence") != proof
+                        or reference["source_node_candidate_ids"]
+                        != sorted(n["node_candidate_id"] for n in selected)
+                        or reference["candidate_provision_ids"]
+                        != sorted(_provision_id(n["node_candidate_id"]) for n in selected)
+                    ):
+                        raise ReconciliationGateError("Target Điều lệ không khớp scope/span nguồn")
     expected_counts = run.get("counts", {})
     if (
         sum(statuses.values()) != expected_counts.get("action_document_targets")
@@ -458,22 +580,194 @@ def _verified_provision_targets(
     return run, expected
 
 
+def _verify_text_replacement_event(
+    event: dict,
+    structure_dir: Path,
+    reconstruction_dir: Path,
+    transitions_dir: Path,
+    provision_targets_dir: Path,
+) -> None:
+    """Tái dựng phép thay từ bằng nguồn và tiền nhiệm, không tin nhãn hay checksum tự ghi."""
+    from labor_law_rag.temporal.transitions import (
+        _apply_text_replacement,
+        _text_replacement_instruction,
+    )
+
+    evidence = event.get("text_replacement_evidence") or {}
+    with (structure_dir / "structure_candidates.jsonl").open() as stream:
+        sources = [
+            row
+            for row in map(json.loads, stream)
+            if row.get("node_candidate_id") == evidence.get("source_node_candidate_id")
+        ]
+    if len(sources) != 1:
+        raise ReconciliationGateError("Thay cụm từ thiếu node nguồn duy nhất")
+    node = sources[0]
+    mappings = [
+        row
+        for row in _jsonl_rows(provision_targets_dir / "action_provision_targets.jsonl")
+        if row.get("source_action_candidate_id") == event.get("source_action_candidate_id")
+        and event.get("provision_id") in row.get("candidate_provision_ids", [])
+    ]
+    if len(mappings) != 1 or (
+        mappings[0].get("resolution_status") != "EXACT_UNIQUE"
+        or mappings[0].get("action_type") not in {"AMEND", "REPLACE"}
+        or mappings[0].get("artifact_id") != node.get("artifact_id")
+        or mappings[0].get("artifact_locator") != node.get("source_locator")
+    ):
+        raise ReconciliationGateError("Thay cụm từ thiếu scope target đã xác minh")
+    instruction = _text_replacement_instruction(node.get("direct_content") or "")
+    if (
+        instruction is None
+        or instruction != event.get("text_replacement_instruction")
+        or any(
+            evidence.get(field) != node.get(source_field)
+            for field, source_field in (
+                ("artifact_id", "artifact_id"),
+                ("artifact_locator", "source_locator"),
+                ("source_content_sha256", "source_content_sha256"),
+            )
+        )
+        or (
+            evidence.get("replacement_span_start") != instruction["source_span_start"]
+            or evidence.get("replacement_span_end") != instruction["source_span_end"]
+            or evidence.get("source_action_candidate_id") != event.get("source_action_candidate_id")
+            or evidence.get("source_adjudication_id") != event.get("source_adjudication_id")
+        )
+    ):
+        raise ReconciliationGateError("Thay cụm từ không khớp instruction/span nguồn")
+    if event.get("content_status") != "FULL_TEXT_REPLACEMENT_EXTRACTED":
+        return
+    versions = _jsonl_rows(transitions_dir / "successor_version_candidates.jsonl")
+    with (reconstruction_dir / "provision_versions.jsonl").open() as stream:
+        predecessors = [
+            row
+            for row in map(json.loads, stream)
+            if row.get("version_id") == event.get("predecessor_version_id")
+        ]
+    if not predecessors:
+        predecessors = [
+            row for row in versions if row.get("version_id") == event.get("predecessor_version_id")
+        ]
+    successors = [
+        row for row in versions if row.get("version_id") == event.get("successor_version_id")
+    ]
+    if len(predecessors) != 1 or len(successors) != 1:
+        raise ReconciliationGateError("Thay cụm từ thiếu tiền nhiệm/kế nhiệm duy nhất")
+    previous, successor = predecessors[0], successors[0]
+    from labor_law_rag.parsing.vbpl import _stable_id
+
+    text = _apply_text_replacement(previous["text_normalized"], instruction)
+    expected_evidence = evidence | {
+        "text_replacement_instruction": instruction,
+        "predecessor_version_id": previous["version_id"],
+        "predecessor_content_hash": previous["content_hash"],
+    }
+    if (
+        text is None
+        or successor.get("text_normalized") != text
+        or (
+            successor.get("provision_id") != previous.get("provision_id")
+            or successor.get("provision_id") != event.get("provision_id")
+            or successor.get("content_hash") != hashlib.sha256(text.encode()).hexdigest()
+            or previous.get("content_hash")
+            != hashlib.sha256(previous["text_normalized"].encode()).hexdigest()
+            or successor.get("version_id")
+            != _stable_id("provision-version", event["provision_id"], successor.get("content_hash"))
+            or expected_evidence not in successor.get("evidence", [])
+        )
+    ):
+        raise ReconciliationGateError("Nội dung thay cụm từ không khớp replay tiền nhiệm/nguồn")
+
+
+def _verify_addition_document_end(
+    event: dict, transitions_dir: Path, reconstruction_dir: Path, provision_targets_dir: Path
+) -> None:
+    """Tái kiểm Action khởi tạo và lệnh chấm dứt toàn văn bản, kể cả khi rehash output."""
+    from labor_law_rag.parsing.vbpl import _stable_id
+    from labor_law_rag.temporal.transitions import (
+        _addition_document_ending,
+        _addition_lifecycle_blockers,
+    )
+
+    addition_path = transitions_dir / "addition_version_candidates.jsonl"
+    receipt = _run(transitions_dir, "transition candidates")
+    if receipt.get("output_sha256", {}).get(addition_path.name) != _sha256(addition_path):
+        raise ReconciliationGateError("Chuỗi ADD kết thúc không khớp checksum candidate khởi tạo")
+    additions = [r for r in _jsonl_rows(transitions_dir / "addition_version_candidates.jsonl")
+                 if r.get("version_id") == event.get("predecessor_version_id")
+                 and r.get("provision_id") == event.get("provision_id")]
+    if len(additions) != 1:
+        raise ReconciliationGateError("Chuỗi ADD kết thúc thiếu candidate khởi tạo duy nhất")
+    addition = additions[0]
+    mappings = _jsonl_rows(provision_targets_dir / "action_provision_targets.jsonl")
+    creating_mappings = [r for r in mappings
+                         if r["source_action_candidate_id"] == addition["source_action_candidate_id"]
+                         and r["target_document_id"] == addition["target_document_id"]
+                         and r.get("action_type") == "ADD"
+                         and r.get("reference_scope_complete") is True
+                         and any(a.get("new_structure_key") == addition["structure_key"]
+                                 for a in r.get("addition_anchors", []))]
+    if len(creating_mappings) != 1:
+        raise ReconciliationGateError("Chuỗi ADD kết thúc không khớp văn bản/neo khởi tạo nguồn")
+    actions = {(r["source_action_candidate_id"], r["target_entity_id"]): r
+               for r in _jsonl_rows(reconstruction_dir / "legislative_actions.jsonl")}
+    dates = {key: action["effective_date"] for key, action in actions.items()}
+    blockers = _addition_lifecycle_blockers(addition, mappings, dates)
+    ending = _addition_document_ending(addition, blockers, mappings)
+    if ending is None:
+        raise ReconciliationGateError("Chuỗi ADD kết thúc không có scope/ngày duy nhất")
+    source_id = ending["source_action_candidate_id"]
+    action = actions.get((source_id, addition["target_document_id"]), {})
+    creator_id = _stable_id("provision-transition-candidate", addition["source_action_candidate_id"],
+                           addition["target_document_id"], addition["provision_id"])
+    creators = [r for r in _jsonl_rows(transitions_dir / "provision_transition_candidates.jsonl")
+                if r["transition_candidate_id"] == creator_id
+                and r.get("chain_status") == "CHAIN_READY_ADDITION"
+                and r.get("successor_version_id") == addition["version_id"]
+                and r.get("effective_date") == addition["effective_date"]]
+    if len(creators) != 1 or (
+        event.get("addition_document_end_evidence") != {
+            "creating_transition_candidate_id": creator_id,
+            "creating_source_action_candidate_id": addition["source_action_candidate_id"],
+            "ending_action_provision_target_id": ending["action_provision_target_id"],
+        }
+        or any(event.get(key) != value for key, value in {
+            "transition_candidate_id": _stable_id("provision-transition-candidate", source_id,
+                                                  addition["target_document_id"], addition["provision_id"]),
+            "action_id": action.get("action_id"), "source_action_candidate_id": source_id,
+            "source_adjudication_id": ending["source_adjudication_id"], "action_type": ending["action_type"],
+            "effective_date": action.get("effective_date"), "artifact_id": ending["artifact_id"],
+            "artifact_locator": ending["artifact_locator"], "chain_status": "CHAIN_READY_REPEAL",
+            "content_status": "REPEAL_END_ONLY", "successor_version_id": None,
+            "target_resolution_status": "EXACT_DOCUMENT_SCOPE", "target_scope_kind": "DOCUMENT",
+            "document_scope_operation": ending["document_scope_operation"], "reference_scope_complete": True,
+        }.items())
+    ):
+        raise ReconciliationGateError("Chuỗi ADD kết thúc không khớp replay Action/phạm vi nguồn")
+
+
 def _verified_transitions(
     directory: Path,
     catalog_sha256: str,
     upstream_checksums: dict[str, str],
-    review_resolution_binding: dict[str, str] | None = None,
+    provision_targets_dir: Path,
+    structure_dir: Path | None = None,
+    reconstruction_dir: Path | None = None,
 ) -> tuple[dict, dict[str, str]]:
     run = _run(directory, "transition candidates")
     if (
         run.get("status") != "SUCCEEDED"
         or run.get("catalog_sha256") != catalog_sha256
-        or not _run_inputs_match(run, upstream_checksums, review_resolution_binding)
+        or run.get("inputs") != upstream_checksums
     ):
         raise ReconciliationGateError("transition candidates do not match current inputs")
     checksums = {}
     normative_eligible = 0
     actual_counts = Counter()
+    scoped_mappings = None
+    transition_groups = None
+    prior_blocked_dates = defaultdict(list)
     for name in _TRANSITION_OUTPUTS:
         path = directory / name
         expected = run.get("output_sha256", {}).get(name)
@@ -486,6 +780,82 @@ def _verified_transitions(
                 normative_eligible += item.get("normative_transition_eligible") is True
                 actual_counts[name] += 1
                 if name == "provision_transition_candidates.jsonl":
+                    if item.get("chain_status") == "CHAIN_READY_REPEAL":
+                        from labor_law_rag.temporal.transitions import _same_date_old_version_ending
+
+                        if transition_groups is None:
+                            transition_groups = defaultdict(list)
+                            for row in _jsonl_rows(path):
+                                transition_groups[(row["provision_id"], row.get("effective_date"))].append(row)
+                                if row.get("chain_status", "").startswith("BLOCKED_") and row.get("effective_date"):
+                                    prior_blocked_dates[row["provision_id"]].append(row["effective_date"])
+                        group = transition_groups[(item["provision_id"], item.get("effective_date"))]
+                        if len(group) > 1 or "same_date_end_evidence" in item:
+                            ending = _same_date_old_version_ending(group)
+                            other_events = [r for r in group if r["transition_candidate_id"] != item["transition_candidate_id"]]
+                            if (
+                                ending is None or ending["transition_candidate_id"] != item["transition_candidate_id"]
+                                or item.get("same_date_end_evidence") != sorted(r["transition_candidate_id"] for r in other_events)
+                                or any(r.get("chain_status") != "BLOCKED_SAME_DATE_MULTIPLE_ACTIONS" for r in other_events)
+                                or any(date < item["effective_date"] for date in prior_blocked_dates[item["provision_id"]])
+                            ):
+                                raise ReconciliationGateError("Cận cuối cùng ngày không khớp nhóm Action/chuỗi trước đó")
+                    if "addition_document_end_evidence" in item or (
+                        item.get("chain_status") == "CHAIN_READY_REPEAL"
+                        and str(item.get("provision_id", "")).startswith("added-provision:")
+                    ):
+                        if reconstruction_dir is None:
+                            raise ReconciliationGateError("Chuỗi ADD kết thúc thiếu reconstruction")
+                        _verify_addition_document_end(item, directory, reconstruction_dir, provision_targets_dir)
+                    if (
+                        "text_replacement_instruction" in item
+                        or item.get("content_status") == "FULL_TEXT_REPLACEMENT_EXTRACTED"
+                    ):
+                        if structure_dir is None or reconstruction_dir is None:
+                            raise ReconciliationGateError("Thay cụm từ thiếu input replay")
+                        _verify_text_replacement_event(
+                            item,
+                            structure_dir,
+                            reconstruction_dir,
+                            directory,
+                            provision_targets_dir,
+                        )
+                    if "target_provision_scope" in item or (
+                        item.get("action_type") == "REPEAL"
+                        and item.get("target_resolution_status") == "EXACT_UNIQUE"
+                    ):
+                        from labor_law_rag.cross_document.provision_targets import (
+                            resolved_repeal_provision_scope,
+                        )
+
+                        if scoped_mappings is None:
+                            scoped_mappings = _jsonl_rows(
+                                provision_targets_dir / "action_provision_targets.jsonl"
+                            )
+                        matching = [
+                            row
+                            for row in scoped_mappings
+                            if row["source_action_candidate_id"]
+                            == item["source_action_candidate_id"]
+                            and item["provision_id"] in row["candidate_provision_ids"]
+                        ]
+                        if len(matching) != 1:
+                            raise ReconciliationGateError("Đích bãi bỏ không khớp mapping nguồn")
+                        partial_scope = matching[0]["resolution_status"] != "EXACT_UNIQUE"
+                        if (partial_scope or "target_provision_scope" in item) and (
+                            resolved_repeal_provision_scope(matching[0], item["provision_id"])
+                            != item.get("target_provision_scope")
+                            or item.get("source_target_resolution_status")
+                            != matching[0]["resolution_status"]
+                            or item.get("source_reference_scope_complete")
+                            != matching[0].get("reference_scope_complete")
+                            or item.get("target_resolution_status") != "EXACT_UNIQUE"
+                            or item.get("reference_scope_complete") is not True
+                            or item.get("action_type") != "REPEAL"
+                        ):
+                            raise ReconciliationGateError(
+                                "Phạm vi bãi bỏ cục bộ không khớp mapping nguồn"
+                            )
                     actual_counts[f"chain_status:{item['chain_status']}"] += 1
     expected_counts = run.get("counts", {})
     if (
@@ -507,16 +877,13 @@ def _verified_transitions(
 
 
 def _verified_promotion(
-    directory: Path,
-    catalog_sha256: str,
-    upstream_checksums: dict[str, str],
-    review_resolution_binding: dict[str, str] | None = None,
+    directory: Path, catalog_sha256: str, upstream_checksums: dict[str, str]
 ) -> tuple[dict, dict[str, str]]:
     run = _run(directory, "transition promotion")
     if (
         run.get("status") != "SUCCEEDED"
         or run.get("catalog_sha256") != catalog_sha256
-        or not _run_inputs_match(run, upstream_checksums, review_resolution_binding)
+        or run.get("inputs") != upstream_checksums
     ):
         raise ReconciliationGateError("transition promotion does not match current inputs")
     checksums = {}
@@ -561,18 +928,81 @@ def _verified_domain_scope(
     directory: Path,
     catalog_sha256: str,
     upstream_checksums: dict[str, str],
-    review_resolution_binding: dict[str, str] | None = None,
+    reconstruction_dir: Path | None = None,
 ) -> tuple[dict, dict[str, str]]:
     run = _run(directory, "domain scope")
+    if "provision_scope_run_sha256" in upstream_checksums:
+        from labor_law_rag.cross_document.domain_scope import load_provision_domain_scope
+
+        try:
+            scope_dir = Path(run["provision_scope_dir"])
+            binding = run.get("inputs", {}).get("provision_scope_producer_code")
+            if binding is not None:
+                if (
+                    not isinstance(binding, dict)
+                    or _sha256(Path(binding["path"])) != binding["sha256"]
+                ):
+                    raise ValueError("provision scope producer code binding mismatch")
+                upstream_checksums = dict(upstream_checksums) | {
+                    "provision_scope_producer_code": binding
+                }
+            load_provision_domain_scope(
+                scope_dir, catalog_sha256, producer_code_path=binding["path"] if binding else None
+            )
+            if _sha256(scope_dir / "run.json") != upstream_checksums["provision_scope_run_sha256"]:
+                raise ValueError("domain scope source receipt mismatch")
+        except (ValueError, KeyError, OSError) as error:
+            raise ReconciliationGateError(str(error)) from error
     if (
         run.get("status") != "SUCCEEDED"
         or run.get("catalog_sha256") != catalog_sha256
-        or not _run_inputs_match(run, upstream_checksums, review_resolution_binding)
+        or run.get("inputs") != upstream_checksums
     ):
         raise ReconciliationGateError("domain scope does not match current inputs")
+
+    base_versions = {}
+    predecessor_ids = set()
+    if reconstruction_dir is not None:
+        path = reconstruction_dir / "provision_versions.jsonl"
+        if _sha256(path) != upstream_checksums.get("reconstruction_provision_versions.jsonl"):
+            raise ReconciliationGateError("domain base-version lineage mismatch")
+        base_versions = {row["version_id"]: row for row in _jsonl_rows(path)}
+        action_path = directory / "domain_normative_legislative_actions.jsonl"
+        _verified_output(
+            run, directory, action_path.name, catalog_sha256, "domain predecessor actions"
+        )
+        predecessor_ids = {row.get("ends_version_id") for row in _jsonl_rows(action_path)}
     checksums = {}
     actual = Counter()
-    for name in _DOMAIN_SCOPE_OUTPUTS:
+    resolution_rows = {}
+    binding = run.get("inputs", {}).get("review_resolution")
+    if binding is not None:
+        try:
+            bundle = load_resolution(
+                binding["path"],
+                snapshot_cutoff=run["snapshot_cutoff"],
+                catalog_sha256=catalog_sha256,
+            )
+            if bundle.sha256 != binding["sha256"]:
+                raise ReviewResolutionError("resolution checksum mismatch")
+            resolution_rows = {
+                row["review_case_id"]: application_marker(row) for row in bundle.rows
+            }
+        except (ReviewResolutionError, KeyError, TypeError) as error:
+            raise ReconciliationGateError(str(error)) from error
+    extra_outputs = (
+        "b0_legislative_actions.jsonl",
+        "b0_provision_versions.jsonl",
+        "source_dependency_candidates.jsonl",
+    )
+    outputs = _DOMAIN_SCOPE_OUTPUTS + tuple(
+        name
+        for name in extra_outputs
+        if run.get("schema_version") == 3 or name in run.get("output_sha256", {})
+    )
+    b0_endpoint_ids = set()
+    b0_version_ids = set()
+    for name in outputs:
         path = directory / name
         expected = run.get("output_sha256", {}).get(name)
         if not isinstance(expected, str) or not path.is_file() or _sha256(path) != expected:
@@ -582,6 +1012,38 @@ def _verified_domain_scope(
             for line in file:
                 item = json.loads(line)
                 actual[name] += 1
+                if name in extra_outputs:
+                    if name == "b0_legislative_actions.jsonl":
+                        if (
+                            item.get("b0_content_required") is not True
+                            or item.get("verification_status") != "VERIFIED_LEGISLATIVE_TRANSITION"
+                            or item.get("normative_transition_eligible") is not True
+                        ):
+                            raise ReconciliationGateError("invalid B0 retained action")
+                        b0_endpoint_ids.update(
+                            item[key]
+                            for key in ("creates_version_id", "ends_version_id")
+                            if item.get(key)
+                        )
+                    elif name == "b0_provision_versions.jsonl":
+                        if (
+                            not isinstance(item.get("version_id"), str)
+                            or item["version_id"] in b0_version_ids
+                        ):
+                            raise ReconciliationGateError("invalid B0 retained version")
+                        b0_version_ids.add(item["version_id"])
+                    elif item.get("verification_status") != "CANDIDATE" or any(
+                        item.get(key) is True
+                        for key in ("normative_graph_eligible", "normative_retrieval_eligible")
+                    ):
+                        raise ReconciliationGateError("dependency candidate was promoted")
+                    continue
+                if item.get("case_type") in {"DOMAIN_SCOPE", "DOMAIN_TRANSITION"}:
+                    marker = resolution_rows.get(item.get("review_case_id"))
+                    if marker is None or any(
+                        item.get(key) != value for key, value in marker.items()
+                    ):
+                        raise ReconciliationGateError("domain resolution marker is not verified")
                 if name == "domain_documents.jsonl":
                     if item.get("labor_domain_eligible") is not True:
                         raise ReconciliationGateError("domain document is not labor eligible")
@@ -608,8 +1070,16 @@ def _verified_domain_scope(
                     actual[f"provision_domain:{decision}"] += 1
                     continue
                 if name.startswith("domain_normative_"):
+                    source_bound_predecessor = (
+                        name == "domain_normative_provision_versions.jsonl"
+                        and item.get("version_id") in predecessor_ids
+                        and item == base_versions.get(item.get("version_id"))
+                    )
                     valid_normative_row = (
-                        item.get("normative_transition_eligible") is True
+                        (
+                            item.get("normative_transition_eligible") is True
+                            or source_bound_predecessor
+                        )
                         if decision is None
                         else (
                             decision == "IN_SCOPE_VERIFIED_ACTION_PATH"
@@ -624,7 +1094,10 @@ def _verified_domain_scope(
                     if name == "domain_normative_legislative_actions.jsonl":
                         if item.get("normative_graph_eligible") is not True:
                             raise ReconciliationGateError("domain action is not graph eligible")
-                    elif item.get("normative_transition_eligible") is not True:
+                    elif (
+                        item.get("normative_transition_eligible") is not True
+                        and not source_bound_predecessor
+                    ):
                         raise ReconciliationGateError(
                             "domain normative row is not transition eligible"
                         )
@@ -643,10 +1116,22 @@ def _verified_domain_scope(
                 if item.get("labor_domain_eligible") is not (decision in eligible_decisions):
                     raise ReconciliationGateError("invalid labor-domain eligibility")
                 if name == "promoted_transition_domain_decisions.jsonl":
-                    if item.get("normative_transition_eligible") is not True:
+                    reviewed_exclusion = (
+                        item.get("case_type") == "DOMAIN_TRANSITION"
+                        and item.get("review_case_id") in resolution_rows
+                        and is_fail_closed_decision(item.get("final_decision"))
+                        and item.get("labor_domain_eligible") is False
+                        and item.get("normative_transition_eligible") is False
+                    )
+                    if (
+                        item.get("normative_transition_eligible") is not True
+                        and not reviewed_exclusion
+                    ):
                         raise ReconciliationGateError("domain transition was not promoted")
                     actual[f"promoted_transition_domain:{decision}"] += 1
     counts = run.get("counts", {})
+    if b0_endpoint_ids != b0_version_ids:
+        raise ReconciliationGateError("B0 retained action endpoints are not closed")
     expected_counts = {
         "domain_documents.jsonl": "domain_documents",
         "verified_action_domain_decisions.jsonl": "verified_action_domain_decisions",
@@ -655,6 +1140,7 @@ def _verified_domain_scope(
         "domain_normative_provision_versions.jsonl": "domain_normative_provision_versions",
         "domain_normative_effectivity_intervals.jsonl": ("domain_normative_effectivity_intervals"),
         "domain_normative_legislative_actions.jsonl": ("domain_normative_legislative_actions"),
+        **{name: name.removesuffix(".jsonl") for name in outputs if name in extra_outputs},
     }
     if any(actual[name] != counts.get(key) for name, key in expected_counts.items()) or any(
         count != counts.get(status)
@@ -666,22 +1152,43 @@ def _verified_domain_scope(
 
 
 def _verified_domain_relations(
-    directory: Path,
-    catalog_sha256: str,
-    upstream_checksums: dict[str, str],
-    review_resolution_binding: dict[str, str] | None = None,
+    directory: Path, catalog_sha256: str, upstream_checksums: dict[str, str]
 ) -> tuple[dict, dict[str, str]]:
     run = _run(directory, "domain relation review")
     if (
         run.get("status") != "SUCCEEDED"
         or run.get("catalog_sha256") != catalog_sha256
-        or not _run_inputs_match(run, upstream_checksums, review_resolution_binding)
-        or run.get("normative_graph_status") != "BLOCKED_PENDING_TEMPORAL_RELATION_RECONCILIATION"
+        or run.get("inputs") != upstream_checksums
     ):
         raise ReconciliationGateError("domain relation review does not match current inputs")
 
     checksums = {}
     actual = Counter()
+    source_actions = {}
+    processing_context = None
+    binding = run.get("inputs", {}).get("source_action_reconstruction")
+    if binding is not None:
+        directory_source = Path(binding["path"])
+        if _sha256(directory_source / "run.json") != binding["sha256"]:
+            raise ReconciliationGateError("source Action producer checksum không khớp")
+        from labor_law_rag.cross_document.domain_relations import (
+            _relation_processing_scope_proof,
+            _source_action_processing_context,
+            _source_action_supplement,
+        )
+
+        supplement, supplement_inputs = _source_action_supplement(
+            directory_source, catalog_sha256, upstream_checksums
+        )
+        if any(run["inputs"].get(key) != value for key, value in supplement_inputs.items()):
+            raise ReconciliationGateError("source Action lineage không khớp")
+        source_actions = {row["action_id"]: row for row in supplement}
+        processing_context = _source_action_processing_context(directory_source, catalog_sha256)
+        if (
+            run["inputs"].get("source_action_processing_decisions.jsonl")
+            != processing_context["ledger_sha256"]
+        ):
+            raise ReconciliationGateError("source Action processing checksum không khớp")
     allowed_decisions = {
         "NEEDS_ENDPOINT",
         "VERIFIED_ACTION_BACKED",
@@ -767,6 +1274,38 @@ def _verified_domain_relations(
                             else "priority_boundary_unresolved"
                         ] += 1
                 elif name == "source_verified_domain_relations.jsonl":
+                    if "processing_scope_evidence" in item:
+                        expected = (
+                            _relation_processing_scope_proof(
+                                item["source_entity_id"],
+                                item["target_entity_id"],
+                                item,
+                                processing_context,
+                            )
+                            if processing_context is not None
+                            else None
+                        )
+                        if expected is None or item["processing_scope_evidence"] != expected:
+                            raise ReconciliationGateError(
+                                "relation processing scope proof không khớp"
+                            )
+                    if "source_action_evidence" in item:
+                        action = source_actions.get(item.get("verified_action_id"))
+                        if (
+                            action is None
+                            or action != item["source_action_evidence"]
+                            or any(
+                                item.get(key) != action.get(source_key)
+                                for key, source_key in (
+                                    ("artifact_id", "artifact_id"),
+                                    ("artifact_locator", "artifact_locator"),
+                                    ("legal_basis_provision_id", "asserted_by_provision_id"),
+                                    ("target_entity_id", "target_entity_id"),
+                                    ("event_date", "effective_date"),
+                                )
+                            )
+                        ):
+                            raise ReconciliationGateError("source Action binding không khớp")
                     if (
                         item.get("verification_status")
                         not in {
@@ -850,13 +1389,18 @@ def _verified_domain_boundary(
     structure_candidates_path: Path | None = None,
     domain_scope_versions_path: Path | None = None,
     domain_scope_intervals_path: Path | None = None,
-    review_resolution_binding: dict[str, str] | None = None,
+    source_manifest_path: Path | None = None,
+    catalog_path: Path | None = None,
+    identity_documents_path: Path | None = None,
+    temporal_decisions_path: Path | None = None,
+    provision_targets_path: Path | None = None,
+    provision_identities_path: Path | None = None,
 ) -> tuple[dict, dict[str, str]]:
     run = _run(directory, "domain boundary promotion")
     if (
         run.get("status") != "SUCCEEDED"
         or run.get("catalog_sha256") != catalog_sha256
-        or not _run_inputs_match(run, upstream_checksums, review_resolution_binding)
+        or run.get("inputs") != upstream_checksums
         or run.get("normative_overlay_status")
         not in {"PARTIAL_TEMPORAL_CLOSURE", "TEMPORAL_CLOSURE_VERIFIED"}
     ):
@@ -881,6 +1425,247 @@ def _verified_domain_boundary(
     domain_versions = rows["domain_temporal_provision_versions.jsonl"]
     domain_intervals = rows["domain_temporal_effectivity_intervals.jsonl"]
     domain_queue = rows["domain_temporal_review_queue.jsonl"]
+    if "reconstruction_action_coverage.jsonl" in upstream_checksums:
+        from labor_law_rag.temporal.reconstruct import (
+            _load_action_coverage,
+            _partial_document_open_ended,
+        )
+
+        coverage_path = Path(run.get("action_coverage_path", ""))
+        if (
+            not coverage_path.is_file()
+            or _sha256(coverage_path) != upstream_checksums["reconstruction_action_coverage.jsonl"]
+            or identity_documents_path is None
+            or domain_scope_versions_path is None
+        ):
+            raise ReconciliationGateError("domain closure coverage input không khớp")
+        coverage, _ = _load_action_coverage(coverage_path, run["snapshot_cutoff"])
+        scope_actions_path = (
+            domain_scope_versions_path.parent / "domain_normative_legislative_actions.jsonl"
+        )
+        if (
+            _sha256(scope_actions_path)
+            != upstream_checksums["domain_scope_normative_actions.jsonl"]
+        ):
+            raise ReconciliationGateError("domain closure creating Action checksum không khớp")
+        closure_actions = [
+            json.loads(line) for line in scope_actions_path.open(encoding="utf-8")
+        ] + actions
+        documents = {}
+        for line in identity_documents_path.open(encoding="utf-8"):
+            row = json.loads(line)
+            if row.get("is_canonical") or row["document_id"] not in documents:
+                documents[row["document_id"]] = row
+        versions_by_id = {row["version_id"]: row for row in domain_versions}
+        scoped = any(row.get("closure_scope_proof") for row in domain_intervals)
+        coverage_targets = []
+        coverage_provisions = {}
+        if scoped:
+            for path, key in (
+                (provision_targets_path, "action_provision_targets.jsonl"),
+                (provision_identities_path, "reconstruction_provision_identities.jsonl"),
+            ):
+                if path is None or not path.is_file() or _sha256(path) != upstream_checksums[key]:
+                    raise ReconciliationGateError("scoped coverage input checksum không khớp")
+            coverage_targets = [
+                json.loads(line) for line in provision_targets_path.open(encoding="utf-8")
+            ]
+            coverage_provisions = {
+                row["provision_id"]: row
+                for row in (
+                    json.loads(line) for line in provision_identities_path.open(encoding="utf-8")
+                )
+            }
+        for interval in domain_intervals:
+            if interval.get("closure_basis") != "OFFICIAL_ACTION_COVERAGE_THROUGH_SNAPSHOT":
+                continue
+            creating = [
+                row
+                for row in closure_actions
+                if row.get("creates_version_id") == interval["version_id"]
+            ]
+            if len(creating) != 1:
+                raise ReconciliationGateError("domain closure chưa có một creating Action")
+            document = documents.get(creating[0]["target_entity_id"])
+            certificate = coverage.get(creating[0]["target_entity_id"])
+            if interval.get("closure_scope_proof"):
+                from labor_law_rag.temporal.action_coverage import scoped_action_coverage
+
+                certificate = scoped_action_coverage(
+                    certificate,
+                    coverage_provisions.get(
+                        versions_by_id[interval["version_id"]]["provision_id"], {}
+                    ),
+                    coverage_targets,
+                    upstream_checksums["action_provision_targets.jsonl"],
+                )
+            expected = _partial_document_open_ended(
+                document,
+                versions_by_id[interval["version_id"]],
+                interval | {"end_bound_state": "UNKNOWN"},
+                certificate,
+                run["snapshot_cutoff"],
+                creating_action=creating[0],
+            )
+            keys = (
+                "end_bound_state",
+                "verification_status",
+                "closure_basis",
+                "closure_verified_through",
+                "closure_certificate_id",
+                "closure_action_ids",
+                "end_bound_artifact_id",
+                "end_bound_assertion_id",
+                "closure_scope_proof",
+            )
+            if expected is None or any(interval.get(key) != expected.get(key) for key in keys):
+                raise ReconciliationGateError(
+                    "domain closure certificate không khớp source/Action/version"
+                )
+    raw_intervals = [
+        item
+        for item in domain_intervals
+        if item.get("end_bound_source") == "REVIEWED_OFFICIAL_DOCUMENT_CESSATION"
+    ]
+    if raw_intervals:
+        from labor_law_rag.temporal.domain_boundary import _raw_document_cessation
+        from labor_law_rag.temporal.relation_intervals import _manifest_records
+
+        if any(
+            path is None
+            for path in (
+                source_manifest_path,
+                catalog_path,
+                identity_documents_path,
+                temporal_decisions_path,
+                domain_scope_versions_path,
+            )
+        ):
+            raise ReconciliationGateError("document cessation thiếu input nguồn để kiểm lại")
+        catalog, digest = load_catalog(catalog_path)
+        scope_actions_path = (
+            domain_scope_versions_path.parent / "domain_normative_legislative_actions.jsonl"
+        )
+        if (
+            digest != catalog_sha256
+            or _sha256(source_manifest_path)
+            != upstream_checksums.get("temporal_source_manifest.json")
+            or _sha256(identity_documents_path)
+            != upstream_checksums.get("identity_documents.jsonl")
+            or _sha256(temporal_decisions_path)
+            != upstream_checksums.get("temporal_end_bound_decisions.json")
+            or _sha256(scope_actions_path)
+            != upstream_checksums.get("domain_scope_normative_actions.jsonl")
+        ):
+            raise ReconciliationGateError("document cessation upstream checksum không khớp")
+        records = {
+            row["artifact_id"]: row
+            for row in _manifest_records(source_manifest_path, catalog, catalog_sha256).values()
+        }
+        documents = {}
+        for line in identity_documents_path.open(encoding="utf-8"):
+            row = json.loads(line)
+            if row.get("is_canonical") or row["document_id"] not in documents:
+                documents[row["document_id"]] = row
+        source_actions = [json.loads(line) for line in scope_actions_path.open(encoding="utf-8")]
+        decisions = {
+            row["version_id"]: row
+            for row in json.loads(temporal_decisions_path.read_text(encoding="utf-8"))["decisions"]
+        }
+        version_lookup = {row["version_id"]: row for row in domain_versions}
+        for interval in raw_intervals:
+            decision = decisions.get(interval["version_id"])
+            if decision != interval.get("end_bound_source_review"):
+                raise ReconciliationGateError("document cessation review không khớp input")
+            try:
+                verified_bound = _raw_document_cessation(
+                    decision,
+                    interval,
+                    version_lookup[interval["version_id"]],
+                    source_actions + actions,
+                    documents,
+                    records,
+                )
+            except (ValueError, KeyError, OSError) as error:
+                raise ReconciliationGateError(str(error)) from error
+            if any(interval.get(key) != value for key, value in verified_bound.items()):
+                raise ReconciliationGateError("document cessation interval không khớp nguồn")
+
+    scoped_ends = [
+        row
+        for row in domain_intervals
+        if row.get("end_bound_source") == "REVIEWED_OFFICIAL_PROVISION_END_ACTION"
+    ]
+    if scoped_ends:
+        from labor_law_rag.temporal.domain_boundary import _reviewed_end_bound
+
+        source_actions_path = (
+            provision_identities_path.parent / "legislative_actions.jsonl"
+            if provision_identities_path is not None
+            else None
+        )
+        for path, key in (
+            (source_actions_path, "reconstruction_source_actions.jsonl"),
+            (provision_targets_path, "action_provision_targets.jsonl"),
+            (identity_documents_path, "identity_documents.jsonl"),
+            (structure_candidates_path, "structure_candidates.jsonl"),
+            (source_assertions_path, "vbpl_source_assertions.jsonl"),
+            (temporal_decisions_path, "temporal_end_bound_decisions.json"),
+        ):
+            if path is None or not path.is_file() or _sha256(path) != upstream_checksums.get(key):
+                raise ReconciliationGateError("scoped provision end input không khớp")
+        source_actions = [json.loads(line) for line in source_actions_path.open(encoding="utf-8")]
+        scope_actions_path = (
+            domain_scope_versions_path.parent / "domain_normative_legislative_actions.jsonl"
+        )
+        if (
+            _sha256(scope_actions_path)
+            != upstream_checksums["domain_scope_normative_actions.jsonl"]
+        ):
+            raise ReconciliationGateError("scoped provision creator checksum không khớp")
+        source_actions += [
+            json.loads(line) for line in scope_actions_path.open(encoding="utf-8")
+        ] + actions
+        targets = [json.loads(line) for line in provision_targets_path.open(encoding="utf-8")]
+        decisions = {
+            row["version_id"]: row
+            for row in json.loads(temporal_decisions_path.read_text())["decisions"]
+        }
+        nodes = {
+            row["node_candidate_id"]: row
+            for row in (
+                json.loads(line) for line in structure_candidates_path.open(encoding="utf-8")
+            )
+        }
+        assertions = {
+            row["assertion_id"]: row
+            for row in (json.loads(line) for line in source_assertions_path.open(encoding="utf-8"))
+        }
+        documents = {}
+        for line in identity_documents_path.open(encoding="utf-8"):
+            row = json.loads(line)
+            if row.get("is_canonical") or row["document_id"] not in documents:
+                documents[row["document_id"]] = row
+        scoped_version_lookup = {row["version_id"]: row for row in domain_versions}
+        for interval in scoped_ends:
+            decision = decisions.get(interval["version_id"])
+            if decision != interval.get("end_bound_source_review"):
+                raise ReconciliationGateError("scoped provision review không khớp input")
+            try:
+                expected = _reviewed_end_bound(
+                    decision,
+                    interval,
+                    scoped_version_lookup[interval["version_id"]],
+                    source_actions,
+                    documents,
+                    nodes,
+                    assertions,
+                    targets,
+                )
+            except (KeyError, ValueError) as error:
+                raise ReconciliationGateError(str(error)) from error
+            if any(interval.get(key) != value for key, value in expected.items()):
+                raise ReconciliationGateError("scoped provision end proof không khớp")
 
     def unique_ids(items: list[dict], key: str, label: str) -> set[str]:
         values = [item.get(key) for item in items]
@@ -1048,7 +1833,11 @@ def _verified_domain_boundary(
                 )
             ):
                 raise ReconciliationGateError("open-ended temporal evidence is incomplete")
-        if interval.get("verification_status") == "VERIFIED_BOUNDED_REVIEWED_SOURCE_REPLACEMENT":
+        if interval.get(
+            "verification_status"
+        ) == "VERIFIED_BOUNDED_REVIEWED_SOURCE_REPLACEMENT" and interval.get(
+            "end_bound_source"
+        ) not in {"REVIEWED_OFFICIAL_DOCUMENT_CESSATION", "REVIEWED_OFFICIAL_PROVISION_END_ACTION"}:
             required = (
                 "end_bound_decision_id",
                 "end_bound_relation_type",
@@ -1424,7 +2213,11 @@ def _verified_domain_boundary(
             interval.get("verification_status") == "VERIFIED_BOUNDED_OFFICIAL_DOCUMENT_EXPIRY"
             for interval in intervals
         ),
-        "boundary_temporal_reviewed_source_replacement": len(reviewed_intervals),
+        "boundary_temporal_reviewed_source_replacement": len(reviewed_intervals)
+        + sum(
+            item.get("end_bound_source") == "REVIEWED_OFFICIAL_DOCUMENT_CESSATION"
+            for item in intervals
+        ),
         "domain_temporal_provision_versions": len(domain_versions),
         "domain_temporal_effectivity_intervals": len(domain_intervals),
         "domain_temporal_review_queue": len(domain_queue),
@@ -1503,14 +2296,14 @@ def _verified_relation_intervals(
     catalog_sha256: str,
     upstream_checksums: dict[str, str],
     source_relations_path: Path,
-    review_resolution_binding: dict[str, str] | None = None,
+    domain_scope_provisions_path: Path | None = None,
+    domain_boundary_provisions_path: Path | None = None,
 ) -> tuple[dict, dict[str, str]]:
     run = _run(directory, "relation intervals")
     if (
         run.get("status") != "SUCCEEDED"
         or run.get("catalog_sha256") != catalog_sha256
-        or not _run_inputs_match(run, upstream_checksums, review_resolution_binding)
-        or run.get("normative_graph_status") != "PARTIAL_TEMPORAL_CLOSURE"
+        or run.get("inputs") != upstream_checksums
     ):
         raise ReconciliationGateError("relation intervals do not match current inputs")
 
@@ -1534,6 +2327,19 @@ def _verified_relation_intervals(
     with source_relations_path.open(encoding="utf-8") as file:
         source_rows = [json.loads(line) for line in file]
     source_ids = relation_ids(source_rows, "source")
+    source_by_id = {row["relation_id"]: row for row in source_rows}
+    source_domains = {}
+    for key, path in (
+        ("domain_scope_provisions", domain_scope_provisions_path),
+        ("domain_boundary_provisions", domain_boundary_provisions_path),
+    ):
+        if key not in upstream_checksums:
+            continue
+        if path is None or not path.is_file() or _sha256(path) != upstream_checksums[key]:
+            raise ReconciliationGateError("relation source domain checksum không khớp")
+        for line in path.open(encoding="utf-8"):
+            row = json.loads(line)
+            source_domains[row["provision_id"]] = row
     decisions = rows["relation_interval_decisions.jsonl"]
     normative = rows["normative_domain_relations.jsonl"]
     queue = rows["relation_temporal_review_queue.jsonl"]
@@ -1547,6 +2353,7 @@ def _verified_relation_intervals(
         "VERIFIED_SOURCE_VERSION_INTERVAL",
         "ACTION_PATH_ONLY",
         "NEEDS_VERIFIED_ACTION_BINDING",
+        "SOURCE_VERSION_TRANSITION_CHAIN_UNRESOLVED",
         "SOURCE_VERSION_END_UNKNOWN",
         "SOURCE_VERSION_START_UNKNOWN",
         "SOURCE_VERSION_INTERVAL_CONFLICT",
@@ -1555,6 +2362,7 @@ def _verified_relation_intervals(
     }
     reviewable = {
         "NEEDS_VERIFIED_ACTION_BINDING",
+        "SOURCE_VERSION_TRANSITION_CHAIN_UNRESOLVED",
         "SOURCE_VERSION_END_UNKNOWN",
         "SOURCE_VERSION_START_UNKNOWN",
         "SOURCE_VERSION_INTERVAL_CONFLICT",
@@ -1565,6 +2373,24 @@ def _verified_relation_intervals(
     expected_queue_ids = set()
     for item in decisions:
         decision = item.get("relation_temporal_decision")
+        if "domain_scope_provisions" in upstream_checksums:
+            domain = source_domains.get(
+                source_by_id[item["relation_id"]].get("legal_basis_provision_id"), {}
+            )
+            if item.get("source_provision_domain_decision") != domain.get(
+                "domain_decision"
+            ) or item.get("source_provision_labor_domain_eligible") != domain.get(
+                "labor_domain_eligible"
+            ):
+                raise ReconciliationGateError("relation source domain proof không khớp")
+            if (
+                source_by_id[item["relation_id"]].get("relation_type") == "REFERENCES"
+                and domain.get("labor_domain_eligible") is False
+                and domain.get("domain_decision")
+                in {"OUT_OF_SCOPE", "OUT_OF_SCOPE_PROVISION_REVIEWED"}
+                and decision != "NON_OPERATIVE_PROVENANCE_RELATION"
+            ):
+                raise ReconciliationGateError("reference ngoài domain bị xử lý như normative")
         eligible = decision == "VERIFIED_SOURCE_VERSION_INTERVAL"
         if decision not in allowed or item.get("normative_graph_eligible") is not eligible:
             raise ReconciliationGateError("invalid relation temporal decision")
@@ -1927,14 +2753,16 @@ def _blocked_transition_count(counts: dict) -> int:
     return counts["transition_candidates"] - resolved
 
 
-def _unresolved_provision_target_count(counts: dict) -> int:
+def _unresolved_provision_target_count(directory: Path, selected_pairs: set | None = None) -> int:
     """Đếm target chưa resolve, không tính anchor ADD đã khớp chính xác."""
 
-    return max(
-        0,
-        counts.get("action_document_targets", 0)
-        - counts.get("resolution_status:EXACT_UNIQUE", 0)
-        - counts.get("resolution_status:EXACT_ANCHOR_MATCH", 0),
+    from labor_law_rag.cross_document.provision_targets import target_scope_resolved
+
+    return sum(
+        not target_scope_resolved(row)
+        for row in _jsonl_rows(directory / "action_provision_targets.jsonl")
+        if selected_pairs is None
+        or (row["source_action_candidate_id"], row["target_document_id"]) in selected_pairs
     )
 
 
@@ -1960,14 +2788,21 @@ def _domain_structure_gap_count(structure_dir: Path, domain_scope_dir: Path) -> 
     if not domain_ids:
         return 0
     rows = _jsonl_rows(structure_dir / "document_parse_status.jsonl")
-    by_document = {row.get("document_id"): row for row in rows}
+    by_document = {}
+    for row in rows:
+        if row.get("parse_status") != "DUPLICATE_DOCUMENT_SKIPPED":
+            by_document.setdefault(row.get("document_id"), []).append(row)
     return sum(
         1
         for document_id in domain_ids
         if (
             document_id not in by_document
-            or by_document[document_id].get("parse_status")
-            in {"NO_STRUCTURE", "NO_EMBEDDED_FULLTEXT"}
+            or any(
+                row.get("parse_status") in {"NO_STRUCTURE", "NO_EMBEDDED_FULLTEXT"}
+                or row.get("requires_structure_review")
+                or row.get("structure_issues")
+                for row in by_document[document_id]
+            )
         )
     )
 
@@ -1976,11 +2811,12 @@ def _domain_unresolved_provision_target_count(
     provision_targets_dir: Path, domain_scope_dir: Path
 ) -> int:
     domain_ids = _domain_document_ids(domain_scope_dir)
-    unresolved_statuses = {"EXACT_UNIQUE", "EXACT_ANCHOR_MATCH"}
+    from labor_law_rag.cross_document.provision_targets import target_scope_resolved
+
     return sum(
         1
         for row in _jsonl_rows(provision_targets_dir / "action_provision_targets.jsonl")
-        if row.get("resolution_status") not in unresolved_statuses
+        if not target_scope_resolved(row)
         and (
             row.get("asserting_document_id") in domain_ids
             or row.get("target_document_id") in domain_ids
@@ -2077,6 +2913,7 @@ def reconciliation_gate(
     project_root: str | Path = ".",
     source_coverage_dir: str | Path | None = None,
     offline_acceptance_questions_path: str | Path | None = None,
+    adjudication_producer_code_path: str | Path | None = None,
 ) -> dict:
     """Ghi báo cáo chặn; cổng này không bao giờ thăng hạng ứng viên thành dữ liệu pháp lý đã xác minh."""
 
@@ -2087,16 +2924,11 @@ def reconciliation_gate(
         else None
     )
     catalog, catalog_sha256 = load_catalog(catalog_path)
-    review_resolution_path = (
-        Path(review_resolution_path) if review_resolution_path is not None else None
-    )
-    review_resolution_binding = None
+    resolution_binding = None
     if review_resolution_path is not None:
-        if not review_resolution_path.is_file():
-            raise ReconciliationGateError("review resolution không tồn tại")
-        review_resolution_binding = {
-            "path": review_resolution_path.resolve().as_posix(),
-            "sha256": _sha256(review_resolution_path),
+        resolution_binding = {
+            "path": Path(review_resolution_path).as_posix(),
+            "sha256": _sha256(Path(review_resolution_path)),
         }
     directories = {
         "identity": Path(identity_dir),
@@ -2164,6 +2996,10 @@ def reconciliation_gate(
             "action target candidates",
         ),
     }
+    if "input_action_candidates_sha256" in runs["action_targets"]:
+        _verified_action_target_semantics(
+            Path(catalog_path), directories, runs["action_targets"], checksums
+        )
     vbpl_run = None
     vbpl_source_assertions_checksum = None
     if vbpl_dir is not None:
@@ -2178,8 +3014,26 @@ def reconciliation_gate(
         )
     adjudication_counts = None
     if adjudication_dir is not None:
+        scope_producer = None
+        if domain_scope_dir is not None:
+            binding = (
+                _run(Path(domain_scope_dir), "domain scope")
+                .get("inputs", {})
+                .get("provision_scope_producer_code")
+            )
+            if binding is not None:
+                if (
+                    not isinstance(binding, dict)
+                    or _sha256(Path(binding["path"])) != binding["sha256"]
+                ):
+                    raise ReconciliationGateError("provision scope producer code binding mismatch")
+                scope_producer = binding["path"]
         adjudication_counts, adjudication_checksums = _adjudication_counts(
-            Path(adjudication_dir), catalog_sha256, checksums
+            Path(adjudication_dir),
+            catalog_sha256,
+            checksums,
+            provision_scope_producer_code_path=scope_producer,
+            queue_producer_code_path=adjudication_producer_code_path,
         )
         checksums.update(
             {f"adjudication_{name}": checksum for name, checksum in adjudication_checksums.items()}
@@ -2190,20 +3044,15 @@ def reconciliation_gate(
         if adjudication_counts is None:
             raise ReconciliationGateError("provision targets require current adjudication input")
         provision_targets_run, provision_targets_checksum = _verified_provision_targets(
-            Path(provision_targets_dir),
-            catalog_sha256,
-            checksums,
-            review_resolution_binding,
+            Path(provision_targets_dir), catalog_sha256, checksums,
+            Path(structure_dir), Path(adjudication_dir),
         )
     reconstruction_run = None
     if reconstruction_dir is not None:
         if adjudication_counts is None:
             raise ReconciliationGateError("reconstruction requires current adjudication input")
         reconstruction_run, reconstruction_checksums = _verified_reconstruction(
-            Path(reconstruction_dir),
-            catalog_sha256,
-            checksums,
-            review_resolution_binding,
+            Path(reconstruction_dir), catalog_sha256, checksums
         )
         checksums.update(
             {
@@ -2211,6 +3060,14 @@ def reconciliation_gate(
                 for name, checksum in reconstruction_checksums.items()
             }
         )
+        if "temporal_processing_scope" in reconstruction_run["inputs"]:
+            checksums["temporal_processing_scope"] = reconstruction_run["inputs"][
+                "temporal_processing_scope"
+            ]
+        if "official_metadata_manifest" in reconstruction_run["inputs"]:
+            checksums["official_metadata_manifest"] = reconstruction_run["inputs"][
+                "official_metadata_manifest"
+            ]
     if provision_targets_checksum is not None:
         checksums["action_provision_targets"] = provision_targets_checksum
     transitions_run = None
@@ -2224,7 +3081,9 @@ def reconciliation_gate(
             Path(transitions_dir),
             catalog_sha256,
             checksums,
-            review_resolution_binding,
+            Path(provision_targets_dir),
+            Path(structure_dir),
+            Path(reconstruction_dir),
         )
         checksums.update(
             {f"transition_{name}": checksum for name, checksum in transition_checksums.items()}
@@ -2253,10 +3112,7 @@ def reconciliation_gate(
                 "action_coverage.jsonl"
             ]
         promotion_run, promotion_checksums = _verified_promotion(
-            Path(promotion_dir),
-            catalog_sha256,
-            dict(sorted(promotion_inputs.items())),
-            review_resolution_binding,
+            Path(promotion_dir), catalog_sha256, dict(sorted(promotion_inputs.items()))
         )
         checksums.update(
             {f"promotion_{name}": checksum for name, checksum in promotion_checksums.items()}
@@ -2290,11 +3146,23 @@ def reconciliation_gate(
                 "transition_promotion_decisions.jsonl"
             ],
         }
+        if "provision_scope_run_sha256" in adjudication_checksums:
+            domain_inputs["provision_scope_run_sha256"] = adjudication_checksums[
+                "provision_scope_run_sha256"
+            ]
+        if "temporal_processing_scope" in reconstruction_run.get("inputs", {}):
+            domain_inputs["temporal_processing_scope"] = reconstruction_run["inputs"][
+                "temporal_processing_scope"
+            ]
+        if "review_resolution" in _run(Path(domain_scope_dir), "domain scope").get("inputs", {}):
+            if resolution_binding is None:
+                raise ReconciliationGateError("domain scope requires current review resolution")
+            domain_inputs["review_resolution"] = resolution_binding
         domain_scope_run, domain_scope_checksums = _verified_domain_scope(
             Path(domain_scope_dir),
             catalog_sha256,
             dict(sorted(domain_inputs.items())),
-            review_resolution_binding,
+            Path(reconstruction_dir),
         )
         checksums.update(
             {f"domain_{name}": checksum for name, checksum in domain_scope_checksums.items()}
@@ -2330,6 +3198,41 @@ def reconciliation_gate(
         }
         if source_manifest_path is not None:
             domain_relation_inputs["source_manifest.json"] = _sha256(Path(source_manifest_path))
+        source_action_binding = (
+            _run(Path(domain_relation_review_dir), "domain relation review")
+            .get("inputs", {})
+            .get("source_action_reconstruction")
+        )
+        if source_action_binding is not None:
+            from labor_law_rag.cross_document.domain_relations import _source_action_supplement
+
+            supplement_path = Path(source_action_binding["path"])
+            if _sha256(supplement_path / "run.json") != source_action_binding["sha256"]:
+                raise ReconciliationGateError("source Action producer checksum không khớp")
+            supplement_run = _run(supplement_path, "source Action reconstruction")
+            _, supplement_inputs = _source_action_supplement(
+                supplement_path, catalog_sha256, domain_relation_inputs
+            )
+            if (
+                supplement_run.get("inputs", {}).get("structure_candidates")
+                != checksums["structure_candidates"]
+                and supplement_inputs.get("source_action_parent_structure_candidates")
+                != checksums["structure_candidates"]
+            ):
+                raise ReconciliationGateError("source Action structure lineage không khớp")
+            domain_relation_inputs.update(supplement_inputs)
+        if "source_dependency_candidates.jsonl" in domain_scope_checksums:
+            domain_relation_inputs["source_dependency_candidates.jsonl"] = domain_scope_checksums[
+                "source_dependency_candidates.jsonl"
+            ]
+        if "review_resolution" in _run(
+            Path(domain_relation_review_dir), "domain relation review"
+        ).get("inputs", {}):
+            if resolution_binding is None:
+                raise ReconciliationGateError(
+                    "domain relation review requires current review resolution"
+                )
+            domain_relation_inputs["review_resolution"] = resolution_binding
         if domain_relation_decisions_path is not None:
             domain_relation_decisions_path = Path(domain_relation_decisions_path)
             domain_relation_inputs["domain_relation_review_decisions.json"] = _sha256(
@@ -2349,7 +3252,6 @@ def reconciliation_gate(
             Path(domain_relation_review_dir),
             catalog_sha256,
             dict(sorted(domain_relation_inputs.items())),
-            review_resolution_binding,
         )
         checksums.update(
             {
@@ -2419,6 +3321,34 @@ def reconciliation_gate(
             domain_boundary_inputs["temporal_end_bound_decisions.json"] = _sha256(
                 Path(domain_boundary_temporal_decisions)
             )
+        if "temporal_source_manifest.json" in json.loads(
+            (Path(domain_boundary_dir) / "run.json").read_text(encoding="utf-8")
+        ).get("inputs", {}):
+            if source_manifest_path is None:
+                raise ReconciliationGateError("document cessation thiếu source manifest")
+            domain_boundary_inputs["temporal_source_manifest.json"] = _sha256(
+                Path(source_manifest_path)
+            )
+        if "reconstruction_action_coverage.jsonl" in json.loads(
+            (Path(domain_boundary_dir) / "run.json").read_text(encoding="utf-8")
+        ).get("inputs", {}):
+            if "action_coverage.jsonl" not in reconstruction_checksums:
+                raise ReconciliationGateError(
+                    "domain closure thiếu coverage cùng reconstruction lineage"
+                )
+            domain_boundary_inputs["reconstruction_action_coverage.jsonl"] = (
+                reconstruction_checksums["action_coverage.jsonl"]
+            )
+        if transitions_run is not None:
+            domain_boundary_inputs["transition_provision_transition_candidates.jsonl"] = (
+                transition_checksums["provision_transition_candidates.jsonl"]
+            )
+        if "reconstruction_source_actions.jsonl" in _run(
+            Path(domain_boundary_dir), "domain boundary"
+        ).get("inputs", {}):
+            domain_boundary_inputs["reconstruction_source_actions.jsonl"] = (
+                reconstruction_checksums["legislative_actions.jsonl"]
+            )
         domain_boundary_run, domain_boundary_checksums = _verified_domain_boundary(
             Path(domain_boundary_dir),
             catalog_sha256,
@@ -2427,7 +3357,16 @@ def reconciliation_gate(
             directories["structure"] / "structure_candidates.jsonl",
             Path(domain_scope_dir) / "domain_normative_provision_versions.jsonl",
             Path(domain_scope_dir) / "domain_normative_effectivity_intervals.jsonl",
-            review_resolution_binding,
+            Path(source_manifest_path) if source_manifest_path is not None else None,
+            Path(catalog_path),
+            directories["identity"] / "documents.jsonl",
+            Path(domain_boundary_temporal_decisions)
+            if domain_boundary_temporal_decisions is not None
+            else None,
+            Path(provision_targets_dir) / "action_provision_targets.jsonl"
+            if provision_targets_dir is not None
+            else None,
+            Path(reconstruction_dir) / "provision_identities.jsonl",
         )
         checksums.update(
             {
@@ -2464,6 +3403,19 @@ def reconciliation_gate(
                 "domain_temporal_effectivity_intervals.jsonl"
             ],
         }
+        relation_inputs = _run(Path(relation_intervals_dir), "relation intervals").get("inputs", {})
+        for key, values in (
+            (
+                "domain_scope_provisions",
+                (domain_scope_checksums, "provision_domain_decisions.jsonl"),
+            ),
+            (
+                "domain_boundary_provisions",
+                (domain_boundary_checksums, "boundary_provision_domain_decisions.jsonl"),
+            ),
+        ):
+            if key in relation_inputs:
+                relation_interval_inputs[key] = values[0][values[1]]
         if relation_temporal_reviews_path is not None:
             if source_manifest_path is None:
                 raise ReconciliationGateError(
@@ -2473,13 +3425,46 @@ def reconciliation_gate(
                 Path(relation_temporal_reviews_path)
             )
             relation_interval_inputs["source_manifest.json"] = _sha256(Path(source_manifest_path))
+        if "transition_provision_transition_candidates.jsonl" in domain_boundary_run.get(
+            "inputs", {}
+        ):
+            relation_interval_inputs["transition_candidates"] = transition_checksums[
+                "provision_transition_candidates.jsonl"
+            ]
         relation_interval_run, relation_interval_checksums = _verified_relation_intervals(
             Path(relation_intervals_dir),
             catalog_sha256,
             dict(sorted(relation_interval_inputs.items())),
             Path(domain_relation_review_dir) / "source_verified_domain_relations.jsonl",
-            review_resolution_binding,
+            Path(domain_scope_dir) / "provision_domain_decisions.jsonl",
+            Path(domain_boundary_dir) / "boundary_provision_domain_decisions.jsonl",
         )
+        if relation_temporal_reviews_path is not None and any(
+            row.get("decision_status") == "VERIFIED_DIRECT_OFFICIAL_SOURCE_INTERVAL"
+            for row in json.loads(Path(relation_temporal_reviews_path).read_text(encoding="utf-8"))[
+                "reviews"
+            ]
+        ):
+            from labor_law_rag.temporal.relation_intervals import build_relation_intervals
+
+            with tempfile.TemporaryDirectory(prefix="relation-interval-replay-") as temporary:
+                replay = build_relation_intervals(
+                    catalog_path,
+                    domain_relation_review_dir,
+                    reconstruction_dir,
+                    promotion_dir,
+                    domain_scope_dir,
+                    domain_boundary_dir,
+                    temporary,
+                    review_decisions_path=relation_temporal_reviews_path,
+                    source_manifest_path=source_manifest_path,
+                    transitions_dir=transitions_dir,
+                    review_resolution_path=review_resolution_path,
+                )
+            if replay["output_sha256"] != relation_interval_run["output_sha256"]:
+                raise ReconciliationGateError(
+                    "relation interval không khớp tái kiểm nguồn và transition"
+                )
         checksums.update(
             {
                 f"relation_interval_{name}": checksum
@@ -2498,23 +3483,42 @@ def reconciliation_gate(
         and artifact.get("selection_reason") in {"scope_metadata", "relation_candidate"}
     )
     unresolved_relation_endpoints = relation_counts["unresolved_target"]
+    endpoint_source_output = {
+        "path": (directories["relations"] / "document_relation_candidates.jsonl").as_posix(),
+        "sha256": checksums["relations"],
+    }
     if domain_relation_review_dir is not None:
-        domain_relation_decisions_path = (
+        domain_relation_output_path = (
             Path(domain_relation_review_dir) / "domain_relation_decisions.jsonl"
         )
-        if not domain_relation_decisions_path.is_file():
+        if not domain_relation_output_path.is_file():
             raise ReconciliationGateError("domain relation decisions output is missing")
         unresolved_relation_endpoints = _unresolved_domain_relation_endpoints(
-            domain_relation_decisions_path
+            domain_relation_output_path
         )
+        endpoint_source_output = {
+            "path": domain_relation_output_path.as_posix(),
+            "sha256": domain_relation_checksums["domain_relation_decisions.jsonl"],
+        }
     non_blocking_diagnostics = []
     scoped_structure_gaps = (
         _domain_structure_gap_count(Path(structure_dir), Path(domain_scope_dir))
         if domain_scope_dir is not None
         else structure_counts["documents_without_structure"]
         + structure_counts["documents_without_embedded_fulltext"]
+        + structure_counts.get("documents_requiring_structure_review", 0)
     )
     scoped_target_unresolved = None
+    if "temporal_processing_scope" in checksums and provision_targets_dir is not None:
+        processing = load_processing_scope(
+            checksums["temporal_processing_scope"]["path"],
+            catalog_sha256,
+            checksums,
+            provision_scope_producer_code_path=scope_producer,
+        )
+        scoped_target_unresolved = _unresolved_provision_target_count(
+            Path(provision_targets_dir), processing["action_pairs"]
+        )
     scoped_transition_blocked = None
     scoped_chain_review = None
     scoped_promoted_unresolved = None
@@ -2546,16 +3550,25 @@ def reconciliation_gate(
         {
             "code": "IDENTITY_CONFLICTS",
             "count": identity_counts["identity_conflicts"],
+            "source_output": {
+                "path": (directories["identity"] / "identity_conflicts.jsonl").as_posix(),
+                "sha256": checksums["identity_conflicts"],
+            },
             "next_step": "Adjudicate document aliases; never merge candidate groups automatically.",
         },
         {
             "code": "STRUCTURE_GAPS",
             "count": scoped_structure_gaps,
+            "source_output": {
+                "path": (directories["structure"] / "document_parse_status.jsonl").as_posix(),
+                "sha256": checksums["structure_status"],
+            },
             "next_step": "Review original/PDF/OCR fallback before using the document in structural gold.",
         },
         {
             "code": "UNRESOLVED_RELATION_ENDPOINTS",
             "count": unresolved_relation_endpoints,
+            "source_output": endpoint_source_output,
             "next_step": "Acquire or adjudicate unresolved endpoints that touch the labor-domain snapshot.",
         },
     ]
@@ -2629,14 +3642,13 @@ def reconciliation_gate(
             ]
         )
     if provision_targets_run is not None:
-        target_resolution_counts = provision_targets_run["counts"]
         blockers.append(
             {
                 "code": "ACTION_PROVISION_TARGETS_UNRESOLVED",
                 "count": (
                     scoped_target_unresolved
                     if scoped_target_unresolved is not None
-                    else _unresolved_provision_target_count(target_resolution_counts)
+                    else _unresolved_provision_target_count(Path(provision_targets_dir))
                 ),
                 "next_step": (
                     "Review only unresolved or ambiguous structural paths; exact candidates still "
@@ -2932,8 +3944,8 @@ def reconciliation_gate(
                 }
             )
     blockers = [item for item in blockers if item["count"] > 0]
-    manual_review = [item for item in blockers if item["code"] in _MANUAL_REVIEW_CODES]
-    hard_blockers = [item for item in blockers if item["code"] not in _MANUAL_REVIEW_CODES]
+    source_findings = [item for item in blockers if item["code"] in _SOURCE_FINDING_CODES]
+    hard_blockers = [item for item in blockers if item["code"] not in _SOURCE_FINDING_CODES]
     if bootstrap_scope_candidates:
         non_blocking_diagnostics.append(
             {
@@ -2945,6 +3957,7 @@ def reconciliation_gate(
     structure_gap_total = (
         structure_counts["documents_without_structure"]
         + structure_counts["documents_without_embedded_fulltext"]
+        + structure_counts.get("documents_requiring_structure_review", 0)
     )
     if structure_gap_total > scoped_structure_gaps:
         non_blocking_diagnostics.append(
@@ -3004,12 +4017,11 @@ def reconciliation_gate(
         "snapshot_cutoff": catalog["snapshot_cutoff"],
         "catalog_path": Path(catalog_path).as_posix(),
         "catalog_sha256": catalog_sha256,
-        "status": "READY_FOR_MANUAL_REVIEW" if not hard_blockers else "BLOCKED_FOR_RECONCILIATION",
-        "closure_status": (
-            "CONTENT_CLOSED_REVIEW_PENDING" if not hard_blockers else "HARD_BLOCKED"
-        ),
-        "normative_snapshot_status": "NOT_READY",
-        "qc_policy_revision": "BOUNDED_QC_V1",
+        "status": "CONTENT_VALIDATED" if not hard_blockers else "BLOCKED_FOR_RECONCILIATION",
+        "closure_status": ("CONTENT_CLOSED" if not hard_blockers else "HARD_BLOCKED"),
+        "qc_policy_revision": "CORPUS_INTEGRITY_NO_MANUAL_REVIEW_V1",
+        "corpus_manual_review_required": False,
+        "benchmark_gold_authorized": False,
         "automatic_full_stratum_review": False,
         **promotion_fields,
         **domain_fields,
@@ -3057,7 +4069,7 @@ def reconciliation_gate(
         },
         "blockers": hard_blockers,
         "hard_blockers": hard_blockers,
-        "manual_review": manual_review,
+        "source_findings": normalize_source_findings(source_findings),
         "non_blocking_diagnostics": non_blocking_diagnostics,
         "generated_at": _utc_now(),
     }
@@ -3142,12 +4154,17 @@ def reconciliation_gate(
         }
     if acceptance_questions_input is not None:
         report["inputs"]["offline_acceptance_questions"] = acceptance_questions_input
+    if adjudication_producer_code_path is not None:
+        report["inputs"]["adjudication_producer_code"] = {
+            "path": str(adjudication_producer_code_path),
+            "sha256": _sha256(Path(adjudication_producer_code_path)),
+        }
     if review_resolution_path is not None:
         report["inputs"]["review_resolution"] = {
             "path": review_resolution_path.as_posix(),
             "sha256": review_resolution_sha256,
         }
-        # Hoàn tất packet không đồng nghĩa với chứng nhận normative snapshot.
+        # Hoàn tất packet không phải chứng nhận upstream hoặc normative snapshot.
         report["manual_review_complete"] = True
         report["qc_diagnostics"] = resolution_run.get("qc_diagnostics", [])
         try:
@@ -3240,6 +4257,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--project-root", default=".")
     parser.add_argument("--source-coverage-dir")
     parser.add_argument("--offline-acceptance-questions")
+    parser.add_argument("--adjudication-producer-code")
     args = parser.parse_args(argv)
     try:
         result = reconciliation_gate(
@@ -3268,6 +4286,7 @@ def main(argv: list[str] | None = None) -> None:
             args.project_root,
             args.source_coverage_dir,
             args.offline_acceptance_questions,
+            args.adjudication_producer_code,
         )
     except (OSError, ValueError) as error:
         parser.exit(1, f"error: {error}\n")

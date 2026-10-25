@@ -11,8 +11,14 @@ import unicodedata
 import uuid
 from collections import Counter, defaultdict
 from datetime import UTC, datetime
+from itertools import pairwise
 from pathlib import Path
 
+from labor_law_rag.cross_document.action_targets import (
+    _DOCUMENT_NUMBER,
+    _DOCUMENT_TYPE_MENTION,
+    _normalized_number,
+)
 from labor_law_rag.parsing.vbpl import _sha256, _stable_id, _write_line
 from labor_law_rag.temporal.reconciliation_gate import reconciliation_gate
 from labor_law_rag.temporal.reconstruct import _load_adjudicated_candidates, _provision_id
@@ -44,7 +50,7 @@ _MIXED_CLAUSE_AMEND = re.compile(
     re.IGNORECASE,
 )
 _POINT_PATH = re.compile(
-    rf"\bđiểm\s+(?P<points>{_POINT_LABEL}(?:\s*(?:,|và\b)\s*(?:điểm\s+)?{_POINT_LABEL})*)"
+    rf"\b(?:điểm|tiết)\s+(?P<points>{_POINT_LABEL}(?:\s*(?:,|và\b)\s*(?:(?:điểm|tiết)\s+)?{_POINT_LABEL})*)"
     rf"\s*,?\s*khoản\s+(?P<clause>{_LABEL})\s*,?\s*điều\s+(?P<article>{_LABEL})",
     re.IGNORECASE,
 )
@@ -116,6 +122,240 @@ _EDITORIAL_TARGET_PREFIX = re.compile(
 )
 
 
+def _target_scope(item: dict, document_id: str) -> tuple[dict, bool, bool]:
+    """Tách đích trực tiếp khỏi tên văn bản và các căn cứ được dẫn bên trong tên."""
+    context = item.get("source_context") or ""
+    if re.search(r"\b(?:trừ|ngoại\s+trừ)\b", context, re.IGNORECASE):
+        return item, False, False
+    numbers = [
+        match
+        for match in item.get("number_matches") or []
+        if match.get("candidate_document_ids") == [document_id]
+    ]
+    bound = bool(numbers)
+    positions = [
+        match
+        for match in _DOCUMENT_NUMBER.finditer(context)
+        if any(match.group().casefold() == number["number_raw"].casefold() for number in numbers)
+    ]
+    if not positions:
+        return item, False, bound
+    number = positions[0]
+    if len(item.get("candidate_target_documents") or []) == 1 and re.match(
+        rf"\s+(?:bãi\s+bỏ|sửa\s+đổi(?:,\s*bổ\s+sung)?|bổ\s+sung)\s+"
+        rf"(?:các\s+)?(?:điểm|khoản|điều)\s+(?:{_LABEL}|{_POINT_LABEL})\b",
+        context[number.end() :],
+        re.IGNORECASE,
+    ):
+        # Heading và lệnh con có thể cùng một node; phần sau số hiệu vẫn thuộc đích này.
+        return item, False, bound
+    prefix = context[: number.start()]
+    previous = [
+        match
+        for match in _DOCUMENT_NUMBER.finditer(prefix)
+        if any(
+            match.group().casefold() == n["number_raw"].casefold()
+            for n in item.get("number_matches") or []
+        )
+    ]
+    if previous:
+        branches = list(
+            re.finditer(
+                r"(?:[,;]|\bvà)\s+(?=(?:các\s+)?(?:Điều|Khoản|Điểm)\b)",
+                prefix[previous[-1].end() :],
+                re.IGNORECASE,
+            )
+        )
+        if branches:
+            prefix = prefix[previous[-1].end() + branches[-1].end() :]
+        else:
+            # Danh sách văn bản không có nhánh Điều/Khoản riêng cho văn bản sau.
+            prefix = ""
+    end = item.get("source_span_end", 0) - item.get("source_context_start", 0)
+    suffix = context[end:].lstrip(" :;,\n")
+    global_text_edit = item.get("action_type") in {"AMEND", "REPLACE", "REPEAL"} and bool(
+        re.search(
+            r"\b(?:trong|tại)\s+toàn(?:\s+bộ)?\s+"
+            + _DOCUMENT_TYPE_MENTION.pattern
+            + r"(?:\s+số)?\s*$",
+            prefix,
+            re.IGNORECASE,
+        )
+    )
+    passive_document_end = False
+    if item.get("action_type") == "REPEAL" and re.match(
+        r"hết\s+hiệu\s+lực", item.get("action_verb_raw") or "", re.IGNORECASE
+    ):
+        from labor_law_rag.cross_document.domain_relations import _relation_context_kind
+
+        passive_document_end = (
+            item.get("document_list_operation") is True
+            or _relation_context_kind(context, number.start(), number.end())[0] == "REPEALS"
+        ) and not _reference_paths([prefix])[0]
+    whole = (
+        global_text_edit
+        or passive_document_end
+        or (
+            item.get("action_type") in {"REPEAL", "REPLACE"}
+            and bool(
+                re.match(
+                    r"(?:toàn\s+bộ\s+|các\s+)?" + _DOCUMENT_TYPE_MENTION.pattern,
+                    suffix,
+                    re.IGNORECASE,
+                )
+            )
+            and not _reference_paths([prefix])[0]
+            and not re.search(r"\b(?:trừ|ngoại\s+trừ)\b", context, re.IGNORECASE)
+        )
+    )
+    if whole:
+        return (
+            item
+            | {
+                "target_references_raw": [],
+                "document_scope_operation": "GLOBAL_TEXT_EDIT"
+                if global_text_edit
+                else item["action_type"],
+            },
+            True,
+            bound,
+        )
+    if prefix and not _NEW_CONTENT.search(prefix):
+        prefix = re.sub(
+            r"^(?:sửa\s+đổi|bổ\s+sung|bãi\s+bỏ)(?:\s*,?\s*(?:sửa\s+đổi|bổ\s+sung|bãi\s+bỏ))*\s+",
+            "",
+            prefix,
+            flags=re.IGNORECASE,
+        )
+        mentions = list(_DOCUMENT_TYPE_MENTION.finditer(prefix.casefold()))
+        if mentions:
+            prefix = prefix[: mentions[-1].start()].strip(" :,;")
+            prefix = re.sub(r"\s+(?:của|tại)\s*$", "", prefix, flags=re.IGNORECASE)
+        return item | {"target_references_raw": [prefix.strip(" :;,")]}, False, bound
+    return item, False, bound
+
+
+def target_scope_resolved(row: dict) -> bool:
+    """Kiểm ánh xạ offline; không cấp quyền tạo chuyển tiếp hay hiệu lực."""
+    status = row.get("resolution_status")
+    if status in {"EXACT_UNIQUE", "EXACT_ANCHOR_MATCH"}:
+        return True
+    if not row.get("reference_scope_complete"):
+        return False
+    if status == "EXACT_DOCUMENT_SCOPE":
+        return bool(row.get("scope_node_candidate_ids"))
+    if status == "EXACT_DOCUMENT_ANCHOR":
+        return bool(row.get("addition_anchors"))
+    return status == "AGGREGATE_CHILD_ACTIONS" and bool(row.get("child_action_candidate_ids"))
+
+
+def resolved_repeal_provision_scope(row: dict, provision_id: str) -> dict | None:
+    """Cô lập đích bãi bỏ đã khớp; phần đích thiếu vẫn ở mapping gốc."""
+    if row.get("action_type") != "REPEAL" or row.get("resolution_status") not in {
+        "PARTIAL_EXACT_MATCH",
+        "NO_STRUCTURE_MATCH",
+    }:
+        return None
+    references = row.get("parsed_references") or []
+    if not row.get("reference_scope_complete"):
+        raw = row.get("target_references_raw") or []
+        # Chỉ tách Phụ lục đồng thời bị bãi bỏ, không tách sửa/đổi số Khoản.
+        narrowed = [
+            re.split(r"\s+và\s+Phụ\s+lục\b", text, maxsplit=1, flags=re.IGNORECASE)[0]
+            for text in raw
+        ]
+        parsed, complete = _reference_paths(narrowed)
+        if (
+            narrowed == raw
+            or not complete
+            or {tuple(reference["structure_key"]) for reference in parsed}
+            != {tuple(reference["structure_key"]) for reference in references}
+        ):
+            return None
+    matched = [
+        reference
+        for reference in references
+        if reference.get("candidate_provision_ids") == [provision_id]
+        and len(reference.get("source_node_candidate_ids") or []) == 1
+    ]
+    return matched[0] if len(matched) == 1 else None
+
+
+def _aggregate_action_scopes(rows: list[dict], items: list[dict], rejected: set[str]) -> None:
+    """Giữ heading tổng hợp làm ngữ cảnh và liên kết đủ các lệnh con, kể cả chưa rõ."""
+    by_id = {item["subject_id"]: item for item in items}
+    by_target = {
+        (row["source_action_candidate_id"], row["target_document_id"]): row for row in rows
+    }
+    for row in sorted(
+        rows,
+        key=lambda row: len(by_id[row["source_action_candidate_id"]].get("ancestor_context") or []),
+        reverse=True,
+    ):
+        item = by_id[row["source_action_candidate_id"]]
+        context = item.get("source_context") or ""
+        if item.get("action_type") not in {"AMEND", "ADD", "REPEAL"} or not re.match(
+            r"^(?:sửa\s+đổi|bổ\s+sung|bãi\s+bỏ)(?:\s*,?\s*(?:sửa\s+đổi|bổ\s+sung|bãi\s+bỏ))*\s+một\s+số\b",
+            context,
+            re.IGNORECASE,
+        ):
+            continue
+        children = [
+            child
+            for child in items
+            if child["subject_id"] not in rejected
+            and child.get("asserting_document_id") == item.get("asserting_document_id")
+            and child.get("action_type")
+            in ({"AMEND", "ADD"} if item["action_type"] == "AMEND" else {item["action_type"]})
+            and item.get("asserting_node_candidate_id")
+            in {
+                ancestor.get("node_candidate_id")
+                for ancestor in child.get("ancestor_context") or []
+            }
+            and (
+                not child.get("candidate_target_document_ids")
+                or row["target_document_id"] in child["candidate_target_document_ids"]
+            )
+        ]
+        if not children:
+            continue
+        child_rows = [
+            by_target.get((child["subject_id"], row["target_document_id"])) for child in children
+        ]
+        complete = all(child is not None and target_scope_resolved(child) for child in child_rows)
+        node_ids = {
+            nid
+            for child in child_rows
+            if child is not None
+            for nid in [
+                *child.get("scope_node_candidate_ids", []),
+                *[
+                    nid
+                    for ref in [*child["parsed_references"], *child["addition_anchors"]]
+                    for nid in ref["source_node_candidate_ids"]
+                ],
+            ]
+        }
+        row.update(
+            resolution_status="AGGREGATE_CHILD_ACTIONS",
+            resolution_basis="SOURCE_DESCENDANT_ACTION_SCOPES",
+            target_scope_kind="AGGREGATE_CONTEXT",
+            reference_scope_complete=complete,
+            child_action_candidate_ids=sorted(child["subject_id"] for child in children),
+            unresolved_child_action_candidate_ids=sorted(
+                child["subject_id"]
+                for child, mapping in zip(children, child_rows, strict=True)
+                if mapping is None or not target_scope_resolved(mapping)
+            ),
+            scope_node_candidate_ids=sorted(node_ids),
+            parsed_references=[],
+            candidate_provision_ids=[],
+            complete_scope_keys=[],
+            addition_anchors=[],
+            addition_anchor_status=None,
+        )
+
+
 def _utc_now() -> str:
     return datetime.now(UTC).isoformat()
 
@@ -182,7 +422,7 @@ def _reference_paths(values: list[str]) -> tuple[list[dict], bool]:
             covered.append(match.span())
             article = _normalize_label(match["article"])
             clause = _normalize_label(match["clause"])
-            for point in _labels(match["points"], "điểm", _POINT_LABEL):
+            for point in _labels(match["points"], "(?:điểm|tiết)", _POINT_LABEL):
                 references.append(
                     {
                         "reference_raw": match.group(),
@@ -280,6 +520,24 @@ def _action_reference_paths(item: dict) -> tuple[list[dict], bool]:
     values = item.get("target_references_raw", [])
     if item.get("action_type") == "ADD" and len(values) == 1:
         point_add = re.fullmatch(
+            rf"điểm\s+(?P<points>{_SHARED_POINTS})\s+"
+            rf"(?:vào\s+)?(?:sau\s+điểm\s+{_POINT_LABEL}\s+)?"
+            r"(?P<parent>khoản\s+.+)",
+            values[0].strip(),
+            re.IGNORECASE,
+        )
+        if point_add:
+            parents, complete = _reference_paths([point_add["parent"]])
+            if complete and len(parents) == 1:
+                return [
+                    {
+                        "reference_raw": values[0],
+                        "structure_key": parents[0]["structure_key"] + [f"POINT:{point}"],
+                    }
+                    for point in _labels(point_add["points"], "điểm", _POINT_LABEL)
+                ], True
+    if item.get("action_type") == "ADD" and len(values) == 1:
+        point_add = re.fullmatch(
             rf"điểm\s+({_SHARED_POINTS})\s+vào\s+khoản\s+({_LABEL})\s+Điều\s+({_LABEL})",
             values[0].strip(),
             re.IGNORECASE,
@@ -371,7 +629,7 @@ def _action_reference_paths(item: dict) -> tuple[list[dict], bool]:
         references
         or not values
         or not ancestors
-        or item.get("action_type") not in {"AMEND", "REPEAL"}
+        or item.get("action_type") not in {"AMEND", "REPEAL", "ADD"}
     ):
         return references, complete
     parent = ancestors[-1]
@@ -380,9 +638,9 @@ def _action_reference_paths(item: dict) -> tuple[list[dict], bool]:
     heading = re.sub(r"^\s*\d+\s*[.)]\s*", "", parent.get("heading_text") or "")
     if not re.match(r"(?:sửa\s+đổi|bãi\s+bỏ)\b", heading, re.IGNORECASE):
         return references, complete
-    parent_refs, parent_complete = _reference_paths([heading])
+    parent_refs, _ = _reference_paths([heading])
     articles = {ref["structure_key"][0] for ref in parent_refs}
-    if not parent_complete or len(articles) != 1:
+    if len(articles) != 1 or _UNSAFE_REFERENCE.search(heading):
         return references, complete
     article = next(iter(articles)).split(":", 1)[1]
     inherited = {}
@@ -508,6 +766,77 @@ def _addition_anchor(reference: dict) -> tuple[str, ...] | None:
     return None
 
 
+def _attached_target_title(item: dict, document_id: str) -> str | None:
+    """Chỉ lấy tên Điều lệ được lệnh nguồn gọi là chủ thể thuộc đúng văn bản đích."""
+    target = next(
+        (row for row in item.get("candidate_target_documents") or []
+         if row.get("document_id") == document_id), {}
+    )
+    number = target.get("number")
+    if not number:
+        return None
+    texts = [item.get("asserting_heading_text") or "", item.get("source_context") or ""]
+    texts.extend(row.get("heading_text") or "" for row in item.get("ancestor_context") or [])
+    for text in texts:
+        for match in _DOCUMENT_NUMBER.finditer(text):
+            if _normalized_number(match.group()) != _normalized_number(number):
+                continue
+            title = re.search(
+                r"\bcủa\s+(Điều\s+lệ[^.;:]*?)\s+ban\s+hành\s+kèm\s+theo\s+"
+                r"Nghị\s+định\s+(?:số\s+)?$", text[:match.start()], re.IGNORECASE,
+            )
+            if title:
+                return " ".join(title[1].split()).casefold()
+    return None
+
+
+def _attached_instrument_matches(
+    nodes: list[dict], title: str, document_nodes: list[dict], number: str
+) -> tuple[list[dict], dict | None]:
+    """Khoanh vùng bằng tiêu đề và dòng ban hành kèm theo đã có source segment."""
+    markers = []
+    for row in document_nodes:
+        direct = row.get("direct_content") or ""
+        segments = row.get("direct_content_segments") or []
+        for first, second in pairwise(segments):
+            heading = direct[first["start"]:first["end"]].strip()
+            annotation = direct[second["start"]:second["end"]].strip()
+            if (
+                not re.fullmatch(r"(?:ĐIỀU\s+LỆ|QUY\s+CHẾ|QUY\s+ĐỊNH)\s+[^.;:]+", heading)
+                or not re.match(r"^\(?Ban\s+hành\s+kèm\s+theo\s+Nghị\s+định\b", annotation, re.IGNORECASE)
+                or second.get("element_index") != first.get("element_index", -2) + 1
+            ):
+                continue
+            numbers = [_normalized_number(m.group()) for m in _DOCUMENT_NUMBER.finditer(annotation)]
+            if numbers != [_normalized_number(number)]:
+                continue
+            markers.append({
+                "title": " ".join(heading.split()).casefold(),
+                "artifact_id": row["artifact_id"],
+                "source_content_sha256": row["source_content_sha256"],
+                "source_node_candidate_id": row["node_candidate_id"],
+                "title_segment": first, "enactment_segment": second,
+            })
+    selected = [marker for marker in markers if marker["title"] == title]
+    if len(selected) != 1:
+        return [], None
+    proof = selected[0]
+    start = proof["enactment_segment"]["element_index"]
+    next_markers = [
+        m["title_segment"]["element_index"] for m in markers
+        if m["artifact_id"] == proof["artifact_id"] and m["title_segment"]["element_index"] > start
+    ]
+    end = min(next_markers) if next_markers else None
+    return [
+        node for node in nodes
+        if node.get("artifact_id") == proof["artifact_id"]
+        and node.get("source_content_sha256") == proof["source_content_sha256"]
+        and node.get("source_element_indexes")
+        and all(start < index and (end is None or index < end)
+                for index in node["source_element_indexes"])
+    ], proof
+
+
 def resolve_provision_targets(
     catalog_path: str | Path,
     identity_dir: str | Path,
@@ -547,30 +876,49 @@ def resolve_provision_targets(
     actions = _load_adjudicated_candidates(Path(adjudication_dir))[1]
     prepared = []
     needed: set[tuple[str, tuple[str, ...]]] = set()
-    counts = Counter(verified_actions=len(actions))
+    document_scopes = set()
+    counts = Counter(verified_actions=len(actions), action_document_targets=0)
     for item, decision in actions:
-        references, complete = _action_reference_paths(item)
         targets = item.get("candidate_target_documents", [])
-        direct_target = (
-            decision.get("review_evidence", {}).get("target_resolution_basis")
-            in {
-                "SOURCE_OR_ANCESTOR_EXACT_NUMBER",
-                "ASSERTING_DOCUMENT_TITLE_EXACT_NUMBER",
-                "OFFICIAL_SOURCE_NUMBER_TYPO_CORRECTION",
-            }
-            and len(targets) == 1
-        )
+        direct_basis = decision.get("review_evidence", {}).get("target_resolution_basis") in {
+            "SOURCE_PREAMBLE_NAMED_TARGET",
+            "SOURCE_OR_ANCESTOR_EXACT_NUMBER",
+            "ASSERTING_DOCUMENT_TITLE_EXACT_NUMBER",
+            "OFFICIAL_SOURCE_NUMBER_TYPO_CORRECTION",
+        }
         for target in targets:
             document_id = target.get("document_id")
             if not isinstance(document_id, str):
                 raise ProvisionTargetError(f"invalid target document: {item['subject_id']}")
-            prepared.append((item, decision, document_id, references, complete, direct_target))
+            scoped_item, whole_document, bound = _target_scope(item, document_id)
+            references, complete = _action_reference_paths(scoped_item)
+            direct_target = direct_basis and (len(targets) == 1 or bound)
+            prepared.append(
+                (
+                    item
+                    | {"document_scope_operation": scoped_item.get("document_scope_operation")},
+                    decision,
+                    document_id,
+                    references,
+                    complete,
+                    direct_target,
+                    whole_document,
+                )
+            )
+            if whole_document and direct_target:
+                document_scopes.add(document_id)
             for reference in references:
                 needed.add((document_id, tuple(reference["structure_key"])))
                 if item["action_type"] == "ADD" and (anchor := _addition_anchor(reference)):
                     needed.add((document_id, anchor))
 
     matches: dict[tuple[str, tuple[str, ...]], list[dict]] = defaultdict(list)
+    document_nodes: dict[str, list[dict]] = defaultdict(list)
+    attached_documents = {
+        document_id for item, _, document_id, *_ in prepared
+        if _attached_target_title(item, document_id)
+    }
+    attached_nodes: dict[str, list[dict]] = defaultdict(list)
     structure_path = Path(structure_dir) / "structure_candidates.jsonl"
     with structure_path.open(encoding="utf-8") as file:
         for line_number, line in enumerate(file, 1):
@@ -581,6 +929,14 @@ def resolve_provision_targets(
                     f"invalid structure JSON at {structure_path}:{line_number}"
                 ) from error
             doc_id = node.get("document_id")
+            if doc_id in attached_documents:
+                attached_nodes[doc_id].append(node)
+            if doc_id in document_scopes and node.get("node_type") in {
+                "ARTICLE",
+                "CLAUSE",
+                "POINT",
+            }:
+                document_nodes[doc_id].append(node)
             key = _node_key(node)
             if isinstance(doc_id, str) and key is not None:
                 index_key = (doc_id, key)
@@ -596,17 +952,34 @@ def resolve_provision_targets(
     with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=output_dir, delete=False) as file:
         temporary_path = Path(file.name)
         try:
-            for item, decision, document_id, references, complete, direct_target in prepared:
+            for (
+                item,
+                decision,
+                document_id,
+                references,
+                complete,
+                direct_target,
+                whole_document,
+            ) in prepared:
                 resolved = []
                 ambiguous = False
                 missing = False
+                attached_title = _attached_target_title(item, document_id)
                 for reference in references:
                     nodes = [
                         node
                         for node in matches[(document_id, tuple(reference["structure_key"]))]
                         if _matches_ancestors(reference, node)
                     ]
-                    nodes = _prefer_body_matches(nodes)
+                    instrument_proof = None
+                    if attached_title:
+                        target = next(t for t in item["candidate_target_documents"]
+                                      if t["document_id"] == document_id)
+                        nodes, instrument_proof = _attached_instrument_matches(
+                            nodes, attached_title, attached_nodes[document_id], target["number"]
+                        )
+                    else:
+                        nodes = _prefer_body_matches(nodes)
                     if item["action_type"] == "ADD" and len(reference["structure_key"]) > 1:
                         body_anchor = _prefer_body_matches(
                             matches[(document_id, tuple(reference["structure_key"][:-1]))]
@@ -624,6 +997,7 @@ def resolve_provision_targets(
                     resolved.append(
                         reference
                         | {
+                            **({"instrument_scope_evidence": instrument_proof} if attached_title else {}),
                             "candidate_provision_ids": sorted(
                                 pid
                                 for node in nodes
@@ -636,6 +1010,13 @@ def resolve_provision_targets(
                     )
                 if not direct_target:
                     status = "UNSUPPORTED_TARGET_RESOLUTION"
+                elif whole_document:
+                    status = (
+                        "EXACT_DOCUMENT_SCOPE"
+                        if document_nodes[document_id]
+                        else "NO_STRUCTURE_MATCH"
+                    )
+                    complete = bool(document_nodes[document_id])
                 elif not references:
                     status = "NO_EXACT_PROVISION_REFERENCE"
                 elif ambiguous:
@@ -653,6 +1034,13 @@ def resolve_provision_targets(
                         for provision_id in reference["candidate_provision_ids"]
                     }
                 )
+                scope_node_ids = (
+                    sorted(node["node_candidate_id"] for node in document_nodes[document_id])
+                    if whole_document and direct_target
+                    else []
+                )
+                if status == "EXACT_DOCUMENT_SCOPE":
+                    provision_ids = sorted(_provision_id(nid) for nid in scope_node_ids)
                 anchors = []
                 if item["action_type"] == "ADD" and direct_target and complete and references:
                     for reference in references:
@@ -700,6 +1088,29 @@ def resolve_provision_targets(
                     and not provision_ids
                 ):
                     status = "EXACT_ANCHOR_MATCH"
+                if (
+                    status == "NO_STRUCTURE_MATCH"
+                    and item["action_type"] == "ADD"
+                    and direct_target
+                    and complete
+                    and references
+                    and not provision_ids
+                    and all(
+                        len(ref["structure_key"]) == 1
+                        and ref["structure_key"][0].startswith("ARTICLE:")
+                        for ref in references
+                    )
+                    and all(_addition_anchor(ref) is None for ref in references)
+                ):
+                    # Lệnh thêm Điều xác định văn bản chứa; không tự dựng vị trí trước/sau.
+                    status = "EXACT_DOCUMENT_ANCHOR"
+                    anchor_status = "EXACT_DOCUMENT_ANCHOR"
+                    counts["addition_anchor_status:UNRESOLVED_ANCHOR"] -= 1
+                    counts["addition_anchor_status:EXACT_DOCUMENT_ANCHOR"] += 1
+                    for anchor in anchors:
+                        anchor.update(
+                            anchor_kind="DOCUMENT", resolution_status="EXACT_DOCUMENT_ANCHOR"
+                        )
                 counts["action_document_targets"] += 1
                 counts[f"resolution_status:{status}"] += 1
                 counts["parsed_reference_paths"] += len(references)
@@ -715,7 +1126,11 @@ def resolve_provision_targets(
                         "action_type": item["action_type"],
                         "asserting_document_id": item["asserting_document"]["document_id"],
                         "target_document_id": document_id,
+                        **({"target_instrument_title": attached_title} if attached_title else {}),
                         "target_references_raw": item.get("target_references_raw", []),
+                        "target_scope_kind": "DOCUMENT" if whole_document else "PROVISION",
+                        "document_scope_operation": item.get("document_scope_operation"),
+                        "scope_node_candidate_ids": scope_node_ids,
                         "parsed_references": resolved,
                         "reference_scope_complete": complete,
                         "complete_scope_keys": (
@@ -733,6 +1148,10 @@ def resolve_provision_targets(
                             if status == "EXACT_UNIQUE"
                             else "SOURCE_EXACT_ADDITION_ANCHOR"
                             if status == "EXACT_ANCHOR_MATCH"
+                            else "SOURCE_EXPLICIT_DOCUMENT_SCOPE"
+                            if status == "EXACT_DOCUMENT_SCOPE"
+                            else "SOURCE_EXPLICIT_DOCUMENT_ADDITION"
+                            if status == "EXACT_DOCUMENT_ANCHOR"
                             else None
                         ),
                         "artifact_id": decision["review_evidence"]["artifact_id"],
@@ -749,6 +1168,43 @@ def resolve_provision_targets(
         file.flush()
         os.fsync(file.fileno())
     temporary_path.replace(output_path)
+    rows = [
+        json.loads(line)
+        for line in output_path.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    queue_path = Path(adjudication_dir) / "priority_review_queue.jsonl"
+    decisions_path = Path(adjudication_dir) / "adjudications.jsonl"
+    if queue_path.exists() and decisions_path.exists():
+        items = [
+            json.loads(line)
+            for line in queue_path.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+        items = [item for item in items if item["subject_type"] == "LEGISLATIVE_ACTION_CANDIDATE"]
+        rejected = {
+            decision["subject_id"]
+            for line in decisions_path.read_text(encoding="utf-8").splitlines()
+            if line.strip() and (decision := json.loads(line))["decision"] == "REJECTED"
+        }
+        _aggregate_action_scopes(rows, items, rejected)
+        counts = Counter(verified_actions=len(actions), action_document_targets=len(rows))
+        for row in rows:
+            counts[f"resolution_status:{row['resolution_status']}"] += 1
+            counts[f"target_scope_kind:{row['target_scope_kind']}"] += 1
+            counts["parsed_reference_paths"] += len(row["parsed_references"])
+            counts["candidate_provision_ids"] += len(row["candidate_provision_ids"])
+            if row["addition_anchor_status"]:
+                counts[f"addition_anchor_status:{row['addition_anchor_status']}"] += 1
+        with tempfile.NamedTemporaryFile(
+            "w", encoding="utf-8", dir=output_dir, delete=False
+        ) as file:
+            for row in rows:
+                _write_line(file, row)
+            file.flush()
+            os.fsync(file.fileno())
+            temporary_rows = Path(file.name)
+        temporary_rows.replace(output_path)
     if resolution is not None:
         rows = [
             json.loads(line)

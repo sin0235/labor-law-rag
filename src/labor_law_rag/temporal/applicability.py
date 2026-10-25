@@ -1,4 +1,4 @@
-"""Đánh giá chính sách Applicability đã review và tạo receipt cho eligibility."""
+"""Đánh giá applicability theo issue từ căn cứ nguồn/metadata và policy tùy chọn."""
 
 from __future__ import annotations
 
@@ -392,7 +392,7 @@ def _target_reason(
         if issue.get("legal_interval") is None and isinstance(issue.get("legal_as_of"), str)
         else None
     )
-    metadata_candidate = metadata_status is not None
+    metadata_negative = metadata_status == "FALSE"
     if (
         (
             unit.get("normative_retrieval_eligible") is False
@@ -400,7 +400,7 @@ def _target_reason(
             and unit["temporal"].get("normative_temporal_query_eligible") is False
         )
         and not reviewed_window_candidate
-        and not metadata_candidate
+        and not metadata_negative
     ):
         return "NORMATIVE_RETRIEVAL_DISABLED"
     if (
@@ -409,14 +409,14 @@ def _target_reason(
         or not _eligibility._verified_version_content(unit)
         or unit.get("normative_retrieval_eligible") is not True
         and not reviewed_window_candidate
-        and not metadata_candidate
+        and not metadata_negative
         or not _eligibility._verified_provenance(unit)
     ):
         return "UNVERIFIED_TARGET"
     if unit["source_entity_id"] not in policy["proof_entities"]:
         return "MISSING_SOURCE_PROOF"
     _, bound_or_reason = _eligibility._effectivity(unit, snapshot_cutoff)
-    if bound_or_reason == "UNKNOWN_EFFECTIVITY_BOUND" and metadata_candidate:
+    if bound_or_reason == "UNKNOWN_EFFECTIVITY_BOUND" and metadata_negative:
         return None
     if (
         bound_or_reason == "UNKNOWN_EFFECTIVITY_BOUND"
@@ -620,10 +620,6 @@ def _evaluate_policy(
                                 reason = condition_reason or "PREDICATE_FALSE"
                             elif condition_status == "UNKNOWN":
                                 reason = condition_reason or "CONDITION_UNKNOWN"
-                            elif metadata_status == "TRUE":
-                                status = "TRUE"
-                                basis = "ORDINARY"
-                                reason = metadata_reason
                             elif (
                                 metadata_status == "FALSE"
                                 and metadata_reason == "OFFICIAL_METADATA_NOT_IN_FORCE"
@@ -638,6 +634,8 @@ def _evaluate_policy(
                                 status = "TRUE"
                                 basis = "ORDINARY"
                                 reason = "ELIGIBLE_REVIEWED_WINDOW"
+                            elif metadata_status == "TRUE":
+                                reason = valid_to_or_reason or "UNKNOWN_EFFECTIVITY_BOUND"
                             else:
                                 reason = (
                                     metadata_reason
@@ -784,8 +782,15 @@ def _automatic_decision(
     )
     valid_from, valid_to_or_reason = _eligibility._effectivity(unit, snapshot_cutoff)
     if valid_from is None:
-        if metadata_status is not None:
+        if metadata_status == "FALSE":
             return result(metadata_status, metadata_reason, proofs)
+        if metadata_status == "TRUE":
+            return _unknown(
+                issue,
+                unit,
+                valid_to_or_reason or "UNKNOWN_EFFECTIVITY_BOUND",
+                basis=basis,
+            )
         return _unknown(
             issue,
             unit,
@@ -847,10 +852,14 @@ def produce_applicability(
             "decisions": [],
         }
         evaluations = []
+        from .support_evidence import SUPPORT_TYPES, support_decision
+
         for issue in issues:
             for unit in units:
                 policy = policies.get(unit["source_entity_id"])
-                if (
+                if unit.get("unit_type") in SUPPORT_TYPES:
+                    row = support_decision(unit, issue, snapshot_cutoff)
+                elif (
                     unit.get("unit_type") != "PROVISION_VERSION"
                     or unit.get("source_entity_type") != "PROVISION_VERSION"
                 ):

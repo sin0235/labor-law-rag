@@ -5,6 +5,19 @@ from __future__ import annotations
 from datetime import date
 
 
+def unresolved_transition_ids(interval: dict, transitions: list[dict]) -> list[str]:
+    """Chỉ chặn interval giao mốc Action chưa phân giải của cùng provision."""
+    start, end = interval.get("valid_from"), interval.get("valid_to")
+    result = []
+    for transition in transitions:
+        if not transition.get("chain_status", "").startswith("BLOCKED_"):
+            continue
+        event = transition.get("effective_date")
+        if event is None or start is None or (start <= event and (end is None or event < end)):
+            result.append(transition["transition_candidate_id"])
+    return sorted(set(result))
+
+
 def _validated_interval(value: object, name: str) -> tuple[date, date]:
     if (
         not isinstance(value, (list, tuple))

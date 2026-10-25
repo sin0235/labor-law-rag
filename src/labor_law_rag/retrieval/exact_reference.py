@@ -8,6 +8,7 @@ from pathlib import Path
 
 from labor_law_rag.indexing.metadata import (
     MetadataIndexError,
+    _build_lookup,
     _read_json,
     _sha256,
     normalize_reference_key,
@@ -104,6 +105,12 @@ def _load_exact_reference_index(
                 or any(row_id < 0 or row_id >= len(rows) for row_id in row_ids)
             ):
                 raise ExactReferenceError("exact-reference lookup có row_id ngoài metadata")
+    try:
+        expected = _build_lookup(rows, namespace, snapshot_cutoff)
+    except (KeyError, TypeError, AttributeError, ValueError) as error:
+        raise ExactReferenceError("metadata thiếu thông tin tạo exact-reference lookup") from error
+    if lookup != expected:
+        raise ExactReferenceError("exact-reference lookup không khớp tài liệu/cấu trúc metadata")
     return rows, lookup
 
 
@@ -122,6 +129,9 @@ def _validated_query_references(
     provision_refs = query_plan.get("explicit_provision_refs")
     if not isinstance(document_refs, list) or not isinstance(provision_refs, list):
         raise ExactReferenceError("QueryPlan thiếu explicit reference arrays")
+    unresolved = query_plan.get("unresolved_fields", [])
+    if not isinstance(unresolved, list) or any(not isinstance(item, dict) for item in unresolved):
+        raise ExactReferenceError("QueryPlan có unresolved_fields sai schema")
 
     documents: list[str] = []
     for ref in document_refs:
@@ -144,6 +154,13 @@ def _validated_query_references(
             )
         ):
             raise ExactReferenceError("explicit_provision_refs sai schema")
+        if document_number is None and ref.get("source_span") is not None and any(
+            item.get("field") == "document_number"
+            and item.get("reason") == "AMBIGUOUS_PROVISION_SCOPE"
+            and item.get("source_span") == ref.get("source_span")
+            for item in unresolved
+        ):
+            continue
         provisions.append(
             (
                 normalize_reference_key(document_number) if document_number else None,
@@ -190,14 +207,7 @@ def retrieve_exact_reference_seeds(
     document_refs, provision_refs = _validated_query_references(query_plan)
     references = lookup["references"]
     matches: dict[int, dict] = {}
-    for document_number in document_refs:
-        _record_matches(
-            matches,
-            _row_ids(references["document_number"], document_number),
-            1.0,
-            f"document:{document_number}",
-            allowed,
-        )
+    provision_rows_by_document: dict[str, set[int]] = {}
 
     for document_number, path in provision_refs:
         path_key = ">".join(path)
@@ -213,11 +223,13 @@ def retrieve_exact_reference_seeds(
             reference_key,
             allowed,
         )
+        resolved_rows = set(direct)
 
         label_sets = [_row_ids(references["structure_label"], part) for part in path]
         hierarchical = set.intersection(*label_sets)
         if document_number is not None:
             hierarchical &= _row_ids(references["document_number"], document_number)
+        resolved_rows.update(hierarchical)
         _record_matches(
             matches,
             hierarchical,
@@ -240,6 +252,7 @@ def retrieve_exact_reference_seeds(
                         f"{document_number}::{ancestor_key}",
                     )
                 if ancestor_matches:
+                    resolved_rows.update(ancestor_matches)
                     _record_matches(
                         matches,
                         ancestor_matches,
@@ -248,6 +261,21 @@ def retrieve_exact_reference_seeds(
                         allowed,
                     )
                     break
+        if document_number is not None:
+            provision_rows_by_document.setdefault(document_number, set()).update(resolved_rows)
+
+    for document_number in document_refs:
+        document_rows = _row_ids(references["document_number"], document_number)
+        # Số văn bản đã bind Điều/Khoản là qualifier, không phải yêu cầu lấy toàn văn bản.
+        if document_number in provision_rows_by_document:
+            document_rows &= provision_rows_by_document[document_number]
+        _record_matches(
+            matches,
+            document_rows,
+            1.0,
+            f"document:{document_number}",
+            allowed,
+        )
 
     ordered_candidates = sorted(
         matches,

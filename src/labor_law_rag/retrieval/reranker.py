@@ -4,6 +4,12 @@ from __future__ import annotations
 
 from math import isfinite
 
+from labor_law_rag.generation.context import (
+    GeneratorContextError,
+    render_evidence_body,
+    validate_source_window,
+)
+
 _MODEL_NAME = "BAAI/bge-reranker-v2-m3"
 _MODEL_REVISION = "953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e"
 _MAX_SOURCE_CANDIDATES = 100
@@ -136,9 +142,14 @@ class B0Reranker:
             )
         self.max_length = max_length
         self.batch_size = batch_size
-        target_device = device or ("cuda" if self.torch.cuda.is_available() else "cpu")
+        # Dense mặc định ở GPU 0; tách reranker để generator còn chỗ cho KV cache.
+        target_device = device or (
+            "cuda:1" if self.torch.cuda.is_available() and self.torch.cuda.device_count() > 1
+            else "cuda" if self.torch.cuda.is_available() else "cpu"
+        )
         try:
             self.device = self.torch.device(target_device)
+            # Giữ chỗ cho lượt chấm khi generator lập device map trong bước khởi động.
             self.model.to(self.device)
             self.model.eval()
         except (RuntimeError, TypeError, ValueError) as error:
@@ -152,6 +163,8 @@ class B0Reranker:
             "batch_size": self.batch_size,
             "device": str(self.device),
         }
+        if self.device.type == "cuda":
+            self.model_info["residency_policy"] = "CPU_BETWEEN_RERANKS"
 
     def rerank(self, question: str, windows: list[dict]) -> list[dict]:
         """Trả cửa sổ đã xếp hạng; giữ nguyên text để audit và context."""
@@ -212,34 +225,41 @@ class B0Reranker:
                 owners.append(owner)
 
         scores_by_window: list[float | None] = [None] * len(windows)
-        with self.torch.inference_mode():
-            for start in range(0, len(features), self.batch_size):
-                feature_batch = features[start : start + self.batch_size]
-                padded = self.tokenizer.pad(feature_batch, padding=True, return_tensors="pt")
-                model_inputs = {
-                    key: value.to(self.device) if hasattr(value, "to") else value
-                    for key, value in padded.items()
-                }
-                output = self.model(**model_inputs)
-                logits = getattr(output, "logits", None)
-                if not self.torch.is_tensor(logits):
-                    raise B0RerankerError("reranker không trả logits tensor")
-                batch_count = len(feature_batch)
-                if tuple(logits.shape) == (batch_count, 1):
-                    batch_scores = logits[:, 0]
-                elif tuple(logits.shape) == (batch_count,):
-                    batch_scores = logits
-                else:
-                    raise B0RerankerError("reranker phải trả đúng một score cho mỗi pair")
-                if not bool(self.torch.isfinite(batch_scores).all().item()):
-                    raise B0RerankerError("reranker trả score NaN hoặc vô hạn")
-                for owner, raw_score in zip(
-                    owners[start : start + batch_count], batch_scores.detach().cpu().tolist()
-                ):
-                    score = _finite_score(raw_score, "reranker score")
-                    current = scores_by_window[owner]
-                    if current is None or score > current:
-                        scores_by_window[owner] = score
+        try:
+            if self.device.type == "cuda":
+                self.model.to(self.device)
+            with self.torch.inference_mode():
+                for start in range(0, len(features), self.batch_size):
+                    feature_batch = features[start : start + self.batch_size]
+                    padded = self.tokenizer.pad(feature_batch, padding=True, return_tensors="pt")
+                    model_inputs = {
+                        key: value.to(self.device) if hasattr(value, "to") else value
+                        for key, value in padded.items()
+                    }
+                    output = self.model(**model_inputs)
+                    logits = getattr(output, "logits", None)
+                    if not self.torch.is_tensor(logits):
+                        raise B0RerankerError("reranker không trả logits tensor")
+                    batch_count = len(feature_batch)
+                    if tuple(logits.shape) == (batch_count, 1):
+                        batch_scores = logits[:, 0]
+                    elif tuple(logits.shape) == (batch_count,):
+                        batch_scores = logits
+                    else:
+                        raise B0RerankerError("reranker phải trả đúng một score cho mỗi pair")
+                    if not bool(self.torch.isfinite(batch_scores).all().item()):
+                        raise B0RerankerError("reranker trả score NaN hoặc vô hạn")
+                    for owner, raw_score in zip(
+                        owners[start : start + batch_count], batch_scores.detach().cpu().tolist()
+                    ):
+                        score = _finite_score(raw_score, "reranker score")
+                        current = scores_by_window[owner]
+                        if current is None or score > current:
+                            scores_by_window[owner] = score
+        finally:
+            if self.device.type == "cuda":
+                self.model.to("cpu")
+                self.torch.cuda.empty_cache()
 
         ranked = []
         for row, score in zip(windows, scores_by_window):
@@ -256,8 +276,11 @@ class B0Reranker:
         )
 
 
-def select_b0_context(ranked_windows: list[dict], tokenizer, *, token_budget: int) -> dict:
-    """Chọn một cửa sổ tốt nhất mỗi Điều trong budget dành riêng cho evidence context."""
+def select_b0_context(
+    ranked_windows: list[dict], tokenizer, *, token_budget: int,
+    priority_source_ids: list[str] | None = None,
+) -> dict:
+    """Giữ nguồn truy xuất ưu tiên rồi lấy theo reranker trong cùng budget."""
     if type(token_budget) is not int or token_budget <= 0:
         raise B0RerankerError("token_budget phải là số nguyên dương")
     if not isinstance(ranked_windows, list):
@@ -270,8 +293,26 @@ def select_b0_context(ranked_windows: list[dict], tokenizer, *, token_budget: in
     unit_ids = set()
     rows = []
     for row in ranked_windows:
-        if not isinstance(row, dict) or set(row) != required_keys:
+        if (
+            not isinstance(row, dict)
+            or not required_keys.issubset(row)
+            or set(row) - required_keys - {"word_start", "word_end", "total_words"}
+        ):
             raise B0RerankerError("mỗi ranked window có schema không hợp lệ")
+        if {"word_start", "word_end"} & set(row) and (
+            type(row.get("word_start")) is not int
+            or type(row.get("word_end")) is not int
+            or row["word_start"] < 0
+            or row["word_end"] <= row["word_start"]
+        ):
+            raise B0RerankerError("ranked window có tọa độ span không hợp lệ")
+        if "total_words" in row:
+            try:
+                validate_source_window({
+                    field: row.get(field) for field in ("word_start", "word_end", "total_words")
+                })
+            except GeneratorContextError as error:
+                raise B0RerankerError(str(error)) from error
         for field in ("unit_id", "source_entity_id", "text"):
             value = row[field]
             if not isinstance(value, str) or not value.strip():
@@ -284,61 +325,74 @@ def select_b0_context(ranked_windows: list[dict], tokenizer, *, token_budget: in
     if len(source_ids) > _MAX_SOURCE_CANDIDATES:
         raise B0RerankerError("B0 context nhận tối đa 100 source_entity_id duy nhất")
 
-    best_by_source = {}
-    for row in rows:
-        current = best_by_source.get(row["source_entity_id"])
-        if (
-            current is None
-            or row["reranker_score"] > current["reranker_score"]
-            or (
-                row["reranker_score"] == current["reranker_score"]
-                and row["unit_id"] < current["unit_id"]
-            )
-        ):
-            best_by_source[row["source_entity_id"]] = row
-    winners = sorted(
-        best_by_source.values(),
-        key=lambda row: (-row["reranker_score"], row["source_entity_id"], row["unit_id"]),
+    if priority_source_ids is None:
+        priority_source_ids = []
+    if (
+        not isinstance(priority_source_ids, list)
+        or any(not isinstance(value, str) or value not in source_ids for value in priority_source_ids)
+        or len(set(priority_source_ids)) != len(priority_source_ids)
+    ):
+        raise B0RerankerError("nguồn ưu tiên phải phân biệt và nằm trong pool đã chấm")
+    priority = {source_id: index for index, source_id in enumerate(priority_source_ids)}
+
+    ranked = sorted(
+        rows,
+        key=lambda row: (
+            priority.get(row["source_entity_id"], len(priority)),
+            -row["reranker_score"], row["source_entity_id"], row["unit_id"],
+        ),
     )
-    winner_ids = {row["unit_id"] for row in winners}
 
     selected = []
-    selected_ids = set()
     selected_evidence = []
+    omissions = []
     rendered = ""
-    for row in winners:
+    for row in ranked:
+        same_source = [
+            item for item in selected if item["source_entity_id"] == row["source_entity_id"]
+        ]
+        covered_end = row.get("word_start")
+        if covered_end is not None:
+            for item in sorted(same_source, key=lambda item: item.get("word_start", -1)):
+                if "word_start" in item and item["word_start"] <= covered_end:
+                    covered_end = max(covered_end, item["word_end"])
+        duplicate = (covered_end is not None and covered_end >= row["word_end"]) or (
+            covered_end is None and any(item["text"] == row["text"] for item in same_source)
+        )
+        if duplicate:
+            omissions.append(
+                {
+                    "unit_id": row["unit_id"],
+                    "source_entity_id": row["source_entity_id"],
+                    "reranker_score": row["reranker_score"],
+                    "reason": "DUPLICATE_SPAN",
+                }
+            )
+            continue
         evidence_id = f"E{len(selected_evidence) + 1}"
         candidate = {"evidence_id": evidence_id, "text": row["text"]}
+        if "total_words" in row:
+            candidate["source_window"] = {
+                field: row[field] for field in ("word_start", "word_end", "total_words")
+            }
         evidence = [*selected_evidence, candidate]
-        candidate_text = "\n\n".join(
-            f"[{item['evidence_id']}]\n{item['text']}" for item in evidence
-        )
+        candidate_text = render_evidence_body(evidence)
         count = len(tokenizer.encode(candidate_text, add_special_tokens=False))
         if type(count) is not int or count < 0:
             raise B0RerankerError("tokenizer trả token count không hợp lệ")
         if count > token_budget:
+            omissions.append(
+                {
+                    "unit_id": row["unit_id"],
+                    "source_entity_id": row["source_entity_id"],
+                    "reranker_score": row["reranker_score"],
+                    "reason": "OVER_BUDGET",
+                }
+            )
             continue
         selected.append(row)
-        selected_ids.add(row["unit_id"])
         selected_evidence = evidence
         rendered = candidate_text
-
-    omissions = []
-    for row in sorted(
-        rows,
-        key=lambda item: (-item["reranker_score"], item["source_entity_id"], item["unit_id"]),
-    ):
-        if row["unit_id"] in selected_ids:
-            continue
-        reason = "DUPLICATE_SOURCE_ENTITY" if row["unit_id"] not in winner_ids else "OVER_BUDGET"
-        omissions.append(
-            {
-                "unit_id": row["unit_id"],
-                "source_entity_id": row["source_entity_id"],
-                "reranker_score": row["reranker_score"],
-                "reason": reason,
-            }
-        )
 
     token_count = len(tokenizer.encode(rendered, add_special_tokens=False))
     if type(token_count) is not int or token_count < 0:
@@ -348,6 +402,7 @@ def select_b0_context(ranked_windows: list[dict], tokenizer, *, token_budget: in
         "generator_context": {"evidence": selected_evidence, "text": rendered},
         "token_count": token_count,
         "token_budget": token_budget,
+        "priority_source_ids": priority_source_ids,
         "selected_windows": [
             {
                 "evidence_id": f"E{index}",
