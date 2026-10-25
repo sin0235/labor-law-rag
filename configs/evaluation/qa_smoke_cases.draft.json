@@ -1,0 +1,54 @@
+{
+  "schema": "qa-smoke.v1",
+  "cases": [
+    {
+      "case_id": "point-date",
+      "category": "point_date",
+      "question": "Người lao động có quyền đơn phương chấm dứt hợp đồng lao động như thế nào?",
+      "query_options": {"legal_as_of": "2025-07-01"},
+      "requires_inference": true
+    },
+    {
+      "case_id": "candidate-boundary-before",
+      "category": "effectivity_before",
+      "question": "Người lao động phải báo trước bao lâu khi đơn phương chấm dứt hợp đồng lao động?",
+      "query_options": {"legal_as_of": "2020-12-31"},
+      "requires_inference": true
+    },
+    {
+      "case_id": "candidate-boundary-on",
+      "category": "effectivity_on",
+      "question": "Người lao động phải báo trước bao lâu khi đơn phương chấm dứt hợp đồng lao động?",
+      "query_options": {"legal_as_of": "2021-01-01"},
+      "requires_inference": true
+    },
+    {
+      "case_id": "condition-exception",
+      "category": "condition_exception",
+      "question": "Điều kiện và ngoại lệ của nghĩa vụ báo trước khi người lao động đơn phương chấm dứt hợp đồng lao động là gì?",
+      "query_options": {"legal_as_of": "2025-07-01"},
+      "requires_inference": true
+    },
+    {
+      "case_id": "history",
+      "category": "history",
+      "question": "Lịch sử thay đổi quy định về thời hạn báo trước khi người lao động đơn phương chấm dứt hợp đồng lao động là gì?",
+      "query_options": {"legal_interval": {"start": "2020-12-31", "end": "2021-01-02"}},
+      "requires_inference": true
+    },
+    {
+      "case_id": "missing-facts",
+      "category": "missing_facts",
+      "question": "Áp dụng pháp luật tại thời điểm ký hợp đồng lao động ra sao?",
+      "query_options": {},
+      "requires_inference": false
+    },
+    {
+      "case_id": "candidate-missing-evidence",
+      "category": "insufficient_evidence",
+      "question": "Quy chế nội bộ của Công ty Ví Dụ quy định khoản hỗ trợ riêng khi chấm dứt hợp đồng lao động như thế nào?",
+      "query_options": {"legal_as_of": "2025-07-01"},
+      "requires_inference": false
+    }
+  ]
+}

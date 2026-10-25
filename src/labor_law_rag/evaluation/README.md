@@ -1,10 +1,13 @@
 # Graph evidence evaluation M1
 
 Runtime C1 hiện đã có support contract v2 và lưu/replay QA độc lập với runner M1;
-xem [nghiệm thu bước 4](../../../docs/architecture/2026-10-15-evidence-selection-qa-step-4-receipt.md).
+xem [nghiệm thu bước 4](../../../docs/architecture/2026-10-14-evidence-selection-qa-step-4-receipt.md).
 Replay gọi lại gate/aggregation/citation từ model calls đã lưu, không chạy model.
 Evaluator evidence cuối/QA và paired QA execution đã triển khai riêng ở bước 5:
-`qa_projection.py`, `qa_metrics.py`, `qa_evaluation.py`. Xem
+`qa_projection.py`, `qa_metrics.py`, `qa_evaluation.py`. Công cụ chuẩn bị/chạy smoke
+C1 bước 6 nằm ở `qa_smoke.py`; xem
+[hướng dẫn bước 6](../../../docs/architecture/2026-10-16-evidence-selection-qa-step-6-preparation.md).
+Chưa nghiệm thu model thật vì môi trường hiện tại thiếu bundle và backend/cache. Xem
 [contract và cách chạy](../../../docs/architecture/2026-10-16-evidence-qa-evaluation-v1.md)
 và [nghiệm thu](../../../docs/architecture/2026-10-16-evidence-selection-qa-step-5-receipt.md).
 Nhãn độc lập chỉ được mở sau khi lưu mọi output; thiếu nhãn giữ `NOT_COMPUTED`.

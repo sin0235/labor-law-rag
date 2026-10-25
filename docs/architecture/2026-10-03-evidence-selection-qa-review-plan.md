@@ -3,9 +3,12 @@
 Ngày: 03/10/2026. Checkout được rà soát: `95b50e2`.
 
 **Tiến độ đối chiếu ngày 16/10/2026:** bước 1, 3, 2, 4 và 5 đã đạt cổng phần mềm;
-bước tiếp theo là bước 6 (smoke model thật). Xem [nghiệm thu bước 2](2026-10-15-evidence-selection-qa-step-2-receipt.md),
-[nghiệm thu bước 4](2026-10-15-evidence-selection-qa-step-4-receipt.md) và
+bước tiếp theo là bước 6 (smoke model thật). Xem [nghiệm thu bước 2](2026-10-13-evidence-selection-qa-step-2-receipt.md),
+[nghiệm thu bước 4](2026-10-14-evidence-selection-qa-step-4-receipt.md) và
 [nghiệm thu bước 5](2026-10-16-evidence-selection-qa-step-5-receipt.md).
+Đã bổ sung [công cụ và hướng dẫn chuẩn bị bước 6](2026-10-16-evidence-selection-qa-step-6-preparation.md):
+preflight, 7 ca dự thảo, runner C1 có receipt/replay. Kiểm tra máy hiện tại trả
+`BLOCKED` do thiếu bundle/index, dependency và model cache; chưa đạt cổng model thật.
 Các phát hiện và mốc ngày bên dưới giữ nguyên để truy vết lịch sử review.
 
 Audit đối chiếu lại ngày 03/10/2026 trên cùng checkout: giữ sáu bước bên dưới,

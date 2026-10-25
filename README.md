@@ -433,8 +433,8 @@ và tiêu chí chi tiết được mô tả trong proposal chính thức của �
 ## QA C1 v2 và lưu/replay kết quả
 
 Đã nghiệm thu support v2 và handoff/replay ở
-[bước 2](docs/architecture/2026-10-15-evidence-selection-qa-step-2-receipt.md) và
-[bước 4](docs/architecture/2026-10-15-evidence-selection-qa-step-4-receipt.md).
+[bước 2](docs/architecture/2026-10-13-evidence-selection-qa-step-2-receipt.md) và
+[bước 4](docs/architecture/2026-10-14-evidence-selection-qa-step-4-receipt.md).
 Evaluator evidence cuối/QA đã hoàn tất ở
 [bước 5](docs/architecture/2026-10-16-evidence-selection-qa-step-5-receipt.md).
 Bước tiếp theo là smoke model thật, cần corpus/index và môi trường model đã chuẩn bị.
@@ -473,6 +473,11 @@ Runner lưu mọi output trước khi mở gold, giữ ca lỗi trong ledger và
 từng metric. Nhãn thiếu giữ `NOT_COMPUTED`. Xem
 [schema nhãn, định nghĩa metric và paired execution](docs/architecture/2026-10-16-evidence-qa-evaluation-v1.md).
 Demo tổng hợp không cần model/index: `.venv/Scripts/python.exe -m tests.qa_evaluation_demo`.
+
+Chuẩn bị bước 6 bằng `python -m labor_law_rag.evaluation.qa_smoke`: kiểm kê môi trường,
+cache và bundle; thêm `--run` để chạy C1 với model local, lưu receipt và kiểm replay.
+Xem [hướng dẫn smoke và trạng thái hiện tại](docs/architecture/2026-10-16-evidence-selection-qa-step-6-preparation.md).
+Máy hiện tại còn thiếu dữ liệu/model; bước 6 chưa được nghiệm thu trên mô hình thật.
 Demo dùng fixture và backend thử nghiệm, xuất `REPORT.md`, records và receipts tại
 `artifacts/runs/qa-step5-demo/`.
 
