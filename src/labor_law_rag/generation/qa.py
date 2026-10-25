@@ -3,15 +3,25 @@
 from __future__ import annotations
 
 import json
+import logging
+import re
+from collections.abc import Callable
+from contextvars import ContextVar
+from datetime import UTC, datetime
 from pathlib import Path
+from time import perf_counter
+from uuid import uuid4
 
 from labor_law_rag.generation.citations import CitationError, build_b0_context, render_citations
 from labor_law_rag.generation.context import (
     GeneratorContextError,
     count_evidence_body_tokens,
+    generator_output_schema,
     prompt_messages,
+    source_quote_text,
     validate_generator_context,
 )
+from labor_law_rag.generation.excerpts import expand_source_selection, render_quote_answer
 from labor_law_rag.generation.verifier import (
     NLIUnavailable,
     TransformersNLI,
@@ -21,13 +31,75 @@ from labor_law_rag.generation.verifier import (
     verify_claim_support,
 )
 
-_QWEN_MODEL = "Qwen/Qwen3-8B-AWQ"
-_QWEN_REVISION = "4da05a8edb55c6046cce958586c33b61da07bb79"
-_DEFAULT_C1_GRAPH_DIR = Path(
-    "artifacts/indexes/expand/2026-09-04/c1/binary-scope-2026-10-01-graph-r3"
-)
+_QWEN_MODEL = "Qwen/Qwen3-32B-AWQ"
+_QWEN_REVISION = "0499c3ac83fdef8810b907a23894ba91e95eddd8"
+# Không phạt token nguồn cần được trích lại cùng các điều kiện pháp lý.
+_REPETITION_PENALTY = 1.0
+# Chọn ID nguồn bằng greedy; không phạt các token JSON lặp hoặc thêm nhiễu lấy mẫu.
+_SAMPLING_SEED = 42
+_PRESENCE_PENALTY = 0.0
+_SAMPLING_PARAMETERS = {
+    "do_sample": False,
+    "temperature": None,
+    "top_p": None,
+    "top_k": None,
+    "min_p": None,
+}
 _CLARIFICATION_STATUSES = {"NEED_TIME_CLARIFICATION", "NEED_CASE_FACT_CLARIFICATION"}
 _TERMINAL_STATUSES = _CLARIFICATION_STATUSES | {"INSUFFICIENT_EVIDENCE"}
+_EXECUTION_FAILURE_REASONS = {
+    "TOKENIZER_UNAVAILABLE",
+    "INVALID_EVIDENCE_PACKET",
+    "GENERATOR_UNAVAILABLE",
+    "SEMANTIC_VERIFICATION_UNAVAILABLE",
+    "PROMPT_BUDGET_EXCEEDED",
+    "EVIDENCE_CONTEXT_BUDGET_EXCEEDED",
+    "INVALID_GENERATOR_JSON",
+    "INVALID_GENERATOR_CLAIMS",
+    "GENERATOR_OUTPUT_TRUNCATED",
+}
+_DEBUG_LOGGER = logging.getLogger("labor_law_rag.qa_debug")
+_DEBUG_REQUEST = ContextVar("qa_debug_request", default=None)
+
+
+def _draft_answer(output: str) -> str:
+    """Chiếu riêng text của claim từ JSON đang sinh, chưa dùng làm kết luận QA."""
+    texts = []
+    awaiting_text = False
+    for match in re.finditer(r'"((?:[^"\\]|\\.)*)(?:"|\\?$)', output):
+        if awaiting_text:
+            value = match.group(1)
+            # Token có thể dừng giữa escape JSON hoặc cặp surrogate Unicode.
+            for trim in range(min(6, len(value)) + 1):
+                try:
+                    text = json.loads('"' + (value[:-trim] if trim else value) + '"')
+                    if text and 0xD800 <= ord(text[-1]) <= 0xDBFF:
+                        text = text[:-1]
+                    texts.append(text)
+                    break
+                except json.JSONDecodeError:
+                    continue
+        awaiting_text = match.group(0) == '"text"' and output[match.end() :].lstrip().startswith(
+            ":"
+        )
+    return "\n\n".join(texts)
+
+
+def _debug_event(stage: str, **data) -> None:
+    """Ghi dữ liệu thật vào logger riêng; debug không được đổi kết quả QA."""
+    request = _DEBUG_REQUEST.get()
+    if request is None or not _DEBUG_LOGGER.isEnabledFor(logging.DEBUG):
+        return
+    try:
+        event = {
+            "utc": datetime.now(UTC).isoformat(),
+            **request,
+            "stage": stage,
+            **data,
+        }
+        _DEBUG_LOGGER.debug("%s", json.dumps(event, ensure_ascii=False, allow_nan=False))
+    except (TypeError, ValueError):
+        logging.getLogger(__name__).exception("Không serialize được QA debug ở bước %s", stage)
 
 
 class GenerationError(RuntimeError):
@@ -38,10 +110,22 @@ class PromptBudgetError(GenerationError):
     """Prompt và phần sinh vượt giới hạn context của model."""
 
 
-class Qwen3AWQGenerator:
-    """Backend Transformers cho Qwen3-8B-AWQ ở revision cố định."""
+class OutputTruncatedError(GenerationError):
+    """Đầu ra chạm giới hạn token khi JSON còn chưa hoàn chỉnh."""
 
-    def __init__(self, *, max_new_tokens: int = 1024, device_map: str = "auto"):
+    def __init__(self, output: str):
+        super().__init__("generator hết ngân sách token trước khi đóng JSON")
+        self.output = output
+
+
+class InvalidGeneratorJSON(VerificationError):
+    """Đầu ra không phân tích được thành JSON; tách khỏi lỗi hỗ trợ claim."""
+
+
+class Qwen3AWQGenerator:
+    """Backend Transformers cho Qwen3-AWQ ở revision cố định."""
+
+    def __init__(self, *, max_new_tokens: int = 2048, device_map: str = "auto"):
         if type(max_new_tokens) is not int or max_new_tokens <= 0:
             raise ValueError("max_new_tokens phải là số nguyên dương")
         if not isinstance(device_map, str) or not device_map.strip():
@@ -52,6 +136,7 @@ class Qwen3AWQGenerator:
         self._tokenizer = None
         self._config = None
         self._model = None
+        self._format_tokenizer_data = None
 
     @property
     def model_info(self) -> dict:
@@ -62,6 +147,14 @@ class Qwen3AWQGenerator:
             "max_position_embeddings": getattr(self._config, "max_position_embeddings", None),
             "attn_implementation": "sdpa",
             "enable_thinking": False,
+            "repetition_penalty": _REPETITION_PENALTY,
+            "sampling": {
+                **_SAMPLING_PARAMETERS,
+                "seed": _SAMPLING_SEED,
+                "presence_penalty": _PRESENCE_PENALTY,
+            },
+            "output_format": "SOURCE_SELECTION_THEN_CORPUS_QUOTATIONS_V1",
+            "structured_decoding": "LLGUIDANCE_JSON_SCHEMA_V1",
         }
 
     def _load_tokenizer_and_config(self) -> None:
@@ -90,12 +183,17 @@ class Qwen3AWQGenerator:
         except (ImportError, OSError, RuntimeError, TypeError, ValueError) as error:
             raise GenerationError("không đếm được evidence bằng tokenizer Qwen đã pin") from error
 
-    def _encode_prompt(self, context: dict):
+    def _encode_prompt(self, context: dict, repair_feedback: dict | None = None):
         self._load_tokenizer_and_config()
         value = validate_generator_context(context)
         try:
+            messages = prompt_messages(
+                value,
+                repair_feedback=repair_feedback,
+                output_token_budget=self.max_new_tokens,
+            )
             encoded = self._tokenizer.apply_chat_template(
-                prompt_messages(value),
+                messages,
                 tokenize=True,
                 add_generation_prompt=True,
                 return_tensors="pt",
@@ -109,6 +207,15 @@ class Qwen3AWQGenerator:
             raise GenerationError("chat template trả input_ids sai shape")
         prompt_tokens = int(input_ids.shape[-1])
         limit = int(self._config.max_position_embeddings)
+        _debug_event(
+            "MODEL_INPUT",
+            messages=messages,
+            prompt_tokens=prompt_tokens,
+            max_new_tokens=self.max_new_tokens,
+            model_window=limit,
+            enable_thinking=False,
+            repair=repair_feedback is not None,
+        )
         if prompt_tokens + self.max_new_tokens > limit:
             raise PromptBudgetError(
                 f"prompt {prompt_tokens} + output {self.max_new_tokens} vượt model window {limit}"
@@ -123,6 +230,8 @@ class Qwen3AWQGenerator:
             import torch
             from transformers import AutoModelForCausalLM
 
+            if self.device_map == "auto" and torch.cuda.is_available():
+                torch.cuda.empty_cache()
             model = AutoModelForCausalLM.from_pretrained(
                 _QWEN_MODEL,
                 revision=_QWEN_REVISION,
@@ -133,41 +242,134 @@ class Qwen3AWQGenerator:
             loaded_revision = getattr(model.config, "_commit_hash", None)
             if loaded_revision is not None and loaded_revision != _QWEN_REVISION:
                 raise GenerationError("Qwen loader trả revision khác model đã pin")
+            if any(
+                str(device) in {"cpu", "disk"}
+                for device in getattr(model, "hf_device_map", {}).values()
+            ):
+                raise GenerationError(
+                    "không đủ bộ nhớ GPU để nạp Qwen, cần GPU lớn hơn hoặc nhiều GPU"
+                )
             model.eval()
         except (ImportError, OSError, RuntimeError, TypeError, ValueError) as error:
-            raise GenerationError("không nạp được trọng số Qwen3-8B-AWQ đã pin") from error
+            raise GenerationError("không nạp được trọng số Qwen3-AWQ đã pin") from error
         self._torch = torch
         self._model = model
 
-    def generate(self, context: dict) -> str:
+    def generate(
+        self,
+        context: dict,
+        *,
+        repair_feedback: dict | None = None,
+        on_text: Callable[[str], None] | None = None,
+    ) -> str:
         """Sinh đúng một JSON claim object; mọi đầu ra khác sẽ được caller abstain."""
-        encoded = self._encode_prompt(context)
+        encoded = self._encode_prompt(context, repair_feedback)
+        prefix_function = self._structured_prefix(context)
         self._load_model()
         try:
+            stream_options = {}
+            if on_text is not None:
+                from transformers import TextStreamer
+
+                class CallbackStreamer(TextStreamer):
+                    def on_finalized_text(self, text: str, stream_end: bool = False):
+                        if text:
+                            on_text(text)
+
+                stream_options["streamer"] = CallbackStreamer(
+                    self._tokenizer, skip_prompt=True, skip_special_tokens=True
+                )
             input_device = self._model.get_input_embeddings().weight.device
             encoded = {key: value.to(input_device) for key, value in encoded.items()}
-            with self._torch.inference_mode():
+            with (
+                self._torch.random.fork_rng(devices=list(range(self._torch.cuda.device_count()))),
+                self._torch.inference_mode(),
+            ):
+                self._torch.manual_seed(_SAMPLING_SEED)
                 generated = self._model.generate(
                     **encoded,
+                    **stream_options,
                     max_new_tokens=self.max_new_tokens,
-                    do_sample=False,
+                    **_SAMPLING_PARAMETERS,
+                    repetition_penalty=_REPETITION_PENALTY,
                     use_cache=True,
+                    prefix_allowed_tokens_fn=prefix_function,
                     pad_token_id=self._tokenizer.pad_token_id
                     if self._tokenizer.pad_token_id is not None
                     else self._tokenizer.eos_token_id,
                 )
         except (RuntimeError, TypeError, ValueError, AttributeError) as error:
-            raise GenerationError("lỗi khi chạy Qwen3-8B-AWQ") from error
+            raise GenerationError("lỗi khi chạy Qwen3-AWQ") from error
         prompt_length = int(encoded["input_ids"].shape[-1])
         if generated.ndim != 2 or generated.shape[0] != 1 or generated.shape[1] <= prompt_length:
             raise GenerationError("Qwen không trả token sinh hợp lệ")
-        return self._tokenizer.decode(
+        output = self._tokenizer.decode(
             generated[0, prompt_length:], skip_special_tokens=True
         ).strip()
+        output_tokens = int(generated.shape[1] - prompt_length)
+        eos = getattr(self._model.generation_config, "eos_token_id", None)
+        eos_ids = eos if isinstance(eos, (list, tuple)) else [eos]
+        ended = int(generated[0, -1]) in eos_ids
+        limited = output_tokens >= self.max_new_tokens and not ended
+        _debug_event(
+            "GENERATION_FINISH",
+            generated_tokens=output_tokens,
+            max_new_tokens=self.max_new_tokens,
+            finish_reason="TOKEN_LIMIT" if limited else "EOS" if ended else "STOP",
+        )
+        if limited:
+            try:
+                _decode_generator_json(output)
+            except InvalidGeneratorJSON as error:
+                raise OutputTruncatedError(output) from error
+        return output
+
+    def _structured_prefix(self, context: dict):
+        """Dùng parser chuẩn để lọc token, không tự vá JSON hoặc bỏ qua verifier."""
+        try:
+            import llguidance
+            import numpy as np
+            from llguidance.hf import from_tokenizer
+
+            if self._format_tokenizer_data is None:
+                self._format_tokenizer_data = from_tokenizer(
+                    self._tokenizer, n_vocab=self._config.vocab_size
+                )
+            grammar = llguidance.LLMatcher.grammar_from_json_schema(
+                generator_output_schema(context),
+                defaults={"whitespace_flexible": True},
+            )
+            matcher = llguidance.LLMatcher(
+                self._format_tokenizer_data,
+                grammar,
+                limits=llguidance.LLParserLimits(verbose_errors=False),
+            )
+            if matcher.is_error():
+                raise ValueError("schema không được decoder hỗ trợ")
+            consumed = None
+
+            def prefix(batch_id, input_ids):
+                nonlocal consumed
+                if batch_id != 0 or input_ids.ndim != 1:
+                    raise GenerationError("decoder chỉ nhận một chuỗi sinh")
+                length = len(input_ids)
+                if consumed is None:
+                    consumed = length
+                if length < consumed or not matcher.consume_tokens(input_ids[consumed:].tolist()):
+                    raise GenerationError("chuỗi token không khớp grammar generator")
+                consumed = length
+                allowed = np.frombuffer(matcher.compute_logit_bias(), dtype=np.uint8).nonzero()[0]
+                if matcher.is_error() or not len(allowed):
+                    raise GenerationError("decoder không còn token hợp lệ")
+                return allowed.tolist()
+
+            return prefix
+        except (ImportError, RuntimeError, TypeError, ValueError, AttributeError) as error:
+            raise GenerationError("không tạo được ràng buộc JSON cho Qwen") from error
 
 
 class QAPipeline:
-    """Chung một generator/verifier cho B0 và C1, nhận pipeline retrieval đã nạp."""
+    """Dùng chung generator; chỉ C1/P1 kiểm nội dung và repair."""
 
     def __init__(
         self,
@@ -185,15 +387,86 @@ class QAPipeline:
         self.retriever = retriever
         self.system = system
         self.generator = generator or Qwen3AWQGenerator()
-        self.semantic_verifier = semantic_verifier or TransformersNLI()
+        self.semantic_verifier = semantic_verifier or TransformersNLI() if system != "B0" else None
         self.evidence_token_budget = evidence_token_budget
 
     def answer(self, question: str, **query_options) -> dict:
         """Chạy retrieval full rồi sinh câu trả lời hoặc trả trạng thái làm rõ/abstain."""
         return self.run(question, **query_options)["response"]
 
-    def run(self, question: str, **query_options) -> dict:
+    def run(
+        self, question: str, *, on_event: Callable[[dict], None] | None = None, **query_options
+    ) -> dict:
+        """Gắn ID cho trace backend; giữ nguyên response khi bật hoặc tắt debug."""
+        if not _DEBUG_LOGGER.isEnabledFor(logging.DEBUG):
+            return self._run(question, query_options, on_event)
+        token = _DEBUG_REQUEST.set({"request_id": uuid4().hex, "system": self.system})
+        started = perf_counter()
+        _debug_event("REQUEST", question=question, query_options=query_options)
+        try:
+            result = self._run(question, query_options, on_event)
+            _debug_event(
+                "RESPONSE",
+                response=result["response"],
+                trace=result["trace"],
+                elapsed_seconds=perf_counter() - started,
+            )
+            return result
+        except Exception as error:
+            _debug_event("ERROR", error_type=type(error).__name__, error=str(error))
+            raise
+        finally:
+            _DEBUG_REQUEST.reset(token)
+
+    def _run(self, question: str, query_options: dict, on_event=None) -> dict:
+        emit = on_event or (lambda _event: None)
+        emit({"stage": "RETRIEVAL"})
+        _debug_event("RETRIEVAL_START")
         retrieval_result = self._retrieve(question, query_options)
+        _debug_event(
+            "RETRIEVAL_FINISHED",
+            status=retrieval_result.get("status"),
+            reason_code=retrieval_result.get("reason_code"),
+            end_stage=retrieval_result.get("end_stage"),
+            completed_stages=retrieval_result.get("stages"),
+            timings=retrieval_result.get("stage_timings_seconds"),
+            models=retrieval_result.get("models"),
+            index_input_hashes=retrieval_result.get("index_input_hashes"),
+        )
+        _debug_event("QUERY_PLAN", query_plan=retrieval_result.get("query_plan"))
+        if self.system == "B0":
+            _debug_event("ELIGIBILITY", status="NOT_EVALUATED_BY_B0")
+        elif retrieval_result.get("eligibility") is not None:
+            _debug_event(
+                "ELIGIBILITY",
+                eligibility=retrieval_result["eligibility"],
+                applicability=retrieval_result.get("applicability"),
+            )
+        if "channels" in retrieval_result:
+            _debug_event("CHANNELS", channels=retrieval_result["channels"])
+        if "fused_candidates" in retrieval_result:
+            _debug_event("RRF", candidates=retrieval_result["fused_candidates"])
+        if self.system == "B0":
+            _debug_event("GRAPH_EXPANSION", status="NOT_USED_BY_B0")
+        packet = retrieval_result.get("evidence_packet")
+        packet = packet if isinstance(packet, dict) else {}
+        if self.system != "B0" and packet.get("issue_packets") is not None:
+            _debug_event(
+                "GRAPH_EXPANSION",
+                binding=retrieval_result.get("graph_binding"),
+                issue_packets=packet["issue_packets"],
+            )
+        if "reranked_candidates" in retrieval_result:
+            _debug_event(
+                "RERANKER",
+                candidates=retrieval_result["reranked_candidates"],
+                window_count=retrieval_result.get("reranked_window_count"),
+            )
+        if "selection" in retrieval_result or "context" in retrieval_result:
+            _debug_event(
+                "EVIDENCE_SELECTION",
+                selection=retrieval_result.get("selection", retrieval_result.get("context")),
+            )
         trace = {
             "contract": "proposal-output-v2",
             "system": self.system,
@@ -204,7 +477,7 @@ class QAPipeline:
         }
         if self.system == "B0":
             trace["verification_scope"] = {
-                "semantic_support": "DIAGNOSTIC_ONLY",
+                "semantic_support": "NOT_EVALUATED_BY_B0",
                 "temporal_eligibility": "NOT_EVALUATED_BY_B0",
             }
         retrieval_status = retrieval_result.get("status")
@@ -216,6 +489,7 @@ class QAPipeline:
             )
             return {"response": response, "trace": trace}
 
+        emit({"stage": "CONTEXT"})
         try:
             if self.system == "B0":
                 context, audit_packet = build_b0_context(retrieval_result, self.retriever)
@@ -251,6 +525,7 @@ class QAPipeline:
                 "INSUFFICIENT_EVIDENCE", legal_as_of, "INVALID_EVIDENCE_PACKET"
             )
             return {"response": response, "trace": trace}
+        _debug_event("GENERATOR_CONTEXT", context=context, evidence_packet=audit_packet)
         try:
             body_tokens = self.generator.count_evidence_tokens(context)
         except (AttributeError, GenerationError, GeneratorContextError, TypeError, ValueError):
@@ -259,46 +534,212 @@ class QAPipeline:
             )
             return {"response": response, "trace": trace}
         trace["evidence_body_tokens"] = body_tokens
+        _debug_event(
+            "CONTEXT_BUDGET",
+            evidence_body_tokens=body_tokens,
+            token_budget=self.evidence_token_budget,
+        )
         if body_tokens > self.evidence_token_budget:
             response = _empty_response(
                 "INSUFFICIENT_EVIDENCE", legal_as_of, "EVIDENCE_CONTEXT_BUDGET_EXCEEDED"
             )
             return {"response": response, "trace": trace}
 
-        try:
-            raw_output = self.generator.generate(context)
-        except PromptBudgetError:
-            response = _empty_response(
-                "INSUFFICIENT_EVIDENCE", legal_as_of, "PROMPT_BUDGET_EXCEEDED"
+        feedback = None
+        previous_output = None
+        failure_reason = "UNSUPPORTED_CLAIM"
+        trace["generation_attempts"] = []
+        claims = []
+        for attempt in range(1 if self.system == "B0" else 2):
+            emit({"stage": "REPAIR" if attempt else "GENERATION"})
+            draft_output, previous_draft = "", ""
+
+            def stream_text(text):
+                nonlocal draft_output, previous_draft
+                draft_output += text
+                draft = _draft_answer(draft_output)
+                if draft != previous_draft:
+                    emit({"draft": draft})
+                    previous_draft = draft
+
+            _debug_event("GENERATION_START", attempt=attempt + 1, repair_feedback=feedback)
+            if attempt:
+                logging.getLogger(__name__).warning(
+                    "Repair claim %s đúng một lần bằng cùng evidence", self.system
+                )
+            try:
+                generation_options = {}
+                if feedback is not None:
+                    generation_options["repair_feedback"] = feedback
+                if on_event is not None:
+                    generation_options["on_text"] = stream_text
+                raw_output = self.generator.generate(context, **generation_options)
+            except PromptBudgetError:
+                response = _empty_response(
+                    "INSUFFICIENT_EVIDENCE", legal_as_of, "PROMPT_BUDGET_EXCEEDED"
+                )
+                return {"response": response, "trace": trace}
+            except OutputTruncatedError as error:
+                trace["generator_output_received"] = True
+                trace["generation_attempts"].append(
+                    {"reason_code": "GENERATOR_OUTPUT_TRUNCATED", "raw_output": error.output}
+                )
+                _debug_event("MODEL_OUTPUT", attempt=attempt + 1, raw_output=error.output)
+                feedback = {"validation_error": str(error), "previous_output": error.output}
+                previous_output = error.output
+                failure_reason = "GENERATOR_OUTPUT_TRUNCATED"
+                continue
+            except GenerationError as error:
+                _debug_event(
+                    "GENERATION_ERROR",
+                    attempt=attempt + 1,
+                    error_type=type(error).__name__,
+                    cause_type=type(error.__cause__).__name__ if error.__cause__ else None,
+                )
+                response = _empty_response(
+                    "INSUFFICIENT_EVIDENCE", legal_as_of, "GENERATOR_UNAVAILABLE"
+                )
+                return {"response": response, "trace": trace}
+            trace["generator_output_received"] = True
+            _debug_event("MODEL_OUTPUT", attempt=attempt + 1, raw_output=raw_output)
+            if attempt and raw_output == previous_output:
+                trace["generation_attempts"].append(
+                    {
+                        "repair_unchanged": True,
+                        "reason_code": failure_reason,
+                        "coverage": trace["generation_attempts"][-1].get("coverage"),
+                    }
+                )
+                _debug_event("REPAIR_UNCHANGED", reason_code=failure_reason)
+                break
+            previous_output = raw_output
+            emit({"stage": "VERIFICATION"})
+            reported_coverage = None
+            try:
+                model_info = trace["generator_model"]
+                parsed_output = _parse_generator_output(
+                    raw_output,
+                    context=context,
+                    expected_format=(
+                        model_info.get("output_format") if isinstance(model_info, dict) else None
+                    ),
+                )
+                reported_coverage = parsed_output.get("coverage")
+                claims = parsed_output["claims"]
+                if not claims:
+                    trace["generation_attempts"].append(
+                        {
+                            "claims": [],
+                            "coverage": reported_coverage,
+                            "abstain_reason_code": "INSUFFICIENT_EVIDENCE",
+                            "raw_output": raw_output,
+                        }
+                    )
+                    _debug_event("GENERATOR_ABSTENTION", attempt=attempt + 1)
+                    response = _empty_response(
+                        "INSUFFICIENT_EVIDENCE", legal_as_of, "INSUFFICIENT_EVIDENCE"
+                    )
+                    if reported_coverage is not None:
+                        response["coverage"] = reported_coverage
+                    return {"response": response, "trace": trace}
+                original_claim_texts = {
+                    row["claim_id"]: row["text"]
+                    for row in claims
+                    if isinstance(row, dict)
+                    and isinstance(row.get("claim_id"), str)
+                    and isinstance(row.get("text"), str)
+                }
+                claims = validate_claims(
+                    claims,
+                    context,
+                    coverage=reported_coverage,
+                    evidence_nodes=(
+                        audit_packet.get("evidence_nodes", audit_packet.get("selected_evidence"))
+                        if self.system in {"C1", "P1"}
+                        else None
+                    ),
+                )
+                if all(claim["claim_type"] == "QUOTE" for claim in claims):
+                    _debug_event(
+                        "SOURCE_QUOTATIONS",
+                        coverage=reported_coverage,
+                        claims=claims,
+                        quoted_characters=sum(len(claim["text"]) for claim in claims),
+                    )
+            except VerificationError as error:
+                claims = []
+                failure_reason = (
+                    "INVALID_GENERATOR_JSON"
+                    if isinstance(error, InvalidGeneratorJSON)
+                    else "INVALID_GENERATOR_CLAIMS"
+                )
+                feedback = {"validation_error": str(error), "previous_output": raw_output}
+                trace["generation_attempts"].append(
+                    {
+                        "reason_code": failure_reason,
+                        "claim_validation_error": str(error),
+                        "raw_output": raw_output,
+                        "coverage": reported_coverage,
+                    }
+                )
+                _debug_event("CLAIM_VALIDATION", attempt=attempt + 1, error=str(error))
+                continue
+            attempt_record = {"claims": claims, "coverage": reported_coverage}
+            trace["generation_attempts"].append(attempt_record)
+            if self.system == "B0":
+                break
+            try:
+                verification = verify_claim_support(
+                    claims,
+                    context,
+                    self.semantic_verifier,
+                    original_claim_texts=original_claim_texts,
+                )
+            except NLIUnavailable:
+                response = _empty_response(
+                    "INSUFFICIENT_EVIDENCE", legal_as_of, "SEMANTIC_VERIFICATION_UNAVAILABLE"
+                )
+                return {"response": response, "trace": trace}
+            except VerificationError:
+                response = _empty_response(
+                    "INSUFFICIENT_EVIDENCE", legal_as_of, "INVALID_EVIDENCE_PACKET"
+                )
+                return {"response": response, "trace": trace}
+            trace["verification"] = verification
+            trace["generator_model"] = getattr(self.generator, "model_info", None)
+            attempt_record["verification"] = verification
+            _debug_event(
+                "VERIFICATION", attempt=attempt + 1, claims=claims, verification=verification
             )
-            return {"response": response, "trace": trace}
-        except GenerationError:
-            response = _empty_response(
-                "INSUFFICIENT_EVIDENCE", legal_as_of, "GENERATOR_UNAVAILABLE"
-            )
-            return {"response": response, "trace": trace}
-        trace["generator_output_received"] = True
-        try:
-            claims = validate_claims(_parse_claims(raw_output), context)
-        except VerificationError:
-            response = _empty_response("INSUFFICIENT_EVIDENCE", legal_as_of, "UNSUPPORTED_CLAIM")
-            return {"response": response, "trace": trace}
-        try:
-            verification = verify_claim_support(claims, context, self.semantic_verifier)
-        except NLIUnavailable:
-            response = _empty_response(
-                "INSUFFICIENT_EVIDENCE", legal_as_of, "SEMANTIC_VERIFICATION_UNAVAILABLE"
-            )
-            return {"response": response, "trace": trace}
-        except VerificationError:
-            response = _empty_response(
-                "INSUFFICIENT_EVIDENCE", legal_as_of, "INVALID_EVIDENCE_PACKET"
-            )
-            return {"response": response, "trace": trace}
-        trace["verification"] = verification
-        trace["generator_model"] = getattr(self.generator, "model_info", None)
-        if verification["verdict"] != "PASS":
-            response = _empty_response("INSUFFICIENT_EVIDENCE", legal_as_of, "UNSUPPORTED_CLAIM")
+            if verification["verdict"] == "PASS":
+                break
+            failure_reason = "UNSUPPORTED_CLAIM"
+            feedback = {
+                "previous_claims": claims,
+                "unsupported_claim_ids": [
+                    row["claim_id"]
+                    for row in verification["claims"]
+                    if row["verdict"] != "SUPPORTED"
+                ],
+                "verification_policy": verification["policy"],
+                "failed_claims": [
+                    {
+                        "claim_id": row["claim_id"],
+                        "unsupported_dependency_ids": row.get("unsupported_dependency_ids", []),
+                        "evidence": [
+                            _repair_evidence_feedback(evidence)
+                            for evidence in row["evidence_verdicts"]
+                        ],
+                    }
+                    for row in verification["claims"]
+                    if row["verdict"] != "SUPPORTED"
+                ],
+            }
+        if not claims or (
+            self.system != "B0"
+            and (trace["verification"] is None or trace["verification"]["verdict"] != "PASS")
+        ):
+            response = _empty_response("INSUFFICIENT_EVIDENCE", legal_as_of, failure_reason)
             return {"response": response, "trace": trace}
 
         used_evidence_set = {item for claim in claims for item in claim["evidence_ids"]}
@@ -324,47 +765,168 @@ class QAPipeline:
             if row["evidence_id"] in used_evidence_set
         ]
         evidence_by_id = {row["evidence_id"]: row for row in context["evidence"]}
+        quoted_answer = all(claim["claim_type"] == "QUOTE" for claim in claims)
+        case_application_excerpts = (
+            self.system in {"C1", "P1"}
+            and quoted_answer
+            and (
+                query_plan.get("requires_case_application") is True
+                or any(issue.get("case_fact_ids") for issue in context["issues"])
+            )
+        )
+        response_coverage = "PARTIAL" if case_application_excerpts else reported_coverage
         response = {
-            "answer": "\n\n".join(claim["text"] for claim in claims),
+            "answer": (
+                render_quote_answer(claims, context)
+                if quoted_answer
+                else "\n\n".join(dict.fromkeys(claim["text"] for claim in claims))
+            ),
+            **({"answer_kind": "SOURCE_EXCERPTS"} if quoted_answer else {}),
             "evidence": [
-                {"evidence_id": item, "text": evidence_by_id[item]["text"]}
+                {
+                    "evidence_id": item,
+                    "text": (
+                        source_quote_text(evidence_by_id[item], context["system"])
+                        if quoted_answer
+                        else evidence_by_id[item]["text"]
+                    ),
+                    **(
+                        {"source_window": evidence_by_id[item]["source_window"]}
+                        if "source_window" in evidence_by_id[item]
+                        else {}
+                    ),
+                    **(
+                        {"applicable_segments": evidence_by_id[item]["applicable_segments"]}
+                        if quoted_answer and "applicable_segments" in evidence_by_id[item]
+                        else {}
+                    ),
+                }
                 for item in used_evidence
             ],
             "citations": render_citations(context, used_evidence),
             "evidence_path": selected_paths,
-            "legal_as_of": _output_legal_as_of(context, query_plan),
-            "status": "ANSWERED",
+            **_public_time(_output_legal_as_of(context, query_plan)),
+            "status": "PARTIAL" if response_coverage == "PARTIAL" else "ANSWERED",
+            **({"coverage": response_coverage} if response_coverage is not None else {}),
+            **({"reason_code": "PARTIAL_EVIDENCE"} if response_coverage == "PARTIAL" else {}),
         }
+        if self.system == "C1" and not case_application_excerpts:
+            receipt = audit_packet.get("eligibility_receipt", audit_packet.get("eligibility"))
+            certification = {
+                "scope": "QUERY_EVIDENCE",
+                "status": "VERIFIED",
+                "checked_dimensions": [
+                    "source_citation_binding",
+                    "query_eligibility",
+                    "issue_role_binding",
+                    "claim_support",
+                ],
+                "answer_sufficiency": "NOT_CERTIFIED",
+                "query_plan_sha256": receipt["query_plan_sha256"],
+                "logical_units_sha256": receipt["logical_units_sha256"],
+                "evidence_ids": used_evidence,
+                "verification_policy": verification["policy"],
+                "nli_pair_count": verification["nli_pair_count"],
+                "proof_method_counts": dict(verification["proof_method_counts"]),
+            }
+            trace["evidence_certification"] = certification
+            response["evidence_certification"] = certification
+            _debug_event("EVIDENCE_CERTIFICATION", **certification)
         return {"response": response, "trace": trace}
 
     def _retrieve(self, question: str, options: dict) -> dict:
+        options = dict(options)
+        time_context = options.pop("query_time_context", None)
         if self.system == "C1":
+            if time_context is not None:
+                options["query_time_context"] = time_context
             result = self.retriever.retrieve(question, mode="full", **options)
         else:
             result = self.retriever.retrieve(question, **options)
         if not isinstance(result, dict) or result.get("system") != self.system:
             raise GenerationError("retriever trả system hoặc schema không khớp")
+        if self.system == "B0" and time_context is not None:
+            from labor_law_rag.retrieval.query_time_context import apply_query_time_context
+
+            # B0 nhận cùng bối cảnh cho prompt; không dùng nó để lọc retrieval.
+            result = {
+                **result,
+                "query_plan": apply_query_time_context(result["query_plan"], time_context),
+            }
         return result
 
 
-def _parse_claims(raw_output: object) -> list[dict]:
+def _decode_generator_json(raw_output: str) -> object:
+    """Bỏ dấu đóng/một dấu nháy thừa sau JSON hoàn chỉnh, không vá nội dung."""
+
+    def unique_object(pairs):
+        value = {}
+        for key, item in pairs:
+            if key in value:
+                raise InvalidGeneratorJSON("generator trả JSON có khóa trùng")
+            value[key] = item
+        return value
+
+    def reject_nonfinite(_value):
+        raise InvalidGeneratorJSON("generator trả hằng số ngoài chuẩn JSON")
+
+    stripped = raw_output.lstrip()
+    try:
+        parsed, end = json.JSONDecoder(
+            object_pairs_hook=unique_object, parse_constant=reject_nonfinite
+        ).raw_decode(stripped)
+    except json.JSONDecodeError as error:
+        raise InvalidGeneratorJSON("generator trả JSON không hợp lệ") from error
+    suffix = stripped[end:].strip().removesuffix('"')
+    if set(suffix) - set("} \t\r\n"):
+        raise InvalidGeneratorJSON("generator trả nội dung ngoài JSON")
+    return parsed
+
+
+def _parse_generator_output(
+    raw_output: object, *, context: dict | None = None, expected_format: str | None = None
+) -> dict:
+    """Kiểm envelope và phạm vi nguồn; vẫn đọc được artifact cũ chưa có coverage."""
     if not isinstance(raw_output, str):
         raise VerificationError("generator không trả chuỗi JSON")
-    try:
-        parsed = json.loads(raw_output)
-    except json.JSONDecodeError as error:
-        raise VerificationError("generator trả JSON không hợp lệ") from error
-    if not isinstance(parsed, dict) or set(parsed) - {"claims", "abstain_reason_code"}:
+    parsed = _decode_generator_json(raw_output)
+    if expected_format == "SOURCE_SELECTION_THEN_CORPUS_QUOTATIONS_V1" and (
+        not isinstance(parsed, dict) or "sources" not in parsed
+    ):
+        raise VerificationError("generator chọn nguồn không được trả claim tự viết")
+    if isinstance(parsed, dict) and "sources" in parsed:
+        if context is None:
+            raise VerificationError("lựa chọn nguồn cần context để lấy đúng nội dung")
+        try:
+            parsed = expand_source_selection(parsed, context)
+        except (TypeError, ValueError, KeyError) as error:
+            raise VerificationError(f"lựa chọn nguồn không hợp lệ: {error}") from error
+    if not isinstance(parsed, dict) or set(parsed) - {"coverage", "claims", "abstain_reason_code"}:
         raise VerificationError("generator trả object ngoài schema")
     abstain_reason = parsed.get("abstain_reason_code")
     if abstain_reason not in (None, "", "INSUFFICIENT_EVIDENCE"):
         raise VerificationError("generator trả abstain_reason_code không hợp lệ")
     claims = parsed.get("claims")
-    if not isinstance(claims, list) or (abstain_reason == "INSUFFICIENT_EVIDENCE" and claims):
+    if not isinstance(claims, list) or ("abstain_reason_code" in parsed and claims):
         raise VerificationError("generator trả claims/abstention sai schema")
-    if not claims:
-        raise VerificationError("generator abstain hoặc không trả claim")
-    return claims
+    if not claims and abstain_reason != "INSUFFICIENT_EVIDENCE":
+        raise VerificationError("generator trả claims rỗng thiếu abstain_reason_code hợp lệ")
+    if "coverage" in parsed:
+        coverage = parsed["coverage"]
+        if not isinstance(coverage, str) or coverage not in {
+            "SUFFICIENT",
+            "PARTIAL",
+            "INSUFFICIENT",
+        }:
+            raise VerificationError("generator trả coverage không hợp lệ")
+        if (coverage == "INSUFFICIENT") != (not claims):
+            raise VerificationError("coverage mâu thuẫn claims/abstention")
+    return parsed
+
+
+def _parse_claims(raw_output: object) -> list[dict]:
+    """Giữ API đọc claim cũ; metadata không thay thế kiểm binding hoặc support."""
+    return _parse_generator_output(raw_output)["claims"]
 
 
 def _packet_status(packet: dict) -> object:
@@ -406,20 +968,53 @@ def _output_legal_as_of(context: dict | None, query_plan: dict | None):
     return times
 
 
+def _public_time(value) -> dict:
+    """Chiếu mốc/khoảng thống nhất; nhiều mốc khác nhau có field issue_times riêng."""
+    if not isinstance(value, list):
+        return {"legal_as_of": value, "legal_interval": None}
+    times = {
+        (row["legal_as_of"], json.dumps(row["legal_interval"], sort_keys=True)) for row in value
+    }
+    if len(times) == 1:
+        return {
+            "legal_as_of": value[0]["legal_as_of"],
+            "legal_interval": value[0]["legal_interval"],
+        }
+    return {"legal_as_of": None, "legal_interval": None, "issue_times": value}
+
+
 def _empty_response(status: str, legal_as_of, reason_code: object = None) -> dict:
     result = {
         "answer": "",
         "evidence": [],
         "citations": [],
         "evidence_path": [],
-        "legal_as_of": legal_as_of,
+        **_public_time(legal_as_of),
         "status": status,
     }
+    if isinstance(reason_code, str):
+        result["reason_code"] = reason_code
     if status == "INSUFFICIENT_EVIDENCE":
         result["reason_code"] = (
             reason_code if isinstance(reason_code, str) else "INSUFFICIENT_EVIDENCE"
         )
+        if result["reason_code"] in _EXECUTION_FAILURE_REASONS:
+            result["status"] = "RUN_FAILURE"
     return result
+
+
+def _repair_evidence_feedback(evidence: dict) -> dict:
+    feedback = {"evidence_id": evidence["evidence_id"]}
+    if "proof_kind" in evidence:
+        feedback["proof_kind"] = evidence["proof_kind"]
+    else:
+        feedback["max_entailment"] = max(
+            window["scores"]["entailment"] for window in evidence["windows"]
+        )
+        feedback["max_contradiction"] = max(
+            window["scores"]["contradiction"] for window in evidence["windows"]
+        )
+    return feedback
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -467,8 +1062,14 @@ def main(argv: list[str] | None = None) -> None:
         parser.error("--applicability-decisions phải là object JSON")
     if rules is not None and not isinstance(rules, dict):
         parser.error("--applicability-rules phải là object JSON")
+    if args.system == "C1" and args.index_dir is None:
+        parser.error("C1 cần --index-dir trỏ tới bộ index đã kiểm chứng")
+    if args.system == "C1" and args.graph_dir is None:
+        parser.error("C1 full mode cần --graph-dir trỏ tới graph đã kiểm chứng")
     if args.system == "C1" and (args.graph_config is None or graph_config is None):
         parser.error("C1 full mode cần --graph-config trỏ tới object JSON")
+    if args.system == "B0" and args.index_dir is None:
+        parser.error("B0 cần --index-dir trỏ tới bộ index đã kiểm chứng")
     if graph_config is not None and not isinstance(graph_config, dict):
         parser.error("--graph-config phải là object JSON")
     if args.context_token_budget <= 0 or args.max_new_tokens <= 0:
@@ -481,10 +1082,10 @@ def main(argv: list[str] | None = None) -> None:
     )
     try:
         if args.system == "B0":
-            from labor_law_rag.retrieval.b0_pipeline import _DEFAULT_INDEX_DIR, B0Pipeline
+            from labor_law_rag.retrieval.b0_pipeline import B0Pipeline
 
             retriever = B0Pipeline(
-                args.index_dir or _DEFAULT_INDEX_DIR,
+                args.index_dir,
                 context_token_budget=args.context_token_budget,
                 device=args.device,
                 reranker_max_length=args.reranker_max_length,
@@ -496,14 +1097,14 @@ def main(argv: list[str] | None = None) -> None:
                 "case_facts": case_facts,
             }
         else:
-            from labor_law_rag.retrieval.c1_pipeline import _DEFAULT_INDEX_DIR, C1Pipeline
+            from labor_law_rag.retrieval.c1_pipeline import C1Pipeline
 
             retriever = C1Pipeline(
-                args.index_dir or _DEFAULT_INDEX_DIR,
+                args.index_dir,
                 device=args.device,
                 reranker_max_length=args.reranker_max_length,
                 reranker_batch_size=args.reranker_batch_size,
-                graph_dir=args.graph_dir or _DEFAULT_C1_GRAPH_DIR,
+                graph_dir=args.graph_dir,
                 graph_config=graph_config,
                 graph_config_path=args.graph_config,
                 context_token_budget=args.context_token_budget,
@@ -519,7 +1120,9 @@ def main(argv: list[str] | None = None) -> None:
             retriever,
             system=args.system,
             generator=Qwen3AWQGenerator(max_new_tokens=args.max_new_tokens),
-            semantic_verifier=TransformersNLI(device=args.verifier_device),
+            semantic_verifier=(
+                TransformersNLI(device=args.verifier_device) if args.system != "B0" else None
+            ),
             evidence_token_budget=args.context_token_budget,
         )
         result = pipeline.run(args.question, **options)

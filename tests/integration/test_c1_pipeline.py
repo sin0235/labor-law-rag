@@ -1,10 +1,8 @@
 import hashlib
 import json
-from types import SimpleNamespace
 
 import pytest
 
-from labor_law_rag.generation.qa import QAPipeline
 from labor_law_rag.indexing import dense as dense_index
 from labor_law_rag.indexing.provision import complete_provision_indexes, prepare_provision_indexes
 from labor_law_rag.retrieval import C1Pipeline, C1PipelineError, c1_pipeline
@@ -61,15 +59,10 @@ def _rewrite_units(units_path, rows):
     return units_sha256
 
 
-def _indexed_c1(
-    tmp_path,
-    monkeypatch,
-    *,
-    candidate_count=0,
-    extra_false=False,
-    unknown_end_source_ids=(),
-):
+def _indexed_c1(tmp_path, monkeypatch, *, candidate_count=0, extra_false=False):
     units_path, catalog_path, index_dir = _provision_fixture(tmp_path)
+    # Fixture chạy pipeline phải dùng layout processed mà producer hiện hành kiểm tra.
+    index_dir = tmp_path / "data/processed/expand/2026-09-04/indexes/c1/run-1"
     old_rows = [json.loads(line) for line in units_path.read_text(encoding="utf-8").splitlines()]
     other_rows = [row for row in old_rows if row["unit_type"] != "PROVISION_VERSION"]
     if candidate_count:
@@ -122,23 +115,6 @@ def _indexed_c1(
             )
             _verified_version(false_unit, valid_from="2018-01-01", valid_to="2026-01-01")
             provision_rows.append(false_unit)
-
-    for unit in provision_rows:
-        if unit["source_entity_id"] not in unknown_end_source_ids:
-            continue
-        interval = unit["temporal"]["legal_interval"]
-        interval.update(
-            valid_to=None,
-            end_bound_state="UNKNOWN",
-            verification_status="VERIFIED_START_END_UNKNOWN",
-        )
-        unit["normative_retrieval_eligible"] = False
-        unit["temporal"].update(
-            normative_temporal_query_eligible=False,
-            reviewed_window_candidate=True,
-            source_role="NORMATIVE_DOCUMENT",
-            upstream_temporal_disabled=False,
-        )
 
     rows = [*other_rows, *provision_rows]
     units_sha256 = _rewrite_units(units_path, rows)
@@ -256,7 +232,7 @@ class _TrackingReranker:
         ]
 
 
-def test_c1_auto_evaluates_known_intervals_before_loading_models(tmp_path, monkeypatch):
+def test_c1_blocks_outside_verified_intervals_before_loading_models(tmp_path, monkeypatch):
     index_dir, _units_path, _rows, _units_sha256, loaded_revisions = _indexed_c1(
         tmp_path, monkeypatch
     )
@@ -285,6 +261,111 @@ def test_c1_auto_evaluates_known_intervals_before_loading_models(tmp_path, monke
     assert reranker_constructions == []
 
 
+@pytest.mark.parametrize("outside_time_kind", ["point", "interval"])
+def test_c1_returns_issue_scoped_unsupported_after_snapshot(
+    tmp_path, monkeypatch, outside_time_kind
+):
+    index_dir, units_path, rows, units_sha256, _loaded_revisions = _indexed_c1(
+        tmp_path, monkeypatch
+    )
+    graph_dir = tmp_path / "graph"
+    graph_dir.mkdir()
+    manifest = {
+        "graph_role": "CONTENT_QUERY_SCOPED",
+        "graph_snapshot_id": "snapshot_2026-09-04",
+        "snapshot_cutoff": "2026-09-04",
+        "logical_units_sha256": units_sha256,
+    }
+    _write_json(graph_dir / "manifest.json", manifest)
+    graph = c1_pipeline.GraphStore(manifest, {}, {}, {}, {})
+    monkeypatch.setattr(c1_pipeline.GraphStore, "load", lambda *_args, **_kwargs: graph)
+
+    class Tokenizer:
+        def encode(self, text, **_options):
+            return list(text)
+
+    pipeline = C1Pipeline(
+        index_dir,
+        graph_dir=graph_dir,
+        graph_config={"max_hops": 2, "max_nodes": 100, "candidate_budget": 100},
+        context_token_budget=4096,
+        context_tokenizer=Tokenizer(),
+    )
+    question = (
+        _QUESTION.replace("2025-01-01", "2026-09-05")
+        if outside_time_kind == "point"
+        else (
+            "Lịch sử sửa đổi cobalt từ ngày 2020-01-01 đến ngày 2021-01-01 là gì? "
+            "Lịch sử sửa đổi cobalt từ ngày 2026-09-01 đến ngày 2026-09-05 của Điều 36?"
+        )
+    )
+    query_plan = compile_query(question, document_aliases=pipeline.document_aliases)
+    in_snapshot_issue, outside_snapshot_issue = [
+        issue["issue_id"] for issue in query_plan["issues"]
+    ]
+    _plan, decisions = _decision_envelope(
+        pipeline,
+        question,
+        units_path,
+        rows,
+        [
+            (in_snapshot_issue, "provision-version-z", "TRUE"),
+            (in_snapshot_issue, "provision-version-a", "FALSE"),
+            (outside_snapshot_issue, "provision-version-z", "FALSE"),
+            (outside_snapshot_issue, "provision-version-a", "TRUE"),
+        ],
+    )
+    if outside_time_kind == "interval":
+        for decision in decisions["decisions"]:
+            decision["basis"] = "HISTORY"
+
+    result = pipeline.retrieve(
+        question,
+        mode="full",
+        applicability_decisions=decisions,
+    )
+
+    assert result["status"] == "INSUFFICIENT_EVIDENCE"
+    assert result["reason_code"] == "AFTER_SNAPSHOT"
+    assert result["snapshot_cutoff"] == "2026-09-04"
+    outside_issue = next(
+        issue
+        for issue in result["query_plan"]["issues"]
+        if issue["issue_id"] == outside_snapshot_issue
+    )
+    if outside_time_kind == "point":
+        assert outside_issue["legal_as_of"] == "2026-09-05"
+    else:
+        assert outside_issue["legal_interval"]["end"] == "2026-09-05"
+    in_snapshot_row_id = pipeline.row_by_entity["provision-version-z"]
+    assert set(result["eligibility"]["eligible_row_ids"]) == {in_snapshot_row_id}
+    assert result["eligibility"]["issue_ids_by_row_id"][str(in_snapshot_row_id)] == [
+        in_snapshot_issue
+    ]
+    in_snapshot_packet = next(
+        packet
+        for packet in result["evidence_packet"]["issue_packets"]
+        if packet["issue_id"] == in_snapshot_issue
+    )
+    assert in_snapshot_packet["status"] != "UNSUPPORTED"
+    assert result["issue_clarifications"] == [
+        {
+            "issue_id": outside_snapshot_issue,
+            "status": "INSUFFICIENT_EVIDENCE",
+            "reason_code": "AFTER_SNAPSHOT",
+        }
+    ]
+    issue_packet = next(
+        packet
+        for packet in result["evidence_packet"]["issue_packets"]
+        if packet["issue_id"] == outside_snapshot_issue
+    )
+    assert issue_packet["status"] == "UNSUPPORTED"
+    assert issue_packet["reason_code"] == "AFTER_SNAPSHOT"
+    assert issue_packet["evidence_nodes"] == []
+    assert issue_packet["paths"] == []
+
+
 def test_c1_clarifies_unresolved_issue_time_before_scoring(tmp_path, monkeypatch):
     index_dir, _units_path, _rows, _units_sha256, loaded_revisions = _indexed_c1(
         tmp_path, monkeypatch
@@ -295,55 +376,39 @@ def test_c1_clarifies_unresolved_issue_time_before_scoring(tmp_path, monkeypatch
 
     assert result["status"] == "NEED_TIME_CLARIFICATION"
     assert result["reason_code"] == "MISSING_LEGAL_TIME"
-    assert result["eligibility"]["eligible_row_ids"] == [1]
+    assert any(
+        row["reason_code"] == "MISSING_LEGAL_TIME" for row in result["eligibility"]["decisions"]
+    )
     assert loaded_revisions == []
 
 
-def test_c1_full_time_clarification_keeps_query_compiler_stage_and_policy_source(
+def test_c1_unresolved_event_time_basis_reaches_api_without_missing_date_warning(
     tmp_path, monkeypatch
 ):
-    index_dir, _units_path, _rows, _units_sha256, _loaded_revisions = _indexed_c1(
-        tmp_path, monkeypatch
-    )
+    from labor_law_rag.api.service import QAService
+    from labor_law_rag.generation.qa import QAPipeline
 
-    def load_graph(pipeline):
-        pipeline.graph_binding = {
-            "graph_role": "CONTENT_QUERY_SCOPED",
-            "normative_graph_status": "NOT_CERTIFIED",
-            "logical_units_sha256": "a" * 64,
-            "manifest_sha256": "b" * 64,
-            "config_sha256": "c" * 64,
-        }
-        return object()
-
-    monkeypatch.setattr(C1Pipeline, "_load_content_graph", load_graph)
-    pipeline = C1Pipeline(
+    index_dir, _units_path, _rows, _units_sha256, loaded = _indexed_c1(tmp_path, monkeypatch)
+    retriever = C1Pipeline(
         index_dir,
-        graph_dir=tmp_path / "graph",
-        graph_config={"policy_version": "test"},
+        graph_dir=tmp_path / "unused_graph",
+        graph_config={"max_hops": 2, "max_nodes": 100, "candidate_budget": 100},
         context_token_budget=4096,
     )
-    result = pipeline.retrieve(
-        "Điều kiện hưởng BHTN tại ngày 2025-07-01 là gì? Thủ tục nộp hồ sơ thế nào?",
-        mode="full",
+    qa = QAPipeline(retriever, system="C1", generator=object(), semantic_verifier=object())
+    service = QAService({"c1": qa})
+
+    result = service.ask(
+        "Tôi ký hợp đồng ngày 01/02/2024. Tôi có được hưởng trợ cấp không?",
+        system="c1",
     )
 
-    assert result["status"] == "NEED_TIME_CLARIFICATION"
-    assert result["scope"] == "FULL_C1_RETRIEVAL"
-    assert result["end_stage"] == "QUERY_COMPILER"
-    assert result["stages"] == ["QUERY_COMPILER"]
-    assert result["eligibility"] is None
-    assert result["applicability"] == {
-        "source": "AUTO_ORDINARY",
-        "rules_sha256": None,
-        "evaluations": [],
-    }
-    assert result["graph_binding"]["graph_role"] == "CONTENT_QUERY_SCOPED"
-    assert result["models"]["context_tokenizer"] == {
-        "name": c1_pipeline._CONTEXT_TOKENIZER_NAME,
-        "revision": c1_pipeline._CONTEXT_TOKENIZER_REVISION,
-    }
-    assert result["models"]["context_token_budget"] == 4096
+    assert result["status"] == "INSUFFICIENT_EVIDENCE"
+    assert result["reason_code"] == "UNRESOLVED_LEGAL_TIME_BASIS"
+    assert "đã có ngày sự kiện" in result["answer"]
+    assert "chọn ngày" not in result["answer"]
+    assert "bổ sung dữ kiện" not in result["answer"]
+    assert loaded == []
 
 
 def test_c1_requests_ambiguous_event_facts_before_scoring(tmp_path, monkeypatch):
@@ -364,22 +429,40 @@ def test_c1_requests_ambiguous_event_facts_before_scoring(tmp_path, monkeypatch)
     assert loaded_revisions == []
 
 
+def test_c1_preserves_real_missing_time_beside_unresolved_event_basis():
+    plan = compile_query(
+        "Tôi có được hưởng trợ cấp không? "
+        "Tôi chấm dứt hợp đồng ngày 01/02/2024. Tôi có được hưởng trợ cấp không?"
+    )
+
+    assert c1_pipeline._query_clarification(plan) == (
+        "NEED_TIME_CLARIFICATION",
+        "MISSING_LEGAL_TIME",
+    )
+    assert c1_pipeline._issue_clarifications(plan) == {
+        "issue-1": ("NEED_TIME_CLARIFICATION", "MISSING_LEGAL_TIME"),
+        "issue-2": ("INSUFFICIENT_EVIDENCE", "UNRESOLVED_LEGAL_TIME_BASIS"),
+    }
+
+
 def test_c1_keeps_unrelated_negated_event_fact_out_of_clarification_gate(tmp_path, monkeypatch):
     index_dir, _units_path, _rows, _units_sha256, loaded_revisions = _indexed_c1(
         tmp_path, monkeypatch
     )
-    monkeypatch.setattr(c1_pipeline, "B0Reranker", _TrackingReranker)
 
+    monkeypatch.setattr(c1_pipeline, "B0Reranker", _TrackingReranker)
     result = C1Pipeline(index_dir).retrieve(
         "Tôi chưa ký hợp đồng ngày 01/01/2020. Điều kiện giao kết tại ngày 2025-01-01 là gì?"
     )
 
     assert result["status"] == "RETRIEVAL_COMPLETE"
-    assert result["eligibility"]["eligible_row_ids"]
-    assert loaded_revisions
+    assert result.get("reason_code") is None
+    assert loaded_revisions == ["5617a9f61b028005a4858fdac845db406aefb181"]
 
 
-def test_c1_unsupported_issue_decomposition_requests_clarification(tmp_path, monkeypatch):
+def test_c1_unsupported_issue_decomposition_does_not_claim_missing_user_facts(
+    tmp_path, monkeypatch
+):
     index_dir, _units_path, _rows, _units_sha256, loaded_revisions = _indexed_c1(
         tmp_path, monkeypatch
     )
@@ -389,9 +472,50 @@ def test_c1_unsupported_issue_decomposition_requests_clarification(tmp_path, mon
         legal_as_of="2025-01-01",
     )
 
-    assert result["status"] == "NEED_CASE_FACT_CLARIFICATION"
+    assert result["status"] == "INSUFFICIENT_EVIDENCE"
     assert result["reason_code"] == "ISSUE_DECOMPOSITION_UNRESOLVED"
     assert loaded_revisions == []
+
+
+@pytest.mark.parametrize("ambiguous_facts", [False, True])
+def test_query_limit_and_true_fact_conflict_reach_api_as_distinct_results(
+    tmp_path, monkeypatch, ambiguous_facts
+):
+    from labor_law_rag.api.service import QAService
+    from labor_law_rag.generation.qa import QAPipeline
+
+    index_dir, _units_path, _rows, _units_sha256, loaded = _indexed_c1(tmp_path, monkeypatch)
+    retriever = C1Pipeline(
+        index_dir,
+        graph_dir=tmp_path / "unused_graph",
+        graph_config={"max_hops": 2, "max_nodes": 100, "candidate_budget": 100},
+        context_token_budget=4096,
+    )
+    qa = QAPipeline(retriever, system="C1", generator=object(), semantic_verifier=object())
+    service = QAService({"b0": qa, "c1": qa})
+    if ambiguous_facts:
+        result = service.ask(
+            "Áp dụng pháp luật tại thời điểm ký hợp đồng ra sao?",
+            system="c1",
+            case_facts=[
+                {"case_fact_id": "s1", "type": "CONTRACT_SIGNED", "value": "2020-01-02"},
+                {"case_fact_id": "s2", "type": "CONTRACT_SIGNED", "value": "2020-01-03"},
+            ],
+        )
+        assert result["status"] == "NEED_CASE_FACT_CLARIFICATION"
+        assert result["reason_code"] == "AMBIGUOUS_EVENT_TIME_FACT"
+        assert "bổ sung dữ kiện" in result["answer"]
+    else:
+        result = service.ask(
+            "Định nghĩa của HĐLĐ và điều kiện giao kết có ý nghĩa gì?",
+            system="c1",
+            legal_as_of="2025-01-01",
+        )
+        assert result["status"] == "INSUFFICIENT_EVIDENCE"
+        assert result["reason_code"] == "ISSUE_DECOMPOSITION_UNRESOLVED"
+        assert "bổ sung dữ kiện" not in result["answer"]
+        assert "Hệ thống chưa" in result["answer"]
+    assert loaded == []
 
 
 def test_c1_retrieves_issue_union_with_real_channels_and_keeps_clause_units(tmp_path, monkeypatch):
@@ -413,7 +537,7 @@ def test_c1_retrieves_issue_union_with_real_channels_and_keeps_clause_units(tmp_
     assert result["status"] == "RETRIEVAL_COMPLETE"
     assert result["scope"] == "SEED_RETRIEVAL"
     assert result["end_stage"] == "RERANKER"
-    assert result["normative_snapshot_status"] == "NOT_CERTIFIED"
+    assert "normative_snapshot_status" not in result
     assert result["applicability"] == {
         "source": "REVIEWED_DECISIONS",
         "rules_sha256": None,
@@ -450,6 +574,45 @@ def test_c1_retrieves_issue_union_with_real_channels_and_keeps_clause_units(tmp_
     assert result["models"]["reranker"]["revision"] == "953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e"
     assert result["applicability"]["source"] == "REVIEWED_DECISIONS"
     assert result["applicability"]["evaluations"] == []
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Khi nào được chấm dứt HĐLĐ?",
+        "Nghỉ việc rồi có được hưởng trợ cấp thất nghiệp không?",
+        "Người lao động được hưởng BHXH như thế nào?",
+    ],
+)
+def test_c1_plain_question_retrieves_without_requiring_legal_references(
+    tmp_path, monkeypatch, question
+):
+    index_dir, units_path, rows, _, _ = _indexed_c1(tmp_path, monkeypatch, extra_false=True)
+    monkeypatch.setattr(c1_pipeline, "B0Reranker", _TrackingReranker)
+    pipeline = C1Pipeline(index_dir)
+    plan, decisions = _decision_envelope(
+        pipeline,
+        question,
+        units_path,
+        rows,
+        [
+            ("issue-1", "provision-version-a", "TRUE"),
+            ("issue-1", "provision-version-z", "FALSE"),
+            ("issue-1", "provision-version-x", "FALSE"),
+        ],
+        legal_as_of="2025-01-01",
+    )
+    result = pipeline.retrieve(
+        question, legal_as_of="2025-01-01", applicability_decisions=decisions
+    )
+    assert plan["explicit_document_refs"] == plan["explicit_provision_refs"] == []
+    assert result["status"] == "RETRIEVAL_COMPLETE"
+    assert result["channels"]["exact_reference"] == []
+    assert result["channels"]["dense"]
+    assert result["fused_candidates"]
+    assert {row["source_entity_id"] for row in result["reranked_candidates"]} == {
+        "provision-version-a"
+    }
 
 
 def test_c1_rejects_channel_hit_outside_true_mask(tmp_path, monkeypatch):
@@ -601,7 +764,7 @@ def test_c1_raises_on_conflicting_caller_and_question_dates(tmp_path, monkeypatc
         )
 
 
-def test_c1_cli_prints_json_for_no_applicable_provisions(tmp_path, monkeypatch, capsys):
+def test_c1_cli_prints_json_for_ineligible_intervals(tmp_path, monkeypatch, capsys):
     index_dir, _units_path, _rows, _units_sha256, loaded_revisions = _indexed_c1(
         tmp_path, monkeypatch
     )
@@ -621,7 +784,6 @@ def test_c1_cli_prints_json_for_no_applicable_provisions(tmp_path, monkeypatch, 
     assert result["system"] == "C1"
     assert result["status"] == "INSUFFICIENT_EVIDENCE"
     assert result["reason_code"] == "NO_APPLICABLE_PROVISIONS"
-    assert result["applicability"]["source"] == "AUTO_ORDINARY"
     assert loaded_revisions == []
 
 
@@ -662,50 +824,6 @@ def test_c1_uses_reviewed_rules_to_produce_receipt_and_retrieve(tmp_path, monkey
         ("provision-version-a", "issue-1"): "FALSE",
         ("provision-version-a", "issue-2"): "TRUE",
     }
-    assert loaded_revisions == ["5617a9f61b028005a4858fdac845db406aefb181"]
-
-
-def test_c1_scopes_unknown_end_candidate_to_reviewed_effectivity_window_before_channels(
-    tmp_path, monkeypatch
-):
-    index_dir, units_path, rows, _units_sha256, loaded_revisions = _indexed_c1(
-        tmp_path,
-        monkeypatch,
-        unknown_end_source_ids={"provision-version-a"},
-    )
-    monkeypatch.setattr(c1_pipeline, "B0Reranker", _TrackingReranker)
-    pipeline = C1Pipeline(index_dir)
-    units_by_source = {row["source_entity_id"]: row for row in rows}
-    target = units_by_source["provision-version-a"]
-    policy = _policy(target)
-    policy["coverage"].update(
-        start="2023-01-01",
-        end="2025-12-31",
-        effectivity_review="VERIFIED_QUERY_WINDOW",
-    )
-    rules = _rules_envelope(
-        units_path,
-        [policy, _policy(units_by_source["provision-version-z"])],
-    )
-
-    result = pipeline.retrieve(_QUESTION, applicability_rules=rules)
-
-    indexed = [
-        row
-        for row in result["eligibility"]["decisions"]
-        if row["source_entity_id"] == "provision-version-a"
-    ]
-    assert [(row["issue_id"], row["status"], row["reason_code"]) for row in indexed] == [
-        ("issue-1", "UNKNOWN", "POLICY_OUTSIDE_REVIEWED_WINDOW"),
-        ("issue-2", "TRUE", "ELIGIBLE_REVIEWED_WINDOW"),
-    ]
-    assert all(
-        {hit["row_id"] for hit in channel} <= set(result["eligibility"]["eligible_row_ids"])
-        for channel in result["channels"].values()
-    )
-    assert result["status"] == "RETRIEVAL_COMPLETE"
-    assert target["temporal"]["legal_interval"]["valid_to"] is None
-    assert target["temporal"]["legal_interval"]["end_bound_state"] == "UNKNOWN"
     assert loaded_revisions == ["5617a9f61b028005a4858fdac845db406aefb181"]
 
 
@@ -804,13 +922,14 @@ def test_c1_cli_rejects_reviewed_receipt_and_rules_together(capsys):
     assert "not allowed with argument" in capsys.readouterr().err
 
 
-def test_c1_default_index_dir_uses_binary_scope_bundle():
-    assert str(c1_pipeline._DEFAULT_INDEX_DIR) == (
-        "artifacts/indexes/expand/2026-09-04/c1/binary-scope-2026-10-01"
-    )
+def test_c1_cli_requires_selected_bundle_instead_of_legacy_default(capsys):
+    with pytest.raises(SystemExit) as error:
+        main(["Điều kiện hưởng BHTN thế nào?"])
+    assert error.value.code == 2
+    assert "--index-dir" in capsys.readouterr().err
 
 
-def test_c1_cli_accepts_rules_file_and_reports_empty_unknown_without_models(
+def test_c1_cli_accepts_rules_file_and_reports_ineligible_intervals_without_models(
     tmp_path, monkeypatch, capsys
 ):
     index_dir, units_path, _rows, _units_sha256, loaded_revisions = _indexed_c1(
@@ -837,265 +956,3 @@ def test_c1_cli_accepts_rules_file_and_reports_empty_unknown_without_models(
     assert result["reason_code"] == "NO_APPLICABLE_PROVISIONS"
     assert result["applicability"]["source"] == "RULES"
     assert loaded_revisions == []
-
-
-def test_c1_full_admission_reserves_capacity_for_required_graph_path():
-    pipeline = C1Pipeline.__new__(C1Pipeline)
-    issue_id = "issue-1"
-    seeds = [f"seed-{index:03}" for index in range(100)]
-    endpoint = "graph-endpoint"
-    pool = {
-        source_id: {
-            "source_entity_id": source_id,
-            "fusion_rank": index + 1,
-            "issue_roles": {issue_id: ["DIRECT_RULE"]},
-            "graph_rank": {},
-        }
-        for index, source_id in enumerate(seeds)
-    }
-    pool[endpoint] = {
-        "source_entity_id": endpoint,
-        "fusion_rank": None,
-        "issue_roles": {issue_id: ["PROCEDURE_BENEFIT"]},
-        "graph_rank": {issue_id: 1},
-    }
-    paths = [
-        {
-            "path_id": f"seed-path-{index:03}",
-            "node_refs": [{"entity_type": "PROVISION_VERSION", "entity_id": source_id}],
-            "steps": [{"edge_id": f"seed-edge-{index:03}", "edge_type": "IMPLEMENTS"}],
-        }
-        for index, source_id in enumerate(seeds)
-    ]
-    paths.append(
-        {
-            "path_id": "z-required-procedure",
-            "node_refs": [
-                {"entity_type": "PROVISION_VERSION", "entity_id": seeds[0]},
-                {"entity_type": "PROVISION_VERSION", "entity_id": endpoint},
-            ],
-            "steps": [{"edge_id": "required-edge", "edge_type": "IMPLEMENTS"}],
-        }
-    )
-
-    admitted = pipeline._admit_full_candidates(
-        {
-            "issues": [
-                {
-                    "issue_id": issue_id,
-                    "required_evidence_roles": ["DIRECT_RULE", "PROCEDURE_BENEFIT"],
-                }
-            ]
-        },
-        [{"issue_id": issue_id, "paths": paths}],
-        pool,
-    )
-
-    admitted_ids = {row["source_entity_id"] for row in admitted}
-    assert len(admitted_ids) == 100
-    assert seeds[0] in admitted_ids
-    assert endpoint in admitted_ids
-
-
-def test_c1_full_admission_reserves_versions_for_history_interval_coverage():
-    pipeline = C1Pipeline.__new__(C1Pipeline)
-    issue_id = "history-issue"
-    first, second = "history-first", "history-second"
-    filler = [f"filler-{index:03}" for index in range(98)]
-    pool = {
-        source_id: {
-            "source_entity_id": source_id,
-            "fusion_rank": None,
-            "issue_roles": {issue_id: ["DIRECT_RULE"]},
-            "issue_segments": {
-                issue_id: [
-                    {
-                        "issue_id": issue_id,
-                        "start_inclusive": "2020-01-01",
-                        "end_exclusive": "2021-01-01",
-                    }
-                ]
-                if source_id == first
-                else [
-                    {
-                        "issue_id": issue_id,
-                        "start_inclusive": "2021-01-01",
-                        "end_exclusive": "2022-01-01",
-                    }
-                ]
-                if source_id == second
-                else [],
-            },
-            "graph_rank": {issue_id: 1},
-        }
-        for source_id in [first, second, *filler]
-    }
-    paths = [
-        {
-            "path_id": f"history-path-{index}",
-            "node_refs": [{"entity_type": "PROVISION_VERSION", "entity_id": source_id}],
-            "steps": [{"edge_id": f"history-edge-{index}", "edge_type": "IMPLEMENTS"}],
-        }
-        for index, source_id in enumerate((first, second))
-    ]
-
-    admitted = pipeline._admit_full_candidates(
-        {
-            "issues": [
-                {
-                    "issue_id": issue_id,
-                    "required_evidence_roles": ["DIRECT_RULE"],
-                    "legal_interval": {"start": "2020-01-01", "end": "2021-12-31"},
-                }
-            ]
-        },
-        [{"issue_id": issue_id, "paths": paths}],
-        pool,
-    )
-
-    admitted_ids = {row["source_entity_id"] for row in admitted}
-    assert len(admitted_ids) == 100
-    assert {first, second} <= admitted_ids
-
-
-def test_c1_full_result_packet_passes_bound_context_to_qa_generator():
-    pipeline = C1Pipeline.__new__(C1Pipeline)
-    pipeline.snapshot_cutoff = "2026-09-04"
-    pipeline.context_token_budget = 4096
-    pipeline.context_tokenizer = SimpleNamespace(encode=lambda text, add_special_tokens=False: [1])
-    pipeline._context_tokenizer_supplied = True
-    pipeline.graph_binding = {
-        "graph_role": "CONTENT_QUERY_SCOPED",
-        "normative_graph_status": "NOT_CERTIFIED",
-        "logical_units_sha256": "a" * 64,
-        "manifest_sha256": "b" * 64,
-        "config_sha256": "c" * 64,
-    }
-    pipeline.index_input_hashes = {}
-    pipeline.dense_manifest = {"encoding": {"precision": "float16"}}
-    pipeline.reranker = None
-    pipeline.reranker_max_length = 1024
-    pipeline.reranker_batch_size = 4
-    pipeline.device = "cpu"
-
-    source_id = "version-1"
-    unit_id = "unit-1"
-    raw_text = "Người lao động phải đáp ứng điều kiện theo Điều 36."
-    retrieval_text = f"[DOCUMENT] 45/2019/QH14 — Bộ luật mẫu\n[TEXT] {raw_text}"
-    content_hash = hashlib.sha256(retrieval_text.encode("utf-8")).hexdigest()
-    provenance = {
-        "official_source_url": "https://vbpl.vn/example",
-        "artifact_id": "artifact-1",
-        "artifact_sha256": "d" * 64,
-        "source_locator": "$.provisions.version-1",
-    }
-    unit = {
-        "unit_id": unit_id,
-        "unit_type": "PROVISION_VERSION",
-        "source_entity_type": "PROVISION_VERSION",
-        "source_entity_id": source_id,
-        "text_raw": raw_text,
-        "retrieval_text": retrieval_text,
-        "content_hash": content_hash,
-        "provenance": provenance,
-        "temporal": {},
-    }
-    metadata = {
-        "unit_id": unit_id,
-        "document": {"number": "45/2019/QH14", "title": "Bộ luật mẫu"},
-        "structure": {"path": ["ARTICLE:36", "CLAUSE:1", "POINT:a"]},
-    }
-    query_plan = {
-        "question": "Điều kiện tại ngày 2024-01-01 là gì?",
-        "legal_as_of": "2024-01-01",
-        "case_facts": [],
-        "issues": [
-            {
-                "issue_id": "issue-1",
-                "text": "Điều kiện?",
-                "evidence_role": "DIRECT_RULE",
-                "required_evidence_roles": ["DIRECT_RULE"],
-                "time_basis": "LEGAL_AS_OF:2024-01-01",
-                "legal_as_of": "2024-01-01",
-                "legal_interval": None,
-                "case_fact_ids": [],
-            }
-        ],
-    }
-    decision_receipt = {
-        "query_plan_sha256": query_plan_sha256(query_plan),
-        "logical_units_sha256": "a" * 64,
-        "decisions": [{"issue_id": "issue-1", "source_entity_id": source_id, "status": "TRUE"}],
-    }
-    node = {
-        "evidence_id": "graph-evidence-1",
-        "unit_id": unit_id,
-        "unit_type": "PROVISION_VERSION",
-        "source_entity_type": "PROVISION_VERSION",
-        "source_entity_id": source_id,
-        "version_id": source_id,
-        "snapshot_cutoff": "2026-09-04",
-        "text_raw": raw_text,
-        "excerpt": raw_text,
-        "content_hash": content_hash,
-        "provenance": provenance,
-        "temporal": {},
-        "roles": ["DIRECT_RULE"],
-        "issue_ids": ["issue-1"],
-        "origin": "SEED",
-        "seed_id": source_id,
-    }
-    pipeline.units_by_id = {unit_id: unit}
-    pipeline.metadata_by_unit_id = {unit_id: metadata}
-    pipeline.context_token_budget = 4096
-
-    retrieval_result = pipeline._full_result(
-        query_plan,
-        decision_receipt,
-        {"source": "AUTO_ORDINARY", "rules_sha256": None, "evaluations": []},
-        {"exact_reference": [], "dense": [], "bm25": []},
-        [],
-        [{"unit_id": unit_id, "source_entity_id": source_id, "reranker_score": 1.0}],
-        [{"issue_id": "issue-1", "status": "READY", "evidence_nodes": [node], "paths": []}],
-        SimpleNamespace(
-            query_plan_sha256=query_plan_sha256(query_plan),
-            logical_units_sha256="a" * 64,
-            snapshot_cutoff="2026-09-04",
-            receipt_sha256="e" * 64,
-        ),
-        "f" * 64,
-        {},
-        [
-            "QUERY_COMPILER",
-            "ELIGIBILITY",
-            "CHANNELS",
-            "RRF",
-            "GRAPH_EXPANSION",
-            "RERANKER",
-            "EVIDENCE_SELECTION",
-            "CONTEXT_PROJECTION",
-        ],
-    )
-
-    class Retriever:
-        def retrieve(self, _question, **options):
-            assert options == {"mode": "full"}
-            return retrieval_result
-
-    class Generator:
-        def count_evidence_tokens(self, context):
-            assert context == retrieval_result["generator_context"]
-            return 1
-
-        def generate(self, context):
-            assert context == retrieval_result["generator_context"]
-            return "not-json"
-
-    result = QAPipeline(Retriever(), system="C1", generator=Generator()).run(query_plan["question"])
-
-    assert (
-        retrieval_result["evidence_packet"]["generator_context"]
-        == retrieval_result["generator_context"]
-    )
-    assert result["trace"]["generator_output_received"] is True
-    assert result["response"]["reason_code"] == "UNSUPPORTED_CLAIM"

@@ -81,10 +81,20 @@ def validate_graph(
         if graph_role == "CONTENT_QUERY_SCOPED" and structural:
             require(
                 edge_status == CONTENT_STRUCTURAL_STATUS
-                and edge.get("verification_basis") == "SOURCE_BOUND_STRUCTURE",
+                and edge.get("verification_basis")
+                in {"SOURCE_BOUND_STRUCTURE", "VERIFIED_ADDITION_ACTION"},
                 "content structural edge lacks source-bound basis",
             )
         require(type(edge.get("normative_graph_eligible")) is bool, "invalid eligibility")
+        if edge["normative_graph_eligible"]:
+            require(graph_role == "NORMATIVE", "content graph cannot declare normative eligibility")
+            require(edge_status == "VERIFIED", "normative edge must be VERIFIED")
+            if not structural and edge["edge_type"] != "ASSERTED_BY":
+                start, end = edge.get("source_span_start"), edge.get("source_span_end")
+                require(
+                    type(start) is int and type(end) is int and 0 <= start < end,
+                    "normative relation/action lacks source span",
+                )
         require(
             edge.get("source_version_binding_status") in ("BOUND", "UNRESOLVED", "NOT_APPLICABLE"),
             "invalid binding state",

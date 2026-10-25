@@ -14,6 +14,8 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 
 from labor_law_rag.ingestion.acquire import load_catalog
+from labor_law_rag.parsing import source_text
+from labor_law_rag.parsing.structure import _HtmlElements
 from labor_law_rag.parsing.vbpl import _sha256, _stable_id, _write_line
 
 
@@ -23,7 +25,7 @@ class ActionTargetError(ValueError):
 
 _DOCUMENT_NUMBER = re.compile(
     r"(?<![\w/])(?:"
-    r"\d{1,4}/\d{2,4}/[A-ZĐ](?:[A-ZĐ0-9/-]*[A-ZĐ0-9])?"
+    r"\d{1,4}/\d{2,4}/[A-ZĐ](?:(?:[A-ZĐ0-9/]|-[ \t]*)*[A-ZĐ0-9])?"
     r"|\d{1,4}/(?:CP|HĐBT|TTg|QĐ|QĐ-TTg|NQ-TVQH|TT-[A-ZĐ-]+|[A-ZĐ-]+-(?:TT|QĐ))"
     r"|\d{1,4}-[A-ZĐ-]+/(?:TT|QĐ)"
     r"|KHÔNG\s+SỐ"
@@ -91,6 +93,7 @@ def _normalized_number(value: object) -> str | None:
     if not isinstance(value, str):
         return None
     value = " ".join(unicodedata.normalize("NFKC", value).split())
+    value = re.sub(r"\s*([/-])\s*", r"\1", value)
     return value.upper() or None
 
 
@@ -201,15 +204,6 @@ def _identity_anchor_matches(
     """Chỉ phân giải khi issuer, tiêu đề hoặc loại trong nguồn chọn đúng một định danh."""
 
     suffix = _normalized_text(context[number_end : number_end + 240])
-    issuer_matches = [
-        document_id
-        for document_id in document_ids
-        if (issuer := _normalized_text(documents.get(document_id, {}).get("issuer_name_raw")))
-        and issuer in suffix
-    ]
-    if len(issuer_matches) == 1:
-        return issuer_matches, "EXACT_NUMBER_AND_SOURCE_ISSUER"
-
     normalized_context = _normalized_text(context)
     title_matches = [
         document_id
@@ -219,6 +213,34 @@ def _identity_anchor_matches(
     ]
     if len(title_matches) == 1:
         return title_matches, "EXACT_NUMBER_AND_SOURCE_TITLE"
+
+    local_suffix = re.split(
+        r";|\b(?:Nghị\s+định|Thông\s+tư|Luật|Bộ\s+luật|Quyết\s+định)\s+số\b",
+        context[number_end:],
+        maxsplit=1,
+        flags=re.IGNORECASE,
+    )[0]
+    title_matches = []
+    for document_id in document_ids:
+        document = documents.get(document_id, {})
+        number = _normalized_text(document.get("number_normalized"))
+        title = _normalized_text(document.get("title"))
+        if not number or not title or number not in title:
+            continue
+        description = title.split(number, 1)[1].strip()
+        if len(description) >= 30 and description in _normalized_text(local_suffix):
+            title_matches.append(document_id)
+    if len(title_matches) == 1:
+        return title_matches, "EXACT_NUMBER_AND_SOURCE_TITLE"
+
+    issuer_matches = [
+        document_id
+        for document_id in document_ids
+        if (issuer := _normalized_text(documents.get(document_id, {}).get("issuer_name_raw")))
+        and issuer in suffix
+    ]
+    if len(issuer_matches) == 1:
+        return issuer_matches, "EXACT_NUMBER_AND_SOURCE_ISSUER"
 
     prefix = _normalized_text(context[max(0, number_start - 240) : number_start])
     mentions = list(_DOCUMENT_TYPE_MENTION.finditer(prefix))
@@ -235,24 +257,75 @@ def _identity_anchor_matches(
     return document_ids, None
 
 
+def _reference_identity_date_matches(text: str, start: int, end: int, target: dict | None) -> bool:
+    """Không bind văn bản trùng số khác ngày; chỉ dung sai ngày cùng năm có toàn tiêu đề."""
+    source_date = _source_issue_date(text, end)
+    target_date = (target or {}).get("issue_date")
+    if not source_date or not target_date or source_date == target_date:
+        return True
+    if source_date[:4] != target_date[:4]:
+        return False
+    _, basis = _identity_anchor_matches(text, start, end, ["target"], {"target": target})
+    return basis == "EXACT_NUMBER_AND_SOURCE_TITLE"
+
+
 def _matches(
     context: str,
     numbers: dict[str, list[str]],
     issue_dates: dict[str, str | None],
     documents: dict[str, dict],
     action_type: str,
+    *,
+    document_list_operation: bool = False,
 ) -> list[dict]:
     matches = []
     direct_context = _PASSIVE_HISTORY.sub("", context)
     if action_type in {"ADD", "AMEND"}:
         direct_context = _NEW_CONTENT.split(direct_context, maxsplit=1)[0]
     number_matches = list(_DOCUMENT_NUMBER.finditer(direct_context))
+    if (
+        action_type == "REPEAL"
+        and not document_list_operation
+        and re.search(r"\bhết\s+hiệu\s+lực\b", direct_context, re.IGNORECASE)
+    ):
+        from labor_law_rag.cross_document.domain_relations import _relation_context_kind
+
+        number_matches = [
+            match
+            for match in number_matches
+            if _relation_context_kind(direct_context, match.start(), match.end())[0] == "REPEALS"
+        ]
     if action_type in {"ADD", "AMEND", "REPEAL", "REPLACE"} and number_matches:
+        text_replacement = action_type == "REPLACE" and bool(
+            re.match(r"thay\s+thế\s+(?:cụm\s+)?từ\b", direct_context, re.IGNORECASE)
+        )
         number_matches = [number_matches[0]] + [
             match
             for match in number_matches[1:]
             if _CONJOINED_DOCUMENT.search(
                 direct_context[max(0, match.start() - 80) : match.start()]
+            )
+            or (
+                text_replacement
+                and ";" in direct_context[: match.start()]
+                and not _DOCUMENT_NUMBER.search(
+                    direct_context[direct_context.rfind(";", 0, match.start()) + 1 : match.start()]
+                )
+                and re.match(
+                    r"\s*(?:điểm|khoản|điều|các\s+điều)\s+[^;]{0,260}\s+của\s+"
+                    + _DOCUMENT_TYPE_MENTION.pattern
+                    + r"[^;]*\bsố\s*$",
+                    direct_context[direct_context.rfind(";", 0, match.start()) + 1 : match.start()],
+                    re.IGNORECASE,
+                )
+            )
+            or (
+                document_list_operation
+                and re.search(
+                    r";\s+" + _DOCUMENT_TYPE_MENTION.pattern + r"\s+số\s*$",
+                    direct_context[max(0, match.start() - 80) : match.start()],
+                    re.IGNORECASE,
+                )
             )
         ]
     for number_match in number_matches:
@@ -272,6 +345,32 @@ def _matches(
             typo_corrected = True
         document_ids = numbers.get(canonical or "", [])
         source_issue_date = _source_issue_date(direct_context, number_match.end())
+        conflicting_ids = [
+            document_id
+            for document_id in document_ids
+            if source_issue_date
+            and issue_dates.get(document_id)
+            and issue_dates[document_id] != source_issue_date
+        ]
+        date_conflicting_ids = list(conflicting_ids)
+        identity_basis = None
+        if conflicting_ids:
+            anchored, basis = _identity_anchor_matches(
+                direct_context, number_match.start(), number_match.end(), conflicting_ids, documents
+            )
+            if (
+                basis == "EXACT_NUMBER_AND_SOURCE_TITLE"
+                and len(anchored) == 1
+                and (issue_dates[anchored[0]][:4] == source_issue_date[:4])
+            ):
+                # Giữ mâu thuẫn ngày trích dẫn, nhưng số/năm và toàn tiêu đề xác định đúng đích.
+                conflicting_ids = [
+                    document_id for document_id in conflicting_ids if document_id not in anchored
+                ]
+                identity_basis = basis
+        document_ids = [
+            document_id for document_id in document_ids if document_id not in conflicting_ids
+        ]
         date_matches = [
             document_id
             for document_id in document_ids
@@ -279,7 +378,6 @@ def _matches(
         ]
         if len(date_matches) == 1:
             document_ids = date_matches
-        identity_basis = None
         if len(document_ids) > 1:
             document_ids, identity_basis = _identity_anchor_matches(
                 direct_context,
@@ -295,6 +393,11 @@ def _matches(
                 "canonical_number_normalized": canonical,
                 "candidate_document_ids": document_ids,
                 "source_issue_date": source_issue_date,
+                **(
+                    {"conflicting_issue_date_document_ids": date_conflicting_ids}
+                    if date_conflicting_ids
+                    else {}
+                ),
                 "match_basis": (
                     "OFFICIAL_SOURCE_NUMBER_TYPO_CORRECTION"
                     if typo_corrected
@@ -368,6 +471,198 @@ def _asserting_title_matches(
     return matches, evidence
 
 
+def _document_name(document: dict) -> str:
+    """Tên luật độc lập, không lấy tên luật sửa đổi làm tên luật gốc."""
+    title = re.sub(r"\bsỹ\b", "sĩ", _normalized_text(document.get("title")))
+    title = re.split(r"\s+số\s+", title, maxsplit=1)[0]
+    if not re.match(r"^(?:bộ luật|luật)\s+", title) or re.search(
+        r"\bsửa đổi|\bbổ sung|\bthay thế|\bbãi bỏ|\bsửađổi", title
+    ):
+        return ""
+    return title
+
+
+def _named_preamble_target(action: dict, documents: dict, preamble: list[dict]) -> dict | None:
+    """Gắn tên đích cục bộ với số/ngày trong câu tuyên bố sửa đổi ở đầu nguồn."""
+    names = defaultdict(list)
+    for document_id, document in documents.items():
+        if document_id != action.get("asserting_document_id") and (
+            name := _document_name(document)
+        ):
+            names[name].append(document_id)
+    bindings, ambiguous_names = {}, set()
+    for span in preamble:
+        text = " ".join(unicodedata.normalize("NFKC", span["text"]).casefold().split())
+        text = re.sub(r"\bsỹ\b", "sĩ", text)
+        if not re.match(r"^(?:quốc hội ban hành|luật này|bộ luật này)\b", text) or not re.search(
+            r"\bsửa\s*đổi|\bbổ sung|\bthay thế|\bbãi bỏ", text
+        ):
+            continue
+        for name, ids in names.items():
+            pattern = r"[\W_]+".join(map(re.escape, name.split()))
+            for mention in re.finditer(rf"(?<!\w){pattern}(?!\w)", text):
+                tail = text[mention.end() :]
+                # Số/ngày phải đứng cùng tham chiếu, không mượn từ luật tiếp theo.
+                tail = re.split(r";|\b(?:bộ luật|luật)\s+", tail, maxsplit=1)[0][:240]
+                number_match = _DOCUMENT_NUMBER.match(re.sub(r"^\s+số\s*", "", tail))
+                raw_number = _normalized_number(number_match.group()) if number_match else None
+                date_match = re.search(
+                    r"\bngày\s*(\d{1,2})\s*tháng\s*(\d{1,2})\s*năm\s*(\d{4})\b", tail
+                )
+                source_date = None
+                if date_match:
+                    try:
+                        source_date = date(
+                            int(date_match[3]), int(date_match[2]), int(date_match[1])
+                        ).isoformat()
+                    except ValueError:
+                        continue
+                selected = [
+                    doc_id
+                    for doc_id in ids
+                    if (
+                        not raw_number
+                        or _normalized_number(documents[doc_id].get("number_normalized"))
+                        == raw_number
+                    )
+                    and (not source_date or documents[doc_id].get("issue_date") == source_date)
+                ]
+                if len(selected) != 1 or not (raw_number or source_date):
+                    continue
+                doc_id = selected[0]
+                if name in ambiguous_names:
+                    continue
+                if name in bindings and bindings[name]["target_document_id"] != doc_id:
+                    del bindings[name]
+                    ambiguous_names.add(name)
+                    continue
+                bindings[name] = {
+                    **span,
+                    "target_document_id": doc_id,
+                    "target_name": name,
+                    "target_number": documents[doc_id].get("number_normalized"),
+                    "target_issue_date": documents[doc_id].get("issue_date"),
+                    "binding_basis": "EXACT_NAME_AND_SOURCE_NUMBER"
+                    if raw_number
+                    else "EXACT_NAME_AND_SOURCE_ISSUE_DATE",
+                }
+    if not bindings:
+        return None
+    contexts = [
+        ("ACTION_CONTEXT", action.get("source_context") or ""),
+        ("ASSERTING_HEADING", action.get("asserting_heading_text") or ""),
+    ]
+    contexts += [
+        ("ANCESTOR_HEADING", row.get("heading_text") or "")
+        for row in reversed(action.get("ancestor_context") or [])
+    ]
+    for kind, context in contexts:
+        text = _normalized_text(_NEW_CONTENT.split(context, maxsplit=1)[0])
+        text = re.sub(r"\bsỹ\b", "sĩ", text)
+        mentions = list(_DOCUMENT_TYPE_MENTION.finditer(text))
+        if not mentions:
+            continue
+        # Dẫn luật khác cục bộ không được nhận đích mặc định từ preamble.
+        found = [name for name in bindings if re.search(rf"(?<!\w){re.escape(name)}(?!\w)", text)]
+        if len(found) != 1:
+            return None
+        return bindings[found[0]] | {"scope_context_kind": kind, "scope_context": context}
+    if len(bindings) == 1:
+        binding = next(iter(bindings.values()))
+        direct = _PASSIVE_HISTORY.sub("", binding["text"])
+        if ambiguous_names or len(_DOCUMENT_NUMBER.findall(direct)) > 1:
+            return None
+        return binding | {
+            "scope_context_kind": "DOCUMENT_AMENDMENT_DECLARATION",
+            "scope_context": "",
+        }
+    return None
+
+
+def _source_preamble(document: dict, records: dict, cache: dict) -> list[dict]:
+    """Đọc câu dẫn từ raw đã khóa hash; không truy cập mạng."""
+    artifact_id = document.get("artifact_id")
+    if artifact_id in cache:
+        return cache[artifact_id]
+    record = records.get(artifact_id)
+    if not record:
+        return []
+    path = Path(record["storage_path"])
+    if record.get("quality_status") != "PASSED" or _sha256(path) != record["sha256"]:
+        raise ActionTargetError("named target raw source checksum mismatch")
+    if path.suffix == ".pdf":
+        lines, _ = source_text.extract_pdf_lines(path, expected_sha256=record["sha256"])
+        selected = []
+        for line in lines:
+            text = line["text"]
+            if re.match(r"^\s*(?:Điều|Chương|Mục)\s+(?:\d|[IVX])", text, re.IGNORECASE):
+                break
+            if selected or re.match(
+                r"^\s*(?:Quốc hội ban hành|Luật này|Bộ luật này)\b", text, re.IGNORECASE
+            ):
+                selected.append(
+                    {"locator": source_text.pdf_locator(line["page"], line["line"]), "text": text}
+                )
+        cache[artifact_id] = (
+            [
+                {
+                    "artifact_id": artifact_id,
+                    "artifact_sha256": record["sha256"],
+                    "artifact_locator": selected[0]["locator"],
+                    "text": "\n".join(row["text"] for row in selected),
+                    "source_segments": selected,
+                }
+            ]
+            if selected
+            else []
+        )
+        return cache[artifact_id]
+    if path.suffix != ".json":
+        return []
+    data = json.loads(path.read_text(encoding="utf-8")).get("data")
+    if not isinstance(data, dict) or str(data.get("id")) != document.get("external_id"):
+        raise ActionTargetError("named target source identity mismatch")
+    content = (data.get("documentContent") or {}).get("content")
+    if not isinstance(content, str):
+        return []
+    parser = _HtmlElements()
+    parser.feed(content)
+    parser.close()
+    spans = []
+    for element in parser.elements:
+        if re.match(
+            r"^\s*(?:Điều|Chương|Mục)\s+(?:\d|[IVX])", element["text"], re.IGNORECASE
+        ) or element["classes"] & {
+            "prov-article",
+            "prov-chapter",
+            "prov-section",
+            "prov-clause",
+            "prov-point",
+        }:
+            break
+        spans.append(
+            {
+                "artifact_id": artifact_id,
+                "artifact_sha256": record["sha256"],
+                "artifact_locator": f"$.data.documentContent.content.html_elements[{element['index']}]",
+                "text": element["text"],
+            }
+        )
+    cache[artifact_id] = spans
+    return spans
+
+
+def _action_preamble(action: dict, documents: dict, records: dict, cache: dict) -> list[dict]:
+    """Khi HTML không có toàn văn, dùng bản companion của đúng Action nguồn."""
+    document = documents.get(action.get("asserting_document_id"), {})
+    spans = _source_preamble(document, records, cache)
+    if not spans and action.get("artifact_id") != document.get("artifact_id"):
+        spans = _source_preamble(
+            document | {"artifact_id": action.get("artifact_id")}, records, cache
+        )
+    return spans
+
+
 def resolve_action_targets(
     catalog_path: str | Path,
     legal_candidates_dir: str | Path,
@@ -387,6 +682,15 @@ def resolve_action_targets(
     identity_run = _run(identity_dir / "run.json", "identity")
     _verified_file(identity_run, documents_path, catalog_sha256, "identity documents")
     numbers, issue_dates, documents = _document_numbers(documents_path)
+    records, preamble_cache = {}, {}
+    if structure_dir := legal_run.get("structure_dir"):
+        structure_run = _run(Path(structure_dir) / "run.json", "structure")
+        if structure_run.get("catalog_sha256") != catalog_sha256:
+            raise ActionTargetError("named target structure catalog mismatch")
+        manifest_path = Path(structure_run["manifest_path"])
+        if _sha256(manifest_path) != structure_run["manifest_sha256"]:
+            raise ActionTargetError("named target source manifest checksum mismatch")
+        records = {r["artifact_id"]: r for r in json.loads(manifest_path.read_text())["artifacts"]}
     modification_relations = {}
     relations_run = None
     relations_path = None
@@ -459,6 +763,9 @@ def resolve_action_targets(
                                 issue_dates,
                                 documents,
                                 str(action.get("action_type") or ""),
+                                document_list_operation=action.get("document_list_operation")
+                                is True
+                                and candidate_context == context,
                             )
                         )
                     ]
@@ -489,19 +796,42 @@ def resolve_action_targets(
                             for document_id in match["candidate_document_ids"]
                         }
                     )
+                    named_evidence = None
+                    if not matches or any(
+                        m["match_status"] == "AMBIGUOUS_EXACT_NUMBER" for m in matches
+                    ):
+                        named_evidence = _named_preamble_target(
+                            action,
+                            documents,
+                            _action_preamble(action, documents, records, preamble_cache),
+                        )
+                        if (
+                            named_evidence
+                            and matches
+                            and named_evidence["target_document_id"] not in candidate_ids
+                        ):
+                            named_evidence = None
+                        if named_evidence:
+                            candidate_ids = [named_evidence["target_document_id"]]
+                            title_evidence = None
                     relation_assertion_ids = []
                     relation_targets = modification_relations.get(
                         str(action.get("asserting_document_id") or ""), {}
                     )
                     if (
                         not matches
+                        and not named_evidence
                         and action.get("action_type") in {"ADD", "AMEND"}
                         and len(relation_targets) == 1
                     ):
                         candidate_ids = list(relation_targets)
                         relation_assertion_ids = next(iter(relation_targets.values()))
                     counts["action_candidates"] += 1
-                    if relation_assertion_ids:
+                    if named_evidence:
+                        status = "CANDIDATE_UNIQUE_NAMED_SOURCE"
+                        counts.setdefault("unique_named_source", 0)
+                        counts["unique_named_source"] += 1
+                    elif relation_assertion_ids:
                         status = "CANDIDATE_UNIQUE_OFFICIAL_MODIFICATION_RELATION"
                         counts["unique_official_modification_relation"] += 1
                     elif not matches:
@@ -538,7 +868,9 @@ def resolve_action_targets(
                             "candidate_document_ids": candidate_ids,
                             "target_resolution_status": status,
                             "target_resolution_basis": (
-                                "ASSERTING_DOCUMENT_TITLE_EXACT_NUMBER"
+                                "SOURCE_PREAMBLE_NAMED_TARGET"
+                                if named_evidence
+                                else "ASSERTING_DOCUMENT_TITLE_EXACT_NUMBER"
                                 if title_evidence
                                 else "OFFICIAL_SOURCE_NUMBER_TYPO_CORRECTION"
                                 if any(
@@ -552,7 +884,15 @@ def resolve_action_targets(
                                 if matches
                                 else None
                             ),
-                            "target_resolution_evidence": title_evidence,
+                            "target_resolution_evidence": (
+                                {
+                                    "kind": "SOURCE_PREAMBLE_NAMED_TARGET",
+                                    "source_document_id": action["asserting_document_id"],
+                                    **named_evidence,
+                                }
+                                if named_evidence
+                                else title_evidence
+                            ),
                             "verification_status": "CANDIDATE",
                         },
                     )

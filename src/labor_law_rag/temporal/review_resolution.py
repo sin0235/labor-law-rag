@@ -143,9 +143,6 @@ STATUS_CONTRACTS = {
         "gate_owner",
         frozenset({"SUCCEEDED", "READY", "BLOCKED", "READY_FOR_MANUAL_REVIEW"}),
     ),
-    "normative_snapshot_status": StatusContract(
-        "GATE", "normative_closure", frozenset({"READY", "NOT_READY"})
-    ),
 }
 
 _HEX64 = re.compile(r"[0-9a-f]{64}\Z")

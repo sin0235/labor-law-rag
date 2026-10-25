@@ -11,7 +11,9 @@ from itertools import pairwise
 from urllib.parse import urlsplit
 
 from labor_law_rag.indexing.metadata import _parse_header
+from labor_law_rag.temporal.eligibility import query_plan_sha256
 from labor_law_rag.temporal.interval_coverage import merge_intervals, uncovered_segments
+from labor_law_rag.temporal.support_evidence import SUPPORT_TYPES
 
 
 class C1EvidenceError(ValueError):
@@ -33,7 +35,9 @@ _SOURCE_ROLE_CUES = {
         r"\bhồ sơ\s+(?:gồm|bao gồm|được nộp|nộp)\b|"
         r"\b(?:người lao động|người sử dụng lao động|cơ quan)\b.{0,100}"
         r"\b(?:nộp|gửi|tiếp nhận|giải quyết|trả kết quả)\b|"
-        r"\b(?:mức hưởng|mức trợ cấp|được hưởng|thời hạn giải quyết)\b",
+        r"\b(?:mức hưởng|mức trợ cấp|được hưởng|thời hạn giải quyết|được trợ cấp)\b|"
+        r"\bcó\s+(?:trách nhiệm|nghĩa vụ)\s+(?:chi\s+)?trả\s+trợ cấp\b|"
+        r"\b(?:tiền lương|thời gian làm việc)\s+để\s+tính\s+trợ cấp\b",
         re.IGNORECASE | re.DOTALL,
     ),
     "TRANSITION": re.compile(
@@ -46,11 +50,22 @@ _SOURCE_ROLE_CUES = {
         re.IGNORECASE,
     ),
 }
-_ROLE_CUE_POLICY = "c1_source_role_cues_v2"
+_ROLE_CUE_POLICY = "c1_source_role_cues_v4"
+_BENEFIT_REGIMES = re.compile(
+    r"\btrợ\s+cấp\s+(thất\s+nghiệp|thôi\s+việc|mất\s+việc)(?:\s+làm)?\b",
+    re.IGNORECASE,
+)
+_MAX_SELECTION_STATES = 256
 
 
 def _fail(message: str) -> None:
     raise C1EvidenceError(message)
+
+
+def _benefit_regimes(text: str) -> set[str]:
+    return {
+        " ".join(match.group(1).casefold().split()) for match in _BENEFIT_REGIMES.finditer(text)
+    }
 
 
 def build_source_role_assignments(
@@ -66,8 +81,8 @@ def build_source_role_assignments(
     units_by_entity = {}
     for unit in units:
         if (
-            unit.get("unit_type") == "PROVISION_VERSION"
-            and unit.get("source_entity_type") == "PROVISION_VERSION"
+            unit.get("unit_type") in {"PROVISION_VERSION", *SUPPORT_TYPES}
+            and unit.get("source_entity_type") in {"PROVISION_VERSION", *SUPPORT_TYPES.values()}
             and isinstance(unit.get("source_entity_id"), str)
         ):
             units_by_entity.setdefault(unit["source_entity_id"], []).append(unit)
@@ -78,6 +93,7 @@ def build_source_role_assignments(
         issue_id = issue["issue_id"]
         eligible = eligible_entity_ids_by_issue.get(issue_id, frozenset())
         required = set(issue.get("required_evidence_roles", []))
+        requested_benefits = _benefit_regimes(issue.get("text", ""))
         assignments = {}
         proofs = []
         seeds = seed_entity_ids_by_issue.get(issue_id, set())
@@ -92,18 +108,48 @@ def build_source_role_assignments(
         for entity_id in sorted(eligible):
             source_units = units_by_entity.get(entity_id, [])
             source_proof = source_proof_by_entity.get(entity_id)
-            if not source_units or not isinstance(source_proof, dict):
+            if not source_units or (
+                not isinstance(source_proof, dict)
+                and not all(unit.get("unit_type") in SUPPORT_TYPES for unit in source_units)
+            ):
                 continue
             entity_roles = set()
             for unit in source_units:
                 source_text = unit.get("text_raw")
+                if unit.get("unit_type") in SUPPORT_TYPES:
+                    if isinstance(issue.get("legal_interval"), dict):
+                        support_role = (
+                            "CHANGE_EVENT"
+                            if unit["unit_type"] == "LEGISLATIVE_ACTION"
+                            else "RELATION_SUPPORT"
+                        )
+                        entity_roles.add(support_role)
+                        proofs.append(
+                            {
+                                "source_entity_id": entity_id,
+                                "unit_id": unit["unit_id"],
+                                "roles": [support_role],
+                                "assignment_basis": "VERIFIED_HISTORY_SUPPORT",
+                                "policy_version": _ROLE_CUE_POLICY,
+                                "content_hash": unit["content_hash"],
+                                "source_span": unit["provenance"]["source_span"],
+                            }
+                        )
+                    continue
                 if not isinstance(source_text, str) or hashlib.sha256(
                     source_text.encode("utf-8")
                 ).hexdigest() != source_proof.get("version_content_sha256"):
                     continue
+                source_benefits = _benefit_regimes(source_text)
+                if (
+                    requested_benefits
+                    and source_benefits
+                    and requested_benefits.isdisjoint(source_benefits)
+                ):
+                    continue
                 resolved_reference = _resolved_seed_reference(issue, unit)
                 if (
-                    entity_id in seeds
+                    (entity_id in seeds or isinstance(resolved_reference, dict))
                     and "DIRECT_RULE" in required
                     and not reference_scope_is_unavailable
                     and (resolved_reference is not _UNMATCHED_REFERENCE)
@@ -114,7 +160,9 @@ def build_source_role_assignments(
                             "source_entity_id": entity_id,
                             "unit_id": unit["unit_id"],
                             "roles": ["DIRECT_RULE"],
-                            "assignment_basis": "FUSED_SEED",
+                            "assignment_basis": (
+                                "FUSED_SEED" if entity_id in seeds else "RESOLVED_REFERENCE"
+                            ),
                             "policy_version": _ROLE_CUE_POLICY,
                             "content_hash": unit["content_hash"],
                             "source_span": None,
@@ -277,6 +325,11 @@ def _reference_only_cue(text: str, match: re.Match) -> bool:
 
 def _citation(node: dict, metadata: dict) -> dict | None:
     document = metadata.get("document")
+    if node.get("unit_type") == "RELATION_SUMMARY" and not isinstance(document, dict):
+        document = next(
+            (row for row in metadata.get("document_references", []) if row.get("role") == "SOURCE"),
+            None,
+        )
     structure = metadata.get("structure")
     provenance = node.get("provenance")
     if not isinstance(document, dict) or not isinstance(structure, dict):
@@ -285,17 +338,18 @@ def _citation(node: dict, metadata: dict) -> dict | None:
         return None
     number, title = document.get("number"), document.get("title")
     path = structure.get("path")
+    support = node.get("unit_type") in SUPPORT_TYPES
     version_id, url = node.get("version_id"), provenance.get("official_source_url")
+    if support and not path:
+        path = [provenance.get("source_locator")]
     if (
-        not isinstance(number, str)
-        or not number.strip()
+        (number is not None and (not isinstance(number, str) or not number.strip()))
         or not isinstance(title, str)
         or not title.strip()
         or not isinstance(path, list)
         or not path
         or any(not isinstance(item, str) or not item.strip() for item in path)
-        or not isinstance(version_id, str)
-        or not version_id
+        or (not support and (not isinstance(version_id, str) or not version_id))
         or not isinstance(url, str)
     ):
         return None
@@ -308,6 +362,11 @@ def _citation(node: dict, metadata: dict) -> dict | None:
         "locator": " > ".join(path),
         "version_id": version_id,
         "url": url,
+        **(
+            {"entity_type": node["source_entity_type"], "entity_id": node["source_entity_id"]}
+            if support
+            else {}
+        ),
     }
 
 
@@ -422,7 +481,8 @@ def _validated_packets(
                 not isinstance(evidence_id, str)
                 or not evidence_id
                 or not isinstance(row.get("unit_id"), str)
-                or row.get("source_entity_type") != "PROVISION_VERSION"
+                or row.get("source_entity_type")
+                not in {"PROVISION_VERSION", *SUPPORT_TYPES.values()}
                 or not isinstance(row.get("text_raw"), str)
                 or not row["text_raw"].strip()
                 or not isinstance(roles, list)
@@ -478,8 +538,9 @@ def _validated_packets(
                 _fail("graph path thiếu ID, node_refs hoặc steps")
             version_ids = {
                 ref.get("entity_id")
-                for ref in refs
-                if isinstance(ref, dict) and ref.get("entity_type") == "PROVISION_VERSION"
+                for ref in [*refs, *path.get("support_entity_refs", [])]
+                if isinstance(ref, dict)
+                and ref.get("entity_type") in {"PROVISION_VERSION", *SUPPORT_TYPES.values()}
             }
             node_keys = sorted(
                 key
@@ -489,6 +550,9 @@ def _validated_packets(
             mapped_versions = {nodes[key]["source_entity_id"] for key in node_keys}
             if not node_keys or version_ids != mapped_versions:
                 _fail(f"path {path_id} thiếu evidence cho một provision endpoint")
+            # Self-reference vẫn ở packet audit, không tạo path chỉ có một endpoint nội dung.
+            if len(mapped_versions) < 2:
+                continue
             paths.append(
                 {
                     "issue_id": issue_id,
@@ -505,6 +569,7 @@ def _validated_packets(
 
 
 def _projection_entries(node_keys: list[tuple[str, str]], nodes: dict) -> list[dict]:
+    """Dùng chung nguồn đã bind nếu cùng roles; giữ segments HISTORY theo từng issue."""
     groups = {}
     order = []
     for node_key in node_keys:
@@ -516,7 +581,6 @@ def _projection_entries(node_keys: list[tuple[str, str]], nodes: dict) -> list[d
         group_key = (
             node["base_evidence_id"],
             tuple(sorted(node["roles"])),
-            node_key[0],
             segments,
         )
         if group_key not in groups:
@@ -539,6 +603,8 @@ def _projection_entries(node_keys: list[tuple[str, str]], nodes: dict) -> list[d
             groups[group_key] = group
             order.append(group_key)
         group = groups[group_key]
+        if node_key[0] not in group["issue_ids"]:
+            group["issue_ids"].append(node_key[0])
         group["node_keys"].append(node_key)
     return [
         {
@@ -548,6 +614,78 @@ def _projection_entries(node_keys: list[tuple[str, str]], nodes: dict) -> list[d
         }
         for index, key in enumerate(order, start=1)
     ]
+
+
+def _reference_requirements(
+    query_plan: dict, metadata: dict, nodes: dict, eligibility_context=None
+) -> list[dict]:
+    """Phủ target bằng unit toàn phạm vi hoặc đủ các nhánh con có trong corpus."""
+    requirements = []
+    for issue in query_plan["issues"]:
+        for reference in issue.get("explicit_provision_refs", []):
+            number = reference.get("document_number")
+            target = reference.get("path")
+            if not number or not isinstance(target, list) or not target:
+                continue
+            matching = {}
+            ineligible_members = set()
+            for unit_id, row in metadata.items():
+                if row.get("unit_type", "PROVISION_VERSION") != "PROVISION_VERSION":
+                    continue
+                document = row.get("document") or {}
+                path = (row.get("structure") or {}).get("path") or []
+                if _reference_key(document.get("number")) != _reference_key(number):
+                    continue
+                if target[0] not in path:
+                    continue
+                scoped = path[path.index(target[0]) :]
+                if scoped[: len(target)] == target:
+                    status = (
+                        eligibility_context.decision_status_by_issue_entity.get(
+                            (issue["issue_id"], row.get("source_entity_id"))
+                        )
+                        if eligibility_context is not None
+                        else None
+                    )
+                    if status == "FALSE":
+                        ineligible_members.add(unit_id)
+                    else:
+                        matching[unit_id] = scoped
+            paths = sorted({tuple(path) for path in matching.values()}, key=lambda p: (len(p), p))
+            required_paths = [
+                path
+                for path in paths
+                if not any(
+                    path[: len(parent)] == parent for parent in paths if len(parent) < len(path)
+                )
+            ] or [tuple(target)]
+            for required_path in required_paths:
+                members = {
+                    unit_id for unit_id, path in matching.items() if tuple(path) == required_path
+                }
+                requirements.append(
+                    {
+                        "issue_id": issue["issue_id"],
+                        "document_number": number,
+                        "path": list(target),
+                        "required_unit_path": list(required_path),
+                        "availability": (
+                            "IN_CORPUS"
+                            if matching
+                            else "NOT_APPLICABLE"
+                            if ineligible_members
+                            else "MISSING_FROM_CORPUS"
+                        ),
+                        "node_keys": {
+                            key
+                            for key, node in nodes.items()
+                            if key[0] == issue["issue_id"]
+                            and node["unit_id"] in members
+                            and node.get("unit_type") == "PROVISION_VERSION"
+                        },
+                    },
+                )
+    return requirements
 
 
 def select_c1_evidence(
@@ -560,12 +698,20 @@ def select_c1_evidence(
     token_budget: int,
     render_evidence_body: Callable[[list[dict]], str],
     count_evidence_body_tokens: Callable[[list[dict]], int],
+    eligibility_context=None,
 ) -> dict:
-    """Chọn nhóm evidence nguyên vẹn theo lợi ích vai trò trên token thực tế."""
+    """Phủ vai trò bắt buộc, rồi bổ sung nội dung liên quan khi câu hỏi chưa khóa locator."""
     if type(token_budget) is not int or token_budget <= 0:
         _fail("token_budget phải là số nguyên dương")
     if not callable(render_evidence_body) or not callable(count_evidence_body_tokens):
         _fail("C1 cần renderer và bộ đếm token evidence đã khóa")
+    if eligibility_context is not None:
+        from .graph import QueryEligibilityContext
+
+        if not isinstance(
+            eligibility_context, QueryEligibilityContext
+        ) or eligibility_context.query_plan_sha256 != query_plan_sha256(query_plan):
+            _fail("eligibility context của selector khác QueryPlan")
     if (
         not isinstance(reranked_candidates, list)
         or not isinstance(metadata_by_unit_id, dict)
@@ -575,6 +721,20 @@ def select_c1_evidence(
     nodes, paths, unsupported = _validated_packets(query_plan, issue_packets)
     required = _required_slots(query_plan)
     interval_targets = _interval_targets(query_plan)
+    broad_issue_ids = {
+        issue["issue_id"]
+        for issue in query_plan["issues"]
+        if not issue.get("explicit_provision_refs", query_plan.get("explicit_provision_refs", []))
+    }
+    general_issue_ids = {
+        issue["issue_id"]
+        for issue in query_plan["issues"]
+        if issue["issue_id"] in broad_issue_ids
+        and issue["issue_id"] not in interval_targets
+        and re.search(
+            r"\b(?:khi nào|trường hợp nào|các trường hợp)\b", issue["text"], re.IGNORECASE
+        )
+    }
 
     scores = {}
     for row in reranked_candidates:
@@ -604,7 +764,7 @@ def select_c1_evidence(
         unit = units_by_id.get(node["unit_id"])
         if (
             not isinstance(unit, dict)
-            or unit.get("unit_type") != "PROVISION_VERSION"
+            or unit.get("unit_type") not in {"PROVISION_VERSION", *SUPPORT_TYPES}
             or unit.get("source_entity_type") != node.get("source_entity_type")
             or unit.get("source_entity_id") != node.get("source_entity_id")
             or unit.get("text_raw") != node.get("text_raw")
@@ -644,6 +804,10 @@ def select_c1_evidence(
             "retrieval_text": retrieval_text,
             "citation": citation,
             "reranker_score": ranked["score"],
+            "article_scope": bool(
+                metadata.get("structure", {}).get("path", [])
+                and metadata["structure"]["path"][-1].startswith("ARTICLE:")
+            ),
         }
 
     atoms = []
@@ -675,6 +839,27 @@ def select_c1_evidence(
                 }
             )
 
+    reference_requirements = _reference_requirements(
+        query_plan, metadata_by_unit_id, usable, eligibility_context
+    )
+    search_reference_requirements = [
+        row for row in reference_requirements if row["issue_id"] not in unsupported
+    ]
+
+    def reference_progress(requirement: dict, selected_keys: list) -> float:
+        keys = requirement["node_keys"].intersection(selected_keys)
+        target = interval_targets.get(requirement["issue_id"])
+        if target is None:
+            return float(bool(keys))
+        spans = [
+            (date.fromisoformat(row["start_inclusive"]), date.fromisoformat(row["end_exclusive"]))
+            for key in keys
+            for row in usable[key].get("applicable_segments", [])
+            if row["issue_id"] == requirement["issue_id"]
+        ]
+        missing_days = sum((end - start).days for start, end in uncovered_segments(target, spans))
+        return 1 - missing_days / (target[1] - target[0]).days
+
     selected: list[tuple[str, str]] = []
     selected_path_keys = set()
     selected_paths = []
@@ -687,6 +872,19 @@ def select_c1_evidence(
             {"evidence_id": row["evidence_id"], "text": row["text"]}
             for row in _projection_entries(keys, usable)
         ]
+
+    body_token_counts = {}
+
+    def count_body_tokens(rows: list[dict]) -> int:
+        # Nhiều path có cùng projection; chỉ tokenize một lần trong lượt chọn này.
+        key = tuple((row["evidence_id"], row["text"]) for row in rows)
+        if key not in body_token_counts:
+            rendered = render_evidence_body(rows)
+            count = count_evidence_body_tokens(rows)
+            if not isinstance(rendered, str) or type(count) is not int or count < 0:
+                _fail("evidence renderer hoặc tokenizer trả kết quả không hợp lệ")
+            body_token_counts[key] = count
+        return body_token_counts[key]
 
     def atom_coverage(atom: dict) -> tuple[float, set, dict]:
         new_roles = set()
@@ -737,8 +935,259 @@ def select_c1_evidence(
                 result.add(slot)
         return result
 
-    while True:
+    issue_order = {issue["issue_id"]: index for index, issue in enumerate(query_plan["issues"])}
+    required_slot_order = [
+        (issue["issue_id"], role)
+        for issue in query_plan["issues"]
+        for role in issue.get(
+            "required_evidence_roles",
+            [issue["evidence_role"]] if issue.get("evidence_role") else [],
+        )
+        if (issue["issue_id"], role) in required and issue["issue_id"] not in unsupported
+    ]
+    article_keys_by_issue = {
+        issue_id: {
+            key
+            for key, node in usable.items()
+            if key[0] == issue_id
+            and node["origin"] == "SEED"
+            and node["article_scope"]
+            and "DIRECT_RULE" in node["roles"]
+        }
+        for issue_id in general_issue_ids
+    }
+
+    def advance_coverage(atom: dict, roles: set, intervals: dict) -> tuple[set, dict]:
+        next_roles = set(roles)
+        next_intervals = {slot: list(spans) for slot, spans in intervals.items()}
+        additions_by_slot = {}
+        for key in atom["node_keys"]:
+            node = usable[key]
+            for role in node["roles"]:
+                slot = (atom["issue_id"], role)
+                if slot not in required:
+                    continue
+                if atom["issue_id"] not in interval_targets:
+                    next_roles.add(slot)
+                else:
+                    additions_by_slot.setdefault(slot, []).extend(
+                        (
+                            date.fromisoformat(row["start_inclusive"]),
+                            date.fromisoformat(row["end_exclusive"]),
+                        )
+                        for row in node.get("applicable_segments", [])
+                        if row["issue_id"] == atom["issue_id"]
+                    )
+        for slot, additions in additions_by_slot.items():
+            next_intervals[slot] = merge_intervals([*next_intervals.get(slot, []), *additions])
+        return next_roles, next_intervals
+
+    def slot_progress(slot: tuple[str, str], roles: set, intervals: dict) -> float:
+        if slot[0] not in interval_targets:
+            return float(slot in roles)
+        target = interval_targets[slot[0]]
+        target_days = (target[1] - target[0]).days
+        missing_days = sum(
+            (end - start).days for start, end in uncovered_segments(target, intervals.get(slot, []))
+        )
+        return (target_days - missing_days) / target_days
+
+    def coverage_progress(roles: set, intervals: dict) -> float:
+        return sum(slot_progress(slot, roles, intervals) for slot in required_slot_order)
+
+    best_partial = None
+    best_progress = -1.0
+    search_states_examined = 0
+    search_limit_hit = False
+    solution = None
+
+    def search(
+        current: list[tuple[str, str]],
+        path_keys: set,
+        paths_used: list[dict],
+        roles: set,
+        intervals: dict,
+        current_tokens: int,
+    ) -> bool:
+        nonlocal best_partial, best_progress, search_states_examined, search_limit_hit, solution
+        if search_states_examined >= _MAX_SELECTION_STATES:
+            search_limit_hit = True
+            return False
+        search_states_examined += 1
+
+        progress = coverage_progress(roles, intervals) + sum(
+            reference_progress(row, current) for row in search_reference_requirements
+        )
+        partial_score = min(
+            (usable[key]["reranker_score"] for key in current), default=float("-inf")
+        )
+        best_score = (
+            min(
+                (usable[key]["reranker_score"] for key in best_partial["selected"]),
+                default=float("-inf"),
+            )
+            if best_partial
+            else float("-inf")
+        )
+        if (progress, partial_score) > (best_progress, best_score):
+            best_progress = progress
+            best_partial = {
+                "selected": list(current),
+                "path_keys": set(path_keys),
+                "paths": list(paths_used),
+                "roles": set(roles),
+                "intervals": {slot: list(spans) for slot, spans in intervals.items()},
+                "token_count": current_tokens,
+            }
+
+        slot = next(
+            (slot for slot in required_slot_order if slot not in complete_slots(roles, intervals)),
+            None,
+        )
+        article_issue_id = None
+        missing_reference = (
+            next(
+                (
+                    row
+                    for row in search_reference_requirements
+                    if reference_progress(row, current) < 1
+                ),
+                None,
+            )
+            if slot is None
+            else None
+        )
+        if slot is None:
+            article_issue_id = next(
+                (
+                    issue["issue_id"]
+                    for issue in query_plan["issues"]
+                    if article_keys_by_issue.get(issue["issue_id"])
+                    and not article_keys_by_issue[issue["issue_id"]].intersection(current)
+                ),
+                None,
+            )
+        if slot is None and article_issue_id is None and missing_reference is None:
+            solution = {
+                "selected": list(current),
+                "path_keys": set(path_keys),
+                "paths": list(paths_used),
+                "roles": set(roles),
+                "intervals": {slot: list(spans) for slot, spans in intervals.items()},
+                "token_count": current_tokens,
+            }
+            return True
+
+        target_issue_id = (
+            slot[0]
+            if slot is not None
+            else missing_reference["issue_id"]
+            if missing_reference is not None
+            else article_issue_id
+        )
         options = []
+        for atom in atoms:
+            if atom["issue_id"] != target_issue_id:
+                continue
+            path_key = (atom["issue_id"], atom["path_id"])
+            if atom["path_id"] is not None and path_key in path_keys:
+                continue
+            if missing_reference is not None and reference_progress(
+                missing_reference, [*current, *atom["node_keys"]]
+            ) <= reference_progress(missing_reference, current):
+                continue
+            if (
+                slot is None
+                and missing_reference is None
+                and not article_keys_by_issue[article_issue_id].intersection(atom["node_keys"])
+            ):
+                continue
+            added = [key for key in atom["node_keys"] if key not in current]
+            if not added and atom["path_id"] is None:
+                continue
+            next_roles, next_intervals = advance_coverage(atom, roles, intervals)
+            if slot is not None and slot_progress(
+                slot, next_roles, next_intervals
+            ) <= slot_progress(slot, roles, intervals):
+                continue
+            added.sort(
+                key=lambda key: (
+                    -usable[key]["reranker_score"],
+                    usable[key]["unit_id"],
+                    key[1],
+                )
+            )
+            proposal = [*current, *added]
+            body_rows = candidate_rows(proposal)
+            proposed_tokens = count_body_tokens(body_rows)
+            if proposed_tokens > token_budget:
+                continue
+            branch_score = min(usable[key]["reranker_score"] for key in atom["node_keys"])
+            stable_ids = tuple(
+                sorted((usable[key]["unit_id"], key[1]) for key in atom["node_keys"])
+            )
+            options.append(
+                (
+                    -branch_score,
+                    proposed_tokens,
+                    stable_ids,
+                    issue_order[atom["issue_id"]],
+                    atom["path_id"] or "",
+                    tuple(added),
+                    atom,
+                    proposal,
+                    next_roles,
+                    next_intervals,
+                    proposed_tokens,
+                )
+            )
+        options.sort(key=lambda option: option[:6])
+        for option in options:
+            atom, proposal, next_roles, next_intervals, proposed_tokens = option[6:]
+            next_path_keys = set(path_keys)
+            next_paths = list(paths_used)
+            if atom["path_id"] is not None:
+                path_key = (atom["issue_id"], atom["path_id"])
+                next_path_keys.add(path_key)
+                next_paths.append(
+                    next(path for path in paths if (path["issue_id"], path["path_id"]) == path_key)
+                )
+            if search(
+                proposal,
+                next_path_keys,
+                next_paths,
+                next_roles,
+                next_intervals,
+                proposed_tokens,
+            ):
+                return True
+            if search_limit_hit:
+                return False
+        return False
+
+    mandatory_found = search([], set(), [], covered_roles, covered_intervals, 0)
+    chosen = (
+        solution
+        or best_partial
+        or {
+            "selected": [],
+            "path_keys": set(),
+            "paths": [],
+            "roles": set(),
+            "intervals": covered_intervals,
+            "token_count": 0,
+        }
+    )
+    selected = chosen["selected"]
+    selected_path_keys = chosen["path_keys"]
+    selected_paths = chosen["paths"]
+    covered_roles = chosen["roles"]
+    covered_intervals = chosen["intervals"]
+    token_count = chosen["token_count"]
+
+    while mandatory_found:
+        options = []
+        covered_texts = [(key[0], " ".join(usable[key]["text_raw"].split())) for key in selected]
         for atom in atoms:
             path_key = (atom["issue_id"], atom["path_id"])
             if atom["path_id"] is not None and path_key in selected_path_keys:
@@ -755,25 +1204,47 @@ def select_c1_evidence(
             )
             proposal = [*selected, *added]
             body_rows = candidate_rows(proposal)
-            rendered = render_evidence_body(body_rows)
-            proposed_tokens = count_evidence_body_tokens(body_rows)
-            if (
-                not isinstance(rendered, str)
-                or type(proposed_tokens) is not int
-                or proposed_tokens < 0
-            ):
-                _fail("evidence renderer hoặc tokenizer trả kết quả không hợp lệ")
+            proposed_tokens = count_body_tokens(body_rows)
             if proposed_tokens > token_budget:
                 continue
             marginal, new_roles, new_intervals = atom_coverage(atom)
-            if marginal <= 0:
+            # Vai trò đã phủ không đồng nghĩa câu hỏi chung chỉ cần một Khoản/Điểm.
+            # Bổ sung seed đã bind nguồn/rerank nếu còn nội dung chưa có trong issue.
+            path_support = atom["path_id"] is not None and (
+                not any(path["issue_id"] == atom["issue_id"] for path in selected_paths)
+                or any(usable[key].get("unit_type") in SUPPORT_TYPES for key in added)
+            )
+            direct_support = path_support or (
+                atom["path_id"] is None
+                and atom["issue_id"] in broad_issue_ids
+                and any(
+                    (
+                        "DIRECT_RULE" in usable[key]["roles"]
+                        or usable[key].get("unit_type") in SUPPORT_TYPES
+                    )
+                    and not any(
+                        " ".join(usable[key]["text_raw"].split()) in text
+                        for issue_id, text in covered_texts
+                        if issue_id == atom["issue_id"]
+                    )
+                    for key in added
+                )
+            )
+            if marginal <= 0 and not direct_support:
                 continue
             delta = proposed_tokens - token_count
             score = sum(usable[key]["reranker_score"] for key in added)
             mean_score = score / len(added) if added else float("-inf")
             options.append(
                 (
+                    # Logit chỉ xếp hạng; dấu âm không phải bằng chứng không liên quan.
                     -marginal,
+                    # Câu hỏi liệt kê ưu tiên Điều ngay khi phủ role để không tự
+                    # chiếm budget bằng Khoản rồi bỏ mất căn cứ tổng quát vừa đủ.
+                    -int(
+                        (marginal <= 0 or atom["issue_id"] in general_issue_ids)
+                        and any(usable[key]["article_scope"] for key in added)
+                    ),
                     -mean_score,
                     proposed_tokens,
                     delta,
@@ -789,14 +1260,14 @@ def select_c1_evidence(
             )
         if not options:
             break
-        options.sort(key=lambda option: option[:7])
+        options.sort(key=lambda option: option[:8])
         best = options[0]
         atom, proposal, token_count, new_roles, new_intervals = (
-            best[7],
             best[8],
             best[9],
             best[10],
             best[11],
+            best[12],
         )
         selected.extend(key for key in proposal if key not in selected)
         covered_roles.update(new_roles)
@@ -834,6 +1305,11 @@ def select_c1_evidence(
         {slot: merge_intervals(spans) for slot, spans in possible_intervals.items()},
     )
     status = "READY" if required and not missing else "INSUFFICIENT_EVIDENCE"
+    missing_references = [
+        {key: value for key, value in row.items() if key != "node_keys"}
+        for row in reference_requirements
+        if reference_progress(row, selected) < 1
+    ]
     reason_code = None
     if missing:
         if unsupported:
@@ -846,6 +1322,49 @@ def select_c1_evidence(
                 if any(slot[0] in interval_targets for slot in missing)
                 else "MISSING_REQUIRED_EVIDENCE_ROLE"
             )
+    selection_incomplete = search_limit_hit or (
+        bool(missing) and all(slot in possible for slot in missing)
+    )
+    if selection_incomplete:
+        status, reason_code = "INSUFFICIENT_EVIDENCE", "CONTEXT_SELECTION_INCOMPLETE"
+        incomplete_issues = {issue_id for issue_id, _ in missing} | {
+            issue_id
+            for issue_id, article_keys in article_keys_by_issue.items()
+            if search_limit_hit and article_keys and article_keys.intersection(selected) == set()
+        }
+        diagnostics.append(
+            {
+                "reason_code": reason_code,
+                "issue_ids": [
+                    issue["issue_id"]
+                    for issue in query_plan["issues"]
+                    if issue["issue_id"] in incomplete_issues
+                ],
+                "states_examined": search_states_examined,
+                "state_limit": _MAX_SELECTION_STATES,
+                "search_exhausted": not search_limit_hit,
+                "limit_reached": search_limit_hit,
+            }
+        )
+    if missing_references:
+        status = "INSUFFICIENT_EVIDENCE"
+        if not missing:
+            reason_code = (
+                "CONTEXT_SELECTION_INCOMPLETE"
+                if search_limit_hit or all(row["node_keys"] for row in reference_requirements)
+                else "MISSING_REFERENCED_EVIDENCE"
+            )
+        diagnostics.extend(
+            {"reason_code": "MISSING_REFERENCED_EVIDENCE", **row} for row in missing_references
+        )
+    # READY không được che việc budget chỉ giữ một trường hợp hẹp của câu hỏi
+    # liệt kê khi pool đã có Điều tổng quát đủ nguồn nhưng không thể đưa vào.
+    if status == "READY":
+        for issue_id in (issue["issue_id"] for issue in query_plan["issues"]):
+            article_keys = article_keys_by_issue.get(issue_id, set())
+            if article_keys and not any(key in selected for key in article_keys):
+                status, reason_code = "INSUFFICIENT_EVIDENCE", "GENERAL_COVERAGE_OVER_BUDGET"
+                diagnostics.append({"issue_id": issue_id, "reason_code": reason_code})
     for issue_id, role in missing:
         if issue_id not in interval_targets:
             continue
@@ -872,7 +1391,18 @@ def select_c1_evidence(
             }
         )
 
-    entries = _projection_entries(selected, usable)
+    selected_article_keys = [
+        key
+        for issue in query_plan["issues"]
+        for key in selected
+        if key in article_keys_by_issue.get(issue["issue_id"], set())
+    ]
+    selected_article_key_set = set(selected_article_keys)
+    selected_for_projection = [
+        *selected_article_keys,
+        *(key for key in selected if key not in selected_article_key_set),
+    ]
+    entries = _projection_entries(selected_for_projection, usable)
     context_evidence = []
     for row in entries:
         projected = {
@@ -885,7 +1415,7 @@ def select_c1_evidence(
         {"evidence_id": row["evidence_id"], "text": row["text"]} for row in entries
     ]
     evidence_body = render_evidence_body(evidence_body_rows)
-    token_count = count_evidence_body_tokens(evidence_body_rows)
+    token_count = count_body_tokens(evidence_body_rows)
     if type(token_count) is not int or token_count < 0 or token_count > token_budget:
         _fail("GeneratorContext evidence body vượt token budget")
     key_to_context_id = {
@@ -963,7 +1493,7 @@ def select_c1_evidence(
             "issue_id": node_key[0],
             "generator_evidence_id": key_to_context_id[node_key],
         }
-        for node_key in selected
+        for node_key in selected_for_projection
     ]
     return {
         "status": status,

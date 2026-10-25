@@ -10,6 +10,7 @@ from collections import defaultdict
 from itertools import pairwise
 from pathlib import Path
 
+from labor_law_rag.indexing import b0_dense
 from labor_law_rag.indexing.metadata import (
     MetadataIndexError,
     _load_units,
@@ -28,15 +29,10 @@ from labor_law_rag.retrieval.exact_reference import (
     _load_exact_reference_index,
     retrieve_exact_reference_seeds,
 )
-from labor_law_rag.retrieval.query_compiler import (
-    QueryCompilationError,
-    compile_query,
-    document_aliases_sha256,
-)
+from labor_law_rag.retrieval.query_compiler import QueryCompilationError, compile_query
 from labor_law_rag.retrieval.reranker import B0Reranker, B0RerankerError, select_b0_context
 
 _SNAPSHOT = "2026-09-04"
-_DEFAULT_INDEX_DIR = Path("artifacts/indexes/expand/2026-09-04/b0/binary-scope-2026-10-01")
 _CONTEXT_TOKENIZER = "Qwen/Qwen3-8B-AWQ"
 _CONTEXT_TOKENIZER_REVISION = "4da05a8edb55c6046cce958586c33b61da07bb79"
 _RERANKER_NAME = "BAAI/bge-reranker-v2-m3"
@@ -77,6 +73,12 @@ def _validate_index_lineage(
     dense_dir = index_dir / "dense"
     sparse_manifest = _read_json(sparse_dir / "sparse_manifest.json", "sparse manifest")
     dense_manifest = _read_json(dense_dir / "dense_manifest.json", "dense manifest")
+    dense_model = dense_manifest.get("model") or {}
+    if (
+        dense_model.get("name") != b0_dense._MODEL_NAME
+        or dense_model.get("revision") != b0_dense._MODEL_REVISION
+    ):
+        raise B0PipelineError("dense model revision khác cấu hình B0 đã khóa")
     run_path = units_path.parent / "run.json"
     coverage_path = units_path.parent / "coverage_report.json"
     run_sha256 = _sha256(run_path)
@@ -316,7 +318,7 @@ class B0Pipeline:
 
     def __init__(
         self,
-        index_dir: str | Path = _DEFAULT_INDEX_DIR,
+        index_dir: str | Path,
         *,
         context_token_budget: int,
         context_tokenizer=None,
@@ -440,18 +442,15 @@ class B0Pipeline:
         legal_as_of: str | None = None,
         legal_interval: dict | None = None,
         case_facts: list[dict] | None = None,
-        document_aliases: dict[str, list[str]] | None = None,
     ) -> dict:
         if not isinstance(question, str) or not question.strip():
             raise B0PipelineError("question phải là chuỗi không rỗng")
-        aliases = self.document_aliases if document_aliases is None else document_aliases
-        aliases_hash = document_aliases_sha256(aliases)
         query_plan = compile_query(
             question,
             legal_as_of=legal_as_of,
             legal_interval=legal_interval,
             case_facts=case_facts,
-            document_aliases=aliases,
+            document_aliases=self.document_aliases,
         )
 
         exact_hits = retrieve_exact_reference_seeds(
@@ -539,20 +538,35 @@ class B0Pipeline:
                 "source_entity_id": row["source_entity_id"],
                 "text": row["text"],
                 "reranker_score": float(row["reranker_score"]),
+                "word_start": self.units_by_id[row["unit_id"]]["word_start"],
+                "word_end": self.units_by_id[row["unit_id"]]["word_end"],
+                "total_words": self.units_by_id[row["unit_id"]]["total_words"],
             }
             for row in reranked
         ]
+        # Chỉ bảo vệ dense khi reranker cũng thấy liên quan; nguồn yếu vẫn theo thứ hạng thường.
+        priority_hits = list(exact_hits if query_plan["explicit_provision_refs"] else [])
+        scores_by_source = {row["source_entity_id"]: row["reranker_score"] for row in candidates}
+        if dense_hits and scores_by_source.get(dense_hits[0]["source_entity_id"], -math.inf) > 0:
+            priority_hits.extend(dense_hits[:1])
+        priority_source_ids = list(
+            dict.fromkeys(
+                row["source_entity_id"]
+                for row in priority_hits
+                if row["source_entity_id"] in source_ids
+            )
+        )
         context_selection = select_b0_context(
             ranked_for_context,
             self.context_tokenizer,
             token_budget=self.context_token_budget,
+            priority_source_ids=priority_source_ids,
         )
         return {
             "system": "B0",
             "snapshot_cutoff": self.snapshot_cutoff,
             "status": "RETRIEVAL_COMPLETE",
             "query_plan": query_plan,
-            "query_compiler": {"document_aliases_sha256": aliases_hash},
             "channels": channels,
             "fused_candidates": fused,
             "reranked_candidates": candidates,
@@ -574,7 +588,7 @@ class B0Pipeline:
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("question")
-    parser.add_argument("--index-dir", default=str(_DEFAULT_INDEX_DIR))
+    parser.add_argument("--index-dir", required=True)
     parser.add_argument("--context-token-budget", type=int, required=True)
     parser.add_argument("--device")
     parser.add_argument("--reranker-max-length", type=int, default=1024)

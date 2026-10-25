@@ -14,7 +14,7 @@ from datetime import UTC, date, datetime
 from html.parser import HTMLParser
 from pathlib import Path
 
-from labor_law_rag.ingestion.acquire import load_catalog
+from labor_law_rag.ingestion.acquire import _normalize_document_key, load_catalog
 from labor_law_rag.parsing.source_text import visible_html_text
 
 
@@ -102,20 +102,18 @@ def _write_line(file, value: dict) -> None:
 
 
 def _verified_artifacts(
-    catalog: dict, manifest: dict, catalog_sha256: str
+    catalog: dict, manifest: dict, catalog_sha256: str, *, allow_partial: bool = False
 ) -> list[tuple[dict, dict]]:
     runs = manifest.get("processing_runs")
     if not isinstance(runs, list) or not runs:
         raise ExtractionValidationError("manifest has no processing run")
     run = runs[-1]
-    completed = run.get("succeeded", 0) + run.get("skipped", 0)
     if (
-        run.get("status") != "SUCCEEDED"
-        or run.get("catalog_sha256") != catalog_sha256
-        or run.get("requested") != len(catalog["artifacts"])
-        or completed != run.get("requested")
+        run.get("catalog_sha256") != catalog_sha256
+        or manifest.get("catalog_sha256", catalog_sha256) != catalog_sha256
+        or manifest.get("active_catalog_sha256", catalog_sha256) != catalog_sha256
     ):
-        raise ExtractionValidationError("latest processing run did not verify the whole catalog")
+        raise ExtractionValidationError("manifest catalog hash mismatch")
 
     latest = {
         (item.get("artifact_key"), item.get("source_url")): item
@@ -127,8 +125,12 @@ def _verified_artifacts(
             continue
         record = latest.get((artifact["artifact_key"], artifact["url"]))
         if not record or record.get("quality_status") != "PASSED":
+            if allow_partial:
+                continue
             raise ExtractionValidationError(f"artifact is not verified: {artifact['artifact_key']}")
         if not Path(record.get("storage_path", "")).is_file():
+            if allow_partial:
+                continue
             raise ExtractionValidationError(f"artifact file is missing: {artifact['artifact_key']}")
         verified.append((artifact, record))
     return verified
@@ -149,10 +151,16 @@ def extract_vbpl(
     if manifest.get("snapshot_cutoff") != catalog["snapshot_cutoff"]:
         raise ExtractionValidationError("catalog and manifest snapshot_cutoff differ")
 
-    verified = _verified_artifacts(catalog, manifest, catalog_sha256)
+    verified = _verified_artifacts(catalog, manifest, catalog_sha256, allow_partial=True)
     available_keys = {artifact["artifact_key"] for artifact, _ in verified}
-    if unknown := set(artifact_keys or ()) - available_keys:
+    catalog_keys = {a["artifact_key"] for a in catalog["artifacts"] if a["source"] == "vbpl"}
+    if unknown := set(artifact_keys or ()) - catalog_keys:
         raise ExtractionValidationError(f"unknown VBPL artifact keys: {sorted(unknown)}")
+    requested_keys = artifact_keys or catalog_keys
+    gaps = [
+        {"artifact_key": key, "reason": "MISSING_VALID_RAW"}
+        for key in sorted(requested_keys - available_keys)
+    ]
     selected = [
         pair for pair in verified if not artifact_keys or pair[0]["artifact_key"] in artifact_keys
     ]
@@ -164,6 +172,7 @@ def extract_vbpl(
         "source_assertions.jsonl",
         "relation_assertions.jsonl",
         "attachment_assertions.jsonl",
+        "collection_gaps.jsonl",
     )
     temporary_paths: dict[str, Path] = {}
     files = {}
@@ -178,6 +187,9 @@ def extract_vbpl(
             )
             files[name] = file
             temporary_paths[name] = Path(file.name)
+
+        for gap in gaps:
+            _write_line(files["collection_gaps.jsonl"], gap)
 
         for artifact, record in selected:
             raw_bytes = Path(record["storage_path"]).read_bytes()
@@ -199,8 +211,17 @@ def extract_vbpl(
                 raise ExtractionValidationError(
                     f"VBPL source_id mismatch: {artifact['artifact_key']}"
                 )
+            if _normalize_document_key(data.get("docNum")) != _normalize_document_key(
+                artifact["document_key"]
+            ):
+                raise ExtractionValidationError(
+                    f"VBPL document key mismatch: {artifact['artifact_key']}"
+                )
             subject_id = f"vbpl:{external_id}"
-            raw_content = (data.get("documentContent") or {}).get("content")
+            document_content = data.get("documentContent")
+            raw_content = (
+                document_content.get("content") if isinstance(document_content, dict) else None
+            )
             content = (
                 raw_content
                 if isinstance(raw_content, str) and _has_visible_html_text(raw_content)
@@ -247,6 +268,11 @@ def extract_vbpl(
                     hashlib.sha256(content.encode()).hexdigest() if content is not None else None
                 ),
                 "content_locator": "$.data.documentContent.content" if has_fulltext else None,
+                "content_text_sha256": (
+                    hashlib.sha256(visible_html_text(content).encode()).hexdigest()
+                    if content is not None
+                    else None
+                ),
             }
             _write_line(files["documents.jsonl"], document)
             counts["documents"] += 1
@@ -370,6 +396,7 @@ def extract_vbpl(
         "started_at": started_at,
         "ended_at": _utc_now(),
         "status": "SUCCEEDED",
+        "collection_status": "PARTIAL" if gaps else "SUCCEEDED",
         "selected_artifacts": len(selected),
         "counts": counts,
         "output_sha256": outputs,

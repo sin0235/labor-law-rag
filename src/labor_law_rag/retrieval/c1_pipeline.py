@@ -1,4 +1,4 @@
-"""Chạy seed retrieval C1 sau temporal eligibility và dừng ở reranker."""
+"""Chạy C1: seed dừng ở reranker; full nối graph, evidence set và context."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import copy
 import hashlib
 import json
 import math
+import re
 from collections import defaultdict
 from datetime import date, timedelta
 from pathlib import Path
@@ -40,6 +41,8 @@ from labor_law_rag.retrieval.exact_reference import (
 from labor_law_rag.retrieval.graph import (
     GraphInputError,
     GraphStore,
+    GraphTraversalBudget,
+    _content_unit_reason,
     expand_from_seeds,
     prepare_query_eligibility_context,
 )
@@ -56,9 +59,9 @@ from labor_law_rag.temporal.eligibility import (
     query_plan_sha256,
 )
 from labor_law_rag.temporal.interval_coverage import merge_intervals, uncovered_segments
+from labor_law_rag.temporal.support_evidence import SUPPORT_TYPES
 
 _SNAPSHOT = "2026-09-04"
-_DEFAULT_INDEX_DIR = Path("artifacts/indexes/expand/2026-09-04/c1/binary-scope-2026-10-01")
 _DENSE_NAME = "BAAI/bge-m3"
 _DENSE_REVISION = "5617a9f61b028005a4858fdac845db406aefb181"
 _RERANKER_NAME = "BAAI/bge-reranker-v2-m3"
@@ -94,11 +97,11 @@ def _query_clarification(query_plan: dict) -> tuple[str, str] | None:
     issues = query_plan.get("issues")
     unresolved = query_plan.get("unresolved_fields", [])
     if not isinstance(issues, list) or not issues:
-        return "NEED_CASE_FACT_CLARIFICATION", "UNSUPPORTED_ISSUE_DECOMPOSITION"
+        return "INSUFFICIENT_EVIDENCE", "UNSUPPORTED_ISSUE_DECOMPOSITION"
 
     for item in unresolved:
         if item.get("reason") == "ISSUE_DECOMPOSITION_UNRESOLVED":
-            return "NEED_CASE_FACT_CLARIFICATION", "ISSUE_DECOMPOSITION_UNRESOLVED"
+            return "INSUFFICIENT_EVIDENCE", "ISSUE_DECOMPOSITION_UNRESOLVED"
     for item in unresolved:
         issue = next(
             (issue for issue in issues if issue.get("issue_id") == item.get("issue_id")), None
@@ -113,17 +116,53 @@ def _query_clarification(query_plan: dict) -> tuple[str, str] | None:
     unresolved_times = [issue for issue in issues if issue.get("time_basis") == "UNRESOLVED"]
     if unresolved_times:
         issue_ids = {issue["issue_id"] for issue in unresolved_times}
+        reasons = [
+            item["reason"]
+            for item in unresolved
+            if item.get("issue_id") in issue_ids
+            and item.get("field") in {"legal_as_of", "legal_interval", "legal_time"}
+        ]
         reason = next(
-            (
-                item["reason"]
-                for item in unresolved
-                if item.get("issue_id") in issue_ids
-                and item.get("field") in {"legal_as_of", "legal_interval", "legal_time"}
-            ),
-            "MISSING_LEGAL_TIME",
+            (reason for reason in reasons if reason != "UNRESOLVED_LEGAL_TIME_BASIS"),
+            reasons[0] if reasons else "MISSING_LEGAL_TIME",
         )
+        if reason == "UNRESOLVED_LEGAL_TIME_BASIS":
+            return "INSUFFICIENT_EVIDENCE", reason
         return "NEED_TIME_CLARIFICATION", reason
+    for item in unresolved:
+        if item.get("reason") == "AMBIGUOUS_DOCUMENT_ALIAS":
+            return "INSUFFICIENT_EVIDENCE", "AMBIGUOUS_DOCUMENT_ALIAS"
     return None
+
+
+def _issue_clarifications(query_plan: dict) -> dict[str, tuple[str, str]]:
+    """Giữ blocker ở ý có lỗi; unresolved không định vị được chặn toàn query."""
+    result = {}
+    for issue in query_plan.get("issues", []):
+        issue_id = issue["issue_id"]
+        fields = []
+        for item in query_plan.get("unresolved_fields", []):
+            if item.get("issue_id") is not None:
+                applies = item["issue_id"] == issue_id
+            elif isinstance(item.get("source_span"), dict):
+                span = item["source_span"]
+                owners = {
+                    candidate["issue_id"]
+                    for candidate in query_plan["issues"]
+                    if span["start"] < candidate["source_span"]["end"]
+                    and candidate["source_span"]["start"] < span["end"]
+                }
+                applies = not owners or issue_id in owners
+            else:
+                applies = True
+            if applies:
+                fields.append(item)
+        reason = _query_clarification(
+            {**query_plan, "issues": [issue], "unresolved_fields": fields}
+        )
+        if reason is not None:
+            result[issue_id] = reason
+    return result
 
 
 class C1Pipeline:
@@ -223,6 +262,7 @@ class C1Pipeline:
                 or dense_manifest.get("model") != {"name": _DENSE_NAME, "revision": _DENSE_REVISION}
             ):
                 raise C1PipelineError("bundle dense count hoặc model khác dense manifest")
+
             if state.get("snapshot_cutoff") != _SNAPSHOT:
                 raise C1PipelineError(f"C1 chỉ hỗ trợ snapshot {_SNAPSHOT}")
 
@@ -230,9 +270,10 @@ class C1Pipeline:
             if len(metadata_rows) != len(units):
                 raise C1PipelineError("metadata row count khác logical units")
             self.units_by_id = {unit["unit_id"]: unit for unit in units}
+            self.units_by_entity = {unit["source_entity_id"]: unit for unit in units}
             self.metadata_by_row_id = {}
             self.metadata_by_unit_id = {}
-            self.provision_row_by_entity = {}
+            self.row_by_entity = {}
             aliases: dict[str, set[str]] = defaultdict(set)
             seen_entities: set[str] = set()
             for expected_row_id, row in enumerate(metadata_rows):
@@ -265,10 +306,11 @@ class C1Pipeline:
                     raise C1PipelineError("metadata header không khớp logical unit")
                 self.metadata_by_row_id[expected_row_id] = row
                 self.metadata_by_unit_id[row["unit_id"]] = row
+                if unit.get("unit_type") in {"PROVISION_VERSION", *SUPPORT_TYPES}:
+                    self.row_by_entity[unit["source_entity_id"]] = expected_row_id
                 if unit.get("unit_type") == "PROVISION_VERSION":
                     if unit.get("source_entity_type") != "PROVISION_VERSION":
                         raise C1PipelineError("provision unit có source_entity_type sai")
-                    self.provision_row_by_entity[unit["source_entity_id"]] = expected_row_id
                     primary_document = row.get("document")
                     number = (
                         primary_document.get("number")
@@ -282,6 +324,17 @@ class C1Pipeline:
                     )
                     if number and title:
                         aliases[number].add(title)
+                        name = re.sub(
+                            rf"(?:\s+số)?\s*{re.escape(number)}\s*$",
+                            "",
+                            title,
+                            flags=re.IGNORECASE,
+                        ).strip()
+                        if name:
+                            aliases[number].add(name)
+                            year = re.search(r"/((?:19|20)\d{2})/", number)
+                            if year:
+                                aliases[number].add(f"{name} {year.group(1)}")
 
             self.units = units
             self.snapshot_cutoff = state["snapshot_cutoff"]
@@ -402,7 +455,6 @@ class C1Pipeline:
         result = {
             "system": "C1",
             "snapshot_cutoff": self.snapshot_cutoff,
-            "normative_snapshot_status": "NOT_CERTIFIED",
             "scope": "FULL_C1_RETRIEVAL" if stage_mode == "full" else "SEED_RETRIEVAL",
             "status": status,
             "end_stage": end_stage,
@@ -442,10 +494,15 @@ class C1Pipeline:
             row = self.metadata_by_row_id.get(row_id)
             if (
                 row is None
-                or row.get("unit_type") != "PROVISION_VERSION"
+                or row.get("unit_type") not in {"PROVISION_VERSION", *SUPPORT_TYPES}
                 or hit.get("unit_id") != row["unit_id"]
                 or hit.get("source_entity_id") != row["source_entity_id"]
-                or row.get("source_entity_type") != "PROVISION_VERSION"
+                or row.get("source_entity_type")
+                != (
+                    "PROVISION_VERSION"
+                    if row.get("unit_type") == "PROVISION_VERSION"
+                    else SUPPORT_TYPES.get(row.get("unit_type"))
+                )
             ):
                 raise C1PipelineError(f"{channel} trả hit sai row/unit/source mapping")
             score = _number(hit.get("score"), f"{channel}.score")
@@ -462,9 +519,9 @@ class C1Pipeline:
         return result
 
     def _eligible_source(self, source_entity_id: str, issue_ids_by_row_id: dict) -> dict:
-        row_id = self.provision_row_by_entity.get(source_entity_id)
+        row_id = self.row_by_entity.get(source_entity_id)
         if row_id is None:
-            raise C1PipelineError("fused candidate không trỏ tới provision version")
+            raise C1PipelineError("fused candidate không trỏ tới evidence unit đã nạp")
         unit = self.units_by_id[self.metadata_by_row_id[row_id]["unit_id"]]
         issue_ids = issue_ids_by_row_id.get(str(row_id))
         if not isinstance(issue_ids, list) or not issue_ids:
@@ -481,7 +538,7 @@ class C1Pipeline:
                 "metadata_index_manifest_sha256": self.index_input_hashes["channel_manifests"][
                     "metadata"
                 ]["manifest_sha256"],
-                "source_entity_type": "PROVISION_VERSION",
+                "source_entity_type": unit["source_entity_type"],
                 "source_entity_id": source_entity_id,
                 "unit_id": unit["unit_id"],
                 "content_hash": unit["content_hash"],
@@ -522,7 +579,6 @@ class C1Pipeline:
         config_sha256 = self._graph_config_sha256()
         self.graph_binding = {
             "graph_role": graph.manifest.get("graph_role"),
-            "normative_graph_status": "NOT_CERTIFIED",
             "logical_units_sha256": graph.manifest.get("logical_units_sha256"),
             "manifest_sha256": _sha256(manifest_path),
             "config_sha256": config_sha256,
@@ -570,6 +626,7 @@ class C1Pipeline:
         eligibility: dict,
         fused_by_source: dict,
         graph: GraphStore,
+        issue_clarifications: dict[str, tuple[str, str]] | None = None,
     ) -> tuple[object, list[dict], dict[str, dict[str, list[str]]], dict[str, list[dict]]]:
         units_sha256 = self.index_input_hashes["logical_retrieval_units_sha256"]
         try:
@@ -604,7 +661,8 @@ class C1Pipeline:
                 source_id
                 for source_id, candidate in fused_by_source.items()
                 if issue_id in candidate["eligible_issue_ids"]
-                and ("PROVISION_VERSION", source_id) in graph.nodes
+                and (self.units_by_id[candidate["unit_id"]]["source_entity_type"], source_id)
+                in graph.nodes
             }
             for issue_id in issue_order
         }
@@ -616,11 +674,28 @@ class C1Pipeline:
             seed_ids_by_issue,
         )
         packets = []
+        work_budget = GraphTraversalBudget(
+            max_nodes_examined=self.graph_config.get("max_nodes_examined", 2000),
+            max_edges_examined=self.graph_config.get("max_edges_examined", 10000),
+        )
         for issue in query_plan["issues"]:
             issue_id = issue["issue_id"]
+            if issue_id in (issue_clarifications or {}):
+                packets.append(
+                    {
+                        "issue_id": issue_id,
+                        "status": "UNSUPPORTED",
+                        "reason_code": issue_clarifications[issue_id][1],
+                        "evidence_nodes": [],
+                        "paths": [],
+                    }
+                )
+                continue
             seeds = [
                 {
-                    "source_entity_type": "PROVISION_VERSION",
+                    "source_entity_type": self.units_by_id[candidate["unit_id"]][
+                        "source_entity_type"
+                    ],
                     "source_entity_id": source_id,
                     "rank": candidate["rank"],
                     "unit_ids": [candidate["unit_id"]],
@@ -641,6 +716,7 @@ class C1Pipeline:
                     issue_id=issue_id,
                     role_assignments=role_assignments,
                     role_assignment_proofs=role_proofs,
+                    work_budget=work_budget,
                 )
                 packet = build_packet(
                     graph,
@@ -661,7 +737,19 @@ class C1Pipeline:
                     role_assignment_proofs=role_proofs,
                 )
             except GraphInputError as error:
-                raise C1PipelineError(str(error)) from error
+                if error.reason_code != "AFTER_SNAPSHOT" or issue_clarifications is None:
+                    raise C1PipelineError(str(error)) from error
+                issue_clarifications[issue_id] = ("INSUFFICIENT_EVIDENCE", error.reason_code)
+                packets.append(
+                    {
+                        "issue_id": issue_id,
+                        "status": "UNSUPPORTED",
+                        "reason_code": error.reason_code,
+                        "evidence_nodes": [],
+                        "paths": [],
+                    }
+                )
+                continue
             packets.append(
                 {
                     "issue_id": issue_id,
@@ -685,15 +773,15 @@ class C1Pipeline:
             refs = {
                 row["entity_id"]: row
                 for row in packet.get("candidate_refs", [])
-                if row.get("entity_type") == "PROVISION_VERSION"
+                if row.get("entity_type") in {"PROVISION_VERSION", *SUPPORT_TYPES.values()}
             }
             for node in packet.get("evidence_nodes", []):
                 source_id, unit_id = node["source_entity_id"], node["unit_id"]
                 unit = self.units_by_id.get(unit_id)
                 if (
                     unit is None
-                    or unit.get("unit_type") != "PROVISION_VERSION"
-                    or unit.get("source_entity_type") != "PROVISION_VERSION"
+                    or unit.get("unit_type") not in {"PROVISION_VERSION", *SUPPORT_TYPES}
+                    or unit.get("source_entity_type") != node.get("source_entity_type")
                     or unit.get("source_entity_id") != source_id
                 ):
                     raise C1PipelineError("graph evidence node không ánh xạ tới logical unit C1")
@@ -708,7 +796,7 @@ class C1Pipeline:
                         "source_entity_id": source_id,
                         "row_id": resolved["row_id"],
                         "unit_id": unit_id,
-                        "unit_type": "PROVISION_VERSION",
+                        "unit_type": unit["unit_type"],
                         "fusion_rank": fused["rank"] if fused else None,
                         "fusion_score": fused["score"] if fused else 0.0,
                         "eligible_issue_ids": resolved["eligible_issue_ids"],
@@ -856,8 +944,11 @@ class C1Pipeline:
                 source_ids = list(
                     dict.fromkeys(
                         ref["entity_id"]
-                        for ref in path.get("node_refs", [])
-                        if ref.get("entity_type") == "PROVISION_VERSION"
+                        for ref in [
+                            *path.get("node_refs", []),
+                            *path.get("support_entity_refs", []),
+                        ]
+                        if ref.get("entity_type") in {"PROVISION_VERSION", *SUPPORT_TYPES.values()}
                     )
                 )
                 if source_ids:
@@ -951,6 +1042,7 @@ class C1Pipeline:
         aliases_hash: str,
         stage_timings: dict,
         stages: list[str],
+        issue_clarifications: dict[str, tuple[str, str]] | None = None,
     ) -> dict:
         tokenizer = self._ensure_context_tokenizer()
         from labor_law_rag.generation.context import (
@@ -968,15 +1060,20 @@ class C1Pipeline:
                 token_budget=self.context_token_budget,
                 render_evidence_body=render_evidence_body,
                 count_evidence_body_tokens=lambda rows: count_evidence_body_tokens(rows, tokenizer),
+                eligibility_context=eligibility_context,
             )
         except C1EvidenceError as error:
             raise C1PipelineError(str(error)) from error
         status = "RETRIEVAL_COMPLETE" if selected["status"] == "READY" else "INSUFFICIENT_EVIDENCE"
+        reason_code = selected.get("reason_code")
+        if issue_clarifications:
+            clarification = _query_clarification(query_plan)
+            status, reason_code = clarification or next(iter(issue_clarifications.values()))
         result = self._response(
             query_plan,
             eligibility,
             status=status,
-            reason_code=selected.get("reason_code"),
+            reason_code=reason_code,
             end_stage="EVIDENCE_SET",
             applicability=applicability,
             channels=channels,
@@ -1001,6 +1098,10 @@ class C1Pipeline:
             )
         }
         result["generator_context"] = selected["generator_context"]
+        result["issue_clarifications"] = [
+            {"issue_id": issue_id, "status": status, "reason_code": reason}
+            for issue_id, (status, reason) in (issue_clarifications or {}).items()
+        ]
         result["stage_timings_seconds"] = dict(stage_timings)
         result["evidence_packet"] = {
             "schema_version": 1,
@@ -1019,9 +1120,14 @@ class C1Pipeline:
             "selected_paths": copy.deepcopy(selected["selected_paths"]),
             "selection": copy.deepcopy(result["selection"]),
             "generator_context": copy.deepcopy(selected["generator_context"]),
-            "normative_graph_status": "NOT_CERTIFIED",
         }
         return result
+
+    def retrieve_content(self, question: str) -> dict:
+        """Tra nguyên văn nguồn; caller phải dùng hợp đồng trả lời nội dung riêng."""
+        from .c1_content import retrieve_content
+
+        return retrieve_content(self, question)
 
     def retrieve(
         self,
@@ -1034,6 +1140,7 @@ class C1Pipeline:
         applicability_decisions: dict | None = None,
         applicability_rules: dict | None = None,
         document_aliases: dict[str, list[str]] | None = None,
+        query_time_context: dict | None = None,
     ) -> dict:
         if mode not in {"seed", "full"}:
             raise C1PipelineError("mode phải là seed hoặc full")
@@ -1056,10 +1163,6 @@ class C1Pipeline:
         stage_timings = {}
         graph = None
         stages = []
-        if mode == "full":
-            graph_load_started = perf_counter()
-            graph = self._load_content_graph()
-            stage_timings["graph_load_seconds"] = perf_counter() - graph_load_started
         aliases = self.document_aliases if document_aliases is None else document_aliases
         aliases_hash = document_aliases_sha256(aliases)
         query_plan = compile_query(
@@ -1069,6 +1172,9 @@ class C1Pipeline:
             case_facts=case_facts,
             document_aliases=aliases,
         )
+        from .query_time_context import apply_query_time_context
+
+        query_plan = apply_query_time_context(query_plan, query_time_context)
         if mode == "full":
             stages.append("QUERY_COMPILER")
         if not query_plan.get("issues"):
@@ -1088,7 +1194,8 @@ class C1Pipeline:
             )
 
         clarification = _query_clarification(query_plan)
-        if clarification is not None and mode == "full":
+        issue_clarifications = _issue_clarifications(query_plan) if mode == "full" else {}
+        if mode == "full" and len(issue_clarifications) == len(query_plan["issues"]):
             return self._response(
                 query_plan,
                 None,
@@ -1102,6 +1209,11 @@ class C1Pipeline:
                 stage_mode=mode,
                 stages=stages,
             )
+
+        if mode == "full":
+            graph_load_started = perf_counter()
+            graph = self._load_content_graph()
+            stage_timings["graph_load_seconds"] = perf_counter() - graph_load_started
 
         if applicability_decisions is None:
             produced = produce_applicability(
@@ -1123,6 +1235,14 @@ class C1Pipeline:
                 "rules_sha256": None,
                 "evaluations": [],
             }
+        if issue_clarifications:
+            applicability_decisions = copy.deepcopy(applicability_decisions)
+            for row in applicability_decisions["decisions"]:
+                if row["issue_id"] in issue_clarifications and row["status"] == "TRUE":
+                    row.update(
+                        status="UNKNOWN",
+                        reason_code=issue_clarifications[row["issue_id"]][1],
+                    )
         eligibility = materialize_eligibility(
             query_plan,
             self.units,
@@ -1130,10 +1250,42 @@ class C1Pipeline:
             snapshot_cutoff=self.snapshot_cutoff,
             units_sha256=self.index_input_hashes["logical_retrieval_units_sha256"],
         )
+        support_rows = [
+            row
+            for row in applicability_decisions["decisions"]
+            if row["status"] == "TRUE"
+            and self.units_by_entity[row["source_entity_id"]].get("unit_type") in SUPPORT_TYPES
+        ]
+        if support_rows:
+            context = prepare_query_eligibility_context(
+                query_plan,
+                self.units,
+                applicability_decisions,
+                snapshot_cutoff=self.snapshot_cutoff,
+                units_sha256=self.index_input_hashes["logical_retrieval_units_sha256"],
+            )
+            applicability_decisions = copy.deepcopy(applicability_decisions)
+            for row in applicability_decisions["decisions"]:
+                unit = self.units_by_entity[row["source_entity_id"]]
+                if row["status"] == "TRUE" and unit.get("unit_type") in SUPPORT_TYPES:
+                    reason = (
+                        _content_unit_reason(unit, graph, context, row["issue_id"])
+                        if graph is not None
+                        else "SUPPORT_GRAPH_REQUIRED"
+                    )
+                    if reason:
+                        row.update(status="UNKNOWN", reason_code=reason)
+            eligibility = materialize_eligibility(
+                query_plan,
+                self.units,
+                applicability_decisions,
+                snapshot_cutoff=self.snapshot_cutoff,
+                units_sha256=self.index_input_hashes["logical_retrieval_units_sha256"],
+            )
         if mode == "full":
             stages.append("ELIGIBILITY")
 
-        if clarification is not None:
+        if clarification is not None and mode != "full":
             return self._response(
                 query_plan,
                 eligibility,
@@ -1255,6 +1407,7 @@ class C1Pipeline:
                     eligibility,
                     fused_by_source,
                     graph,
+                    issue_clarifications,
                 )
             except (
                 GraphInputError,
@@ -1292,6 +1445,7 @@ class C1Pipeline:
                     aliases_hash,
                     stage_timings,
                     [*stages, "RERANKER", "EVIDENCE_SELECTION", "CONTEXT_PROJECTION"],
+                    issue_clarifications,
                 )
             return self._response(
                 query_plan,
@@ -1361,7 +1515,7 @@ class C1Pipeline:
                     "source_entity_id": row["source_entity_id"],
                     "row_id": fused_candidate["row_id"],
                     "unit_id": row["unit_id"],
-                    "unit_type": "PROVISION_VERSION",
+                    "unit_type": self.units_by_id[row["unit_id"]]["unit_type"],
                     "retrieval_text": row["text"],
                     "fusion_rank": fused_candidate.get("rank", fused_candidate.get("fusion_rank")),
                     "fusion_score": fused_candidate.get(
@@ -1397,6 +1551,7 @@ class C1Pipeline:
                 aliases_hash,
                 stage_timings,
                 [*stages, "RERANKER", "EVIDENCE_SELECTION", "CONTEXT_PROJECTION"],
+                issue_clarifications,
             )
             stage_timings["selection_seconds"] = perf_counter() - selection_started
             stage_timings["total_seconds"] = perf_counter() - full_started
@@ -1419,7 +1574,7 @@ class C1Pipeline:
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("question")
-    parser.add_argument("--index-dir", default=str(_DEFAULT_INDEX_DIR))
+    parser.add_argument("--index-dir", required=True, help="Bundle C1 đã kiểm checksum")
     parser.add_argument("--mode", choices=("seed", "full"), default="seed")
     parser.add_argument("--graph-dir", type=Path)
     parser.add_argument("--graph-config", type=Path)

@@ -7,17 +7,21 @@ import hashlib
 import json
 from typing import Any
 
+from labor_law_rag.temporal.support_evidence import SUPPORT_TYPES
+
 from .graph import (
     CONTEXT_EDGES,
     SCHEMA_VERSION,
     SEMANTIC_EDGES,
     GraphInputError,
     GraphStore,
+    GraphTraversalBudget,
     QueryEligibilityContext,
     _content_history_window,
     _content_query_scope,
     _content_unit_reason,
     _date,
+    _support_edges,
     _unit_interval_reason,
     _validated_content_role_bindings,
     expand_from_seeds,
@@ -124,8 +128,6 @@ def build_packet(
         if expansion.get("query_scope") != expected_scope:
             raise GraphInputError("QUERY_SCOPE_MISMATCH", str(issue_id))
         base["query_scope"] = expected_scope
-        base["normative_graph_status"] = "NOT_CERTIFIED"
-        base["warnings"].append("CONTENT_QUERY_SCOPED_NOT_NORMATIVE")
         base["role_assignments"] = copy.deepcopy(
             expansion.get("role_assignments", {}) if role_assignments is None else role_assignments
         )
@@ -188,7 +190,10 @@ def build_packet(
                 applicable_segments = [
                     {"issue_id": issue_id, **segment} for segment in raw_segments
                 ]
-            if unit["source_entity_type"] != "PROVISION_VERSION":
+            if (
+                unit["source_entity_type"] != "PROVISION_VERSION"
+                and unit.get("unit_type") not in SUPPORT_TYPES
+            ):
                 base["diagnostics"].append(
                     {"stage": "PACKET", "reason_code": "DIAGNOSTIC_ONLY_ENTITY", "unit_id": unit_id}
                 )
@@ -282,7 +287,7 @@ def validate_packet(
             ),
             "time_basis": issue.get("time_basis"),
         }
-        if scope_data != expected_scope or packet.get("normative_graph_status") != "NOT_CERTIFIED":
+        if scope_data != expected_scope:
             raise GraphInputError("QUERY_SCOPE_MISMATCH", str(issue_id))
         assignments, proofs = _validated_content_role_bindings(
             query,
@@ -366,13 +371,17 @@ def validate_packet(
         for row in candidates
         if isinstance(row, dict)
     }
+    units_by_entity: dict[tuple[str, str], list[dict]] = {}
+    for unit in units.values():
+        key = (unit.get("source_entity_type"), unit.get("source_entity_id"))
+        units_by_entity.setdefault(key, []).append(unit)
     if len(by_candidate) != len(candidates):
         raise GraphInputError("INVALID_PACKET_CANDIDATES", "duplicate/entity")
     if any(
         (
             not isinstance(key[0], str)
             or not isinstance(key[1], str)
-            or key not in graph.nodes
+            or (key not in graph.nodes and key[0] != "RELATION")
             or not isinstance(row.get("unit_ids"), list)
             or row.get("origin") not in {"SEED", "EXPANSION"}
         )
@@ -403,8 +412,11 @@ def validate_packet(
             raise GraphInputError("EVIDENCE_METADATA_MISMATCH", row["evidence_id"])
         if (
             row.get("unit_type") != unit.get("unit_type")
-            or row.get("unit_type") != "PROVISION_VERSION"
-            or row.get("version_id") != row.get("source_entity_id")
+            or row.get("unit_type") not in {"PROVISION_VERSION", *SUPPORT_TYPES}
+            or row.get("version_id")
+            != (
+                row.get("source_entity_id") if row.get("unit_type") == "PROVISION_VERSION" else None
+            )
             or row.get("eligibility_decision") != "ACCEPTED"
         ):
             raise GraphInputError("EVIDENCE_METADATA_MISMATCH", row["evidence_id"])
@@ -472,6 +484,25 @@ def validate_packet(
             raise GraphInputError("DUPLICATE_PATH", str(path.get("path_id")))
         path_ids.add(path["path_id"])
         refs, steps = path.get("node_refs"), path.get("steps")
+        support_refs = path.get("support_entity_refs", [])
+        if not isinstance(support_refs, list) or any(
+            not isinstance(ref, dict)
+            or set(ref) != {"entity_type", "entity_id"}
+            or ref.get("entity_type") != "RELATION"
+            or ("RELATION", ref.get("entity_id")) not in by_candidate
+            for ref in support_refs
+        ):
+            raise GraphInputError("BROKEN_SUPPORT_PATH", str(path.get("path_id")))
+        for ref in support_refs:
+            candidate = by_candidate[("RELATION", ref["entity_id"])]
+            if not candidate["unit_ids"] or any(
+                not any(
+                    edge["edge_id"] in {step.get("edge_id") for step in steps}
+                    for edge in _support_edges(units[uid], graph)
+                )
+                for uid in candidate["unit_ids"]
+            ):
+                raise GraphInputError("BROKEN_SUPPORT_PATH", str(path.get("path_id")))
         if (
             not isinstance(refs, list)
             or not isinstance(steps, list)
@@ -488,7 +519,17 @@ def validate_packet(
             raise GraphInputError("BROKEN_PATH", path["path_id"])
         if by_candidate.get((seed["entity_type"], seed["entity_id"]), {}).get("origin") != "SEED":
             raise GraphInputError("BROKEN_PATH", path["path_id"])
-        if any((ref.get("entity_type"), ref.get("entity_id")) not in by_candidate for ref in refs):
+        if any(
+            not isinstance(ref, dict)
+            or (ref.get("entity_type"), ref.get("entity_id")) not in graph.nodes
+            for ref in refs
+        ):
+            raise GraphInputError("BROKEN_PATH", path["path_id"])
+        if content_mode and (refs[-1]["entity_type"], refs[-1]["entity_id"]) not in by_candidate:
+            raise GraphInputError("BROKEN_PATH", path["path_id"])
+        if not content_mode and any(
+            (ref["entity_type"], ref["entity_id"]) not in by_candidate for ref in refs
+        ):
             raise GraphInputError("BROKEN_PATH", path["path_id"])
         if any(ref.get("entity_type") == "SOURCE_ARTIFACT" for ref in refs[:-1]):
             raise GraphInputError("BROKEN_PATH", path["path_id"])
@@ -526,12 +567,16 @@ def validate_packet(
             )
             if active_window is None:
                 raise GraphInputError("NO_COMMON_TEMPORAL_INTERSECTION", path["path_id"])
+        semantic_prefix = ()
         for left, right, step in zip(refs, refs[1:], steps):
             edge = graph.edges.get(step.get("edge_id"))
             if edge is None or step.get("edge_type") != edge["edge_type"]:
                 raise GraphInputError("BROKEN_PATH", path["path_id"])
             reason = traversal_policy(
-                edge, scoped_query, step.get("traversal_direction")
+                edge,
+                scoped_query,
+                step.get("traversal_direction"),
+                semantic_chain=semantic_prefix,
             ) or runtime_gate(
                 edge,
                 graph,
@@ -542,6 +587,8 @@ def validate_packet(
             )
             if reason:
                 raise GraphInputError(reason, path["path_id"])
+            if edge["edge_type"] in SEMANTIC_EDGES:
+                semantic_prefix = (*semantic_prefix, edge["edge_type"])
             if is_interval_query:
                 active_window = _content_history_window(
                     edge,
@@ -557,14 +604,10 @@ def validate_packet(
                 raise GraphInputError("PATH_METADATA_MISMATCH", path["path_id"])
             for ref in (left, right):
                 if ref["entity_type"] == "PROVISION_VERSION":
-                    candidate = by_candidate[(ref["entity_type"], ref["entity_id"])]
                     endpoint_units = [
-                        units[uid]
-                        for uid in candidate["unit_ids"]
-                        if uid in units
-                        and units[uid].get("source_entity_id") == ref["entity_id"]
-                        and units[uid].get("source_entity_type") == "PROVISION_VERSION"
-                        and units[uid].get("snapshot_cutoff") == packet["snapshot_cutoff"]
+                        unit
+                        for unit in units_by_entity.get(("PROVISION_VERSION", ref["entity_id"]), [])
+                        if unit.get("snapshot_cutoff") == packet["snapshot_cutoff"]
                     ]
                     if not endpoint_units or all(
                         _content_unit_reason(unit, graph, eligibility_context, issue_id)
@@ -609,8 +652,12 @@ def validate_packet(
             raise GraphInputError("PATH_INTERVAL_MISMATCH", path["path_id"])
     for row in packet.get("evidence_nodes", []):
         if row["origin"] == "EXPANSION" and not any(
-            path["node_refs"][-1]
-            == {"entity_type": row["source_entity_type"], "entity_id": row["source_entity_id"]}
+            (
+                path["node_refs"][-1]
+                == {"entity_type": row["source_entity_type"], "entity_id": row["source_entity_id"]}
+                or {"entity_type": row["source_entity_type"], "entity_id": row["source_entity_id"]}
+                in path.get("support_entity_refs", [])
+            )
             for path in packet.get("paths", [])
         ):
             raise GraphInputError("MISSING_EVIDENCE_PATH", row["evidence_id"])
@@ -674,6 +721,31 @@ def validate_packet(
     )
     if over_budget:
         raise GraphInputError("BUDGET_EXCEEDED", "packet")
+    work = budget.get("work_budget")
+    replay_work_budget = None
+    if work is not None:
+        limits = ("max_nodes_examined", "max_edges_examined")
+        counters = ("nodes_examined", "edges_examined")
+        if (
+            not isinstance(work, dict)
+            or any(type(work.get(key)) is not int or work[key] < 0 for key in limits)
+            or any(
+                not isinstance(work.get(stage), dict)
+                or any(
+                    type(work[stage].get(key)) is not int
+                    or not 0 <= work[stage][key] <= work[limit]
+                    for key, limit in zip(counters, limits)
+                )
+                for stage in ("start", "end")
+            )
+            or any(work["start"][key] > work["end"][key] for key in counters)
+        ):
+            raise GraphInputError("INVALID_PACKET_BUDGET", "work_budget")
+        replay_work_budget = GraphTraversalBudget(
+            **{key: work[key] for key in limits}, **work["start"]
+        )
+    elif content_mode:
+        raise GraphInputError("INVALID_PACKET_BUDGET", "missing work_budget")
     if any(path["semantic_hop_count"] == 2 for path in packet["paths"]):
         # Coverage cuối không cho biết role nào còn thiếu khi mở hop thứ hai.
         # Replay lại policy stateful chung, kể cả seed đã bị loại.
@@ -695,8 +767,11 @@ def validate_packet(
                 issue_id=issue_id,
                 role_assignments=assignments if content_mode else None,
                 role_assignment_proofs=proofs if content_mode else None,
+                work_budget=replay_work_budget,
             )
         except (KeyError, TypeError, ValueError) as exc:
             raise GraphInputError("INVALID_PACKET_SEEDS", str(exc)) from exc
         if replay["paths"] != packet["paths"] or replay["candidates"] != candidates:
             raise GraphInputError("PACKET_TRAVERSAL_MISMATCH", "stateful two-hop policy")
+        if work is not None and replay["budget"]["work_budget"] != work:
+            raise GraphInputError("PACKET_TRAVERSAL_MISMATCH", "work_budget replay")

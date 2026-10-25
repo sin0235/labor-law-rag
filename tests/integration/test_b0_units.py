@@ -12,8 +12,6 @@ from labor_law_rag.chunking.b0_units import (
     _article_reference,
     _identities,
     _load_actions,
-    _make_source_coverage,
-    _outside_article_scope_reason,
     _sibling_identities,
     _window_slices,
     build_b0_articles,
@@ -55,7 +53,7 @@ def _write_stage(
 
 
 def _b0_fixture(tmp_path: Path) -> tuple[tuple[Path, ...], Path]:
-    catalog_path = tmp_path / "data/interim/expand/catalog/2026-09-04/expanded.json"
+    catalog_path = tmp_path / "data/processed/expand/2026-09-04/offline/catalog/expanded.json"
     catalog = catalog_v2(
         {
             "snapshot_cutoff": "2026-09-04",
@@ -87,25 +85,33 @@ def _b0_fixture(tmp_path: Path) -> tuple[tuple[Path, ...], Path]:
                 {
                     "artifact_id": "artifact-base",
                     "artifact_key": "vbpl-base",
+                    "source": "vbpl",
                     "sha256": "a" * 64,
                     "source_url": "https://vbpl.vn/base",
+                    "resolved_url": "https://vbpl.vn/base",
                     "storage_path": "data/raw/vbpl/2026-09-04/base.json",
+                    "selection_verification_status": "VERIFIED",
+                    "role": "official_consolidated_text",
                 },
                 {
                     "artifact_id": "artifact-amendment",
                     "artifact_key": "vbpl-base",
+                    "source": "vbpl",
                     "sha256": "b" * 64,
                     "source_url": "https://vbpl.vn/base",
+                    "resolved_url": "https://vbpl.vn/base",
                     "storage_path": "data/raw/vbpl/2026-09-04/amendment.json",
+                    "selection_verification_status": "VERIFIED",
+                    "role": "official_record_with_fulltext",
                 },
             ],
         },
     )
-    identity_dir = tmp_path / "data/interim/expand/identity/2026-09-04"
-    reconstruction_dir = tmp_path / "data/interim/expand/reconstruction/2026-09-04"
-    scope_dir = tmp_path / "data/interim/expand/domain_scope/2026-09-04"
-    boundary_dir = tmp_path / "data/interim/expand/domain_boundary/2026-09-04"
-    logical_dir = tmp_path / "data/interim/expand/logical_units/2026-09-04"
+    identity_dir = tmp_path / "data/processed/expand/2026-09-04/offline/identity"
+    reconstruction_dir = tmp_path / "data/processed/expand/2026-09-04/offline/reconstruction"
+    scope_dir = tmp_path / "data/processed/expand/2026-09-04/offline/domain_scope"
+    boundary_dir = tmp_path / "data/processed/expand/2026-09-04/offline/domain_boundary"
+    logical_dir = tmp_path / "data/processed/expand/2026-09-04/offline/logical_units"
     output_dir = tmp_path / "data/interim/expand/b0_articles/2026-09-04"
 
     identity_hashes = _write_stage(
@@ -346,6 +352,84 @@ def _refresh_b0_fixture_lineage(inputs: tuple[Path, ...]) -> None:
         _write_json(run_path, run)
 
 
+@pytest.mark.parametrize(
+    "action_type,expected_status",
+    [("REPLACE", "SUCCEEDED"), ("REPEAL", "SUCCEEDED"), ("AMEND", "BLOCKED")],
+)
+def test_b0_document_replacement_end_only_preserves_source_article(
+    tmp_path, action_type, expected_status
+):
+    inputs, output = _b0_fixture(tmp_path)
+    scope, boundary, logical = inputs[4:]
+    action_path = scope / "domain_normative_legislative_actions.jsonl"
+    actions = [json.loads(line) for line in action_path.read_text().splitlines()]
+    actions[0].update(
+        action_type=action_type,
+        creates_version_id=None,
+        target_entity_type="DOCUMENT",
+        target_entity_id="document-1",
+    )
+    action_hash = _write_rows(action_path, actions)
+    scope_run = json.loads((scope / "run.json").read_text())
+    scope_run["output_sha256"][action_path.name] = action_hash
+    _write_json(scope / "run.json", scope_run)
+    version_hash = _write_rows(boundary / "domain_temporal_provision_versions.jsonl", [])
+    boundary_run = json.loads((boundary / "run.json").read_text())
+    boundary_run["output_sha256"]["domain_temporal_provision_versions.jsonl"] = version_hash
+    boundary_run["inputs"]["domain_scope_normative_actions.jsonl"] = action_hash
+    transitions = inputs[3].parent / "transitions"
+    transition_hashes = _write_stage(
+        transitions,
+        scope_run["catalog_sha256"],
+        {
+            "provision_transition_candidates.jsonl": [
+                {
+                    "action_id": "action-1",
+                    "action_type": action_type,
+                    "predecessor_version_id": "clause-v1",
+                    "successor_version_id": None,
+                    "chain_status": "CHAIN_READY_REPEAL",
+                    "target_scope_kind": "DOCUMENT",
+                    "target_resolution_status": "EXACT_DOCUMENT_SCOPE",
+                    "reference_scope_complete": True,
+                    "document_scope_operation": "REPEAL" if action_type == "REPEAL" else "REPLACE",
+                    "content_status": "REPEAL_END_ONLY",
+                }
+            ]
+        },
+        {},
+    )
+    boundary_run["inputs"]["transition_provision_transition_candidates.jsonl"] = transition_hashes[
+        "provision_transition_candidates.jsonl"
+    ]
+    _write_json(boundary / "run.json", boundary_run)
+    units = [
+        json.loads(line)
+        for line in (logical / "logical_retrieval_units.jsonl").read_text().splitlines()
+        if json.loads(line)["source_entity_id"] != "clause-v3"
+    ]
+    unit_hash = _write_rows(logical / "logical_retrieval_units.jsonl", units)
+    logical_run = json.loads((logical / "run.json").read_text())
+    logical_run["output_sha256"]["logical_retrieval_units.jsonl"] = unit_hash
+    logical_run["inputs"].update(
+        {"domain_scope_actions.jsonl": action_hash, "domain_temporal_versions.jsonl": version_hash}
+    )
+    _write_json(logical / "run.json", logical_run)
+    run = build_b0_articles(*inputs, output, transitions_dir=transitions)
+    assert run["status"] == expected_status
+    if action_type in {"REPLACE", "REPEAL"}:
+        articles = [
+            json.loads(line)
+            for line in (output / "b0_article_versions.jsonl").read_text().splitlines()
+        ]
+        assert [row["text_raw"] for row in articles] == ["Điều 1. Nội dung. 1. Cũ. 2. Giữ lại."]
+        report = json.loads((output / "coverage_report.json").read_text())
+        assert any(
+            row.get("reason") == "DOCUMENT_END_ONLY_NO_CONTENT_VERSION"
+            for row in report["scope_differences"]
+        )
+
+
 def _append_logical_unit(
     inputs: tuple[Path, ...], version_id: str, text: str, structure_path: str
 ) -> None:
@@ -402,6 +486,17 @@ def test_build_b0_article_artifact_projects_verified_changes_without_temporal_fe
     assert all("ACTION" not in row["retrieval_text"] for row in units)
     assert all("GRAPH" not in row["retrieval_text"] for row in units)
     assert all(row["version_id"] == row["source_entity_id"] for row in units)
+    assert all(row["provenance"]["official_source_url"] == "https://vbpl.vn/base" for row in units)
+    assert all(
+        row["provenance"]["source_manifest_sha256"]
+        == hashlib.sha256(inputs[1].read_bytes()).hexdigest()
+        for row in units
+    )
+    assert {
+        binding["artifact_id"]
+        for row in units
+        for binding in row["provenance"]["artifact_bindings"]
+    } == {"artifact-base", "artifact-amendment"}
     assert len(coverage) == 4
     assert report["source_comparison"]["b0_only_article_roots"] == 1
     assert run["counts"]["source_versions_with_unknown_temporal_status"] == 3
@@ -722,18 +817,6 @@ def test_b0_blocks_clause_and_point_versions_without_article_ancestor_inside_art
     assert len(report["blockers"]) == 2
 
 
-def test_b0_excludes_clause_when_document_has_no_main_article_structure():
-    reason = _outside_article_scope_reason(
-        {"artifact_id": "artifact-base", "source_element_indexes": [1]},
-        {"document_id": "document-legacy", "node_type": "CLAUSE"},
-        ["PART:I", "CLAUSE:1"],
-        set(),
-        {},
-    )
-
-    assert reason == "DOCUMENT_HAS_NO_MAIN_ARTICLE_STRUCTURE"
-
-
 def test_b0_maps_appendix_descendants_to_outside_scope(tmp_path):
     inputs, output_dir = _b0_fixture(tmp_path)
     identity_path = inputs[3] / "provision_identities.jsonl"
@@ -790,148 +873,6 @@ def test_b0_maps_appendix_descendants_to_outside_scope(tmp_path):
         "CLAUSE:1",
     ]
     assert report["source_comparison"]["c1_p1_versions_outside_article_scope"] == 1
-
-
-def test_source_with_article_ancestor_is_not_excluded_as_pre_article_material():
-    identities = {
-        "article-1": {
-            "provision_id": "article-1",
-            "document_id": "document-1",
-            "parent_id": None,
-            "node_type": "ARTICLE",
-            "path_raw": ["ARTICLE:1"],
-        },
-        "clause-1": {
-            "provision_id": "clause-1",
-            "document_id": "document-1",
-            "parent_id": "article-1",
-            "node_type": "CLAUSE",
-            "path_raw": ["ARTICLE:1", "CLAUSE:1"],
-        },
-    }
-    source_versions = {
-        "article-source-v1": {
-            "version_id": "article-source-v1",
-            "provision_id": "article-1",
-            "artifact_id": "artifact-1",
-            "source_element_indexes": [10],
-        },
-        "clause-source-v1": {
-            "version_id": "clause-source-v1",
-            "provision_id": "clause-1",
-            "artifact_id": "artifact-1",
-            "source_element_indexes": [1],
-        },
-    }
-    coverage = _make_source_coverage(
-        ["clause-source-v1"],
-        source_versions,
-        identities,
-        {
-            ("document-1", ("ARTICLE:1",)): identities["article-1"],
-            ("document-1", ("ARTICLE:1", "CLAUSE:1")): identities["clause-1"],
-        },
-        [{"article_version_id": "article-version-1", "source_version_ids": ["clause-source-v1"]}],
-        [],
-    )
-
-    assert coverage[0]["status"] == "MAPPED"
-    assert coverage[0]["article_version_ids"] == ["article-version-1"]
-
-
-def test_b0_excludes_article_versions_under_appendix(tmp_path):
-    inputs, output_dir = _b0_fixture(tmp_path)
-    identity_path = inputs[3] / "provision_identities.jsonl"
-    identities = [json.loads(line) for line in identity_path.read_text().splitlines()]
-    identities.extend(
-        [
-            {
-                "provision_id": "appendix-1",
-                "document_id": "document-1",
-                "parent_id": None,
-                "node_type": "APPENDIX",
-                "label_raw": "I",
-                "path_raw": ["APPENDIX:I"],
-            },
-            {
-                "provision_id": "appendix-article-1",
-                "document_id": "document-1",
-                "parent_id": "appendix-1",
-                "node_type": "ARTICLE",
-                "label_raw": "1",
-                "path_raw": ["APPENDIX:I", "ARTICLE:1"],
-            },
-            {
-                "provision_id": "appendix-clause-1",
-                "document_id": "document-1",
-                "parent_id": "appendix-article-1",
-                "node_type": "CLAUSE",
-                "label_raw": "1",
-                "path_raw": ["APPENDIX:I", "ARTICLE:1", "CLAUSE:1"],
-            },
-        ]
-    )
-    _write_rows(identity_path, identities)
-    version_path = inputs[3] / "provision_versions.jsonl"
-    versions = [json.loads(line) for line in version_path.read_text().splitlines()]
-    versions.extend(
-        [
-            {
-                "version_id": "appendix-article-v1",
-                "provision_id": "appendix-article-1",
-                "text_normalized": "Điều phụ lục. Khoản phụ lục.",
-                "artifact_id": "artifact-base",
-                "artifact_locator": "$.appendix.article1",
-                "source_element_indexes": [200, 201],
-                "composed_from_provision_ids": ["appendix-clause-1"],
-            },
-            {
-                "version_id": "appendix-clause-v1",
-                "provision_id": "appendix-clause-1",
-                "text_normalized": "Khoản phụ lục.",
-                "artifact_id": "artifact-base",
-                "artifact_locator": "$.appendix.article1.clause1",
-                "source_element_indexes": [201],
-            },
-        ]
-    )
-    _write_rows(version_path, versions)
-    _append_logical_unit(
-        inputs,
-        "appendix-article-v1",
-        "Điều phụ lục. Khoản phụ lục.",
-        "APPENDIX:I > ARTICLE:1",
-    )
-    _append_logical_unit(
-        inputs,
-        "appendix-clause-v1",
-        "Khoản phụ lục.",
-        "APPENDIX:I > ARTICLE:1 > CLAUSE:1",
-    )
-
-    run = build_b0_articles(*inputs, output_dir)
-    coverage = {
-        row["source_version_id"]: row
-        for row in (
-            json.loads(line)
-            for line in (output_dir / "source_coverage.jsonl").read_text().splitlines()
-        )
-    }
-    article_versions = [
-        json.loads(line)
-        for line in (output_dir / "b0_article_versions.jsonl").read_text().splitlines()
-    ]
-    report = json.loads((output_dir / "coverage_report.json").read_text())
-
-    assert run["status"] == "SUCCEEDED", report["blockers"]
-    for version_id in ("appendix-article-v1", "appendix-clause-v1"):
-        assert coverage[version_id]["status"] == "OUTSIDE_ARTICLE_SCOPE"
-        assert coverage[version_id]["reason"] == "APPENDIX_DESCENDANT"
-        assert coverage[version_id]["article_version_ids"] == []
-    assert not any(
-        {"appendix-article-v1", "appendix-clause-v1"} & set(row["source_version_ids"])
-        for row in article_versions
-    )
 
 
 def test_b0_maps_repeated_content_with_composition_and_source_indexes(tmp_path):
@@ -1071,8 +1012,8 @@ def test_b0_deduplicates_blockers_and_prevents_indexing_when_blocked(tmp_path):
     assert report["counts"]["blocker_count"] == len(blocker_keys)
 
     root = output_dir.parents[4]
-    metadata_dir = root / "artifacts/indexes/expand/2026-09-04/b0/metadata"
-    sparse_dir = root / "artifacts/indexes/expand/2026-09-04/b0/sparse"
+    metadata_dir = root / "data/processed/expand/2026-09-04/indexes/b0/metadata"
+    sparse_dir = root / "data/processed/expand/2026-09-04/indexes/b0/sparse"
     units_path = output_dir / "logical_retrieval_units.jsonl"
     with pytest.raises(MetadataIndexError, match="SUCCEEDED"):
         build_metadata_index(units_path, inputs[0], metadata_dir, "expand")

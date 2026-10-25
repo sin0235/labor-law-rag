@@ -18,13 +18,27 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from labor_law_rag.cross_document.action_targets import (
+    _action_preamble,
+    _document_name,
+    _document_numbers,
+    _named_preamble_target,
+)
+from labor_law_rag.cross_document.domain_scope import (
+    domain_processing_required,
+    load_provision_domain_scope,
+    scope_processing_documents,
+)
 from labor_law_rag.ingestion.acquire import _slug, load_catalog
 from labor_law_rag.parsing.source_text import (
     SourceTextError,
     extract_pdf_lines,
+    pdf_locator,
+    project_source_segments,
     visible_html_text,
 )
-from labor_law_rag.parsing.vbpl import _sha256, _stable_id, _write_line
+from labor_law_rag.parsing.structure import _HtmlElements
+from labor_law_rag.parsing.vbpl import _sha256, _stable_id, _text, _write_line
 from labor_law_rag.temporal.review_resolution import (
     ReviewResolutionError,
     apply_owned_resolutions,
@@ -45,6 +59,7 @@ _SAFE_IDENTITIES = {
 }
 _DECISIONS = {"VERIFIED", "REJECTED", "CONFLICT", "NEEDS_SOURCE"}
 _STRONG_ACTION_TARGETS = {
+    "CANDIDATE_UNIQUE_NAMED_SOURCE",
     "CANDIDATE_UNIQUE_EXACT_NUMBER",
     "CANDIDATE_UNIQUE_OFFICIAL_MODIFICATION_RELATION",
     "CANDIDATE_MULTIPLE_UNIQUE_EXACT_NUMBERS",
@@ -323,9 +338,15 @@ def _source_fields(candidate: dict) -> dict:
         "source_span_start",
         "source_span_end",
         "source_span_text",
+        "source_span_segments",
         "source_context_start",
         "source_context_end",
         "source_context",
+        "source_context_segments",
+        "document_list_operation",
+        "source_list_item_node_candidate_id",
+        "source_list_item_locator",
+        "structure_issues",
         "ancestor_context",
         "relative_anchor_date_candidate",
         "relative_anchor_assertion_id",
@@ -338,7 +359,17 @@ def _source_fields(candidate: dict) -> dict:
         "candidate_basis",
         "verification_status",
     )
-    return {name: candidate.get(name) for name in names}
+    return {
+        name: candidate.get(name)
+        for name in names
+        if name
+        not in (
+            "document_list_operation",
+            "source_list_item_node_candidate_id",
+            "source_list_item_locator",
+        )
+        or candidate.get("document_list_operation") is True
+    }
 
 
 def _review_item(
@@ -363,6 +394,7 @@ def _review_item(
     safe = identity_status in _SAFE_IDENTITIES
     if is_action:
         strong = target.get("target_resolution_status") in {
+            "CANDIDATE_UNIQUE_NAMED_SOURCE",
             "CANDIDATE_UNIQUE_EXACT_NUMBER",
             "CANDIDATE_UNIQUE_OFFICIAL_MODIFICATION_RELATION",
             "CANDIDATE_MULTIPLE_UNIQUE_EXACT_NUMBERS",
@@ -1150,6 +1182,8 @@ def build_review_queue(
     output_dir: str | Path,
     pilot_per_stratum: int = 10,
     manifest_path: str | Path | None = None,
+    *,
+    provision_scope_dir: str | Path | None = None,
 ) -> dict:
     """Tạo hàng đợi ưu tiên; mẫu review phân tầng là tùy chọn và không phải gold."""
 
@@ -1193,10 +1227,22 @@ def build_review_queue(
     ):
         raise AdjudicationError("action targets do not match the current action candidates")
 
+    scope_documents = None
+    if provision_scope_dir is not None:
+        scope_run = load_provision_domain_scope(provision_scope_dir, catalog_sha256)
+        if scope_run["inputs"]["identity_documents"]["sha256"] != _sha256(
+            documents_path
+        ) or scope_run["inputs"]["structure_candidates"]["sha256"] != legal_run.get(
+            "input_structure_candidates_sha256"
+        ):
+            raise AdjudicationError("early domain scope does not match queue sources")
+        scope_documents = scope_processing_documents(provision_scope_dir)
     reasons, source_urls = _catalog_records(catalog)
     documents, external_ids = _documents(documents_path, source_urls)
-    relative_anchor_evidence = _relative_anchor_evidence(
-        catalog, manifest_path, catalog_sha256, documents
+    relative_anchor_evidence = (
+        _relative_anchor_evidence(catalog, manifest_path, catalog_sha256, documents)
+        if scope_documents is None
+        else {}
     )
     output_dir.mkdir(parents=True, exist_ok=True)
     counts = {
@@ -1206,6 +1252,10 @@ def build_review_queue(
         "selection_reasons": Counter(),
         "excluded_selection_reasons": Counter(),
     }
+    if scope_documents is not None:
+        counts["domain_excluded_subjects"] = Counter()
+        counts["domain_input_subjects"] = Counter()
+    retained_action_documents = set()
     pilot: dict[str, list[tuple[str, dict]]] = defaultdict(list)
     buckets = {}
     started_at = _utc_now()
@@ -1215,12 +1265,37 @@ def build_review_queue(
                 "w", encoding="utf-8", dir=output_dir, delete=False
             )
             buckets[priority] = (file, Path(file.name))
+        if scope_documents is not None:
+            exclusions = tempfile.NamedTemporaryFile(  # noqa: SIM115 - đóng cùng các bucket
+                "w", encoding="utf-8", dir=output_dir, delete=False
+            )
+            buckets["DOMAIN_EXCLUSIONS"] = (exclusions, Path(exclusions.name))
 
         def add(item: dict) -> None:
             reason = item.get("selection_reason")
-            if reason not in _CORE_REASONS:
+            if scope_documents is None and reason not in _CORE_REASONS:
                 counts["excluded_selection_reasons"][reason or "UNMAPPED"] += 1
                 return
+            if scope_documents is not None:
+                counts["domain_input_subjects"][item["subject_type"]] += 1
+                required = domain_processing_required(item, scope_documents)
+                if item["subject_type"] == "EFFECTIVITY_CANDIDATE":
+                    required |= item.get("asserting_document_id") in retained_action_documents
+                if not required:
+                    _write_line(
+                        exclusions,
+                        item
+                        | {
+                            "exclusion_reason": "OUT_OF_SCOPE_NO_REQUIRED_DEPENDENCY",
+                        },
+                    )
+                    counts["domain_excluded_subjects"][item["subject_type"]] += 1
+                    return
+                if item["subject_type"] == "LEGISLATIVE_ACTION_CANDIDATE":
+                    retained_action_documents.add(item.get("asserting_document_id"))
+                    retained_action_documents.update(
+                        item.get("candidate_target_document_ids") or []
+                    )
             _write_line(buckets[item["review_priority"]][0], item)
             counts["subjects"][item["subject_type"]] += 1
             counts["priorities"][item["review_priority"]] += 1
@@ -1240,7 +1315,26 @@ def build_review_queue(
             if action.get("action_candidate_id") != target.get("action_candidate_id"):
                 raise AdjudicationError(f"action target order mismatch at row {action_count}")
             add(_review_item(action, target, documents, external_ids, reasons))
+        if scope_documents is not None:
+            anchor_documents = {
+                key: document
+                for key, document in documents.items()
+                if scope_documents.get(key, {}).get("processing_required") is not False
+                or key in retained_action_documents
+            }
+            relative_anchor_evidence = _relative_anchor_evidence(
+                catalog, manifest_path, catalog_sha256, anchor_documents
+            )
         for candidate in _json_lines(effectivity_path, "effectivity candidate"):
+            # Quyết định bỏ xử lý được ghi trên candidate gốc, trước bổ sung anchor.
+            original = _review_item(candidate, None, documents, external_ids, reasons)
+            if (
+                scope_documents is not None
+                and not domain_processing_required(original, scope_documents)
+                and candidate.get("asserting_document_id") not in retained_action_documents
+            ):
+                add(original)
+                continue
             candidate_for_review = dict(candidate)
             asserting_doc_id = candidate.get("asserting_document_id")
             asserting_doc = (
@@ -1282,6 +1376,10 @@ def build_review_queue(
             file.flush()
             os.fsync(file.fileno())
             file.close()
+        if scope_documents is not None:
+            buckets["DOMAIN_EXCLUSIONS"][1].replace(
+                output_dir / "domain_processing_exclusions.jsonl"
+            )
         queue_path = output_dir / "priority_review_queue.jsonl"
         with tempfile.NamedTemporaryFile("wb", dir=output_dir, delete=False) as queue:
             queue_temporary = Path(queue.name)
@@ -1330,7 +1428,7 @@ def build_review_queue(
         ),
     )
     run = {
-        "schema_version": 1,
+        "schema_version": 2 if scope_documents is not None else 1,
         "adjudication_queue_run_id": str(uuid.uuid4()),
         "snapshot_cutoff": catalog["snapshot_cutoff"],
         "catalog_path": Path(catalog_path).as_posix(),
@@ -1361,6 +1459,14 @@ def build_review_queue(
             for path in (queue_path, pilot_path, review_csv_path, template_path)
         },
     }
+    if provision_scope_dir is not None:
+        scope_path = Path(provision_scope_dir) / "run.json"
+        run["provision_scope_dir"] = str(Path(provision_scope_dir).resolve())
+        run["domain_processing_code_sha256"] = _sha256(Path(__file__))
+        run["inputs"]["provision_scope_run_sha256"] = _sha256(scope_path)
+        run["input_paths"]["provision_scope_run_sha256"] = str(scope_path.resolve())
+        name = "domain_processing_exclusions.jsonl"
+        run["output_sha256"][name] = _sha256(output_dir / name)
     _atomic_json(output_dir / "run.json", run)
     return run
 
@@ -1636,6 +1742,24 @@ def _target_chain_complete(item: dict) -> bool:
         )
     matches = item.get("number_matches")
     basis = item.get("target_resolution_basis")
+    if basis == "SOURCE_PREAMBLE_NAMED_TARGET":
+        evidence = item.get("target_resolution_evidence")
+        if not isinstance(evidence, dict) or len(targets) != 1:
+            return False
+        target = targets[0]
+        return (
+            status == "CANDIDATE_UNIQUE_NAMED_SOURCE"
+            and evidence.get("kind") == basis
+            and evidence.get("source_document_id") == item.get("asserting_document_id")
+            and evidence.get("target_document_id") == target.get("document_id")
+            and evidence.get("target_name") == _document_name(target)
+            and evidence.get("target_number") == target.get("number")
+            and evidence.get("target_issue_date") == target.get("issue_date")
+            and evidence.get("binding_basis")
+            in {"EXACT_NAME_AND_SOURCE_NUMBER", "EXACT_NAME_AND_SOURCE_ISSUE_DATE"}
+            and _nonempty(evidence.get("artifact_locator"))
+            and _nonempty(evidence.get("text"))
+        )
     if basis == "ASSERTING_DOCUMENT_TITLE_EXACT_NUMBER":
         evidence = item.get("target_resolution_evidence")
         asserting = item.get("asserting_document")
@@ -1754,6 +1878,9 @@ def _review_evidence(item: dict) -> dict:
         "source_span_start": item.get("source_span_start"),
         "source_span_end": item.get("source_span_end"),
         "source_span_text": item.get("source_span_text"),
+        "source_span_segments": item.get("source_span_segments"),
+        "source_context_segments": item.get("source_context_segments"),
+        "structure_issues": item.get("structure_issues"),
         "catalog_selection_reason": item.get("selection_reason"),
         "catalog_selection_basis": item.get("selection_basis"),
     }
@@ -1796,6 +1923,8 @@ def _review_evidence(item: dict) -> dict:
 
 def _verified_evidence_error(item: dict) -> str | None:
     subject_type = item.get("subject_type")
+    if item.get("structure_issues"):
+        return "source structure is unresolved"
     if item.get("identity_status") not in _SAFE_IDENTITIES:
         return "document identity is not safe"
     if not _official_source_evidence(item):
@@ -1804,12 +1933,14 @@ def _verified_evidence_error(item: dict) -> str | None:
         if _clear_false_positive(item):
             return "source context is not an executed legislative action"
         if item.get("target_resolution_basis") not in {
+            "SOURCE_PREAMBLE_NAMED_TARGET",
             "SOURCE_OR_ANCESTOR_EXACT_NUMBER",
             "ASSERTING_DOCUMENT_TITLE_EXACT_NUMBER",
             "OFFICIAL_SOURCE_NUMBER_TYPO_CORRECTION",
         }:
             return "target is not named by an exact number in the source span or ancestor"
         if item.get("target_resolution_status") not in {
+            "CANDIDATE_UNIQUE_NAMED_SOURCE",
             "CANDIDATE_UNIQUE_EXACT_NUMBER",
             "CANDIDATE_MULTIPLE_UNIQUE_EXACT_NUMBERS",
         }:
@@ -1840,7 +1971,15 @@ def _rule_assisted_decision(item: dict, reviewer: str, decided_at: str) -> dict:
     subject_type = item.get("subject_type")
     subject_id = item.get("subject_id")
     rule = None
-    if subject_type == "LEGISLATIVE_ACTION_CANDIDATE":
+    if item.get("structure_issues") and subject_type in {
+        "LEGISLATIVE_ACTION_CANDIDATE",
+        "EFFECTIVITY_CANDIDATE",
+    }:
+        verdict = "NEEDS_SOURCE"
+        rule = "NEEDS_SOURCE_STRUCTURE_UNRESOLVED"
+        legal_basis = "CORPUS_PROTOCOL_SOURCE_REQUIRED"
+        notes = "Cấu trúc hoặc phạm vi đoạn nguồn còn mơ hồ; chưa dùng để xác minh pháp lý."
+    elif subject_type == "LEGISLATIVE_ACTION_CANDIDATE":
         rule = _clear_false_positive(item)
         targets = item.get("candidate_target_documents", [])
         if rule:
@@ -1949,6 +2088,236 @@ def _rule_assisted_decision(item: dict, reviewer: str, decided_at: str) -> dict:
     }
 
 
+def verify_domain_processing_partition(
+    directory: Path,
+    run: dict,
+    *,
+    provision_scope_producer_code_path: str | Path | None = None,
+    queue_producer_code_path: str | Path | None = None,
+) -> dict[str, str]:
+    """Đối chiếu đầy đủ candidate với queue/ledger; loại sai domain là lỗi gate."""
+    scope_dir = run.get("provision_scope_dir")
+    if run.get("schema_version") != 2 or not isinstance(scope_dir, str):
+        raise AdjudicationError("early domain queue receipt is incomplete")
+    if run.get("domain_processing_code_sha256") != _sha256(Path(__file__)):
+        import ast
+
+        if queue_producer_code_path is None or _sha256(Path(queue_producer_code_path)) != run.get(
+            "domain_processing_code_sha256"
+        ):
+            raise AdjudicationError("early domain queue code checksum mismatch")
+        # Queue cũ giữ nguyên schema; nhánh liệt kê mới chỉ thêm trường khi có chứng cứ liệt kê.
+        trees = [ast.parse(Path(path).read_text()) for path in (queue_producer_code_path, __file__)]
+        list_fields = {
+            "document_list_operation",
+            "source_list_item_node_candidate_id",
+            "source_list_item_locator",
+        }
+        optional_guard = ast.parse(
+            'name not in ("document_list_operation", "source_list_item_node_candidate_id", '
+            '"source_list_item_locator") or candidate.get("document_list_operation") is True',
+            mode="eval",
+        ).body
+        for tree in trees:
+            for node in tree.body:
+                if isinstance(node, ast.FunctionDef) and node.name == "_source_fields":
+                    for child in ast.walk(node):
+                        if (
+                            isinstance(child, ast.Assign)
+                            and any(
+                                isinstance(target, ast.Name) and target.id == "names"
+                                for target in child.targets
+                            )
+                            and isinstance(child.value, ast.Tuple)
+                        ):
+                            child.value.elts = [
+                                part
+                                for part in child.value.elts
+                                if not isinstance(part, ast.Constant)
+                                or part.value not in list_fields
+                            ]
+                        if isinstance(child, ast.DictComp) and child.generators[0].ifs:
+                            if len(child.generators[0].ifs) != 1 or ast.dump(
+                                child.generators[0].ifs[0], include_attributes=False
+                            ) != ast.dump(optional_guard, include_attributes=False):
+                                raise AdjudicationError("early domain queue source schema mismatch")
+                            child.generators[0].ifs = []
+            tree.body = [
+                node
+                for node in tree.body
+                if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+                or node.name not in {"verify_domain_processing_partition", "_verify_review_queue"}
+            ]
+        if ast.dump(trees[0], include_attributes=False) != ast.dump(
+            trees[1], include_attributes=False
+        ):
+            raise AdjudicationError("early domain queue producer logic mismatch")
+    scope_run = load_provision_domain_scope(
+        scope_dir, run["catalog_sha256"], producer_code_path=provision_scope_producer_code_path
+    )
+    scope_hash = _sha256(Path(scope_dir) / "run.json")
+    if run["inputs"].get("provision_scope_run_sha256") != scope_hash:
+        raise AdjudicationError("early domain queue scope checksum mismatch")
+    for key, input_key in (
+        ("identity_documents", "identity_documents_sha256"),
+        ("structure_candidates", "structure_candidates_sha256"),
+    ):
+        expected = (
+            run.get("inputs", {}).get(input_key)
+            if key == "identity_documents"
+            else run.get(input_key)
+        )
+        if scope_run["inputs"][key]["sha256"] != expected:
+            raise AdjudicationError("early domain queue source lineage mismatch")
+    for key, name in (
+        ("queue", "priority_review_queue.jsonl"),
+        ("exclusions", "domain_processing_exclusions.jsonl"),
+    ):
+        path = directory / name
+        if not path.is_file() or _sha256(path) != run.get("output_sha256", {}).get(name):
+            raise AdjudicationError(f"domain partition checksum mismatch: {key}")
+    paths = {}
+    for key in (
+        "identity_documents_sha256",
+        "action_candidates_sha256",
+        "effectivity_candidates_sha256",
+        "action_targets_sha256",
+    ):
+        path = Path(run.get("input_paths", {}).get(key, ""))
+        if not path.is_file() or _sha256(path) != run["inputs"].get(key):
+            raise AdjudicationError(f"domain partition input checksum mismatch: {key}")
+        paths[key] = path
+    reasons, urls = _catalog_records(load_catalog(scope_run["inputs"]["catalog"]["path"])[0])
+    documents, external_ids = _documents(paths["identity_documents_sha256"], urls)
+    processing = scope_processing_documents(scope_dir)
+    retained_documents = set()
+    totals, excluded, queued = Counter(), Counter(), Counter()
+    with (
+        _disk_jsonl_index(directory / "priority_review_queue.jsonl", "queue", "review_item_id") as (
+            queue,
+            _,
+        ),
+        _disk_jsonl_index(
+            directory / "domain_processing_exclusions.jsonl", "exclusions", "review_item_id"
+        ) as (ledger, _),
+    ):
+
+        def check(item: dict) -> None:
+            required = domain_processing_required(item, processing)
+            subject = item["subject_type"]
+            if subject == "EFFECTIVITY_CANDIDATE":
+                required |= item.get("asserting_document_id") in retained_documents
+            key = item["review_item_id"]
+            kept = queue.execute(
+                "SELECT payload, seen FROM records WHERE key = ?", (key,)
+            ).fetchone()
+            omitted = ledger.execute(
+                "SELECT payload, seen FROM records WHERE key = ?", (key,)
+            ).fetchone()
+            if (kept is None) == (omitted is None) or (required and kept is None):
+                raise AdjudicationError(
+                    "domain partition is incomplete or excludes required evidence"
+                )
+            stored, seen = kept or omitted
+            if seen:
+                raise AdjudicationError("domain partition contains duplicate candidate IDs")
+            stored = json.loads(stored)
+            if omitted is not None:
+                if required or stored != item | {
+                    "exclusion_reason": "OUT_OF_SCOPE_NO_REQUIRED_DEPENDENCY"
+                }:
+                    raise AdjudicationError("domain exclusion lacks source-backed scope evidence")
+                excluded[subject] += 1
+            else:
+                if stored.get("subject_id") != item["subject_id"] or stored.get(
+                    "asserting_document_id"
+                ) != item.get("asserting_document_id"):
+                    raise AdjudicationError("domain partition candidate mismatch")
+                if subject == "LEGISLATIVE_ACTION_CANDIDATE":
+                    if stored.get("candidate_sha256") != item["candidate_sha256"]:
+                        raise AdjudicationError("domain partition action checksum mismatch")
+                    retained_documents.add(item.get("asserting_document_id"))
+                    retained_documents.update(item.get("candidate_target_document_ids") or [])
+                queued[subject] += 1
+            (queue if kept is not None else ledger).execute(
+                "UPDATE records SET seen = 1 WHERE key = ?", (key,)
+            )
+            totals[subject] += 1
+
+        for action, target in zip(
+            _json_lines(paths["action_candidates_sha256"], "actions"),
+            _json_lines(paths["action_targets_sha256"], "targets"),
+            strict=True,
+        ):
+            if action.get("action_candidate_id") != target.get("action_candidate_id"):
+                raise AdjudicationError("domain partition action target mismatch")
+            check(_review_item(action, target, documents, external_ids, reasons))
+        for candidate in _json_lines(paths["effectivity_candidates_sha256"], "effectivity"):
+            check(_review_item(candidate, None, documents, external_ids, reasons))
+        for connection in (queue, ledger):
+            if connection.execute("SELECT COUNT(*) FROM records WHERE seen = 0").fetchone()[0]:
+                raise AdjudicationError("domain partition contains unknown candidate IDs")
+    if any(
+        dict(actual) != run["counts"].get(key)
+        for actual, key in (
+            (totals, "domain_input_subjects"),
+            (excluded, "domain_excluded_subjects"),
+            (queued, "subjects"),
+        )
+    ):
+        raise AdjudicationError("domain partition counts mismatch")
+    return {"provision_scope_run_sha256": scope_hash}
+
+
+def _verify_segment_sources(node: dict, item: dict, record: dict, cache: dict) -> None:
+    """Kiểm slice của từng locator nguồn, không thay bằng tìm substring toàn văn."""
+    segments = node.get("direct_content_segments") or []
+    if not segments:
+        if item.get("source_span_segments") or item.get("source_context_segments"):
+            raise AdjudicationError("source segment mapping has no structure evidence")
+        return
+    artifact_id = node["artifact_id"]
+    if artifact_id not in cache:
+        path = Path(record["storage_path"])
+        if all(s["locator"].startswith("pdf.pages[") for s in segments):
+            lines, _ = extract_pdf_lines(path, expected_sha256=record["sha256"])
+            cache[artifact_id] = {
+                pdf_locator(line["page"], line["line"]): _text(line["text"]) for line in lines
+            }
+        else:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            content = ((payload.get("data") or {}).get("documentContent") or {}).get("content")
+            if not isinstance(content, str):
+                raise AdjudicationError("source HTML is missing")
+            parser = _HtmlElements()
+            parser.feed(content)
+            parser.close()
+            cache[artifact_id] = {
+                f"$.data.documentContent.content.html_elements[{element['index']}]": element["text"]
+                for element in parser.elements
+            }
+    for prefix in ("source_span", "source_context"):
+        try:
+            expected = project_source_segments(node, item[f"{prefix}_start"], item[f"{prefix}_end"])
+        except (KeyError, SourceTextError) as error:
+            raise AdjudicationError("source segment coverage mismatch") from error
+        if item.get(f"{prefix}_segments") != expected:
+            raise AdjudicationError("source segment provenance mismatch; rebuild the queue")
+        if prefix == "source_span" and item.get("artifact_locator") != expected[0]["locator"]:
+            raise AdjudicationError("source span primary locator mismatch")
+        for segment in expected:
+            source = cache[artifact_id].get(segment["locator"])
+            lower, upper = segment.get("source_start"), segment.get("source_end")
+            if (
+                not isinstance(source, str)
+                or type(lower) is not int
+                or type(upper) is not int
+                or not 0 <= lower < upper <= len(source)
+                or source[lower:upper] != node["direct_content"][segment["start"] : segment["end"]]
+            ):
+                raise AdjudicationError("source segment text differs from raw artifact")
+
+
 def _verify_review_queue(queue_path: Path) -> dict:
     """Khóa queue hoặc pilot theo manifest của bước tạo, trước khi dùng quyết định."""
     run = _load_run(queue_path.parent, "adjudication queue")
@@ -1960,6 +2329,8 @@ def _verify_review_queue(queue_path: Path) -> dict:
         path = Path(source_path)
         if not path.is_file() or _sha256(path) != run.get("inputs", {}).get(key):
             raise AdjudicationError(f"review queue input checksum mismatch: {key}")
+    if run.get("schema_version") == 2 or "provision_scope_run_sha256" in run.get("inputs", {}):
+        verify_domain_processing_partition(queue_path.parent, run)
     structure_dir = run.get("structure_dir")
     if not isinstance(structure_dir, str) or not structure_dir:
         raise AdjudicationError("review queue lacks structure evidence; rebuild the queue")
@@ -1979,6 +2350,11 @@ def _verify_review_queue(queue_path: Path) -> dict:
         raise AdjudicationError("review queue structure lineage mismatch")
     items = list(_json_lines(queue_path, "review queue"))
     needed = {item.get("asserting_node_candidate_id") for item in items}
+    needed.update(
+        item.get("source_list_item_node_candidate_id")
+        for item in items
+        if item.get("document_list_operation") is True
+    )
     nodes = {
         node["node_candidate_id"]: node
         for node in _json_lines(nodes_path, "structure evidence")
@@ -2002,33 +2378,51 @@ def _verify_review_queue(queue_path: Path) -> dict:
             raw_path = Path(record.get("storage_path") or "")
             if not raw_path.is_file() or _sha256(raw_path) != record.get("sha256"):
                 raise AdjudicationError(f"source artifact checksum mismatch: {artifact_id}")
+    source_cache = {}
+    from labor_law_rag.cross_document.legal_candidates import (
+        _document_list_children,
+        _document_list_source_context,
+    )
+
+    document_lists = (
+        _document_list_children(nodes_path)
+        if any(item.get("document_list_operation") is True for item in items)
+        else {}
+    )
+    named_documents, preamble_cache = None, {}
     for item in items:
         node = nodes.get(item.get("asserting_node_candidate_id"))
         if node is None:
             raise AdjudicationError("review queue source node is missing")
         content = node.get("direct_content")
-        locator_matches_segment = any(
-            isinstance(segment, dict)
-            and segment.get("locator") == item.get("artifact_locator")
-            and type(segment.get("start")) is int
-            and type(segment.get("end")) is int
-            and type(item.get("source_span_start")) is int
-            and type(item.get("source_span_end")) is int
-            and segment["start"] <= item["source_span_start"]
-            and item["source_span_end"] <= segment["end"]
-            for segment in node.get("direct_content_segments", [])
-        )
+        if (item.get("structure_issues") or []) != (node.get("structure_issues") or []):
+            raise AdjudicationError("review queue structure warnings mismatch")
         if (
             not isinstance(content, str)
             or hashlib.sha256(content.encode()).hexdigest() != item.get("source_content_sha256")
             or node.get("direct_content_sha256") != item.get("source_content_sha256")
             or node.get("artifact_id") != item.get("artifact_id")
             or (
-                node.get("source_locator") != item.get("artifact_locator")
-                and not locator_matches_segment
+                not node.get("direct_content_segments")
+                and node.get("source_locator") != item.get("artifact_locator")
             )
         ):
             raise AdjudicationError("review queue source content or provenance mismatch")
+        if item.get("document_list_operation") is True:
+            child = nodes.get(item.get("source_list_item_node_candidate_id"))
+            if (
+                child is None
+                or child.get("parent_node_candidate_id") != node["node_candidate_id"]
+                or child.get("document_id") != node.get("document_id")
+                or child.get("artifact_id") != node.get("artifact_id")
+                or child.get("source_locator") != item.get("source_list_item_locator")
+                or child not in document_lists.get(node["node_candidate_id"], [])
+                or hashlib.sha256(child["direct_content"].encode()).hexdigest()
+                != child.get("direct_content_sha256")
+            ):
+                raise AdjudicationError("review queue document list parent/item mismatch")
+            node = _document_list_source_context(node, child)
+            content = node["direct_content"]
         for prefix, text_field in (
             ("source_span", "source_span_text"),
             ("source_context", "source_context"),
@@ -2041,6 +2435,20 @@ def _verify_review_queue(queue_path: Path) -> dict:
                 or content[start:end] != item.get(text_field)
             ):
                 raise AdjudicationError(f"review queue {prefix} mismatch")
+        _verify_segment_sources(node, item, records[node["artifact_id"]], source_cache)
+        if item.get("target_resolution_basis") == "SOURCE_PREAMBLE_NAMED_TARGET":
+            if named_documents is None:
+                named_documents = _document_numbers(
+                    Path(run["input_paths"]["identity_documents_sha256"])
+                )[2]
+            preamble = _action_preamble(item, named_documents, records, preamble_cache)
+            expected = _named_preamble_target(item, named_documents, preamble)
+            if not expected or item.get("target_resolution_evidence") != {
+                "kind": "SOURCE_PREAMBLE_NAMED_TARGET",
+                "source_document_id": item["asserting_document_id"],
+                **expected,
+            }:
+                raise AdjudicationError("named target source binding mismatch")
     return run
 
 
@@ -2318,6 +2726,7 @@ def main(argv: list[str] | None = None) -> None:
     build.add_argument("output_dir")
     build.add_argument("--pilot-per-stratum", type=int, default=10)
     build.add_argument("--manifest")
+    build.add_argument("--provision-scope-dir")
     validate = subparsers.add_parser("validate", help="validate complete adjudication decisions")
     validate.add_argument("queue")
     validate.add_argument("decisions")
@@ -2350,6 +2759,7 @@ def main(argv: list[str] | None = None) -> None:
                 args.output_dir,
                 args.pilot_per_stratum,
                 manifest_path=args.manifest,
+                provision_scope_dir=args.provision_scope_dir,
             )
         elif args.command == "validate":
             result = validate_adjudications(args.queue, args.decisions, args.output)

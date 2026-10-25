@@ -9,6 +9,8 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from itertools import pairwise
 
+from labor_law_rag.generation.calibration import scaled_scores
+from labor_law_rag.generation.context import source_quote_text
 from labor_law_rag.temporal.eligibility import query_plan_sha256
 from labor_law_rag.temporal.interval_coverage import uncovered_segments
 
@@ -43,8 +45,14 @@ class NLIVerdict:
 class TransformersNLI:
     """Nạp đúng multilingual NLI đã pin, không rút ngắn evidence để ép chấm."""
 
-    def __init__(self, *, device: str | None = None):
+    def __init__(self, *, device: str | None = None, calibration_path=None):
         self.device = device
+        self.threshold_policy = dict(_THRESHOLD_POLICY)
+        self.calibration_sha256 = None
+        if calibration_path is not None:
+            from labor_law_rag.generation.calibration import load_calibration
+
+            self.threshold_policy, self.calibration_sha256 = load_calibration(calibration_path)
         self._torch = None
         self._tokenizer = None
         self._model = None
@@ -53,7 +61,13 @@ class TransformersNLI:
 
     @property
     def model_info(self) -> dict:
-        return {"name": _NLI_MODEL, "revision": _NLI_REVISION, "dtype": "float32"}
+        return {
+            "name": _NLI_MODEL,
+            "revision": _NLI_REVISION,
+            "dtype": "float32",
+            "policy": dict(self.threshold_policy),
+            "calibration_sha256": self.calibration_sha256,
+        }
 
     def _load(self) -> None:
         if self._model is not None:
@@ -184,6 +198,8 @@ class TransformersNLI:
                 scores = {
                     label: float(probabilities[index]) for label, index in self._label_ids.items()
                 }
+                if self.threshold_policy.get("temperature", 1.0) != 1.0:
+                    scores = scaled_scores(scores, self.threshold_policy["temperature"])
                 if (
                     any(
                         not math.isfinite(value) or value < 0.0 or value > 1.0
@@ -259,7 +275,7 @@ def validate_bound_context(context: dict, audit_packet: dict) -> None:
     issue_roles_segments = {}
     for evidence_id, evidence in context_by_id.items():
         audit_rows = nodes_by_id[evidence_id]
-        if context["system"] == "C1":
+        if context["system"] in {"C1", "P1"}:
             if any(
                 not isinstance(row.get("issue_id"), str)
                 or not isinstance(row.get("roles"), list)
@@ -330,7 +346,12 @@ def validate_bound_context(context: dict, audit_packet: dict) -> None:
             if (
                 not isinstance(node.get("unit_id"), str)
                 or not node["unit_id"]
-                or node.get("source_entity_id") != evidence["citation"]["version_id"]
+                or node.get("source_entity_id")
+                != evidence["citation"].get("entity_id", evidence["citation"]["version_id"])
+                or (
+                    "entity_type" in evidence["citation"]
+                    and node.get("source_entity_type") != evidence["citation"]["entity_type"]
+                )
                 or not isinstance(source_text, str)
                 or (
                     evidence["text"] != retrieval_text
@@ -344,6 +365,7 @@ def validate_bound_context(context: dict, audit_packet: dict) -> None:
                 or not isinstance(provenance, dict)
                 or not isinstance(citation, dict)
                 or citation != evidence["citation"]
+                or node.get("source_window") != evidence.get("source_window")
                 or provenance.get("official_source_url") != citation.get("url")
                 or not isinstance(provenance.get("artifact_id"), str)
                 or not provenance["artifact_id"].strip()
@@ -355,7 +377,7 @@ def validate_bound_context(context: dict, audit_packet: dict) -> None:
                 or not (provenance.get("source_locator") or provenance.get("artifact_locator"))
             ):
                 raise VerificationError(f"source binding không khớp evidence {evidence_id}")
-    if context["system"] == "C1":
+    if context["system"] in {"C1", "P1"}:
         for path in context["evidence_path"]:
             if any(
                 not set(path["issue_ids"]) <= node_issues_by_evidence[evidence_id]
@@ -367,16 +389,16 @@ def validate_bound_context(context: dict, audit_packet: dict) -> None:
         plan = audit_packet.get("query_plan")
         eligibility = audit_packet.get("eligibility_receipt", audit_packet.get("eligibility"))
         if not isinstance(plan, dict) or not isinstance(eligibility, dict):
-            raise VerificationError("C1 packet thiếu QueryPlan hoặc eligibility receipt")
+            raise VerificationError("C1/P1 packet thiếu QueryPlan hoặc eligibility receipt")
         _validate_c1_projection(context, plan)
         if eligibility.get("query_plan_sha256") != query_plan_sha256(plan):
-            raise VerificationError("C1 eligibility receipt khác QueryPlan")
+            raise VerificationError("C1/P1 eligibility receipt khác QueryPlan")
         unit_hash = eligibility.get("logical_units_sha256")
         if not isinstance(unit_hash, str) or not _SHA256.fullmatch(unit_hash):
-            raise VerificationError("C1 eligibility receipt thiếu logical_units_sha256")
+            raise VerificationError("C1/P1 eligibility receipt thiếu logical_units_sha256")
         decisions = eligibility.get("decisions")
         if not isinstance(decisions, list):
-            raise VerificationError("C1 eligibility receipt thiếu decisions")
+            raise VerificationError("C1/P1 eligibility receipt thiếu decisions")
         for row in context["evidence"]:
             matching = {
                 (decision.get("issue_id"), decision.get("source_entity_id")): decision.get("status")
@@ -384,7 +406,10 @@ def validate_bound_context(context: dict, audit_packet: dict) -> None:
                 if isinstance(decision, dict)
             }
             if any(
-                matching.get((issue_id, row["citation"]["version_id"])) != "TRUE"
+                matching.get(
+                    (issue_id, row["citation"].get("entity_id", row["citation"]["version_id"]))
+                )
+                != "TRUE"
                 for issue_id in row.get("issue_ids", [])
             ):
                 raise VerificationError(f"evidence {row['evidence_id']} không qua eligibility")
@@ -419,7 +444,7 @@ def validate_bound_context(context: dict, audit_packet: dict) -> None:
 
 
 def _validate_c1_projection(context: dict, plan: dict) -> None:
-    """Đòi projection issue/fact giữ đúng QueryPlan gốc trong packet C1."""
+    """Đòi projection issue/fact giữ đúng QueryPlan gốc trong packet C1/P1."""
     if context.get("question") != plan.get("question"):
         raise VerificationError("question của GeneratorContext khác QueryPlan gốc")
     if context.get("legal_as_of") != plan.get("legal_as_of"):
@@ -427,12 +452,12 @@ def _validate_c1_projection(context: dict, plan: dict) -> None:
     plan_issues = plan.get("issues")
     context_issues = context.get("issues")
     if not isinstance(plan_issues, list) or not isinstance(context_issues, list):
-        raise VerificationError("C1 QueryPlan thiếu issues")
+        raise VerificationError("C1/P1 QueryPlan thiếu issues")
     projected_by_id = {row.get("issue_id"): row for row in context_issues}
     if len(projected_by_id) != len(context_issues) or set(projected_by_id) != {
         row.get("issue_id") for row in plan_issues if isinstance(row, dict)
     }:
-        raise VerificationError("C1 issue projection thiếu hoặc thừa issue")
+        raise VerificationError("C1/P1 issue projection thiếu hoặc thừa issue")
     used_facts = set()
     for issue in plan_issues:
         if not isinstance(issue, dict):
@@ -477,12 +502,75 @@ def _validate_c1_projection(context: dict, plan: dict) -> None:
         raise VerificationError("case_facts projection khác QueryPlan gốc")
 
 
-def validate_claims(claims: object, context: dict) -> list[dict]:
-    """Kiểm tra ID, fact-binding, issue coverage và phụ thuộc trước NLI."""
+def validate_claims(
+    claims: object,
+    context: dict,
+    *,
+    coverage: str | None = None,
+    evidence_nodes: object | None = None,
+) -> list[dict]:
+    """Kiểm claim; C1/P1 nhận evidence_nodes để giữ nguyên cặp issue/role."""
     if not isinstance(claims, list) or not claims:
         raise VerificationError("generator không trả claim")
     evidence_by_id = {row["evidence_id"]: row for row in context["evidence"]}
     fact_by_id = {row["fact_id"]: row for row in context["case_facts"]}
+    known_issues = {item["issue_id"] for item in context["issues"]}
+    evidence_issue_roles = {}
+    ambiguous_evidence_ids = set()
+    if evidence_nodes is not None:
+        if not isinstance(evidence_nodes, list):
+            raise VerificationError("evidence_nodes không phải list")
+        for node in evidence_nodes:
+            if not isinstance(node, dict):
+                raise VerificationError("evidence node không phải object")
+            evidence_id = node.get("generator_evidence_id", node.get("evidence_id"))
+            issue_id = node.get("issue_id")
+            roles = node.get("roles")
+            if (
+                not isinstance(evidence_id, str)
+                or evidence_id not in evidence_by_id
+                or not isinstance(issue_id, str)
+                or issue_id not in known_issues
+                or not isinstance(roles, list)
+                or any(not isinstance(role, str) for role in roles)
+                or issue_id not in evidence_by_id[evidence_id].get("issue_ids", [])
+                or not set(roles) <= set(evidence_by_id[evidence_id].get("roles", []))
+            ):
+                raise VerificationError("evidence_nodes chứa issue/role binding sai schema")
+            evidence_issue_roles.setdefault((evidence_id, issue_id), set()).update(roles)
+        for evidence_id, evidence in evidence_by_id.items():
+            node_issues = {
+                issue_id for bound_id, issue_id in evidence_issue_roles if bound_id == evidence_id
+            }
+            node_roles = (
+                set().union(
+                    *(
+                        roles
+                        for (bound_id, _issue_id), roles in evidence_issue_roles.items()
+                        if bound_id == evidence_id
+                    )
+                )
+                if node_issues
+                else set()
+            )
+            if node_issues != set(evidence.get("issue_ids", [])) or node_roles != set(
+                evidence.get("roles", [])
+            ):
+                raise VerificationError(f"issue/role binding sai evidence {evidence_id}")
+
+    def issue_binding(evidence_id: str, issue_id: str) -> tuple[bool, set[str]]:
+        if evidence_nodes is None:
+            evidence = evidence_by_id[evidence_id]
+            bound_issues = set(evidence.get("issue_ids", []))
+            if context["system"] in {"C1", "P1"} and len(bound_issues) > 1:
+                ambiguous_evidence_ids.add(evidence_id)
+            return (
+                issue_id in bound_issues,
+                set(evidence.get("roles", [])) if issue_id in bound_issues else set(),
+            )
+        roles = evidence_issue_roles.get((evidence_id, issue_id))
+        return roles is not None, roles or set()
+
     ids = set()
     cleaned = []
     for row in claims:
@@ -504,7 +592,8 @@ def validate_claims(claims: object, context: dict) -> list[dict]:
             not isinstance(claim_id, str)
             or not claim_id.strip()
             or claim_id in ids
-            or claim_type not in {"RULE", "APPLICATION", "CONCLUSION", "LIMITATION"}
+            or not isinstance(claim_type, str)
+            or claim_type not in {"RULE", "APPLICATION", "CONCLUSION", "LIMITATION", "QUOTE"}
             or not isinstance(text, str)
             or not text.strip()
         ):
@@ -517,20 +606,23 @@ def validate_claims(claims: object, context: dict) -> list[dict]:
             raise VerificationError(f"claim {claim_id} thiếu hoặc bịa evidence ID")
         if not set(fact_ids) <= set(fact_by_id):
             raise VerificationError(f"claim {claim_id} bịa case_fact_id")
-        known_issues = {item["issue_id"] for item in context["issues"]}
+        if claim_type == "QUOTE":
+            if len(evidence_ids) != 1:
+                raise VerificationError(f"QUOTE {claim_id} phải trích đúng một evidence ID")
+            if fact_ids or depends_on:
+                raise VerificationError(f"QUOTE {claim_id} không được gắn case fact hoặc phụ thuộc")
+            if text != source_quote_text(evidence_by_id[evidence_ids[0]], context["system"]):
+                raise VerificationError(f"QUOTE {claim_id} không khớp nguyên văn source quote")
         if not set(issue_ids) <= known_issues:
             raise VerificationError(f"claim {claim_id} bịa issue_id")
         if context["system"] == "B0" and issue_ids:
             raise VerificationError(f"B0 claim {claim_id} không được dùng issue structure")
         if context["system"] != "B0" and not issue_ids:
-            raise VerificationError(f"C1 claim {claim_id} thiếu issue_ids")
-        if claim_type == "APPLICATION" and not fact_ids:
+            raise VerificationError(f"C1/P1 claim {claim_id} thiếu issue_ids")
+        if context["system"] != "B0" and claim_type == "APPLICATION" and not fact_ids:
             raise VerificationError(f"application {claim_id} thiếu case_fact_id")
         for issue_id in issue_ids:
-            if not any(
-                issue_id in evidence_by_id[evidence_id].get("issue_ids", [])
-                for evidence_id in evidence_ids
-            ):
+            if not any(issue_binding(evidence_id, issue_id)[0] for evidence_id in evidence_ids):
                 raise VerificationError(f"claim {claim_id} gắn evidence ngoài issue {issue_id}")
         for fact_id in fact_ids:
             fact_issues = {
@@ -545,7 +637,7 @@ def validate_claims(claims: object, context: dict) -> list[dict]:
             {
                 "claim_id": claim_id,
                 "claim_type": claim_type,
-                "text": text.strip(),
+                "text": text if claim_type == "QUOTE" else text.strip(),
                 "evidence_ids": evidence_ids,
                 "case_fact_ids": fact_ids,
                 "issue_ids": issue_ids,
@@ -559,8 +651,34 @@ def validate_claims(claims: object, context: dict) -> list[dict]:
         for dependency in claim["depends_on"]
     ):
         raise VerificationError("claim có depends_on không tồn tại hoặc tự phụ thuộc")
-    _check_acyclic(by_id)
-    if context["system"] != "B0":
+    rule_issues = {}
+    for claim_id in _claim_dependency_order(by_id):
+        claim = by_id[claim_id]
+        premises = set().union(*(rule_issues[item] for item in claim["depends_on"]))
+        if context["system"] != "B0" and claim["claim_type"] == "APPLICATION":
+            required_issues = set(claim["issue_ids"])
+            if not required_issues <= premises:
+                raise VerificationError(f"application {claim_id} thiếu RULE làm tiền đề cho issue")
+        rule_issues[claim_id] = premises
+        if claim["claim_type"] == "RULE":
+            rule_issues[claim_id].update(claim["issue_ids"] or [None])
+    if ambiguous_evidence_ids:
+        raise VerificationError(
+            "C1/P1 evidence gắn nhiều issue cần evidence_nodes để xác nhận role theo issue"
+        )
+    quote_excerpts = all(claim["claim_type"] == "QUOTE" for claim in cleaned)
+    partial_quote_excerpts = coverage == "PARTIAL" and quote_excerpts
+    if context["system"] != "B0" and partial_quote_excerpts:
+        for claim in cleaned:
+            evidence_id = claim["evidence_ids"][0]
+            for issue_id in claim["issue_ids"]:
+                bound, roles = issue_binding(evidence_id, issue_id)
+                if not bound or not roles:
+                    raise VerificationError(
+                        f"QUOTE {claim['claim_id']} không có evidence role được cấp "
+                        f"cho issue {issue_id}"
+                    )
+    elif context["system"] != "B0":
         for issue in context["issues"]:
             issue_id = issue["issue_id"]
             issue_claims = [claim for claim in cleaned if issue_id in claim["issue_ids"]]
@@ -568,14 +686,16 @@ def validate_claims(claims: object, context: dict) -> list[dict]:
                 raise VerificationError(f"claim plan bỏ sót issue {issue_id}")
             required_facts = set(issue["case_fact_ids"])
             used_facts = {item for claim in issue_claims for item in claim["case_fact_ids"]}
-            if not required_facts <= used_facts:
+            # QUOTE không áp dụng tình tiết, nên không được ép tạo fact binding.
+            if not quote_excerpts and not required_facts <= used_facts:
                 raise VerificationError(f"claim plan không bind đủ case facts của {issue_id}")
             used_roles = {
                 role
                 for claim in issue_claims
                 for evidence_id in claim["evidence_ids"]
-                for role in evidence_by_id[evidence_id].get("roles", [])
-                if issue_id in evidence_by_id[evidence_id].get("issue_ids", [])
+                for bound, roles in [issue_binding(evidence_id, issue_id)]
+                if bound
+                for role in roles
             }
             if not set(issue["required_evidence_roles"]) <= used_roles:
                 raise VerificationError(f"claim plan không dùng đủ evidence roles của {issue_id}")
@@ -591,9 +711,8 @@ def validate_claims(claims: object, context: dict) -> list[dict]:
                         for claim in issue_claims:
                             for evidence_id in claim["evidence_ids"]:
                                 evidence = evidence_by_id[evidence_id]
-                                if issue_id not in evidence.get(
-                                    "issue_ids", []
-                                ) or role not in evidence.get("roles", []):
+                                bound, roles = issue_binding(evidence_id, issue_id)
+                                if not bound or role not in roles:
                                     continue
                                 cited_segments.extend(
                                     (
@@ -617,14 +736,37 @@ def validate_claims(claims: object, context: dict) -> list[dict]:
     return cleaned
 
 
-def verify_claim_support(claims: list[dict], context: dict, nli: TransformersNLI) -> dict:
-    """Yêu cầu mọi claim có tín hiệu entailment; đây chưa phải ngưỡng đã hiệu chuẩn."""
+def verify_claim_support(
+    claims: list[dict],
+    context: dict,
+    nli: TransformersNLI,
+    *,
+    original_claim_texts: dict[str, str] | None = None,
+) -> dict:
+    """Kiểm tra claim theo policy chung đã bind vào phiên NLI hiện hành."""
     evidence_by_id = {row["evidence_id"]: row for row in context["evidence"]}
     fact_by_id = {row["fact_id"]: row["text"] for row in context["case_facts"]}
+    policy = getattr(nli, "threshold_policy", _THRESHOLD_POLICY)
+    original_claim_texts = original_claim_texts or {}
+    nli_pair_count = 0
+    proof_method_counts = {"SOURCE_TEXT_IDENTITY": 0, "NLI": 0}
     results = []
     for claim in claims:
-        fact_context = "\n".join(
-            f"{fact_id}: {fact_by_id[fact_id]}" for fact_id in claim["case_fact_ids"]
+        if claim["claim_type"] == "QUOTE":
+            if len(claim["evidence_ids"]) != 1 or claim["case_fact_ids"] or claim["depends_on"]:
+                raise VerificationError(
+                    "QUOTE phải có đúng một evidence, không fact hoặc phụ thuộc"
+                )
+            quote_evidence = evidence_by_id.get(claim["evidence_ids"][0])
+            if quote_evidence is None or claim["text"] != source_quote_text(
+                quote_evidence, context["system"]
+            ):
+                raise VerificationError("QUOTE không khớp nguyên văn source quote")
+        # Tình tiết do người hỏi kể không được dùng để chứng minh quy tắc pháp luật.
+        fact_context = (
+            "\n".join(f"{fact_id}: {fact_by_id[fact_id]}" for fact_id in claim["case_fact_ids"])
+            if claim["claim_type"] in {"APPLICATION", "CONCLUSION"}
+            else ""
         )
         verdicts = []
         for evidence_id in claim["evidence_ids"]:
@@ -653,7 +795,7 @@ def verify_claim_support(claims: list[dict], context: dict, nli: TransformersNLI
                 current_nli_context = list(nli_context_parts)
                 if issue_id is not None:
                     issue = next(row for row in context["issues"] if row["issue_id"] == issue_id)
-                    if issue.get("legal_interval") is not None:
+                    if issue.get("legal_interval") is not None and claim["claim_type"] != "QUOTE":
                         segments = [
                             {
                                 "start_inclusive": segment["start_inclusive"],
@@ -674,9 +816,64 @@ def verify_claim_support(claims: list[dict], context: dict, nli: TransformersNLI
                                 for segment in segments
                             )
                         )
+                source_text = evidence["text"]
+                original_claim_text = original_claim_texts.get(claim["claim_id"])
+                if claim["claim_type"] == "QUOTE":
+                    quote_text = source_quote_text(evidence, context["system"])
+                    quote_start = (
+                        len(source_text) - len(quote_text)
+                        if source_text != quote_text and source_text.endswith(quote_text)
+                        else 0
+                    )
+                    verdicts.append(
+                        {
+                            "evidence_id": evidence_id,
+                            **({"issue_id": issue_id} if issue_id is not None else {}),
+                            "proof_kind": "SOURCE_TEXT_IDENTITY",
+                            "source_text_sha256": hashlib.sha256(
+                                source_text.encode("utf-8")
+                            ).hexdigest(),
+                            "char_span": {
+                                "start": quote_start,
+                                "end": quote_start + len(quote_text),
+                                "unit": "unicode_codepoints",
+                                "anchor": "GeneratorContext.evidence.text",
+                            },
+                        }
+                    )
+                    proof_method_counts["SOURCE_TEXT_IDENTITY"] += 1
+                    continue
+                if (
+                    context["system"] in {"C1", "P1"}
+                    and claim["claim_type"] == "RULE"
+                    and len(claim["evidence_ids"]) == 1
+                    and not claim["case_fact_ids"]
+                    and original_claim_text == source_text
+                    and claim["text"] == original_claim_text.strip()
+                ):
+                    verdicts.append(
+                        {
+                            "evidence_id": evidence_id,
+                            **({"issue_id": issue_id} if issue_id is not None else {}),
+                            "proof_kind": "SOURCE_TEXT_IDENTITY",
+                            "source_text_sha256": hashlib.sha256(
+                                source_text.encode("utf-8")
+                            ).hexdigest(),
+                            "char_span": {
+                                "start": 0,
+                                "end": len(source_text),
+                                "unit": "unicode_codepoints",
+                                "anchor": "GeneratorContext.evidence.text",
+                            },
+                        }
+                    )
+                    proof_method_counts["SOURCE_TEXT_IDENTITY"] += 1
+                    continue
                 verdict = nli.score(
                     premise, claim["text"], context="\n\n".join(current_nli_context)
                 )
+                nli_pair_count += 1
+                proof_method_counts["NLI"] += 1
                 windows = _validated_nli_windows(verdict)
                 verdicts.append(
                     {
@@ -692,24 +889,28 @@ def verify_claim_support(claims: list[dict], context: dict, nli: TransformersNLI
             row.get("issue_id")
             for row in verdicts
             if row.get("issue_id") is not None
-            and any(
-                window["scores"].get("entailment", 0.0) >= _THRESHOLD_POLICY["entailment_min"]
-                for window in row["windows"]
+            and (
+                row.get("proof_kind") == "SOURCE_TEXT_IDENTITY"
+                or any(
+                    window["scores"].get("entailment", 0.0) >= policy["entailment_min"]
+                    for window in row.get("windows", [])
+                )
             )
         }
         support = (
             set(claim.get("issue_ids", [])) <= supported_issues
             if context["system"] != "B0"
             else any(
-                window["scores"].get("entailment", 0.0) >= _THRESHOLD_POLICY["entailment_min"]
+                row.get("proof_kind") == "SOURCE_TEXT_IDENTITY"
+                or window["scores"].get("entailment", 0.0) >= policy["entailment_min"]
                 for row in verdicts
-                for window in row["windows"]
+                for window in row.get("windows", [{}])
             )
         )
         contradiction = any(
-            window["scores"].get("contradiction", 0.0) >= _THRESHOLD_POLICY["contradiction_max"]
+            window["scores"].get("contradiction", 0.0) >= policy["contradiction_max"]
             for row in verdicts
-            for window in row["windows"]
+            for window in row.get("windows", [])
         )
         results.append(
             {
@@ -718,10 +919,24 @@ def verify_claim_support(claims: list[dict], context: dict, nli: TransformersNLI
                 "evidence_verdicts": verdicts,
             }
         )
+    # Kiểm chứng riêng một câu không đủ nếu tiền đề của câu đó đã bị bác bỏ.
+    results_by_id = {row["claim_id"]: row for row in results}
+    claims_by_id = {row["claim_id"]: row for row in claims}
+    for claim_id in _claim_dependency_order(claims_by_id):
+        failed_dependencies = [
+            dependency
+            for dependency in claims_by_id[claim_id]["depends_on"]
+            if results_by_id[dependency]["verdict"] != "SUPPORTED"
+        ]
+        if failed_dependencies:
+            results_by_id[claim_id]["verdict"] = "UNSUPPORTED"
+            results_by_id[claim_id]["unsupported_dependency_ids"] = failed_dependencies
     return {
         "verdict": "PASS" if all(row["verdict"] == "SUPPORTED" for row in results) else "FAIL",
-        "policy": dict(_THRESHOLD_POLICY),
+        "policy": dict(policy),
         "model": nli.model_info,
+        "nli_pair_count": nli_pair_count,
+        "proof_method_counts": proof_method_counts,
         "claims": results,
     }
 
@@ -787,9 +1002,11 @@ def _ids(value: object, field: str) -> list[str]:
     return value
 
 
-def _check_acyclic(claims: dict[str, dict]) -> None:
+def _claim_dependency_order(claims: dict[str, dict]) -> list[str]:
+    """Xếp tiền đề trước claim phụ thuộc, đồng thời chặn chu trình."""
     visiting = set()
     visited = set()
+    ordered = []
 
     def visit(claim_id: str) -> None:
         if claim_id in visiting:
@@ -801,6 +1018,8 @@ def _check_acyclic(claims: dict[str, dict]) -> None:
             visit(dependency)
         visiting.remove(claim_id)
         visited.add(claim_id)
+        ordered.append(claim_id)
 
     for claim_id in claims:
         visit(claim_id)
+    return ordered

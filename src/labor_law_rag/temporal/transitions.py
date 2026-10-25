@@ -14,10 +14,16 @@ from datetime import UTC, datetime
 from itertools import groupby, pairwise
 from pathlib import Path
 
+from labor_law_rag.cross_document.provision_targets import (
+    resolved_repeal_provision_scope,
+    target_scope_resolved,
+)
 from labor_law_rag.parsing.vbpl import _sha256, _stable_id, _write_line
+from labor_law_rag.temporal.processing_scope import load_processing_scope
 from labor_law_rag.temporal.reconciliation_gate import reconciliation_gate
 from labor_law_rag.temporal.reconstruct import (
     _COMPOSED_VERSION_KIND,
+    _SOURCE_DATE_STATUSES,
     _load_adjudicated_candidates,
     _provision_id,
 )
@@ -38,6 +44,36 @@ _FULL_REPLACEMENT = re.compile(
     r"""(?P<body>(?:(?!'')[^“”"])+)(?:[”"]|'')\s*[;.]?\s*$""",
     re.IGNORECASE | re.DOTALL,
 )
+_TEXT_REPLACEMENT = re.compile(
+    r"""^\s*(?:Sửa\s+đổi(?:\s*,\s*bổ\s+sung)?\s+[^“”"']+?như\s+sau\s*:\s*)?"""
+    r"""(?P<instruction>Thay\s+thế\s+cụm\s+từ\s*(?:[“"]|'')"""
+    r"""(?P<old>(?:(?!'')[^“”"])+)(?:[”"]|'')\s+bằng\s+cụm\s+từ\s*(?:[“"]|'')"""
+    r"""(?P<new>(?:(?!'')[^“”"])+)(?:[”"]|'')\s*\.?)[\s.]*$""",
+    re.IGNORECASE,
+)
+
+
+def _text_replacement_instruction(text: str) -> dict | None:
+    """Nhận đúng một lệnh thay cụm từ, giữ offset trong node nguồn."""
+    match = _TEXT_REPLACEMENT.fullmatch(text)
+    if match is None:
+        return None
+    return {
+        "old_text": " ".join(match["old"].split()),
+        "new_text": " ".join(match["new"].split()),
+        "source_span_start": match.start("instruction"),
+        "source_span_end": match.end("instruction"),
+    }
+
+
+def _apply_text_replacement(text: str, instruction: dict) -> str | None:
+    """Chỉ dựng nội dung khi cụm từ cũ xuất hiện duy nhất trong tiền nhiệm."""
+    old = instruction["old_text"]
+    if not old or text.count(old) != 1:
+        return None
+    return text.replace(old, instruction["new_text"], 1)
+
+
 _CLAUSE_LABEL = re.compile(
     r"^(?P<label>\d+[a-zđ]?)\s*(?:[.)]\s*|-\s*(?!\s*\d))(?P<text>.+)$",
     re.IGNORECASE | re.DOTALL,
@@ -55,6 +91,12 @@ _OUTPUTS = (
 
 
 _ARTICLE_LABEL = re.compile(r"^Điều\s*(?P<label>\d+[a-zđ]?)(?=\s|[.:])\s*[.:]?", re.IGNORECASE)
+_SECTION_LABEL = re.compile(r"^(?:Mục\s+)?(?P<label>[IVXLCDM]+)\s*[.:]\s*", re.IGNORECASE)
+_LEGISLATIVE_INSTRUCTION = re.compile(
+    r"^\s*(?P<label>\d+[a-zđ]?|[a-zđ])\s*[.)]\s*"
+    r"(?:Bãi\s+bỏ|Sửa(?:\s+đổi)?)\s+(?:khoản|điểm)\b",
+    re.IGNORECASE,
+)
 
 
 def _has_composed_base_version(base_versions: dict, provision_id: str) -> bool:
@@ -106,7 +148,9 @@ def _addition_lifecycle_blockers(
             scope == target_key[: len(scope)] or target_key == scope[: len(target_key)]
             for scope in complete_scope
         )
-        if row["resolution_status"] not in {"EXACT_UNIQUE", "EXACT_ANCHOR_MATCH"}:
+        if row.get("target_scope_kind") == "AGGREGATE_CONTEXT" and target_scope_resolved(row):
+            continue
+        if not target_scope_resolved(row):
             if complete_scope and not scope_overlaps:
                 continue
             reason = (
@@ -114,7 +158,7 @@ def _addition_lifecycle_blockers(
                 if scope_overlaps
                 else "OTHER_ACTION_SCOPE_UNRESOLVED"
             )
-        elif any(
+        elif row.get("target_scope_kind") == "DOCUMENT" or any(
             tuple(r["structure_key"]) == target_key[: len(r["structure_key"])]
             or target_key == tuple(r["structure_key"])[: len(target_key)]
             for r in row["parsed_references"]
@@ -130,6 +174,58 @@ def _addition_lifecycle_blockers(
             }
         )
     return blockers
+
+
+def _addition_document_ending(
+    addition: dict, blockers: list[dict], target_rows: list[dict]
+) -> dict | None:
+    """Chỉ nối một lệnh chấm dứt toàn văn bản duy nhất, sau ngày khởi tạo đã biết."""
+    if len(blockers) != 1:
+        return None
+    blocker = blockers[0]
+    date = blocker.get("effective_date")
+    if not isinstance(date, str) or date <= addition["effective_date"]:
+        return None
+    rows = [
+        row
+        for row in target_rows
+        if row["source_action_candidate_id"] == blocker["source_action_candidate_id"]
+        and row["target_document_id"] == addition["target_document_id"]
+    ]
+    if len(rows) != 1:
+        return None
+    row = rows[0]
+    if (
+        row.get("target_scope_kind") != "DOCUMENT"
+        or row.get("document_scope_operation") not in {"REPEAL", "REPLACE"}
+        or row.get("action_type") != row.get("document_scope_operation")
+        or row.get("resolution_status") != "EXACT_DOCUMENT_SCOPE"
+        or not target_scope_resolved(row)
+    ):
+        return None
+    return row
+
+
+def _same_date_old_version_ending(events: list[dict]) -> dict | None:
+    """Lệnh bãi bỏ xác minh được cận cuối trạng thái cũ; không chọn trạng thái mới cùng ngày."""
+    if (
+        len(events) < 2
+        or len({(e.get("provision_id"), e.get("effective_date")) for e in events}) != 1
+    ):
+        return None
+    endings = [
+        event
+        for event in events
+        if (
+            event.get("action_type") == "REPEAL"
+            and event.get("content_status") == "REPEAL_END_ONLY"
+            and event.get("target_resolution_status") in {"EXACT_UNIQUE", "EXACT_DOCUMENT_SCOPE"}
+            and event.get("reference_scope_complete") is True
+            and isinstance(event.get("effective_date"), str)
+            and event.get("successor_version_id") is None
+        )
+    ]
+    return endings[0] if len(endings) == 1 else None
 
 
 def _same_source_replacement_duplicates(events: list[dict], actions: dict) -> bool:
@@ -175,13 +271,6 @@ def _separate_replacement_quotes(text: str) -> list[re.Match]:
         return []
     offset = header.end()
     for quote in quotes:
-        if re.match(
-            r"\s*(?:\d+[a-zđ]?\s*[.)]|[a-zđ]\))\s*"
-            r"(?:Bãi\s+bỏ\s+(?:khoản|điểm)|Sửa\s+(?:khoản|điểm))\b",
-            quote["body"],
-            re.IGNORECASE,
-        ):
-            return []
         if text[offset : quote.start()].strip(" \t\n;,."):
             return []
         offset = quote.end()
@@ -197,7 +286,9 @@ def _action_local_content(text: str, item: dict) -> str:
     if not 0 <= start <= action_start < len(text):
         return text
     header = re.match(
-        r"""(?:Sửa\s*đổi(?:\s*,?\s*bổ\s*sung)?|Bổ\s*sung|Thay\s*thế)"""
+        r"""(?:[”"]\s*)?(?P<header>(?:\d+\s*[.)-]\s*)?"""
+        r"""(?:(?:Điều|Khoản|Điểm)[^“”"']*?\s+được\s+)?"""
+        r"""(?:Sửa\s*đổi(?:\s*,?\s*bổ\s*sung)?|Bổ\s*sung|Thay\s*thế))"""
         r"""[^“”"']*?(?:như\s+sau\s*:|:)\s*(?=[“"]|'')""",
         text[start:],
         re.IGNORECASE,
@@ -214,12 +305,14 @@ def _action_local_content(text: str, item: dict) -> str:
     if end is None:
         return text
     if position < len(text) and not re.match(
-        r"(?:\d+\s*[.)-]\s*)?(?:Sửa\s*đổi|Bổ\s*sung|Bãi\s*bỏ|Thay\s*thế)\b",
+        r"(?:\d+\s*[.)-]\s*)?(?:(?:Điều|Khoản|Điểm)[^“”\"']*?\s+được\s+)?"
+        r"(?:Sửa\s*đổi|Bổ\s*sung|Bãi\s*bỏ|Thay\s*thế)\b",
         text[position:],
         re.IGNORECASE,
     ):
         return text
-    return " " * start + text[start:end] + " " * (len(text) - end)
+    content_start = start + header.start("header")
+    return " " * content_start + text[content_start:end] + " " * (len(text) - end)
 
 
 def _replacement_content(
@@ -243,16 +336,27 @@ def _replacement_content(
             result = _replacement_content(
                 prefix + quote.group(), structure_key, allow_article=allow_article
             )
-            if result["status"] == "FULL_REPLACEMENT_EXTRACTED":
-                shift = quote.start() - len(prefix)
-                result["source_span_start"] += shift
-                result["source_span_end"] += shift
+            if result["status"] in {
+                "FULL_REPLACEMENT_EXTRACTED",
+                "LEGISLATIVE_INSTRUCTION_REQUIRES_RECONSTRUCTION",
+            }:
+                if result["status"] == "FULL_REPLACEMENT_EXTRACTED":
+                    shift = quote.start() - len(prefix)
+                    result["source_span_start"] += shift
+                    result["source_span_end"] += shift
                 extracted.append(result)
         if len(extracted) == 1:
             return extracted[0]
         return {"status": "NO_FULL_REPLACEMENT_QUOTE"}
     body = " ".join(match["body"].strip().split()).rstrip(";").strip()
     expected = structure_key[-1].split(":", 1)[1].casefold()
+    instruction = _LEGISLATIVE_INSTRUCTION.match(body)
+    if instruction:
+        return {
+            "status": "LEGISLATIVE_INSTRUCTION_REQUIRES_RECONSTRUCTION"
+            if leaf_kind in {"CLAUSE", "POINT"} and instruction["label"].casefold() == expected
+            else "REPLACEMENT_LABEL_MISMATCH"
+        }
     source_span_start = match.start("body")
     source_span_end = match.end("body")
     if leaf_kind == "ARTICLE":
@@ -268,7 +372,11 @@ def _replacement_content(
             ):
                 target = re.escape(article_reference)
             whole_article = re.fullmatch(
-                r"\s*Sửa\s*đổi(?:\s*,?\s*bổ\s*sung)?\s+" + target + r"\s*(?:như\s+sau\s*)?:\s*",
+                r"\s*(?:Sửa\s*đổi(?:\s*,?\s*bổ\s*sung)?\s+"
+                + target
+                + r"|"
+                + target
+                + r"\s+được\s+sửa\s*đổi(?:\s*,?\s*bổ\s*sung)?)\s*(?:như\s+sau\s*)?:\s*",
                 header,
                 re.IGNORECASE,
             )
@@ -296,14 +404,33 @@ def _replacement_content(
             return {"status": "REPLACEMENT_LABEL_MISMATCH"}
         raw_body = match["body"]
         article_match = _ARTICLE_LABEL.match(body)
-        markers = [
-            marker
-            for marker in _CLAUSE_MARKER.finditer(raw_body)
-            if raw_body[: marker.start()].strip().casefold() != "điều"
-            and raw_body[: marker.start()].count("(") <= raw_body[: marker.start()].count(")")
-            and not re.search(r"\bví\s+dụ\s*$", raw_body[: marker.start()], re.IGNORECASE)
-        ]
-        if not article_match and not label_match:
+        section_match = _SECTION_LABEL.match(body)
+        if section_match and (
+            f"SECTION:{section_match['label'].casefold()}" not in structure_key
+            or not re.search(
+                rf"\bmục\s+{re.escape(section_match['label'])}\b",
+                direct_content[: match.start("body")],
+                re.IGNORECASE,
+            )
+        ):
+            return {"status": "REPLACEMENT_LABEL_MISMATCH"}
+        markers = []
+        depth = offset = 0
+        for marker in _CLAUSE_MARKER.finditer(raw_body):
+            for character in raw_body[offset : marker.start()]:
+                if character == "(":
+                    depth += 1
+                elif character == ")":
+                    # Dấu a), b) không đóng ngoặc của cụm chú thích đến sau.
+                    depth = max(0, depth - 1)
+            offset = marker.start()
+            if (
+                depth == 0
+                and raw_body[:offset].strip().casefold() != "điều"
+                and not re.search(r"\bví\s+dụ\s*$", raw_body[:offset], re.IGNORECASE)
+            ):
+                markers.append(marker)
+        if not article_match and not section_match and not label_match:
             header = direct_content[: match.start("body")]
             if (
                 not markers
@@ -389,7 +516,10 @@ def _assembled_direct_content(
 
 
 def _supports_multi_clause_replacement(
-    direct_content: str, provision_keys: dict[str, set[tuple[str, ...]]]
+    direct_content: str,
+    provision_keys: dict[str, set[tuple[str, ...]]],
+    *,
+    provision_id: str | None = None,
 ) -> bool:
     keys = [next(iter(keys)) for keys in provision_keys.values() if len(keys) == 1]
     if (
@@ -404,16 +534,39 @@ def _supports_multi_clause_replacement(
         return False
     quotes = _separate_replacement_quotes(direct_content)
     contents = [_replacement_content(direct_content, list(key)) for key in keys]
-    if any(content["status"] != "FULL_REPLACEMENT_EXTRACTED" for content in contents):
+    if any(
+        content["status"]
+        not in {"FULL_REPLACEMENT_EXTRACTED", "LEGISLATIVE_INSTRUCTION_REQUIRES_RECONSTRUCTION"}
+        for content in contents
+    ):
         return False
-    spans = sorted((c["source_span_start"], c["source_span_end"]) for c in contents)
+    spans = sorted(
+        (c["source_span_start"], c["source_span_end"])
+        for c in contents
+        if c["status"] == "FULL_REPLACEMENT_EXTRACTED"
+    )
     # Một khối có thể chứa nhiều Khoản; không bỏ qua khối chưa gắn với target nào.
     if any(
         not any(quote.start("body") <= start < end <= quote.end("body") for start, end in spans)
+        and not (
+            (instruction := _LEGISLATIVE_INSTRUCTION.match(quote["body"]))
+            and any(
+                key[-1].split(":", 1)[1].casefold() == instruction["label"].casefold()
+                and content["status"] == "LEGISLATIVE_INSTRUCTION_REQUIRES_RECONSTRUCTION"
+                for key, content in zip(keys, contents)
+            )
+        )
         for quote in quotes
     ):
         return False
-    return all(left[1] <= right[0] for left, right in pairwise(spans))
+    selected = (
+        [contents[list(provision_keys).index(provision_id)]]
+        if provision_id in provision_keys
+        else contents
+    )
+    return all(c["status"] == "FULL_REPLACEMENT_EXTRACTED" for c in selected) and all(
+        left[1] <= right[0] for left, right in pairwise(spans)
+    )
 
 
 def _unique_child_replacement(
@@ -456,7 +609,8 @@ def _unique_child_replacement(
 
 def _is_no_content_change(current_version_id: str, event: dict) -> bool:
     return (
-        event.get("content_status") == "FULL_REPLACEMENT_EXTRACTED"
+        event.get("content_status")
+        in {"FULL_REPLACEMENT_EXTRACTED", "FULL_TEXT_REPLACEMENT_EXTRACTED"}
         and event.get("successor_version_id") == current_version_id
     )
 
@@ -524,6 +678,31 @@ def build_transition_candidates(
         else None
     )
     target_rows = _load_jsonl(Path(provision_targets_dir) / "action_provision_targets.jsonl")
+    processing_binding = input_gate["output_sha256"].get("temporal_processing_scope")
+    processing_scope = (
+        load_processing_scope(
+            processing_binding["path"], input_gate["catalog_sha256"], input_gate["output_sha256"]
+        )
+        if processing_binding is not None
+        else None
+    )
+    original_target_count = len(target_rows)
+    if processing_scope is not None:
+        selected_provisions = {
+            _provision_id(node_id)
+            for node_id in processing_scope["node_ids"] - processing_scope["context_only_node_ids"]
+        }
+        target_rows = [
+            row
+            | {
+                "candidate_provision_ids": [
+                    pid for pid in row["candidate_provision_ids"] if pid in selected_provisions
+                ]
+            }
+            for row in target_rows
+            if (row["source_action_candidate_id"], row["target_document_id"])
+            in processing_scope["action_pairs"]
+        ]
     actions = {
         item["subject_id"]: (item, decision)
         for item, decision in _load_adjudicated_candidates(Path(adjudication_dir))[1]
@@ -538,6 +717,10 @@ def build_transition_candidates(
         for reference in row.get("parsed_references", [])
         for node_id in reference.get("source_node_candidate_ids", [])
     }
+    target_node_ids.update(
+        node_id for row in target_rows for node_id in row.get("scope_node_candidate_ids", [])
+    )
+    scoped_target_nodes = {}
     action_nodes = {}
     target_nodes_with_children = set()
     action_node_children: dict[str, list[dict]] = defaultdict(list)
@@ -553,6 +736,8 @@ def build_transition_candidates(
             node_id = node.get("node_candidate_id")
             if node_id in action_nodes_needed:
                 action_nodes[node_id] = node
+            if node_id in target_node_ids:
+                scoped_target_nodes[node_id] = node
             parent_id = node.get("parent_node_candidate_id")
             if parent_id in target_node_ids:
                 target_nodes_with_children.add(parent_id)
@@ -594,8 +779,27 @@ def build_transition_candidates(
     events_by_provision: dict[str, list[dict]] = defaultdict(list)
     successors = {}
     additions = []
-    counts = Counter(action_document_targets=len(target_rows))
+    counts = Counter(
+        action_document_targets=len(target_rows),
+        target_rows_outside_processing_scope=original_target_count - len(target_rows),
+    )
     for row in target_rows:
+        if row.get("target_scope_kind") == "AGGREGATE_CONTEXT":
+            counts["aggregate_context_rows"] += 1
+            counts["aggregate_context_incomplete"] += not target_scope_resolved(row)
+            continue
+        if row.get("target_scope_kind") == "DOCUMENT":
+            row = row | {
+                "parsed_references": [
+                    {
+                        "structure_key": scoped_target_nodes[nid]["structure_path"],
+                        "source_node_candidate_ids": [nid],
+                    }
+                    for nid in row.get("scope_node_candidate_ids", [])
+                    if nid in scoped_target_nodes
+                    and _provision_id(nid) in row["candidate_provision_ids"]
+                ]
+            }
         action_key = (row["source_action_candidate_id"], row["target_document_id"])
         action = reconstructed_actions.get(action_key)
         if action is None:
@@ -620,7 +824,12 @@ def build_transition_candidates(
                     )
                 reason = (
                     "ANCHOR_NOT_UNIQUE"
-                    if anchor["resolution_status"] != "EXACT_ANCHOR_MATCH"
+                    if anchor["resolution_status"]
+                    not in {"EXACT_ANCHOR_MATCH", "EXACT_DOCUMENT_ANCHOR"}
+                    or (
+                        anchor["resolution_status"] == "EXACT_DOCUMENT_ANCHOR"
+                        and not target_scope_resolved(row)
+                    )
                     else "TARGET_ALREADY_EXISTS"
                     if any(r["source_node_candidate_ids"] for r in existing)
                     else "ACTION_DATE_UNKNOWN"
@@ -638,6 +847,7 @@ def build_transition_candidates(
                         "source_action_candidate_id": row["source_action_candidate_id"],
                         "source_adjudication_id": row["source_adjudication_id"],
                         "addition_anchor": anchor,
+                        "reference_scope_complete": row.get("reference_scope_complete"),
                         "effective_date": action["effective_date"],
                         "version_id": _stable_id(
                             "provision-version", provision_id, content["content_hash"]
@@ -664,23 +874,36 @@ def build_transition_candidates(
                 provision_id = _provision_id(node_id)
                 provision_keys[provision_id].add(key)
                 provision_nodes[provision_id].add(node_id)
-        multi_clause_replacement = (
-            row["resolution_status"] == "EXACT_UNIQUE"
-            and row["action_type"] in {"AMEND", "REPLACE"}
-            and isinstance(source_node, dict)
-            and isinstance(source_node.get("direct_content"), str)
-            and _supports_multi_clause_replacement(
-                _assembled_direct_content(source_node, action_node_children)[0], provision_keys
-            )
-        )
         for provision_id in row["candidate_provision_ids"]:
+            repeal_scope = resolved_repeal_provision_scope(row, provision_id)
+            multi_clause_replacement = (
+                row["resolution_status"] == "EXACT_UNIQUE"
+                and row["action_type"] in {"AMEND", "REPLACE"}
+                and isinstance(source_node, dict)
+                and isinstance(source_node.get("direct_content"), str)
+                and _supports_multi_clause_replacement(
+                    _assembled_direct_content(source_node, action_node_children)[0],
+                    provision_keys,
+                    provision_id=provision_id,
+                )
+            )
             evidence_source = source_node
             keys = provision_keys[provision_id]
             node_ids = provision_nodes[provision_id]
             composed_base = _has_composed_base_version(base_versions, provision_id)
             allow_article = composed_base or not (node_ids & target_nodes_with_children)
             content = {"status": "TARGET_NOT_EXACT"}
-            if row["resolution_status"] != "EXACT_UNIQUE":
+            document_end = (
+                row.get("target_scope_kind") == "DOCUMENT"
+                and row.get("document_scope_operation") in {"REPEAL", "REPLACE"}
+                and row["action_type"] == row["document_scope_operation"]
+                and target_scope_resolved(row)
+            )
+            if document_end:
+                content = {"status": "REPEAL_END_ONLY"}
+            elif row.get("target_scope_kind") == "DOCUMENT":
+                content = {"status": "DOCUMENT_TEXT_EDIT_REQUIRES_CONTENT_RECONSTRUCTION"}
+            elif row["resolution_status"] != "EXACT_UNIQUE" and repeal_scope is None:
                 content = {"status": f"TARGET_{row['resolution_status']}"}
             elif len(keys) != 1 or (
                 len(row["candidate_provision_ids"]) != 1
@@ -737,6 +960,11 @@ def build_transition_candidates(
                 )
                 if child_match:
                     evidence_source, content = child_match
+            text_instruction = None
+            if content["status"] == "NO_FULL_REPLACEMENT_QUOTE" and len(keys) == 1:
+                text_instruction = _text_replacement_instruction(source_node["direct_content"])
+                if text_instruction is not None:
+                    content = {"status": "TEXT_REPLACEMENT_INSTRUCTION"}
             successor_id = None
             if content["status"] == "FULL_REPLACEMENT_EXTRACTED":
                 successor_id = _stable_id(
@@ -798,6 +1026,9 @@ def build_transition_candidates(
                 "action_type": row["action_type"],
                 "effective_date": action["effective_date"],
                 "target_resolution_status": row["resolution_status"],
+                "target_scope_kind": row.get("target_scope_kind", "PROVISION"),
+                "document_scope_operation": row.get("document_scope_operation"),
+                "reference_scope_complete": row.get("reference_scope_complete"),
                 "structure_keys": [list(key) for key in sorted(keys)],
                 "content_status": content["status"],
                 "successor_version_id": successor_id,
@@ -809,6 +1040,27 @@ def build_transition_candidates(
                 "verification_status": "CANDIDATE",
                 "normative_transition_eligible": False,
             }
+            if repeal_scope is not None:
+                event.update(
+                    target_resolution_status="EXACT_UNIQUE",
+                    reference_scope_complete=True,
+                    target_provision_scope=repeal_scope,
+                    source_target_resolution_status=row["resolution_status"],
+                    source_reference_scope_complete=row.get("reference_scope_complete"),
+                )
+            if text_instruction is not None:
+                event["text_replacement_instruction"] = text_instruction
+                event["text_replacement_evidence"] = {
+                    "source_action_candidate_id": row["source_action_candidate_id"],
+                    "source_adjudication_id": row["source_adjudication_id"],
+                    "artifact_id": source_node["artifact_id"],
+                    "artifact_locator": source_node["source_locator"],
+                    "source_node_candidate_id": source_node["node_candidate_id"],
+                    "source_content_sha256": source_node["source_content_sha256"],
+                    "replacement_span_start": text_instruction["source_span_start"],
+                    "replacement_span_end": text_instruction["source_span_end"],
+                    "assembled_child_count": 0,
+                }
             events_by_provision[provision_id].append(event)
             counts[f"content_status:{content['status']}"] += 1
             if composed_base and content["status"] == "FULL_REPLACEMENT_EXTRACTED":
@@ -841,7 +1093,11 @@ def build_transition_candidates(
                 event["chain_status"] = status
             continue
         base_version_id = versions[0]["version_id"]
+        base_end = (
+            intervals[0].get("valid_to") if intervals[0].get("end_bound_state") == "KNOWN" else None
+        )
         current_version_id = base_version_id
+        closed_by_transition_id = None
         blocked = False
         ordered = sorted(events, key=lambda event: (event["effective_date"], event["action_id"]))
         if ordered[0]["effective_date"] < base_start:
@@ -850,6 +1106,7 @@ def build_transition_candidates(
             continue
         for _, same_date_iterator in groupby(ordered, key=lambda event: event["effective_date"]):
             same_date = list(same_date_iterator)
+            unknown_post_state = False
             if len(same_date) > 1 and _same_source_replacement_duplicates(same_date, actions):
                 same_date.sort(key=lambda e: e["transition_candidate_id"])
                 for duplicate in same_date[1:]:
@@ -859,21 +1116,115 @@ def build_transition_candidates(
                     ]
                 same_date = same_date[:1]
             if len(same_date) > 1:
+                ending = _same_date_old_version_ending(same_date)
+                if (
+                    not blocked
+                    and current_version_id is not None
+                    and ending is not None
+                    and (
+                        base_end is None
+                        or current_version_id != base_version_id
+                        or ending["effective_date"] <= base_end
+                    )
+                ):
+                    other_events = [e for e in same_date if e is not ending]
+                    for other in other_events:
+                        other["chain_status"] = "BLOCKED_SAME_DATE_MULTIPLE_ACTIONS"
+                    ending["same_date_end_evidence"] = sorted(
+                        e["transition_candidate_id"] for e in other_events
+                    )
+                    same_date = [ending]
+                    unknown_post_state = True
+            if len(same_date) > 1:
                 for event in same_date:
                     event["chain_status"] = "BLOCKED_SAME_DATE_MULTIPLE_ACTIONS"
                 blocked = True
                 continue
             event = same_date[0]
+            if (
+                not blocked
+                and current_version_id is None
+                and closed_by_transition_id is not None
+                and event.get("target_scope_kind") == "DOCUMENT"
+                and event.get("target_resolution_status") == "EXACT_DOCUMENT_SCOPE"
+                and event.get("reference_scope_complete") is True
+                and event.get("document_scope_operation") in {"REPEAL", "REPLACE"}
+                and event["action_type"] == event["document_scope_operation"]
+                and event["content_status"] == "REPEAL_END_ONLY"
+                and event["successor_version_id"] is None
+            ):
+                event["chain_status"] = "CHAIN_NO_CONTENT_CHANGE"
+                event["no_content_change_reason"] = "PROVISION_ALREADY_CLOSED_BY_PRIOR_REPEAL"
+                event["closed_by_transition_candidate_id"] = closed_by_transition_id
+                continue
             if blocked or current_version_id is None:
                 event["chain_status"] = "BLOCKED_BY_PRIOR_EVENT"
+                event["blocking_transition_candidate_ids"] = [
+                    prior["transition_candidate_id"]
+                    for prior in ordered
+                    if prior.get("chain_status")
+                    in {
+                        "BLOCKED_UNSUPPORTED_EVENT",
+                        "BLOCKED_ACTION_AFTER_KNOWN_END",
+                        "BLOCKED_SAME_DATE_MULTIPLE_ACTIONS",
+                        "CHAIN_READY_REPEAL",
+                    }
+                ]
+                continue
+            if (
+                current_version_id == base_version_id
+                and isinstance(base_end, str)
+                and event["effective_date"] > base_end
+            ):
+                event["chain_status"] = "BLOCKED_ACTION_AFTER_KNOWN_END"
+                blocked = True
                 continue
             if event["content_status"] not in {
                 "FULL_REPLACEMENT_EXTRACTED",
                 "REPEAL_END_ONLY",
+                "TEXT_REPLACEMENT_INSTRUCTION",
             }:
                 event["chain_status"] = "BLOCKED_UNSUPPORTED_EVENT"
                 blocked = True
                 continue
+            if event["content_status"] == "TEXT_REPLACEMENT_INSTRUCTION":
+                predecessor = successors.get(current_version_id) or versions[0]
+                text = _apply_text_replacement(
+                    predecessor["text_normalized"], event["text_replacement_instruction"]
+                )
+                if text is None:
+                    counts["content_status:TEXT_REPLACEMENT_INSTRUCTION"] -= 1
+                    counts["content_status:TEXT_REPLACEMENT_OLD_PHRASE_NOT_UNIQUE"] += 1
+                    event["content_status"] = "TEXT_REPLACEMENT_OLD_PHRASE_NOT_UNIQUE"
+                    event["chain_status"] = "BLOCKED_UNSUPPORTED_EVENT"
+                    blocked = True
+                    continue
+                digest = hashlib.sha256(text.encode()).hexdigest()
+                successor_id = _stable_id("provision-version", provision_id, digest)
+                event["successor_version_id"] = successor_id
+                event["content_status"] = "FULL_TEXT_REPLACEMENT_EXTRACTED"
+                counts["content_status:TEXT_REPLACEMENT_INSTRUCTION"] -= 1
+                counts["content_status:FULL_TEXT_REPLACEMENT_EXTRACTED"] += 1
+                evidence = event["text_replacement_evidence"] | {
+                    "text_replacement_instruction": event["text_replacement_instruction"],
+                    "predecessor_version_id": current_version_id,
+                    "predecessor_content_hash": predecessor["content_hash"],
+                }
+                candidate = successors.setdefault(
+                    successor_id,
+                    {
+                        "version_id": successor_id,
+                        "provision_id": provision_id,
+                        "text_raw": None,
+                        "text_normalized": text,
+                        "content_hash": digest,
+                        "language": "vi",
+                        "version_kind": "AMENDING_SOURCE_TEXT_REPLACEMENT_CANDIDATE",
+                        "evidence": [],
+                        "verification_status": "CANDIDATE_CHAIN_UNRESOLVED",
+                    },
+                )
+                candidate["evidence"].append(evidence)
             event["predecessor_version_id"] = current_version_id
             event["predecessor_effectivity_status"] = _predecessor_effectivity_status(
                 base_start,
@@ -904,6 +1255,10 @@ def build_transition_candidates(
                     }
                 )
             current_version_id = event["successor_version_id"]
+            if current_version_id is None:
+                closed_by_transition_id = event["transition_candidate_id"]
+            if unknown_post_state:
+                blocked = True
             if current_version_id is not None:
                 interval_adjustments.append(
                     {
@@ -945,12 +1300,19 @@ def build_transition_candidates(
     }
     action_dates = {key: action["effective_date"] for key, action in reconstructed_actions.items()}
     for addition in additions:
+        ending = None
         if addition_identity_counts[addition["provision_id"]] > 1:
             addition["status"] = "MULTIPLE_ADDITIONS_SAME_IDENTITY"
         if addition["status"] == "PENDING_ADDITION_LIFECYCLE_RECONCILIATION":
             addition["lifecycle_blockers"] = _addition_lifecycle_blockers(
                 addition, target_rows, action_dates
             )
+            ending = _addition_document_ending(
+                addition, addition["lifecycle_blockers"], target_rows
+            )
+            if ending is not None:
+                addition["resolved_lifecycle_blockers"] = addition["lifecycle_blockers"]
+                addition["lifecycle_blockers"] = []
             addition["status"] = (
                 "BLOCKED_ADDITION_INTERACTING_ACTIONS"
                 if addition["lifecycle_blockers"]
@@ -958,16 +1320,13 @@ def build_transition_candidates(
             )
             target = target_effectivity.get(addition["target_document_id"], {})
             dates = target.get("verified_dates", [])
-            if (
-                target.get("reconciliation_status") != "VERIFIED_UNIQUE_SOURCE_DATE"
-                or len(dates) != 1
-            ):
+            if target.get("reconciliation_status") not in _SOURCE_DATE_STATUSES or len(dates) != 1:
                 addition["status"] = "BLOCKED_ADDITION_TARGET_START_UNKNOWN"
             elif dates[0] > addition["effective_date"]:
                 addition["status"] = "BLOCKED_ADDITION_BEFORE_TARGET_START"
         counts[f"addition_status:{addition['status']}"] += 1
         if addition["status"] == "ADDITION_ACTION_SCOPE_RECONCILED":
-            # Chỉ hiện thực hóa khởi tạo; chưa suy diễn cận cuối hoặc sửa bản cha.
+            # Khởi tạo identity mới; cận cuối chỉ đến từ Action toàn văn bản đã xác minh.
             source_id = addition["source_action_candidate_id"]
             action = reconstructed_actions[(source_id, addition["target_document_id"])]
             event_id = _stable_id(
@@ -985,7 +1344,9 @@ def build_transition_candidates(
                     "source_adjudication_id": addition["source_adjudication_id"],
                     "action_type": "ADD",
                     "effective_date": addition["effective_date"],
-                    "target_resolution_status": "EXACT_ANCHOR_MATCH",
+                    "target_resolution_status": addition["addition_anchor"]["resolution_status"],
+                    "addition_anchor_kind": addition["addition_anchor"].get("anchor_kind"),
+                    "reference_scope_complete": addition["reference_scope_complete"],
                     "structure_keys": [addition["structure_key"]],
                     "content_status": "FULL_ADDITION_EXTRACTED",
                     "successor_version_id": addition["version_id"],
@@ -1027,6 +1388,65 @@ def build_transition_candidates(
                 }
             )
             counts["chain_status:CHAIN_READY_ADDITION"] += 1
+            if ending is not None:
+                ending_source_id = ending["source_action_candidate_id"]
+                ending_action = reconstructed_actions[
+                    (ending_source_id, addition["target_document_id"])
+                ]
+                ending_event_id = _stable_id(
+                    "provision-transition-candidate",
+                    ending_source_id,
+                    addition["target_document_id"],
+                    addition["provision_id"],
+                )
+                events.append(
+                    {
+                        "transition_candidate_id": ending_event_id,
+                        "provision_id": addition["provision_id"],
+                        "action_id": ending_action["action_id"],
+                        "source_action_candidate_id": ending_source_id,
+                        "source_adjudication_id": ending["source_adjudication_id"],
+                        "action_type": ending["action_type"],
+                        "effective_date": ending_action["effective_date"],
+                        "target_resolution_status": "EXACT_DOCUMENT_SCOPE",
+                        "target_scope_kind": "DOCUMENT",
+                        "document_scope_operation": ending["document_scope_operation"],
+                        "reference_scope_complete": True,
+                        "structure_keys": [addition["structure_key"]],
+                        "content_status": "REPEAL_END_ONLY",
+                        "successor_version_id": None,
+                        "predecessor_version_id": addition["version_id"],
+                        "predecessor_effectivity_status": "ACTIVE_BEFORE_ACTION",
+                        "chain_status": "CHAIN_READY_REPEAL",
+                        "artifact_id": ending["artifact_id"],
+                        "artifact_locator": ending["artifact_locator"],
+                        "verification_status": "CANDIDATE",
+                        "addition_document_end_evidence": {
+                            "creating_transition_candidate_id": event_id,
+                            "creating_source_action_candidate_id": source_id,
+                            "ending_action_provision_target_id": ending[
+                                "action_provision_target_id"
+                            ],
+                        },
+                    }
+                )
+                interval_adjustments.append(
+                    {
+                        "interval_adjustment_candidate_id": _stable_id(
+                            "interval-adjustment", ending_event_id, "END"
+                        ),
+                        "transition_candidate_id": ending_event_id,
+                        "version_id": addition["version_id"],
+                        "adjustment_type": "END_AT",
+                        "valid_from": None,
+                        "valid_to": ending_action["effective_date"],
+                        "start_bound_state": "UNCHANGED",
+                        "end_bound_state": "KNOWN",
+                        "legal_basis_action_id": ending_action["action_id"],
+                        "verification_status": "CANDIDATE_CHAIN_READY",
+                    }
+                )
+                counts["chain_status:CHAIN_READY_REPEAL"] += 1
     counts["transition_candidates"] = len(events)
     counts["successor_version_candidates"] = len(successors)
     counts["interval_adjustment_candidates"] = len(interval_adjustments)

@@ -1,4 +1,4 @@
-"""Đối soát double-review và đóng dấu normative snapshot."""
+"""Chứng nhận corpus theo căn cứ nguồn; giữ đối soát A/B cho packet lịch sử."""
 
 from __future__ import annotations
 
@@ -49,6 +49,7 @@ _GOLD_ONLY_BLOCKERS = {
 }
 _DOMAINS = {"HDLD_LIFECYCLE", "BHTN_TERMINATION", "BHXH_HDLD"}
 _DEFERRED_STATUSES = {"DEFERRED_COVERAGE_GAP", "REVIEWED_UNRESOLVED"}
+CORPUS_POLICY_REVISION = "SOURCE_GROUNDED_CORPUS_V1"
 _POST_REVIEW_STAGES = (
     "identity",
     "structure",
@@ -364,10 +365,9 @@ def reconcile_manual_review(
     pre_review_path = _rooted_path(root, reconciliation_value, "pre-review gate")
     pre_review_gate = _read_json(pre_review_path, "pre-review gate")
     pre_review_sha256 = _sha256(pre_review_path)
-    if (
-        pre_review_sha256 != review_run.get("reconciliation_sha256")
-        or pre_review_gate.get("normative_snapshot_status") != "NOT_READY"
-    ):
+    if pre_review_sha256 != review_run.get("reconciliation_sha256") or pre_review_gate.get(
+        "status"
+    ) not in {"CONTENT_VALIDATED", "READY_FOR_MANUAL_REVIEW", "BLOCKED_FOR_RECONCILIATION"}:
         raise NormativeClosureError("pre-review gate không khớp packet run")
     catalog_sha256 = pre_review_gate.get("catalog_sha256")
     master_sha256 = _sha256(master_path)
@@ -695,15 +695,15 @@ def _verify_post_review_lineage(
     post_gate: dict,
     snapshot: str,
     catalog_sha256: str,
-    resolution_path: Path,
-    resolution_sha256: str,
+    resolution_path: Path | None,
+    resolution_sha256: str | None,
     hashes: dict[str, str],
 ) -> dict[str, str]:
     inputs = post_gate.get("inputs")
     if not isinstance(inputs, dict):
         raise NormativeClosureError("post-review gate thiếu inputs")
     resolution_input = inputs.get("review_resolution")
-    if (
+    if resolution_path is not None and (
         not isinstance(resolution_input, dict)
         or not isinstance(resolution_input.get("path"), str)
         or not isinstance(resolution_input.get("sha256"), str)
@@ -711,6 +711,8 @@ def _verify_post_review_lineage(
         or resolution_input["sha256"] != resolution_sha256
     ):
         raise NormativeClosureError("post-review gate không gắn đúng review resolution")
+    if resolution_path is None and resolution_input is not None:
+        raise NormativeClosureError("gate có resolution phải xác minh và áp dụng resolution đó")
 
     missing = set(_POST_REVIEW_STAGES) - inputs.keys()
     if missing:
@@ -857,6 +859,8 @@ def _verified_source_coverage(
         or not required_outputs <= outputs.keys()
     ):
         raise NormativeClosureError("SOURCE_COVERAGE stage run không khớp post-review snapshot")
+    if "collection_gap_queue.jsonl" in outputs:
+        required_outputs.add("collection_gap_queue.jsonl")
     for name in required_outputs:
         path = directory / name
         if not path.is_file() or outputs.get(name) != _sha256(path):
@@ -868,10 +872,7 @@ def _verified_source_coverage(
         or report.get("snapshot_cutoff") != post_gate.get("snapshot_cutoff")
         or report.get("catalog_sha256") != post_gate.get("catalog_sha256")
         or report.get("output_sha256")
-        != {
-            name: hashes[name]
-            for name in ("document_source_coverage.jsonl", "official_source_gap_queue.jsonl")
-        }
+        != {name: hashes[name] for name in required_outputs - {"source_coverage_report.json"}}
     ):
         raise NormativeClosureError("SOURCE_COVERAGE report không khớp outputs/snapshot")
     manifest_entry = inputs.get("source_manifest")
@@ -1528,8 +1529,7 @@ def _verify_resolution_evidence(
             not isinstance(artifact_key, str)
             or not artifact_key
             or not isinstance(source_url, str)
-            or not isinstance(locator, str)
-            or not locator
+            or (not allow_missing_span and (not isinstance(locator, str) or not locator))
             or (missing_span and not allow_missing_span)
         ):
             raise NormativeClosureError(
@@ -1545,16 +1545,16 @@ def _verify_resolution_evidence(
                 f"review evidence artifact không khớp manifest: {row.get('review_case_id')}"
             )
         verify_artifact(artifact, source_url)
-        source_checks = _artifact_check(root, source, {})
-        expected_span_check = "INSUFFICIENT" if missing_span else "PASS"
-        if (
-            source_checks.get("artifact_checksum_check") != "PASS"
-            or source_checks.get("official_source_url_check") != "PASS"
-            or source_checks.get("locator_and_span_check") != expected_span_check
-        ):
-            raise NormativeClosureError(
-                f"review source span không khớp artifact/locator: {row.get('review_case_id')}"
-            )
+        if not allow_missing_span:
+            source_checks = _artifact_check(root, source, {})
+            if (
+                source_checks.get("artifact_checksum_check") != "PASS"
+                or source_checks.get("official_source_url_check") != "PASS"
+                or source_checks.get("locator_and_span_check") != "PASS"
+            ):
+                raise NormativeClosureError(
+                    f"review source span không khớp artifact/locator: {row.get('review_case_id')}"
+                )
         for slot in ("A", "B"):
             reviewer_checks = checks.get(slot)
             if not isinstance(reviewer_checks, dict) or any(
@@ -1563,9 +1563,9 @@ def _verify_resolution_evidence(
                 raise NormativeClosureError(
                     f"review checks không hợp lệ: {row.get('review_case_id')}:{slot}"
                 )
-            if (
-                reviewer_checks.get("artifact_checksum_check") != "PASS"
-                or reviewer_checks.get("locator_and_span_check") != expected_span_check
+            if not allow_missing_span and (
+                any(reviewer_checks.get(field) != "PASS" for field in ("artifact_checksum_check",))
+                or reviewer_checks.get("locator_and_span_check") != "PASS"
             ):
                 raise NormativeClosureError(
                     f"review source check chưa PASS: {row.get('review_case_id')}:{slot}"
@@ -1590,9 +1590,136 @@ def _verify_resolution_evidence(
             verify_artifact(extra_artifact, extra_url)
 
 
+def _verify_corpus_exclusions(
+    root: Path,
+    gate: dict,
+    master: list[dict],
+    deferred_ids: set[str],
+    hashes: dict[str, str],
+) -> None:
+    """Đối chiếu ledger với projection normative thật, không tin cờ loại trong prose."""
+    excluded: dict[str, str] = {}
+    for row in master:
+        if row["review_case_id"] not in deferred_ids:
+            continue
+        identities = [row.get(field) for field in ("subject_id", "source_version_id")]
+        if not any(isinstance(value, str) and value for value in identities):
+            raise NormativeClosureError(f"case loại trừ thiếu identity: {row['review_case_id']}")
+        for value in identities:
+            if isinstance(value, str) and value:
+                excluded[value] = row["review_case_id"]
+
+    manifest_path = _rooted_path(root, gate["inputs"]["source_manifest"]["path"], "manifest")
+    manifest = _read_json(manifest_path, "source manifest")
+    artifacts = {
+        row["artifact_id"]: row
+        for row in manifest.get("artifacts", [])
+        if isinstance(row, dict) and isinstance(row.get("artifact_id"), str)
+    }
+    from labor_law_rag.temporal.pre_review import _official_url
+
+    def identity_fields(value: object):
+        if isinstance(value, dict):
+            for field, child in value.items():
+                if field.endswith(("_id", "_ids")):
+                    for identity in child if isinstance(child, list) else [child]:
+                        if isinstance(identity, str):
+                            yield field, identity
+                if isinstance(child, (dict, list)):
+                    yield from identity_fields(child)
+        elif isinstance(value, list):
+            for child in value:
+                yield from identity_fields(child)
+
+    checked_artifacts = set()
+    for stage in _POST_REVIEW_STAGES:
+        directory = _rooted_path(root, gate["inputs"][stage]["path"], stage)
+        run = _read_json(directory / "run.json", stage)
+        temporal_versions = set()
+        interval_path = directory / "domain_temporal_effectivity_intervals.jsonl"
+        if interval_path.name in run["output_sha256"]:
+            temporal_versions = {
+                row["version_id"]
+                for row in _read_jsonl(interval_path, interval_path.name)
+                if row.get("normative_temporal_query_eligible") is True
+            }
+        for name in run["output_sha256"]:
+            if name not in _NORMATIVE_OUTPUTS | {
+                "domain_temporal_effectivity_intervals.jsonl",
+                "domain_temporal_provision_versions.jsonl",
+            }:
+                continue
+            for row in _read_jsonl(directory / name, name):
+                if (
+                    name.startswith("domain_temporal_")
+                    and row.get("version_id") not in temporal_versions
+                ):
+                    continue
+                if row.get("start_bound_state") in {"UNKNOWN", "CONFLICT"} or row.get(
+                    "end_bound_state"
+                ) in {"UNKNOWN", "CONFLICT"}:
+                    raise NormativeClosureError(f"UNKNOWN/CONFLICT lọt vào normative output {name}")
+                for field, identity in identity_fields(row):
+                    if identity in excluded:
+                        raise NormativeClosureError(
+                            f"record bị loại vẫn ở normative path: {excluded[identity]}"
+                        )
+                    if "artifact" not in field or identity in checked_artifacts:
+                        continue
+                    artifact = artifacts.get(identity)
+                    if artifact is None or not _official_url(artifact.get("source_url", "")):
+                        raise NormativeClosureError(
+                            f"nguồn normative không thuộc manifest: {identity}"
+                        )
+                    path = _rooted_path(root, artifact["storage_path"], "normative artifact")
+                    if _record_hash(root, hashes, path) != artifact.get("sha256"):
+                        raise NormativeClosureError(f"normative artifact checksum sai: {identity}")
+                    checked_artifacts.add(identity)
+
+
+def _revalidate_corpus_gate(root: Path, gate: dict) -> None:
+    """Chạy lại validator của stage owner; không tin status hoặc counts tự khai."""
+    from labor_law_rag.temporal.reconciliation_gate import reconciliation_gate
+
+    arguments = {
+        "catalog_path": _rooted_path(root, gate["catalog_path"], "catalog"),
+        "project_root": root,
+    }
+    input_arguments = {
+        **{stage: f"{stage}_dir" for stage in _POST_REVIEW_STAGES},
+        "domain_relations": "domain_relation_review_dir",
+        "source_manifest": "source_manifest_path",
+        "source_coverage": "source_coverage_dir",
+        "domain_relation_review_decisions": "domain_relation_decisions_path",
+        "domain_boundary_temporal_decisions": "domain_boundary_temporal_decisions",
+        "relation_temporal_reviews": "relation_temporal_reviews_path",
+        "offline_acceptance_questions": "offline_acceptance_questions_path",
+        "adjudication_producer_code": "adjudication_producer_code_path",
+    }
+    for name, argument in input_arguments.items():
+        entry = gate["inputs"].get(name)
+        if entry is not None:
+            if name == "domain_relation_review_decisions":
+                stage_dir = _rooted_path(root, gate["inputs"]["domain_relations"]["path"], name)
+                stage_run = _read_json(stage_dir / "run.json", name)
+                # Gate cũ nhầm output JSONL với input review; chỉ nhận diện lỗi đã chứng minh.
+                if (
+                    "domain_relation_review_decisions.json" not in stage_run.get("inputs", {})
+                    and _rooted_path(root, entry["path"], name)
+                    == stage_dir / "domain_relation_decisions.jsonl"
+                ):
+                    continue
+            arguments[argument] = _rooted_path(root, entry["path"], name)
+    with tempfile.TemporaryDirectory(prefix="tlcn-corpus-validation-") as directory:
+        rebuilt = reconciliation_gate(output_path=Path(directory) / "gate.json", **arguments)
+    for field in ("status", "counts", "output_sha256", "hard_blockers", "source_findings"):
+        if rebuilt.get(field) != gate.get(field):
+            raise NormativeClosureError(f"corpus gate không khớp validator hiện hành: {field}")
+
+
 def seal_normative_snapshot(
     pre_review_gate_path: str | Path,
-    resolution_dir: str | Path,
+    resolution_dir: str | Path | None,
     post_review_gate_path: str | Path,
     post_review_master_csv: str | Path,
     closure_assessment_path: str | Path,
@@ -1600,7 +1727,7 @@ def seal_normative_snapshot(
     *,
     project_root: str | Path = ".",
 ) -> dict:
-    """Tạo chứng nhận sau review khi lineage và closure evidence đều hợp lệ."""
+    """Chứng nhận corpus; resolution tùy chọn vẫn phải được xác minh đầy đủ."""
     root = Path(project_root).resolve()
     pre_path = Path(pre_review_gate_path).resolve()
     post_path = Path(post_review_gate_path).resolve()
@@ -1612,62 +1739,86 @@ def seal_normative_snapshot(
         raise NormativeClosureError(
             "post-review gate phải là file riêng, không ghi đè pre-review gate"
         )
-    resolution_dir = Path(resolution_dir).resolve()
+    corpus_only = resolution_dir is None
     master_path = Path(post_review_master_csv).resolve()
     assessment_path = Path(closure_assessment_path).resolve()
     output_dir = Path(output_dir)
     pre_gate = _read_json(pre_path, "pre-review gate")
     post_gate = _read_json(post_path, "post-review gate")
-    resolution_run_path = resolution_dir / "run.json"
-    resolution_path = resolution_dir / "review_resolution.jsonl"
-    resolution_run = _read_json(resolution_run_path, "review resolution run")
-    if (
-        resolution_run.get("status") != "SUCCEEDED"
-        or resolution_run.get("counts", {}).get("pending_cases") != 0
-        or resolution_run.get("counts", {}).get("unresolved_disagreements") != 0
-        or resolution_run.get("counts", {}).get("expansion_required") != 0
-    ):
-        raise NormativeClosureError("review resolution chưa SUCCEEDED")
-    expected_resolution_hash = (resolution_run.get("output_sha256") or {}).get(resolution_path.name)
-    if (
-        not isinstance(expected_resolution_hash, str)
-        or not resolution_path.is_file()
-        or _sha256(resolution_path) != expected_resolution_hash
-    ):
-        raise NormativeClosureError("review resolution checksum không khớp run")
     pre_gate_hash = _sha256(pre_path)
-    if resolution_run.get("pre_review_gate_sha256") != pre_gate_hash:
-        raise NormativeClosureError("pre-review gate không khớp packet review đã khóa")
+    resolution_path = None
+    expected_resolution_hash = None
+    resolution_rows = []
+    resolution_run = {}
+    if not corpus_only:
+        resolution_dir = Path(resolution_dir).resolve()
+        resolution_run_path = resolution_dir / "run.json"
+        resolution_path = resolution_dir / "review_resolution.jsonl"
+        resolution_run = _read_json(resolution_run_path, "review resolution run")
+        if (
+            resolution_run.get("status") != "SUCCEEDED"
+            or resolution_run.get("counts", {}).get("pending_cases") != 0
+            or resolution_run.get("counts", {}).get("unresolved_disagreements") != 0
+            or resolution_run.get("counts", {}).get("expansion_required") != 0
+        ):
+            raise NormativeClosureError("review resolution chưa SUCCEEDED")
+        expected_resolution_hash = (resolution_run.get("output_sha256") or {}).get(
+            resolution_path.name
+        )
+        if (
+            not isinstance(expected_resolution_hash, str)
+            or not resolution_path.is_file()
+            or _sha256(resolution_path) != expected_resolution_hash
+        ):
+            raise NormativeClosureError("review resolution checksum không khớp run")
+        if resolution_run.get("pre_review_gate_sha256") != pre_gate_hash:
+            raise NormativeClosureError("pre-review gate không khớp packet review đã khóa")
     snapshot = pre_gate.get("snapshot_cutoff")
     catalog_sha256 = pre_gate.get("catalog_sha256")
     if (
-        pre_gate.get("status") != "READY_FOR_MANUAL_REVIEW"
-        or pre_gate.get("normative_snapshot_status") != "NOT_READY"
+        pre_gate.get("status")
+        not in (
+            {"CONTENT_VALIDATED", "READY_FOR_MANUAL_REVIEW"}
+            if corpus_only
+            else {"READY_FOR_MANUAL_REVIEW"}
+        )
         or post_gate.get("snapshot_cutoff") != snapshot
         or post_gate.get("catalog_sha256") != catalog_sha256
     ):
         raise NormativeClosureError("pre/post-review gate khác snapshot hoặc catalog")
-    if post_gate.get("status") != "READY_FOR_MANUAL_REVIEW" or post_gate.get("hard_blockers"):
+    allowed_gate_statuses = (
+        {"CONTENT_VALIDATED", "READY_FOR_MANUAL_REVIEW"}
+        if corpus_only
+        else {"READY_FOR_MANUAL_REVIEW"}
+    )
+    if post_gate.get("status") not in allowed_gate_statuses or post_gate.get("hard_blockers"):
         raise NormativeClosureError(
             "post-review gate còn hard blocker hoặc chưa qua integrity gate"
         )
+    if corpus_only:
+        _revalidate_corpus_gate(root, post_gate)
     post_application = post_gate.get("review_decision_application")
-    if not isinstance(post_application, dict) or post_application.get("status") != "APPLIED":
+    if not corpus_only and (
+        not isinstance(post_application, dict) or post_application.get("status") != "APPLIED"
+    ):
         raise NormativeClosureError("post-review gate thiếu review decision application")
-    if post_gate.get("normative_snapshot_status") != "NOT_READY":
-        raise NormativeClosureError("post-review gate có normative status không hợp lệ")
-    if (
+    if not corpus_only and (
         not isinstance(resolution_run.get("catalog_sha256"), str)
         or resolution_run.get("catalog_sha256") != catalog_sha256
     ):
         raise NormativeClosureError("review resolution khác catalog của snapshot")
 
-    resolution_rows = _read_jsonl(resolution_path, "review resolution")
-    input_hashes = dict(resolution_run.get("input_hashes") or {})
-    required_ids = _verify_review_resolution(root, resolution_run, resolution_path, resolution_rows)
+    input_hashes = {}
+    required_ids = set()
+    if not corpus_only:
+        resolution_rows = _read_jsonl(resolution_path, "review resolution")
+        input_hashes = dict(resolution_run.get("input_hashes") or {})
+        required_ids = _verify_review_resolution(
+            root, resolution_run, resolution_path, resolution_rows
+        )
+        _record_hash(root, input_hashes, resolution_run_path)
+        _record_hash(root, input_hashes, resolution_path)
     _record_hash(root, input_hashes, pre_path)
-    _record_hash(root, input_hashes, resolution_run_path)
-    _record_hash(root, input_hashes, resolution_path)
 
     post_gate_hash = _sha256(post_path)
     post_master = _read_csv(
@@ -1684,7 +1835,9 @@ def seal_normative_snapshot(
     if any(row.get("reconciliation_sha256") != post_gate_hash for row in post_master):
         raise NormativeClosureError("post-review master không gắn với post-review gate hiện hành")
     post_master_by_id = _row_key(post_master, "post-review master")
-    if any(row.get("requires_user_decision", "").lower() == "true" for row in post_master):
+    if not corpus_only and any(
+        row.get("requires_user_decision", "").lower() == "true" for row in post_master
+    ):
         raise NormativeClosureError("post-review master còn case bắt buộc quyết định")
     if not required_ids <= set(post_master_by_id):
         raise NormativeClosureError("post-review master thiếu case đã review bắt buộc")
@@ -1698,6 +1851,7 @@ def seal_normative_snapshot(
         row["review_case_id"]
         for row in post_master
         if row.get("review_status") in _DEFERRED_STATUSES
+        or (corpus_only and row.get("requires_user_decision", "").lower() == "true")
     )
 
     assessment = _read_json(assessment_path, "closure assessment")
@@ -1833,8 +1987,10 @@ def seal_normative_snapshot(
         root, post_gate, resolution_rows, unresolved_ledger
     )
     expected_application = {"status": "APPLIED", **review_application}
-    if post_application != expected_application:
+    if not corpus_only and post_application != expected_application:
         raise NormativeClosureError("review decision application không khớp post-review gate")
+    if corpus_only:
+        _verify_corpus_exclusions(root, post_gate, post_master, set(deferred_ids), input_hashes)
     source_manifest_input = post_gate["inputs"]["source_manifest"]
     _verify_resolution_evidence(
         root,
@@ -1852,8 +2008,10 @@ def seal_normative_snapshot(
 
     gate = {
         "schema_version": 1,
+        "corpus_policy_revision": CORPUS_POLICY_REVISION if corpus_only else "LEGACY_DOUBLE_REVIEW",
+        "double_review_required": not corpus_only,
+        "benchmark_gold_authorized": False,
         "status": "READY",
-        "normative_snapshot_status": "READY",
         "snapshot_cutoff": snapshot,
         "catalog_sha256": catalog_sha256,
         "pre_review_gate_sha256": pre_gate_hash,
@@ -1936,5 +2094,29 @@ def seal_main(argv: list[str] | None = None) -> None:
             project_root=args.project_root,
         )
     except (OSError, ValueError, KeyError) as error:
+        parser.exit(1, f"error: {error}\n")
+    print(json.dumps(gate, ensure_ascii=False, indent=2))
+
+
+def corpus_seal_main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description="Chứng nhận corpus từ nguồn, không yêu cầu A/B.")
+    parser.add_argument("pre_gate")
+    parser.add_argument("corpus_gate")
+    parser.add_argument("corpus_master_csv")
+    parser.add_argument("closure_assessment")
+    parser.add_argument("output_dir")
+    parser.add_argument("--project-root", default=".")
+    args = parser.parse_args(argv)
+    try:
+        gate = seal_normative_snapshot(
+            args.pre_gate,
+            None,
+            args.corpus_gate,
+            args.corpus_master_csv,
+            args.closure_assessment,
+            args.output_dir,
+            project_root=args.project_root,
+        )
+    except (OSError, ValueError, KeyError, TypeError) as error:
         parser.exit(1, f"error: {error}\n")
     print(json.dumps(gate, ensure_ascii=False, indent=2))

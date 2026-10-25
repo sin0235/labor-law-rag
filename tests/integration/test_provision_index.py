@@ -1,6 +1,5 @@
 import hashlib
 import json
-import shutil
 from collections import Counter
 
 import numpy as np
@@ -9,18 +8,79 @@ import pytest
 from labor_law_rag.indexing import dense as dense_index
 from labor_law_rag.indexing.provision import (
     ProvisionIndexError,
+    _load_prepared_bundle,
     complete_provision_indexes,
     prepare_provision_indexes,
-    refresh_provision_indexes,
-    reuse_provision_indexes,
 )
 from labor_law_rag.retrieval import dense as dense_retrieval
 from labor_law_rag.retrieval.bm25 import BM25Retriever
-from labor_law_rag.retrieval.dense import DenseRetrievalError, DenseRetriever
+from labor_law_rag.retrieval.dense import DenseRetriever
 from labor_law_rag.retrieval.exact_reference import retrieve_exact_reference_seeds
 from tests.integration.test_metadata_index import _fixture, _unit, _write_json, _write_units
 
 _MODEL_REVISION = "5617a9f61b028005a4858fdac845db406aefb181"
+
+
+def test_refresh_sparse_reuses_dense_bytes_and_preserves_previous_bundle(tmp_path, monkeypatch):
+    from labor_law_rag.indexing.provision import refresh_sparse_channel
+
+    units_path, catalog_path, previous = _provision_fixture(tmp_path)
+    monkeypatch.setattr(dense_index, "_load_model", lambda revision: _FakeSentenceTransformer())
+    monkeypatch.setattr(dense_retrieval, "_load_model", lambda revision: _FakeSentenceTransformer())
+    prepare_provision_indexes(units_path, catalog_path, previous)
+    complete_provision_indexes(units_path, catalog_path, previous)
+    before = {
+        path.relative_to(previous).as_posix(): path.read_bytes()
+        for path in previous.rglob("*")
+        if path.is_file()
+    }
+
+    def forbid_embedding(*args, **kwargs):
+        raise AssertionError("Refresh sparse không được chạy embedding")
+
+    monkeypatch.setattr(dense_index, "_load_model", forbid_embedding)
+    monkeypatch.setattr(dense_retrieval, "_load_model", forbid_embedding)
+    destination = previous.parent / "refreshed"
+    refreshed = refresh_sparse_channel(previous, destination)
+
+    assert refreshed["status"] == "SUCCEEDED"
+    assert (
+        refreshed["sparse_refresh"]["previous_bundle_sha256"]
+        == hashlib.sha256(before["provision_manifest.json"]).hexdigest()
+    )
+    assert {
+        path.relative_to(previous).as_posix(): path.read_bytes()
+        for path in previous.rglob("*")
+        if path.is_file()
+    } == before
+    assert (destination / "dense" / "embeddings.npy").read_bytes() == before["dense/embeddings.npy"]
+    sparse = json.loads((destination / "sparse" / "sparse_manifest.json").read_text())
+    assert sparse["tokenizer"]["implementation_revision"] == 2
+    assert sparse["inputs"]["metadata_index_manifest.json"]["path"] == str(
+        destination.resolve() / "metadata" / "index_manifest.json"
+    )
+    assert (
+        _load_prepared_bundle(units_path, catalog_path, destination, _MODEL_REVISION)[0]["status"]
+        == "SUCCEEDED"
+    )
+    with pytest.raises(ProvisionIndexError):
+        refresh_sparse_channel(previous, destination)
+
+
+def test_refresh_sparse_rejects_changed_dense_before_writing_destination(tmp_path, monkeypatch):
+    from labor_law_rag.indexing.provision import refresh_sparse_channel
+
+    units_path, catalog_path, previous = _provision_fixture(tmp_path)
+    monkeypatch.setattr(dense_index, "_load_model", lambda revision: _FakeSentenceTransformer())
+    monkeypatch.setattr(dense_retrieval, "_load_model", lambda revision: _FakeSentenceTransformer())
+    prepare_provision_indexes(units_path, catalog_path, previous)
+    complete_provision_indexes(units_path, catalog_path, previous)
+    (previous / "dense" / "embeddings.npy").write_bytes(b"corrupted")
+    destination = previous.parent / "refreshed"
+
+    with pytest.raises(ProvisionIndexError):
+        refresh_sparse_channel(previous, destination)
+    assert not destination.exists()
 
 
 class _WhitespaceTokenizer:
@@ -49,32 +109,6 @@ class _FakeSentenceTransformer:
         for index, text in enumerate(texts):
             vectors[index, 1 if "cobalt" in text.lower() else 0] = 1.0
         return vectors
-
-
-class _RecordingSentenceTransformer(_FakeSentenceTransformer):
-    def __init__(self):
-        super().__init__()
-        self.window_batches = []
-
-    def encode(self, texts, **kwargs):
-        if "batch_size" in kwargs:
-            self.window_batches.extend(texts)
-        return super().encode(texts, **kwargs)
-
-
-def _text_hash_vector(text):
-    vector = np.zeros(1024, dtype=np.float32)
-    vector[:32] = (
-        np.frombuffer(hashlib.sha256(text.encode()).digest(), dtype=np.uint8).astype(np.float32) + 1
-    )
-    return vector / np.linalg.norm(vector)
-
-
-class _HashRecordingSentenceTransformer(_RecordingSentenceTransformer):
-    def encode(self, texts, **kwargs):
-        if "batch_size" in kwargs:
-            self.window_batches.extend(texts)
-        return np.stack([_text_hash_vector(text) for text in texts])
 
 
 def _logical_unit(
@@ -147,51 +181,86 @@ def _provision_fixture(tmp_path):
     run["output_sha256"]["logical_retrieval_units.jsonl"] = units_sha256
     run["closure_status"] = "CONTENT_CORPUS_WITH_PARTIAL_TEMPORAL_CLOSURE"
     _write_json(run_path, run)
-    output_dir = tmp_path / "artifacts" / "indexes" / "expand" / "2026-09-04" / "c1" / "run-1"
+    output_dir = (
+        tmp_path / "data" / "processed" / "expand" / "2026-09-04" / "indexes" / "c1" / "run-1"
+    )
     return units_path, catalog_path, output_dir
 
 
-def _target_fixture(tmp_path, source_units_path, catalog_path, rows):
-    root = tmp_path / "target"
-    units_path = (
-        root
-        / "data"
-        / "interim"
-        / "expand"
-        / "logical_units"
-        / "2026-09-04"
-        / "logical_retrieval_units.jsonl"
-    )
-    target_catalog = (
-        root / "data" / "interim" / "expand" / "catalog" / "2026-09-04" / "expanded.json"
-    )
-    target_catalog.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(catalog_path, target_catalog)
-    units_sha256 = _write_units(units_path, rows)
-    run = json.loads((source_units_path.parent / "run.json").read_text(encoding="utf-8"))
-    run["output_sha256"]["logical_retrieval_units.jsonl"] = units_sha256
-    _write_json(units_path.parent / "run.json", run)
-    output_dir = root / "artifacts" / "indexes" / "expand" / "2026-09-04" / "c1" / "run-reused"
-    return units_path, target_catalog, output_dir
+def test_prepare_provision_indexes_accepts_artifact_layout(tmp_path):
+    units_path, catalog_path, _ = _provision_fixture(tmp_path)
+    output = tmp_path / "artifacts/indexes/expand/step8_retrieval/c1"
+    result = prepare_provision_indexes(units_path, catalog_path, output)
+    assert result["status"] == "PREPARED"
+    assert (output / "provision_manifest.json").is_file()
+    assert result["counts"]["units"] == 4
 
 
-def _build_reuse_source(tmp_path, monkeypatch):
-    units_path, catalog_path, output_dir = _provision_fixture(tmp_path / "source")
-    model = _FakeSentenceTransformer()
-    loaded_revisions = []
-
-    def load_encoder(revision):
-        loaded_revisions.append(revision)
-        return model
-
-    monkeypatch.setattr(dense_index, "_load_model", load_encoder)
-    monkeypatch.setattr(dense_retrieval, "_load_model", lambda _revision: model)
+def _prepared_bundle_with_project_alias(tmp_path):
+    project_root = tmp_path / "physical-project"
+    project_root.mkdir()
+    units_path, catalog_path, output_dir = _provision_fixture(project_root)
     prepare_provision_indexes(units_path, catalog_path, output_dir)
-    complete_provision_indexes(units_path, catalog_path, output_dir)
-    return units_path, catalog_path, output_dir, loaded_revisions
+
+    alias_root = tmp_path / "home" / "sin235" / "Projects" / "TLCN"
+    alias_root.parent.mkdir(parents=True)
+    alias_root.symlink_to(project_root, target_is_directory=True)
+    manifest_path = output_dir / "provision_manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    source_paths = {
+        "logical_retrieval_units.jsonl": units_path,
+        "catalog.json": catalog_path,
+        "run.json": units_path.parent / "run.json",
+    }
+    for name, source_path in source_paths.items():
+        manifest["source"][name]["path"] = (
+            alias_root / source_path.relative_to(project_root)
+        ).as_posix()
+    _write_json(manifest_path, manifest)
+    return units_path, catalog_path, output_dir, manifest
 
 
-def test_provision_bundle_keeps_logical_rows_and_verifies_all_three_channels(tmp_path, monkeypatch):
+def test_load_prepared_bundle_accepts_source_paths_through_project_alias(tmp_path):
+    units_path, catalog_path, output_dir, manifest = _prepared_bundle_with_project_alias(tmp_path)
+
+    bundle, units, state, channels = _load_prepared_bundle(
+        units_path, catalog_path, output_dir, _MODEL_REVISION
+    )
+
+    assert bundle["source"] == manifest["source"]
+    assert len(units) == state["counts"]["units"] == 4
+    assert state["units_sha256"] == hashlib.sha256(units_path.read_bytes()).hexdigest()
+    assert state["catalog_sha256"] == hashlib.sha256(catalog_path.read_bytes()).hexdigest()
+    assert set(channels) == {"metadata", "sparse"}
+
+
+@pytest.mark.parametrize(
+    ("source_name", "field"),
+    [
+        ("logical_retrieval_units.jsonl", "path"),
+        ("logical_retrieval_units.jsonl", "sha256"),
+        ("catalog.json", "path"),
+        ("run.json", "path"),
+    ],
+)
+def test_load_prepared_bundle_rejects_source_path_or_hash_mismatch(tmp_path, source_name, field):
+    units_path, catalog_path, output_dir, manifest = _prepared_bundle_with_project_alias(tmp_path)
+    if field == "path":
+        manifest["source"][source_name][field] = (
+            tmp_path / "unexpected-root" / "data" / "different.jsonl"
+        ).as_posix()
+    else:
+        manifest["source"][source_name][field] = "0" * 64
+    _write_json(output_dir / "provision_manifest.json", manifest)
+
+    with pytest.raises(ProvisionIndexError, match="bundle khác"):
+        _load_prepared_bundle(units_path, catalog_path, output_dir, _MODEL_REVISION)
+
+
+@pytest.mark.parametrize("legacy_status", [None, "READY", "NOT_CERTIFIED"])
+def test_provision_bundle_keeps_logical_rows_and_verifies_all_three_channels(
+    tmp_path, monkeypatch, legacy_status
+):
     units_path, catalog_path, output_dir = _provision_fixture(tmp_path)
     model = _FakeSentenceTransformer()
     loaded_revisions = []
@@ -207,14 +276,19 @@ def test_provision_bundle_keeps_logical_rows_and_verifies_all_three_channels(tmp
 
     assert prepared["status"] == "PREPARED"
     assert prepared["scope"] == "CONTENT_INDEX"
-    assert prepared["normative_snapshot_status"] == "NOT_CERTIFIED"
+    assert "normative_snapshot_status" not in prepared
     assert not (output_dir / "dense").exists()
     assert loaded_revisions == []
+    if legacy_status is not None:
+        _write_json(
+            output_dir / "provision_manifest.json",
+            {**prepared, "normative_snapshot_status": legacy_status},
+        )
 
     bundle = complete_provision_indexes(units_path, catalog_path, output_dir)
 
     assert bundle["status"] == "SUCCEEDED"
-    assert bundle["normative_snapshot_status"] == "NOT_CERTIFIED"
+    assert "normative_snapshot_status" not in bundle
     assert bundle["model"]["revision"] == _MODEL_REVISION
     dense_manifest = json.loads(
         (output_dir / "dense" / "dense_manifest.json").read_text(encoding="utf-8")
@@ -327,7 +401,7 @@ def test_prepare_rejects_existing_output_and_b0_destination(tmp_path):
         prepare_provision_indexes(units_path, catalog_path, output_dir)
     assert marker.read_text(encoding="utf-8") == "existing"
 
-    b0_dir = tmp_path / "artifacts" / "indexes" / "expand" / "2026-09-04" / "b0" / "run-1"
+    b0_dir = tmp_path / "data" / "processed" / "expand" / "2026-09-04" / "indexes" / "b0" / "run-1"
     with pytest.raises(ProvisionIndexError, match="c1/<run-id>"):
         prepare_provision_indexes(units_path, catalog_path, b0_dir)
 
@@ -348,397 +422,20 @@ def test_complete_rechecks_source_checksum_before_dense_build(tmp_path, monkeypa
     assert not (output_dir / "dense").exists()
 
 
-def test_reuse_rebinds_proof_only_units_without_loading_encoder(tmp_path, monkeypatch):
-    source_units, source_catalog, source_dir, loaded_revisions = _build_reuse_source(
-        tmp_path, monkeypatch
-    )
-    rows = [json.loads(line) for line in source_units.read_text(encoding="utf-8").splitlines()]
-    rows[0]["source_content_verification"] = {
-        "status": "SOURCE_CONTENT_VERIFIED",
-        "source_element_indexes": [0],
-    }
-    target_units, target_catalog, target_dir = _target_fixture(
-        tmp_path, source_units, source_catalog, rows
-    )
-
-    source_bundle_path = source_dir / "provision_manifest.json"
-    source_bundle = json.loads(source_bundle_path.read_text(encoding="utf-8"))
-    source_bundle["counts"].pop("source_content_verification", None)
-    _write_json(source_bundle_path, source_bundle)
-    source_embeddings = (source_dir / "dense" / "embeddings.npy").read_bytes()
-    source_mapping = (source_dir / "dense" / "row_id_to_unit_id.json").read_bytes()
-    source_dense_manifest = json.loads(
-        (source_dir / "dense" / "dense_manifest.json").read_text(encoding="utf-8")
-    )
-
-    bundle = reuse_provision_indexes(source_dir, target_units, target_catalog, target_dir)
-
-    assert bundle["status"] == "SUCCEEDED"
-    assert bundle["counts"]["source_content_verification"] == {
-        "SOURCE_CONTENT_PROOF_ABSENT": 1,
-        "SOURCE_CONTENT_VERIFIED": 1,
-    }
-    assert loaded_revisions == [_MODEL_REVISION]
-    assert (target_dir / "dense" / "embeddings.npy").read_bytes() == source_embeddings
-    assert (target_dir / "dense" / "row_id_to_unit_id.json").read_bytes() == source_mapping
-    dense_manifest = json.loads(
-        (target_dir / "dense" / "dense_manifest.json").read_text(encoding="utf-8")
-    )
-    assert dense_manifest["inputs"]["logical_retrieval_units.jsonl"] == {
-        "path": target_units.resolve().as_posix(),
-        "sha256": hashlib.sha256(target_units.read_bytes()).hexdigest(),
-    }
-    assert (
-        dense_manifest["inputs"]["metadata_index_manifest.json"]["sha256"]
-        == hashlib.sha256(
-            (target_dir / "metadata" / "index_manifest.json").read_bytes()
-        ).hexdigest()
-    )
-    assert dense_manifest["output_sha256"] == source_dense_manifest["output_sha256"]
-    proof = dense_manifest["reuse_proof"]
-    assert (
-        proof["source_bundle"]["manifest_sha256"]
-        == hashlib.sha256(source_bundle_path.read_bytes()).hexdigest()
-    )
-    assert (
-        proof["source_dense_manifest"]["manifest_sha256"]
-        == hashlib.sha256((source_dir / "dense" / "dense_manifest.json").read_bytes()).hexdigest()
-    )
-    assert proof["ordered_unit_projection"]["rows"] == len(rows)
-    assert (
-        proof["ordered_unit_projection"]["source_units_sha256"]
-        != proof["ordered_unit_projection"]["target_units_sha256"]
-    )
-
-
-@pytest.mark.parametrize("change", ("content", "missing_unit"))
-def test_reuse_rejects_changed_unit_projection_without_creating_output(
-    tmp_path, monkeypatch, change
-):
-    source_units, source_catalog, source_dir, _ = _build_reuse_source(tmp_path, monkeypatch)
-    rows = [json.loads(line) for line in source_units.read_text(encoding="utf-8").splitlines()]
-    if change == "content":
-        rows[0]["retrieval_text"] += " changed"
-        rows[0]["content_hash"] = hashlib.sha256(
-            rows[0]["retrieval_text"].encode("utf-8")
-        ).hexdigest()
+@pytest.mark.parametrize("field", ("model", "source_content_verification"))
+def test_complete_rejects_tampered_model_or_source_counts(tmp_path, monkeypatch, field):
+    units_path, catalog_path, output_dir = _provision_fixture(tmp_path)
+    bundle = prepare_provision_indexes(units_path, catalog_path, output_dir)
+    if field == "model":
+        bundle["model"]["name"] = "different-model"
     else:
-        rows = [row for row in rows if row["unit_type"] != "RELATION_SUMMARY"]
-    target_units, target_catalog, target_dir = _target_fixture(
-        tmp_path, source_units, source_catalog, rows
-    )
+        bundle["counts"][field] = {"SOURCE_CONTENT_VERIFIED": 2}
+    _write_json(output_dir / "provision_manifest.json", bundle)
 
-    with pytest.raises(ProvisionIndexError, match="khác nội dung hoặc thứ tự"):
-        reuse_provision_indexes(source_dir, target_units, target_catalog, target_dir)
-    assert not target_dir.exists()
+    def unexpected_model_load(_revision):
+        raise AssertionError("Không được nạp model khi manifest không khớp")
 
-
-def test_reuse_rejects_tampered_source_dense_checksum(tmp_path, monkeypatch):
-    source_units, source_catalog, source_dir, _ = _build_reuse_source(tmp_path, monkeypatch)
-    rows = [json.loads(line) for line in source_units.read_text(encoding="utf-8").splitlines()]
-    rows[0]["source_content_verification"] = {"status": "SOURCE_CONTENT_VERIFIED"}
-    target_units, target_catalog, target_dir = _target_fixture(
-        tmp_path, source_units, source_catalog, rows
-    )
-    mapping_path = source_dir / "dense" / "row_id_to_unit_id.json"
-    mapping = json.loads(mapping_path.read_text(encoding="utf-8"))
-    mapping["unit_ids"][0] = "tampered"
-    _write_json(mapping_path, mapping)
-
-    with pytest.raises(ProvisionIndexError, match="checksum"):
-        reuse_provision_indexes(source_dir, target_units, target_catalog, target_dir)
-    assert not target_dir.exists()
-
-
-def test_refresh_rejects_changed_identity_for_shared_unit_id_before_target(tmp_path, monkeypatch):
-    source_units, source_catalog, source_dir = _provision_fixture(tmp_path / "source")
-    model = _RecordingSentenceTransformer()
-    monkeypatch.setattr(dense_index, "_load_model", lambda _revision: model)
-    monkeypatch.setattr(dense_retrieval, "_load_model", lambda _revision: model)
-    prepare_provision_indexes(source_units, source_catalog, source_dir)
-    complete_provision_indexes(source_units, source_catalog, source_dir)
-    model.window_batches.clear()
-    rows = [json.loads(line) for line in source_units.read_text(encoding="utf-8").splitlines()]
-    rows[1]["source_entity_id"] = "tampered-source-entity"
-    target_units, target_catalog, target_dir = _target_fixture(
-        tmp_path, source_units, source_catalog, rows
-    )
-
-    with pytest.raises(ProvisionIndexError, match="stable unit identity"):
-        refresh_provision_indexes(source_dir, target_units, target_catalog, target_dir)
-    assert not target_dir.exists()
-    assert not model.window_batches
-
-
-def test_refresh_rejects_tampered_source_outputs_before_target(tmp_path, monkeypatch):
-    source_units, source_catalog, source_dir = _provision_fixture(tmp_path / "source")
-    model = _RecordingSentenceTransformer()
-    monkeypatch.setattr(dense_index, "_load_model", lambda _revision: model)
-    monkeypatch.setattr(dense_retrieval, "_load_model", lambda _revision: model)
-    prepare_provision_indexes(source_units, source_catalog, source_dir)
-    complete_provision_indexes(source_units, source_catalog, source_dir)
-    rows = [json.loads(line) for line in source_units.read_text(encoding="utf-8").splitlines()]
-    target_units, target_catalog, target_dir = _target_fixture(
-        tmp_path, source_units, source_catalog, rows
-    )
-    mapping_path = source_dir / "dense" / "row_id_to_unit_id.json"
-    mapping = json.loads(mapping_path.read_text(encoding="utf-8"))
-    mapping["unit_ids"][0] = "tampered"
-    _write_json(mapping_path, mapping)
-
-    with pytest.raises(ProvisionIndexError, match="checksum"):
-        refresh_provision_indexes(source_dir, target_units, target_catalog, target_dir)
-    assert not target_dir.exists()
-
-
-def test_refresh_rejects_malformed_source_vector_mapping_before_target(tmp_path, monkeypatch):
-    source_units, source_catalog, source_dir = _provision_fixture(tmp_path / "source")
-    model = _RecordingSentenceTransformer()
-    monkeypatch.setattr(dense_index, "_load_model", lambda _revision: model)
-    monkeypatch.setattr(dense_retrieval, "_load_model", lambda _revision: model)
-    prepare_provision_indexes(source_units, source_catalog, source_dir)
-    complete_provision_indexes(source_units, source_catalog, source_dir)
-    model.window_batches.clear()
-    mapping_path = source_dir / "dense" / "row_id_to_unit_id.json"
-    mapping = json.loads(mapping_path.read_text(encoding="utf-8"))
-    mapping["vector_row_ids"][0] = len(mapping["unit_ids"])
-    _write_json(mapping_path, mapping)
-
-    dense_manifest_path = source_dir / "dense" / "dense_manifest.json"
-    dense_manifest = json.loads(dense_manifest_path.read_text(encoding="utf-8"))
-    dense_manifest["output_sha256"]["row_id_to_unit_id.json"] = hashlib.sha256(
-        mapping_path.read_bytes()
-    ).hexdigest()
-    _write_json(dense_manifest_path, dense_manifest)
-    bundle_path = source_dir / "provision_manifest.json"
-    bundle = json.loads(bundle_path.read_text(encoding="utf-8"))
-    dense_record = bundle["channels"]["dense"]
-    dense_record["manifest_sha256"] = hashlib.sha256(dense_manifest_path.read_bytes()).hexdigest()
-    dense_record["output_sha256"] = dense_manifest["output_sha256"]
-    _write_json(bundle_path, bundle)
-
-    rows = [json.loads(line) for line in source_units.read_text(encoding="utf-8").splitlines()]
-    target_units, target_catalog, target_dir = _target_fixture(
-        tmp_path, source_units, source_catalog, rows
-    )
-
-    with pytest.raises(ProvisionIndexError, match="dense row/vector mapping"):
-        refresh_provision_indexes(source_dir, target_units, target_catalog, target_dir)
-    assert not target_dir.exists()
-    assert not model.window_batches
-
-
-def test_refresh_requires_source_checksums_for_embeddings_and_mapping(tmp_path, monkeypatch):
-    source_units, source_catalog, source_dir = _provision_fixture(tmp_path / "source")
-    model = _RecordingSentenceTransformer()
-    monkeypatch.setattr(dense_index, "_load_model", lambda _revision: model)
-    monkeypatch.setattr(dense_retrieval, "_load_model", lambda _revision: model)
-    prepare_provision_indexes(source_units, source_catalog, source_dir)
-    complete_provision_indexes(source_units, source_catalog, source_dir)
-    dense_manifest_path = source_dir / "dense" / "dense_manifest.json"
-    dense_manifest = json.loads(dense_manifest_path.read_text(encoding="utf-8"))
-    dense_manifest["output_sha256"].pop("row_id_to_unit_id.json")
-    _write_json(dense_manifest_path, dense_manifest)
-    source_bundle_path = source_dir / "provision_manifest.json"
-    source_bundle = json.loads(source_bundle_path.read_text(encoding="utf-8"))
-    source_bundle["channels"]["dense"]["manifest_sha256"] = hashlib.sha256(
-        dense_manifest_path.read_bytes()
-    ).hexdigest()
-    source_bundle["channels"]["dense"]["output_sha256"] = dense_manifest["output_sha256"]
-    _write_json(source_bundle_path, source_bundle)
-    rows = [json.loads(line) for line in source_units.read_text(encoding="utf-8").splitlines()]
-    target_units, target_catalog, target_dir = _target_fixture(
-        tmp_path, source_units, source_catalog, rows
-    )
-
-    with pytest.raises(dense_index.DenseIndexError, match="checksum embeddings hoặc mapping"):
-        refresh_provision_indexes(source_dir, target_units, target_catalog, target_dir)
-    assert not target_dir.exists()
-
-
-def test_refresh_reuses_all_windows_when_only_optional_proof_changes(tmp_path, monkeypatch):
-    source_units, source_catalog, source_dir = _provision_fixture(tmp_path / "source")
-    model = _RecordingSentenceTransformer()
-    monkeypatch.setattr(dense_index, "_load_model", lambda _revision: model)
-    monkeypatch.setattr(dense_retrieval, "_load_model", lambda _revision: model)
-    prepare_provision_indexes(source_units, source_catalog, source_dir)
-    complete_provision_indexes(source_units, source_catalog, source_dir)
-    model.window_batches.clear()
-    rows = [json.loads(line) for line in source_units.read_text(encoding="utf-8").splitlines()]
-    rows[0]["source_content_verification"] = {"status": "SOURCE_CONTENT_VERIFIED"}
-    target_units, target_catalog, target_dir = _target_fixture(
-        tmp_path, source_units, source_catalog, rows
-    )
-
-    bundle = refresh_provision_indexes(source_dir, target_units, target_catalog, target_dir)
-
-    dense_manifest = json.loads(
-        (target_dir / "dense" / "dense_manifest.json").read_text(encoding="utf-8")
-    )
-    proof = dense_manifest["reuse_proof"]
-    assert bundle["status"] == "SUCCEEDED"
-    assert proof["reused_windows"] == bundle["counts"]["dense_vectors"]
-    assert proof["reencoded_windows"] == 0
-    assert not model.window_batches
-
-
-def test_refresh_matches_windows_by_unit_id_across_add_remove_and_reorder(tmp_path, monkeypatch):
-    source_units, source_catalog, source_dir = _provision_fixture(tmp_path / "source")
-    model = _HashRecordingSentenceTransformer()
-    monkeypatch.setattr(dense_index, "_load_model", lambda _revision: model)
-    monkeypatch.setattr(dense_retrieval, "_load_model", lambda _revision: model)
-    prepare_provision_indexes(source_units, source_catalog, source_dir)
-    complete_provision_indexes(source_units, source_catalog, source_dir)
-    source_rows = [
-        json.loads(line) for line in source_units.read_text(encoding="utf-8").splitlines()
-    ]
-    source_windows_by_id = {
-        row["unit_id"]: Counter(
-            dense_index._unit_windows(row, model.tokenizer, model.max_seq_length)
-        )
-        for row in source_rows
-    }
-    model.window_batches.clear()
-
-    target_rows = []
-    for source_row in source_rows:
-        row = dict(source_row)
-        if row["unit_id"] == "relation-a":
-            continue
-        if row["unit_id"] == "provision-z":
-            row["text_raw"] = row["text_raw"].rsplit(" ", 1)[0] + " silver"
-            row["retrieval_text"] = f"{row['context_header']}\n[TEXT] {row['text_raw']}"
-            row["content_hash"] = hashlib.sha256(row["retrieval_text"].encode()).hexdigest()
-        target_rows.append(row)
-    target_rows.append(
-        _logical_unit(
-            "0-added",
-            "PROVISION_VERSION",
-            "PROVISION_VERSION",
-            "provision-version-added",
-            "[STRUCTURE] ARTICLE:11 > CLAUSE:1\n[UNIT_TYPE] PROVISION_VERSION",
-            "amber added provision",
-        )
-    )
-    target_units, target_catalog, target_dir = _target_fixture(
-        tmp_path, source_units, source_catalog, list(reversed(target_rows))
-    )
-
-    bundle = refresh_provision_indexes(source_dir, target_units, target_catalog, target_dir)
-
-    target_mapping = json.loads(
-        (target_dir / "dense" / "row_id_to_unit_id.json").read_text(encoding="utf-8")
-    )
-    target_vectors = np.load(target_dir / "dense" / "embeddings.npy", allow_pickle=False)
-    dense_manifest = json.loads(
-        (target_dir / "dense" / "dense_manifest.json").read_text(encoding="utf-8")
-    )
-    target_units_by_id = {row["unit_id"]: row for row in target_rows}
-    target_windows_by_id = {
-        unit_id: dense_index._unit_windows(row, model.tokenizer, model.max_seq_length)
-        for unit_id, row in target_units_by_id.items()
-    }
-    expected_reencoded = []
-    for unit_id, windows in target_windows_by_id.items():
-        reusable = source_windows_by_id.get(unit_id, Counter()).copy()
-        for window in windows:
-            if reusable[window]:
-                reusable[window] -= 1
-            else:
-                expected_reencoded.append(window)
-    target_ids = target_mapping["unit_ids"]
-    expected_row_ids = [
-        row_id for row_id, unit_id in enumerate(target_ids) for _ in target_windows_by_id[unit_id]
-    ]
-    expected_vectors = np.stack(
-        [
-            _text_hash_vector(window)
-            for unit_id in target_ids
-            for window in target_windows_by_id[unit_id]
-        ]
-    )
-
-    assert bundle["status"] == "SUCCEEDED"
-    assert target_ids == sorted(target_units_by_id)
-    assert target_mapping["vector_row_ids"] == expected_row_ids
-    np.testing.assert_allclose(target_vectors, expected_vectors, rtol=1e-5, atol=1e-6)
-    assert dense_manifest["reuse_proof"]["reused_windows"] == len(expected_row_ids) - len(
-        expected_reencoded
-    )
-    assert dense_manifest["reuse_proof"]["reencoded_windows"] == len(expected_reencoded)
-    assert Counter(model.window_batches) == Counter(expected_reencoded)
-    assert "relation-a" not in target_ids
-    assert "0-added" in target_ids
-    assert dense_manifest["reuse_proof"]["reused_windows"] == 3
-    assert len(expected_reencoded) == 2
-
-
-def test_refresh_reencodes_only_changed_windows_and_publishes_new_bundle(tmp_path, monkeypatch):
-    source_units, source_catalog, source_dir = _provision_fixture(tmp_path / "source")
-    model = _RecordingSentenceTransformer()
-    monkeypatch.setattr(dense_index, "_load_model", lambda _revision: model)
-    monkeypatch.setattr(dense_retrieval, "_load_model", lambda _revision: model)
-    prepare_provision_indexes(source_units, source_catalog, source_dir)
-    complete_provision_indexes(source_units, source_catalog, source_dir)
-    old_rows = [json.loads(line) for line in source_units.read_text(encoding="utf-8").splitlines()]
-    model.window_batches.clear()
-
-    new_rows = []
-    for row in old_rows:
-        if row["unit_id"] == "provision-a":
-            row["context_header"] += "\n[TEMPORAL] DOCUMENT scope"
-            row["retrieval_text"] = f"{row['context_header']}\n[TEXT] {row['text_raw']}"
-            row["content_hash"] = hashlib.sha256(row["retrieval_text"].encode("utf-8")).hexdigest()
-        new_rows.append(row)
-    target_units, target_catalog, target_dir = _target_fixture(
-        tmp_path, source_units, source_catalog, new_rows
-    )
-
-    bundle = refresh_provision_indexes(source_dir, target_units, target_catalog, target_dir)
-
-    assert bundle["status"] == "SUCCEEDED"
-    assert len(model.window_batches) == bundle["counts"]["dense_vectors"] - 4
-    dense_manifest = json.loads(
-        (target_dir / "dense" / "dense_manifest.json").read_text(encoding="utf-8")
-    )
-    proof = dense_manifest["reuse_proof"]
-    assert proof["reused_windows"] == 4
-    assert proof["reencoded_windows"] == len(model.window_batches)
-    assert proof["source_units_sha256"] != proof["target_units_sha256"]
-    assert (source_dir / "provision_manifest.json").is_file()
-
-
-def test_refresh_rejects_source_encoding_config_before_creating_target(tmp_path, monkeypatch):
-    source_units, source_catalog, source_dir = _provision_fixture(tmp_path / "source")
-    model = _RecordingSentenceTransformer()
-    monkeypatch.setattr(dense_index, "_load_model", lambda _revision: model)
-    monkeypatch.setattr(dense_retrieval, "_load_model", lambda _revision: model)
-    prepare_provision_indexes(source_units, source_catalog, source_dir)
-    complete_provision_indexes(source_units, source_catalog, source_dir)
-    model.window_batches.clear()
-    dense_manifest_path = source_dir / "dense" / "dense_manifest.json"
-    dense_manifest = json.loads(dense_manifest_path.read_text(encoding="utf-8"))
-    dense_manifest["encoding"]["max_seq_length"] += 1
-    _write_json(dense_manifest_path, dense_manifest)
-    source_bundle_path = source_dir / "provision_manifest.json"
-    source_bundle = json.loads(source_bundle_path.read_text(encoding="utf-8"))
-    source_bundle["channels"]["dense"]["manifest_sha256"] = hashlib.sha256(
-        dense_manifest_path.read_bytes()
-    ).hexdigest()
-    _write_json(source_bundle_path, source_bundle)
-    new_rows = [json.loads(line) for line in source_units.read_text(encoding="utf-8").splitlines()]
-    new_rows[0]["context_header"] += "\n[TEMPORAL] DOCUMENT scope"
-    new_rows[0]["retrieval_text"] = (
-        f"{new_rows[0]['context_header']}\n[TEXT] {new_rows[0]['text_raw']}"
-    )
-    new_rows[0]["content_hash"] = hashlib.sha256(
-        new_rows[0]["retrieval_text"].encode("utf-8")
-    ).hexdigest()
-    target_units, target_catalog, target_dir = _target_fixture(
-        tmp_path, source_units, source_catalog, new_rows
-    )
-
-    with pytest.raises(DenseRetrievalError, match="max_seq_length"):
-        refresh_provision_indexes(source_dir, target_units, target_catalog, target_dir)
-    assert not target_dir.exists()
-    assert not model.window_batches
+    monkeypatch.setattr(dense_index, "_load_model", unexpected_model_load)
+    with pytest.raises(ProvisionIndexError, match="lineage|counts"):
+        complete_provision_indexes(units_path, catalog_path, output_dir)
+    assert not (output_dir / "dense").exists()
