@@ -122,67 +122,19 @@ def content_unit_chain(graph, units, source_id, versions_by_identity):
     return list(reversed(chain))
 
 
-def _structural_context_parts(graph, unit):
-    """Heading thuộc source snapshot; không cần suy chọn version cha hoặc ghép toàn Điều."""
-    source = unit["provenance"]
-    identity = graph.nodes.get(("PROVISION_VERSION", unit["source_entity_id"]), {}).get("provision_id")
-    visited, parts = set(), []
-    while identity and identity not in visited:
-        visited.add(identity)
-        parents = {graph.edges[eid]["target_entity_id"]
-                   for eid in graph.outgoing.get(("PROVISION_IDENTITY", identity), ())
-                   if graph.edges[eid].get("edge_type") == "STRUCTURAL_PARENT"
-                   and _content_structural_proof_ok(graph.edges[eid], graph)}
-        if len(parents) != 1:
-            break
-        parent_id = next(iter(parents))
-        if parent_id in visited:
-            break
-        parent = graph.nodes.get(("PROVISION_IDENTITY", parent_id), {})
-        binding = parent.get("source_structure_binding") or {}
-        candidate_id = parent.get("source_node_candidate_id")
-        if (binding.get("artifact_id") != source.get("artifact_id")
-                or binding.get("artifact_sha256") != source.get("artifact_sha256")
-                or binding.get("source_content_sha256") != source.get("source_content_hash")
-                or not candidate_id or binding.get("node_candidate_id") != candidate_id):
-            break
-        rows = graph._source_context_structure_rows.get(candidate_id, [])
-        fields = ("node_candidate_id", "document_id", "artifact_id", "source_content_sha256",
-                  "source_locator", "source_element_indexes")
-        if len(rows) != 1 or any(rows[0].get(key) != binding.get(key) for key in fields):
-            break
-        heading = rows[0].get("heading_text")
-        if not isinstance(heading, str) or not heading.strip():
-            break
-        heading = heading.strip()
-        if heading not in unit["text_raw"] and unit["text_raw"] not in heading:
-            parts.append({"provision_id": parent_id, "node_candidate_id": candidate_id,
-                          "text": heading, "source_locator": binding["source_locator"],
-                          "source_element_indexes": binding["source_element_indexes"],
-                          "artifact_id": binding["artifact_id"],
-                          "artifact_sha256": binding["artifact_sha256"],
-                          "source_content_sha256": binding["source_content_sha256"],
-                          "verification_basis": "SOURCE_BOUND_STRUCTURE"})
-        identity = parent_id
-    return list(reversed(parts))
-
-
 def content_reranker_windows(graph, units, pool):
-    """Giữ nguyên unit đích; thêm heading cùng nguồn, không thay bằng toàn văn ancestor."""
+    """Dùng đúng text index đã khóa; biến thể heading v39 không qua kiểm chất lượng."""
     windows, context_units, structure_sources = [], {}, {}
     for source_id in pool:
         unit = units[source_id]
-        parts = _structural_context_parts(graph, unit)
         text = unit["retrieval_text"]
-        if parts:
-            header, separator, body = text.partition("\n[TEXT] ")
-            if not separator or body != unit["text_raw"]:
-                raise ValueError("unit đích không có body/header nguồn nhất quán")
-            context = "\n".join(part["text"] for part in parts)
-            text = f"{header}\n[STRUCTURAL_CONTEXT]\n{context}{separator}{body}"
+        marker = "[TEXT] " if text.startswith("[TEXT] ") else "\n[TEXT] "
+        _header, separator, body = text.partition(marker)
+        if not separator or body != unit["text_raw"]:
+            raise ValueError("unit đích không có body/header nguồn nhất quán")
         windows.append({"unit_id": unit["unit_id"], "source_entity_id": source_id, "text": text})
         context_units[unit["unit_id"]] = [unit["unit_id"]]
-        structure_sources[unit["unit_id"]] = parts
+        structure_sources[unit["unit_id"]] = []
     return windows, context_units, structure_sources
 
 
@@ -198,11 +150,6 @@ def content_context_units(chain):
 def _expand(engine, graph, units, seeds, query_candidates, article_groups):
     """Chỉ đi dẫn chiếu có exact source span; không suy quan hệ thành hiệu lực."""
     config = engine.graph_config
-    versions = defaultdict(list)
-    for source_id in units:
-        node = graph.nodes.get(("PROVISION_VERSION", source_id), {})
-        if node.get("provision_id"):
-            versions[node["provision_id"]].append(source_id)
     pool = list(seeds)
     admitted = set(pool)
     seed_ranks = {source_id: rank for rank, source_id in enumerate(seeds, 1)}
@@ -230,6 +177,27 @@ def _expand(engine, graph, units, seeds, query_candidates, article_groups):
         examined_nodes.add(key)
         return True
 
+    def identity_targets(identity_id):
+        nonlocal examined
+        members = []
+        identity = ("PROVISION_IDENTITY", identity_id)
+        if not examine_node(identity):
+            return members
+        for version_id in graph.outgoing.get(identity, ()):
+            if examined >= max_edges:
+                break
+            examined += 1
+            version = graph.edges[version_id]
+            if (version.get("edge_type") != "HAS_VERSION"
+                    or not _content_structural_proof_ok(version, graph)):
+                continue
+            target = version["target_entity_id"]
+            if not examine_node(("PROVISION_VERSION", target)):
+                break
+            if target in units:
+                members.append((target, [version_id]))
+        return members
+
     def document_targets(document_id):
         nonlocal examined
         if document_id in document_cache:
@@ -248,19 +216,8 @@ def _expand(engine, graph, units, seeds, query_candidates, article_groups):
             identity = (contains["target_entity_type"], contains["target_entity_id"])
             if not examine_node(identity):
                 break
-            for version_id in graph.outgoing.get(identity, ()):
-                if examined >= max_edges:
-                    break
-                examined += 1
-                version = graph.edges[version_id]
-                if (version.get("edge_type") != "HAS_VERSION"
-                        or not _content_structural_proof_ok(version, graph)):
-                    continue
-                target = version["target_entity_id"]
-                if not examine_node(("PROVISION_VERSION", target)):
-                    break
-                if target in units:
-                    members.setdefault(target, [contains_id, version_id])
+            for target, path in identity_targets(identity[1]):
+                members.setdefault(target, [contains_id, *path])
         if not members:
             document_cache[document_id] = []
             return []
@@ -290,10 +247,10 @@ def _expand(engine, graph, units, seeds, query_candidates, article_groups):
             target_type, target_id = edge["target_entity_type"], edge["target_entity_id"]
             if target_type == "DOCUMENT":
                 targets = document_targets(target_id)
+            elif target_type == "PROVISION_IDENTITY":
+                targets = identity_targets(target_id)
             else:
-                ids = ([target_id] if target_type == "PROVISION_VERSION"
-                       else sorted(versions.get(target_id, ()))
-                       if target_type == "PROVISION_IDENTITY" else [])
+                ids = [target_id] if target_type == "PROVISION_VERSION" else []
                 targets = [(target, []) for target in ids]
             for target_rank, (target, structure_edges) in enumerate(targets, 1):
                 if target not in units or target == source_id:

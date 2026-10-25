@@ -14,6 +14,7 @@ from pathlib import Path
 
 from labor_law_rag.cross_document.adjudication import _disk_jsonl_index
 from labor_law_rag.ingestion.acquire import load_catalog
+from labor_law_rag.parsing.source_text import project_source_segments
 from labor_law_rag.parsing.vbpl import _sha256, _stable_id
 from labor_law_rag.temporal.eligibility import _verified_provenance, _verified_version_content
 from labor_law_rag.temporal.promotion import _atomic_outputs, _load_selected, _run, _verified_output
@@ -339,6 +340,81 @@ def _entity_label(
     raise ValueError(f"không tìm thấy endpoint cho retrieval unit: {entity_id}")
 
 
+def source_structure_context(node: dict, provenance: dict, text_raw: str) -> list[dict]:
+    """Lấy heading và nội dung trực tiếp có nguồn; không lấy version cha đã ghép hậu duệ."""
+    if (
+        not provenance.get("source_content_hash")
+        or node.get("artifact_id") != provenance.get("artifact_id")
+        or node.get("source_content_sha256") != provenance.get("source_content_hash")
+    ):
+        return []
+    base = {
+        "node_candidate_id": node["node_candidate_id"],
+        "document_id": node["document_id"],
+        "artifact_id": node["artifact_id"],
+        "artifact_sha256": provenance["artifact_sha256"],
+        "source_content_sha256": node["source_content_sha256"],
+        "verification_basis": "SOURCE_BOUND_STRUCTURE",
+    }
+    parts = []
+    heading = node.get("heading_text")
+    if heading:
+        if not isinstance(heading, str) or not node.get("source_element_indexes") or not node.get("source_locator"):
+            raise ValueError("heading cấu trúc thiếu locator/phần tử nguồn")
+        parts.append({**base, "kind": "HEADING", "text": heading,
+                      "source_locator": node["source_locator"],
+                      "source_element_indexes": node["source_element_indexes"]})
+    direct = node.get("direct_content")
+    if direct is not None and not isinstance(direct, str):
+        raise ValueError("lời dẫn cấu trúc phải là text")
+    if direct and direct not in text_raw and text_raw not in direct:
+        if hashlib.sha256(direct.encode()).hexdigest() != node.get("direct_content_sha256"):
+            raise ValueError("lời dẫn cấu trúc sai checksum")
+        segments = node.get("direct_content_segments") or []
+        if (not segments or [s.get("element_index") for s in segments]
+                != node.get("direct_content_element_indexes")):
+            raise ValueError("lời dẫn cấu trúc thiếu ánh xạ phần tử nguồn")
+        projected = project_source_segments(node, 0, len(direct))
+        parts.append({**base, "kind": "DIRECT_CONTENT", "text": direct,
+                      "source_element_indexes": node["direct_content_element_indexes"],
+                      "source_segments": projected})
+    selected = []
+    for part in parts:
+        text = part["text"]
+        if (text not in text_raw and text_raw not in text
+                and not any(text in prior["text"] for prior in selected)):
+            selected = [prior for prior in selected if prior["text"] not in text]
+            selected.append(part)
+    return selected
+
+
+def _provision_source_context(provision, provenance, text_raw, structures):
+    """Dùng cùng chuỗi node nguồn cho biểu diễn index và ngữ cảnh online."""
+    node = structures.get(provision.get("source_node_candidate_id"))
+    chain, seen = [], set()
+    while node is not None:
+        candidate_id = node["node_candidate_id"]
+        if candidate_id in seen:
+            raise ValueError("chuỗi ngữ cảnh cấu trúc có vòng lặp")
+        seen.add(candidate_id)
+        if (node.get("document_id") != provision["document_id"]
+                or node.get("artifact_id") != provenance.get("artifact_id")
+                or node.get("source_content_sha256") != provenance.get("source_content_hash")):
+            break
+        chain.append(node)
+        parent = structures.get(node.get("parent_node_candidate_id"))
+        if parent is not None and node["structure_path"][:-1] != parent["structure_path"]:
+            raise ValueError("chuỗi ngữ cảnh không khớp đường cấu trúc")
+        node = parent
+    selected = []
+    for node in reversed(chain):
+        for part in source_structure_context(node, provenance, text_raw):
+            if not any(part["text"] in prior["text"] for prior in selected):
+                selected = [prior for prior in selected if prior["text"] not in part["text"]]
+                selected.append(part)
+    return selected
+
+
 def _unit(
     *,
     source_type: str,
@@ -376,6 +452,29 @@ def _unit(
     return unit
 
 
+def with_source_structure_context(unit: dict, provision: dict, structures: dict) -> dict:
+    """Đổi riêng biểu diễn index; giữ identity, nguyên văn, provenance và quyết định temporal."""
+    if unit.get("source_entity_type") != "PROVISION_VERSION":
+        return unit
+    header, marker, _ = unit["context_header"].partition("\n[STRUCTURAL_CONTEXT]\n")
+    if marker and unit.get("chunker_version") != "logical-structure-v3":
+        raise ValueError("header cấu trúc không thuộc schema đã biết")
+    if unit["retrieval_text"] != f"{unit['context_header']}\n[TEXT] {unit['text_raw']}":
+        raise ValueError("retrieval_text không khớp header/nguyên văn")
+    if unit["content_hash"] != hashlib.sha256(unit["retrieval_text"].encode()).hexdigest():
+        raise ValueError("retrieval_text không khớp content_hash")
+    parts = _provision_source_context(provision, unit["provenance"], unit["text_raw"], structures)
+    if not parts:
+        if marker:
+            raise ValueError("ngữ cảnh cũ không còn binding nguồn")
+        return unit
+    header += "\n[STRUCTURAL_CONTEXT]\n" + "\n".join(part["text"] for part in parts)
+    text = f"{header}\n[TEXT] {unit['text_raw']}"
+    return {**unit, "context_header": header, "retrieval_text": text,
+            "content_hash": hashlib.sha256(text.encode()).hexdigest(),
+            "structural_context_sources": parts, "chunker_version": "logical-structure-v3"}
+
+
 def build_logical_units(
     catalog_path: str | Path,
     source_manifest_path: str | Path,
@@ -385,6 +484,8 @@ def build_logical_units(
     domain_boundary_dir: str | Path,
     relation_intervals_dir: str | Path,
     output_dir: str | Path,
+    *,
+    structure_dir: str | Path | None = None,
 ) -> dict:
     """Tạo unit chỉ từ entity đã qua gate; UNKNOWN chỉ sinh decision loại trừ."""
 
@@ -417,6 +518,15 @@ def build_logical_units(
     _, reconstruction_checksums, reconstruction_rows = _verified_stage(
         reconstruction_dir, "reconstruction", catalog_sha256, tuple(reconstruction_names)
     )
+    structures, structure_checksums = {}, {}
+    if structure_dir is not None:
+        structure_run, structure_checksums, structure_rows = _verified_stage(
+            Path(structure_dir), "structure", catalog_sha256, ("structure_candidates.jsonl",),
+        )
+        if structure_run.get("snapshot_cutoff") != snapshot:
+            raise ValueError("structure không khớp snapshot")
+        structures = _unique(structure_rows["structure_candidates.jsonl"],
+                             "node_candidate_id", "structure")
     scope_names = [
         "domain_normative_legislative_actions.jsonl",
         "provision_domain_decisions.jsonl",
@@ -634,26 +744,30 @@ def build_logical_units(
             "content_retrieval_eligible": True,
         }
         units.append(
-            _unit(
-                source_type="PROVISION_VERSION",
-                source_id=version_id,
-                unit_type="PROVISION_VERSION",
-                header_lines=[
-                    f"[DOCUMENT] {_document_label(documents.get(provision['document_id']))}",
-                    f"[STRUCTURE] {' > '.join(provision.get('path_raw') or [])}",
-                    "[UNIT_TYPE] PROVISION_VERSION",
-                    f"[VALID_FROM] {_bound_label(interval.get('valid_from'), start_bound_state)}",
-                    f"[VALID_TO] {_bound_label(interval.get('valid_to'), end_bound_state)}",
-                    f"[START_BOUND_STATE] {start_bound_state}",
-                    f"[END_BOUND_STATE] {end_bound_state}",
-                ],
-                text_raw=text_raw,
-                provenance=provenance,
-                temporal=temporal,
-                snapshot_cutoff=snapshot,
-                verification_status=version.get("verification_status") or "UNKNOWN",
-                normative_retrieval_eligible=temporal_eligible,
-                source_content_verification=source_content_verification,
+            with_source_structure_context(
+                _unit(
+                    source_type="PROVISION_VERSION",
+                    source_id=version_id,
+                    unit_type="PROVISION_VERSION",
+                    header_lines=[
+                        f"[DOCUMENT] {_document_label(documents.get(provision['document_id']))}",
+                        f"[STRUCTURE] {' > '.join(provision.get('path_raw') or [])}",
+                        "[UNIT_TYPE] PROVISION_VERSION",
+                        f"[VALID_FROM] {_bound_label(interval.get('valid_from'), start_bound_state)}",
+                        f"[VALID_TO] {_bound_label(interval.get('valid_to'), end_bound_state)}",
+                        f"[START_BOUND_STATE] {start_bound_state}",
+                        f"[END_BOUND_STATE] {end_bound_state}",
+                    ],
+                    text_raw=text_raw,
+                    provenance=provenance,
+                    temporal=temporal,
+                    snapshot_cutoff=snapshot,
+                    verification_status=version.get("verification_status") or "UNKNOWN",
+                    normative_retrieval_eligible=temporal_eligible,
+                    source_content_verification=source_content_verification,
+                ),
+                provision,
+                structures,
             )
         )
 
@@ -831,6 +945,8 @@ def build_logical_units(
     for name in ("provision_versions.jsonl", "effectivity_intervals.jsonl"):
         if name in reconstruction_checksums:
             inputs[f"reconstruction_{name}"] = reconstruction_checksums[name]
+    if structure_checksums:
+        inputs["structure_candidates.jsonl"] = structure_checksums["structure_candidates.jsonl"]
     if "provision_domain_decisions.jsonl" in scope_checksums:
         inputs["domain_scope_provision_decisions.jsonl"] = scope_checksums[
             "provision_domain_decisions.jsonl"
@@ -906,6 +1022,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("domain_boundary_dir")
     parser.add_argument("relation_intervals_dir")
     parser.add_argument("output_dir")
+    parser.add_argument("--structure-dir")
     args = parser.parse_args(argv)
     try:
         result = build_logical_units(
@@ -917,6 +1034,7 @@ def main(argv: list[str] | None = None) -> None:
             args.domain_boundary_dir,
             args.relation_intervals_dir,
             args.output_dir,
+            structure_dir=args.structure_dir,
         )
     except (OSError, TypeError, ValueError) as error:
         parser.exit(1, f"error: {error}\n")

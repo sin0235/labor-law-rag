@@ -88,6 +88,29 @@ def test_content_reference_expansion_requires_proof_and_obeys_pool_budget(monkey
     assert [row["edge_id"] for row in receipt["paths"]] == ["good"]
 
 
+@pytest.mark.parametrize("proved_membership", [True, False])
+def test_provision_reference_routes_only_through_proved_version_membership(monkeypatch, proved_membership):
+    units = dict.fromkeys(["source", "target"])
+    edges = {
+        "ref": {"edge_type": "REFERENCES", "target_entity_type": "PROVISION_IDENTITY",
+                "target_entity_id": "identity:target"},
+        "membership": {"edge_type": "HAS_VERSION", "target_entity_id": "target"},
+    }
+    graph = SimpleNamespace(nodes={}, edges=edges, outgoing={
+        ("PROVISION_VERSION", "source"): ["ref"],
+        ("PROVISION_IDENTITY", "identity:target"): ["membership"],
+    })
+    monkeypatch.setattr(c1_content, "_content_semantic_source_proof_ok", lambda *args: True)
+    monkeypatch.setattr(c1_content, "_content_structural_proof_ok", lambda *args: proved_membership)
+    candidates = [{"source_entity_id": sid, "rank": i, "score": 1 / i}
+                  for i, sid in enumerate(units, 1)]
+    pool, receipt = c1_content._expand(SimpleNamespace(graph_config={}), graph, units,
+                                      ["source"], candidates, {sid: (sid,) for sid in units})
+    assert ("target" in pool) is proved_membership
+    assert receipt["edges_examined"] >= 2
+    assert all(row["edge_ids"] == ["ref", "membership"] for row in receipt["paths"])
+
+
 def _many_document_targets(monkeypatch, documents):
     seeds = [f"v{i}" for i in range(100)]
     targets = {document: [f"{document}:{i:03}" for i in range(100)]
