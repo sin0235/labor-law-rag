@@ -322,7 +322,7 @@ class _BudgetTokenizer:
         return list(range(counts.get(text, 100)))
 
 
-def test_context_uses_best_per_source_exact_full_budget_and_skips_to_smaller():
+def test_context_uses_window_rank_exact_full_budget_and_skips_to_smaller():
     rows = [
         {"unit_id": "a2", "source_entity_id": "a", "text": "lower", "reranker_score": 5.0},
         {"unit_id": "a1", "source_entity_id": "a", "text": "first", "reranker_score": 9.0},
@@ -344,7 +344,7 @@ def test_context_uses_best_per_source_exact_full_budget_and_skips_to_smaller():
     assert [row["unit_id"] for row in result["selected_windows"]] == ["a1", "c1"]
     assert [(row["unit_id"], row["reason"]) for row in result["omitted_windows"]] == [
         ("b1", "OVER_BUDGET"),
-        ("a2", "DUPLICATE_SOURCE_ENTITY"),
+        ("a2", "OVER_BUDGET"),
     ]
     assert all("text" not in row for row in result["selected_windows"])
     assert all("metadata" not in row for row in result["generator_context"]["evidence"])

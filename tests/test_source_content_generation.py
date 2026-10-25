@@ -82,24 +82,81 @@ def test_source_quote_cannot_substitute_text_outside_the_context():
 def test_c1_keeps_ancestor_group_atomic_within_same_source(monkeypatch, budget, expected_count):
     from labor_law_rag.retrieval import c1_content
 
-    units = {"child": {"unit_id": "uc", "retrieval_text": "con", "text_raw": "con",
+    units = {"child": {"unit_id": "uc", "source_entity_id": "child",
+                       "retrieval_text": "con", "text_raw": "con",
                        "provenance": {"artifact_id": "a"}},
-             "parent": {"unit_id": "up", "retrieval_text": "dẫn ", "text_raw": "dẫn ",
+             "parent": {"unit_id": "up", "source_entity_id": "parent",
+                        "retrieval_text": "dẫn ", "text_raw": "dẫn ",
                         "provenance": {"artifact_id": "a"}}}
     graph = SimpleNamespace(nodes={
         ("PROVISION_VERSION", "child"): {"provision_id": "ic"},
         ("PROVISION_VERSION", "parent"): {"provision_id": "ip"},
         ("PROVISION_IDENTITY", "ic"): {"parent_id": "ip"},
         ("PROVISION_IDENTITY", "ip"): {},
-    })
+    }, edges={"parent": {"edge_type": "STRUCTURAL_PARENT", "target_entity_id": "ip"},
+              "version": {"edge_type": "HAS_VERSION", "target_entity_id": "parent"}},
+        outgoing={("PROVISION_IDENTITY", "ic"): ["parent"],
+                  ("PROVISION_IDENTITY", "ip"): ["version"]})
     engine = SimpleNamespace(_load_content_graph=lambda: graph,
                              units_by_id={row["unit_id"]: row for row in units.values()})
     monkeypatch.setattr(c1_content, "_content_units", lambda _: units)
+    monkeypatch.setattr(c1_content, "_content_structural_proof_ok", lambda *args: True)
     result = {"task_mode": "SNAPSHOT_QA", "graph_expansion": {"paths": []},
               "reranked_candidates": [{"source_entity_id": "child"}]}
     selection = select_content_context(engine, "C1", "hỏi", result, Generator(), token_budget=budget)
     assert len(selection["context"]["evidence"]) == expected_count
     assert selection["token_count"] <= budget
+
+
+@pytest.mark.parametrize("failure", [None, "unproved", "other_artifact", "ambiguous"])
+def test_context_chain_uses_only_verified_unique_ancestors_from_same_artifact(monkeypatch, failure):
+    from labor_law_rag.retrieval import c1_content
+
+    units = {key: {"unit_id": key, "source_entity_id": key, "retrieval_text": text, "text_raw": text,
+                   "provenance": {"artifact_id": "a"}}
+             for key, text in [("child", "6 tháng"), ("parent", "Điều kiện hưởng trợ cấp")]}
+    graph = SimpleNamespace(nodes={
+        ("PROVISION_VERSION", "child"): {"provision_id": "ic"},
+        ("PROVISION_VERSION", "parent"): {"provision_id": "ip"},
+    }, edges={"p": {"edge_type": "STRUCTURAL_PARENT", "target_entity_id": "ip"},
+              "v": {"edge_type": "HAS_VERSION", "target_entity_id": "parent"}},
+        outgoing={("PROVISION_IDENTITY", "ic"): ["p"],
+                  ("PROVISION_IDENTITY", "ip"): ["v"]})
+    monkeypatch.setattr(c1_content, "_content_structural_proof_ok",
+                        lambda *args: failure != "unproved")
+    if failure == "other_artifact":
+        units["parent"]["provenance"]["artifact_id"] = "b"
+    elif failure == "ambiguous":
+        units["second"] = {**units["parent"], "unit_id": "second", "source_entity_id": "second"}
+        graph.nodes["PROVISION_VERSION", "second"] = {"provision_id": "ip"}
+    versions = {"ip": [key for key in units if key != "child"]}
+    chain = c1_content.content_unit_chain(graph, units, "child", versions)
+    assert [row["unit_id"] for row in chain] == (
+        ["parent", "child"] if failure is None else ["child"]
+    )
+
+
+def test_reranker_keeps_target_while_generation_deduplicates_ancestor(monkeypatch):
+    from labor_law_rag.retrieval import c1_content
+
+    parent = {"unit_id": "up", "source_entity_id": "parent", "text_raw": "Điều kiện: đủ 6 tháng.",
+              "retrieval_text": "[TEXT] Điều kiện: đủ 6 tháng.", "provenance": {"artifact_id": "a"}}
+    child = {"unit_id": "uc", "source_entity_id": "child", "text_raw": "đủ 6 tháng.",
+             "retrieval_text": "[TEXT] đủ 6 tháng.", "provenance": {"artifact_id": "a"}}
+    monkeypatch.setattr(c1_content, "content_unit_chain", lambda *args: [parent, child])
+    graph = SimpleNamespace(nodes={})
+    windows, contexts, sources = c1_content.content_reranker_windows(
+        graph, {"child": child}, ["child"]
+    )
+    assert windows == [{"unit_id": "uc", "source_entity_id": "child", "text": child["retrieval_text"]}]
+    assert contexts == {"uc": ["uc"]}
+    assert sources == {"uc": []}
+    engine = SimpleNamespace(_load_content_graph=lambda: graph, units_by_id={"uc": child, "up": parent})
+    monkeypatch.setattr(c1_content, "_content_units", lambda _: {"child": child})
+    result = {"task_mode": "SNAPSHOT_QA", "reranked_candidates": [{"source_entity_id": "child"}]}
+    selected = select_content_context(engine, "C1", "hỏi", result, Generator(), token_budget=100)
+    assert [r["evidence_id"] for r in selected["context"]["evidence"]] == ["up"]
+    assert selected["citation_sources"]["up"]["source_text"] == parent["text_raw"]
 
 
 def test_graph_candidate_targets_do_not_evict_top_ranked_source(monkeypatch):

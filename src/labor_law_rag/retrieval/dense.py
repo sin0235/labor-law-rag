@@ -310,11 +310,16 @@ class DenseRetriever:
     ) -> list[dict]:
         """Trả dense seed sau mask eligibility và gộp cửa sổ cùng source entity."""
         validate_limit(limit, DenseRetrievalError)
+        return rank_channel_hits("dense", self.score_rows(query, eligible_row_ids=eligible_row_ids),
+                                 self.metadata, limit)
+
+    def score_rows(self, query: str, *, eligible_row_ids: set[int] | None = None) -> dict[int, float]:
+        """Chấm một lần trên mask nguồn để seed và graph dùng cùng thang điểm toàn cục."""
         if not isinstance(query, str):
             raise DenseRetrievalError("query phải là chuỗi")
         allowed = eligible_rows(eligible_row_ids, len(self.metadata), DenseRetrievalError)
         if not allowed or not query.strip():
-            return []
+            return {}
         if (
             len(self.model.tokenizer(query, add_special_tokens=True, truncation=False)["input_ids"])
             > self.encoding["max_seq_length"]
@@ -342,7 +347,7 @@ class DenseRetriever:
         allowed_vector_mask = np.isin(self.vector_row_ids, np.fromiter(allowed, dtype=np.int64))
         vector_indices = np.flatnonzero(allowed_vector_mask)
         if not len(vector_indices):
-            return []
+            return {}
         window_scores = self.embeddings[vector_indices] @ query_vector[0]
         scores_by_row: dict[int, float] = {}
         for vector_index, score in zip(vector_indices, window_scores, strict=True):
@@ -350,4 +355,4 @@ class DenseRetriever:
             value = float(score)
             if np.isfinite(value):
                 scores_by_row[row_id] = max(scores_by_row.get(row_id, -np.inf), value)
-        return rank_channel_hits("dense", scores_by_row, self.metadata, limit)
+        return scores_by_row

@@ -22,7 +22,7 @@ def _write_jsonl(path: Path, rows: list[dict]) -> None:
 def _write_stage(
     root: Path, stage: str, *, rows: dict[str, list[dict]], **run_fields: object
 ) -> None:
-    stage_dir = root / stage / SNAPSHOT
+    stage_dir = root / stage
     output_hashes = {}
     for name, values in rows.items():
         output_path = stage_dir / name
@@ -44,24 +44,23 @@ def _write_stage(
 
 
 def _write_normative_gate(input_root: Path, manifest_path: Path | None = None) -> None:
-    root = input_root.parents[1]
+    root = input_root.parents[4]
     if manifest_path is None:
         manifest_path = root / "data/manifests/expand" / f"official_sources_{SNAPSHOT}.json"
     input_hashes = {manifest_path.relative_to(root).as_posix(): _sha256(manifest_path)}
     for stage in _GRAPH_STAGES:
-        stage_dir = input_root / stage / SNAPSHOT
+        stage_dir = input_root / stage
         run_path = stage_dir / "run.json"
         run = json.loads(run_path.read_text())
         input_hashes[run_path.relative_to(root).as_posix()] = _sha256(run_path)
         for name in run["output_sha256"]:
             output_path = stage_dir / name
             input_hashes[output_path.relative_to(root).as_posix()] = _sha256(output_path)
-    gate_dir = input_root / "normative_closure" / SNAPSHOT
+    gate_dir = input_root / "normative_closure"
     gate_dir.mkdir(parents=True, exist_ok=True)
     gate_path = gate_dir / "normative_gate.json"
     gate = {
         "status": "READY",
-        "normative_snapshot_status": "READY",
         "snapshot_cutoff": SNAPSHOT,
         "catalog_sha256": "e" * 64,
         "review_decision_application": {
@@ -89,7 +88,7 @@ def _write_normative_gate(input_root: Path, manifest_path: Path | None = None) -
 
 def _refresh_certificate(input_root: Path, manifest_path: Path | None = None) -> None:
     for stage in _GRAPH_STAGES:
-        stage_dir = input_root / stage / SNAPSHOT
+        stage_dir = input_root / stage
         run_path = stage_dir / "run.json"
         run = json.loads(run_path.read_text())
         run["output_sha256"] = {name: _sha256(stage_dir / name) for name in run["output_sha256"]}
@@ -237,9 +236,8 @@ def _fixture(root: Path, *, candidate_relation: bool = False) -> None:
                 }
             ]
         },
-        normative_graph_status="READY",
     )
-    project_root = root.parents[1]
+    project_root = root.parents[4]
     manifest_path = project_root / "data/manifests/expand" / f"official_sources_{SNAPSHOT}.json"
     manifest_path.parent.mkdir(parents=True, exist_ok=True)
     manifest_path.write_text(
@@ -268,7 +266,7 @@ def _fixture(root: Path, *, candidate_relation: bool = False) -> None:
 
 
 def test_materialize_graph_emits_contract_and_adjacency(tmp_path: Path) -> None:
-    input_root = tmp_path / "interim" / "expand"
+    input_root = tmp_path / "data/processed/expand" / SNAPSHOT / "offline"
     output_dir = tmp_path / "graph"
     _fixture(input_root)
 
@@ -306,7 +304,7 @@ def test_materialize_graph_emits_contract_and_adjacency(tmp_path: Path) -> None:
 
 
 def test_candidate_relation_is_kept_in_ledger(tmp_path: Path) -> None:
-    input_root = tmp_path / "interim" / "expand"
+    input_root = tmp_path / "data/processed/expand" / SNAPSHOT / "offline"
     output_dir = tmp_path / "graph"
     _fixture(input_root, candidate_relation=True)
 
@@ -324,12 +322,10 @@ def test_candidate_relation_is_kept_in_ledger(tmp_path: Path) -> None:
 
 
 def test_temporal_source_status_can_be_verified_by_relation_interval_gate(tmp_path: Path) -> None:
-    input_root = tmp_path / "interim" / "expand"
+    input_root = tmp_path / "data/processed/expand" / SNAPSHOT / "offline"
     output_dir = tmp_path / "graph"
     _fixture(input_root)
-    relation_path = (
-        input_root / "relation_intervals" / SNAPSHOT / "normative_domain_relations.jsonl"
-    )
+    relation_path = input_root / "relation_intervals" / "normative_domain_relations.jsonl"
     relation = json.loads(relation_path.read_text().splitlines()[0])
     relation.pop("verification_status")
     relation["source_verification_status"] = "SOURCE_SPAN_VERIFIED_TEMPORAL_UNRESOLVED"
@@ -346,12 +342,10 @@ def test_temporal_source_status_can_be_verified_by_relation_interval_gate(tmp_pa
 
 
 def test_normative_relation_without_source_hash_is_kept_in_ledger(tmp_path: Path) -> None:
-    input_root = tmp_path / "interim" / "expand"
+    input_root = tmp_path / "data/processed/expand" / SNAPSHOT / "offline"
     output_dir = tmp_path / "graph"
     _fixture(input_root)
-    relation_path = (
-        input_root / "relation_intervals" / SNAPSHOT / "normative_domain_relations.jsonl"
-    )
+    relation_path = input_root / "relation_intervals" / "normative_domain_relations.jsonl"
     relation = json.loads(relation_path.read_text().splitlines()[0])
     relation.pop("source_content_hash")
     relation_path.write_text(json.dumps(relation) + "\n")
@@ -371,10 +365,10 @@ def test_normative_relation_without_source_hash_is_kept_in_ledger(tmp_path: Path
 
 
 def test_action_edge_without_source_hash_is_kept_in_ledger(tmp_path: Path) -> None:
-    input_root = tmp_path / "interim" / "expand"
+    input_root = tmp_path / "data/processed/expand" / SNAPSHOT / "offline"
     output_dir = tmp_path / "graph"
     _fixture(input_root)
-    action_path = input_root / "promotion" / SNAPSHOT / "normative_legislative_actions.jsonl"
+    action_path = input_root / "promotion" / "normative_legislative_actions.jsonl"
     action = json.loads(action_path.read_text().splitlines()[0])
     action.pop("source_content_hash")
     action_path.write_text(json.dumps(action) + "\n")
@@ -394,10 +388,10 @@ def test_action_edge_without_source_hash_is_kept_in_ledger(tmp_path: Path) -> No
 
 
 def test_materialize_graph_rejects_invalid_certificate_before_output(tmp_path: Path) -> None:
-    input_root = tmp_path / "interim" / "expand"
+    input_root = tmp_path / "data/processed/expand" / SNAPSHOT / "offline"
     output_dir = tmp_path / "graph"
     _fixture(input_root)
-    gate_path = input_root / "normative_closure" / SNAPSHOT / "normative_gate.json"
+    gate_path = input_root / "normative_closure" / "normative_gate.json"
     gate = json.loads(gate_path.read_text())
     gate["catalog_sha256"] = "f" * 64
     gate_path.write_text(json.dumps(gate) + "\n")
@@ -409,10 +403,10 @@ def test_materialize_graph_rejects_invalid_certificate_before_output(tmp_path: P
 
 
 def test_materialize_graph_requires_applied_review_decision_binding(tmp_path: Path) -> None:
-    input_root = tmp_path / "interim" / "expand"
+    input_root = tmp_path / "data/processed/expand" / SNAPSHOT / "offline"
     output_dir = tmp_path / "graph"
     _fixture(input_root)
-    gate_dir = input_root / "normative_closure" / SNAPSHOT
+    gate_dir = input_root / "normative_closure"
     gate_path = gate_dir / "normative_gate.json"
     gate = json.loads(gate_path.read_text())
     gate.pop("review_decision_application", None)
@@ -429,10 +423,10 @@ def test_materialize_graph_requires_applied_review_decision_binding(tmp_path: Pa
 
 
 def test_materialize_graph_requires_normative_certificate_before_output(tmp_path: Path) -> None:
-    input_root = tmp_path / "interim" / "expand"
+    input_root = tmp_path / "data/processed/expand" / SNAPSHOT / "offline"
     output_dir = tmp_path / "graph"
     _fixture(input_root)
-    (input_root / "normative_closure" / SNAPSHOT / "normative_gate.json").unlink()
+    (input_root / "normative_closure" / "normative_gate.json").unlink()
 
     with pytest.raises(GraphMaterializationError, match="normative_gate"):
         materialize_graph(input_root, output_dir, SNAPSHOT)
@@ -441,13 +435,13 @@ def test_materialize_graph_requires_normative_certificate_before_output(tmp_path
 
 
 def test_normative_certificate_must_bind_every_graph_stage_run(tmp_path: Path) -> None:
-    input_root = tmp_path / "interim" / "expand"
+    input_root = tmp_path / "data/processed/expand" / SNAPSHOT / "offline"
     output_dir = tmp_path / "graph"
     _fixture(input_root)
-    gate_dir = input_root / "normative_closure" / SNAPSHOT
+    gate_dir = input_root / "normative_closure"
     gate_path = gate_dir / "normative_gate.json"
     gate = json.loads(gate_path.read_text())
-    identity_run = input_root / "identity" / SNAPSHOT / "run.json"
+    identity_run = input_root / "identity" / "run.json"
     gate["input_hashes"].pop(identity_run.relative_to(tmp_path).as_posix())
     gate_path.write_text(json.dumps(gate) + "\n")
     gate_run_path = gate_dir / "run.json"
@@ -463,10 +457,10 @@ def test_normative_certificate_must_bind_every_graph_stage_run(tmp_path: Path) -
 
 
 def test_allow_partial_writes_an_audit_only_graph(tmp_path: Path) -> None:
-    input_root = tmp_path / "interim" / "expand"
+    input_root = tmp_path / "data/processed/expand" / SNAPSHOT / "offline"
     output_dir = tmp_path / "graph"
     _fixture(input_root)
-    gate_path = input_root / "normative_closure" / SNAPSHOT / "normative_gate.json"
+    gate_path = input_root / "normative_closure" / "normative_gate.json"
     gate_path.unlink()
 
     run = materialize_graph(input_root, output_dir, SNAPSHOT, allow_partial=True)
@@ -476,10 +470,10 @@ def test_allow_partial_writes_an_audit_only_graph(tmp_path: Path) -> None:
 
 
 def test_demo_only_materializes_verified_edges_without_normative_gate(tmp_path: Path) -> None:
-    input_root = tmp_path / "interim" / "expand"
+    input_root = tmp_path / "data/processed/expand" / SNAPSHOT / "offline"
     output_dir = tmp_path / "graph"
     _fixture(input_root, candidate_relation=True)
-    (input_root / "normative_closure" / SNAPSHOT / "normative_gate.json").unlink()
+    (input_root / "normative_closure" / "normative_gate.json").unlink()
 
     run = materialize_graph(input_root, output_dir, SNAPSHOT, demo_only=True)
 
@@ -499,7 +493,7 @@ def test_demo_only_materializes_verified_edges_without_normative_gate(tmp_path: 
     ]
     assert run["status"] == "SUCCEEDED"
     assert run["graph_role"] == "DEMO_ONLY"
-    assert run["normative_graph_status"] == "NOT_CERTIFIED"
+    assert "normative_graph_status" not in run
     assert run["demo_only"] is True
     assert nodes and all(node["demo_only"] is True for node in nodes)
     assert edges and all(edge["demo_only"] is True for edge in edges)
@@ -513,13 +507,11 @@ def test_demo_only_materializes_verified_edges_without_normative_gate(tmp_path: 
 
 
 def test_demo_only_still_rejects_stage_checksum_mismatch(tmp_path: Path) -> None:
-    input_root = tmp_path / "interim" / "expand"
+    input_root = tmp_path / "data/processed/expand" / SNAPSHOT / "offline"
     output_dir = tmp_path / "graph"
     _fixture(input_root)
-    (input_root / "normative_closure" / SNAPSHOT / "normative_gate.json").unlink()
-    relation_path = (
-        input_root / "relation_intervals" / SNAPSHOT / "normative_domain_relations.jsonl"
-    )
+    (input_root / "normative_closure" / "normative_gate.json").unlink()
+    relation_path = input_root / "relation_intervals" / "normative_domain_relations.jsonl"
     relation_path.write_text(relation_path.read_text() + "{}\n")
 
     with pytest.raises(GraphMaterializationError, match="output checksum mismatch"):
@@ -529,7 +521,7 @@ def test_demo_only_still_rejects_stage_checksum_mismatch(tmp_path: Path) -> None
 
 
 def test_demo_only_does_not_overwrite_existing_normative_graph(tmp_path: Path) -> None:
-    input_root = tmp_path / "interim" / "expand"
+    input_root = tmp_path / "data/processed/expand" / SNAPSHOT / "offline"
     output_dir = tmp_path / "graph"
     _fixture(input_root)
     materialize_graph(input_root, output_dir, SNAPSHOT)
@@ -542,7 +534,7 @@ def test_demo_only_does_not_overwrite_existing_normative_graph(tmp_path: Path) -
 
 
 def test_demo_only_cannot_be_combined_with_allow_partial(tmp_path: Path) -> None:
-    input_root = tmp_path / "interim" / "expand"
+    input_root = tmp_path / "data/processed/expand" / SNAPSHOT / "offline"
     output_dir = tmp_path / "graph"
     _fixture(input_root)
 
@@ -553,10 +545,10 @@ def test_demo_only_cannot_be_combined_with_allow_partial(tmp_path: Path) -> None
 
 
 def test_materialize_graph_cli_accepts_demo_only_flag(tmp_path: Path, monkeypatch, capsys) -> None:
-    input_root = tmp_path / "interim" / "expand"
+    input_root = tmp_path / "data/processed/expand" / SNAPSHOT / "offline"
     output_dir = tmp_path / "graph"
     _fixture(input_root)
-    (input_root / "normative_closure" / SNAPSHOT / "normative_gate.json").unlink()
+    (input_root / "normative_closure" / "normative_gate.json").unlink()
     monkeypatch.setattr(
         "sys.argv",
         ["labor-law-materialize-graph", str(input_root), str(output_dir), SNAPSHOT, "--demo-only"],
@@ -568,7 +560,7 @@ def test_materialize_graph_cli_accepts_demo_only_flag(tmp_path: Path, monkeypatc
 
 
 def test_materialize_graph_is_deterministic(tmp_path: Path) -> None:
-    input_root = tmp_path / "interim" / "expand"
+    input_root = tmp_path / "data/processed/expand" / SNAPSHOT / "offline"
     first_dir = tmp_path / "graph-1"
     second_dir = tmp_path / "graph-2"
     _fixture(input_root)
@@ -587,12 +579,10 @@ def test_materialize_graph_is_deterministic(tmp_path: Path) -> None:
 
 
 def test_unresolved_endpoint_is_kept_in_ledger(tmp_path: Path) -> None:
-    input_root = tmp_path / "interim" / "expand"
+    input_root = tmp_path / "data/processed/expand" / SNAPSHOT / "offline"
     output_dir = tmp_path / "graph"
     _fixture(input_root)
-    relation_path = (
-        input_root / "relation_intervals" / SNAPSHOT / "normative_domain_relations.jsonl"
-    )
+    relation_path = input_root / "relation_intervals" / "normative_domain_relations.jsonl"
     relation = json.loads(relation_path.read_text().splitlines()[0])
     relation["target_entity_id"] = "provision:missing"
     relation_path.write_text(json.dumps(relation) + "\n")
@@ -608,10 +598,10 @@ def test_unresolved_endpoint_is_kept_in_ledger(tmp_path: Path) -> None:
 
 
 def test_materialize_graph_rejects_mismatched_stage_snapshot(tmp_path: Path) -> None:
-    input_root = tmp_path / "interim" / "expand"
+    input_root = tmp_path / "data/processed/expand" / SNAPSHOT / "offline"
     output_dir = tmp_path / "graph"
     _fixture(input_root)
-    run_path = input_root / "identity" / SNAPSHOT / "run.json"
+    run_path = input_root / "identity" / "run.json"
     run = json.loads(run_path.read_text())
     run["snapshot_cutoff"] = "2026-09-03"
     run_path.write_text(json.dumps(run))
@@ -622,7 +612,7 @@ def test_materialize_graph_rejects_mismatched_stage_snapshot(tmp_path: Path) -> 
 
 
 def test_materialize_graph_rejects_manifest_catalog_mismatch(tmp_path: Path) -> None:
-    input_root = tmp_path / "interim" / "expand"
+    input_root = tmp_path / "data/processed/expand" / SNAPSHOT / "offline"
     output_dir = tmp_path / "graph"
     manifest_path = tmp_path / "manifest.json"
     _fixture(input_root)
@@ -643,7 +633,7 @@ def test_materialize_graph_rejects_manifest_catalog_mismatch(tmp_path: Path) -> 
 
 
 def test_materialize_graph_carries_manifest_and_evidence_provenance(tmp_path: Path) -> None:
-    input_root = tmp_path / "interim" / "expand"
+    input_root = tmp_path / "data/processed/expand" / SNAPSHOT / "offline"
     output_dir = tmp_path / "graph"
     manifest_path = tmp_path / "manifest.json"
     _fixture(input_root)
@@ -687,10 +677,10 @@ def test_materialize_graph_carries_manifest_and_evidence_provenance(tmp_path: Pa
 
 
 def test_incomplete_artifact_cannot_assert_normative_node(tmp_path: Path) -> None:
-    input_root = tmp_path / "interim" / "expand"
+    input_root = tmp_path / "data/processed/expand" / SNAPSHOT / "offline"
     output_dir = tmp_path / "graph"
     _fixture(input_root)
-    document_path = input_root / "identity" / SNAPSHOT / "documents.jsonl"
+    document_path = input_root / "identity" / "documents.jsonl"
     document = json.loads(document_path.read_text().splitlines()[0])
     document.pop("source_url")
     document_path.write_text(json.dumps(document) + "\n")

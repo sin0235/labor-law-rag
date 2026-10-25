@@ -1178,14 +1178,11 @@ class GraphStore:
 
     @cached_property
     def _source_context_structure_rows(self) -> dict[str, list[dict]]:
-        """Đọc một lần node cấu trúc sở hữu version ngữ cảnh nguồn."""
+        """Đọc một lần node cấu trúc đã bind để kiểm version và lấy heading ngữ cảnh."""
         candidate_ids = {
             identity.get("source_node_candidate_id")
-            for (kind, _), version in self.nodes.items()
-            if kind == "PROVISION_VERSION" and version.get("content_origin") == "SOURCE_CONTEXT"
-            for identity in [
-                self.nodes.get(("PROVISION_IDENTITY", version.get("provision_id")), {})
-            ]
+            for (kind, _), identity in self.nodes.items()
+            if kind == "PROVISION_IDENTITY" and identity.get("source_node_candidate_id")
         }
         directory = self.manifest.get("stage_paths", {}).get("structure")
         if not isinstance(directory, str):
