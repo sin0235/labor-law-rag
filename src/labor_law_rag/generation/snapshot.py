@@ -13,9 +13,11 @@ def decode_snapshot_output(raw_output: object, evidence_ids: list[str]) -> dict:
     """Dùng decoder JSON nghiêm ngặt chung rồi kiểm schema và ID nguồn thật."""
     if not isinstance(raw_output, str):
         raise SnapshotGenerationError("generator không trả chuỗi JSON")
-    if not isinstance(evidence_ids, list) or any(
-        not isinstance(value, str) or not value for value in evidence_ids
-    ) or len(evidence_ids) != len(set(evidence_ids)):
+    if (
+        not isinstance(evidence_ids, list)
+        or any(not isinstance(value, str) or not value for value in evidence_ids)
+        or len(evidence_ids) != len(set(evidence_ids))
+    ):
         raise SnapshotGenerationError("evidence IDs đầu vào sai schema")
     try:
         value = _decode_generator_json(raw_output)

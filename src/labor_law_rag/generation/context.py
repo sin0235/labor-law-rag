@@ -195,7 +195,8 @@ def validate_generator_context(context: dict) -> dict:
         support = citation.get("entity_type") in {"LEGISLATIVE_ACTION", "RELATION"}
         if "entity_type" in citation:
             if (
-                not support or citation["version_id"] is not None
+                not support
+                or citation["version_id"] is not None
                 or context.get("system") not in {"C1", "P1"}
             ):
                 raise GeneratorContextError(
@@ -346,9 +347,15 @@ def render_evidence_body(evidence: list[dict]) -> str:
         ids.append(evidence_id)
         window = ""
         if "source_window" in row:
-            window = "[SOURCE_WINDOW] " + json.dumps(
-                validate_source_window(row["source_window"]), separators=(",", ":"), sort_keys=True
-            ) + "\n"
+            window = (
+                "[SOURCE_WINDOW] "
+                + json.dumps(
+                    validate_source_window(row["source_window"]),
+                    separators=(",", ":"),
+                    sort_keys=True,
+                )
+                + "\n"
+            )
         pieces.append(f"[{evidence_id}]\n{window}{text}")
     if len(ids) != len(set(ids)):
         raise GeneratorContextError("evidence có evidence_id trùng")
@@ -370,7 +377,9 @@ def source_quote_text(evidence: dict, system: str) -> str:
     text = _string(evidence.get("text"), "evidence.text")
     header, marker, body = text.partition("\n[TEXT] ")
     if (
-        system == "B0" and marker and header.startswith("[DOCUMENT] ")
+        system == "B0"
+        and marker
+        and header.startswith("[DOCUMENT] ")
         and "\n[STRUCTURE] ARTICLE:" in header
     ):
         return _string(body, "evidence.source_body")
@@ -388,9 +397,10 @@ def generator_output_schema(context: dict) -> dict:
                 "explanation": {"type": "string"},
                 "evidence_ids": {
                     "type": "array",
-                    "items": {"type": "string", "enum": [
-                        row["evidence_id"] for row in value["evidence"]
-                    ]},
+                    "items": {
+                        "type": "string",
+                        "enum": [row["evidence_id"] for row in value["evidence"]],
+                    },
                     # llguidance chưa hỗ trợ uniqueItems; decoder vẫn chặn ID trùng.
                 },
                 "abstained": {"type": "boolean"},
@@ -400,22 +410,25 @@ def generator_output_schema(context: dict) -> dict:
         }
     sources = {row["evidence_id"]: {"const": True} for row in value["evidence"]}
     coverages = ("SUFFICIENT", "PARTIAL", "INSUFFICIENT") if sources else ("INSUFFICIENT",)
-    return {"oneOf": [
-        {
-            "type": "object",
-            "properties": {
-                "sources": {
-                    "type": "object",
-                    "properties": {} if coverage == "INSUFFICIENT" else sources,
-                    "additionalProperties": False,
-                    **({} if coverage == "INSUFFICIENT" else {"minProperties": 1}),
+    return {
+        "oneOf": [
+            {
+                "type": "object",
+                "properties": {
+                    "sources": {
+                        "type": "object",
+                        "properties": {} if coverage == "INSUFFICIENT" else sources,
+                        "additionalProperties": False,
+                        **({} if coverage == "INSUFFICIENT" else {"minProperties": 1}),
+                    },
+                    "coverage": {"const": coverage},
                 },
-                "coverage": {"const": coverage},
-            },
-            "required": ["sources", "coverage"], "additionalProperties": False,
-        }
-        for coverage in coverages
-    ]}
+                "required": ["sources", "coverage"],
+                "additionalProperties": False,
+            }
+            for coverage in coverages
+        ]
+    }
 
 
 def prompt_messages(
@@ -457,27 +470,38 @@ def prompt_messages(
             },
         ]
         if repair_feedback is not None:
-            messages.append({
-                "role": "user",
-                "content": (
-                    "Sửa đầu ra một lần bằng đúng evidence phía trên; không thêm nguồn hoặc "
-                    "dữ kiện. Lỗi kiểm tra: "
-                    + json.dumps(repair_feedback, ensure_ascii=False, separators=(",", ":"))
-                ),
-            })
+            messages.append(
+                {
+                    "role": "user",
+                    "content": (
+                        "Sửa đầu ra một lần bằng đúng evidence phía trên; không thêm nguồn hoặc "
+                        "dữ kiện. Lỗi kiểm tra: "
+                        + json.dumps(repair_feedback, ensure_ascii=False, separators=(",", ":"))
+                    ),
+                }
+            )
         return messages
     evidence = [
         {
-            "evidence_id": row["evidence_id"], "text": row["text"],
-            "source": {key: row["citation"][key] for key in ("document_number", "title", "locator")},
+            "evidence_id": row["evidence_id"],
+            "text": row["text"],
+            "source": {
+                key: row["citation"][key] for key in ("document_number", "title", "locator")
+            },
             **({"source_window": row["source_window"]} if "source_window" in row else {}),
-            **({"applicable_segments": row["applicable_segments"]} if "applicable_segments" in row else {}),
+            **(
+                {"applicable_segments": row["applicable_segments"]}
+                if "applicable_segments" in row
+                else {}
+            ),
         }
         for row in value["evidence"]
     ]
     payload = {
-        "system": value["system"], "question": value["question"],
-        "case_facts": value["case_facts"], "evidence": evidence,
+        "system": value["system"],
+        "question": value["question"],
+        "case_facts": value["case_facts"],
+        "evidence": evidence,
     }
     for field in ("legal_as_of", "legal_interval"):
         if value.get(field) is not None:
@@ -485,10 +509,14 @@ def prompt_messages(
     if value["system"] != "B0":
         payload.update(
             issues=value["issues"],
-            evidence_roles=[{
-                "evidence_id": row["evidence_id"], "roles": row.get("roles", []),
-                "issue_ids": row.get("issue_ids", []),
-            } for row in value["evidence"]],
+            evidence_roles=[
+                {
+                    "evidence_id": row["evidence_id"],
+                    "roles": row.get("roles", []),
+                    "issue_ids": row.get("issue_ids", []),
+                }
+                for row in value["evidence"]
+            ],
             evidence_path=value["evidence_path"],
         )
     if output_token_budget is None:
@@ -554,17 +582,24 @@ def prompt_messages(
         previous = feedback.pop("previous_output", None)
         previous_claims = feedback.pop("previous_claims", None)
         if previous is None and previous_claims is not None:
-            previous = json.dumps({"claims": previous_claims}, ensure_ascii=False, separators=(",", ":"))
+            previous = json.dumps(
+                {"claims": previous_claims}, ensure_ascii=False, separators=(",", ":")
+            )
         if isinstance(previous, str):
             messages.append({"role": "assistant", "content": previous})
-        messages.append({"role": "user", "content": (
-            "Lựa chọn trước chưa qua kiểm tra. Sửa đúng một lần bằng CÙNG evidence ở trên. "
-            "Sửa schema, nguồn, coverage hoặc phạm vi được báo lỗi; không thêm dữ kiện hay "
-            "nguồn mới, không lặp đầu ra đã bị từ chối. Nếu chỉ trích được một phần, dùng "
-            "PARTIAL; không gán fact/tiền đề giả để tạo cảm giác đã áp dụng đủ. "
-            "Chỉ xuất sources và coverage theo schema, không chép chỉ dẫn hoặc phản hồi "
-            "kiểm chứng. Nếu không có nguồn trực tiếp, xuất coverage INSUFFICIENT và "
-            "sources rỗng. Phản hồi kiểm chứng:\n"
-            + json.dumps(feedback, ensure_ascii=False, separators=(",", ":"))
-        )})
+        messages.append(
+            {
+                "role": "user",
+                "content": (
+                    "Lựa chọn trước chưa qua kiểm tra. Sửa đúng một lần bằng CÙNG evidence ở trên. "
+                    "Sửa schema, nguồn, coverage hoặc phạm vi được báo lỗi; không thêm dữ kiện hay "
+                    "nguồn mới, không lặp đầu ra đã bị từ chối. Nếu chỉ trích được một phần, dùng "
+                    "PARTIAL; không gán fact/tiền đề giả để tạo cảm giác đã áp dụng đủ. "
+                    "Chỉ xuất sources và coverage theo schema, không chép chỉ dẫn hoặc phản hồi "
+                    "kiểm chứng. Nếu không có nguồn trực tiếp, xuất coverage INSUFFICIENT và "
+                    "sources rỗng. Phản hồi kiểm chứng:\n"
+                    + json.dumps(feedback, ensure_ascii=False, separators=(",", ":"))
+                ),
+            }
+        )
     return messages

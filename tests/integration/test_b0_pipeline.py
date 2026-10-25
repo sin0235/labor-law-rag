@@ -301,10 +301,12 @@ def test_b0_pipeline_runs_exact_bm25_dense_rrf_and_scores_every_window(indexed_b
     assert result["models"]["reranker"]["max_length"] == 1024
     assert result["models"]["reranker"]["batch_size"] == 4
     assert result["models"]["context_token_budget"] == 2000
-    assert result["context"]["priority_source_ids"] == list(dict.fromkeys(
-        row["source_entity_id"]
-        for row in [*result["channels"]["exact_reference"], *result["channels"]["dense"][:1]]
-    ))
+    assert result["context"]["priority_source_ids"] == list(
+        dict.fromkeys(
+            row["source_entity_id"]
+            for row in [*result["channels"]["exact_reference"], *result["channels"]["dense"][:1]]
+        )
+    )
 
 
 @pytest.mark.parametrize(
@@ -506,13 +508,17 @@ def test_b0_context_preserves_user_time_without_eligibility(indexed_b0, time):
     validate_bound_context(context, packet)
     payload = json.loads(prompt_messages(context)[1]["content"])
     for evidence, node, window in zip(
-        payload["evidence"], packet["evidence_nodes"], result["context"]["selected_windows"],
+        payload["evidence"],
+        packet["evidence_nodes"],
+        result["context"]["selected_windows"],
         strict=True,
     ):
         unit = pipeline.units_by_id[window["unit_id"]]
-        assert evidence["source_window"] == node["source_window"] == {
-            field: unit[field] for field in ("word_start", "word_end", "total_words")
-        }
+        assert (
+            evidence["source_window"]
+            == node["source_window"]
+            == {field: unit[field] for field in ("word_start", "word_end", "total_words")}
+        )
     for field, value in time.items():
         assert payload[field] == value
     assert "issues" not in payload and "evidence_path" not in payload
@@ -534,7 +540,9 @@ def test_b0_source_window_must_match_source_unit_and_packet(indexed_b0, tamper):
             validate_bound_context(context, packet)
     else:
         if tamper == "coordinates":
-            result["context"]["generator_context"]["evidence"][0]["source_window"]["total_words"] += 1
+            result["context"]["generator_context"]["evidence"][0]["source_window"][
+                "total_words"
+            ] += 1
         else:
             unit_id = result["context"]["selected_windows"][0]["unit_id"]
             pipeline.units_by_id[unit_id]["text_raw"] += " thêm"

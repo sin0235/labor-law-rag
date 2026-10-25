@@ -26,11 +26,15 @@ def _query_plan() -> dict:
 def test_ambiguous_provision_scope_is_not_an_exact_seed(tmp_path):
     metadata_dir = _build_exact_fixture(tmp_path)
     span = {"start": 0, "end": 7, "text": "Điều 10"}
-    plan = {"explicit_document_refs": [],
-            "explicit_provision_refs": [{"document_number": None, "path": ["ARTICLE:10"],
-                                         "source_span": span}],
-            "unresolved_fields": [{"field": "document_number",
-                                   "reason": "AMBIGUOUS_PROVISION_SCOPE", "source_span": span}]}
+    plan = {
+        "explicit_document_refs": [],
+        "explicit_provision_refs": [
+            {"document_number": None, "path": ["ARTICLE:10"], "source_span": span}
+        ],
+        "unresolved_fields": [
+            {"field": "document_number", "reason": "AMBIGUOUS_PROVISION_SCOPE", "source_span": span}
+        ],
+    }
     assert retrieve_exact_reference_seeds(plan, metadata_dir) == []
     plan["unresolved_fields"] = []
     assert retrieve_exact_reference_seeds(plan, metadata_dir)
@@ -205,14 +209,17 @@ def test_exact_retrieval_deduplicates_overlapping_references(tmp_path):
     assert len(article["matched_reference_keys"]) == 2
 
 
-@pytest.mark.parametrize("paths,allowed,expected", [
-    ([["ARTICLE:10"]], None, {"article-10-v0", "article-10-v1"}),
-    ([["ARTICLE:99"]], None, set()),
-    ([], None, {"article-10-v0", "article-10-v1", "article-11"}),
-    ([["ARTICLE:10", "CLAUSE:2"]], None, {"article-10-v0", "article-10-v1"}),
-    ([["ARTICLE:10"], ["ARTICLE:11"]], None, {"article-10-v0", "article-10-v1", "article-11"}),
-    ([["ARTICLE:10"]], {2}, set()),
-])
+@pytest.mark.parametrize(
+    "paths,allowed,expected",
+    [
+        ([["ARTICLE:10"]], None, {"article-10-v0", "article-10-v1"}),
+        ([["ARTICLE:99"]], None, set()),
+        ([], None, {"article-10-v0", "article-10-v1", "article-11"}),
+        ([["ARTICLE:10", "CLAUSE:2"]], None, {"article-10-v0", "article-10-v1"}),
+        ([["ARTICLE:10"], ["ARTICLE:11"]], None, {"article-10-v0", "article-10-v1", "article-11"}),
+        ([["ARTICLE:10"]], {2}, set()),
+    ],
+)
 def test_qualified_provision_does_not_expand_its_document(tmp_path, paths, allowed, expected):
     units_path, catalog_path, metadata_dir, _ = _fixture(tmp_path)
     rows = [

@@ -31,7 +31,8 @@ def test_refresh_sparse_reuses_dense_bytes_and_preserves_previous_bundle(tmp_pat
     complete_provision_indexes(units_path, catalog_path, previous)
     before = {
         path.relative_to(previous).as_posix(): path.read_bytes()
-        for path in previous.rglob("*") if path.is_file()
+        for path in previous.rglob("*")
+        if path.is_file()
     }
 
     def forbid_embedding(*args, **kwargs):
@@ -43,24 +44,25 @@ def test_refresh_sparse_reuses_dense_bytes_and_preserves_previous_bundle(tmp_pat
     refreshed = refresh_sparse_channel(previous, destination)
 
     assert refreshed["status"] == "SUCCEEDED"
-    assert refreshed["sparse_refresh"]["previous_bundle_sha256"] == hashlib.sha256(
-        before["provision_manifest.json"]
-    ).hexdigest()
+    assert (
+        refreshed["sparse_refresh"]["previous_bundle_sha256"]
+        == hashlib.sha256(before["provision_manifest.json"]).hexdigest()
+    )
     assert {
         path.relative_to(previous).as_posix(): path.read_bytes()
-        for path in previous.rglob("*") if path.is_file()
+        for path in previous.rglob("*")
+        if path.is_file()
     } == before
-    assert (destination / "dense" / "embeddings.npy").read_bytes() == before[
-        "dense/embeddings.npy"
-    ]
+    assert (destination / "dense" / "embeddings.npy").read_bytes() == before["dense/embeddings.npy"]
     sparse = json.loads((destination / "sparse" / "sparse_manifest.json").read_text())
     assert sparse["tokenizer"]["implementation_revision"] == 2
     assert sparse["inputs"]["metadata_index_manifest.json"]["path"] == str(
         destination.resolve() / "metadata" / "index_manifest.json"
     )
-    assert _load_prepared_bundle(
-        units_path, catalog_path, destination, _MODEL_REVISION
-    )[0]["status"] == "SUCCEEDED"
+    assert (
+        _load_prepared_bundle(units_path, catalog_path, destination, _MODEL_REVISION)[0]["status"]
+        == "SUCCEEDED"
+    )
     with pytest.raises(ProvisionIndexError):
         refresh_sparse_channel(previous, destination)
 
@@ -219,9 +221,7 @@ def _prepared_bundle_with_project_alias(tmp_path):
 
 
 def test_load_prepared_bundle_accepts_source_paths_through_project_alias(tmp_path):
-    units_path, catalog_path, output_dir, manifest = _prepared_bundle_with_project_alias(
-        tmp_path
-    )
+    units_path, catalog_path, output_dir, manifest = _prepared_bundle_with_project_alias(tmp_path)
 
     bundle, units, state, channels = _load_prepared_bundle(
         units_path, catalog_path, output_dir, _MODEL_REVISION
@@ -243,12 +243,8 @@ def test_load_prepared_bundle_accepts_source_paths_through_project_alias(tmp_pat
         ("run.json", "path"),
     ],
 )
-def test_load_prepared_bundle_rejects_source_path_or_hash_mismatch(
-    tmp_path, source_name, field
-):
-    units_path, catalog_path, output_dir, manifest = _prepared_bundle_with_project_alias(
-        tmp_path
-    )
+def test_load_prepared_bundle_rejects_source_path_or_hash_mismatch(tmp_path, source_name, field):
+    units_path, catalog_path, output_dir, manifest = _prepared_bundle_with_project_alias(tmp_path)
     if field == "path":
         manifest["source"][source_name][field] = (
             tmp_path / "unexpected-root" / "data" / "different.jsonl"

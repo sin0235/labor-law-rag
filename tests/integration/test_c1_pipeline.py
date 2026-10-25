@@ -338,9 +338,7 @@ def test_c1_returns_issue_scoped_unsupported_after_snapshot(
     else:
         assert outside_issue["legal_interval"]["end"] == "2026-09-05"
     in_snapshot_row_id = pipeline.row_by_entity["provision-version-z"]
-    assert set(result["eligibility"]["eligible_row_ids"]) == {
-        in_snapshot_row_id
-    }
+    assert set(result["eligibility"]["eligible_row_ids"]) == {in_snapshot_row_id}
     assert result["eligibility"]["issue_ids_by_row_id"][str(in_snapshot_row_id)] == [
         in_snapshot_issue
     ]
@@ -384,14 +382,19 @@ def test_c1_clarifies_unresolved_issue_time_before_scoring(tmp_path, monkeypatch
     assert loaded_revisions == []
 
 
-def test_c1_unresolved_event_time_basis_reaches_api_without_missing_date_warning(tmp_path, monkeypatch):
+def test_c1_unresolved_event_time_basis_reaches_api_without_missing_date_warning(
+    tmp_path, monkeypatch
+):
     from labor_law_rag.api.service import QAService
     from labor_law_rag.generation.qa import QAPipeline
 
     index_dir, _units_path, _rows, _units_sha256, loaded = _indexed_c1(tmp_path, monkeypatch)
-    retriever = C1Pipeline(index_dir, graph_dir=tmp_path / "unused_graph",
-                           graph_config={"max_hops": 2, "max_nodes": 100, "candidate_budget": 100},
-                           context_token_budget=4096)
+    retriever = C1Pipeline(
+        index_dir,
+        graph_dir=tmp_path / "unused_graph",
+        graph_config={"max_hops": 2, "max_nodes": 100, "candidate_budget": 100},
+        context_token_budget=4096,
+    )
     qa = QAPipeline(retriever, system="C1", generator=object(), semantic_verifier=object())
     service = QAService({"c1": qa})
 
@@ -432,7 +435,10 @@ def test_c1_preserves_real_missing_time_beside_unresolved_event_basis():
         "Tôi chấm dứt hợp đồng ngày 01/02/2024. Tôi có được hưởng trợ cấp không?"
     )
 
-    assert c1_pipeline._query_clarification(plan) == ("NEED_TIME_CLARIFICATION", "MISSING_LEGAL_TIME")
+    assert c1_pipeline._query_clarification(plan) == (
+        "NEED_TIME_CLARIFICATION",
+        "MISSING_LEGAL_TIME",
+    )
     assert c1_pipeline._issue_clarifications(plan) == {
         "issue-1": ("NEED_TIME_CLARIFICATION", "MISSING_LEGAL_TIME"),
         "issue-2": ("INSUFFICIENT_EVIDENCE", "UNRESOLVED_LEGAL_TIME_BASIS"),
@@ -454,7 +460,9 @@ def test_c1_keeps_unrelated_negated_event_fact_out_of_clarification_gate(tmp_pat
     assert loaded_revisions == ["5617a9f61b028005a4858fdac845db406aefb181"]
 
 
-def test_c1_unsupported_issue_decomposition_does_not_claim_missing_user_facts(tmp_path, monkeypatch):
+def test_c1_unsupported_issue_decomposition_does_not_claim_missing_user_facts(
+    tmp_path, monkeypatch
+):
     index_dir, _units_path, _rows, _units_sha256, loaded_revisions = _indexed_c1(
         tmp_path, monkeypatch
     )
@@ -470,28 +478,39 @@ def test_c1_unsupported_issue_decomposition_does_not_claim_missing_user_facts(tm
 
 
 @pytest.mark.parametrize("ambiguous_facts", [False, True])
-def test_query_limit_and_true_fact_conflict_reach_api_as_distinct_results(tmp_path, monkeypatch, ambiguous_facts):
+def test_query_limit_and_true_fact_conflict_reach_api_as_distinct_results(
+    tmp_path, monkeypatch, ambiguous_facts
+):
     from labor_law_rag.api.service import QAService
     from labor_law_rag.generation.qa import QAPipeline
 
     index_dir, _units_path, _rows, _units_sha256, loaded = _indexed_c1(tmp_path, monkeypatch)
-    retriever = C1Pipeline(index_dir, graph_dir=tmp_path / "unused_graph",
-                           graph_config={"max_hops": 2, "max_nodes": 100, "candidate_budget": 100},
-                           context_token_budget=4096)
+    retriever = C1Pipeline(
+        index_dir,
+        graph_dir=tmp_path / "unused_graph",
+        graph_config={"max_hops": 2, "max_nodes": 100, "candidate_budget": 100},
+        context_token_budget=4096,
+    )
     qa = QAPipeline(retriever, system="C1", generator=object(), semantic_verifier=object())
     service = QAService({"b0": qa, "c1": qa})
     if ambiguous_facts:
-        result = service.ask("Áp dụng pháp luật tại thời điểm ký hợp đồng ra sao?", system="c1",
-                             case_facts=[
-                                 {"case_fact_id": "s1", "type": "CONTRACT_SIGNED", "value": "2020-01-02"},
-                                 {"case_fact_id": "s2", "type": "CONTRACT_SIGNED", "value": "2020-01-03"},
-                             ])
+        result = service.ask(
+            "Áp dụng pháp luật tại thời điểm ký hợp đồng ra sao?",
+            system="c1",
+            case_facts=[
+                {"case_fact_id": "s1", "type": "CONTRACT_SIGNED", "value": "2020-01-02"},
+                {"case_fact_id": "s2", "type": "CONTRACT_SIGNED", "value": "2020-01-03"},
+            ],
+        )
         assert result["status"] == "NEED_CASE_FACT_CLARIFICATION"
         assert result["reason_code"] == "AMBIGUOUS_EVENT_TIME_FACT"
         assert "bổ sung dữ kiện" in result["answer"]
     else:
-        result = service.ask("Định nghĩa của HĐLĐ và điều kiện giao kết có ý nghĩa gì?",
-                             system="c1", legal_as_of="2025-01-01")
+        result = service.ask(
+            "Định nghĩa của HĐLĐ và điều kiện giao kết có ý nghĩa gì?",
+            system="c1",
+            legal_as_of="2025-01-01",
+        )
         assert result["status"] == "INSUFFICIENT_EVIDENCE"
         assert result["reason_code"] == "ISSUE_DECOMPOSITION_UNRESOLVED"
         assert "bổ sung dữ kiện" not in result["answer"]

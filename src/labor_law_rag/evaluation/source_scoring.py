@@ -28,9 +28,12 @@ def _missing_fact_expected(label):
     states = [f["state"] for issue in label["issues"] for f in issue["fact_requirements"]]
     if "MISSING" in states:
         return True
-    if (states and label["issue_coverage"] == "COMPLETE"
-            and all(issue["fact_requirements"] for issue in label["issues"])
-            and all(state in {"PRESENT", "NOT_REQUIRED"} for state in states)):
+    if (
+        states
+        and label["issue_coverage"] == "COMPLETE"
+        and all(issue["fact_requirements"] for issue in label["issues"])
+        and all(state in {"PRESENT", "NOT_REQUIRED"} for state in states)
+    ):
         return False
     return None
 
@@ -39,16 +42,27 @@ def gold_label_coverage(queries, labels, clauses):
     """Kiểm kê mẫu số và facet từ nhãn đã khóa, không tự chứng nhận đủ mọi năng lực."""
     query_ids = {query["query_id"] for query in queries}
     label_ids = {label["query_id"] for label in labels}
-    if (len(query_ids) != len(queries) or len(label_ids) != len(labels)
-            or not label_ids <= query_ids):
+    if (
+        len(query_ids) != len(queries)
+        or len(label_ids) != len(labels)
+        or not label_ids <= query_ids
+    ):
         raise ValueError("Coverage có ID trùng hoặc gold ngoài cohort")
     facets, time_values, time_scopes = defaultdict(set), Counter(), Counter()
     for label in labels:
         qid = label["query_id"]
-        facets["COMPLETE_ISSUE_ANNOTATION" if label["issue_coverage"] == "COMPLETE"
-               else "PARTIAL_ISSUE_ANNOTATION"].add(qid)
-        facets[{True: "MISSING_FACT_POSITIVE", False: "MISSING_FACT_NEGATIVE",
-                None: "FACT_REQUIREMENT_UNCLASSIFIED"}[_missing_fact_expected(label)]].add(qid)
+        facets[
+            "COMPLETE_ISSUE_ANNOTATION"
+            if label["issue_coverage"] == "COMPLETE"
+            else "PARTIAL_ISSUE_ANNOTATION"
+        ].add(qid)
+        facets[
+            {
+                True: "MISSING_FACT_POSITIVE",
+                False: "MISSING_FACT_NEGATIVE",
+                None: "FACT_REQUIREMENT_UNCLASSIFIED",
+            }[_missing_fact_expected(label)]
+        ].add(qid)
         if len(label["issues"]) > 1:
             facets["MULTI_ISSUE"].add(qid)
         anchors = set()
@@ -73,40 +87,67 @@ def gold_label_coverage(queries, labels, clauses):
                 anchors.add(canonical(anchor))
                 precision = "DAY_PRECISION"
                 if "legal_interval" in check:
-                    start, end = (date.fromisoformat(check["legal_interval"][key]) for key in ("start", "end"))
+                    start, end = (
+                        date.fromisoformat(check["legal_interval"][key]) for key in ("start", "end")
+                    )
                     precision = "MONTH_PRECISION"
-                    if start.month == end.month == 1 and start.day == end.day == 1 and end.year > start.year:
-                        precision = "YEAR_RANGE_PRECISION" if end.year - start.year > 1 else "YEAR_PRECISION"
+                    if (
+                        start.month == end.month == 1
+                        and start.day == end.day == 1
+                        and end.year > start.year
+                    ):
+                        precision = (
+                            "YEAR_RANGE_PRECISION"
+                            if end.year - start.year > 1
+                            else "YEAR_PRECISION"
+                        )
                 facets[precision].add(qid)
         if len(anchors) > 1:
             facets["MULTIPLE_LABELED_TIME_ANCHORS"].add(qid)
     required = (
-        "RULE_LOOKUP", "CASE_APPLICATION", "MULTI_ISSUE", "ALTERNATIVE_SUFFICIENT_SETS",
-        "MULTI_CLAUSE_OBLIGATION", "CROSS_DOCUMENT_OBLIGATION", "MISSING_FACT_POSITIVE",
-        "MISSING_FACT_NEGATIVE", "DAY_PRECISION", "MONTH_PRECISION",
-        "MULTIPLE_LABELED_TIME_ANCHORS", "EVIDENCE_ROLE:DEFINITION_SCOPE",
-        "EVIDENCE_ROLE:CONDITION_EXCEPTION", "EVIDENCE_ROLE:TRANSITION",
+        "RULE_LOOKUP",
+        "CASE_APPLICATION",
+        "MULTI_ISSUE",
+        "ALTERNATIVE_SUFFICIENT_SETS",
+        "MULTI_CLAUSE_OBLIGATION",
+        "CROSS_DOCUMENT_OBLIGATION",
+        "MISSING_FACT_POSITIVE",
+        "MISSING_FACT_NEGATIVE",
+        "DAY_PRECISION",
+        "MONTH_PRECISION",
+        "MULTIPLE_LABELED_TIME_ANCHORS",
+        "EVIDENCE_ROLE:DEFINITION_SCOPE",
+        "EVIDENCE_ROLE:CONDITION_EXCEPTION",
+        "EVIDENCE_ROLE:TRANSITION",
         "EVIDENCE_ROLE:HISTORICAL_BACKGROUND",
     )
     families = {label["query_id"]: label["family_id"] for label in labels}
     facet_counts = {
-        key: {"queries": len(ids), "families": len({families[qid] for qid in ids}),
-              "query_ids": sorted(ids)}
+        key: {
+            "queries": len(ids),
+            "families": len({families[qid] for qid in ids}),
+            "query_ids": sorted(ids),
+        }
         for key, ids in sorted({key: facets[key] for key in set(required) | set(facets)}.items())
     }
     return {
         "scope": "LOCKED_LABEL_COVERAGE_NOT_SEMANTIC_CERTIFICATION",
-        "source_queries": len(queries), "gold_queries": len(labels),
+        "source_queries": len(queries),
+        "gold_queries": len(labels),
         "label_gap_queries": len(query_ids - label_ids),
         "label_gap_query_ids": sorted(query_ids - label_ids),
         "facets": facet_counts,
         "empty_facets": sorted(key for key in required if not facets[key]),
-        "temporal_assertion_values": dict(time_values), "temporal_decision_scopes": dict(time_scopes),
+        "temporal_assertion_values": dict(time_values),
+        "temporal_decision_scopes": dict(time_scopes),
         "semantic_dimensions_not_certified": [
-            "EXHAUSTIVE_ISSUE_AND_EVIDENCE_COMPLETENESS", "LEGAL_INTERPRETATION_CORRECTNESS",
-            "CHANGE_HISTORY_ACTION_PATH_GOLD", "CASE_ELIGIBILITY_WITH_SOURCE_COVERAGE",
+            "EXHAUSTIVE_ISSUE_AND_EVIDENCE_COMPLETENESS",
+            "LEGAL_INTERPRETATION_CORRECTNESS",
+            "CHANGE_HISTORY_ACTION_PATH_GOLD",
+            "CASE_ELIGIBILITY_WITH_SOURCE_COVERAGE",
         ],
-        "normative_gold_certified": False, "comprehensive_evaluation_ready": False,
+        "normative_gold_certified": False,
+        "comprehensive_evaluation_ready": False,
     }
 
 
@@ -117,7 +158,9 @@ def _content_span(span):
     text = span.get("text")
     if isinstance(text, str) and len(text) == end - start:
         punctuation = " \t\r\n.,;:?!…"
-        return start + len(text) - len(text.lstrip(punctuation)), start + len(text.rstrip(punctuation))
+        return start + len(text) - len(text.lstrip(punctuation)), start + len(
+            text.rstrip(punctuation)
+        )
     return start, end
 
 
@@ -129,8 +172,7 @@ def score_query_time_bindings(labels, predictions, trace_by_key):
         key = ("C1", label["query_id"])
         completed = outputs.get(key, {}).get("run_status") == "COMPLETED"
         plans = [
-            e.get("query_plan") for e in trace_by_key.get(key, [])
-            if e.get("stage") == "QUERY_PLAN"
+            e.get("query_plan") for e in trace_by_key.get(key, []) if e.get("stage") == "QUERY_PLAN"
         ]
         plan = plans[0] if len(plans) == 1 and isinstance(plans[0], dict) else None
         for issue in label["issues"]:
@@ -161,49 +203,74 @@ def score_query_time_bindings(labels, predictions, trace_by_key):
                     interval = bound.get("legal_interval")
                     interval = (
                         {k: interval.get(k) for k in ("start", "end")}
-                        if isinstance(interval, dict) else None
+                        if isinstance(interval, dict)
+                        else None
                     )
                     expected_interval = check.get("legal_interval")
                     if expected_interval is not None:
                         # Gold dùng cận cuối exclusive; QueryPlan giữ ngày cuối inclusive.
-                        expected_interval = {"start": expected_interval["start"],
-                                             "end": (date.fromisoformat(expected_interval["end"])
-                                                     - timedelta(days=1)).isoformat()}
+                        expected_interval = {
+                            "start": expected_interval["start"],
+                            "end": (
+                                date.fromisoformat(expected_interval["end"]) - timedelta(days=1)
+                            ).isoformat(),
+                        }
                     correct = (
-                        plan.get("intent") in {"LEGAL_STATE", "APPLICABILITY_WITH_FACTS", "INTERDOCUMENT_APPLICATION"}
+                        plan.get("intent")
+                        in {"LEGAL_STATE", "APPLICABILITY_WITH_FACTS", "INTERDOCUMENT_APPLICATION"}
                         and bound.get("legal_as_of") == check.get("legal_date")
                         and interval == expected_interval
                     )
                     reason = "MATCH" if correct else "WRONG_TIME_OR_PRECISION"
                 warning = None
-                if (completed and plan is not None and bound is not None
-                        and plan.get("intent") in {
-                            "LEGAL_STATE", "APPLICABILITY_WITH_FACTS", "INTERDOCUMENT_APPLICATION",
-                        }):
+                if (
+                    completed
+                    and plan is not None
+                    and bound is not None
+                    and plan.get("intent")
+                    in {
+                        "LEGAL_STATE",
+                        "APPLICABILITY_WITH_FACTS",
+                        "INTERDOCUMENT_APPLICATION",
+                    }
+                ):
                     native_id = bound.get("issue_id")
-                    if (isinstance(native_id, str) and native_id
-                            and sum(i.get("issue_id") == native_id for i in plan["issues"]) == 1):
+                    if (
+                        isinstance(native_id, str)
+                        and native_id
+                        and sum(i.get("issue_id") == native_id for i in plan["issues"]) == 1
+                    ):
                         # Chỉ đối chứng cảnh báo của issue đã ghép, không dùng reason toàn câu.
                         warning = any(
                             field.get("issue_id") == native_id
                             and field.get("reason") == "MISSING_LEGAL_TIME"
                             for field in plan.get("unresolved_fields", [])
                         )
-                rows.append({
-                    "query_id": label["query_id"], "issue_id": issue["issue_id"],
-                    "family_id": label["family_id"], "evaluation_role": label["evaluation_role"],
-                    "expected": {k: check[k] for k in ("legal_date", "legal_interval") if k in check},
-                    "correct": correct, "reason": reason, "missing_time_warning": warning,
-                })
+                rows.append(
+                    {
+                        "query_id": label["query_id"],
+                        "issue_id": issue["issue_id"],
+                        "family_id": label["family_id"],
+                        "evaluation_role": label["evaluation_role"],
+                        "expected": {
+                            k: check[k] for k in ("legal_date", "legal_interval") if k in check
+                        },
+                        "correct": correct,
+                        "reason": reason,
+                        "missing_time_warning": warning,
+                    }
+                )
     warnings = [r["missing_time_warning"] for r in rows if r["missing_time_warning"] is not None]
     return {
         "scope": "QUERY_PLAN_ANCHOR_PROJECTION_NOT_ELIGIBILITY",
         "systems": {
             "B0": {"status": "NOT_EVALUATED_BY_B0"},
             "C1": {
-                "anchor_count": len(rows), "query_count": len({r["query_id"] for r in rows}),
+                "anchor_count": len(rows),
+                "query_count": len({r["query_id"] for r in rows}),
                 "time_anchor_accuracy": _mean([float(r["correct"]) for r in rows]),
-                "reason_counts": dict(Counter(r["reason"] for r in rows)), "per_anchor": rows,
+                "reason_counts": dict(Counter(r["reason"] for r in rows)),
+                "per_anchor": rows,
                 "missing_legal_time": {
                     "scope": "ISSUE_LEVEL_EXPLICIT_GOLD_TIME_CONTROLS",
                     "assessed_negative_anchors": len(warnings),
@@ -227,8 +294,10 @@ def _span_covered(clause, contexts):
             number = value.get("citation", {}).get("document_number")
             expected_number = clause.get("document_number")
             matches = bool(
-                isinstance(number, str) and number.strip()
-                and isinstance(expected_number, str) and expected_number.strip()
+                isinstance(number, str)
+                and number.strip()
+                and isinstance(expected_number, str)
+                and expected_number.strip()
                 and normalize_reference_key(number) == normalize_reference_key(expected_number)
             )
         if matches and isinstance(value.get("text"), str):
@@ -620,7 +689,8 @@ def score_source_run(
         if prediction["run_status"] == "COMPLETED":
             for event in events:
                 if (
-                    event.get("stage") == "QUERY_PLAN" and event.get("query_plan") is not None
+                    event.get("stage") == "QUERY_PLAN"
+                    and event.get("query_plan") is not None
                     and event["query_plan"].get("question") != questions[key[1]]
                 ):
                     raise ValueError("Trace QueryPlan trộn input từ câu hỏi khác")
@@ -677,8 +747,10 @@ def score_source_run(
     result = score_source_records(queries, labels, predictions)
     if receipt.get("execution_query_ids") is not None:
         result["execution_scope"] = {
-            "status": "PRECOMMITTED_QUERY_SUBSET", "cohort_query_count": len(cohort_query_ids),
-            "executed_query_count": len(queries), "execution_query_ids": receipt["execution_query_ids"],
+            "status": "PRECOMMITTED_QUERY_SUBSET",
+            "cohort_query_count": len(cohort_query_ids),
+            "executed_query_count": len(queries),
+            "execution_query_ids": receipt["execution_query_ids"],
             "selection_commitment_sha256": receipt["execution_selection_sha256"],
         }
     result["inputs_sha256"] = {
@@ -690,14 +762,14 @@ def score_source_run(
     result["code_sha256"] = digest(Path(__file__).read_bytes())
     if gold is not None:
         gold_labels = [
-                {
-                    **label,
-                    "family_id": by_query[label["query_id"]]["family_id"],
-                    "evaluation_role": by_query[label["query_id"]]["evaluation_role"],
-                }
-                for label in map(strict_json, (gold / "labels.jsonl").read_bytes().splitlines())
-                if label["query_id"] in selected_query_ids
-            ]
+            {
+                **label,
+                "family_id": by_query[label["query_id"]]["family_id"],
+                "evaluation_role": by_query[label["query_id"]]["evaluation_role"],
+            }
+            for label in map(strict_json, (gold / "labels.jsonl").read_bytes().splitlines())
+            if label["query_id"] in selected_query_ids
+        ]
         gold_clauses = strict_json((gold / "clauses.json").read_bytes())
         result["gold_label_coverage"] = gold_label_coverage(queries, gold_labels, gold_clauses)
         result["gold_supplement"] = score_gold_obligations(

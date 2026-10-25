@@ -573,9 +573,7 @@ def _parse_html(document: dict, content: str) -> tuple[list[dict], dict]:
     anonymous_appendices = []
     seen_article = False
     for element in parser.elements:
-        heading_text = (
-            _ocr_heading_text(element["text"]) if pdf_ocr else element["text"]
-        )
+        heading_text = _ocr_heading_text(element["text"]) if pdf_ocr else element["text"]
         if _is_element_heading(element, "ARTICLE", pdf_ocr=pdf_ocr):
             seen_article = True
         if _is_element_heading(element, "APPENDIX", pdf_ocr=pdf_ocr):
@@ -632,9 +630,10 @@ def _parse_html(document: dict, content: str) -> tuple[list[dict], dict]:
             )
         ):
             attachments.add(element["index"])
-        if _is_element_heading(element, "ARTICLE", pdf_ocr=pdf_ocr) or position == len(
-            parser.elements
-        ) - 1:
+        if (
+            _is_element_heading(element, "ARTICLE", pdf_ocr=pdf_ocr)
+            or position == len(parser.elements) - 1
+        ):
             if len(chapeaux) > 1:
                 grouped_list_indexes.update(range(chapeaux[0] + 1, position))
             chapeaux = []

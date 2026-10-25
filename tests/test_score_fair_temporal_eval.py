@@ -1,4 +1,5 @@
 """Không biến quan sát thiếu thành UNKNOWN hay loại câu lỗi khỏi gold."""
+
 import json
 
 import pytest
@@ -19,6 +20,7 @@ def test_checked_outputs_rejects_changed_and_escaping_output(tmp_path):
     path = tmp_path / "receipt.json"
     path.write_text(json.dumps({"status": "COMPLETED"}))
     from scripts.score_fair_native_eval import sha
+
     checked_outputs(tmp_path, {path.name: sha(path)})
     with pytest.raises(ValueError):
         checked_outputs(tmp_path, {"../receipt.json": sha(path)})

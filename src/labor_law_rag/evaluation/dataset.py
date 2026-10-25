@@ -62,9 +62,9 @@ def _sha256(payload: bytes) -> str:
 
 
 def _json_bytes(value: Any) -> bytes:
-    return (json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n").encode(
-        "utf-8"
-    )
+    return (
+        json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n"
+    ).encode("utf-8")
 
 
 def _read_json(path: Path) -> Any:
@@ -103,7 +103,11 @@ def _checked_receipt(source_dir: Path) -> tuple[dict[str, dict[str, Any]], str]:
 
     verified: dict[str, dict[str, Any]] = {}
     for locator in ("law.json", "question.json"):
-        matches = [entry for entry in entries if isinstance(entry, dict) and entry.get("locator") == locator]
+        matches = [
+            entry
+            for entry in entries
+            if isinstance(entry, dict) and entry.get("locator") == locator
+        ]
         if len(matches) != 1:
             raise ValueError(f"receipt.json phải có đúng một mục {locator}.")
         entry = matches[0]
@@ -184,7 +188,9 @@ def _validate_sources(
     question_ids: set[str] = set()
     for question_index, question in enumerate(questions):
         if not isinstance(question, dict) or not isinstance(question.get("id"), (str, int)):
-            raise TypeError(f"Câu hỏi tại vị trí {question_index} thiếu id dạng chuỗi hoặc số nguyên.")
+            raise TypeError(
+                f"Câu hỏi tại vị trí {question_index} thiếu id dạng chuỗi hoặc số nguyên."
+            )
         query_id = str(question["id"])
         if query_id in question_ids:
             raise ValueError(f"duplicate question ID / trùng id câu hỏi: {query_id}.")
@@ -203,7 +209,9 @@ def _validate_sources(
                 raise ValueError(f"duplicate reference / trùng nhãn Điều ở {query_id}: {pair}.")
             seen_refs.add(pair)
             if pair not in article_map:
-                raise ValueError(f"Dangling reference / Điều được gán nhãn không tồn tại: {query_id} -> {pair}.")
+                raise ValueError(
+                    f"Dangling reference / Điều được gán nhãn không tồn tại: {query_id} -> {pair}."
+                )
     return laws, questions, sources, receipt_sha256
 
 
@@ -218,11 +226,17 @@ def _char_ngrams(value: str, size: int = 3) -> frozenset[str]:
     return frozenset(compact[index : index + size] for index in range(len(compact) - size + 1))
 
 
-def _near_duplicate(left: str, right: str, left_grams: frozenset[str], right_grams: frozenset[str]) -> bool:
+def _near_duplicate(
+    left: str, right: str, left_grams: frozenset[str], right_grams: frozenset[str]
+) -> bool:
     if left == right:
         return True
     shorter, longer = sorted((left, right), key=len)
-    if len(shorter) >= 24 and shorter in longer and len(shorter) / len(longer) >= _NEAR_DUPLICATE_THRESHOLD:
+    if (
+        len(shorter) >= 24
+        and shorter in longer
+        and len(shorter) / len(longer) >= _NEAR_DUPLICATE_THRESHOLD
+    ):
         return True
     union = left_grams | right_grams
     return bool(union) and len(left_grams & right_grams) / len(union) >= _NEAR_DUPLICATE_THRESHOLD
@@ -266,7 +280,10 @@ def _question_components(rows: list[dict[str, Any]]) -> list[list[dict[str, Any]
     grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for row in rows:
         grouped[disjoint.find(row["query_id"])].append(row)
-    return sorted((sorted(group, key=lambda row: row["query_id"]) for group in grouped.values()), key=lambda group: group[0]["query_id"])
+    return sorted(
+        (sorted(group, key=lambda row: row["query_id"]) for group in grouped.values()),
+        key=lambda group: group[0]["query_id"],
+    )
 
 
 def _selected_test(question: dict[str, Any]) -> bool:
@@ -277,13 +294,18 @@ def _selected_test(question: dict[str, Any]) -> bool:
     return has_positive_labor_article and any(term in normalized for term in _FILTER_TERMS)
 
 
-def _split_questions(questions: list[dict[str, Any]], article_key_by_ref: dict[tuple[str, str], str]) -> dict[str, Any]:
+def _split_questions(
+    questions: list[dict[str, Any]], article_key_by_ref: dict[tuple[str, str], str]
+) -> dict[str, Any]:
     index_rows: list[dict[str, Any]] = []
     test_ids: set[str] = set()
     for position, question in enumerate(questions):
         query_id = str(question["id"])
         positive_keys = sorted(
-            {article_key_by_ref[(str(ref["law_id"]), str(ref["article_id"]))] for ref in question["relevant_articles"]}
+            {
+                article_key_by_ref[(str(ref["law_id"]), str(ref["article_id"]))]
+                for ref in question["relevant_articles"]
+            }
         )
         selected = _selected_test(question)
         if selected:
@@ -301,7 +323,9 @@ def _split_questions(questions: list[dict[str, Any]], article_key_by_ref: dict[t
         )
     selected_rows = [row for row in index_rows if row["selected_test"]]
     if len(selected_rows) != 19:
-        raise ValueError(f"Bộ lọc protocol phải chọn đúng 19 câu hỏi, hiện có {len(selected_rows)}.")
+        raise ValueError(
+            f"Bộ lọc protocol phải chọn đúng 19 câu hỏi, hiện có {len(selected_rows)}."
+        )
     test_articles = sorted({key for row in selected_rows for key in row["positive_article_keys"]})
     if len(test_articles) != 14:
         raise ValueError(f"Protocol phải có đúng 14 Điều dương tính, hiện có {len(test_articles)}.")
@@ -313,8 +337,10 @@ def _split_questions(questions: list[dict[str, Any]], article_key_by_ref: dict[t
         family_seed = "\n".join(query_ids).encode("utf-8")
         family_id = f"family:{_sha256(family_seed)[:16]}"
         selected_family = any(row["selected_test"] for row in component)
-        assignment = "TEST" if selected_family else (
-            "DEV" if int(_sha256(family_seed)[:8], 16) % 5 == 0 else "TRAIN"
+        assignment = (
+            "TEST"
+            if selected_family
+            else ("DEV" if int(_sha256(family_seed)[:8], 16) % 5 == 0 else "TRAIN")
         )
         positive_keys = sorted({key for row in component for key in row["positive_article_keys"]})
         for row in component:
@@ -341,7 +367,9 @@ def _split_questions(questions: list[dict[str, Any]], article_key_by_ref: dict[t
         for row in index_rows:
             row["assignment"] = family_assignments[row["family_id"]]
 
-    test_family_ids = sorted(family["family_id"] for family in families if family["assignment"] == "TEST")
+    test_family_ids = sorted(
+        family["family_id"] for family in families if family["assignment"] == "TEST"
+    )
     excluded = sorted(
         row["query_id"]
         for row in index_rows
@@ -350,10 +378,16 @@ def _split_questions(questions: list[dict[str, Any]], article_key_by_ref: dict[t
     train_families = {family["family_id"] for family in families if family["assignment"] == "TRAIN"}
     dev_families = {family["family_id"] for family in families if family["assignment"] == "DEV"}
     train_articles = {
-        key for row in index_rows if row["assignment"] == "TRAIN" for key in row["positive_article_keys"]
+        key
+        for row in index_rows
+        if row["assignment"] == "TRAIN"
+        for key in row["positive_article_keys"]
     }
     dev_articles = {
-        key for row in index_rows if row["assignment"] == "DEV" for key in row["positive_article_keys"]
+        key
+        for row in index_rows
+        if row["assignment"] == "DEV"
+        for key in row["positive_article_keys"]
     }
     proof = {
         "test_family_precedence": True,
@@ -361,7 +395,9 @@ def _split_questions(questions: list[dict[str, Any]], article_key_by_ref: dict[t
         "train_dev_family_disjoint": train_families.isdisjoint(dev_families),
         "train_dev_positive_articles_disjoint": train_articles.isdisjoint(dev_articles),
         "test_families_excluded_from_training": all(
-            family["assignment"] != "TEST" for family in families if family["family_id"] in train_families | dev_families
+            family["assignment"] != "TEST"
+            for family in families
+            if family["family_id"] in train_families | dev_families
         ),
         "near_duplicate_char_ngram_size": 3,
         "near_duplicate_jaccard_threshold": _NEAR_DUPLICATE_THRESHOLD,
@@ -369,7 +405,9 @@ def _split_questions(questions: list[dict[str, Any]], article_key_by_ref: dict[t
         "containment_ratio_threshold": _NEAR_DUPLICATE_THRESHOLD,
     }
     if not proof["train_dev_positive_articles_disjoint"]:
-        raise ValueError("Connected-component split vẫn giao nhau ở Điều dương tính giữa train và dev.")
+        raise ValueError(
+            "Connected-component split vẫn giao nhau ở Điều dương tính giữa train và dev."
+        )
     return {
         "schema_version": 1,
         "question_index": sorted(index_rows, key=lambda row: row["query_id"]),
@@ -379,7 +417,10 @@ def _split_questions(questions: list[dict[str, Any]], article_key_by_ref: dict[t
             "article_keys": test_articles,
             "families": test_family_ids,
             "excluded_query_ids": excluded,
-            "affected_source_ids": {"query_ids": sorted(test_ids | set(excluded)), "article_keys": test_articles},
+            "affected_source_ids": {
+                "query_ids": sorted(test_ids | set(excluded)),
+                "article_keys": test_articles,
+            },
         },
         "leakage_proof": proof,
     }
@@ -434,7 +475,9 @@ def _point_markers_are_clear(matches: list[re.Match[str]]) -> bool:
     return bool(labels) and labels == list(_POINT_ORDER[: len(labels)])
 
 
-def _build_units(article_rows: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+def _build_units(
+    article_rows: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     units: list[dict[str, Any]] = []
     edges: list[dict[str, Any]] = []
     for article in article_rows:
@@ -442,14 +485,23 @@ def _build_units(article_rows: list[dict[str, Any]]) -> tuple[list[dict[str, Any
         text = article["text"]
         article_id = article["article_id"]
         root_id = _append_unit(
-            units, article_key, text, "ARTICLE", 0, len(text), None, _heading_for_article(text, article_id)
+            units,
+            article_key,
+            text,
+            "ARTICLE",
+            0,
+            len(text),
+            None,
+            _heading_for_article(text, article_id),
         )
         clauses = list(_CLAUSE_MARKER.finditer(text))
         if [int(match.group(1)) for match in clauses] != list(range(1, len(clauses) + 1)):
             continue
         for clause_index, clause_match in enumerate(clauses):
             clause_start = clause_match.start()
-            clause_end = clauses[clause_index + 1].start() if clause_index + 1 < len(clauses) else len(text)
+            clause_end = (
+                clauses[clause_index + 1].start() if clause_index + 1 < len(clauses) else len(text)
+            )
             clause_id = _append_unit(
                 units,
                 article_key,
@@ -465,7 +517,9 @@ def _build_units(article_rows: list[dict[str, Any]]) -> tuple[list[dict[str, Any
                 continue
             for point_index, point_match in enumerate(points):
                 point_start = point_match.start()
-                point_end = points[point_index + 1].start() if point_index + 1 < len(points) else clause_end
+                point_end = (
+                    points[point_index + 1].start() if point_index + 1 < len(points) else clause_end
+                )
                 _append_unit(
                     units,
                     article_key,
@@ -525,7 +579,9 @@ def _known_title_aliases(article_rows: list[dict[str, Any]]) -> dict[str, set[st
 def _context_span(text: str, start: int, end: int) -> tuple[int, int, str]:
     left_delimiters = [text.rfind(mark, 0, start) for mark in (".", "!", "?", ";")]
     left = max(left_delimiters) + 1
-    right_candidates = [position for mark in (".", "!", "?", ";") if (position := text.find(mark, end)) >= 0]
+    right_candidates = [
+        position for mark in (".", "!", "?", ";") if (position := text.find(mark, end)) >= 0
+    ]
     right = min(right_candidates) if right_candidates else len(text)
     while left < right and text[left].isspace():
         left += 1
@@ -544,8 +600,14 @@ def _resolve_reference_law(
 ) -> tuple[str | None, str | None, list[str], bool]:
     number_lookup = {law_id.casefold(): law_id for law_id in known_law_ids}
     explicit_numbers = list(dict.fromkeys(_LAW_NUMBER.findall(context)))
-    number_candidates = [number_lookup[number.casefold()] for number in explicit_numbers if number.casefold() in number_lookup]
-    unknown_numbers = [number for number in explicit_numbers if number.casefold() not in number_lookup]
+    number_candidates = [
+        number_lookup[number.casefold()]
+        for number in explicit_numbers
+        if number.casefold() in number_lookup
+    ]
+    unknown_numbers = [
+        number for number in explicit_numbers if number.casefold() not in number_lookup
+    ]
 
     mentions: list[re.Match[str]] = list(_INSTRUMENT.finditer(context))
     external_mentions = [
@@ -562,7 +624,12 @@ def _resolve_reference_law(
     if len(number_candidates) > 1:
         return None, "AMBIGUOUS", sorted(set(number_candidates)), True
     if unknown_numbers:
-        return None, "UNRESOLVED", sorted(set(number_candidates)), bool(external_mentions or explicit_numbers)
+        return (
+            None,
+            "UNRESOLVED",
+            sorted(set(number_candidates)),
+            bool(external_mentions or explicit_numbers),
+        )
     if number_candidates:
         if title_candidates and number_candidates[0] not in title_candidates:
             return None, "AMBIGUOUS", sorted(title_candidates | set(number_candidates)), True
@@ -579,7 +646,9 @@ def _resolve_reference_law(
     return current_law_id, None, [current_law_id], False
 
 
-def _smallest_source_unit(units: list[dict[str, Any]], article_key: str, start: int, end: int) -> str:
+def _smallest_source_unit(
+    units: list[dict[str, Any]], article_key: str, start: int, end: int
+) -> str:
     containing = [
         unit
         for unit in units
@@ -587,7 +656,9 @@ def _smallest_source_unit(units: list[dict[str, Any]], article_key: str, start: 
     ]
     if not containing:
         raise ValueError(f"Không tìm được unit chứa span nguồn {article_key}[{start}:{end}].")
-    return min(containing, key=lambda unit: (unit["end"] - unit["start"], unit["unit_id"]))["unit_id"]
+    return min(containing, key=lambda unit: (unit["end"] - unit["start"], unit["unit_id"]))[
+        "unit_id"
+    ]
 
 
 def _build_references(
@@ -614,10 +685,16 @@ def _build_references(
             target_law_id, status, candidates, explicit_basis = _resolve_reference_law(
                 context, article["law_id"], known_law_ids, aliases
             )
-            span_start, span_end = (context_start, context_end) if explicit_basis else (match.start(), match.end())
+            span_start, span_end = (
+                (context_start, context_end) if explicit_basis else (match.start(), match.end())
+            )
             span_text = text[span_start:span_end]
-            source_unit_id = _smallest_source_unit(units_by_article[article_key], article_key, span_start, span_end)
-            target = article_by_pair.get((target_law_id, cited_article_id)) if target_law_id else None
+            source_unit_id = _smallest_source_unit(
+                units_by_article[article_key], article_key, span_start, span_end
+            )
+            target = (
+                article_by_pair.get((target_law_id, cited_article_id)) if target_law_id else None
+            )
             if target is not None and status is None:
                 target_root = roots_by_article[target["article_key"]]
                 edge_id = f"reference:{_sha256((article_key + ':' + str(span_start) + ':' + target_root['unit_id']).encode())[:20]}"
@@ -634,7 +711,9 @@ def _build_references(
             else:
                 if status is None:
                     status = "UNRESOLVED"
-                reference_id = f"reference:{_sha256((article_key + ':' + str(match.start())).encode())[:20]}"
+                reference_id = (
+                    f"reference:{_sha256((article_key + ':' + str(match.start())).encode())[:20]}"
+                )
                 ledger.append(
                     {
                         "reference_id": reference_id,
@@ -666,8 +745,14 @@ def _verify_split(output_dir: Path, manifest: dict[str, Any]) -> None:
     index_rows = split.get("question_index")
     families = split.get("families")
     protection = split.get("test_protection")
-    if not isinstance(index_rows, list) or not isinstance(families, list) or not isinstance(protection, dict):
-        raise TypeError("split_manifest.json thiếu question_index, families hoặc test_protection đúng kiểu.")
+    if (
+        not isinstance(index_rows, list)
+        or not isinstance(families, list)
+        or not isinstance(protection, dict)
+    ):
+        raise TypeError(
+            "split_manifest.json thiếu question_index, families hoặc test_protection đúng kiểu."
+        )
     if len({row["query_id"] for row in index_rows}) != len(index_rows):
         raise ValueError("split_manifest.json có query_id trùng.")
     if any(
@@ -685,10 +770,9 @@ def _verify_split(output_dir: Path, manifest: dict[str, Any]) -> None:
     ):
         raise ValueError("question_index sai schema.")
     for row in index_rows:
-        expected_selected = (
-            any(key.startswith(f"{_LAW_ID}::article:") for key in row["positive_article_keys"])
-            and any(term in row["normalized_question"] for term in _FILTER_TERMS)
-        )
+        expected_selected = any(
+            key.startswith(f"{_LAW_ID}::article:") for key in row["positive_article_keys"]
+        ) and any(term in row["normalized_question"] for term in _FILTER_TERMS)
         if row["selected_test"] is not expected_selected:
             raise ValueError(f"Cờ selected_test sai với protocol ở {row['query_id']}.")
 
@@ -731,7 +815,10 @@ def _verify_split(output_dir: Path, manifest: dict[str, Any]) -> None:
     expected_test_articles = sorted(
         {key for row in index_rows if row["selected_test"] for key in row["positive_article_keys"]}
     )
-    if protection.get("query_ids") != expected_test_ids or protection.get("article_keys") != expected_test_articles:
+    if (
+        protection.get("query_ids") != expected_test_ids
+        or protection.get("article_keys") != expected_test_articles
+    ):
         raise ValueError("Danh sách test protection không khớp các source ID được chọn.")
     if len(expected_test_ids) != 19 or len(expected_test_articles) != 14:
         raise ValueError("Split không khớp số lượng protocol 19 query / 14 Điều.")
@@ -769,7 +856,10 @@ def _verify_split(output_dir: Path, manifest: dict[str, Any]) -> None:
 
     rows_by_id = {row["query_id"]: row for row in index_rows}
     for query in test_rows:
-        if _normalise_question(query["question"]) != rows_by_id[query["query_id"]]["normalized_question"]:
+        if (
+            _normalise_question(query["question"])
+            != rows_by_id[query["query_id"]]["normalized_question"]
+        ):
             raise ValueError(f"Question test khác split manifest: {query['query_id']}.")
     for row in train_rows + dev_rows:
         index_row = rows_by_id[row["query_id"]]
@@ -783,10 +873,22 @@ def _verify_split(output_dir: Path, manifest: dict[str, Any]) -> None:
             raise ValueError(f"Train/dev source record hoặc nhãn sai: {row['query_id']}.")
 
     family_for = {row["query_id"]: row["family_id"] for row in index_rows}
-    if {family_for[query_id] for query_id in train_ids} & {family_for[query_id] for query_id in dev_ids}:
+    if {family_for[query_id] for query_id in train_ids} & {
+        family_for[query_id] for query_id in dev_ids
+    }:
         raise ValueError("Train và dev dùng chung family.")
-    train_articles = {key for row in index_rows if row["query_id"] in train_ids for key in row["positive_article_keys"]}
-    dev_articles = {key for row in index_rows if row["query_id"] in dev_ids for key in row["positive_article_keys"]}
+    train_articles = {
+        key
+        for row in index_rows
+        if row["query_id"] in train_ids
+        for key in row["positive_article_keys"]
+    }
+    dev_articles = {
+        key
+        for row in index_rows
+        if row["query_id"] in dev_ids
+        for key in row["positive_article_keys"]
+    }
     if train_articles & dev_articles:
         raise ValueError("Train và dev dùng chung Điều positive.")
     if not isinstance(manifest.get("benchmark_executed"), bool) or manifest["benchmark_executed"]:
@@ -799,7 +901,10 @@ def verify_dataset(output_dir: Path) -> dict[str, Any]:
     manifest = _read_json(output_dir / "manifest.json")
     if manifest.get("schema_version") != 1 or manifest.get("namespace") != "expand":
         raise ValueError("Manifest sai schema_version hoặc namespace.")
-    if manifest.get("task_mode") != "SNAPSHOT_QA" or manifest.get("status") != "FROZEN_DATASET_VERIFIED":
+    if (
+        manifest.get("task_mode") != "SNAPSHOT_QA"
+        or manifest.get("status") != "FROZEN_DATASET_VERIFIED"
+    ):
         raise ValueError("Manifest sai task_mode hoặc trạng thái dataset.")
     if manifest.get("benchmark_executed") is not False:
         raise ValueError("Artifact này không được tuyên bố đã chạy benchmark.")
@@ -839,7 +944,9 @@ def verify_dataset(output_dir: Path) -> dict[str, Any]:
             or source.get("revision") != _REVISION
             or not re.fullmatch(r"[0-9a-f]{64}", str(source.get("sha256", "")))
         ):
-            raise ValueError(f"Manifest thiếu provenance URL/revision/hash/locator hợp lệ cho {locator}.")
+            raise ValueError(
+                f"Manifest thiếu provenance URL/revision/hash/locator hợp lệ cho {locator}."
+            )
         try:
             checked_at = datetime.fromisoformat(str(source.get("checked_at", "")))
         except ValueError as exc:
@@ -882,11 +989,20 @@ def verify_dataset(output_dir: Path) -> dict[str, Any]:
             or source["sha256"] != sources["law.json"]["sha256"]
             or not re.fullmatch(r"#/\d+/articles/\d+", source["locator"])
         ):
-            raise ValueError(f"Provenance Article sai hoặc không portable: {article['article_key']}.")
+            raise ValueError(
+                f"Provenance Article sai hoặc không portable: {article['article_key']}."
+            )
     for unit in units:
         article = article_by_key.get(unit["article_key"])
         if article is None or set(unit) != {
-            "unit_id", "article_key", "kind", "parent_unit_id", "text", "start", "end", "heading"
+            "unit_id",
+            "article_key",
+            "kind",
+            "parent_unit_id",
+            "text",
+            "start",
+            "end",
+            "heading",
         }:
             raise ValueError("Unit trỏ Article không tồn tại hoặc sai schema.")
         if not (0 <= unit["start"] <= unit["end"] <= len(article["text"])):
@@ -896,7 +1012,11 @@ def verify_dataset(output_dir: Path) -> dict[str, Any]:
         if unit["kind"] not in {"ARTICLE", "CLAUSE", "POINT"}:
             raise ValueError(f"Kind unit không hợp lệ: {unit['kind']}.")
         if unit["kind"] == "ARTICLE":
-            if unit["parent_unit_id"] is not None or unit["start"] != 0 or unit["end"] != len(article["text"]):
+            if (
+                unit["parent_unit_id"] is not None
+                or unit["start"] != 0
+                or unit["end"] != len(article["text"])
+            ):
                 raise ValueError(f"Unit ARTICLE không bao phủ đúng root span: {unit['unit_id']}.")
         else:
             parent = unit_by_id.get(unit["parent_unit_id"])
@@ -908,7 +1028,12 @@ def verify_dataset(output_dir: Path) -> dict[str, Any]:
     edge_ids: set[str] = set()
     for edge in edges:
         if set(edge) != {
-            "edge_id", "edge_type", "source_unit_id", "target_unit_id", "source_span", "article_key"
+            "edge_id",
+            "edge_type",
+            "source_unit_id",
+            "target_unit_id",
+            "source_span",
+            "article_key",
         }:
             raise ValueError("edges.jsonl sai schema.")
         if edge["edge_id"] in edge_ids:
@@ -925,12 +1050,17 @@ def verify_dataset(output_dir: Path) -> dict[str, Any]:
         if article["text"][span["start"] : span["end"]] != span["text"]:
             raise ValueError("source_span của edge không khớp text nguồn.")
         if edge["edge_type"] == "STRUCTURAL_PARENT":
-            if source["article_key"] != target["article_key"] or target["parent_unit_id"] != source["unit_id"]:
+            if (
+                source["article_key"] != target["article_key"]
+                or target["parent_unit_id"] != source["unit_id"]
+            ):
                 raise ValueError("Structural edge không chứng minh parent-child containment.")
             if not (source["start"] <= target["start"] <= target["end"] <= source["end"]):
                 raise ValueError("Structural edge không chứng minh span containment.")
             if (span["start"], span["end"], span["text"]) != (
-                target["start"], target["end"], target["text"]
+                target["start"],
+                target["end"],
+                target["text"],
             ):
                 raise ValueError("Structural edge span không trùng unit con.")
             structural_children.add(target["unit_id"])
@@ -956,8 +1086,14 @@ def verify_dataset(output_dir: Path) -> dict[str, Any]:
 
     for row in reference_ledger:
         if set(row) != {
-            "reference_id", "article_key", "source_unit_id", "source_span", "cited_article_id",
-            "candidate_law_ids", "status", "reason",
+            "reference_id",
+            "article_key",
+            "source_unit_id",
+            "source_span",
+            "cited_article_id",
+            "candidate_law_ids",
+            "status",
+            "reason",
         }:
             raise ValueError("reference_ledger.jsonl sai schema.")
         article = article_by_key.get(row["article_key"])
@@ -980,16 +1116,21 @@ def verify_dataset(output_dir: Path) -> dict[str, Any]:
     ):
         raise ValueError("queries.jsonl lẫn nhãn hoặc sai schema.")
     query_ids = {row["query_id"] for row in queries}
-    if len(query_ids) != len(queries) or any("answer" in row or "relevant_articles" in row for row in queries):
+    if len(query_ids) != len(queries) or any(
+        "answer" in row or "relevant_articles" in row for row in queries
+    ):
         raise ValueError("Query ID trùng hoặc gold label bị đưa vào queries.jsonl.")
     if any(set(row) != {"query_id", "references", "relevant_articles"} for row in labels):
         raise ValueError("labels.jsonl sai schema.")
-    if len({row["query_id"] for row in labels}) != len(labels) or {
-        row["query_id"] for row in labels
-    } != query_ids:
+    if (
+        len({row["query_id"] for row in labels}) != len(labels)
+        or {row["query_id"] for row in labels} != query_ids
+    ):
         raise ValueError("Labels phải ghép một-một với test queries.")
     for label in labels:
-        if not isinstance(label["references"], list) or not isinstance(label["relevant_articles"], list):
+        if not isinstance(label["references"], list) or not isinstance(
+            label["relevant_articles"], list
+        ):
             raise TypeError("Label references/relevant_articles phải là danh sách.")
         if any(key not in article_by_key for key in label["relevant_articles"]):
             raise ValueError(f"Dangling label reference trong {label['query_id']}.")
@@ -1001,7 +1142,10 @@ def verify_dataset(output_dir: Path) -> dict[str, Any]:
     if set(mapped) != set(article_by_key):
         raise ValueError("Mapping không bao phủ đúng tập source article key.")
     for article_key, value in mapped.items():
-        if set(value) != {"article_key", "root_unit_id", "unit_ids"} or value["article_key"] != article_key:
+        if (
+            set(value) != {"article_key", "root_unit_id", "unit_ids"}
+            or value["article_key"] != article_key
+        ):
             raise ValueError(f"Mapping rich object sai schema: {article_key}.")
         expected_units = unit_ids_by_article[article_key]
         if set(value["unit_ids"]) != expected_units or value["root_unit_id"] not in expected_units:
@@ -1042,7 +1186,8 @@ def build_dataset(source_dir: Path, output_dir: Path) -> dict[str, Any]:
     article_rows: list[dict[str, Any]] = []
     article_key_by_ref: dict[tuple[str, str], str] = {}
     article_source_by_ref = {
-        (entry["law_id"], entry["article_id"]): entry["locator"] for entry in _article_source_rows(laws)
+        (entry["law_id"], entry["article_id"]): entry["locator"]
+        for entry in _article_source_rows(laws)
     }
     for law in laws:
         law_id = str(law["id"])
@@ -1097,7 +1242,11 @@ def build_dataset(source_dir: Path, output_dir: Path) -> dict[str, Any]:
             "references": [question["answer"]],
             "relevant_articles": positive_keys,
             "source_record": question,
-            "source": {"path": "question.json", "sha256": question_sha256, "locator": f"#/{position}"},
+            "source": {
+                "path": "question.json",
+                "sha256": question_sha256,
+                "locator": f"#/{position}",
+            },
             "family_id": split_row["family_id"],
         }
         if split_row["assignment"] == "TRAIN":
@@ -1209,12 +1358,16 @@ def _article_source_rows(laws: list[dict[str, Any]]) -> list[dict[str, str]]:
 
 def main() -> None:
     """Chạy builder từ command line."""
-    parser = argparse.ArgumentParser(description="Dựng bộ đánh giá ALQAC 2022 cho namespace expand.")
+    parser = argparse.ArgumentParser(
+        description="Dựng bộ đánh giá ALQAC 2022 cho namespace expand."
+    )
     parser.add_argument("--source-dir", required=True, type=Path)
     parser.add_argument("--output-dir", required=True, type=Path)
     args = parser.parse_args()
     manifest = build_dataset(args.source_dir, args.output_dir)
-    print(json.dumps({"status": manifest["status"], "counts": manifest["counts"]}, ensure_ascii=False))
+    print(
+        json.dumps({"status": manifest["status"], "counts": manifest["counts"]}, ensure_ascii=False)
+    )
 
 
 if __name__ == "__main__":

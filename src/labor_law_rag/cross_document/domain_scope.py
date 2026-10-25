@@ -592,7 +592,9 @@ def _classify_source_domain(
     local = "\n".join(value for value in (heading_text, text) if value)
     decision = classify_provision(local)
     if (
-        node_type == "POINT" and parent_type == "CLAUSE" and inherited == "BHXH_HDLD"
+        node_type == "POINT"
+        and parent_type == "CLAUSE"
+        and inherited == "BHXH_HDLD"
         and _BHXH_COVERAGE_EXCEPTION.search(context)
         and re.match(r"^(?:[a-zđ]\)\s*)?(?:Người|Các\s+đối\s+tượng)\b", local, re.IGNORECASE)
     ):

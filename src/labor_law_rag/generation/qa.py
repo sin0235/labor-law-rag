@@ -39,15 +39,24 @@ _REPETITION_PENALTY = 1.0
 _SAMPLING_SEED = 42
 _PRESENCE_PENALTY = 0.0
 _SAMPLING_PARAMETERS = {
-    "do_sample": False, "temperature": None, "top_p": None, "top_k": None, "min_p": None,
+    "do_sample": False,
+    "temperature": None,
+    "top_p": None,
+    "top_k": None,
+    "min_p": None,
 }
 _CLARIFICATION_STATUSES = {"NEED_TIME_CLARIFICATION", "NEED_CASE_FACT_CLARIFICATION"}
 _TERMINAL_STATUSES = _CLARIFICATION_STATUSES | {"INSUFFICIENT_EVIDENCE"}
 _EXECUTION_FAILURE_REASONS = {
-    "TOKENIZER_UNAVAILABLE", "INVALID_EVIDENCE_PACKET", "GENERATOR_UNAVAILABLE",
-    "SEMANTIC_VERIFICATION_UNAVAILABLE", "PROMPT_BUDGET_EXCEEDED",
-    "EVIDENCE_CONTEXT_BUDGET_EXCEEDED", "INVALID_GENERATOR_JSON",
-    "INVALID_GENERATOR_CLAIMS", "GENERATOR_OUTPUT_TRUNCATED",
+    "TOKENIZER_UNAVAILABLE",
+    "INVALID_EVIDENCE_PACKET",
+    "GENERATOR_UNAVAILABLE",
+    "SEMANTIC_VERIFICATION_UNAVAILABLE",
+    "PROMPT_BUDGET_EXCEEDED",
+    "EVIDENCE_CONTEXT_BUDGET_EXCEEDED",
+    "INVALID_GENERATOR_JSON",
+    "INVALID_GENERATOR_CLAIMS",
+    "GENERATOR_OUTPUT_TRUNCATED",
 }
 _DEBUG_LOGGER = logging.getLogger("labor_law_rag.qa_debug")
 _DEBUG_REQUEST = ContextVar("qa_debug_request", default=None)
@@ -70,9 +79,8 @@ def _draft_answer(output: str) -> str:
                     break
                 except json.JSONDecodeError:
                     continue
-        awaiting_text = (
-            match.group(0) == '"text"'
-            and output[match.end():].lstrip().startswith(":")
+        awaiting_text = match.group(0) == '"text"' and output[match.end() :].lstrip().startswith(
+            ":"
         )
     return "\n\n".join(texts)
 
@@ -141,7 +149,8 @@ class Qwen3AWQGenerator:
             "enable_thinking": False,
             "repetition_penalty": _REPETITION_PENALTY,
             "sampling": {
-                **_SAMPLING_PARAMETERS, "seed": _SAMPLING_SEED,
+                **_SAMPLING_PARAMETERS,
+                "seed": _SAMPLING_SEED,
                 "presence_penalty": _PRESENCE_PENALTY,
             },
             "output_format": "SOURCE_SELECTION_THEN_CORPUS_QUOTATIONS_V1",
@@ -237,15 +246,22 @@ class Qwen3AWQGenerator:
                 str(device) in {"cpu", "disk"}
                 for device in getattr(model, "hf_device_map", {}).values()
             ):
-                raise GenerationError("không đủ bộ nhớ GPU để nạp Qwen, cần GPU lớn hơn hoặc nhiều GPU")
+                raise GenerationError(
+                    "không đủ bộ nhớ GPU để nạp Qwen, cần GPU lớn hơn hoặc nhiều GPU"
+                )
             model.eval()
         except (ImportError, OSError, RuntimeError, TypeError, ValueError) as error:
             raise GenerationError("không nạp được trọng số Qwen3-AWQ đã pin") from error
         self._torch = torch
         self._model = model
 
-    def generate(self, context: dict, *, repair_feedback: dict | None = None,
-                 on_text: Callable[[str], None] | None = None) -> str:
+    def generate(
+        self,
+        context: dict,
+        *,
+        repair_feedback: dict | None = None,
+        on_text: Callable[[str], None] | None = None,
+    ) -> str:
         """Sinh đúng một JSON claim object; mọi đầu ra khác sẽ được caller abstain."""
         encoded = self._encode_prompt(context, repair_feedback)
         prefix_function = self._structured_prefix(context)
@@ -324,7 +340,8 @@ class Qwen3AWQGenerator:
                 defaults={"whitespace_flexible": True},
             )
             matcher = llguidance.LLMatcher(
-                self._format_tokenizer_data, grammar,
+                self._format_tokenizer_data,
+                grammar,
                 limits=llguidance.LLParserLimits(verbose_errors=False),
             )
             if matcher.is_error():
@@ -377,8 +394,9 @@ class QAPipeline:
         """Chạy retrieval full rồi sinh câu trả lời hoặc trả trạng thái làm rõ/abstain."""
         return self.run(question, **query_options)["response"]
 
-    def run(self, question: str, *, on_event: Callable[[dict], None] | None = None,
-            **query_options) -> dict:
+    def run(
+        self, question: str, *, on_event: Callable[[dict], None] | None = None, **query_options
+    ) -> dict:
         """Gắn ID cho trace backend; giữ nguyên response khi bật hoặc tắt debug."""
         if not _DEBUG_LOGGER.isEnabledFor(logging.DEBUG):
             return self._run(question, query_options, on_event)
@@ -573,7 +591,8 @@ class QAPipeline:
                 continue
             except GenerationError as error:
                 _debug_event(
-                    "GENERATION_ERROR", attempt=attempt + 1,
+                    "GENERATION_ERROR",
+                    attempt=attempt + 1,
                     error_type=type(error).__name__,
                     cause_type=type(error.__cause__).__name__ if error.__cause__ else None,
                 )
@@ -599,7 +618,8 @@ class QAPipeline:
             try:
                 model_info = trace["generator_model"]
                 parsed_output = _parse_generator_output(
-                    raw_output, context=context,
+                    raw_output,
+                    context=context,
                     expected_format=(
                         model_info.get("output_format") if isinstance(model_info, dict) else None
                     ),
@@ -634,16 +654,16 @@ class QAPipeline:
                     context,
                     coverage=reported_coverage,
                     evidence_nodes=(
-                        audit_packet.get(
-                            "evidence_nodes", audit_packet.get("selected_evidence")
-                        )
+                        audit_packet.get("evidence_nodes", audit_packet.get("selected_evidence"))
                         if self.system in {"C1", "P1"}
                         else None
                     ),
                 )
                 if all(claim["claim_type"] == "QUOTE" for claim in claims):
                     _debug_event(
-                        "SOURCE_QUOTATIONS", coverage=reported_coverage, claims=claims,
+                        "SOURCE_QUOTATIONS",
+                        coverage=reported_coverage,
+                        claims=claims,
                         quoted_characters=sum(len(claim["text"]) for claim in claims),
                     )
             except VerificationError as error:
@@ -757,7 +777,8 @@ class QAPipeline:
         response_coverage = "PARTIAL" if case_application_excerpts else reported_coverage
         response = {
             "answer": (
-                render_quote_answer(claims, context) if quoted_answer
+                render_quote_answer(claims, context)
+                if quoted_answer
                 else "\n\n".join(dict.fromkeys(claim["text"] for claim in claims))
             ),
             **({"answer_kind": "SOURCE_EXCERPTS"} if quoted_answer else {}),
@@ -766,7 +787,8 @@ class QAPipeline:
                     "evidence_id": item,
                     "text": (
                         source_quote_text(evidence_by_id[item], context["system"])
-                        if quoted_answer else evidence_by_id[item]["text"]
+                        if quoted_answer
+                        else evidence_by_id[item]["text"]
                     ),
                     **(
                         {"source_window": evidence_by_id[item]["source_window"]}
@@ -775,7 +797,8 @@ class QAPipeline:
                     ),
                     **(
                         {"applicable_segments": evidence_by_id[item]["applicable_segments"]}
-                        if quoted_answer and "applicable_segments" in evidence_by_id[item] else {}
+                        if quoted_answer and "applicable_segments" in evidence_by_id[item]
+                        else {}
                     ),
                 }
                 for item in used_evidence
@@ -826,12 +849,16 @@ class QAPipeline:
             from labor_law_rag.retrieval.query_time_context import apply_query_time_context
 
             # B0 nhận cùng bối cảnh cho prompt; không dùng nó để lọc retrieval.
-            result = {**result, "query_plan": apply_query_time_context(result["query_plan"], time_context)}
+            result = {
+                **result,
+                "query_plan": apply_query_time_context(result["query_plan"], time_context),
+            }
         return result
 
 
 def _decode_generator_json(raw_output: str) -> object:
     """Bỏ dấu đóng/một dấu nháy thừa sau JSON hoàn chỉnh, không vá nội dung."""
+
     def unique_object(pairs):
         value = {}
         for key, item in pairs:
@@ -874,9 +901,7 @@ def _parse_generator_output(
             parsed = expand_source_selection(parsed, context)
         except (TypeError, ValueError, KeyError) as error:
             raise VerificationError(f"lựa chọn nguồn không hợp lệ: {error}") from error
-    if not isinstance(parsed, dict) or set(parsed) - {
-        "coverage", "claims", "abstain_reason_code"
-    }:
+    if not isinstance(parsed, dict) or set(parsed) - {"coverage", "claims", "abstain_reason_code"}:
         raise VerificationError("generator trả object ngoài schema")
     abstain_reason = parsed.get("abstain_reason_code")
     if abstain_reason not in (None, "", "INSUFFICIENT_EVIDENCE"):
@@ -889,7 +914,9 @@ def _parse_generator_output(
     if "coverage" in parsed:
         coverage = parsed["coverage"]
         if not isinstance(coverage, str) or coverage not in {
-            "SUFFICIENT", "PARTIAL", "INSUFFICIENT"
+            "SUFFICIENT",
+            "PARTIAL",
+            "INSUFFICIENT",
         }:
             raise VerificationError("generator trả coverage không hợp lệ")
         if (coverage == "INSUFFICIENT") != (not claims):
@@ -974,7 +1001,6 @@ def _empty_response(status: str, legal_as_of, reason_code: object = None) -> dic
         if result["reason_code"] in _EXECUTION_FAILURE_REASONS:
             result["status"] = "RUN_FAILURE"
     return result
-
 
 
 def _repair_evidence_feedback(evidence: dict) -> dict:

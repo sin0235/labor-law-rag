@@ -34,7 +34,11 @@ def _retrieve_channels(engine, question, plan, allowed):
     """Dùng chung retrieval và kiểm mapping cho seed lẫn văn bản được dẫn chiếu."""
     channels = {
         "exact_reference": retrieve_exact_reference_seeds(
-            plan, engine.metadata_dir, namespace="expand", eligible_row_ids=allowed, limit=100,
+            plan,
+            engine.metadata_dir,
+            namespace="expand",
+            eligible_row_ids=allowed,
+            limit=100,
         ),
         "dense": engine.dense.retrieve(question, eligible_row_ids=allowed, limit=100),
         "bm25": engine.bm25.retrieve(question, eligible_row_ids=allowed, limit=100),
@@ -44,8 +48,11 @@ def _retrieve_channels(engine, question, plan, allowed):
             raise ValueError("kênh content trả số hit không hợp lệ")
         for hit in hits:
             row = engine.metadata_by_row_id.get(hit.get("row_id"), {})
-            if (hit.get("row_id") not in allowed or hit.get("unit_id") != row.get("unit_id")
-                    or hit.get("source_entity_id") != row.get("source_entity_id")):
+            if (
+                hit.get("row_id") not in allowed
+                or hit.get("unit_id") != row.get("unit_id")
+                or hit.get("source_entity_id") != row.get("source_entity_id")
+            ):
                 raise ValueError("kênh content trả mapping ngoài source mask")
     return channels
 
@@ -92,8 +99,9 @@ def _expand(engine, graph, units, seeds, question, plan):
                 break
             examined += 1
             contains = graph.edges[contains_id]
-            if (contains.get("edge_type") != "CONTAINS"
-                    or not _content_structural_proof_ok(contains, graph)):
+            if contains.get("edge_type") != "CONTAINS" or not _content_structural_proof_ok(
+                contains, graph
+            ):
                 continue
             identity = (contains["target_entity_type"], contains["target_entity_id"])
             if not examine_node(identity):
@@ -103,8 +111,9 @@ def _expand(engine, graph, units, seeds, question, plan):
                     break
                 examined += 1
                 version = graph.edges[version_id]
-                if (version.get("edge_type") != "HAS_VERSION"
-                        or not _content_structural_proof_ok(version, graph)):
+                if version.get("edge_type") != "HAS_VERSION" or not _content_structural_proof_ok(
+                    version, graph
+                ):
                     continue
                 target = version["target_entity_id"]
                 if not examine_node(("PROVISION_VERSION", target)):
@@ -116,8 +125,9 @@ def _expand(engine, graph, units, seeds, question, plan):
             return []
         allowed = {engine.row_by_entity[target] for target in members}
         channels = _retrieve_channels(engine, question, plan, allowed)
-        ranked = weighted_rrf(channels["exact_reference"], channels["dense"],
-                              channels["bm25"], limit=100)
+        ranked = weighted_rrf(
+            channels["exact_reference"], channels["dense"], channels["bm25"], limit=100
+        )
         document_cache[document_id] = [
             (row["source_entity_id"], members[row["source_entity_id"]]) for row in ranked
         ]
@@ -143,9 +153,13 @@ def _expand(engine, graph, units, seeds, question, plan):
             if target_type == "DOCUMENT":
                 targets = document_targets(target_id)
             else:
-                ids = ([target_id] if target_type == "PROVISION_VERSION"
-                       else sorted(versions.get(target_id, ()))
-                       if target_type == "PROVISION_IDENTITY" else [])
+                ids = (
+                    [target_id]
+                    if target_type == "PROVISION_VERSION"
+                    else sorted(versions.get(target_id, ()))
+                    if target_type == "PROVISION_IDENTITY"
+                    else []
+                )
                 targets = [(target, []) for target in ids]
             for target_rank, (target, structure_edges) in enumerate(targets, 1):
                 if target not in units or target == source_id:
@@ -154,45 +168,74 @@ def _expand(engine, graph, units, seeds, question, plan):
                     break
                 # Hạng target trong một văn bản không thay thế hạng truy vấn toàn corpus.
                 path_cost = priorities[source_id][0] + (target_rank if structure_edges else 1)
-                priority = ((seed_ranks[target], 0, target) if target in seed_ranks
-                            else (path_cost, 1, target))
+                priority = (
+                    (seed_ranks[target], 0, target)
+                    if target in seed_ranks
+                    else (path_cost, 1, target)
+                )
                 if target not in admitted:
                     victim = None
                     if len(pool) == 100:
-                        victim = max((value for value in pool
-                                      if value not in protected and value != source_id),
-                                     key=priorities.__getitem__, default=None)
+                        victim = max(
+                            (
+                                value
+                                for value in pool
+                                if value not in protected and value != source_id
+                            ),
+                            key=priorities.__getitem__,
+                            default=None,
+                        )
                         if victim is None or priority >= priorities[victim]:
-                            admission_decisions.append({
-                                "source_entity_id": source_id, "target_entity_id": target,
-                                "target_rank": target_rank, "path_rank_cost": path_cost,
-                                "reason": "NOT_BETTER_THAN_POOL_TAIL",
-                            })
+                            admission_decisions.append(
+                                {
+                                    "source_entity_id": source_id,
+                                    "target_entity_id": target,
+                                    "target_rank": target_rank,
+                                    "path_rank_cost": path_cost,
+                                    "reason": "NOT_BETTER_THAN_POOL_TAIL",
+                                }
+                            )
                             continue
                         pool.remove(victim)
                         admitted.remove(victim)
                     pool.append(target)
                     admitted.add(target)
-                    admission_decisions.append({
-                        "source_entity_id": source_id, "target_entity_id": target,
-                        "target_rank": target_rank, "path_rank_cost": path_cost,
-                        "priority": list(priority),
-                        "replaced_priority": list(priorities[victim]) if victim else None,
-                        "replaced_entity_id": victim, "reason": "QUERY_RANK_PATH_ADMISSION",
-                    })
+                    admission_decisions.append(
+                        {
+                            "source_entity_id": source_id,
+                            "target_entity_id": target,
+                            "target_rank": target_rank,
+                            "path_rank_cost": path_cost,
+                            "priority": list(priority),
+                            "replaced_priority": list(priorities[victim]) if victim else None,
+                            "replaced_entity_id": victim,
+                            "reason": "QUERY_RANK_PATH_ADMISSION",
+                        }
+                    )
                 priorities[target] = min(priorities.get(target, priority), priority)
-                paths.append({"source_entity_id": source_id, "target_entity_id": target,
-                              "edge_id": edge_id, "edge_ids": [edge_id, *structure_edges],
-                              "depth": depth + 1})
+                paths.append(
+                    {
+                        "source_entity_id": source_id,
+                        "target_entity_id": target,
+                        "edge_id": edge_id,
+                        "edge_ids": [edge_id, *structure_edges],
+                        "depth": depth + 1,
+                    }
+                )
                 queue.append((target, depth + 1))
-    paths = [path for path in paths if path["source_entity_id"] in admitted
-             and path["target_entity_id"] in admitted]
-    return pool, {"paths": paths, "edges_examined": examined,
-                  "nodes_examined": len(examined_nodes),
-                  "admission_policy": "QUERY_RANK_PATH_COST_V1",
-                  "admission_decisions": admission_decisions,
-                  "document_targets_scored": {key: len(value)
-                                              for key, value in document_cache.items()}}
+    paths = [
+        path
+        for path in paths
+        if path["source_entity_id"] in admitted and path["target_entity_id"] in admitted
+    ]
+    return pool, {
+        "paths": paths,
+        "edges_examined": examined,
+        "nodes_examined": len(examined_nodes),
+        "admission_policy": "QUERY_RANK_PATH_COST_V1",
+        "admission_decisions": admission_decisions,
+        "document_targets_scored": {key: len(value) for key, value in document_cache.items()},
+    }
 
 
 def retrieve_content(engine, question):
@@ -207,19 +250,33 @@ def retrieve_content(engine, question):
     if engine.dense is None:
         engine.dense = DenseRetriever(engine.index_dir / "dense", engine.metadata_dir)
     channels = _retrieve_channels(engine, question, plan, allowed)
-    fused = weighted_rrf(channels["exact_reference"], channels["dense"], channels["bm25"], limit=100)
-    pool, expansion = _expand(engine, graph, units,
-                              [row["source_entity_id"] for row in fused], question, plan)
-    windows = [{"unit_id": units[source_id]["unit_id"], "source_entity_id": source_id,
-                "text": units[source_id]["retrieval_text"]} for source_id in pool]
+    fused = weighted_rrf(
+        channels["exact_reference"], channels["dense"], channels["bm25"], limit=100
+    )
+    pool, expansion = _expand(
+        engine, graph, units, [row["source_entity_id"] for row in fused], question, plan
+    )
+    windows = [
+        {
+            "unit_id": units[source_id]["unit_id"],
+            "source_entity_id": source_id,
+            "text": units[source_id]["retrieval_text"],
+        }
+        for source_id in pool
+    ]
     if engine.reranker is None:
-        engine.reranker = B0Reranker(device=engine.device, max_length=engine.reranker_max_length,
-                                    batch_size=engine.reranker_batch_size)
+        engine.reranker = B0Reranker(
+            device=engine.device,
+            max_length=engine.reranker_max_length,
+            batch_size=engine.reranker_batch_size,
+        )
     info = engine.reranker.model_info
-    if (info.get("name") != "BAAI/bge-reranker-v2-m3"
-            or info.get("revision") != "953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e"
-            or info.get("max_length") != engine.reranker_max_length
-            or info.get("batch_size") != engine.reranker_batch_size):
+    if (
+        info.get("name") != "BAAI/bge-reranker-v2-m3"
+        or info.get("revision") != "953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e"
+        or info.get("max_length") != engine.reranker_max_length
+        or info.get("batch_size") != engine.reranker_batch_size
+    ):
         raise ValueError("content reranker khác model/config dùng chung")
     expected = {row["unit_id"]: row for row in windows}
     reranked = engine.reranker.rerank(question, windows) if windows else []
@@ -230,23 +287,40 @@ def retrieve_content(engine, question):
     for row in reranked:
         original = expected.get(row.get("unit_id"))
         score = row.get("reranker_score")
-        if (original is None or row["unit_id"] in seen
-                or row.get("text") != original["text"]
-                or row.get("source_entity_id") != original["source_entity_id"]
-                or isinstance(score, bool) or not isinstance(score, (int, float))
-                or not isfinite(score)):
+        if (
+            original is None
+            or row["unit_id"] in seen
+            or row.get("text") != original["text"]
+            or row.get("source_entity_id") != original["source_entity_id"]
+            or isinstance(score, bool)
+            or not isinstance(score, (int, float))
+            or not isfinite(score)
+        ):
             raise ValueError("reranker content đổi mapping/text hoặc score không hữu hạn")
         seen.add(row["unit_id"])
-        ranked.append({**row, "row_id": engine.row_by_entity[row["source_entity_id"]],
-                       "source_provenance": units[row["source_entity_id"]]["provenance"]})
+        ranked.append(
+            {
+                **row,
+                "row_id": engine.row_by_entity[row["source_entity_id"]],
+                "source_provenance": units[row["source_entity_id"]]["provenance"],
+            }
+        )
     ranked.sort(key=lambda row: (-row["reranker_score"], row["source_entity_id"], row["unit_id"]))
     return {
-        "system": "C1", "task_mode": "SNAPSHOT_QA", "scope": "SOURCE_CONTENT_RETRIEVAL",
-        "status": "RETRIEVAL_COMPLETE", "end_stage": "RERANKER",
-        "normative_answer_verified": False, "eligibility": None,
-        "snapshot_cutoff": engine.snapshot_cutoff, "query_plan": plan,
-        "channels": channels, "fused_candidates": fused, "reranked_candidates": ranked,
-        "graph_expansion": expansion, "graph_binding": engine.graph_binding,
+        "system": "C1",
+        "task_mode": "SNAPSHOT_QA",
+        "scope": "SOURCE_CONTENT_RETRIEVAL",
+        "status": "RETRIEVAL_COMPLETE",
+        "end_stage": "RERANKER",
+        "normative_answer_verified": False,
+        "eligibility": None,
+        "snapshot_cutoff": engine.snapshot_cutoff,
+        "query_plan": plan,
+        "channels": channels,
+        "fused_candidates": fused,
+        "reranked_candidates": ranked,
+        "graph_expansion": expansion,
+        "graph_binding": engine.graph_binding,
         "index_input_hashes": engine.index_input_hashes,
         "latency_seconds": perf_counter() - started,
     }

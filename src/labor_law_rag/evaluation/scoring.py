@@ -111,9 +111,12 @@ def _validate_label(label: Any, query_id: str) -> tuple[list[str], list[str]]:
         raise ValueError(f"query_id label không khớp ở query {query_id}")
     references = label["references"]
     membership = label.get("metric_membership", ["QA", "RETRIEVAL"])
-    if (not isinstance(membership, list) or not membership
-            or any(item not in {"QA", "RETRIEVAL"} for item in membership)
-            or len(membership) != len(set(membership))):
+    if (
+        not isinstance(membership, list)
+        or not membership
+        or any(item not in {"QA", "RETRIEVAL"} for item in membership)
+        or len(membership) != len(set(membership))
+    ):
         raise ValueError(f"metric_membership sai schema ở query {query_id}")
     if (
         not isinstance(references, list)
@@ -285,15 +288,15 @@ def score_records(
             raise ValueError(f"duplicate label cho query {query_id}")
         references, relevant_articles = _validate_label(label, query_id)
         labels_by_query[query_id] = (
-            references, relevant_articles, label.get("metric_membership", ["QA", "RETRIEVAL"])
+            references,
+            relevant_articles,
+            label.get("metric_membership", ["QA", "RETRIEVAL"]),
         )
     if set(labels_by_query) != query_set:
         missing = sorted(query_set - set(labels_by_query))
         raise ValueError(f"label thiếu query: {missing}")
 
-    predictions_by_system: dict[str, dict[str, dict[str, Any]]] = {
-        system: {} for system in SYSTEMS
-    }
+    predictions_by_system: dict[str, dict[str, dict[str, Any]]] = {system: {} for system in SYSTEMS}
     for raw_prediction in predictions:
         prediction = _validate_prediction(raw_prediction)
         query_id = prediction["query_id"]
@@ -307,9 +310,7 @@ def score_records(
     all_gold_keys = {key for _, article_keys, _ in labels_by_query.values() for key in article_keys}
     mapping_coverage = None
     if mapping is not None:
-        mapped_count = sum(
-            isinstance(mapping.get(source_key), str) for source_key in all_gold_keys
-        )
+        mapped_count = sum(isinstance(mapping.get(source_key), str) for source_key in all_gold_keys)
         mapping_coverage = {
             "mapped": mapped_count,
             "total": len(all_gold_keys),
@@ -375,8 +376,8 @@ def score_records(
             )
             answer_scores = (
                 _answer_scores(answer, references, abstained or run_status == "RUN_FAILURE")
-                if "QA" in membership else
-                {"token_f1": None, "rouge_l_f1": None, "exact_match": None}
+                if "QA" in membership
+                else {"token_f1": None, "rouge_l_f1": None, "exact_match": None}
             )
             answer_coverage = float(
                 run_status == "COMPLETED" and not abstained and bool(answer.strip())

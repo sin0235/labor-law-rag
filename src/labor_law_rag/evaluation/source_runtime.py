@@ -53,40 +53,56 @@ def load_source_queries(dataset_dir: Path) -> tuple[dict, list[dict]]:
 def _select_execution_queries(queries, query_ids):
     if query_ids is None:
         return queries
-    if (not isinstance(query_ids, list) or not query_ids
-            or any(not isinstance(q, str) or not q.strip() for q in query_ids)
-            or len(set(query_ids)) != len(query_ids)
-            or not set(query_ids) <= {q["query_id"] for q in queries}):
+    if (
+        not isinstance(query_ids, list)
+        or not query_ids
+        or any(not isinstance(q, str) or not q.strip() for q in query_ids)
+        or len(set(query_ids)) != len(query_ids)
+        or not set(query_ids) <= {q["query_id"] for q in queries}
+    ):
         raise ValueError("execution_query_ids phải là subset input không rỗng, không trùng")
     selected = set(query_ids)
     return [q for q in queries if q["query_id"] in selected]
 
 
 def _selection_commitment(source_hash, queries_hash, query_ids):
-    return {"namespace": "expand", "status": "QUERY_SELECTION_PRECOMMITTED",
-            "source_manifest_sha256": source_hash, "queries_sha256": queries_hash,
-            "execution_query_ids": query_ids,
-            "code_sha256": digest(Path(__file__).read_bytes())}
+    return {
+        "namespace": "expand",
+        "status": "QUERY_SELECTION_PRECOMMITTED",
+        "source_manifest_sha256": source_hash,
+        "queries_sha256": queries_hash,
+        "execution_query_ids": query_ids,
+        "code_sha256": digest(Path(__file__).read_bytes()),
+    }
 
 
 def _execution_queries(queries, manifest, receipt, run):
     """Chỉ nhận selection đã ghi trước inference; không suy selection từ output."""
     query_ids = receipt.get("execution_query_ids")
     if query_ids is None:
-        if ("execution_selection_sha256" in receipt or "executed_query_count" in receipt
-                or (Path(run) / "execution_selection.json").exists()
-                or (Path(run) / "execution_selection.json").is_symlink()):
+        if (
+            "execution_selection_sha256" in receipt
+            or "executed_query_count" in receipt
+            or (Path(run) / "execution_selection.json").exists()
+            or (Path(run) / "execution_selection.json").is_symlink()
+        ):
             raise ValueError("Receipt thiếu execution selection")
         return queries
     selected = _select_execution_queries(queries, query_ids)
     raw = _safe(Path(run) / "execution_selection.json").read_bytes()
-    if (query_ids != sorted(query_ids)
-            or receipt.get("executed_query_count") != len(selected)
-            or receipt.get("query_count") != len(queries)
-            or digest(raw) != receipt.get("execution_selection_sha256")
-            or strict_json(raw) != _selection_commitment(
-                receipt.get("source_manifest_sha256"), manifest["files_sha256"]["queries.jsonl"], query_ids)
-            or receipt.get("code_sha256") != digest(Path(__file__).read_bytes())):
+    if (
+        query_ids != sorted(query_ids)
+        or receipt.get("executed_query_count") != len(selected)
+        or receipt.get("query_count") != len(queries)
+        or digest(raw) != receipt.get("execution_selection_sha256")
+        or strict_json(raw)
+        != _selection_commitment(
+            receipt.get("source_manifest_sha256"),
+            manifest["files_sha256"]["queries.jsonl"],
+            query_ids,
+        )
+        or receipt.get("code_sha256") != digest(Path(__file__).read_bytes())
+    ):
         raise ValueError("Receipt execution selection khác precommit/input/code")
     return selected
 
@@ -115,8 +131,11 @@ def _prompt_messages_match(actual, expected):
         return False
     decoder = json.JSONDecoder()
     for observed, rendered in zip(actual, expected, strict=True):
-        if (not isinstance(observed, dict) or set(observed) != {"role", "content"}
-                or observed["role"] != rendered["role"]):
+        if (
+            not isinstance(observed, dict)
+            or set(observed) != {"role", "content"}
+            or observed["role"] != rendered["role"]
+        ):
             return False
         left, right = observed["content"], rendered["content"]
         if left == right:
@@ -129,10 +148,14 @@ def _prompt_messages_match(actual, expected):
         try:
             value, end = decoder.raw_decode(left[start:])
             _value, expected_end = decoder.raw_decode(right[start:])
-            left_json, right_json = left[start:start + end], right[start:start + expected_end]
-            if (not isinstance(value, dict) or left[start + end:] != right[start + expected_end:]
-                    or json.dumps(value, ensure_ascii=False, separators=(",", ":")) != left_json
-                    or canonical(strict_json(left_json.encode())) != canonical(strict_json(right_json.encode()))):
+            left_json, right_json = left[start : start + end], right[start : start + expected_end]
+            if (
+                not isinstance(value, dict)
+                or left[start + end :] != right[start + expected_end :]
+                or json.dumps(value, ensure_ascii=False, separators=(",", ":")) != left_json
+                or canonical(strict_json(left_json.encode()))
+                != canonical(strict_json(right_json.encode()))
+            ):
                 return False
         except (ValueError, TypeError):
             return False
@@ -151,9 +174,12 @@ def _context_rows(events):
             started, bound = True, False
             feedback = event.get("repair_feedback")
         elif stage == "MODEL_INPUT" and started:
-            if context is None or not _prompt_messages_match(event["messages"], prompt_messages(
-                context, repair_feedback=feedback, output_token_budget=event["max_new_tokens"]
-            )):
+            if context is None or not _prompt_messages_match(
+                event["messages"],
+                prompt_messages(
+                    context, repair_feedback=feedback, output_token_budget=event["max_new_tokens"]
+                ),
+            ):
                 raise ValueError("Context không khớp prompt thực của model")
             bound = True
         elif stage == "GENERATION_FINISH" and started:
@@ -233,7 +259,11 @@ def run_source_queries(
     """Tính trọn pipeline.run; thời gian khởi tạo do caller ghi riêng."""
     manifest, queries = load_source_queries(dataset_dir)
     execution_queries = _select_execution_queries(queries, execution_query_ids)
-    selected_ids = sorted(q["query_id"] for q in execution_queries) if execution_query_ids is not None else None
+    selected_ids = (
+        sorted(q["query_id"] for q in execution_queries)
+        if execution_query_ids is not None
+        else None
+    )
     binding = strict_json(_safe(binding_path).read_bytes())
     if (
         binding.get("namespace") != "expand"
@@ -285,8 +315,13 @@ def run_source_queries(
     output.mkdir(parents=True, exist_ok=False)
     selection_raw = None
     if selected_ids is not None:
-        selection_raw = canonical(_selection_commitment(
-            binding["source_manifest_sha256"], manifest["files_sha256"]["queries.jsonl"], selected_ids))
+        selection_raw = canonical(
+            _selection_commitment(
+                binding["source_manifest_sha256"],
+                manifest["files_sha256"]["queries.jsonl"],
+                selected_ids,
+            )
+        )
         with (output / "execution_selection.json").open("xb") as stream:
             stream.write(selection_raw)
     logger = logging.getLogger("labor_law_rag.qa_debug")
@@ -366,22 +401,35 @@ def run_source_queries(
                     )
                     predictions.flush()
                     traces.flush()
-                    print(json.dumps({
-                        "namespace": "expand", "phase": "QUERY_RESULT",
-                        "query_id": query["query_id"], "system": system,
-                        "run_status": record["run_status"], "status": record["status"],
-                        "reason_code": record.get("reason_code"),
-                        "abstained": record["abstained"],
-                        "generator_output_received": (
-                            qa_trace.get("generator_output_received")
-                            if isinstance(qa_trace, dict) else None
+                    print(
+                        json.dumps(
+                            {
+                                "namespace": "expand",
+                                "phase": "QUERY_RESULT",
+                                "query_id": query["query_id"],
+                                "system": system,
+                                "run_status": record["run_status"],
+                                "status": record["status"],
+                                "reason_code": record.get("reason_code"),
+                                "abstained": record["abstained"],
+                                "generator_output_received": (
+                                    qa_trace.get("generator_output_received")
+                                    if isinstance(qa_trace, dict)
+                                    else None
+                                ),
+                                "latency_seconds": record["latency_seconds"],
+                            },
+                            ensure_ascii=False,
                         ),
-                        "latency_seconds": record["latency_seconds"],
-                    }, ensure_ascii=False), flush=True)
+                        flush=True,
+                    )
     finally:
         logger.setLevel(old_level)
         logger.disabled = old_disabled
-    if selection_raw is not None and (output / "execution_selection.json").read_bytes() != selection_raw:
+    if (
+        selection_raw is not None
+        and (output / "execution_selection.json").read_bytes() != selection_raw
+    ):
         raise ValueError("Execution selection đã đổi trong khi chạy")
     receipt = {
         "schema_version": 1,
@@ -405,8 +453,11 @@ def run_source_queries(
         "responsible_person": "Trần Phúc Toàn",
     }
     if selected_ids is not None:
-        receipt.update(execution_query_ids=selected_ids, executed_query_count=len(execution_queries),
-                       execution_selection_sha256=digest(selection_raw))
+        receipt.update(
+            execution_query_ids=selected_ids,
+            executed_query_count=len(execution_queries),
+            execution_selection_sha256=digest(selection_raw),
+        )
     (output / "execution_receipt.json").write_bytes(canonical(receipt))
     return receipt
 

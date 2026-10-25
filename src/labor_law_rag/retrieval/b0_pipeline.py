@@ -549,11 +549,13 @@ class B0Pipeline:
         scores_by_source = {row["source_entity_id"]: row["reranker_score"] for row in candidates}
         if dense_hits and scores_by_source.get(dense_hits[0]["source_entity_id"], -math.inf) > 0:
             priority_hits.extend(dense_hits[:1])
-        priority_source_ids = list(dict.fromkeys(
-            row["source_entity_id"]
-            for row in priority_hits
-            if row["source_entity_id"] in source_ids
-        ))
+        priority_source_ids = list(
+            dict.fromkeys(
+                row["source_entity_id"]
+                for row in priority_hits
+                if row["source_entity_id"] in source_ids
+            )
+        )
         context_selection = select_b0_context(
             ranked_for_context,
             self.context_tokenizer,

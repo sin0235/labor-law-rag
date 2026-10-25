@@ -120,7 +120,9 @@ def derive_family_closure(groups, exclusions, labels, clauses, inventory, query_
             start, end = clause["source_span"]["start"], clause["source_span"]["end"]
             if (
                 not re.fullmatch(r"[a-f0-9]{64}", sha)
-                or type(start) is not int or type(end) is not int or not 0 <= start < end
+                or type(start) is not int
+                or type(end) is not int
+                or not 0 <= start < end
             ):
                 raise ValueError("Target không có source span hợp lệ")
             fragments[sha].add((start, end, rid))
@@ -146,21 +148,30 @@ def derive_family_closure(groups, exclusions, labels, clauses, inventory, query_
         frontier, right = None, -1
         for start, end, rid in sorted(spans):
             if start < right and union.find(rid) != union.find(frontier):
-                edges.append({
-                    "left": frontier, "right": rid, "kind": "GOLD_TARGET_SOURCE_SPAN",
-                    "source_sha256": sha, "overlap": {"start": start, "end": min(right, end)},
-                })
+                edges.append(
+                    {
+                        "left": frontier,
+                        "right": rid,
+                        "kind": "GOLD_TARGET_SOURCE_SPAN",
+                        "source_sha256": sha,
+                        "overlap": {"start": start, "end": min(right, end)},
+                    }
+                )
                 union.union(frontier, rid)
             if start >= right or end > right:
                 frontier, right = rid, end
             for left, stop, index in inventory_spans[sha]:
                 if start < stop and left < end:
-                    new_matches[rid].append({
-                        "record_id": rid, "inventory_index": index,
-                        "role": inventory["records"][index]["role"],
-                        "kind": "GOLD_TARGET_SOURCE_SPAN", "source_sha256": sha,
-                        "overlap": {"start": max(start, left), "end": min(end, stop)},
-                    })
+                    new_matches[rid].append(
+                        {
+                            "record_id": rid,
+                            "inventory_index": index,
+                            "role": inventory["records"][index]["role"],
+                            "kind": "GOLD_TARGET_SOURCE_SPAN",
+                            "source_sha256": sha,
+                            "overlap": {"start": max(start, left), "end": min(end, stop)},
+                        }
+                    )
     for row in ledger:
         rid = row["query_id"]
         for key in row["target_article_keys"]:
@@ -225,7 +236,8 @@ def derive_family_closure(groups, exclusions, labels, clauses, inventory, query_
                 "article_keys": sorted(
                     set(row["article_keys"])
                     | {
-                        clauses[key]["article_key"] for key in additions[rid]
+                        clauses[key]["article_key"]
+                        for key in additions[rid]
                         if clauses[key]["article_key"]
                     }
                 ),
@@ -353,8 +365,10 @@ def _validate_parent_partition(
         not isinstance(query_ids, list)
         or any(not isinstance(rid, str) for rid in query_ids)
         or len(query_ids) != len(set(query_ids))
-        or any(not isinstance(row, dict) or not isinstance(row.get("query_id"), str)
-               for row in source_exclusions + exclusions)
+        or any(
+            not isinstance(row, dict) or not isinstance(row.get("query_id"), str)
+            for row in source_exclusions + exclusions
+        )
         or any(not isinstance(group, dict) for group in groups)
     ):
         raise ValueError("Parent/source partition sai schema")
@@ -385,7 +399,11 @@ def _validate_parent_partition(
             raise ValueError("Parent partition sai schema")
         seen_groups.add(family_id)
         for rid in record_ids:
-            if rid in assigned or rid not in parent_by_id or parent_by_id[rid].get("family_id") != family_id:
+            if (
+                rid in assigned
+                or rid not in parent_by_id
+                or parent_by_id[rid].get("family_id") != family_id
+            ):
                 raise ValueError("Parent partition không đầy đủ hoặc không khớp exclusions")
             assigned[rid] = group
     if assigned.keys() != expected_ids:
@@ -411,7 +429,9 @@ def _validate_parent_partition(
         raise ValueError("SOURCE partition bị thiếu record")
     for rid, base in source_by_id.items():
         row = parent_by_id[rid]
-        if row.get("case_checksum") != base.get("case_checksum") or row.get("role") != base.get("role"):
+        if row.get("case_checksum") != base.get("case_checksum") or row.get("role") != base.get(
+            "role"
+        ):
             raise ValueError("Parent đổi case checksum hoặc protected role")
         for key in ("article_keys", "context_ids"):
             base_values, parent_values = base.get(key), row.get(key)
@@ -434,9 +454,7 @@ def _load_parent_family(parent_dir, args, source_hash):
     parent, groups, exclusions = _parent_data(
         manifest_raw, payloads["groups.jsonl"], payloads["train_exclusions.jsonl"]
     )
-    _validate_parent_partition(
-        args[0], args[1], args[-1], groups, exclusions, source_hash, parent
-    )
+    _validate_parent_partition(args[0], args[1], args[-1], groups, exclusions, source_hash, parent)
     snapshots = {
         "parent_manifest.json": manifest_raw,
         "parent_groups.jsonl": payloads["groups.jsonl"],
@@ -447,9 +465,7 @@ def _load_parent_family(parent_dir, args, source_hash):
 
 def _derive_with_parent(args, groups, parent_exclusions):
     family_by_id = {rid: group["family_id"] for group in groups for rid in group["record_ids"]}
-    base_exclusions = [
-        {**row, "family_id": family_by_id[row["query_id"]]} for row in args[1]
-    ]
+    base_exclusions = [{**row, "family_id": family_by_id[row["query_id"]]} for row in args[1]]
     closure_args = (groups, base_exclusions, *args[2:])
     outputs = derive_family_closure(*closure_args)
     parent_by_id = {row["query_id"]: row for row in parent_exclusions}
@@ -547,8 +563,13 @@ def verify_family_audit(output_dir: Path, dataset_dir: Path, gold_dir: Path):
         ):
             raise ValueError("Snapshot parent khác lineage family")
         _validate_parent_partition(
-            args[0], args[1], args[-1], groups, exclusions,
-            lineage["source_manifest_sha256"], parent
+            args[0],
+            args[1],
+            args[-1],
+            groups,
+            exclusions,
+            lineage["source_manifest_sha256"],
+            parent,
         )
         parent_groups, parent_exclusions = groups, exclusions
     elif any(name in manifest.get("files_sha256", {}) for name in _PARENT_SNAPSHOTS):

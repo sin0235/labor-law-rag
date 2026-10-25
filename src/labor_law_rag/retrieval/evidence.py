@@ -606,9 +606,7 @@ def validate_packet(
                 if ref["entity_type"] == "PROVISION_VERSION":
                     endpoint_units = [
                         unit
-                        for unit in units_by_entity.get(
-                            ("PROVISION_VERSION", ref["entity_id"]), []
-                        )
+                        for unit in units_by_entity.get(("PROVISION_VERSION", ref["entity_id"]), [])
                         if unit.get("snapshot_cutoff") == packet["snapshot_cutoff"]
                     ]
                     if not endpoint_units or all(

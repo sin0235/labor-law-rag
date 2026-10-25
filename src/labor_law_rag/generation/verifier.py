@@ -542,13 +542,17 @@ def validate_claims(
             node_issues = {
                 issue_id for bound_id, issue_id in evidence_issue_roles if bound_id == evidence_id
             }
-            node_roles = set().union(
-                *(
-                    roles
-                    for (bound_id, _issue_id), roles in evidence_issue_roles.items()
-                    if bound_id == evidence_id
+            node_roles = (
+                set().union(
+                    *(
+                        roles
+                        for (bound_id, _issue_id), roles in evidence_issue_roles.items()
+                        if bound_id == evidence_id
+                    )
                 )
-            ) if node_issues else set()
+                if node_issues
+                else set()
+            )
             if node_issues != set(evidence.get("issue_ids", [])) or node_roles != set(
                 evidence.get("roles", [])
             ):
@@ -618,10 +622,7 @@ def validate_claims(
         if context["system"] != "B0" and claim_type == "APPLICATION" and not fact_ids:
             raise VerificationError(f"application {claim_id} thiếu case_fact_id")
         for issue_id in issue_ids:
-            if not any(
-                issue_binding(evidence_id, issue_id)[0]
-                for evidence_id in evidence_ids
-            ):
+            if not any(issue_binding(evidence_id, issue_id)[0] for evidence_id in evidence_ids):
                 raise VerificationError(f"claim {claim_id} gắn evidence ngoài issue {issue_id}")
         for fact_id in fact_ids:
             fact_issues = {
@@ -663,8 +664,7 @@ def validate_claims(
             rule_issues[claim_id].update(claim["issue_ids"] or [None])
     if ambiguous_evidence_ids:
         raise VerificationError(
-            "C1/P1 evidence gắn nhiều issue cần evidence_nodes "
-            "để xác nhận role theo issue"
+            "C1/P1 evidence gắn nhiều issue cần evidence_nodes để xác nhận role theo issue"
         )
     quote_excerpts = all(claim["claim_type"] == "QUOTE" for claim in cleaned)
     partial_quote_excerpts = coverage == "PARTIAL" and quote_excerpts
@@ -753,12 +753,10 @@ def verify_claim_support(
     results = []
     for claim in claims:
         if claim["claim_type"] == "QUOTE":
-            if (
-                len(claim["evidence_ids"]) != 1
-                or claim["case_fact_ids"]
-                or claim["depends_on"]
-            ):
-                raise VerificationError("QUOTE phải có đúng một evidence, không fact hoặc phụ thuộc")
+            if len(claim["evidence_ids"]) != 1 or claim["case_fact_ids"] or claim["depends_on"]:
+                raise VerificationError(
+                    "QUOTE phải có đúng một evidence, không fact hoặc phụ thuộc"
+                )
             quote_evidence = evidence_by_id.get(claim["evidence_ids"][0])
             if quote_evidence is None or claim["text"] != source_quote_text(
                 quote_evidence, context["system"]

@@ -2554,9 +2554,13 @@ def expand_from_seeds(
             if retain_path and len(paths) >= max_paths:
                 decisions.append({**decision, "reason_code": "PATH_BUDGET"})
                 continue
-            if retain_path and other not in candidates and (
-                len(candidates) >= expansion_candidate_budget
-                or len(candidates) >= expansion_node_budget
+            if (
+                retain_path
+                and other not in candidates
+                and (
+                    len(candidates) >= expansion_candidate_budget
+                    or len(candidates) >= expansion_node_budget
+                )
             ):
                 # Candidate graph bù role còn thiếu có thể thay seed thấp nhất nếu seed
                 # đó chưa được dùng làm đầu mút của path hoặc evidence.

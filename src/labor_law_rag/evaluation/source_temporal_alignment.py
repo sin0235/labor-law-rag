@@ -98,17 +98,21 @@ def _validate_source_paths(assertions_path: Path, gold_manifest: dict, root: Pat
         _project_path(source["path"], root, "file")
 
 
-def _load_index(system: str, directory: Path, corpus: dict, corpus_path: Path,
-                cutoff: str, root: Path):
+def _load_index(
+    system: str, directory: Path, corpus: dict, corpus_path: Path, cutoff: str, root: Path
+):
     metadata_dir = _project_path(directory, root, "dir")
     index_path = _project_path(metadata_dir / "index_manifest.json", root, "file")
     metadata_path = _project_path(metadata_dir / "metadata.jsonl", root, "file")
     _project_path(metadata_dir / "exact_reference_lookup.json", root, "file")
     index_raw = index_path.read_bytes()
     manifest = strict_json(index_raw)
-    if (manifest.get("namespace") != "expand" or manifest.get("status") != "SUCCEEDED"
-            or manifest.get("index_type") != "METADATA_EXACT"
-            or manifest.get("snapshot_cutoff") != cutoff):
+    if (
+        manifest.get("namespace") != "expand"
+        or manifest.get("status") != "SUCCEEDED"
+        or manifest.get("index_type") != "METADATA_EXACT"
+        or manifest.get("snapshot_cutoff") != cutoff
+    ):
         raise ValueError(f"{system} metadata index sai namespace hoặc cutoff")
 
     units_relative = f"{_SYSTEM_PATHS[system]}/logical_retrieval_units.jsonl"
@@ -125,8 +129,11 @@ def _load_index(system: str, directory: Path, corpus: dict, corpus_path: Path,
     for name, relative in corpus_relatives.items():
         actual_path, corpus_sha256 = _corpus_file(corpus, corpus_path, relative, root)
         ref = inputs.get(name)
-        if (not isinstance(ref, dict) or ref.get("sha256") != corpus_sha256
-                or not isinstance(ref.get("path"), str)):
+        if (
+            not isinstance(ref, dict)
+            or ref.get("sha256") != corpus_sha256
+            or not isinstance(ref.get("path"), str)
+        ):
             raise ValueError(f"{system} index không khớp corpus input: {relative}")
         resolved_inputs[name] = actual_path
         corpus_input_hashes[name] = {"path": relative, "sha256": corpus_sha256}
@@ -135,10 +142,13 @@ def _load_index(system: str, directory: Path, corpus: dict, corpus_path: Path,
     run = strict_json(resolved_inputs["run.json"].read_bytes())
     units_path = resolved_inputs["logical_retrieval_units.jsonl"]
     units_sha256 = corpus_input_hashes["logical_retrieval_units.jsonl"]["sha256"]
-    if (catalog.get("snapshot_cutoff") != cutoff or run.get("status") != "SUCCEEDED"
-            or run.get("snapshot_cutoff") != cutoff
-            or run.get("catalog_sha256") != corpus_input_hashes["catalog.json"]["sha256"]
-            or run.get("output_sha256", {}).get("logical_retrieval_units.jsonl") != units_sha256):
+    if (
+        catalog.get("snapshot_cutoff") != cutoff
+        or run.get("status") != "SUCCEEDED"
+        or run.get("snapshot_cutoff") != cutoff
+        or run.get("catalog_sha256") != corpus_input_hashes["catalog.json"]["sha256"]
+        or run.get("output_sha256", {}).get("logical_retrieval_units.jsonl") != units_sha256
+    ):
         raise ValueError(f"{system} catalog/run/unit lineage khác cutoff hoặc checksum")
 
     # Hash file corpus vừa kiểm phải đồng nhất với hash input trong index.
@@ -152,22 +162,28 @@ def _load_index(system: str, directory: Path, corpus: dict, corpus_path: Path,
         unit_id = unit.get("unit_id") if isinstance(unit, dict) else None
         if not isinstance(unit_id, str) or not unit_id or unit_id in summaries:
             raise ValueError(f"{system} logical unit thiếu hoặc trùng unit_id")
-        if (unit.get("snapshot_cutoff") != cutoff
-                or not isinstance(unit.get("source_entity_id"), str)
-                or not isinstance(unit.get("content_hash"), str)
-                or not isinstance(unit.get("provenance"), dict)):
+        if (
+            unit.get("snapshot_cutoff") != cutoff
+            or not isinstance(unit.get("source_entity_id"), str)
+            or not isinstance(unit.get("content_hash"), str)
+            or not isinstance(unit.get("provenance"), dict)
+        ):
             raise ValueError(f"{system} logical unit sai schema hoặc cutoff")
         summaries[unit_id] = (
-            unit.get("content_hash"), unit.get("source_entity_id"),
+            unit.get("content_hash"),
+            unit.get("source_entity_id"),
             digest(canonical(unit.get("provenance"))),
         )
         units.append(unit)
     for row_id, row in enumerate(rows):
         summary = summaries.get(row.get("unit_id"))
-        if (row.get("row_id") != row_id or summary is None
-                or row.get("content_hash") != summary[0]
-                or row.get("source_entity_id") != summary[1]
-                or digest(canonical(row.get("provenance"))) != summary[2]):
+        if (
+            row.get("row_id") != row_id
+            or summary is None
+            or row.get("content_hash") != summary[0]
+            or row.get("source_entity_id") != summary[1]
+            or digest(canonical(row.get("provenance"))) != summary[2]
+        ):
             raise ValueError(f"{system} metadata/unit lineage không khớp")
     if len(rows) != len(summaries):
         raise ValueError(f"{system} metadata/unit count không khớp")
@@ -180,8 +196,9 @@ def _load_index(system: str, directory: Path, corpus: dict, corpus_path: Path,
     }
 
 
-def build_temporal_alignment(gold_dir, dataset_dir, corpus_manifest, index_dirs,
-                             project_root) -> dict:
+def build_temporal_alignment(
+    gold_dir, dataset_dir, corpus_manifest, index_dirs, project_root
+) -> dict:
     """Tạo source-fragment candidates từ temporal gold, không kết luận eligibility."""
     root_input = Path(project_root)
     if root_input.is_symlink():
@@ -203,16 +220,21 @@ def build_temporal_alignment(gold_dir, dataset_dir, corpus_manifest, index_dirs,
     dataset_manifest = strict_json(dataset_raw)
     gold_raw = gold_manifest_path.read_bytes()
     gold_manifest = strict_json(gold_raw)
-    if (dataset_manifest.get("namespace") != "expand"
-            or dataset_manifest.get("artifact_kind") != "AUTO_SOURCE_EVIDENCE_COHORT"
-            or dataset_manifest.get("setting") != "TLCN_CORPUS_SOURCE_REFERENCE_STUDY"
-            or gold_manifest.get("namespace") != "expand"
-            or gold_manifest.get("artifact_kind") != "SOURCE_GROUNDED_GOLD_SUPPLEMENT"
-            or gold_manifest.get("schema_version") != 2
-            or gold_manifest.get("source_manifest_sha256") != digest(dataset_raw)):
+    if (
+        dataset_manifest.get("namespace") != "expand"
+        or dataset_manifest.get("artifact_kind") != "AUTO_SOURCE_EVIDENCE_COHORT"
+        or dataset_manifest.get("setting") != "TLCN_CORPUS_SOURCE_REFERENCE_STUDY"
+        or gold_manifest.get("namespace") != "expand"
+        or gold_manifest.get("artifact_kind") != "SOURCE_GROUNDED_GOLD_SUPPLEMENT"
+        or gold_manifest.get("schema_version") != 2
+        or gold_manifest.get("source_manifest_sha256") != digest(dataset_raw)
+    ):
         raise ValueError("Gold không thuộc cohort nguồn expand đã khóa")
     if set(gold_manifest.get("files_sha256", {})) != {
-        "assertions.json", "clauses.json", "labels.jsonl", "train_exclusions.jsonl"
+        "assertions.json",
+        "clauses.json",
+        "labels.jsonl",
+        "train_exclusions.jsonl",
     }:
         raise ValueError("Gold manifest sai danh sách payload")
     _project_path(gold / "train_exclusions.jsonl", root, "file")
@@ -226,8 +248,13 @@ def build_temporal_alignment(gold_dir, dataset_dir, corpus_manifest, index_dirs,
     corpus_raw = corpus_path.read_bytes()
     corpus = strict_json(corpus_raw)
     cutoff = corpus.get("snapshot_cutoff")
-    if (corpus.get("namespace") != "expand" or not isinstance(cutoff, str) or not cutoff.strip()
-            or not isinstance(index_dirs, dict) or set(index_dirs) != {"B0", "C1"}):
+    if (
+        corpus.get("namespace") != "expand"
+        or not isinstance(cutoff, str)
+        or not cutoff.strip()
+        or not isinstance(index_dirs, dict)
+        or set(index_dirs) != {"B0", "C1"}
+    ):
         raise ValueError("Cần corpus expand và metadata index B0/C1")
 
     clauses = strict_json(clauses_path.read_bytes())
@@ -273,22 +300,31 @@ def build_temporal_alignment(gold_dir, dataset_dir, corpus_manifest, index_dirs,
             system, index_dirs[system], corpus, corpus_path, cutoff, root
         )
         rows_by_system[system] = [
-            unit for unit in units
+            unit
+            for unit in units
             if unit.get("unit_type") == "PROVISION_VERSION"
             and isinstance(unit.get("source_entity_id"), str)
             and isinstance(unit.get("content_hash"), str)
-            and any(_candidate(system, unit, source_texts[key], source_meta[key])
-                    for key in selected_clauses)
+            and any(
+                _candidate(system, unit, source_texts[key], source_meta[key])
+                for key in selected_clauses
+            )
         ]
     bindings = _align_rows(selected_clauses, rows_by_system, source_texts, source_meta)
     counts = {
         "clauses": len(selected_ids),
         "gold_temporal_assertions": temporal_assertions,
         "selected_candidate_clauses": len(selected_ids),
-        "source_artifacts": len({
-            (item["source"].get("artifact_id"), item["source"]["path"], item["source"]["sha256"])
-            for item in fragments.values()
-        }),
+        "source_artifacts": len(
+            {
+                (
+                    item["source"].get("artifact_id"),
+                    item["source"]["path"],
+                    item["source"]["sha256"],
+                )
+                for item in fragments.values()
+            }
+        ),
     }
     for system in ("B0", "C1"):
         counts[system] = {

@@ -1413,7 +1413,10 @@ def _native_pdf_text_quality(lines: list[dict], page_count: int) -> dict:
 
 
 def extract_pdf_lines(
-    path: Path, *, expected_sha256: str | None = None, force_ocr: bool = False,
+    path: Path,
+    *,
+    expected_sha256: str | None = None,
+    force_ocr: bool = False,
 ) -> tuple[list[dict], dict]:
     """Giữ page/line/bold; force_ocr đọc cả chữ nằm ở lớp ảnh ngoài text gốc."""
 

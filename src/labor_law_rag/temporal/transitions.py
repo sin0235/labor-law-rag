@@ -176,7 +176,9 @@ def _addition_lifecycle_blockers(
     return blockers
 
 
-def _addition_document_ending(addition: dict, blockers: list[dict], target_rows: list[dict]) -> dict | None:
+def _addition_document_ending(
+    addition: dict, blockers: list[dict], target_rows: list[dict]
+) -> dict | None:
     """Chỉ nối một lệnh chấm dứt toàn văn bản duy nhất, sau ngày khởi tạo đã biết."""
     if len(blockers) != 1:
         return None
@@ -184,9 +186,12 @@ def _addition_document_ending(addition: dict, blockers: list[dict], target_rows:
     date = blocker.get("effective_date")
     if not isinstance(date, str) or date <= addition["effective_date"]:
         return None
-    rows = [row for row in target_rows
-            if row["source_action_candidate_id"] == blocker["source_action_candidate_id"]
-            and row["target_document_id"] == addition["target_document_id"]]
+    rows = [
+        row
+        for row in target_rows
+        if row["source_action_candidate_id"] == blocker["source_action_candidate_id"]
+        and row["target_document_id"] == addition["target_document_id"]
+    ]
     if len(rows) != 1:
         return None
     row = rows[0]
@@ -203,16 +208,23 @@ def _addition_document_ending(addition: dict, blockers: list[dict], target_rows:
 
 def _same_date_old_version_ending(events: list[dict]) -> dict | None:
     """Lệnh bãi bỏ xác minh được cận cuối trạng thái cũ; không chọn trạng thái mới cùng ngày."""
-    if len(events) < 2 or len({(e.get("provision_id"), e.get("effective_date")) for e in events}) != 1:
+    if (
+        len(events) < 2
+        or len({(e.get("provision_id"), e.get("effective_date")) for e in events}) != 1
+    ):
         return None
-    endings = [event for event in events if (
-        event.get("action_type") == "REPEAL"
-        and event.get("content_status") == "REPEAL_END_ONLY"
-        and event.get("target_resolution_status") in {"EXACT_UNIQUE", "EXACT_DOCUMENT_SCOPE"}
-        and event.get("reference_scope_complete") is True
-        and isinstance(event.get("effective_date"), str)
-        and event.get("successor_version_id") is None
-    )]
+    endings = [
+        event
+        for event in events
+        if (
+            event.get("action_type") == "REPEAL"
+            and event.get("content_status") == "REPEAL_END_ONLY"
+            and event.get("target_resolution_status") in {"EXACT_UNIQUE", "EXACT_DOCUMENT_SCOPE"}
+            and event.get("reference_scope_complete") is True
+            and isinstance(event.get("effective_date"), str)
+            and event.get("successor_version_id") is None
+        )
+    ]
     return endings[0] if len(endings) == 1 else None
 
 
@@ -1106,14 +1118,21 @@ def build_transition_candidates(
             if len(same_date) > 1:
                 ending = _same_date_old_version_ending(same_date)
                 if (
-                    not blocked and current_version_id is not None and ending is not None
-                    and (base_end is None or current_version_id != base_version_id
-                         or ending["effective_date"] <= base_end)
+                    not blocked
+                    and current_version_id is not None
+                    and ending is not None
+                    and (
+                        base_end is None
+                        or current_version_id != base_version_id
+                        or ending["effective_date"] <= base_end
+                    )
                 ):
                     other_events = [e for e in same_date if e is not ending]
                     for other in other_events:
                         other["chain_status"] = "BLOCKED_SAME_DATE_MULTIPLE_ACTIONS"
-                    ending["same_date_end_evidence"] = sorted(e["transition_candidate_id"] for e in other_events)
+                    ending["same_date_end_evidence"] = sorted(
+                        e["transition_candidate_id"] for e in other_events
+                    )
                     same_date = [ending]
                     unknown_post_state = True
             if len(same_date) > 1:
@@ -1288,7 +1307,9 @@ def build_transition_candidates(
             addition["lifecycle_blockers"] = _addition_lifecycle_blockers(
                 addition, target_rows, action_dates
             )
-            ending = _addition_document_ending(addition, addition["lifecycle_blockers"], target_rows)
+            ending = _addition_document_ending(
+                addition, addition["lifecycle_blockers"], target_rows
+            )
             if ending is not None:
                 addition["resolved_lifecycle_blockers"] = addition["lifecycle_blockers"]
                 addition["lifecycle_blockers"] = []
@@ -1369,34 +1390,62 @@ def build_transition_candidates(
             counts["chain_status:CHAIN_READY_ADDITION"] += 1
             if ending is not None:
                 ending_source_id = ending["source_action_candidate_id"]
-                ending_action = reconstructed_actions[(ending_source_id, addition["target_document_id"])]
+                ending_action = reconstructed_actions[
+                    (ending_source_id, addition["target_document_id"])
+                ]
                 ending_event_id = _stable_id(
-                    "provision-transition-candidate", ending_source_id,
-                    addition["target_document_id"], addition["provision_id"],
+                    "provision-transition-candidate",
+                    ending_source_id,
+                    addition["target_document_id"],
+                    addition["provision_id"],
                 )
-                events.append({
-                    "transition_candidate_id": ending_event_id, "provision_id": addition["provision_id"],
-                    "action_id": ending_action["action_id"], "source_action_candidate_id": ending_source_id,
-                    "source_adjudication_id": ending["source_adjudication_id"], "action_type": ending["action_type"],
-                    "effective_date": ending_action["effective_date"], "target_resolution_status": "EXACT_DOCUMENT_SCOPE",
-                    "target_scope_kind": "DOCUMENT", "document_scope_operation": ending["document_scope_operation"],
-                    "reference_scope_complete": True, "structure_keys": [addition["structure_key"]],
-                    "content_status": "REPEAL_END_ONLY", "successor_version_id": None,
-                    "predecessor_version_id": addition["version_id"], "predecessor_effectivity_status": "ACTIVE_BEFORE_ACTION",
-                    "chain_status": "CHAIN_READY_REPEAL", "artifact_id": ending["artifact_id"],
-                    "artifact_locator": ending["artifact_locator"], "verification_status": "CANDIDATE",
-                    "addition_document_end_evidence": {
-                        "creating_transition_candidate_id": event_id, "creating_source_action_candidate_id": source_id,
-                        "ending_action_provision_target_id": ending["action_provision_target_id"],
-                    },
-                })
-                interval_adjustments.append({
-                    "interval_adjustment_candidate_id": _stable_id("interval-adjustment", ending_event_id, "END"),
-                    "transition_candidate_id": ending_event_id, "version_id": addition["version_id"],
-                    "adjustment_type": "END_AT", "valid_from": None, "valid_to": ending_action["effective_date"],
-                    "start_bound_state": "UNCHANGED", "end_bound_state": "KNOWN",
-                    "legal_basis_action_id": ending_action["action_id"], "verification_status": "CANDIDATE_CHAIN_READY",
-                })
+                events.append(
+                    {
+                        "transition_candidate_id": ending_event_id,
+                        "provision_id": addition["provision_id"],
+                        "action_id": ending_action["action_id"],
+                        "source_action_candidate_id": ending_source_id,
+                        "source_adjudication_id": ending["source_adjudication_id"],
+                        "action_type": ending["action_type"],
+                        "effective_date": ending_action["effective_date"],
+                        "target_resolution_status": "EXACT_DOCUMENT_SCOPE",
+                        "target_scope_kind": "DOCUMENT",
+                        "document_scope_operation": ending["document_scope_operation"],
+                        "reference_scope_complete": True,
+                        "structure_keys": [addition["structure_key"]],
+                        "content_status": "REPEAL_END_ONLY",
+                        "successor_version_id": None,
+                        "predecessor_version_id": addition["version_id"],
+                        "predecessor_effectivity_status": "ACTIVE_BEFORE_ACTION",
+                        "chain_status": "CHAIN_READY_REPEAL",
+                        "artifact_id": ending["artifact_id"],
+                        "artifact_locator": ending["artifact_locator"],
+                        "verification_status": "CANDIDATE",
+                        "addition_document_end_evidence": {
+                            "creating_transition_candidate_id": event_id,
+                            "creating_source_action_candidate_id": source_id,
+                            "ending_action_provision_target_id": ending[
+                                "action_provision_target_id"
+                            ],
+                        },
+                    }
+                )
+                interval_adjustments.append(
+                    {
+                        "interval_adjustment_candidate_id": _stable_id(
+                            "interval-adjustment", ending_event_id, "END"
+                        ),
+                        "transition_candidate_id": ending_event_id,
+                        "version_id": addition["version_id"],
+                        "adjustment_type": "END_AT",
+                        "valid_from": None,
+                        "valid_to": ending_action["effective_date"],
+                        "start_bound_state": "UNCHANGED",
+                        "end_bound_state": "KNOWN",
+                        "legal_basis_action_id": ending_action["action_id"],
+                        "verification_status": "CANDIDATE_CHAIN_READY",
+                    }
+                )
                 counts["chain_status:CHAIN_READY_REPEAL"] += 1
     counts["transition_candidates"] = len(events)
     counts["successor_version_candidates"] = len(successors)

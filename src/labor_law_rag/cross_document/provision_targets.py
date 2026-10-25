@@ -769,8 +769,12 @@ def _addition_anchor(reference: dict) -> tuple[str, ...] | None:
 def _attached_target_title(item: dict, document_id: str) -> str | None:
     """Chỉ lấy tên Điều lệ được lệnh nguồn gọi là chủ thể thuộc đúng văn bản đích."""
     target = next(
-        (row for row in item.get("candidate_target_documents") or []
-         if row.get("document_id") == document_id), {}
+        (
+            row
+            for row in item.get("candidate_target_documents") or []
+            if row.get("document_id") == document_id
+        ),
+        {},
     )
     number = target.get("number")
     if not number:
@@ -783,7 +787,9 @@ def _attached_target_title(item: dict, document_id: str) -> str | None:
                 continue
             title = re.search(
                 r"\bcủa\s+(Điều\s+lệ[^.;:]*?)\s+ban\s+hành\s+kèm\s+theo\s+"
-                r"Nghị\s+định\s+(?:số\s+)?$", text[:match.start()], re.IGNORECASE,
+                r"Nghị\s+định\s+(?:số\s+)?$",
+                text[: match.start()],
+                re.IGNORECASE,
             )
             if title:
                 return " ".join(title[1].split()).casefold()
@@ -799,41 +805,50 @@ def _attached_instrument_matches(
         direct = row.get("direct_content") or ""
         segments = row.get("direct_content_segments") or []
         for first, second in pairwise(segments):
-            heading = direct[first["start"]:first["end"]].strip()
-            annotation = direct[second["start"]:second["end"]].strip()
+            heading = direct[first["start"] : first["end"]].strip()
+            annotation = direct[second["start"] : second["end"]].strip()
             if (
                 not re.fullmatch(r"(?:ĐIỀU\s+LỆ|QUY\s+CHẾ|QUY\s+ĐỊNH)\s+[^.;:]+", heading)
-                or not re.match(r"^\(?Ban\s+hành\s+kèm\s+theo\s+Nghị\s+định\b", annotation, re.IGNORECASE)
+                or not re.match(
+                    r"^\(?Ban\s+hành\s+kèm\s+theo\s+Nghị\s+định\b", annotation, re.IGNORECASE
+                )
                 or second.get("element_index") != first.get("element_index", -2) + 1
             ):
                 continue
             numbers = [_normalized_number(m.group()) for m in _DOCUMENT_NUMBER.finditer(annotation)]
             if numbers != [_normalized_number(number)]:
                 continue
-            markers.append({
-                "title": " ".join(heading.split()).casefold(),
-                "artifact_id": row["artifact_id"],
-                "source_content_sha256": row["source_content_sha256"],
-                "source_node_candidate_id": row["node_candidate_id"],
-                "title_segment": first, "enactment_segment": second,
-            })
+            markers.append(
+                {
+                    "title": " ".join(heading.split()).casefold(),
+                    "artifact_id": row["artifact_id"],
+                    "source_content_sha256": row["source_content_sha256"],
+                    "source_node_candidate_id": row["node_candidate_id"],
+                    "title_segment": first,
+                    "enactment_segment": second,
+                }
+            )
     selected = [marker for marker in markers if marker["title"] == title]
     if len(selected) != 1:
         return [], None
     proof = selected[0]
     start = proof["enactment_segment"]["element_index"]
     next_markers = [
-        m["title_segment"]["element_index"] for m in markers
+        m["title_segment"]["element_index"]
+        for m in markers
         if m["artifact_id"] == proof["artifact_id"] and m["title_segment"]["element_index"] > start
     ]
     end = min(next_markers) if next_markers else None
     return [
-        node for node in nodes
+        node
+        for node in nodes
         if node.get("artifact_id") == proof["artifact_id"]
         and node.get("source_content_sha256") == proof["source_content_sha256"]
         and node.get("source_element_indexes")
-        and all(start < index and (end is None or index < end)
-                for index in node["source_element_indexes"])
+        and all(
+            start < index and (end is None or index < end)
+            for index in node["source_element_indexes"]
+        )
     ], proof
 
 
@@ -915,7 +930,8 @@ def resolve_provision_targets(
     matches: dict[tuple[str, tuple[str, ...]], list[dict]] = defaultdict(list)
     document_nodes: dict[str, list[dict]] = defaultdict(list)
     attached_documents = {
-        document_id for item, _, document_id, *_ in prepared
+        document_id
+        for item, _, document_id, *_ in prepared
         if _attached_target_title(item, document_id)
     }
     attached_nodes: dict[str, list[dict]] = defaultdict(list)
@@ -973,8 +989,11 @@ def resolve_provision_targets(
                     ]
                     instrument_proof = None
                     if attached_title:
-                        target = next(t for t in item["candidate_target_documents"]
-                                      if t["document_id"] == document_id)
+                        target = next(
+                            t
+                            for t in item["candidate_target_documents"]
+                            if t["document_id"] == document_id
+                        )
                         nodes, instrument_proof = _attached_instrument_matches(
                             nodes, attached_title, attached_nodes[document_id], target["number"]
                         )
@@ -997,7 +1016,11 @@ def resolve_provision_targets(
                     resolved.append(
                         reference
                         | {
-                            **({"instrument_scope_evidence": instrument_proof} if attached_title else {}),
+                            **(
+                                {"instrument_scope_evidence": instrument_proof}
+                                if attached_title
+                                else {}
+                            ),
                             "candidate_provision_ids": sorted(
                                 pid
                                 for node in nodes

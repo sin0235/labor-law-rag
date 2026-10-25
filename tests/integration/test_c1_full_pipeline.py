@@ -384,14 +384,11 @@ def test_full_c1_provenance_walk_does_not_spend_evidence_budgets(
     source_references = {
         edge_id: edge
         for edge_id, edge in graph.edges.items()
-        if edge.get("edge_type") == "REFERENCES"
-        and edge.get("source_entity_id") == source_id
+        if edge.get("edge_type") == "REFERENCES" and edge.get("source_entity_id") == source_id
     }
     nodes = dict(graph.nodes)
     edges = {
-        edge_id: edge
-        for edge_id, edge in graph.edges.items()
-        if edge_id not in source_references
+        edge_id: edge for edge_id, edge in graph.edges.items() if edge_id not in source_references
     }
     edges[assertion_id] = assertion
     stage_root = (tmp_path / "reconstruction").resolve()
@@ -410,9 +407,7 @@ def test_full_c1_provenance_walk_does_not_spend_evidence_budgets(
         }
         nodes[target_key] = {**graph.nodes[target_key], "provision_id": identity_id}
         original = next(
-            edge
-            for edge in source_references.values()
-            if edge["target_entity_id"] == target_id
+            edge for edge in source_references.values() if edge["target_entity_id"] == target_id
         )
         reference = {
             **original,
@@ -481,12 +476,9 @@ def test_full_c1_provenance_walk_does_not_spend_evidence_budgets(
     work = packet["budget"]["work_budget"]
     assert work["end"]["nodes_examined"] <= work["max_nodes_examined"]
     assert work["end"]["edges_examined"] <= work["max_edges_examined"]
-    assert {
-        path["node_refs"][-1]["entity_id"] for path in packet["paths"]
-    } == expected_targets
+    assert {path["node_refs"][-1]["entity_id"] for path in packet["paths"]} == expected_targets
     assert all(
-        path["node_refs"][-2]["entity_type"] == "PROVISION_IDENTITY"
-        for path in packet["paths"]
+        path["node_refs"][-2]["entity_type"] == "PROVISION_IDENTITY" for path in packet["paths"]
     )
     assert any(
         row.get("edge_id") == assertion_id and row.get("path_retained") is False
@@ -535,11 +527,20 @@ def test_full_c1_hands_valid_packet_to_generation_and_verification(full_pipeline
     assert result["response"]["evidence_path"]
 
 
-@pytest.mark.parametrize("time_options", [
-    {"legal_as_of": "2025-01-01"},
-    {"query_time_context": {"lookup_date": "2025-01-01", "basis": "AS_OF_PUBLICATION_SCENARIO",
-                            "source_url": "https://example.com/question", "source_sha256": "a" * 64}},
-])
+@pytest.mark.parametrize(
+    "time_options",
+    [
+        {"legal_as_of": "2025-01-01"},
+        {
+            "query_time_context": {
+                "lookup_date": "2025-01-01",
+                "basis": "AS_OF_PUBLICATION_SCENARIO",
+                "source_url": "https://example.com/question",
+                "source_sha256": "a" * 64,
+            }
+        },
+    ],
+)
 def test_full_c1_accepts_plain_question_without_manual_query_receipt(full_pipeline, time_options):
     result = full_pipeline[0].retrieve(
         "Khi nào được chấm dứt hợp đồng lao động?", mode="full", **time_options
@@ -551,5 +552,3 @@ def test_full_c1_accepts_plain_question_without_manual_query_receipt(full_pipeli
     assert any(
         node["origin"] == "EXPANSION" for node in result["evidence_packet"]["selected_evidence"]
     )
-
-

@@ -110,7 +110,14 @@ def _ids(values, clauses):
 
 
 def _time_anchor(check, question):
-    required = {"candidate_clause_id", "role", "expected", "basis", "rationale", "question_date_text"}
+    required = {
+        "candidate_clause_id",
+        "role",
+        "expected",
+        "basis",
+        "rationale",
+        "question_date_text",
+    }
     if (
         not required <= set(check)
         or set(check) - required - {"legal_date", "legal_interval", "decision_scope"}
@@ -125,13 +132,12 @@ def _time_anchor(check, question):
         if [d["date"] for d in _dates(text)] != [check["legal_date"]]:
             raise ValueError("Ngày pháp lý không khớp ngày được trích từ question")
         return
-    match = re.fullmatch(
-        r"tháng\s+(\d{1,2})(?:/|\s+năm\s+)((?:19|20)\d{2})", text, re.IGNORECASE
-    )
+    match = re.fullmatch(r"tháng\s+(\d{1,2})(?:/|\s+năm\s+)((?:19|20)\d{2})", text, re.IGNORECASE)
     year_match = re.fullmatch(r"năm\s+((?:19|20)\d{2})", text, re.IGNORECASE)
     years_match = re.fullmatch(
         r"từ\s+năm\s+((?:19|20)\d{2})\s+đến\s+(?:hết\s+)?năm\s+((?:19|20)\d{2})",
-        text, re.IGNORECASE,
+        text,
+        re.IGNORECASE,
     )
     try:
         if match:
@@ -198,8 +204,11 @@ def _derive(dataset, pack, project_root):
         structure.feed(html)
         structure.close()
         continuation_indexes = _replacement_continuation_indexes(structure.elements)
-        replacement_texts = {element["text"] for element in structure.elements
-                             if element["index"] in continuation_indexes}
+        replacement_texts = {
+            element["text"]
+            for element in structure.elements
+            if element["index"] in continuation_indexes
+        }
         for node in BeautifulSoup(html, "html.parser").find_all(["p", "h1", "h2", "h3"]):
             value = visible_html_text(str(node))
             if value in replacement_texts:

@@ -377,10 +377,7 @@ def _load_prepared_bundle(
 
 
 def _same_resolved_path(path_value: object, expected_path: Path) -> bool:
-    return (
-        isinstance(path_value, str)
-        and Path(path_value).resolve() == expected_path.resolve()
-    )
+    return isinstance(path_value, str) and Path(path_value).resolve() == expected_path.resolve()
 
 
 def prepare_provision_indexes(
@@ -646,7 +643,8 @@ def refresh_sparse_channel(index_dir: str | Path, output_dir: str | Path) -> dic
         _atomic_write(stage / "dense" / "dense_manifest.json", _json(dense))
         channels = {
             channel: _channel_record(
-                stage / channel, manifest_name,
+                stage / channel,
+                manifest_name,
                 _read_json(stage / channel / manifest_name, f"{channel} manifest"),
             )
             for channel, manifest_name in (
@@ -656,7 +654,12 @@ def refresh_sparse_channel(index_dir: str | Path, output_dir: str | Path) -> dic
             )
         }
         bundle = _bundle_manifest(
-            state, units_path, catalog_path, revision, channels, status="SUCCEEDED",
+            state,
+            units_path,
+            catalog_path,
+            revision,
+            channels,
+            status="SUCCEEDED",
             dense_summary={
                 "dense_vectors": dense["counts"]["vectors"],
                 "windowed_units": dense["counts"]["windowed_documents"],

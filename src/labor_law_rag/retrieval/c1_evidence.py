@@ -63,7 +63,9 @@ def _fail(message: str) -> None:
 
 
 def _benefit_regimes(text: str) -> set[str]:
-    return {" ".join(match.group(1).casefold().split()) for match in _BENEFIT_REGIMES.finditer(text)}
+    return {
+        " ".join(match.group(1).casefold().split()) for match in _BENEFIT_REGIMES.finditer(text)
+    }
 
 
 def build_source_role_assignments(
@@ -139,7 +141,11 @@ def build_source_role_assignments(
                 ).hexdigest() != source_proof.get("version_content_sha256"):
                     continue
                 source_benefits = _benefit_regimes(source_text)
-                if requested_benefits and source_benefits and requested_benefits.isdisjoint(source_benefits):
+                if (
+                    requested_benefits
+                    and source_benefits
+                    and requested_benefits.isdisjoint(source_benefits)
+                ):
                     continue
                 resolved_reference = _resolved_seed_reference(issue, unit)
                 if (
@@ -1204,12 +1210,9 @@ def select_c1_evidence(
             marginal, new_roles, new_intervals = atom_coverage(atom)
             # Vai trò đã phủ không đồng nghĩa câu hỏi chung chỉ cần một Khoản/Điểm.
             # Bổ sung seed đã bind nguồn/rerank nếu còn nội dung chưa có trong issue.
-            path_support = (
-                atom["path_id"] is not None
-                and (
-                    not any(path["issue_id"] == atom["issue_id"] for path in selected_paths)
-                    or any(usable[key].get("unit_type") in SUPPORT_TYPES for key in added)
-                )
+            path_support = atom["path_id"] is not None and (
+                not any(path["issue_id"] == atom["issue_id"] for path in selected_paths)
+                or any(usable[key].get("unit_type") in SUPPORT_TYPES for key in added)
             )
             direct_support = path_support or (
                 atom["path_id"] is None
@@ -1240,10 +1243,7 @@ def select_c1_evidence(
                     # chiếm budget bằng Khoản rồi bỏ mất căn cứ tổng quát vừa đủ.
                     -int(
                         (marginal <= 0 or atom["issue_id"] in general_issue_ids)
-                        and any(
-                            usable[key]["article_scope"]
-                            for key in added
-                        )
+                        and any(usable[key]["article_scope"] for key in added)
                     ),
                     -mean_score,
                     proposed_tokens,
