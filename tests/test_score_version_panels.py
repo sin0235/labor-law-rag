@@ -1,0 +1,56 @@
+"""Metric version phải phạt Điều hết hiệu lực và tách gold theo thời kỳ."""
+import pytest
+
+from scripts.score_version_panels import article_ends, article_status, score
+
+
+def _unit(number, article, valid_to):
+    return {"document": {"number": number},
+            "structure": {"path": ["CHAPTER:I", f"ARTICLE:{article}"]},
+            "temporal": {"legal_interval": {"valid_from": "2015-01-01", "valid_to": valid_to}}}
+
+
+def test_status_needs_every_version_ended():
+    status = article_status([_unit("old", "1", "2026-01-01"), _unit("new", "1", None),
+                             _unit("mix", "1", "2020-01-01"), _unit("mix", "1", None)],
+                            "2026-09-04")
+    assert status == {"old::article:1": "ENDED", "new::article:1": "NOT_ENDED",
+                      "mix::article:1": "NOT_ENDED"}
+
+
+def test_scores_split_epochs_and_penalize_ended_articles():
+    ends = article_ends([_unit("old", "1", "2026-01-01"), _unit("new", "1", None)])
+    labels = [{"query_id": "stale", "source_article_keys": ["old::article:1"]},
+              {"query_id": "current", "source_article_keys": ["new::article:1"]},
+              {"query_id": "nogold", "source_article_keys": []}]
+    runs = {"B0": ["old::article:1", "new::article:1"], "C1": ["new::article:1"]}
+    rows = [{"panel": "main", "system": system, "query_id": qid, "run_status": "COMPLETED",
+             "result": {"status": "RETRIEVAL_COMPLETE"},
+             "retrieval": {"pre_rerank": checkpoint, "post_rerank": checkpoint}}
+            for system, checkpoint in runs.items() for qid in ("stale", "current")]
+    summary, scored = score(rows, labels, ends, "main", "2026-09-04")
+    post = summary["ALL"]["post_rerank"]
+    assert post["wrong_version_at_10"]["B0"]["value"] == .5
+    assert post["wrong_version_at_10"]["C1"]["value"] == 0
+    assert summary["STALE"]["post_rerank"]["article_recall_at_10"]["C1"]["value"] == 0
+    current = summary["CURRENT"]["post_rerank"]
+    assert current["correct_version_at_1"]["B0"]["value"] == 0
+    assert current["correct_version_at_1"]["C1"]["value"] == 1
+    assert summary["STALE"]["post_rerank"]["correct_version_at_1"]["B0"]["denominator"] == 0
+    assert len(scored) == 4
+    with pytest.raises(ValueError, match="Thiếu"):
+        score(rows[:-1], labels, ends, "main", "2026-09-04")
+
+
+def test_lookup_date_from_c1_context_changes_epoch():
+    ends = article_ends([_unit("old", "1", "2026-01-01")])
+    labels = [{"query_id": "q", "source_article_keys": ["old::article:1"]}]
+    context = {"query_plan": {"query_time_context": {"lookup_date": "2022-07-21"}}}
+    rows = [{"panel": "main", "system": system, "query_id": "q", "run_status": "COMPLETED",
+             "result": context if system == "C1" else {},
+             "retrieval": {"pre_rerank": ["old::article:1"], "post_rerank": ["old::article:1"]}}
+            for system in ("B0", "C1")]
+    summary, scored = score(rows, labels, ends, "main", "2026-09-04")
+    assert scored[0]["as_of"] == "2022-07-21"
+    assert scored[0]["gold_epoch"] == "CURRENT"
+    assert summary["CURRENT"]["post_rerank"]["correct_version_at_1"]["C1"]["value"] == 1
