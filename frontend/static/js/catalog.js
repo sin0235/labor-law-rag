@@ -1,0 +1,496 @@
+(() => {
+  const $ = (selector) => document.querySelector(selector);
+  const form = $("#catalogSearch");
+  if (!form) return;
+
+  const query = $("#catalogQuery");
+  const filterForm = $("#catalogFilters");
+  const list = $("#catalogList");
+  const status = $("#catalogStatus");
+  const fallback = $("#catalogFallback");
+  const legacy = $("#legacyCatalog");
+  const pageNav = $("#pagination");
+  const dialog = $("#readerDialog");
+  const pageSize = 20;
+  const state = { page: 1, total: 0, lastHash: "" };
+  let catalogRequest = 0;
+  let documentRequest = 0;
+  let provisionRequest = 0;
+  let activeDocument = null;
+  let activeProvision = null;
+
+  const safeUrl = (value) => {
+    if (typeof value !== "string") return null;
+    try {
+      const url = new URL(value);
+      return ["http:", "https:"].includes(url.protocol) && !url.username && !url.password ? url.href : null;
+    } catch {
+      return null;
+    }
+  };
+  const isGatewayApiUrl = (value) => {
+    const href = safeUrl(value);
+    if (!href) return false;
+    const url = new URL(href);
+    return url.hostname === "vbpl-bientap-gateway.moj.gov.vn" && url.pathname.startsWith("/api/");
+  };
+  const sourceUrls = (data) => [
+    ...(Array.isArray(data.source_urls) ? data.source_urls : []), data.source_url,
+  ].map(safeUrl).filter(Boolean);
+  const localReaderUrl = (data) => {
+    if (typeof data.source_reader_url !== "string") return null;
+    try {
+      const url = new URL(data.source_reader_url, window.location.origin);
+      const path = `/documents/${encodeURIComponent(data.document_id)}/source`;
+      return url.origin === window.location.origin && url.pathname === path && url.searchParams.has("artifact")
+        ? `${url.pathname}${url.search}` : null;
+    } catch {
+      return null;
+    }
+  };
+  const text = (value, missing = "Chưa có dữ liệu") => (
+    typeof value === "string" && value.trim() ? value : missing
+  );
+  const count = (value) => Number.isFinite(Number(value))
+    ? new Intl.NumberFormat("vi-VN").format(Number(value)) : "—";
+  const make = (tag, className, value) => {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (value !== undefined) node.textContent = value;
+    return node;
+  };
+  const optionLabel = (value) => typeof value === "object" && value !== null
+    ? { value: value.value ?? value.name ?? "", label: value.label ?? value.name ?? value.value ?? "" }
+    : { value, label: value };
+
+  async function getJson(url) {
+    const response = await fetch(url, { headers: { Accept: "application/json" } });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return response.json();
+  }
+
+  function selectOptions(select, values, placeholder) {
+    const current = select.value;
+    select.replaceChildren(new Option(placeholder, ""));
+    for (const item of values || []) {
+      const value = optionLabel(item);
+      if (typeof value.value !== "string" && typeof value.value !== "number") continue;
+      select.add(new Option(String(value.label), String(value.value)));
+    }
+    select.value = current;
+  }
+
+  function setStats(summary) {
+    $("#qaStatus").hidden = summary.qa_available !== false;
+  }
+
+  async function loadStats() {
+    try {
+      const summary = await getJson("/api/corpus-summary");
+      if (summary && typeof summary === "object") setStats(summary);
+    } catch {}
+  }
+
+  function documentRow(item) {
+    const row = make("article", "catalog-row");
+    row.append(make("div", "catalog-number", text(item.document_number)));
+    const content = make("div", "catalog-title-wrap");
+    const open = make("a", "catalog-title", text(item.title));
+    open.href = `/documents/${encodeURIComponent(item.document_id)}`;
+    content.append(open);
+    const detail = make("p", "catalog-details");
+    for (const value of [item.kind, item.issuer, item.issue_date]) {
+      detail.append(make("span", "", text(value)));
+    }
+    content.append(detail);
+    row.append(content);
+    const source = make("div", "catalog-source");
+    const urls = sourceUrls(item);
+    const reader = localReaderUrl(item);
+    const external = urls.find((url) => !isGatewayApiUrl(url));
+    const documentUrl = `/documents/${encodeURIComponent(item.document_id)}`;
+    const url = reader || external || (urls.some(isGatewayApiUrl) ? documentUrl : null);
+    if (url) {
+      const isLocal = Boolean(reader) || (!external && url === documentUrl);
+      const link = make("a", "", isLocal ? "Đọc văn bản" : "Mở nguồn ↗");
+      link.href = url;
+      if (!isLocal) {
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+      }
+      source.append(link);
+    } else source.textContent = "Nguồn chưa có";
+    row.append(source);
+    return row;
+  }
+
+  function renderRows(result) {
+    if (!Array.isArray(result.documents)) throw new Error("Danh mục trả về sai định dạng.");
+    list.replaceChildren();
+    if (!result.documents.length) {
+      list.append(make("p", "catalog-empty", "Không tìm thấy văn bản phù hợp."));
+    } else {
+      for (const item of result.documents) list.append(documentRow(item));
+    }
+    state.total = Number(result.total) || 0;
+    const page = Number(result.page) || state.page;
+    const size = Number(result.page_size) || pageSize;
+    state.page = page;
+    $("#resultCount").textContent = `${count(state.total)} văn bản`;
+    pageNav.hidden = state.total <= size;
+    $("#pageLabel").textContent = `Trang ${page} / ${Math.max(1, Math.ceil(state.total / size))}`;
+    $("#previousPage").disabled = page <= 1;
+    $("#nextPage").disabled = page * size >= state.total;
+    status.textContent = "";
+    if (result.facets && typeof result.facets === "object") {
+      selectOptions($("#filterKind"), result.facets.kinds, "Tất cả loại");
+      selectOptions($("#filterIssuer"), result.facets.issuers, "Tất cả cơ quan");
+      selectOptions($("#filterYear"), result.facets.years, "Tất cả năm");
+    }
+  }
+
+  function parameters() {
+    const values = new URLSearchParams({ page: String(state.page), page_size: String(pageSize) });
+    if (query.value.trim()) values.set("q", query.value.trim());
+    for (const key of ["kind", "issuer", "year"]) {
+      const value = filterForm.elements.namedItem(key)?.value;
+      if (value) values.set(key, value);
+    }
+    return values;
+  }
+
+  async function loadCatalog() {
+    const request = ++catalogRequest;
+    status.textContent = "Đang tải danh mục…";
+    list.replaceChildren();
+    fallback.hidden = true;
+    try {
+      const result = await getJson(`/api/catalog?${parameters()}`);
+      if (request !== catalogRequest) return false;
+      renderRows(result);
+      legacy.hidden = true;
+      return true;
+    } catch {
+      if (request !== catalogRequest) return false;
+      status.textContent = "Danh mục mở rộng chưa khả dụng.";
+      fallback.hidden = false;
+      legacy.hidden = false;
+      pageNav.hidden = true;
+      return false;
+    }
+  }
+
+  function updateHash(documentId, provisionId = "") {
+    const params = new URLSearchParams({ document: documentId });
+    if (provisionId) params.set("provision", provisionId);
+    state.lastHash = `#${params}`;
+    history.replaceState(null, "", state.lastHash);
+  }
+
+  function closeReader() {
+    documentRequest += 1;
+    provisionRequest += 1;
+    if (dialog.open) dialog.close();
+    activeDocument = null;
+    if (location.hash.startsWith("#document=")) history.replaceState(null, "", `${location.pathname}${location.search}`);
+  }
+
+  function metadata(documentData) {
+    const host = $("#readerMeta");
+    host.replaceChildren();
+    const entries = [
+      ["Loại", documentData.kind], ["Cơ quan", documentData.issuer],
+      ["Ngày ban hành", documentData.issue_date], ["Ngày hiệu lực nguồn công bố", documentData.effective_from],
+      ["Ngày kết thúc nguồn công bố", documentData.effective_to],
+      ["Tình trạng văn bản", text(documentData.source_status)],
+      ["Xác minh định danh", statusLabel(documentData.identity_status)],
+    ];
+    for (const [label, value] of entries) {
+      const item = make("span", "", `${label}: ${text(value)}`);
+      host.append(item);
+    }
+    if (Array.isArray(documentData.aliases) && documentData.aliases.length) {
+      const aliases = make("details", "document-aliases");
+      aliases.append(make("summary", "", `Biến thể định danh nguồn (${documentData.aliases.length})`));
+      const list = make("ul", "");
+      for (const alias of documentData.aliases) {
+        const item = make("li", "");
+        item.textContent = [
+          alias.document_number, alias.title,
+          alias.identity_status && `Định danh: ${statusLabel(alias.identity_status)}`,
+          alias.content_identity_status && `Nội dung: ${statusLabel(alias.content_identity_status)}`,
+        ].filter((value) => typeof value === "string" && value.trim()).join(" · ");
+        list.append(item);
+      }
+      aliases.append(list);
+      host.append(aliases);
+    }
+    const reader = localReaderUrl(documentData);
+    const source = reader || sourceUrls(documentData).find((url) => !isGatewayApiUrl(url));
+    if (source) {
+      const link = make("a", "", reader ? "Đọc văn bản ↗" : "Nguồn văn bản ↗");
+      link.href = source;
+      if (!reader) {
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+      }
+      host.append(link);
+    }
+  }
+
+  function renderToc(provisions) {
+    const host = $("#readerToc");
+    host.replaceChildren();
+    if (!Array.isArray(provisions) || !provisions.length) {
+      host.append(make("p", "reader-placeholder", "Mục lục cấu trúc chưa có dữ liệu."));
+      return;
+    }
+    const byParent = new Map();
+    for (const provision of provisions) {
+      const parent = provision.parent_id || "";
+      if (!byParent.has(parent)) byParent.set(parent, []);
+      byParent.get(parent).push(provision);
+    }
+    for (const rows of byParent.values()) rows.sort((a, b) => (a.display_order ?? 0) - (b.display_order ?? 0));
+    const seen = new Set();
+    const tocText = (row) => {
+      const full = row.heading_text || [row.node_type, row.label_raw].filter(Boolean).join(" ") || row.path_raw || "Vị trí chưa có nhãn";
+      if (!["CLAUSE", "POINT"].includes(row.node_type)) return { visible: full, full };
+      const prefix = row.node_type === "CLAUSE" ? "Khoản" : "Điểm";
+      const raw = text(row.label_raw, "").replace(/^(khoản|điểm)\s*/iu, "").trim();
+      const locatorPattern = /^(?:khoản|điểm)\s+([^\s.:–—-]+)[.:–—-]?\s*/iu;
+      const match = full.match(locatorPattern);
+      const number = raw || match?.[1] || "";
+      const remainder = full.replace(locatorPattern, "").trim();
+      return { visible: `${prefix}${number ? ` ${number}` : ""}${remainder ? ` · ${remainder}` : ""}`, full };
+    };
+    const listFor = (rows, depth) => {
+      const listNode = make("ul", "toc-list");
+      for (const row of rows) {
+        if (seen.has(row.provision_id)) continue;
+        seen.add(row.provision_id);
+        const item = make("li", "");
+        const label = tocText(row);
+        const button = make("button", "toc-item", label.visible);
+        button.type = "button";
+        button.title = label.full;
+        button.setAttribute("aria-label", label.full);
+        button.dataset.level = text(row.node_type, "UNKNOWN");
+        button.dataset.depth = String(Math.min(depth, 4));
+        button.dataset.provisionId = row.provision_id;
+        button.addEventListener("click", () => loadProvision(row.provision_id, 1, true));
+        item.append(button);
+        const children = byParent.get(row.provision_id) || [];
+        if (children.length) item.append(listFor(children, depth + 1));
+        listNode.append(item);
+      }
+      return listNode;
+    };
+    const roots = provisions.filter((row) => !row.parent_id || !provisions.some((candidate) => candidate.provision_id === row.parent_id));
+    host.append(listFor(roots, 0));
+    const orphans = provisions.filter((row) => !seen.has(row.provision_id));
+    if (orphans.length) host.append(listFor(orphans, 0));
+  }
+
+  function displayInterval(interval) {
+    const start = text(interval.valid_from, "Chưa xác định");
+    const end = text(interval.valid_to, interval.end_bound_state === "OPEN_ENDED_VERIFIED"
+      ? "Biên mở đã xác minh" : "Chưa xác định");
+    return `${start} → ${end}`;
+  }
+
+  function statusLabel(value) {
+    return ({
+      VERIFIED: "Đã xác minh", CANDIDATE: "Đang chờ xác minh", UNKNOWN: "Chưa xác định",
+      CONFLICT: "Có xung đột", NOT_CERTIFIED: "Chưa được chứng nhận", PARTIAL: "Chưa đầy đủ",
+      REJECTED: "Không được chấp nhận",
+      SOURCE_CONTENT_VERIFIED: "Nội dung khớp nguồn",
+      CANDIDATE_TRANSITION_UNRESOLVED: "Chưa xác minh chuyển đổi",
+      VERIFIED_LEGISLATIVE_TRANSITION: "Chuyển đổi đã xác minh",
+      OPEN_ENDED_VERIFIED: "Biên mở đã xác minh",
+      PARTIAL_START_VERIFIED_END_UNKNOWN: "Chưa xác định biên kết thúc",
+      VERIFIED_BOUNDED: "Khoảng thời gian đã xác minh",
+      VERIFIED_BOUNDED_OFFICIAL_DOCUMENT_EXPIRY: "Khoảng thời gian đã xác minh",
+      SOURCE_SPAN_VERIFIED_TEMPORAL_UNRESOLVED: "Đã khớp đoạn nguồn, chưa xác minh thời gian",
+    })[value] || (value ? "Chưa xác định" : "Chưa có dữ liệu");
+  }
+
+  function showChatQuestion(question) {
+    document.dispatchEvent(new CustomEvent("lexi:ask", { detail: { question } }));
+  }
+
+  function renderProvision(result, page) {
+    const provision = result.provision || {};
+    const host = $("#provisionReader");
+    host.replaceChildren();
+    const heading = provision.heading_text || [provision.node_type, provision.label_raw].filter(Boolean).join(" ") || provision.path_raw || "Vị trí văn bản";
+    host.append(make("p", "section-eyebrow", "NỘI DUNG VÀ CĂN CỨ"), make("h3", "provision-heading", heading));
+    const tools = make("div", "provision-tools");
+    const ask = make("button", "", "Hỏi Lexi về vị trí này");
+    ask.type = "button";
+    ask.addEventListener("click", () => {
+      const documentData = result.document || activeDocument || {};
+      closeReader();
+      showChatQuestion(`Văn bản ${text(documentData.document_number)} — ${text(documentData.title)}; ${heading}. Hãy giải thích quy định tại vị trí này và nêu căn cứ.`);
+    });
+    tools.append(ask);
+    const versionsTotal = Number(result.total) || 0;
+    const relationsTotal = Number(result.relations_total) || 0;
+    const lastPage = Math.max(1, Math.ceil(Math.max(versionsTotal, relationsTotal) / pageSize));
+    if (lastPage > 1) {
+      const prev = make("button", "", "Trang trước");
+      prev.type = "button";
+      prev.disabled = page <= 1;
+      prev.addEventListener("click", () => loadProvision(activeProvision, page - 1, false));
+      const next = make("button", "", "Trang sau");
+      next.type = "button";
+      next.disabled = page >= lastPage;
+      next.addEventListener("click", () => loadProvision(activeProvision, page + 1, false));
+      tools.append(prev, make("span", "", `Trang dữ liệu ${page} / ${lastPage}`), next);
+    }
+    host.append(tools);
+    const versions = Array.isArray(result.versions) ? result.versions : [];
+    if (!versions.length) host.append(make("p", "reader-placeholder", "Chưa có nội dung phiên bản để hiển thị."));
+    for (const version of versions) {
+      const section = make("section", "version-entry");
+      const versionState = make("p", "version-state", `Nội dung: ${statusLabel(version.content_verification_status)} · Phiên bản: ${statusLabel(version.verification_status)} · Phạm vi: ${statusLabel(version.domain_verification_status)}`);
+      section.append(versionState);
+      if (Array.isArray(version.intervals) && version.intervals.length) {
+        for (const interval of version.intervals) {
+          const summary = make("p", "interval-summary", `Thời gian: ${displayInterval(interval)} · Trạng thái: ${statusLabel(interval.verification_status)}`);
+          section.append(summary);
+        }
+      }
+      section.append(make("p", "provision-text", text(version.text, "Nội dung phiên bản chưa có dữ liệu.")));
+      const sourceUrl = safeUrl(version.source_url);
+      if (sourceUrl && !isGatewayApiUrl(sourceUrl)) {
+        const link = make("a", "version-source", "Mở nguồn của phiên bản ↗");
+        link.href = sourceUrl;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        section.append(link);
+      }
+      host.append(section);
+    }
+    const relations = make("section", "relations");
+    relations.append(make("h3", "", `Quan hệ (${count(result.relations_total)})`));
+    if (Array.isArray(result.relations) && result.relations.length) {
+      for (const relation of result.relations) {
+        const row = make("article", "relation-row");
+        row.append(make("strong", "", text(relation.relation_type, "Loại quan hệ chưa xác định")));
+        row.append(make("span", "relation-status", statusLabel(relation.verification_status)));
+        const source = text(relation.source_label || relation.source_document_id || relation.source_entity_id);
+        const target = text(relation.target_label || relation.target_document_id || relation.target_entity_id);
+        const endpoints = make("p", "relation-direction");
+        const sourceOpen = relation.source_document_id ? make("button", "relation-open", source) : make("span", "", source);
+        if (relation.source_document_id) {
+          sourceOpen.type = "button";
+          sourceOpen.addEventListener("click", () => openLegacyDocument(relation.source_document_id));
+        }
+        const targetOpen = relation.target_document_id ? make("button", "relation-open", target) : make("span", "", target);
+        if (relation.target_document_id) {
+          targetOpen.type = "button";
+          targetOpen.addEventListener("click", () => openLegacyDocument(relation.target_document_id, relation.target_provision_id || ""));
+        }
+        endpoints.append(sourceOpen, make("span", "", " → "), targetOpen);
+        row.append(endpoints);
+        row.append(make("p", "", `Thời gian: ${text(relation.valid_from, "Chưa xác định")} → ${text(relation.valid_to, "Chưa xác định")}`));
+        relations.append(row);
+      }
+    } else relations.append(make("p", "reader-placeholder", "Chưa có quan hệ được cung cấp cho vị trí này."));
+    host.append(relations);
+    for (const button of $("#readerToc").querySelectorAll(".toc-item"))
+      button.setAttribute("aria-current", String(button.dataset.provisionId === provision.provision_id));
+  }
+
+  async function loadProvision(provisionId, page = 1, update = true) {
+    if (!provisionId) return;
+    const request = ++provisionRequest;
+    activeProvision = provisionId;
+    if (update && activeDocument) updateHash(activeDocument.document_id, provisionId);
+    $("#provisionReader").replaceChildren(make("p", "reader-placeholder", "Đang tải phiên bản và quan hệ…"));
+    for (const button of $("#readerToc").querySelectorAll(".toc-item")) button.removeAttribute("aria-current");
+    try {
+      const result = await getJson(`/api/provisions/${encodeURIComponent(provisionId)}?page=${page}&page_size=${pageSize}`);
+      if (request !== provisionRequest || !dialog.open || activeProvision !== provisionId) return;
+      if (result.document?.document_id !== activeDocument?.document_id || result.provision?.provision_id !== provisionId) {
+        throw new Error("Vị trí không khớp văn bản đang mở.");
+      }
+      if (!Array.isArray(result.versions) || !Array.isArray(result.relations)) throw new Error("Dữ liệu phiên bản không hợp lệ.");
+      renderProvision(result, page);
+    } catch (error) {
+      if (request !== provisionRequest || !dialog.open || activeProvision !== provisionId) return;
+      const message = error.message === "Vị trí không khớp văn bản đang mở."
+        ? "Vị trí này không thuộc văn bản đang mở. Hãy mở văn bản chứa vị trí từ danh mục."
+        : "Không tải được nội dung vị trí này. Vui lòng chọn lại để thử.";
+      $("#provisionReader").replaceChildren(make("p", "reader-error", message));
+    }
+  }
+
+  async function openLegacyDocument(documentId, provisionId = "") {
+    if (!documentId) return;
+    const request = ++documentRequest;
+    provisionRequest += 1;
+    activeDocument = { document_id: documentId };
+    activeProvision = provisionId || null;
+    updateHash(documentId, provisionId);
+    $("#readerNumber").textContent = "";
+    $("#readerTitle").textContent = "Đang tải văn bản…";
+    $("#readerMeta").replaceChildren();
+    $("#readerCoverage").textContent = "";
+    $("#readerToc").replaceChildren();
+    $("#provisionReader").replaceChildren(make("p", "reader-placeholder", "Đang tải cấu trúc văn bản…"));
+    if (!dialog.open) dialog.showModal();
+    try {
+      const result = await getJson(`/api/documents/${encodeURIComponent(documentId)}`);
+      if (request !== documentRequest || !dialog.open || activeDocument?.document_id !== documentId) return;
+      if (!result.document || !Array.isArray(result.provisions)) throw new Error("Dữ liệu văn bản không hợp lệ.");
+      activeDocument = { ...result.document, document_id: documentId };
+      $("#readerNumber").textContent = text(result.document.document_number);
+      $("#readerTitle").textContent = text(result.document.title);
+      metadata(result.document);
+      $("#readerCoverage").textContent = text(result.coverage_note, "");
+      renderToc(result.provisions);
+      if (provisionId) await loadProvision(provisionId, 1, false);
+      else $("#provisionReader").replaceChildren(make("p", "reader-placeholder", "Chọn một điều khoản trong mục lục để xem phiên bản và quan hệ."));
+    } catch {
+      if (request !== documentRequest || !dialog.open || activeDocument?.document_id !== documentId) return;
+      $("#readerToc").replaceChildren();
+      $("#provisionReader").replaceChildren(make("p", "reader-error", "Không tải được chi tiết văn bản. Hãy đóng cửa sổ rồi thử lại."));
+      $("#readerTitle").textContent = "Không tải được văn bản";
+    }
+  }
+
+  form.addEventListener("submit", (event) => { event.preventDefault(); state.page = 1; loadCatalog(); });
+  filterForm.addEventListener("change", () => { state.page = 1; loadCatalog(); });
+  filterForm.addEventListener("reset", () => setTimeout(() => { state.page = 1; loadCatalog(); }, 0));
+  $("#previousPage").addEventListener("click", () => { if (state.page > 1) { state.page -= 1; loadCatalog(); } });
+  $("#nextPage").addEventListener("click", () => { state.page += 1; loadCatalog(); });
+  $("#retryCatalog").addEventListener("click", loadCatalog);
+  $("#closeReader").addEventListener("click", closeReader);
+  dialog.addEventListener("close", () => {
+    documentRequest += 1;
+    provisionRequest += 1;
+    activeDocument = null;
+    activeProvision = null;
+    if (location.hash.startsWith("#document=")) history.replaceState(null, "", `${location.pathname}${location.search}`);
+  });
+  document.addEventListener("keydown", (event) => { if (event.key === "Escape" && dialog.open) closeReader(); });
+  document.addEventListener("lexi:ask", (event) => {
+    if (typeof event.detail?.question !== "string") return;
+    const input = $("#chatInput");
+    input.value = event.detail.question;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  window.addEventListener("hashchange", () => {
+    const params = new URLSearchParams(location.hash.slice(1));
+    const documentId = params.get("document");
+    if (documentId && location.hash !== state.lastHash) openLegacyDocument(documentId, params.get("provision") || "");
+  });
+
+  loadStats();
+  loadCatalog().then(() => {
+    const params = new URLSearchParams(location.hash.slice(1));
+    if (params.has("document")) openLegacyDocument(params.get("document"), params.get("provision") || "");
+  });
+})();

@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "namespace": "expand",
+  "snapshot_cutoff": "2026-09-04",
+  "status": "C1_RUNTIME_VERIFIED",
+  "scope": "C1_RUNTIME",
+  "systems": [
+    "c1"
+  ],
+  "runtime_activated": true,
+  "benchmark_executed": false,
+  "code_snapshot": "artifacts/runs/expand/c1_runtime_2026-10-16/code_snapshot",
+  "manifest_path": "artifacts/runs/expand/c1_runtime_2026-10-16/code_snapshot_manifest.json",
+  "manifest_sha256": "00bb295ec6d2cf288dd1706754f784b2a32ef21fc0716cc81f4e3d64ab1c1a18",
+  "verification_receipt_path": "artifacts/reports/expand/c1_completion_2026-10-16/runtime_verification.json",
+  "verification_receipt_sha256": "20269f58ecf4307e40841df3fd508ea116b727683d427e78bbdf1aa6fc982a04",
+  "c1_index_dir": "artifacts/indexes/expand/c1_rebuild_gpu_2026-10-14/c1",
+  "graph_dir": "artifacts/indexes/expand/c1_rebuild_gpu_2026-10-14/graph",
+  "corpus_manifest_sha256": "575db10b8495d4bbf445d7aa49c21f16d7e72a4b43884b504d1e682cfbee123d",
+  "responsible_person": "Trần Phúc Toàn"
+}

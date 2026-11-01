@@ -1,0 +1,753 @@
+const searchForm = document.querySelector("#documentSearch");
+const searchInput = document.querySelector("#searchInput");
+const documentList = document.querySelector("#documentList");
+let documentRows = [];
+let documentsReady = false;
+const emptyState = document.querySelector("#emptyState");
+
+function normalize(value) {
+  return value.trim().toLocaleLowerCase("vi");
+}
+
+function filterDocuments(query) {
+  if (!documentsReady) return;
+  const term = normalize(query);
+  let visible = 0;
+
+  for (const row of documentRows) {
+    const matches = !term || normalize(row.dataset.search).includes(term);
+    row.hidden = !matches;
+    visible += Number(matches);
+  }
+
+  emptyState.hidden = visible !== 0;
+  emptyState.textContent = "Không tìm thấy văn bản phù hợp.";
+}
+
+async function loadDocuments() {
+  emptyState.hidden = false;
+  emptyState.textContent = "Đang tải danh mục văn bản…";
+  try {
+    const response = await fetch("/api/documents");
+    if (!response.ok) throw new Error("Không tải được danh mục văn bản.");
+    const result = await response.json();
+    if (!Array.isArray(result.documents) || !result.documents.every((row) => (
+      row && typeof row.document_number === "string" && typeof row.title === "string"
+      && safeHttpUrl(row.source_url)
+    ))) throw new Error("Danh mục văn bản trả về sai định dạng.");
+    documentRows = result.documents.map((item) => {
+      const row = document.createElement("tr");
+      row.className = "document-row";
+      row.dataset.search = `${item.document_number} ${item.title}`;
+      const number = document.createElement("td");
+      number.textContent = item.document_number;
+      const title = document.createElement("td");
+      title.textContent = item.title;
+      const source = document.createElement("td");
+      const link = document.createElement("a");
+      link.href = safeHttpUrl(item.source_url);
+      link.textContent = "Mở nguồn";
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      source.append(link);
+      row.append(number, title, source);
+      return row;
+    });
+    documentList.replaceChildren(...documentRows);
+    documentsReady = true;
+    filterDocuments(searchInput.value);
+  } catch (error) {
+    emptyState.hidden = false;
+    emptyState.textContent = error.message;
+  }
+}
+
+searchForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  filterDocuments(searchInput.value);
+  document.querySelector("#documents").scrollIntoView({ behavior: "smooth" });
+});
+
+searchInput.addEventListener("input", () => filterDocuments(searchInput.value));
+
+const chatPanel = document.querySelector("#chatPanel");
+const chatBody = document.querySelector("#chatBody");
+const chatInput = document.querySelector("#chatInput");
+const chatForm = document.querySelector("#chatForm");
+const chatSettings = document.querySelector("#chatSettings");
+const systemSelect = document.querySelector("#systemSelect");
+const legalAsOfInput = document.querySelector("#legalAsOf");
+const legalTimeMode = document.querySelector("#legalTimeMode");
+const legalIntervalStart = document.querySelector("#legalIntervalStart");
+const legalIntervalEnd = document.querySelector("#legalIntervalEnd");
+const openChatButtons = document.querySelectorAll("[data-open-chat]");
+const closeChatButton = document.querySelector("#closeChat");
+const suggestions = document.querySelector("#suggestions");
+const chatWelcome = document.querySelector("#chatWelcome");
+const sendButton = chatForm.querySelector('button[type="submit"]');
+const caseFactType = document.querySelector("#caseFactType");
+const caseFactDate = document.querySelector("#caseFactDate");
+const caseFactList = document.querySelector("#caseFactList");
+const addCaseFact = document.querySelector("#addCaseFact");
+const caseFacts = [];
+let nextCaseFactId = 1;
+let lastChatOpener = null;
+let quickChatOpen = false;
+const requestControls = [
+  ...chatSettings.querySelectorAll("select, input, button"),
+  chatInput,
+  sendButton,
+  ...suggestions.querySelectorAll("button"),
+];
+
+legalTimeMode.addEventListener("change", () => {
+  const interval = legalTimeMode.value === "interval";
+  legalAsOfInput.parentElement.hidden = interval;
+  legalIntervalStart.parentElement.hidden = !interval;
+  legalIntervalEnd.parentElement.hidden = !interval;
+  legalIntervalStart.required = interval;
+  legalIntervalEnd.required = interval;
+});
+legalIntervalStart.addEventListener("change", () => {
+  legalIntervalEnd.min = legalIntervalStart.value;
+});
+
+const statusLabels = {
+  RUN_FAILURE: "Chưa xử lý được câu hỏi",
+  ANSWERED: "Đã trả lời",
+  PARTIAL: "Trả lời một phần",
+  INSUFFICIENT_EVIDENCE: "Chưa đủ căn cứ",
+  NEED_TIME_CLARIFICATION: "Cần làm rõ mốc thời gian",
+  NEED_CASE_FACT_CLARIFICATION: "Cần làm rõ dữ kiện tình huống",
+};
+
+function showPage() {
+  quickChatOpen = false;
+  setChatSettingsOpen(false);
+  chatPanel.dataset.mode = "page";
+  chatPanel.setAttribute("role", "main");
+  document.querySelector("#expandChat").hidden = true;
+  closeChatButton.setAttribute("aria-label", "Về trang tra cứu");
+  const page = location.hash === "#chat" ? "chat" : location.hash === "#about" ? "about" : "home";
+  chatPanel.hidden = page !== "chat";
+  document.querySelector("#top").hidden = page !== "home";
+  document.querySelector("#about").hidden = page !== "about";
+  document.querySelector(".chat-fab").hidden = page === "chat";
+  document.body.classList.toggle("chat-page-open", page === "chat");
+  for (const item of document.querySelectorAll("[data-page]")) {
+    const active = item.dataset.page === page;
+    item.classList.toggle("active", active);
+    if (active) item.setAttribute("aria-current", "page");
+    else item.removeAttribute("aria-current");
+  }
+  for (const button of openChatButtons) button.setAttribute("aria-expanded", String(page === "chat"));
+  document.title = page === "chat" ? "Hỏi Lexi — Pháp luật lao động" : page === "about" ? "Giới thiệu — Lexi" : "Lexi — Trợ lý pháp luật lao động";
+  if (page === "chat") chatInput.focus();
+  if (page === "about") document.querySelector("#aboutTitle").focus();
+}
+
+function setQuickChatOpen(open) {
+  setChatSettingsOpen(false);
+  quickChatOpen = open;
+  chatPanel.dataset.mode = "popup";
+  chatPanel.setAttribute("role", "region");
+  chatPanel.hidden = !open;
+  document.querySelector("#expandChat").hidden = !open;
+  closeChatButton.setAttribute("aria-label", "Đóng cửa sổ chat");
+  document.querySelector(".chat-fab").setAttribute("aria-expanded", String(open));
+  if (open) chatInput.focus();
+  else lastChatOpener?.focus?.();
+}
+
+function setChatOpen(open) {
+  if (!open && quickChatOpen) { setQuickChatOpen(false); return; }
+  location.hash = open ? "chat" : "documents";
+  showPage();
+  if (!open) lastChatOpener?.focus?.();
+}
+
+// shortcut: lịch sử lưu cục bộ, bổ sung đồng bộ khi triển khai tài khoản và database.
+const historyKey = "lexi.conversations.v1";
+const historyList = document.querySelector("#chatHistory");
+const historySearch = document.querySelector("#chatSearch");
+const historyStatus = document.querySelector("#historyStatus");
+const newChatButton = document.querySelector("#newChat");
+let chatPending = false;
+let conversations = [];
+let activeConversation = null;
+try {
+  const stored = JSON.parse(localStorage.getItem(historyKey) || "[]");
+  if (!Array.isArray(stored) || !stored.every((chat) => (
+    chat && typeof chat.id === "string" && typeof chat.title === "string"
+    && Array.isArray(chat.messages) && chat.messages.every((message) => (
+      message && ["user", "assistant"].includes(message.role)
+      && (message.result !== undefined
+        ? message.role === "assistant" && isAskResponse(message.result)
+        : typeof message.text === "string")
+    ))
+  ))) throw new Error("Lịch sử không hợp lệ");
+  conversations = stored;
+} catch {
+  historyStatus.textContent = "Không đọc được lịch sử đã lưu. Bạn vẫn có thể bắt đầu cuộc trò chuyện mới.";
+}
+
+function saveConversations() {
+  try {
+    localStorage.setItem(historyKey, JSON.stringify(conversations));
+  } catch {
+    historyStatus.textContent = "Không lưu được lịch sử. Nội dung trò chuyện có thể bị mất khi bạn đóng hoặc tải lại trang.";
+  }
+  renderChatHistory();
+}
+
+function renderChatHistory() {
+  historyList.replaceChildren();
+  newChatButton.disabled = chatPending;
+  const matches = conversations.filter((chat) => normalize(chat.title).includes(normalize(historySearch.value)));
+  if (!matches.length) {
+    const empty = document.createElement("p");
+    empty.className = "history-empty";
+    empty.textContent = conversations.length ? "Không tìm thấy cuộc trò chuyện." : "Chưa có cuộc trò chuyện nào.";
+    historyList.append(empty);
+  }
+  for (const chat of matches) {
+    const row = document.createElement("div");
+    row.className = "history-row";
+    const open = document.createElement("button");
+    open.type = "button";
+    open.textContent = chat.title;
+    open.title = chat.title;
+    open.disabled = chatPending;
+    if (chat === activeConversation) open.setAttribute("aria-current", "true");
+    open.addEventListener("click", () => selectConversation(chat));
+    const rename = document.createElement("button");
+    rename.type = "button";
+    rename.textContent = "✎";
+    rename.setAttribute("aria-label", `Đổi tên ${chat.title}`);
+    rename.disabled = chatPending;
+    rename.addEventListener("click", () => {
+      const title = window.prompt("Tên cuộc trò chuyện", chat.title);
+      if (title?.trim()) { chat.title = title.trim().slice(0, 100); saveConversations(); }
+    });
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.textContent = "×";
+    remove.setAttribute("aria-label", `Xóa ${chat.title}`);
+    remove.disabled = chatPending;
+    remove.addEventListener("click", () => {
+      if (!window.confirm(`Xóa cuộc trò chuyện “${chat.title}”?`)) return;
+      conversations = conversations.filter((item) => item !== chat);
+      if (activeConversation === chat) selectConversation(conversations[0] || null);
+      saveConversations();
+    });
+    row.append(open, rename, remove);
+    historyList.append(row);
+  }
+  document.querySelector("#chatTitle").textContent = activeConversation?.title || "Lexi";
+}
+
+function ensureConversation() {
+  if (activeConversation) return;
+  activeConversation = { id: crypto.randomUUID(), title: "Trò chuyện mới", messages: [], draft: "" };
+  conversations.unshift(activeConversation);
+}
+
+function selectConversation(chat) {
+  if (chatPending) return;
+  activeConversation = chat;
+  chatBody.replaceChildren();
+  chatPanel.dataset.empty = String(!chat?.messages.length);
+  setHistoryOpen(false);
+  if (!chat?.messages.length) {
+    chatBody.append(chatWelcome, suggestions);
+    suggestions.hidden = false;
+  } else {
+    for (const message of chat.messages) {
+      if (message.result) appendAskResponse(message.result);
+      else appendMessage(message.role, message.text);
+    }
+    suggestions.hidden = true;
+  }
+  const lastQuestion = chat?.messages.filter((message) => message.role === "user").at(-1);
+  const payload = lastQuestion?.payload;
+  systemSelect.value = payload?.system === "b0" ? "b0" : "c1";
+  legalTimeMode.value = payload?.legal_interval ? "interval" : "date";
+  legalAsOfInput.value = typeof payload?.legal_as_of === "string" ? payload.legal_as_of : "";
+  legalIntervalStart.value = typeof payload?.legal_interval?.start === "string" ? payload.legal_interval.start : "";
+  legalIntervalEnd.value = typeof payload?.legal_interval?.end === "string" ? payload.legal_interval.end : "";
+  legalTimeMode.dispatchEvent(new Event("change"));
+  legalIntervalStart.dispatchEvent(new Event("change"));
+  caseFacts.splice(0);
+  for (const fact of Array.isArray(payload?.case_facts) ? payload.case_facts : []) {
+    if (fact && typeof fact.type === "string" && typeof fact.value === "string") {
+      caseFacts.push({ ...fact, case_fact_id: `event-${nextCaseFactId++}` });
+    }
+  }
+  renderCaseFacts();
+  chatInput.value = typeof chat?.draft === "string" ? chat.draft : "";
+  chatInput.style.height = "";
+  renderChatHistory();
+  chatInput.focus();
+}
+
+newChatButton.addEventListener("click", () => {
+  if (chatPending) return;
+  if (activeConversation && !activeConversation.messages.length && !activeConversation.draft) return;
+  selectConversation(null);
+  ensureConversation();
+  saveConversations();
+});
+historySearch.addEventListener("input", renderChatHistory);
+function setChatSettingsOpen(open) {
+  chatSettings.hidden = !open;
+  document.querySelector("#toggleChatSettings").setAttribute("aria-expanded", String(open));
+}
+document.querySelector("#toggleChatSettings").addEventListener("click", () => {
+  setChatSettingsOpen(chatSettings.hidden);
+});
+function setHistoryOpen(open) {
+  chatPanel.dataset.historyOpen = String(open);
+  document.querySelector("#toggleHistory").setAttribute("aria-expanded", String(open));
+  if (open) historySearch.focus();
+}
+document.querySelector("#toggleHistory").addEventListener("click", () => setHistoryOpen(chatPanel.dataset.historyOpen !== "true"));
+for (const id of ["#hideHistory", "#historyBackdrop"]) {
+  document.querySelector(id).addEventListener("click", () => {
+    setHistoryOpen(false);
+    document.querySelector("#toggleHistory").focus();
+  });
+}
+selectConversation(conversations[0] || null);
+window.addEventListener("hashchange", showPage);
+showPage();
+
+for (const button of openChatButtons) {
+  button.addEventListener("click", () => {
+    lastChatOpener = button;
+    if (button.dataset.quickChat !== undefined) setQuickChatOpen(!quickChatOpen);
+    else setChatOpen(true);
+  });
+}
+
+document.addEventListener("lexi:ask", (event) => {
+  if (typeof event.detail?.question !== "string") return;
+  chatInput.value = event.detail.question;
+  chatInput.dispatchEvent(new Event("input", { bubbles: true }));
+  lastChatOpener = document.querySelector(".chat-fab");
+  setChatOpen(true);
+});
+
+closeChatButton.addEventListener("click", () => setChatOpen(false));
+document.querySelector("#expandChat").addEventListener("click", () => setChatOpen(true));
+
+function renderCaseFacts() {
+  caseFactList.replaceChildren();
+  for (const [index, fact] of caseFacts.entries()) {
+    const item = document.createElement("li");
+    const factLabels = { CONTRACT_SIGNED: "Ký hợp đồng", CONTRACT_ENDED: "Chấm dứt hợp đồng", DISPUTE_AROSE: "Phát sinh tranh chấp", VIOLATION_OCCURRED: "Xảy ra vi phạm" };
+    item.textContent = `${factLabels[fact.type] || "Mốc sự kiện"}: ${fact.value}`;
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.textContent = "Xóa";
+    remove.setAttribute("aria-label", `Xóa mốc ${fact.value}`);
+    remove.addEventListener("click", () => {
+      caseFacts.splice(index, 1);
+      renderCaseFacts();
+    });
+    item.append(remove);
+    caseFactList.append(item);
+  }
+}
+
+addCaseFact.addEventListener("click", () => {
+  if (!caseFactDate.value) return;
+  caseFacts.push({
+    case_fact_id: `event-${nextCaseFactId++}`,
+    type: caseFactType.value,
+    value: caseFactDate.value,
+  });
+  caseFactDate.value = "";
+  renderCaseFacts();
+});
+
+function appendMessage(role, text, className = "") {
+  chatPanel.dataset.empty = "false";
+  chatWelcome.remove();
+  suggestions.hidden = true;
+  const message = document.createElement("div");
+  message.className = `message ${role === "user" ? "user-message" : "assistant-message"} ${className}`.trim();
+  if (className === "service-message") message.setAttribute("role", "alert");
+  if (className === "pending-message") message.setAttribute("role", "status");
+
+  const author = document.createElement("span");
+  author.className = "message-author";
+  author.textContent = role === "user" ? "Bạn" : "Lexi";
+
+  const body = document.createElement("p");
+  body.textContent = text;
+  message.append(author, body);
+
+  chatBody.append(message);
+  chatBody.scrollTop = chatBody.scrollHeight;
+  return message;
+}
+
+function setPending(pending) {
+  chatPending = pending;
+  for (const control of requestControls) control.disabled = pending;
+  renderChatHistory();
+  chatPanel.setAttribute("aria-busy", String(pending));
+  chatBody.setAttribute("aria-busy", String(pending));
+}
+
+function isAskResponse(value) {
+  return Boolean(
+    value
+    && typeof value === "object"
+    && !Array.isArray(value)
+    && typeof value.answer === "string"
+    && typeof value.status === "string"
+    && ["B0", "C1"].includes(value.system)
+    && (value.legal_as_of === null || typeof value.legal_as_of === "string" || Array.isArray(value.legal_as_of))
+    && Array.isArray(value.evidence)
+    && value.evidence.every((row) => row && typeof row.evidence_id === "string" && typeof row.text === "string")
+    && Array.isArray(value.citations)
+    && Array.isArray(value.evidence_path)
+  );
+}
+
+function formatLegalAsOf(value) {
+  if (typeof value === "string") return value;
+  if (!Array.isArray(value)) return "";
+  return value.map((item) => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return String(item);
+    const issue = "";
+    if (typeof item.legal_as_of === "string") return `${issue}${item.legal_as_of}`;
+    const interval = item.legal_interval;
+    if (interval && typeof interval === "object") {
+      const start = typeof interval.start === "string" ? interval.start : "?";
+      const end = typeof interval.end === "string" ? interval.end : "?";
+      return `${issue}${start} – ${end}`;
+    }
+    return "Chưa xác định";
+  }).join("; ");
+}
+
+async function askApi(payload, onEvent = () => {}) {
+  let response;
+  try {
+    response = await fetch("/api/ask", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/x-ndjson" },
+      body: JSON.stringify(payload),
+    });
+  } catch {
+    throw new Error("Không kết nối được dịch vụ hỏi đáp. Vui lòng thử lại.");
+  }
+
+  let result;
+  if (response.ok && response.headers.get("Content-Type")?.includes("application/x-ndjson")) {
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        buffer += decoder.decode(value, { stream: !done });
+        let newline;
+        while ((newline = buffer.indexOf("\n")) >= 0) {
+          const line = buffer.slice(0, newline);
+          buffer = buffer.slice(newline + 1);
+          if (!line.trim()) continue;
+          const event = JSON.parse(line);
+          if (event.error) throw new Error(event.error.detail || "Không thể xử lý yêu cầu.");
+          if (event.result) {
+            if (!isAskResponse(event.result)) throw new Error("Dịch vụ hỏi đáp trả về sai định dạng.");
+            return event.result;
+          }
+          onEvent(event);
+        }
+        if (done) throw new Error("Kết nối đã đóng trước khi có kết quả. Vui lòng thử lại.");
+      }
+    } finally {
+      await reader.cancel();
+    }
+  }
+  try {
+    result = await response.json();
+  } catch {
+    throw new Error("Dịch vụ hỏi đáp trả về dữ liệu không hợp lệ.");
+  }
+  if (!response.ok) {
+    const detail = result && typeof result.detail === "string" ? result.detail : null;
+    throw new Error(detail || `Dịch vụ hỏi đáp trả lỗi HTTP ${response.status}.`);
+  }
+  if (!isAskResponse(result)) throw new Error("Dịch vụ hỏi đáp trả về sai định dạng.");
+  return result;
+}
+
+function safeHttpUrl(value) {
+  if (typeof value !== "string") return null;
+  try {
+    const url = new URL(value);
+    return ["http:", "https:"].includes(url.protocol) ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+loadDocuments();
+
+function appendAskResponse(result) {
+  const message = appendMessage("assistant", result.answer);
+  const answer = message.querySelector("p");
+  if (!result.answer) answer.hidden = true;
+
+  const meta = document.createElement("p");
+  meta.className = "response-meta";
+  const sourceExcerpt = result.answer_kind === "SOURCE_EXCERPTS";
+  const metaParts = [sourceExcerpt
+    ? (result.coverage === "PARTIAL" ? "Trích nguồn một phần" : "Trích nguồn theo câu hỏi")
+    : statusLabels[result.status] || "Đang xử lý"];
+  if (sourceExcerpt) {
+    metaParts.push("Trích nguyên văn nguồn, chưa kết luận áp dụng cho vụ việc");
+    metaParts.push("Phạm vi nguồn do mô hình tự đánh giá");
+  }
+  if (result.system === "B0") metaParts.push("Chưa xác minh hiệu lực tại thời điểm tra cứu");
+  const legalAsOf = result.legal_interval
+    ? `${result.legal_interval.start} – ${result.legal_interval.end}`
+    : formatLegalAsOf(result.issue_times || result.legal_as_of);
+  if (legalAsOf) metaParts.push(`Thời điểm tra cứu: ${legalAsOf}`);
+  meta.textContent = metaParts.join(" · ");
+  message.insertBefore(meta, answer);
+
+  const citationsByEvidence = new Map();
+  for (const citation of result.citations) {
+    if (!citation || typeof citation.evidence_id !== "string") continue;
+    const citations = citationsByEvidence.get(citation.evidence_id) || [];
+    citations.push(citation);
+    citationsByEvidence.set(citation.evidence_id, citations);
+  }
+
+  if (result.evidence.length) {
+    const details = document.createElement("details");
+    details.className = "response-details";
+    const summary = document.createElement("summary");
+    summary.textContent = `Căn cứ (${result.evidence.length})`;
+    details.append(summary);
+
+    for (const evidence of result.evidence) {
+      const entry = document.createElement("article");
+      entry.className = "evidence-entry";
+      const id = document.createElement("small");
+      id.textContent = `Căn cứ ${result.evidence.indexOf(evidence) + 1}`;
+      const window = evidence.source_window;
+      if (window && Number.isInteger(window.word_start) && Number.isInteger(window.word_end)
+          && Number.isInteger(window.total_words)
+          && (window.word_start > 0 || window.word_end < window.total_words)) {
+        id.textContent += " · một đoạn của Điều";
+      }
+      const text = document.createElement("p");
+      text.textContent = evidence.text;
+      entry.append(id, text);
+
+      const citations = citationsByEvidence.get(evidence.evidence_id) || [];
+      if (citations.length) {
+        const list = document.createElement("ul");
+        list.className = "citation-links";
+        for (const citation of citations) {
+          const item = document.createElement("li");
+          const label = typeof citation.label === "string" && citation.label
+            ? citation.label
+            : "Văn bản nguồn";
+          const url = safeHttpUrl(citation.source_url);
+          if (url) {
+            const link = document.createElement("a");
+            link.href = url;
+            link.target = "_blank";
+            link.rel = "noopener noreferrer";
+            link.textContent = label;
+            item.append(link);
+          } else {
+            item.textContent = label;
+          }
+          list.append(item);
+        }
+        entry.append(list);
+      }
+      details.append(entry);
+    }
+    message.append(details);
+  }
+
+  if (result.evidence_path.length) {
+    const details = document.createElement("details");
+    details.className = "response-details";
+    const summary = document.createElement("summary");
+    summary.textContent = "Mối liên hệ giữa các căn cứ";
+    details.append(summary);
+    for (const path of result.evidence_path) {
+      const entry = document.createElement("div");
+      entry.className = "evidence-path-entry";
+      const ids = Array.isArray(path?.evidence_ids) ? path.evidence_ids.filter((value) => typeof value === "string" && value) : [];
+      const relationNames = { REFERENCES: "dẫn chiếu", AMENDS: "sửa đổi", REPEALS: "bãi bỏ", REPLACES: "thay thế", GUIDES: "hướng dẫn" };
+      const relations = Array.isArray(path?.relation_types) ? path.relation_types.filter((value) => typeof value === "string" && value).map((value) => relationNames[value] || "liên quan theo nguồn") : [];
+      const names = ids.map((id) => {
+        const index = result.evidence.findIndex((row) => row.evidence_id === id);
+        return index >= 0 ? `Căn cứ ${index + 1}` : "Căn cứ liên quan";
+      });
+      const label = document.createElement("p");
+      if (relations.length && ids.length === relations.length + 1) {
+        label.textContent = relations.reduce((parts, relation, index) => (
+          `${parts} —[${relation}]→ ${names[index + 1]}`
+        ), names[0]);
+      } else if (ids.length) {
+        label.textContent = names.join(" · ");
+        if (relations.length) label.textContent += ` · Quan hệ: ${relations.join(", ")}`;
+      } else if (relations.length) {
+        label.textContent = `Quan hệ: ${relations.join(", ")}`;
+      } else {
+        label.textContent = "Chưa có mô tả đường liên kết.";
+      }
+      entry.append(label);
+      details.append(entry);
+    }
+    message.append(details);
+  }
+}
+
+async function submitChat(question) {
+  const value = question.trim();
+  if (!value || chatPending) return;
+  if (legalTimeMode.value === "interval"
+    && (!legalIntervalStart.value || !legalIntervalEnd.value
+      || legalIntervalStart.value > legalIntervalEnd.value)) {
+    appendMessage("assistant", "Bạn cần chọn cả ngày bắt đầu và ngày kết thúc. Ngày kết thúc phải bằng hoặc sau ngày bắt đầu.", "service-message");
+    return;
+  }
+
+  const payload = {
+    question: value,
+    system: systemSelect.value,
+    legal_as_of: legalTimeMode.value === "interval" ? null : legalAsOfInput.value || null,
+    legal_interval: legalTimeMode.value === "interval"
+      ? { start: legalIntervalStart.value, end: legalIntervalEnd.value }
+      : null,
+    case_facts: caseFacts.map((fact) => ({ ...fact })),
+  };
+  ensureConversation();
+  activeConversation.messages.push({ role: "user", text: value, payload });
+  activeConversation.draft = "";
+  if (activeConversation.messages.length === 1) activeConversation.title = value.slice(0, 70);
+  saveConversations();
+  appendMessage("user", value);
+  chatInput.value = "";
+  chatInput.style.height = "";
+  suggestions.hidden = true;
+  const pendingMessage = appendMessage("assistant", "Đang gửi câu hỏi…", "pending-message");
+  pendingMessage.removeAttribute("role");
+  const progress = pendingMessage.querySelector("p");
+  progress.className = "response-meta";
+  progress.setAttribute("role", "status");
+  const draftLabel = document.createElement("small");
+  draftLabel.className = "response-meta";
+  draftLabel.textContent = "Bản nháp đang sinh · chưa kiểm chứng";
+  draftLabel.hidden = true;
+  const draft = document.createElement("p");
+  draft.className = "streaming-answer";
+  draft.setAttribute("aria-live", "off");
+  draft.hidden = true;
+  pendingMessage.append(draftLabel, draft);
+  setPending(true);
+
+  try {
+    const stageLabels = {
+      RETRIEVAL: "Đang tra cứu căn cứ pháp luật…",
+      CONTEXT: "Đang chuẩn bị căn cứ cho câu trả lời…",
+      GENERATION: "Đang soạn câu trả lời…",
+      VERIFICATION: "Đang đối chiếu câu trả lời với nguồn…",
+      REPAIR: "Đang điều chỉnh câu trả lời theo kết quả kiểm chứng…",
+    };
+    const result = await askApi(payload, (event) => {
+      const follow = chatBody.scrollHeight - chatBody.scrollTop - chatBody.clientHeight < 80;
+      if (Object.hasOwn(stageLabels, event.stage)) {
+        progress.textContent = stageLabels[event.stage];
+        if (["GENERATION", "REPAIR"].includes(event.stage)) {
+          draft.textContent = "";
+          draft.hidden = true;
+          draftLabel.hidden = true;
+        }
+      }
+      if (typeof event.draft === "string") {
+        draft.textContent = event.draft;
+        draft.hidden = !event.draft;
+        draftLabel.hidden = !event.draft;
+      }
+      if (follow) chatBody.scrollTop = chatBody.scrollHeight;
+    });
+    pendingMessage.remove();
+    appendAskResponse(result);
+    activeConversation.messages.push({ role: "assistant", result });
+  } catch (error) {
+    pendingMessage.remove();
+    appendMessage("assistant", error.message, "service-message");
+    activeConversation.messages.push({ role: "assistant", text: error.message });
+  } finally {
+    saveConversations();
+    setPending(false);
+  }
+}
+
+chatForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  return submitChat(chatInput.value);
+});
+
+suggestions.addEventListener("click", (event) => {
+  const button = event.target.closest("button");
+  if (!button) return;
+  chatInput.value = button.dataset.question || button.textContent;
+  chatInput.dispatchEvent(new Event("input"));
+  chatInput.focus();
+});
+
+chatInput.addEventListener("input", () => {
+  if (activeConversation) {
+    activeConversation.draft = chatInput.value;
+    saveConversations();
+  }
+  chatInput.style.height = "auto";
+  chatInput.style.height = `${Math.min(chatInput.scrollHeight, 120)}px`;
+});
+
+chatInput.addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+    event.preventDefault();
+    chatForm.requestSubmit();
+  }
+});
+
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !chatPanel.hidden) {
+    if (!chatSettings.hidden) {
+      setChatSettingsOpen(false);
+      document.querySelector("#toggleChatSettings").focus();
+      return;
+    }
+    if (chatPanel.dataset.historyOpen === "true") { setHistoryOpen(false); return; }
+    setChatOpen(false);
+  }
+});
+
+if (typeof location !== "undefined") {
+  const params = new URLSearchParams(location.search);
+  const question = params.get("ask");
+  if (question && question.length <= 1000) {
+    chatInput.value = question;
+    lastChatOpener = document.querySelector(".chat-fab");
+    setChatOpen(true);
+    params.delete("ask");
+    const query = params.toString();
+    history.replaceState(null, "", `${location.pathname}${query ? `?${query}` : ""}${location.hash}`);
+  }
+}

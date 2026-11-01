@@ -322,7 +322,7 @@ class _BudgetTokenizer:
         return list(range(counts.get(text, 100)))
 
 
-def test_context_uses_best_per_source_exact_full_budget_and_skips_to_smaller():
+def test_context_uses_window_rank_exact_full_budget_and_skips_to_smaller():
     rows = [
         {"unit_id": "a2", "source_entity_id": "a", "text": "lower", "reranker_score": 5.0},
         {"unit_id": "a1", "source_entity_id": "a", "text": "first", "reranker_score": 9.0},
@@ -344,17 +344,17 @@ def test_context_uses_best_per_source_exact_full_budget_and_skips_to_smaller():
     assert [row["unit_id"] for row in result["selected_windows"]] == ["a1", "c1"]
     assert [(row["unit_id"], row["reason"]) for row in result["omitted_windows"]] == [
         ("b1", "OVER_BUDGET"),
-        ("a2", "DUPLICATE_SOURCE_ENTITY"),
+        ("a2", "OVER_BUDGET"),
     ]
     assert all("text" not in row for row in result["selected_windows"])
     assert all("metadata" not in row for row in result["generator_context"]["evidence"])
     assert rows[0]["text"] == "lower"
 
 
-def test_context_tie_for_same_source_chooses_same_lexical_unit_after_shuffle():
+def test_context_tie_for_same_source_keeps_stable_window_order_after_shuffle():
     rows = [
-        {"unit_id": "z-unit", "source_entity_id": "s", "text": "z", "reranker_score": 1.0},
-        {"unit_id": "a-unit", "source_entity_id": "s", "text": "a", "reranker_score": 1.0},
+        {"unit_id": "z-unit", "source_entity_id": "s", "text": "same", "reranker_score": 1.0},
+        {"unit_id": "a-unit", "source_entity_id": "s", "text": "same", "reranker_score": 1.0},
     ]
 
     forward = reranker.select_b0_context(rows, _BudgetTokenizer(), token_budget=100)
@@ -362,6 +362,140 @@ def test_context_tie_for_same_source_chooses_same_lexical_unit_after_shuffle():
 
     assert forward["selected_windows"] == reverse["selected_windows"]
     assert forward["selected_windows"][0]["unit_id"] == "a-unit"
+    assert forward["omitted_windows"][0]["reason"] == "DUPLICATE_SPAN"
+
+
+def test_context_preserves_dense_article_and_tail_when_reranker_prefers_distractors():
+    tokenizer = SimpleNamespace(encode=lambda text, **_kwargs: text.split())
+    rows = [
+        {
+            "unit_id": "distractor",
+            "source_entity_id": "other",
+            "text": "noise " * 9,
+            "reranker_score": 10.0,
+        },
+        {
+            "unit_id": "grounds",
+            "source_entity_id": "direct",
+            "text": "grounds conditions",
+            "reranker_score": 1.0,
+            "word_start": 0,
+            "word_end": 2,
+            "total_words": 4,
+        },
+        {
+            "unit_id": "notice",
+            "source_entity_id": "direct",
+            "text": "notice exceptions",
+            "reranker_score": 0.5,
+            "word_start": 2,
+            "word_end": 4,
+            "total_words": 4,
+        },
+    ]
+    old = reranker.select_b0_context(rows, tokenizer, token_budget=12)
+    assert [row["unit_id"] for row in old["selected_windows"]] == ["distractor"]
+    result = reranker.select_b0_context(
+        rows, tokenizer, token_budget=12, priority_source_ids=["direct"]
+    )
+    assert [row["unit_id"] for row in result["selected_windows"]] == ["grounds", "notice"]
+    assert result["token_count"] <= 12
+    assert result["omitted_windows"][0]["reason"] == "OVER_BUDGET"
+
+
+@pytest.mark.parametrize("priority", [["missing"], ["s", "s"], "s", [True]])
+def test_context_rejects_priority_outside_scored_pool(priority):
+    rows = [{"unit_id": "u", "source_entity_id": "s", "text": "rule", "reranker_score": 0.0}]
+    with pytest.raises(reranker.B0RerankerError, match="nguồn ưu tiên"):
+        reranker.select_b0_context(
+            rows, _BudgetTokenizer(), token_budget=100, priority_source_ids=priority
+        )
+
+
+def test_context_keeps_distinct_windows_and_falls_back_when_best_is_over_budget():
+    tokenizer = SimpleNamespace(encode=lambda text, **_kwargs: text.split())
+    rows = [
+        {
+            "unit_id": "first",
+            "source_entity_id": "s",
+            "text": "first part",
+            "reranker_score": 2.0,
+            "word_start": 0,
+            "word_end": 2,
+        },
+        {
+            "unit_id": "tail",
+            "source_entity_id": "s",
+            "text": "independent tail",
+            "reranker_score": 1.0,
+            "word_start": 2,
+            "word_end": 4,
+        },
+        {
+            "unit_id": "duplicate",
+            "source_entity_id": "s",
+            "text": "part",
+            "reranker_score": 0.0,
+            "word_start": 1,
+            "word_end": 2,
+        },
+    ]
+    result = reranker.select_b0_context(rows, tokenizer, token_budget=100)
+    assert [row["unit_id"] for row in result["selected_windows"]] == ["first", "tail"]
+    assert result["omitted_windows"][0]["reason"] == "DUPLICATE_SPAN"
+    rows[0]["text"] = "long " * 100
+    result = reranker.select_b0_context(rows[:2], tokenizer, token_budget=10)
+    assert result["status"] == "READY"
+    assert [row["unit_id"] for row in result["selected_windows"]] == ["tail"]
+
+
+def test_context_keeps_partial_overlap_but_skips_span_covered_by_union():
+    tokenizer = SimpleNamespace(encode=lambda text, **_kwargs: text.split())
+    rows = [
+        {
+            "unit_id": "a",
+            "source_entity_id": "s",
+            "text": "a b c",
+            "reranker_score": 3.0,
+            "word_start": 0,
+            "word_end": 3,
+        },
+        {
+            "unit_id": "b",
+            "source_entity_id": "s",
+            "text": "c d e",
+            "reranker_score": 2.0,
+            "word_start": 2,
+            "word_end": 5,
+        },
+        {
+            "unit_id": "c",
+            "source_entity_id": "s",
+            "text": "b c d",
+            "reranker_score": 1.0,
+            "word_start": 1,
+            "word_end": 4,
+        },
+    ]
+    result = reranker.select_b0_context(rows, tokenizer, token_budget=100)
+    assert [row["unit_id"] for row in result["selected_windows"]] == ["a", "b"]
+    assert result["omitted_windows"][0]["unit_id"] == "c"
+
+
+@pytest.mark.parametrize(
+    "coordinates",
+    [{"word_start": 0}, {"word_start": True, "word_end": 2}, {"word_start": 2, "word_end": 1}],
+)
+def test_context_rejects_invalid_span_coordinates(coordinates):
+    row = {
+        "unit_id": "u",
+        "source_entity_id": "s",
+        "text": "x",
+        "reranker_score": 1.0,
+        **coordinates,
+    }
+    with pytest.raises(reranker.B0RerankerError, match="tọa độ"):
+        reranker.select_b0_context([row], _BudgetTokenizer(), token_budget=100)
 
 
 def test_context_empty_budget_exhausted_and_invalid_budget():
@@ -384,3 +518,86 @@ def test_context_rejects_extra_metadata_and_nonfinite_scores():
         reranker.select_b0_context(
             [{**row, "reranker_score": float("inf")}], _BudgetTokenizer(), token_budget=5
         )
+
+
+def test_context_budget_includes_source_window_metadata():
+    from labor_law_rag.generation.context import render_evidence_body
+
+    tokenizer = SimpleNamespace(encode=lambda text, **_kwargs: list(text.encode()))
+    window = {"word_start": 3, "word_end": 5, "total_words": 20}
+    row = {
+        "unit_id": "u1",
+        "source_entity_id": "v1",
+        "text": "nguồn fixture",
+        "reranker_score": 1.0,
+        **window,
+    }
+    plain = render_evidence_body([{"evidence_id": "E1", "text": row["text"]}])
+    full = reranker.select_b0_context([row], tokenizer, token_budget=1000)
+    evidence = full["generator_context"]["evidence"]
+    assert evidence[0]["source_window"] == window
+    assert full["token_count"] == len(render_evidence_body(evidence).encode())
+    limited = reranker.select_b0_context([row], tokenizer, token_budget=len(plain.encode()))
+    assert limited["status"] == "BUDGET_EXHAUSTED"
+
+
+@pytest.mark.parametrize(
+    "available,count,requested,expected",
+    [
+        (False, 0, None, "cpu"),
+        (True, 1, None, "cuda"),
+        (True, 2, None, "cuda:1"),
+        (True, 2, "cuda:0", "cuda:0"),
+    ],
+)
+def test_default_reranker_keeps_other_gpu_for_dense(
+    monkeypatch, available, count, requested, expected
+):
+    model = _Model()
+    monkeypatch.setattr(reranker, "_load_components", lambda: (torch, _Tokenizer(), model))
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: available)
+    monkeypatch.setattr(torch.cuda, "device_count", lambda: count)
+    instance = reranker.B0Reranker(device=requested, max_length=64)
+    assert str(instance.device) == expected
+    assert str(model.device) == expected
+
+
+@pytest.mark.parametrize("bad_shape", [False, True])
+def test_reranker_restores_gpu_then_offloads_on_success_or_error(monkeypatch, bad_shape):
+    model, tokenizer = _Model(bad_shape=bad_shape), _Tokenizer()
+    moves = []
+
+    def move(device):
+        moves.append(str(device))
+        model.device = device
+        return model
+
+    class Input:
+        def __init__(self, tensor):
+            self.tensor = tensor
+            self.shape = tensor.shape
+
+        def to(self, _device):
+            return self
+
+        def tolist(self):
+            return self.tensor.tolist()
+
+    pad = tokenizer.pad
+    tokenizer.pad = lambda *args, **kwargs: {
+        key: Input(value) for key, value in pad(*args, **kwargs).items()
+    }
+    model.to = move
+    monkeypatch.setattr(reranker, "_load_components", lambda: (torch, tokenizer, model))
+    monkeypatch.setattr(torch.cuda, "empty_cache", lambda: moves.append("release_cache"))
+    instance = reranker.B0Reranker(device="cuda:1", max_length=64)
+    moves.clear()
+    windows = [{"unit_id": "u1", "source_entity_id": "s1", "text": "a b"}]
+    for _ in range(2):
+        if bad_shape:
+            with pytest.raises(reranker.B0RerankerError, match="score"):
+                instance.rerank("q", windows)
+        else:
+            assert instance.rerank("q", windows) == [{**windows[0], "reranker_score": 3.0}]
+    assert moves == ["cuda:1", "cpu", "release_cache"] * 2
+    assert instance.model_info["device"] == "cuda:1"

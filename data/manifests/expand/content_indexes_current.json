@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "namespace": "expand",
+  "scope": "OFFLINE_CONTENT_ARTIFACT_SELECTION",
+  "status": "C1_IMPORTED_CONSUMER_VERIFIED",
+  "snapshot_cutoff": "2026-09-04",
+  "corpus_dir": "data/processed/expand/2026-09-04/step7_boundary_known_relocated_2026-10-14/offline",
+  "corpus_manifest_sha256": "575db10b8495d4bbf445d7aa49c21f16d7e72a4b43884b504d1e682cfbee123d",
+  "b0_index_dir": "artifacts/indexes/expand/rebuild_graph_indexes_relocated_2026-10-14/b0",
+  "c1_index_dir": "artifacts/indexes/expand/c1_rebuild_gpu_2026-10-14/c1",
+  "graph_dir": "artifacts/indexes/expand/c1_rebuild_gpu_2026-10-14/graph",
+  "receipt_path": "artifacts/reports/expand/c1_rebuild_gpu_2026-10-14/import_receipt.json",
+  "receipt_sha256": "34261ab6dbae8c2c4972edbe19581b681452a0ec5881b8cb39c52b44bea9383f",
+  "runtime_activated": false,
+  "benchmark_executed": false,
+  "responsible_person": "Trần Phúc Toàn",
+  "qa_sufficiency": "NOT_CERTIFIED",
+  "consumer_verification_receipt_path": "artifacts/reports/expand/c1_comprehensive_2026-10-16/verification_receipt.json",
+  "consumer_verification_receipt_sha256": "d43ebe775ae2077d53cbae95cd04ab006d7928c14fb6fbe838f66ba0ebc1ccbd"
+}

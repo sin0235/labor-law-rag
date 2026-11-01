@@ -1,0 +1,165 @@
+[Mục lục proposal](Research_Proposal.md)
+
+## 2.4. P1 — C1 với bi-encoder được contrastive fine-tune
+
+### 2.4.1. Ý tưởng
+
+P1 giữ toàn bộ pipeline C1 **trong cùng task_mode** và chỉ thay dense BGE-M3 chưa fine-tune bằng bi-encoder đã thích nghi với dữ liệu pháp luật của đề tài. Đối chiếu định lượng dùng `NORMATIVE_QA` trên cùng panel chính như Q1 (chương 2), mọi mốc chạy cùng task_mode. Mục tiêu là cải thiện relevance trong tập phiên bản đủ điều kiện của tác vụ normative. Khả năng phân biệt sai cấu trúc, quan hệ hoặc phiên bản được đo bằng các chỉ số phiên bản của panel chính (`correct_version_at_1`, `wrong_version_at_10`) và panel thời gian; không suy từ số lượng dữ liệu retrieval cấp Điều.
+
+Reranker, generator, graph, temporal eligibility, selector và ngân sách truy xuất được giữ nguyên. Nhờ đó, so sánh C1–P1 tập trung vào đóng góp của dense retriever đã fine-tune.
+
+**Các mốc khe dense (câu hỏi Q2 ở chương 2).** Ba hướng C1-BM25, C1-PhoBERT và P1 dùng cùng khung C1; bổ sung BGE-M3 gốc và embedding tiếng Việt có sẵn làm hai mốc tham chiếu. Mỗi mốc là một cấu hình của cùng pipeline C1:
+
+| Mốc | Khe dense | Huấn luyện | Vai trò và căn cứ |
+|---|---|---|---|
+| C1-BM25 | Rỗng; chỉ còn exact-reference và BM25 trên văn bản đã tách từ | Không | Phương pháp truyền thống: trọng số từ được thiết kế thủ công, không học biểu diễn [20][21][22]. Đây là cận dưới thường được báo cáo trên văn bản luật tiếng Việt [30] |
+| C1-PhoBERT | Bi-encoder PhoBERT-base, mean pooling; query và corpus cùng tách từ RDRSegmenter | Bắt buộc fine-tune. Công thức SBERT/DPR: in-batch negative và `N_LEX` [17][24] | Học sâu đời trước. Đã được dùng cho văn bản luật tiếng Việt [30][31], nhưng có các hạn chế đã biết (xem dưới bảng) |
+| C1 (tham chiếu) | BGE-M3 chưa fine-tune | Không | Hàng tham chiếu, tách tác dụng của riêng việc fine-tune |
+| C1-AITeamVN (đối chứng tiếng Việt) | `AITeamVN/Vietnamese_Embedding`, dùng nguyên checkpoint công bố | Không huấn luyện thêm trong đề tài; checkpoint đã được tác giả fine-tune từ BGE-M3 trên khoảng 300.000 triplet tiếng Việt | Đối chứng với embedding đã thích nghi tiếng Việt; đo tính cạnh tranh của P1 với mô hình có sẵn |
+| P1 (đề xuất) | BGE-M3 | Bắt buộc fine-tune. InfoNCE [28] với `N_LEX`, `N_STRUCT`, `N_TEMP` và lọc false negative (mục 2.4.3) | Khắc phục bốn hạn chế của mốc đời trước |
+
+C1–P1 đo tác dụng fine-tune từ cùng checkpoint BGE-M3 gốc; C1-AITeamVN–P1 so sánh hai checkpoint đã thích nghi bằng dữ liệu và quy trình khác nhau, không cô lập tác dụng riêng của công thức huấn luyện. Theo [model card của AITeamVN](https://huggingface.co/AITeamVN/Vietnamese_Embedding), model dùng vector 1024 chiều, dot product và giới hạn đầu vào 2048 token. Khóa model/tokenizer revision và cách encode trong manifest, dựng embedding/index riêng; không dùng lại vector BGE-M3 chỉ vì cùng số chiều. Dữ liệu train công bố chưa đủ chi tiết để xác nhận không giao với evaluation của đề tài; ghi rõ giới hạn này khi báo kết quả.
+
+Bốn hạn chế đã biết của mốc PhoBERT:
+
+1. Độ dài tối đa 256 subword token [23], so với 8192 token của BGE-M3 [8].
+2. Phụ thuộc bước tách từ RDRSegmenter [22][23].
+3. Tiền huấn luyện MLM trên văn bản phổ thông [23], không có tiền huấn luyện hướng truy xuất như BGE-M3 [8].
+4. Negative lấy từ thứ hạng retriever dễ chứa false negative [25].
+
+Các hạn chế trên được nêu từ đặc tính đã công bố của mô hình và công thức huấn luyện, không từ kết quả thực nghiệm của đề tài.
+
+### 2.4.2. Sơ đồ phương pháp
+
+```mermaid
+flowchart TD
+    subgraph TRAIN["Huấn luyện dense retriever"]
+        C["Corpus snapshot mới từ mục 2.1"]
+        T["Train families đã khóa split"]
+        P["Queries, positive từ nhãn gốc/anchor và negative theo dataset"]
+        L["Contrastive fine-tuning: BGE-M3 cho P1, PhoBERT cho C1-PhoBERT"]
+        M["Bi-encoder đã fine-tune"]
+        I["Tính lại embedding corpus và xây dense index"]
+        C --> T --> P --> L --> M --> I
+    end
+
+    subgraph ONLINE["Pipeline C1 cùng task_mode; snapshot theo mục 2.3.4"]
+        Q["Task mode, câu hỏi và dữ kiện đã cung cấp"]
+        E["QueryPlan và gate của tác vụ; normative hoặc đọc snapshot"]
+        X["Exact-reference và BM25 giữ nguyên"]
+        D["Dense retrieval bằng bi-encoder đã fine-tune"]
+        F["Weighted RRF giữ nguyên"]
+        R["Graph expansion và reranker giữ nguyên"]
+        S["Evidence-set selection giữ nguyên"]
+        G["Generator, citation renderer và verifier giữ nguyên"]
+        A["Câu trả lời, bằng chứng, evidence path và trạng thái"]
+        Q --> E
+        E --> X
+        E --> D
+        X --> F
+        D --> F
+        F --> R --> S --> G --> A
+    end
+
+    M --> D
+    I --> D
+```
+
+Các nhánh yêu cầu làm rõ và thiếu bằng chứng của P1 được giữ như C1; sơ đồ tập trung thể hiện thành phần dense được thay đổi.
+
+### 2.4.3. Dữ liệu contrastive không gán nhãn thủ công
+
+Input encoder là $\tilde q=Serialize(task\_mode,q,t,I_q,c)$. `Serialize` chỉ định dạng nhiệm vụ, câu hỏi và dữ kiện đã có, không thêm đáp án hoặc suy luận pháp lý; trường không dùng nhận giá trị rỗng. C1 và các mốc Q2 dùng cùng serializer khi train/inference; C1-PhoBERT thêm bước tách từ RDRSegmenter cho cả query và window, ghi trong manifest dense. Trong `SNAPSHOT_QA`, dense nhận toàn câu hỏi như nhãn QA gốc; compiler dùng issue cho selector/graph, không tự tạo cặp issue–anchor chưa có nhãn. Không tự điền $t$ từ năm dataset.
+
+**Nguồn và split.** Dữ liệu train/dev của P1 và C1-PhoBERT được sinh từ corpus snapshot của đề tài, không lấy từ dataset ngoài corpus. Có hai nguồn:
+
+1. **Câu hỏi–đáp thật từ nguồn chính thức.** Câu hỏi và trả lời trên cổng Chính sách Online (`chinhsachonline.chinhphu.vn`, mục lao động – tiền lương và bảo hiểm – trợ cấp xã hội) được thu thập có URL, thời điểm tải, locator và checksum, lọc theo phạm vi ở mục 1.2.1.a. robots.txt của nguồn cho phép thu thập; nội dung có bản quyền và khi phát hành lại phải ghi rõ nguồn, nên mỗi câu giữ `source_url`. Các Điều được trả lời viện dẫn được nối về provision của corpus bằng cùng quy trình `AUTO_SOURCE_DERIVED` của bộ evaluation. Mọi family nằm trong bộ evaluation hoặc trong danh sách loại trừ train của nó (`train_exclusions.jsonl` và các nguồn trong `train_mining_exclusion_required`) không được dùng.
+2. **Câu hỏi tổng hợp.** Câu hỏi được sinh từ provision version thuộc train family, chỉ sau khi khóa split. Mỗi câu ghi provision nguồn, model/revision của generator và prompt checksum. Chỉ dùng cho train, không dùng cho dev, test hoặc gold.
+
+Split khóa theo version/action family và nhóm Điều trước mọi bước sinh câu hoặc mine negative. Điều positive của evaluation được bảo vệ: câu train/dev cùng Điều hoặc trùng gần (near-duplicate) với câu evaluation bị loại khỏi pool, và các Điều này không dùng để sinh câu hoặc làm negative. Corpus inference vẫn giữ toàn bộ provision. ALQAC 2022 [16] không còn là nguồn huấn luyện của cấu hình chính. Nó chỉ dùng làm benchmark ngoài cho kiểm tra hợp lý (sanity check), cùng một ablation riêng "thêm ALQAC vào train" nếu cần.
+
+**Positive window tự động.** Nhãn `(law_id, article_id)` xác định Điều positive, chưa xác định mọi Khoản/Điểm/window. Với train, chuẩn hóa NFC, casefold và whitespace, tìm đáp án gốc như một chuỗi liên tiếp có biên token trong Điều positive. Chỉ tạo anchor khi đáp án không rỗng, xuất hiện duy nhất trong Điều và ánh xạ được về span gốc. Chọn window C1 chứa trọn anchor và chapeau/context bắt buộc; nhiều window do overlap thì chọn anchor gần tâm nhất, hòa điểm lấy ID ổn định. Không có window phù hợp thì bỏ mẫu khỏi train, ghi lý do; không đưa sang review thủ công. Không gán các window còn lại của Điều thành negative.
+
+Cách dùng answer string để tạo positive có cơ sở từ distant supervision của DPR [17]. Nhưng chứa đáp án chưa chứng minh entailment hoặc đủ căn cứ [18]; nhãn này chỉ là `WEAK_TRAIN_LABEL`, không nâng source span, applicability hoặc gold thành `VERIFIED`. Số triplet sẵn sàng huấn luyện chỉ được báo sau khi kiểm biên token, window/context, split và leakage trên pool đã khóa. Với multi-positive, chỉ các Điều có anchor đạt điều kiện đóng góp window; mọi Điều positive gốc vẫn được bảo vệ khỏi negative pool.
+
+Với câu hỏi tổng hợp, positive là window của chính provision version dùng để sinh câu; nhãn này cũng chỉ là `WEAK_TRAIN_LABEL`.
+
+**Negative.** Mọi negative đều là `WEAK_TRAIN_LABEL`, không được gọi là căn cứ sai pháp lý đã xác minh. Mọi loại negative đều qua cùng một **mask chung** trước khi vào loss. Mask loại:
+
+- provision positive và ancestor/descendant của nó;
+- target dẫn chiếu `VERIFIED` từ positive;
+- family được bảo vệ;
+- window khác vẫn chứa answer string.
+
+Điểm khác biệt chính so với công thức DPR nằm ở chỗ nhãn negative được suy từ cấu trúc và khoảng hiệu lực mà corpus đã xác minh, chứ không chỉ từ thứ hạng của một retriever. Có bốn loại negative:
+
+| Loại | Định nghĩa | Điều kiện bắt buộc | Căn cứ |
+|---|---|---|---|
+| `N_LEX` | Ứng viên BM25 thứ hạng cao trên phần train | Qua mask chung | DPR [17] |
+| `N_STRUCT` | Khoản/Điều anh em trong cùng văn bản hoặc cùng Chương, gần nghĩa với positive | Không có quan hệ `VERIFIED` với positive; qua mask chung | Negative lấy từ chính index của corpus [26] |
+| `N_TEMP` | Provision version khác của **cùng** `provision_identity` | Xem ba điều kiện dưới bảng | Lọc hiệu lực cứng [3]; góp ý hướng dẫn |
+| Lọc false negative | Loại ứng viên có điểm quá gần positive | Ngưỡng tỷ lệ theo điểm positive, chọn trên dev rồi khóa | [25][27] |
+
+Ba điều kiện bắt buộc của `N_TEMP`:
+
+1. Câu hỏi có $t$ tường minh. Với câu thật, $t$ lấy từ `question_time_mentions`; với câu tổng hợp, $t$ được sinh nằm trong interval `VERIFIED` của positive.
+2. Tại $t$, positive có `Eligible=TRUE`, còn negative có `Eligible=FALSE` với lý do `OUTSIDE_EFFECTIVITY`, cả hai suy từ interval `VERIFIED`.
+3. Văn bản của negative khác văn bản positive sau chuẩn hóa NFC, casefold và whitespace.
+
+Version có trạng thái `UNKNOWN` hoặc `CONFLICT`, hoặc trùng văn bản với positive, không được làm negative. Lý do: một bản cũ trùng nội dung không sai về mặt nội dung, và một trạng thái hiệu lực chưa xác minh không được suy thành "hết hiệu lực".
+
+Trong `NORMATIVE_QA`, temporal gate đã loại version ngoài hiệu lực trước dense, nên `N_TEMP` không tác động lúc suy luận của luồng này. Vai trò của `N_TEMP` là dạy encoder tách nội dung khác biệt giữa các version gần trùng. Tác dụng của nó được đo ở ablation tắt temporal gate trên cùng corpus normative, không được suy ra từ C1–P1 normative. ALQAC không có phiên bản nên không dùng để đo `N_TEMP`.
+
+In-batch item phải qua cùng mask theo từng query; không tự coi positive của câu khác là negative. Mẫu thiếu positive hoặc negative hợp lệ không tham gia loss. Dataset có qrels chưa đầy đủ không cho phép suy mọi item chưa gán nhãn thành negative. Không dùng ViLegalExperts đang thiếu context, Zalo ngoài scope hoặc DRiLL chưa kiểm file làm phụ thuộc huấn luyện.
+
+P1 không thay gate hoặc tự xác lập hiệu lực. Lợi ích từ pool QA pháp luật rộng phải được đo trên evaluation lao động đã giữ độc lập; chưa đủ mẫu/checkpoint thì báo P1 chưa thực hiện, không đổi tên dense chưa fine-tune thành P1.
+
+### 2.4.4. Mục tiêu huấn luyện và cách đưa vào pipeline
+
+P1 tối ưu embedding dense lấy tại token đại diện `[CLS]` của BGE-M3 bằng positive-averaged InfoNCE:
+
+$$
+\mathcal{L}(\tilde q)=-\frac{1}{|P_{\tilde q}|}\sum_{p\in P_{\tilde q}}\log\frac{\exp(s(\tilde q,p)/\tau)}{\exp(s(\tilde q,p)/\tau)+\sum_{n\in N_{\tilde q}}\exp(s(\tilde q,n)/\tau)}
+$$
+
+| Ký hiệu | Ý nghĩa và miền giá trị |
+|---|---|
+| $q$, $\tilde q$ | Câu hỏi thuộc train split và input văn bản có task mode, thời gian/tình tiết đã cung cấp theo mục 2.4.3 |
+| $P_{\tilde q}$, $p$ | Tập window positive từ nhãn gốc và anchor tự động theo mục 2.4.3 của input $\tilde q$ và một phần tử trong tập; $\lvert P_{\tilde q}\rvert$ ít nhất bằng 1 |
+| $N_{\tilde q}$, $n$ | Tập window negative qua nhãn dataset/mask tự động và một phần tử trong tập; có ít nhất một negative và $P_{\tilde q}\cap N_{\tilde q}=\varnothing$ |
+| $s(\tilde q,u)$ | Cosine similarity giữa embedding input câu hỏi và window $u$, nhận giá trị trong $[-1,1]$ |
+| $\tau$ | Temperature dương; giá trị nhỏ làm chênh lệch điểm nổi bật hơn, giá trị lớn làm trọng số gần nhau hơn; chọn trên dev rồi khóa |
+| $\exp$, $\log$ | Hàm mũ cơ số $e$ và logarit tự nhiên |
+| $\mathcal{L}(\tilde q)$ | Loss không âm của input câu hỏi; lấy trung bình trên các positive, cần được tối thiểu hóa khi huấn luyện |
+
+Bi-encoder tạo embedding query và window cùng số chiều, được chuẩn hóa về độ dài L2 bằng 1; khi đó cosine similarity bằng tích vô hướng của hai vector. Với mỗi $p$, tử số là trọng số $\exp(s(\tilde q,p)/\tau)$, còn mẫu số cộng trọng số đó với toàn bộ negative qua mask ở mục 2.4.3. Tỷ số nằm trong $(0,1)$; dấu trừ trước log làm loss lớn khi positive kém nổi bật so với negative. Hệ số $1/|P_{\tilde q}|$ lấy trung bình để câu hỏi nhiều positive không tự có trọng số lớn hơn.
+
+Mỗi positive được so riêng với $N_{\tilde q}$; các positive khác không xuất hiện như negative trong mẫu số. Mask cho in-batch negatives là quyết định giữ/loại từng cặp query–window khỏi $N_{\tilde q}$, dựa trên nhãn và protected set của đúng tình huống; window thuộc unit được bảo vệ cũng không trở thành negative chỉ vì thiếu nhãn span. Loss huấn luyện được lấy trung bình trên các input câu hỏi trong batch.
+
+Loss này học relevance theo nhãn huấn luyện, chưa trực tiếp tối ưu tính đầy đủ của cả tập bằng chứng. Retrieval và context cuối được chấm theo nhãn Điều có sẵn; không suy ra nhãn căn cứ thay thế, dependency bắt buộc hoặc span gold từ anchor train.
+
+Version/action family split được khóa trước khi sinh synthetic query hoặc mine negative. Synthetic queries chỉ được sinh từ train families và chỉ sử dụng cho train; benchmark dùng nhãn tham chiếu có sẵn và được giữ độc lập với training. Test không được dùng cho training, mining hoặc chọn cấu hình.
+
+Chế độ full fine-tune hay LoRA theo quy tắc ở mục 2.4.5; checkpoint chọn bằng dev độc lập, không chọn bằng test. Khi chưa có dev hợp lệ, khóa một cấu hình trước chạy và không tuyên bố đã tìm cấu hình tối ưu. Sau huấn luyện, embedding các window corpus được tính lại bằng mô hình đã chọn và dense index được xây tương ứng. Khi xử lý câu hỏi, cả embedding query và embedding window phải sử dụng cùng model/tokenizer revision; manifest không khớp thì runtime từ chối nạp index. Kết quả window vẫn được gộp về logical unit như C1, không thay đơn vị retrieval hoặc budget cuối.
+
+Dense retriever đã fine-tune truy xuất đúng tập của C1 cùng tác vụ: content đã kiểm trong snapshot hoặc phiên bản đủ điều kiện trong normative. Nó không thay thế temporal hard filter của luồng normative hoặc tự quyết định hiệu lực. Mọi bước sau dense retrieval tiếp tục sử dụng cấu hình C1, từ fusion và graph expansion đến chọn bằng chứng, sinh và kiểm chứng câu trả lời.
+
+
+### 2.4.5. Quy tắc so sánh các mốc khe dense
+
+1. **Giữ chung:** snapshot, split, serializer $\tilde q$, đơn vị provision, trọng số weighted RRF, `B_pre=100`, reranker, generator và ngân sách context.
+2. **Window theo độ dài tối đa của model:** đơn vị dài hơn `max_seq_length` của model được chia thành các window chồng lấn, rồi lấy điểm cao nhất (max) gộp về đơn vị, như C1 hiện đang làm với BGE-M3. Theo đếm âm tiết (tách theo khoảng trắng) trên `retrieval_text` của 26.103 đơn vị C1 v49, 4.277 đơn vị (16,4%) dài hơn 256 âm tiết. Vì vậy C1-PhoBERT chia window cho nhiều đơn vị hơn hẳn BGE-M3. Tỷ lệ đơn vị bị chia window được báo cho từng mốc như một đặc tính của model, không đổi đơn vị riêng cho từng mốc.
+3. **Cùng ngân sách tinh chỉnh trên dev:**
+   - C1-BM25 chỉnh tham số $k_1$ và $b$.
+   - C1-AITeamVN dùng nguyên checkpoint, không chọn checkpoint hoặc huấn luyện thêm bằng dữ liệu đề tài; không thêm vào lưới train 2 x 2. Chi phí bổ sung gồm encode corpus, dựng index và eval. Trước full eval phải chạy mẫu nhỏ B0/C1-AITeamVN trên đúng runtime Kaggle, kiểm trace và receipt theo gate chung.
+   - C1-PhoBERT và P1 chỉnh learning rate, temperature và số epoch với cùng số lượt thử, cùng 3 seed; báo trung bình và độ lệch.
+   - Checkpoint chọn bằng dev. LoRA [29] chỉ dùng khi full fine-tune không vừa phần cứng, và áp dụng cùng chế độ cho hai mốc có huấn luyện.
+4. **Báo hai tầng chỉ số:** trước rerank để cô lập khe dense, và sau rerank cho kết quả đầu-cuối. Reranker dùng chung có thể làm co chênh lệch giữa các mốc; đây là đặc tính của khung, phải nêu khi diễn giải.
+5. **Tách backbone khỏi công thức dữ liệu:** chạy lưới 2 x 2 dưới đây. Nếu dữ liệu đề xuất cải thiện cả hai backbone, đó là bằng chứng giá trị của bộ dữ liệu không phụ thuộc vào một mô hình.
+
+| | Negative kiểu DPR (in-batch + `N_LEX`) | Negative đề xuất (mục 2.4.3) |
+|---|---|---|
+| PhoBERT | C1-PhoBERT | C1-PhoBERT + dữ liệu đề xuất |
+| BGE-M3 | P1 − dữ liệu đề xuất | P1 |
+
+6. **Thống kê:** bootstrap ghép cặp theo câu hỏi, có khoảng tin cậy. Ước lượng sai khác tối thiểu phát hiện được (MDE) trên dev trước khi chốt cỡ test. Không kết luận "tốt hơn" khi khoảng tin cậy chứa 0.

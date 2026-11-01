@@ -1,0 +1,831 @@
+{
+  "schema_version": 1,
+  "namespace": "expand",
+  "decided_on": "2026-10-28",
+  "approved_by": "Trần Phúc Toàn",
+  "status": "BENCHMARK_REPORTING_DECISION",
+  "decision": "Bảng chính kiểm H1 dùng panel normative trên các câu có gold CURRENT tại mốc tra cứu; STALE và MIXED báo thành panel phụ; bảng 193 câu và panel source_content giữ làm bảng phụ. Không xóa câu, không đổi gold.",
+  "lookup_time_policy": {
+    "undated_rule_lookup": "AS_OF_SNAPSHOT_SCENARIO 2026-09-04",
+    "case_application_missing_event_time": "NEED_CASE_FACT_CLARIFICATION"
+  },
+  "epoch_definition": "STALE nếu mọi Điều gold thuộc văn bản 'Hết hiệu lực toàn bộ' theo VBPL có effective_to <= mốc tra cứu; CURRENT nếu không Điều nào như vậy; còn lại MIXED. Văn bản không có trong VBPL hoặc hết hiệu lực một phần được xem là chưa kết thúc. Mốc tra cứu của từng câu: legal_as_of chung mà C1 lọc theo, nếu không có thì mốc snapshot 2026-09-04.",
+  "epoch_status_source": {
+    "kind": "VBPL_DOCUMENT_EFFECTIVITY_SOURCE_ASSERTION",
+    "path": "data/processed/expand/evaluation/source_reference_combined_2026-10-17_v2/identity_documents.jsonl",
+    "sha256": "5b1daa7f4c80e943a68a23be5bd4c047cdf64beb649c9a80ef93eb6b5cbb5950"
+  },
+  "gold_labels": {
+    "path": "data/processed/expand/evaluation/fair_filtered_source_2026-10-25_v32/source_labels.jsonl",
+    "sha256": "bde8bf19b822483b41e524f66c39a55d78c7b4975784ee0d11b063bc592f33e8"
+  },
+  "metrics_primary": [
+    "correct_version_at_1",
+    "mrr_at_10",
+    "article_recall_at_10",
+    "complete_evidence_recall_at_50",
+    "wrong_version_at_10"
+  ],
+  "scorer": {
+    "path": "scripts/score_version_panels.py",
+    "sha256": "372b0f52a78024ee3fee8dab6331da144895aa618c84502611ef1e91d8f5f46f",
+    "flag": "--documents"
+  },
+  "limitations": [
+    "Hiệu lực cấp văn bản; sửa đổi cấp Điều chưa được phản ánh",
+    "8/30 văn bản gold không có trong VBPL identity documents và được xem là chưa kết thúc",
+    "Câu nhiều ý hoặc theo khoảng thời gian (11 câu) dùng mốc snapshot để phân panel",
+    "130/218 câu DEVELOPMENT_EXPOSED; cần holdout mới để xác nhận"
+  ],
+  "panel_counts": {
+    "CURRENT": 125,
+    "STALE": 64,
+    "MIXED": 4
+  },
+  "panels": {
+    "official-qa:0f2ed672fc369217928e": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "official-qa:11651e7a40a65dc31c1f": {
+      "epoch": "STALE",
+      "as_of": "2026-09-04"
+    },
+    "official-qa:17746024e3a188f0f286": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "official-qa:26a89a958846b8257e32": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "official-qa:27cde64e4b6d11b2d4ed": {
+      "epoch": "CURRENT",
+      "as_of": "2022-03-01"
+    },
+    "official-qa:301c541623250a443cf1": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "official-qa:3a4ab6e996776d3e1f10": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "official-qa:3dded84fa66167d20040": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "official-qa:41162ee7a0ac4d05c0be": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "official-qa:4267d60321ac000cd413": {
+      "epoch": "MIXED",
+      "as_of": "2026-09-04"
+    },
+    "official-qa:4ce6b093c0af4f886908": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "official-qa:68a88747b79820b7f84d": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "official-qa:80bd76d7ca0990554856": {
+      "epoch": "MIXED",
+      "as_of": "2026-09-04"
+    },
+    "official-qa:81df27b2cf99ad92c0d3": {
+      "epoch": "STALE",
+      "as_of": "2026-09-04"
+    },
+    "official-qa:87f37c99e1787a698352": {
+      "epoch": "MIXED",
+      "as_of": "2026-09-04"
+    },
+    "official-qa:89df7ba1abba6fa4574e": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "official-qa:8ed1febb9fa1b024d0a1": {
+      "epoch": "STALE",
+      "as_of": "2026-09-04"
+    },
+    "official-qa:957b091fc9e92058857a": {
+      "epoch": "STALE",
+      "as_of": "2026-09-04"
+    },
+    "official-qa:afed612a26da6c5e04c5": {
+      "epoch": "STALE",
+      "as_of": "2026-09-04"
+    },
+    "official-qa:c455fd879959a351c1e8": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "official-qa:d365209889b03d7989b7": {
+      "epoch": "STALE",
+      "as_of": "2026-09-04"
+    },
+    "official-qa:dbf3f987f5ac811b318a": {
+      "epoch": "MIXED",
+      "as_of": "2026-09-04"
+    },
+    "official-qa:eec61b131aa0cbb1a3b5": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "official-qa:f2df66ece2e025e3742e": {
+      "epoch": "STALE",
+      "as_of": "2026-09-04"
+    },
+    "official-qa:fd6bd695b550f95f21df": {
+      "epoch": "STALE",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:003f72de25533167ddadd795": {
+      "epoch": "STALE",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:00f9b1836259287b76083691": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:0145784bd44898b6e1b653b4": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:02ee6c773fefcd102200ce53": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:02ffe9b840ea944c40e9748e": {
+      "epoch": "STALE",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:07a219346544102cf90be3a5": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:084cd3a2c968a9361af99102": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:0bc97cf775b149332682da48": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:0cc39fb167fe20de893b6518": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:0df93eb1b6afed7ef8684e8a": {
+      "epoch": "STALE",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:0eee4a64b9b8a57b86de60d8": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:157ee733549f7e639e1bb5be": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:1668adecaac042cf66927cf6": {
+      "epoch": "STALE",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:184b354bbf9f2b96623519e2": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:18ff8dc468551b23671aa63d": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:1a8af5b3e24e4d9abf729363": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:1c25163d0c0cb03a1edf5d1f": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:1c2f646319d0e5e3b0462f22": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:1cb63a44225bbeb6a31cfb49": {
+      "epoch": "STALE",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:1f2924e454c5e7ed2aa14f0c": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:1ff6345eac0d8d61f92dab59": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:223d81c3c864e33e834b51a4": {
+      "epoch": "STALE",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:2267aa189f3415b2945d01fe": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:23072bcd6bf63cf31620cd58": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:25b13398e6c295da113d3484": {
+      "epoch": "STALE",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:29aaa0d33e905d4016f47fed": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:2b777ceb485a9ef19d8bb503": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:2be1596fe54b70be359eb741": {
+      "epoch": "STALE",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:2c2002bdd1319d8a18a8bb89": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:2c45d7e13717d42465960cc5": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:2cc0b8458bd7ca5cc220f15c": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:2db2a1176590e07522b820cf": {
+      "epoch": "STALE",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:2fbb936524623d92399919a9": {
+      "epoch": "STALE",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:32635e9fd29924c25aa826b0": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:35bf6b54d915c006cd7bc9a7": {
+      "epoch": "STALE",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:378dbc3d9e318c519ef51875": {
+      "epoch": "STALE",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:3e03d63f5997284d4f120800": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:3fc2ebf359f919ef82d2128b": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:42fbd63d74139d3f3f1120f1": {
+      "epoch": "STALE",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:43b0cd5ed3399e297a8e2393": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:43d36d4c4d0deb4028f0c030": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:45d36838ba93ff9e0ccc2813": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:4920e2de82fbc74b2bec335f": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:4ad41c8aacde94e251be21c5": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:4b0e78d8707a6939aa4a3b66": {
+      "epoch": "STALE",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:4f5c08e7c5ccebfb5c7b0b96": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:4f97e37fe531bbb030f2b932": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:4fac3cbf68586ef0a4fe6655": {
+      "epoch": "STALE",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:5061fe62ac54bee18951b017": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:51780ac54824fc698d5fc69f": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:51a928e8a6f738a801e67324": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:5465895547663786aa55d856": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:54f7faef296ac08d95f88e55": {
+      "epoch": "STALE",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:550fdb5747c8bb50650a6d19": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:569c9d8f64fac0f0cac88ba0": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:589a0b61972b175d527e6317": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:5a987bbbdbb88ae4269a1abf": {
+      "epoch": "STALE",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:5c09028247c1e7b5a45b316f": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:612c415979f27fe33d72b119": {
+      "epoch": "STALE",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:61a2368dbc61ad13a33d3328": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:61ba8b5a5e4bccac3e19db5a": {
+      "epoch": "STALE",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:6843f4e581eb92740ce25495": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:68482a7526344469ade56ec3": {
+      "epoch": "STALE",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:6edbeaf40cba887051ab5f8e": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:6f125a313f2bd1b058e13aed": {
+      "epoch": "STALE",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:71db4c023fc851806e544ca4": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:76027ab0d452d1d5b7e060f0": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:7739b886978b6b31d1c3ada6": {
+      "epoch": "STALE",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:778ceee8110e775d0519aeb2": {
+      "epoch": "STALE",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:789bb8726fe9b8d2de54590c": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:794a193197d3c5c74eb45483": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:7b7c05c2a8f88488e84f18bd": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:80f3836543cc33462e2ba82d": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:814f26d34eca865c54718f6a": {
+      "epoch": "STALE",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:815269914e39e1a8fd07fd0d": {
+      "epoch": "STALE",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:82fbe10315d9914c97eba630": {
+      "epoch": "STALE",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:84483b68487fe245d81f290d": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:8603307159ec2c5c461be910": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:88a216bda6d27c33c529bcda": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:8903c9d28ee493438d2de133": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:8a227fcd2fc43337f0063abf": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:8a56ed522cb2791c390ad46c": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:909ca70638035847e00fb04a": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:93c214cfd34125a87ac62ffe": {
+      "epoch": "STALE",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:95067009e1407cefa6fcd80c": {
+      "epoch": "STALE",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:970daa55326e52e21991e30d": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:9b1121b2c51e7a00306f2fa2": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:9b5cc763c479acdba0522410": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:9b679083c21537bebafcb20e": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:9bd45e6b587c742f5718eaf9": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:9bf4b52e120025ca1660f431": {
+      "epoch": "STALE",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:9cf44f4d940d1ff7a0b2d57c": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:9d4c4bb30a7110021e094ba8": {
+      "epoch": "STALE",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:9f618052e27d4d45aa1a1a70": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:9fae91924534d32f6e1b27c0": {
+      "epoch": "STALE",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:a0749736ecb7bb889cdc405c": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:a14c99ad5344a63ff14e348b": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:a5322e5924f466c2acc09f65": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:a9b4550400a7811c1eed2a79": {
+      "epoch": "STALE",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:ac31b385bb2465aedc2ddd1f": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:ad7d660c65d4846769e6deda": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:b060a90be633deac4373763c": {
+      "epoch": "STALE",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:b0cf18924f78e371274a74e7": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:b2cc00a30317f59461e11ecf": {
+      "epoch": "STALE",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:b64a8a674ad843980d032e01": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:b6d9281d0fa1b65073d29d5a": {
+      "epoch": "STALE",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:b73bb845dc1e8bb62e399d59": {
+      "epoch": "STALE",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:b981a9fe8b7755f5b93836bc": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:baffc900eafba12ac2bf233c": {
+      "epoch": "STALE",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:bd235fc70d05c43fe23792f3": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:bed1cc4342b56e341357e5f0": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:bff7f1eb541e977bdc342d09": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:bfffe705fe3cc922e9fd3087": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:c048c50f523f9ddc8df10b20": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:c0a00c981d3fbb5dfdc465fd": {
+      "epoch": "STALE",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:c0d03eb72df03646cf93a52e": {
+      "epoch": "STALE",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:c2286705d7d22116ca214f25": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:c34846545989a09ca5a68384": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:c3909ab766d6d2ee0a82d25f": {
+      "epoch": "STALE",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:c3d315098935fcc05c7fa50f": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:c448ea023e445fc9cb3285da": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:c4a92939aff1e1b980fcb9b7": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:c5181f776e1f33e202142a6e": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:c5298a9316f7347a09395770": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:c57da9cbe48ebb22ba05a73b": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:c649acaf39bd0b2ae6c0304f": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:c85e6a26edcf02609fb94732": {
+      "epoch": "STALE",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:c89805837953dc25a1e4ba22": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:c959f29114e7caf09c5a6881": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:cb60a0a6ae209cf624369b9d": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:cb801783b7a0269bcb596de0": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:cb8723cd7898e8ae4a5adbba": {
+      "epoch": "STALE",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:cca63698b9720ea555eeef9e": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:cd685e9694c348a994ed8b05": {
+      "epoch": "STALE",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:d23e513c600efa65c1c587c5": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:d298d030fa0d568a7c47d92a": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:d62221eab0e805849f32614c": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:d685b3910c78a0fa17dfc98f": {
+      "epoch": "STALE",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:d73c6680e0c97b2b09687b1b": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:d880b800ded878053bc9c4cf": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:d8ef95e2e5d9a1eb4444165f": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:dc39b8ba25fcfdc08f598e70": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:ddd678d9950802dfb0758e82": {
+      "epoch": "STALE",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:e1690581ab85dc5ba74c486c": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:e30c1d2bfc694daa96044ce0": {
+      "epoch": "STALE",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:e4b04a09793616b8df13b1a8": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:e5643c6d09fd520fea37ee3a": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:e8afe7b9e69e90e58604bf34": {
+      "epoch": "STALE",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:e8f1c6c2234d31b2d775eb8c": {
+      "epoch": "STALE",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:e907ba49c5a5257941e8fc7b": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:eb6810309713815230043c5e": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:ec5bbebd9425445a02842f21": {
+      "epoch": "STALE",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:ec5d08fb8ef55151bff136d3": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:ec9e9372c1f84cb265733b7f": {
+      "epoch": "STALE",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:ed36edaf69b107ec638aa345": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:ed75cb47ba6093ece321a02e": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:ee5976b897b14ef7a884abe3": {
+      "epoch": "STALE",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:f2dac7a208cfbdb81013c131": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:f39907469c8bb7a00aba1ccc": {
+      "epoch": "STALE",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:f543e3e595c4a54e5871d170": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:f5c5179c15fbf0e3c81b13b3": {
+      "epoch": "STALE",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:f772b473707e011939130bd2": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:f8d5c30b6e06f138a2f5ab3a": {
+      "epoch": "STALE",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:f9ec7de108a81a67588a653f": {
+      "epoch": "STALE",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:fa9d0f18ef0e32b54663f4d2": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:faea812df3a69ff33f9f985c": {
+      "epoch": "STALE",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:faf1d974549f47c2cb59baff": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    },
+    "source-qa:fd485b0c82caf0f4a61dacd4": {
+      "epoch": "CURRENT",
+      "as_of": "2026-09-04"
+    }
+  },
+  "responsible_person": "Trần Phúc Toàn",
+  "as_of_counts": {
+    "2026-09-04": 192,
+    "2022-03-01": 1
+  },
+  "derived_from_run": {
+    "kernels": [
+      "llllluuuuu/tlcn-c1-v49-snapshot-time-full-a/1",
+      "llllluuuuu/tlcn-c1-v49-snapshot-time-full-b/1"
+    ],
+    "scored_queries_sha256": "2f4901cf0c9d384c9aebf7b693a36c97fbe6705aa6049ca519b8553fba10cf93"
+  }
+}

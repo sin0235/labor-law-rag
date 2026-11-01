@@ -397,6 +397,9 @@ def _ocr_heading_text(text: str) -> str:
 def _is_element_heading(element: dict, kind: str, *, pdf_ocr: bool) -> bool:
     if _class_type(element["classes"]) == kind:
         return True
+    # Nguồn đã đánh dấu nội dung thì không suy heading từ text.
+    if "prov-content" in element["classes"]:
+        return False
     text = _ocr_heading_text(element["text"]) if pdf_ocr else element["text"]
     return _heading(kind, text)[0] is not None
 
@@ -608,7 +611,7 @@ def _parse_html(document: dict, content: str) -> tuple[list[dict], dict]:
                 break
             following.append(candidate)
         issued_with = any(
-            re.match(r"^\s*Ban hành kèm theo\b", e["text"], re.IGNORECASE) for e in following
+            re.match(r"^\s*\(?\s*Ban hành kèm theo\b", e["text"], re.IGNORECASE) for e in following
         )
         if (
             text.isupper()
@@ -646,6 +649,7 @@ def _parse_html(document: dict, content: str) -> tuple[list[dict], dict]:
             chapeaux.append(position)
     stack: list[dict] = []
     nodes: list[dict] = []
+    form_article_ids: set[str] = set()
     unattached = 0
     class_nodes = 0
     fallback_nodes = 0
@@ -884,7 +888,12 @@ def _parse_html(document: dict, content: str) -> tuple[list[dict], dict]:
 
         if element["index"] in unnumbered_forms or element["index"] in attachments:
             appendix_index = next(
-                (i for i in range(len(stack) - 1, -1, -1) if stack[i]["node_type"] == "APPENDIX"),
+                (
+                    i
+                    for i in range(len(stack) - 1, -1, -1)
+                    if stack[i]["node_type"] == "APPENDIX"
+                    and stack[i].get("parser") != "EXPLICIT_FORM_HEADING"
+                ),
                 None,
             )
             if appendix_index is not None and element["index"] in unnumbered_forms:
@@ -901,7 +910,12 @@ def _parse_html(document: dict, content: str) -> tuple[list[dict], dict]:
         elif element["index"] in form_indexes:
             form = _FORM_HEADING.fullmatch(heading_text)
             appendix_index = next(
-                (i for i in range(len(stack) - 1, -1, -1) if stack[i]["node_type"] == "APPENDIX"),
+                (
+                    i
+                    for i in range(len(stack) - 1, -1, -1)
+                    if stack[i]["node_type"] == "APPENDIX"
+                    and stack[i].get("parser") != "EXPLICIT_FORM_HEADING"
+                ),
                 None,
             )
             if appendix_index is not None:
@@ -958,6 +972,7 @@ def _parse_html(document: dict, content: str) -> tuple[list[dict], dict]:
             if (
                 kind in {"PART", "CHAPTER", "SECTION", "SUBSECTION", "APPENDIX"}
                 and label is None
+                and source != "EXPLICIT_FORM_HEADING"
                 and stack
                 and stack[-1]["node_type"] == kind
             ):
@@ -1022,6 +1037,8 @@ def _parse_html(document: dict, content: str) -> tuple[list[dict], dict]:
                 "direct_parts": [],
                 "direct_element_indexes": [],
             }
+            if kind == "ARTICLE" and any(n["parser"] == "EXPLICIT_FORM_HEADING" for n in stack):
+                form_article_ids.add(node["node_candidate_id"])
             if (
                 kind in {"CLAUSE", "POINT", "FORM_FIELD", "FORM_OPTION", "LIST_ITEM", "TABLE"}
                 and trailing
@@ -1104,7 +1121,7 @@ def _parse_html(document: dict, content: str) -> tuple[list[dict], dict]:
                                 r"\b(?:phải|có\s+trách\s+nhiệm)\b", trailing, re.IGNORECASE
                             )
                             or re.search(r"\bđược\s+bãi\s+bỏ\b", trailing, re.IGNORECASE)
-                            or any(part.startswith("FORM:") for part in node["structure_path"])
+                            or node["node_candidate_id"] in form_article_ids
                         )
                     )
                 )

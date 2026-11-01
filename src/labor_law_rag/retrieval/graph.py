@@ -1007,6 +1007,10 @@ def _content_semantic_source_proof_ok(edge: dict, nodes: dict[tuple[str, str], d
             return False
     elif edge.get("source_entity_id") != version_id:
         return False
+    if edge.get("reference_kind") == "PROVISION_REFERENCE" and not (
+        _content_reference_target_proof_ok(edge, source, nodes)
+    ):
+        return False
     proof = source.get("source_content_verification")
     text = source.get("text_raw")
     start, end = edge.get("source_span_start"), edge.get("source_span_end")
@@ -1032,6 +1036,76 @@ def _content_semantic_source_proof_ok(edge: dict, nodes: dict[tuple[str, str], d
     )
 
 
+def _content_reference_target_proof_ok(edge: dict, source: dict, nodes: dict) -> bool:
+    """Reparse span và kiểm đúng target nguồn, không nhận một edge chỉ khớp đầu nguồn."""
+    from labor_law_rag.cross_document.provision_references import (
+        provision_path,
+        provision_reference_spans,
+        reference_document_matches,
+        self_reference_scope_ok,
+    )
+
+    binding = edge.get("reference_target_binding")
+    target = nodes.get(("PROVISION_IDENTITY", edge.get("target_entity_id")), {})
+    if (
+        edge.get("edge_type") != "REFERENCES"
+        or edge.get("target_entity_type") != "PROVISION_IDENTITY"
+        or edge.get("normative_graph_eligible") is not False
+        or edge.get("start_bound_state") != "NOT_APPLICABLE"
+        or edge.get("end_bound_state") != "NOT_APPLICABLE"
+        or not isinstance(binding, dict)
+        or not _structure_binding_ok(binding.get("target_structure_binding"), target, nodes)
+    ):
+        return False
+    text = edge.get("source_span_text")
+    source_text = source.get("text_raw")
+    references = (
+        [
+            row
+            for row in provision_reference_spans(source_text)
+            if row["source_span_start"] == edge.get("source_span_start")
+            and row["source_span_end"] == edge.get("source_span_end")
+            and row["source_span_text"] == text
+        ]
+        if isinstance(source_text, str)
+        else []
+    )
+    if len(references) != 1:
+        return False
+    reference = references[0]
+    if (
+        not reference["reference_scope_complete"]
+        or any(
+            reference[key] != binding.get(key)
+            for key in ("target_number", "target_document_type", "self_reference")
+        )
+        or binding.get("target_structure_key")
+        not in [row["structure_key"] for row in reference["parsed_references"]]
+        or list(provision_path(target)) != binding.get("target_structure_key")
+        or target.get("document_id") != binding.get("target_document_id")
+    ):
+        return False
+    document_id = binding["target_document_id"]
+    raw_document = nodes.get(("DOCUMENT", document_id), {})
+    document = {
+        **raw_document,
+        "document_id": document_id,
+        "number_normalized": raw_document.get("official_number"),
+        "type_raw": raw_document.get("document_type"),
+        "artifact_id": raw_document.get("canonical_artifact_id"),
+    }
+    if reference["self_reference"]:
+        source_identity = nodes.get(("PROVISION_IDENTITY", source.get("provision_id")), {})
+        return self_reference_scope_ok(
+            reference,
+            source.get("text_raw") or "",
+            source_identity,
+            document,
+            source.get("artifact_id"),
+        )
+    return reference_document_matches(reference, document)
+
+
 def validate_endpoint_links(
     nodes: list[dict], edges: list[dict], *, graph_role: str | None = None
 ) -> None:
@@ -1042,6 +1116,11 @@ def validate_endpoint_links(
         reason = _edge_link_error(edge, by_key)
         if reason:
             raise GraphInputError(reason, edge["edge_id"])
+        if edge.get("reference_kind") == "PROVISION_REFERENCE" and (
+            graph_role != "CONTENT_QUERY_SCOPED"
+            or not _content_semantic_source_proof_ok(edge, by_key)
+        ):
+            raise GraphInputError("REFERENCE_SOURCE_OR_TARGET_BINDING_MISMATCH", edge["edge_id"])
         if graph_role == "CONTENT_QUERY_SCOPED" and edge.get("edge_type") in {
             "CONTAINS",
             "STRUCTURAL_PARENT",
@@ -1178,14 +1257,11 @@ class GraphStore:
 
     @cached_property
     def _source_context_structure_rows(self) -> dict[str, list[dict]]:
-        """Đọc một lần node cấu trúc sở hữu version ngữ cảnh nguồn."""
+        """Đọc một lần node cấu trúc đã bind để kiểm version và lấy heading ngữ cảnh."""
         candidate_ids = {
             identity.get("source_node_candidate_id")
-            for (kind, _), version in self.nodes.items()
-            if kind == "PROVISION_VERSION" and version.get("content_origin") == "SOURCE_CONTEXT"
-            for identity in [
-                self.nodes.get(("PROVISION_IDENTITY", version.get("provision_id")), {})
-            ]
+            for (kind, _), identity in self.nodes.items()
+            if kind == "PROVISION_IDENTITY" and identity.get("source_node_candidate_id")
         }
         directory = self.manifest.get("stage_paths", {}).get("structure")
         if not isinstance(directory, str):

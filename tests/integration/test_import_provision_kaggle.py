@@ -60,9 +60,9 @@ def _transfer_fixture(tmp_path, monkeypatch):
     _write_json(run_path, run)
 
     model = _FakeSentenceTransformer()
-    monkeypatch.setattr(dense_index, "_load_model", lambda _revision: model)
-    monkeypatch.setattr(dense_retrieval, "_load_model", lambda _revision: model)
-    origin_dir = tmp_path / "artifacts/indexes/expand/2026-09-04/c1/gpu-2026-10-01"
+    monkeypatch.setattr(dense_index, "_load_model", lambda _revision, _model_name: model)
+    monkeypatch.setattr(dense_retrieval, "_load_model", lambda _revision, _model_name: model)
+    origin_dir = tmp_path / "data/processed/expand/2026-09-04/indexes/c1/gpu-2026-10-01"
     prepare_provision_indexes(units_path, catalog_path, origin_dir)
     completed = complete_provision_indexes(units_path, catalog_path, origin_dir)
     assert completed["status"] == "SUCCEEDED"
@@ -143,7 +143,6 @@ def _transfer_fixture(tmp_path, monkeypatch):
         "namespace": "expand",
         "snapshot_cutoff": "2026-09-04",
         "scope": "CONTENT_INDEX",
-        "normative_snapshot_status": "NOT_CERTIFIED",
         "model": {"name": "BAAI/bge-m3", "revision": _MODEL_REVISION},
         "base_git_sha": "a" * 40,
         "source_local_git_sha": "e" * 40,
@@ -173,7 +172,6 @@ def _transfer_fixture(tmp_path, monkeypatch):
     receipt = {
         "status": "SUCCEEDED",
         "scope": "CONTENT_INDEX",
-        "normative_snapshot_status": "NOT_CERTIFIED",
         "archive_sha256": _sha(archive_path),
         "input_manifest_sha256": _sha(input_manifest_path),
         "code_snapshot_sha256": code_sha,
@@ -192,7 +190,7 @@ def _transfer_fixture(tmp_path, monkeypatch):
     }
     receipt_path = tmp_path / "kaggle_run_receipt.json"
     _write_value(receipt_path, receipt)
-    output_dir = tmp_path / "artifacts/indexes/expand/2026-09-04/c1/imported-2026-10-01"
+    output_dir = tmp_path / "data/processed/expand/2026-09-04/indexes/c1/imported-2026-10-01"
     return {
         "units_path": units_path,
         "catalog_path": catalog_path,
@@ -231,7 +229,7 @@ def test_import_rebinds_remote_paths_and_preserves_dense_payload_bytes(tmp_path,
     output_dir = fixture["output_dir"]
     assert result["bundle"]["status"] == "SUCCEEDED"
     assert result["bundle"]["scope"] == "CONTENT_INDEX"
-    assert result["bundle"]["normative_snapshot_status"] == "NOT_CERTIFIED"
+    assert "normative_snapshot_status" not in result["bundle"]
     assert (output_dir / "dense/embeddings.npy").read_bytes() == original_vectors
     assert (output_dir / "dense/row_id_to_unit_id.json").read_bytes() == original_mapping
     assert (output_dir / "metadata/metadata.jsonl").read_bytes() == (

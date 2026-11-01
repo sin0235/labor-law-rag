@@ -9,7 +9,13 @@ import tempfile
 from collections import Counter
 from pathlib import Path
 
-from labor_law_rag.indexing.dense import DenseIndexError, build_dense_index
+from labor_law_rag.indexing.dense import (
+    _MODEL_NAME,
+    DenseIndexError,
+    _validate_model_name,
+    build_dense_index,
+    dense_index_type,
+)
 from labor_law_rag.indexing.metadata import (
     MetadataIndexError,
     _atomic_write,
@@ -25,6 +31,8 @@ from labor_law_rag.indexing.sparse import build_sparse_index
 
 _MODEL_REVISION = "5617a9f61b028005a4858fdac845db406aefb181"
 _REVISION = re.compile(r"^[0-9a-f]{40}$")
+# Số chiều đã biết của encoder; encoder khác phải khớp dimension ghi trong dense manifest.
+_EXPECTED_DIMENSIONS = {_MODEL_NAME: 1024}
 _UNIT_TYPES = {
     "PROVISION_VERSION": "PROVISION_VERSION",
     "LEGISLATIVE_ACTION": "LEGISLATIVE_ACTION",
@@ -34,12 +42,20 @@ _B0_FIELDS = {"article_version_id", "window_index", "word_start", "word_end"}
 _CHANNELS = {
     "metadata": ("metadata", "index_manifest.json", "METADATA_EXACT"),
     "sparse": ("sparse", "sparse_manifest.json", "SPARSE_BM25"),
-    "dense": ("dense", "dense_manifest.json", "DENSE_BGE_M3"),
+    # Loại dense thật được khóa theo model_name trong _validate_dense_artifact.
+    "dense": ("dense", "dense_manifest.json", {"DENSE_BGE_M3", "DENSE_SENTENCE_TRANSFORMER"}),
 }
 
 
 class ProvisionIndexError(ValueError):
     """Lỗi schema, lineage hoặc artifact của bundle provision-level."""
+
+
+def _checked_model_name(model_name: object) -> str:
+    try:
+        return _validate_model_name(model_name)
+    except DenseIndexError as error:
+        raise ProvisionIndexError(str(error)) from error
 
 
 def _input_state(units_path: Path, catalog_path: Path) -> tuple[dict, list[dict], dict]:
@@ -210,7 +226,8 @@ def _verify_channel(
         or manifest.get("schema_version") != 1
         or manifest.get("status") != "SUCCEEDED"
         or manifest.get("namespace") != "expand"
-        or manifest.get("index_type") != expected_type
+        or manifest.get("index_type")
+        not in (expected_type if isinstance(expected_type, set) else {expected_type})
         or manifest.get("snapshot_cutoff") != "2026-09-04"
         or manifest.get("catalog_sha256") != catalog_sha256
         or manifest.get("output_sha256") != record.get("output_sha256")
@@ -265,6 +282,7 @@ def _bundle_manifest(
     *,
     status: str,
     dense_summary: dict | None = None,
+    model_name: str = _MODEL_NAME,
 ) -> dict:
     counts = dict(state["counts"])
     if dense_summary is not None:
@@ -276,7 +294,7 @@ def _bundle_manifest(
         "scope": "CONTENT_INDEX",
         "namespace": "expand",
         "snapshot_cutoff": state["snapshot_cutoff"],
-        "model": {"name": "BAAI/bge-m3", "revision": model_revision},
+        "model": {"name": model_name, "revision": model_revision},
         "source": {
             "logical_retrieval_units.jsonl": {
                 "path": units_path.resolve().as_posix(),
@@ -304,6 +322,7 @@ def _load_prepared_bundle(
     catalog_path: Path,
     output_dir: Path,
     model_revision: str,
+    model_name: str = _MODEL_NAME,
 ) -> tuple[dict, list[dict], dict, dict]:
     output_dir = _validate_output_path(
         output_dir,
@@ -320,7 +339,7 @@ def _load_prepared_bundle(
         or bundle.get("scope") != "CONTENT_INDEX"
         or bundle.get("namespace") != "expand"
         or bundle.get("snapshot_cutoff") != "2026-09-04"
-        or (bundle.get("model") or {}).get("name") != "BAAI/bge-m3"
+        or (bundle.get("model") or {}).get("name") != model_name
         or (bundle.get("model") or {}).get("revision") != model_revision
     ):
         raise ProvisionIndexError("provision bundle manifest sai trạng thái hoặc lineage")
@@ -386,6 +405,7 @@ def prepare_provision_indexes(
     output_dir: str | Path,
     *,
     model_revision: str = _MODEL_REVISION,
+    model_name: str = _MODEL_NAME,
 ) -> dict:
     """Tạo metadata/exact và BM25; dense chưa được tạo ở trạng thái PREPARED."""
     units_path = Path(units_path)
@@ -397,6 +417,7 @@ def prepare_provision_indexes(
     )
     if not isinstance(model_revision, str) or not _REVISION.fullmatch(model_revision):
         raise ProvisionIndexError("model_revision phải là commit SHA 40 ký tự hex")
+    model_name = _checked_model_name(model_name)
     _, units, state = _input_state(units_path, catalog_path)
 
     metadata_dir = output_dir / "metadata"
@@ -429,6 +450,7 @@ def prepare_provision_indexes(
         model_revision,
         channels,
         status="PREPARED",
+        model_name=model_name,
     )
     _atomic_write(output_dir / "provision_manifest.json", _json(bundle))
     return bundle
@@ -443,6 +465,7 @@ def _validate_dense_artifact(
     model_revision: str,
     *,
     verify_output_hashes: bool,
+    model_name: str = _MODEL_NAME,
 ) -> dict:
     dense_dir, manifest = _verify_channel(
         output_dir,
@@ -454,8 +477,10 @@ def _validate_dense_artifact(
         catalog_sha256=state["catalog_sha256"],
         verify_output_hashes=verify_output_hashes,
     )
-    if (manifest.get("model") or {}).get("revision") != model_revision:
-        raise ProvisionIndexError("dense index dùng model revision khác bundle")
+    if manifest.get("model") != {"name": model_name, "revision": model_revision}:
+        raise ProvisionIndexError("dense index dùng model hoặc revision khác bundle")
+    if manifest.get("index_type") != dense_index_type(model_name):
+        raise ProvisionIndexError("dense index_type khác model của bundle")
     mapping = _read_json(dense_dir / "row_id_to_unit_id.json", "dense row mapping")
     unit_ids = [unit["unit_id"] for unit in units]
     vector_row_ids = mapping.get("vector_row_ids")
@@ -483,13 +508,13 @@ def _validate_dense_artifact(
         vectors.ndim != 2
         or vectors.dtype != np.float32
         or vectors.shape[0] != len(vector_row_ids)
-        or vectors.shape[1] != 1024
-        or encoding.get("dimension") != 1024
+        or type(encoding.get("dimension")) is not int
+        or vectors.shape[1] != encoding["dimension"]
+        or encoding["dimension"] != _EXPECTED_DIMENSIONS.get(model_name, encoding["dimension"])
         or encoding.get("embedding_dtype") != "float32"
         or encoding.get("normalize_embeddings") is not True
         or manifest.get("counts", {}).get("vectors") != len(vector_row_ids)
         or manifest.get("counts", {}).get("documents") != len(units)
-        or (manifest.get("model") or {}).get("name") != "BAAI/bge-m3"
         or not np.isfinite(vectors).all()
     ):
         raise ProvisionIndexError("dense embeddings shape/dtype/count không khớp mapping")
@@ -505,19 +530,21 @@ def complete_provision_indexes(
     output_dir: str | Path,
     *,
     model_revision: str = _MODEL_REVISION,
+    model_name: str = _MODEL_NAME,
 ) -> dict:
     """Tạo dense và kiểm tra row/vector mapping trước khi hoàn tất bundle."""
     units_path = Path(units_path)
     catalog_path = Path(catalog_path)
     if not isinstance(model_revision, str) or not _REVISION.fullmatch(model_revision):
         raise ProvisionIndexError("model_revision phải là commit SHA 40 ký tự hex")
+    model_name = _checked_model_name(model_name)
     output_dir = _validate_output_path(
         Path(output_dir),
         (units_path, catalog_path, units_path.parent / "run.json"),
         require_absent=False,
     )
     bundle, units, state, channels = _load_prepared_bundle(
-        units_path, catalog_path, output_dir, model_revision
+        units_path, catalog_path, output_dir, model_revision, model_name
     )
     status = bundle["status"]
     expected_entries = {"metadata", "sparse", "provision_manifest.json"}
@@ -536,6 +563,7 @@ def complete_provision_indexes(
             channels,
             model_revision,
             verify_output_hashes=True,
+            model_name=model_name,
         )
         if bundle["counts"].get("dense_vectors") != dense_manifest["counts"].get(
             "vectors"
@@ -564,6 +592,7 @@ def complete_provision_indexes(
             channels,
             model_revision,
             verify_output_hashes=True,
+            model_name=model_name,
         )
     else:
         dense_manifest = build_dense_index(
@@ -572,6 +601,7 @@ def complete_provision_indexes(
             dense_dir,
             "expand",
             model_revision=model_revision,
+            model_name=model_name,
         )
         channels["dense"] = _channel_record(dense_dir, "dense_manifest.json", dense_manifest)
         _validate_dense_artifact(
@@ -582,6 +612,7 @@ def complete_provision_indexes(
             channels,
             model_revision,
             verify_output_hashes=True,
+            model_name=model_name,
         )
 
     _validate_retrieval_channels(output_dir, units)
@@ -592,6 +623,7 @@ def complete_provision_indexes(
         model_revision,
         channels,
         status="SUCCEEDED",
+        model_name=model_name,
         dense_summary={
             "dense_vectors": dense_manifest["counts"]["vectors"],
             "windowed_units": dense_manifest["counts"]["windowed_documents"],
@@ -613,16 +645,24 @@ def refresh_sparse_channel(index_dir: str | Path, output_dir: str | Path) -> dic
         units_path = Path(source["logical_retrieval_units.jsonl"]["path"])
         catalog_path = Path(source["catalog.json"]["path"])
         revision = previous["model"]["revision"]
+        model_name = _checked_model_name(previous["model"]["name"])
     except (KeyError, TypeError) as error:
         raise ProvisionIndexError("Bundle thiếu input để refresh sparse") from error
     output_dir = _validate_output_path(
         Path(output_dir), (index_dir, units_path, catalog_path), require_absent=True
     )
     checked, units, state, old_channels = _load_prepared_bundle(
-        units_path, catalog_path, index_dir, revision
+        units_path, catalog_path, index_dir, revision, model_name
     )
     dense_source = _validate_dense_artifact(
-        index_dir, units_path, units, state, old_channels, revision, verify_output_hashes=True
+        index_dir,
+        units_path,
+        units,
+        state,
+        old_channels,
+        revision,
+        verify_output_hashes=True,
+        model_name=model_name,
     )
     if (
         checked["counts"].get("dense_vectors") != dense_source["counts"]["vectors"]
@@ -660,6 +700,7 @@ def refresh_sparse_channel(index_dir: str | Path, output_dir: str | Path) -> dic
             revision,
             channels,
             status="SUCCEEDED",
+            model_name=model_name,
             dense_summary={
                 "dense_vectors": dense["counts"]["vectors"],
                 "windowed_units": dense["counts"]["windowed_documents"],
@@ -673,10 +714,17 @@ def refresh_sparse_channel(index_dir: str | Path, output_dir: str | Path) -> dic
         _atomic_write(stage / "provision_manifest.json", _json(bundle))
         stage.rename(output_dir)
     _, units, state, channels = _load_prepared_bundle(
-        units_path, catalog_path, output_dir, revision
+        units_path, catalog_path, output_dir, revision, model_name
     )
     _validate_dense_artifact(
-        output_dir, units_path, units, state, channels, revision, verify_output_hashes=True
+        output_dir,
+        units_path,
+        units,
+        state,
+        channels,
+        revision,
+        verify_output_hashes=True,
+        model_name=model_name,
     )
     return bundle
 
@@ -747,6 +795,7 @@ def build_provision_indexes(
     output_dir: str | Path,
     *,
     model_revision: str = _MODEL_REVISION,
+    model_name: str = _MODEL_NAME,
 ) -> dict:
     """Dựng đầy đủ ba channel metadata/exact, BM25 và dense."""
     prepare_provision_indexes(
@@ -754,12 +803,14 @@ def build_provision_indexes(
         catalog_path,
         output_dir,
         model_revision=model_revision,
+        model_name=model_name,
     )
     return complete_provision_indexes(
         units_path,
         catalog_path,
         output_dir,
         model_revision=model_revision,
+        model_name=model_name,
     )
 
 
@@ -769,6 +820,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("catalog_path")
     parser.add_argument("output_dir")
     parser.add_argument("--model-revision", default=_MODEL_REVISION)
+    parser.add_argument("--model-name", default=_MODEL_NAME)
     phase = parser.add_mutually_exclusive_group()
     phase.add_argument("--prepare-only", action="store_true")
     phase.add_argument("--finalize-only", action="store_true")
@@ -780,6 +832,7 @@ def main(argv: list[str] | None = None) -> None:
                 args.catalog_path,
                 args.output_dir,
                 model_revision=args.model_revision,
+                model_name=args.model_name,
             )
         elif args.finalize_only:
             complete_provision_indexes(
@@ -787,6 +840,7 @@ def main(argv: list[str] | None = None) -> None:
                 args.catalog_path,
                 args.output_dir,
                 model_revision=args.model_revision,
+                model_name=args.model_name,
             )
         else:
             build_provision_indexes(
@@ -794,6 +848,7 @@ def main(argv: list[str] | None = None) -> None:
                 args.catalog_path,
                 args.output_dir,
                 model_revision=args.model_revision,
+                model_name=args.model_name,
             )
     except (MetadataIndexError, DenseIndexError, ProvisionIndexError) as error:
         parser.error(str(error))

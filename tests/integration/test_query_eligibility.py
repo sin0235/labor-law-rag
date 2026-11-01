@@ -3,11 +3,12 @@ from copy import deepcopy
 
 import pytest
 
+from labor_law_rag.temporal.applicability import produce_applicability
 from labor_law_rag.temporal.eligibility import (
     QueryEligibilityError,
     materialize_eligibility,
-    query_applicable_segments,
     query_plan_sha256,
+    temporal_validity,
 )
 
 SNAPSHOT = "2026-09-04"
@@ -75,6 +76,32 @@ def _unit(
     }
 
 
+def _support_unit(entity_id, unit_type):
+    source_type = "LEGISLATIVE_ACTION" if unit_type == "LEGISLATIVE_ACTION" else "RELATION"
+    status = (
+        "VERIFIED_LEGISLATIVE_TRANSITION"
+        if unit_type == "LEGISLATIVE_ACTION"
+        else "VERIFIED_RELATION"
+    )
+    unit = _unit(entity_id, "2020-01-01", "2025-01-01", status=status, source_type=source_type)
+    unit["unit_type"] = unit_type
+    unit["text_raw"] = "proof text"
+    unit["retrieval_text"] = "proof text"
+    unit["content_hash"] = hashlib.sha256(unit["retrieval_text"].encode()).hexdigest()
+    unit["provenance"]["source_span"] = {"start": 0, "end": 5, "text": "proof"}
+    if unit_type == "LEGISLATIVE_ACTION":
+        unit.update(
+            action_type="AMEND",
+            target_entity_type="DOCUMENT",
+            target_entity_id="document-1",
+        )
+        unit["temporal"].update(
+            effective_date="2024-01-02",
+            effective_date_bound_state="KNOWN",
+        )
+    return unit
+
+
 def _proof(unit, *, source_span=False):
     provenance = unit["provenance"]
     proof = {
@@ -89,52 +116,6 @@ def _proof(unit, *, source_span=False):
             key: provenance["source_span"][key] for key in ("start", "end", "text")
         }
     return proof
-
-
-def _source_content_verified(unit):
-    text = "Nội dung version đã kiểm chứng."
-    provenance = unit["provenance"]
-    unit["text_raw"] = text
-    unit["source_content_verification"] = {
-        "status": "SOURCE_CONTENT_VERIFIED",
-        "artifact_id": provenance["artifact_id"],
-        "artifact_sha256": provenance["artifact_sha256"],
-        "source_content_sha256": provenance["source_content_hash"],
-        "version_content_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
-        "source_locator": provenance["source_locator"],
-        "source_element_indexes": [1, 2],
-        "verification_basis": "VALIDATED_STRUCTURE_STAGE_BINDING",
-    }
-    return unit
-
-
-def _reviewed_window_candidate(unit):
-    interval = unit["temporal"]["legal_interval"]
-    interval.update(
-        valid_to=None,
-        end_bound_state="UNKNOWN",
-        verification_status="VERIFIED_START_END_UNKNOWN",
-    )
-    unit["normative_retrieval_eligible"] = False
-    unit["temporal"].update(
-        normative_temporal_query_eligible=False,
-        reviewed_window_candidate=True,
-        source_role="NORMATIVE_DOCUMENT",
-        upstream_temporal_disabled=False,
-    )
-    return unit
-
-
-def _reviewed_coverage(*, start="2020-01-01", end="2025-01-01"):
-    return {
-        "policy_id": "policy:version-1",
-        "reviewer": "Trần Phúc Toàn",
-        "decided_at": "2026-10-01T12:00:00+07:00",
-        "start": start,
-        "end": end,
-        "transition_review": "COMPLETE",
-        "effectivity_review": "VERIFIED_QUERY_WINDOW",
-    }
 
 
 def _decision(plan, unit, *, status="TRUE", basis="ORDINARY", **changes):
@@ -173,6 +154,139 @@ def _run(plan, units, decisions=None):
     )
 
 
+def _structured_provision(unit, path, text):
+    unit["context_header"] = f"[STRUCTURE] {path}"
+    unit["text_raw"] = text
+    return unit
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ("2019-12-31", "FALSE"),
+        ("2020-01-01", "TRUE"),
+        ("2024-12-31", "TRUE"),
+        ("2025-01-01", "FALSE"),
+    ],
+)
+def test_temporal_observation_keeps_half_open_effectivity(query, expected):
+    unit = _unit("v", "2020-01-01", "2025-01-01")
+    assert (
+        temporal_validity(unit, _plan(query)["issues"][0], snapshot_cutoff=SNAPSHOT)["status"]
+        == expected
+    )
+
+
+@pytest.mark.parametrize(
+    ("start", "end", "expected"),
+    [
+        ("2024-12-01", "2024-12-31", "TRUE"),
+        ("2025-01-01", "2025-01-31", "FALSE"),
+        ("2024-12-31", "2025-01-01", "UNKNOWN"),
+    ],
+)
+def test_temporal_observation_requires_entire_inclusive_query_interval(start, end, expected):
+    unit = _unit("v", "2020-01-01", "2025-01-01")
+    issue = _plan("2024-12-01")["issues"][0]
+    issue.update(legal_as_of=None, legal_interval={"start": start, "end": end})
+    assert temporal_validity(unit, issue, snapshot_cutoff=SNAPSHOT)["status"] == expected
+
+
+@pytest.mark.parametrize(
+    "mutation", ["unknown_end", "conflict", "disabled", "future", "unverified", "transition"]
+)
+def test_temporal_observation_preserves_uncertainty(mutation):
+    unit = _unit("v", "2020-01-01", "2025-01-01")
+    issue = _plan("2024-01-01")["issues"][0]
+    if mutation == "unknown_end":
+        unit["temporal"]["legal_interval"].update(valid_to=None, end_bound_state="UNKNOWN")
+    elif mutation == "conflict":
+        unit["temporal"]["legal_interval"]["verification_status"] = "CONFLICT"
+    elif mutation == "disabled":
+        unit["normative_retrieval_eligible"] = False
+    elif mutation == "future":
+        issue["legal_as_of"] = "2026-09-05"
+    elif mutation == "unverified":
+        unit["verification_status"] = "CANDIDATE"
+    elif mutation == "transition":
+        unit["temporal"]["blocking_transition_candidate_ids"] = ["candidate"]
+    assert temporal_validity(unit, issue, snapshot_cutoff=SNAPSHOT)["status"] == "UNKNOWN"
+
+
+def test_temporal_observation_does_not_promote_case_or_retrieval_mask():
+    unit = _unit("v", "2020-01-01", "2025-01-01")
+    plan = _plan("2024-01-01")
+    result = _run(plan, [unit], [_decision(plan, unit, status="UNKNOWN")])
+    assert result["eligible_row_ids"] == []
+    assert result["decisions"][0]["status"] == "UNKNOWN"
+    assert result["decisions"][0]["temporal_validity"] == {
+        "status": "TRUE",
+        "reason_code": "WITHIN_VERIFIED_EFFECTIVITY",
+    }
+
+
+@pytest.mark.parametrize(
+    ("variant", "blocked"),
+    [
+        ("contained", True),
+        ("candidate_chain", True),
+        ("sibling", False),
+        ("same_level", False),
+        ("different_artifact", False),
+        ("different_source_hash", False),
+        ("different_text", False),
+        ("expired_child", False),
+        ("case_unknown", False),
+    ],
+)
+def test_whole_provision_cannot_hide_temporally_unresolved_contained_text(variant, blocked):
+    plan = _plan("2024-01-01")
+    parent = _structured_provision(
+        _unit("parent", "2020-01-01", "2025-01-01"),
+        "ARTICLE:14",
+        "Quy định chung. Khoản chưa rõ thời điểm kết thúc. Phần khác.",
+    )
+    child = _structured_provision(
+        _unit(
+            "child",
+            "2020-01-01",
+            None,
+            eligible=False,
+            end_state="UNKNOWN",
+            interval_status="PARTIAL_START_VERIFIED_END_UNKNOWN",
+        ),
+        "ARTICLE:14 > CLAUSE:5",
+        "Khoản chưa rõ thời điểm kết thúc.",
+    )
+    child["provenance"]["artifact_id"] = parent["provenance"]["artifact_id"]
+    if variant == "sibling":
+        child["context_header"] = child["context_header"].replace("ARTICLE:14", "ARTICLE:15")
+    elif variant == "same_level":
+        child["context_header"] = "[STRUCTURE] ARTICLE:14"
+    elif variant == "different_artifact":
+        child["provenance"]["artifact_id"] = "another-source"
+    elif variant == "different_source_hash":
+        child["provenance"]["source_content_hash"] = "d" * 64
+    elif variant == "different_text":
+        child["text_raw"] = "Nội dung lịch sử khác không nằm trong parent."
+    elif variant == "case_unknown":
+        child["temporal"] = deepcopy(parent["temporal"])
+    elif variant == "candidate_chain":
+        child["temporal"] = deepcopy(parent["temporal"])
+        child["temporal"]["blocking_transition_candidate_ids"] = ["transition:pending"]
+    decisions = [_decision(plan, parent), _decision(plan, child)]
+    if variant in {"expired_child", "case_unknown"}:
+        decisions[1].update(
+            status="FALSE" if variant == "expired_child" else "UNKNOWN",
+            reason_code="CASE_CONTEXT_UNRESOLVED",
+        )
+    result = _run(plan, [parent, child], decisions)
+    assert result["decisions"][0]["status"] == ("UNKNOWN" if blocked else "TRUE")
+    assert (0 in result["eligible_row_ids"]) is not blocked
+    if blocked:
+        assert result["decisions"][0]["reason_code"] == "UNRESOLVED_CONTAINED_PROVISION"
+
+
 def test_issue_specific_dates_produce_union_mask_and_preserve_issue_mapping():
     plan = _plan("2023-12-31", "2024-06-01")
     old = _unit("version-old", "2020-01-01", "2024-01-01")
@@ -189,6 +303,46 @@ def test_issue_specific_dates_produce_union_mask_and_preserve_issue_mapping():
     assert [row["status"] for row in result["decisions"]] == ["TRUE", "UNKNOWN", "UNKNOWN", "TRUE"]
 
 
+@pytest.mark.parametrize("unit_type", ["LEGISLATIVE_ACTION", "RELATION_SUMMARY"])
+def test_unresolved_issue_cannot_eligibilize_history_support_in_mixed_plan(unit_type):
+    plan = _plan("2024-01-01", "2024-01-01")
+    for issue in plan["issues"]:
+        issue.update(
+            time_basis="LEGAL_INTERVAL:2024-01-01/2024-01-03 (request)",
+            legal_as_of=None,
+            legal_interval={"start": "2024-01-01", "end": "2024-01-03"},
+        )
+    plan["issues"][1].update(issue_id="issue-unresolved", time_basis="UNRESOLVED")
+    unit = _support_unit(f"support:{unit_type}", unit_type)
+
+    produced = produce_applicability(
+        plan,
+        [unit],
+        None,
+        snapshot_cutoff=SNAPSHOT,
+        units_sha256=UNITS_SHA256,
+    )
+    result = materialize_eligibility(
+        plan,
+        [unit],
+        produced["receipt"],
+        snapshot_cutoff=SNAPSHOT,
+        units_sha256=UNITS_SHA256,
+    )
+
+    rows = {row["issue_id"]: row for row in result["decisions"]}
+    assert (rows["issue-1"]["status"], rows["issue-1"]["reason_code"]) == (
+        "TRUE",
+        "VERIFIED_HISTORY_SUPPORT",
+    )
+    assert (rows["issue-unresolved"]["status"], rows["issue-unresolved"]["reason_code"]) == (
+        "UNKNOWN",
+        "MISSING_LEGAL_TIME",
+    )
+    assert result["eligible_row_ids"] == [0]
+    assert result["issue_ids_by_row_id"] == {"0": ["issue-1"]}
+
+
 def test_missing_decisions_do_not_infer_applicability_from_offline_flags():
     plan = _plan("2024-02-01")
     unit = _unit("version-1", "2020-01-01", "2025-01-01")
@@ -200,256 +354,57 @@ def test_missing_decisions_do_not_infer_applicability_from_offline_flags():
     assert result["decisions"][0]["reason_code"] == "MISSING_APPLICABILITY_DECISION"
 
 
-def test_candidate_content_proof_needs_a_true_reviewed_decision():
-    plan = _plan("2024-02-01")
-    unit = _source_content_verified(
-        _unit("version-1", "2020-01-01", "2025-01-01", status="CANDIDATE_TRANSITION_UNRESOLVED")
+def test_official_metadata_cannot_promote_unknown_end_or_override_normative_gates():
+    plan = _plan("2026-09-04")
+    unit = _unit(
+        "version-1",
+        "2020-01-01",
+        None,
+        eligible=False,
+        end_state="UNKNOWN",
+        interval_status="PARTIAL_START_VERIFIED_END_UNKNOWN",
     )
-
-    without_decision = _run(plan, [unit])
-    reviewed = _run(plan, [unit], [_decision(plan, unit)])
-
-    assert without_decision["eligible_row_ids"] == []
-    assert without_decision["decisions"][0]["reason_code"] == "MISSING_APPLICABILITY_DECISION"
-    assert reviewed["eligible_row_ids"] == [0]
-
-
-def test_candidate_content_proof_supports_history_only_with_a_reviewed_receipt():
-    plan = _plan("2024-02-01")
-    plan["issues"][0]["legal_as_of"] = None
-    plan["issues"][0]["legal_interval"] = {"start": "2023-12-01", "end": "2024-02-01"}
-    plan["issues"][0]["time_basis"] = "LEGAL_INTERVAL:2023-12-01/2024-02-01 (request)"
-    unit = _source_content_verified(
-        _unit("version-1", "2020-01-01", "2025-01-01", status="CANDIDATE_TRANSITION_UNRESOLVED")
+    unit["temporal"].update(
+        source_role="NORMATIVE_DOCUMENT",
+        ordinary_metadata_blocked=False,
+        upstream_temporal_disabled=False,
+        official_status_assertion={
+            "assertion_id": "assertion:1",
+            "bound_scope": "DOCUMENT",
+            "artifact_locator": "$.data.effStatus.name",
+            "source_updated_at_locator": "$.data.updatedDate",
+            "source_role": "NORMATIVE_DOCUMENT",
+            "artifact_id": unit["provenance"]["artifact_id"],
+            "artifact_sha256": unit["provenance"]["artifact_sha256"],
+            "source_updated_at": "2026-09-01",
+            "observed_at": "2026-09-04T12:00:00+07:00",
+            "status_raw": "Còn hiệu lực",
+        },
     )
-    decision = _decision(
-        plan,
-        unit,
-        basis="HISTORY",
-        time_basis=plan["issues"][0]["time_basis"],
-    )
-
-    result = _run(plan, [unit], [decision])
-
-    assert result["eligible_row_ids"] == [0]
-    assert result["decisions"][0]["reason_code"] == "HISTORY_INTERVAL_OVERLAP"
-
-
-def test_history_segments_are_half_open_intersections_of_verified_effectivity():
-    plan = _plan("2024-02-01")
-    plan["issues"][0].update(
-        legal_as_of=None,
-        legal_interval={"start": "2023-12-01", "end": "2024-02-01"},
-        time_basis="LEGAL_INTERVAL:2023-12-01..2024-02-01 (request)",
-    )
-    unit = _unit("version-1", "2020-01-01", "2024-01-01")
-    decision = _decision(
-        plan,
-        unit,
-        basis="HISTORY",
-        time_basis=plan["issues"][0]["time_basis"],
-    )
-
-    assert _run(plan, [unit], [decision])["decisions"][0]["status"] == "TRUE"
-    assert query_applicable_segments(
-        unit,
-        plan["issues"][0],
-        decision,
-        snapshot_cutoff=SNAPSHOT,
-    ) == [{"start_inclusive": "2023-12-01", "end_exclusive": "2024-01-01"}]
-
-
-def test_history_segment_projection_refuses_unknown_end_without_reviewed_window():
-    plan = _plan("2024-02-01")
-    plan["issues"][0].update(
-        legal_as_of=None,
-        legal_interval={"start": "2023-12-01", "end": "2024-02-01"},
-        time_basis="LEGAL_INTERVAL:2023-12-01..2024-02-01 (request)",
-    )
-    unit = _reviewed_window_candidate(_unit("version-1", "2020-01-01", None))
-    decision = _decision(
-        plan,
-        unit,
-        basis="HISTORY",
-        time_basis=plan["issues"][0]["time_basis"],
-    )
-
-    assert (
-        query_applicable_segments(
-            unit,
-            plan["issues"][0],
-            decision,
-            snapshot_cutoff=SNAPSHOT,
-        )
-        == []
-    )
-
-
-def test_reviewed_window_receipt_allows_only_exact_scoped_unknown_end_candidate():
-    plan = _plan("2024-02-01")
-    unit = _source_content_verified(
-        _reviewed_window_candidate(
-            _unit("version-1", "2020-01-01", None, status="CANDIDATE_TRANSITION_UNRESOLVED")
-        )
-    )
-    decision = _decision(plan, unit) | {"reviewed_coverage": _reviewed_coverage()}
-
-    result = _run(plan, [unit], [decision])
-
-    assert result["eligible_row_ids"] == [0]
-    assert result["decisions"][0]["reason_code"] == "ELIGIBLE_REVIEWED_WINDOW"
-    assert unit["temporal"]["legal_interval"]["valid_to"] is None
-    assert unit["temporal"]["legal_interval"]["end_bound_state"] == "UNKNOWN"
-
-
-@pytest.mark.parametrize(
-    ("change", "expected_reason"),
-    [
-        ("upstream_disabled", "NORMATIVE_RETRIEVAL_DISABLED"),
-        ("conflict_interval", "NORMATIVE_RETRIEVAL_DISABLED"),
-        ("unknown_start", "NORMATIVE_RETRIEVAL_DISABLED"),
-        ("version_conflict", "UNVERIFIED_VERSION"),
-        ("non_normative_role", "NORMATIVE_RETRIEVAL_DISABLED"),
-        ("window_starts_before_valid_from", "DECISION_CONTRADICTS_EFFECTIVITY"),
-    ],
-)
-def test_reviewed_window_cannot_lift_disabled_or_conflicted_version(change, expected_reason):
-    plan = _plan("2024-02-01")
-    unit = _source_content_verified(
-        _reviewed_window_candidate(
-            _unit("version-1", "2020-01-01", None, status="CANDIDATE_TRANSITION_UNRESOLVED")
-        )
-    )
-    interval = unit["temporal"]["legal_interval"]
-    if change == "upstream_disabled":
-        unit["temporal"]["upstream_temporal_disabled"] = True
-    elif change == "conflict_interval":
-        interval["verification_status"] = "CONFLICT"
-    elif change == "unknown_start":
-        interval["valid_from"] = None
-        interval["start_bound_state"] = "UNKNOWN"
-    elif change == "version_conflict":
-        unit["verification_status"] = "CONFLICT"
-    elif change == "non_normative_role":
-        unit["temporal"]["source_role"] = "CONSOLIDATED_TEXT"
-    else:
-        interval.update(
-            valid_to="2023-01-01",
-            end_bound_state="KNOWN",
-            verification_status="VERIFIED_BOUNDED",
-        )
-        unit["normative_retrieval_eligible"] = True
-        unit["temporal"].update(
-            normative_temporal_query_eligible=True,
-            reviewed_window_candidate=False,
-        )
-    decision = _decision(plan, unit) | {"reviewed_coverage": _reviewed_coverage()}
-
-    result = _run(plan, [unit], [decision])
-
+    result = _run(plan, [unit], [_decision(plan, unit)])
     assert result["eligible_row_ids"] == []
-    assert result["decisions"][0]["status"] == "UNKNOWN"
-    assert result["decisions"][0]["reason_code"] == expected_reason
-
-
-def test_reviewed_history_window_requires_full_query_interval_containment():
-    plan = _plan("2024-02-01")
-    plan["issues"][0].update(
-        legal_as_of=None,
-        legal_interval={"start": "2023-12-01", "end": "2024-02-01"},
-        time_basis="LEGAL_INTERVAL:2023-12-01/2024-02-01 (request)",
+    assert (result["decisions"][0]["status"], result["decisions"][0]["reason_code"]) == (
+        "UNKNOWN",
+        "NORMATIVE_RETRIEVAL_DISABLED",
     )
-    unit = _source_content_verified(
-        _reviewed_window_candidate(
-            _unit("version-1", "2020-01-01", None, status="CANDIDATE_TRANSITION_UNRESOLVED")
-        )
-    )
-    decision = _decision(
-        plan,
-        unit,
-        basis="HISTORY",
-        time_basis=plan["issues"][0]["time_basis"],
-    ) | {"reviewed_coverage": _reviewed_coverage(start="2024-01-01")}
 
-    result = _run(plan, [unit], [decision])
-
+    unit["normative_retrieval_eligible"] = True
+    result = _run(plan, [unit], [_decision(plan, unit)])
     assert result["eligible_row_ids"] == []
-    assert result["decisions"][0]["status"] == "UNKNOWN"
     assert result["decisions"][0]["reason_code"] == "UNKNOWN_EFFECTIVITY_BOUND"
 
-
-@pytest.mark.parametrize(
-    "change",
-    [
-        "missing_proof",
-        "bad_proof_status",
-        "bad_verification_basis",
-        "bad_artifact",
-        "bad_source_hash",
-        "bad_locator",
-        "bad_content_hash",
-        "empty_indexes",
-        "non_integer_indexes",
-        "generic_candidate",
-        "wrong_primary_basis",
-        "unknown_primary_status",
-        "conflict_primary_status",
-        "rejected_primary_status",
-    ],
-)
-def test_invalid_content_proof_or_blocked_status_cannot_lift_candidate(change):
-    plan = _plan("2024-02-01")
-    unit = _source_content_verified(
-        _unit("version-1", "2020-01-01", "2025-01-01", status="CANDIDATE")
-    )
-    proof = unit["source_content_verification"]
-    if change == "missing_proof":
-        unit.pop("source_content_verification")
-    elif change == "bad_proof_status":
-        proof["status"] = "CONFLICT"
-    elif change == "bad_verification_basis":
-        proof["verification_basis"] = "UNVALIDATED"
-    elif change == "bad_artifact":
-        proof["artifact_id"] = "other-artifact"
-    elif change == "bad_source_hash":
-        proof["source_content_sha256"] = "d" * 64
-    elif change == "bad_locator":
-        proof["source_locator"] = "$.other"
-    elif change == "bad_content_hash":
-        unit["text_raw"] += " khác"
-    elif change == "empty_indexes":
-        proof["source_element_indexes"] = []
-    elif change == "non_integer_indexes":
-        proof["source_element_indexes"] = [True]
-    elif change == "generic_candidate":
-        unit["verification_status"] = "CANDIDATE"
-    elif change == "wrong_primary_basis":
-        unit["verification_status"] = "CANDIDATE_IDENTITY_UNRESOLVED"
-    else:
-        unit["verification_status"] = change.removesuffix("_primary_status").upper()
-
+    unit["temporal"]["official_status_assertion"]["status_raw"] = "Hết hiệu lực toàn bộ"
     result = _run(plan, [unit], [_decision(plan, unit)])
-
     assert result["eligible_row_ids"] == []
+    assert result["decisions"][0]["reason_code"] == "OFFICIAL_METADATA_CONFLICT"
+
+    unit["normative_retrieval_eligible"] = False
+    unit["temporal"]["official_status_assertion"]["status_raw"] = "Còn hiệu lực"
+    unit["temporal"]["blocking_transition_candidate_ids"] = ["transition:blocked"]
+    result = _run(plan, [unit], [_decision(plan, unit)])
+    assert result["eligible_row_ids"] == []
+    assert result["decisions"][0]["reason_code"] == "UPSTREAM_TRANSITION_CHAIN_UNRESOLVED"
     assert result["decisions"][0]["status"] == "UNKNOWN"
-    assert result["decisions"][0]["reason_code"] == "UNVERIFIED_VERSION"
-
-
-@pytest.mark.parametrize("disabled_field", ["normative_retrieval_eligible", "temporal"])
-def test_valid_candidate_content_proof_does_not_override_explicit_false(disabled_field):
-    plan = _plan("2024-02-01")
-    unit = _source_content_verified(
-        _unit("version-1", "2020-01-01", "2025-01-01", status="CANDIDATE")
-    )
-    if disabled_field == "normative_retrieval_eligible":
-        unit["normative_retrieval_eligible"] = False
-    else:
-        unit["temporal"]["normative_temporal_query_eligible"] = False
-
-    result = _run(plan, [unit], [_decision(plan, unit)])
-
-    assert result["eligible_row_ids"] == []
-    assert result["decisions"][0]["reason_code"] == "NORMATIVE_RETRIEVAL_DISABLED"
 
 
 @pytest.mark.parametrize(
@@ -643,7 +598,7 @@ def test_false_and_unknown_receipts_keep_the_reviewed_reason(status, reason):
     assert result["decisions"][0]["reason_code"] == reason
 
 
-def test_action_and_relation_units_remain_unsupported_even_with_true_receipts():
+def test_action_without_source_and_time_proof_cannot_use_true_receipt():
     plan = _plan("2024-02-01")
     unit = _unit(
         "action-1",
@@ -656,7 +611,7 @@ def test_action_and_relation_units_remain_unsupported_even_with_true_receipts():
 
     assert result["eligible_row_ids"] == []
     assert result["decisions"][0]["status"] == "UNKNOWN"
-    assert result["decisions"][0]["reason_code"] == "UNSUPPORTED_ENTITY_TYPE"
+    assert result["decisions"][0]["reason_code"] == "UNVERIFIED_SUPPORT_SOURCE"
 
 
 @pytest.mark.parametrize("bad_receipt", ["wrong_query_hash", "wrong_unit_hash", "unknown_issue"])

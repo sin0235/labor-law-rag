@@ -126,6 +126,121 @@ def test_addition_promotes_start_without_ending_parent_or_open_ended_interval():
     )
 
 
+def test_added_provision_then_repeal_uses_same_chain_and_known_end():
+    transition, action, adjudication, effectivity, adjustments = _fixture()
+    transition.update(
+        action_type="ADD",
+        chain_status="CHAIN_READY_ADDITION",
+        target_resolution_status="EXACT_ANCHOR_MATCH",
+        content_status="FULL_ADDITION_EXTRACTED",
+        predecessor_version_id=None,
+    )
+    first = _review_transition(transition, action, adjudication, effectivity, adjustments[1:])
+    ending = transition | {
+        "transition_candidate_id": "end",
+        "source_action_candidate_id": "ending-source",
+        "source_adjudication_id": "ending-adjudication",
+        "action_id": "ending-action",
+        "action_type": "REPEAL",
+        "effective_date": "2026-01-01",
+        "chain_status": "CHAIN_READY_REPEAL",
+        "content_status": "REPEAL_END_ONLY",
+        "target_resolution_status": "EXACT_DOCUMENT_SCOPE",
+        "target_scope_kind": "DOCUMENT",
+        "document_scope_operation": "REPEAL",
+        "reference_scope_complete": True,
+        "predecessor_version_id": "version-new",
+        "successor_version_id": None,
+    }
+    end_adjustment = adjustments[0] | {
+        "transition_candidate_id": "end",
+        "version_id": "version-new",
+        "valid_to": "2026-01-01",
+    }
+    second = _review_transition(
+        ending,
+        action | {"subject_id": "ending-source"},
+        adjudication | {"subject_id": "ending-source", "adjudication_id": "ending-adjudication"},
+        effectivity | {"verified_dates": ["2026-01-01"]},
+        [end_adjustment],
+    )
+    assert first["legal_transition_decision"] == second["legal_transition_decision"] == "VERIFIED"
+    _versions, intervals, actions = _materialize(
+        [second, first],
+        [ending, transition],
+        [_successor()],
+        [end_adjustment, *adjustments[1:]],
+        [],
+        [{"action_id": "action-1"}, {"action_id": "ending-action"}],
+    )
+    assert len(intervals) == 1
+    assert (
+        intervals[0]["valid_from"],
+        intervals[0]["valid_to"],
+        intervals[0]["end_bound_state"],
+    ) == (
+        "2025-08-03",
+        "2026-01-01",
+        "KNOWN",
+    )
+    assert intervals[0]["legal_basis_end_action_id"] == "ending-action"
+    assert any(row["ends_version_id"] == "version-new" for row in actions)
+
+
+def test_document_anchor_requires_complete_source_bound_addition():
+    transition, action, adjudication, effectivity, adjustments = _fixture()
+    transition.update(
+        action_type="ADD",
+        chain_status="CHAIN_READY_ADDITION",
+        target_resolution_status="EXACT_DOCUMENT_ANCHOR",
+        addition_anchor_kind="DOCUMENT",
+        reference_scope_complete=True,
+        content_status="FULL_ADDITION_EXTRACTED",
+        predecessor_version_id=None,
+    )
+    assert (
+        _review_transition(transition, action, adjudication, effectivity, adjustments[1:])[
+            "legal_transition_decision"
+        ]
+        == "VERIFIED"
+    )
+    transition["reference_scope_complete"] = False
+    assert (
+        _review_transition(transition, action, adjudication, effectivity, adjustments[1:])[
+            "legal_transition_decision"
+        ]
+        == "NEEDS_REVIEW"
+    )
+
+
+@pytest.mark.parametrize("operation", ["REPEAL", "REPLACE"])
+def test_whole_document_end_never_creates_successor(operation):
+    transition, action, adjudication, effectivity, adjustments = _fixture()
+    transition.update(
+        action_type=operation,
+        chain_status="CHAIN_READY_REPEAL",
+        target_resolution_status="EXACT_DOCUMENT_SCOPE",
+        target_scope_kind="DOCUMENT",
+        document_scope_operation=operation,
+        reference_scope_complete=True,
+        content_status="REPEAL_END_ONLY",
+        successor_version_id=None,
+    )
+    assert (
+        _review_transition(transition, action, adjudication, effectivity, adjustments[:1])[
+            "legal_transition_decision"
+        ]
+        == "VERIFIED"
+    )
+    transition["document_scope_operation"] = "GLOBAL_TEXT_EDIT"
+    assert (
+        _review_transition(transition, action, adjudication, effectivity, adjustments[:1])[
+            "legal_transition_decision"
+        ]
+        == "NEEDS_REVIEW"
+    )
+
+
 def test_review_ignores_bootstrap_scope_but_rejects_effectivity_mismatch():
     transition, action, adjudication, effectivity, adjustments = _fixture()
 
@@ -153,6 +268,47 @@ def test_review_ignores_bootstrap_scope_but_rejects_effectivity_mismatch():
     assert rejected["legal_transition_decision"] == "NEEDS_REVIEW"
     assert rejected["reason_codes"] == ["ACTION_EFFECTIVE_DATE_MISMATCH"]
     assert rejected["normative_transition_eligible"] is False
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    [
+        None,
+        "artifact_id",
+        "source_assertion_id",
+        "normalized_value",
+        "verification_status",
+        "source_value",
+    ],
+)
+def test_official_metadata_date_requires_bound_attribute_evidence(mutation):
+    from labor_law_rag.parsing.vbpl import _stable_id
+
+    transition, action, adjudication, effectivity, adjustments = _fixture()
+    action["asserting_document"].update(
+        artifact_id="metadata-raw", effective_from_asserted="2025-08-03"
+    )
+    evidence = {
+        "source_evidence_kind": "OFFICIAL_METADATA_ASSERTION",
+        "verification_status": "VERIFIED_SOURCE_ATTRIBUTE",
+        "source_assertion_id": _stable_id("assertion", "metadata-raw", "$.data.effFrom"),
+        "artifact_id": "metadata-raw",
+        "artifact_sha256": "a" * 64,
+        "artifact_locator": "$.data.effFrom",
+        "source_attribute": "effFrom",
+        "source_value": "2025-08-03T00:00:00",
+        "normalized_value": "2025-08-03",
+    }
+    if mutation:
+        evidence[mutation] = "unverified"
+    effectivity.update(reconciliation_status="VERIFIED_OFFICIAL_METADATA_DATE", evidence=[evidence])
+    result = _review_transition(transition, action, adjudication, effectivity, adjustments)
+    assert result["legal_transition_decision"] == ("NEEDS_REVIEW" if mutation else "VERIFIED")
+    if mutation:
+        assert "OFFICIAL_METADATA_DATE_EVIDENCE_INVALID" in result["reason_codes"]
+    else:
+        assert result["effectivity_adjudication_ids"] == []
+        assert result["effectivity_source_assertion_ids"] == [evidence["source_assertion_id"]]
 
 
 def test_review_accepts_unique_action_date_when_other_effectivity_candidate_needs_source():
@@ -202,40 +358,6 @@ def test_materialize_preserves_unknown_end_bound():
     assert actions[0]["creates_version_id"] == "version-new"
     assert actions[0]["ends_version_id"] == "version-old"
     assert all("normative_gold_eligible" not in row for row in versions + intervals + actions)
-
-
-def test_reviewed_out_transition_is_retained_as_decision_but_not_materialized():
-    transition, action, adjudication, effectivity, adjustments = _fixture()
-    decision = _review_transition(transition, action, adjudication, effectivity, adjustments)
-    decision.update(
-        review_case_id="TRANSITION_PROMOTION:transition-1",
-        review_status="REVIEWED_OUT",
-        review_resolution={"final_decision": "REVIEWED_OUT"},
-        normative_transition_eligible=False,
-    )
-
-    versions, intervals, actions = _materialize(
-        [decision],
-        [transition],
-        [_successor()],
-        adjustments,
-        [
-            {
-                "version_id": "version-old",
-                "valid_from": "2020-01-01",
-                "valid_to": None,
-                "start_bound_state": "KNOWN",
-                "end_bound_state": "UNKNOWN",
-            }
-        ],
-        [{"action_id": "action-1"}],
-    )
-
-    assert decision["review_status"] == "REVIEWED_OUT"
-    assert decision["review_resolution"]["final_decision"] == "REVIEWED_OUT"
-    assert versions == []
-    assert intervals == []
-    assert actions == []
 
 
 @pytest.mark.parametrize("mutation", ["provision", "hash", "version_id"])

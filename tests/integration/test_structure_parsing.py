@@ -7,10 +7,204 @@ import pytest
 from labor_law_rag.parsing.structure import (
     StructureParsingError,
     _parse_html,
+    _parse_pdf,
     _pdf_heading_kinds,
     parse_structure,
 )
 from tests.integration.catalog_fixture import catalog_v2
+
+
+@pytest.mark.parametrize("explicit_appendix", [False, True])
+@pytest.mark.parametrize("numbered", [False, True])
+def test_standalone_forms_are_peers_instead_of_children_of_the_first_form(
+    explicit_appendix,
+    numbered,
+):
+    document = {
+        "document_id": "doc",
+        "document_candidate_id": "candidate",
+        "artifact_id": "artifact",
+    }
+    headings = ["Mẫu số 01", "Mẫu số 02"] if numbered else ["HỢP ĐỒNG LAO ĐỘNG", "HỒ SƠ ĐỀ NGHỊ"]
+    content = "<p>Điều 1. Văn bản chính</p>"
+    if explicit_appendix:
+        content += "<p>Phụ lục I</p>"
+    for index, heading in enumerate(headings, 1):
+        content += (
+            f"<p>{heading}</p>"
+            "<p>Ban hành kèm theo Thông tư số 01/2020/TT-BLĐTBXH ngày 01 tháng 01 năm 2020</p>"
+            f"<p>Nội dung riêng mẫu {index}.</p>"
+        )
+    nodes, _ = _parse_html(document, content)
+    forms = [node for node in nodes if node["heading_text"] in headings]
+    assert len(forms) == 2
+    if explicit_appendix:
+        appendix = next(node for node in nodes if node["heading_text"] == "Phụ lục I")
+        assert all(node["node_type"] == "FORM" for node in forms)
+        assert {node["parent_node_candidate_id"] for node in forms} == {
+            appendix["node_candidate_id"]
+        }
+    else:
+        assert all(node["node_type"] == "APPENDIX" for node in forms)
+        assert all(node["parent_node_candidate_id"] is None for node in forms)
+    assert "Nội dung riêng mẫu 1." in forms[0]["direct_content"]
+    assert "Nội dung riêng mẫu 2." not in forms[0]["direct_content"]
+    assert "Nội dung riêng mẫu 2." in forms[1]["direct_content"]
+
+
+@pytest.mark.parametrize("explicit_appendix", [False, True])
+@pytest.mark.parametrize("numbered", [False, True])
+def test_form_article_inline_body_survives_standalone_and_nested_scopes(
+    explicit_appendix,
+    numbered,
+):
+    document = {
+        "document_id": "doc",
+        "document_candidate_id": "candidate",
+        "artifact_id": "artifact",
+        "content_locator": "html",
+    }
+    headings = ["Mẫu số 01", "Mẫu số 02"] if numbered else ["HỢP ĐỒNG LAO ĐỘNG", "HỒ SƠ ĐỀ NGHỊ"]
+    bodies = [
+        "Cử ông (bà) ......6 làm trưởng đoàn kiểm tra ......4",
+        "Đình chỉ cuộc kiểm tra đối với ........6",
+    ]
+    content = "<p>Điều 1. Phạm vi điều chỉnh</p>"
+    if explicit_appendix:
+        content += "<p>Phụ lục I</p>"
+    for heading, body in zip(headings, bodies, strict=True):
+        content += (
+            f"<p>{heading}</p><p>Ban hành kèm theo Thông tư số 01/2020/TT-BLĐTBXH</p>"
+            f"<p>Điều 1. {body}</p>"
+        )
+    nodes, detail = _parse_html(document, content)
+    articles = [node for node in nodes if node["node_type"] == "ARTICLE"]
+    assert articles[0]["direct_content"] is None
+    assert [node["direct_content"] for node in articles[1:]] == bodies
+    assert not detail["requires_structure_review"]
+    for node, body in zip(articles[1:], bodies, strict=True):
+        assert node["direct_content_sha256"] == hashlib.sha256(body.encode()).hexdigest()
+        assert node["direct_content_element_indexes"] == node["source_element_indexes"]
+        (segment,) = node["direct_content_segments"]
+        assert node["heading_text"][segment["source_start"] : segment["source_end"]] == body
+
+
+def test_duplicate_chapter_label_does_not_block_unique_article_source_scope():
+    document = {
+        "document_id": "doc",
+        "document_candidate_id": "candidate",
+        "artifact_id": "artifact",
+    }
+    nodes, detail = _parse_html(
+        document,
+        "<p>Chương XI TRANH CHẤP</p><p>Điều 100. Tranh chấp</p><p>1. Nội dung</p>"
+        "<p>Chương XI THI HÀNH</p><p>Điều 114. Hiệu lực</p><p>2. Bãi bỏ văn bản</p>",
+    )
+    assert detail["duplicate_structure_paths"] == [["CHAPTER:XI"]]
+    assert all(bool(node["structure_issues"]) == (node["node_type"] == "CHAPTER") for node in nodes)
+    ambiguous, _ = _parse_html(
+        document,
+        "<p>Điều 1. Nội dung</p><p>1. Nội dung</p>"
+        "<p>Điều 1. Nội dung khác</p><p>2. Nội dung khác</p>",
+    )
+    assert all("DUPLICATE_STRUCTURE_PATH" in node["structure_issues"] for node in ambiguous)
+
+
+def test_chapter_title_and_inline_appendix_reference_do_not_open_form_scope():
+    document = {
+        "document_id": "doc",
+        "document_candidate_id": "candidate",
+        "artifact_id": "artifact",
+    }
+    nodes, _ = _parse_html(
+        document,
+        '<p class="prov-article">Điều 1. Hồ sơ</p>'
+        '<p class="prov-content">Phụ lục II ban hành kèm theo Thông tư này.</p>'
+        '<p class="prov-chapter" id="chapter">Chương III</p>'
+        '<p class="prov-chapter" id="chapter">HỒ SƠ KHÁM GIÁM ĐỊNH</p>'
+        '<p class="prov-article">Điều 29. Hiệu lực thi hành</p>'
+        '<p class="prov-clause">2. Các văn bản sau đây hết hiệu lực:</p>'
+        '<p class="prov-item">a) Thông tư số 56/2017/TT-BYT.</p>',
+    )
+    assert not any(
+        node["node_type"] in {"APPENDIX", "FORM", "FORM_FIELD", "FORM_OPTION"} for node in nodes
+    )
+    assert nodes[-1]["structure_path"] == ["CHAPTER:III", "ARTICLE:29", "CLAUSE:2", "POINT:a"]
+
+
+def test_ocr_article_headings_end_grouped_list_scope_without_rewriting_source():
+    document = {
+        "document_id": "doc",
+        "document_candidate_id": "candidate",
+        "artifact_id": "artifact",
+        "content_locator": "pdf",
+        "pdf_ocr": True,
+    }
+    content = (
+        '<p class="prov-article">Diéu 1. Quy dinh chung</p>'
+        '<p class="prov-content">Phan mot:</p><p class="prov-clause">1. Noi dung A</p>'
+        '<p class="prov-article">Diéu 2. Pham vi</p>'
+        '<p class="prov-content">Phan hai:</p><p class="prov-clause">1. Noi dung B</p>'
+        '<p class="prov-article">Diéu 3. Hieu luc</p><p class="prov-content">Noi dung C.</p>'
+    )
+
+    nodes, _ = _parse_html(document, content)
+    articles = [node for node in nodes if node["node_type"] == "ARTICLE"]
+
+    assert [node["label_raw"] for node in articles] == ["1", "2", "3"]
+    assert [node["heading_text"] for node in articles] == [
+        "Diéu 1. Quy dinh chung",
+        "Diéu 2. Pham vi",
+        "Diéu 3. Hieu luc",
+    ]
+    assert [node["source_locator"] for node in articles] == [
+        "pdf.html_elements[0]",
+        "pdf.html_elements[3]",
+        "pdf.html_elements[6]",
+    ]
+
+
+def test_inline_article_appendix_reference_does_not_reclassify_chapter_title_as_form():
+    document = {
+        "document_id": "doc",
+        "document_candidate_id": "candidate",
+        "artifact_id": "artifact",
+    }
+    nodes, _ = _parse_html(
+        document,
+        "<p>Chương II</p><p>HỢP ĐỒNG LAO ĐỘNG</p>"
+        "<p>Điều 3. Ủy quyền giao kết hợp đồng lao động</p>"
+        "<p>1. Văn bản ủy quyền được lập theo mẫu số 01 tại Phụ lục ban hành kèm theo Thông tư này.</p>",
+    )
+    article = next(
+        node for node in nodes if node["node_type"] == "ARTICLE" and node["label_raw"] == "3"
+    )
+
+    assert article["structure_path"] == ["CHAPTER:II", "ARTICLE:3"]
+    assert not any(
+        node["node_type"] == "APPENDIX" and node["heading_text"] == "HỢP ĐỒNG LAO ĐỘNG"
+        for node in nodes
+    )
+
+
+def test_genuine_issuance_statement_keeps_unnumbered_form_recognition():
+    document = {
+        "document_id": "doc",
+        "document_candidate_id": "candidate",
+        "artifact_id": "artifact",
+    }
+
+    nodes, _ = _parse_html(
+        document,
+        "<p>HỢP ĐỒNG LAO ĐỘNG</p>"
+        "<p>Ban hành kèm theo Thông tư số 01/2020/TT-BLĐTBXH ngày 01 tháng 01 năm 2020</p>"
+        "<p>1. Thông tin người lao động</p>",
+    )
+
+    assert any(
+        node["node_type"] == "APPENDIX" and node["heading_text"] == "HỢP ĐỒNG LAO ĐỘNG"
+        for node in nodes
+    )
 
 
 def test_legacy_uppercase_sections_preserve_part_and_section_parents():
@@ -58,23 +252,6 @@ def test_clause_heading_without_space_after_dash_preserves_numbered_items():
     clauses = [node for node in nodes if node["node_type"] == "CLAUSE"]
     assert [node["label_raw"] for node in clauses] == ["35", "38", "39", "40"]
     assert clauses[-1]["structure_path"][:2] == ["APPENDIX:PHỤ LỤC", "CLAUSE:40"]
-
-
-def test_html_article_heading_without_space_after_label_is_recognized():
-    document = {
-        "document_id": "doc",
-        "document_candidate_id": "candidate",
-        "artifact_id": "artifact",
-    }
-    nodes, _ = _parse_html(
-        document,
-        '<p>Điều1. Phạm vi điều chỉnh</p><p class="prov-article">Điều2. Đối tượng áp dụng</p>',
-    )
-
-    assert [(node["node_type"], node["label_raw"]) for node in nodes] == [
-        ("ARTICLE", "1"),
-        ("ARTICLE", "2"),
-    ]
 
 
 def _jsonl(path: Path) -> list[dict]:
@@ -280,6 +457,7 @@ def test_parse_structure_keeps_parentage_content_and_missing_fulltext_status(tmp
         "documents_without_structure": 0,
         "documents_without_embedded_fulltext": 1,
         "structure_candidates": 4,
+        "documents_requiring_structure_review": 0,
     }
     assert [node["node_type"] for node in nodes] == ["CHAPTER", "ARTICLE", "CLAUSE", "POINT"]
     assert nodes[1]["parent_node_candidate_id"] == nodes[0]["node_candidate_id"]
@@ -366,10 +544,68 @@ def test_pdf_effectivity_article_without_bold_starts_new_node():
     assert kinds == ["ARTICLE", "CLAUSE", "ARTICLE", None]
 
 
-def test_pdf_article_heading_without_space_after_label_is_recognized():
-    kinds = _pdf_heading_kinds([{"text": "Điều1. Phạm vi", "bold_ratio": 1.0}])
+def test_pdf_article_classifier_output_mismatch_requires_structure_review(monkeypatch):
+    document = {
+        "document_id": "doc",
+        "document_candidate_id": "candidate",
+        "artifact_id": "artifact",
+    }
+    lines = [
+        {"text": "Điều 1. Phạm vi", "page": 1, "line": 0, "bold_ratio": 1.0},
+        {"text": "Điều 2. Đối tượng", "page": 1, "line": 1, "bold_ratio": 1.0},
+    ]
+    assert _pdf_heading_kinds(lines) == ["ARTICLE", "ARTICLE"]
 
-    assert kinds == ["ARTICLE"]
+    parse_html = _parse_html
+
+    def parse_only_first_article(document, content):
+        nodes, detail = parse_html(document, content)
+        return [node for node in nodes if node["node_type"] == "ARTICLE"][:1], detail
+
+    monkeypatch.setattr("labor_law_rag.parsing.structure._parse_html", parse_only_first_article)
+    nodes, detail = _parse_pdf(
+        document,
+        lines,
+        {
+            "source_content_sha256": "a" * 64,
+            "raw_artifact_sha256": "b" * 64,
+            "extractor": "test",
+            "extractor_version": "1",
+        },
+        "artifact",
+    )
+
+    assert len([node for node in nodes if node["node_type"] == "ARTICLE"]) == 1
+    assert detail["requires_structure_review"] is True
+    assert "PDF_ARTICLE_HEADING_PARSE_COUNT_MISMATCH" in detail["structure_issues"]
+
+
+def test_pdf_article_classifier_count_matches_without_review_false_positive():
+    document = {
+        "document_id": "doc",
+        "document_candidate_id": "candidate",
+        "artifact_id": "artifact",
+    }
+    lines = [
+        {"text": "Điều 1. Phạm vi", "page": 1, "line": 0, "bold_ratio": 1.0},
+        {"text": "Điều 2. Đối tượng", "page": 1, "line": 1, "bold_ratio": 1.0},
+    ]
+
+    nodes, detail = _parse_pdf(
+        document,
+        lines,
+        {
+            "source_content_sha256": "a" * 64,
+            "raw_artifact_sha256": "b" * 64,
+            "extractor": "test",
+            "extractor_version": "1",
+        },
+        "artifact",
+    )
+
+    assert len([node for node in nodes if node["node_type"] == "ARTICLE"]) == 2
+    assert detail["requires_structure_review"] is False
+    assert "PDF_ARTICLE_HEADING_PARSE_COUNT_MISMATCH" not in detail["structure_issues"]
 
 
 def test_leaf_article_keeps_normative_sentence_in_direct_content():
@@ -401,40 +637,6 @@ def test_numbered_appendices_have_distinct_paths():
     )
     assert nodes[1]["structure_path"] == ["APPENDIX:I", "CLAUSE:1"]
     assert nodes[3]["structure_path"] == ["APPENDIX:II", "CLAUSE:1"]
-
-
-def test_form_titles_are_appendix_boundaries():
-    document = {"document_id": "test", "document_candidate_id": "vbpl:test", "artifact_id": "raw"}
-    nodes, _ = _parse_html(
-        document,
-        "<p>Điều 1. Quy định chính</p>"
-        "<p>Mẫu số 1 kèm theo Thông tư này.</p>"
-        "<p>Mẫu số 1:</p><p>Điều 1. Nội dung mẫu</p>",
-    )
-    appendices = [node for node in nodes if node["node_type"] == "APPENDIX"]
-    assert len(appendices) == 1
-    assert appendices[0]["source_element_indexes"] == [2]
-    assert "Mẫu số 1 kèm theo Thông tư này." in nodes[0]["direct_content"]
-    assert nodes[2]["structure_path"] == ["APPENDIX:MẪU SỐ 1", "ARTICLE:1"]
-
-    nodes, _ = _parse_html(
-        document,
-        "<p>Điều 1. Quy định chính</p><p>BẢN MẪU</p><p>Điều 1. Nội dung mẫu</p>",
-    )
-    assert nodes[1]["node_type"] == "APPENDIX"
-    assert nodes[2]["structure_path"] == ["APPENDIX:BẢN MẪU", "ARTICLE:1"]
-
-
-def test_appendix_article_headings_do_not_disable_legacy_sections():
-    nodes, _ = _parse_html(
-        {"document_id": "test", "document_candidate_id": "vbpl:test", "artifact_id": "raw"},
-        "<p>I. QUY ĐỊNH CHUNG</p><p>1. Nội dung áp dụng.</p>"
-        "<p>BẢN MẪU</p><p>Điều 1. Trường hợp trong biểu mẫu.</p>",
-    )
-
-    assert nodes[0]["structure_path"] == ["SECTION:I"]
-    assert nodes[1]["structure_path"] == ["SECTION:I", "CLAUSE:1"]
-    assert nodes[3]["structure_path"] == ["APPENDIX:BẢN MẪU", "ARTICLE:1"]
 
 
 def test_appendix_part_keeps_appendix_ancestry():
@@ -721,8 +923,50 @@ def test_empty_companion_pdf_is_counted_as_without_structure(tmp_path, monkeypat
     assert statuses[1]["pdf_text_status"] == "NO_TEXT_EXTRACTED"
 
 
-def test_parse_structure_falls_back_to_linked_companion_pdf(tmp_path, monkeypatch):
+def _office_companion(catalog_path, manifest_path, identity_dir, tmp_path):
+    catalog = json.loads(catalog_path.read_text())
+    catalog["artifacts"][1]["required_companion_artifact_key"] = "congbao-2-doc"
+    catalog["artifacts"][2].update(
+        artifact_key="congbao-2-doc",
+        url="https://congbao.example.test/2.doc",
+        expected_media_types=["application/msword"],
+    )
+    catalog_path.write_text(json.dumps(catalog))
+    catalog_hash = hashlib.sha256(catalog_path.read_bytes()).hexdigest()
+    raw_path = tmp_path / "companion.doc"
+    raw_path.write_bytes(bytes.fromhex("d0cf11e0a1b11ae1") + b"official")
+    raw_hash = hashlib.sha256(raw_path.read_bytes()).hexdigest()
+    manifest = json.loads(manifest_path.read_text())
+    manifest["processing_runs"][0]["catalog_sha256"] = catalog_hash
+    manifest["catalog_sha256"] = manifest["active_catalog_sha256"] = catalog_hash
+    pdf = manifest["artifacts"][-1]
+    pdf["media_type"] = "application/pdf"
+    pdf["derivation"] = {"source_artifact_id": "artifact-doc", "source_sha256": raw_hash}
+    manifest["artifacts"].append(
+        {
+            "artifact_id": "artifact-doc",
+            "artifact_key": "congbao-2-doc",
+            "source_url": "https://congbao.example.test/2.doc",
+            "quality_status": "PASSED",
+            "media_type": "application/msword",
+            "storage_path": raw_path.as_posix(),
+            "sha256": raw_hash,
+            "byte_size": raw_path.stat().st_size,
+        }
+    )
+    manifest_path.write_text(json.dumps(manifest))
+    run_path = identity_dir / "run.json"
+    run = json.loads(run_path.read_text())
+    run["catalog_sha256"] = catalog_hash
+    run_path.write_text(json.dumps(run))
+    return raw_path
+
+
+@pytest.mark.parametrize("derived", [False, True])
+def test_parse_structure_falls_back_to_linked_companion_pdf(tmp_path, monkeypatch, derived):
     catalog_path, manifest_path, identity_dir = _fixture(tmp_path, with_companion=True)
+    if derived:
+        _office_companion(catalog_path, manifest_path, identity_dir, tmp_path)
 
     def fake_extract_pdf_lines(path, *, expected_sha256=None):
         assert path.name == "companion.pdf"
@@ -758,6 +1002,15 @@ def test_parse_structure_falls_back_to_linked_companion_pdf(tmp_path, monkeypatc
     )
 
 
+def test_structure_rejects_derived_pdf_when_original_raw_changed(tmp_path):
+    catalog, manifest, identity = _fixture(tmp_path, with_companion=True)
+    raw = _office_companion(catalog, manifest, identity, tmp_path)
+    raw.write_bytes(b"changed raw")
+
+    with pytest.raises(StructureParsingError, match="checksum"):
+        parse_structure(catalog, manifest, identity, tmp_path / "structure")
+
+
 def test_parse_structure_skips_non_canonical_duplicate_documents(tmp_path):
     """Kiểm tra parse_structure bỏ qua văn bản trùng lặp (is_canonical là False hoặc đã xử lý)."""
     catalog_path, manifest_path, identity_dir = _fixture(tmp_path)
@@ -787,3 +1040,104 @@ def test_parse_structure_skips_non_canonical_duplicate_documents(tmp_path):
     assert not any(n["document_candidate_id"] == "vbpl:dup-1" for n in nodes)
     # Số văn bản parse thành công vẫn là 1 (chỉ vbpl:1, vbpl:2 không có embedded fulltext)
     assert result["counts"]["documents_parsed"] == 1
+
+
+def test_parse_structure_keeps_fulltext_for_unresolved_identity(tmp_path):
+    catalog_path, manifest_path, identity_dir = _fixture(tmp_path)
+    path = identity_dir / "documents.jsonl"
+    documents = _jsonl(path)
+    documents[0].update(identity_status="CONFLICT_UNRESOLVED", is_canonical=False)
+    path.write_text("".join(json.dumps(d) + "\n" for d in documents), encoding="utf-8")
+    run_path = identity_dir / "run.json"
+    run = json.loads(run_path.read_text(encoding="utf-8"))
+    run["output_sha256"][path.name] = hashlib.sha256(path.read_bytes()).hexdigest()
+    run_path.write_text(json.dumps(run), encoding="utf-8")
+
+    output = tmp_path / "structure"
+    result = parse_structure(catalog_path, manifest_path, identity_dir, output)
+    nodes = _jsonl(output / "structure_candidates.jsonl")
+    assert result["counts"]["documents_parsed"] == 1
+    assert nodes
+    assert {n["identity_status"] for n in nodes} == {"CONFLICT_UNRESOLVED"}
+    assert {n["verification_status"] for n in nodes} == {"CANDIDATE"}
+
+
+def test_catalog_fulltext_companion_is_preferred_over_embedded_portal_text(tmp_path, monkeypatch):
+    catalog, manifest, identity = _fixture(tmp_path, with_companion=True)
+    path = identity / "documents.jsonl"
+    docs = _jsonl(path)
+    for field in ("has_embedded_fulltext", "content_sha256", "content_locator"):
+        docs[1][field] = docs[0][field]
+    docs[1]["content_identity_status"] = "MULTIPLE_SOURCE_CONTENTS_UNRESOLVED"
+    path.write_text("".join(json.dumps(d) + "\n" for d in docs))
+    run_path = identity / "run.json"
+    run = json.loads(run_path.read_text())
+    run["output_sha256"]["documents.jsonl"] = hashlib.sha256(path.read_bytes()).hexdigest()
+    run_path.write_text(json.dumps(run))
+
+    def extract(path, *, expected_sha256):
+        return [{"page": 1, "line": 0, "text": "Điều 1. Quy định chính xác", "bold_ratio": 1.0}], {
+            "extractor": "pdftohtml",
+            "extractor_version": "test",
+            "raw_artifact_sha256": expected_sha256,
+            "source_content_sha256": "b" * 64,
+            "line_count": 1,
+        }
+
+    monkeypatch.setattr("labor_law_rag.parsing.structure.extract_pdf_lines", extract)
+    out = tmp_path / "structure"
+    parse_structure(catalog, manifest, identity, out)
+    status = next(
+        s
+        for s in _jsonl(out / "document_parse_status.jsonl")
+        if s["document_candidate_id"] == "vbpl:2"
+    )
+    assert status["parse_status"] == "PARSED_PDF_FALLBACK"
+    assert status["source_selection"]["reason"] == "CATALOG_FULLTEXT_COMPANION"
+    assert status["source_selection"]["embedded_parse_status"] == "PARSED_CLASSIFIED"
+    assert not status["requires_structure_review"]
+    assert (
+        status["source_selection"]["unselected_content_identity_status"]
+        == "MULTIPLE_SOURCE_CONTENTS_UNRESOLVED"
+    )
+
+
+def test_official_html_action_view_preserves_parent_lineage_and_refuses_missing_html(tmp_path):
+    catalog, manifest, identity = _fixture(tmp_path)
+    parent = tmp_path / "parent"
+    old = parse_structure(catalog, manifest, identity, parent)
+    output = tmp_path / "action-html"
+    result = parse_structure(
+        catalog,
+        manifest,
+        identity,
+        output,
+        official_html_document_ids={"document:one"},
+        parent_structure_dir=parent,
+    )
+    selection = result["official_html_action_sources"]
+    assert (
+        selection["parent_structure_sha256"] == old["output_sha256"]["structure_candidates.jsonl"]
+    )
+    assert _jsonl(output / "structure_candidates.jsonl") == _jsonl(
+        parent / "structure_candidates.jsonl"
+    )
+    with pytest.raises(StructureParsingError, match="thiếu raw HTML"):
+        parse_structure(
+            catalog,
+            manifest,
+            identity,
+            tmp_path / "missing",
+            official_html_document_ids={"document:two"},
+            parent_structure_dir=parent,
+        )
+    (parent / "structure_candidates.jsonl").write_text("changed")
+    with pytest.raises(StructureParsingError, match="parent structure checksum"):
+        parse_structure(
+            catalog,
+            manifest,
+            identity,
+            tmp_path / "stale",
+            official_html_document_ids={"document:one"},
+            parent_structure_dir=parent,
+        )

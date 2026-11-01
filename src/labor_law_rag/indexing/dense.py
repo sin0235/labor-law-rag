@@ -1,4 +1,4 @@
-"""Dựng embedding index dense bằng BAAI/bge-m3."""
+"""Dựng embedding index dense bằng encoder sentence-transformers của khe dense (mặc định BAAI/bge-m3)."""
 
 from __future__ import annotations
 
@@ -35,19 +35,32 @@ class DenseIndexError(MetadataIndexError):
     """Lỗi input, lineage hoặc artifact khi dựng dense index."""
 
 
-def _resolve_model_revision() -> str:
+def dense_index_type(model_name: str) -> str:
+    """Giữ tên loại index lịch sử cho BGE-M3; encoder khác dùng loại chung."""
+    return "DENSE_BGE_M3" if model_name == _MODEL_NAME else "DENSE_SENTENCE_TRANSFORMER"
+
+
+def _validate_model_name(model_name: object) -> str:
+    # shortcut: chỉ nhận repo Hugging Face + commit SHA; checkpoint fine-tune phải push lên hub
+    # (private) trước khi dựng index. Nâng cấp nếu cần nạp thư mục local kèm sha256 nội dung.
+    if not isinstance(model_name, str) or not re.fullmatch(r"[\w.-]+/[\w.-]+", model_name):
+        raise DenseIndexError("model_name phải là Hugging Face repo id dạng owner/name")
+    return model_name
+
+
+def _resolve_model_revision(model_name: str) -> str:
     from huggingface_hub import model_info
 
-    revision = model_info(_MODEL_NAME).sha
+    revision = model_info(model_name).sha
     if not isinstance(revision, str) or not _REVISION.fullmatch(revision):
-        raise DenseIndexError("không xác định được commit SHA của BAAI/bge-m3")
+        raise DenseIndexError(f"không xác định được commit SHA của {model_name}")
     return revision
 
 
-def _load_model(revision: str):
+def _load_model(revision: str, model_name: str):
     from sentence_transformers import SentenceTransformer
 
-    return SentenceTransformer(_MODEL_NAME, revision=revision)
+    return SentenceTransformer(model_name, revision=revision)
 
 
 def _token_count(tokenizer, text: str) -> int:
@@ -77,7 +90,9 @@ def _length_sorted_batches(token_lengths: list[int]) -> list[list[int]]:
     return batches
 
 
-def _unit_windows(unit: dict, tokenizer, max_seq_length: int) -> list[str]:
+def _unit_windows(
+    unit: dict, tokenizer, max_seq_length: int, window_overlap: int = _WINDOW_OVERLAP
+) -> list[str]:
     text = unit["retrieval_text"]
     prefix = f"{unit['context_header']}\n[TEXT] "
     if not text.startswith(prefix):
@@ -88,7 +103,7 @@ def _unit_windows(unit: dict, tokenizer, max_seq_length: int) -> list[str]:
     body_ids = tokenizer.encode(text[len(prefix) :], add_special_tokens=False)
     prefix_ids = tokenizer.encode(prefix, add_special_tokens=False)
     capacity = max_seq_length - tokenizer.num_special_tokens_to_add(pair=False) - len(prefix_ids)
-    if capacity <= _WINDOW_OVERLAP:
+    if capacity <= window_overlap:
         raise DenseIndexError(f"context_header quá dài để chia cửa sổ: {unit['unit_id']}")
 
     windows = []
@@ -108,9 +123,9 @@ def _unit_windows(unit: dict, tokenizer, max_seq_length: int) -> list[str]:
         windows.append(window)
         if end == len(body_ids):
             break
-        if end - start <= _WINDOW_OVERLAP:
+        if end - start <= window_overlap:
             raise DenseIndexError(f"cửa sổ dense không tiến qua overlap: {unit['unit_id']}")
-        start = end - _WINDOW_OVERLAP
+        start = end - window_overlap
     return windows
 
 
@@ -121,6 +136,7 @@ def build_dense_index(
     namespace: str,
     *,
     model_revision: str | None = None,
+    model_name: str = _MODEL_NAME,
 ) -> dict:
     """Mã hóa mọi logical unit thành một hoặc nhiều vector và lưu lineage."""
     units_path = Path(units_path)
@@ -146,20 +162,23 @@ def build_dense_index(
     if [row["row_id"] for row in metadata_rows] != list(range(len(units))):
         raise DenseIndexError("metadata row_id không khớp dense index")
 
+    model_name = _validate_model_name(model_name)
     if model_revision is None:
-        model_revision = _resolve_model_revision()
+        model_revision = _resolve_model_revision(model_name)
     if not isinstance(model_revision, str) or not _REVISION.fullmatch(model_revision):
         raise DenseIndexError("model_revision phải là commit SHA 40 ký tự hex")
-    model = _load_model(model_revision)
+    model = _load_model(model_revision, model_name)
     tokenizer = model.tokenizer
     max_seq_length = model.max_seq_length
-    if type(max_seq_length) is not int or max_seq_length <= _WINDOW_OVERLAP:
-        raise DenseIndexError("BGE-M3 max_seq_length không hợp lệ")
+    # Overlap 256 giữ nguyên cho BGE-M3 (8192); encoder ngắn như PhoBERT (256) dùng 1/4 độ dài.
+    window_overlap = min(_WINDOW_OVERLAP, max_seq_length // 4) if type(max_seq_length) is int else 0
+    if type(max_seq_length) is not int or window_overlap < 1:
+        raise DenseIndexError(f"{model_name} max_seq_length không hợp lệ")
 
     texts: list[str] = []
     vector_row_ids: list[int] = []
     for row_id, unit in enumerate(units):
-        windows = _unit_windows(unit, tokenizer, max_seq_length)
+        windows = _unit_windows(unit, tokenizer, max_seq_length, window_overlap)
         texts.extend(windows)
         vector_row_ids.extend([row_id] * len(windows))
     token_lengths = [_token_count(tokenizer, text) for text in texts]
@@ -196,15 +215,15 @@ def build_dense_index(
             or batch_vectors.shape[1] == 0
             or not np.isfinite(batch_vectors).all()
         ):
-            raise DenseIndexError("BGE-M3 trả embedding sai shape hoặc chứa giá trị không hữu hạn")
+            raise DenseIndexError("encoder trả embedding sai shape hoặc chứa giá trị không hữu hạn")
         norms = np.linalg.norm(batch_vectors, axis=1)
         if np.any(norms == 0):
-            raise DenseIndexError("BGE-M3 trả embedding vector 0")
+            raise DenseIndexError("encoder trả embedding vector 0")
         batch_vectors /= norms[:, None]
         if vectors is None:
             vectors = np.empty((len(texts), batch_vectors.shape[1]), dtype=np.float32)
         elif vectors.shape[1] != batch_vectors.shape[1]:
-            raise DenseIndexError("BGE-M3 thay đổi embedding dimension giữa các batch")
+            raise DenseIndexError("encoder thay đổi embedding dimension giữa các batch")
         vectors[batch] = batch_vectors
         batch_sizes_used.add(len(batch))
         encoded_count += len(batch)
@@ -232,11 +251,11 @@ def build_dense_index(
         manifest = {
             "schema_version": 1,
             "status": "SUCCEEDED",
-            "index_type": "DENSE_BGE_M3",
+            "index_type": dense_index_type(model_name),
             "namespace": namespace,
             "snapshot_cutoff": snapshot_cutoff,
             "catalog_sha256": metadata_manifest.get("catalog_sha256"),
-            "model": {"name": _MODEL_NAME, "revision": model_revision},
+            "model": {"name": model_name, "revision": model_revision},
             "encoding": {
                 "library": "sentence-transformers",
                 "batch_size_policy": "length-sorted-attention-budget",
@@ -246,7 +265,7 @@ def build_dense_index(
                 "normalize_embeddings": True,
                 "embedding_dtype": str(vectors.dtype),
                 "max_seq_length": max_seq_length,
-                "window_overlap_tokens": _WINDOW_OVERLAP,
+                "window_overlap_tokens": window_overlap,
                 "dimension": int(vectors.shape[1]),
             },
             "inputs": {
@@ -280,9 +299,18 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("metadata_dir")
     parser.add_argument("output_dir")
     parser.add_argument("--namespace", required=True, choices=("expand",))
+    parser.add_argument("--model-name", default=_MODEL_NAME)
+    parser.add_argument("--model-revision")
     args = parser.parse_args(argv)
     try:
-        build_dense_index(args.units_path, args.metadata_dir, args.output_dir, args.namespace)
+        build_dense_index(
+            args.units_path,
+            args.metadata_dir,
+            args.output_dir,
+            args.namespace,
+            model_revision=args.model_revision,
+            model_name=args.model_name,
+        )
     except MetadataIndexError as error:
         parser.error(str(error))
 

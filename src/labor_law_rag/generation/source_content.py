@@ -37,7 +37,11 @@ def select_content_context(engine, system, question, result, generator, *, token
             for row in context["generator_context"]["evidence"]
         ]
     elif system == "C1" and result.get("task_mode") == "SNAPSHOT_QA":
-        from labor_law_rag.retrieval.c1_content import _content_units
+        from labor_law_rag.retrieval.c1_content import (
+            _content_units,
+            content_context_units,
+            content_unit_chain,
+        )
 
         graph = engine._load_content_graph()
         units = _content_units(engine)
@@ -49,26 +53,10 @@ def select_content_context(engine, system, question, result, generator, *, token
         for row in result["reranked_candidates"]:
             group = []
             source_id = row["source_entity_id"]
-            unit = units[source_id]
-            node = graph.nodes.get(("PROVISION_VERSION", source_id), {})
-            identity = graph.nodes.get(("PROVISION_IDENTITY", node.get("provision_id")), {})
-            visited = set()
-            while identity.get("parent_id") and identity["parent_id"] not in visited:
-                parent_id = identity["parent_id"]
-                visited.add(parent_id)
-                candidates = [
-                    units[value]
-                    for value in versions.get(parent_id, ())
-                    if units[value]["provenance"]["artifact_id"]
-                    == unit["provenance"]["artifact_id"]
-                ]
-                # Nhiều version cùng artifact không được tùy ý chọn làm ancestor.
-                if len(candidates) != 1:
-                    break
-                parent = candidates[0]
-                group.append((parent["unit_id"], parent["retrieval_text"], parent["unit_id"]))
-                identity = graph.nodes.get(("PROVISION_IDENTITY", parent_id), {})
-            group.append((unit["unit_id"], unit["retrieval_text"], unit["unit_id"]))
+            for unit in content_context_units(
+                content_unit_chain(graph, units, source_id, versions)
+            ):
+                group.append((unit["unit_id"], unit["retrieval_text"], unit["unit_id"]))
             groups.append(group)
     else:
         raise ValueError("context nội dung cần B0 hoặc C1 với task SNAPSHOT_QA")

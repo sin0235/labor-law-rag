@@ -1,4 +1,4 @@
-"""Truy vấn dense BGE-M3 từ embedding index đã dựng."""
+"""Truy vấn dense từ embedding index đã dựng (encoder theo dense manifest)."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ import numpy as np
 
 from labor_law_rag.indexing import b0_dense
 from labor_law_rag.indexing.dense import _load_model as _load_encoder
+from labor_law_rag.indexing.dense import dense_index_type
 from labor_law_rag.indexing.metadata import (
     MetadataIndexError,
     _load_index_metadata,
@@ -25,9 +26,9 @@ _REVISION = re.compile(r"^[0-9a-f]{40}$")
 
 
 @lru_cache(maxsize=1)
-def _load_model(revision: str):
+def _load_model(revision: str, model_name: str):
     """Dùng chung encoder cùng revision cho các index, giữ riêng vector và metadata."""
-    return _load_encoder(revision)
+    return _load_encoder(revision, model_name)
 
 
 class DenseRetrievalError(ValueError):
@@ -54,7 +55,7 @@ class DenseRetriever:
             namespace != "expand"
             or manifest.get("schema_version") != 1
             or manifest.get("status") != "SUCCEEDED"
-            or manifest.get("index_type") != "DENSE_BGE_M3"
+            or manifest.get("index_type") not in {"DENSE_BGE_M3", "DENSE_SENTENCE_TRANSFORMER"}
             or manifest.get("namespace") != namespace
         ):
             raise DenseRetrievalError("dense index manifest chưa hợp lệ")
@@ -275,8 +276,11 @@ class DenseRetriever:
                 "max_seq_length": model_spec.get("max_length"),
                 "normalize_embeddings": model_spec.get("normalization") == "L2",
             }
+        model_name = model_spec.get("name")
         if (
-            model_spec.get("name") != "BAAI/bge-m3"
+            not isinstance(model_name, str)
+            or manifest.get("index_type") != dense_index_type(model_name)
+            or (legacy_mapping and model_name != "BAAI/bge-m3")
             or not isinstance(revision, str)
             or not _REVISION.fullmatch(revision)
             or not isinstance(self.encoding, dict)
@@ -297,9 +301,10 @@ class DenseRetriever:
             or self.embeddings.dtype != np.float32
         ):
             raise DenseRetrievalError("embedding matrix không khớp dense manifest")
-        self.model = _load_model(revision)
+        self.model_name = model_name
+        self.model = _load_model(revision, model_name)
         if self.model.max_seq_length != self.encoding.get("max_seq_length"):
-            raise DenseRetrievalError("BGE-M3 max_seq_length khác dense manifest")
+            raise DenseRetrievalError(f"{model_name} max_seq_length khác dense manifest")
 
     def retrieve(
         self,
@@ -310,16 +315,24 @@ class DenseRetriever:
     ) -> list[dict]:
         """Trả dense seed sau mask eligibility và gộp cửa sổ cùng source entity."""
         validate_limit(limit, DenseRetrievalError)
+        return rank_channel_hits(
+            "dense", self.score_rows(query, eligible_row_ids=eligible_row_ids), self.metadata, limit
+        )
+
+    def score_rows(
+        self, query: str, *, eligible_row_ids: set[int] | None = None
+    ) -> dict[int, float]:
+        """Chấm một lần trên mask nguồn để seed và graph dùng cùng thang điểm toàn cục."""
         if not isinstance(query, str):
             raise DenseRetrievalError("query phải là chuỗi")
         allowed = eligible_rows(eligible_row_ids, len(self.metadata), DenseRetrievalError)
         if not allowed or not query.strip():
-            return []
+            return {}
         if (
             len(self.model.tokenizer(query, add_special_tokens=True, truncation=False)["input_ids"])
             > self.encoding["max_seq_length"]
         ):
-            raise DenseRetrievalError("query vượt quá max_seq_length của BGE-M3")
+            raise DenseRetrievalError(f"query vượt quá max_seq_length của {self.model_name}")
         query_vector = np.asarray(
             self.model.encode(
                 [query],
@@ -333,16 +346,16 @@ class DenseRetriever:
             query_vector.shape != (1, self.embeddings.shape[1])
             or not np.isfinite(query_vector).all()
         ):
-            raise DenseRetrievalError("BGE-M3 trả query embedding sai shape hoặc không hữu hạn")
+            raise DenseRetrievalError("encoder trả query embedding sai shape hoặc không hữu hạn")
         norm = np.linalg.norm(query_vector[0])
         if norm == 0:
-            raise DenseRetrievalError("BGE-M3 trả query embedding vector 0")
+            raise DenseRetrievalError("encoder trả query embedding vector 0")
         query_vector[0] /= norm
 
         allowed_vector_mask = np.isin(self.vector_row_ids, np.fromiter(allowed, dtype=np.int64))
         vector_indices = np.flatnonzero(allowed_vector_mask)
         if not len(vector_indices):
-            return []
+            return {}
         window_scores = self.embeddings[vector_indices] @ query_vector[0]
         scores_by_row: dict[int, float] = {}
         for vector_index, score in zip(vector_indices, window_scores, strict=True):
@@ -350,4 +363,4 @@ class DenseRetriever:
             value = float(score)
             if np.isfinite(value):
                 scores_by_row[row_id] = max(scores_by_row.get(row_id, -np.inf), value)
-        return rank_channel_hits("dense", scores_by_row, self.metadata, limit)
+        return scores_by_row

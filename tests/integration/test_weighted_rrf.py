@@ -1,6 +1,7 @@
 import pytest
 
 from labor_law_rag.retrieval import weighted_rrf
+from labor_law_rag.retrieval._ranking import rank_fusion_candidates
 from labor_law_rag.retrieval.b0 import collapse_b0_window_hits
 
 
@@ -114,3 +115,13 @@ def test_weighted_rrf_limits_input_and_output_to_100():
 
     with pytest.raises(ValueError, match="limit"):
         weighted_rrf([], [], [], limit=101)
+
+
+def test_full_fusion_keeps_channel_union_and_preserves_existing_top100():
+    channels = [
+        [_hit(channel, i + 1, f"{channel}-{i}") for i in range(100)]
+        for channel in ("exact_reference", "dense", "bm25")
+    ]
+    full = rank_fusion_candidates(*channels)
+    assert len(full) == 300
+    assert weighted_rrf(*channels) == full[:100]

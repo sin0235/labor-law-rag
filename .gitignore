@@ -37,8 +37,15 @@ data/processed/**
 /reviewer_A.csv
 /reviewer_B.csv
 
-# Báo cáo và bảng đối soát phát sinh cục bộ.
+# Tài liệu kiến trúc/report AI chưa final; bản được duyệt ở docs/final/.
+/docs/architecture/**
 /docs/reports/**
+/docs/plans/**
+/docs/drafts/**
+/docs/ai/**
+**/*.draft.md
+**/*_Non_official.md
+**/*_non_official.md
 /danh_sach_470_van_ban_can_nguon_doi_chung.csv
 /danh_sach_60_van_ban_can_nguon_doi_chung.csv
 /danh_sach_60_van_ban_can_nguon_doi_chung.xlsx
@@ -53,6 +60,21 @@ artifacts/reports/**
 !artifacts/reports/.gitkeep
 artifacts/runs/**
 !artifacts/runs/.gitkeep
+# Code tạo dữ liệu train (pool, split, câu tổng hợp, mining, lọc false negative); output vẫn bị ignore.
+!artifacts/runs/expand/
+!artifacts/runs/expand/official_qa_pool_2026-11-01/
+!artifacts/runs/expand/official_qa_pool_2026-11-01/*.py
+!artifacts/runs/expand/synthetic_qa_2026-11-01/
+!artifacts/runs/expand/synthetic_qa_2026-11-01/*.py
+!artifacts/runs/expand/synthetic_qa_2026-11-01/fnfilter/
+!artifacts/runs/expand/synthetic_qa_2026-11-01/fnfilter/*.py
+!artifacts/runs/expand/synthetic_qa_2026-11-01/fnfilter/kernel-metadata.json
+!artifacts/runs/expand/synthetic_qa_2026-11-01/kernel/
+!artifacts/runs/expand/synthetic_qa_2026-11-01/kernel/*.py
+!artifacts/runs/expand/synthetic_qa_2026-11-01/kernel/kernel-metadata.json
+!artifacts/runs/expand/synthetic_qa_2026-11-01/kernel_full/
+!artifacts/runs/expand/synthetic_qa_2026-11-01/kernel_full/*.py
+!artifacts/runs/expand/synthetic_qa_2026-11-01/kernel_full/kernel-metadata.json
 
 # Điểm kiểm tra Notebook
 .ipynb_checkpoints/
@@ -65,6 +87,7 @@ CLAUDE.md
 .claude/
 
 # Trạng thái agent cục bộ
+.worktreeinclude
 .codex/
 .tokensave/
 .serena/
@@ -79,8 +102,19 @@ site/
 *.egg
 
 # Tài liệu sinh trong workflow cục bộ
-docs/superpowers/*
 outputs
 .cache/
 tmp/
+
+# Manifest lineage lịch sử của các bước 10-11/10-2026; chỉ giữ cục bộ, pointer active nằm ở data/manifests/expand/*.json.
+data/manifests/expand/*/
+
+# Trạng thái workflow cục bộ từ nhánh main.
+docs/superpowers/*
 /.superpowers/
+
+# Hai protocol đầu vào evaluation được Trần Phúc Toàn duyệt đưa vào Git.
+!/docs/reports/
+!/docs/reports/expand/
+!/docs/reports/expand/evaluation_protocol.md
+!/docs/reports/expand/temporal_evidence_gold_protocol_2026-10-17.md

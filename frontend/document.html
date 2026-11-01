@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Đọc cấu trúc, phiên bản và mối liên hệ của văn bản pháp luật lao động.">
+  <title>Văn bản pháp luật — Lexi</title>
+  <link rel="stylesheet" href="/static/css/fonts.css">
+  <link rel="stylesheet" href="/static/css/document.css">
+</head>
+<body>
+  <header class="doc-topbar">
+    <a class="wordmark" href="/" aria-label="Lexi, về trang tra cứu"><img src="/static/img/logo.svg" alt="Lexi"><span>Thư viện văn bản</span></a>
+    <a class="back-link" href="/">Về trang tra cứu</a>
+  </header>
+  <main class="doc-shell" id="documentPage">
+    <nav class="breadcrumbs" aria-label="Đường dẫn"><a href="/">Tra cứu</a><span aria-hidden="true">/</span><span id="crumbTitle">Đang tải văn bản…</span></nav>
+    <header class="document-heading">
+      <p class="document-number" id="documentNumber"></p>
+      <h1 id="documentTitle">Đang tải văn bản…</h1>
+      <dl class="document-meta" id="documentMeta"></dl>
+      <p class="document-note" id="coverageNote"></p>
+    </header>
+
+    <div class="document-tabs" role="tablist" aria-label="Thông tin văn bản">
+      <button id="tabContent" type="button" role="tab" aria-selected="true" aria-controls="panelContent" tabindex="0">Nội dung</button>
+      <button id="tabCompare" type="button" role="tab" aria-selected="false" aria-controls="panelCompare" tabindex="-1">Đối chiếu phiên bản</button>
+      <button id="tabGraph" type="button" role="tab" aria-selected="false" aria-controls="panelGraph" tabindex="-1">Mối liên hệ</button>
+    </div>
+
+    <section class="tab-panel" id="panelContent" role="tabpanel" aria-labelledby="tabContent" tabindex="0">
+      <div class="reading-layout">
+        <aside class="contents-nav" aria-label="Mục lục cấu trúc">
+          <h2>Mục lục</h2>
+          <nav id="provisionToc"></nav>
+        </aside>
+        <section class="reading-content" id="readingContent" aria-live="polite"><p class="quiet-state">Chọn một vị trí trong mục lục để đọc nội dung và trạng thái nguồn.</p></section>
+      </div>
+    </section>
+    <section class="tab-panel" id="panelCompare" role="tabpanel" aria-labelledby="tabCompare" tabindex="0" hidden>
+      <div id="comparePanel"><p class="quiet-state">Chọn một điều khoản trong mục lục để đối chiếu các phiên bản.</p></div>
+    </section>
+    <section class="tab-panel" id="panelGraph" role="tabpanel" aria-labelledby="tabGraph" tabindex="0" hidden>
+      <div id="graphPanel"><p class="quiet-state">Chọn một vị trí trong mục lục để xem các mối liên hệ.</p></div>
+    </section>
+  </main>
+  <script src="/static/vendor/motion/motion-11.11.13.js"></script>
+  <script src="/static/js/effects.js"></script>
+  <script src="/static/js/document.js"></script>
+</body>
+</html>

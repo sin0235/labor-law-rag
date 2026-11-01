@@ -1,0 +1,156 @@
+{
+  "schema_version": 1,
+  "namespace": "expand",
+  "scope": "NATIVE_LABOR_SOURCE_QUESTION_QUALITY_BEFORE_INFERENCE",
+  "annotation_origin": "AUTOMATED_SOURCE_TEXT_AUDIT",
+  "not_human_or_legal_certification": true,
+  "system_results_used": false,
+  "source_question_sha256": "151ba8f183b30c026885aa937fd912ed7c05ad2591975616f165f1c458c78afc",
+  "excluded": {
+    "q-125": {
+      "reason": "Thiếu bối cảnh thuê lao động qua cai thầu: chủ thể chịu trách nhiệm trong gold không được xác định từ câu đứng riêng.",
+      "audit_status": "SOURCE_CONDITION_OR_STANDALONE_QUESTION_CONFLICT",
+      "source_article_key": "45/2019/QH14::article:100",
+      "source_article_sha256": "4041b869dfd61438eb6c7f9a7c4306a3312987e044e87db7f23e8307112e20bc",
+      "source_question": "Ai là người chiu trách nhiệm khi người lao động không được trả lương?",
+      "source_answer": "người sử dụng lao động là chủ chính"
+    },
+    "q-127": {
+      "reason": "Thiếu điều kiện nghỉ thực hiện nghĩa vụ công dân từ một tuần; câu hỏi mức tạm ứng chung không xác định được trần một tháng.",
+      "audit_status": "SOURCE_CONDITION_OR_STANDALONE_QUESTION_CONFLICT",
+      "source_article_key": "45/2019/QH14::article:101",
+      "source_article_sha256": "202574aebf590b35ab68f3a116793525b38cda310cd2547fd5695a4228a5a8e2",
+      "source_question": "Người lao động được tạm ứng tối đa là bao nhiêu?",
+      "source_answer": "không quá 01 tháng tiền lương"
+    },
+    "q-130": {
+      "reason": "Câu chỉ hỏi mức khấu trừ, không nêu đối tượng tiền lương hoặc tình huống.",
+      "audit_status": "SOURCE_CONDITION_OR_STANDALONE_QUESTION_CONFLICT",
+      "source_article_key": "45/2019/QH14::article:102",
+      "source_article_sha256": "3b2681f46bcbaf9b87eec268688683f6293a401f7a75223fb66793b266d50a71",
+      "source_question": "Mức khấu trừ tối đa là bao nhiêu?",
+      "source_answer": "không được quá 30% tiền lương thực trả hằng tháng của người lao động"
+    },
+    "q-133": {
+      "reason": "Gold 10 giờ thuộc chế độ làm việc theo tuần; câu chỉ hỏi thời gian bình thường một ngày, thiếu điều kiện phân biệt với 8 giờ.",
+      "audit_status": "SOURCE_CONDITION_OR_STANDALONE_QUESTION_CONFLICT",
+      "source_article_key": "45/2019/QH14::article:105",
+      "source_article_sha256": "0f64bdc7d8c8d950c6b4fbbbbcd5fb6ca9d82975c821a7d11af4c375cdaa61ac",
+      "source_question": "Thời gian làm việc bình thường trong một ngày là bao nhiêu giờ?",
+      "source_answer": "10 giờ"
+    },
+    "q-136": {
+      "reason": "Gold thông báo thuộc trường hợp làm thêm trên 200 đến 300 giờ; câu hỏi không nêu điều kiện này.",
+      "audit_status": "SOURCE_CONDITION_OR_STANDALONE_QUESTION_CONFLICT",
+      "source_article_key": "45/2019/QH14::article:107",
+      "source_article_sha256": "8cc49a516c4da8a3d892eb2d5e2333de02634db8251e7c28c7cd98209e08cb9e",
+      "source_question": "Sau khi tổ chức làm thêm giờ, người sử dụng lao động phải làm gì?",
+      "source_answer": "thông báo bằng văn bản cho cơ quan chuyên môn về lao động thuộc Ủy ban nhân dân cấp tỉnh"
+    },
+    "q-142": {
+      "reason": "Câu không phân biệt công việc nặng nhọc/độc hại với đặc biệt nặng nhọc/độc hại, nhưng gold cố định 16 ngày.",
+      "audit_status": "SOURCE_CONDITION_OR_STANDALONE_QUESTION_CONFLICT",
+      "source_article_key": "45/2019/QH14::article:113",
+      "source_article_sha256": "cbadc855f8ab31aae681adb4feb827422e82817278bd444fef1d662640096247",
+      "source_question": "Đối với người làm việc trong môi trường độc hại thì hằng năm được nghỉ bao nhiêu ngày?",
+      "source_answer": "16 ngày"
+    },
+    "q-146": {
+      "reason": "Câu yêu cầu nghỉ có lương khi anh chị chết, trong khi nhãn một ngày thuộc nhánh nghỉ không hưởng lương.",
+      "audit_status": "SOURCE_CONDITION_OR_STANDALONE_QUESTION_CONFLICT",
+      "source_article_key": "45/2019/QH14::article:115",
+      "source_article_sha256": "b858a3f63b30820d05719a511b5d7b8d9660b499dc26a905ea984c936de5caaf",
+      "source_question": "Trong trường hợp anh chị chết thì người lao động được hưởng nghỉ có lương bao nhiêu ngày?",
+      "source_answer": "01 ngày"
+    },
+    "q-148": {
+      "reason": "Câu gắn mốc 7 ngày với hồ sơ được nộp và sai phạm hồ sơ; nguồn gắn thời hạn với việc nhận hồ sơ và nội dung nội quy trái pháp luật.",
+      "audit_status": "SOURCE_CONDITION_OR_STANDALONE_QUESTION_CONFLICT",
+      "source_article_key": "45/2019/QH14::article:119",
+      "source_article_sha256": "1e2cf72cf7c629cf0dae0b39e203e151876f095c111fa5551d138323f6be84a8",
+      "source_question": "Cơ quan chuyên môn về lao động thuộc Ủy ban nhân dân cấp tỉnh làm gì khi phát hiện sai phạm trong hồ sơ đăng ký nội quy lao động được nộp trong vòng 7 ngày?",
+      "source_answer": "thông báo, hướng dẫn người sử dụng lao động sửa đổi, bổ sung và đăng ký lại"
+    },
+    "q-152": {
+      "reason": "Câu dùng vi phạm nhiều lần/ảnh hưởng tài chính; nguồn quy định hành vi liên quan trực tiếp tài chính, tài sản, bí mật, chưa khớp điều kiện.",
+      "audit_status": "SOURCE_CONDITION_OR_STANDALONE_QUESTION_CONFLICT",
+      "source_article_key": "45/2019/QH14::article:123",
+      "source_article_sha256": "276df13d4687ad0b87ae6aac4e4d61399b3667599fc57a7b142f11a600039cb9",
+      "source_question": "Trong trường hợp vi phạm nhiều lần và ảnh hướng đến tài chính của người sử dụng lạo động, thời hiệu xử lý kỹ luật là bao lâu?",
+      "source_answer": "12 tháng"
+    },
+    "q-155": {
+      "reason": "Thiếu điều kiện do sơ suất và thiệt hại không nghiêm trọng để cố định trách nhiệm tối đa ba tháng lương.",
+      "audit_status": "SOURCE_CONDITION_OR_STANDALONE_QUESTION_CONFLICT",
+      "source_article_key": "45/2019/QH14::article:129",
+      "source_article_sha256": "773f43a1a9ac089a0f344c8967791a3263b51a7b6a7afe7aee8e3af79773827d",
+      "source_question": "Nếu người lao động gây thiệt hại không quá 10 tháng lương tối thiểu thi phải bồi thường bao nhiêu?",
+      "source_answer": "03 tháng tiền lương và bị khấu trừ hằng tháng vào lương"
+    },
+    "q-161": {
+      "reason": "Câu hỏi chung về lao động nữ, gold là điều kiện riêng cho người mang thai; không đứng độc lập.",
+      "audit_status": "SOURCE_CONDITION_OR_STANDALONE_QUESTION_CONFLICT",
+      "source_article_key": "45/2019/QH14::article:138",
+      "source_article_sha256": "5245042d47f28eb2542dfdd52d6e9b6b96d0fcfd57a778be82919f4756383239",
+      "source_question": "Lao động nữ có thể đơn phương chấm dứt hợp đồng trong trường hợp nào?",
+      "source_answer": "có xác nhận của cơ sở khám bệnh, chữa bệnh có thẩm quyền về việc tiếp tục làm việc sẽ ảnh hưởng xấu tới thai nhi"
+    },
+    "q-162": {
+      "reason": "Thiếu tình trạng mang thai và căn cứ tiếp tục làm việc ảnh hưởng thai nhi để áp dụng điều khoản được gán.",
+      "audit_status": "SOURCE_CONDITION_OR_STANDALONE_QUESTION_CONFLICT",
+      "source_article_key": "45/2019/QH14::article:138",
+      "source_article_sha256": "5245042d47f28eb2542dfdd52d6e9b6b96d0fcfd57a778be82919f4756383239",
+      "source_question": "Khi có chỉ định của cơ sở khám bênh, người lao động nữ có thẻ tạm hõa thực hiện hợp đồng lao động trong bao lâu?",
+      "source_answer": "tối thiểu phải bằng thời gian do cơ sở khám bệnh, chữa bệnh có thẩm quyền chỉ định tạm nghỉ"
+    },
+    "q-163": {
+      "reason": "Gold bỏ điều kiện đã nghỉ ít nhất bốn tháng khi trở lại làm việc sớm, không đủ làm đáp án đầy đủ cho câu hỏi điều kiện.",
+      "audit_status": "SOURCE_CONDITION_OR_STANDALONE_QUESTION_CONFLICT",
+      "source_article_key": "45/2019/QH14::article:139",
+      "source_article_sha256": "3e9c7f473cd463afb8e446bbca8debd114761dd6ee23caf1d5e36af20b06fbff",
+      "source_question": "Người lao động nữ chỉ được phép đi làm trở lại sớm sau khi nghỉ thai sản trong điều kiện nào?",
+      "source_answer": "được người sử dụng lao động đồng ý và có xác nhận của cơ sở khám bệnh, chữa bệnh có thẩm quyền về việc đi làm sớm không có hại cho sức khỏe của người lao động"
+    },
+    "q-255": {
+      "reason": "Tên Bộ luật dân sự trong câu mâu thuẫn với nhãn Bộ luật Lao động 2019.",
+      "audit_status": "SOURCE_CONDITION_OR_STANDALONE_QUESTION_CONFLICT",
+      "source_article_key": "45/2019/QH14::article:10",
+      "source_article_sha256": "9cdc4af1947af28f7bc813d6992820f4c1e04d3d4aff23201a779cc419a8ae0f",
+      "source_question": "Trong điều 10 của Bộ Luật dân sự 2019, nơi làm việc của người lao động được quy định như thế nào?",
+      "source_answer": "Được tự do lựa chọn việc làm, làm việc cho bất kỳ người sử dụng lao động nào và ở bất kỳ nơi nào mà pháp luật không cấm."
+    },
+    "q-263": {
+      "reason": "Thiếu điều kiện người lao động vẫn tiếp tục làm việc sau khi hết hạn để bắt buộc ký hợp đồng mới trong 30 ngày.",
+      "audit_status": "SOURCE_CONDITION_OR_STANDALONE_QUESTION_CONFLICT",
+      "source_article_key": "45/2019/QH14::article:20",
+      "source_article_sha256": "47a7f639775507429c324694fd749db2b0f7626e845cbb3bf440171c49dcc6ef",
+      "source_question": "Trong thời hạn bao nhiêu ngày kể từ ngày hợp đồng lao động hết hạn, hai bên phải ký kết hợp đồng lao động mới?",
+      "source_answer": "30 ngày"
+    },
+    "q-271": {
+      "reason": "Thiếu điều kiện điều chuyển tạm thời và giai đoạn sau 30 ngày để cố định mức 85%.",
+      "audit_status": "SOURCE_CONDITION_OR_STANDALONE_QUESTION_CONFLICT",
+      "source_article_key": "45/2019/QH14::article:29",
+      "source_article_sha256": "dae3049c82635d7e3c838e93f9517e963d9f9216f960e386cbe3fe6b4ab25248",
+      "source_question": "Tiền lương theo công việc mới ít nhất phải bằng bao nhiêu phần trăm tiền lương của công việc cũ?",
+      "source_answer": "85"
+    },
+    "q-273": {
+      "reason": "Câu gắn quyền đơn phương cho người lao động; điều khoản nguồn hạn chế quyền của người sử dụng lao động.",
+      "audit_status": "SOURCE_CONDITION_OR_STANDALONE_QUESTION_CONFLICT",
+      "source_article_key": "45/2019/QH14::article:37",
+      "source_article_sha256": "b3b97a74c7d27576c0a6d120a10c1464ee1ccd1b4b3c40e58bef3da4c2b551d3",
+      "source_question": "Người lao động đang nghỉ thai sản hoặc nuôi con dưới bao nhiêu tháng tuổi không được thực hiện quyền đơn phương chấm dứt hợp đồng lao động?",
+      "source_answer": "12 tháng tuổi"
+    },
+    "q-283": {
+      "reason": "Thiếu nguyên nhân ngừng việc; không thể áp mức tối thiểu 14 ngày cho mọi trường hợp ngừng việc.",
+      "audit_status": "SOURCE_CONDITION_OR_STANDALONE_QUESTION_CONFLICT",
+      "source_article_key": "45/2019/QH14::article:99",
+      "source_article_sha256": "3d7c0f6a8d78a8fde7abd4cfbe699f12c2f92f6e009e8ae3b59772da9a0f286c",
+      "source_question": "Điền vào ...: Trường hợp ngừng việc từ 14 ngày làm việc trở xuống thì tiền lương ngừng việc được thỏa thuận ... mức lương tối thiểu?",
+      "source_answer": "không thấp hơn"
+    }
+  },
+  "responsible_person": "Trần Phúc Toàn"
+}

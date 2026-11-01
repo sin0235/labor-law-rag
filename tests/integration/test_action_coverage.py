@@ -1,9 +1,97 @@
 import json
 
-from labor_law_rag.temporal.action_coverage import (
-    _unresolved_scope,
-    build_action_coverage,
-)
+from labor_law_rag.temporal.action_coverage import build_action_coverage, scoped_action_coverage
+
+
+def test_scoped_coverage_keeps_unresolved_addition_on_its_known_ancestor():
+    coverage = {
+        "document_id": "doc",
+        "coverage_certificate_id": "original",
+        "coverage_reason_code": "UNRESOLVED_ACTION_TARGETS",
+        "coverage_status": "INCOMPLETE",
+        "unresolved_action_candidate_ids": ["parent", "add"],
+    }
+    add = {
+        "source_action_candidate_id": "add",
+        "target_document_id": "doc",
+        "action_type": "ADD",
+        "resolution_status": "PARTIAL_EXACT_MATCH",
+        "candidate_provision_ids": ["clause"],
+        "parsed_references": [
+            {"structure_key": ["ARTICLE:2", "CLAUSE:1"], "candidate_provision_ids": ["clause"]}
+        ],
+    }
+    parent = {
+        "source_action_candidate_id": "parent",
+        "target_document_id": "doc",
+        "target_scope_kind": "AGGREGATE_CONTEXT",
+        "unresolved_child_action_candidate_ids": ["add"],
+    }
+    provision = {"provision_id": "untouched", "path_raw": ["CHAPTER:II", "ARTICLE:8", "CLAUSE:2"]}
+    result = scoped_action_coverage(coverage, provision, [parent, add], "targets-hash")
+    assert result["coverage_status"] == "COMPLETE"
+    assert coverage["coverage_status"] == "INCOMPLETE"
+    assert result["closure_scope_proof"]["unresolved_action_scope_paths"] == {
+        "add": [["ARTICLE:2", "CLAUSE:1"]]
+    }
+    assert (
+        scoped_action_coverage(
+            coverage, provision | {"path_raw": ["ARTICLE:2"]}, [parent, add], "hash"
+        )
+        is None
+    )
+
+    assert scoped_action_coverage(coverage, provision, [parent], "hash") is None
+    assert (
+        scoped_action_coverage(
+            coverage, provision, [parent, add | {"action_type": "AMEND"}], "hash"
+        )
+        is None
+    )
+    assert (
+        scoped_action_coverage(
+            coverage,
+            provision,
+            [parent | {"unresolved_child_action_candidate_ids": ["parent"]}, add],
+            "hash",
+        )
+        is None
+    )
+
+
+def test_scoped_coverage_keeps_missing_structure_on_explicit_target_paths():
+    coverage = {
+        "document_id": "doc",
+        "coverage_certificate_id": "original",
+        "coverage_reason_code": "UNRESOLVED_ACTION_TARGETS",
+        "unresolved_action_candidate_ids": ["amend"],
+    }
+    action = {
+        "source_action_candidate_id": "amend",
+        "target_document_id": "doc",
+        "action_type": "AMEND",
+        "resolution_status": "NO_STRUCTURE_MATCH",
+        "explicit_scope_keys": [["ARTICLE:7a"]],
+        "parsed_references": [{"structure_key": ["ARTICLE:7a"]}],
+    }
+    version = {"provision_id": "other", "path_raw": ["ARTICLE:45", "CLAUSE:3"]}
+    assert (
+        scoped_action_coverage(coverage, version, [action], "hash")["coverage_status"] == "COMPLETE"
+    )
+    assert (
+        scoped_action_coverage(coverage, version | {"path_raw": ["ARTICLE:7a"]}, [action], "hash")
+        is None
+    )
+    assert (
+        scoped_action_coverage(coverage, version, [action | {"explicit_scope_keys": []}], "hash")
+        is None
+    )
+    assert (
+        scoped_action_coverage(
+            coverage, version, [action | {"explicit_scope_keys": [["ARTICLE:8"]]}], "hash"
+        )
+        is None
+    )
 
 
 def _write_jsonl(path, rows):
@@ -234,59 +322,6 @@ def test_action_coverage_marks_descendant_versions_under_full_scope(tmp_path):
     assert row["affected_version_ids"] == ["version-article-6", "version-clause-6-1"]
 
 
-def test_unresolved_scope_blocks_provision_and_composed_ancestor_only():
-    provision_scopes = {
-        "article-1": ("doc-1", ("ARTICLE:1",)),
-        "clause-1": ("doc-1", ("ARTICLE:1", "CLAUSE:1")),
-        "clause-2": ("doc-1", ("ARTICLE:1", "CLAUSE:2")),
-    }
-    version_rows = [
-        {"version_id": "version-clause-1", "provision_id": "clause-1"},
-        {"version_id": "version-clause-2", "provision_id": "clause-2"},
-        {
-            "version_id": "version-article-1",
-            "version_kind": "SOURCE_COMPOSED_FROM_DESCENDANTS_CANDIDATE",
-            "composed_from_provision_ids": ["clause-1", "clause-2"],
-        },
-    ]
-    row = {
-        "source_action_candidate_id": "action-ambiguous",
-        "reference_scope_complete": True,
-        "target_references_raw": ["Khoản 1 Điều 1"],
-        "complete_scope_keys": [["ARTICLE:1", "CLAUSE:1"]],
-        "parsed_references": [
-            {
-                "reference_raw": "Khoản 1 Điều 1",
-                "structure_key": ["ARTICLE:1", "CLAUSE:1"],
-                "candidate_provision_ids": ["clause-1"],
-            }
-        ],
-        "candidate_provision_ids": ["clause-1"],
-    }
-
-    scope = _unresolved_scope(
-        row,
-        "doc-1",
-        provision_scopes,
-        {
-            ("doc-1", ("ARTICLE:1", "CLAUSE:1")): ["version-clause-1"],
-        },
-        version_rows,
-    )
-
-    assert scope["blocked_version_ids"] == ["version-article-1", "version-clause-1"]
-    assert (
-        _unresolved_scope(
-            row | {"reference_scope_complete": False},
-            "doc-1",
-            provision_scopes,
-            {},
-            version_rows,
-        )
-        is None
-    )
-
-
 def test_action_coverage_records_missing_partial_document_as_gap(tmp_path):
     identity = tmp_path / "identity"
     reconstruction = tmp_path / "reconstruction"
@@ -316,3 +351,45 @@ def test_action_coverage_records_missing_partial_document_as_gap(tmp_path):
     assert run["coverage_gaps"]["45/2019/QH14"]["reason_code"] == (
         "NO_CANONICAL_DOCUMENT_IN_SNAPSHOT"
     )
+
+
+def test_unmaterialized_action_with_exact_disjoint_scope_does_not_block_core_version():
+    coverage = {
+        "document_id": "doc",
+        "coverage_status": "INCOMPLETE",
+        "coverage_reason_code": "UNRESOLVED_ACTION_TARGETS",
+        "coverage_certificate_id": "cert",
+        "unresolved_action_candidate_ids": ["outside"],
+    }
+    provision = {"provision_id": "core", "path_raw": ["PART:1", "CHAPTER:III", "ARTICLE:32"]}
+    scope = ["ARTICLE:74", "CLAUSE:2", "POINT:b"]
+    mapping = {
+        "source_action_candidate_id": "outside",
+        "target_document_id": "doc",
+        "action_type": "REPLACE",
+        "resolution_status": "EXACT_UNIQUE",
+        "reference_scope_complete": True,
+        "complete_scope_keys": [scope],
+        "parsed_references": [{"structure_key": scope}],
+    }
+    certificate = scoped_action_coverage(coverage, provision, [mapping], "targets-hash")
+    assert certificate["coverage_status"] == "COMPLETE"
+    assert certificate["closure_scope_proof"]["unresolved_action_scope_paths"] == {
+        "outside": [scope]
+    }
+    assert coverage["coverage_status"] == "INCOMPLETE"
+    assert (
+        scoped_action_coverage(
+            coverage, provision, [mapping | {"reference_scope_complete": False}], "hash"
+        )
+        is None
+    )
+    assert (
+        scoped_action_coverage(coverage, provision, [mapping | {"complete_scope_keys": []}], "hash")
+        is None
+    )
+    overlap = mapping | {
+        "complete_scope_keys": [["ARTICLE:32"]],
+        "parsed_references": [{"structure_key": ["ARTICLE:32"]}],
+    }
+    assert scoped_action_coverage(coverage, provision, [overlap], "hash") is None

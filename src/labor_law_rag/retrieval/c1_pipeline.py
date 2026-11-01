@@ -180,7 +180,25 @@ class C1Pipeline:
         graph_config_path: str | Path | None = None,
         context_token_budget: int | None = None,
         context_tokenizer=None,
+        dense_enabled: bool = True,
+        dense_model: dict | None = None,
     ):
+        if type(dense_enabled) is not bool:
+            raise C1PipelineError("dense_enabled phải là bool")
+        # Khe dense của các mốc Q2; bundle và dense manifest phải khớp đúng spec người gọi khóa.
+        if dense_model is None:
+            dense_model = {"name": _DENSE_NAME, "revision": _DENSE_REVISION}
+        if (
+            not isinstance(dense_model, dict)
+            or set(dense_model) != {"name", "revision"}
+            or not isinstance(dense_model["name"], str)
+            or not re.fullmatch(r"[\w.-]+/[\w.-]+", dense_model["name"])
+            or not isinstance(dense_model["revision"], str)
+            or not re.fullmatch(r"[0-9a-f]{40}", dense_model["revision"])
+        ):
+            raise C1PipelineError(
+                "dense_model phải là {name: owner/name, revision: commit SHA 40 hex}"
+            )
         if type(reranker_max_length) is not int or reranker_max_length <= 0:
             raise C1PipelineError("reranker_max_length phải là số nguyên dương")
         if type(reranker_batch_size) is not int or reranker_batch_size <= 0:
@@ -211,6 +229,9 @@ class C1Pipeline:
         self.context_token_budget = context_token_budget
         self._context_tokenizer_supplied = context_tokenizer is not None
         self.context_tokenizer = context_tokenizer
+        # False = mốc C1-BM25 (khe dense rỗng); index dense vẫn được kiểm để giữ cùng bundle.
+        self.dense_enabled = dense_enabled
+        self.dense_model = dict(dense_model)
         self.dense = None
         self.reranker = None
 
@@ -234,12 +255,16 @@ class C1Pipeline:
             units_path = Path(units_input["path"])
             catalog_path = Path(catalog_input["path"])
             bundle, units, state, channels = _load_prepared_bundle(
-                units_path, catalog_path, self.index_dir, _DENSE_REVISION
+                units_path,
+                catalog_path,
+                self.index_dir,
+                self.dense_model["revision"],
+                self.dense_model["name"],
             )
             if bundle.get("status") != "SUCCEEDED":
                 raise C1PipelineError("C1 cần bundle SUCCEEDED có đủ ba channel")
             model = bundle.get("model") or {}
-            if model != {"name": _DENSE_NAME, "revision": _DENSE_REVISION}:
+            if model != self.dense_model:
                 raise C1PipelineError("bundle không dùng đúng model dense đã khóa")
             run_source = (bundle.get("source") or {}).get("run.json") or {}
             if run_source.get("closure_status") != state.get("closure_status"):
@@ -251,15 +276,16 @@ class C1Pipeline:
                 units,
                 state,
                 channels,
-                _DENSE_REVISION,
+                self.dense_model["revision"],
                 verify_output_hashes=True,
+                model_name=self.dense_model["name"],
             )
             dense_counts = dense_manifest.get("counts") or {}
             bundle_counts = bundle.get("counts") or {}
             if (
                 bundle_counts.get("dense_vectors") != dense_counts.get("vectors")
                 or bundle_counts.get("windowed_units") != dense_counts.get("windowed_documents")
-                or dense_manifest.get("model") != {"name": _DENSE_NAME, "revision": _DENSE_REVISION}
+                or dense_manifest.get("model") != self.dense_model
             ):
                 raise C1PipelineError("bundle dense count hoặc model khác dense manifest")
 
@@ -404,14 +430,13 @@ class C1Pipeline:
                 "device": self.device,
             }
         )
-        return {
-            "dense": {
-                "name": _DENSE_NAME,
-                "revision": _DENSE_REVISION,
-                "encoding": self.dense_manifest.get("encoding"),
-            },
-            "reranker": reranker,
+        dense = {
+            **self.dense_model,
+            "encoding": self.dense_manifest.get("encoding"),
         }
+        if not self.dense_enabled:
+            dense["enabled"] = False
+        return {"dense": dense, "reranker": reranker}
 
     def _context_tokenizer_info(self) -> dict:
         if not self._context_tokenizer_supplied:
@@ -1123,12 +1148,6 @@ class C1Pipeline:
         }
         return result
 
-    def retrieve_content(self, question: str) -> dict:
-        """Tra nguyên văn nguồn; caller phải dùng hợp đồng trả lời nội dung riêng."""
-        from .c1_content import retrieve_content
-
-        return retrieve_content(self, question)
-
     def retrieve(
         self,
         question: str,
@@ -1337,11 +1356,13 @@ class C1Pipeline:
             bm25_hits = self.bm25.retrieve(
                 question, eligible_row_ids=set(eligible_row_ids), limit=100
             )
-            if self.dense is None:
-                self.dense = DenseRetriever(self.index_dir / "dense", self.metadata_dir)
-            dense_hits = self.dense.retrieve(
-                question, eligible_row_ids=set(eligible_row_ids), limit=100
-            )
+            dense_hits = []
+            if self.dense_enabled:
+                if self.dense is None:
+                    self.dense = DenseRetriever(self.index_dir / "dense", self.metadata_dir)
+                dense_hits = self.dense.retrieve(
+                    question, eligible_row_ids=set(eligible_row_ids), limit=100
+                )
         except (BM25RetrievalError, DenseRetrievalError, ExactReferenceError) as error:
             raise C1PipelineError(str(error)) from error
 

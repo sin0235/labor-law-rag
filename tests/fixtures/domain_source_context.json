@@ -1,0 +1,3984 @@
+{
+  "source_snapshot": "2026-09-04",
+  "source_structure_sha256": "8acef951fbe7e609e6e30f46da0c820767c291af0080a7829d90b5f7fd1f4f02",
+  "documents": [
+    {
+      "document_id": "document:d87070928db59b19f6a4b4dc1517141332fa882e97978558311f7438e155bbf5",
+      "number_normalized": "45/2019/QH14",
+      "title": "Bộ Luật lao động số 45/2019/QH14",
+      "identity_status": "UNIQUE_NUMBER",
+      "is_canonical": true,
+      "issuer_name_raw": "Quốc hội",
+      "artifact_id": "28e03926-0bcb-4667-a950-601341a529cc",
+      "artifact_locator": "$.data",
+      "content_sha256": "ce2d42fab464509f00a287734ff4fff8810c91d0ecf26d38566d14e920b5c011"
+    },
+    {
+      "document_id": "document:49b58ea9dbe27653c9a4e2d445624aa2c7653962c1b66b5655dc42b129276808",
+      "number_normalized": "58/2014/QH13",
+      "title": "Luật Bảo hiểm xã hội số 58/2014/QH13",
+      "identity_status": "UNIQUE_NUMBER",
+      "is_canonical": true,
+      "issuer_name_raw": "Quốc hội",
+      "artifact_id": "5d628253-d7e0-4221-9f41-372b8f323330",
+      "artifact_locator": "$.data",
+      "content_sha256": "4604f551f520ea563cf318a16e3f0087db57d2b3a3395270c22b76975d3d1ca4"
+    },
+    {
+      "document_id": "document:8583dacf6ab5a5bf1bf583084c80ff76acf286894755990a760ab36237bc85c0",
+      "number_normalized": "127/2008/NĐ-CP",
+      "title": "Nghị định số 127/2008/NĐ-CP Quy định chi tiết và hướng dẫn thi hành một số điều của Luật Bảo hiểm xã hội về bảo hiểm thất nghiệp",
+      "identity_status": "UNIQUE_NUMBER",
+      "is_canonical": true,
+      "issuer_name_raw": "Chính phủ",
+      "artifact_id": "510497e0-c965-4fbb-b8d6-ebc8fc180ffe",
+      "artifact_locator": "$.data",
+      "content_sha256": "e621a75e568267f9980c5916d7df7228012f07d28a0409447d2e2a0caf4f447e"
+    },
+    {
+      "document_id": "document:dd41d4b56f129aef8571878c96611b1d1fe366bbfa9a985103a4b835f94e4f92",
+      "number_normalized": "23/2022/TT-BLĐTBXH",
+      "title": "Thông tư số 23/2022/TT-BLĐTBXH Quy định về giám định tư pháp theo vụ việc trong lĩnh vực bảo hiểm xã hội, bảo hiểm thất nghiệp",
+      "identity_status": "UNIQUE_NUMBER",
+      "is_canonical": true,
+      "issuer_name_raw": "Bộ Lao động - Thương binh và Xã hội",
+      "artifact_id": "65be0fbe-e7ca-4aad-ad91-e0e54dac039a",
+      "artifact_locator": "$.data",
+      "content_sha256": "9a1002d4186c8db5d84a794eb800526cdb359d7bf59e9a168d35b8c63f81f408"
+    },
+    {
+      "document_id": "document:b3301bc0ed2098c2a84e2f51c9891ff970a39accc9c3812a9e398d38165d20ea",
+      "number_normalized": "274/2025/NĐ-CP",
+      "title": "Nghị định số 274/2025/NĐ-CP Quy định chi tiết một số điều của Luật Bảo hiểm xã hội về chậm đóng, trốn đóng bảo hiểm xã hội bắt buộc, bảo hiểm thất nghiệp; khiếu nại, tố cáo về bảo hiểm xã hội",
+      "identity_status": "UNIQUE_NUMBER",
+      "is_canonical": true,
+      "issuer_name_raw": "Chính phủ",
+      "artifact_id": "c70606d3-46e0-449d-8cc0-6a7adc79b3e5",
+      "artifact_locator": "$.data",
+      "content_sha256": "140cc0c35c62fe94e0ad3913e520ab1c04684774565730ea63975fc342a04751"
+    },
+    {
+      "document_id": "document:7b05d8f3555e9954442a205417210353aa16849e68f41660b71de4ad89c59ae1",
+      "number_normalized": "124/2025/QH15",
+      "title": "Luật Giáo dục nghề nghiệp số 124/2025/QH15",
+      "identity_status": "UNIQUE_NUMBER",
+      "is_canonical": true,
+      "issuer_name_raw": "Quốc hội",
+      "artifact_id": "9657e2b0-065c-4d11-8294-4aacb72fb3af",
+      "artifact_locator": "$.data",
+      "content_sha256": "fa44a43a5fbe21a4cfadeb33a6002f3ea5cd7eb548c2153e800300a26c1d42d5"
+    },
+    {
+      "document_id": "document:9ff169af60185f2fefbe03a0a4665ec7c272f52fff63f5c8db3727370967daf4",
+      "number_normalized": "15/2011/TT-BLĐTBXH",
+      "title": "Thông tư số 15/2011/TT-BLĐTBXH Quy định tổ chức và quản lý việc đánh giá, cấp chứng chỉ kỹ năng nghề quốc gia",
+      "identity_status": "UNIQUE_NUMBER",
+      "is_canonical": true,
+      "issuer_name_raw": "Bộ Lao động - Thương binh và Xã hội",
+      "artifact_id": "e48e33f6-3524-45da-b0b7-c26696b8fb20",
+      "artifact_locator": "$.data",
+      "content_sha256": "8207201004c3d38bb8038234f270d289c9e5a252f7771810c90ccddada4a3e71"
+    },
+    {
+      "document_id": "document:0e1ce47df59d63cafa4e3a31f168c93c828dc1900118b0436a007695cc69fcc8",
+      "number_normalized": "74/2014/QH13",
+      "title": "Luật Giáo dục nghề nghiệp số 74/2014/QH13",
+      "identity_status": "UNIQUE_NUMBER",
+      "is_canonical": true,
+      "issuer_name_raw": "Quốc hội",
+      "artifact_id": "aa0d8c52-1919-4fd2-8850-b5aadcc2f5f3",
+      "artifact_locator": "$.data",
+      "content_sha256": "2a1fb975cf3b5c0eadbd257ac1dc422f27dbe183ecef7235783be34be64f9216"
+    },
+    {
+      "document_id": "document:b7af29a3760f7cdfdf4374e20766af01ba8a8229b59fdc006e63a02c384f674e",
+      "number_normalized": "38/2015/TT-BLĐTBXH",
+      "title": "Thông tư số 38/2015/TT-BLĐTBXH Quy định về chứng chỉ kỹ năng nghề quốc gia, cấp và quản lý việc cấp chứng chỉ kỹ năng nghề quốc gia",
+      "identity_status": "UNIQUE_NUMBER",
+      "is_canonical": true,
+      "issuer_name_raw": "Bộ Lao động - Thương binh và Xã hội",
+      "artifact_id": "283805de-a7bc-4582-9dd4-494f0652661d",
+      "artifact_locator": "$.data",
+      "content_sha256": "bcd484a4f8be29fd3bf4ea5b3e8d380e3d3e61fed9038c8ed0a07730eb8f4fa7"
+    },
+    {
+      "document_id": "document:5e593e101bfcf94783297502778f33fbf5b0939e2d34f0081acfca9778c45a42",
+      "number_normalized": "05/2015/NĐ-CP",
+      "title": "Nghị định số 05/2015/NĐ-CP Quy định chi tiết và hướng dẫn thi hành một số nội dung của Bộ luật Lao động",
+      "identity_status": "UNIQUE_NUMBER",
+      "is_canonical": true,
+      "issuer_name_raw": "Chính phủ",
+      "artifact_id": "654b8f0a-5c79-40be-84c1-4410db433fcc",
+      "artifact_locator": "$.data",
+      "content_sha256": "92da46f544431e1cf2f825d748f5718f155261cb26cb4d003fe033a9b38896e1"
+    }
+  ],
+  "nodes": [
+    {
+      "node_candidate_id": "provision-candidate:d048667ac57b613659bdd0431b29fda0dba39824d066403ef445ac5319bc0d17",
+      "document_id": "document:0e1ce47df59d63cafa4e3a31f168c93c828dc1900118b0436a007695cc69fcc8",
+      "document_candidate_id": "vbpl:46822",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": null,
+      "node_type": "CHAPTER",
+      "label_raw": "I",
+      "heading_text": "Chương I",
+      "node_order": 1,
+      "structure_path": [
+        "CHAPTER:I"
+      ],
+      "artifact_id": "aa0d8c52-1919-4fd2-8850-b5aadcc2f5f3",
+      "source_content_sha256": "2a1fb975cf3b5c0eadbd257ac1dc422f27dbe183ecef7235783be34be64f9216",
+      "source_locator": "$.data.documentContent.content.html_elements[10]",
+      "source_element_indexes": [
+        10
+      ],
+      "html_id": "1f53c020-eae8-11f0-bc80-69648b69ebb2",
+      "parser": "VBPL_HTML_CLASS",
+      "verification_status": "CANDIDATE",
+      "direct_content": "NHỮNG QUY ĐỊNH CHUNG",
+      "direct_content_sha256": "72f4e1480b1735ef987d602b789350a207722e3175cb23ad3777f6f98c409793",
+      "direct_content_element_indexes": [
+        11
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 20,
+          "element_index": 11,
+          "locator": "$.data.documentContent.content.html_elements[11]",
+          "source_start": 0,
+          "source_end": 20
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:f97902a3f8a328dea0f49baec1456fc34a31381a0d3d9d905022eadb822912df",
+      "document_id": "document:0e1ce47df59d63cafa4e3a31f168c93c828dc1900118b0436a007695cc69fcc8",
+      "document_candidate_id": "vbpl:46822",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:d048667ac57b613659bdd0431b29fda0dba39824d066403ef445ac5319bc0d17",
+      "node_type": "ARTICLE",
+      "label_raw": "1",
+      "heading_text": "Điều 1. Phạm vi điều chỉnh",
+      "node_order": 2,
+      "structure_path": [
+        "CHAPTER:I",
+        "ARTICLE:1"
+      ],
+      "artifact_id": "aa0d8c52-1919-4fd2-8850-b5aadcc2f5f3",
+      "source_content_sha256": "2a1fb975cf3b5c0eadbd257ac1dc422f27dbe183ecef7235783be34be64f9216",
+      "source_locator": "$.data.documentContent.content.html_elements[12]",
+      "source_element_indexes": [
+        12
+      ],
+      "html_id": "1f53e730-eae8-11f0-ab45-f7aeca489c64",
+      "parser": "VBPL_HTML_CLASS",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Luật này quy định về hệ thống giáo dục nghề nghiệp; tổ chức, hoạt động của cơ sở giáo dục nghề nghiệp; quyền và nghĩa vụ của tổ chức, cá nhân tham gia hoạt động giáo dục nghề nghiệp.",
+      "direct_content_sha256": "54c8f31963962269bf957be78eae8e83fd94d5c1637d1c47d06dc7181edc1617",
+      "direct_content_element_indexes": [
+        13
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 182,
+          "element_index": 13,
+          "locator": "$.data.documentContent.content.html_elements[13]",
+          "source_start": 0,
+          "source_end": 182
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:9cb25fa9ec4729088330d24e5efe89a8c80b00eb84066f7a4b248a3e96d14523",
+      "document_id": "document:49b58ea9dbe27653c9a4e2d445624aa2c7653962c1b66b5655dc42b129276808",
+      "document_candidate_id": "vbpl:46744",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": null,
+      "node_type": "CHAPTER",
+      "label_raw": "III",
+      "heading_text": "CHƯƠNG III",
+      "node_order": 185,
+      "structure_path": [
+        "CHAPTER:III"
+      ],
+      "artifact_id": "5d628253-d7e0-4221-9f41-372b8f323330",
+      "source_content_sha256": "4604f551f520ea563cf318a16e3f0087db57d2b3a3395270c22b76975d3d1ca4",
+      "source_locator": "$.data.documentContent.content.html_elements[195]",
+      "source_element_indexes": [
+        195
+      ],
+      "html_id": null,
+      "parser": "TEXT_FALLBACK",
+      "verification_status": "CANDIDATE",
+      "direct_content": "BẢO HIỂM XÃ HỘI BẮT BUỘC",
+      "direct_content_sha256": "46a153a9a5c94936fbef80dfc75fbccf6b890c75a3e844c83cdb00d680ebf9d9",
+      "direct_content_element_indexes": [
+        196
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 24,
+          "element_index": 196,
+          "locator": "$.data.documentContent.content.html_elements[196]",
+          "source_start": 0,
+          "source_end": 24
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:318a23fbd3350483476dc5d244ce69048f9ef4f274de8dc24ff14a9dee7c284f",
+      "document_id": "document:49b58ea9dbe27653c9a4e2d445624aa2c7653962c1b66b5655dc42b129276808",
+      "document_candidate_id": "vbpl:46744",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:9cb25fa9ec4729088330d24e5efe89a8c80b00eb84066f7a4b248a3e96d14523",
+      "node_type": "SECTION",
+      "label_raw": "4",
+      "heading_text": "Mục 4",
+      "node_order": 320,
+      "structure_path": [
+        "CHAPTER:III",
+        "SECTION:4"
+      ],
+      "artifact_id": "5d628253-d7e0-4221-9f41-372b8f323330",
+      "source_content_sha256": "4604f551f520ea563cf318a16e3f0087db57d2b3a3395270c22b76975d3d1ca4",
+      "source_locator": "$.data.documentContent.content.html_elements[352]",
+      "source_element_indexes": [
+        352
+      ],
+      "html_id": null,
+      "parser": "TEXT_FALLBACK",
+      "verification_status": "CANDIDATE",
+      "direct_content": "CHẾ ĐỘ HƯU TRÍ",
+      "direct_content_sha256": "038b26b08a700031e6fb5f00a2bf7f1c4ed94f458f48ddfb0a9a2a9365bee063",
+      "direct_content_element_indexes": [
+        353
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 14,
+          "element_index": 353,
+          "locator": "$.data.documentContent.content.html_elements[353]",
+          "source_start": 0,
+          "source_end": 14
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:213732f2db3de7b7d59674aaa6557e8cfc48958194698a653fef88376300394a",
+      "document_id": "document:49b58ea9dbe27653c9a4e2d445624aa2c7653962c1b66b5655dc42b129276808",
+      "document_candidate_id": "vbpl:46744",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:318a23fbd3350483476dc5d244ce69048f9ef4f274de8dc24ff14a9dee7c284f",
+      "node_type": "ARTICLE",
+      "label_raw": "54",
+      "heading_text": "Điều 54. Điều kiện hưởng lương hưu",
+      "node_order": 322,
+      "structure_path": [
+        "CHAPTER:III",
+        "SECTION:4",
+        "ARTICLE:54"
+      ],
+      "artifact_id": "5d628253-d7e0-4221-9f41-372b8f323330",
+      "source_content_sha256": "4604f551f520ea563cf318a16e3f0087db57d2b3a3395270c22b76975d3d1ca4",
+      "source_locator": "$.data.documentContent.content.html_elements[356]",
+      "source_element_indexes": [
+        356
+      ],
+      "html_id": null,
+      "parser": "TEXT_FALLBACK",
+      "verification_status": "CANDIDATE",
+      "direct_content": null,
+      "direct_content_sha256": null,
+      "direct_content_element_indexes": [],
+      "direct_content_segments": [],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:f67abb3fcbf23acaff3a51a4adc73767befcb20e4ade547b65d61b8fa6a66caa",
+      "document_id": "document:49b58ea9dbe27653c9a4e2d445624aa2c7653962c1b66b5655dc42b129276808",
+      "document_candidate_id": "vbpl:46744",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:213732f2db3de7b7d59674aaa6557e8cfc48958194698a653fef88376300394a",
+      "node_type": "CLAUSE",
+      "label_raw": "1",
+      "heading_text": "1. Người lao động quy định tại các điểm a, b, c, d, g, h và i khoản 1 Điều 2 của Luật này, trừ trường hợp quy định tại khoản 3 Điều này, khi nghỉ việc có đủ 20 năm đóng bảo hiểm xã hội trở lên thì được hưởng lương hưu nếu thuộc một trong các trường hợp sau đây:",
+      "node_order": 323,
+      "structure_path": [
+        "CHAPTER:III",
+        "SECTION:4",
+        "ARTICLE:54",
+        "CLAUSE:1"
+      ],
+      "artifact_id": "5d628253-d7e0-4221-9f41-372b8f323330",
+      "source_content_sha256": "4604f551f520ea563cf318a16e3f0087db57d2b3a3395270c22b76975d3d1ca4",
+      "source_locator": "$.data.documentContent.content.html_elements[357]",
+      "source_element_indexes": [
+        357
+      ],
+      "html_id": null,
+      "parser": "TEXT_FALLBACK",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Người lao động quy định tại các điểm a, b, c, d, g, h và i khoản 1 Điều 2 của Luật này, trừ trường hợp quy định tại khoản 3 Điều này, khi nghỉ việc có đủ 20 năm đóng bảo hiểm xã hội trở lên thì được hưởng lương hưu nếu thuộc một trong các trường hợp sau đây:",
+      "direct_content_sha256": "fc9dd1edbb23009af94b1d4a326027b3cfc54c53f4619a0d237432ddf839dd2a",
+      "direct_content_element_indexes": [
+        357
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 258,
+          "element_index": 357,
+          "locator": "$.data.documentContent.content.html_elements[357]",
+          "source_start": 3,
+          "source_end": 261
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:efded3761f64877d10a9b72fe9f4194bd91690408d878b1e614c7a1118406946",
+      "document_id": "document:49b58ea9dbe27653c9a4e2d445624aa2c7653962c1b66b5655dc42b129276808",
+      "document_candidate_id": "vbpl:46744",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:f67abb3fcbf23acaff3a51a4adc73767befcb20e4ade547b65d61b8fa6a66caa",
+      "node_type": "POINT",
+      "label_raw": "a",
+      "heading_text": "a) Nam đủ 60 tuổi, nữ đủ 55 tuổi;",
+      "node_order": 324,
+      "structure_path": [
+        "CHAPTER:III",
+        "SECTION:4",
+        "ARTICLE:54",
+        "CLAUSE:1",
+        "POINT:a"
+      ],
+      "artifact_id": "5d628253-d7e0-4221-9f41-372b8f323330",
+      "source_content_sha256": "4604f551f520ea563cf318a16e3f0087db57d2b3a3395270c22b76975d3d1ca4",
+      "source_locator": "$.data.documentContent.content.html_elements[358]",
+      "source_element_indexes": [
+        358
+      ],
+      "html_id": null,
+      "parser": "TEXT_FALLBACK",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Nam đủ 60 tuổi, nữ đủ 55 tuổi;",
+      "direct_content_sha256": "5149ff379350c8d3335333b55554470b8261258832b6e2b10e4386e838688304",
+      "direct_content_element_indexes": [
+        358
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 30,
+          "element_index": 358,
+          "locator": "$.data.documentContent.content.html_elements[358]",
+          "source_start": 3,
+          "source_end": 33
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:a7144351cbc7a177a1d011df7b4f99f227f7ff3b4e0388584490b66c49171dd8",
+      "document_id": "document:49b58ea9dbe27653c9a4e2d445624aa2c7653962c1b66b5655dc42b129276808",
+      "document_candidate_id": "vbpl:46744",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:f67abb3fcbf23acaff3a51a4adc73767befcb20e4ade547b65d61b8fa6a66caa",
+      "node_type": "POINT",
+      "label_raw": "b",
+      "heading_text": "b) Nam từ đủ 55 tuổi đến đủ 60 tuổi, nữ từ đủ 50 tuổi đến đủ 55 tuổi và có đủ 15 năm làm nghề hoặc công việc nặng nhọc, độc hại, nguy hiểm hoặc đặc biệt nặng nhọc, độc hại, nguy hiểm thuộc danh mục do Bộ Lao động - Thương binh và Xã hội, Bộ Y tế ban hành hoặc có đủ 15 năm làm việc ở nơi có phụ cấp khu vực hệ số 0,7 trở lên;",
+      "node_order": 325,
+      "structure_path": [
+        "CHAPTER:III",
+        "SECTION:4",
+        "ARTICLE:54",
+        "CLAUSE:1",
+        "POINT:b"
+      ],
+      "artifact_id": "5d628253-d7e0-4221-9f41-372b8f323330",
+      "source_content_sha256": "4604f551f520ea563cf318a16e3f0087db57d2b3a3395270c22b76975d3d1ca4",
+      "source_locator": "$.data.documentContent.content.html_elements[359]",
+      "source_element_indexes": [
+        359
+      ],
+      "html_id": null,
+      "parser": "TEXT_FALLBACK",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Nam từ đủ 55 tuổi đến đủ 60 tuổi, nữ từ đủ 50 tuổi đến đủ 55 tuổi và có đủ 15 năm làm nghề hoặc công việc nặng nhọc, độc hại, nguy hiểm hoặc đặc biệt nặng nhọc, độc hại, nguy hiểm thuộc danh mục do Bộ Lao động - Thương binh và Xã hội, Bộ Y tế ban hành hoặc có đủ 15 năm làm việc ở nơi có phụ cấp khu vực hệ số 0,7 trở lên;",
+      "direct_content_sha256": "59bffb09823135243a3280644c416f03d8d7f85d364bcd1a1b09728fbbd0517c",
+      "direct_content_element_indexes": [
+        359
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 322,
+          "element_index": 359,
+          "locator": "$.data.documentContent.content.html_elements[359]",
+          "source_start": 3,
+          "source_end": 325
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:3fb00981feef815749a22a072e7de338de00471b03c4c7893f636d447bb7d3fe",
+      "document_id": "document:49b58ea9dbe27653c9a4e2d445624aa2c7653962c1b66b5655dc42b129276808",
+      "document_candidate_id": "vbpl:46744",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:f67abb3fcbf23acaff3a51a4adc73767befcb20e4ade547b65d61b8fa6a66caa",
+      "node_type": "POINT",
+      "label_raw": "c",
+      "heading_text": "c) Người lao động từ đủ 50 tuổi đến đủ 55 tuổi và có đủ 20 năm đóng bảo hiểm xã hội trở lên mà trong đó có đủ 15 năm làm công việc khai thác than trong hầm lò;",
+      "node_order": 326,
+      "structure_path": [
+        "CHAPTER:III",
+        "SECTION:4",
+        "ARTICLE:54",
+        "CLAUSE:1",
+        "POINT:c"
+      ],
+      "artifact_id": "5d628253-d7e0-4221-9f41-372b8f323330",
+      "source_content_sha256": "4604f551f520ea563cf318a16e3f0087db57d2b3a3395270c22b76975d3d1ca4",
+      "source_locator": "$.data.documentContent.content.html_elements[360]",
+      "source_element_indexes": [
+        360
+      ],
+      "html_id": null,
+      "parser": "TEXT_FALLBACK",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Người lao động từ đủ 50 tuổi đến đủ 55 tuổi và có đủ 20 năm đóng bảo hiểm xã hội trở lên mà trong đó có đủ 15 năm làm công việc khai thác than trong hầm lò;",
+      "direct_content_sha256": "fdad23bb8ad8b3db8808a57daf0a77dfe45d1902b1077c2340359d71163ca05b",
+      "direct_content_element_indexes": [
+        360
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 156,
+          "element_index": 360,
+          "locator": "$.data.documentContent.content.html_elements[360]",
+          "source_start": 3,
+          "source_end": 159
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:7ca45a5177b4eb333c299e364465a15f7665bbe02bef6425d040f1c442fbe92c",
+      "document_id": "document:49b58ea9dbe27653c9a4e2d445624aa2c7653962c1b66b5655dc42b129276808",
+      "document_candidate_id": "vbpl:46744",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:f67abb3fcbf23acaff3a51a4adc73767befcb20e4ade547b65d61b8fa6a66caa",
+      "node_type": "POINT",
+      "label_raw": "d",
+      "heading_text": "d) Người bị nhiễm HIV/AIDS do tai nạn rủi ro nghề nghiệp.",
+      "node_order": 327,
+      "structure_path": [
+        "CHAPTER:III",
+        "SECTION:4",
+        "ARTICLE:54",
+        "CLAUSE:1",
+        "POINT:d"
+      ],
+      "artifact_id": "5d628253-d7e0-4221-9f41-372b8f323330",
+      "source_content_sha256": "4604f551f520ea563cf318a16e3f0087db57d2b3a3395270c22b76975d3d1ca4",
+      "source_locator": "$.data.documentContent.content.html_elements[361]",
+      "source_element_indexes": [
+        361
+      ],
+      "html_id": null,
+      "parser": "TEXT_FALLBACK",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Người bị nhiễm HIV/AIDS do tai nạn rủi ro nghề nghiệp.",
+      "direct_content_sha256": "6bb6c583193c81ff3197e8c70dc480c936ef573a7968ff1ac88268d957dc139f",
+      "direct_content_element_indexes": [
+        361
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 54,
+          "element_index": 361,
+          "locator": "$.data.documentContent.content.html_elements[361]",
+          "source_start": 3,
+          "source_end": 57
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:10b4c53cc22137d20ab072d74900fa6f22ef3526b2572efe7d51da92b54233cd",
+      "document_id": "document:49b58ea9dbe27653c9a4e2d445624aa2c7653962c1b66b5655dc42b129276808",
+      "document_candidate_id": "vbpl:46744",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:213732f2db3de7b7d59674aaa6557e8cfc48958194698a653fef88376300394a",
+      "node_type": "CLAUSE",
+      "label_raw": "2",
+      "heading_text": "2. Người lao động quy định tại điểm đ và điểm e khoản 1 Điều 2 của Luật này nghỉ việc có đủ 20 năm đóng bảo hiểm xã hội trở lên được hưởng lương hưu khi thuộc một trong các trường hợp sau đây:",
+      "node_order": 328,
+      "structure_path": [
+        "CHAPTER:III",
+        "SECTION:4",
+        "ARTICLE:54",
+        "CLAUSE:2"
+      ],
+      "artifact_id": "5d628253-d7e0-4221-9f41-372b8f323330",
+      "source_content_sha256": "4604f551f520ea563cf318a16e3f0087db57d2b3a3395270c22b76975d3d1ca4",
+      "source_locator": "$.data.documentContent.content.html_elements[362]",
+      "source_element_indexes": [
+        362
+      ],
+      "html_id": null,
+      "parser": "TEXT_FALLBACK",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Người lao động quy định tại điểm đ và điểm e khoản 1 Điều 2 của Luật này nghỉ việc có đủ 20 năm đóng bảo hiểm xã hội trở lên được hưởng lương hưu khi thuộc một trong các trường hợp sau đây:",
+      "direct_content_sha256": "dacaaa335cf71769aeb18e7a320c048b0f67523a4b1d7816c332e75309e144e6",
+      "direct_content_element_indexes": [
+        362
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 189,
+          "element_index": 362,
+          "locator": "$.data.documentContent.content.html_elements[362]",
+          "source_start": 3,
+          "source_end": 192
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:1e813e8400ac2e422513804c75c1d0dac4e08ba71bba3c8116b7eb214c48ad53",
+      "document_id": "document:49b58ea9dbe27653c9a4e2d445624aa2c7653962c1b66b5655dc42b129276808",
+      "document_candidate_id": "vbpl:46744",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:10b4c53cc22137d20ab072d74900fa6f22ef3526b2572efe7d51da92b54233cd",
+      "node_type": "POINT",
+      "label_raw": "a",
+      "heading_text": "a) Nam đủ 55 tuổi, nữ đủ 50 tuổi, trừ trường hợp Luật sĩ quan quân đội nhân dân Việt Nam, Luật công an nhân dân, Luật cơ yếu có quy định khác;",
+      "node_order": 329,
+      "structure_path": [
+        "CHAPTER:III",
+        "SECTION:4",
+        "ARTICLE:54",
+        "CLAUSE:2",
+        "POINT:a"
+      ],
+      "artifact_id": "5d628253-d7e0-4221-9f41-372b8f323330",
+      "source_content_sha256": "4604f551f520ea563cf318a16e3f0087db57d2b3a3395270c22b76975d3d1ca4",
+      "source_locator": "$.data.documentContent.content.html_elements[363]",
+      "source_element_indexes": [
+        363
+      ],
+      "html_id": null,
+      "parser": "TEXT_FALLBACK",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Nam đủ 55 tuổi, nữ đủ 50 tuổi, trừ trường hợp Luật sĩ quan quân đội nhân dân Việt Nam, Luật công an nhân dân, Luật cơ yếu có quy định khác;",
+      "direct_content_sha256": "24bb23fb8690f9bfaa7f32d2d7434dd76317edbd318843081a9898f51b892f34",
+      "direct_content_element_indexes": [
+        363
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 139,
+          "element_index": 363,
+          "locator": "$.data.documentContent.content.html_elements[363]",
+          "source_start": 3,
+          "source_end": 142
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:4fe315386e6fb3f1f3133ae2360219d26b32b645ce247ae3f18461f7b3d3511e",
+      "document_id": "document:49b58ea9dbe27653c9a4e2d445624aa2c7653962c1b66b5655dc42b129276808",
+      "document_candidate_id": "vbpl:46744",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:10b4c53cc22137d20ab072d74900fa6f22ef3526b2572efe7d51da92b54233cd",
+      "node_type": "POINT",
+      "label_raw": "b",
+      "heading_text": "b) Nam từ đủ 50 tuổi đến đủ 55 tuổi, nữ từ đủ 45 tuổi đến đủ 50 tuổi và có đủ 15 năm làm nghề hoặc công việc nặng nhọc, độc hại, nguy hiểm hoặc đặc biệt nặng nhọc, độc hại, nguy hiểm thuộc danh mục do Bộ Lao động - Thương binh và Xã hội, Bộ Y tế ban hành hoặc có đủ 15 năm làm việc ở nơi có phụ cấp khu vực hệ số 0,7 trở lên;",
+      "node_order": 330,
+      "structure_path": [
+        "CHAPTER:III",
+        "SECTION:4",
+        "ARTICLE:54",
+        "CLAUSE:2",
+        "POINT:b"
+      ],
+      "artifact_id": "5d628253-d7e0-4221-9f41-372b8f323330",
+      "source_content_sha256": "4604f551f520ea563cf318a16e3f0087db57d2b3a3395270c22b76975d3d1ca4",
+      "source_locator": "$.data.documentContent.content.html_elements[364]",
+      "source_element_indexes": [
+        364
+      ],
+      "html_id": null,
+      "parser": "TEXT_FALLBACK",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Nam từ đủ 50 tuổi đến đủ 55 tuổi, nữ từ đủ 45 tuổi đến đủ 50 tuổi và có đủ 15 năm làm nghề hoặc công việc nặng nhọc, độc hại, nguy hiểm hoặc đặc biệt nặng nhọc, độc hại, nguy hiểm thuộc danh mục do Bộ Lao động - Thương binh và Xã hội, Bộ Y tế ban hành hoặc có đủ 15 năm làm việc ở nơi có phụ cấp khu vực hệ số 0,7 trở lên;",
+      "direct_content_sha256": "6af42f98f7ec7f25c8b898241d02b172b6c286dcf6705ab73a1d84b1949056dc",
+      "direct_content_element_indexes": [
+        364
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 322,
+          "element_index": 364,
+          "locator": "$.data.documentContent.content.html_elements[364]",
+          "source_start": 3,
+          "source_end": 325
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:cf99d76ac36a00baff9e850ffd642550778f1ec2b82b9883eaab771d7e306f27",
+      "document_id": "document:49b58ea9dbe27653c9a4e2d445624aa2c7653962c1b66b5655dc42b129276808",
+      "document_candidate_id": "vbpl:46744",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:10b4c53cc22137d20ab072d74900fa6f22ef3526b2572efe7d51da92b54233cd",
+      "node_type": "POINT",
+      "label_raw": "c",
+      "heading_text": "c) Người bị nhiễm HIV/AIDS do tai nạn rủi ro nghề nghiệp.",
+      "node_order": 331,
+      "structure_path": [
+        "CHAPTER:III",
+        "SECTION:4",
+        "ARTICLE:54",
+        "CLAUSE:2",
+        "POINT:c"
+      ],
+      "artifact_id": "5d628253-d7e0-4221-9f41-372b8f323330",
+      "source_content_sha256": "4604f551f520ea563cf318a16e3f0087db57d2b3a3395270c22b76975d3d1ca4",
+      "source_locator": "$.data.documentContent.content.html_elements[365]",
+      "source_element_indexes": [
+        365
+      ],
+      "html_id": null,
+      "parser": "TEXT_FALLBACK",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Người bị nhiễm HIV/AIDS do tai nạn rủi ro nghề nghiệp.",
+      "direct_content_sha256": "6bb6c583193c81ff3197e8c70dc480c936ef573a7968ff1ac88268d957dc139f",
+      "direct_content_element_indexes": [
+        365
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 54,
+          "element_index": 365,
+          "locator": "$.data.documentContent.content.html_elements[365]",
+          "source_start": 3,
+          "source_end": 57
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:9692bca8fce08d32297222f5eb60a0a4cc75b21cca9849056d226edae7640694",
+      "document_id": "document:49b58ea9dbe27653c9a4e2d445624aa2c7653962c1b66b5655dc42b129276808",
+      "document_candidate_id": "vbpl:46744",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:213732f2db3de7b7d59674aaa6557e8cfc48958194698a653fef88376300394a",
+      "node_type": "CLAUSE",
+      "label_raw": "3",
+      "heading_text": "3. Lao động nữ là người hoạt động chuyên trách hoặc không chuyên trách ở xã, phường, thị trấn tham gia bảo hiểm xã hội khi nghỉ việc mà có từ đủ 15 năm đến dưới 20 năm đóng bảo hiểm xã hội và đủ 55 tuổi thì được hưởng lương hưu.",
+      "node_order": 332,
+      "structure_path": [
+        "CHAPTER:III",
+        "SECTION:4",
+        "ARTICLE:54",
+        "CLAUSE:3"
+      ],
+      "artifact_id": "5d628253-d7e0-4221-9f41-372b8f323330",
+      "source_content_sha256": "4604f551f520ea563cf318a16e3f0087db57d2b3a3395270c22b76975d3d1ca4",
+      "source_locator": "$.data.documentContent.content.html_elements[366]",
+      "source_element_indexes": [
+        366
+      ],
+      "html_id": null,
+      "parser": "TEXT_FALLBACK",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Lao động nữ là người hoạt động chuyên trách hoặc không chuyên trách ở xã, phường, thị trấn tham gia bảo hiểm xã hội khi nghỉ việc mà có từ đủ 15 năm đến dưới 20 năm đóng bảo hiểm xã hội và đủ 55 tuổi thì được hưởng lương hưu.",
+      "direct_content_sha256": "396ad347ec4bc92511fbb4fd6ad459f55bf0a61c0bd7531434497f33052660ed",
+      "direct_content_element_indexes": [
+        366
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 225,
+          "element_index": 366,
+          "locator": "$.data.documentContent.content.html_elements[366]",
+          "source_start": 3,
+          "source_end": 228
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:34a24bb44dcbfb6a13261e16413c9f1476d70a7de3e54afb7f1d96656032c5ec",
+      "document_id": "document:49b58ea9dbe27653c9a4e2d445624aa2c7653962c1b66b5655dc42b129276808",
+      "document_candidate_id": "vbpl:46744",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:213732f2db3de7b7d59674aaa6557e8cfc48958194698a653fef88376300394a",
+      "node_type": "CLAUSE",
+      "label_raw": "4",
+      "heading_text": "4. Chính phủ quy định điều kiện về tuổi hưởng lương hưu đối với một số trường hợp đặc biệt; điều kiện hưởng lương hưu của các đối tượng quy định tại điểm c và điểm d khoản 1, điểm c khoản 2 Điều này.",
+      "node_order": 333,
+      "structure_path": [
+        "CHAPTER:III",
+        "SECTION:4",
+        "ARTICLE:54",
+        "CLAUSE:4"
+      ],
+      "artifact_id": "5d628253-d7e0-4221-9f41-372b8f323330",
+      "source_content_sha256": "4604f551f520ea563cf318a16e3f0087db57d2b3a3395270c22b76975d3d1ca4",
+      "source_locator": "$.data.documentContent.content.html_elements[367]",
+      "source_element_indexes": [
+        367
+      ],
+      "html_id": null,
+      "parser": "TEXT_FALLBACK",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Chính phủ quy định điều kiện về tuổi hưởng lương hưu đối với một số trường hợp đặc biệt; điều kiện hưởng lương hưu của các đối tượng quy định tại điểm c và điểm d khoản 1, điểm c khoản 2 Điều này.",
+      "direct_content_sha256": "b78e93fd42f5090fec64969d7e8bd50c3eede3c8101b8155eda6526de01b0a19",
+      "direct_content_element_indexes": [
+        367
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 196,
+          "element_index": 367,
+          "locator": "$.data.documentContent.content.html_elements[367]",
+          "source_start": 3,
+          "source_end": 199
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:b2b85bd309a52bdfc37786c2afac4f64e254971ce8c4de82e4ade17cfb06b246",
+      "document_id": "document:5e593e101bfcf94783297502778f33fbf5b0939e2d34f0081acfca9778c45a42",
+      "document_candidate_id": "vbpl:48298",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": null,
+      "node_type": "CHAPTER",
+      "label_raw": "VII",
+      "heading_text": "Chương VII",
+      "node_order": 245,
+      "structure_path": [
+        "CHAPTER:VII"
+      ],
+      "artifact_id": "654b8f0a-5c79-40be-84c1-4410db433fcc",
+      "source_content_sha256": "92da46f544431e1cf2f825d748f5718f155261cb26cb4d003fe033a9b38896e1",
+      "source_locator": "$.data.documentContent.content.html_elements[289]",
+      "source_element_indexes": [
+        289
+      ],
+      "html_id": "b6b830c0-2c7b-11f1-bc2f-f587258d28a6",
+      "parser": "VBPL_HTML_CLASS",
+      "verification_status": "CANDIDATE",
+      "direct_content": "ĐIỀU KHOẢN THI HÀNH",
+      "direct_content_sha256": "16ca4f977cfcb98e305d50c40786cb0c25c14c7388384c9880a7ae5c2b4ef301",
+      "direct_content_element_indexes": [
+        290
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 19,
+          "element_index": 290,
+          "locator": "$.data.documentContent.content.html_elements[290]",
+          "source_start": 0,
+          "source_end": 19
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:50119fdcb3bc8e8d3eb61292887cb3b4ea1b12140a73b40838e9ca464e9e2187",
+      "document_id": "document:5e593e101bfcf94783297502778f33fbf5b0939e2d34f0081acfca9778c45a42",
+      "document_candidate_id": "vbpl:48298",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:b2b85bd309a52bdfc37786c2afac4f64e254971ce8c4de82e4ade17cfb06b246",
+      "node_type": "ARTICLE",
+      "label_raw": "37",
+      "heading_text": "Điều 37. Hiệu lực thi hành",
+      "node_order": 246,
+      "structure_path": [
+        "CHAPTER:VII",
+        "ARTICLE:37"
+      ],
+      "artifact_id": "654b8f0a-5c79-40be-84c1-4410db433fcc",
+      "source_content_sha256": "92da46f544431e1cf2f825d748f5718f155261cb26cb4d003fe033a9b38896e1",
+      "source_locator": "$.data.documentContent.content.html_elements[291]",
+      "source_element_indexes": [
+        291
+      ],
+      "html_id": "b6b857d0-2c7b-11f1-9567-afbbaca8ea89",
+      "parser": "VBPL_HTML_CLASS",
+      "verification_status": "CANDIDATE",
+      "direct_content": null,
+      "direct_content_sha256": null,
+      "direct_content_element_indexes": [],
+      "direct_content_segments": [],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:ffc9434cf1ba0488a078c784a7d10fd036155eea6b42f6d9a36f193602e9e1a0",
+      "document_id": "document:5e593e101bfcf94783297502778f33fbf5b0939e2d34f0081acfca9778c45a42",
+      "document_candidate_id": "vbpl:48298",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:50119fdcb3bc8e8d3eb61292887cb3b4ea1b12140a73b40838e9ca464e9e2187",
+      "node_type": "CLAUSE",
+      "label_raw": "1",
+      "heading_text": "1. Nghị định này có hiệu lực thi hành từ ngày 01 tháng 3 năm 2015.",
+      "node_order": 247,
+      "structure_path": [
+        "CHAPTER:VII",
+        "ARTICLE:37",
+        "CLAUSE:1"
+      ],
+      "artifact_id": "654b8f0a-5c79-40be-84c1-4410db433fcc",
+      "source_content_sha256": "92da46f544431e1cf2f825d748f5718f155261cb26cb4d003fe033a9b38896e1",
+      "source_locator": "$.data.documentContent.content.html_elements[292]",
+      "source_element_indexes": [
+        292
+      ],
+      "html_id": "b6b87ee0-2c7b-11f1-b1fa-c1770f43fb2d",
+      "parser": "VBPL_HTML_CLASS",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Nghị định này có hiệu lực thi hành từ ngày 01 tháng 3 năm 2015.",
+      "direct_content_sha256": "8ce3539706347b76a51ed5027d85f529aaa0b6e789e9070a89bad6ef5ed5af6e",
+      "direct_content_element_indexes": [
+        292
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 63,
+          "element_index": 292,
+          "locator": "$.data.documentContent.content.html_elements[292]",
+          "source_start": 3,
+          "source_end": 66
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:8335d856e53fd46f9965578f530cc9224ae46116a3c34cd0c18d4e3c5cdbdf74",
+      "document_id": "document:5e593e101bfcf94783297502778f33fbf5b0939e2d34f0081acfca9778c45a42",
+      "document_candidate_id": "vbpl:48298",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:50119fdcb3bc8e8d3eb61292887cb3b4ea1b12140a73b40838e9ca464e9e2187",
+      "node_type": "CLAUSE",
+      "label_raw": "2",
+      "heading_text": "2. Nghị định số 196/CP ngày 31 tháng 12 năm 1994 của Chính phủ quy định chi tiết và hướng dẫn thi hành một số điều của Bộ luật Lao động về thỏa ước lao động tập thể; Nghị định số 93/2002/NĐ-CP ngày 11 tháng 11 năm 2002 của Chính phủ sửa đổi, bổ sung một số điều của Nghị định số 196/CP ngày 31 tháng 12 năm 1994 của Chính phủ quy định chi tiết và hướng dẫn thi hành một số Điều của Bộ luật Lao động về thỏa ước lao động tập thể; Nghị định số 41/CP ngày 6 tháng 7 năm 1995 của Chính phủ quy định chi tiết và hướng dẫn thi hành một số điều của Bộ luật Lao động về kỷ luật lao động và trách nhiệm vật chất; Nghị định số 33/2003/NĐ-CP ngày 02 tháng 4 năm 2003 của Chính phủ sửa đổi, bổ sung một số điều của Nghị định số 41/CP ngày 06 tháng 7 năm 1995 của Chính phủ quy định chi tiết và hướng dẫn thi hành một số điều của Bộ luật Lao động về kỷ luật lao động và trách nhiệm vật chất; Nghị định số 11/2008/NĐ-CP ngày 30 tháng 01 năm 2008 của Chính phủ quy định về việc bồi thường thiệt hại trong trường hợp cuộc đình công bất hợp pháp gây thiệt hại cho người sử dụng lao động và các quy định trước đây trái với quy định tại Nghị định này hết hiệu lực thi hành kể từ ngày Nghị định này có hiệu lực thi hành.",
+      "node_order": 248,
+      "structure_path": [
+        "CHAPTER:VII",
+        "ARTICLE:37",
+        "CLAUSE:2"
+      ],
+      "artifact_id": "654b8f0a-5c79-40be-84c1-4410db433fcc",
+      "source_content_sha256": "92da46f544431e1cf2f825d748f5718f155261cb26cb4d003fe033a9b38896e1",
+      "source_locator": "$.data.documentContent.content.html_elements[293]",
+      "source_element_indexes": [
+        293
+      ],
+      "html_id": "b6b8a5f0-2c7b-11f1-a9c7-41bcfa0bbae4",
+      "parser": "VBPL_HTML_CLASS",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Nghị định số 196/CP ngày 31 tháng 12 năm 1994 của Chính phủ quy định chi tiết và hướng dẫn thi hành một số điều của Bộ luật Lao động về thỏa ước lao động tập thể; Nghị định số 93/2002/NĐ-CP ngày 11 tháng 11 năm 2002 của Chính phủ sửa đổi, bổ sung một số điều của Nghị định số 196/CP ngày 31 tháng 12 năm 1994 của Chính phủ quy định chi tiết và hướng dẫn thi hành một số Điều của Bộ luật Lao động về thỏa ước lao động tập thể; Nghị định số 41/CP ngày 6 tháng 7 năm 1995 của Chính phủ quy định chi tiết và hướng dẫn thi hành một số điều của Bộ luật Lao động về kỷ luật lao động và trách nhiệm vật chất; Nghị định số 33/2003/NĐ-CP ngày 02 tháng 4 năm 2003 của Chính phủ sửa đổi, bổ sung một số điều của Nghị định số 41/CP ngày 06 tháng 7 năm 1995 của Chính phủ quy định chi tiết và hướng dẫn thi hành một số điều của Bộ luật Lao động về kỷ luật lao động và trách nhiệm vật chất; Nghị định số 11/2008/NĐ-CP ngày 30 tháng 01 năm 2008 của Chính phủ quy định về việc bồi thường thiệt hại trong trường hợp cuộc đình công bất hợp pháp gây thiệt hại cho người sử dụng lao động và các quy định trước đây trái với quy định tại Nghị định này hết hiệu lực thi hành kể từ ngày Nghị định này có hiệu lực thi hành.",
+      "direct_content_sha256": "7a72df84ac243bf49725d516f16152520e5f4002b144ca25e23efc051d1b1d36",
+      "direct_content_element_indexes": [
+        293
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 1197,
+          "element_index": 293,
+          "locator": "$.data.documentContent.content.html_elements[293]",
+          "source_start": 3,
+          "source_end": 1200
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:6deefd266bc0931b7c3e7ffcbc10c9d0f654b1ff3c154b8f9fe386c58a572d27",
+      "document_id": "document:7b05d8f3555e9954442a205417210353aa16849e68f41660b71de4ad89c59ae1",
+      "document_candidate_id": "vbpl:187742",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": null,
+      "node_type": "CHAPTER",
+      "label_raw": "I",
+      "heading_text": "Chương I",
+      "node_order": 1,
+      "structure_path": [
+        "CHAPTER:I"
+      ],
+      "artifact_id": "9657e2b0-065c-4d11-8294-4aacb72fb3af",
+      "source_content_sha256": "fa44a43a5fbe21a4cfadeb33a6002f3ea5cd7eb548c2153e800300a26c1d42d5",
+      "source_locator": "$.data.documentContent.content.html_elements[10]",
+      "source_element_indexes": [
+        10
+      ],
+      "html_id": "486b8600-3863-11f1-a895-d528768ff3a3",
+      "parser": "TEXT_HEADING_CLASS_CONFLICT",
+      "verification_status": "CANDIDATE",
+      "direct_content": "NHỮNG QUY ĐỊNH CHUNG",
+      "direct_content_sha256": "72f4e1480b1735ef987d602b789350a207722e3175cb23ad3777f6f98c409793",
+      "direct_content_element_indexes": [
+        11
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 20,
+          "element_index": 11,
+          "locator": "$.data.documentContent.content.html_elements[11]",
+          "source_start": 0,
+          "source_end": 20
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:a4ae7c2cf5ba4e00b05b271d841f00290c6ee8e12919e43fa684aecd1417f2e9",
+      "document_id": "document:7b05d8f3555e9954442a205417210353aa16849e68f41660b71de4ad89c59ae1",
+      "document_candidate_id": "vbpl:187742",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:6deefd266bc0931b7c3e7ffcbc10c9d0f654b1ff3c154b8f9fe386c58a572d27",
+      "node_type": "ARTICLE",
+      "label_raw": "1",
+      "heading_text": "Điều 1. Phạm vi điều chỉnh",
+      "node_order": 2,
+      "structure_path": [
+        "CHAPTER:I",
+        "ARTICLE:1"
+      ],
+      "artifact_id": "9657e2b0-065c-4d11-8294-4aacb72fb3af",
+      "source_content_sha256": "fa44a43a5fbe21a4cfadeb33a6002f3ea5cd7eb548c2153e800300a26c1d42d5",
+      "source_locator": "$.data.documentContent.content.html_elements[12]",
+      "source_element_indexes": [
+        12
+      ],
+      "html_id": "486c7060-3863-11f1-92a6-293912b676f5",
+      "parser": "VBPL_HTML_CLASS",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Luật này quy định về hoạt động giáo dục nghề nghiệp trong hệ thống giáo dục quốc dân; tổ chức và hoạt động của cơ sở giáo dục nghề nghiệp; quyền hạn và trách nhiệm của tổ chức, cá nhân tham gia hoạt động giáo dục nghề nghiệp; quản lý nhà nước về giáo dục nghề nghiệp.",
+      "direct_content_sha256": "98adba77422180e27430dbaf8fd649436390027ee76ffa880dcfcad59db6baf6",
+      "direct_content_element_indexes": [
+        13
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 267,
+          "element_index": 13,
+          "locator": "$.data.documentContent.content.html_elements[13]",
+          "source_start": 0,
+          "source_end": 267
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:2fd3bc3dd91a73de52a4483cb06a0d8f8ef6e94bf614e13852b80f93159dcb3c",
+      "document_id": "document:8583dacf6ab5a5bf1bf583084c80ff76acf286894755990a760ab36237bc85c0",
+      "document_candidate_id": "vbpl:11609",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": null,
+      "node_type": "CHAPTER",
+      "label_raw": "I",
+      "heading_text": "Chương I",
+      "node_order": 1,
+      "structure_path": [
+        "CHAPTER:I"
+      ],
+      "artifact_id": "510497e0-c965-4fbb-b8d6-ebc8fc180ffe",
+      "source_content_sha256": "e621a75e568267f9980c5916d7df7228012f07d28a0409447d2e2a0caf4f447e",
+      "source_locator": "$.data.documentContent.content.html_elements[9]",
+      "source_element_indexes": [
+        9
+      ],
+      "html_id": null,
+      "parser": "TEXT_FALLBACK",
+      "verification_status": "CANDIDATE",
+      "direct_content": "NHỮNG QUY ĐỊNH CHUNG",
+      "direct_content_sha256": "72f4e1480b1735ef987d602b789350a207722e3175cb23ad3777f6f98c409793",
+      "direct_content_element_indexes": [
+        10
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 20,
+          "element_index": 10,
+          "locator": "$.data.documentContent.content.html_elements[10]",
+          "source_start": 0,
+          "source_end": 20
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:c4d2d6611c2eaefde7f8147c8db7eb7947be6019189d72771b6a3f1bde4dc010",
+      "document_id": "document:8583dacf6ab5a5bf1bf583084c80ff76acf286894755990a760ab36237bc85c0",
+      "document_candidate_id": "vbpl:11609",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:2fd3bc3dd91a73de52a4483cb06a0d8f8ef6e94bf614e13852b80f93159dcb3c",
+      "node_type": "ARTICLE",
+      "label_raw": "1",
+      "heading_text": "Điều 1. Phạm vi điều chỉnh",
+      "node_order": 2,
+      "structure_path": [
+        "CHAPTER:I",
+        "ARTICLE:1"
+      ],
+      "artifact_id": "510497e0-c965-4fbb-b8d6-ebc8fc180ffe",
+      "source_content_sha256": "e621a75e568267f9980c5916d7df7228012f07d28a0409447d2e2a0caf4f447e",
+      "source_locator": "$.data.documentContent.content.html_elements[11]",
+      "source_element_indexes": [
+        11
+      ],
+      "html_id": null,
+      "parser": "TEXT_FALLBACK",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Nghị định này hướng dẫn thi hành một số điều của Luật Bảo hiểm xã hội về đối tượng và phạm vi áp dụng; quyền và trách nhiệm của các bên tham gia bảo hiểm thất nghiệp; các chế độ bảo hiểm thất nghiệp; quỹ bảo hiểm thất nghiệp; thủ tục thực hiện bảo hiểm thất nghiệp; khiếu nại tố cáo về bảo hiểm thất nghiệp và một số quy định khác về bảo hiểm thất nghiệp.",
+      "direct_content_sha256": "dbdf23067c15f6cae6279be7251a311ddd1b6672b0e9263fde4bfb4c4323b560",
+      "direct_content_element_indexes": [
+        12
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 355,
+          "element_index": 12,
+          "locator": "$.data.documentContent.content.html_elements[12]",
+          "source_start": 0,
+          "source_end": 355
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:5792027acb9ed969635395617732c375c93aa75c1c0f586ccab5061567e634b3",
+      "document_id": "document:8583dacf6ab5a5bf1bf583084c80ff76acf286894755990a760ab36237bc85c0",
+      "document_candidate_id": "vbpl:11609",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:2fd3bc3dd91a73de52a4483cb06a0d8f8ef6e94bf614e13852b80f93159dcb3c",
+      "node_type": "ARTICLE",
+      "label_raw": "5",
+      "heading_text": "Điều 5. Thanh tra về bảo hiểm thất nghiệp theo Điều 10 Luật Bảo hiểm xã hội",
+      "node_order": 36,
+      "structure_path": [
+        "CHAPTER:I",
+        "ARTICLE:5"
+      ],
+      "artifact_id": "510497e0-c965-4fbb-b8d6-ebc8fc180ffe",
+      "source_content_sha256": "e621a75e568267f9980c5916d7df7228012f07d28a0409447d2e2a0caf4f447e",
+      "source_locator": "$.data.documentContent.content.html_elements[47]",
+      "source_element_indexes": [
+        47
+      ],
+      "html_id": null,
+      "parser": "TEXT_FALLBACK",
+      "verification_status": "CANDIDATE",
+      "direct_content": null,
+      "direct_content_sha256": null,
+      "direct_content_element_indexes": [],
+      "direct_content_segments": [],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:33b8aea89a458baa6abdc773d078d12a465679b667c632df26d02bc8ae0dc9bc",
+      "document_id": "document:8583dacf6ab5a5bf1bf583084c80ff76acf286894755990a760ab36237bc85c0",
+      "document_candidate_id": "vbpl:11609",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:5792027acb9ed969635395617732c375c93aa75c1c0f586ccab5061567e634b3",
+      "node_type": "CLAUSE",
+      "label_raw": "1",
+      "heading_text": "1. Thanh tra Lao động – Thương binh và Xã hội thực hiện thanh tra chuyên ngành về bảo hiểm thất nghiệp có các nhiệm vụ sau đây:",
+      "node_order": 37,
+      "structure_path": [
+        "CHAPTER:I",
+        "ARTICLE:5",
+        "CLAUSE:1"
+      ],
+      "artifact_id": "510497e0-c965-4fbb-b8d6-ebc8fc180ffe",
+      "source_content_sha256": "e621a75e568267f9980c5916d7df7228012f07d28a0409447d2e2a0caf4f447e",
+      "source_locator": "$.data.documentContent.content.html_elements[48]",
+      "source_element_indexes": [
+        48
+      ],
+      "html_id": null,
+      "parser": "TEXT_FALLBACK",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Thanh tra Lao động – Thương binh và Xã hội thực hiện thanh tra chuyên ngành về bảo hiểm thất nghiệp có các nhiệm vụ sau đây:",
+      "direct_content_sha256": "baf2f3ef411d4df1cff4d3da1f9f7a2b75bd8ef43a6208efe46d406cc0e01b33",
+      "direct_content_element_indexes": [
+        48
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 124,
+          "element_index": 48,
+          "locator": "$.data.documentContent.content.html_elements[48]",
+          "source_start": 3,
+          "source_end": 127
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:c7933995c14c9a054f559379a6c131d5518403db7c4ab3df6ceb8c0c63098b40",
+      "document_id": "document:8583dacf6ab5a5bf1bf583084c80ff76acf286894755990a760ab36237bc85c0",
+      "document_candidate_id": "vbpl:11609",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:33b8aea89a458baa6abdc773d078d12a465679b667c632df26d02bc8ae0dc9bc",
+      "node_type": "POINT",
+      "label_raw": "a",
+      "heading_text": "a) Thanh tra việc thực hiện các chế độ, chính sách, pháp luật về bảo hiểm thất nghiệp;",
+      "node_order": 38,
+      "structure_path": [
+        "CHAPTER:I",
+        "ARTICLE:5",
+        "CLAUSE:1",
+        "POINT:a"
+      ],
+      "artifact_id": "510497e0-c965-4fbb-b8d6-ebc8fc180ffe",
+      "source_content_sha256": "e621a75e568267f9980c5916d7df7228012f07d28a0409447d2e2a0caf4f447e",
+      "source_locator": "$.data.documentContent.content.html_elements[49]",
+      "source_element_indexes": [
+        49
+      ],
+      "html_id": null,
+      "parser": "TEXT_FALLBACK",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Thanh tra việc thực hiện các chế độ, chính sách, pháp luật về bảo hiểm thất nghiệp;",
+      "direct_content_sha256": "688f9d6a0016478d9b180111f958747671e82c4acf205ce3f5118fefc48e32a0",
+      "direct_content_element_indexes": [
+        49
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 83,
+          "element_index": 49,
+          "locator": "$.data.documentContent.content.html_elements[49]",
+          "source_start": 3,
+          "source_end": 86
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:f665a4ee388b6b97af69560fe7a7389856f82a494810da754a741f31c2a67c9b",
+      "document_id": "document:8583dacf6ab5a5bf1bf583084c80ff76acf286894755990a760ab36237bc85c0",
+      "document_candidate_id": "vbpl:11609",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:33b8aea89a458baa6abdc773d078d12a465679b667c632df26d02bc8ae0dc9bc",
+      "node_type": "POINT",
+      "label_raw": "b",
+      "heading_text": "b) Thanh tra về nguồn hình thành, quản lý và sử dụng quỹ bảo hiểm thất nghiệp;",
+      "node_order": 39,
+      "structure_path": [
+        "CHAPTER:I",
+        "ARTICLE:5",
+        "CLAUSE:1",
+        "POINT:b"
+      ],
+      "artifact_id": "510497e0-c965-4fbb-b8d6-ebc8fc180ffe",
+      "source_content_sha256": "e621a75e568267f9980c5916d7df7228012f07d28a0409447d2e2a0caf4f447e",
+      "source_locator": "$.data.documentContent.content.html_elements[50]",
+      "source_element_indexes": [
+        50
+      ],
+      "html_id": null,
+      "parser": "TEXT_FALLBACK",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Thanh tra về nguồn hình thành, quản lý và sử dụng quỹ bảo hiểm thất nghiệp;",
+      "direct_content_sha256": "386dba30a4d8c6373ae29b83e00f7b1cf5b9dee9408b011248baa40cff5fb75e",
+      "direct_content_element_indexes": [
+        50
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 75,
+          "element_index": 50,
+          "locator": "$.data.documentContent.content.html_elements[50]",
+          "source_start": 3,
+          "source_end": 78
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:259aa2edcf8b289b278da73fc09edbc5680e4611152551b9b80f520a2ea299f0",
+      "document_id": "document:8583dacf6ab5a5bf1bf583084c80ff76acf286894755990a760ab36237bc85c0",
+      "document_candidate_id": "vbpl:11609",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:33b8aea89a458baa6abdc773d078d12a465679b667c632df26d02bc8ae0dc9bc",
+      "node_type": "POINT",
+      "label_raw": "c",
+      "heading_text": "c) Xác minh, kết luận, kiến nghị việc giải quyết khiếu nại, tố cáo về bảo hiểm thất nghiệp theo quy định của pháp luật;",
+      "node_order": 40,
+      "structure_path": [
+        "CHAPTER:I",
+        "ARTICLE:5",
+        "CLAUSE:1",
+        "POINT:c"
+      ],
+      "artifact_id": "510497e0-c965-4fbb-b8d6-ebc8fc180ffe",
+      "source_content_sha256": "e621a75e568267f9980c5916d7df7228012f07d28a0409447d2e2a0caf4f447e",
+      "source_locator": "$.data.documentContent.content.html_elements[51]",
+      "source_element_indexes": [
+        51
+      ],
+      "html_id": null,
+      "parser": "TEXT_FALLBACK",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Xác minh, kết luận, kiến nghị việc giải quyết khiếu nại, tố cáo về bảo hiểm thất nghiệp theo quy định của pháp luật;",
+      "direct_content_sha256": "81f4732a3eecc7344e6090452548c7ae3746c47f03430ecb2c377e7d036feed3",
+      "direct_content_element_indexes": [
+        51
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 116,
+          "element_index": 51,
+          "locator": "$.data.documentContent.content.html_elements[51]",
+          "source_start": 3,
+          "source_end": 119
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:87c447b1083ec8a3eeb28ee4a7d619e5788c6d4302408042e77ab4a1e1d947f9",
+      "document_id": "document:8583dacf6ab5a5bf1bf583084c80ff76acf286894755990a760ab36237bc85c0",
+      "document_candidate_id": "vbpl:11609",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:33b8aea89a458baa6abdc773d078d12a465679b667c632df26d02bc8ae0dc9bc",
+      "node_type": "POINT",
+      "label_raw": "d",
+      "heading_text": "d) Xử phạt vi phạm hành chính theo thẩm quyền các hành vi vi phạm pháp luật về bảo hiểm thất nghiệp; kiến nghị các cơ quan chức năng xử lý vi phạm pháp luật về bảo hiểm thất nghiệp;",
+      "node_order": 41,
+      "structure_path": [
+        "CHAPTER:I",
+        "ARTICLE:5",
+        "CLAUSE:1",
+        "POINT:d"
+      ],
+      "artifact_id": "510497e0-c965-4fbb-b8d6-ebc8fc180ffe",
+      "source_content_sha256": "e621a75e568267f9980c5916d7df7228012f07d28a0409447d2e2a0caf4f447e",
+      "source_locator": "$.data.documentContent.content.html_elements[52]",
+      "source_element_indexes": [
+        52
+      ],
+      "html_id": null,
+      "parser": "TEXT_FALLBACK",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Xử phạt vi phạm hành chính theo thẩm quyền các hành vi vi phạm pháp luật về bảo hiểm thất nghiệp; kiến nghị các cơ quan chức năng xử lý vi phạm pháp luật về bảo hiểm thất nghiệp;",
+      "direct_content_sha256": "d402cb0d59bad04bddbf7a4d170eb9eff907c242939043e5645b3c59ce8183f2",
+      "direct_content_element_indexes": [
+        52
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 178,
+          "element_index": 52,
+          "locator": "$.data.documentContent.content.html_elements[52]",
+          "source_start": 3,
+          "source_end": 181
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:440bc051b5210f94acb3cb7f6e3e0b241c10ee33a157e22ace72ed05ce0b7045",
+      "document_id": "document:8583dacf6ab5a5bf1bf583084c80ff76acf286894755990a760ab36237bc85c0",
+      "document_candidate_id": "vbpl:11609",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:33b8aea89a458baa6abdc773d078d12a465679b667c632df26d02bc8ae0dc9bc",
+      "node_type": "POINT",
+      "label_raw": "đ",
+      "heading_text": "đ) Hướng dẫn, bồi dưỡng nghiệp vụ thanh tra chuyên ngành về bảo hiểm thất nghiệp.",
+      "node_order": 42,
+      "structure_path": [
+        "CHAPTER:I",
+        "ARTICLE:5",
+        "CLAUSE:1",
+        "POINT:đ"
+      ],
+      "artifact_id": "510497e0-c965-4fbb-b8d6-ebc8fc180ffe",
+      "source_content_sha256": "e621a75e568267f9980c5916d7df7228012f07d28a0409447d2e2a0caf4f447e",
+      "source_locator": "$.data.documentContent.content.html_elements[53]",
+      "source_element_indexes": [
+        53
+      ],
+      "html_id": null,
+      "parser": "TEXT_FALLBACK",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Hướng dẫn, bồi dưỡng nghiệp vụ thanh tra chuyên ngành về bảo hiểm thất nghiệp.",
+      "direct_content_sha256": "08a7885ef7ef4a7ce58a67da34910924c360ab20bf73bca92b95f9b973e875c6",
+      "direct_content_element_indexes": [
+        53
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 78,
+          "element_index": 53,
+          "locator": "$.data.documentContent.content.html_elements[53]",
+          "source_start": 3,
+          "source_end": 81
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:f3e17c375d63ce3df46e131dad0f18f26bb714ceea2ba9702527a29eba3cf338",
+      "document_id": "document:8583dacf6ab5a5bf1bf583084c80ff76acf286894755990a760ab36237bc85c0",
+      "document_candidate_id": "vbpl:11609",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:5792027acb9ed969635395617732c375c93aa75c1c0f586ccab5061567e634b3",
+      "node_type": "CLAUSE",
+      "label_raw": "2",
+      "heading_text": "2. Đối tượng thanh tra chuyên ngành về bảo hiểm thất nghiệp bao gồm:",
+      "node_order": 43,
+      "structure_path": [
+        "CHAPTER:I",
+        "ARTICLE:5",
+        "CLAUSE:2"
+      ],
+      "artifact_id": "510497e0-c965-4fbb-b8d6-ebc8fc180ffe",
+      "source_content_sha256": "e621a75e568267f9980c5916d7df7228012f07d28a0409447d2e2a0caf4f447e",
+      "source_locator": "$.data.documentContent.content.html_elements[54]",
+      "source_element_indexes": [
+        54
+      ],
+      "html_id": null,
+      "parser": "TEXT_FALLBACK",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Đối tượng thanh tra chuyên ngành về bảo hiểm thất nghiệp bao gồm:",
+      "direct_content_sha256": "6914f0ebead6299851ab7d50bfc99d31829ba232d1e93a3b89beff0ee19f250f",
+      "direct_content_element_indexes": [
+        54
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 65,
+          "element_index": 54,
+          "locator": "$.data.documentContent.content.html_elements[54]",
+          "source_start": 3,
+          "source_end": 68
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:b0dd0099befeae9d56749f20c47aab10770722c7d1478bd459b2c439c721b7b4",
+      "document_id": "document:8583dacf6ab5a5bf1bf583084c80ff76acf286894755990a760ab36237bc85c0",
+      "document_candidate_id": "vbpl:11609",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:f3e17c375d63ce3df46e131dad0f18f26bb714ceea2ba9702527a29eba3cf338",
+      "node_type": "POINT",
+      "label_raw": "a",
+      "heading_text": "a) Người lao động theo quy định tại Điều 2 Nghị định này;",
+      "node_order": 44,
+      "structure_path": [
+        "CHAPTER:I",
+        "ARTICLE:5",
+        "CLAUSE:2",
+        "POINT:a"
+      ],
+      "artifact_id": "510497e0-c965-4fbb-b8d6-ebc8fc180ffe",
+      "source_content_sha256": "e621a75e568267f9980c5916d7df7228012f07d28a0409447d2e2a0caf4f447e",
+      "source_locator": "$.data.documentContent.content.html_elements[55]",
+      "source_element_indexes": [
+        55
+      ],
+      "html_id": null,
+      "parser": "TEXT_FALLBACK",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Người lao động theo quy định tại Điều 2 Nghị định này;",
+      "direct_content_sha256": "8eef6787995bd3acdcfdefc7515d105f80bea902da5c8f604b3a21bb6bb42e69",
+      "direct_content_element_indexes": [
+        55
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 54,
+          "element_index": 55,
+          "locator": "$.data.documentContent.content.html_elements[55]",
+          "source_start": 3,
+          "source_end": 57
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:37c0e4fdbd6cf3de14928a759995bddc7aeea53cdba5ba630b9ce1c41835b329",
+      "document_id": "document:8583dacf6ab5a5bf1bf583084c80ff76acf286894755990a760ab36237bc85c0",
+      "document_candidate_id": "vbpl:11609",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:f3e17c375d63ce3df46e131dad0f18f26bb714ceea2ba9702527a29eba3cf338",
+      "node_type": "POINT",
+      "label_raw": "b",
+      "heading_text": "b) Người sử dụng lao động theo quy định tại Điều 3 Nghị định này;",
+      "node_order": 45,
+      "structure_path": [
+        "CHAPTER:I",
+        "ARTICLE:5",
+        "CLAUSE:2",
+        "POINT:b"
+      ],
+      "artifact_id": "510497e0-c965-4fbb-b8d6-ebc8fc180ffe",
+      "source_content_sha256": "e621a75e568267f9980c5916d7df7228012f07d28a0409447d2e2a0caf4f447e",
+      "source_locator": "$.data.documentContent.content.html_elements[56]",
+      "source_element_indexes": [
+        56
+      ],
+      "html_id": null,
+      "parser": "TEXT_FALLBACK",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Người sử dụng lao động theo quy định tại Điều 3 Nghị định này;",
+      "direct_content_sha256": "cbf5ad681be9766050cfbef67a9337b0e4693497e519dd0ed64c8f105c382bf3",
+      "direct_content_element_indexes": [
+        56
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 62,
+          "element_index": 56,
+          "locator": "$.data.documentContent.content.html_elements[56]",
+          "source_start": 3,
+          "source_end": 65
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:60d3b2d124da55dc1a6ef69c4f08d182c4e054e09cf984db6dff96c15ecdcd99",
+      "document_id": "document:8583dacf6ab5a5bf1bf583084c80ff76acf286894755990a760ab36237bc85c0",
+      "document_candidate_id": "vbpl:11609",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:f3e17c375d63ce3df46e131dad0f18f26bb714ceea2ba9702527a29eba3cf338",
+      "node_type": "POINT",
+      "label_raw": "c",
+      "heading_text": "c) Bảo hiểm xã hội Việt Nam;",
+      "node_order": 46,
+      "structure_path": [
+        "CHAPTER:I",
+        "ARTICLE:5",
+        "CLAUSE:2",
+        "POINT:c"
+      ],
+      "artifact_id": "510497e0-c965-4fbb-b8d6-ebc8fc180ffe",
+      "source_content_sha256": "e621a75e568267f9980c5916d7df7228012f07d28a0409447d2e2a0caf4f447e",
+      "source_locator": "$.data.documentContent.content.html_elements[57]",
+      "source_element_indexes": [
+        57
+      ],
+      "html_id": null,
+      "parser": "TEXT_FALLBACK",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Bảo hiểm xã hội Việt Nam;",
+      "direct_content_sha256": "25a8b5bfaac83b5aa7ee62c754139239c8b6b31ac50d3e977446b9a8d12882fc",
+      "direct_content_element_indexes": [
+        57
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 25,
+          "element_index": 57,
+          "locator": "$.data.documentContent.content.html_elements[57]",
+          "source_start": 3,
+          "source_end": 28
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:8fde8ef717ed48c8c0a04ae7bc69e4e8feab4ce4885cc9e8af31f363bde262e3",
+      "document_id": "document:8583dacf6ab5a5bf1bf583084c80ff76acf286894755990a760ab36237bc85c0",
+      "document_candidate_id": "vbpl:11609",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:f3e17c375d63ce3df46e131dad0f18f26bb714ceea2ba9702527a29eba3cf338",
+      "node_type": "POINT",
+      "label_raw": "d",
+      "heading_text": "d) Tổ chức, cá nhân khác liên quan đến việc thực hiện bảo hiểm thất nghiệp.",
+      "node_order": 47,
+      "structure_path": [
+        "CHAPTER:I",
+        "ARTICLE:5",
+        "CLAUSE:2",
+        "POINT:d"
+      ],
+      "artifact_id": "510497e0-c965-4fbb-b8d6-ebc8fc180ffe",
+      "source_content_sha256": "e621a75e568267f9980c5916d7df7228012f07d28a0409447d2e2a0caf4f447e",
+      "source_locator": "$.data.documentContent.content.html_elements[58]",
+      "source_element_indexes": [
+        58
+      ],
+      "html_id": null,
+      "parser": "TEXT_FALLBACK",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Tổ chức, cá nhân khác liên quan đến việc thực hiện bảo hiểm thất nghiệp.",
+      "direct_content_sha256": "ee7378b143a4305431f5a1dff32dd9f897483b9767b02e66adcca5d97c86fada",
+      "direct_content_element_indexes": [
+        58
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 72,
+          "element_index": 58,
+          "locator": "$.data.documentContent.content.html_elements[58]",
+          "source_start": 3,
+          "source_end": 75
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:028a5a1cb26812744235b1aca9e42193cd1a2a8dd640c50b9ffdea9e30f50ecf",
+      "document_id": "document:9ff169af60185f2fefbe03a0a4665ec7c272f52fff63f5c8db3727370967daf4",
+      "document_candidate_id": "vbpl:26601",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": null,
+      "node_type": "CHAPTER",
+      "label_raw": "I",
+      "heading_text": "Chương I",
+      "node_order": 1,
+      "structure_path": [
+        "CHAPTER:I"
+      ],
+      "artifact_id": "e48e33f6-3524-45da-b0b7-c26696b8fb20",
+      "source_content_sha256": "8207201004c3d38bb8038234f270d289c9e5a252f7771810c90ccddada4a3e71",
+      "source_locator": "$.data.documentContent.content.html_elements[7]",
+      "source_element_indexes": [
+        7
+      ],
+      "html_id": null,
+      "parser": "TEXT_FALLBACK",
+      "verification_status": "CANDIDATE",
+      "direct_content": "NHỮNG QUY ĐỊNH CHUNG",
+      "direct_content_sha256": "72f4e1480b1735ef987d602b789350a207722e3175cb23ad3777f6f98c409793",
+      "direct_content_element_indexes": [
+        8
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 20,
+          "element_index": 8,
+          "locator": "$.data.documentContent.content.html_elements[8]",
+          "source_start": 0,
+          "source_end": 20
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:374d0b27a2b84cb3c8a5eb1993e98a7fe7a016a9fd0b309781ab85c475176647",
+      "document_id": "document:9ff169af60185f2fefbe03a0a4665ec7c272f52fff63f5c8db3727370967daf4",
+      "document_candidate_id": "vbpl:26601",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:028a5a1cb26812744235b1aca9e42193cd1a2a8dd640c50b9ffdea9e30f50ecf",
+      "node_type": "ARTICLE",
+      "label_raw": "1",
+      "heading_text": "Điều 1. Phạm vi, đối tượng áp dụng",
+      "node_order": 2,
+      "structure_path": [
+        "CHAPTER:I",
+        "ARTICLE:1"
+      ],
+      "artifact_id": "e48e33f6-3524-45da-b0b7-c26696b8fb20",
+      "source_content_sha256": "8207201004c3d38bb8038234f270d289c9e5a252f7771810c90ccddada4a3e71",
+      "source_locator": "$.data.documentContent.content.html_elements[9]",
+      "source_element_indexes": [
+        9
+      ],
+      "html_id": null,
+      "parser": "TEXT_FALLBACK",
+      "verification_status": "CANDIDATE",
+      "direct_content": null,
+      "direct_content_sha256": null,
+      "direct_content_element_indexes": [],
+      "direct_content_segments": [],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:0623476096864a0b7940ca72516c319f2d8e36ae97286d8bd9c19b37f32428ff",
+      "document_id": "document:9ff169af60185f2fefbe03a0a4665ec7c272f52fff63f5c8db3727370967daf4",
+      "document_candidate_id": "vbpl:26601",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:374d0b27a2b84cb3c8a5eb1993e98a7fe7a016a9fd0b309781ab85c475176647",
+      "node_type": "CLAUSE",
+      "label_raw": "1",
+      "heading_text": "1. Thông tư này quy định về việc tổ chức thực hiện đánh giá kỹ năng nghề của người lao động đối với những nghề đã có tiêu chuẩn kỹ năng nghề quốc gia được xây dựng và ban hành theo quy định tại Quyết định số 09/2008/QĐ-BLĐTBXH ngày 27 tháng 03 năm 2008 của Bộ trưởng Bộ Lao động-Thương binh và Xã hội ban hành Quy định nguyên tắc, quy trình xây dựng và ban hành tiêu chuẩn kỹ năng nghề quốc gia; quản lý việc đánh giá, cấp chứng chỉ kỹ năng nghề quốc gia.",
+      "node_order": 3,
+      "structure_path": [
+        "CHAPTER:I",
+        "ARTICLE:1",
+        "CLAUSE:1"
+      ],
+      "artifact_id": "e48e33f6-3524-45da-b0b7-c26696b8fb20",
+      "source_content_sha256": "8207201004c3d38bb8038234f270d289c9e5a252f7771810c90ccddada4a3e71",
+      "source_locator": "$.data.documentContent.content.html_elements[10]",
+      "source_element_indexes": [
+        10
+      ],
+      "html_id": null,
+      "parser": "TEXT_FALLBACK",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Thông tư này quy định về việc tổ chức thực hiện đánh giá kỹ năng nghề của người lao động đối với những nghề đã có tiêu chuẩn kỹ năng nghề quốc gia được xây dựng và ban hành theo quy định tại Quyết định số 09/2008/QĐ-BLĐTBXH ngày 27 tháng 03 năm 2008 của Bộ trưởng Bộ Lao động-Thương binh và Xã hội ban hành Quy định nguyên tắc, quy trình xây dựng và ban hành tiêu chuẩn kỹ năng nghề quốc gia; quản lý việc đánh giá, cấp chứng chỉ kỹ năng nghề quốc gia.",
+      "direct_content_sha256": "f1909fefb524a14af4a06d075b6be346fb911fde12910caf510b61f576795c4a",
+      "direct_content_element_indexes": [
+        10
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 452,
+          "element_index": 10,
+          "locator": "$.data.documentContent.content.html_elements[10]",
+          "source_start": 3,
+          "source_end": 455
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:b28b6f70209527ba5d8649d3a7aa17b2a81edf7a967e0d72f90a060460b0d07c",
+      "document_id": "document:9ff169af60185f2fefbe03a0a4665ec7c272f52fff63f5c8db3727370967daf4",
+      "document_candidate_id": "vbpl:26601",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:374d0b27a2b84cb3c8a5eb1993e98a7fe7a016a9fd0b309781ab85c475176647",
+      "node_type": "CLAUSE",
+      "label_raw": "2",
+      "heading_text": "2. Thông tư này áp dụng cho tổ chức, cá nhân tham gia các hoạt động có liên quan đến việc thực hiện và quản lý việc đánh giá, cấp chứng chỉ kỹ năng nghề quốc gia.",
+      "node_order": 4,
+      "structure_path": [
+        "CHAPTER:I",
+        "ARTICLE:1",
+        "CLAUSE:2"
+      ],
+      "artifact_id": "e48e33f6-3524-45da-b0b7-c26696b8fb20",
+      "source_content_sha256": "8207201004c3d38bb8038234f270d289c9e5a252f7771810c90ccddada4a3e71",
+      "source_locator": "$.data.documentContent.content.html_elements[11]",
+      "source_element_indexes": [
+        11
+      ],
+      "html_id": null,
+      "parser": "TEXT_FALLBACK",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Thông tư này áp dụng cho tổ chức, cá nhân tham gia các hoạt động có liên quan đến việc thực hiện và quản lý việc đánh giá, cấp chứng chỉ kỹ năng nghề quốc gia.",
+      "direct_content_sha256": "1741baad6f9acff819d48ca11a7cfbc4d9bba3daeefd3d78449e8255b32c952c",
+      "direct_content_element_indexes": [
+        11
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 159,
+          "element_index": 11,
+          "locator": "$.data.documentContent.content.html_elements[11]",
+          "source_start": 3,
+          "source_end": 162
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:ccf4faf3224ae6719cacac281e8b024c3a051b34dde9961cfdbf42c2cdaf9f95",
+      "document_id": "document:b3301bc0ed2098c2a84e2f51c9891ff970a39accc9c3812a9e398d38165d20ea",
+      "document_candidate_id": "vbpl:187119",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": null,
+      "node_type": "CHAPTER",
+      "label_raw": "I",
+      "heading_text": "Chương I",
+      "node_order": 1,
+      "structure_path": [
+        "CHAPTER:I"
+      ],
+      "artifact_id": "c70606d3-46e0-449d-8cc0-6a7adc79b3e5",
+      "source_content_sha256": "140cc0c35c62fe94e0ad3913e520ab1c04684774565730ea63975fc342a04751",
+      "source_locator": "$.data.documentContent.content.html_elements[16]",
+      "source_element_indexes": [
+        16
+      ],
+      "html_id": "5f81d970-31ab-11f1-8039-cdc9204ffa41",
+      "parser": "VBPL_HTML_CLASS",
+      "verification_status": "CANDIDATE",
+      "direct_content": "QUY ĐỊNH CHUNG",
+      "direct_content_sha256": "2407cb01fab8a166848efb18a55a9baccae578cf1c516b35af29dd9ce6c82b63",
+      "direct_content_element_indexes": [
+        17
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 14,
+          "element_index": 17,
+          "locator": "$.data.documentContent.content.html_elements[17]",
+          "source_start": 0,
+          "source_end": 14
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:03c60543a46281b77ede06b7382be7d00b4847fdb7f75b13f7588138d908cf53",
+      "document_id": "document:b3301bc0ed2098c2a84e2f51c9891ff970a39accc9c3812a9e398d38165d20ea",
+      "document_candidate_id": "vbpl:187119",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:ccf4faf3224ae6719cacac281e8b024c3a051b34dde9961cfdbf42c2cdaf9f95",
+      "node_type": "ARTICLE",
+      "label_raw": "1",
+      "heading_text": "Điều 1. Phạm vi điều chỉnh",
+      "node_order": 2,
+      "structure_path": [
+        "CHAPTER:I",
+        "ARTICLE:1"
+      ],
+      "artifact_id": "c70606d3-46e0-449d-8cc0-6a7adc79b3e5",
+      "source_content_sha256": "140cc0c35c62fe94e0ad3913e520ab1c04684774565730ea63975fc342a04751",
+      "source_locator": "$.data.documentContent.content.html_elements[18]",
+      "source_element_indexes": [
+        18
+      ],
+      "html_id": "5f829cc0-31ab-11f1-a81a-e3281cdf12bc",
+      "parser": "VBPL_HTML_CLASS",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Nghị định này quy định chi tiết một số nội dung về chậm đóng, trốn đóng bảo hiểm xã hội bắt buộc, bảo hiểm thất nghiệp; khiếu nại, tố cáo về bảo hiểm xã hội theo các điều, khoản sau đây của Luật Bảo hiểm xã hội: khoản 4 Điều 35, khoản 2 Điều 39, khoản 4 Điều 40, khoản 4 Điều 41, khoản 7 Điều 130, khoản 5 Điều 131.",
+      "direct_content_sha256": "6db8a709a874f9423110df426ce646d75a15feb04646dc8aa52e51114ad2e34a",
+      "direct_content_element_indexes": [
+        19
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 315,
+          "element_index": 19,
+          "locator": "$.data.documentContent.content.html_elements[19]",
+          "source_start": 0,
+          "source_end": 315
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:4c54ed2bd87ecab45621ac1d09468978afdf86f452ccf7bbafcffd6301f23a46",
+      "document_id": "document:b3301bc0ed2098c2a84e2f51c9891ff970a39accc9c3812a9e398d38165d20ea",
+      "document_candidate_id": "vbpl:187119",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:ccf4faf3224ae6719cacac281e8b024c3a051b34dde9961cfdbf42c2cdaf9f95",
+      "node_type": "ARTICLE",
+      "label_raw": "2",
+      "heading_text": "Điều 2. Đối tượng áp dụng",
+      "node_order": 3,
+      "structure_path": [
+        "CHAPTER:I",
+        "ARTICLE:2"
+      ],
+      "artifact_id": "c70606d3-46e0-449d-8cc0-6a7adc79b3e5",
+      "source_content_sha256": "140cc0c35c62fe94e0ad3913e520ab1c04684774565730ea63975fc342a04751",
+      "source_locator": "$.data.documentContent.content.html_elements[20]",
+      "source_element_indexes": [
+        20
+      ],
+      "html_id": "5f833900-31ab-11f1-8682-9b50669cfedc",
+      "parser": "VBPL_HTML_CLASS",
+      "verification_status": "CANDIDATE",
+      "direct_content": null,
+      "direct_content_sha256": null,
+      "direct_content_element_indexes": [],
+      "direct_content_segments": [],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:b41b514af9446c55b760163867362e2f8f522a38304b53f44b3af8cb7c1ccede",
+      "document_id": "document:b3301bc0ed2098c2a84e2f51c9891ff970a39accc9c3812a9e398d38165d20ea",
+      "document_candidate_id": "vbpl:187119",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:4c54ed2bd87ecab45621ac1d09468978afdf86f452ccf7bbafcffd6301f23a46",
+      "node_type": "CLAUSE",
+      "label_raw": "1",
+      "heading_text": "1. Người lao động thuộc đối tượng tham gia bảo hiểm xã hội bắt buộc quy định tại khoản 1, khoản 2, khoản 5 Điều 2 Luật Bảo hiểm xã hội.",
+      "node_order": 4,
+      "structure_path": [
+        "CHAPTER:I",
+        "ARTICLE:2",
+        "CLAUSE:1"
+      ],
+      "artifact_id": "c70606d3-46e0-449d-8cc0-6a7adc79b3e5",
+      "source_content_sha256": "140cc0c35c62fe94e0ad3913e520ab1c04684774565730ea63975fc342a04751",
+      "source_locator": "$.data.documentContent.content.html_elements[21]",
+      "source_element_indexes": [
+        21
+      ],
+      "html_id": "5f83ae30-31ab-11f1-b246-890f35760fe2",
+      "parser": "VBPL_HTML_CLASS",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Người lao động thuộc đối tượng tham gia bảo hiểm xã hội bắt buộc quy định tại khoản 1, khoản 2, khoản 5 Điều 2 Luật Bảo hiểm xã hội.",
+      "direct_content_sha256": "da7602c022fe319ba2df526a76a4f5a8fb8668d76eb999a2673a6127252291c1",
+      "direct_content_element_indexes": [
+        21
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 132,
+          "element_index": 21,
+          "locator": "$.data.documentContent.content.html_elements[21]",
+          "source_start": 3,
+          "source_end": 135
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:1df1f8d9e61ac12a2c349b7c4b44ede8f7b4ec54024921d877d0320e147d83bc",
+      "document_id": "document:b3301bc0ed2098c2a84e2f51c9891ff970a39accc9c3812a9e398d38165d20ea",
+      "document_candidate_id": "vbpl:187119",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:4c54ed2bd87ecab45621ac1d09468978afdf86f452ccf7bbafcffd6301f23a46",
+      "node_type": "CLAUSE",
+      "label_raw": "2",
+      "heading_text": "2. Người sử dụng lao động thuộc đối tượng tham gia bảo hiểm xã hội bắt buộc quy định tại khoản 3 Điều 2 Luật Bảo hiểm xã hội.",
+      "node_order": 5,
+      "structure_path": [
+        "CHAPTER:I",
+        "ARTICLE:2",
+        "CLAUSE:2"
+      ],
+      "artifact_id": "c70606d3-46e0-449d-8cc0-6a7adc79b3e5",
+      "source_content_sha256": "140cc0c35c62fe94e0ad3913e520ab1c04684774565730ea63975fc342a04751",
+      "source_locator": "$.data.documentContent.content.html_elements[22]",
+      "source_element_indexes": [
+        22
+      ],
+      "html_id": "5f847180-31ab-11f1-9194-f7815c58035b",
+      "parser": "VBPL_HTML_CLASS",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Người sử dụng lao động thuộc đối tượng tham gia bảo hiểm xã hội bắt buộc quy định tại khoản 3 Điều 2 Luật Bảo hiểm xã hội.",
+      "direct_content_sha256": "d8318c3b146253eb4c0db7907e09c824cccd3a60af023151f8991b1059d6636f",
+      "direct_content_element_indexes": [
+        22
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 122,
+          "element_index": 22,
+          "locator": "$.data.documentContent.content.html_elements[22]",
+          "source_start": 3,
+          "source_end": 125
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:e6226237fadf8d879223a114eb2cf09bb315f9d3118791aa319d5d24c0cbb39a",
+      "document_id": "document:b3301bc0ed2098c2a84e2f51c9891ff970a39accc9c3812a9e398d38165d20ea",
+      "document_candidate_id": "vbpl:187119",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:4c54ed2bd87ecab45621ac1d09468978afdf86f452ccf7bbafcffd6301f23a46",
+      "node_type": "CLAUSE",
+      "label_raw": "3",
+      "heading_text": "3. Người lao động và người sử dụng lao động thuộc đối tượng tham gia bảo hiểm thất nghiệp quy định tại Điều 43 Luật Việc làm.",
+      "node_order": 6,
+      "structure_path": [
+        "CHAPTER:I",
+        "ARTICLE:2",
+        "CLAUSE:3"
+      ],
+      "artifact_id": "c70606d3-46e0-449d-8cc0-6a7adc79b3e5",
+      "source_content_sha256": "140cc0c35c62fe94e0ad3913e520ab1c04684774565730ea63975fc342a04751",
+      "source_locator": "$.data.documentContent.content.html_elements[23]",
+      "source_element_indexes": [
+        23
+      ],
+      "html_id": "5f850dc0-31ab-11f1-9da1-af12b180682f",
+      "parser": "VBPL_HTML_CLASS",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Người lao động và người sử dụng lao động thuộc đối tượng tham gia bảo hiểm thất nghiệp quy định tại Điều 43 Luật Việc làm.",
+      "direct_content_sha256": "ec3afa5cd41c4e91fe34dff20f22ecf8316ae1db7eea34f7b9fab2ca6d9c95cc",
+      "direct_content_element_indexes": [
+        23
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 122,
+          "element_index": 23,
+          "locator": "$.data.documentContent.content.html_elements[23]",
+          "source_start": 3,
+          "source_end": 125
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:36696c35c87784ceb1e44c9f3cb86d34d61adcfe28e7a0a535c221078ed8a773",
+      "document_id": "document:b3301bc0ed2098c2a84e2f51c9891ff970a39accc9c3812a9e398d38165d20ea",
+      "document_candidate_id": "vbpl:187119",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:4c54ed2bd87ecab45621ac1d09468978afdf86f452ccf7bbafcffd6301f23a46",
+      "node_type": "CLAUSE",
+      "label_raw": "4",
+      "heading_text": "4. Cơ quan, tổ chức, cá nhân khác có liên quan đến việc chậm đóng, trốn đóng bảo hiểm xã hội bắt buộc, bảo hiểm thất nghiệp; khiếu nại, tố cáo về bảo hiểm xã hội quy định tại Nghị định này.",
+      "node_order": 7,
+      "structure_path": [
+        "CHAPTER:I",
+        "ARTICLE:2",
+        "CLAUSE:4"
+      ],
+      "artifact_id": "c70606d3-46e0-449d-8cc0-6a7adc79b3e5",
+      "source_content_sha256": "140cc0c35c62fe94e0ad3913e520ab1c04684774565730ea63975fc342a04751",
+      "source_locator": "$.data.documentContent.content.html_elements[24]",
+      "source_element_indexes": [
+        24
+      ],
+      "html_id": "5f85aa00-31ab-11f1-bbd1-8339dfe843b2",
+      "parser": "VBPL_HTML_CLASS",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Cơ quan, tổ chức, cá nhân khác có liên quan đến việc chậm đóng, trốn đóng bảo hiểm xã hội bắt buộc, bảo hiểm thất nghiệp; khiếu nại, tố cáo về bảo hiểm xã hội quy định tại Nghị định này.",
+      "direct_content_sha256": "d26ccc93f7106533aa11d5b2bb944f31e5be4a1f7e1f55802e567b54da98747e",
+      "direct_content_element_indexes": [
+        24
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 186,
+          "element_index": 24,
+          "locator": "$.data.documentContent.content.html_elements[24]",
+          "source_start": 3,
+          "source_end": 189
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:7d900c0e48bcfed9c222930df4750716736530239a54aef50a421a508c11cf97",
+      "document_id": "document:b7af29a3760f7cdfdf4374e20766af01ba8a8229b59fdc006e63a02c384f674e",
+      "document_candidate_id": "vbpl:92723",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": null,
+      "node_type": "CHAPTER",
+      "label_raw": "I",
+      "heading_text": "Chương I QUY ĐỊNH CHUNG",
+      "node_order": 1,
+      "structure_path": [
+        "CHAPTER:I"
+      ],
+      "artifact_id": "283805de-a7bc-4582-9dd4-494f0652661d",
+      "source_content_sha256": "bcd484a4f8be29fd3bf4ea5b3e8d380e3d3e61fed9038c8ed0a07730eb8f4fa7",
+      "source_locator": "$.data.documentContent.content.html_elements[15]",
+      "source_element_indexes": [
+        15,
+        16
+      ],
+      "html_id": "20d8b33a-eb7c-11f0-8b30-9dd7f6485bcc",
+      "parser": "VBPL_HTML_CLASS",
+      "verification_status": "CANDIDATE",
+      "direct_content": null,
+      "direct_content_sha256": null,
+      "direct_content_element_indexes": [],
+      "direct_content_segments": [],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:20ca24f77e5dc7a6dfc0c36447189104f9a9809c4bdf695428a36f2065989882",
+      "document_id": "document:b7af29a3760f7cdfdf4374e20766af01ba8a8229b59fdc006e63a02c384f674e",
+      "document_candidate_id": "vbpl:92723",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:7d900c0e48bcfed9c222930df4750716736530239a54aef50a421a508c11cf97",
+      "node_type": "ARTICLE",
+      "label_raw": "1",
+      "heading_text": "Điều 1. Phạm vi điều chỉnh",
+      "node_order": 2,
+      "structure_path": [
+        "CHAPTER:I",
+        "ARTICLE:1"
+      ],
+      "artifact_id": "283805de-a7bc-4582-9dd4-494f0652661d",
+      "source_content_sha256": "bcd484a4f8be29fd3bf4ea5b3e8d380e3d3e61fed9038c8ed0a07730eb8f4fa7",
+      "source_locator": "$.data.documentContent.content.html_elements[17]",
+      "source_element_indexes": [
+        17
+      ],
+      "html_id": "20d8b344-eb7c-11f0-a662-51a0f65b5c3b",
+      "parser": "VBPL_HTML_CLASS",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Thông tư này quy định về chứng chỉ kỹ năng nghề quốc gia; thẩm quyền, hồ sơ, trình tự, thủ tục công nhận, cấp và quản lý việc cấp chứng chỉ kỹ năng nghề quốc gia; đổi, cấp lại, hủy bỏ và thu hồi chứng chỉ kỹ năng nghề quốc gia.",
+      "direct_content_sha256": "5a83c876bc60da9e179572fa56f3e3fc5057d6dcd390f8c1a92299474187c822",
+      "direct_content_element_indexes": [
+        18
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 227,
+          "element_index": 18,
+          "locator": "$.data.documentContent.content.html_elements[18]",
+          "source_start": 0,
+          "source_end": 227
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:a959f575631240df579df2078d241360082fb4c9b4237f63577ad55c56442301",
+      "document_id": "document:d87070928db59b19f6a4b4dc1517141332fa882e97978558311f7438e155bbf5",
+      "document_candidate_id": "vbpl:139264",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": null,
+      "node_type": "CHAPTER",
+      "label_raw": "III",
+      "heading_text": "Chương III",
+      "node_order": 79,
+      "structure_path": [
+        "CHAPTER:III"
+      ],
+      "artifact_id": "28e03926-0bcb-4667-a950-601341a529cc",
+      "source_content_sha256": "ce2d42fab464509f00a287734ff4fff8810c91d0ecf26d38566d14e920b5c011",
+      "source_locator": "$.data.documentContent.content.html_elements[95]",
+      "source_element_indexes": [
+        95
+      ],
+      "html_id": "de379460-315d-11f1-8cdf-556355adbe8b",
+      "parser": "VBPL_HTML_CLASS",
+      "verification_status": "CANDIDATE",
+      "direct_content": "HỢP ĐỒNG LAO ĐỘNG",
+      "direct_content_sha256": "b267d960de9a851c7d6f14453a1514426dfb8f6b42d3b0dd617ae704bdd62019",
+      "direct_content_element_indexes": [
+        96
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 17,
+          "element_index": 96,
+          "locator": "$.data.documentContent.content.html_elements[96]",
+          "source_start": 0,
+          "source_end": 17
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:1a3adfe7d612cd78d437ea59f15ae5babeff325e7f30776dcfdd3e5d9d20cd99",
+      "document_id": "document:d87070928db59b19f6a4b4dc1517141332fa882e97978558311f7438e155bbf5",
+      "document_candidate_id": "vbpl:139264",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:a959f575631240df579df2078d241360082fb4c9b4237f63577ad55c56442301",
+      "node_type": "SECTION",
+      "label_raw": "1",
+      "heading_text": "Mục 1. GIAO KẾT HỢP ĐỒNG LAO ĐỘNG",
+      "node_order": 80,
+      "structure_path": [
+        "CHAPTER:III",
+        "SECTION:1"
+      ],
+      "artifact_id": "28e03926-0bcb-4667-a950-601341a529cc",
+      "source_content_sha256": "ce2d42fab464509f00a287734ff4fff8810c91d0ecf26d38566d14e920b5c011",
+      "source_locator": "$.data.documentContent.content.html_elements[97]",
+      "source_element_indexes": [
+        97
+      ],
+      "html_id": "de37bb70-315d-11f1-9fda-09cc9224d018",
+      "parser": "VBPL_HTML_CLASS",
+      "verification_status": "CANDIDATE",
+      "direct_content": null,
+      "direct_content_sha256": null,
+      "direct_content_element_indexes": [],
+      "direct_content_segments": [],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:f733c59362a08f39479753062732c7b654761d05604f0f05bdb7cf4f7c9788ae",
+      "document_id": "document:d87070928db59b19f6a4b4dc1517141332fa882e97978558311f7438e155bbf5",
+      "document_candidate_id": "vbpl:139264",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:1a3adfe7d612cd78d437ea59f15ae5babeff325e7f30776dcfdd3e5d9d20cd99",
+      "node_type": "ARTICLE",
+      "label_raw": "15",
+      "heading_text": "Điều 15. Nguyên tắc giao kết hợp đồng lao động",
+      "node_order": 87,
+      "structure_path": [
+        "CHAPTER:III",
+        "SECTION:1",
+        "ARTICLE:15"
+      ],
+      "artifact_id": "28e03926-0bcb-4667-a950-601341a529cc",
+      "source_content_sha256": "ce2d42fab464509f00a287734ff4fff8810c91d0ecf26d38566d14e920b5c011",
+      "source_locator": "$.data.documentContent.content.html_elements[106]",
+      "source_element_indexes": [
+        106
+      ],
+      "html_id": "de38cce0-315d-11f1-9840-4b99d68332b9",
+      "parser": "VBPL_HTML_CLASS",
+      "verification_status": "CANDIDATE",
+      "direct_content": null,
+      "direct_content_sha256": null,
+      "direct_content_element_indexes": [],
+      "direct_content_segments": [],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:713a60952e4d97e86c017a7ce2489276db2c28733bb5520543641962918a6c4f",
+      "document_id": "document:d87070928db59b19f6a4b4dc1517141332fa882e97978558311f7438e155bbf5",
+      "document_candidate_id": "vbpl:139264",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:f733c59362a08f39479753062732c7b654761d05604f0f05bdb7cf4f7c9788ae",
+      "node_type": "CLAUSE",
+      "label_raw": "1",
+      "heading_text": "1. Tự nguyện, bình đẳng, thiện chí, hợp tác và trung thực.",
+      "node_order": 88,
+      "structure_path": [
+        "CHAPTER:III",
+        "SECTION:1",
+        "ARTICLE:15",
+        "CLAUSE:1"
+      ],
+      "artifact_id": "28e03926-0bcb-4667-a950-601341a529cc",
+      "source_content_sha256": "ce2d42fab464509f00a287734ff4fff8810c91d0ecf26d38566d14e920b5c011",
+      "source_locator": "$.data.documentContent.content.html_elements[107]",
+      "source_element_indexes": [
+        107
+      ],
+      "html_id": "de391b00-315d-11f1-9bbe-515ddf23e6d4",
+      "parser": "VBPL_HTML_CLASS",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Tự nguyện, bình đẳng, thiện chí, hợp tác và trung thực.",
+      "direct_content_sha256": "2d2cfe553305cc0fc1af25edd56699e5c4454f681efe57c1cb61599d88438eeb",
+      "direct_content_element_indexes": [
+        107
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 55,
+          "element_index": 107,
+          "locator": "$.data.documentContent.content.html_elements[107]",
+          "source_start": 3,
+          "source_end": 58
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:76d41ca2ad8c9d671699ec5127ad02cee18efa1b04b241da00aa85a827a69113",
+      "document_id": "document:d87070928db59b19f6a4b4dc1517141332fa882e97978558311f7438e155bbf5",
+      "document_candidate_id": "vbpl:139264",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:f733c59362a08f39479753062732c7b654761d05604f0f05bdb7cf4f7c9788ae",
+      "node_type": "CLAUSE",
+      "label_raw": "2",
+      "heading_text": "2. Tự do giao kết hợp đồng lao động nhưng không được trái pháp luật, thỏa ước lao động tập thể và đạo đức xã hội.",
+      "node_order": 89,
+      "structure_path": [
+        "CHAPTER:III",
+        "SECTION:1",
+        "ARTICLE:15",
+        "CLAUSE:2"
+      ],
+      "artifact_id": "28e03926-0bcb-4667-a950-601341a529cc",
+      "source_content_sha256": "ce2d42fab464509f00a287734ff4fff8810c91d0ecf26d38566d14e920b5c011",
+      "source_locator": "$.data.documentContent.content.html_elements[108]",
+      "source_element_indexes": [
+        108
+      ],
+      "html_id": "de394210-315d-11f1-9678-89f980c68bbb",
+      "parser": "VBPL_HTML_CLASS",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Tự do giao kết hợp đồng lao động nhưng không được trái pháp luật, thỏa ước lao động tập thể và đạo đức xã hội.",
+      "direct_content_sha256": "8675401f69daf6f978824f97cc62aa3b0dc3774bc6a4c935a939042d71e37e3d",
+      "direct_content_element_indexes": [
+        108
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 110,
+          "element_index": 108,
+          "locator": "$.data.documentContent.content.html_elements[108]",
+          "source_start": 3,
+          "source_end": 113
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:1f4df2e954ad442c6f60f35f1080a9af888d5e0a56d3aa54ad903f4f97627dd9",
+      "document_id": "document:d87070928db59b19f6a4b4dc1517141332fa882e97978558311f7438e155bbf5",
+      "document_candidate_id": "vbpl:139264",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:1a3adfe7d612cd78d437ea59f15ae5babeff325e7f30776dcfdd3e5d9d20cd99",
+      "node_type": "ARTICLE",
+      "label_raw": "18",
+      "heading_text": "Điều 18. Thẩm quyền giao kết hợp đồng lao động",
+      "node_order": 97,
+      "structure_path": [
+        "CHAPTER:III",
+        "SECTION:1",
+        "ARTICLE:18"
+      ],
+      "artifact_id": "28e03926-0bcb-4667-a950-601341a529cc",
+      "source_content_sha256": "ce2d42fab464509f00a287734ff4fff8810c91d0ecf26d38566d14e920b5c011",
+      "source_locator": "$.data.documentContent.content.html_elements[116]",
+      "source_element_indexes": [
+        116
+      ],
+      "html_id": "de3a7a90-315d-11f1-aa2d-a3b1f657b538",
+      "parser": "VBPL_HTML_CLASS",
+      "verification_status": "CANDIDATE",
+      "direct_content": null,
+      "direct_content_sha256": null,
+      "direct_content_element_indexes": [],
+      "direct_content_segments": [],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:1d096205efbaa0040e318a178a8b481c60ee70977f916be3c833f6405605d909",
+      "document_id": "document:d87070928db59b19f6a4b4dc1517141332fa882e97978558311f7438e155bbf5",
+      "document_candidate_id": "vbpl:139264",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:1f4df2e954ad442c6f60f35f1080a9af888d5e0a56d3aa54ad903f4f97627dd9",
+      "node_type": "CLAUSE",
+      "label_raw": "1",
+      "heading_text": "1. Người lao động trực tiếp giao kết hợp đồng lao động, trừ trường hợp quy định tại khoản 2 Điều này.",
+      "node_order": 98,
+      "structure_path": [
+        "CHAPTER:III",
+        "SECTION:1",
+        "ARTICLE:18",
+        "CLAUSE:1"
+      ],
+      "artifact_id": "28e03926-0bcb-4667-a950-601341a529cc",
+      "source_content_sha256": "ce2d42fab464509f00a287734ff4fff8810c91d0ecf26d38566d14e920b5c011",
+      "source_locator": "$.data.documentContent.content.html_elements[117]",
+      "source_element_indexes": [
+        117
+      ],
+      "html_id": "de3aa1a0-315d-11f1-91d5-75823858f67a",
+      "parser": "VBPL_HTML_CLASS",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Người lao động trực tiếp giao kết hợp đồng lao động, trừ trường hợp quy định tại khoản 2 Điều này.",
+      "direct_content_sha256": "84809e04163d767a8305b4ab0e63cce89bc32ff21d87d909fbd6000e9fd08d26",
+      "direct_content_element_indexes": [
+        117
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 98,
+          "element_index": 117,
+          "locator": "$.data.documentContent.content.html_elements[117]",
+          "source_start": 3,
+          "source_end": 101
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:d32162693d00abe95dc2fa1553674fce692290f10446e4314f945e20b68443a9",
+      "document_id": "document:d87070928db59b19f6a4b4dc1517141332fa882e97978558311f7438e155bbf5",
+      "document_candidate_id": "vbpl:139264",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:1f4df2e954ad442c6f60f35f1080a9af888d5e0a56d3aa54ad903f4f97627dd9",
+      "node_type": "CLAUSE",
+      "label_raw": "2",
+      "heading_text": "2. Đối với công việc theo mùa vụ, công việc nhất định có thời hạn dưới 12 tháng thì nhóm người lao động từ đủ 18 tuổi trở lên có thể ủy quyền cho một người lao động trong nhóm để giao kết hợp đồng lao động; trong trường hợp này, hợp đồng lao động phải được giao kết bằng văn bản và có hiệu lực như giao kết với từng người lao động.",
+      "node_order": 99,
+      "structure_path": [
+        "CHAPTER:III",
+        "SECTION:1",
+        "ARTICLE:18",
+        "CLAUSE:2"
+      ],
+      "artifact_id": "28e03926-0bcb-4667-a950-601341a529cc",
+      "source_content_sha256": "ce2d42fab464509f00a287734ff4fff8810c91d0ecf26d38566d14e920b5c011",
+      "source_locator": "$.data.documentContent.content.html_elements[118]",
+      "source_element_indexes": [
+        118
+      ],
+      "html_id": "de3aefc0-315d-11f1-b856-53533bd5fa13",
+      "parser": "VBPL_HTML_CLASS",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Đối với công việc theo mùa vụ, công việc nhất định có thời hạn dưới 12 tháng thì nhóm người lao động từ đủ 18 tuổi trở lên có thể ủy quyền cho một người lao động trong nhóm để giao kết hợp đồng lao động; trong trường hợp này, hợp đồng lao động phải được giao kết bằng văn bản và có hiệu lực như giao kết với từng người lao động. Hợp đồng lao động do người được ủy quyền ký kết phải kèm theo danh sách ghi rõ họ tên, ngày tháng năm sinh, giới tính, nơi cư trú và chữ ký của từng người lao động.",
+      "direct_content_sha256": "1428187ce65efa1dbc30cf418f95db376ef018333486b82524a39b98d643028a",
+      "direct_content_element_indexes": [
+        118,
+        119
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 328,
+          "element_index": 118,
+          "locator": "$.data.documentContent.content.html_elements[118]",
+          "source_start": 3,
+          "source_end": 331
+        },
+        {
+          "start": 329,
+          "end": 493,
+          "element_index": 119,
+          "locator": "$.data.documentContent.content.html_elements[119]",
+          "source_start": 0,
+          "source_end": 164
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:1ec16adf85d53fe806cb30844223f62e2427ed7af6fbbc03487d87740c755316",
+      "document_id": "document:d87070928db59b19f6a4b4dc1517141332fa882e97978558311f7438e155bbf5",
+      "document_candidate_id": "vbpl:139264",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:1f4df2e954ad442c6f60f35f1080a9af888d5e0a56d3aa54ad903f4f97627dd9",
+      "node_type": "CLAUSE",
+      "label_raw": "3",
+      "heading_text": "3. Người giao kết hợp đồng lao động bên phía người sử dụng lao động là người thuộc một trong các trường hợp sau đây:",
+      "node_order": 100,
+      "structure_path": [
+        "CHAPTER:III",
+        "SECTION:1",
+        "ARTICLE:18",
+        "CLAUSE:3"
+      ],
+      "artifact_id": "28e03926-0bcb-4667-a950-601341a529cc",
+      "source_content_sha256": "ce2d42fab464509f00a287734ff4fff8810c91d0ecf26d38566d14e920b5c011",
+      "source_locator": "$.data.documentContent.content.html_elements[120]",
+      "source_element_indexes": [
+        120
+      ],
+      "html_id": "de3b16d0-315d-11f1-8a47-c7a79a9e0ad5",
+      "parser": "VBPL_HTML_CLASS",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Người giao kết hợp đồng lao động bên phía người sử dụng lao động là người thuộc một trong các trường hợp sau đây:",
+      "direct_content_sha256": "8da8e321b6f039ce7bcac4809da3979277fbc8e008f6e33ebfc1edaed3f9240a",
+      "direct_content_element_indexes": [
+        120
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 113,
+          "element_index": 120,
+          "locator": "$.data.documentContent.content.html_elements[120]",
+          "source_start": 3,
+          "source_end": 116
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:44166de7db300d2c71cc0aa6fa7923f43612ab42e266a8d1d1361d50825ec167",
+      "document_id": "document:d87070928db59b19f6a4b4dc1517141332fa882e97978558311f7438e155bbf5",
+      "document_candidate_id": "vbpl:139264",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:1ec16adf85d53fe806cb30844223f62e2427ed7af6fbbc03487d87740c755316",
+      "node_type": "POINT",
+      "label_raw": "a",
+      "heading_text": "a) Người đại diện theo pháp luật của doanh nghiệp hoặc người được ủy quyền theo quy định của pháp luật;",
+      "node_order": 101,
+      "structure_path": [
+        "CHAPTER:III",
+        "SECTION:1",
+        "ARTICLE:18",
+        "CLAUSE:3",
+        "POINT:a"
+      ],
+      "artifact_id": "28e03926-0bcb-4667-a950-601341a529cc",
+      "source_content_sha256": "ce2d42fab464509f00a287734ff4fff8810c91d0ecf26d38566d14e920b5c011",
+      "source_locator": "$.data.documentContent.content.html_elements[121]",
+      "source_element_indexes": [
+        121
+      ],
+      "html_id": "de3b3de0-315d-11f1-b51f-b9caa821d1ae",
+      "parser": "VBPL_HTML_CLASS",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Người đại diện theo pháp luật của doanh nghiệp hoặc người được ủy quyền theo quy định của pháp luật;",
+      "direct_content_sha256": "c4d35d0d980134385713d3f1ca0a92bd065b8ca08b5850db6e98a301c634fb95",
+      "direct_content_element_indexes": [
+        121
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 100,
+          "element_index": 121,
+          "locator": "$.data.documentContent.content.html_elements[121]",
+          "source_start": 3,
+          "source_end": 103
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:29191cb1cd20977dd99736e7ed5209765f33fa247f12eebd36e711392b38f7c4",
+      "document_id": "document:d87070928db59b19f6a4b4dc1517141332fa882e97978558311f7438e155bbf5",
+      "document_candidate_id": "vbpl:139264",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:1ec16adf85d53fe806cb30844223f62e2427ed7af6fbbc03487d87740c755316",
+      "node_type": "POINT",
+      "label_raw": "b",
+      "heading_text": "b) Người đứng đầu cơ quan, tổ chức có tư cách pháp nhân theo quy định của pháp luật hoặc người được ủy quyền theo quy định của pháp luật;",
+      "node_order": 102,
+      "structure_path": [
+        "CHAPTER:III",
+        "SECTION:1",
+        "ARTICLE:18",
+        "CLAUSE:3",
+        "POINT:b"
+      ],
+      "artifact_id": "28e03926-0bcb-4667-a950-601341a529cc",
+      "source_content_sha256": "ce2d42fab464509f00a287734ff4fff8810c91d0ecf26d38566d14e920b5c011",
+      "source_locator": "$.data.documentContent.content.html_elements[122]",
+      "source_element_indexes": [
+        122
+      ],
+      "html_id": "de3b8c00-315d-11f1-9c54-2b2bd1a373fa",
+      "parser": "VBPL_HTML_CLASS",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Người đứng đầu cơ quan, tổ chức có tư cách pháp nhân theo quy định của pháp luật hoặc người được ủy quyền theo quy định của pháp luật;",
+      "direct_content_sha256": "8cd5883b65a0e41028e9e92485af3ec749e223b876b5d6fd4c6c5b630ac73271",
+      "direct_content_element_indexes": [
+        122
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 134,
+          "element_index": 122,
+          "locator": "$.data.documentContent.content.html_elements[122]",
+          "source_start": 3,
+          "source_end": 137
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:4047efad9a94a9f139702ce0a50439ba97696cba076145e4d5e6bbf08fbad0b1",
+      "document_id": "document:d87070928db59b19f6a4b4dc1517141332fa882e97978558311f7438e155bbf5",
+      "document_candidate_id": "vbpl:139264",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:1ec16adf85d53fe806cb30844223f62e2427ed7af6fbbc03487d87740c755316",
+      "node_type": "POINT",
+      "label_raw": "c",
+      "heading_text": "c) Người đại diện của hộ gia đình, tổ hợp tác, tổ chức khác không có tư cách pháp nhân hoặc người được ủy quyền theo quy định của pháp luật;",
+      "node_order": 103,
+      "structure_path": [
+        "CHAPTER:III",
+        "SECTION:1",
+        "ARTICLE:18",
+        "CLAUSE:3",
+        "POINT:c"
+      ],
+      "artifact_id": "28e03926-0bcb-4667-a950-601341a529cc",
+      "source_content_sha256": "ce2d42fab464509f00a287734ff4fff8810c91d0ecf26d38566d14e920b5c011",
+      "source_locator": "$.data.documentContent.content.html_elements[123]",
+      "source_element_indexes": [
+        123
+      ],
+      "html_id": "de3bb310-315d-11f1-a1ee-a9f035024f83",
+      "parser": "VBPL_HTML_CLASS",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Người đại diện của hộ gia đình, tổ hợp tác, tổ chức khác không có tư cách pháp nhân hoặc người được ủy quyền theo quy định của pháp luật;",
+      "direct_content_sha256": "c7c0451a58cffbcd32c04ee8877dbb32bb4d03a739e4171446e5a01be10323e4",
+      "direct_content_element_indexes": [
+        123
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 137,
+          "element_index": 123,
+          "locator": "$.data.documentContent.content.html_elements[123]",
+          "source_start": 3,
+          "source_end": 140
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:503be4e703a943a7473cba1ae61b608e26c4ef1c45e25f139ecc7179aff4a63c",
+      "document_id": "document:d87070928db59b19f6a4b4dc1517141332fa882e97978558311f7438e155bbf5",
+      "document_candidate_id": "vbpl:139264",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:1ec16adf85d53fe806cb30844223f62e2427ed7af6fbbc03487d87740c755316",
+      "node_type": "POINT",
+      "label_raw": "d",
+      "heading_text": "d) Cá nhân trực tiếp sử dụng lao động.",
+      "node_order": 104,
+      "structure_path": [
+        "CHAPTER:III",
+        "SECTION:1",
+        "ARTICLE:18",
+        "CLAUSE:3",
+        "POINT:d"
+      ],
+      "artifact_id": "28e03926-0bcb-4667-a950-601341a529cc",
+      "source_content_sha256": "ce2d42fab464509f00a287734ff4fff8810c91d0ecf26d38566d14e920b5c011",
+      "source_locator": "$.data.documentContent.content.html_elements[124]",
+      "source_element_indexes": [
+        124
+      ],
+      "html_id": "de3bda20-315d-11f1-b9b9-cfb68b7783e7",
+      "parser": "VBPL_HTML_CLASS",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Cá nhân trực tiếp sử dụng lao động.",
+      "direct_content_sha256": "6cbc0df2268d90daaffe0b9f3f4e552e3ef63bf50b6dec7909c6d19e642b41a5",
+      "direct_content_element_indexes": [
+        124
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 35,
+          "element_index": 124,
+          "locator": "$.data.documentContent.content.html_elements[124]",
+          "source_start": 3,
+          "source_end": 38
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:7805df20d593afac9dba7ea8fcf2175a92d61409f73f9a1381ebf7945cf7769b",
+      "document_id": "document:d87070928db59b19f6a4b4dc1517141332fa882e97978558311f7438e155bbf5",
+      "document_candidate_id": "vbpl:139264",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:1f4df2e954ad442c6f60f35f1080a9af888d5e0a56d3aa54ad903f4f97627dd9",
+      "node_type": "CLAUSE",
+      "label_raw": "4",
+      "heading_text": "4. Người giao kết hợp đồng lao động bên phía người lao động là người thuộc một trong các trường hợp sau đây:",
+      "node_order": 105,
+      "structure_path": [
+        "CHAPTER:III",
+        "SECTION:1",
+        "ARTICLE:18",
+        "CLAUSE:4"
+      ],
+      "artifact_id": "28e03926-0bcb-4667-a950-601341a529cc",
+      "source_content_sha256": "ce2d42fab464509f00a287734ff4fff8810c91d0ecf26d38566d14e920b5c011",
+      "source_locator": "$.data.documentContent.content.html_elements[125]",
+      "source_element_indexes": [
+        125
+      ],
+      "html_id": "de3c2840-315d-11f1-a8d5-f9b1f90a2baa",
+      "parser": "VBPL_HTML_CLASS",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Người giao kết hợp đồng lao động bên phía người lao động là người thuộc một trong các trường hợp sau đây:",
+      "direct_content_sha256": "c541f056c8ab343737eb3c7fc0140517e0a2a347829ad7b8206e3fe91298520f",
+      "direct_content_element_indexes": [
+        125
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 105,
+          "element_index": 125,
+          "locator": "$.data.documentContent.content.html_elements[125]",
+          "source_start": 3,
+          "source_end": 108
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:93fb493e0fa34179d229bc29f460eaf1c57bb7a62689f656513dae2ef9e155d7",
+      "document_id": "document:d87070928db59b19f6a4b4dc1517141332fa882e97978558311f7438e155bbf5",
+      "document_candidate_id": "vbpl:139264",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:7805df20d593afac9dba7ea8fcf2175a92d61409f73f9a1381ebf7945cf7769b",
+      "node_type": "POINT",
+      "label_raw": "a",
+      "heading_text": "a) Người lao động từ đủ 18 tuổi trở lên;",
+      "node_order": 106,
+      "structure_path": [
+        "CHAPTER:III",
+        "SECTION:1",
+        "ARTICLE:18",
+        "CLAUSE:4",
+        "POINT:a"
+      ],
+      "artifact_id": "28e03926-0bcb-4667-a950-601341a529cc",
+      "source_content_sha256": "ce2d42fab464509f00a287734ff4fff8810c91d0ecf26d38566d14e920b5c011",
+      "source_locator": "$.data.documentContent.content.html_elements[126]",
+      "source_element_indexes": [
+        126
+      ],
+      "html_id": "de3c4f50-315d-11f1-8601-b96ec5567f06",
+      "parser": "VBPL_HTML_CLASS",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Người lao động từ đủ 18 tuổi trở lên;",
+      "direct_content_sha256": "1cdc69e3829aeca7810ada98c3fb76e5ccf11461c22c67eec7bf8fd67cab887a",
+      "direct_content_element_indexes": [
+        126
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 37,
+          "element_index": 126,
+          "locator": "$.data.documentContent.content.html_elements[126]",
+          "source_start": 3,
+          "source_end": 40
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:4438add5b53e286ea1a450d807eade4d59d56b1f9ef3d9d9f1d6196652b3b685",
+      "document_id": "document:d87070928db59b19f6a4b4dc1517141332fa882e97978558311f7438e155bbf5",
+      "document_candidate_id": "vbpl:139264",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:7805df20d593afac9dba7ea8fcf2175a92d61409f73f9a1381ebf7945cf7769b",
+      "node_type": "POINT",
+      "label_raw": "b",
+      "heading_text": "b) Người lao động từ đủ 15 tuổi đến chưa đủ 18 tuổi khi có sự đồng ý bằng văn bản của người đại diện theo pháp luật của người đó;",
+      "node_order": 107,
+      "structure_path": [
+        "CHAPTER:III",
+        "SECTION:1",
+        "ARTICLE:18",
+        "CLAUSE:4",
+        "POINT:b"
+      ],
+      "artifact_id": "28e03926-0bcb-4667-a950-601341a529cc",
+      "source_content_sha256": "ce2d42fab464509f00a287734ff4fff8810c91d0ecf26d38566d14e920b5c011",
+      "source_locator": "$.data.documentContent.content.html_elements[127]",
+      "source_element_indexes": [
+        127
+      ],
+      "html_id": "de3c7660-315d-11f1-9843-b342e3f3defc",
+      "parser": "VBPL_HTML_CLASS",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Người lao động từ đủ 15 tuổi đến chưa đủ 18 tuổi khi có sự đồng ý bằng văn bản của người đại diện theo pháp luật của người đó;",
+      "direct_content_sha256": "3679bbafc52c77235c841216bd42b1ad5208d530e8849211a5a0d501552fcf5d",
+      "direct_content_element_indexes": [
+        127
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 126,
+          "element_index": 127,
+          "locator": "$.data.documentContent.content.html_elements[127]",
+          "source_start": 3,
+          "source_end": 129
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:8215924e88c7bc34b7b86a146b791e5a089d8ea17c3a6865ad021c4e461180d9",
+      "document_id": "document:d87070928db59b19f6a4b4dc1517141332fa882e97978558311f7438e155bbf5",
+      "document_candidate_id": "vbpl:139264",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:7805df20d593afac9dba7ea8fcf2175a92d61409f73f9a1381ebf7945cf7769b",
+      "node_type": "POINT",
+      "label_raw": "c",
+      "heading_text": "c) Người chưa đủ 15 tuổi và người đại diện theo pháp luật của người đó;",
+      "node_order": 108,
+      "structure_path": [
+        "CHAPTER:III",
+        "SECTION:1",
+        "ARTICLE:18",
+        "CLAUSE:4",
+        "POINT:c"
+      ],
+      "artifact_id": "28e03926-0bcb-4667-a950-601341a529cc",
+      "source_content_sha256": "ce2d42fab464509f00a287734ff4fff8810c91d0ecf26d38566d14e920b5c011",
+      "source_locator": "$.data.documentContent.content.html_elements[128]",
+      "source_element_indexes": [
+        128
+      ],
+      "html_id": "de3c766a-315d-11f1-8a19-a75988ff3fe0",
+      "parser": "VBPL_HTML_CLASS",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Người chưa đủ 15 tuổi và người đại diện theo pháp luật của người đó;",
+      "direct_content_sha256": "7897f48dfbf3afbeb2a8a2a5d20ebd05236d2255ace651aaa14d6459203b8d36",
+      "direct_content_element_indexes": [
+        128
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 68,
+          "element_index": 128,
+          "locator": "$.data.documentContent.content.html_elements[128]",
+          "source_start": 3,
+          "source_end": 71
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:33d537fd7f750791c59caefad88c65b60334ff1c1efcc2ef710401e8b49f6566",
+      "document_id": "document:d87070928db59b19f6a4b4dc1517141332fa882e97978558311f7438e155bbf5",
+      "document_candidate_id": "vbpl:139264",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:7805df20d593afac9dba7ea8fcf2175a92d61409f73f9a1381ebf7945cf7769b",
+      "node_type": "POINT",
+      "label_raw": "d",
+      "heading_text": "d) Người lao động được những người lao động trong nhóm ủy quyền hợp pháp giao kết hợp đồng lao động.",
+      "node_order": 109,
+      "structure_path": [
+        "CHAPTER:III",
+        "SECTION:1",
+        "ARTICLE:18",
+        "CLAUSE:4",
+        "POINT:d"
+      ],
+      "artifact_id": "28e03926-0bcb-4667-a950-601341a529cc",
+      "source_content_sha256": "ce2d42fab464509f00a287734ff4fff8810c91d0ecf26d38566d14e920b5c011",
+      "source_locator": "$.data.documentContent.content.html_elements[129]",
+      "source_element_indexes": [
+        129
+      ],
+      "html_id": "de3c9d70-315d-11f1-ba94-416eaf251734",
+      "parser": "VBPL_HTML_CLASS",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Người lao động được những người lao động trong nhóm ủy quyền hợp pháp giao kết hợp đồng lao động.",
+      "direct_content_sha256": "842f0ee81d6b8357d2491fae02383e359c86a821c9cd1a6b2758a3e374dac599",
+      "direct_content_element_indexes": [
+        129
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 97,
+          "element_index": 129,
+          "locator": "$.data.documentContent.content.html_elements[129]",
+          "source_start": 3,
+          "source_end": 100
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:f797e006b376a054f049b545d5f16cbde19ea58cdfc423e10b069433cd271653",
+      "document_id": "document:d87070928db59b19f6a4b4dc1517141332fa882e97978558311f7438e155bbf5",
+      "document_candidate_id": "vbpl:139264",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:1f4df2e954ad442c6f60f35f1080a9af888d5e0a56d3aa54ad903f4f97627dd9",
+      "node_type": "CLAUSE",
+      "label_raw": "5",
+      "heading_text": "5. Người được ủy quyền giao kết hợp đồng lao động không được ủy quyền lại cho người khác giao kết hợp đồng lao động.",
+      "node_order": 110,
+      "structure_path": [
+        "CHAPTER:III",
+        "SECTION:1",
+        "ARTICLE:18",
+        "CLAUSE:5"
+      ],
+      "artifact_id": "28e03926-0bcb-4667-a950-601341a529cc",
+      "source_content_sha256": "ce2d42fab464509f00a287734ff4fff8810c91d0ecf26d38566d14e920b5c011",
+      "source_locator": "$.data.documentContent.content.html_elements[130]",
+      "source_element_indexes": [
+        130
+      ],
+      "html_id": "de3d12a0-315d-11f1-9969-e541fd34c341",
+      "parser": "VBPL_HTML_CLASS",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Người được ủy quyền giao kết hợp đồng lao động không được ủy quyền lại cho người khác giao kết hợp đồng lao động.",
+      "direct_content_sha256": "3c2bcffb53db4ffda3e0cfe9469fea058d5cffcfa2860505133f77cba35a43ed",
+      "direct_content_element_indexes": [
+        130
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 113,
+          "element_index": 130,
+          "locator": "$.data.documentContent.content.html_elements[130]",
+          "source_start": 3,
+          "source_end": 116
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:d10e06aef413428dc2d169045bf538a071a1c160862072eaf608e19445f1eb3c",
+      "document_id": "document:d87070928db59b19f6a4b4dc1517141332fa882e97978558311f7438e155bbf5",
+      "document_candidate_id": "vbpl:139264",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:1a3adfe7d612cd78d437ea59f15ae5babeff325e7f30776dcfdd3e5d9d20cd99",
+      "node_type": "ARTICLE",
+      "label_raw": "21",
+      "heading_text": "Điều 21. Nội dung hợp đồng lao động",
+      "node_order": 122,
+      "structure_path": [
+        "CHAPTER:III",
+        "SECTION:1",
+        "ARTICLE:21"
+      ],
+      "artifact_id": "28e03926-0bcb-4667-a950-601341a529cc",
+      "source_content_sha256": "ce2d42fab464509f00a287734ff4fff8810c91d0ecf26d38566d14e920b5c011",
+      "source_locator": "$.data.documentContent.content.html_elements[142]",
+      "source_element_indexes": [
+        142
+      ],
+      "html_id": "de3f3580-315d-11f1-8485-67741ef5ee74",
+      "parser": "VBPL_HTML_CLASS",
+      "verification_status": "CANDIDATE",
+      "direct_content": null,
+      "direct_content_sha256": null,
+      "direct_content_element_indexes": [],
+      "direct_content_segments": [],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:d9ada19c3801a015a51651a85769da909a80bf586af33ee0da60bad5e9457f86",
+      "document_id": "document:d87070928db59b19f6a4b4dc1517141332fa882e97978558311f7438e155bbf5",
+      "document_candidate_id": "vbpl:139264",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:d10e06aef413428dc2d169045bf538a071a1c160862072eaf608e19445f1eb3c",
+      "node_type": "CLAUSE",
+      "label_raw": "1",
+      "heading_text": "1. Hợp đồng lao động phải có những nội dung chủ yếu sau đây:",
+      "node_order": 123,
+      "structure_path": [
+        "CHAPTER:III",
+        "SECTION:1",
+        "ARTICLE:21",
+        "CLAUSE:1"
+      ],
+      "artifact_id": "28e03926-0bcb-4667-a950-601341a529cc",
+      "source_content_sha256": "ce2d42fab464509f00a287734ff4fff8810c91d0ecf26d38566d14e920b5c011",
+      "source_locator": "$.data.documentContent.content.html_elements[143]",
+      "source_element_indexes": [
+        143
+      ],
+      "html_id": "de3f5c90-315d-11f1-be88-f3f3f8fb3191",
+      "parser": "VBPL_HTML_CLASS",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Hợp đồng lao động phải có những nội dung chủ yếu sau đây:",
+      "direct_content_sha256": "c4ebf24a820ea58c2922b87b0c044784ec1bc1e0dca40418bd76c50ddd2a9c82",
+      "direct_content_element_indexes": [
+        143
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 57,
+          "element_index": 143,
+          "locator": "$.data.documentContent.content.html_elements[143]",
+          "source_start": 3,
+          "source_end": 60
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:c360e2a2e87b83e1fee128dec927f0b95dcc358237b3fd63c818c79b43929d2c",
+      "document_id": "document:d87070928db59b19f6a4b4dc1517141332fa882e97978558311f7438e155bbf5",
+      "document_candidate_id": "vbpl:139264",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:d9ada19c3801a015a51651a85769da909a80bf586af33ee0da60bad5e9457f86",
+      "node_type": "POINT",
+      "label_raw": "a",
+      "heading_text": "a) Tên, địa chỉ của người sử dụng lao động và họ tên, chức danh của người giao kết hợp đồng lao động bên phía người sử dụng lao động;",
+      "node_order": 124,
+      "structure_path": [
+        "CHAPTER:III",
+        "SECTION:1",
+        "ARTICLE:21",
+        "CLAUSE:1",
+        "POINT:a"
+      ],
+      "artifact_id": "28e03926-0bcb-4667-a950-601341a529cc",
+      "source_content_sha256": "ce2d42fab464509f00a287734ff4fff8810c91d0ecf26d38566d14e920b5c011",
+      "source_locator": "$.data.documentContent.content.html_elements[144]",
+      "source_element_indexes": [
+        144
+      ],
+      "html_id": "de3f83a0-315d-11f1-8324-c37dfb18a07e",
+      "parser": "VBPL_HTML_CLASS",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Tên, địa chỉ của người sử dụng lao động và họ tên, chức danh của người giao kết hợp đồng lao động bên phía người sử dụng lao động;",
+      "direct_content_sha256": "747f4b521d886ee695d03b9fc1471037304bca43bac1fcb6c799ae311a29b99c",
+      "direct_content_element_indexes": [
+        144
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 130,
+          "element_index": 144,
+          "locator": "$.data.documentContent.content.html_elements[144]",
+          "source_start": 3,
+          "source_end": 133
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:3c511afb3934600a0f47d809c876867754ed9be72b809e103c48b787a168c452",
+      "document_id": "document:d87070928db59b19f6a4b4dc1517141332fa882e97978558311f7438e155bbf5",
+      "document_candidate_id": "vbpl:139264",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:d9ada19c3801a015a51651a85769da909a80bf586af33ee0da60bad5e9457f86",
+      "node_type": "POINT",
+      "label_raw": "b",
+      "heading_text": "b) Họ tên, ngày tháng năm sinh, giới tính, nơi cư trú, số thẻ Căn cước công dân, Chứng minh nhân dân hoặc hộ chiếu của người giao kết hợp đồng lao động bên phía người lao động;",
+      "node_order": 125,
+      "structure_path": [
+        "CHAPTER:III",
+        "SECTION:1",
+        "ARTICLE:21",
+        "CLAUSE:1",
+        "POINT:b"
+      ],
+      "artifact_id": "28e03926-0bcb-4667-a950-601341a529cc",
+      "source_content_sha256": "ce2d42fab464509f00a287734ff4fff8810c91d0ecf26d38566d14e920b5c011",
+      "source_locator": "$.data.documentContent.content.html_elements[145]",
+      "source_element_indexes": [
+        145
+      ],
+      "html_id": "de3faab0-315d-11f1-b552-d774c6a062fd",
+      "parser": "VBPL_HTML_CLASS",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Họ tên, ngày tháng năm sinh, giới tính, nơi cư trú, số thẻ Căn cước công dân, Chứng minh nhân dân hoặc hộ chiếu của người giao kết hợp đồng lao động bên phía người lao động;",
+      "direct_content_sha256": "1139a881354e2845205a2936e0b18c6b79cffaf2ae354a52ce771bdbc4dde6d0",
+      "direct_content_element_indexes": [
+        145
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 173,
+          "element_index": 145,
+          "locator": "$.data.documentContent.content.html_elements[145]",
+          "source_start": 3,
+          "source_end": 176
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:5a282e7bdd9ef729d411557fd0e90974a56c081a35ef50264a96a69f932bd16c",
+      "document_id": "document:d87070928db59b19f6a4b4dc1517141332fa882e97978558311f7438e155bbf5",
+      "document_candidate_id": "vbpl:139264",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:d9ada19c3801a015a51651a85769da909a80bf586af33ee0da60bad5e9457f86",
+      "node_type": "POINT",
+      "label_raw": "c",
+      "heading_text": "c) Công việc và địa điểm làm việc;",
+      "node_order": 126,
+      "structure_path": [
+        "CHAPTER:III",
+        "SECTION:1",
+        "ARTICLE:21",
+        "CLAUSE:1",
+        "POINT:c"
+      ],
+      "artifact_id": "28e03926-0bcb-4667-a950-601341a529cc",
+      "source_content_sha256": "ce2d42fab464509f00a287734ff4fff8810c91d0ecf26d38566d14e920b5c011",
+      "source_locator": "$.data.documentContent.content.html_elements[146]",
+      "source_element_indexes": [
+        146
+      ],
+      "html_id": "de3fd1c0-315d-11f1-b250-ada03cf2bfa2",
+      "parser": "VBPL_HTML_CLASS",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Công việc và địa điểm làm việc;",
+      "direct_content_sha256": "da48f0de41aefc5a38c56debf49b2e27baba9da13ff8ed291648b1ad865e2aea",
+      "direct_content_element_indexes": [
+        146
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 31,
+          "element_index": 146,
+          "locator": "$.data.documentContent.content.html_elements[146]",
+          "source_start": 3,
+          "source_end": 34
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:658a09614b2929e233910f7725345176433468b7b3d9ec2ba3f3801816d1297f",
+      "document_id": "document:d87070928db59b19f6a4b4dc1517141332fa882e97978558311f7438e155bbf5",
+      "document_candidate_id": "vbpl:139264",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:d9ada19c3801a015a51651a85769da909a80bf586af33ee0da60bad5e9457f86",
+      "node_type": "POINT",
+      "label_raw": "d",
+      "heading_text": "d) Thời hạn của hợp đồng lao động;",
+      "node_order": 127,
+      "structure_path": [
+        "CHAPTER:III",
+        "SECTION:1",
+        "ARTICLE:21",
+        "CLAUSE:1",
+        "POINT:d"
+      ],
+      "artifact_id": "28e03926-0bcb-4667-a950-601341a529cc",
+      "source_content_sha256": "ce2d42fab464509f00a287734ff4fff8810c91d0ecf26d38566d14e920b5c011",
+      "source_locator": "$.data.documentContent.content.html_elements[147]",
+      "source_element_indexes": [
+        147
+      ],
+      "html_id": "de3ff8d0-315d-11f1-9e0b-29c53a1f633c",
+      "parser": "VBPL_HTML_CLASS",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Thời hạn của hợp đồng lao động;",
+      "direct_content_sha256": "1415e8c48ccb75c51de60459c56361d5d02297f20b74b312dba4166c1a3f10eb",
+      "direct_content_element_indexes": [
+        147
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 31,
+          "element_index": 147,
+          "locator": "$.data.documentContent.content.html_elements[147]",
+          "source_start": 3,
+          "source_end": 34
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:0b2f5a7b8a54760c1230c2662019b20b7f58fc250c28c96b5582fda0e8f8f6e0",
+      "document_id": "document:d87070928db59b19f6a4b4dc1517141332fa882e97978558311f7438e155bbf5",
+      "document_candidate_id": "vbpl:139264",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:d9ada19c3801a015a51651a85769da909a80bf586af33ee0da60bad5e9457f86",
+      "node_type": "POINT",
+      "label_raw": "đ",
+      "heading_text": "đ) Mức lương theo công việc hoặc chức danh, hình thức trả lương, thời hạn trả lương, phụ cấp lương và các khoản bổ sung khác;",
+      "node_order": 128,
+      "structure_path": [
+        "CHAPTER:III",
+        "SECTION:1",
+        "ARTICLE:21",
+        "CLAUSE:1",
+        "POINT:đ"
+      ],
+      "artifact_id": "28e03926-0bcb-4667-a950-601341a529cc",
+      "source_content_sha256": "ce2d42fab464509f00a287734ff4fff8810c91d0ecf26d38566d14e920b5c011",
+      "source_locator": "$.data.documentContent.content.html_elements[148]",
+      "source_element_indexes": [
+        148
+      ],
+      "html_id": "de401fe0-315d-11f1-8997-0da76231588e",
+      "parser": "VBPL_HTML_CLASS",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Mức lương theo công việc hoặc chức danh, hình thức trả lương, thời hạn trả lương, phụ cấp lương và các khoản bổ sung khác;",
+      "direct_content_sha256": "8a38ff8db284a4cec67d1e206fef8cb68e47495e49c9034de2b241d99897b01c",
+      "direct_content_element_indexes": [
+        148
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 122,
+          "element_index": 148,
+          "locator": "$.data.documentContent.content.html_elements[148]",
+          "source_start": 3,
+          "source_end": 125
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:bce34405a544f352b69a97d834819a4c7b2ed10671c1df8001d8310efd980295",
+      "document_id": "document:d87070928db59b19f6a4b4dc1517141332fa882e97978558311f7438e155bbf5",
+      "document_candidate_id": "vbpl:139264",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:d9ada19c3801a015a51651a85769da909a80bf586af33ee0da60bad5e9457f86",
+      "node_type": "POINT",
+      "label_raw": "e",
+      "heading_text": "e) Chế độ nâng bậc, nâng lương;",
+      "node_order": 129,
+      "structure_path": [
+        "CHAPTER:III",
+        "SECTION:1",
+        "ARTICLE:21",
+        "CLAUSE:1",
+        "POINT:e"
+      ],
+      "artifact_id": "28e03926-0bcb-4667-a950-601341a529cc",
+      "source_content_sha256": "ce2d42fab464509f00a287734ff4fff8810c91d0ecf26d38566d14e920b5c011",
+      "source_locator": "$.data.documentContent.content.html_elements[149]",
+      "source_element_indexes": [
+        149
+      ],
+      "html_id": "de4046f0-315d-11f1-b20e-57fd7a3f7db4",
+      "parser": "VBPL_HTML_CLASS",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Chế độ nâng bậc, nâng lương;",
+      "direct_content_sha256": "3a6423f5df9d869b8ab702d4c906463e806f8a71ff58e8c26478b2856ff19db1",
+      "direct_content_element_indexes": [
+        149
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 28,
+          "element_index": 149,
+          "locator": "$.data.documentContent.content.html_elements[149]",
+          "source_start": 3,
+          "source_end": 31
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:e04f9eedfa1cd60b3a8955d6be9e922e66ada8531ae2081ed2166ae9bb25ea75",
+      "document_id": "document:d87070928db59b19f6a4b4dc1517141332fa882e97978558311f7438e155bbf5",
+      "document_candidate_id": "vbpl:139264",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:d9ada19c3801a015a51651a85769da909a80bf586af33ee0da60bad5e9457f86",
+      "node_type": "POINT",
+      "label_raw": "g",
+      "heading_text": "g) Thời giờ làm việc, thời giờ nghỉ ngơi;",
+      "node_order": 130,
+      "structure_path": [
+        "CHAPTER:III",
+        "SECTION:1",
+        "ARTICLE:21",
+        "CLAUSE:1",
+        "POINT:g"
+      ],
+      "artifact_id": "28e03926-0bcb-4667-a950-601341a529cc",
+      "source_content_sha256": "ce2d42fab464509f00a287734ff4fff8810c91d0ecf26d38566d14e920b5c011",
+      "source_locator": "$.data.documentContent.content.html_elements[150]",
+      "source_element_indexes": [
+        150
+      ],
+      "html_id": "de406e00-315d-11f1-b64b-198ee1f0b212",
+      "parser": "VBPL_HTML_CLASS",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Thời giờ làm việc, thời giờ nghỉ ngơi;",
+      "direct_content_sha256": "6987885f1482cfd10b3c79bac5f75c00aef789598fd9ca91b41d45b9ebc70346",
+      "direct_content_element_indexes": [
+        150
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 38,
+          "element_index": 150,
+          "locator": "$.data.documentContent.content.html_elements[150]",
+          "source_start": 3,
+          "source_end": 41
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:b494445a3e2767513e0ab8e10ae78ee9249ef5bfd1ad7cc6f7c9f31f0517c8cb",
+      "document_id": "document:d87070928db59b19f6a4b4dc1517141332fa882e97978558311f7438e155bbf5",
+      "document_candidate_id": "vbpl:139264",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:d9ada19c3801a015a51651a85769da909a80bf586af33ee0da60bad5e9457f86",
+      "node_type": "POINT",
+      "label_raw": "h",
+      "heading_text": "h) Trang bị bảo hộ lao động cho người lao động;",
+      "node_order": 131,
+      "structure_path": [
+        "CHAPTER:III",
+        "SECTION:1",
+        "ARTICLE:21",
+        "CLAUSE:1",
+        "POINT:h"
+      ],
+      "artifact_id": "28e03926-0bcb-4667-a950-601341a529cc",
+      "source_content_sha256": "ce2d42fab464509f00a287734ff4fff8810c91d0ecf26d38566d14e920b5c011",
+      "source_locator": "$.data.documentContent.content.html_elements[151]",
+      "source_element_indexes": [
+        151
+      ],
+      "html_id": "de409510-315d-11f1-8ec7-5bafc9ed5218",
+      "parser": "VBPL_HTML_CLASS",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Trang bị bảo hộ lao động cho người lao động;",
+      "direct_content_sha256": "427ff3d28a776e22e9e755f71eb5a4000a1fc898967c81601cba548542b2583c",
+      "direct_content_element_indexes": [
+        151
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 44,
+          "element_index": 151,
+          "locator": "$.data.documentContent.content.html_elements[151]",
+          "source_start": 3,
+          "source_end": 47
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:a0f498d71f3c3126d3a4e24ebe14bb5b1e8944a6c9a20f12279ff764ceda0801",
+      "document_id": "document:d87070928db59b19f6a4b4dc1517141332fa882e97978558311f7438e155bbf5",
+      "document_candidate_id": "vbpl:139264",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:d9ada19c3801a015a51651a85769da909a80bf586af33ee0da60bad5e9457f86",
+      "node_type": "POINT",
+      "label_raw": "i",
+      "heading_text": "i) Bảo hiểm xã hội, bảo hiểm y tế và bảo hiểm thất nghiệp;",
+      "node_order": 132,
+      "structure_path": [
+        "CHAPTER:III",
+        "SECTION:1",
+        "ARTICLE:21",
+        "CLAUSE:1",
+        "POINT:i"
+      ],
+      "artifact_id": "28e03926-0bcb-4667-a950-601341a529cc",
+      "source_content_sha256": "ce2d42fab464509f00a287734ff4fff8810c91d0ecf26d38566d14e920b5c011",
+      "source_locator": "$.data.documentContent.content.html_elements[152]",
+      "source_element_indexes": [
+        152
+      ],
+      "html_id": "de40bc20-315d-11f1-8c48-2158a2037abf",
+      "parser": "VBPL_HTML_CLASS",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Bảo hiểm xã hội, bảo hiểm y tế và bảo hiểm thất nghiệp;",
+      "direct_content_sha256": "f7909cdba4163681828830f845503d376ca20963b9b67ac192b32bd99f658136",
+      "direct_content_element_indexes": [
+        152
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 55,
+          "element_index": 152,
+          "locator": "$.data.documentContent.content.html_elements[152]",
+          "source_start": 3,
+          "source_end": 58
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:7ee4ab6da13bf7d6339bf8c0c7f35bdf399e64d6fe132ffd61cb3b1072118f9c",
+      "document_id": "document:d87070928db59b19f6a4b4dc1517141332fa882e97978558311f7438e155bbf5",
+      "document_candidate_id": "vbpl:139264",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:d9ada19c3801a015a51651a85769da909a80bf586af33ee0da60bad5e9457f86",
+      "node_type": "POINT",
+      "label_raw": "k",
+      "heading_text": "k) Đào tạo, bồi dưỡng, nâng cao trình độ, kỹ năng nghề.",
+      "node_order": 133,
+      "structure_path": [
+        "CHAPTER:III",
+        "SECTION:1",
+        "ARTICLE:21",
+        "CLAUSE:1",
+        "POINT:k"
+      ],
+      "artifact_id": "28e03926-0bcb-4667-a950-601341a529cc",
+      "source_content_sha256": "ce2d42fab464509f00a287734ff4fff8810c91d0ecf26d38566d14e920b5c011",
+      "source_locator": "$.data.documentContent.content.html_elements[153]",
+      "source_element_indexes": [
+        153
+      ],
+      "html_id": "de40e330-315d-11f1-9562-0f3ff4164252",
+      "parser": "VBPL_HTML_CLASS",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Đào tạo, bồi dưỡng, nâng cao trình độ, kỹ năng nghề.",
+      "direct_content_sha256": "fb89ec3031b66537ad8b52568ea4186f53d9353e1f31163d2948fc845941fd2d",
+      "direct_content_element_indexes": [
+        153
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 52,
+          "element_index": 153,
+          "locator": "$.data.documentContent.content.html_elements[153]",
+          "source_start": 3,
+          "source_end": 55
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:40b8d0f5b22c07a19c87297ab071e34191200ab1429775c82a747cef85a388a3",
+      "document_id": "document:d87070928db59b19f6a4b4dc1517141332fa882e97978558311f7438e155bbf5",
+      "document_candidate_id": "vbpl:139264",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:d10e06aef413428dc2d169045bf538a071a1c160862072eaf608e19445f1eb3c",
+      "node_type": "CLAUSE",
+      "label_raw": "2",
+      "heading_text": "2. Khi người lao động làm việc có liên quan trực tiếp đến bí mật kinh doanh, bí mật công nghệ theo quy định của pháp luật thì người sử dụng lao động có quyền thỏa thuận bằng văn bản với người lao động về nội dung, thời hạn bảo vệ bí mật kinh doanh, bảo vệ bí mật công nghệ, quyền lợi và việc bồi thường trong trường hợp vi phạm.",
+      "node_order": 134,
+      "structure_path": [
+        "CHAPTER:III",
+        "SECTION:1",
+        "ARTICLE:21",
+        "CLAUSE:2"
+      ],
+      "artifact_id": "28e03926-0bcb-4667-a950-601341a529cc",
+      "source_content_sha256": "ce2d42fab464509f00a287734ff4fff8810c91d0ecf26d38566d14e920b5c011",
+      "source_locator": "$.data.documentContent.content.html_elements[154]",
+      "source_element_indexes": [
+        154
+      ],
+      "html_id": "4b53bff0-315f-11f1-bbde-f57535264fd8",
+      "parser": "VBPL_HTML_CLASS",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Khi người lao động làm việc có liên quan trực tiếp đến bí mật kinh doanh, bí mật công nghệ theo quy định của pháp luật thì người sử dụng lao động có quyền thỏa thuận bằng văn bản với người lao động về nội dung, thời hạn bảo vệ bí mật kinh doanh, bảo vệ bí mật công nghệ, quyền lợi và việc bồi thường trong trường hợp vi phạm.",
+      "direct_content_sha256": "09e63d7e7949efd36c0a3a94c423037a7c34e9a8e27f434d923efaa5768a34c8",
+      "direct_content_element_indexes": [
+        154
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 325,
+          "element_index": 154,
+          "locator": "$.data.documentContent.content.html_elements[154]",
+          "source_start": 3,
+          "source_end": 328
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:8f2194579580479e78674170eeaa3e6c9826b8b57f9d24588e9718bb7d024713",
+      "document_id": "document:d87070928db59b19f6a4b4dc1517141332fa882e97978558311f7438e155bbf5",
+      "document_candidate_id": "vbpl:139264",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:d10e06aef413428dc2d169045bf538a071a1c160862072eaf608e19445f1eb3c",
+      "node_type": "CLAUSE",
+      "label_raw": "3",
+      "heading_text": "3. Đối với người lao động làm việc trong lĩnh vực nông nghiệp, lâm nghiệp, ngư nghiệp, diêm nghiệp thì tùy theo loại công việc mà hai bên có thể giảm một số nội dung chủ yếu của hợp đồng lao động và thỏa thuận bổ sung nội dung về phương thức giải quyết trong trường hợp thực hiện hợp đồng chịu ảnh hưởng của thiên tai, hỏa hoạn, thời tiết.",
+      "node_order": 135,
+      "structure_path": [
+        "CHAPTER:III",
+        "SECTION:1",
+        "ARTICLE:21",
+        "CLAUSE:3"
+      ],
+      "artifact_id": "28e03926-0bcb-4667-a950-601341a529cc",
+      "source_content_sha256": "ce2d42fab464509f00a287734ff4fff8810c91d0ecf26d38566d14e920b5c011",
+      "source_locator": "$.data.documentContent.content.html_elements[155]",
+      "source_element_indexes": [
+        155
+      ],
+      "html_id": "4b54aa50-315f-11f1-96fb-a95771f8f3ba",
+      "parser": "VBPL_HTML_CLASS",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Đối với người lao động làm việc trong lĩnh vực nông nghiệp, lâm nghiệp, ngư nghiệp, diêm nghiệp thì tùy theo loại công việc mà hai bên có thể giảm một số nội dung chủ yếu của hợp đồng lao động và thỏa thuận bổ sung nội dung về phương thức giải quyết trong trường hợp thực hiện hợp đồng chịu ảnh hưởng của thiên tai, hỏa hoạn, thời tiết.",
+      "direct_content_sha256": "37f12bc6bb4f31a2d29d8819bb44947ffb5beee7196647dc2896d83115088fdd",
+      "direct_content_element_indexes": [
+        155
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 336,
+          "element_index": 155,
+          "locator": "$.data.documentContent.content.html_elements[155]",
+          "source_start": 3,
+          "source_end": 339
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:5bef6adb4bcd611af0ee2757fc64396f1625010ebf7963202bd6f5910ee4fe6e",
+      "document_id": "document:d87070928db59b19f6a4b4dc1517141332fa882e97978558311f7438e155bbf5",
+      "document_candidate_id": "vbpl:139264",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:d10e06aef413428dc2d169045bf538a071a1c160862072eaf608e19445f1eb3c",
+      "node_type": "CLAUSE",
+      "label_raw": "4",
+      "heading_text": "4. Chính phủ quy định nội dung của hợp đồng lao động đối với người lao động được thuê làm giám đốc trong doanh nghiệp có vốn nhà nước.",
+      "node_order": 136,
+      "structure_path": [
+        "CHAPTER:III",
+        "SECTION:1",
+        "ARTICLE:21",
+        "CLAUSE:4"
+      ],
+      "artifact_id": "28e03926-0bcb-4667-a950-601341a529cc",
+      "source_content_sha256": "ce2d42fab464509f00a287734ff4fff8810c91d0ecf26d38566d14e920b5c011",
+      "source_locator": "$.data.documentContent.content.html_elements[156]",
+      "source_element_indexes": [
+        156
+      ],
+      "html_id": "4b556da0-315f-11f1-b971-372d3288410f",
+      "parser": "VBPL_HTML_CLASS",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Chính phủ quy định nội dung của hợp đồng lao động đối với người lao động được thuê làm giám đốc trong doanh nghiệp có vốn nhà nước.",
+      "direct_content_sha256": "615f164700eb9e22fe90614ece21473836ff10303582ac390d1ba9a69c3e94fd",
+      "direct_content_element_indexes": [
+        156
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 131,
+          "element_index": 156,
+          "locator": "$.data.documentContent.content.html_elements[156]",
+          "source_start": 3,
+          "source_end": 134
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:8abb8d9edc80bf0c46d787ac5d28fc8a7304e9ce8835b484391fe6bbba8138ad",
+      "document_id": "document:d87070928db59b19f6a4b4dc1517141332fa882e97978558311f7438e155bbf5",
+      "document_candidate_id": "vbpl:139264",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:d10e06aef413428dc2d169045bf538a071a1c160862072eaf608e19445f1eb3c",
+      "node_type": "CLAUSE",
+      "label_raw": "5",
+      "heading_text": "5. Bộ trưởng Bộ Lao động - Thương binh và Xã hội quy định chi tiết các khoản 1, 2 và 3 Điều này.",
+      "node_order": 137,
+      "structure_path": [
+        "CHAPTER:III",
+        "SECTION:1",
+        "ARTICLE:21",
+        "CLAUSE:5"
+      ],
+      "artifact_id": "28e03926-0bcb-4667-a950-601341a529cc",
+      "source_content_sha256": "ce2d42fab464509f00a287734ff4fff8810c91d0ecf26d38566d14e920b5c011",
+      "source_locator": "$.data.documentContent.content.html_elements[157]",
+      "source_element_indexes": [
+        157
+      ],
+      "html_id": "4b5609e0-315f-11f1-9388-2b744c58dd3b",
+      "parser": "VBPL_HTML_CLASS",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Bộ trưởng Bộ Lao động - Thương binh và Xã hội quy định chi tiết các khoản 1, 2 và 3 Điều này.",
+      "direct_content_sha256": "3b704c5a3db1a5b355aaa50e3d1e2d5134bf090164d663d50e7fedc1629dc23d",
+      "direct_content_element_indexes": [
+        157
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 93,
+          "element_index": 157,
+          "locator": "$.data.documentContent.content.html_elements[157]",
+          "source_start": 3,
+          "source_end": 96
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:a243a3a5b7ce5f36451e949fcb4ec6ab18afc9a6c1aaf41306c144cc6c17be7f",
+      "document_id": "document:d87070928db59b19f6a4b4dc1517141332fa882e97978558311f7438e155bbf5",
+      "document_candidate_id": "vbpl:139264",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": null,
+      "node_type": "CHAPTER",
+      "label_raw": "IV",
+      "heading_text": "Chương IV",
+      "node_order": 348,
+      "structure_path": [
+        "CHAPTER:IV"
+      ],
+      "artifact_id": "28e03926-0bcb-4667-a950-601341a529cc",
+      "source_content_sha256": "ce2d42fab464509f00a287734ff4fff8810c91d0ecf26d38566d14e920b5c011",
+      "source_locator": "$.data.documentContent.content.html_elements[392]",
+      "source_element_indexes": [
+        392
+      ],
+      "html_id": "9672fbb0-3162-11f1-bcac-a59c50032e61",
+      "parser": "VBPL_HTML_CLASS",
+      "verification_status": "CANDIDATE",
+      "direct_content": "GIÁO DỤC NGHỀ NGHIỆP VÀ PHÁT TRIỂN KỸ NĂNG NGHỀ",
+      "direct_content_sha256": "2a47992f14b58367865f1046455496d68c0ffd012e9bb1cd5a2499864d92119b",
+      "direct_content_element_indexes": [
+        393
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 47,
+          "element_index": 393,
+          "locator": "$.data.documentContent.content.html_elements[393]",
+          "source_start": 0,
+          "source_end": 47
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:c9927a4b658c812a4579a9363420c89731ec2289385c23894b00aebd9b5c7925",
+      "document_id": "document:d87070928db59b19f6a4b4dc1517141332fa882e97978558311f7438e155bbf5",
+      "document_candidate_id": "vbpl:139264",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:a243a3a5b7ce5f36451e949fcb4ec6ab18afc9a6c1aaf41306c144cc6c17be7f",
+      "node_type": "ARTICLE",
+      "label_raw": "61",
+      "heading_text": "Điều 61. Học nghề, tập nghề để làm việc cho người sử dụng lao động",
+      "node_order": 357,
+      "structure_path": [
+        "CHAPTER:IV",
+        "ARTICLE:61"
+      ],
+      "artifact_id": "28e03926-0bcb-4667-a950-601341a529cc",
+      "source_content_sha256": "ce2d42fab464509f00a287734ff4fff8810c91d0ecf26d38566d14e920b5c011",
+      "source_locator": "$.data.documentContent.content.html_elements[402]",
+      "source_element_indexes": [
+        402
+      ],
+      "html_id": "967545a0-3162-11f1-a6c5-73b8832ed3c7",
+      "parser": "VBPL_HTML_CLASS",
+      "verification_status": "CANDIDATE",
+      "direct_content": null,
+      "direct_content_sha256": null,
+      "direct_content_element_indexes": [],
+      "direct_content_segments": [],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:cb3fa64a5eb3c022f6c9c7a0266fea1997810e27dce5c2a66b712ca863df82b0",
+      "document_id": "document:d87070928db59b19f6a4b4dc1517141332fa882e97978558311f7438e155bbf5",
+      "document_candidate_id": "vbpl:139264",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:c9927a4b658c812a4579a9363420c89731ec2289385c23894b00aebd9b5c7925",
+      "node_type": "CLAUSE",
+      "label_raw": "1",
+      "heading_text": "1. Học nghề để làm việc cho người sử dụng lao động là việc người sử dụng lao động tuyển người vào để đào tạo nghề nghiệp tại nơi làm việc. Thời gian học nghề theo chương trình đào tạo của từng trình độ theo quy định của Luật Giáo dục nghề nghiệp.",
+      "node_order": 358,
+      "structure_path": [
+        "CHAPTER:IV",
+        "ARTICLE:61",
+        "CLAUSE:1"
+      ],
+      "artifact_id": "28e03926-0bcb-4667-a950-601341a529cc",
+      "source_content_sha256": "ce2d42fab464509f00a287734ff4fff8810c91d0ecf26d38566d14e920b5c011",
+      "source_locator": "$.data.documentContent.content.html_elements[403]",
+      "source_element_indexes": [
+        403
+      ],
+      "html_id": "967593c0-3162-11f1-bbc2-e3832f2f14a7",
+      "parser": "VBPL_HTML_CLASS",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Học nghề để làm việc cho người sử dụng lao động là việc người sử dụng lao động tuyển người vào để đào tạo nghề nghiệp tại nơi làm việc. Thời gian học nghề theo chương trình đào tạo của từng trình độ theo quy định của Luật Giáo dục nghề nghiệp.",
+      "direct_content_sha256": "2f9629d40e94949ba245aa4afd6f2746d22f010e92c9028bfb5dc1d5a877de32",
+      "direct_content_element_indexes": [
+        403
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 243,
+          "element_index": 403,
+          "locator": "$.data.documentContent.content.html_elements[403]",
+          "source_start": 3,
+          "source_end": 246
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:1eb54338eb7d36fbf9e96b81ac8346470370101a8413e178f6581b4564948e64",
+      "document_id": "document:d87070928db59b19f6a4b4dc1517141332fa882e97978558311f7438e155bbf5",
+      "document_candidate_id": "vbpl:139264",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:c9927a4b658c812a4579a9363420c89731ec2289385c23894b00aebd9b5c7925",
+      "node_type": "CLAUSE",
+      "label_raw": "2",
+      "heading_text": "2. Tập nghề để làm việc cho người sử dụng lao động là việc người sử dụng lao động tuyển người vào để hướng dẫn thực hành công việc, tập làm nghề theo vị trí việc làm tại nơi làm việc. Thời hạn tập nghề không quá 03 tháng.",
+      "node_order": 359,
+      "structure_path": [
+        "CHAPTER:IV",
+        "ARTICLE:61",
+        "CLAUSE:2"
+      ],
+      "artifact_id": "28e03926-0bcb-4667-a950-601341a529cc",
+      "source_content_sha256": "ce2d42fab464509f00a287734ff4fff8810c91d0ecf26d38566d14e920b5c011",
+      "source_locator": "$.data.documentContent.content.html_elements[404]",
+      "source_element_indexes": [
+        404
+      ],
+      "html_id": "9675bad0-3162-11f1-9967-dba9dc1529ed",
+      "parser": "VBPL_HTML_CLASS",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Tập nghề để làm việc cho người sử dụng lao động là việc người sử dụng lao động tuyển người vào để hướng dẫn thực hành công việc, tập làm nghề theo vị trí việc làm tại nơi làm việc. Thời hạn tập nghề không quá 03 tháng.",
+      "direct_content_sha256": "d90abfa1422632b62c4ca475c6a4908283bffccaeacb72a84d1429873495d611",
+      "direct_content_element_indexes": [
+        404
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 218,
+          "element_index": 404,
+          "locator": "$.data.documentContent.content.html_elements[404]",
+          "source_start": 3,
+          "source_end": 221
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:ad09f327fc41fe89d22c95d33371bc3883d45c5327b8ff9118d997ab4d844a5f",
+      "document_id": "document:d87070928db59b19f6a4b4dc1517141332fa882e97978558311f7438e155bbf5",
+      "document_candidate_id": "vbpl:139264",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:c9927a4b658c812a4579a9363420c89731ec2289385c23894b00aebd9b5c7925",
+      "node_type": "CLAUSE",
+      "label_raw": "3",
+      "heading_text": "3. Người sử dụng lao động tuyển người vào học nghề, tập nghề để làm việc cho mình thì không phải đăng ký hoạt động giáo dục nghề nghiệp; không được thu học phí; phải ký hợp đồng đào tạo theo quy định của Luật Giáo dục nghề nghiệp.",
+      "node_order": 360,
+      "structure_path": [
+        "CHAPTER:IV",
+        "ARTICLE:61",
+        "CLAUSE:3"
+      ],
+      "artifact_id": "28e03926-0bcb-4667-a950-601341a529cc",
+      "source_content_sha256": "ce2d42fab464509f00a287734ff4fff8810c91d0ecf26d38566d14e920b5c011",
+      "source_locator": "$.data.documentContent.content.html_elements[405]",
+      "source_element_indexes": [
+        405
+      ],
+      "html_id": "9675e1e0-3162-11f1-99fa-35e9815a65c8",
+      "parser": "VBPL_HTML_CLASS",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Người sử dụng lao động tuyển người vào học nghề, tập nghề để làm việc cho mình thì không phải đăng ký hoạt động giáo dục nghề nghiệp; không được thu học phí; phải ký hợp đồng đào tạo theo quy định của Luật Giáo dục nghề nghiệp.",
+      "direct_content_sha256": "716d7e3448970179e6b864fdcb24502337fbeb3b9f37c1fa4a430f149a7a2f91",
+      "direct_content_element_indexes": [
+        405
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 227,
+          "element_index": 405,
+          "locator": "$.data.documentContent.content.html_elements[405]",
+          "source_start": 3,
+          "source_end": 230
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:eb923e68eec9cb9d7cbb2f6127b486d91b301d9091d41da97c17528a51059d8e",
+      "document_id": "document:d87070928db59b19f6a4b4dc1517141332fa882e97978558311f7438e155bbf5",
+      "document_candidate_id": "vbpl:139264",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:c9927a4b658c812a4579a9363420c89731ec2289385c23894b00aebd9b5c7925",
+      "node_type": "CLAUSE",
+      "label_raw": "4",
+      "heading_text": "4. Người học nghề, người tập nghề phải đủ 14 tuổi trở lên và phải có đủ sức khỏe phù hợp với yêu cầu học nghề, tập nghề. Người học nghề, người tập nghề thuộc danh mục nghề, công việc nặng nhọc, độc hại, nguy hiểm hoặc đặc biệt nặng nhọc, độc hại, nguy hiểm do Bộ trưởng Bộ Lao động - Thương binh và Xã hội ban hành phải từ đủ 18 tuổi trở lên, trừ lĩnh vực nghệ thuật, thể dục, thể thao.",
+      "node_order": 361,
+      "structure_path": [
+        "CHAPTER:IV",
+        "ARTICLE:61",
+        "CLAUSE:4"
+      ],
+      "artifact_id": "28e03926-0bcb-4667-a950-601341a529cc",
+      "source_content_sha256": "ce2d42fab464509f00a287734ff4fff8810c91d0ecf26d38566d14e920b5c011",
+      "source_locator": "$.data.documentContent.content.html_elements[406]",
+      "source_element_indexes": [
+        406
+      ],
+      "html_id": "967608f0-3162-11f1-8375-257849d9be95",
+      "parser": "VBPL_HTML_CLASS",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Người học nghề, người tập nghề phải đủ 14 tuổi trở lên và phải có đủ sức khỏe phù hợp với yêu cầu học nghề, tập nghề. Người học nghề, người tập nghề thuộc danh mục nghề, công việc nặng nhọc, độc hại, nguy hiểm hoặc đặc biệt nặng nhọc, độc hại, nguy hiểm do Bộ trưởng Bộ Lao động - Thương binh và Xã hội ban hành phải từ đủ 18 tuổi trở lên, trừ lĩnh vực nghệ thuật, thể dục, thể thao.",
+      "direct_content_sha256": "8a827249d7f08ec526909e139a9b2120ab139d31fb506555bb1c12283ce07158",
+      "direct_content_element_indexes": [
+        406
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 383,
+          "element_index": 406,
+          "locator": "$.data.documentContent.content.html_elements[406]",
+          "source_start": 3,
+          "source_end": 386
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:e6c88de11f9dd1bbf550502d54ddb9304ad6a1a3d6600848ca8115d2c9683519",
+      "document_id": "document:d87070928db59b19f6a4b4dc1517141332fa882e97978558311f7438e155bbf5",
+      "document_candidate_id": "vbpl:139264",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:c9927a4b658c812a4579a9363420c89731ec2289385c23894b00aebd9b5c7925",
+      "node_type": "CLAUSE",
+      "label_raw": "5",
+      "heading_text": "5. Trong thời gian học nghề, tập nghề, nếu người học nghề, người tập nghề trực tiếp hoặc tham gia lao động thì được người sử dụng lao động trả lương theo mức do hai bên thỏa thuận.",
+      "node_order": 362,
+      "structure_path": [
+        "CHAPTER:IV",
+        "ARTICLE:61",
+        "CLAUSE:5"
+      ],
+      "artifact_id": "28e03926-0bcb-4667-a950-601341a529cc",
+      "source_content_sha256": "ce2d42fab464509f00a287734ff4fff8810c91d0ecf26d38566d14e920b5c011",
+      "source_locator": "$.data.documentContent.content.html_elements[407]",
+      "source_element_indexes": [
+        407
+      ],
+      "html_id": "96765710-3162-11f1-aae1-a5297ab5bef0",
+      "parser": "VBPL_HTML_CLASS",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Trong thời gian học nghề, tập nghề, nếu người học nghề, người tập nghề trực tiếp hoặc tham gia lao động thì được người sử dụng lao động trả lương theo mức do hai bên thỏa thuận.",
+      "direct_content_sha256": "4a04821c332cc4fa0e046989ee9851b83edbb6344f51e24fa912107e38aa501a",
+      "direct_content_element_indexes": [
+        407
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 177,
+          "element_index": 407,
+          "locator": "$.data.documentContent.content.html_elements[407]",
+          "source_start": 3,
+          "source_end": 180
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:13aa8b14a6dfd0fe201d13d02824416c716ab0f2abef72de2d607c38d204a97a",
+      "document_id": "document:d87070928db59b19f6a4b4dc1517141332fa882e97978558311f7438e155bbf5",
+      "document_candidate_id": "vbpl:139264",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:c9927a4b658c812a4579a9363420c89731ec2289385c23894b00aebd9b5c7925",
+      "node_type": "CLAUSE",
+      "label_raw": "6",
+      "heading_text": "6. Hết thời hạn học nghề, tập nghề, hai bên phải ký kết hợp đồng lao động khi đủ các điều kiện theo quy định của Bộ luật này.",
+      "node_order": 363,
+      "structure_path": [
+        "CHAPTER:IV",
+        "ARTICLE:61",
+        "CLAUSE:6"
+      ],
+      "artifact_id": "28e03926-0bcb-4667-a950-601341a529cc",
+      "source_content_sha256": "ce2d42fab464509f00a287734ff4fff8810c91d0ecf26d38566d14e920b5c011",
+      "source_locator": "$.data.documentContent.content.html_elements[408]",
+      "source_element_indexes": [
+        408
+      ],
+      "html_id": "96767e20-3162-11f1-8940-55c7635068ac",
+      "parser": "VBPL_HTML_CLASS",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Hết thời hạn học nghề, tập nghề, hai bên phải ký kết hợp đồng lao động khi đủ các điều kiện theo quy định của Bộ luật này.",
+      "direct_content_sha256": "4f0a35c50e36730a0146fd7eba1468aed89e656e1e12df0869fbe81c67b49626",
+      "direct_content_element_indexes": [
+        408
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 122,
+          "element_index": 408,
+          "locator": "$.data.documentContent.content.html_elements[408]",
+          "source_start": 3,
+          "source_end": 125
+        }
+      ],
+      "structure_issues": []
+    },
+    {
+      "node_candidate_id": "provision-candidate:ffe0d1ab63b8052922de748dba60e2076597f237ce25f533f0e8476863bdd1ff",
+      "document_id": "document:dd41d4b56f129aef8571878c96611b1d1fe366bbfa9a985103a4b835f94e4f92",
+      "document_candidate_id": "vbpl:159195",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": null,
+      "node_type": "CHAPTER",
+      "label_raw": "I",
+      "heading_text": "Chương I",
+      "node_order": 1,
+      "structure_path": [
+        "CHAPTER:I"
+      ],
+      "artifact_id": "ba34ecdb-414a-49df-82c2-6c8e16887ff7",
+      "source_content_sha256": "318d410b44b26ad184126f3562c9860c6055b551fafe9cb3b07bd2b868a4ea05",
+      "source_locator": "pdf.pages[1].lines[25]",
+      "source_element_indexes": [
+        25
+      ],
+      "html_id": null,
+      "parser": "PDF_XML_LAYOUT",
+      "verification_status": "CANDIDATE",
+      "direct_content": "QUY DINH CHUNG",
+      "direct_content_sha256": "497e9b93cf1374a6d4ea66ed3c5fc99bbd83531d28cfa0c1fd34dd97d24afa50",
+      "direct_content_element_indexes": [
+        26
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 14,
+          "element_index": 26,
+          "locator": "pdf.pages[1].lines[26]",
+          "source_start": 0,
+          "source_end": 14
+        }
+      ],
+      "structure_issues": [],
+      "source_artifact_sha256": "a7cabe3dcbe3dac54d7eb3fdaccb2c5187f1e5db9ce0138ca81a7712747bb7e9"
+    },
+    {
+      "node_candidate_id": "provision-candidate:547f9826473b1d97bedf606b23d16b87142fce67d2e056780cfe2975590199ec",
+      "document_id": "document:dd41d4b56f129aef8571878c96611b1d1fe366bbfa9a985103a4b835f94e4f92",
+      "document_candidate_id": "vbpl:159195",
+      "identity_status": "UNIQUE_NUMBER",
+      "parent_node_candidate_id": "provision-candidate:ffe0d1ab63b8052922de748dba60e2076597f237ce25f533f0e8476863bdd1ff",
+      "node_type": "ARTICLE",
+      "label_raw": "1",
+      "heading_text": "Điều 1. Phạm vi điều chỉnh",
+      "node_order": 2,
+      "structure_path": [
+        "CHAPTER:I",
+        "ARTICLE:1"
+      ],
+      "artifact_id": "ba34ecdb-414a-49df-82c2-6c8e16887ff7",
+      "source_content_sha256": "318d410b44b26ad184126f3562c9860c6055b551fafe9cb3b07bd2b868a4ea05",
+      "source_locator": "pdf.pages[1].lines[27]",
+      "source_element_indexes": [
+        27
+      ],
+      "html_id": null,
+      "parser": "PDF_XML_LAYOUT",
+      "verification_status": "CANDIDATE",
+      "direct_content": "Thông tư này quy định về giám định tư pháp theo vụ việc trong lĩnh vực bảo hiểm xã hội, bảo hiểm thất nghiệp đối với cơ quan Bảo hiểm xã hội Việt Nam và Bảo hiểm xã hội các tỉnh, thành phó trực thuộc Trung ương (sau đây gọi chung là ngành Bảo hiểm xã hội Việt Nam), gồm: Quy trình giám định tư pháp theo vụ việc; điều kiện cơ sở vật chất, trang thiết bị phương tiện giám định của các tô chức giám định theo vụ việc, đơn vị chuyên môn khi được trưng cầu thực hiện giảm định; tiêu chuẩn, công nhận, hủy bỏ công nhận, đăng tải danh sách người giám định tư pháp theo vụ việc, tô chức giám định tư pháp theo vụ việc; áp dụng quy chuẩn chuyên môn trong hoạt động giám định tư pháp theo vụ việc. 2",
+      "direct_content_sha256": "1ca238eaf50e4761ee6633b08daf21043b265d7bb8a70da755a69f5d473b014d",
+      "direct_content_element_indexes": [
+        28,
+        29,
+        30,
+        31,
+        32,
+        33,
+        34,
+        35,
+        36,
+        37
+      ],
+      "direct_content_segments": [
+        {
+          "start": 0,
+          "end": 74,
+          "element_index": 28,
+          "locator": "pdf.pages[1].lines[28]",
+          "source_start": 0,
+          "source_end": 74
+        },
+        {
+          "start": 75,
+          "end": 152,
+          "element_index": 29,
+          "locator": "pdf.pages[1].lines[29]",
+          "source_start": 0,
+          "source_end": 77
+        },
+        {
+          "start": 153,
+          "end": 232,
+          "element_index": 30,
+          "locator": "pdf.pages[1].lines[30]",
+          "source_start": 0,
+          "source_end": 79
+        },
+        {
+          "start": 233,
+          "end": 306,
+          "element_index": 31,
+          "locator": "pdf.pages[1].lines[31]",
+          "source_start": 0,
+          "source_end": 73
+        },
+        {
+          "start": 307,
+          "end": 391,
+          "element_index": 32,
+          "locator": "pdf.pages[1].lines[32]",
+          "source_start": 0,
+          "source_end": 84
+        },
+        {
+          "start": 392,
+          "end": 467,
+          "element_index": 33,
+          "locator": "pdf.pages[1].lines[33]",
+          "source_start": 0,
+          "source_end": 75
+        },
+        {
+          "start": 468,
+          "end": 544,
+          "element_index": 34,
+          "locator": "pdf.pages[1].lines[34]",
+          "source_start": 0,
+          "source_end": 76
+        },
+        {
+          "start": 545,
+          "end": 623,
+          "element_index": 35,
+          "locator": "pdf.pages[1].lines[35]",
+          "source_start": 0,
+          "source_end": 78
+        },
+        {
+          "start": 624,
+          "end": 688,
+          "element_index": 36,
+          "locator": "pdf.pages[1].lines[36]",
+          "source_start": 0,
+          "source_end": 64
+        },
+        {
+          "start": 689,
+          "end": 690,
+          "element_index": 37,
+          "locator": "pdf.pages[2].lines[0]",
+          "source_start": 0,
+          "source_end": 1
+        }
+      ],
+      "structure_issues": [],
+      "source_artifact_sha256": "a7cabe3dcbe3dac54d7eb3fdaccb2c5187f1e5db9ce0138ca81a7712747bb7e9"
+    }
+  ]
+}

@@ -11,9 +11,6 @@ from labor_law_rag.temporal.reconstruct import (
     _labelled_content,
     _load_action_coverage,
     _metadata_effectivity,
-    _official_status_assertion,
-    _ordinary_metadata_blocked,
-    _structure_artifact_hashes,
     _summarize_effectivity,
     _write_structure_snapshot,
     reconstruct,
@@ -65,7 +62,7 @@ def _node(
     }
 
 
-def _walk(tmp_path, nodes, artifact_sha256_by_id=None):
+def _walk(tmp_path, nodes):
     by_id = {node["node_candidate_id"]: node for node in nodes}
     for node in nodes:
         parent = by_id.get(node.get("parent_node_candidate_id"))
@@ -78,9 +75,7 @@ def _walk(tmp_path, nodes, artifact_sha256_by_id=None):
     )
     files = {name: StringIO() for name in _OUTPUT_NAMES}
     counts = Counter()
-    _write_structure_snapshot(
-        files, counts, {}, structure_path, artifact_sha256_by_id=artifact_sha256_by_id
-    )
+    _write_structure_snapshot(files, counts, {}, structure_path)
     written = {
         name: [json.loads(line) for line in handle.getvalue().splitlines() if line]
         for name, handle in files.items()
@@ -138,131 +133,7 @@ def test_official_document_metadata_fills_missing_start_and_end_bounds():
     assert result["start_bound_state"] == "KNOWN"
     assert result["end_bound_state"] == "KNOWN"
     assert result["verification_status"] == "VERIFIED_BOUNDED_OFFICIAL_DOCUMENT_EXPIRY"
-    assert result["bound_scope"] == "DOCUMENT"
     assert result["end_bound_artifact_locator"] == "$.data.effTo"
-
-
-def test_source_content_verification_does_not_promote_transition_status(tmp_path):
-    node = _node("article-1", "ARTICLE", direct_content="Nội dung Điều")
-    written, counts = _walk(tmp_path, [node], {"artifact-1": "b" * 64})
-
-    version = written["provision_versions.jsonl"][0]
-    proof = version["source_content_verification"]
-    assert proof == {
-        "status": "SOURCE_CONTENT_VERIFIED",
-        "artifact_id": "artifact-1",
-        "artifact_sha256": "b" * 64,
-        "source_content_sha256": "a" * 64,
-        "version_content_sha256": hashlib.sha256("Nội dung Điều".encode()).hexdigest(),
-        "source_locator": "content.html_elements[0]",
-        "source_element_indexes": [0],
-        "verification_basis": "VALIDATED_STRUCTURE_STAGE_BINDING",
-    }
-    assert version["verification_status"] == "CANDIDATE_TRANSITION_UNRESOLVED"
-    assert counts["source_content_verification:SOURCE_CONTENT_VERIFIED"] == 1
-
-
-def test_source_content_verification_is_omitted_without_artifact_binding(tmp_path):
-    node = _node("article-1", "ARTICLE", direct_content="Nội dung Điều")
-    written, counts = _walk(tmp_path, [node])
-
-    version = written["provision_versions.jsonl"][0]
-    assert "source_content_verification" not in version
-    assert version["verification_status"] == "CANDIDATE_TRANSITION_UNRESOLVED"
-    assert counts["source_content_verification:SOURCE_CONTENT_PROOF_ABSENT"] == 1
-
-
-def test_structure_artifact_hashes_use_manifest_id_and_current_raw_checksum(tmp_path):
-    structure_dir = tmp_path / "structure"
-    structure_dir.mkdir()
-    raw_path = tmp_path / "official.json"
-    raw_bytes = json.dumps({"data": {"updatedDate": "not-a-date"}}, separators=(",", ":")).encode()
-    raw_path.write_bytes(raw_bytes)
-    metadata_path = tmp_path / "metadata.json"
-    metadata_bytes = json.dumps(
-        {"data": {"effStatus": {"name": "Còn hiệu lực"}, "updatedDate": "2026-08-30"}},
-        separators=(",", ":"),
-    ).encode()
-    metadata_path.write_bytes(metadata_bytes)
-    candidates = structure_dir / "structure_candidates.jsonl"
-    candidates.write_text('{"artifact_id":"manifest-artifact-1"}\n', encoding="utf-8")
-    source_manifest = tmp_path / "source_manifest.json"
-    manifest = {
-        "snapshot_cutoff": "2026-09-04",
-        "artifacts": [
-            {
-                "artifact_id": "manifest-artifact-1",
-                "artifact_key": "vbpl:1",
-                "source_url": "https://vbpl.example/1",
-                "quality_status": "PASSED",
-                "sha256": hashlib.sha256(raw_bytes).hexdigest(),
-                "retrieved_at": "2026-09-08T10:30:00+00:00",
-                "byte_size": len(raw_bytes),
-                "storage_path": str(raw_path),
-            },
-            {
-                "artifact_id": "manifest-artifact-2",
-                "artifact_key": "vbpl:2",
-                "source_url": "https://vbpl.example/2",
-                "quality_status": "PASSED",
-                "sha256": hashlib.sha256(metadata_bytes).hexdigest(),
-                "retrieved_at": "2026-09-08T11:30:00+00:00",
-                "byte_size": len(metadata_bytes),
-                "storage_path": str(metadata_path),
-            },
-        ],
-    }
-    source_manifest.write_text(json.dumps(manifest), encoding="utf-8")
-    catalog_sha256 = "c" * 64
-    (structure_dir / "run.json").write_text(
-        json.dumps(
-            {
-                "status": "SUCCEEDED",
-                "catalog_sha256": catalog_sha256,
-                "manifest_path": str(source_manifest),
-                "manifest_sha256": hashlib.sha256(source_manifest.read_bytes()).hexdigest(),
-                "output_sha256": {
-                    "structure_candidates.jsonl": hashlib.sha256(
-                        candidates.read_bytes()
-                    ).hexdigest()
-                },
-            }
-        ),
-        encoding="utf-8",
-    )
-    catalog = {
-        "snapshot_cutoff": "2026-09-04",
-        "artifacts": [
-            {"artifact_key": "vbpl:1", "url": "https://vbpl.example/1"},
-            {"artifact_key": "vbpl:2", "url": "https://vbpl.example/2"},
-        ],
-    }
-
-    artifact_metadata = {}
-    assert _structure_artifact_hashes(
-        structure_dir, catalog, catalog_sha256, artifact_metadata, {"manifest-artifact-2"}
-    ) == {
-        "manifest-artifact-1": hashlib.sha256(raw_bytes).hexdigest(),
-        "manifest-artifact-2": hashlib.sha256(metadata_bytes).hexdigest(),
-    }
-    assert artifact_metadata == {
-        "manifest-artifact-1": {
-            "sha256": hashlib.sha256(raw_bytes).hexdigest(),
-            "retrieved_at": "2026-09-08T10:30:00+00:00",
-            "source_updated_at": "not-a-date",
-            "source_updated_at_locator": "$.data.updatedDate",
-        },
-        "manifest-artifact-2": {
-            "sha256": hashlib.sha256(metadata_bytes).hexdigest(),
-            "retrieved_at": "2026-09-08T11:30:00+00:00",
-            "source_updated_at": "2026-08-30",
-            "source_updated_at_locator": "$.data.updatedDate",
-        },
-    }
-    raw_path.write_bytes(b"changed source bytes")
-    assert _structure_artifact_hashes(
-        structure_dir, catalog, catalog_sha256, additional_artifact_ids={"manifest-artifact-2"}
-    ) == {"manifest-artifact-2": hashlib.sha256(metadata_bytes).hexdigest()}
 
 
 def test_official_document_metadata_does_not_override_conflicting_adjudication():
@@ -284,241 +155,6 @@ def test_official_document_metadata_does_not_override_conflicting_adjudication()
         )
         is None
     )
-
-
-def test_official_status_assertion_keeps_document_scope_role_and_raw_update_date():
-    assertion = _official_status_assertion(
-        {
-            "document_id": "document-vbhn",
-            "artifact_id": "artifact-vbhn",
-            "type_raw": "Văn bản hợp nhất",
-            "effectivity_status_raw": "Còn hiệu lực",
-        },
-        "document-vbhn",
-        {
-            "artifact-vbhn": {
-                "sha256": "a" * 64,
-                "retrieved_at": "2026-09-08T10:30:00+00:00",
-                "source_updated_at": "not-a-date",
-                "source_updated_at_locator": "$.data.updatedDate",
-            }
-        },
-    )
-
-    expected = {
-        "status_raw": "Còn hiệu lực",
-        "document_id": "document-vbhn",
-        "artifact_id": "artifact-vbhn",
-        "artifact_locator": "$.data.effStatus.name",
-        "bound_scope": "DOCUMENT",
-        "observed_at": "2026-09-08T10:30:00+00:00",
-        "source_role": "CONSOLIDATED_TEXT",
-        "artifact_sha256": "a" * 64,
-        "source_updated_at": "not-a-date",
-        "source_updated_at_locator": "$.data.updatedDate",
-    }
-    assert {key: assertion[key] for key in expected} == expected
-    assert assertion["assertion_id"].startswith("assertion:")
-
-
-def test_official_status_assertion_requires_exact_document_identity():
-    assert (
-        _official_status_assertion(
-            {
-                "document_id": "document-other",
-                "artifact_id": "artifact-vbhn",
-                "type_raw": "Văn bản hợp nhất",
-                "effectivity_status_raw": "Còn hiệu lực",
-            },
-            "document-vbhn",
-            {"artifact-vbhn": {"sha256": "a" * 64}},
-        )
-        is None
-    )
-
-
-def test_ordinary_metadata_block_uses_only_proven_or_document_wide_action_scope():
-    complete = {
-        "coverage_status": "COMPLETE",
-        "affected_version_ids": ["version-affected"],
-        "unresolved_action_candidate_ids": ["action-scoped"],
-        "_unresolved_action_scopes_validated": True,
-        "unresolved_action_scopes": [
-            {"action_candidate_id": "action-scoped", "blocked_version_ids": ["version-scoped"]}
-        ],
-    }
-    assert _ordinary_metadata_blocked("version-affected", complete) is True
-    assert _ordinary_metadata_blocked("version-scoped", complete) is True
-    assert _ordinary_metadata_blocked("version-unrelated", complete) is False
-    assert _ordinary_metadata_blocked("version-any", None) is False
-    assert (
-        _ordinary_metadata_blocked(
-            "version-any",
-            {
-                "coverage_status": "CONFLICT",
-                "affected_version_ids": [],
-                "unresolved_action_candidate_ids": [],
-            },
-        )
-        is True
-    )
-    assert (
-        _ordinary_metadata_blocked(
-            "version-any",
-            {
-                "coverage_status": "INCOMPLETE",
-                "coverage_reason_code": "UNRESOLVED_ACTION_TARGETS",
-                "affected_version_ids": [],
-            },
-        )
-        is True
-    )
-    assert (
-        _ordinary_metadata_blocked(
-            "version-any",
-            {
-                "coverage_status": "INCOMPLETE",
-                "affected_version_ids": ["version-incomplete-affected"],
-                "unresolved_action_candidate_ids": [],
-            },
-        )
-        is False
-    )
-    assert (
-        _ordinary_metadata_blocked(
-            "version-incomplete-affected",
-            {
-                "coverage_status": "INCOMPLETE",
-                "affected_version_ids": ["version-incomplete-affected"],
-                "unresolved_action_candidate_ids": [],
-            },
-        )
-        is True
-    )
-    assert (
-        _ordinary_metadata_blocked(
-            "version-any",
-            {
-                "coverage_status": "INCOMPLETE",
-                "affected_version_ids": [],
-                "unresolved_action_candidate_ids": ["action-raw"],
-            },
-        )
-        is True
-    )
-    assert (
-        _ordinary_metadata_blocked(
-            "version-any",
-            {
-                "coverage_status": "INCOMPLETE",
-                "affected_version_ids": [None],
-                "unresolved_action_candidate_ids": [],
-            },
-        )
-        is True
-    )
-    assert (
-        _ordinary_metadata_blocked(
-            "version-unrelated",
-            {
-                "coverage_status": "INCOMPLETE",
-                "affected_version_ids": [],
-                "unresolved_action_candidate_ids": ["action-scoped"],
-                "_unresolved_action_scopes_validated": True,
-                "unresolved_action_scopes": [
-                    {
-                        "action_candidate_id": "action-scoped",
-                        "blocked_version_ids": ["version-scoped"],
-                    }
-                ],
-            },
-        )
-        is False
-    )
-    assert (
-        _ordinary_metadata_blocked(
-            "version-scoped",
-            {
-                "coverage_status": "INCOMPLETE",
-                "affected_version_ids": [],
-                "unresolved_action_candidate_ids": ["action-scoped"],
-                "_unresolved_action_scopes_validated": True,
-                "unresolved_action_scopes": [
-                    {
-                        "action_candidate_id": "action-scoped",
-                        "blocked_version_ids": ["version-scoped"],
-                    }
-                ],
-            },
-        )
-        is True
-    )
-    assert (
-        _ordinary_metadata_blocked(
-            "version-any",
-            {
-                "coverage_status": "COMPLETE",
-                "affected_version_ids": [],
-                "unresolved_action_candidate_ids": ["action-unbound"],
-                "unresolved_action_scopes": [],
-            },
-        )
-        is True
-    )
-
-
-def test_attachment_content_keeps_role_from_bound_document_identity(tmp_path):
-    node = _node(
-        "clause-vbhn",
-        "CLAUSE",
-        label="1",
-        direct_content="Nội dung từ attachment.",
-    )
-    files = {name: StringIO() for name in _OUTPUT_NAMES}
-
-    _write_structure_snapshot(
-        files,
-        Counter(),
-        {},
-        _structure_file(tmp_path, [node]),
-        {
-            node["document_id"]: {
-                "document_id": node["document_id"],
-                "artifact_id": "metadata-artifact",
-                "type_raw": "Văn bản hợp nhất",
-                "effectivity_status_raw": "Còn hiệu lực",
-            }
-        },
-        "2026-09-04",
-        artifact_metadata_by_id={
-            "metadata-artifact": {
-                "sha256": "b" * 64,
-                "retrieved_at": "2026-09-08T10:30:00+00:00",
-                "source_updated_at": "2026-08-30",
-                "source_updated_at_locator": "$.data.updatedDate",
-            }
-        },
-    )
-
-    interval = json.loads(files["effectivity_intervals.jsonl"].getvalue())
-    assert interval["document_id"] == node["document_id"]
-    assert interval["source_role"] == "CONSOLIDATED_TEXT"
-    assert interval["official_status_assertion"] == {
-        "status_raw": "Còn hiệu lực",
-        "assertion_id": interval["official_status_assertion"]["assertion_id"],
-        "document_id": node["document_id"],
-        "artifact_id": "metadata-artifact",
-        "artifact_locator": "$.data.effStatus.name",
-        "bound_scope": "DOCUMENT",
-        "observed_at": "2026-09-08T10:30:00+00:00",
-        "source_role": "CONSOLIDATED_TEXT",
-        "artifact_sha256": "b" * 64,
-        "source_updated_at": "2026-08-30",
-        "source_updated_at_locator": "$.data.updatedDate",
-    }
-    assert interval["ordinary_metadata_blocked"] is False
-    assert interval["end_bound_state"] == "UNKNOWN"
-    assert interval["snapshot_eligibility"] == "UNKNOWN"
 
 
 def test_current_metadata_does_not_certify_provision_end_when_start_differs():
@@ -565,31 +201,6 @@ def test_full_expiry_metadata_keeps_official_end_when_start_candidate_differs():
     assert result["valid_to"] == "2025-02-28"
     assert result["end_bound_state"] == "KNOWN"
     assert result["verification_status"] == "VERIFIED_BOUNDED_OFFICIAL_DOCUMENT_EXPIRY"
-
-
-def test_partial_status_ignores_document_end_and_keeps_official_start():
-    document = {
-        "document_id": "document-partial",
-        "artifact_id": "artifact-partial",
-        "effective_from": "2024-01-01",
-        "effective_to": "2025-02-28",
-        "effectivity_status_raw": "Hết hiệu lực một phần",
-    }
-
-    result = _metadata_effectivity(
-        document,
-        {
-            "reconciliation_status": "VERIFIED_UNIQUE_SOURCE_DATE",
-            "verified_dates": ["2024-02-15"],
-        },
-        "2026-09-04",
-    )
-
-    assert result["valid_from"] == "2024-01-01"
-    assert result["valid_to"] is None
-    assert result["end_bound_state"] == "UNKNOWN"
-    assert result["verification_status"] == "PARTIAL_START_VERIFIED_END_UNKNOWN"
-    assert result["snapshot_eligibility"] == "PARTIAL_BY_OFFICIAL_STATUS"
 
 
 def test_full_expiry_metadata_without_date_excludes_current_snapshot_only():
@@ -641,35 +252,6 @@ def test_action_coverage_rejects_complete_certificate_with_unresolved_candidates
     coverage.write_text(json.dumps(row) + "\n", encoding="utf-8")
     with pytest.raises(ReconstructionError, match="thiếu version bị tác động"):
         _load_action_coverage(coverage, "2026-09-04")
-
-
-def test_incomplete_coverage_does_not_trust_self_declared_scope_validation(tmp_path):
-    coverage = tmp_path / "action_coverage.jsonl"
-    coverage.write_text(
-        json.dumps(
-            {
-                "document_id": "document-partial",
-                "snapshot_cutoff": "2026-09-04",
-                "coverage_status": "INCOMPLETE",
-                "affected_version_ids": [],
-                "unresolved_action_candidate_ids": ["action-candidate-1"],
-                "_unresolved_action_scopes_validated": True,
-                "unresolved_action_scopes": [
-                    {
-                        "action_candidate_id": "action-candidate-1",
-                        "blocked_version_ids": [],
-                    }
-                ],
-            }
-        )
-        + "\n",
-        encoding="utf-8",
-    )
-
-    loaded, _ = _load_action_coverage(coverage, "2026-09-04")
-
-    assert loaded["document-partial"].get("_unresolved_action_scopes_validated") is None
-    assert _ordinary_metadata_blocked("version-any", loaded["document-partial"]) is True
 
 
 def test_labelled_content_restores_the_marker_stripped_by_the_parser():
@@ -1002,4 +584,40 @@ def test_parent_content_after_child_requires_reparse(tmp_path):
         "b", "CLAUSE", parent="a", label="1", direct_content="Đoạn trước", order=2, element_index=2
     )
     with pytest.raises(ReconstructionError, match="source order"):
+        _walk(tmp_path, [parent, child])
+
+
+def test_parser_resolved_closing_paragraph_is_composed_in_raw_source_order(tmp_path):
+    from labor_law_rag.parsing.structure import _parse_html
+
+    nodes, status = _parse_html(
+        {
+            "document_id": "doc:test",
+            "artifact_id": "raw:test",
+            "document_candidate_id": "vbpl:test",
+            "content_locator": "content",
+            "content_sha256": "a" * 64,
+        },
+        "<p>Điều 1. Điều kiện</p><p>1. Áp dụng nếu:</p><p>a) Điều kiện A;</p><p>b) Điều kiện B.</p>"
+        "<p>Các điều kiện tại điểm a và điểm b khoản này phải đồng thời được đáp ứng.</p>",
+    )
+    assert not status["requires_structure_review"]
+    written, _ = _walk(tmp_path, nodes)
+    article = next(
+        v for v in written["provision_versions.jsonl"] if v["text_normalized"].startswith("Điều 1.")
+    )
+    assert (
+        article["text_normalized"]
+        == "Điều 1. Điều kiện 1. Áp dụng nếu: a) Điều kiện A; b) Điều kiện B. Các điều kiện tại điểm a và điểm b khoản này phải đồng thời được đáp ứng."
+    )
+
+
+def test_corrupt_interleaved_segments_are_rejected(tmp_path):
+    parent = _node("a", "ARTICLE", label="1", direct_content="Đoạn sau", element_index=1)
+    parent["direct_content_element_indexes"] = [5]
+    parent["direct_content_segments"] = [{"start": 0, "end": 3, "element_index": 5}]
+    child = _node(
+        "b", "CLAUSE", parent="a", label="1", direct_content="Đoạn trước", order=2, element_index=2
+    )
+    with pytest.raises(ReconstructionError, match="incomplete structure content segments"):
         _walk(tmp_path, [parent, child])

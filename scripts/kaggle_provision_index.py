@@ -25,12 +25,9 @@ MODEL_REVISION = "5617a9f61b028005a4858fdac845db406aefb181"
 BASE_GIT_SHA = "529b68d3e5f79229ebcb2d8855164e193a25ce7c"
 _SHA40 = re.compile(r"^[0-9a-f]{40}$")
 _SOURCE_PATHS = (
-    Path(
-        "data/interim/expand/logical_units/2026-09-04/"
-        "remediation_2026-09-26_v4/logical_retrieval_units.jsonl"
-    ),
-    Path("data/interim/expand/logical_units/2026-09-04/remediation_2026-09-26_v4/run.json"),
-    Path("data/interim/expand/catalog/2026-09-04/augmented/expanded.json"),
+    Path("data/processed/expand/2026-09-04/offline/logical_units/logical_retrieval_units.jsonl"),
+    Path("data/processed/expand/2026-09-04/offline/logical_units/run.json"),
+    Path("data/processed/expand/2026-09-04/offline/catalog/expanded.json"),
 )
 
 
@@ -260,7 +257,7 @@ def _clone_exact_commit(
     """Clone đúng commit bằng askpass tạm; không đưa token vào argv hay output."""
     repo_dir = Path(repo_dir)
     if not _SHA40.fullmatch(base_git_sha) or not token:
-        raise TransferError("thiếu commit hoặc Kaggle secret hợp lệ")
+        raise TransferError("thiếu commit hoặc GitHub token hợp lệ")
     if repo_dir.exists() or repo_dir.is_symlink():
         raise TransferError("thư mục clone phải mới")
     helper_dir = Path(tempfile.mkdtemp(prefix="tlcn-askpass-"))
@@ -341,124 +338,16 @@ def _write_zip(path: Path, files: dict[str, Path]) -> None:
             archive.writestr(info, source.read_bytes())
 
 
-def _validate_source_names(source_names: set[str]) -> tuple[str, str, str]:
-    """Chỉ nhận ba file input trong đúng snapshot `expand`."""
-    if len(source_names) != 3 or any(not isinstance(name, str) for name in source_names):
-        raise TransferError("source allowlist phải có đúng ba file")
-
-    units_names = [name for name in source_names if name.endswith("/logical_retrieval_units.jsonl")]
-    run_names = [name for name in source_names if name.endswith("/run.json")]
-    catalog_names = [name for name in source_names if name.endswith("/expanded.json")]
-    if len(units_names) != 1 or len(run_names) != 1 or len(catalog_names) != 1:
-        raise TransferError("source allowlist sai tên file")
-
-    units_name, run_name, catalog_name = units_names[0], run_names[0], catalog_names[0]
-    units = PurePosixPath(units_name)
-    run = PurePosixPath(run_name)
-    catalog = PurePosixPath(catalog_name)
-    units_prefix = ("data", "interim", "expand", "logical_units", "2026-09-04")
-    catalog_prefix = ("data", "interim", "expand", "catalog", "2026-09-04")
-    stage_pattern = r"[A-Za-z0-9][A-Za-z0-9_-]{0,99}"
-    safe_names = all(
-        path.as_posix() == name
-        and not path.is_absolute()
-        and all(part not in {"", ".", ".."} for part in path.parts)
-        and "\\" not in name
-        and "\x00" not in name
-        for name, path in ((units_name, units), (run_name, run), (catalog_name, catalog))
-    )
-    if (
-        not safe_names
-        or len(units.parts) != 7
-        or units.parts[:5] != units_prefix
-        or units.parts[6] != "logical_retrieval_units.jsonl"
-        or not re.fullmatch(stage_pattern, units.parts[5])
-        or run != units.parent / "run.json"
-        or len(catalog.parts) != 7
-        or catalog.parts[:5] != catalog_prefix
-        or catalog.parts[6] != "expanded.json"
-        or not re.fullmatch(stage_pattern, catalog.parts[5])
-    ):
-        raise TransferError("source allowlist nằm ngoài snapshot expand cho phép")
-    return units_name, run_name, catalog_name
-
-
-def _resolve_source_path(
-    repo_root: Path,
-    requested_path: Path | None,
-    default_path: Path,
-    *,
-    source_name: str,
-) -> Path:
-    repo_root = Path(repo_root).resolve()
-    path = Path(default_path if requested_path is None else requested_path)
-    if ".." in path.parts:
-        raise TransferError(f"{source_name} có thành phần đường dẫn không an toàn")
-    candidate = path if path.is_absolute() else repo_root / path
-    try:
-        relative = candidate.relative_to(repo_root)
-    except ValueError as error:
-        raise TransferError(f"{source_name} phải nằm trong repository") from error
-
-    current = repo_root
-    for part in relative.parts:
-        current /= part
-        if current.is_symlink():
-            raise TransferError(f"{source_name} có symbolic link: {current}")
-    try:
-        resolved = candidate.resolve(strict=True)
-    except OSError as error:
-        raise TransferError(f"không tìm thấy {source_name}") from error
-    if resolved != candidate or not candidate.is_file():
-        raise TransferError(f"{source_name} không phải file an toàn trong repository")
-
-    relative_name = relative.as_posix()
-    if source_name == "logical units":
-        _validate_source_names(
-            {
-                relative_name,
-                (relative.parent / "run.json").as_posix(),
-                _SOURCE_PATHS[2].as_posix(),
-            }
-        )
-    else:
-        _validate_source_names(
-            {
-                _SOURCE_PATHS[0].as_posix(),
-                _SOURCE_PATHS[1].as_posix(),
-                relative_name,
-            }
-        )
-    return relative
-
-
-def _collect_source_state(
-    repo_root: Path,
-    units_path: Path | None = None,
-    catalog_path: Path | None = None,
-) -> tuple[dict, list[dict], dict[str, Path]]:
+def _collect_source_state(repo_root: Path) -> tuple[dict, list[dict], dict[str, Path]]:
     from labor_law_rag.indexing.provision import _input_state
 
-    repo_root = Path(repo_root).resolve()
-    units_relative = _resolve_source_path(
-        repo_root, units_path, _SOURCE_PATHS[0], source_name="logical units"
-    )
-    catalog_relative = _resolve_source_path(
-        repo_root, catalog_path, _SOURCE_PATHS[2], source_name="catalog"
-    )
-    run_relative = units_relative.parent / "run.json"
-    paths = {
-        units_relative.as_posix(): repo_root / units_relative,
-        run_relative.as_posix(): repo_root / run_relative,
-        catalog_relative.as_posix(): repo_root / catalog_relative,
-    }
-    _validate_source_names(set(paths))
+    paths = {path.as_posix(): repo_root / path for path in _SOURCE_PATHS}
     for path in paths.values():
         if path.is_symlink() or not path.is_file():
             raise TransferError(f"thiếu source input hoặc có symbolic link: {path}")
-    units_source, run_source, catalog_source = paths.values()
-    run, units, state = _input_state(units_source, catalog_source)
-    if run_source.resolve() != state["run_path"].resolve():
+    units_path, run_path, catalog_path = (paths[path.as_posix()] for path in _SOURCE_PATHS)
+    run, units, state = _input_state(units_path, catalog_path)
+    if run_path.resolve() != state["run_path"].resolve():
         raise TransferError("run.json không nằm cạnh logical units")
     return run, units, paths
 
@@ -503,8 +392,6 @@ def build_input_bundle(
     input_dir: Path,
     *,
     source_local_git_sha: str,
-    units_path: Path | None = None,
-    catalog_path: Path | None = None,
 ) -> dict:
     """Tạo hai ZIP allowlist và manifest input cạnh Kaggle metadata template."""
     repo_root = Path(repo_root).resolve()
@@ -520,25 +407,23 @@ def build_input_bundle(
     if not template_path.is_file() or template_path.is_symlink():
         raise TransferError("input folder thiếu Kaggle dataset-metadata.json template")
 
-    run, units, source_paths = _collect_source_state(repo_root, units_path, catalog_path)
+    run, units, source_paths = _collect_source_state(repo_root)
     code_paths = _collect_code_files(repo_root)
     source_files = _records(source_paths)
     code_files = _records(code_paths)
     _write_zip(source_zip, source_paths)
     _write_zip(code_zip, code_paths)
     type_counts = Counter(unit["unit_type"] for unit in units)
-    units_name, run_name, catalog_name = _validate_source_names(set(source_files))
     source_sha256 = {
-        "logical_retrieval_units.jsonl": source_files[units_name]["sha256"],
-        "run.json": source_files[run_name]["sha256"],
-        "catalog.json": source_files[catalog_name]["sha256"],
+        "logical_retrieval_units.jsonl": source_files[_SOURCE_PATHS[0].as_posix()]["sha256"],
+        "run.json": source_files[_SOURCE_PATHS[1].as_posix()]["sha256"],
+        "catalog.json": source_files[_SOURCE_PATHS[2].as_posix()]["sha256"],
     }
     manifest = {
         "schema_version": 1,
         "namespace": "expand",
         "snapshot_cutoff": "2026-09-04",
         "scope": "CONTENT_INDEX",
-        "normative_snapshot_status": "NOT_CERTIFIED",
         "base_git_sha": BASE_GIT_SHA,
         "source_local_git_sha": source_local_git_sha,
         "model_revision": MODEL_REVISION,
@@ -592,7 +477,7 @@ def _update_metadata_templates(input_dir: Path) -> None:
             "licenses": [{"name": "other"}],
             "description": (
                 "Input nội bộ riêng tư cho content index; không cấp quyền tái phân phối. "
-                "Snapshot expand 2026-09-04, trạng thái NOT_CERTIFIED."
+                "Snapshot expand 2026-09-04."
             ),
         }
     )
@@ -613,12 +498,7 @@ def _assert_input_directory(input_dir: Path) -> None:
         raise TransferError("input folder có file ngoài allowlist")
 
 
-def verify_input_bundle(
-    input_dir: Path,
-    repo_root: Path,
-    units_path: Path | None = None,
-    catalog_path: Path | None = None,
-) -> tuple[dict, str]:
+def verify_input_bundle(input_dir: Path, repo_root: Path) -> tuple[dict, str]:
     """Kiểm tra payload local trước upload/import, kể cả từng member ZIP."""
     input_dir = Path(input_dir).resolve()
     repo_root = Path(repo_root).resolve()
@@ -630,7 +510,6 @@ def verify_input_bundle(
         manifest.get("schema_version") != 1
         or manifest.get("namespace") != "expand"
         or manifest.get("scope") != "CONTENT_INDEX"
-        or manifest.get("normative_snapshot_status") != "NOT_CERTIFIED"
         or manifest.get("snapshot_cutoff") != "2026-09-04"
         or manifest.get("model") != {"name": "BAAI/bge-m3", "revision": MODEL_REVISION}
         or manifest.get("model_revision") != MODEL_REVISION
@@ -638,9 +517,8 @@ def verify_input_bundle(
         or not _SHA40.fullmatch(str(manifest.get("source_local_git_sha")))
     ):
         raise TransferError("input manifest sai schema, scope, model hoặc snapshot")
-    _, units, source_paths = _collect_source_state(repo_root, units_path, catalog_path)
+    _, units, source_paths = _collect_source_state(repo_root)
     source_records = _records(source_paths)
-    units_name, run_name, catalog_name = _validate_source_names(set(source_records))
     code_records_expected = manifest.get("code_files")
     code_member_names = (
         set(code_records_expected) if isinstance(code_records_expected, dict) else set()
@@ -654,9 +532,9 @@ def verify_input_bundle(
     if manifest.get("source_files") != source_records:
         raise TransferError("source input local đã đổi checksum/kích thước")
     expected_source_sha = {
-        "logical_retrieval_units.jsonl": source_records[units_name]["sha256"],
-        "run.json": source_records[run_name]["sha256"],
-        "catalog.json": source_records[catalog_name]["sha256"],
+        "logical_retrieval_units.jsonl": source_records[_SOURCE_PATHS[0].as_posix()]["sha256"],
+        "run.json": source_records[_SOURCE_PATHS[1].as_posix()]["sha256"],
+        "catalog.json": source_records[_SOURCE_PATHS[2].as_posix()]["sha256"],
     }
     if manifest.get("source_sha256") != expected_source_sha:
         raise TransferError("source_sha256 manifest không khớp")
@@ -679,7 +557,7 @@ def verify_input_bundle(
             hashes = safe_extract_zip(archive_path, extracted, expected_files)
             if hashes != {name: item["sha256"] for name, item in expected_files.items()}:
                 raise TransferError(f"archive member checksums không khớp: {archive_path.name}")
-    run = _read_json(source_paths[run_name], "run.json")
+    run = _read_json(source_paths[_SOURCE_PATHS[1].as_posix()], "run.json")
     type_counts = dict(sorted(Counter(unit["unit_type"] for unit in units).items()))
     if (
         manifest.get("counts") != {"units": len(units), "unit_types": type_counts}
@@ -703,10 +581,11 @@ def verify_input_bundle(
     return manifest, manifest_sha
 
 
-def _runtime_cell(input_manifest_sha: str, source_names: set[str] | None = None) -> str:
-    """Sinh code cell tự chứa từ snapshot có checksum đã xác minh."""
-    if source_names is None:
-        source_names = {path.as_posix() for path in _SOURCE_PATHS}
+def _runtime_cell(input_manifest_sha: str, gh_token: str = "") -> str:
+    """Sinh code cell tự chứa; nguồn hàm kiểm tra/clone được test trực tiếp.
+
+    gh_token chỉ được nhúng vào notebook riêng tư (build_notebook kiểm is_private), lấy từ gh.env.
+    """
     imports = """import hashlib
 import importlib.metadata
 import json
@@ -721,13 +600,12 @@ import time
 import zipfile
 from pathlib import Path, PurePosixPath
 
+REPO_URL = \"https://github.com/sin0235/labor-law-rag.git\"
 MODEL_REVISION = \"5617a9f61b028005a4858fdac845db406aefb181\"
 BASE_GIT_SHA = \"529b68d3e5f79229ebcb2d8855164e193a25ce7c\"
 _SHA40 = re.compile(r\"^[0-9a-f]{40}$\")
 """
-    _validate_source_names(source_names)
-    imports += f"EXPECTED_INPUT_MANIFEST_SHA256 = {input_manifest_sha!r}\n"
-    imports += f"EXPECTED_SOURCE_NAMES = set({tuple(sorted(source_names))!r})\n\n"
+    imports += f"EXPECTED_INPUT_MANIFEST_SHA256 = {input_manifest_sha!r}\n\n"
     helpers = "\n\n".join(
         inspect.getsource(function)
         for function in (
@@ -737,7 +615,7 @@ _SHA40 = re.compile(r\"^[0-9a-f]{40}$\")
             safe_extract_zip,
             _copy_verified_tree,
             _import_verified_provision_module,
-            _validate_source_names,
+            _clone_exact_commit,
         )
     )
     body = r"""start = time.monotonic()
@@ -755,7 +633,6 @@ if _sha256_file(manifest_path) != EXPECTED_INPUT_MANIFEST_SHA256:
     raise RuntimeError("Input manifest checksum mismatch")
 manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
 if (manifest.get("scope") != "CONTENT_INDEX"
-        or manifest.get("normative_snapshot_status") != "NOT_CERTIFIED"
         or manifest.get("namespace") != "expand"
         or manifest.get("snapshot_cutoff") != "2026-09-04"
         or manifest.get("base_git_sha") != BASE_GIT_SHA
@@ -764,17 +641,23 @@ if (manifest.get("scope") != "CONTENT_INDEX"
     raise RuntimeError("Input lineage or pinned configuration mismatch")
 source_file_records = manifest["source_files"]
 code_file_records = manifest["code_files"]
-if set(source_file_records) != EXPECTED_SOURCE_NAMES:
+expected_source_names = {
+    "data/processed/expand/2026-09-04/offline/logical_units/logical_retrieval_units.jsonl",
+    "data/processed/expand/2026-09-04/offline/logical_units/run.json",
+    "data/processed/expand/2026-09-04/offline/catalog/expanded.json",
+}
+if set(source_file_records) != expected_source_names:
     raise RuntimeError("Source file allowlist mismatch")
-units_name, run_name, catalog_name = _validate_source_names(set(source_file_records))
 if any(name not in {"README.md", "pyproject.toml"}
        and not (name.startswith("src/") and name.endswith(".py"))
        for name in code_file_records):
     raise RuntimeError("Code snapshot allowlist mismatch")
 expected_source_sha = {
-    "logical_retrieval_units.jsonl": source_file_records[units_name]["sha256"],
-    "run.json": source_file_records[run_name]["sha256"],
-    "catalog.json": source_file_records[catalog_name]["sha256"],
+    "logical_retrieval_units.jsonl": source_file_records[next(
+        name for name in expected_source_names if name.endswith("logical_retrieval_units.jsonl")
+    )]["sha256"],
+    "run.json": source_file_records[next(name for name in expected_source_names if name.endswith("run.json"))]["sha256"],
+    "catalog.json": source_file_records[next(name for name in expected_source_names if name.endswith("expanded.json"))]["sha256"],
 }
 if manifest.get("source_sha256") != expected_source_sha:
     raise RuntimeError("Pinned source checksums mismatch")
@@ -801,6 +684,17 @@ elif tree_layout and not zip_layout:
 else:
     raise RuntimeError("Kaggle input layout is missing, mixed, or ambiguous")
 
+secret = None
+try:
+    secret = GH_TOKEN
+    repo_dir = Path("/kaggle/working/repo")
+    _clone_exact_commit(repo_dir, BASE_GIT_SHA, secret)
+finally:
+    secret = None
+
+if subprocess.run(["git", "-C", str(repo_dir), "rev-parse", "HEAD"],
+                  check=True, capture_output=True, text=True).stdout.strip() != BASE_GIT_SHA:
+    raise RuntimeError("Cloned Git commit mismatch")
 with tempfile.TemporaryDirectory(prefix="tlcn-input-", dir="/kaggle/working") as temp_name:
     temp_root = Path(temp_name)
     source_stage = temp_root / "source"
@@ -825,16 +719,13 @@ with tempfile.TemporaryDirectory(prefix="tlcn-input-", dir="/kaggle/working") as
         raise RuntimeError("Source members checksum mismatch")
     if code_hashes != {name: value["sha256"] for name, value in code_file_records.items()}:
         raise RuntimeError("Code members checksum mismatch")
-    repo_dir = Path("/kaggle/working/repo")
-    if repo_dir.exists() or repo_dir.is_symlink():
-        raise RuntimeError("Verified source directory must be fresh")
-    repo_dir.mkdir()
     for source_name in source_file_records:
         destination = repo_dir / source_name
         if destination.exists() or destination.is_symlink():
-            raise RuntimeError("Verified source destination unexpectedly exists")
+            raise RuntimeError("Cloned repository unexpectedly contains active source input")
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source_stage / source_name, destination)
+    shutil.rmtree(repo_dir / "src")
     shutil.copytree(code_stage / "src", repo_dir / "src")
     for name in ("pyproject.toml", "README.md"):
         shutil.copyfile(code_stage / name, repo_dir / name)
@@ -859,15 +750,14 @@ from sentence_transformers import SentenceTransformer
 if torch.__version__ != torch_version or not torch.cuda.is_available():
     raise RuntimeError("Dependency setup changed the Kaggle CUDA PyTorch runtime")
 print(json.dumps({"status": "GPU_READY", "gpu": gpu_name,
-                  "base_git_sha_provenance": manifest["base_git_sha"],
-                  "model_revision": MODEL_REVISION},
+                  "base_git_sha": BASE_GIT_SHA, "model_revision": MODEL_REVISION},
                  sort_keys=True))
 
 provision_module = _import_verified_provision_module(repo_dir)
 build_provision_indexes = provision_module.build_provision_indexes
-units_path = repo_dir / units_name
-catalog_path = repo_dir / catalog_name
-output_dir = repo_dir / "artifacts/indexes/expand/2026-09-04/c1/gpu-2026-10-01"
+units_path = repo_dir / "data/processed/expand/2026-09-04/offline/logical_units/logical_retrieval_units.jsonl"
+catalog_path = repo_dir / "data/processed/expand/2026-09-04/offline/catalog/expanded.json"
+output_dir = repo_dir / "data/processed/expand/2026-09-04/indexes/c1/gpu-2026-10-01"
 bundle = build_provision_indexes(units_path, catalog_path, output_dir,
                                  model_revision=MODEL_REVISION)
 if bundle.get("status") != "SUCCEEDED" or bundle.get("scope") != "CONTENT_INDEX":
@@ -890,7 +780,6 @@ receipt = {
     "schema_version": 1,
     "status": "SUCCEEDED",
     "scope": "CONTENT_INDEX",
-    "normative_snapshot_status": "NOT_CERTIFIED",
     "input_manifest_sha256": EXPECTED_INPUT_MANIFEST_SHA256,
     "source_bundle_sha256": manifest["source_bundle_sha256"],
     "code_snapshot_sha256": manifest["code_snapshot_sha256"],
@@ -921,10 +810,21 @@ print(json.dumps({"status": "SUCCEEDED", "units": receipt["unit_count"],
                   "vectors": receipt["vector_count"], "archive_sha256": archive_sha,
                   "model_revision": MODEL_REVISION}, sort_keys=True))
 """
-    return imports + helpers + "\n\n" + body
+    return imports + f"GH_TOKEN = {gh_token!r}\n" + helpers + "\n\n" + body
 
 
-def build_notebook(kernel_dir: Path, input_manifest_path: Path) -> tuple[Path, Path]:
+def read_gh_token(path: Path) -> str:
+    """Đọc token từ gh.env (một dòng token trần hoặc KEY=token); không in giá trị."""
+    lines = [x.strip() for x in Path(path).read_text(encoding="utf-8").splitlines() if x.strip()]
+    token = lines[0].rsplit("=", 1)[-1].strip().strip("\"'") if len(lines) == 1 else ""
+    if not token:
+        raise TransferError("gh.env phải có đúng một dòng token")
+    return token
+
+
+def build_notebook(
+    kernel_dir: Path, input_manifest_path: Path, gh_env_path: Path | None = None
+) -> tuple[Path, Path]:
     kernel_dir = Path(kernel_dir)
     kernel_metadata_path = kernel_dir / "kernel-metadata.json"
     metadata = _read_json(kernel_metadata_path, "kernel metadata template")
@@ -942,12 +842,7 @@ def build_notebook(kernel_dir: Path, input_manifest_path: Path) -> tuple[Path, P
     if notebook_path.exists() or notebook_path.is_symlink():
         raise TransferError("notebook đã tồn tại; không ghi đè")
     manifest_sha = _sha256_file(input_manifest_path)
-    input_manifest = _read_json(input_manifest_path, "input manifest")
-    source_files = input_manifest.get("source_files")
-    if not isinstance(source_files, dict):
-        raise TransferError("input manifest thiếu source_files")
-    _validate_source_names(set(source_files))
-    cell = _runtime_cell(manifest_sha, set(source_files))
+    cell = _runtime_cell(manifest_sha, read_gh_token(gh_env_path) if gh_env_path else "")
     notebook = {
         "cells": [
             {
@@ -968,6 +863,7 @@ def build_notebook(kernel_dir: Path, input_manifest_path: Path) -> tuple[Path, P
     }
     compile(cell, notebook_name, "exec")
     notebook_path.write_text(json.dumps(notebook, ensure_ascii=False, indent=2) + "\n")
+    notebook_path.chmod(0o600)  # có thể chứa token; chỉ đẩy lên kernel is_private
     metadata.update(
         {
             "id": KERNEL_ID,
@@ -997,18 +893,22 @@ def main(argv: list[str] | None = None) -> None:
     prepare.add_argument("--kernel-dir", type=Path, required=True)
     prepare.add_argument("--repo-root", type=Path, default=Path.cwd())
     prepare.add_argument("--source-local-git-sha", required=True)
-    prepare.add_argument("--units-path", type=Path)
-    prepare.add_argument("--catalog-path", type=Path)
+    prepare.add_argument(
+        "--gh-env",
+        type=Path,
+        default=Path("gh.env"),
+        help="file token GitHub, nhúng vào notebook riêng tư",
+    )
     args = parser.parse_args(argv)
     manifest = build_input_bundle(
         args.repo_root,
         args.input_dir,
         source_local_git_sha=args.source_local_git_sha,
-        units_path=args.units_path,
-        catalog_path=args.catalog_path,
     )
-    verify_input_bundle(args.input_dir, args.repo_root, args.units_path, args.catalog_path)
-    notebook, metadata = build_notebook(args.kernel_dir, args.input_dir / "input_manifest.json")
+    verify_input_bundle(args.input_dir, args.repo_root)
+    notebook, metadata = build_notebook(
+        args.kernel_dir, args.input_dir / "input_manifest.json", args.gh_env
+    )
     print(
         json.dumps(
             {

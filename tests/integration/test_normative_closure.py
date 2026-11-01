@@ -79,9 +79,9 @@ def _review_packet(
         ],
     )
     master_hash = _sha256(master_path)
-    catalog_path = tmp_path / "data/interim/expand/catalog/2026-09-04/expanded.json"
+    catalog_path = tmp_path / "data/processed/expand/2026-09-04/offline/catalog/expanded.json"
     catalog_path.parent.mkdir(parents=True, exist_ok=True)
-    catalog_path.write_text("{}\n", encoding="utf-8")
+    catalog_path.write_text('{"snapshot_cutoff":"2026-09-04"}\n', encoding="utf-8")
     catalog_hash = _sha256(catalog_path)
     artifact_path = tmp_path / "data/raw/vbpl/2026-09-04/law1.txt"
     artifact_path.parent.mkdir(parents=True, exist_ok=True)
@@ -181,7 +181,6 @@ def _review_packet(
         json.dumps(
             {
                 "status": "READY_FOR_MANUAL_REVIEW",
-                "normative_snapshot_status": "NOT_READY",
                 "snapshot_cutoff": "2026-09-04",
                 "catalog_path": catalog_path.relative_to(tmp_path).as_posix(),
                 "catalog_sha256": catalog_hash,
@@ -635,7 +634,7 @@ def _seal_fixture(
     pre_gate = json.loads(pre_gate_path.read_text(encoding="utf-8"))
     snapshot = pre_gate["snapshot_cutoff"]
     catalog_hash = pre_gate["catalog_sha256"]
-    post_root = tmp_path / "data/interim/expand"
+    post_root = tmp_path / "data/processed/expand/2026-09-04/offline"
     stage_names = (
         "identity",
         "structure",
@@ -660,7 +659,7 @@ def _seal_fixture(
         }
     }
     for stage in stage_names:
-        stage_dir = post_root / stage / snapshot
+        stage_dir = post_root / stage
         stage_dir.mkdir(parents=True, exist_ok=True)
         marker = stage_dir / "stage_output.jsonl"
         marker.write_text("{}\n", encoding="utf-8")
@@ -725,7 +724,6 @@ def _seal_fixture(
     post_gate = tmp_path / "post_review_gate.json"
     post_gate_data = {
         "status": "READY_FOR_MANUAL_REVIEW",
-        "normative_snapshot_status": "NOT_READY",
         "snapshot_cutoff": snapshot,
         "catalog_path": pre_gate["catalog_path"],
         "catalog_sha256": catalog_hash,
@@ -815,7 +813,8 @@ def test_seal_normative_snapshot_writes_separate_gate_without_gold_eligibility(
         project_root=root,
     )
 
-    assert gate["status"] == gate["normative_snapshot_status"] == "READY"
+    assert gate["status"] == "READY"
+    assert "normative_snapshot_status" not in gate
     assert "normative_gold_status" not in gate
     assert gate["review_decision_application"]["status"] == "APPLIED"
     application = gate["review_decision_application"]
@@ -825,8 +824,131 @@ def test_seal_normative_snapshot_writes_separate_gate_without_gold_eligibility(
     assert application["cases"][0]["stage_output_sha256"][
         "domain_temporal_effectivity_intervals.jsonl"
     ]
-    assert json.loads(pre_gate.read_text())["normative_snapshot_status"] == "NOT_READY"
+    assert "normative_snapshot_status" not in json.loads(pre_gate.read_text())
     assert (root / "normative_closure" / "normative_gate.json").is_file()
+
+
+@pytest.mark.parametrize("mutation", [None, "raw_checksum", "temporal_unknown"])
+def test_corpus_seal_does_not_require_review_packets(tmp_path: Path, monkeypatch, mutation) -> None:
+    # Fixture seal cô lập contract chứng nhận; validator producer được test riêng.
+    monkeypatch.setattr(
+        "labor_law_rag.temporal.normative_closure._revalidate_corpus_gate", lambda *_: None
+    )
+    pre, resolution, post, master, assessment, root = _seal_fixture(tmp_path)
+    post_data = json.loads(post.read_text())
+    post_data["inputs"].pop("review_resolution")
+    post_data.pop("review_decision_application")
+    post.write_text(json.dumps(post_data))
+    rows = _read_csv_rows(master)
+    rows[0]["reconciliation_sha256"] = _sha256(post)
+    _write_csv(master, list(rows[0]), rows)
+    manifest_path = root / post_data["inputs"]["source_manifest"]["path"]
+    manifest = json.loads(manifest_path.read_text())
+    manifest["artifacts"][0]["artifact_id"] = "artifact-vbpl-1"
+    manifest_path.write_text(json.dumps(manifest))
+    post_data["inputs"]["source_manifest"]["sha256"] = _sha256(manifest_path)
+    post.write_text(json.dumps(post_data))
+    rows[0]["reconciliation_sha256"] = _sha256(post)
+    _write_csv(master, list(rows[0]), rows)
+    for path in (root / "reviewer_A.csv", root / "reviewer_B.csv", root / "double_review_run.json"):
+        path.unlink()
+    for path in resolution.iterdir():
+        path.unlink()
+    if mutation == "raw_checksum":
+        artifact = root / manifest["artifacts"][0]["storage_path"]
+        artifact.write_text("Nguồn đã thay đổi.")
+        with pytest.raises(NormativeClosureError, match="artifact checksum sai"):
+            seal_normative_snapshot(
+                pre, None, post, master, assessment, root / "certificate", project_root=root
+            )
+        return
+    if mutation == "temporal_unknown":
+        stage = root / post_data["inputs"]["domain_boundary"]["path"]
+        interval = stage / "domain_temporal_effectivity_intervals.jsonl"
+        row = json.loads(interval.read_text())
+        row["end_bound_state"] = "UNKNOWN"
+        interval.write_text(json.dumps(row) + "\n")
+        stage_run = json.loads((stage / "run.json").read_text())
+        stage_run["output_sha256"][interval.name] = _sha256(interval)
+        (stage / "run.json").write_text(json.dumps(stage_run))
+        with pytest.raises(NormativeClosureError, match="UNKNOWN/CONFLICT"):
+            seal_normative_snapshot(
+                pre, None, post, master, assessment, root / "certificate", project_root=root
+            )
+        return
+    gate = seal_normative_snapshot(
+        pre, None, post, master, assessment, root / "certificate", project_root=root
+    )
+    from labor_law_rag.graph.materialize import _verify_normative_gate
+
+    verified, _ = _verify_normative_gate(
+        root / "certificate/normative_gate.json", root, "2026-09-04"
+    )
+    assert verified == gate
+    # Audit nhận certificate thật ngay cả khi không có packet A/B.
+    from labor_law_rag.temporal.offline_state import audit_offline_state
+
+    active_files = {
+        root / "data/processed/expand/2026-09-04/offline/catalog/expanded.json": root
+        / post_data["catalog_path"],
+        root / "data/manifests/expand/augmented/official_sources_2026-09-04.json": manifest_path,
+        root / "data/processed/expand/2026-09-04/offline/reconciliation/final_gate.json": pre,
+        root
+        / "data/processed/expand/2026-09-04/offline/normative_closure/normative_gate.json": root
+        / "certificate/normative_gate.json",
+    }
+    for destination, source in active_files.items():
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_bytes(source.read_bytes())
+    report, code = audit_offline_state(root)
+    assert code == 0
+    assert report["corpus_manual_review_required"] is False
+    assert report["historical_review_findings_used"] is False
+    assert "normative_snapshot_status" not in gate
+    assert gate["corpus_policy_revision"] == "SOURCE_GROUNDED_CORPUS_V1"
+    assert gate["double_review_required"] is False
+    assert gate["benchmark_gold_authorized"] is False
+    assert gate["counts"]["reviewed_cases"] == 0
+    assert not any("reviewer_" in path for path in gate["input_hashes"])
+
+
+def test_corpus_seal_keeps_unresolved_records_out_of_consumer(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(
+        "labor_law_rag.temporal.normative_closure._revalidate_corpus_gate", lambda *_: None
+    )
+    pre, _, post, master, assessment, root = _seal_fixture(tmp_path)
+    post_data = json.loads(post.read_text())
+    post_data["inputs"].pop("review_resolution")
+    post_data.pop("review_decision_application")
+    post.write_text(json.dumps(post_data))
+    rows = _read_csv_rows(master)
+    rows[0].update(
+        requires_user_decision="true",
+        review_status="UNREVIEWED",
+        case_type="DOMAIN_SCOPE_END_BOUND",
+        source_version_id="version-1",
+        subject_id="provision-1",
+        reconciliation_sha256=_sha256(post),
+    )
+    _write_csv(master, list(rows[0]), rows)
+    data = json.loads(assessment.read_text())
+    data.update(
+        deferred_coverage_status="KNOWN_COVERAGE_GAP",
+        deferred_case_count=1,
+        deferred_case_ids_sha256=hashlib.sha256(b"CASE-1").hexdigest(),
+        unresolved_ledger=[
+            {
+                "review_case_id": "CASE-1",
+                "impact_scope": "version-1",
+                "normative_path_excluded": True,
+            }
+        ],
+    )
+    assessment.write_text(json.dumps(data))
+    with pytest.raises(NormativeClosureError, match="vẫn ở normative path"):
+        seal_normative_snapshot(
+            pre, None, post, master, assessment, root / "certificate", project_root=root
+        )
 
 
 def test_seal_requires_post_review_gate_to_bind_applied_decisions(tmp_path: Path) -> None:
@@ -897,7 +1019,7 @@ def test_seal_requires_each_required_decision_to_match_post_review_output(tmp_pa
 
 def test_seal_requires_stage_output_to_reflect_the_review_decision(tmp_path: Path) -> None:
     pre_gate, resolution_dir, post_gate, post_master, assessment, root = _seal_fixture(tmp_path)
-    stage_dir = root / "data/interim/expand/domain_boundary/2026-09-04"
+    stage_dir = root / "data/processed/expand/2026-09-04/offline/domain_boundary"
     output = stage_dir / "domain_temporal_effectivity_intervals.jsonl"
     output.write_text(
         '{"version_id":"version-1","end_bound_state":"UNKNOWN",'
@@ -1143,7 +1265,7 @@ def test_seal_allows_ledgered_coverage_gap_outside_normative_path(tmp_path: Path
         project_root=root,
     )
 
-    assert gate["normative_snapshot_status"] == "READY"
+    assert "normative_snapshot_status" not in gate
     assert gate["counts"]["unresolved_excluded_cases"] == 1
 
 
@@ -1186,13 +1308,13 @@ def test_seal_allows_scoped_unknown_excluded_from_normative_path(tmp_path: Path)
         project_root=root,
     )
 
-    assert gate["normative_snapshot_status"] == "READY"
+    assert "normative_snapshot_status" not in gate
     assert gate["counts"]["unresolved_excluded_cases"] == 1
 
 
 def test_seal_rejects_unknown_row_marked_normative_eligible(tmp_path: Path) -> None:
     pre_gate, resolution_dir, post_gate, post_master, assessment, root = _seal_fixture(tmp_path)
-    stage_dir = root / "data/interim/expand/promotion/2026-09-04"
+    stage_dir = root / "data/processed/expand/2026-09-04/offline/promotion"
     stage_output = stage_dir / "normative_effectivity_intervals.jsonl"
     stage_output.write_text(
         '{"verification_status":"UNKNOWN","normative_graph_eligible":true}\n',

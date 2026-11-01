@@ -1,10 +1,15 @@
 import hashlib
 import json
 
+import numpy as np
 import pytest
 
 from labor_law_rag.indexing import dense as dense_index
-from labor_law_rag.indexing.provision import complete_provision_indexes, prepare_provision_indexes
+from labor_law_rag.indexing.provision import (
+    ProvisionIndexError,
+    complete_provision_indexes,
+    prepare_provision_indexes,
+)
 from labor_law_rag.retrieval import C1Pipeline, C1PipelineError, c1_pipeline
 from labor_law_rag.retrieval import dense as dense_retrieval
 from labor_law_rag.retrieval.c1_pipeline import main
@@ -59,7 +64,15 @@ def _rewrite_units(units_path, rows):
     return units_sha256
 
 
-def _indexed_c1(tmp_path, monkeypatch, *, candidate_count=0, extra_false=False):
+def _indexed_c1(
+    tmp_path,
+    monkeypatch,
+    *,
+    candidate_count=0,
+    extra_false=False,
+    model=None,
+    dense_model=None,
+):
     units_path, catalog_path, index_dir = _provision_fixture(tmp_path)
     # Fixture chạy pipeline phải dùng layout processed mà producer hiện hành kiểm tra.
     index_dir = tmp_path / "data/processed/expand/2026-09-04/indexes/c1/run-1"
@@ -118,17 +131,22 @@ def _indexed_c1(tmp_path, monkeypatch, *, candidate_count=0, extra_false=False):
 
     rows = [*other_rows, *provision_rows]
     units_sha256 = _rewrite_units(units_path, rows)
-    model = _FakeSentenceTransformer()
+    model = model or _FakeSentenceTransformer()
     loaded_revisions = []
 
-    def load_model(revision):
+    def load_model(revision, _model_name):
         loaded_revisions.append(revision)
         return model
 
     monkeypatch.setattr(dense_index, "_load_model", load_model)
     monkeypatch.setattr(dense_retrieval, "_load_model", load_model)
-    prepare_provision_indexes(units_path, catalog_path, index_dir)
-    complete_provision_indexes(units_path, catalog_path, index_dir)
+    spec = (
+        {}
+        if dense_model is None
+        else {"model_name": dense_model["name"], "model_revision": dense_model["revision"]}
+    )
+    prepare_provision_indexes(units_path, catalog_path, index_dir, **spec)
+    complete_provision_indexes(units_path, catalog_path, index_dir, **spec)
     loaded_revisions.clear()
     return index_dir, units_path, rows, units_sha256, loaded_revisions
 
@@ -613,6 +631,90 @@ def test_c1_plain_question_retrieves_without_requiring_legal_references(
     assert {row["source_entity_id"] for row in result["reranked_candidates"]} == {
         "provision-version-a"
     }
+
+
+def test_c1_bm25_tier_skips_dense_channel_and_records_it(tmp_path, monkeypatch):
+    index_dir, units_path, rows, _, _ = _indexed_c1(tmp_path, monkeypatch, extra_false=True)
+    monkeypatch.setattr(c1_pipeline, "B0Reranker", _TrackingReranker)
+    monkeypatch.setattr(
+        c1_pipeline, "DenseRetriever", lambda *_a, **_k: pytest.fail("không được nạp dense")
+    )
+    pipeline = C1Pipeline(index_dir, dense_enabled=False)
+    assignments = [
+        ("issue-1", "provision-version-z", "TRUE"),
+        ("issue-2", "provision-version-a", "TRUE"),
+        ("issue-1", "provision-version-x", "FALSE"),
+        ("issue-2", "provision-version-x", "FALSE"),
+    ]
+    _plan, decisions = _decision_envelope(pipeline, _QUESTION, units_path, rows, assignments)
+    result = pipeline.retrieve(_QUESTION, applicability_decisions=decisions)
+    assert result["channels"]["dense"] == []
+    assert result["channels"]["exact_reference"] or result["channels"]["bm25"]
+    assert result["status"] == "RETRIEVAL_COMPLETE"
+    assert result["models"]["dense"]["enabled"] is False
+
+
+def test_c1_rejects_non_bool_dense_enabled(tmp_path):
+    with pytest.raises(C1PipelineError, match="dense_enabled"):
+        C1Pipeline(tmp_path, dense_enabled="no")
+
+
+class _ShortEncoder(_FakeSentenceTransformer):
+    """Encoder ngắn kiểu PhoBERT: 256 token, 768 chiều."""
+
+    max_seq_length = 256
+
+    def encode(self, texts, **kwargs):
+        vectors = np.zeros((len(texts), 768), dtype=np.float32)
+        for index, text in enumerate(texts):
+            vectors[index, 1 if "cobalt" in text.lower() else 0] = 1.0
+        return vectors
+
+
+_PHOBERT_SLOT = {"name": "vinai/phobert-base-v2", "revision": "c" * 40}
+
+
+def test_c1_dense_slot_loads_bundle_built_with_declared_encoder(tmp_path, monkeypatch):
+    index_dir, *_ = _indexed_c1(
+        tmp_path, monkeypatch, model=_ShortEncoder(), dense_model=_PHOBERT_SLOT
+    )
+    manifest = json.loads((index_dir / "dense" / "dense_manifest.json").read_text("utf-8"))
+    assert manifest["index_type"] == "DENSE_SENTENCE_TRANSFORMER"
+    assert manifest["model"] == _PHOBERT_SLOT
+    assert manifest["encoding"]["dimension"] == 768
+    assert manifest["encoding"]["max_seq_length"] == 256
+    # Overlap co theo độ dài encoder; đơn vị 650 token phải bị chia window.
+    assert manifest["encoding"]["window_overlap_tokens"] == 64
+    assert manifest["counts"]["windowed_documents"] >= 1
+
+    pipeline = C1Pipeline(index_dir, dense_model=_PHOBERT_SLOT)
+    assert pipeline._models()["dense"]["name"] == _PHOBERT_SLOT["name"]
+    assert pipeline._models()["dense"]["revision"] == _PHOBERT_SLOT["revision"]
+    # Spec mặc định (BGE-M3) không được nạp bundle của encoder khác.
+    with pytest.raises(C1PipelineError):
+        C1Pipeline(index_dir)
+    with pytest.raises(C1PipelineError):
+        C1Pipeline(index_dir, dense_model={**_PHOBERT_SLOT, "revision": "d" * 40})
+
+
+def test_c1_bge_bundle_still_requires_1024_dimensions(tmp_path, monkeypatch):
+    with pytest.raises(ProvisionIndexError, match="shape"):
+        _indexed_c1(tmp_path, monkeypatch, model=_ShortEncoder())
+
+
+@pytest.mark.parametrize(
+    "dense_model",
+    [
+        {"name": "BAAI/bge-m3"},
+        {"name": "BAAI/bge-m3", "revision": "abc"},
+        {"name": "bge-m3", "revision": "a" * 40},
+        {"name": "BAAI/bge-m3", "revision": "a" * 40, "pooling": "cls"},
+        "BAAI/bge-m3",
+    ],
+)
+def test_c1_rejects_malformed_dense_model(tmp_path, dense_model):
+    with pytest.raises(C1PipelineError, match="dense_model"):
+        C1Pipeline(tmp_path, dense_model=dense_model)
 
 
 def test_c1_rejects_channel_hit_outside_true_mask(tmp_path, monkeypatch):

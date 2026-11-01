@@ -25,8 +25,12 @@ def test_refresh_sparse_reuses_dense_bytes_and_preserves_previous_bundle(tmp_pat
     from labor_law_rag.indexing.provision import refresh_sparse_channel
 
     units_path, catalog_path, previous = _provision_fixture(tmp_path)
-    monkeypatch.setattr(dense_index, "_load_model", lambda revision: _FakeSentenceTransformer())
-    monkeypatch.setattr(dense_retrieval, "_load_model", lambda revision: _FakeSentenceTransformer())
+    monkeypatch.setattr(
+        dense_index, "_load_model", lambda revision, _model_name: _FakeSentenceTransformer()
+    )
+    monkeypatch.setattr(
+        dense_retrieval, "_load_model", lambda revision, _model_name: _FakeSentenceTransformer()
+    )
     prepare_provision_indexes(units_path, catalog_path, previous)
     complete_provision_indexes(units_path, catalog_path, previous)
     before = {
@@ -71,8 +75,12 @@ def test_refresh_sparse_rejects_changed_dense_before_writing_destination(tmp_pat
     from labor_law_rag.indexing.provision import refresh_sparse_channel
 
     units_path, catalog_path, previous = _provision_fixture(tmp_path)
-    monkeypatch.setattr(dense_index, "_load_model", lambda revision: _FakeSentenceTransformer())
-    monkeypatch.setattr(dense_retrieval, "_load_model", lambda revision: _FakeSentenceTransformer())
+    monkeypatch.setattr(
+        dense_index, "_load_model", lambda revision, _model_name: _FakeSentenceTransformer()
+    )
+    monkeypatch.setattr(
+        dense_retrieval, "_load_model", lambda revision, _model_name: _FakeSentenceTransformer()
+    )
     prepare_provision_indexes(units_path, catalog_path, previous)
     complete_provision_indexes(units_path, catalog_path, previous)
     (previous / "dense" / "embeddings.npy").write_bytes(b"corrupted")
@@ -265,7 +273,7 @@ def test_provision_bundle_keeps_logical_rows_and_verifies_all_three_channels(
     model = _FakeSentenceTransformer()
     loaded_revisions = []
 
-    def load_model(revision):
+    def load_model(revision, _model_name):
         loaded_revisions.append(revision)
         return model
 

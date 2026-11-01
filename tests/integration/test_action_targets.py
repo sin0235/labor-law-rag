@@ -7,9 +7,141 @@ import pytest
 from labor_law_rag.cross_document.action_targets import (
     ActionTargetError,
     _matches,
+    _named_preamble_target,
+    _source_preamble,
     resolve_action_targets,
 )
 from tests.integration.catalog_fixture import catalog_v2
+
+
+def test_spaced_issuer_suffix_does_not_bind_later_decree():
+    context = (
+        "Sửa đổi một số điều của Thông tư số 28/2015/TT- BLĐTBXH "
+        "hướng dẫn thực hiện Nghị định số 28/2015/NĐ-CP như sau:"
+    )
+    matches = _matches(
+        context,
+        {"28/2015/TT-BLĐTBXH": ["circular"], "28/2015/NĐ-CP": ["decree"]},
+        {},
+        {},
+        "AMEND",
+    )
+    assert [match["candidate_document_ids"] for match in matches] == [["circular"]]
+    assert matches[0]["number_raw"] == "28/2015/TT- BLĐTBXH"
+
+
+def test_named_preamble_selects_local_law_in_multi_law_amendment():
+    documents = {
+        "road": {
+            "title": "Luật Giao thông đường bộ số 23/2008/QH12",
+            "number_normalized": "23/2008/QH12",
+        },
+        "rail": {"title": "Luật Đường sắt số 06/2017/QH14", "number_normalized": "06/2017/QH14"},
+    }
+    preamble = [
+        {
+            "text": "Quốc hội ban hành Luật sửa đổi một số điều của Luật Giao thông đường bộ số 23/2008/QH12, Luật Đường sắt số 06/2017/QH14.",
+            "artifact_locator": "raw[0]",
+        }
+    ]
+    action = {
+        "action_type": "AMEND",
+        "source_context": "Sửa đổi Điều 6 như sau: Luật Đường sắt",
+        "ancestor_context": [
+            {"heading_text": "Điều 1. Sửa đổi một số điều của Luật Giao thông đường bộ"}
+        ],
+    }
+    evidence = _named_preamble_target(action, documents, preamble)
+    assert evidence["target_document_id"] == "road"
+    assert evidence["scope_context_kind"] == "ANCESTOR_HEADING"
+    assert _named_preamble_target(action | {"ancestor_context": []}, documents, preamble) is None
+
+
+def test_named_preamble_resolves_unnumbered_code_by_source_date():
+    documents = {
+        "old": {
+            "title": "Bộ luật Lao động số Không số",
+            "number_normalized": "KHÔNG SỐ",
+            "issue_date": "1994-06-23",
+        },
+        "new": {
+            "title": "Bộ luật Lao động số 45/2019/QH14",
+            "number_normalized": "45/2019/QH14",
+            "issue_date": "2019-11-20",
+        },
+        "other": {
+            "title": "Luật Đầu tư nước ngoài số Không số",
+            "number_normalized": "KHÔNG SỐ",
+            "issue_date": "1987-12-29",
+        },
+    }
+    preamble = [
+        {
+            "text": "Luật này sửa đổi một số điều của Bộ luật lao động đã được Quốc hội thông qua ngày23 tháng 6 năm 1994.",
+            "artifact_locator": "raw[0]",
+        }
+    ]
+    action = {
+        "action_type": "AMEND",
+        "source_context": "Điều 18 được sửa đổi như sau:",
+        "ancestor_context": [],
+    }
+    evidence = _named_preamble_target(action, documents, preamble)
+    assert evidence["target_document_id"] == "old"
+    assert evidence["binding_basis"] == "EXACT_NAME_AND_SOURCE_ISSUE_DATE"
+    assert (
+        _named_preamble_target(
+            action,
+            documents,
+            [
+                {
+                    "text": "Luật này sửa đổi một số điều của Bộ luật lao động.",
+                    "artifact_locator": "raw[0]",
+                }
+            ],
+        )
+        is None
+    )
+
+
+def test_named_preamble_cannot_override_explicit_other_law_or_passive_history():
+    documents = {
+        "law": {
+            "title": "Luật Xử lý vi phạm hành chính số 15/2012/QH13",
+            "number_normalized": "15/2012/QH13",
+        }
+    }
+    preamble = [
+        {
+            "text": "Quốc hội ban hành Luật sửa đổi Luật Xử lý vi phạm hành chính số 15/2012/QH13.",
+            "artifact_locator": "raw[0]",
+        }
+    ]
+    assert (
+        _named_preamble_target(
+            {
+                "action_type": "AMEND",
+                "source_context": "Sửa đổi Luật Giáo dục như sau:",
+                "ancestor_context": [],
+            },
+            documents,
+            preamble,
+        )
+        is None
+    )
+    assert (
+        _named_preamble_target(
+            {"action_type": "AMEND", "source_context": "Điều 1 được sửa đổi như sau:"},
+            documents,
+            [
+                {
+                    "text": "Căn cứ Luật Xử lý vi phạm hành chính số 15/2012/QH13 đã được sửa đổi theo Luật khác.",
+                    "artifact_locator": "raw[0]",
+                }
+            ],
+        )
+        is None
+    )
 
 
 def test_action_target_identity_anchor_requires_one_exact_title_or_type():
@@ -631,3 +763,225 @@ def test_repeal_preserves_conjoined_provisions_in_a_second_document():
         "REPEAL",
     )
     assert [m["candidate_document_ids"] for m in matches] == [["first"], ["second"]]
+
+
+def test_source_preamble_includes_prov_content_but_stops_before_articles(tmp_path):
+    path = tmp_path / "raw.json"
+    path.write_text(
+        json.dumps(
+            {
+                "data": {
+                    "id": "1",
+                    "documentContent": {
+                        "content": '<p class="prov-content">Quốc hội ban hành Luật sửa đổi Luật Đường sắt số 06/2017/QH14.</p><p class="prov-article">Điều 1. Nội dung</p><p>Luật khác</p>'
+                    },
+                }
+            }
+        )
+    )
+    record = {
+        "artifact_id": "raw",
+        "quality_status": "PASSED",
+        "storage_path": str(path),
+        "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+    }
+    spans = _source_preamble({"artifact_id": "raw", "external_id": "1"}, {"raw": record}, {})
+    assert len(spans) == 1 and spans[0]["artifact_locator"].endswith("[0]")
+    path.write_text("{}")
+    with pytest.raises(ActionTargetError, match="checksum mismatch"):
+        _source_preamble({"artifact_id": "raw", "external_id": "1"}, {"raw": record}, {})
+
+
+def test_named_preamble_does_not_default_when_other_declared_targets_are_missing():
+    documents = {
+        "road": {
+            "title": "Luật Giao thông đường bộ số 23/2008/QH12",
+            "number_normalized": "23/2008/QH12",
+        }
+    }
+    preamble = [
+        {
+            "text": "Quốc hội ban hành Luật sửa đổi Luật Giao thông đường bộ số 23/2008/QH12, Luật Đường sắt số 06/2017/QH14."
+        }
+    ]
+    assert (
+        _named_preamble_target(
+            {"action_type": "AMEND", "source_context": "Sửa đổi Điều 6 như sau:"},
+            documents,
+            preamble,
+        )
+        is None
+    )
+
+
+def test_named_target_accepts_si_sy_variant_without_changing_source():
+    documents = {
+        "law": {
+            "title": "Luật Sỹ quan quân đội nhân dân Việt Nam số 16/1999/QH10",
+            "number_normalized": "16/1999/QH10",
+        }
+    }
+    text = "Quốc hội ban hành Luật sửa đổi Luật Sĩ quan Quân đội nhân dân Việt Nam số 16/1999/QH10."
+    action = {
+        "source_context": "Bổ sung khoản 1 như sau:",
+        "ancestor_context": [
+            {"heading_text": "Điều 1. Sửa đổi Luật Sĩ quan Quân đội nhân dân Việt Nam"}
+        ],
+    }
+    evidence = _named_preamble_target(action, documents, [{"text": text}])
+    assert evidence["target_document_id"] == "law" and evidence["text"] == text
+
+
+def test_named_preamble_uses_bound_pdf_companion_when_html_is_empty(tmp_path, monkeypatch):
+    from labor_law_rag.cross_document.action_targets import _action_preamble
+    from labor_law_rag.parsing import source_text
+
+    raw = tmp_path / "source.json"
+    raw.write_text(
+        json.dumps(
+            {"data": {"id": "1", "documentContent": {"content": "<html><body></body></html>"}}}
+        )
+    )
+    pdf = tmp_path / "source.pdf"
+    pdf.write_bytes(b"fixture-pdf")
+    records = {
+        id: {
+            "artifact_id": id,
+            "storage_path": str(p),
+            "quality_status": "PASSED",
+            "sha256": hashlib.sha256(p.read_bytes()).hexdigest(),
+        }
+        for id, p in [("html", raw), ("pdf", pdf)]
+    }
+
+    def extract(path, *, expected_sha256):
+        assert path == pdf and expected_sha256 == records["pdf"]["sha256"]
+        return [
+            {"page": 1, "line": 1, "text": "QUỐC HỘI"},
+            {"page": 1, "line": 2, "text": "Quốc hội ban hành Luật sửa đổi Luật Tổ chức Chính phủ"},
+            {
+                "page": 1,
+                "line": 3,
+                "text": "số 76/2015/QH13 và Luật Tổ chức chính quyền địa phương số 77/2015/QH13.",
+            },
+            {"page": 1, "line": 4, "text": "Điều 1. Nội dung"},
+        ], {}
+
+    monkeypatch.setattr(source_text, "extract_pdf_lines", extract)
+    documents = {
+        "source": {"artifact_id": "html", "external_id": "1"},
+        "law": {
+            "title": "Luật Tổ chức Chính phủ số 76/2015/QH13",
+            "number_normalized": "76/2015/QH13",
+        },
+    }
+    action = {
+        "asserting_document_id": "source",
+        "artifact_id": "pdf",
+        "source_context": "Sửa đổi khoản 1 như sau:",
+        "ancestor_context": [{"heading_text": "Điều 1. Sửa đổi Luật Tổ chức Chính phủ"}],
+    }
+    spans = _action_preamble(action, documents, records, {})
+    evidence = _named_preamble_target(action, documents, spans)
+    assert evidence["target_document_id"] == "law"
+    assert evidence["artifact_id"] == "pdf" and len(evidence["source_segments"]) == 2
+    assert evidence["artifact_locator"] == "pdf.pages[1].lines[2]"
+
+
+def test_passive_cessation_targets_only_direct_document_subject():
+    from labor_law_rag.cross_document.action_targets import _matches
+
+    text = "Thông tư số 01/2023/TT-BLĐTBXH hướng dẫn Nghị định số 145/2004/NĐ-CP hết hiệu lực."
+    numbers = {"01/2023/TT-BLĐTBXH": ["direct"], "145/2004/NĐ-CP": ["nested"]}
+    docs = {"direct": {"document_id": "direct"}, "nested": {"document_id": "nested"}}
+    rows = _matches(text, numbers, {}, docs, "REPEAL")
+    assert [row["number_normalized"] for row in rows] == ["01/2023/TT-BLĐTBXH"]
+
+
+def test_text_replacement_resolves_each_semicolon_scope_without_historical_law():
+    from labor_law_rag.cross_document.action_targets import _matches
+
+    text = (
+        'Thay thế cụm từ "cũ" bằng "mới" tại Điều 35 của Luật số 83/2015/QH13; '
+        "điểm b khoản 2 Điều 74 của Bộ luật Tố tụng dân sự số 92/2015/QH13 "
+        "đã được sửa đổi theo Luật số 45/2019/QH14; Điều 19 của Luật Tố cáo số 25/2018/QH14."
+    )
+    numbers = {n: [n] for n in ["83/2015/QH13", "92/2015/QH13", "45/2019/QH14", "25/2018/QH14"]}
+    result = _matches(text, numbers, {}, {}, "REPLACE")
+    assert [r["number_raw"] for r in result] == ["83/2015/QH13", "92/2015/QH13", "25/2018/QH14"]
+    generic = text.replace('Thay thế cụm từ "cũ" bằng "mới" tại', "Sửa đổi")
+    assert len(_matches(generic, numbers, {}, {}, "AMEND")) == 1
+
+
+def test_same_number_with_conflicting_source_issue_date_cannot_bind():
+    text = "Thay thế Nghị định số 58/CP ngày 03 tháng 10 năm 1996."
+    numbers = {"58/CP": ["wrong-year"]}
+    dates = {"wrong-year": "1997-06-03"}
+    documents = {"wrong-year": {"number_normalized": "58/CP"}}
+    match = _matches(text, numbers, dates, documents, "REPLACE")[0]
+    assert match["candidate_document_ids"] == []
+    assert match["source_issue_date"] == "1996-10-03"
+    assert match["conflicting_issue_date_document_ids"] == ["wrong-year"]
+    assert match["match_status"] == "NO_SNAPSHOT_DOCUMENT_NUMBER"
+    dates["wrong-year"] = None
+    assert _matches(text, numbers, dates, documents, "REPLACE")[0]["candidate_document_ids"] == [
+        "wrong-year"
+    ]
+    dates["wrong-year"] = "1996-10-03"
+    assert _matches(text, numbers, dates, documents, "REPLACE")[0]["match_basis"] == (
+        "EXACT_NUMBER_AND_SOURCE_ISSUE_DATE"
+    )
+
+
+def test_number_and_full_local_title_bind_despite_same_year_citation_day_typo():
+    description = "Quy định chi tiết thi hành một số điều của Bộ luật Lao động về hợp đồng lao động"
+    text = (
+        "Bãi bỏ Nghị định số 44/2013/NĐ-CP ngày 09 tháng 5 năm 2013 của Chính phủ "
+        + description
+        + "; Nghị định số 58/CP."
+    )
+    numbers = {"44/2013/NĐ-CP": ["target"], "58/CP": ["other"]}
+    dates = {"target": "2013-05-10", "other": "1997-05-31"}
+    documents = {
+        "target": {
+            "number_normalized": "44/2013/NĐ-CP",
+            "title": "Nghị định số 44/2013/NĐ-CP " + description,
+        },
+        "other": {},
+    }
+    match = _matches(text, numbers, dates, documents, "REPEAL")[0]
+    assert match["candidate_document_ids"] == ["target"]
+    assert match["source_issue_date"] == "2013-05-09"
+    assert match["match_basis"] == "EXACT_NUMBER_AND_SOURCE_TITLE"
+    assert match["conflicting_issue_date_document_ids"] == ["target"]
+    dates["target"] = "2014-05-10"
+    assert _matches(text, numbers, dates, documents, "REPEAL")[0]["candidate_document_ids"] == []
+    dates["target"] = "2013-05-10"
+    wrong = text.replace(description, "Về một chủ đề khác") + " " + description
+    assert _matches(wrong, numbers, dates, documents, "REPEAL")[0]["candidate_document_ids"] == []
+
+
+def test_mixed_case_issuer_suffix_in_title_preserves_exact_local_identity_anchor():
+    from labor_law_rag.cross_document.action_targets import (
+        _DOCUMENT_NUMBER,
+        _reference_identity_date_matches,
+    )
+
+    description = "Về việc trợ cấp cho những người đã hết tuổi lao động tại thời điểm ngừng hưởng trợ cấp mất sức lao động hàng tháng"
+    target = {
+        "number_normalized": "91/2000/QĐ-TTG",
+        "issue_date": "2000-07-04",
+        "title": "Quyết định số 91/2000/QĐ-TTg " + description,
+    }
+    text = (
+        "Quyết định số 91/2000/QĐ-TTg ngày 04 tháng 8 năm 2000 của Thủ tướng Chính phủ "
+        + description
+    )
+    match = next(_DOCUMENT_NUMBER.finditer(text))
+    assert _reference_identity_date_matches(text, match.start(), match.end(), target)
+    assert not _reference_identity_date_matches(
+        text, match.start(), match.end(), target | {"issue_date": "2001-07-04"}
+    )
+    assert not _reference_identity_date_matches(
+        text.replace(description, "Về việc khác"), match.start(), match.end(), target
+    )

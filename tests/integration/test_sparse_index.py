@@ -32,6 +32,7 @@ def test_build_sparse_index_persists_bm25_and_unit_mapping(tmp_path):
         corpus,
         lower=True,
         token_pattern=r"(?u)\b\w+\b",
+        stopwords=None,
         show_progress=False,
     )
     assert result["document_statistics"]["total_tokens"] == sum(
@@ -83,6 +84,25 @@ def test_build_sparse_index_rejects_invalid_logical_units_run(tmp_path, mutation
     with pytest.raises(SparseIndexError, match="run.json"):
         build_sparse_index(units_path, metadata_dir, output_dir, "expand")
     assert not (output_dir / "sparse_manifest.json").exists()
+
+
+@pytest.mark.parametrize("target", ["corpus", "metadata", "metadata_child", "symlink"])
+def test_sparse_publisher_preserves_input_on_invalid_output(tmp_path, target):
+    units_path, catalog_path, metadata_dir, _ = _fixture(tmp_path)
+    build_metadata_index(units_path, catalog_path, metadata_dir, "expand")
+    protected = [units_path, units_path.parent / "run.json", metadata_dir / "index_manifest.json"]
+    before = {path: path.read_bytes() for path in protected}
+    output = {
+        "corpus": units_path.parent,
+        "metadata": metadata_dir,
+        "metadata_child": metadata_dir / "sparse",
+    }.get(target)
+    if target == "symlink":
+        output = metadata_dir.parent / "linked"
+        output.symlink_to(metadata_dir, target_is_directory=True)
+    with pytest.raises(SparseIndexError, match="input|symlink"):
+        build_sparse_index(units_path, metadata_dir, output, "expand")
+    assert all(path.read_bytes() == value for path, value in before.items())
 
 
 def test_build_sparse_index_removes_stale_output_files(tmp_path):

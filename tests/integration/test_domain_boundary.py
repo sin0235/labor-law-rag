@@ -6,6 +6,7 @@ import pytest
 
 from labor_law_rag.temporal.domain_boundary import (
     _canonical_document_index,
+    _direct_document_cessation,
     _document_expiry_decision,
     _load_end_bound_decisions,
     _load_unresolved_end_bound_reviews,
@@ -25,6 +26,112 @@ from tests.integration.catalog_fixture import catalog_v2
 
 def test_domain_boundary_accepts_shared_review_resolution_path():
     assert "review_resolution_path" in inspect.signature(materialize_domain_boundary).parameters
+
+
+def test_exact_source_action_closes_old_version_without_certifying_successor():
+    version = {
+        "version_id": "old",
+        "provision_id": "clause",
+        "content_hash": "hash",
+        "text_normalized": "Nội dung cũ.",
+    }
+    decision = {
+        "decision_id": "end",
+        "target_document_id": "target",
+        "source_document_id": "source",
+        "source_document_number": "110/2002/NĐ-CP",
+        "relation_type": "CEASES_EFFECT_FOR_PROVISION_SCOPE",
+        "valid_to": "2003-01-01",
+        "target_version_content_hash": "hash",
+        "source_node_candidate_id": "node",
+        "source_artifact_id": "artifact",
+        "source_artifact_locator": "locator",
+        "source_content_sha256": "sha",
+        "source_direct_content_sha256": "direct",
+        "source_scope_text": "khoản 2 Điều 3",
+        "target_scope_text": "Nội dung cũ.",
+        "effective_from_assertion_id": "date",
+        "effective_from_artifact_locator": "$.data.effFrom",
+        "ending_source_action_id": "ending",
+        "ending_source_action_candidate_id": "candidate",
+    }
+    ending = {
+        "action_id": "ending",
+        "source_action_candidate_id": "candidate",
+        "target_entity_id": "target",
+        "verification_status": "EVIDENCE_VERIFIED_TRANSITION_UNRESOLVED",
+        "action_type": "AMEND",
+        "effective_date_bound_state": "KNOWN",
+        "effective_date": "2003-01-01",
+        "artifact_id": "artifact",
+        "artifact_locator": "locator",
+        "creates_version_id": None,
+    }
+    creator = {"creates_version_id": "old", "target_entity_id": "target"}
+    documents = {
+        "target": {"effective_to": "2013-07-01", "effectivity_status_raw": "Hết hiệu lực toàn bộ"},
+        "source": {
+            "document_candidate_id": "source-candidate",
+            "number_normalized": "110/2002/NĐ-CP",
+            "artifact_id": "artifact",
+        },
+    }
+    nodes = {
+        "node": {
+            "document_id": "source",
+            "artifact_id": "artifact",
+            "source_locator": "locator",
+            "source_content_sha256": "sha",
+            "direct_content_sha256": "direct",
+            "direct_content": "Sửa đổi khoản 2 Điều 3 như sau:",
+        }
+    }
+    assertions = {
+        "date": {
+            "subject_id": "source-candidate",
+            "artifact_id": "artifact",
+            "artifact_locator": "$.data.effFrom",
+            "field": "effective_from",
+            "normalized_value": "2003-01-01",
+        }
+    }
+    mapping = {
+        "source_action_candidate_id": "candidate",
+        "target_document_id": "target",
+        "action_type": "AMEND",
+        "resolution_status": "EXACT_UNIQUE",
+        "reference_scope_complete": True,
+        "candidate_provision_ids": ["clause"],
+        "artifact_id": "artifact",
+        "artifact_locator": "locator",
+    }
+    bound = _reviewed_end_bound(
+        decision,
+        {"valid_from": "1999-11-24"},
+        version,
+        [creator, ending],
+        documents,
+        nodes,
+        assertions,
+        [mapping],
+    )
+    assert bound["valid_to"] == "2003-01-01" and ending["creates_version_id"] is None
+    for changed in (
+        {"candidate_provision_ids": ["other"]},
+        {"resolution_status": "PARTIAL_EXACT_MATCH"},
+        {"reference_scope_complete": False},
+    ):
+        with pytest.raises(ValueError, match="exact target"):
+            _reviewed_end_bound(
+                decision,
+                {"valid_from": "1999-11-24"},
+                version,
+                [creator, ending],
+                documents,
+                nodes,
+                assertions,
+                [mapping | changed],
+            )
 
 
 def test_canonical_document_index_collapses_identity_duplicates():
@@ -283,6 +390,30 @@ def test_domain_boundary_materialization_fails_closed():
         _validate_action(action | {"effective_date_bound_state": "UNKNOWN"})
 
 
+@pytest.mark.parametrize("creates", [None, "new"])
+def test_domain_boundary_accepts_verified_replace_endpoints(creates):
+    action = {
+        "action_id": "replace",
+        "action_type": "REPLACE",
+        "creates_version_id": creates,
+        "ends_version_id": "old",
+        "verification_status": "VERIFIED_LEGISLATIVE_TRANSITION",
+        "normative_graph_eligible": True,
+        "effective_date": "2020-01-01",
+        "effective_date_bound_state": "KNOWN",
+        "artifact_id": "source",
+        "artifact_locator": "$.data[0]",
+    }
+    _validate_action(action)
+    for changed in [
+        {"ends_version_id": None},
+        {"effective_date_bound_state": "UNKNOWN"},
+        {"verification_status": "UNKNOWN"},
+    ]:
+        with pytest.raises(ValueError, match="not safe"):
+            _validate_action(action | changed)
+
+
 def test_document_expiry_requires_matching_official_assertions():
     document = {
         "document_id": "document-1",
@@ -316,6 +447,18 @@ def test_document_expiry_requires_matching_official_assertions():
     assert bound["valid_to"] == "2026-03-01"
     assert bound["end_bound_artifact_locator"] == "$.data.effTo"
     assert bound["verification_status"] == "VERIFIED_BOUNDED_OFFICIAL_DOCUMENT_EXPIRY"
+    assert _document_expiry_decision(
+        document, assertions, "2025-01-01", unresolved_event_dates=("2025-06-01",)
+    ) == (None, "UPSTREAM_TRANSITION_CHAIN_UNRESOLVED")
+    assert _document_expiry_decision(
+        document, assertions, "2025-01-01", unresolved_event_dates=(None,)
+    ) == (None, "UPSTREAM_TRANSITION_CHAIN_UNRESOLVED")
+    assert (
+        _document_expiry_decision(
+            document, assertions, "2025-01-01", unresolved_event_dates=("2024-01-01", "2026-03-01")
+        )[0]
+        == bound
+    )
     assert _document_expiry_decision(
         document
         | {
@@ -447,6 +590,115 @@ def test_partial_expiry_context_only_reports_later_non_creator_actions():
     )
 
 
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        (
+            "2: Nghị định số 95/2013/NĐ-CP hết hiệu lực thi hành kể từ ngày Nghị định này có hiệu lực.",
+            True,
+        ),
+        (
+            "Thông tư hướng dẫn Nghị định số 95/2013/NĐ-CP hết hiệu lực kể từ ngày Thông tư này có hiệu lực.",
+            False,
+        ),
+        (
+            "Điều 5 Nghị định số 95/2013/NĐ-CP hết hiệu lực kể từ ngày Nghị định này có hiệu lực.",
+            False,
+        ),
+        ("Nghị định số 95/2013/NĐ-CP hết hiệu lực từ ngày 01/01/2020.", False),
+        (
+            "Nghị định số 95/2013/NĐ-CP hết hiệu lực kể từ ngày Nghị định này có hiệu lực, trừ Điều 5.",
+            False,
+        ),
+        (
+            "Nghị định số 95/2013/NĐ-CP không hết hiệu lực kể từ ngày Nghị định này có hiệu lực.",
+            False,
+        ),
+    ],
+)
+def test_document_cessation_binds_whole_target_and_source_start(text, expected):
+    assert _direct_document_cessation(text, "95/2013/NĐ-CP") is expected
+
+
+def test_raw_document_cessation_checks_inherited_subject_date_and_checksums(tmp_path):
+    import hashlib
+
+    from labor_law_rag.cross_document.domain_relations import _elements_and_preamble
+    from labor_law_rag.temporal.domain_boundary import _raw_document_cessation
+
+    content = (
+        "<p>2. Kể từ ngày Nghị định này có hiệu lực thi hành, các Nghị định sau đây hết hiệu lực thi hành:</p>"
+        "<p>a) Nghị định số 44/2013/NĐ-CP về hợp đồng lao động; "
+        "Nghị định số 05/2015/NĐ-CP quy định về lao động;</p>"
+    )
+    path = tmp_path / "raw.json"
+    path.write_text(
+        json.dumps(
+            {
+                "data": {
+                    "id": 1,
+                    "effFrom": "2021-02-01T00:00:00",
+                    "documentContent": {"content": content},
+                }
+            }
+        )
+    )
+    elements = _elements_and_preamble(content)[0]
+    sha = lambda text: hashlib.sha256(text.encode()).hexdigest()
+    record = {
+        "artifact_id": "artifact",
+        "storage_path": str(path),
+        "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+    }
+    documents = {
+        "source": {
+            "document_id": "source",
+            "artifact_id": "artifact",
+            "external_id": "1",
+            "effective_from": "2021-02-01",
+        },
+        "target": {
+            "document_id": "target",
+            "number_normalized": "05/2015/NĐ-CP",
+            "effectivity_status_raw": "Hết hiệu lực một phần",
+        },
+    }
+    decision = {
+        "decision_id": "decision",
+        "version_id": "version",
+        "relation_type": "CEASES_EFFECT_FOR_DOCUMENT",
+        "source_document_id": "source",
+        "target_document_id": "target",
+        "valid_to": "2021-02-01",
+        "target_version_content_hash": "hash",
+        "source_artifact_id": "artifact",
+        "source_artifact_sha256": record["sha256"],
+        "source_artifact_locator": f"$.data.documentContent.content.html_elements[{elements[1]['index']}]",
+        "source_span_sha256": sha(elements[1]["text"]),
+        "source_parent_locator": f"$.data.documentContent.content.html_elements[{elements[0]['index']}]",
+        "source_parent_sha256": sha(elements[0]["text"]),
+    }
+    version = {"version_id": "version", "content_hash": "hash"}
+    actions = [{"creates_version_id": "version", "target_entity_id": "target"}]
+    records = {"artifact": record}
+    interval = {"valid_from": "2018-12-15"}
+    bound = _raw_document_cessation(decision, interval, version, actions, documents, records)
+    assert bound["valid_to"] == "2021-02-01" and bound["end_bound_state"] == "KNOWN"
+    assert bound["end_bound_target_status_at_review"] == "Hết hiệu lực một phần"
+    for changed in (
+        {"valid_to": "2021-02-02"},
+        {"source_span_sha256": "stale"},
+        {"source_parent_sha256": "stale"},
+    ):
+        with pytest.raises(ValueError):
+            _raw_document_cessation(
+                decision | changed, interval, version, actions, documents, records
+            )
+    nested = documents | {"target": documents["target"] | {"number_normalized": "99/2000/NĐ-CP"}}
+    with pytest.raises(ValueError, match="chủ thể"):
+        _raw_document_cessation(decision, interval, version, actions, nested, records)
+
+
 def test_reviewed_end_bound_is_locked_to_source_node_and_effective_date_assertion():
     decision = {
         "decision_id": "decision-1",
@@ -499,7 +751,7 @@ def test_reviewed_end_bound_is_locked_to_source_node_and_effective_date_assertio
                 "artifact_id": "artifact-1",
                 "source_locator": "$.data.content[1]",
                 "source_content_sha256": "content-sha",
-                "direct_content": ("Thông tư số 36/2014/TT-NHNN hết hiệu lực đối với ngân hàng."),
+                "direct_content": "Thông tư số 36/2014/TT-NHNN hết hiệu lực đối với ngân hàng.",
                 "direct_content_sha256": "direct-sha",
             }
         },

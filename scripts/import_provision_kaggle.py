@@ -124,7 +124,6 @@ def _load_input_state(
         or manifest.get("namespace") != "expand"
         or manifest.get("snapshot_cutoff") != "2026-09-04"
         or manifest.get("scope") != "CONTENT_INDEX"
-        or manifest.get("normative_snapshot_status") != "NOT_CERTIFIED"
         or manifest.get("model") != {"name": _MODEL_NAME, "revision": _MODEL_REVISION}
         or manifest.get("model_revision") != _MODEL_REVISION
     ):
@@ -257,7 +256,6 @@ def _validate_receipt(
     expected = {
         "status": "SUCCEEDED",
         "scope": "CONTENT_INDEX",
-        "normative_snapshot_status": "NOT_CERTIFIED",
         "archive_sha256": archive_sha,
         "input_manifest_sha256": input_manifest_sha,
         "code_snapshot_sha256": code_snapshot_sha,
@@ -374,7 +372,6 @@ def _origin_manifests(
         or bundle.get("scope") != "CONTENT_INDEX"
         or bundle.get("namespace") != "expand"
         or bundle.get("snapshot_cutoff") != "2026-09-04"
-        or bundle.get("normative_snapshot_status") != "NOT_CERTIFIED"
         or bundle.get("model") != {"name": _MODEL_NAME, "revision": _MODEL_REVISION}
     ):
         raise ImportBundleError("origin provision manifest sai status, scope hoặc model pin")
@@ -660,7 +657,6 @@ def import_provision_bundle(
             "schema_version": 1,
             "status": completed["status"],
             "scope": "CONTENT_INDEX",
-            "normative_snapshot_status": "NOT_CERTIFIED",
             "origin": {
                 "archive_sha256": archive_sha,
                 "receipt_sha256": _hash_file(receipt_path),

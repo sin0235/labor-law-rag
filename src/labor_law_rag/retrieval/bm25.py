@@ -239,11 +239,19 @@ class BM25Retriever:
     ) -> list[dict]:
         """Trả BM25 seed sau mask eligibility và gộp cửa sổ cùng source entity."""
         validate_limit(limit, BM25RetrievalError)
+        return rank_channel_hits(
+            "bm25", self.score_rows(query, eligible_row_ids=eligible_row_ids), self.metadata, limit
+        )
+
+    def score_rows(
+        self, query: str, *, eligible_row_ids: set[int] | None = None
+    ) -> dict[int, float]:
+        """Giữ score trước top-k; graph không phải truy xuất lại để chấm trong từng văn bản."""
         if not isinstance(query, str):
             raise BM25RetrievalError("query phải là chuỗi")
         allowed = eligible_rows(eligible_row_ids, len(self.metadata), BM25RetrievalError)
         if not allowed or not query.strip():
-            return []
+            return {}
         tokenized = bm25s.tokenize(
             [query],
             lower=self.tokenizer["lower"],
@@ -254,13 +262,12 @@ class BM25Retriever:
         )
         terms = tokenized[0]
         if not terms:
-            return []
+            return {}
         weight_mask = np.zeros(len(self.metadata), dtype=np.float32)
         weight_mask[list(allowed)] = 1.0
         scores = self.retriever.get_scores(terms, weight_mask=weight_mask)
-        candidates = {
+        return {
             row_id: float(scores[row_id])
             for row_id in sorted(allowed)
             if np.isfinite(scores[row_id]) and scores[row_id] > 0
         }
-        return rank_channel_hits("bm25", candidates, self.metadata, limit)

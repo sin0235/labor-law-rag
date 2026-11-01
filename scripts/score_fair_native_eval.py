@@ -21,6 +21,11 @@ def jsonl(path):
     return [json.loads(line) for line in Path(path).read_text().splitlines()]
 
 
+def variant_of(row):
+    """Run cũ không có `variant`; khi đó tên variant chính là system."""
+    return row.get("variant", row["system"])
+
+
 def load_run(directory, release, runtime_input):
     """Đối chiếu receipt, checkpoint và trace với input đã khóa trước inference."""
     directory, release = Path(directory), Path(release)
@@ -44,8 +49,9 @@ def load_run(directory, release, runtime_input):
     rows, traces = (
         jsonl(directory / name) for name in ("retrieval_results.jsonl", "retrieval_traces.jsonl")
     )
-    expected = {("native_content", system, qid) for system in ("B0", "C1") for qid in ids}
-    key = lambda row: (row["panel"], row["system"], row["query_id"])
+    variants = receipt.get("variants", ["B0", "C1"])
+    expected = {("native_content", variant, qid) for variant in variants for qid in ids}
+    key = lambda row: (row["panel"], variant_of(row), row["query_id"])
     if (
         len(rows) != len(expected)
         or {key(row) for row in rows} != expected
@@ -76,13 +82,19 @@ def load_run(directory, release, runtime_input):
     return receipt, rows
 
 
-def score_rows(rows, labels, families):
-    """Dùng metric hiện hành, bổ sung macro family và CI ghép cặp theo family."""
+def score_rows(rows, labels, families, *, variants=("B0", "C1"), pairs=None):
+    """Dùng metric hiện hành, bổ sung macro family và CI ghép cặp theo family.
+
+    `pairs=None` giữ dạng đầu ra cũ (chỉ C1 trừ B0); truyền `pairs` để so nhiều cặp variant.
+    """
+    named_pairs = pairs if pairs is not None else (("C1", "B0"),)
+    if not all(len(pair) == 2 and set(pair) <= set(variants) for pair in named_pairs):
+        raise ValueError("Mỗi cặp phải gồm hai variant có trong danh sách chạy")
     gold = {row["query_id"]: row["relevant_articles"] for row in labels}
-    lookup = {(row["system"], row["query_id"]): row for row in rows}
-    expected = {(system, qid) for system in ("B0", "C1") for qid in gold}
+    lookup = {(variant_of(row), row["query_id"]): row for row in rows}
+    expected = {(variant, qid) for variant in variants for qid in gold}
     if len(rows) != len(expected) or set(lookup) != expected:
-        raise ValueError("Phải có đủ cả B0/C1 cho toàn bộ gold")
+        raise ValueError("Phải có đủ mọi variant cho toàn bộ gold, không trùng")
     grouped = [group["query_ids"] for group in families]
     members = [qid for group in grouped for qid in group]
     if len(members) != len(set(members)) or set(members) != set(gold):
@@ -102,7 +114,7 @@ def score_rows(rows, labels, families):
         for metric in ("article_recall_at_10", "mrr_at_10"):
             values = {
                 system: {qid: indexed[system, qid][stage][metric] for qid in gold}
-                for system in ("B0", "C1")
+                for system in variants
             }
             metrics[stage][metric] = {
                 system: {
@@ -111,27 +123,39 @@ def score_rows(rows, labels, families):
                 }
                 for system, scores in values.items()
             }
-            diffs = [[values["C1"][qid] - values["B0"][qid] for qid in group] for group in grouped]
-            rng = random.Random(42)
-            draws = []
-            for _ in range(5000):
-                chosen = rng.choices(diffs, k=len(diffs))
-                draws.append(sum(map(sum, chosen)) / sum(map(len, chosen)))
-            draws.sort()
-            deltas[stage][metric] = {
-                "c1_minus_b0": mean(value for group in diffs for value in group),
-                "paired_family_bootstrap_ci95": [draws[124], draws[4874]],
-            }
+            per_pair = {}
+            for left, right in named_pairs:
+                diffs = [
+                    [values[left][qid] - values[right][qid] for qid in group] for group in grouped
+                ]
+                rng = random.Random(42)
+                draws = []
+                for _ in range(5000):
+                    chosen = rng.choices(diffs, k=len(diffs))
+                    draws.append(sum(map(sum, chosen)) / sum(map(len, chosen)))
+                draws.sort()
+                per_pair[f"{left.lower()}_minus_{right.lower()}"] = (
+                    mean(value for group in diffs for value in group),
+                    [draws[124], draws[4874]],
+                )
+            if pairs is None:
+                ((name, (delta, interval)),) = per_pair.items()
+                deltas[stage][metric] = {name: delta, "paired_family_bootstrap_ci95": interval}
+            else:
+                deltas[stage][metric] = {
+                    name: {"delta": delta, "paired_family_bootstrap_ci95": interval}
+                    for name, (delta, interval) in per_pair.items()
+                }
     return {
         "query_count": len(gold),
         "family_count": len(grouped),
         "metrics": metrics,
         "paired_deltas": deltas,
         "run_failures": {
-            system: sum(
-                row["system"] == system and row["run_status"] == "RUN_FAILURE" for row in rows
+            variant: sum(
+                variant_of(row) == variant and row["run_status"] == "RUN_FAILURE" for row in rows
             )
-            for system in ("B0", "C1")
+            for variant in variants
         },
     }, scored
 
@@ -142,6 +166,9 @@ def main():
     parser.add_argument("--runtime-input", type=Path, required=True)
     parser.add_argument("--runs", type=Path, nargs=2, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument(
+        "--pairs", help="Cặp trái:phải cách nhau bằng dấu phẩy, ví dụ C1:B0,C1:C1_NOGRAPH"
+    )
     args = parser.parse_args()
     manifest = json.loads((args.release / "manifest.json").read_bytes())
     for name, expected in manifest["files_sha256"].items():
@@ -153,14 +180,20 @@ def main():
         "runtime"
     ] != loaded[1][0]["runtime"]:
         raise ValueError("Phải đủ hai shard cùng runtime")
+    variants = loaded[0][0].get("variants", ["B0", "C1"])
+    if loaded[1][0].get("variants", ["B0", "C1"]) != variants:
+        raise ValueError("Hai shard phải chạy cùng danh sách variant")
+    pairs = [tuple(item.split(":")) for item in args.pairs.split(",")] if args.pairs else None
     summary, rows = score_rows(
         [row for _, shard in loaded for row in shard],
         jsonl(args.release / "labels.jsonl"),
         jsonl(args.release / "families.jsonl"),
+        variants=tuple(variants),
+        pairs=pairs,
     )
     summary.update(
         task_mode="SNAPSHOT_QA",
-        system_variants=["B0", "C1-Snapshot"],
+        system_variants=["C1-Snapshot" if v == "C1" else v for v in variants],
         independent_holdout_certified=False,
         normative_temporal_gold=False,
         release_manifest_sha256=sha(args.release / "manifest.json"),

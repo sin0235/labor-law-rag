@@ -10,7 +10,6 @@ from types import SimpleNamespace
 
 import pytest
 
-from scripts import import_provision_kaggle as kaggle_import
 from scripts import kaggle_provision_index as helper
 from tests.integration.test_provision_index import _provision_fixture
 
@@ -25,10 +24,10 @@ def _repo_fixture(tmp_path):
     ]
     units[0]["provenance"]["artifact_id"] = "11111111-1111-4111-8111-111111111111"
     units_path = (
-        repo_root / "data/interim/expand/logical_units/2026-09-04/"
-        "remediation_2026-09-26_v4/logical_retrieval_units.jsonl"
+        repo_root / "data/processed/expand/2026-09-04/offline/logical_units/"
+        "logical_retrieval_units.jsonl"
     )
-    units_path.parent.mkdir(parents=True)
+    units_path.parent.mkdir(parents=True, exist_ok=True)
     units_path.write_text(
         "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in units),
         encoding="utf-8",
@@ -36,15 +35,18 @@ def _repo_fixture(tmp_path):
     units_sha = hashlib.sha256(units_path.read_bytes()).hexdigest()
     run_path = units_path.parent / "run.json"
     run = json.loads(
-        (repo_root / "data/interim/expand/logical_units/2026-09-04/logical_retrieval_units.jsonl")
+        (
+            repo_root
+            / "data/processed/expand/2026-09-04/offline/logical_units/logical_retrieval_units.jsonl"
+        )
         .parent.joinpath("run.json")
         .read_text(encoding="utf-8")
     )
     run["logical_units_run_id"] = "8974484b-ada5-427d-8a17-6b258aa2b9f0"
     run["output_sha256"]["logical_retrieval_units.jsonl"] = units_sha
     helper._write_json(run_path, run)
-    target_catalog = repo_root / "data/interim/expand/catalog/2026-09-04/augmented/expanded.json"
-    target_catalog.parent.mkdir(parents=True)
+    target_catalog = repo_root / "data/processed/expand/2026-09-04/offline/catalog/expanded.json"
+    target_catalog.parent.mkdir(parents=True, exist_ok=True)
     target_catalog.write_bytes(catalog_path.read_bytes())
 
     (repo_root / "README.md").write_text("Readme fixture\n", encoding="utf-8")
@@ -56,8 +58,8 @@ def _repo_fixture(tmp_path):
     (repo_root / "tmp/review.json").parent.mkdir(parents=True)
     (repo_root / "tmp/review.json").write_text("do-not-ship\n", encoding="utf-8")
 
-    input_dir = repo_root / "artifacts/runs/expand/2026-09-04/c1_kaggle/2026-10-01/input"
-    kernel_dir = repo_root / "artifacts/runs/expand/2026-09-04/c1_kaggle/2026-10-01/kernel"
+    input_dir = repo_root / "data/processed/expand/2026-09-04/runs/c1_kaggle/2026-10-01/input"
+    kernel_dir = repo_root / "data/processed/expand/2026-09-04/runs/c1_kaggle/2026-10-01/kernel"
     input_dir.mkdir(parents=True)
     kernel_dir.mkdir(parents=True)
     helper._write_json(
@@ -123,7 +125,7 @@ def test_prepare_packages_only_pinned_inputs_and_notebook_is_clean(tmp_path):
     assert manifest["source_bundle_sha256"] == manifest["source_bundle"]["sha256"]
     assert manifest["code_snapshot_sha256"] == manifest["code_snapshot"]["sha256"]
     assert manifest["scope"] == "CONTENT_INDEX"
-    assert manifest["normative_snapshot_status"] == "NOT_CERTIFIED"
+    assert "normative_snapshot_status" not in manifest
 
     with zipfile.ZipFile(input_dir / "source_bundle.zip") as archive:
         assert set(archive.namelist()) == {path.as_posix() for path in helper._SOURCE_PATHS}
@@ -149,85 +151,14 @@ def test_prepare_packages_only_pinned_inputs_and_notebook_is_clean(tmp_path):
     )
     cell_source = "".join(notebook["cells"][0]["source"])
     assert helper._sha256_file(input_dir / "input_manifest.json") in cell_source
-    assert 'get_secret("gh-token")' not in cell_source
-    assert "UserSecretsClient" not in cell_source
-    assert "_clone_exact_commit" not in cell_source
-    assert "rev-parse" not in cell_source
-    assert "base_git_sha_provenance" in cell_source
+    assert "UserSecretsClient" not in cell_source and "kaggle_secrets" not in cell_source
+    assert "GH_TOKEN = " in cell_source
     assert "EXPECTED_INPUT_MANIFEST_SHA256" in cell_source
     assert 'Path("/kaggle/input").rglob("input_manifest.json")' in cell_source
     assert cell_source.index("_sha256_file(manifest_path) !=") < cell_source.index(
         "json.loads(manifest_path"
     )
-    assert cell_source.index("if code_hashes !=") < cell_source.index("repo_dir.mkdir()")
-    assert 'repo_dir = Path("/kaggle/working/repo")' in cell_source
     compile(cell_source, notebook_path.name, "exec")
-
-
-def test_prepare_roundtrips_a_new_logical_units_stage(tmp_path):
-    repo_root, input_dir, kernel_dir = _repo_fixture(tmp_path)
-    old_units_path = repo_root / helper._SOURCE_PATHS[0]
-    old_run_path = repo_root / helper._SOURCE_PATHS[1]
-    units_path = (
-        repo_root / "data/interim/expand/logical_units/2026-09-04/"
-        "binary_scope_2026-10-01/logical_retrieval_units.jsonl"
-    )
-    units_path.parent.mkdir(parents=True)
-    units_path.write_bytes(old_units_path.read_bytes())
-    run = json.loads(old_run_path.read_text(encoding="utf-8"))
-    run["logical_units_run_id"] = "3c63aefd-17c8-47a8-8a3d-6e092dcdaec4"
-    helper._write_json(units_path.parent / "run.json", run)
-    catalog_path = repo_root / helper._SOURCE_PATHS[2]
-
-    manifest = helper.build_input_bundle(
-        repo_root,
-        input_dir,
-        source_local_git_sha="6744bf65458fe9fa15a3ee5ba1a076deb9759bef",
-        units_path=units_path,
-        catalog_path=catalog_path,
-    )
-    checked, _ = helper.verify_input_bundle(
-        input_dir, repo_root, units_path=units_path, catalog_path=catalog_path
-    )
-    imported = kaggle_import._load_input_state(
-        input_dir / "input_manifest.json", units_path, catalog_path
-    )
-    notebook_path, _ = helper.build_notebook(kernel_dir, input_dir / "input_manifest.json")
-
-    new_units_name = units_path.relative_to(repo_root).as_posix()
-    new_run_name = (units_path.parent / "run.json").relative_to(repo_root).as_posix()
-    assert checked == manifest
-    assert imported[0] == manifest
-    assert imported[1]["logical_units_run_id"] == run["logical_units_run_id"]
-    assert set(manifest["source_files"]) == {
-        new_units_name,
-        new_run_name,
-        helper._SOURCE_PATHS[2].as_posix(),
-    }
-    assert manifest["source_run_uuid"] == run["logical_units_run_id"]
-    with zipfile.ZipFile(input_dir / "source_bundle.zip") as archive:
-        assert set(archive.namelist()) == set(manifest["source_files"])
-    cell_source = "".join(json.loads(notebook_path.read_text())["cells"][0]["source"])
-    assert new_units_name in cell_source
-    assert "remediation_2026-09-26_v4/logical_retrieval_units.jsonl" not in cell_source
-    compile(cell_source, notebook_path.name, "exec")
-
-
-def test_source_path_rejects_outside_repository_and_symlinks(tmp_path):
-    repo_root, _, _ = _repo_fixture(tmp_path)
-    with pytest.raises(helper.TransferError, match="repository"):
-        helper._collect_source_state(
-            repo_root, units_path=tmp_path / "outside/logical_retrieval_units.jsonl"
-        )
-
-    symlink_path = (
-        repo_root / "data/interim/expand/logical_units/2026-09-04/"
-        "binary_scope_2026-10-01/logical_retrieval_units.jsonl"
-    )
-    symlink_path.parent.mkdir(parents=True)
-    symlink_path.symlink_to(repo_root / helper._SOURCE_PATHS[0])
-    with pytest.raises(helper.TransferError, match="symbolic link"):
-        helper._collect_source_state(repo_root, units_path=symlink_path)
 
 
 @pytest.mark.parametrize(
@@ -270,7 +201,20 @@ def test_input_manifest_rejects_tampered_data_or_code_archive(tmp_path):
         helper.verify_input_bundle(input_dir, repo_root)
 
 
-def test_clone_helper_uses_fake_askpass_without_exposing_secret(tmp_path):
+def test_notebook_clone_uses_fake_askpass_without_exposing_secret(tmp_path):
+    repo_root, input_dir, kernel_dir = _repo_fixture(tmp_path)
+    helper.build_input_bundle(
+        repo_root,
+        input_dir,
+        source_local_git_sha="6744bf65458fe9fa15a3ee5ba1a076deb9759bef",
+    )
+    notebook_path, _ = helper.build_notebook(kernel_dir, input_dir / "input_manifest.json")
+    cell_source = "".join(json.loads(notebook_path.read_text())["cells"][0]["source"])
+    definitions = cell_source.split("start = time.monotonic()", maxsplit=1)[0]
+    namespace = {}
+    # Thực thi helper stdlib đã sinh từ notebook trong test cô lập, trước phần cài đặt/GPU.
+    exec(compile(definitions, notebook_path.name, "exec"), namespace)  # noqa: S102
+
     secret = "fixture-secret-never-print"
     calls = []
 
@@ -286,7 +230,7 @@ def test_clone_helper_uses_fake_askpass_without_exposing_secret(tmp_path):
         output = helper.BASE_GIT_SHA if command[-2:] == ["rev-parse", "HEAD"] else ""
         return SimpleNamespace(stdout=output)
 
-    helper._clone_exact_commit(
+    namespace["_clone_exact_commit"](
         tmp_path / "clone",
         helper.BASE_GIT_SHA,
         secret,
@@ -396,3 +340,14 @@ def test_runtime_bootstrap_imports_provision_from_verified_src_in_clean_python(t
 
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == module_path.resolve().as_posix()
+
+
+def test_read_gh_token_accepts_bare_or_key_value_and_rejects_other(tmp_path):
+    path = tmp_path / "gh.env"
+    path.write_text("tok123\n", encoding="utf-8")
+    assert helper.read_gh_token(path) == "tok123"
+    path.write_text('GH_TOKEN="tok456"\n', encoding="utf-8")
+    assert helper.read_gh_token(path) == "tok456"
+    path.write_text("a\nb\n", encoding="utf-8")
+    with pytest.raises(helper.TransferError):
+        helper.read_gh_token(path)

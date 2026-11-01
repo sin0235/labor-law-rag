@@ -1,6 +1,7 @@
 import hashlib
 import json
 from datetime import UTC, datetime
+from pathlib import Path
 from zipfile import ZipFile
 
 import pytest
@@ -10,7 +11,6 @@ from labor_law_rag.cross_document.source_coverage import (
     SourceCoverageError,
     _deduplicate_support,
     _document_key_match,
-    _is_fallback_eligible,
     _verify_manifest,
     build_source_coverage,
 )
@@ -24,19 +24,117 @@ def test_source_coverage_reads_only_three_phapdien_topics():
     assert _TOPICS == {"2.1": "Bảo hiểm xã hội", "20.2": "Lao động", "20.4": "Việc làm"}
 
 
-def test_fallback_is_limited_to_seed_or_verified_expanded_endpoint():
-    assert _is_fallback_eligible({"selection_reason": "required_seed"})
-    assert not _is_fallback_eligible({"selection_reason": "verified_relation"})
-    assert _is_fallback_eligible(
-        {"catalog_stage": "EXPANDED", "selection_verification_status": "VERIFIED"}
+def test_primary_fulltext_suffices_for_collection_without_phapdien(tmp_path):
+    scope, catalog_path, manifest_path = _coverage_fixture(tmp_path, unresolved=True)
+    catalog = json.loads(catalog_path.read_text())
+    catalog["artifacts"] = [a for a in catalog["artifacts"] if a["source"] == "vbpl"]
+    catalog_path.write_text(json.dumps(catalog))
+    manifest = json.loads(manifest_path.read_text())
+    manifest["status"] = "PARTIAL"
+    manifest["active_catalog_sha256"] = manifest["catalog_sha256"] = hashlib.sha256(
+        catalog_path.read_bytes()
+    ).hexdigest()
+    record = next(r for r in manifest["artifacts"] if r["source"] == "vbpl")
+    raw = Path(record["storage_path"])
+    payload = json.loads(raw.read_text())
+    payload["data"]["documentContent"] = {"content": "<p>Điều 1. Quy định chính thức.</p>"}
+    raw.write_text(json.dumps(payload))
+    record["sha256"] = hashlib.sha256(raw.read_bytes()).hexdigest()
+    record["byte_size"] = raw.stat().st_size
+    manifest_path.write_text(json.dumps(manifest))
+    output = tmp_path / "coverage"
+    report = build_source_coverage(scope, catalog_path, manifest_path, output)
+    row = json.loads((output / "document_source_coverage.jsonl").read_text())
+    assert row["source_content_status"] == "AVAILABLE"
+    assert row["source_coverage_status"] == "UNRESOLVED"  # Nhãn đối chứng cũ được giữ riêng.
+    assert row["requires_collection"] is False
+    assert report["collection_status"] == "SUCCEEDED"
+    assert not (output / "collection_gap_queue.jsonl").read_text()
+
+
+def test_missing_fulltext_produces_collection_gap_with_optional_missing_topics(tmp_path):
+    scope, catalog, manifest = _coverage_fixture(tmp_path, unresolved=True)
+    checkpoint = json.loads(manifest.read_text())
+    zip_record = next(r for r in checkpoint["artifacts"] if r["source"] == "phapdien")
+    zip_path = Path(zip_record["storage_path"])
+    with ZipFile(zip_path, "w") as archive:
+        archive.writestr("demuc/only-one.html", "Đề mục 20.2<br>LAO ĐỘNG")
+    zip_record.update(
+        sha256=hashlib.sha256(zip_path.read_bytes()).hexdigest(), byte_size=zip_path.stat().st_size
     )
-    assert not _is_fallback_eligible({"selection_reason": "relation_candidate"})
+    manifest.write_text(json.dumps(checkpoint))
+    output = tmp_path / "coverage"
+    report = build_source_coverage(scope, catalog, manifest, output)
+    assert report["collection_status"] == "PARTIAL"
+    assert report["collection_gap_count"] == 1
+    assert sum(t["source_status"] == "MISSING" for t in report["phapdien_topics"]) == 2
+    assert (
+        json.loads((output / "collection_gap_queue.jsonl").read_text())["reason"]
+        == "MISSING_FULLTEXT"
+    )
+
+
+def test_official_metadata_page_is_corroboration_but_not_fulltext(tmp_path):
+    scope, catalog_path, manifest_path = _coverage_fixture(tmp_path)
+    catalog = json.loads(catalog_path.read_text())
+    catalog["artifacts"][2]["role"] = "official_fallback_detail"
+    catalog_path.write_text(json.dumps(catalog))
+    manifest = json.loads(manifest_path.read_text())
+    manifest["catalog_sha256"] = manifest["active_catalog_sha256"] = hashlib.sha256(
+        catalog_path.read_bytes()
+    ).hexdigest()
+    manifest_path.write_text(json.dumps(manifest))
+    output = tmp_path / "coverage"
+    report = build_source_coverage(scope, catalog_path, manifest_path, output)
+    row = json.loads((output / "document_source_coverage.jsonl").read_text())
+    assert row["source_coverage_status"] == "OFFICIAL_FALLBACK_ONLY"
+    assert row["source_content_status"] == "MISSING_FULLTEXT"
+    assert report["collection_gap_count"] == 1
 
 
 def test_document_key_match_handles_official_case_and_diacritic_variants():
     assert _document_key_match("02/2011/QĐ-TTg", "02/2011/QĐ-TTG")
     assert _document_key_match("101/2014/TTLT-BQP-BCA-BLĐTBXH -", "101/2014/TTLT-BQP-BCA-BLĐTBXH")
     assert not _document_key_match("Không số", "KHONG-SO")
+    assert not _document_key_match("Không số", "Không số")
+    assert not _document_key_match("", "")
+
+
+def test_empty_vbpl_html_uses_original_pdf_from_same_portal(tmp_path):
+    scope, catalog_path, manifest_path = _coverage_fixture(tmp_path)
+    catalog = json.loads(catalog_path.read_text())
+    companion = catalog["artifacts"][2]
+    catalog["sources"]["vbpl_files"] = catalog["sources"].pop("moit")
+    companion.update(
+        source="vbpl_files",
+        role="official_fulltext_attachment",
+        expected_media_types=["application/pdf"],
+        expected_magic_hex="255044462d",
+    )
+    catalog["artifacts"][1]["required_companion_artifact_key"] = companion["artifact_key"]
+    catalog_path.write_text(json.dumps(catalog))
+    manifest = json.loads(manifest_path.read_text())
+    record = next(r for r in manifest["artifacts"] if r["source"] == "moit")
+    raw = Path(record["storage_path"])
+    raw.write_bytes("%PDF-1.2\nNguồn PDF gốc".encode())
+    record.update(
+        source="vbpl_files",
+        media_type="application/pdf",
+        sha256=hashlib.sha256(raw.read_bytes()).hexdigest(),
+        byte_size=raw.stat().st_size,
+    )
+    manifest["active_catalog_sha256"] = manifest["catalog_sha256"] = hashlib.sha256(
+        catalog_path.read_bytes()
+    ).hexdigest()
+    manifest_path.write_text(json.dumps(manifest))
+    output = tmp_path / "coverage"
+
+    report = build_source_coverage(scope, catalog_path, manifest_path, output)
+
+    row = json.loads((output / "document_source_coverage.jsonl").read_text())
+    assert row["source_content_status"] == "AVAILABLE"
+    assert row["content_source_support"][0]["source"] == "vbpl_files"
+    assert report["collection_gap_count"] == 0
 
 
 def test_source_support_aliases_do_not_count_one_raw_twice():
@@ -84,12 +182,14 @@ def test_manifest_requires_success_and_catalog_hash(tmp_path):
     assert _verify_manifest(path, catalog, catalog_hash)["status"] == "SUCCEEDED"
     manifest["status"] = "PARTIAL"
     path.write_text(json.dumps(manifest), encoding="utf-8")
-    with pytest.raises(SourceCoverageError):
+    assert _verify_manifest(path, catalog, catalog_hash)["status"] == "PARTIAL"
+    manifest["active_catalog_sha256"] = "0" * 64
+    path.write_text(json.dumps(manifest))
+    with pytest.raises(SourceCoverageError, match="hash"):
         _verify_manifest(path, catalog, catalog_hash)
 
 
-@pytest.mark.parametrize("unresolved", [False, True])
-def test_source_coverage_accepts_moit_as_official_fallback(tmp_path, unresolved):
+def _coverage_fixture(tmp_path, unresolved=False):
     cutoff = datetime.now(UTC).date().isoformat()
     scope_path = tmp_path / "scope.json"
     scope_path.write_text(
@@ -195,6 +295,7 @@ def test_source_coverage_accepts_moit_as_official_fallback(tmp_path, unresolved)
             },
         ],
     }
+    specs = {a["artifact_key"]: a for a in catalog["artifacts"]}
     if unresolved:
         catalog["artifacts"].pop()
         catalog["artifacts"][1]["selection_reason"] = "relation_candidate"
@@ -219,8 +320,17 @@ def test_source_coverage_accepts_moit_as_official_fallback(tmp_path, unresolved)
                             "moit-03-2007-tt-bldtbxh-doc": "moit",
                         }[key],
                         "quality_status": "PASSED",
+                        "validation": {"status": "PASSED"},
                         "storage_path": path.as_posix(),
                         "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+                        "source_id": specs[key]["source_id"],
+                        "document_key": specs[key]["document_key"],
+                        "source_url": specs[key]["url"],
+                        "resolved_url": specs[key]["url"],
+                        "retrieved_at": "2026-09-04T00:00:00+00:00",
+                        "locator": specs[key]["url"],
+                        "media_type": specs[key]["expected_media_types"][0],
+                        "byte_size": path.stat().st_size,
                     }
                     for key, path in (
                         ("phapdien-snapshot", phapdien_path),
@@ -233,6 +343,14 @@ def test_source_coverage_accepts_moit_as_official_fallback(tmp_path, unresolved)
         encoding="utf-8",
     )
 
+    return scope_path, catalog_path, manifest_path
+
+
+@pytest.mark.parametrize("unresolved", [False, True])
+def test_source_coverage_accepts_moit_as_official_fallback(tmp_path, unresolved):
+    scope_path, catalog_path, manifest_path = _coverage_fixture(tmp_path, unresolved)
+    cutoff = datetime.now(UTC).date().isoformat()
+    catalog_hash = hashlib.sha256(catalog_path.read_bytes()).hexdigest()
     output_dir = tmp_path / "coverage"
     report = build_source_coverage(scope_path, catalog_path, manifest_path, output_dir)
     coverage_path = output_dir / "document_source_coverage.jsonl"
@@ -248,6 +366,9 @@ def test_source_coverage_accepts_moit_as_official_fallback(tmp_path, unresolved)
     assert report["output_sha256"] == {
         coverage_path.name: hashlib.sha256(coverage_path.read_bytes()).hexdigest(),
         gap_path.name: hashlib.sha256(gap_path.read_bytes()).hexdigest(),
+        "collection_gap_queue.jsonl": hashlib.sha256(
+            (output_dir / "collection_gap_queue.jsonl").read_bytes()
+        ).hexdigest(),
     }
     assert (
         run["output_sha256"]["source_coverage_report.json"]
@@ -256,7 +377,9 @@ def test_source_coverage_accepts_moit_as_official_fallback(tmp_path, unresolved)
     if unresolved:
         assert report["coverage_status_counts"] == {"UNRESOLVED": 1}
         assert report["unresolved_artifacts"] == 1
-        assert report["fallback_candidate_count"] == 0
+        assert report["fallback_candidate_count"] == 1
+        gap = json.loads(gap_path.read_text(encoding="utf-8"))
+        assert gap["artifact_key"] == "vbpl-14589-record"
         return
 
     assert report["coverage_status_counts"] == {"OFFICIAL_FALLBACK_ONLY": 1}
@@ -561,3 +684,23 @@ def test_source_coverage_keeps_durable_unresolved_decision(tmp_path, monkeypatch
         ],
     )
     assert applied["by_case_type"] == {"SOURCE_COVERAGE": 1}
+
+
+def test_source_coverage_rejects_matching_id_from_another_source(tmp_path):
+    scope_path, catalog_path, manifest_path = _coverage_fixture(tmp_path)
+    catalog = json.loads(catalog_path.read_text())
+    fallback = catalog["artifacts"][2]
+    fallback["source_id"] = catalog["artifacts"][1]["source_id"]
+    fallback["document_key"] = "99/2020/TT-BCT"
+    catalog_path.write_text(json.dumps(catalog, ensure_ascii=False))
+    catalog_hash = hashlib.sha256(catalog_path.read_bytes()).hexdigest()
+    manifest = json.loads(manifest_path.read_text())
+    manifest["active_catalog_sha256"] = manifest["catalog_sha256"] = catalog_hash
+    manifest_path.write_text(json.dumps(manifest))
+
+    report = build_source_coverage(scope_path, catalog_path, manifest_path, tmp_path / "coverage")
+
+    row = json.loads((tmp_path / "coverage/document_source_coverage.jsonl").read_text())
+    assert row["source_coverage_status"] == "UNRESOLVED"
+    assert row["official_source_support"] == []
+    assert report["fallback_candidate_count"] == 1

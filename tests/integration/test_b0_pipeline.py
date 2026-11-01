@@ -119,7 +119,7 @@ def indexed_b0(tmp_path, monkeypatch):
     build_sparse_index(units_path, metadata_dir, sparse_dir, "expand")
 
     dense_model = _FakeSentenceTransformer()
-    monkeypatch.setattr(dense_retrieval, "_load_model", lambda _revision: dense_model)
+    monkeypatch.setattr(dense_retrieval, "_load_model", lambda _revision, _model_name: dense_model)
     _build_b0_dense_index(index_dir, units_path)
     monkeypatch.setattr(b0_pipeline, "B0Reranker", _FakeReranker)
     return index_dir, units_path, dense_model
@@ -337,7 +337,7 @@ def test_b0_pipeline_preserves_hashlocked_header_when_metadata_number_is_lossy(
     assert {row["document"]["number"] for row in metadata_rows} == {expected_metadata_number}
     build_sparse_index(units_path, metadata_dir, index_dir / "sparse", "expand")
     dense_model = _FakeSentenceTransformer()
-    monkeypatch.setattr(dense_retrieval, "_load_model", lambda _revision: dense_model)
+    monkeypatch.setattr(dense_retrieval, "_load_model", lambda _revision, _model_name: dense_model)
     _build_b0_dense_index(index_dir, units_path)
     monkeypatch.setattr(b0_pipeline, "B0Reranker", _FakeReranker)
 
@@ -558,3 +558,59 @@ def test_b0_cli_requires_explicit_index_before_loading_models(monkeypatch, capsy
         main(["Câu hỏi", "--context-token-budget", "100"])
     assert error.value.code == 2
     assert "--index-dir" in capsys.readouterr().err
+
+
+def test_b0_filter_masks_all_three_channels_and_reranker_input(indexed_b0, monkeypatch):
+    index_dir, _units_path, _model = indexed_b0
+    pipeline = _pipeline(index_dir)
+    versions = sorted({row["source_entity_id"] for row in pipeline.metadata_rows})
+    allowed = {versions[0]}
+    calls = {}
+    for channel in ("dense", "bm25"):
+        retriever = getattr(pipeline, channel)
+        original = retriever.retrieve
+
+        def spy(query, *, _channel=channel, _original=original, **kwargs):
+            calls[_channel] = kwargs
+            return _original(query, **kwargs)
+
+        retriever.retrieve = spy
+    exact_retrieve = b0_pipeline.retrieve_exact_reference_seeds
+
+    def exact_spy(query_plan, metadata_dir, **kwargs):
+        calls["exact_reference"] = kwargs
+        return exact_retrieve(query_plan, metadata_dir, **kwargs)
+
+    monkeypatch.setattr(b0_pipeline, "retrieve_exact_reference_seeds", exact_spy)
+
+    result = pipeline.retrieve("01/2025/TT-X Điều 1 nội dung", eligible_source_entity_ids=allowed)
+
+    rows = {row["row_id"] for row in pipeline.metadata_rows if row["source_entity_id"] in allowed}
+    assert all(
+        calls[name]["eligible_row_ids"] == rows for name in ("dense", "bm25", "exact_reference")
+    )
+    for channel in result["channels"].values():
+        assert {hit["source_entity_id"] for hit in channel} <= allowed
+    assert {row["source_entity_id"] for row in pipeline.reranker.seen} <= allowed
+    assert result["status"] == "RETRIEVAL_COMPLETE"
+
+
+def test_b0_filter_with_no_eligible_version_returns_insufficient_evidence(indexed_b0):
+    index_dir, _units_path, _model = indexed_b0
+    pipeline = _pipeline(index_dir)
+
+    result = pipeline.retrieve("01/2025/TT-X Điều 1 nội dung", eligible_source_entity_ids=set())
+
+    assert result["status"] == "INSUFFICIENT_EVIDENCE"
+    assert result["reason_code"] == "NO_ELIGIBLE_CANDIDATES"
+    assert result["reranked_candidates"] == [] and result["fused_candidates"] == []
+    assert result["context"]["generator_context"]["evidence"] == []
+    assert pipeline.reranker.seen == []
+
+
+def test_b0_filter_rejects_unknown_version_ids(indexed_b0):
+    index_dir, _units_path, _model = indexed_b0
+    with pytest.raises(b0_pipeline.B0PipelineError, match="không có trong index"):
+        _pipeline(index_dir).retrieve(
+            "Điều 1", eligible_source_entity_ids={"b0-article-version:khong-co"}
+        )

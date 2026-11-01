@@ -435,6 +435,27 @@ class B0Pipeline:
         ):
             raise B0PipelineError("reranker không khớp model pin hoặc tham số truy vấn")
 
+    def _no_eligible_result(self, query_plan: dict) -> dict:
+        """Bộ lọc loại hết Điều-version: giữ lý do thay vì giả thành lỗi chạy."""
+        return {
+            "system": "B0",
+            "snapshot_cutoff": self.snapshot_cutoff,
+            "status": "INSUFFICIENT_EVIDENCE",
+            "reason_code": "NO_ELIGIBLE_CANDIDATES",
+            "query_plan": query_plan,
+            "channels": {"exact_reference": [], "dense": [], "bm25": []},
+            "fused_candidates": [],
+            "reranked_candidates": [],
+            "reranked_window_count": 0,
+            "context": select_b0_context(
+                [],
+                self.context_tokenizer,
+                token_budget=self.context_token_budget,
+                priority_source_ids=[],
+            ),
+            "index_input_hashes": self.index_input_hashes,
+        }
+
     def retrieve(
         self,
         question: str,
@@ -442,6 +463,7 @@ class B0Pipeline:
         legal_as_of: str | None = None,
         legal_interval: dict | None = None,
         case_facts: list[dict] | None = None,
+        eligible_source_entity_ids: set[str] | None = None,
     ) -> dict:
         if not isinstance(question, str) or not question.strip():
             raise B0PipelineError("question phải là chuỗi không rỗng")
@@ -453,11 +475,25 @@ class B0Pipeline:
             document_aliases=self.document_aliases,
         )
 
+        mask = {}
+        if eligible_source_entity_ids is not None:
+            known = {row["source_entity_id"] for row in self.metadata_rows}
+            if not eligible_source_entity_ids <= known:
+                raise B0PipelineError("eligible_source_entity_ids không có trong index B0")
+            mask = {
+                "eligible_row_ids": {
+                    row["row_id"]
+                    for row in self.metadata_rows
+                    if row["source_entity_id"] in eligible_source_entity_ids
+                }
+            }
+            if not mask["eligible_row_ids"]:
+                return self._no_eligible_result(query_plan)
         exact_hits = retrieve_exact_reference_seeds(
-            query_plan, self.exact_index_dir, namespace="expand", limit=100
+            query_plan, self.exact_index_dir, namespace="expand", limit=100, **mask
         )
-        dense_hits = self.dense.retrieve(question, limit=100)
-        bm25_hits = self.bm25.retrieve(question, limit=100)
+        dense_hits = self.dense.retrieve(question, limit=100, **mask)
+        bm25_hits = self.bm25.retrieve(question, limit=100, **mask)
         channels = {
             "exact_reference": exact_hits,
             "dense": dense_hits,

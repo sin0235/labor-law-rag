@@ -1,4 +1,4 @@
-import hashlib
+from copy import deepcopy
 
 import pytest
 
@@ -79,72 +79,29 @@ def _unit(entity_id, start, end, *, status="VERIFIED", unit_type="PROVISION_VERS
     }
 
 
-def _source_content_verified(unit):
-    text = "Nội dung version đã kiểm chứng."
-    provenance = unit["provenance"]
-    unit["text_raw"] = text
-    unit["source_content_verification"] = {
-        "status": "SOURCE_CONTENT_VERIFIED",
-        "artifact_id": provenance["artifact_id"],
-        "artifact_sha256": provenance["artifact_sha256"],
-        "source_content_sha256": provenance["source_content_hash"],
-        "version_content_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
-        "source_locator": provenance["source_locator"],
-        "source_element_indexes": [1, 2],
-        "verification_basis": "VALIDATED_STRUCTURE_STAGE_BINDING",
-    }
-    return unit
-
-
-def _unknown_end_window_candidate(unit):
-    interval = unit["temporal"]["legal_interval"]
-    interval.update(
+def _official_document_status(unit, status_raw="Còn hiệu lực"):
+    unit["temporal"].update(
+        source_role="NORMATIVE_DOCUMENT",
+        ordinary_metadata_blocked=False,
+        upstream_temporal_disabled=False,
+    )
+    unit["temporal"]["legal_interval"].update(
         valid_to=None,
         end_bound_state="UNKNOWN",
         verification_status="VERIFIED_START_END_UNKNOWN",
     )
-    unit["normative_retrieval_eligible"] = False
-    unit["temporal"].update(
-        normative_temporal_query_eligible=False,
-        reviewed_window_candidate=True,
-        source_role="NORMATIVE_DOCUMENT",
-        upstream_temporal_disabled=False,
-    )
-    return unit
-
-
-def _official_status(
-    unit,
-    *,
-    status="Còn hiệu lực",
-    source_updated_at="2024-01-01T21:39:56",
-    observed_at="2024-02-01T00:00:00+00:00",
-    source_role="NORMATIVE_DOCUMENT",
-    blocked=False,
-    cross_artifact=False,
-    assertion_document_id="document-1",
-):
-    provenance = unit["provenance"]
-    unit["temporal"].update(
-        document_id="document-1",
-        source_role="NORMATIVE_DOCUMENT",
-        ordinary_metadata_blocked=blocked,
-    )
-    unit["temporal"]["legal_interval"]["bound_scope"] = "DOCUMENT"
     unit["temporal"]["official_status_assertion"] = {
-        "status_raw": status,
-        "assertion_id": "assertion:official-status",
-        "artifact_id": "status-artifact" if cross_artifact else provenance["artifact_id"],
-        "artifact_sha256": "d" * 64 if cross_artifact else provenance["artifact_sha256"],
-        "artifact_locator": "$.data.effStatus.name",
+        "assertion_id": "assertion:1",
         "bound_scope": "DOCUMENT",
-        "observed_at": observed_at,
-        "source_role": source_role,
-        "source_updated_at": source_updated_at,
+        "artifact_locator": "$.data.effStatus.name",
         "source_updated_at_locator": "$.data.updatedDate",
-        "document_id": assertion_document_id,
+        "source_role": "NORMATIVE_DOCUMENT",
+        "artifact_id": unit["provenance"]["artifact_id"],
+        "artifact_sha256": unit["provenance"]["artifact_sha256"],
+        "source_updated_at": "2023-12-31",
+        "observed_at": "2024-01-02T12:00:00+07:00",
+        "status_raw": status_raw,
     }
-    return unit
 
 
 def _proof(unit):
@@ -310,40 +267,6 @@ def test_reviewed_transition_applies_to_expired_version_without_changing_interva
     assert result["evaluations"][0]["transition_branches"][0]["status"] == "TRUE"
 
 
-def test_candidate_transition_rule_needs_its_own_source_content_proof():
-    plan = _plan(["2024-06-01"], [_fact("event-1", "EVENT", True)])
-    target = _unit("version-old", "2020-01-01", "2023-01-01")
-    rule = _source_content_verified(
-        _unit(
-            "version-rule",
-            "2020-01-01",
-            "2022-01-01",
-            status="CANDIDATE_TRANSITION_UNRESOLVED",
-        )
-    )
-    policy = _policy(
-        target,
-        transitions=[
-            _branch(
-                rule,
-                "APPLY",
-                start="2024-01-01",
-                end="2024-12-31",
-                conditions=[_predicate("EVENT", "BOOLEAN", "EQ", True)],
-            )
-        ],
-        proofs=[_proof(target), _proof(rule)],
-    )
-
-    result = _run(plan, [target, rule], _rules([policy]))
-    rule.pop("source_content_verification")
-    blocked = _run(plan, [target, rule], _rules([policy]))
-
-    assert result["receipt"]["decisions"][0]["status"] == "TRUE"
-    assert result["receipt"]["decisions"][0]["basis"] == "TRANSITION"
-    assert blocked["receipt"]["decisions"][0]["reason_code"] == "UNVERIFIED_RULE"
-
-
 def test_transition_conflict_and_unknown_branch_fail_closed_with_trace_reason():
     facts = [_fact("event-1", "EVENT", True)]
     plan = _plan(["2024-06-01"], facts)
@@ -444,425 +367,6 @@ def test_history_uses_interval_overlap_without_ordinary_fact_predicates():
     assert result["evaluations"][0]["predicates"] == []
 
 
-def test_candidate_content_proof_supports_ordinary_query_without_policy():
-    plan = _plan(["2024-01-01"], [_fact("event-1", "EVENT", True)])
-    target = _source_content_verified(
-        _unit("version-1", "2020-01-01", "2025-01-01", status="CANDIDATE_TRANSITION_UNRESOLVED")
-    )
-    policy = _policy(target)
-
-    with_policy = _run(plan, [target], _rules([policy]))
-    without_policy = _run(plan, [target], None)
-
-    assert with_policy["receipt"]["decisions"][0]["status"] == "TRUE"
-    assert with_policy["receipt"]["decisions"][0]["source_spans"] == [_proof(target)]
-    assert without_policy["receipt"]["decisions"][0]["status"] == "TRUE"
-    assert without_policy["receipt"]["decisions"][0]["reason_code"] == "ELIGIBLE_ORDINARY"
-    assert without_policy["receipt"]["decisions"][0]["source_spans"] == [_proof(target)]
-    assert without_policy["receipt"]["decisions"][0]["case_fact_ids"] == []
-    unresolved = _policy(target, status="UNKNOWN")
-    unresolved_row = _run(plan, [target], _rules([unresolved]))["receipt"]["decisions"][0]
-    assert (unresolved_row["status"], unresolved_row["reason_code"]) == (
-        "UNKNOWN",
-        "POLICY_NOT_VERIFIED",
-    )
-
-
-@pytest.mark.parametrize(
-    ("legal_as_of", "expected_status", "expected_reason"),
-    [
-        ("2019-12-31", "FALSE", "OUTSIDE_EFFECTIVITY"),
-        ("2020-01-01", "TRUE", "ELIGIBLE_ORDINARY"),
-        ("2025-01-01", "FALSE", "OUTSIDE_EFFECTIVITY"),
-    ],
-)
-def test_missing_policy_uses_verified_interval_for_ordinary_applicability(
-    legal_as_of, expected_status, expected_reason
-):
-    plan = _plan([legal_as_of])
-    target = _unit("version-1", "2020-01-01", "2025-01-01")
-
-    row = _run(plan, [target], None)["receipt"]["decisions"][0]
-
-    assert (row["status"], row["reason_code"]) == (expected_status, expected_reason)
-    assert row["source_spans"] == [_proof(target)]
-
-
-def test_official_document_status_allows_only_its_confirmed_unknown_end_point():
-    plan = _plan(["2024-01-15"])
-    target = _source_content_verified(
-        _official_status(
-            _unknown_end_window_candidate(
-                _unit("version-1", "2020-01-01", None, status="CANDIDATE_TRANSITION_UNRESOLVED")
-            )
-        )
-    )
-    target["temporal"]["legal_interval"].pop("bound_scope")
-
-    row = _run(plan, [target], None)["receipt"]["decisions"][0]
-
-    assert (row["status"], row["reason_code"]) == ("TRUE", "ELIGIBLE_OFFICIAL_METADATA")
-    assert row["source_spans"] == [_proof(target)]
-    assert target["temporal"]["legal_interval"]["valid_to"] is None
-    assert target["temporal"]["legal_interval"]["end_bound_state"] == "UNKNOWN"
-
-    cross_artifact = _source_content_verified(
-        _official_status(
-            _unknown_end_window_candidate(
-                _unit("version-2", "2020-01-01", None, status="CANDIDATE_TRANSITION_UNRESOLVED")
-            ),
-            cross_artifact=True,
-        )
-    )
-    cross_row = _run(_plan(["2024-01-15"]), [cross_artifact], None)["receipt"]["decisions"][0]
-    assert (cross_row["status"], cross_row["reason_code"]) == (
-        "TRUE",
-        "ELIGIBLE_OFFICIAL_METADATA",
-    )
-    assertion = target["temporal"]["official_status_assertion"]
-    assertion["artifact_sha256"] = "e" * 64
-    bad_sha_row = _run(_plan(["2024-01-15"]), [target], None)["receipt"]["decisions"][0]
-    assert (bad_sha_row["status"], bad_sha_row["reason_code"]) == (
-        "UNKNOWN",
-        "UNKNOWN_METADATA_TIME",
-    )
-    cross_artifact["temporal"]["official_status_assertion"]["document_id"] = "other-document"
-    mismatched_row = _run(_plan(["2024-01-15"]), [cross_artifact], None)["receipt"]["decisions"][0]
-    assert (mismatched_row["status"], mismatched_row["reason_code"]) == (
-        "UNKNOWN",
-        "UNKNOWN_METADATA_TIME",
-    )
-
-
-@pytest.mark.parametrize(
-    ("legal_as_of", "source_updated_at", "observed_at", "blocked", "source_role", "status"),
-    [
-        (
-            "2023-12-31",
-            "2024-01-01",
-            "2024-02-01T00:00:00+00:00",
-            False,
-            "NORMATIVE_DOCUMENT",
-            "Còn hiệu lực",
-        ),
-        (
-            "2024-02-02",
-            "2024-01-01",
-            "2024-02-01T00:00:00+00:00",
-            False,
-            "NORMATIVE_DOCUMENT",
-            "Còn hiệu lực",
-        ),
-        (
-            "2024-01-15",
-            "2024-01-01",
-            "2024-02-01T00:00:00+00:00",
-            True,
-            "NORMATIVE_DOCUMENT",
-            "Còn hiệu lực",
-        ),
-        (
-            "2024-01-15",
-            "2024-01-01",
-            "2024-02-01T00:00:00+00:00",
-            False,
-            "CONSOLIDATED_TEXT",
-            "Còn hiệu lực",
-        ),
-        (
-            "2024-01-15",
-            "not-a-date",
-            "2024-02-01T00:00:00+00:00",
-            False,
-            "NORMATIVE_DOCUMENT",
-            "Còn hiệu lực",
-        ),
-        (
-            "2024-01-15",
-            "2024-01-01",
-            "2024-02-01T00:00:00+00:00",
-            False,
-            "NORMATIVE_DOCUMENT",
-            "Hết hiệu lực một phần",
-        ),
-    ],
-)
-def test_official_document_status_keeps_unknown_outside_valid_point_scope(
-    legal_as_of, source_updated_at, observed_at, blocked, source_role, status
-):
-    plan = _plan([legal_as_of])
-    target = _source_content_verified(
-        _official_status(
-            _unknown_end_window_candidate(
-                _unit("version-1", "2020-01-01", None, status="CANDIDATE_TRANSITION_UNRESOLVED")
-            ),
-            status=status,
-            source_updated_at=source_updated_at,
-            observed_at=observed_at,
-            blocked=blocked,
-            source_role=source_role,
-        )
-    )
-
-    row = _run(plan, [target], None)["receipt"]["decisions"][0]
-
-    expected_reason = "OFFICIAL_METADATA_BLOCKED" if blocked else "UNKNOWN_METADATA_TIME"
-    assert (row["status"], row["reason_code"]) == ("UNKNOWN", expected_reason)
-
-
-def test_full_expiry_status_is_a_dated_ordinary_false_not_an_open_end():
-    plan = _plan(["2024-01-15"])
-    target = _source_content_verified(
-        _official_status(
-            _unknown_end_window_candidate(
-                _unit("version-1", "2020-01-01", None, status="CANDIDATE_TRANSITION_UNRESOLVED")
-            ),
-            status="Hết hiệu lực toàn bộ",
-        )
-    )
-
-    row = _run(plan, [target], None)["receipt"]["decisions"][0]
-
-    assert (row["status"], row["reason_code"]) == ("FALSE", "OFFICIAL_METADATA_NOT_IN_FORCE")
-    assert target["temporal"]["legal_interval"]["valid_to"] is None
-    assert target["temporal"]["legal_interval"]["end_bound_state"] == "UNKNOWN"
-    policy = _policy(target)
-    policy["coverage"].update(end=SNAPSHOT, effectivity_review="VERIFIED_QUERY_WINDOW")
-    conflict_row = _run(plan, [target], _rules([policy]))["receipt"]["decisions"][0]
-
-    assert (conflict_row["status"], conflict_row["reason_code"]) == (
-        "UNKNOWN",
-        "OFFICIAL_METADATA_CONFLICT",
-    )
-
-
-def test_nonordinary_bases_keep_their_own_temporal_semantics():
-    plan = _plan(["2024-06-01"], [_fact("event-1", "EVENT", True)])
-    target = _official_status(
-        _unit("version-old", "2020-01-01", "2023-01-01"), status="Hết hiệu lực toàn bộ"
-    )
-    rule = _unit(
-        "version-rule", "2020-01-01", "2022-01-01", status="VERIFIED_LEGISLATIVE_TRANSITION"
-    )
-    policy = _policy(
-        target,
-        transitions=[_branch(rule, "APPLY", start="2024-01-01", end="2024-12-31", conditions=[])],
-        proofs=[_proof(target), _proof(rule)],
-    )
-
-    row = _run(plan, [target, rule], _rules([policy]))["receipt"]["decisions"][0]
-
-    assert (row["status"], row["basis"], row["reason_code"]) == (
-        "TRUE",
-        "TRANSITION",
-        "ELIGIBLE_TRANSITION",
-    )
-    plan = _history_plan("2024-01-01", "2024-01-20")
-    history_target = _source_content_verified(
-        _official_status(
-            _unknown_end_window_candidate(
-                _unit(
-                    "version-history", "2020-01-01", None, status="CANDIDATE_TRANSITION_UNRESOLVED"
-                )
-            )
-        )
-    )
-    history_row = _run(plan, [history_target], None)["receipt"]["decisions"][0]
-    assert (history_row["status"], history_row["reason_code"]) == (
-        "UNKNOWN",
-        "UNKNOWN_EFFECTIVITY_BOUND",
-    )
-
-
-def test_reviewed_effectivity_window_is_copied_only_for_true_ordinary_decision():
-    plan = _plan(["2021-01-01"], [_fact("eligible", "ELIGIBLE", True)])
-    target = _source_content_verified(
-        _unknown_end_window_candidate(
-            _unit(
-                "version-1",
-                "2020-01-01",
-                None,
-                status="CANDIDATE_TRANSITION_UNRESOLVED",
-            )
-        )
-    )
-    condition = _predicate("ELIGIBLE", "BOOLEAN", "EQ", True)
-    policy = _policy(target, conditions=[condition])
-    policy["coverage"].update(end="2022-01-01", effectivity_review="VERIFIED_QUERY_WINDOW")
-
-    result = _run(plan, [target], _rules([policy]))
-
-    row = result["receipt"]["decisions"][0]
-    assert row["status"] == "TRUE"
-    assert row["reviewed_coverage"] == {
-        "policy_id": policy["policy_id"],
-        "reviewer": policy["reviewer"],
-        "decided_at": policy["decided_at"],
-        **policy["coverage"],
-    }
-    assert target["temporal"]["legal_interval"]["end_bound_state"] == "UNKNOWN"
-    assert target["temporal"]["legal_interval"]["valid_to"] is None
-
-
-@pytest.mark.parametrize(
-    ("facts", "conditions", "expected_status", "expected_reason"),
-    [
-        ([], [_predicate("MISSING", "BOOLEAN", "EQ", True)], "UNKNOWN", "MISSING_CASE_FACT"),
-        (
-            [_fact("no", "ELIGIBLE", False)],
-            [_predicate("ELIGIBLE", "BOOLEAN", "EQ", True)],
-            "FALSE",
-            "PREDICATE_FALSE",
-        ),
-        (
-            [_fact("yes", "ELIGIBLE", True), _fact("no", "ELIGIBLE", False)],
-            [_predicate("ELIGIBLE", "BOOLEAN", "EQ", True)],
-            "UNKNOWN",
-            "AMBIGUOUS_CASE_FACT",
-        ),
-    ],
-)
-def test_reviewed_effectivity_window_does_not_override_ordinary_conditions(
-    facts, conditions, expected_status, expected_reason
-):
-    plan = _plan(["2021-01-01"], facts)
-    target = _source_content_verified(
-        _unknown_end_window_candidate(
-            _unit("version-1", "2020-01-01", None, status="CANDIDATE_TRANSITION_UNRESOLVED")
-        )
-    )
-    policy = _policy(target, conditions=conditions)
-    policy["coverage"].update(end="2022-01-01", effectivity_review="VERIFIED_QUERY_WINDOW")
-
-    row = _run(plan, [target], _rules([policy]))["receipt"]["decisions"][0]
-
-    assert (row["status"], row["reason_code"]) == (expected_status, expected_reason)
-    assert "reviewed_coverage" not in row
-
-
-def test_reviewed_effectivity_claim_cannot_extend_before_known_start_or_cross_conflict():
-    plan = _plan(["2021-01-01"])
-    target = _source_content_verified(
-        _unknown_end_window_candidate(
-            _unit("version-1", "2020-01-01", None, status="CANDIDATE_TRANSITION_UNRESOLVED")
-        )
-    )
-    before_start = _policy(target)
-    before_start["coverage"].update(start="2019-01-01", effectivity_review="VERIFIED_QUERY_WINDOW")
-    with pytest.raises(ApplicabilityError, match="before target valid_from"):
-        _run(plan, [target], _rules([before_start]))
-
-    target["temporal"]["legal_interval"]["verification_status"] = "CONFLICT"
-    conflicted = _policy(target)
-    conflicted["coverage"]["effectivity_review"] = "VERIFIED_QUERY_WINDOW"
-    with pytest.raises(ApplicabilityError, match="conflicts with target interval"):
-        _run(plan, [target], _rules([conflicted]))
-
-
-def test_transition_decision_with_unknown_end_stays_unknown():
-    plan = _plan(["2024-06-01"], [_fact("event", "EVENT", True)])
-    target = _source_content_verified(
-        _unknown_end_window_candidate(
-            _unit("version-old", "2020-01-01", None, status="CANDIDATE_TRANSITION_UNRESOLVED")
-        )
-    )
-    rule = _unit(
-        "version-rule", "2020-01-01", "2025-01-01", status="VERIFIED_LEGISLATIVE_TRANSITION"
-    )
-    policy = _policy(
-        target,
-        transitions=[
-            _branch(
-                rule,
-                "APPLY",
-                start="2024-01-01",
-                end="2024-12-31",
-                conditions=[_predicate("EVENT", "BOOLEAN", "EQ", True)],
-            )
-        ],
-        proofs=[_proof(target), _proof(rule)],
-    )
-    policy["coverage"]["effectivity_review"] = "VERIFIED_QUERY_WINDOW"
-
-    row = _run(plan, [target, rule], _rules([policy]))["receipt"]["decisions"][0]
-
-    assert (row["status"], row["basis"], row["reason_code"]) == (
-        "UNKNOWN",
-        "TRANSITION",
-        "UNKNOWN_EFFECTIVITY_BOUND",
-    )
-    assert "reviewed_coverage" not in row
-
-
-def test_candidate_content_proof_history_requires_complete_policy_coverage():
-    plan = _history_plan("2023-12-01", "2024-02-01")
-    target = _source_content_verified(
-        _unit("version-1", "2020-01-01", "2024-01-15", status="CANDIDATE_TRANSITION_UNRESOLVED")
-    )
-    policy = _policy(target)
-
-    reviewed = _run(plan, [target], _rules([policy]))
-    policy["coverage"]["start"] = "2024-01-01"
-    short_window = _run(plan, [target], _rules([policy]))
-
-    assert reviewed["receipt"]["decisions"][0]["status"] == "TRUE"
-    assert reviewed["receipt"]["decisions"][0]["basis"] == "HISTORY"
-    assert short_window["receipt"]["decisions"][0]["reason_code"] == (
-        "POLICY_OUTSIDE_REVIEWED_WINDOW"
-    )
-
-
-@pytest.mark.parametrize(
-    ("change", "reason"),
-    [
-        ("missing_proof", "UNVERIFIED_TARGET"),
-        ("generic_candidate", "UNVERIFIED_TARGET"),
-        ("wrong_primary_basis", "UNVERIFIED_TARGET"),
-        ("unknown_primary", "UNVERIFIED_TARGET"),
-        ("conflict_primary", "UNVERIFIED_TARGET"),
-        ("rejected_primary", "UNVERIFIED_TARGET"),
-        ("tampered_content_hash", "UNVERIFIED_TARGET"),
-        ("tampered_proof_status", "UNVERIFIED_TARGET"),
-        ("explicit_false", "NORMATIVE_RETRIEVAL_DISABLED"),
-        ("unknown_coverage", "POLICY_COVERAGE_INCOMPLETE"),
-        ("conflict_coverage", "POLICY_COVERAGE_CONFLICT"),
-    ],
-)
-def test_candidate_content_proof_does_not_override_other_fail_closed_gates(change, reason):
-    plan = _plan(["2024-01-01"])
-    target = _source_content_verified(
-        _unit("version-1", "2020-01-01", "2025-01-01", status="CANDIDATE")
-    )
-    policy = _policy(target)
-    if change == "missing_proof":
-        target.pop("source_content_verification")
-    elif change == "generic_candidate":
-        target["verification_status"] = "CANDIDATE"
-    elif change == "wrong_primary_basis":
-        target["verification_status"] = "CANDIDATE_IDENTITY_UNRESOLVED"
-    elif change == "unknown_primary":
-        target["verification_status"] = "UNKNOWN"
-    elif change == "conflict_primary":
-        target["verification_status"] = "CONFLICT"
-    elif change == "rejected_primary":
-        target["verification_status"] = "REJECTED"
-    elif change == "tampered_content_hash":
-        target["text_raw"] += " khác"
-    elif change == "tampered_proof_status":
-        target["source_content_verification"]["status"] = "CONFLICT"
-    elif change == "explicit_false":
-        target["normative_retrieval_eligible"] = False
-    elif change == "unknown_coverage":
-        policy["coverage"]["transition_review"] = "UNKNOWN"
-    else:
-        policy["coverage"]["transition_review"] = "CONFLICT"
-
-    row = _run(plan, [target], _rules([policy]))["receipt"]["decisions"][0]
-
-    assert row["status"] == "UNKNOWN"
-    assert row["reason_code"] == reason
-
-
 @pytest.mark.parametrize(
     ("change", "reason"),
     [
@@ -942,7 +446,7 @@ def test_invalid_policy_bindings_and_proofs_raise_applicability_error(binding):
         _run(plan, [unit], rules)
 
 
-def test_missing_policy_uses_interval_but_unsupported_entities_remain_unknown():
+def test_verified_ordinary_interval_needs_no_manual_query_policy():
     plan = _plan(["2024-01-01"])
     version = _unit("version-1", "2020-01-01", "2025-01-01")
     action = _unit("action-1", "2020-01-01", "2025-01-01", unit_type="LEGISLATIVE_ACTION")
@@ -951,7 +455,7 @@ def test_missing_policy_uses_interval_but_unsupported_entities_remain_unknown():
 
     assert [(row["status"], row["reason_code"]) for row in result["receipt"]["decisions"]] == [
         ("TRUE", "ELIGIBLE_ORDINARY"),
-        ("UNKNOWN", "UNSUPPORTED_ENTITY_TYPE"),
+        ("UNKNOWN", "UNVERIFIED_SUPPORT_SOURCE"),
     ]
 
 
@@ -975,6 +479,93 @@ def test_rules_hash_is_present_for_reviewed_envelope_and_none_when_absent():
     assert len(reviewed["rules_sha256"]) == 64
     assert absent["rules_sha256"] is None
     assert absent["receipt"]["decisions"][0]["reason_code"] == "ELIGIBLE_ORDINARY"
+
+
+def test_automatic_ordinary_never_opens_unknown_end_bound():
+    plan = _plan(["2024-01-01"])
+    unit = _unit("version-1", "2020-01-01", "2025-01-01")
+    interval = unit["temporal"]["legal_interval"]
+    interval.update(valid_to=None, end_bound_state="UNKNOWN")
+    before = deepcopy(unit)
+    result = _run(plan, [unit], None)
+    assert result["receipt"]["decisions"][0]["status"] == "UNKNOWN"
+    assert interval["valid_to"] is None and interval["end_bound_state"] == "UNKNOWN"
+    assert unit == before
+
+
+def test_official_document_status_cannot_promote_unknown_end_or_disabled_version():
+    plan = _plan(["2024-01-01"])
+    unit = _unit("version-1", "2020-01-01", "2025-01-01")
+    _official_document_status(unit)
+
+    for eligible, policy_reason in (
+        (True, "UNKNOWN_EFFECTIVITY_BOUND"),
+        (False, "NORMATIVE_RETRIEVAL_DISABLED"),
+    ):
+        unit["normative_retrieval_eligible"] = eligible
+        before = deepcopy(unit)
+        automatic = _run(plan, [unit], None)["receipt"]["decisions"][0]
+        reviewed = _run(plan, [unit], _rules([_policy(unit)]))["receipt"]["decisions"][0]
+
+        assert (automatic["status"], automatic["reason_code"]) == (
+            "UNKNOWN",
+            "UNKNOWN_EFFECTIVITY_BOUND",
+        )
+        assert (reviewed["status"], reviewed["reason_code"]) == ("UNKNOWN", policy_reason)
+        assert unit == before
+
+    unit["normative_retrieval_eligible"] = True
+    unit["temporal"]["official_status_assertion"]["status_raw"] = "Hết hiệu lực toàn bộ"
+    automatic = _run(plan, [unit], None)["receipt"]["decisions"][0]
+    reviewed = _run(plan, [unit], _rules([_policy(unit)]))["receipt"]["decisions"][0]
+    assert (automatic["status"], automatic["reason_code"]) == (
+        "FALSE",
+        "OFFICIAL_METADATA_NOT_IN_FORCE",
+    )
+    assert (reviewed["status"], reviewed["reason_code"]) == (
+        "UNKNOWN",
+        "OFFICIAL_METADATA_CONFLICT",
+    )
+
+
+@pytest.mark.parametrize(
+    ("query_date", "transition_review", "interval_status", "expected"),
+    [
+        ("2024-06-01", "COMPLETE", "VERIFIED_START_END_UNKNOWN", "TRUE"),
+        ("2025-01-01", "COMPLETE", "VERIFIED_START_END_UNKNOWN", "UNKNOWN"),
+        ("2024-06-01", "UNKNOWN", "VERIFIED_START_END_UNKNOWN", "UNKNOWN"),
+        ("2024-06-01", "CONFLICT", "VERIFIED_START_END_UNKNOWN", "UNKNOWN"),
+        ("2024-06-01", "COMPLETE", "CONFLICT", "ERROR"),
+    ],
+)
+def test_reviewed_window_is_finite_and_preserves_unknown_interval(
+    query_date, transition_review, interval_status, expected
+):
+    unit = _unit("version-1", "2020-01-01", None)
+    unit["normative_retrieval_eligible"] = False
+    unit["temporal"].update(
+        reviewed_window_candidate=True,
+        source_role="NORMATIVE_DOCUMENT",
+        upstream_temporal_disabled=False,
+    )
+    unit["temporal"]["legal_interval"].update(
+        end_bound_state="UNKNOWN", verification_status=interval_status
+    )
+    policy = _policy(unit)
+    policy["coverage"].update(
+        start="2024-01-01",
+        end="2024-12-31",
+        transition_review=transition_review,
+        effectivity_review="VERIFIED_QUERY_WINDOW",
+    )
+    before = deepcopy(unit)
+    if expected == "ERROR":
+        with pytest.raises(ApplicabilityError, match="conflicts with target interval"):
+            _run(_plan([query_date]), [unit], _rules([policy]))
+    else:
+        result = _run(_plan([query_date]), [unit], _rules([policy]))
+        assert result["receipt"]["decisions"][0]["status"] == expected
+    assert unit == before
 
 
 @pytest.mark.parametrize(

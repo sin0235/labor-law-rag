@@ -17,7 +17,169 @@ def test_relation_intervals_accepts_shared_review_resolution_path():
     assert "review_resolution_path" in inspect.signature(build_relation_intervals).parameters
 
 
+@pytest.mark.parametrize(
+    "change",
+    [
+        {},
+        {"valid_to": "2025-02-01"},
+        {"source_external_id": "other"},
+        {"ending_span_sha256": "bad"},
+    ],
+)
+def test_cessation_interval_binds_identity_date_and_exact_raw(tmp_path, change):
+    from labor_law_rag.temporal.relation_intervals import _official_cessation_interval
+
+    text = "Nghị định số 122/2015/NĐ-CP hết hiệu lực kể từ ngày Nghị định này có hiệu lực thi hành."
+    start = tmp_path / "start.json"
+    end = tmp_path / "end.json"
+    _write_json(start, {"data": {"id": "old", "docNum": "122/2015/NĐ-CP", "effFrom": "2016-01-01"}})
+    _write_json(
+        end,
+        {
+            "data": {
+                "id": "new",
+                "effFrom": "2017-01-01",
+                "documentContent": {"content": "<p>" + text + "</p>"},
+            }
+        },
+    )
+    manifest = {
+        key: {
+            "artifact_id": key,
+            "storage_path": str(path),
+            "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+        }
+        for key, path in (("old", start), ("new", end))
+    }
+    review = {
+        "interval_artifact_key": "old",
+        "ending_artifact_key": "new",
+        "source_external_id": "old",
+        "ending_external_id": "new",
+        "source_document_number": "122/2015/NĐ-CP",
+        "valid_from": "2016-01-01",
+        "valid_to": "2017-01-01",
+        "ending_artifact_locator": "$.data.documentContent.content.html_elements[0]",
+        "ending_span_sha256": hashlib.sha256(text.encode()).hexdigest(),
+    }
+    if change:
+        with pytest.raises(ValueError):
+            _official_cessation_interval(
+                review | change, {"artifact_id": "old"}, {"artifact_id": "old"}, manifest
+            )
+    else:
+        _official_cessation_interval(
+            review, {"artifact_id": "old"}, {"artifact_id": "old"}, manifest
+        )
+
+
+def test_verified_source_dates_do_not_hide_unresolved_transition_chain():
+    relation = {"relation_type": "REFERENCES", "source_version_id": "version-1"}
+    interval = {
+        "valid_from": "2025-01-01",
+        "valid_to": "2026-01-01",
+        "start_bound_state": "KNOWN",
+        "end_bound_state": "KNOWN",
+    }
+    assert _classify(relation, ([interval], "RECONSTRUCTION")) == "VERIFIED_SOURCE_VERSION_INTERVAL"
+    assert (
+        _classify(
+            relation,
+            ([interval | {"blocking_transition_candidate_ids": ["blocked-1"]}], "RECONSTRUCTION"),
+        )
+        == "SOURCE_VERSION_TRANSITION_CHAIN_UNRESOLVED"
+    )
+
+
 from tests.integration.catalog_fixture import catalog_v2
+
+
+def test_official_document_interval_cannot_promote_causal_relation(tmp_path, monkeypatch):
+    payload = {
+        "data": {
+            "effFrom": "2020-01-01T00:00:00",
+            "effTo": "2025-01-01T00:00:00",
+            "effStatus": {"name": "Hết hiệu lực toàn bộ"},
+        }
+    }
+    artifact = tmp_path / "source.json"
+    digest = _write_json(artifact, payload)
+    monkeypatch.setattr(
+        relation_intervals,
+        "_manifest_records",
+        lambda *_: {
+            "source": {
+                "artifact_id": "artifact",
+                "storage_path": str(artifact),
+                "sha256": digest,
+                "source_url": "https://vbpl.vn/source",
+                "locator": "$.data",
+            }
+        },
+    )
+    review = {
+        "relation_id": "causal",
+        "source_version_id": "version",
+        "source_version_content_hash": "hash",
+        "relation_temporal_decision": "NEEDS_VERIFIED_ACTION_BINDING",
+        "decision_status": "VERIFIED_DIRECT_OFFICIAL_SOURCE_INTERVAL",
+        "checked_artifact_keys": ["source"],
+        "review_basis": "Ngày cấp văn bản không thay thế binding Action.",
+        "interval_artifact_key": "source",
+        "valid_from": "2020-01-01",
+        "valid_to": "2025-01-01",
+        "effectivity_status_value": "Hết hiệu lực toàn bộ",
+        "start_bound_locator": "$.data.effFrom",
+        "end_bound_locator": "$.data.effTo",
+        "effectivity_status_locator": "$.data.effStatus.name",
+        "start_bound_raw_value": payload["data"]["effFrom"],
+        "end_bound_raw_value": payload["data"]["effTo"],
+    }
+    path = tmp_path / "review.json"
+    _write_json(
+        path,
+        {
+            "schema_version": 2,
+            "catalog_sha256": "catalog",
+            "snapshot_cutoff": "2026-08-04",
+            "reviewed_at": "2026-08-10T00:00:00+00:00",
+            "normative_graph_eligible": False,
+            "reviews": [review],
+        },
+    )
+    with pytest.raises(ValueError, match="causal.*Action"):
+        _load_reviews(
+            path,
+            tmp_path / "manifest.json",
+            {"snapshot_cutoff": "2026-08-04"},
+            "catalog",
+            {"version": {"content_hash": "hash"}},
+            {"causal": {"artifact_id": "artifact", "relation_type": "AMENDS"}},
+        )
+
+
+def test_reference_outside_domain_does_not_require_end_bound():
+    relation = {"relation_type": "REFERENCES", "source_version_id": "version"}
+    interval = {
+        "start_bound_state": "KNOWN",
+        "valid_from": "2020-01-01",
+        "end_bound_state": "UNKNOWN",
+    }
+    outside = {"domain_decision": "OUT_OF_SCOPE", "labor_domain_eligible": False}
+    assert (
+        _classify(relation, ([interval], "RECONSTRUCTION"), outside)
+        == "NON_OPERATIVE_PROVENANCE_RELATION"
+    )
+    assert (
+        _classify(
+            relation, ([interval], "RECONSTRUCTION"), outside | {"domain_decision": "UNKNOWN"}
+        )
+        == "SOURCE_VERSION_END_UNKNOWN"
+    )
+    assert (
+        _classify(relation | {"relation_type": "REPEALS"}, None, outside)
+        == "NEEDS_VERIFIED_ACTION_BINDING"
+    )
 
 
 def _write_json(path: Path, value: object) -> str:
@@ -164,6 +326,10 @@ def _fixture(tmp_path: Path) -> dict[str, Path]:
     versions_sha = _write_jsonl(
         directories["reconstruction"] / "provision_versions.jsonl", versions
     )
+    relation_run_path = directories["relations"] / "run.json"
+    relation_run = json.loads(relation_run_path.read_text())
+    relation_run["inputs"]["reconstruction_provision_versions.jsonl"] = versions_sha
+    _write_json(relation_run_path, relation_run)
     _write_json(
         directories["reconstruction"] / "run.json",
         {
@@ -213,6 +379,9 @@ def _fixture(tmp_path: Path) -> dict[str, Path]:
     scope_sha = _write_jsonl(
         directories["scope"] / "domain_normative_effectivity_intervals.jsonl", promoted
     )
+    scope_provisions_sha = _write_jsonl(
+        directories["scope"] / "provision_domain_decisions.jsonl", []
+    )
     _write_json(
         directories["scope"] / "run.json",
         {
@@ -220,7 +389,10 @@ def _fixture(tmp_path: Path) -> dict[str, Path]:
             "catalog_sha256": catalog_sha,
             "snapshot_cutoff": "2026-08-04",
             "inputs": {"promotion_normative_effectivity_intervals.jsonl": promotion_sha},
-            "output_sha256": {"domain_normative_effectivity_intervals.jsonl": scope_sha},
+            "output_sha256": {
+                "domain_normative_effectivity_intervals.jsonl": scope_sha,
+                "provision_domain_decisions.jsonl": scope_provisions_sha,
+            },
         },
     )
     boundary_sha = _write_jsonl(
@@ -228,6 +400,9 @@ def _fixture(tmp_path: Path) -> dict[str, Path]:
     )
     domain_temporal_sha = _write_jsonl(
         directories["boundary"] / "domain_temporal_effectivity_intervals.jsonl", promoted
+    )
+    boundary_provisions_sha = _write_jsonl(
+        directories["boundary"] / "boundary_provision_domain_decisions.jsonl", []
     )
     _write_json(
         directories["boundary"] / "run.json",
@@ -243,6 +418,7 @@ def _fixture(tmp_path: Path) -> dict[str, Path]:
             "output_sha256": {
                 "boundary_normative_effectivity_intervals.jsonl": boundary_sha,
                 "domain_temporal_effectivity_intervals.jsonl": domain_temporal_sha,
+                "boundary_provision_domain_decisions.jsonl": boundary_provisions_sha,
             },
         },
     )
@@ -288,6 +464,38 @@ def test_relation_intervals_fail_closed_and_do_not_copy_target_interval(tmp_path
         row["normative_graph_eligible"] is False
         for key, row in decisions.items()
         if key != "relation-reference-known"
+    )
+
+
+def test_transition_chain_queue_preserves_known_bounds_and_blocking_ids(tmp_path):
+    paths = _fixture(tmp_path)
+    interval_path = paths["boundary"] / "domain_temporal_effectivity_intervals.jsonl"
+    intervals = _rows(interval_path)
+    intervals[0]["blocking_transition_candidate_ids"] = ["blocked-1", "blocked-2"]
+    digest = _write_jsonl(interval_path, intervals)
+    run_path = paths["boundary"] / "run.json"
+    boundary_run = json.loads(run_path.read_text())
+    boundary_run["output_sha256"][interval_path.name] = digest
+    _write_json(run_path, boundary_run)
+
+    run = _build(paths)
+    queue = {
+        row["relation_id"]: row
+        for row in _rows(paths["out"] / "relation_temporal_review_queue.jsonl")
+    }
+    blocked = queue["relation-reference-known"]
+    assert blocked["relation_temporal_decision"] == "SOURCE_VERSION_TRANSITION_CHAIN_UNRESOLVED"
+    assert blocked["review_status"] == "UNREVIEWED"
+    assert blocked["manual_review_priority"] == "HIGH"
+    assert blocked["manual_review_focus"] == "RESOLVE_SOURCE_TRANSITION_CHAIN"
+    assert blocked["blocking_transition_candidate_ids"] == ["blocked-1", "blocked-2"]
+    assert blocked["source_interval_start_bound_state"] == "KNOWN"
+    assert blocked["source_interval_end_bound_state"] == "KNOWN"
+    assert blocked["valid_from"] is None and blocked["valid_to"] is None
+    assert blocked["normative_graph_eligible"] is False
+    assert run["counts"]["normative_domain_relations"] == 0
+    assert queue["relation-reference-unknown"]["relation_temporal_decision"] == (
+        "SOURCE_VERSION_END_UNKNOWN"
     )
 
 

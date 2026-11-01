@@ -5,29 +5,16 @@ from __future__ import annotations
 import argparse
 import csv
 import hashlib
-import io
 import json
+from datetime import date
 from pathlib import Path
 from typing import Any
 
 DEFAULT_SNAPSHOT = "2026-09-04"
 _NAMESPACE = "expand"
-_ACTIVE_CATALOG = "data/interim/expand/catalog/{snapshot}/augmented/expanded.json"
+_ACTIVE_CATALOG = "data/processed/expand/{snapshot}/offline/catalog/expanded.json"
 _ACTIVE_MANIFEST = "data/manifests/expand/augmented/official_sources_{snapshot}.json"
 _CONSUMERS = frozenset({"normative_snapshot", "graph", "index"})
-_REVIEWER_FIELDS = frozenset(
-    {
-        "reviewer_name",
-        "identity_check",
-        "artifact_checksum_check",
-        "locator_and_span_check",
-        "temporal_scope_check",
-        "independent_decision",
-        "independent_basis",
-        "additional_official_source_urls",
-        "reviewed_at",
-    }
-)
 _LEGACY_FIELDS = frozenset(
     {
         "token_count",
@@ -94,27 +81,6 @@ def _review_counts(path: Path, slot: str, expected_total: int) -> dict[str, int]
     return {"completed": completed, "total": expected_total}
 
 
-def _review_template_sha256(path: Path) -> str:
-    """Hash worksheet sau khi bỏ nội dung reviewer để kiểm tra lineage packet."""
-    try:
-        with path.open(encoding="utf-8", newline="") as handle:
-            reader = csv.DictReader(handle)
-            fields = tuple(reader.fieldnames or ())
-            if not fields:
-                raise OfflineStateIntegrityError(f"packet reviewer không có header: {path}")
-            rows = list(reader)
-    except OSError as error:
-        raise OfflineStateIntegrityError(f"không đọc được packet reviewer: {path}") from error
-    stream = io.StringIO(newline="")
-    writer = csv.DictWriter(stream, fieldnames=fields)
-    writer.writeheader()
-    writer.writerows(
-        {field: "" if field in _REVIEWER_FIELDS else row.get(field, "") for field in fields}
-        for row in rows
-    )
-    return hashlib.sha256(stream.getvalue().encode("utf-8")).hexdigest()
-
-
 def _scan_status_fields(values: list[tuple[Path, object]]) -> tuple[list[str], list[str]]:
     """Liệt kê field cũ và field trạng thái không nhận diện được trong manifest nhỏ."""
     legacy: set[str] = set()
@@ -172,14 +138,6 @@ def _stage(
     return result
 
 
-def _active_review_run(root: Path, snapshot_cutoff: str) -> Path:
-    base = root / "data" / "interim" / _NAMESPACE / "double_review" / snapshot_cutoff
-    path = base / "run.json"
-    if not path.is_file():
-        raise OfflineStateIntegrityError(f"thiếu double-review run: {path}")
-    return path
-
-
 def _verified_index_manifest(path: Path, index_type: str, snapshot: str) -> dict:
     manifest = _read_json(path, f"{index_type} manifest")
     if (
@@ -203,9 +161,7 @@ def _verified_index_manifest(path: Path, index_type: str, snapshot: str) -> dict
 
 def _b0_index_ready(root: Path, snapshot: str, catalog_sha256: str) -> tuple[bool, Path]:
     """Chỉ báo READY khi ba kênh cùng trỏ một corpus B0 đã khóa hash."""
-    legacy_base = root / "artifacts" / "indexes" / _NAMESPACE / snapshot / "b0"
-    current_base = legacy_base / "binary-scope-2026-10-01"
-    base = current_base if current_base.is_dir() else legacy_base
+    base = root / "data/processed/expand" / snapshot / "indexes/b0"
     paths = {
         "metadata": base / "metadata" / "index_manifest.json",
         "sparse": base / "sparse" / "sparse_manifest.json",
@@ -213,9 +169,7 @@ def _b0_index_ready(root: Path, snapshot: str, catalog_sha256: str) -> tuple[boo
     }
     if not all(path.is_file() for path in paths.values()):
         return False, base
-    legacy_b0_dir = root / "data" / "interim" / _NAMESPACE / "b0_articles" / snapshot
-    current_b0_dir = legacy_b0_dir / "binary-scope-2026-10-01"
-    b0_dir = current_b0_dir if (current_b0_dir / "run.json").is_file() else legacy_b0_dir
+    b0_dir = root / "data/processed/expand" / snapshot / "offline/b0_articles"
     run_path = b0_dir / "run.json"
     units_path = b0_dir / "logical_retrieval_units.jsonl"
     coverage_path = b0_dir / "coverage_report.json"
@@ -321,7 +275,7 @@ def _b0_index_ready(root: Path, snapshot: str, catalog_sha256: str) -> tuple[boo
     return True, base
 
 
-def audit_offline_state(
+def _audit_legacy_review_state(
     project_root: str | Path,
     *,
     snapshot_cutoff: str = DEFAULT_SNAPSHOT,
@@ -358,11 +312,9 @@ def audit_offline_state(
 
         pre_gate_path = (
             root
-            / "data"
-            / "interim"
-            / _NAMESPACE
-            / "reconciliation"
+            / "data/processed/expand"
             / snapshot_cutoff
+            / "offline/reconciliation"
             / "final_gate.json"
         )
         pre_gate = _read_json(pre_gate_path, "pre-review gate")
@@ -377,7 +329,7 @@ def audit_offline_state(
             owner="temporal.reconciliation_gate",
             artifact=pre_gate_path,
             reason_code=None,
-            blocking_scope="review_queue",
+            blocking_scope="corpus_integrity",
             root=root,
         ) | {"raw_status": pre_gate.get("status"), "catalog_sha256": catalog_sha256}
         report["stages"]["catalog"] = _stage(
@@ -397,76 +349,89 @@ def audit_offline_state(
             root=root,
         )
 
-        review_run_path = _active_review_run(root, snapshot_cutoff)
-        review_run = _read_json(review_run_path, "double-review run")
-        total = (review_run.get("counts") or {}).get("cases_per_reviewer")
-        if type(total) is not int or total < 0:
-            raise OfflineStateIntegrityError("double-review run thiếu cases_per_reviewer")
-        packet_dir = review_run_path.parent
-        reviewer_a = _review_file(packet_dir, "A")
-        reviewer_b = _review_file(packet_dir, "B")
-        report["reviewers"] = {
-            "A": _review_counts(reviewer_a, "A", total),
-            "B": _review_counts(reviewer_b, "B", total),
-        }
-        for slot, path in (("A", reviewer_a), ("B", reviewer_b)):
-            expected = (review_run.get("output_sha256") or {}).get(f"reviewer_{slot}.csv")
-            actual_hashes = {_sha256(path), _review_template_sha256(path)}
-            if isinstance(expected, str) and expected not in actual_hashes:
-                raise OfflineStateIntegrityError(f"checksum packet reviewer {slot} không khớp")
-
-        pending_reviewer = next(
-            (slot for slot in ("A", "B") if report["reviewers"][slot]["completed"] < total),
-            None,
+        # Packet cũ chỉ là lịch sử audit; corpus không phụ thuộc sự tồn tại hay tiến độ A/B.
+        review_run_path = (
+            root / "data/processed/expand" / snapshot_cutoff / "offline/double_review" / "run.json"
         )
+        review_run = None
+        pending_reviewer = None
+        report["reviewers"] = {}
+        if review_run_path.is_file():
+            try:
+                review_run = _read_json(review_run_path, "packet lịch sử")
+                total = (review_run.get("counts") or {}).get("cases_per_reviewer")
+                if type(total) is not int or total < 0:
+                    raise OfflineStateIntegrityError("packet lịch sử thiếu cases_per_reviewer")
+                packet_dir = review_run_path.parent
+                for slot in ("A", "B"):
+                    path = _review_file(packet_dir, slot)
+                    report["reviewers"][slot] = _review_counts(path, slot, total)
+                pending_reviewer = next(
+                    (slot for slot in ("A", "B") if report["reviewers"][slot]["completed"] < total),
+                    None,
+                )
+            except OfflineStateIntegrityError as error:
+                report["historical_review_diagnostics"] = [str(error)]
         report["stages"]["manual_review"] = _stage(
-            status="WAITING" if pending_reviewer else "READY",
-            owner="reviewer_A/reviewer_B",
-            artifact=review_run_path,
-            reason_code=f"WAITING_FOR_REVIEWER_{pending_reviewer}" if pending_reviewer else None,
-            blocking_scope="review_queue",
+            status="HISTORICAL",
+            owner="temporal.normative_closure",
+            artifact=review_run_path if review_run is not None else None,
+            reason_code="CORPUS_DOUBLE_REVIEW_NOT_REQUIRED",
+            blocking_scope="OUT_OF_SCOPE",
             root=root,
         ) | {"counts": report["reviewers"]}
 
         resolution_path = (
             root
-            / "data"
-            / "interim"
-            / _NAMESPACE
-            / "reconciliation"
+            / "data/processed/expand"
             / snapshot_cutoff
+            / "offline/reconciliation"
             / "review_resolution"
             / "review_resolution.jsonl"
         )
         certificate_path = (
             root
-            / "data"
-            / "interim"
-            / _NAMESPACE
-            / "normative_closure"
+            / "data/processed/expand"
             / snapshot_cutoff
+            / "offline/normative_closure"
             / "normative_gate.json"
         )
         certificate = None
         if certificate_path.is_file():
             certificate = _read_json(certificate_path, "normative snapshot certificate")
             input_hashes = certificate.get("input_hashes")
+            legacy_review = certificate.get("double_review_required", True)
             if (
                 certificate.get("status") != "READY"
-                or certificate.get("normative_snapshot_status") != "READY"
+                or type(legacy_review) is not bool
                 or certificate.get("snapshot_cutoff") != snapshot_cutoff
                 or certificate.get("catalog_sha256") != catalog_sha256
-                or pending_reviewer is not None
-                or not resolution_path.is_file()
                 or certificate.get("pre_review_gate_sha256") != _sha256(pre_gate_path)
-                or certificate.get("review_resolution_sha256") != _sha256(resolution_path)
                 or not isinstance(input_hashes, dict)
-                or any(
-                    input_hashes.get(path.relative_to(root).as_posix()) != _sha256(path)
-                    for path in (review_run_path, reviewer_a, reviewer_b)
-                )
+                or not input_hashes
             ):
                 raise OfflineStateIntegrityError("normative certificate không khớp active snapshot")
+            if legacy_review and (
+                review_run is None
+                or pending_reviewer is not None
+                or not resolution_path.is_file()
+                or certificate.get("review_resolution_sha256") != _sha256(resolution_path)
+                or any(
+                    input_hashes.get(path.relative_to(root).as_posix()) != _sha256(path)
+                    for path in (
+                        review_run_path,
+                        _review_file(review_run_path.parent, "A"),
+                        _review_file(review_run_path.parent, "B"),
+                    )
+                )
+            ):
+                raise OfflineStateIntegrityError("certificate lịch sử không khớp double review")
+            if not legacy_review and (
+                certificate.get("corpus_policy_revision") != "SOURCE_GROUNDED_CORPUS_V1"
+                or certificate.get("benchmark_gold_authorized") is not False
+                or certificate.get("review_resolution_sha256") is not None
+            ):
+                raise OfflineStateIntegrityError("corpus certificate có policy không hợp lệ")
             for relative, expected in input_hashes.items():
                 if not isinstance(relative, str) or not isinstance(expected, str):
                     raise OfflineStateIntegrityError(
@@ -478,43 +443,28 @@ def audit_offline_state(
                         "normative certificate có input SHA không khớp"
                     )
         report["stages"]["review_resolution"] = _stage(
-            status="READY"
-            if resolution_path.is_file() and pending_reviewer is None
-            else "NOT_READY",
+            status="HISTORICAL",
             owner="temporal.normative_closure",
-            artifact=resolution_path if resolution_path.is_file() else review_run_path,
-            reason_code=(
-                f"WAITING_FOR_REVIEWER_{pending_reviewer}"
-                if pending_reviewer
-                else None
-                if resolution_path.is_file()
-                else "RECONCILIATION_REQUIRED"
-            ),
-            blocking_scope="normative_snapshot",
+            artifact=resolution_path if resolution_path.is_file() else None,
+            reason_code="CORPUS_DOUBLE_REVIEW_NOT_REQUIRED",
+            blocking_scope="OUT_OF_SCOPE",
             root=root,
         )
         report["normative_snapshot"] = _stage(
             status="READY" if certificate is not None else "NOT_READY",
             owner="temporal.normative_closure",
-            artifact=certificate_path if certificate is not None else resolution_path,
-            reason_code=(
-                None
-                if certificate is not None
-                else f"WAITING_FOR_REVIEWER_{pending_reviewer}"
-                if pending_reviewer
-                else "NORMATIVE_CERTIFICATE_REQUIRED"
-            ),
+            artifact=certificate_path if certificate is not None else pre_gate_path,
+            reason_code=None if certificate is not None else "SOURCE_GROUNDED_CERTIFICATE_REQUIRED",
             blocking_scope="normative_snapshot",
             root=root,
         )
-        graph_dir = root / "data" / "processed" / "graph" / _NAMESPACE / snapshot_cutoff
+        graph_dir = root / "data/processed/expand" / snapshot_cutoff / "graph"
         graph_run = graph_dir / "run.json"
         if graph_run.is_file():
             graph = _read_json(graph_run, "normative graph run")
             if (
                 certificate is None
                 or graph.get("status") != "SUCCEEDED"
-                or graph.get("normative_graph_status") != "READY"
                 or graph.get("graph_role") != "NORMATIVE"
                 or graph.get("snapshot_cutoff") != snapshot_cutoff
                 or not isinstance(graph.get("output_sha256"), dict)
@@ -570,29 +520,11 @@ def audit_offline_state(
         report["legacy_fields_seen"] = legacy
         report["unowned_status_fields"] = unknown
 
-        if report["reviewers"]["A"]["completed"] < total:
+        if certificate is None:
             report["next_action"] = {
-                "code": "WAITING_FOR_REVIEWER_A",
-                "owner": "reviewer_A",
-                "action": "Hoàn tất independent_decision cho packet reviewer_A.csv.",
-            }
-        elif report["reviewers"]["B"]["completed"] < total:
-            report["next_action"] = {
-                "code": "WAITING_FOR_REVIEWER_B",
-                "owner": "reviewer_B",
-                "action": "Hoàn tất independent_decision cho packet reviewer_B.csv.",
-            }
-        elif not resolution_path.is_file():
-            report["next_action"] = {
-                "code": "RECONCILIATION_REQUIRED",
+                "code": "SOURCE_GROUNDED_CERTIFICATE_REQUIRED",
                 "owner": "temporal.normative_closure",
-                "action": "Chạy reconcile-review để sinh review_resolution.jsonl.",
-            }
-        elif certificate is None:
-            report["next_action"] = {
-                "code": "NORMATIVE_CERTIFICATE_REQUIRED",
-                "owner": "temporal.normative_closure",
-                "action": "Áp dụng resolution, tạo post-review gate và seal snapshot.",
+                "action": "Kiểm tra nguồn và exclusions, khóa acceptance rồi chạy seal-corpus; không chờ A/B.",
             }
         else:
             report["next_action"] = {
@@ -603,8 +535,6 @@ def audit_offline_state(
         report["status"] = (
             "READY"
             if report["next_action"]["code"] == "READY_FOR_GRAPH_AND_INDEX"
-            else "WAITING_FOR_REVIEW"
-            if report["next_action"]["code"].startswith("WAITING_FOR_REVIEWER")
             else "BLOCKED_FOR_CONSUMER"
         )
     except OfflineStateIntegrityError as error:
@@ -623,16 +553,135 @@ def audit_offline_state(
     return report, 0
 
 
+def audit_offline_state(
+    project_root: str | Path,
+    *,
+    snapshot_cutoff: str = DEFAULT_SNAPSHOT,
+    consumer: str | None = None,
+    legacy_review_audit: bool = False,
+) -> tuple[dict[str, Any], int]:
+    """Audit corpus active theo bằng chứng kỹ thuật; A/B chỉ thuộc chế độ lịch sử."""
+    if legacy_review_audit:
+        return _audit_legacy_review_state(
+            project_root, snapshot_cutoff=snapshot_cutoff, consumer=consumer
+        )
+    if consumer is not None and consumer not in _CONSUMERS:
+        raise ValueError(f"consumer không hợp lệ: {consumer}")
+    root = Path(project_root).resolve()
+    report = {
+        "schema_version": 2,
+        "namespace": _NAMESPACE,
+        "snapshot_cutoff": snapshot_cutoff,
+        "project_root": str(root),
+        "status": "UNKNOWN",
+        "stages": {},
+        "corpus_manual_review_required": False,
+        "benchmark_gold_authorized": False,
+        "integrity_errors": [],
+    }
+    try:
+        if date.fromisoformat(snapshot_cutoff).isoformat() != snapshot_cutoff:
+            raise ValueError("invalid snapshot")
+        from labor_law_rag.corpus.export import _fingerprint
+
+        catalog_path = root / _ACTIVE_CATALOG.format(snapshot=snapshot_cutoff)
+        catalog = _read_json(catalog_path, "active catalog")
+        catalog_hash = _fingerprint(catalog_path)["sha256"]
+        manifest = _read_json(
+            root / _ACTIVE_MANIFEST.format(snapshot=snapshot_cutoff), "active source manifest"
+        )
+        if (
+            catalog.get("snapshot_cutoff") != snapshot_cutoff
+            or manifest.get("status") != "SUCCEEDED"
+            or manifest.get("snapshot_cutoff") != snapshot_cutoff
+            or (manifest.get("active_catalog_sha256") or manifest.get("catalog_sha256"))
+            != catalog_hash
+        ):
+            raise OfflineStateIntegrityError("active catalog/source manifest binding mismatch")
+        gate_path = (
+            root / f"data/processed/expand/{snapshot_cutoff}/offline/reconciliation/final_gate.json"
+        )
+        gate = _read_json(gate_path, "corpus integrity gate")
+        if (
+            gate.get("snapshot_cutoff") != snapshot_cutoff
+            or gate.get("catalog_sha256") != catalog_hash
+        ):
+            raise OfflineStateIntegrityError("corpus gate snapshot/catalog mismatch")
+        if gate.get("status") not in {
+            "CONTENT_VALIDATED",
+            "READY",
+            "READY_FOR_MANUAL_REVIEW",
+            "BLOCKED_FOR_RECONCILIATION",
+        }:
+            raise OfflineStateIntegrityError("unsupported corpus gate status")
+        hard_blockers = gate.get("hard_blockers", gate.get("blockers", []))
+        if not isinstance(hard_blockers, list):
+            raise OfflineStateIntegrityError("invalid corpus gate blockers")
+        report["hard_blockers"] = hard_blockers
+        report["source_findings"] = (
+            [] if gate.get("findings_binding") == "HISTORICAL" else gate.get("source_findings", [])
+        )
+        report["historical_review_findings_used"] = False
+        report["corpus_gate"] = {
+            "status": "BLOCKED_FOR_RECONCILIATION" if hard_blockers else "CONTENT_VALIDATED",
+            "closure_status": "HARD_BLOCKED" if hard_blockers else "CONTENT_CLOSED",
+            "artifact": str(gate_path),
+        }
+        report["normative_snapshot"] = {
+            "status": "UNKNOWN",
+            "reason_code": "QUERY_SCOPED_LEGAL_EVIDENCE_REQUIRED",
+            "blocking_scope": "query",
+            "manual_review_required": False,
+        }
+        report["benchmark"] = {"status": "OUT_OF_SCOPE", "benchmark_gold_authorized": False}
+        from labor_law_rag.corpus.completed import verify_completed
+
+        release = root / f"data/processed/expand/{snapshot_cutoff}/manifest.json"
+        if release.exists():
+            published = verify_completed(root, snapshot_cutoff)
+            report["stages"]["index"] = {"status": "READY", "artifact": published["index_paths"]}
+            report["stages"]["graph"] = {
+                "status": "READY",
+                "artifact": published["graph_path"],
+            }
+        else:
+            for stage in ("index", "graph"):
+                report["stages"][stage] = {
+                    "status": "UNKNOWN",
+                    "reason_code": "NO_VERIFIED_RELEASE_RECEIPT",
+                }
+        report["status"] = "BLOCKED_FOR_RECONCILIATION" if hard_blockers else "CONTENT_VALIDATED"
+        report["next_action"] = {
+            "code": "RESOLVE_SOURCE_INTEGRITY_BLOCKERS" if hard_blockers else "NONE",
+            "manual_review_required": False,
+        }
+    except (ValueError, OSError, KeyError, TypeError) as error:
+        report["status"] = "INTEGRITY_ERROR"
+        report["integrity_errors"].append(str(error))
+        return report, 2
+    if consumer is not None:
+        stage = (
+            report["normative_snapshot"]
+            if consumer == "normative_snapshot"
+            else report["stages"].get(consumer)
+        )
+        if not stage or stage["status"] != "READY":
+            return report, 1
+    return report, 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--project-root", default=".")
     parser.add_argument("--snapshot-cutoff", default=DEFAULT_SNAPSHOT)
     parser.add_argument("--consumer", choices=sorted(_CONSUMERS))
+    parser.add_argument("--legacy-review-audit", action="store_true", help="Đọc packet A/B lịch sử")
     args = parser.parse_args(argv)
     report, exit_code = audit_offline_state(
         args.project_root,
         snapshot_cutoff=args.snapshot_cutoff,
         consumer=args.consumer,
+        legacy_review_audit=args.legacy_review_audit,
     )
     print(json.dumps(report, ensure_ascii=False, indent=2))
     return exit_code

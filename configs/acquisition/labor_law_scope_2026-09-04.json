@@ -358,6 +358,15 @@
       "fulltext_artifact_key": "congbao-5236-vbhn-bldtbxh-pdf"
     },
     {
+      "document_key": "5237/VBHN-BLĐTBXH",
+      "source_id": "132996",
+      "domain_clusters": [
+        "BHXH_HDLD"
+      ],
+      "role": "official_consolidated_text",
+      "fulltext_artifact_key": "vbpl-files-132996-pdf"
+    },
+    {
       "document_key": "4756/VBHN-BLĐTBXH",
       "source_id": "94529",
       "domain_clusters": [
@@ -431,7 +440,7 @@
         "BHXH_HDLD"
       ],
       "role": "required_seed",
-      "fulltext_artifact_key": "chinhphu-82-2008-tt-btc-pdf"
+      "fulltext_artifact_key": "chinhphu-82-2008-tt-btc-doc"
     },
     {
       "document_key": "58-TC/HCSN",
@@ -440,7 +449,7 @@
         "BHXH_HDLD"
       ],
       "role": "required_seed",
-      "fulltext_artifact_key": "chinhphu-58-tc-hcsn-pdf"
+      "fulltext_artifact_key": "chinhphu-58-tc-hcsn-rtf"
     },
     {
       "document_key": "71/2025/QH15",
@@ -520,7 +529,10 @@
       "163759",
       "169509",
       "172761",
-      "312b8ee0-79d1-11f1-a3a6-27187920ed42"
+      "312b8ee0-79d1-11f1-a3a6-27187920ed42",
+      "110433",
+      "30591",
+      "70429"
     ],
     "cluster_patterns": {
       "HDLD_LIFECYCLE": {
@@ -555,6 +567,22 @@
         "vbpl.vn"
       ],
       "max_bytes": 20971520,
+      "timeout": 30,
+      "request_delay_seconds": 0.1
+    },
+    "vbpl_files": {
+      "source_url": "https://vbpl.vn/",
+      "access": "public_ungated",
+      "license": "not_declared",
+      "revision": null,
+      "limitations": [
+        "PDF gốc cùng cổng VBPL bổ sung toàn văn khi HTML rỗng; không phải nguồn đối chứng độc lập."
+      ],
+      "allowed_hosts": [
+        "vbpl-bientap-gateway.moj.gov.vn",
+        "vbpl.vn"
+      ],
+      "max_bytes": 104857600,
       "timeout": 30,
       "request_delay_seconds": 0.1
     },
@@ -1287,6 +1315,24 @@
       "url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2025/8/45848/58233-1-20251093-109458-vbhn-vpqh.pdf",
       "expected_media_types": [
         "application/pdf"
+      ],
+      "expected_magic_hex": "255044462d",
+      "min_bytes": 100000
+    },
+    {
+      "artifact_key": "vbpl-files-132996-pdf",
+      "source": "vbpl_files",
+      "source_id": "132996",
+      "document_key": "5237/VBHN-BLĐTBXH",
+      "domain_clusters": [
+        "BHXH_HDLD"
+      ],
+      "role": "official_fulltext_attachment",
+      "locator": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/132996",
+      "url": "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/minio/buckets/vbpl/132996/tvHienThiToanVan_5237.pdf/download",
+      "expected_media_types": [
+        "application/pdf",
+        "application/octet-stream"
       ],
       "expected_magic_hex": "255044462d",
       "min_bytes": 100000
@@ -2516,7 +2562,7 @@
       "min_bytes": 50000
     },
     {
-      "artifact_key": "chinhphu-82-2008-tt-btc-pdf",
+      "artifact_key": "chinhphu-82-2008-tt-btc-doc",
       "source": "chinhphu",
       "source_id": "78399",
       "document_key": "82/2008/TT-BTC",
@@ -2527,12 +2573,14 @@
       "locator": "https://vanban.chinhphu.vn/default.aspx?docid=78399&pageid=27160",
       "url": "https://datafiles.chinhphu.vn/cpp/files/vbpq/2008/10/80638_tt82btc.doc",
       "expected_media_types": [
-        "application/pdf"
+        "application/msword",
+        "application/octet-stream"
       ],
-      "min_bytes": 1000
+      "min_bytes": 1000,
+      "expected_magic_hex": "d0cf11e0a1b11ae1"
     },
     {
-      "artifact_key": "chinhphu-58-tc-hcsn-pdf",
+      "artifact_key": "chinhphu-58-tc-hcsn-rtf",
       "source": "chinhphu",
       "source_id": "2693",
       "document_key": "58-TC/HCSN",
@@ -2543,9 +2591,12 @@
       "locator": "https://chinhphu.vn/default.aspx?docid=2693&pageid=27160",
       "url": "https://datafiles.chinhphu.vn/cpp/files/vbpq/2006/07/2693_tt58btc.rtf",
       "expected_media_types": [
-        "application/pdf"
+        "text/rtf",
+        "application/rtf",
+        "application/octet-stream"
       ],
-      "min_bytes": 1000
+      "min_bytes": 1000,
+      "expected_magic_hex": "7b5c727466"
     },
     {
       "artifact_key": "chinhphu-02-2008-tt-bldtbxh-detail",

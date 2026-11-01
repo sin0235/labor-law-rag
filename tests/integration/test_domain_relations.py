@@ -14,14 +14,256 @@ from labor_law_rag.cross_document.domain_relations import (
     _preamble_title_date_evidence,
     _relation_context_kind,
     _slice_name,
+    _source_aligned_actions,
     _title_guidance_evidence,
     _title_reference_evidence,
     review_domain_relations,
 )
 
 
+def test_causal_source_binding_ignores_wrong_metadata_type_but_requires_exact_node():
+    evidence = {
+        "context_relation_type": "AMENDS",
+        "artifact_id": "raw",
+        "artifact_locator": "node:7",
+        "legal_basis_provision_id": "source",
+    }
+    action = {
+        "action_type": "AMEND",
+        "artifact_id": "raw",
+        "artifact_locator": "node:7",
+        "asserted_by_provision_id": "source",
+    }
+    assert _source_aligned_actions([action], evidence) == [action]
+    for field, value in [
+        ("artifact_locator", "node:8"),
+        ("artifact_id", "other"),
+        ("asserted_by_provision_id", "other"),
+        ("action_type", "REPEAL"),
+    ]:
+        assert _source_aligned_actions([action | {field: value}], evidence) == []
+    assert (
+        _source_aligned_actions([action], evidence | {"context_relation_type": "REFERENCES"}) == []
+    )
+    assert _source_aligned_actions([action], None) == []
+
+
 def test_domain_relation_review_accepts_shared_review_resolution_path():
     assert "review_resolution_path" in inspect.signature(review_domain_relations).parameters
+
+
+@pytest.mark.parametrize(
+    ("suffix", "expected"),
+    [
+        ("kể từ ngày Thông tư này có hiệu lực.", True),
+        ("kể từ ngày 01 tháng 7 năm 2024.", True),
+        ("kể từ ngày 01 tháng 8 năm 2024.", False),
+        ("kể từ ngày 31/02/2024.", False),
+        (".", False),
+    ],
+)
+def test_passive_cessation_date_is_bound_after_verb(suffix, expected):
+    from labor_law_rag.cross_document.domain_relations import _cessation_date_aligned
+
+    candidate = {
+        "source_context": "Thông tư số 01/2023 ngày 01 tháng 8 năm 2024 hết hiệu lực " + suffix
+    }
+    action = {"effective_date": "2024-07-01", "effective_date_bound_state": "KNOWN"}
+    assert _cessation_date_aligned(candidate, action) is expected
+    assert not _cessation_date_aligned(
+        candidate, action | {"effective_date_bound_state": "UNKNOWN"}
+    )
+
+
+def test_source_action_binding_does_not_require_successor_but_keeps_exact_span():
+    from labor_law_rag.cross_document.domain_relations import _source_verified_actions_at_span
+
+    action = {
+        "action_id": "action",
+        "action_type": "AMEND",
+        "artifact_id": "artifact",
+        "artifact_locator": "node-1",
+        "asserted_by_provision_id": "provision",
+        "verification_status": "EVIDENCE_VERIFIED_TRANSITION_UNRESOLVED",
+        "effective_date_bound_state": "KNOWN",
+        "effective_date": "2020-01-01",
+        "creates_version_id": None,
+        "ends_version_id": None,
+    }
+    evidence = {
+        "context_relation_type": "AMENDS",
+        "artifact_id": "artifact",
+        "artifact_locator": "node-1",
+        "legal_basis_provision_id": None,
+    }
+    assert _source_verified_actions_at_span([action], evidence) == [action]
+    addition = action | {"action_type": "ADD"}
+    assert _source_verified_actions_at_span([addition], evidence) == [addition]
+    replacement = action | {"action_type": "REPLACE"}
+    lexical_tree = {"provision": {"heading_text": '3. Thay thế cụm từ "cũ" bằng "mới"'}}
+    exact_evidence = evidence | {"legal_basis_provision_id": "provision"}
+    assert _source_verified_actions_at_span([replacement], exact_evidence, lexical_tree) == [
+        replacement
+    ]
+    assert _source_verified_actions_at_span([replacement], evidence, lexical_tree) == [replacement]
+    assert not _source_verified_actions_at_span(
+        [replacement], evidence | {"artifact_locator": "other"}, lexical_tree
+    )
+    assert not _source_verified_actions_at_span(
+        [replacement], evidence | {"legal_basis_provision_id": "other"}, lexical_tree
+    )
+    assert (
+        _source_verified_actions_at_span(
+            [replacement],
+            exact_evidence,
+            {"provision": {"heading_text": "Thay thế Nghị định số 1/2020/NĐ-CP"}},
+        )
+        == []
+    )
+    parent_evidence = evidence | {
+        "artifact_locator": "parent-node",
+        "legal_basis_provision_id": "parent",
+    }
+    tree = {"provision": {"parent_id": "parent"}, "parent": {"parent_id": None}}
+    assert _source_verified_actions_at_span([action], parent_evidence, tree) == [action]
+    declaration = evidence | {
+        "artifact_locator": "preamble",
+        "source_evidence_kind": "DOCUMENT_PREAMBLE",
+        "source_span_text": "Quốc hội ban hành Luật sửa đổi, bổ sung một số điều của Luật Bảo hiểm y tế.",
+    }
+    assert _source_verified_actions_at_span([action], declaration, tree) == [action]
+    title = declaration | {"source_span_text": "SỬA ĐỔI ĐIỀU 12 NGHỊ ĐỊNH SỐ 21/2016/NĐ-CP"}
+    assert _source_verified_actions_at_span([action], title, tree) == [action]
+    assert _source_verified_actions_at_span(
+        [action], title | {"source_span_text": "——Sưa đổi, bổ sung một số điều"}, tree
+    ) == [action]
+    assert (
+        _source_verified_actions_at_span(
+            [action], title | {"source_span_text": "Nghị định sửa đổi Điều 12"}, tree
+        )
+        == []
+    )
+    assert (
+        _source_verified_actions_at_span(
+            [action], declaration | {"source_evidence_kind": "DOCUMENT_BODY_REFERENCE"}, tree
+        )
+        == []
+    )
+    assert (
+        _source_verified_actions_at_span(
+            [action], declaration | {"source_span_text": "Căn cứ Luật sửa đổi, bổ sung"}, tree
+        )
+        == []
+    )
+    header = parent_evidence | {
+        "legal_basis_provision_id": None,
+        "source_span_text": "Điều 2. Sửa đổi Thông tư số 19/2016/TT-BLĐTBXH như sau:",
+    }
+    header_tree = tree | {"parent": {"parent_id": None, "heading_text": header["source_span_text"]}}
+    assert _source_verified_actions_at_span([action], header, header_tree) == [action]
+    own_heading = evidence | {
+        "artifact_locator": "article-heading",
+        "legal_basis_provision_id": "provision",
+        "source_span_text": header["source_span_text"],
+    }
+    own_tree = {"provision": {"parent_id": None, "heading_text": header["source_span_text"]}}
+    assert _source_verified_actions_at_span([action], own_heading, own_tree) == [action]
+    assert _source_verified_actions_at_span(
+        [action], own_heading | {"legal_basis_provision_id": None}, own_tree
+    ) == [action]
+    assert (
+        _source_verified_actions_at_span(
+            [action], own_heading | {"source_span_text": "Điều khác"}, own_tree
+        )
+        == []
+    )
+    assert (
+        _source_verified_actions_at_span(
+            [action], header | {"source_span_text": "Điều khác"}, header_tree
+        )
+        == []
+    )
+    assert (
+        _source_verified_actions_at_span(
+            [action], parent_evidence, {"provision": {"parent_id": "other"}}
+        )
+        == []
+    )
+    for changed in (
+        {"artifact_locator": "node-2"},
+        {"context_relation_type": "REFERENCES"},
+        {"legal_basis_provision_id": "other"},
+    ):
+        assert _source_verified_actions_at_span([action], evidence | changed) == []
+    assert (
+        _source_verified_actions_at_span(
+            [action | {"effective_date_bound_state": "UNKNOWN"}], evidence
+        )
+        == []
+    )
+
+
+def test_list_action_binding_requires_verified_parent_item_source_locator():
+    from labor_law_rag.cross_document.domain_relations import _source_verified_actions_at_span
+
+    action = {
+        "action_id": "action",
+        "action_type": "REPEAL",
+        "artifact_id": "artifact",
+        "artifact_locator": "parent",
+        "asserted_by_provision_id": "provision",
+        "verification_status": "EVIDENCE_VERIFIED_TRANSITION_UNRESOLVED",
+        "effective_date_bound_state": "KNOWN",
+        "effective_date": "2021-02-01",
+        "document_list_operation": True,
+        "source_list_item_locator": "child",
+        "source_context_segments": [{"locator": "parent"}, {"locator": "child"}],
+    }
+    evidence = {
+        "context_relation_type": "REPEALS",
+        "artifact_id": "artifact",
+        "artifact_locator": "child",
+        "legal_basis_provision_id": None,
+    }
+    tree = {"provision": {"parent_id": None}}
+    assert _source_verified_actions_at_span([action], evidence, tree) == [action]
+    for changed in (
+        {"source_list_item_locator": "other"},
+        {"document_list_operation": False},
+        {"source_context_segments": [{"locator": "parent"}]},
+        {"verification_status": "CANDIDATE"},
+    ):
+        assert _source_verified_actions_at_span([action | changed], evidence, tree) == []
+
+
+def test_amending_document_titles_do_not_create_new_legislative_commands():
+    text = "Căn cứ Luật Bảo hiểm y tế số 25/2008/QH12; Luật sửa đổi, bổ sung một số điều của Luật Bảo hiểm y tế số 51/2024/QH15;"
+    start = text.index("51/2024/QH15")
+    assert _relation_context_kind(text, start, start + 12)[0] == "LEGAL_BASIS"
+    text = "Thời giờ làm thêm được quy định tại Nghị định số 109/2002/NĐ-CP của Chính phủ sửa đổi, bổ sung một số điều của Nghị định số 195/CP."
+    start = text.index("195/CP")
+    assert _relation_context_kind(text, start, start + 6)[0] == "REFERENCES"
+
+
+def test_nested_amending_laws_are_not_subjects_of_document_cessation():
+    text = (
+        "2. Luật Bảo hiểm xã hội số 58/2014/QH13 đã được sửa đổi, bổ sung một số điều "
+        "theo Luật số 84/2015/QH13, Luật số 35/2018/QH14, Bộ luật số 45/2019/QH14 "
+        "(sau đây gọi chung là Luật số 58/2014/QH13) và Nghị quyết số 93/2015/QH13 "
+        "hết hiệu lực thi hành kể từ ngày Luật này có hiệu lực thi hành."
+    )
+    for number in ("84/2015/QH13", "35/2018/QH14", "45/2019/QH14"):
+        start = text.index(number)
+        assert _relation_context_kind(text, start, start + len(number))[0] == "REFERENCES"
+    for number in ("58/2014/QH13", "93/2015/QH13"):
+        start = text.index(number)
+        assert _relation_context_kind(text, start, start + len(number))[0] == "REPEALS"
+
+
+def test_external_relation_only_enters_when_directly_touching_core():
+    assert _slice_name("external", "core", {"core"}, set()) == "DOMAIN_OTHER_BOUNDARY"
+    assert _slice_name("core", "external", {"core"}, set()) == "DOMAIN_OTHER_BOUNDARY"
+    assert _slice_name("external", "second-hop", {"core"}, {"external"}) is None
 
 
 def test_source_span_binds_only_to_one_exact_provision_version():
@@ -115,7 +357,7 @@ def test_domain_relation_review_requires_exact_endpoint_span_and_type():
         },
         evidence,
         [],
-    ) == ("REVIEWED_OUT_RELATION_TYPE_FALSE_POSITIVE", False, None)
+    ) == ("NEEDS_ENDPOINT", False, None)
     assert _decision(
         candidate | {"relation_type_raw": 9},
         [{"context_relation_type": "REFERENCES"}],
@@ -467,3 +709,128 @@ def test_schema_v3_review_requires_complete_locked_source_queue(tmp_path):
     assert _load_relation_review_decisions(path, "catalog-sha", "2026-08-04", queue_path) == {
         "candidate-1": endpoint_decision
     }
+
+
+@pytest.mark.parametrize("number", ["145/2004/NĐ-CP", "85/1998/NĐ-CP", "127/2008/NĐ-CP"])
+def test_expiry_belongs_to_guiding_circular_not_decree_in_its_title(number):
+    text = (
+        "Thông tư số 04/2006/TT-BLĐTBXH ngày 21 tháng 6 năm 2006 "
+        f"hướng dẫn thi hành một số điều của Nghị định số {number} "
+        "của Chính phủ quy định về lao động hết hiệu lực thi hành "
+        "kể từ ngày Thông tư này có hiệu lực thi hành."
+    )
+    start = text.index(number)
+    assert _relation_context_kind(text, start, start + len(number))[0] == "REFERENCES"
+    own = "04/2006/TT-BLĐTBXH"
+    start = text.index(own)
+    assert _relation_context_kind(text, start, start + len(own))[0] == "REPEALS"
+
+
+def test_expiry_does_not_cross_sentence_or_accept_negative_predicate():
+    for text in (
+        "Nghị định số 12/2020/NĐ-CP vẫn được áp dụng. Thông tư số 1/2021/TT-BTC hết hiệu lực.",
+        "Nghị định số 12/2020/NĐ-CP không hết hiệu lực thi hành.",
+    ):
+        number = "12/2020/NĐ-CP"
+        start = text.index(number)
+        assert _relation_context_kind(text, start, start + len(number))[0] == "REFERENCES"
+
+
+def test_direct_expiry_document_list_preserves_both_subjects():
+    text = "Nghị định số 1/2020/NĐ-CP và Nghị định số 2/2020/NĐ-CP hết hiệu lực thi hành."
+    for number in ("1/2020/NĐ-CP", "2/2020/NĐ-CP"):
+        start = text.index(number)
+        assert _relation_context_kind(text, start, start + len(number))[0] == "REPEALS"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Các thông tư hướng dẫn Nghị định số 127/2008/NĐ-CP hết hiệu lực thi hành.",
+        "Theo Nghị định số 127/2008/NĐ-CP, Thông tư này hết hiệu lực.",
+        "Nghị định số 127/2008/NĐ-CP không    hết hiệu lực.",
+        "Nghị định số 127/2008/NĐ-CP chưa bị hết hiệu lực.",
+    ],
+)
+def test_first_number_does_not_replace_document_subject_or_negative_predicate(text):
+    number = "127/2008/NĐ-CP"
+    start = text.index(number)
+    assert _relation_context_kind(text, start, start + len(number))[0] == "REFERENCES"
+
+
+def test_named_law_is_direct_expiry_subject():
+    text = "Luật Bảo hiểm xã hội số 58/2014/QH13 hết hiệu lực thi hành kể từ ngày Luật này có hiệu lực."
+    number = "58/2014/QH13"
+    start = text.index(number)
+    assert _relation_context_kind(text, start, start + len(number))[0] == "REPEALS"
+
+
+@pytest.mark.parametrize(
+    "consumers,resolution,expected",
+    [
+        ([], "RESOLVED", True),
+        (["B0"], "RESOLVED", True),
+        (["C1"], "RESOLVED", False),
+        ([], "UNKNOWN", False),
+    ],
+)
+def test_relation_scope_proof_only_skips_verified_non_c1_workload(consumers, resolution, expected):
+    from labor_law_rag.cross_document.domain_relations import _relation_processing_scope_proof
+
+    item = {
+        "action_type": "REPEAL",
+        "artifact_id": "artifact",
+        "artifact_locator": "source",
+        "asserted_by_provision_id": "provision",
+        "subject_id": "candidate",
+    }
+    decision = {"decision": "VERIFIED"}
+    ledger = {"consumer_resolution_status": resolution, "consumers": consumers}
+    evidence = {
+        "context_relation_type": "REPEALS",
+        "artifact_id": "artifact",
+        "artifact_locator": "source",
+    }
+    context = {
+        "by_pair": {("source", "target"): [(item, decision, ledger)]},
+        "provisions": {"provision": {"parent_id": None}},
+        "ledger_sha256": "ledger",
+    }
+    proof = _relation_processing_scope_proof("source", "target", evidence, context)
+    assert (proof is not None) is expected
+    context["by_pair"]["source", "target"].append(
+        (
+            item | {"subject_id": "pending"},
+            {"decision": "NEEDS_SOURCE"},
+            {"consumer_resolution_status": "UNKNOWN", "consumers": ["C1"]},
+        )
+    )
+    assert _relation_processing_scope_proof("source", "target", evidence, context) is None
+    assert (
+        _relation_processing_scope_proof(
+            "source", "target", evidence | {"artifact_locator": "other"}, context
+        )
+        is None
+    )
+
+
+def test_relation_identity_cannot_reuse_same_number_from_another_year():
+    from labor_law_rag.cross_document.action_targets import (
+        _DOCUMENT_NUMBER,
+        _reference_identity_date_matches,
+    )
+
+    text = "Thay thế Nghị định số 58/CP ngày 03 tháng 10 năm 1996 về cấp giấy phép lao động."
+    match = _DOCUMENT_NUMBER.search(text)
+    target = {
+        "number_normalized": "58/CP",
+        "issue_date": "1997-05-31",
+        "title": "Nghị định số 58/CP Về việc trả lương cho người lao động tham gia đình công",
+    }
+    assert not _reference_identity_date_matches(text, match.start(), match.end(), target)
+    assert _reference_identity_date_matches(
+        text, match.start(), match.end(), target | {"issue_date": None}
+    )
+    assert _reference_identity_date_matches(
+        text, match.start(), match.end(), target | {"issue_date": "1996-10-03"}
+    )

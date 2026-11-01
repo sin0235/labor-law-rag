@@ -50,6 +50,17 @@ def collapse_b0_window_hits(hits: Iterable[dict]) -> list[dict]:
     )
 
 
+def b0_eligible_versions(
+    versions: Iterable[dict], eligible_source_version_ids: set[str]
+) -> set[str]:
+    """Điều-version B0 đủ điều kiện nếu có ít nhất một provision-version nguồn đủ điều kiện."""
+    return {
+        row["version_id"]
+        for row in versions
+        if eligible_source_version_ids & set(row["source_version_ids"])
+    }
+
+
 def resolve_b0_units_path(metadata_dir: str | Path, metadata_manifest: dict) -> Path:
     """Đọc đúng corpus B0 theo path và checksum đã bind trong manifest."""
     from labor_law_rag.indexing.metadata import MetadataIndexError, _load_verified_run, _sha256

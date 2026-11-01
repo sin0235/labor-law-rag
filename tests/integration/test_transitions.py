@@ -24,6 +24,69 @@ def test_transition_stage_accepts_review_resolution_path():
     assert "review_resolution_path" in inspect.signature(build_transition_candidates).parameters
 
 
+def test_same_date_end_selection_never_picks_new_version_or_incomplete_repeal():
+    from labor_law_rag.temporal.transitions import _same_date_old_version_ending
+
+    ending = {
+        "provision_id": "p",
+        "effective_date": "2009-07-10",
+        "action_type": "REPEAL",
+        "content_status": "REPEAL_END_ONLY",
+        "target_resolution_status": "EXACT_UNIQUE",
+        "reference_scope_complete": True,
+        "successor_version_id": None,
+    }
+    other = ending | {"action_type": "AMEND", "content_status": "NO_FULL_REPLACEMENT_QUOTE"}
+    assert _same_date_old_version_ending([other, ending]) is ending
+    assert _same_date_old_version_ending([ending, ending.copy()]) is None
+    assert (
+        _same_date_old_version_ending([other, ending | {"reference_scope_complete": False}]) is None
+    )
+    assert _same_date_old_version_ending([other, ending | {"effective_date": "2010-01-01"}]) is None
+
+
+@pytest.mark.parametrize(
+    "mutation", [None, "same_date", "unknown_date", "partial_scope", "another_action"]
+)
+def test_added_provision_can_chain_only_one_later_verified_document_ending(mutation):
+    from labor_law_rag.temporal.transitions import (
+        _addition_document_ending,
+        _addition_lifecycle_blockers,
+    )
+
+    addition = {
+        "target_document_id": "d",
+        "structure_key": ["ARTICLE:7", "CLAUSE:2", "POINT:c"],
+        "source_action_candidate_id": "add",
+        "effective_date": "2015-11-25",
+    }
+    ending = {
+        "target_document_id": "d",
+        "source_action_candidate_id": "end",
+        "action_type": "REPEAL",
+        "document_scope_operation": "REPEAL",
+        "target_scope_kind": "DOCUMENT",
+        "resolution_status": "EXACT_DOCUMENT_SCOPE",
+        "reference_scope_complete": True,
+        "scope_node_candidate_ids": ["n"],
+        "parsed_references": [],
+    }
+    dates = {("end", "d"): "2020-04-15"}
+    if mutation == "same_date":
+        dates[("end", "d")] = addition["effective_date"]
+    if mutation == "unknown_date":
+        dates = {}
+    if mutation == "partial_scope":
+        ending["reference_scope_complete"] = False
+    targets = [ending]
+    if mutation == "another_action":
+        targets.append(ending | {"source_action_candidate_id": "other"})
+    blockers = _addition_lifecycle_blockers(addition, targets, dates)
+    assert (_addition_document_ending(addition, blockers, targets) is not None) == (
+        mutation is None
+    )
+
+
 @pytest.mark.parametrize(
     ("case_type", "owner", "case_id", "row", "fields"),
     [
@@ -832,3 +895,31 @@ def test_duplicate_replacement_requires_same_source_and_content():
     )
     sources["b"] = ({"asserting_document": {"document_id": "other"}}, {})
     assert not _same_source_replacement_duplicates([a, b], sources)
+
+
+def test_text_replacement_reconstructs_only_one_exact_occurrence_and_preserves_source_span():
+    from labor_law_rag.temporal.transitions import (
+        _apply_text_replacement,
+        _text_replacement_instruction,
+    )
+
+    source = "Sửa đổi, bổ sung khoản 3 Điều 14 như sau: Thay thế cụm từ ''Thanh tra viên lao động về an toàn lao động, vệ sinh lao động'' bằng cụm từ ''Thanh tra viên lao động''."
+    instruction = _text_replacement_instruction(source)
+    assert source[instruction["source_span_start"] : instruction["source_span_end"]].startswith(
+        "Thay thế cụm từ"
+    )
+    old = "Khiếu nại quyết định của Thanh tra viên lao động về an toàn lao động, vệ sinh lao động nhưng vẫn phải chấp hành."
+    assert (
+        _apply_text_replacement(old, instruction)
+        == "Khiếu nại quyết định của Thanh tra viên lao động nhưng vẫn phải chấp hành."
+    )
+    assert _apply_text_replacement(old + old, instruction) is None
+    assert _apply_text_replacement("Không có cụm từ cũ.", instruction) is None
+    assert _text_replacement_instruction(source + " Bãi bỏ khoản 4.") is None
+    assert _text_replacement_instruction(source.replace("bằng cụm từ", "và cụm từ")) is None
+    first = _text_replacement_instruction('Thay thế cụm từ "A" bằng cụm từ "B".')
+    second = _text_replacement_instruction('Thay thế cụm từ "B" bằng cụm từ "C".')
+    assert (
+        _apply_text_replacement(_apply_text_replacement("Nội dung A.", first), second)
+        == "Nội dung C."
+    )

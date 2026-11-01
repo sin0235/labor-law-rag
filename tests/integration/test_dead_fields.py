@@ -9,6 +9,8 @@ DEAD_FIELDS = {
     "index_status",
     "normative_gold_eligible",
     "normative_gold_status",
+    "normative_snapshot_status",
+    "normative_graph_status",
 }
 
 

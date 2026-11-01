@@ -91,6 +91,17 @@ def weighted_rrf(
 ) -> list[dict]:
     """Hợp nhất thứ hạng ba kênh theo weighted Reciprocal Rank Fusion."""
     validate_limit(limit, ValueError)
+    return rank_fusion_candidates(exact_hits, dense_hits, bm25_hits, weights=weights)[:limit]
+
+
+def rank_fusion_candidates(
+    exact_hits: Sequence[dict],
+    dense_hits: Sequence[dict],
+    bm25_hits: Sequence[dict],
+    *,
+    weights: Sequence[float] = (3.0, 2.0, 1.0),
+) -> list[dict]:
+    """Chấm hợp tối đa 300 hit để admission chọn trước giới hạn reranker 100."""
     if not isinstance(weights, Sequence) or isinstance(weights, (str, bytes)):
         raise TypeError("weights must be a sequence of three numbers")
     if len(weights) != len(_RRF_CHANNELS):
@@ -113,10 +124,15 @@ def weighted_rrf(
     channel_hits = (exact_hits, dense_hits, bm25_hits)
     for channel, hits in zip(_RRF_CHANNELS, channel_hits, strict=True):
         _validate_rrf_hits(channel, hits)
+    return _fuse_ranked_channels(channel_hits, checked_weights)
+
+
+def _fuse_ranked_channels(channel_hits, weights=(3.0, 2.0, 1.0)):
+    """Dùng cho hit đã kiểm mapping/rank; C1 giữ thêm phần sau top-k để graph discovery."""
 
     scores: dict[str, float] = {}
     hits_by_source: dict[str, dict[str, dict]] = {}
-    for channel, hits, weight in zip(_RRF_CHANNELS, channel_hits, checked_weights, strict=True):
+    for channel, hits, weight in zip(_RRF_CHANNELS, channel_hits, weights, strict=True):
         for hit in hits:
             source_entity_id = hit["source_entity_id"]
             hits_by_source.setdefault(source_entity_id, {})[channel] = hit
@@ -128,7 +144,7 @@ def weighted_rrf(
     ordered_source_ids = sorted(
         (source_entity_id for source_entity_id, score in scores.items() if score > 0),
         key=lambda source_entity_id: (-scores[source_entity_id], source_entity_id),
-    )[:limit]
+    )
     return [
         {
             "source_entity_id": source_entity_id,

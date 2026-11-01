@@ -199,8 +199,14 @@ def _fixture(tmp_path: Path) -> tuple[Path, Path]:
     return report, directories["temporal"] / "relation_temporal_review_queue.jsonl"
 
 
-def test_manual_review_master_is_one_fail_closed_table(tmp_path):
+@pytest.mark.parametrize(
+    "gate_status", ["BLOCKED_FOR_RECONCILIATION", "CONTENT_VALIDATED", "READY_FOR_MANUAL_REVIEW"]
+)
+def test_manual_review_master_is_one_fail_closed_table(tmp_path, gate_status):
     report, _ = _fixture(tmp_path)
+    gate = json.loads(report.read_text(encoding="utf-8"))
+    gate["status"] = gate_status
+    report.write_text(json.dumps(gate), encoding="utf-8")
     output = tmp_path / "master.csv"
 
     result = build_manual_review_master(report, output, tmp_path)
@@ -336,7 +342,10 @@ def test_manual_review_master_uses_explicit_source_coverage_queue(tmp_path):
     )
     source_coverage_queue.parent.mkdir(parents=True)
     source_coverage_queue.write_text(
-        json.dumps({"source_id": "source-gap-1", "selection_reason": "missing_official"}) + "\n",
+        json.dumps({"source_id": "source-gap-1", "selection_reason": "missing_official"})
+        + "\n"
+        + json.dumps({"source_id": "primary-fulltext", "requires_collection": False})
+        + "\n",
         encoding="utf-8",
     )
 

@@ -80,6 +80,49 @@ def _selected_ids(result):
     return [node["unit_id"] for node in result["selected_evidence"]]
 
 
+def test_selector_preserves_source_bound_chapeau_in_the_actual_projection(selector_inputs):
+    from labor_law_rag.generation.context import source_quote_text
+
+    unit = selector_inputs["units_by_id"]["narrow"]
+    lead = "Quy định này chỉ áp dụng cho người lao động thuộc nhóm A:"
+    unit["provenance"].update(
+        artifact_id="source", artifact_sha256="a" * 64, source_content_hash="b" * 64
+    )
+    unit["structural_context_sources"] = [
+        {
+            "kind": "DIRECT_CONTENT",
+            "text": lead,
+            "artifact_id": "source",
+            "artifact_sha256": "a" * 64,
+            "source_content_sha256": "b" * 64,
+            "verification_basis": "SOURCE_BOUND_STRUCTURE",
+        }
+    ]
+    frame = "[DOCUMENT] 01/TEST — Nguồn\n[STRUCTURE] ARTICLE:45 > CLAUSE:2\n"
+    frame += "[STRUCTURAL_CONTEXT]\n" + lead + "\n[TEXT] " + unit["text_raw"]
+    unit["retrieval_text"] = frame
+    unit["content_hash"] = hashlib.sha256(frame.encode()).hexdigest()
+    node = next(
+        n for n in selector_inputs["issue_packets"][0]["evidence_nodes"] if n["unit_id"] == "narrow"
+    )
+    node.update(deepcopy(unit))
+    result = _select(selector_inputs)
+    projected = next(
+        n
+        for n in result["generator_context"]["evidence"]
+        if n["citation"]["version_id"] == unit["source_entity_id"]
+    )
+    assert projected["text"] == frame
+    assert source_quote_text(projected, "C1") == unit["text_raw"]
+    assert lead in result["evidence_body"]
+    node["retrieval_text"] = unit["retrieval_text"] = frame.replace("nhóm A", "nhóm B")
+    node["content_hash"] = unit["content_hash"] = hashlib.sha256(
+        unit["retrieval_text"].encode()
+    ).hexdigest()
+    with pytest.raises(ValueError, match="context cấu trúc"):
+        _select(selector_inputs)
+
+
 def test_selector_counts_each_identical_evidence_body_once(selector_inputs):
     packet = selector_inputs["issue_packets"][0]
     packet["paths"] = [
