@@ -22,7 +22,9 @@ PACKAGES = [
     "sentence-transformers==5.7.0",
     "huggingface-hub==0.30.2",
 ]
-PROJECT = Path("/kaggle/temp/fair_eval_v30_provision_scope/project")  # path tuyệt đối đã ghi trong manifest index
+PROJECT = Path(
+    "/kaggle/temp/fair_eval_v30_provision_scope/project"
+)  # path tuyệt đối đã ghi trong manifest index
 C1_INDEX = "artifacts/indexes/expand/fair_eval_v48_data_repair/c1"
 B0_INDEX = "artifacts/indexes/expand/fair_eval_rebuild_v31_stage3_20261024/b0"
 GRAPH = "artifacts/runs/expand/fair_eval_2026-10-24_v31/original_278/review_repair_v48/prepared_data_native/graph"
@@ -41,7 +43,11 @@ def log(stage, **fields):
 
 
 def find_root():
-    hits = [p.parent.parent for p in Path("/kaggle/input").rglob("MANIFEST.json") if p.parent.name == "corpus"]
+    hits = [
+        p.parent.parent
+        for p in Path("/kaggle/input").rglob("MANIFEST.json")
+        if p.parent.name == "corpus"
+    ]
     if len(hits) != 1 or not (hits[0] / "runtime/code/src").is_dir():
         raise FileNotFoundError(f"không xác định được gói dữ liệu: {hits}")
     return hits[0]
@@ -82,7 +88,9 @@ def main():
 
     def heartbeat():
         while not stop.wait(60):
-            (OUT / "heartbeat.json").write_text(json.dumps({**STATE, "elapsed_s": round(time.monotonic() - STARTED)}))
+            (OUT / "heartbeat.json").write_text(
+                json.dumps({**STATE, "elapsed_s": round(time.monotonic() - STARTED)})
+            )
 
     threading.Thread(target=heartbeat, daemon=True).start()
     try:
@@ -95,7 +103,9 @@ def main():
 
         if not torch.cuda.is_available():
             raise RuntimeError("eval chỉ chạy Kaggle GPU")
-        log("env", gpu=torch.cuda.get_device_name(0))
+        log("env", gpus=[torch.cuda.get_device_name(i) for i in range(torch.cuda.device_count())])
+        if torch.cuda.device_count() < 2:
+            raise RuntimeError("cần T4 x2: push với --accelerator NvidiaTeslaT4")
 
         STATE["phase"] = "STAGE"
         stage(root)
@@ -106,10 +116,17 @@ def main():
         from labor_law_rag.retrieval.b0_pipeline import B0Pipeline
         from labor_law_rag.retrieval.c1_pipeline import C1Pipeline
 
-        graph_config = json.loads((root / "runtime/config/c1_full.json").read_text(encoding="utf-8"))
-        b0 = B0Pipeline(PROJECT / B0_INDEX, context_token_budget=BUDGET, device="cuda")
-        c1 = C1Pipeline(PROJECT / C1_INDEX, device="cuda", graph_dir=PROJECT / GRAPH,
-                        graph_config=graph_config, context_token_budget=BUDGET)
+        graph_config = json.loads(
+            (root / "runtime/config/c1_full.json").read_text(encoding="utf-8")
+        )
+        # device=None: pipeline tự tách dense (cuda:0) và reranker (cuda:1) khi có T4 x2
+        b0 = B0Pipeline(PROJECT / B0_INDEX, context_token_budget=BUDGET)
+        c1 = C1Pipeline(
+            PROJECT / C1_INDEX,
+            graph_dir=PROJECT / GRAPH,
+            graph_config=graph_config,
+            context_token_budget=BUDGET,
+        )
         systems = {
             "B0": lambda q: b0.retrieve(q, legal_as_of=AS_OF),
             "C1": lambda q: c1.retrieve(q, mode="full", legal_as_of=AS_OF),
@@ -134,21 +151,46 @@ def main():
                         row.update(run_status="COMPLETED", retrieval=retrieve(question))
                         STATE["done"] += 1
                     except Exception as error:  # noqa: BLE001 - giữ lỗi trong mẫu số
-                        row.update(run_status="RUN_FAILURE", error_type=type(error).__name__, error=str(error),
-                                   traceback=traceback.format_exc(limit=6))
+                        row.update(
+                            run_status="RUN_FAILURE",
+                            error_type=type(error).__name__,
+                            error=str(error),
+                            traceback=traceback.format_exc(limit=6),
+                        )
                         STATE["failed"] += 1
                     row["latency_s"] = round(time.monotonic() - t0, 2)
                     sink.write(json.dumps(row, ensure_ascii=False, default=str) + "\n")
                     sink.flush()
-                    log("query", n=i, of=len(queries), system=system, query_id=qid,
-                        status=row["run_status"], latency_s=row["latency_s"])
+                    log(
+                        "query",
+                        n=i,
+                        of=len(queries),
+                        system=system,
+                        query_id=qid,
+                        status=row["run_status"],
+                        latency_s=row["latency_s"],
+                    )
         STATE["phase"] = "FINISHED"
-        (OUT / "completion_receipt.json").write_text(json.dumps(
-            {"status": "FINISHED", "queries": len(queries), "completed": STATE["done"],
-             "failed": STATE["failed"], "as_of": AS_OF, "budget": BUDGET}, indent=2))
+        (OUT / "completion_receipt.json").write_text(
+            json.dumps(
+                {
+                    "status": "FINISHED",
+                    "queries": len(queries),
+                    "completed": STATE["done"],
+                    "failed": STATE["failed"],
+                    "as_of": AS_OF,
+                    "budget": BUDGET,
+                },
+                indent=2,
+            )
+        )
     except BaseException:
-        (OUT / "failure_receipt.json").write_text(json.dumps(
-            {"status": "FAILED", "phase": STATE["phase"], "traceback": traceback.format_exc()}, indent=2))
+        (OUT / "failure_receipt.json").write_text(
+            json.dumps(
+                {"status": "FAILED", "phase": STATE["phase"], "traceback": traceback.format_exc()},
+                indent=2,
+            )
+        )
         raise
     finally:
         stop.set()
