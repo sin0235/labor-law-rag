@@ -3,11 +3,11 @@
 Thứ tự ưu tiên. Mốc theo bảng M1-M4 của hợp đồng (`docs/TRAIN_PAIRS_CONTRACT.md`).
 
 1. Thu hồi và cấp lại token GitHub trong `gh.env` (việc của người, không phải của code).
-2. Khi kernel `llllluuuuu/tlcn-synth-qa-full` xong:
-   - tải output, chạy `filter_synthetic.py`;
-   - chạy `build_candidates.py --synthetic ...` (kiểm manifest: `synthetic_dev_articles`, `queries_without_negative`, `train_dropped_near_dev`, `synthetic_dropped_protected_text`);
-   - tạo phiên bản mới cho dataset `llllluuuuu/tlcn-train-candidates-2026-11-01`, chạy kernel `tlcn-train-pairs-fnfilter`;
-   - kiểm schema và receipt, rồi bàn giao `train_pairs.jsonl` và `train_pairs_dpr.jsonl` (path + sha256) cho Sáng. Đây là M3.
+2. Bản v2 của dữ liệu train (thêm câu cho unit có N_TEMP):
+   - khi kernel `llllluuuuu/tlcn-synth-qa-ntemp` xong: tải output, chạy `filter_synthetic.py`, ghép với `synthetic_queries` cũ;
+   - chạy `build_candidates.py`, cập nhật dataset `tlcn-train-candidates-2026-11-01`, chạy kernel `tlcn-train-pairs-fnfilter`;
+   - kiểm schema và receipt, đẩy thư mục mới vào `training/` của dataset `tlcn-shared-corpus-v49` và đổi `training/CURRENT.json`.
+   Mọi thay đổi dữ liệu cho Sáng chỉ đi qua dataset này.
 3. Đóng băng bộ eval chính cho Q1/Q2: manifest có danh sách câu, checksum, mẫu số chấm; ghi rõ báo cáo cả `CURRENT_VERIFIED` và `CURRENT_UNVERIFIED`.
 4. Quyết định còn chờ Toàn:
    - có coi interval UNKNOWN là "chưa kết thúc" cho bảng chính CURRENT hay chỉ dùng `CURRENT_VERIFIED`;

@@ -75,6 +75,9 @@ artifacts/runs/**
 !artifacts/runs/expand/synthetic_qa_2026-11-01/kernel_full/
 !artifacts/runs/expand/synthetic_qa_2026-11-01/kernel_full/*.py
 !artifacts/runs/expand/synthetic_qa_2026-11-01/kernel_full/kernel-metadata.json
+!artifacts/runs/expand/synthetic_qa_2026-11-01/kernel_ntemp/
+!artifacts/runs/expand/synthetic_qa_2026-11-01/kernel_ntemp/*.py
+!artifacts/runs/expand/synthetic_qa_2026-11-01/kernel_ntemp/kernel-metadata.json
 
 # Điểm kiểm tra Notebook
 .ipynb_checkpoints/
