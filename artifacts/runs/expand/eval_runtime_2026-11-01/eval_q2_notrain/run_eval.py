@@ -8,6 +8,7 @@ Mỗi (system, query_id) ghi một dòng vào results.jsonl ngay khi xong; chạ
 sẽ bỏ qua dòng đã có. Lỗi giữ nguyên thành RUN_FAILURE, không bỏ câu.
 """
 
+import gzip
 import json
 import os
 import shutil
@@ -60,6 +61,38 @@ def find_root():
     return hits[0]
 
 
+def read_rows(path):
+    with Path(path).open(encoding="utf-8") as stream:
+        return [json.loads(line) for line in stream if line.strip()]
+
+
+def compact(result, metadata_rows):
+    """Chiếu kết quả thô sang khóa Điều (scorer đọc được ngay) và bỏ phần nặng.
+
+    Bản đầy đủ nằm trong traces.jsonl.gz; một dòng C1 thô nặng khoảng 38 MB.
+    """
+    from labor_law_rag.evaluation.source_runtime import _retrieval_keys
+
+    events = [
+        {"stage": stage, "candidates": result.get(field, [])}
+        for stage, field in (("RRF", "fused_candidates"), ("RERANKER", "reranked_candidates"))
+    ]
+    heavy = {
+        "eligibility",
+        "applicability",
+        "evidence_packet",
+        "channels",
+        "fused_candidates",
+        "reranked_candidates",
+    }
+    seeds = {r["source_entity_id"] for r in result.get("fused_candidates", [])}
+    admitted = {r["source_entity_id"] for r in result.get("reranked_candidates", [])}
+    slim = {k: v for k, v in result.items() if k not in heavy}
+    slim["graph_added_source_ids"] = sorted(admitted - seeds)
+    slim["seed_removed_source_ids"] = sorted(seeds - admitted)
+    return slim, _retrieval_keys(events, metadata_rows)
+
+
 def overlay(src, dst):
     shutil.copytree(src, dst, dirs_exist_ok=True)
 
@@ -68,6 +101,16 @@ def stage(root):
     """Dựng cây project đúng đường dẫn mà manifest các index đã ghi."""
     overlay(root / "corpus/data", PROJECT / "data")
     overlay(root / "corpus/artifacts", PROJECT / "artifacts")
+    # GraphStore.load kiểm lineage từng file stage3 trong input_hashes (67 file) và cần pyproject.toml để
+    # xác định project_root; gói chỉ giữ 3 file nên thu hẹp input_hashes về file có mặt. Checksum
+    # graph_nodes/graph_edges/ledger của chính graph vẫn được kiểm khi nạp.
+    (PROJECT / "pyproject.toml").write_text("", encoding="utf-8")
+    manifest = PROJECT / GRAPH / "manifest.json"
+    graph = json.loads(manifest.read_text(encoding="utf-8"))
+    kept = {k: v for k, v in graph["input_hashes"].items() if Path(k).is_file()}
+    log("graph_lineage", declared=len(graph["input_hashes"]), kept=len(kept))
+    graph["input_hashes"] = kept
+    manifest.write_text(json.dumps(graph, ensure_ascii=False, indent=2), encoding="utf-8")
     overlay(root / "runtime/c1_index", PROJECT / C1_INDEX)  # thay bản PREPARED bằng bundle có dense
 
 
@@ -161,20 +204,27 @@ def main():
         from labor_law_rag.retrieval.c1_pipeline import C1Pipeline
 
         STATE["phase"] = "RUN"
-        with results.open("a", encoding="utf-8") as sink:
+        with (
+            results.open("a", encoding="utf-8") as sink,
+            gzip.open(OUT / "traces.jsonl.gz", "at", encoding="utf-8", compresslevel=1) as traces,
+        ):
             for system in ("C1-BM25", "C1-AITeamVN"):
                 log("load", system=system)
                 c1 = load_c1(system)
+                metadata = read_rows(PROJECT / C1_INDEX / "metadata/metadata.jsonl")
                 for i, (panel, qid, question) in enumerate(queries, 1):
                     if (system, qid) in done:
                         continue
                     t0 = time.monotonic()
                     row = {"panel": panel, "system": system, "query_id": qid}
                     try:
-                        row.update(
-                            run_status="COMPLETED",
-                            retrieval=c1.retrieve(question, mode="full", legal_as_of=AS_OF),
+                        result = c1.retrieve(question, mode="full", legal_as_of=AS_OF)
+                        traces.write(
+                            json.dumps({**row, "result": result}, ensure_ascii=False, default=str)
+                            + "\n"
                         )
+                        slim, keys = compact(result, metadata)
+                        row.update(run_status="COMPLETED", result=slim, retrieval=keys)
                         STATE["done"] += 1
                     except Exception as error:  # noqa: BLE001 - giữ lỗi trong mẫu số
                         row.update(
@@ -182,6 +232,7 @@ def main():
                             error_type=type(error).__name__,
                             error=str(error),
                             traceback=traceback.format_exc(limit=6),
+                            retrieval={"pre_rerank": [], "post_rerank": []},
                         )
                         STATE["failed"] += 1
                     row["latency_s"] = round(time.monotonic() - t0, 2)
