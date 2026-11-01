@@ -27,7 +27,7 @@ Cập nhật 01/11/2026. Trạng thái xác định từ code, manifest và rece
 - `tlcn-eval-full` (T4 x2): B0 và C1 trong một notebook trên 178 câu PRIMARY, checkpoint từng câu, giữ `RUN_FAILURE`; `results.jsonl` đã chiếu sang khóa Điều, trace đầy đủ ở `traces.jsonl.gz`.
 - `tlcn-eval-q2-notrain` (T4 x2): hai mốc Q2 không cần train, `C1-BM25` (khe dense rỗng) và `C1-AITeamVN` (nguyên checkpoint `AITeamVN/Vietnamese_Embedding`, revision `dea33aa1ab339f38d66ae0a40e6c40e0a9249568`), dùng bundle dựng bởi `tlcn-c1-dense-aiteamvn` (đã xong, 26.103 unit, 26.107 vector).
 - Chấm: `score_version_panels.py --systems` rồi `score_paired_by_query.py --group CURRENT`.
-- Giới hạn đã biết: gói không có 64 trong 67 file lineage stage3 của graph C1, nên runner thu hẹp `input_hashes` trong bản chép graph (checksum nodes, edges, ledger của graph vẫn được kiểm); chạy lại stage3 từ stage2 v48 tái tạo đúng units B0 nhưng 5.768 trong 26.103 unit C1 khác `retrieval_text`, nên giữ bản đóng băng v49 (xem `docs/DATA_CARD.md`).
+- Giới hạn đã biết: gói không có 61 trong 67 file lineage stage3 của graph C1 (giữ 6, gồm ba file mapping version bắt buộc cho edge `HAS_VERSION`), nên runner thu hẹp `input_hashes` trong bản chép graph và dừng nếu thiếu ba file đó. Lượt eval đầu chạy khi gói chưa có ba file nên mất toàn bộ edge `HAS_VERSION` của C1 và đã bị bỏ (checksum nodes, edges, ledger của graph vẫn được kiểm); chạy lại stage3 từ stage2 v48 tái tạo đúng units B0 nhưng 5.768 trong 26.103 unit C1 khác `retrieval_text`, nên giữ bản đóng băng v49 (xem `docs/DATA_CARD.md`).
 
 ## Số liệu cần nhớ
 

@@ -94,14 +94,24 @@ def stage(root):
     """Dựng cây project đúng đường dẫn mà manifest các index đã ghi."""
     overlay(root / "corpus/data", PROJECT / "data")
     overlay(root / "corpus/artifacts", PROJECT / "artifacts")
-    # GraphStore.load kiểm lineage từng file stage3 trong input_hashes (67 file) và cần pyproject.toml để
-    # xác định project_root; gói chỉ giữ 3 file nên thu hẹp input_hashes về file có mặt. Checksum
-    # graph_nodes/graph_edges/ledger của chính graph vẫn được kiểm khi nạp.
+    # GraphStore.load kiểm lineage từng file stage3 trong input_hashes và cần pyproject.toml để xác
+    # định project_root; gói chỉ giữ một phần nên thu hẹp input_hashes về file có mặt. Ba file mapping
+    # version (reconstruction, promotion, structure) bắt buộc phải còn: binding của edge HAS_VERSION
+    # đối chiếu sha của chúng, thiếu thì C1 mất toàn bộ bước mở rộng identity sang version mà không báo lỗi.
     (PROJECT / "pyproject.toml").write_text("", encoding="utf-8")
     manifest = PROJECT / GRAPH / "manifest.json"
     graph = json.loads(manifest.read_text(encoding="utf-8"))
     kept = {k: v for k, v in graph["input_hashes"].items() if Path(k).is_file()}
     log("graph_lineage", declared=len(graph["input_hashes"]), kept=len(kept))
+    for name in (
+        "provision_versions.jsonl",
+        "normative_provision_versions.jsonl",
+        "structure_candidates.jsonl",
+    ):
+        if not any(k.endswith("/" + name) for k in kept):
+            raise RuntimeError(
+                f"Gói thiếu file mapping version {name}; edge HAS_VERSION sẽ bị loại"
+            )
     graph["input_hashes"] = kept
     manifest.write_text(json.dumps(graph, ensure_ascii=False, indent=2), encoding="utf-8")
     overlay(root / "runtime/c1_index", PROJECT / C1_INDEX)  # thay bản PREPARED bằng bundle có dense

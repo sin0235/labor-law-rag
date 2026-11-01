@@ -36,7 +36,7 @@ English summary: a frozen snapshot (cutoff 2026-09-04) of 26,103 retrieval units
 | Đường dẫn | Nội dung |
 |---|---|
 | `FREEZE.json` | sha256 và kích thước mọi file, revision code, số liệu chốt, tên cũ của file đã đổi tên |
-| `corpus/` | snapshot C1 v49: units, catalog, metadata, sparse BM25, graph; `corpus/MANIFEST.json` |
+| `corpus/` | snapshot C1 v49: units, catalog, metadata, sparse BM25, graph, ba file mapping version của graph (`reconstruction/provision_versions.jsonl`, `promotion/normative_provision_versions.jsonl`, `structure/structure_candidates.jsonl`); `corpus/MANIFEST.json` |
 | `runtime/` | code theo commit, index C1 đủ dense, index B0 và nguồn B0, cấu hình graph C1 để chạy eval |
 | `train/pairs.jsonl` | train pairs, công thức đề xuất (N_LEX, N_STRUCT, N_TEMP đã lọc false negative) |
 | `train/pairs_dpr.jsonl` | cùng câu và positive, công thức DPR (3 N_LEX, không lọc) |
@@ -116,3 +116,5 @@ Cả 11 nguồn trong catalog ghi `license: not_declared`; chưa có đánh giá
 ## Tái lập
 
 Mã dựng gói: `scripts/build_training_release.py`; mã đóng băng eval: `scripts/freeze_eval_set.py`, `scripts/mde_proxy.py`. Mã tạo dữ liệu nằm trong repo mã nguồn của đề tài (nhánh `chore/on-dinh-2026-11-01`, commit ghi trong `FREEZE.json`): `artifacts/runs/expand/official_qa_pool_2026-11-01/`, `artifacts/runs/expand/synthetic_qa_2026-11-01/`, `src/labor_law_rag/evaluation/train_mining.py`.
+
+- Lineage graph C1: `graph/manifest.json` khai 67 file đầu vào stage3; gói chỉ giữ 6 file (units, run, c1_derivation_receipt và ba file mapping version). Ba file mapping bắt buộc phải có vì binding của edge `HAS_VERSION` đối chiếu sha của chúng; thiếu thì cả 25.648 edge bị loại và C1 mất bước mở rộng identity sang version mà không báo lỗi (đã kiểm: 25.648/25.648 edge qua proof khi có đủ ba file). Runner thu hẹp `input_hashes` về file có mặt và dừng nếu thiếu một trong ba file này.
