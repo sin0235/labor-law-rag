@@ -37,6 +37,7 @@ English summary: a frozen snapshot (cutoff 2026-09-04) of 26,103 retrieval units
 |---|---|
 | `FREEZE.json` | sha256 và kích thước mọi file, revision code, số liệu chốt, tên cũ của file đã đổi tên |
 | `corpus/` | snapshot C1 v49: units, catalog, metadata, sparse BM25, graph; `corpus/MANIFEST.json` |
+| `runtime/` | code theo commit, index C1 đủ dense, index B0 và nguồn B0, cấu hình graph C1 để chạy eval |
 | `train/pairs.jsonl` | train pairs, công thức đề xuất (N_LEX, N_STRUCT, N_TEMP đã lọc false negative) |
 | `train/pairs_dpr.jsonl` | cùng câu và positive, công thức DPR (3 N_LEX, không lọc) |
 | `train/receipt.json` | receipt bước lọc false negative (sha256 đầu vào và đầu ra; tên file trong receipt là tên cũ, xem `FREEZE.json`) |
@@ -56,7 +57,8 @@ English summary: a frozen snapshot (cutoff 2026-09-04) of 26,103 retrieval units
 - Hiệu lực: 13.525 phiên bản có `valid_to`, 12.098 phiên bản chưa có `valid_to` (không suy thành còn hiệu lực đã xác minh). `valid_from` từ 1961-11-23 đến 2026-07-01.
 - Chỉ 167 identity (cùng Điều) có hơn một phiên bản, tất cả khác văn bản; đây là nguồn của negative thời gian.
 - Phạm vi: lao động theo hợp đồng và vòng đời hợp đồng. Cụm lao động nước ngoài (Nghị định 152/2020, 70/2023, 219/2025) chưa được thu thập đầy đủ vào corpus; việc mở rộng đã hoãn. Lương hưu nằm ngoài phạm vi.
-- Bundle C1 ở trạng thái PREPARED: có metadata và sparse BM25, chưa có dense index. `provision_manifest.json` giữ path tuyệt đối `/kaggle/temp/...` của lượt dựng; trên Kaggle phải chép nguyên `corpus/` vào `/kaggle/temp/fair_eval_v30_provision_scope/project/` trước khi gọi `complete_provision_indexes`.
+- `corpus/` giữ bundle C1 ở trạng thái PREPARED (metadata và sparse BM25, chưa có dense). Bundle đầy đủ (thêm dense BGE-M3 revision `5617a9f6...`, 26.107 vector) nằm ở `runtime/c1_index/`. Manifest các index giữ path tuyệt đối `/kaggle/temp/fair_eval_v30_provision_scope/project/...`; trên Kaggle phải chép `corpus/` rồi phủ `runtime/` vào đúng cây đó (xem `artifacts/runs/expand/eval_runtime_2026-11-01/eval_full/run_eval.py`).
+- `runtime/`: `code/` là snapshot `src` theo commit trong `FREEZE.json`; `c1_index/` là index C1 đủ ba channel; `b0_index/` là index B0 (cửa sổ structure-blind cấp Điều, 4.060 Điều, 4.994 cửa sổ) cùng `b0_src/` (units, run, coverage của B0); `config/c1_full.json` là cấu hình graph C1. Chạy lại stage3 từ đầu ra stage2 v48 với code commit `42551529` tái tạo đúng sha units B0 (`6afdf8a9...`); units C1 tái tạo cùng 26.103 `unit_id` nhưng 5.768 unit khác `retrieval_text`, nên bản trong gói là bản đóng băng.
 
 ## Train pairs (`train/`)
 
