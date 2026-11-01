@@ -82,6 +82,9 @@ artifacts/runs/**
 !artifacts/runs/expand/eval_runtime_2026-11-01/build_c1_dense/
 !artifacts/runs/expand/eval_runtime_2026-11-01/build_c1_dense/*.py
 !artifacts/runs/expand/eval_runtime_2026-11-01/build_c1_dense/kernel-metadata.json
+!artifacts/runs/expand/eval_runtime_2026-11-01/eval_full/
+!artifacts/runs/expand/eval_runtime_2026-11-01/eval_full/*.py
+!artifacts/runs/expand/eval_runtime_2026-11-01/eval_full/kernel-metadata.json
 
 # Điểm kiểm tra Notebook
 .ipynb_checkpoints/
