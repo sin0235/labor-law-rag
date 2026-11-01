@@ -19,12 +19,12 @@ Cập nhật 01/11/2026. Xác định từ code trong repo (`src/`, `scripts/`, 
 
 ## Dữ liệu train từ Toàn
 
-Mốc M3 (bản v1) đã bàn giao ngày 01/11/2026, nằm trong dataset trên ở `training/train_pairs_2026-11-01_v1/`:
+Mốc M3 đã bàn giao. Bản active là v2 (01/11/2026), nằm trong dataset trên ở `training/train_pairs_2026-11-01_v2/`; `training/CURRENT.json` chỉ tới thư mục này. v1 giữ để đối chiếu, không dùng cho 4 ô chính thức.
 
-- `train_pairs.jsonl` sha256 `bc8e2e8409ab65e05e5b241ee121184f771d072dacb7cef4eb011a89e34a7d19`;
-- `train_pairs_dpr.jsonl` sha256 `c3748b28d06e926ca5631d671d42c561ae71fd69be833cb2a820dc12effe4392`;
+- `train_pairs.jsonl` sha256 `19f1f3d27e617b8441532b7a4ee04a1ef5acc73d0a29a0d06466eb5d0bedbcd3`;
+- `train_pairs_dpr.jsonl` sha256 `4741e49d8b3689d3dbdfe3c6b2b8d7ef35991aee60625f225169a8988d0033c1`;
 - `receipt.json` ghi sha256 đầu vào, cấu hình lọc false negative, số câu và số negative theo loại.
 
-Mỗi file 14.836 câu (train/OFFICIAL_QA 146, dev/OFFICIAL_QA 41, dev/SYNTHETIC 766, train/SYNTHETIC 13.883). `train_pairs.jsonl` có 861 câu không còn negative sau lọc (không tham gia loss). N_TEMP chỉ có 150 negative trên 152 câu vì corpus chỉ có 167 identity nhiều version; vì vậy kết luận về N_TEMP trong so sánh P1 và DPR chỉ được nêu ở mức yếu.
+Mỗi file 15.732 câu: train/OFFICIAL_QA 142, dev/OFFICIAL_QA 41, dev/SYNTHETIC 1.086, train/SYNTHETIC 14.463. `train_pairs.jsonl` có N_LEX 37.531, N_STRUCT 20.539, N_TEMP 1.028 (trên 1.017 câu train); 861 câu không còn negative sau lọc (không tham gia loss). `train_pairs_dpr.jsonl` có 3 N_LEX cho mọi câu.
 
-Toàn đang sinh thêm câu hỏi cho các unit có N_TEMP và sẽ đẩy bản v2 thay v1 (cùng schema, cùng dev chính thức). Khi v2 lên, `training/CURRENT.json` đổi sang v2. Sáng có thể viết trainer và smoke train trên v1; chỉ chạy 4 ô chính thức trên bản active.
+Khác v1: thêm câu hỏi cho 162 seed có thể sinh N_TEMP, nên N_TEMP tăng từ 150 lên 1.028 negative (khoảng 7% câu train). Dev chính thức giữ nguyên 41 câu; dev phụ tổng hợp tăng từ 766 lên 1.086 câu, mọi câu dev v1 vẫn là dev ở v2. 4 câu train chính thức bị bỏ vì gần trùng câu dev mới. Corpus chỉ có 167 identity nhiều version, nên N_TEMP vẫn tập trung ở khoảng 160 unit; kết luận về N_TEMP trong so sánh P1 và DPR chỉ nên nêu ở mức thận trọng. Số dev trên v1 và v2 không so sánh trực tiếp với nhau.

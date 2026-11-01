@@ -14,6 +14,6 @@ Chi tiết và lý do nằm trong `docs/TRAIN_PAIRS_CONTRACT.md`. Phạm vi sử
 4. Notebook Kaggle smoke train: vài trăm bước cho mỗi backbone (PhoBERT, BGE-M3) trên fixture; kiểm loss giảm, lưu checkpoint, đẩy HF private lấy commit SHA, dựng index bằng `--model-name`, nạp qua `C1Pipeline(dense_model=...)`.
 5. Scorer hai tầng cho mọi mốc Q2 dựa trên `scripts/score_version_panels.py` (mở `SYSTEMS` ra khỏi `("B0", "C1")`), có test; giữ panel `CURRENT_VERIFIED`/`CURRENT_UNVERIFIED`.
 
-Dữ liệu từ Toàn: bản v1 của `train_pairs.jsonl`, `train_pairs_dpr.jsonl` và receipt đã có (mốc M3) trong dataset Kaggle `llllluuuuu/tlcn-shared-corpus-v49`, thư mục `training/train_pairs_2026-11-01_v1/` (sha256 trong `TRANG_THAI.md`). Bản v2 (thêm câu cho unit có N_TEMP) sẽ thay v1 và được ghi vào `training/CURRENT.json`; đọc bản active từ file này. Sau mục 3-4 xong, Toàn khóa ngân sách và chạy 4 ô x 3 seed.
+Dữ liệu từ Toàn: bản active v2 của `train_pairs.jsonl`, `train_pairs_dpr.jsonl` và receipt đã có (mốc M3) trong dataset Kaggle `llllluuuuu/tlcn-shared-corpus-v49`, thư mục `training/train_pairs_2026-11-01_v2/` (sha256 trong `TRANG_THAI.md`). v1 chỉ để đối chiếu; đọc bản active từ `training/CURRENT.json`. Sau mục 3-4 xong, Toàn khóa ngân sách và chạy 4 ô x 3 seed.
 
 Ràng buộc chung: không đưa credential vào notebook/log/output; GPU, model, embedding chạy trên Kaggle, local chỉ smoke test nhỏ; chỉ thao tác namespace `expand`.

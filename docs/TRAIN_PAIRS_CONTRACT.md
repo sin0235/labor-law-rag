@@ -5,7 +5,7 @@ Hợp đồng giữa người làm dữ liệu (Trần Phúc Toàn) và người
 ## Nơi lấy dữ liệu (không nằm trong Git)
 
 - Một dataset duy nhất cho người làm model: Kaggle private `llllluuuuu/tlcn-shared-corpus-v49`. Corpus (units, sparse, graph của snapshot C1 v49) nằm ở `shared_corpus_v49/`.
-- `train_pairs.jsonl`, `train_pairs_dpr.jsonl` và receipt: cùng dataset trên, thư mục `training/<tên bản>/`; `training/CURRENT.json` chỉ bản active. Bản mới ghi thư mục mới, không ghi đè. sha256 nằm trong receipt. Không đưa vào repo.
+- `train_pairs.jsonl`, `train_pairs_dpr.jsonl` và receipt: cùng dataset trên, thư mục `training/<tên bản>/`; `training/CURRENT.json` chỉ bản active (hiện là `train_pairs_2026-11-01_v2`). Bản mới ghi thư mục mới, không ghi đè. sha256 nằm trong receipt. Không đưa vào repo.
 - Code tạo dữ liệu (nằm trong Git): `artifacts/runs/expand/official_qa_pool_2026-11-01/` (pool, split, `build_train_inputs.py`), `artifacts/runs/expand/synthetic_qa_2026-11-01/` (`build_seeds.py`, `kernel_full/gen.py`, `filter_synthetic.py`, `build_candidates.py`, `fnfilter/`), `src/labor_law_rag/evaluation/train_mining.py` (mask, `protect`, `in_batch_masked`, ba loại negative).
 
 ## Hợp đồng

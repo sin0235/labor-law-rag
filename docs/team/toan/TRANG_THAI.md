@@ -14,13 +14,9 @@ Cập nhật 01/11/2026. Trạng thái xác định từ code, manifest và rece
 - Scorer có thêm panel `CURRENT_VERIFIED`/`CURRENT_UNVERIFIED` (`scripts/score_version_panels.py --units`).
 - `scripts/kaggle_provision_index.py` đã bỏ `UserSecretsClient`, lấy token từ `gh.env`.
 
-## Đã bàn giao (M3, bản v1)
+## Đã bàn giao (M3, bản v2 active)
 
-- Sinh câu tổng hợp xong (14.809 câu giữ lại), lọc false negative xong trên Kaggle. Bản v1 ở `data/processed/expand/training/train_pairs_2026-11-01_v1/` (14.836 câu, N_TEMP 150 negative trên 152 câu), đã đẩy vào dataset duy nhất `llllluuuuu/tlcn-shared-corpus-v49`, thư mục `training/`, kèm `training/CURRENT.json`.
-
-## Đang chạy
-
-- Kernel `llllluuuuu/tlcn-synth-qa-ntemp`: sinh 8 câu cho mỗi trong 162 seed có thể sinh N_TEMP (`build_seeds_ntemp.py`, `kernel_ntemp/`). Mục đích: tăng số câu có N_TEMP. Sau khi xong: lọc, ghép với câu đã có, dựng lại candidates, chạy lại fnfilter, đẩy bản v2 thay v1.
+- Sinh câu tổng hợp xong (14.809 câu), sinh thêm 966 câu cho 162 seed N_TEMP (kernel `tlcn-synth-qa-ntemp`), lọc false negative xong trên Kaggle. Bản v2 ở `data/processed/expand/training/train_pairs_2026-11-01_v2/` (15.732 câu, N_TEMP 1.028 negative trên 1.017 câu train, kernel không có RUN_FAILURE), đã đẩy vào dataset duy nhất `llllluuuuu/tlcn-shared-corpus-v49`, thư mục `training/`, `CURRENT.json` trỏ tới v2. v1 giữ để đối chiếu.
 
 ## Số liệu cần nhớ
 
