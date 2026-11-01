@@ -128,32 +128,60 @@ def test_addition_promotes_start_without_ending_parent_or_open_ended_interval():
 
 def test_added_provision_then_repeal_uses_same_chain_and_known_end():
     transition, action, adjudication, effectivity, adjustments = _fixture()
-    transition.update(action_type="ADD", chain_status="CHAIN_READY_ADDITION",
-                      target_resolution_status="EXACT_ANCHOR_MATCH", content_status="FULL_ADDITION_EXTRACTED",
-                      predecessor_version_id=None)
+    transition.update(
+        action_type="ADD",
+        chain_status="CHAIN_READY_ADDITION",
+        target_resolution_status="EXACT_ANCHOR_MATCH",
+        content_status="FULL_ADDITION_EXTRACTED",
+        predecessor_version_id=None,
+    )
     first = _review_transition(transition, action, adjudication, effectivity, adjustments[1:])
     ending = transition | {
-        "transition_candidate_id": "end", "source_action_candidate_id": "ending-source",
-        "source_adjudication_id": "ending-adjudication", "action_id": "ending-action", "action_type": "REPEAL",
-        "effective_date": "2026-01-01", "chain_status": "CHAIN_READY_REPEAL", "content_status": "REPEAL_END_ONLY",
-        "target_resolution_status": "EXACT_DOCUMENT_SCOPE", "target_scope_kind": "DOCUMENT",
-        "document_scope_operation": "REPEAL", "reference_scope_complete": True,
-        "predecessor_version_id": "version-new", "successor_version_id": None,
+        "transition_candidate_id": "end",
+        "source_action_candidate_id": "ending-source",
+        "source_adjudication_id": "ending-adjudication",
+        "action_id": "ending-action",
+        "action_type": "REPEAL",
+        "effective_date": "2026-01-01",
+        "chain_status": "CHAIN_READY_REPEAL",
+        "content_status": "REPEAL_END_ONLY",
+        "target_resolution_status": "EXACT_DOCUMENT_SCOPE",
+        "target_scope_kind": "DOCUMENT",
+        "document_scope_operation": "REPEAL",
+        "reference_scope_complete": True,
+        "predecessor_version_id": "version-new",
+        "successor_version_id": None,
     }
-    end_adjustment = adjustments[0] | {"transition_candidate_id": "end", "version_id": "version-new", "valid_to": "2026-01-01"}
+    end_adjustment = adjustments[0] | {
+        "transition_candidate_id": "end",
+        "version_id": "version-new",
+        "valid_to": "2026-01-01",
+    }
     second = _review_transition(
-        ending, action | {"subject_id": "ending-source"},
+        ending,
+        action | {"subject_id": "ending-source"},
         adjudication | {"subject_id": "ending-source", "adjudication_id": "ending-adjudication"},
-        effectivity | {"verified_dates": ["2026-01-01"]}, [end_adjustment],
+        effectivity | {"verified_dates": ["2026-01-01"]},
+        [end_adjustment],
     )
     assert first["legal_transition_decision"] == second["legal_transition_decision"] == "VERIFIED"
     _versions, intervals, actions = _materialize(
-        [second, first], [ending, transition], [_successor()],
-        [end_adjustment, *adjustments[1:]], [], [{"action_id": "action-1"}, {"action_id": "ending-action"}],
+        [second, first],
+        [ending, transition],
+        [_successor()],
+        [end_adjustment, *adjustments[1:]],
+        [],
+        [{"action_id": "action-1"}, {"action_id": "ending-action"}],
     )
     assert len(intervals) == 1
-    assert (intervals[0]["valid_from"], intervals[0]["valid_to"], intervals[0]["end_bound_state"]) == (
-        "2025-08-03", "2026-01-01", "KNOWN",
+    assert (
+        intervals[0]["valid_from"],
+        intervals[0]["valid_to"],
+        intervals[0]["end_bound_state"],
+    ) == (
+        "2025-08-03",
+        "2026-01-01",
+        "KNOWN",
     )
     assert intervals[0]["legal_basis_end_action_id"] == "ending-action"
     assert any(row["ends_version_id"] == "version-new" for row in actions)

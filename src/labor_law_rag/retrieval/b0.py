@@ -50,10 +50,13 @@ def collapse_b0_window_hits(hits: Iterable[dict]) -> list[dict]:
     )
 
 
-def b0_eligible_versions(versions: Iterable[dict], eligible_source_version_ids: set[str]) -> set[str]:
+def b0_eligible_versions(
+    versions: Iterable[dict], eligible_source_version_ids: set[str]
+) -> set[str]:
     """Điều-version B0 đủ điều kiện nếu có ít nhất một provision-version nguồn đủ điều kiện."""
     return {
-        row["version_id"] for row in versions
+        row["version_id"]
+        for row in versions
         if eligible_source_version_ids & set(row["source_version_ids"])
     }
 

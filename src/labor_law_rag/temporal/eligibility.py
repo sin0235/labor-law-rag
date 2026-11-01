@@ -537,21 +537,26 @@ def _effectivity(unit: dict, snapshot_cutoff: str) -> tuple[str | None, str | No
 
 def temporal_validity(unit: dict, issue: dict, *, snapshot_cutoff: str) -> dict:
     """Quan sát hiệu lực toàn cửa sổ; không suy điều kiện vụ việc hoặc đổi mask retrieval."""
+
     def result(status, reason):
         return {"status": status, "reason_code": reason}
 
-    if (unit.get("unit_type") != "PROVISION_VERSION"
-            or unit.get("source_entity_type") != "PROVISION_VERSION"):
+    if (
+        unit.get("unit_type") != "PROVISION_VERSION"
+        or unit.get("source_entity_type") != "PROVISION_VERSION"
+    ):
         return result("UNKNOWN", "UNSUPPORTED_ENTITY_TYPE")
     if not _verified_version_content(unit) or not _verified_provenance(unit):
         return result("UNKNOWN", "UNVERIFIED_VERSION")
     temporal = unit.get("temporal")
     if not isinstance(temporal, dict):
         return result("UNKNOWN", "UNKNOWN_EFFECTIVITY_BOUND")
-    if (unit.get("normative_retrieval_eligible") is False
-            or temporal.get("upstream_temporal_disabled") is True
-            or temporal.get("blocking_transition_candidate_ids")
-            or _document_interval_blocked(unit)):
+    if (
+        unit.get("normative_retrieval_eligible") is False
+        or temporal.get("upstream_temporal_disabled") is True
+        or temporal.get("blocking_transition_candidate_ids")
+        or _document_interval_blocked(unit)
+    ):
         return result("UNKNOWN", "UNRESOLVED_TEMPORAL_SOURCE_COVERAGE")
     cutoff = _iso_date(snapshot_cutoff, "snapshot_cutoff")
     interval = issue.get("legal_interval")
@@ -957,9 +962,13 @@ def _containment_scopes(units: list[dict]) -> tuple[dict, dict]:
         provenance = unit.get("provenance") or {}
         artifact, source_hash = provenance.get("artifact_id"), provenance.get("source_content_hash")
         if (
-            not isinstance(text, str) or not text.strip() or not isinstance(header, str)
-            or not isinstance(artifact, str) or not artifact
-            or not isinstance(source_hash, str) or not _SHA256.fullmatch(source_hash)
+            not isinstance(text, str)
+            or not text.strip()
+            or not isinstance(header, str)
+            or not isinstance(artifact, str)
+            or not artifact
+            or not isinstance(source_hash, str)
+            or not _SHA256.fullmatch(source_hash)
         ):
             continue
         document, _, structure = _parse_header(header)
@@ -1036,7 +1045,9 @@ def materialize_eligibility(
             output["temporal_validity"] = (
                 {"status": "UNKNOWN", "reason_code": "UNRESOLVED_CONTAINED_PROVISION"}
                 if output["reason_code"] == "UNRESOLVED_CONTAINED_PROVISION"
-                else temporal_validity(units[output["row_id"]], issue, snapshot_cutoff=snapshot_cutoff)
+                else temporal_validity(
+                    units[output["row_id"]], issue, snapshot_cutoff=snapshot_cutoff
+                )
             )
         rows.extend(issue_rows)
         for output in issue_rows:

@@ -35,9 +35,7 @@ def _lookup(rows):
             continue
         number = row.get("document", {}).get("number")
         articles = [
-            v.split(":", 1)[1]
-            for v in path
-            if isinstance(v, str) and v.startswith("ARTICLE:")
+            v.split(":", 1)[1] for v in path if isinstance(v, str) and v.startswith("ARTICLE:")
         ]
         if not number or len(articles) != 1:
             continue

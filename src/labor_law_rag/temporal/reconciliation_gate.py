@@ -497,8 +497,11 @@ def _verified_reconstruction(
 
 
 def _verified_provision_targets(
-    directory: Path, catalog_sha256: str, upstream_checksums: dict[str, str],
-    structure_dir: Path | None = None, adjudication_dir: Path | None = None,
+    directory: Path,
+    catalog_sha256: str,
+    upstream_checksums: dict[str, str],
+    structure_dir: Path | None = None,
+    adjudication_dir: Path | None = None,
 ) -> tuple[dict, str]:
     run = _run(directory, "provision targets")
     output_name = "action_provision_targets.jsonl"
@@ -531,7 +534,8 @@ def _verified_provision_targets(
             for row in _jsonl_rows(adjudication_dir / "priority_review_queue.jsonl")
         }
         documents = {
-            target["document_id"] for item in source_items.values()
+            target["document_id"]
+            for item in source_items.values()
             for target in item.get("candidate_target_documents", [])
             if _attached_target_title(item, target["document_id"])
         }
@@ -549,13 +553,19 @@ def _verified_provision_targets(
             if title:
                 if item.get("target_instrument_title") != title:
                     raise ReconciliationGateError("Target Điều lệ thiếu tên/phạm vi nguồn")
-                target = next(t for t in source["candidate_target_documents"]
-                              if t["document_id"] == item["target_document_id"])
+                target = next(
+                    t
+                    for t in source["candidate_target_documents"]
+                    if t["document_id"] == item["target_document_id"]
+                )
                 document_nodes = attached_nodes[item["target_document_id"]]
                 for reference in item["parsed_references"]:
-                    nodes = [n for n in document_nodes
-                             if _node_key(n) == tuple(reference["structure_key"])
-                             and _matches_ancestors(reference, n)]
+                    nodes = [
+                        n
+                        for n in document_nodes
+                        if _node_key(n) == tuple(reference["structure_key"])
+                        and _matches_ancestors(reference, n)
+                    ]
                     selected, proof = _attached_instrument_matches(
                         nodes, title, document_nodes, target["number"]
                     )
@@ -694,24 +704,34 @@ def _verify_addition_document_end(
     receipt = _run(transitions_dir, "transition candidates")
     if receipt.get("output_sha256", {}).get(addition_path.name) != _sha256(addition_path):
         raise ReconciliationGateError("Chuỗi ADD kết thúc không khớp checksum candidate khởi tạo")
-    additions = [r for r in _jsonl_rows(transitions_dir / "addition_version_candidates.jsonl")
-                 if r.get("version_id") == event.get("predecessor_version_id")
-                 and r.get("provision_id") == event.get("provision_id")]
+    additions = [
+        r
+        for r in _jsonl_rows(transitions_dir / "addition_version_candidates.jsonl")
+        if r.get("version_id") == event.get("predecessor_version_id")
+        and r.get("provision_id") == event.get("provision_id")
+    ]
     if len(additions) != 1:
         raise ReconciliationGateError("Chuỗi ADD kết thúc thiếu candidate khởi tạo duy nhất")
     addition = additions[0]
     mappings = _jsonl_rows(provision_targets_dir / "action_provision_targets.jsonl")
-    creating_mappings = [r for r in mappings
-                         if r["source_action_candidate_id"] == addition["source_action_candidate_id"]
-                         and r["target_document_id"] == addition["target_document_id"]
-                         and r.get("action_type") == "ADD"
-                         and r.get("reference_scope_complete") is True
-                         and any(a.get("new_structure_key") == addition["structure_key"]
-                                 for a in r.get("addition_anchors", []))]
+    creating_mappings = [
+        r
+        for r in mappings
+        if r["source_action_candidate_id"] == addition["source_action_candidate_id"]
+        and r["target_document_id"] == addition["target_document_id"]
+        and r.get("action_type") == "ADD"
+        and r.get("reference_scope_complete") is True
+        and any(
+            a.get("new_structure_key") == addition["structure_key"]
+            for a in r.get("addition_anchors", [])
+        )
+    ]
     if len(creating_mappings) != 1:
         raise ReconciliationGateError("Chuỗi ADD kết thúc không khớp văn bản/neo khởi tạo nguồn")
-    actions = {(r["source_action_candidate_id"], r["target_entity_id"]): r
-               for r in _jsonl_rows(reconstruction_dir / "legislative_actions.jsonl")}
+    actions = {
+        (r["source_action_candidate_id"], r["target_entity_id"]): r
+        for r in _jsonl_rows(reconstruction_dir / "legislative_actions.jsonl")
+    }
     dates = {key: action["effective_date"] for key, action in actions.items()}
     blockers = _addition_lifecycle_blockers(addition, mappings, dates)
     ending = _addition_document_ending(addition, blockers, mappings)
@@ -719,30 +739,52 @@ def _verify_addition_document_end(
         raise ReconciliationGateError("Chuỗi ADD kết thúc không có scope/ngày duy nhất")
     source_id = ending["source_action_candidate_id"]
     action = actions.get((source_id, addition["target_document_id"]), {})
-    creator_id = _stable_id("provision-transition-candidate", addition["source_action_candidate_id"],
-                           addition["target_document_id"], addition["provision_id"])
-    creators = [r for r in _jsonl_rows(transitions_dir / "provision_transition_candidates.jsonl")
-                if r["transition_candidate_id"] == creator_id
-                and r.get("chain_status") == "CHAIN_READY_ADDITION"
-                and r.get("successor_version_id") == addition["version_id"]
-                and r.get("effective_date") == addition["effective_date"]]
+    creator_id = _stable_id(
+        "provision-transition-candidate",
+        addition["source_action_candidate_id"],
+        addition["target_document_id"],
+        addition["provision_id"],
+    )
+    creators = [
+        r
+        for r in _jsonl_rows(transitions_dir / "provision_transition_candidates.jsonl")
+        if r["transition_candidate_id"] == creator_id
+        and r.get("chain_status") == "CHAIN_READY_ADDITION"
+        and r.get("successor_version_id") == addition["version_id"]
+        and r.get("effective_date") == addition["effective_date"]
+    ]
     if len(creators) != 1 or (
-        event.get("addition_document_end_evidence") != {
+        event.get("addition_document_end_evidence")
+        != {
             "creating_transition_candidate_id": creator_id,
             "creating_source_action_candidate_id": addition["source_action_candidate_id"],
             "ending_action_provision_target_id": ending["action_provision_target_id"],
         }
-        or any(event.get(key) != value for key, value in {
-            "transition_candidate_id": _stable_id("provision-transition-candidate", source_id,
-                                                  addition["target_document_id"], addition["provision_id"]),
-            "action_id": action.get("action_id"), "source_action_candidate_id": source_id,
-            "source_adjudication_id": ending["source_adjudication_id"], "action_type": ending["action_type"],
-            "effective_date": action.get("effective_date"), "artifact_id": ending["artifact_id"],
-            "artifact_locator": ending["artifact_locator"], "chain_status": "CHAIN_READY_REPEAL",
-            "content_status": "REPEAL_END_ONLY", "successor_version_id": None,
-            "target_resolution_status": "EXACT_DOCUMENT_SCOPE", "target_scope_kind": "DOCUMENT",
-            "document_scope_operation": ending["document_scope_operation"], "reference_scope_complete": True,
-        }.items())
+        or any(
+            event.get(key) != value
+            for key, value in {
+                "transition_candidate_id": _stable_id(
+                    "provision-transition-candidate",
+                    source_id,
+                    addition["target_document_id"],
+                    addition["provision_id"],
+                ),
+                "action_id": action.get("action_id"),
+                "source_action_candidate_id": source_id,
+                "source_adjudication_id": ending["source_adjudication_id"],
+                "action_type": ending["action_type"],
+                "effective_date": action.get("effective_date"),
+                "artifact_id": ending["artifact_id"],
+                "artifact_locator": ending["artifact_locator"],
+                "chain_status": "CHAIN_READY_REPEAL",
+                "content_status": "REPEAL_END_ONLY",
+                "successor_version_id": None,
+                "target_resolution_status": "EXACT_DOCUMENT_SCOPE",
+                "target_scope_kind": "DOCUMENT",
+                "document_scope_operation": ending["document_scope_operation"],
+                "reference_scope_complete": True,
+            }.items()
+        )
     ):
         raise ReconciliationGateError("Chuỗi ADD kết thúc không khớp replay Action/phạm vi nguồn")
 
@@ -786,27 +828,52 @@ def _verified_transitions(
                         if transition_groups is None:
                             transition_groups = defaultdict(list)
                             for row in _jsonl_rows(path):
-                                transition_groups[(row["provision_id"], row.get("effective_date"))].append(row)
-                                if row.get("chain_status", "").startswith("BLOCKED_") and row.get("effective_date"):
-                                    prior_blocked_dates[row["provision_id"]].append(row["effective_date"])
-                        group = transition_groups[(item["provision_id"], item.get("effective_date"))]
+                                transition_groups[
+                                    (row["provision_id"], row.get("effective_date"))
+                                ].append(row)
+                                if row.get("chain_status", "").startswith("BLOCKED_") and row.get(
+                                    "effective_date"
+                                ):
+                                    prior_blocked_dates[row["provision_id"]].append(
+                                        row["effective_date"]
+                                    )
+                        group = transition_groups[
+                            (item["provision_id"], item.get("effective_date"))
+                        ]
                         if len(group) > 1 or "same_date_end_evidence" in item:
                             ending = _same_date_old_version_ending(group)
-                            other_events = [r for r in group if r["transition_candidate_id"] != item["transition_candidate_id"]]
+                            other_events = [
+                                r
+                                for r in group
+                                if r["transition_candidate_id"] != item["transition_candidate_id"]
+                            ]
                             if (
-                                ending is None or ending["transition_candidate_id"] != item["transition_candidate_id"]
-                                or item.get("same_date_end_evidence") != sorted(r["transition_candidate_id"] for r in other_events)
-                                or any(r.get("chain_status") != "BLOCKED_SAME_DATE_MULTIPLE_ACTIONS" for r in other_events)
-                                or any(date < item["effective_date"] for date in prior_blocked_dates[item["provision_id"]])
+                                ending is None
+                                or ending["transition_candidate_id"]
+                                != item["transition_candidate_id"]
+                                or item.get("same_date_end_evidence")
+                                != sorted(r["transition_candidate_id"] for r in other_events)
+                                or any(
+                                    r.get("chain_status") != "BLOCKED_SAME_DATE_MULTIPLE_ACTIONS"
+                                    for r in other_events
+                                )
+                                or any(
+                                    date < item["effective_date"]
+                                    for date in prior_blocked_dates[item["provision_id"]]
+                                )
                             ):
-                                raise ReconciliationGateError("Cận cuối cùng ngày không khớp nhóm Action/chuỗi trước đó")
+                                raise ReconciliationGateError(
+                                    "Cận cuối cùng ngày không khớp nhóm Action/chuỗi trước đó"
+                                )
                     if "addition_document_end_evidence" in item or (
                         item.get("chain_status") == "CHAIN_READY_REPEAL"
                         and str(item.get("provision_id", "")).startswith("added-provision:")
                     ):
                         if reconstruction_dir is None:
                             raise ReconciliationGateError("Chuỗi ADD kết thúc thiếu reconstruction")
-                        _verify_addition_document_end(item, directory, reconstruction_dir, provision_targets_dir)
+                        _verify_addition_document_end(
+                            item, directory, reconstruction_dir, provision_targets_dir
+                        )
                     if (
                         "text_replacement_instruction" in item
                         or item.get("content_status") == "FULL_TEXT_REPLACEMENT_EXTRACTED"
@@ -3044,8 +3111,11 @@ def reconciliation_gate(
         if adjudication_counts is None:
             raise ReconciliationGateError("provision targets require current adjudication input")
         provision_targets_run, provision_targets_checksum = _verified_provision_targets(
-            Path(provision_targets_dir), catalog_sha256, checksums,
-            Path(structure_dir), Path(adjudication_dir),
+            Path(provision_targets_dir),
+            catalog_sha256,
+            checksums,
+            Path(structure_dir),
+            Path(adjudication_dir),
         )
     reconstruction_run = None
     if reconstruction_dir is not None:

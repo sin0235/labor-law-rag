@@ -138,7 +138,11 @@ def test_document_page_has_linked_keyboard_tabs_and_local_assets() -> None:
     markup.feed(HTML.read_text(encoding="utf-8"))
     assert len(markup.ids) == len(set(markup.ids))
     assert markup.tabs == ["panelContent", "panelCompare", "panelGraph"]
-    assert markup.scripts == ["/static/vendor/motion/motion-11.11.13.js", "/static/js/effects.js", "/static/js/document.js"]
+    assert markup.scripts == [
+        "/static/vendor/motion/motion-11.11.13.js",
+        "/static/js/effects.js",
+        "/static/js/document.js",
+    ]
     assert 'href="/static/css/fonts.css"' in HTML.read_text(encoding="utf-8")
     assert "window.innerHTML" not in SCRIPT.read_text(encoding="utf-8")
 

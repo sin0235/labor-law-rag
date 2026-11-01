@@ -144,8 +144,11 @@ class B0Reranker:
         self.batch_size = batch_size
         # Dense mặc định ở GPU 0; tách reranker để generator còn chỗ cho KV cache.
         target_device = device or (
-            "cuda:1" if self.torch.cuda.is_available() and self.torch.cuda.device_count() > 1
-            else "cuda" if self.torch.cuda.is_available() else "cpu"
+            "cuda:1"
+            if self.torch.cuda.is_available() and self.torch.cuda.device_count() > 1
+            else "cuda"
+            if self.torch.cuda.is_available()
+            else "cpu"
         )
         try:
             self.device = self.torch.device(target_device)
@@ -277,7 +280,10 @@ class B0Reranker:
 
 
 def select_b0_context(
-    ranked_windows: list[dict], tokenizer, *, token_budget: int,
+    ranked_windows: list[dict],
+    tokenizer,
+    *,
+    token_budget: int,
     priority_source_ids: list[str] | None = None,
 ) -> dict:
     """Giữ nguồn truy xuất ưu tiên rồi lấy theo reranker trong cùng budget."""
@@ -308,9 +314,9 @@ def select_b0_context(
             raise B0RerankerError("ranked window có tọa độ span không hợp lệ")
         if "total_words" in row:
             try:
-                validate_source_window({
-                    field: row.get(field) for field in ("word_start", "word_end", "total_words")
-                })
+                validate_source_window(
+                    {field: row.get(field) for field in ("word_start", "word_end", "total_words")}
+                )
             except GeneratorContextError as error:
                 raise B0RerankerError(str(error)) from error
         for field in ("unit_id", "source_entity_id", "text"):
@@ -329,7 +335,9 @@ def select_b0_context(
         priority_source_ids = []
     if (
         not isinstance(priority_source_ids, list)
-        or any(not isinstance(value, str) or value not in source_ids for value in priority_source_ids)
+        or any(
+            not isinstance(value, str) or value not in source_ids for value in priority_source_ids
+        )
         or len(set(priority_source_ids)) != len(priority_source_ids)
     ):
         raise B0RerankerError("nguồn ưu tiên phải phân biệt và nằm trong pool đã chấm")
@@ -339,7 +347,9 @@ def select_b0_context(
         rows,
         key=lambda row: (
             priority.get(row["source_entity_id"], len(priority)),
-            -row["reranker_score"], row["source_entity_id"], row["unit_id"],
+            -row["reranker_score"],
+            row["source_entity_id"],
+            row["unit_id"],
         ),
     )
 

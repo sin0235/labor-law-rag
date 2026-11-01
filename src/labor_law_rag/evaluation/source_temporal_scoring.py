@@ -84,7 +84,9 @@ def _validate_gold(labels):
                 raise ValueError(f"question_span không hợp lệ: {query_id}/{issue_id}")
             checks = issue.get("temporal_applicability_gold")
             if not isinstance(checks, list):
-                raise TypeError(f"temporal_applicability_gold phải là danh sách: {query_id}/{issue_id}")
+                raise TypeError(
+                    f"temporal_applicability_gold phải là danh sách: {query_id}/{issue_id}"
+                )
             for check in checks:
                 if not isinstance(check, dict) or check.get("expected") not in _STATUSES:
                     raise ValueError(f"Gold temporal sai schema: {query_id}/{issue_id}")
@@ -99,15 +101,17 @@ def _validate_gold(labels):
                         f"Gold candidate/scope/anchor trùng: {query_id}/{candidate_id}/{scope}"
                     )
                 query_gold_keys.add(key)
-                prepared[query_id].append({
-                    "issue_id": issue_id,
-                    "candidate_clause_id": candidate_id,
-                    "scope": scope,
-                    "anchor": anchor,
-                    "expected": check["expected"],
-                    "question_span": question_span,
-                    "question_bounds": _content_span(question_span),
-                })
+                prepared[query_id].append(
+                    {
+                        "issue_id": issue_id,
+                        "candidate_clause_id": candidate_id,
+                        "scope": scope,
+                        "anchor": anchor,
+                        "expected": check["expected"],
+                        "question_span": question_span,
+                        "question_bounds": _content_span(question_span),
+                    }
+                )
     return by_query, prepared
 
 
@@ -145,7 +149,9 @@ def _validate_alignment(alignment):
         for clause_id, binding in bindings[system].items():
             _text(clause_id, f"clause_bindings.{system} key")
             if not isinstance(binding, dict) or binding.get("status") not in {
-                "SINGLE", "UNRESOLVED", "AMBIGUOUS"
+                "SINGLE",
+                "UNRESOLVED",
+                "AMBIGUOUS",
             }:
                 raise ValueError(f"Alignment binding sai schema: {system}/{clause_id}")
             versions = binding.get("candidate_version_ids")
@@ -166,7 +172,10 @@ def _validate_alignment(alignment):
 
 def _anchor_matches(native, anchor):
     if "legal_date" in anchor:
-        return native.get("legal_as_of") == anchor["legal_date"] and native.get("legal_interval") is None
+        return (
+            native.get("legal_as_of") == anchor["legal_date"]
+            and native.get("legal_interval") is None
+        )
     interval = native.get("legal_interval")
     if native.get("legal_as_of") is not None or not isinstance(interval, dict):
         return False
@@ -205,12 +214,20 @@ def _trace_observation(events):
     if len(plans) != 1:
         return None, None, "MISSING_QUERY_PLAN" if not plans else "DUPLICATE_QUERY_PLAN_EVENTS"
     if len(receipts) != 1:
-        return None, None, "MISSING_ELIGIBILITY_EVENT" if not receipts else "DUPLICATE_ELIGIBILITY_EVENTS"
+        return (
+            None,
+            None,
+            "MISSING_ELIGIBILITY_EVENT" if not receipts else "DUPLICATE_ELIGIBILITY_EVENTS",
+        )
     plan = plans[0].get("query_plan")
     if not isinstance(plan, dict) or not isinstance(plan.get("issues"), list):
         return None, None, "INVALID_QUERY_PLAN"
     for native in plan["issues"]:
-        if not isinstance(native, dict) or not isinstance(native.get("issue_id"), str) or not native["issue_id"].strip():
+        if (
+            not isinstance(native, dict)
+            or not isinstance(native.get("issue_id"), str)
+            or not native["issue_id"].strip()
+        ):
             return None, None, "INVALID_QUERY_PLAN"
     try:
         plan_hash = query_plan_sha256(plan)
@@ -231,8 +248,10 @@ def _trace_observation(events):
         issue_id, source_id = row.get("issue_id"), row.get("source_entity_id")
         temporal = row.get("temporal_validity")
         if (
-            not isinstance(issue_id, str) or not issue_id.strip()
-            or not isinstance(source_id, str) or not source_id.strip()
+            not isinstance(issue_id, str)
+            or not issue_id.strip()
+            or not isinstance(source_id, str)
+            or not source_id.strip()
             or row.get("status") not in _STATUSES
             or not isinstance(temporal, dict)
             or temporal.get("status") not in _STATUSES
@@ -249,8 +268,10 @@ def _trace_observation(events):
 
 def _summary(rows):
     bound = [row for row in rows if row["version_bound"]]
-    confusion = {status: {guess: 0 for guess in (*sorted(_STATUSES), "NO_OBSERVATION")}
-                 for status in sorted(_STATUSES)}
+    confusion = {
+        status: {guess: 0 for guess in (*sorted(_STATUSES), "NO_OBSERVATION")}
+        for status in sorted(_STATUSES)
+    }
     for row in bound:
         confusion[row["expected"]][row["predicted_status"] or "NO_OBSERVATION"] += 1
     alignments = Counter(row["alignment_status"] for row in rows)
@@ -259,7 +280,9 @@ def _summary(rows):
         "conditional_bound_accuracy": _mean([float(row["correct"]) for row in bound]),
         "version_decision_denominator": len(bound),
         "unmapped_gold_decision_count": len(rows) - len(bound),
-        "alignment_status_counts": {key: alignments[key] for key in ("SINGLE", "UNRESOLVED", "AMBIGUOUS")},
+        "alignment_status_counts": {
+            key: alignments[key] for key in ("SINGLE", "UNRESOLVED", "AMBIGUOUS")
+        },
         "confusion": confusion,
         "unknown_over_true_count": sum(row["unknown_over_true"] for row in bound),
         "unknown_over_false_count": sum(row["unknown_over_false"] for row in bound),
@@ -281,7 +304,9 @@ def score_temporal_decisions(labels, predictions, trace_by_key, alignment):
         completed = prediction is not None and prediction.get("run_status") == "COMPLETED"
         plan, decisions, trace_reason = (None, None, "RUN_FAILURE_OR_MISSING_OUTPUT")
         if completed:
-            plan, decisions, trace_reason = _trace_observation(trace_by_key.get(("C1", query_id), []))
+            plan, decisions, trace_reason = _trace_observation(
+                trace_by_key.get(("C1", query_id), [])
+            )
         for gold in prepared[query_id]:
             binding = c1_bindings.get(gold["candidate_clause_id"])
             alignment_status = binding.get("status") if binding else "UNRESOLVED"
@@ -293,7 +318,8 @@ def score_temporal_decisions(labels, predictions, trace_by_key, alignment):
                 native, binding_reason = _native_issue(plan, gold)
             decision = (
                 decisions.get((native["issue_id"], source_id))
-                if native is not None and version_bound and decisions is not None else None
+                if native is not None and version_bound and decisions is not None
+                else None
             )
             if alignment_status == "AMBIGUOUS":
                 reason = "AMBIGUOUS_VERSION_ALIGNMENT"
@@ -310,7 +336,8 @@ def score_temporal_decisions(labels, predictions, trace_by_key, alignment):
             else:
                 predicted = (
                     decision["temporal_validity"]["status"]
-                    if gold["scope"] == "TEMPORAL_VALIDITY" else decision["status"]
+                    if gold["scope"] == "TEMPORAL_VALIDITY"
+                    else decision["status"]
                 )
                 binding_reason = "MATCH"
                 reason = "MATCH" if predicted == gold["expected"] else "WRONG_DECISION"
@@ -318,28 +345,35 @@ def score_temporal_decisions(labels, predictions, trace_by_key, alignment):
             if decision is not None and completed and trace_reason is None and native is not None:
                 predicted = (
                     decision["temporal_validity"]["status"]
-                    if gold["scope"] == "TEMPORAL_VALIDITY" else decision["status"]
+                    if gold["scope"] == "TEMPORAL_VALIDITY"
+                    else decision["status"]
                 )
             correct = bool(predicted == gold["expected"] and version_bound)
-            rows.append({
-                "query_id": query_id,
-                "family_id": label["family_id"],
-                "issue_id": gold["issue_id"],
-                "native_issue_id": native["issue_id"] if native is not None else None,
-                "candidate_clause_id": gold["candidate_clause_id"],
-                "source_entity_id": source_id,
-                "candidate_version_ids": list(version_ids),
-                "alignment_status": alignment_status,
-                "version_bound": version_bound,
-                "decision_scope": gold["scope"],
-                "anchor": gold["anchor"],
-                "expected": gold["expected"],
-                "predicted_status": predicted,
-                "correct": correct,
-                "unknown_over_true": bool(gold["expected"] == "TRUE" and predicted == "UNKNOWN"),
-                "unknown_over_false": bool(gold["expected"] == "FALSE" and predicted == "UNKNOWN"),
-                "reason": reason,
-            })
+            rows.append(
+                {
+                    "query_id": query_id,
+                    "family_id": label["family_id"],
+                    "issue_id": gold["issue_id"],
+                    "native_issue_id": native["issue_id"] if native is not None else None,
+                    "candidate_clause_id": gold["candidate_clause_id"],
+                    "source_entity_id": source_id,
+                    "candidate_version_ids": list(version_ids),
+                    "alignment_status": alignment_status,
+                    "version_bound": version_bound,
+                    "decision_scope": gold["scope"],
+                    "anchor": gold["anchor"],
+                    "expected": gold["expected"],
+                    "predicted_status": predicted,
+                    "correct": correct,
+                    "unknown_over_true": bool(
+                        gold["expected"] == "TRUE" and predicted == "UNKNOWN"
+                    ),
+                    "unknown_over_false": bool(
+                        gold["expected"] == "FALSE" and predicted == "UNKNOWN"
+                    ),
+                    "reason": reason,
+                }
+            )
 
     by_scope = {
         scope: _summary([row for row in rows if row["decision_scope"] == scope])
@@ -348,13 +382,15 @@ def score_temporal_decisions(labels, predictions, trace_by_key, alignment):
     per_query = []
     for query_id, label in labels_by_query.items():
         query_rows = [row for row in rows if row["query_id"] == query_id]
-        per_query.append({
-            "query_id": query_id,
-            "family_id": label["family_id"],
-            "gold_decision_success": _mean([float(row["correct"]) for row in query_rows]),
-            "decision_count": len(query_rows),
-            "decisions": query_rows,
-        })
+        per_query.append(
+            {
+                "query_id": query_id,
+                "family_id": label["family_id"],
+                "gold_decision_success": _mean([float(row["correct"]) for row in query_rows]),
+                "decision_count": len(query_rows),
+                "decisions": query_rows,
+            }
+        )
     family_queries = defaultdict(list)
     for query in per_query:
         if query["decision_count"]:
@@ -362,21 +398,26 @@ def score_temporal_decisions(labels, predictions, trace_by_key, alignment):
     per_family = [
         {
             "family_id": family_id,
-            "gold_decision_success": _mean([
-                query["gold_decision_success"]["value"] for query in queries
-            ]),
+            "gold_decision_success": _mean(
+                [query["gold_decision_success"]["value"] for query in queries]
+            ),
             "query_count": len(queries),
         }
         for family_id, queries in sorted(family_queries.items())
     ]
-    query_macro = _aggregate([
-        {"metrics": {"gold_decision_success": query["gold_decision_success"]["value"]}}
-        for query in per_query if query["decision_count"]
-    ])
-    family_macro = _aggregate([
-        {"metrics": {"gold_decision_success": family["gold_decision_success"]["value"]}}
-        for family in per_family
-    ])
+    query_macro = _aggregate(
+        [
+            {"metrics": {"gold_decision_success": query["gold_decision_success"]["value"]}}
+            for query in per_query
+            if query["decision_count"]
+        ]
+    )
+    family_macro = _aggregate(
+        [
+            {"metrics": {"gold_decision_success": family["gold_decision_success"]["value"]}}
+            for family in per_family
+        ]
+    )
     systems = {
         "B0": {"status": "NOT_EVALUATED_BY_B0"},
         "C1": {
@@ -407,8 +448,12 @@ def score_temporal_contexts(labels, clauses, predictions, alignment):
     outputs = _validate_predictions(predictions)
     _validate_alignment(alignment)
     bindings = alignment["clause_bindings"]
-    candidates = [(qid, gold) for qid, checks in prepared.items() for gold in checks
-                  if gold["scope"] == "TEMPORAL_VALIDITY"]
+    candidates = [
+        (qid, gold)
+        for qid, checks in prepared.items()
+        for gold in checks
+        if gold["scope"] == "TEMPORAL_VALIDITY"
+    ]
     if not isinstance(clauses, dict):
         raise TypeError("Clauses phải là object")
     shared = {}
@@ -457,35 +502,62 @@ def score_temporal_contexts(labels, clauses, predictions, alignment):
                 binding = bindings[system][key]
                 version = binding["candidate_version_ids"][0]
                 clause = {**clauses[key], "text": binding["projected_text"]}
-                matching_prompt = next((
-                    prompt_id for prompt_id, contexts in prompts.items()
-                    if _span_covered(clause, [c for c in contexts if c.get("version_id") == version])
-                ), None)
+                matching_prompt = next(
+                    (
+                        prompt_id
+                        for prompt_id, contexts in prompts.items()
+                        if _span_covered(
+                            clause, [c for c in contexts if c.get("version_id") == version]
+                        )
+                    ),
+                    None,
+                )
                 present = matching_prompt is not None
-                reason = ("BOUND_SOURCE_SPAN_IN_PROMPT" if present else
-                          "BOUND_SOURCE_SPAN_NOT_IN_PROMPT" if prompts else "NO_PROMPT_CONTEXT")
-            rows.append({
-                "query_id": qid, "family_id": labels_by_query[qid]["family_id"],
-                "issue_id": gold["issue_id"], "candidate_clause_id": key,
-                "anchor": gold["anchor"], "expected": gold["expected"],
-                "shared_single_binding": shared[key], "present": present, "reason": reason,
-                "prompt_observed": bool(prompts), "context_sha256": matching_prompt,
-                "binding_statuses": {s: bindings[s].get(key, {}).get("status", "UNRESOLVED")
-                                     for s in ("B0", "C1")},
-            })
+                reason = (
+                    "BOUND_SOURCE_SPAN_IN_PROMPT"
+                    if present
+                    else "BOUND_SOURCE_SPAN_NOT_IN_PROMPT"
+                    if prompts
+                    else "NO_PROMPT_CONTEXT"
+                )
+            rows.append(
+                {
+                    "query_id": qid,
+                    "family_id": labels_by_query[qid]["family_id"],
+                    "issue_id": gold["issue_id"],
+                    "candidate_clause_id": key,
+                    "anchor": gold["anchor"],
+                    "expected": gold["expected"],
+                    "shared_single_binding": shared[key],
+                    "present": present,
+                    "reason": reason,
+                    "prompt_observed": bool(prompts),
+                    "context_sha256": matching_prompt,
+                    "binding_statuses": {
+                        s: bindings[s].get(key, {}).get("status", "UNRESOLVED")
+                        for s in ("B0", "C1")
+                    },
+                }
+            )
         measurable = [row for row in rows if row["shared_single_binding"]]
         observed = [row for row in measurable if row["prompt_observed"]]
         systems[system] = {
-            "true_candidate_context_coverage": _mean([
-                float(row["present"] is True) for row in measurable if row["expected"] == "TRUE"]),
-            "false_candidate_context_exposure": _mean([
-                float(row["present"] is True) for row in observed if row["expected"] == "FALSE"]),
-            "unknown_candidate_context_exposure": _mean([
-                float(row["present"] is True) for row in observed if row["expected"] == "UNKNOWN"]),
+            "true_candidate_context_coverage": _mean(
+                [float(row["present"] is True) for row in measurable if row["expected"] == "TRUE"]
+            ),
+            "false_candidate_context_exposure": _mean(
+                [float(row["present"] is True) for row in observed if row["expected"] == "FALSE"]
+            ),
+            "unknown_candidate_context_exposure": _mean(
+                [float(row["present"] is True) for row in observed if row["expected"] == "UNKNOWN"]
+            ),
             "unmeasured_alignment_decisions": len(rows) - len(measurable),
-            "failed_or_missing_decisions": sum(row["query_id"] not in completed_ids for row in rows),
-            "no_prompt_decisions": sum(row["query_id"] in completed_ids and not row["prompt_observed"]
-                                       for row in rows),
+            "failed_or_missing_decisions": sum(
+                row["query_id"] not in completed_ids for row in rows
+            ),
+            "no_prompt_decisions": sum(
+                row["query_id"] in completed_ids and not row["prompt_observed"] for row in rows
+            ),
             "observed_prompt_queries": len({row["query_id"] for row in observed}),
             "per_decision": rows,
         }
@@ -499,7 +571,8 @@ def score_temporal_contexts(labels, clauses, predictions, alignment):
         "family_count": len({labels_by_query[qid]["family_id"] for qid, _ in candidates}),
         "gold_decision_count": len(candidates),
         "case_applicability_assertions_not_scored": sum(
-            gold["scope"] == "CASE_APPLICABILITY" for checks in prepared.values() for gold in checks),
+            gold["scope"] == "CASE_APPLICABILITY" for checks in prepared.values() for gold in checks
+        ),
         "not_measured": ["normative_use", "temporal_decision_accuracy", "semantic_entailment"],
         "systems": systems,
     }
@@ -656,7 +729,11 @@ def score_temporal_run(
     if family_manifest.get("parent_family_manifest_sha256") is not None:
         if not _is_sha256(family_manifest["parent_family_manifest_sha256"]):
             raise ValueError("Family cha thiếu checksum hợp lệ")
-        family_files |= {"parent_manifest.json", "parent_groups.jsonl", "parent_train_exclusions.jsonl"}
+        family_files |= {
+            "parent_manifest.json",
+            "parent_groups.jsonl",
+            "parent_train_exclusions.jsonl",
+        }
     if (
         family_manifest.get("namespace") != "expand"
         or family_manifest.get("artifact_kind") != "SOURCE_GOLD_FAMILY_AUDIT"
@@ -757,7 +834,8 @@ def score_temporal_run(
         or not isinstance(commitment, dict)
         or commitment.get("gold_manifest_sha256") != gold_hash
         or commitment.get("family_audit_manifest_sha256") != family_hash
-        or commitment.get("scoring_code_sha256") != {
+        or commitment.get("scoring_code_sha256")
+        != {
             name: digest(Path(__file__).with_name(name).read_bytes())
             for name in ("source_scoring.py", "scoring.py", "source_evidence.py")
         }
@@ -800,14 +878,12 @@ def score_temporal_run(
         if row.get("system") == "C1" and row.get("run_status") == "COMPLETED":
             events = traces.get(("C1", row["query_id"]), [])
             for event in events:
-                if (
-                    isinstance(event, dict)
-                    and event.get("stage") == "QUERY_PLAN"
-                ):
+                if isinstance(event, dict) and event.get("stage") == "QUERY_PLAN":
                     plan = event.get("query_plan")
-                    if not isinstance(plan, dict) or plan.get("question") != query_texts[
-                        row["query_id"]
-                    ]:
+                    if (
+                        not isinstance(plan, dict)
+                        or plan.get("question") != query_texts[row["query_id"]]
+                    ):
                         raise ValueError("QueryPlan không bind với câu hỏi cohort")
 
     gold_query_ids = {label["query_id"] for label in labels}
@@ -818,8 +894,10 @@ def score_temporal_run(
         if (
             not isinstance(committed_selection, list)
             or not committed_selection
-            or any(not isinstance(query_id, str) or not query_id.strip()
-                   for query_id in committed_selection)
+            or any(
+                not isinstance(query_id, str) or not query_id.strip()
+                for query_id in committed_selection
+            )
             or len(committed_selection) != len(set(committed_selection))
             or committed_selection != sorted(committed_selection)
             or not set(committed_selection) <= gold_query_ids
@@ -839,32 +917,35 @@ def score_temporal_run(
     report["scoring_query_ids"] = scoring_query_ids
     if receipt.get("execution_query_ids") is not None:
         report["execution_scope"] = {
-            "status": "PRECOMMITTED_QUERY_SUBSET", "cohort_query_count": len(queries),
+            "status": "PRECOMMITTED_QUERY_SUBSET",
+            "cohort_query_count": len(queries),
             "executed_query_count": len(execution_queries),
             "execution_query_ids": receipt["execution_query_ids"],
             "selection_commitment_sha256": receipt["execution_selection_sha256"],
         }
-    report.update({
-        "namespace": "expand",
-        "inputs_sha256": {
-            "source_manifest": source_hash,
-            "gold_manifest": gold_hash,
-            "gold_labels": digest(gold_labels_raw),
-            "gold_clauses": digest(clauses_raw),
-            "temporal_alignment": alignment_hash,
-            "family_audit_manifest": precommit["family_manifest_sha256"],
-            "corpus_manifest": corpus_hash,
-            "corpus_inputs": corpus_inputs,
-            "index_inputs": verified_indexes,
-            "temporal_precommit": digest(precommit_raw),
-            "temporal_execution_receipt": digest(temporal_receipt_raw),
-            "execution_receipt": digest(receipt_raw),
-            **receipt["output_sha256"],
-        },
-        "gold_verification": gold_verification,
-        "family_verification": family_verification,
-        "code_sha256": digest(Path(__file__).read_bytes()),
-    })
+    report.update(
+        {
+            "namespace": "expand",
+            "inputs_sha256": {
+                "source_manifest": source_hash,
+                "gold_manifest": gold_hash,
+                "gold_labels": digest(gold_labels_raw),
+                "gold_clauses": digest(clauses_raw),
+                "temporal_alignment": alignment_hash,
+                "family_audit_manifest": precommit["family_manifest_sha256"],
+                "corpus_manifest": corpus_hash,
+                "corpus_inputs": corpus_inputs,
+                "index_inputs": verified_indexes,
+                "temporal_precommit": digest(precommit_raw),
+                "temporal_execution_receipt": digest(temporal_receipt_raw),
+                "execution_receipt": digest(receipt_raw),
+                **receipt["output_sha256"],
+            },
+            "gold_verification": gold_verification,
+            "family_verification": family_verification,
+            "code_sha256": digest(Path(__file__).read_bytes()),
+        }
+    )
     output = _safe(output_path)
     output.parent.mkdir(parents=True, exist_ok=True)
     with output.open("xb") as stream:
@@ -883,7 +964,11 @@ def main(argv=None):
     parser.add_argument("--project-root", type=Path, default=Path.cwd())
     args = parser.parse_args(argv)
     report = score_temporal_run(
-        args.dataset, args.gold, args.alignment, args.run, args.output,
+        args.dataset,
+        args.gold,
+        args.alignment,
+        args.run,
+        args.output,
         family_audit_dir=args.family_audit,
         project_root=args.project_root,
     )

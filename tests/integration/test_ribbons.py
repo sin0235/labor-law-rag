@@ -12,7 +12,7 @@ def test_ribbon_geometry_and_motion_preferences():
     if node is None:
         pytest.skip("Node.js không có sẵn")
     script = Path(__file__).parents[2] / "frontend/static/js/ribbons.js"
-    check = r'''
+    check = r"""
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
@@ -56,6 +56,8 @@ const still = paths(); events.reduced(); assert.deepEqual(paths(), still);
 reduced.matches = false; events.reduced(); assert.equal(frames.size, 1);
 step(1000000); step(1000016);
 assert.ok(paths().every(d => d && !/NaN|Infinity/.test(d)));
-'''
-    result = subprocess.run([node, "-e", check, str(script)], capture_output=True, text=True, check=False)
+"""
+    result = subprocess.run(
+        [node, "-e", check, str(script)], capture_output=True, text=True, check=False
+    )
     assert result.returncode == 0, result.stderr

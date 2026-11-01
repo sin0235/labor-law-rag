@@ -33,14 +33,19 @@ def _c1_unit(version="version-1", text="1. Người sử dụng lao động tr�
         "artifact_sha256": source["sha256"],
         "source_content_hash": source["source_content_sha256"],
         "source_locator": source["locator"],
-        "storage_path": source["path"], "official_source_url": source["source_url"],
+        "storage_path": source["path"],
+        "official_source_url": source["source_url"],
     }
     return {
-        "unit_id": f"unit-{version}", "source_entity_id": version,
-        "unit_type": "PROVISION_VERSION", "text_raw": text,
-        "content_hash": f"hash-{version}", "provenance": provenance,
+        "unit_id": f"unit-{version}",
+        "source_entity_id": version,
+        "unit_type": "PROVISION_VERSION",
+        "text_raw": text,
+        "content_hash": f"hash-{version}",
+        "provenance": provenance,
         "source_content_verification": {
-            "status": "SOURCE_CONTENT_VERIFIED", "artifact_id": source["artifact_id"],
+            "status": "SOURCE_CONTENT_VERIFIED",
+            "artifact_id": source["artifact_id"],
             "artifact_sha256": source["sha256"],
             "source_content_sha256": source["source_content_sha256"],
             "source_locator": source["locator"],
@@ -51,27 +56,37 @@ def _c1_unit(version="version-1", text="1. Người sử dụng lao động tr�
 def _b0_unit(version="version-1", text="1. Người sử dụng lao động trả đủ tiền."):
     source = _source()
     return {
-        "unit_id": f"unit-{version}", "source_entity_id": version,
-        "unit_type": "PROVISION_VERSION", "text_raw": text,
+        "unit_id": f"unit-{version}",
+        "source_entity_id": version,
+        "unit_type": "PROVISION_VERSION",
+        "text_raw": text,
         "content_hash": f"hash-{version}",
         "provenance": {
-            "artifact_bindings": [{
-                "artifact_id": source["artifact_id"], "sha256": source["sha256"],
-                "storage_path": source["path"],
-                "source_url": source["source_url"],
-                "version_bindings": [{
-                    "version_id": version, "artifact_locator": "$.content[0]",
-                    "source_content_sha256": source["source_content_sha256"],
-                    "source_element_indexes": [0],
-                }],
-            }],
+            "artifact_bindings": [
+                {
+                    "artifact_id": source["artifact_id"],
+                    "sha256": source["sha256"],
+                    "storage_path": source["path"],
+                    "source_url": source["source_url"],
+                    "version_bindings": [
+                        {
+                            "version_id": version,
+                            "artifact_locator": "$.content[0]",
+                            "source_content_sha256": source["source_content_sha256"],
+                            "source_element_indexes": [0],
+                        }
+                    ],
+                }
+            ],
         },
     }
 
 
 def _alignment(rows, system="C1", text="1- Người sử dụng lao động trả đủ tiền."):
     return _align_rows(
-        {"c": {"text": text}}, {"B0": rows, "C1": rows}, {"c": text},
+        {"c": {"text": text}},
+        {"B0": rows, "C1": rows},
+        {"c": text},
         {"c": _source()},
     )[system]["c"]
 
@@ -108,22 +123,33 @@ def _build_fixture(root):
         units = []
         for key, clause in clauses.items():
             source = clause["source"]
-            html = json.loads((root / source["path"]).read_bytes())["data"]["documentContent"]["content"]
+            html = json.loads((root / source["path"]).read_bytes())["data"]["documentContent"][
+                "content"
+            ]
             unit = unit_builder("version-" + key, clause["text"])
             artifact_id = "artifact-" + source["sha256"][:12]
             if system == "B0":
                 artifact = unit["provenance"]["artifact_bindings"][0]
-                artifact.update(artifact_id=artifact_id, sha256=source["sha256"],
-                                storage_path=source["path"], source_url=source["source_url"])
+                artifact.update(
+                    artifact_id=artifact_id,
+                    sha256=source["sha256"],
+                    storage_path=source["path"],
+                    source_url=source["source_url"],
+                )
                 artifact["version_bindings"][0]["source_content_sha256"] = digest(html.encode())
             else:
                 unit["provenance"].update(
-                    artifact_id=artifact_id, artifact_sha256=source["sha256"],
-                    source_content_hash=digest(html.encode()), storage_path=source["path"],
-                    official_source_url=source["source_url"])
+                    artifact_id=artifact_id,
+                    artifact_sha256=source["sha256"],
+                    source_content_hash=digest(html.encode()),
+                    storage_path=source["path"],
+                    official_source_url=source["source_url"],
+                )
                 unit["source_content_verification"].update(
-                    artifact_id=artifact_id, artifact_sha256=source["sha256"],
-                    source_content_sha256=digest(html.encode()))
+                    artifact_id=artifact_id,
+                    artifact_sha256=source["sha256"],
+                    source_content_sha256=digest(html.encode()),
+                )
             units.append(unit)
         units_path = root / f"data/processed/expand/{system}/logical_retrieval_units.jsonl"
         units_path.parent.mkdir(parents=True, exist_ok=True)
@@ -131,10 +157,13 @@ def _build_fixture(root):
         units_path.write_bytes(units_bytes)
         # Metadata sắp xếp khác units và row_id không có trong unit.
         metadata_rows = [
-            {"row_id": index, "unit_id": unit["unit_id"],
-             "content_hash": unit["content_hash"],
-             "source_entity_id": unit["source_entity_id"],
-             "provenance": unit["provenance"]}
+            {
+                "row_id": index,
+                "unit_id": unit["unit_id"],
+                "content_hash": unit["content_hash"],
+                "source_entity_id": unit["source_entity_id"],
+                "provenance": unit["provenance"],
+            }
             for index, unit in enumerate(reversed(units))
         ]
         metadata_dir = root / f"artifacts/indexes/expand/{system}/metadata"
@@ -142,10 +171,14 @@ def _build_fixture(root):
         (metadata_dir / "metadata.jsonl").parent.mkdir(parents=True, exist_ok=True)
         (metadata_dir / "metadata.jsonl").write_bytes(metadata_bytes)
         index_manifest = {
-            "namespace": "expand", "snapshot_cutoff": cutoff,
-            "inputs": {"logical_retrieval_units.jsonl": {
-                "path": str(units_path), "sha256": digest(units_bytes),
-            }},
+            "namespace": "expand",
+            "snapshot_cutoff": cutoff,
+            "inputs": {
+                "logical_retrieval_units.jsonl": {
+                    "path": str(units_path),
+                    "sha256": digest(units_bytes),
+                }
+            },
             "output_sha256": {"metadata.jsonl": digest(metadata_bytes)},
         }
         index_bytes = canonical(index_manifest)
@@ -157,22 +190,31 @@ def _build_fixture(root):
         }
 
     binding_path = root / "artifacts/runs/expand/source_locator_binding.json"
-    _write_json(binding_path, {
-        "namespace": "expand", "status": "LOCATOR_BINDING_AUDITED",
-        "code_sha256": digest(
-            (Path(__file__).parents[2] / "src/labor_law_rag/evaluation/source_binding.py").read_bytes()
-        ),
-        "corpus_manifest_sha256": digest(corpus_bytes), "snapshot_cutoff": cutoff,
-        "corpus_manifest_path": str(corpus_dir / "manifest.json"),
-        "source_manifest_sha256": digest((gold_dir / "cohort/manifest.json").read_bytes()),
-        "index_inputs": index_inputs,
-    })
+    _write_json(
+        binding_path,
+        {
+            "namespace": "expand",
+            "status": "LOCATOR_BINDING_AUDITED",
+            "code_sha256": digest(
+                (
+                    Path(__file__).parents[2] / "src/labor_law_rag/evaluation/source_binding.py"
+                ).read_bytes()
+            ),
+            "corpus_manifest_sha256": digest(corpus_bytes),
+            "snapshot_cutoff": cutoff,
+            "corpus_manifest_path": str(corpus_dir / "manifest.json"),
+            "source_manifest_sha256": digest((gold_dir / "cohort/manifest.json").read_bytes()),
+            "index_inputs": index_inputs,
+        },
+    )
     return gold_dir, binding_path, units_path
 
 
 def test_projection_ambiguity_b0_witness_and_duplicate_windows():
     assert _alignment([_c1_unit()])["projected_text"] == "1. Người sử dụng lao động trả đủ tiền."
-    assert _alignment([_c1_unit(text="1. Người sử dụng lao động trả tiền.")])["status"] == "UNRESOLVED"
+    assert (
+        _alignment([_c1_unit(text="1. Người sử dụng lao động trả tiền.")])["status"] == "UNRESOLVED"
+    )
     bad_hash = _c1_unit()
     bad_hash["source_content_verification"]["source_content_sha256"] = "c" * 64
     assert _alignment([bad_hash])["status"] == "UNRESOLVED"
@@ -183,9 +225,22 @@ def test_projection_ambiguity_b0_witness_and_duplicate_windows():
     missing_locator["provenance"]["source_locator"] = None
     missing_locator["source_content_verification"]["source_locator"] = None
     assert _alignment([missing_locator])["status"] == "UNRESOLVED"
-    assert _alignment([{"unit_id": "unit-version-1", "unit_type": "PROVISION_VERSION",
-                        "source_entity_id": "version-1", "text_raw": "1. Người sử dụng lao động trả đủ tiền.",
-                        "content_hash": "hash-version-1", "provenance": {}}], system="B0")["status"] == "UNRESOLVED"
+    assert (
+        _alignment(
+            [
+                {
+                    "unit_id": "unit-version-1",
+                    "unit_type": "PROVISION_VERSION",
+                    "source_entity_id": "version-1",
+                    "text_raw": "1. Người sử dụng lao động trả đủ tiền.",
+                    "content_hash": "hash-version-1",
+                    "provenance": {},
+                }
+            ],
+            system="B0",
+        )["status"]
+        == "UNRESOLVED"
+    )
 
 
 def test_b0_witness_keeps_the_artifact_that_matched_the_pinned_source():
@@ -199,8 +254,16 @@ def test_b0_witness_keeps_the_artifact_that_matched_the_pinned_source():
 
 
 def test_no_number_uses_context_metadata_and_requires_exact_version():
-    clause = {"text": "Văn bản không số giữ nguyên nội dung.", "document_number": "KHÔNG SỐ", "article_key": None}
-    alignment = {"status": "SINGLE", "candidate_version_ids": ["v1"], "projected_text": clause["text"]}
+    clause = {
+        "text": "Văn bản không số giữ nguyên nội dung.",
+        "document_number": "KHÔNG SỐ",
+        "article_key": None,
+    }
+    alignment = {
+        "status": "SINGLE",
+        "candidate_version_ids": ["v1"],
+        "projected_text": clause["text"],
+    }
     correct = {"version_id": "v1", "text": clause["text"], "citation": {"document_number": None}}
     wrong_text = {**correct, "text": "Nội dung đã thay đổi."}
     wrong_version = {**correct, "version_id": "v2"}
@@ -214,10 +277,20 @@ def test_no_number_uses_context_metadata_and_requires_exact_version():
 def test_bound_source_preserves_multi_chunk_coverage_in_one_version():
     words = [f"mục{i:02}" for i in range(24)]
     clause = {"text": " ".join(words), "article_key": "LAW::article:1", "document_number": "LAW"}
-    alignment = {"status": "SINGLE", "candidate_version_ids": ["v1"], "projected_text": clause["text"]}
-    contexts = [{"version_id": "v1", "article_key": clause["article_key"],
-                 "citation": {"document_number": "LAW"}, "text": " ".join(chunk)}
-                for chunk in (words[:12], words[12:])]
+    alignment = {
+        "status": "SINGLE",
+        "candidate_version_ids": ["v1"],
+        "projected_text": clause["text"],
+    }
+    contexts = [
+        {
+            "version_id": "v1",
+            "article_key": clause["article_key"],
+            "citation": {"document_number": "LAW"},
+            "text": " ".join(chunk),
+        }
+        for chunk in (words[:12], words[12:])
+    ]
     assert covered_history_clause(clause, contexts, alignment)
     contexts[1]["version_id"] = "other"
     assert not covered_history_clause(clause, contexts, alignment)

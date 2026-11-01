@@ -13,8 +13,9 @@ from labor_law_rag.evaluation.source_pdf import check_pdf_span, load_pdf_source,
 from tests.integration.test_source_gold import _fixture
 
 
-def _pdf_fixture(root, *, number="38/2022/NĐ-CP", unnumbered=False, appendix=False,
-                 parent="Thông tư"):
+def _pdf_fixture(
+    root, *, number="38/2022/NĐ-CP", unnumbered=False, appendix=False, parent="Thông tư"
+):
     folder = root / "artifacts/runs/expand/pdf_fixture"
     folder.mkdir(parents=True)
 
@@ -23,9 +24,15 @@ def _pdf_fixture(root, *, number="38/2022/NĐ-CP", unnumbered=False, appendix=Fa
         path.write_bytes(raw)
         return {"path": str(path.relative_to(root)), "sha256": digest(raw)}
 
-    rows = [{"global_line": i, "page": page, "line": line, "text": text}
-            for i, (page, line, text) in enumerate([
-                (1, 0, f"(Ban hành kèm theo {parent} số {number})" if appendix else f"Số: {number}"),
+    rows = [
+        {"global_line": i, "page": page, "line": line, "text": text}
+        for i, (page, line, text) in enumerate(
+            [
+                (
+                    1,
+                    0,
+                    f"(Ban hành kèm theo {parent} số {number})" if appendix else f"Số: {number}",
+                ),
                 (1, 1, "1. Hướng dẫn thực hiện." if unnumbered else "Điều 1. Phạm vi điều chỉnh."),
                 (1, 2, "Một điều kiện áp dụng phải được giữ."),
                 (1, 3, "PHỤ LỤC II" if appendix else "Điều 99 Bộ luật Lao động được dẫn chiếu."),
@@ -33,38 +40,85 @@ def _pdf_fixture(root, *, number="38/2022/NĐ-CP", unnumbered=False, appendix=Fa
                 (1, 5, "Hải kết quả khác nhau tùy tình tiết."),
                 (1, 6, "Bộ luật này có hiệu lực từ ngày 01 tháng 01 năm 2020."),
                 (1, 7, "Bộ luật OLD hết hiệu lực kể từ ngày Bộ luật này có hiệu lực."),
-                (2, 0, "Phụ lục"), (2, 1, "Điều 1. Điều trong mẫu hợp đồng."),
-            ])]
+                (2, 0, "Phụ lục"),
+                (2, 1, "Điều 1. Điều trong mẫu hợp đồng."),
+            ]
+        )
+    ]
     lines = write("lines.jsonl", b"".join(canonical(row) for row in rows))
     implementation = write("source_text.py", b"# Fixture provenance, khong thuc thi.\n")
     pdf = root / "data/raw/chinhphu/fixture.pdf"
     pdf.parent.mkdir(parents=True)
     pdf.write_bytes(b"%PDF-1.4\nfixture chi kiem contract\n")
     raw_hash = digest(pdf.read_bytes())
-    receipt = write("extraction_receipt.json", canonical({
-        "raw_artifact_sha256": raw_hash, "line_count": len(rows),
-        "source_content_sha256": digest("\n".join(row["text"] for row in rows).encode()),
-        "ocr": {"page_count": 2, "empty_pages": []}}))
-    execution = write("execution_receipt.json", canonical({
-        "status": "OFFICIAL_PDF_OCR_FINISHED_NOT_GOLD", "namespace": "expand",
-        "input_sha256": {"input.pdf": raw_hash, "source_text.py": implementation["sha256"]},
-        "outputs_sha256": {Path(ref["path"]).name: ref["sha256"]
-                           for ref in (lines, receipt, implementation)}}))
+    receipt = write(
+        "extraction_receipt.json",
+        canonical(
+            {
+                "raw_artifact_sha256": raw_hash,
+                "line_count": len(rows),
+                "source_content_sha256": digest("\n".join(row["text"] for row in rows).encode()),
+                "ocr": {"page_count": 2, "empty_pages": []},
+            }
+        ),
+    )
+    execution = write(
+        "execution_receipt.json",
+        canonical(
+            {
+                "status": "OFFICIAL_PDF_OCR_FINISHED_NOT_GOLD",
+                "namespace": "expand",
+                "input_sha256": {"input.pdf": raw_hash, "source_text.py": implementation["sha256"]},
+                "outputs_sha256": {
+                    Path(ref["path"]).name: ref["sha256"]
+                    for ref in (lines, receipt, implementation)
+                },
+            }
+        ),
+    )
     witness = {**write("page-01.png", b"\x89PNG\r\n\x1a\nfixture"), "pdf_page": 1}
-    transcription = write("transcription.json", canonical({
-        "schema_version": 1, "namespace": "expand", "method": "SOURCE_IMAGE_TRANSCRIPTION",
-        "raw_artifact_sha256": raw_hash, "ocr_lines_sha256": lines["sha256"],
-        "lines": [{"page": r["page"], "line": r["line"], "original": r["text"],
-                   "text": r["text"].replace("Hải kết quả", "Hai kết quả"), "witness": witness}
-                  for r in rows if r["page"] == 1]}))
-    return {"source_format": "PRIMARY_PDF_OCR", "path": str(pdf.relative_to(root)),
-            "sha256": raw_hash, "revision": raw_hash, "locator": "pdf",
-            "source_url": "https://vanban.chinhphu.vn/fixture.pdf",
-            "checked_at": "2026-10-18T00:00:00+00:00", "document_number": number,
-            "extraction": {"receipt": receipt, "lines": lines, "execution": execution,
-                           "implementation": implementation},
-            "identity_anchor": {"page": 1, "line": 0, "quote": rows[0]["text"]},
-            "main_body_pages": {"start": 1, "end": 1}, "transcription": transcription}
+    transcription = write(
+        "transcription.json",
+        canonical(
+            {
+                "schema_version": 1,
+                "namespace": "expand",
+                "method": "SOURCE_IMAGE_TRANSCRIPTION",
+                "raw_artifact_sha256": raw_hash,
+                "ocr_lines_sha256": lines["sha256"],
+                "lines": [
+                    {
+                        "page": r["page"],
+                        "line": r["line"],
+                        "original": r["text"],
+                        "text": r["text"].replace("Hải kết quả", "Hai kết quả"),
+                        "witness": witness,
+                    }
+                    for r in rows
+                    if r["page"] == 1
+                ],
+            }
+        ),
+    )
+    return {
+        "source_format": "PRIMARY_PDF_OCR",
+        "path": str(pdf.relative_to(root)),
+        "sha256": raw_hash,
+        "revision": raw_hash,
+        "locator": "pdf",
+        "source_url": "https://vanban.chinhphu.vn/fixture.pdf",
+        "checked_at": "2026-10-18T00:00:00+00:00",
+        "document_number": number,
+        "extraction": {
+            "receipt": receipt,
+            "lines": lines,
+            "execution": execution,
+            "implementation": implementation,
+        },
+        "identity_anchor": {"page": 1, "line": 0, "quote": rows[0]["text"]},
+        "main_body_pages": {"start": 1, "end": 1},
+        "transcription": transcription,
+    }
 
 
 def test_pdf_identity_accepts_official_number_without_year(tmp_path):
@@ -74,11 +128,14 @@ def test_pdf_identity_accepts_official_number_without_year(tmp_path):
     assert len(source["headings"]) == 2
 
 
-@pytest.mark.parametrize("reference", [
-    "Điều 1, điểm d khoản 1 Điều 2 của Nghị định này.",
-    "Điều 1: mức đóng hằng tháng vào quỹ hưu trí và tử tuất.",
-    "Điều 2: trình Lãnh đạo phê duyệt trước khi điều chỉnh dữ liệu.",
-])
+@pytest.mark.parametrize(
+    "reference",
+    [
+        "Điều 1, điểm d khoản 1 Điều 2 của Nghị định này.",
+        "Điều 1: mức đóng hằng tháng vào quỹ hưu trí và tử tuất.",
+        "Điều 2: trình Lãnh đạo phê duyệt trước khi điều chỉnh dữ liệu.",
+    ],
+)
 def test_wrapped_article_reference_is_not_a_heading(tmp_path, reference):
     spec = _pdf_fixture(tmp_path)
     path = tmp_path / spec["transcription"]["path"]
@@ -132,23 +189,36 @@ def _appendix_fixture(root, *, number="38/2022/NĐ-CP", parent="Thông tư"):
 
 
 def _appendix_range_fixture(root, *, attached=False):
-    spec = (_appendix_fixture(root, number="595/QĐ-BHXH", parent="Quyết định")
-            if attached else _appendix_fixture(root))
+    spec = (
+        _appendix_fixture(root, number="595/QĐ-BHXH", parent="Quyết định")
+        if attached
+        else _appendix_fixture(root)
+    )
     refs = spec["extraction"]
     lines_path = root / refs["lines"]["path"]
     rows = [strict_json(line) for line in lines_path.read_bytes().splitlines()]
-    prefix = [{"page": 1, "line": i, "text": text} for i, text in enumerate([
-        rows[0]["text"], "PHỤ LỤC II", "Điều 1. Nội dung trước phạm vi.",
-        "Điều 2. Nội dung trước phạm vi.", "Điều 3. Nội dung trước phạm vi.",
-    ])]
+    prefix = [
+        {"page": 1, "line": i, "text": text}
+        for i, text in enumerate(
+            [
+                rows[0]["text"],
+                "PHỤ LỤC II",
+                "Điều 1. Nội dung trước phạm vi.",
+                "Điều 2. Nội dung trước phạm vi.",
+                "Điều 3. Nội dung trước phạm vi.",
+            ]
+        )
+    ]
     rows = [*prefix, *[{**row, "page": row["page"] + 1} for row in rows]]
     rows = [{**row, "global_line": i} for i, row in enumerate(rows)]
     lines_path.write_bytes(b"".join(canonical(row) for row in rows))
     refs["lines"]["sha256"] = digest(lines_path.read_bytes())
     receipt_path = root / refs["receipt"]["path"]
     receipt = strict_json(receipt_path.read_bytes())
-    receipt.update(line_count=len(rows),
-                   source_content_sha256=digest("\n".join(row["text"] for row in rows).encode()))
+    receipt.update(
+        line_count=len(rows),
+        source_content_sha256=digest("\n".join(row["text"] for row in rows).encode()),
+    )
     receipt["ocr"]["page_count"] = 3
     receipt_path.write_bytes(canonical(receipt))
     refs["receipt"]["sha256"] = digest(receipt_path.read_bytes())
@@ -163,12 +233,23 @@ def _appendix_range_fixture(root, *, attached=False):
     witness = transcription["lines"][0]["witness"]
     image_path = path.parent / "page-02.png"
     image_path.write_bytes(b"\x89PNG\r\n\x1a\nfixture trang 2")
-    body_witness = {"path": str(image_path.relative_to(root)),
-                    "sha256": digest(image_path.read_bytes()), "pdf_page": 2}
+    body_witness = {
+        "path": str(image_path.relative_to(root)),
+        "sha256": digest(image_path.read_bytes()),
+        "pdf_page": 2,
+    }
     transcription["ocr_lines_sha256"] = refs["lines"]["sha256"]
     transcription["lines"] = [
-        *[{"page": 1, "line": row["line"], "original": row["text"],
-           "text": row["text"], "witness": witness} for row in prefix],
+        *[
+            {
+                "page": 1,
+                "line": row["line"],
+                "original": row["text"],
+                "text": row["text"],
+                "witness": witness,
+            }
+            for row in prefix
+        ],
         *[{**row, "page": 2, "witness": body_witness} for row in transcription["lines"]],
     ]
     if attached:
@@ -193,22 +274,27 @@ def test_appendix_page_range_keeps_full_pdf_offsets_and_gold_roundtrip(tmp_path,
     dataset, pack_path, pack = _fixture(tmp_path)
     spec = _appendix_range_fixture(tmp_path)
     source = load_pdf_source(spec, tmp_path)
-    body_spans = [(left, right) for left, right, position in source["line_spans"]
-                  if position[0] == 2]
+    body_spans = [
+        (left, right) for left, right, position in source["line_spans"] if position[0] == 2
+    ]
     assert 0 < source["body_start"] == body_spans[0][0]
     assert source["body_end"] == body_spans[-1][1] < len(source["text"])
     assert source["text"].count(spec["identity_anchor"]["quote"]) == 2
     assert source["text"].count(spec["appendix_anchor"]["quote"]) == 2
     assert source["headings"] == [] and source["paragraphs"]
-    assert all(source["body_start"] <= left < right <= source["body_end"]
-               for left, right in source["paragraphs"])
+    assert all(
+        source["body_start"] <= left < right <= source["body_end"]
+        for left, right in source["paragraphs"]
+    )
     before_text = "Điều 1. Nội dung trước phạm vi."
     before = source["text"].index(before_text)
     assert (1, 2) in source["transcribed_lines"]
-    for left, right in [(before, before + len(before_text)),
-                        (source["body_start"] - 1, source["body_start"] + 1),
-                        (source["body_end"] - 1, source["body_end"] + 1),
-                        (source["body_end"] + 1, len(source["text"]))]:
+    for left, right in [
+        (before, before + len(before_text)),
+        (source["body_start"] - 1, source["body_start"] + 1),
+        (source["body_end"] - 1, source["body_end"] + 1),
+        (source["body_end"] + 1, len(source["text"])),
+    ]:
         with pytest.raises(ValueError, match="phiên chép"):
             check_pdf_span(source, left, right)
     pack["sources"] = {"s": spec}
@@ -222,14 +308,18 @@ def test_appendix_page_range_keeps_full_pdf_offsets_and_gold_roundtrip(tmp_path,
     assert _source_text(clause, tmp_path)[0] == "Hai kết quả khác nhau tùy tình tiết."
     assert clause["source"]["sha256"] == spec["sha256"]
     assert clause["source_span"]["start"] >= source["body_start"]
-    forged = {**clause, "text": before_text,
-              "source_span": {"start": before, "end": before + len(before_text)}}
+    forged = {
+        **clause,
+        "text": before_text,
+        "source_span": {"start": before, "end": before + len(before_text)},
+    }
     with pytest.raises(ValueError, match="phiên chép"):
         _source_text(forged, tmp_path)
     _sources, bank, gaps = _bank({"sources": {"s": spec}}, tmp_path)
     assert bank and not gaps
-    assert all("trước phạm vi" not in row["text"] and row["article_key"] is None
-               for row in bank.values())
+    assert all(
+        "trước phạm vi" not in row["text"] and row["article_key"] is None for row in bank.values()
+    )
     monkeypatch.setattr(kaggle_evaluation, "ROOT", tmp_path)
     files = {}
     kaggle_evaluation._package_primary_source(files, spec)
@@ -246,8 +336,20 @@ def test_appendix_page_range_keeps_full_pdf_offsets_and_gold_roundtrip(tmp_path,
         build_source_gold(dataset, pack_path, tmp_path, tmp_path / "invalid")
 
 
-@pytest.mark.parametrize("change", ["zero", "bool", "reversed", "past_end", "identity", "label",
-                                    "unproven", "articles", "unnumbered"])
+@pytest.mark.parametrize(
+    "change",
+    [
+        "zero",
+        "bool",
+        "reversed",
+        "past_end",
+        "identity",
+        "label",
+        "unproven",
+        "articles",
+        "unnumbered",
+    ],
+)
 def test_appendix_range_rejects_invalid_bounds_or_anchors_outside_start(tmp_path, change):
     spec = _appendix_range_fixture(tmp_path)
     if change == "zero":
@@ -280,8 +382,9 @@ def test_attached_articles_range_roundtrips_gold_with_parent_article_identity(tm
     assert source["number"] == "595/QĐ-BHXH"
     assert [label for label, _start in source["headings"]] == ["1", "2"]
     assert source["body_start"] > 0
-    assert all(source["body_start"] <= start < source["body_end"]
-               for _label, start in source["headings"])
+    assert all(
+        source["body_start"] <= start < source["body_end"] for _label, start in source["headings"]
+    )
     pack["sources"] = {"s": spec}
     for clause in pack["clauses"].values():
         clause["article_key"] = clause["article_key"].replace("38/2022/NĐ-CP", "595/QĐ-BHXH")
@@ -296,15 +399,30 @@ def test_attached_articles_range_roundtrips_gold_with_parent_article_identity(tm
     _sources, bank, gaps = _bank({"sources": {"s": spec}}, tmp_path)
     assert bank and not gaps
     assert {row["article_key"] for row in bank.values()} == {
-        "595/QĐ-BHXH::article:1", "595/QĐ-BHXH::article:2"}
+        "595/QĐ-BHXH::article:1",
+        "595/QĐ-BHXH::article:2",
+    }
     before = source["text"].index("Điều 3. Nội dung trước phạm vi.")
     with pytest.raises(ValueError, match="phiên chép"):
         check_pdf_span(source, before, source["body_start"])
 
 
-@pytest.mark.parametrize("change", ["unproven", "missing_images", "wrong_parent", "plain_number",
-                                    "early_identity", "late_identity", "duplicate", "no_articles"])
-def test_attached_articles_range_requires_grounded_parent_and_unique_body_articles(tmp_path, change):
+@pytest.mark.parametrize(
+    "change",
+    [
+        "unproven",
+        "missing_images",
+        "wrong_parent",
+        "plain_number",
+        "early_identity",
+        "late_identity",
+        "duplicate",
+        "no_articles",
+    ],
+)
+def test_attached_articles_range_requires_grounded_parent_and_unique_body_articles(
+    tmp_path, change
+):
     spec = _appendix_range_fixture(tmp_path, attached=True)
     path = tmp_path / spec["transcription"]["path"]
     value = strict_json(path.read_bytes())
@@ -338,8 +456,12 @@ def test_attached_articles_range_requires_grounded_parent_and_unique_body_articl
         load_pdf_source(spec, tmp_path)
 
 
-@pytest.mark.parametrize("invalid", [None, "extractor", "native_status", "fallback", "pagecount", "ocr", "status"])
-def test_native_pdf_uses_its_own_extractor_receipt_and_same_image_contract(tmp_path, monkeypatch, invalid):
+@pytest.mark.parametrize(
+    "invalid", [None, "extractor", "native_status", "fallback", "pagecount", "ocr", "status"]
+)
+def test_native_pdf_uses_its_own_extractor_receipt_and_same_image_contract(
+    tmp_path, monkeypatch, invalid
+):
     from scripts import kaggle_evaluation
 
     dataset, pack_path, pack = _fixture(tmp_path)
@@ -348,8 +470,11 @@ def test_native_pdf_uses_its_own_extractor_receipt_and_same_image_contract(tmp_p
     receipt_path = tmp_path / spec["extraction"]["receipt"]["path"]
     receipt = strict_json(receipt_path.read_bytes())
     receipt.pop("ocr")
-    receipt.update(extractor="pdftohtml", native_text_quality={"status": "NATIVE_TEXT",
-        "fallback_reason": None, "page_count": 2}, pdf_pages={"page_count": 2, "empty_pages": []})
+    receipt.update(
+        extractor="pdftohtml",
+        native_text_quality={"status": "NATIVE_TEXT", "fallback_reason": None, "page_count": 2},
+        pdf_pages={"page_count": 2, "empty_pages": []},
+    )
     if invalid == "extractor":
         receipt["extractor"] = "pdftohtml+tesseract"
     elif invalid == "native_status":
@@ -426,7 +551,9 @@ def test_appendix_gold_binding_author_and_transport_keep_parent_identity(tmp_pat
     assert load_pdf_source(spec, remote)["text"] == source["text"]
 
 
-@pytest.mark.parametrize("change", ["no_parent", "wrong_parent", "no_label", "wrong_label", "no_images", "late_label"])
+@pytest.mark.parametrize(
+    "change", ["no_parent", "wrong_parent", "no_label", "wrong_label", "no_images", "late_label"]
+)
 def test_appendix_requires_parent_reference_label_and_image_proof(tmp_path, change):
     spec = _appendix_fixture(tmp_path)
     if change == "no_parent":
@@ -469,7 +596,9 @@ def test_explicit_unnumbered_pdf_roundtrips_gold_binding_and_author(tmp_path):
 def test_unnumbered_pdf_requires_explicit_structure_and_no_article_headings(tmp_path, change):
     spec = _pdf_fixture(tmp_path, unnumbered=change == "undeclared")
     if change != "undeclared":
-        spec["document_structure"] = "INVALID" if change == "unknown_structure" else "UNNUMBERED_BODY"
+        spec["document_structure"] = (
+            "INVALID" if change == "unknown_structure" else "UNNUMBERED_BODY"
+        )
     with pytest.raises(ValueError):
         load_pdf_source(spec, tmp_path)
 
@@ -498,7 +627,9 @@ def test_pdf_gold_roundtrip_and_source_binding_use_same_transcribed_bytes(tmp_pa
     text, binding = _source_text(clauses["b"], tmp_path)
     assert text == "Hai kết quả khác nhau tùy tình tiết."
     assert binding["sha256"] == spec["sha256"]
-    assert binding["source_content_sha256"] == load_pdf_source(spec, tmp_path)["source_content_sha256"]
+    assert (
+        binding["source_content_sha256"] == load_pdf_source(spec, tmp_path)["source_content_sha256"]
+    )
 
 
 def test_history_gold_and_author_bank_share_the_pdf_source_contract(tmp_path):
@@ -515,7 +646,9 @@ def test_history_gold_and_author_bank_share_the_pdf_source_contract(tmp_path):
     sources, bank, gaps = _bank({"sources": {"new": spec}}, tmp_path)
     assert not gaps and set(sources) == {"new"}
     assert {row["article_key"] for row in bank.values()} == {
-        "38/2022/NĐ-CP::article:1", "38/2022/NĐ-CP::article:2"}
+        "38/2022/NĐ-CP::article:1",
+        "38/2022/NĐ-CP::article:2",
+    }
 
 
 def test_untranscribed_pdf_is_a_source_gap_and_cannot_become_gold(tmp_path):
@@ -531,7 +664,9 @@ def test_untranscribed_pdf_is_a_source_gap_and_cannot_become_gold(tmp_path):
         build_source_gold(dataset, pack_path, tmp_path, tmp_path / "expand/gold")
 
 
-@pytest.mark.parametrize("change", ["identity", "body", "raw_checksum", "execution_checksum", "traversal"])
+@pytest.mark.parametrize(
+    "change", ["identity", "body", "raw_checksum", "execution_checksum", "traversal"]
+)
 def test_pdf_rejects_wrong_identity_body_or_input(tmp_path, change):
     spec = _pdf_fixture(tmp_path)
     if change == "identity":

@@ -11,9 +11,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = (
-    ROOT
-    / "artifacts/runs/expand/ledger_minimize_2026-10-13/"
-    / "targeted_logical_ledger_replay.py"
+    ROOT / "artifacts/runs/expand/ledger_minimize_2026-10-13/" / "targeted_logical_ledger_replay.py"
 )
 SPEC = importlib.util.spec_from_file_location("targeted_logical_ledger_replay", SCRIPT)
 assert SPEC is not None and SPEC.loader is not None
@@ -98,9 +96,7 @@ def test_targeted_replay_checks_fresh_manifest_and_keeps_scope_logical_only(tmp_
     corpus = tmp_path / "offline"
     _corpus(corpus, _verified_unit())
     ledger_path = tmp_path / "ledger.jsonl"
-    ledger_path.write_text(
-        "".join(json.dumps(row) + "\n" for row in _ledger()), encoding="utf-8"
-    )
+    ledger_path.write_text("".join(json.dumps(row) + "\n" for row in _ledger()), encoding="utf-8")
 
     result = REPLAY.replay_logical_ledger(corpus, ledger_path)
 
@@ -118,9 +114,10 @@ def test_targeted_replay_checks_fresh_manifest_and_keeps_scope_logical_only(tmp_
     assert proof_row["fresh_logical_unit_evidence"]["source_content_proof_status"] == (
         "SOURCE_CONTENT_VERIFIED"
     )
-    assert proof_row["fresh_logical_unit_evidence"]["text_raw_sha256"] == hashlib.sha256(
-        _verified_unit()["text_raw"].encode("utf-8")
-    ).hexdigest()
+    assert (
+        proof_row["fresh_logical_unit_evidence"]["text_raw_sha256"]
+        == hashlib.sha256(_verified_unit()["text_raw"].encode("utf-8")).hexdigest()
+    )
     assert all(row["graph_replay_performed"] is False for row in result["rows"])
 
 
@@ -130,9 +127,7 @@ def test_targeted_replay_fails_closed_on_logical_member_checksum_change(tmp_path
     member = corpus / "logical_units/logical_retrieval_units.jsonl"
     member.write_text(member.read_text(encoding="utf-8") + "{}\n", encoding="utf-8")
     ledger_path = tmp_path / "ledger.jsonl"
-    ledger_path.write_text(
-        "".join(json.dumps(row) + "\n" for row in _ledger()), encoding="utf-8"
-    )
+    ledger_path.write_text("".join(json.dumps(row) + "\n" for row in _ledger()), encoding="utf-8")
 
     with pytest.raises(ValueError, match="logical member checksum mismatch"):
         REPLAY.replay_logical_ledger(corpus, ledger_path)
@@ -140,9 +135,7 @@ def test_targeted_replay_fails_closed_on_logical_member_checksum_change(tmp_path
 
 def test_targeted_replay_does_not_fall_back_when_final_corpus_is_missing(tmp_path):
     ledger_path = tmp_path / "ledger.jsonl"
-    ledger_path.write_text(
-        "".join(json.dumps(row) + "\n" for row in _ledger()), encoding="utf-8"
-    )
+    ledger_path.write_text("".join(json.dumps(row) + "\n" for row in _ledger()), encoding="utf-8")
 
     with pytest.raises(ValueError, match="final corpus chưa sẵn"):
         REPLAY.replay_logical_ledger(tmp_path / "missing-final", ledger_path)

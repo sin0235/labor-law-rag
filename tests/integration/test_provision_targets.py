@@ -9,7 +9,9 @@ from labor_law_rag.cross_document.provision_targets import _node_key, _reference
 
 
 @pytest.mark.parametrize("tamper", [None, "body_target", "missing_scope", "wrong_marker"])
-def test_attached_instrument_target_keeps_body_identity_separate_and_replays_scope(tmp_path, tamper):
+def test_attached_instrument_target_keeps_body_identity_separate_and_replays_scope(
+    tmp_path, tamper
+):
     from labor_law_rag.temporal.reconciliation_gate import (
         ReconciliationGateError,
         _verified_provision_targets,
@@ -17,52 +19,96 @@ def test_attached_instrument_target_keeps_body_identity_separate_and_replays_sco
     from labor_law_rag.temporal.reconstruct import _provision_id
 
     item = {
-        "subject_id": "action", "candidate_target_documents": [{"document_id": "doc", "number": "12/CP"}],
-        "ancestor_context": [{"heading_text": "Sửa đổi một số điều của Điều lệ Bảo hiểm xã hội ban hành kèm theo Nghị định số 12/CP như sau:"}],
+        "subject_id": "action",
+        "candidate_target_documents": [{"document_id": "doc", "number": "12/CP"}],
+        "ancestor_context": [
+            {
+                "heading_text": "Sửa đổi một số điều của Điều lệ Bảo hiểm xã hội ban hành kèm theo Nghị định số 12/CP như sau:"
+            }
+        ],
     }
     title = provision_targets._attached_target_title(item, "doc")
     assert title == "điều lệ bảo hiểm xã hội"
     heading = "ĐIỀU LỆ BẢO HIỂM XÃ HỘI"
     annotation = "(Ban hành kèm theo Nghị định số 12/CP)"
     marker = {
-        "node_candidate_id": "marker", "document_id": "doc", "artifact_id": "raw",
-        "source_content_sha256": "hash", "direct_content": heading + " " + annotation,
+        "node_candidate_id": "marker",
+        "document_id": "doc",
+        "artifact_id": "raw",
+        "source_content_sha256": "hash",
+        "direct_content": heading + " " + annotation,
         "direct_content_segments": [
             {"start": 0, "end": len(heading), "element_index": 11, "locator": "title"},
-            {"start": len(heading) + 1, "end": len(heading) + 1 + len(annotation), "element_index": 12, "locator": "enactment"},
+            {
+                "start": len(heading) + 1,
+                "end": len(heading) + 1 + len(annotation),
+                "element_index": 12,
+                "locator": "enactment",
+            },
         ],
     }
-    body = {"node_candidate_id": "body", "document_id": "doc", "artifact_id": "raw",
-            "source_content_sha256": "hash", "node_type": "ARTICLE", "structure_path": ["ARTICLE:3"],
-            "source_element_indexes": [9]}
+    body = {
+        "node_candidate_id": "body",
+        "document_id": "doc",
+        "artifact_id": "raw",
+        "source_content_sha256": "hash",
+        "node_type": "ARTICLE",
+        "structure_path": ["ARTICLE:3"],
+        "source_element_indexes": [9],
+    }
     attached = body | {"node_candidate_id": "attached", "source_element_indexes": [22]}
-    nodes, proof = provision_targets._attached_instrument_matches([body, attached], title, [marker], "12/CP")
+    nodes, proof = provision_targets._attached_instrument_matches(
+        [body, attached], title, [marker], "12/CP"
+    )
     assert nodes == [attached]
-    assert not provision_targets._attached_instrument_matches([body, attached], title, [marker], "99/CP")[0]
+    assert not provision_targets._attached_instrument_matches(
+        [body, attached], title, [marker], "99/CP"
+    )[0]
     row = {
-        "source_action_candidate_id": "action", "target_document_id": "doc", "target_instrument_title": title,
-        "resolution_status": "EXACT_UNIQUE", "parsed_references": [{
-            "structure_key": ["ARTICLE:3"], "candidate_provision_ids": [_provision_id("attached")],
-            "source_node_candidate_ids": ["attached"], "instrument_scope_evidence": proof,
-        }],
+        "source_action_candidate_id": "action",
+        "target_document_id": "doc",
+        "target_instrument_title": title,
+        "resolution_status": "EXACT_UNIQUE",
+        "parsed_references": [
+            {
+                "structure_key": ["ARTICLE:3"],
+                "candidate_provision_ids": [_provision_id("attached")],
+                "source_node_candidate_ids": ["attached"],
+                "instrument_scope_evidence": proof,
+            }
+        ],
     }
     if tamper == "body_target":
-        row["parsed_references"][0].update(candidate_provision_ids=[_provision_id("body")], source_node_candidate_ids=["body"])
+        row["parsed_references"][0].update(
+            candidate_provision_ids=[_provision_id("body")], source_node_candidate_ids=["body"]
+        )
     if tamper == "missing_scope":
         row.pop("target_instrument_title")
     if tamper == "wrong_marker":
-        row["parsed_references"][0]["instrument_scope_evidence"] = proof | {"title_segment": {"element_index": 8}}
-    targets, structure, adjudication = (tmp_path / name for name in ("targets", "structure", "adjudication"))
+        row["parsed_references"][0]["instrument_scope_evidence"] = proof | {
+            "title_segment": {"element_index": 8}
+        }
+    targets, structure, adjudication = (
+        tmp_path / name for name in ("targets", "structure", "adjudication")
+    )
     for directory in (targets, structure, adjudication):
         directory.mkdir()
     output = targets / "action_provision_targets.jsonl"
     output.write_text(json.dumps(row) + "\n")
-    (targets / "run.json").write_text(json.dumps({
-        "status": "SUCCEEDED", "catalog_sha256": "catalog", "inputs": {},
-        "output_sha256": {output.name: hashlib.sha256(output.read_bytes()).hexdigest()},
-        "counts": {"action_document_targets": 1, "resolution_status:EXACT_UNIQUE": 1},
-    }))
-    (structure / "structure_candidates.jsonl").write_text("".join(json.dumps(r) + "\n" for r in [marker, body, attached]))
+    (targets / "run.json").write_text(
+        json.dumps(
+            {
+                "status": "SUCCEEDED",
+                "catalog_sha256": "catalog",
+                "inputs": {},
+                "output_sha256": {output.name: hashlib.sha256(output.read_bytes()).hexdigest()},
+                "counts": {"action_document_targets": 1, "resolution_status:EXACT_UNIQUE": 1},
+            }
+        )
+    )
+    (structure / "structure_candidates.jsonl").write_text(
+        "".join(json.dumps(r) + "\n" for r in [marker, body, attached])
+    )
     (adjudication / "priority_review_queue.jsonl").write_text(json.dumps(item) + "\n")
     if tamper is None:
         _verified_provision_targets(targets, "catalog", {}, structure, adjudication)

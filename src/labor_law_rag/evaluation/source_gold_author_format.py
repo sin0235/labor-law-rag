@@ -69,7 +69,8 @@ def _date_anchors(text):
             anchors.append(literal)
         elif re.fullmatch(r"\d{1,2}/\d{1,2}/(?:19|20)\d{2}", literal):
             anchors.extend(
-                span for span in spans
+                span
+                for span in spans
                 if literal in span and len(list(_DATE_ANCHOR.finditer(span))) == 1
             )
     return list(dict.fromkeys(anchors))
@@ -79,28 +80,32 @@ def _anchor_value(text):
     """Định dạng ngày/tháng được trích nguyên văn; không suy thời điểm pháp lý."""
     match = re.search(r"(?<!\d)(\d{1,2})/(\d{1,2})/((?:19|20)\d{2})(?!\d)", text)
     if not match:
-        match = re.search(r"ngày\s+(\d{1,2})\s+tháng\s+(\d{1,2})\s+năm\s+((?:19|20)\d{2})",
-                          text, re.IGNORECASE)
+        match = re.search(
+            r"ngày\s+(\d{1,2})\s+tháng\s+(\d{1,2})\s+năm\s+((?:19|20)\d{2})", text, re.IGNORECASE
+        )
     if match:
         day, month, year = map(int, match.groups())
         return "legal_date", date(year, month, day).isoformat()
-    match = re.fullmatch(r"tháng\s+(\d{1,2})(?:/|\s+năm\s+)((?:19|20)\d{2})",
-                         text, re.IGNORECASE)
+    match = re.fullmatch(r"tháng\s+(\d{1,2})(?:/|\s+năm\s+)((?:19|20)\d{2})", text, re.IGNORECASE)
     if not match:
         raise ValueError("Mốc trích không có ngày hoặc tháng được hỗ trợ")
     month, year = map(int, match.groups())
-    return "legal_interval", {"start": date(year, month, 1).isoformat(),
-                              "end": date(year + (month == 12), month % 12 + 1, 1).isoformat()}
+    return "legal_interval", {
+        "start": date(year, month, 1).isoformat(),
+        "end": date(year + (month == 12), month % 12 + 1, 1).isoformat(),
+    }
 
 
 def annotation_schema(question: str, clause_ids: list[str]) -> dict:
     """Giới hạn nhãn theo câu hỏi gốc và các clause_id đã cung cấp."""
     if not isinstance(question, str) or not question.strip():
         raise ValueError("question phải là chuỗi không rỗng")
-    source_gap = _object({
-        "status": _string(enum=["SOURCE_GAP"]),
-        "reason": _string(maximum=240),
-    })
+    source_gap = _object(
+        {
+            "status": _string(enum=["SOURCE_GAP"]),
+            "reason": _string(maximum=240),
+        }
+    )
     if not isinstance(clause_ids, list) or any(
         not isinstance(value, str) or not value for value in clause_ids
     ):
@@ -120,21 +125,27 @@ def annotation_schema(question: str, clause_ids: list[str]) -> dict:
         "basis": basis,
         "rationale": _string(maximum=180),
     }
-    present = _object({
-        **fact_common,
-        "state": _string(enum=["PRESENT"]),
-        "question_text": _string(enum=short_quotes),
-    })
-    missing_branch = _object({
-        "value": _string(maximum=100),
-        "outcome": _string(maximum=100),
-        "basis": basis,
-    })
-    missing = _object({
-        **fact_common,
-        "state": _string(enum=["MISSING"]),
-        "branches": _array(missing_branch, 2, 3),
-    })
+    present = _object(
+        {
+            **fact_common,
+            "state": _string(enum=["PRESENT"]),
+            "question_text": _string(enum=short_quotes),
+        }
+    )
+    missing_branch = _object(
+        {
+            "value": _string(maximum=100),
+            "outcome": _string(maximum=100),
+            "basis": basis,
+        }
+    )
+    missing = _object(
+        {
+            **fact_common,
+            "state": _string(enum=["MISSING"]),
+            "branches": _array(missing_branch, 2, 3),
+        }
+    )
     unresolved = [
         _object({**fact_common, "state": _string(enum=[state])})
         for state in ("UNKNOWN", "NOT_REQUIRED")
@@ -158,24 +169,37 @@ def annotation_schema(question: str, clause_ids: list[str]) -> dict:
             "rationale": _string(maximum=180),
             "decision_scope": _string(enum=["TEMPORAL_VALIDITY", "CASE_APPLICABILITY"]),
         }
-        temporal["items"] = {"anyOf": [
-            _object({**temporal_common, "question_date_text": {"const": text},
-                     field: {"const": value}}) for text, field, value in anchors]}
+        temporal["items"] = {
+            "anyOf": [
+                _object(
+                    {
+                        **temporal_common,
+                        "question_date_text": {"const": text},
+                        field: {"const": value},
+                    }
+                )
+                for text, field, value in anchors
+            ]
+        }
 
-    issue = _object({
-        "issue_id": _string(enum=[f"i{index}" for index in range(1, 9)]),
-        "question_text": _string(enum=quote_values),
-        "intent": _string(enum=["RULE_LOOKUP", "CASE_APPLICATION"]),
-        "evidence_scope": _string(enum=["RULE_EXPLANATION", "CASE_CONCLUSION"]),
-        "alternative_evidence_sets": alternative_sets,
-        "fact_requirements": facts,
-        "temporal_applicability_gold": temporal,
-    })
-    annotated = _object({
-        "status": _string(enum=["ANNOTATED"]),
-        "issue_coverage": _string(enum=["COMPLETE", "PARTIAL"]),
-        "issues": _array(issue, 1, 8),
-    })
+    issue = _object(
+        {
+            "issue_id": _string(enum=[f"i{index}" for index in range(1, 9)]),
+            "question_text": _string(enum=quote_values),
+            "intent": _string(enum=["RULE_LOOKUP", "CASE_APPLICATION"]),
+            "evidence_scope": _string(enum=["RULE_EXPLANATION", "CASE_CONCLUSION"]),
+            "alternative_evidence_sets": alternative_sets,
+            "fact_requirements": facts,
+            "temporal_applicability_gold": temporal,
+        }
+    )
+    annotated = _object(
+        {
+            "status": _string(enum=["ANNOTATED"]),
+            "issue_coverage": _string(enum=["COMPLETE", "PARTIAL"]),
+            "issues": _array(issue, 1, 8),
+        }
+    )
     return {"anyOf": [annotated, source_gap]}
 
 
@@ -190,28 +214,35 @@ def review_schema(issues: list[dict]) -> dict:
     ]
     issue_rows = {"type": "array", "minItems": len(issues), "maxItems": len(issues)}
     if issues:
-        issue_rows["items"] = _object({
-            "issue_id": _string(enum=issue_ids),
-            "supported": {"type": "boolean"},
-            "rationale": _string(maximum=180),
-        })
+        issue_rows["items"] = _object(
+            {
+                "issue_id": _string(enum=issue_ids),
+                "supported": {"type": "boolean"},
+                "rationale": _string(maximum=180),
+            }
+        )
     checks = {"type": "array", "minItems": len(missing), "maxItems": len(missing)}
     if missing:
-        checks["items"] = _object({
-            "issue_id": _string(enum=issue_ids),
-            "field": _string(enum=list(dict.fromkeys(field for _, field in missing))),
-            "confirmed": {"type": "boolean"},
-            "rationale": _string(maximum=180),
-        })
-    return _object({
-        "issues": issue_rows,
-        "checks": checks,
-        "coverage_confirmed": {"type": "boolean"},
-    })
+        checks["items"] = _object(
+            {
+                "issue_id": _string(enum=issue_ids),
+                "field": _string(enum=list(dict.fromkeys(field for _, field in missing))),
+                "confirmed": {"type": "boolean"},
+                "rationale": _string(maximum=180),
+            }
+        )
+    return _object(
+        {
+            "issues": issue_rows,
+            "checks": checks,
+            "coverage_confirmed": {"type": "boolean"},
+        }
+    )
 
 
-def structured_prefix(tokenizer_data, schemas: list[dict], prompt_length: int,
-                      eos_token_id: int) -> callable:
+def structured_prefix(
+    tokenizer_data, schemas: list[dict], prompt_length: int, eos_token_id: int
+) -> callable:
     """Tạo prefix decoder độc lập cho mỗi phần tử trong batch."""
     import llguidance
     import numpy as np

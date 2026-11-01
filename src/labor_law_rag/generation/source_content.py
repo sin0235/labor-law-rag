@@ -15,10 +15,15 @@ def select_content_context(engine, system, question, result, generator, *, token
     omitted = []
 
     def count(rows):
-        context = validate_generator_context({
-            "schema_version": 1, "system": system, "task_mode": "SNAPSHOT_QA",
-            "question": question, "evidence": list(rows.values()),
-        })
+        context = validate_generator_context(
+            {
+                "schema_version": 1,
+                "system": system,
+                "task_mode": "SNAPSHOT_QA",
+                "question": question,
+                "evidence": list(rows.values()),
+            }
+        )
         value = generator.count_evidence_tokens(context)
         if type(value) is not int or value < 0:
             raise ValueError("generator trả số token context không hợp lệ")
@@ -27,8 +32,10 @@ def select_content_context(engine, system, question, result, generator, *, token
     if system == "B0":
         context = result["context"]
         source = {row["evidence_id"]: row for row in context["selected_windows"]}
-        groups = [[(row["evidence_id"], row["text"], source[row["evidence_id"]]["unit_id"]) ]
-                  for row in context["generator_context"]["evidence"]]
+        groups = [
+            [(row["evidence_id"], row["text"], source[row["evidence_id"]]["unit_id"])]
+            for row in context["generator_context"]["evidence"]
+        ]
     elif system == "C1" and result.get("task_mode") == "SNAPSHOT_QA":
         from labor_law_rag.retrieval.c1_content import (
             _content_units,
@@ -46,7 +53,9 @@ def select_content_context(engine, system, question, result, generator, *, token
         for row in result["reranked_candidates"]:
             group = []
             source_id = row["source_entity_id"]
-            for unit in content_context_units(content_unit_chain(graph, units, source_id, versions)):
+            for unit in content_context_units(
+                content_unit_chain(graph, units, source_id, versions)
+            ):
                 group.append((unit["unit_id"], unit["retrieval_text"], unit["unit_id"]))
             groups.append(group)
     else:
@@ -60,17 +69,26 @@ def select_content_context(engine, system, question, result, generator, *, token
         selected = candidate
         for eid, text, uid in group:
             unit = engine.units_by_id[uid]
-            body = (source_quote_text({"text": text}, system) if system == "B0"
-                    else unit["text_raw"])
+            body = source_quote_text({"text": text}, system) if system == "B0" else unit["text_raw"]
             if not isinstance(body, str) or not body.strip():
                 raise ValueError("nguồn trích nội dung thiếu text_raw")
-            provenance[eid] = {"unit_id": uid, "provenance": unit["provenance"],
-                               "source_text": body}
+            provenance[eid] = {
+                "unit_id": uid,
+                "provenance": unit["provenance"],
+                "source_text": body,
+            }
     return {
-        "context": {"schema_version": 1, "system": system, "task_mode": "SNAPSHOT_QA",
-                    "question": question, "evidence": list(selected.values())},
-        "token_count": count(selected), "token_budget": token_budget,
-        "citation_sources": provenance, "omissions": omitted,
+        "context": {
+            "schema_version": 1,
+            "system": system,
+            "task_mode": "SNAPSHOT_QA",
+            "question": question,
+            "evidence": list(selected.values()),
+        },
+        "token_count": count(selected),
+        "token_budget": token_budget,
+        "citation_sources": provenance,
+        "omissions": omitted,
         "normative_answer_verified": False,
     }
 
@@ -85,14 +103,26 @@ def generate_content_answer(selection, generator):
     for eid in parsed["evidence_ids"]:
         body = selection["citation_sources"][eid]["source_text"]
         source = evidence[eid]["text"]
-        expected = (source_quote_text(evidence[eid], "B0") if context["system"] == "B0"
-                    else source.partition("\n[TEXT] ")[2] if "\n[TEXT] " in source else source)
+        expected = (
+            source_quote_text(evidence[eid], "B0")
+            if context["system"] == "B0"
+            else source.partition("\n[TEXT] ")[2]
+            if "\n[TEXT] " in source
+            else source
+        )
         if not isinstance(body, str) or not body.strip() or body != expected:
             raise ValueError("câu trích khác nguyên văn đã gửi model")
         quotes.append({"evidence_id": eid, "text": body})
     parsed = {**parsed, "answer": "\n\n".join(row["text"] for row in quotes), "explanation": ""}
-    return {"task_mode": "SNAPSHOT_QA", "normative_answer_verified": False,
-            "output_format": "SOURCE_SELECTION_THEN_CORPUS_QUOTATIONS_V1", "quotes": quotes,
-            "answer": parsed, "raw_output": raw,
-            "citations": [{"evidence_id": eid, **selection["citation_sources"][eid]}
-                          for eid in parsed["evidence_ids"]]}
+    return {
+        "task_mode": "SNAPSHOT_QA",
+        "normative_answer_verified": False,
+        "output_format": "SOURCE_SELECTION_THEN_CORPUS_QUOTATIONS_V1",
+        "quotes": quotes,
+        "answer": parsed,
+        "raw_output": raw,
+        "citations": [
+            {"evidence_id": eid, **selection["citation_sources"][eid]}
+            for eid in parsed["evidence_ids"]
+        ],
+    }

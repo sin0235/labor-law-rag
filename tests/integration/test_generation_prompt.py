@@ -33,23 +33,37 @@ def test_common_generator_uses_the_pinned_32b_model():
     assert model["revision"] == "0499c3ac83fdef8810b907a23894ba91e95eddd8"
 
 
-@pytest.mark.parametrize("devices,ready", [
-    ({"layer": "cpu"}, False), ({"layer": "disk"}, False),
-    ({"layer": "cuda:0"}, True), ({"layer0": 0, "layer1": 1}, True),
-])
+@pytest.mark.parametrize(
+    "devices,ready",
+    [
+        ({"layer": "cpu"}, False),
+        ({"layer": "disk"}, False),
+        ({"layer": "cuda:0"}, True),
+        ({"layer0": 0, "layer1": 1}, True),
+    ],
+)
 def test_generator_requires_weights_to_fit_on_gpu(monkeypatch, devices, ready):
     from labor_law_rag.generation import qa
 
     model = SimpleNamespace(
-        config=SimpleNamespace(_commit_hash=qa._QWEN_REVISION), hf_device_map=devices,
+        config=SimpleNamespace(_commit_hash=qa._QWEN_REVISION),
+        hf_device_map=devices,
         eval=lambda: None,
     )
-    monkeypatch.setitem(sys.modules, "torch", SimpleNamespace(
-        cuda=SimpleNamespace(is_available=lambda: False),
-    ))
-    monkeypatch.setitem(sys.modules, "transformers", SimpleNamespace(
-        AutoModelForCausalLM=SimpleNamespace(from_pretrained=lambda *_args, **_kwargs: model),
-    ))
+    monkeypatch.setitem(
+        sys.modules,
+        "torch",
+        SimpleNamespace(
+            cuda=SimpleNamespace(is_available=lambda: False),
+        ),
+    )
+    monkeypatch.setitem(
+        sys.modules,
+        "transformers",
+        SimpleNamespace(
+            AutoModelForCausalLM=SimpleNamespace(from_pretrained=lambda *_args, **_kwargs: model),
+        ),
+    )
     generator = Qwen3AWQGenerator()
     generator._tokenizer = object()
     if ready:
@@ -61,14 +75,17 @@ def test_generator_requires_weights_to_fit_on_gpu(monkeypatch, devices, ready):
         assert generator._model is None
 
 
-
 @pytest.mark.parametrize("system", ["B0", "C1", "P1"])
 @pytest.mark.parametrize("has_facts", [False, True])
 def test_source_selector_keeps_facts_without_writing_legal_applications(system, has_facts):
     context = {
-        "schema_version": 1, "system": system, "question": "Câu hỏi fixture",
+        "schema_version": 1,
+        "system": system,
+        "question": "Câu hỏi fixture",
         "case_facts": [{"fact_id": "F1", "text": "Tình tiết fixture"}] if has_facts else [],
-        "issues": [], "evidence": [], "evidence_path": [],
+        "issues": [],
+        "evidence": [],
+        "evidence_path": [],
     }
     before = copy.deepcopy(context)
     messages = prompt_messages(context)
@@ -85,31 +102,62 @@ def test_coverage_metadata_keeps_supported_claims(coverage):
     assert _parse_claims(json.dumps({"coverage": coverage, "claims": claims})) == claims
 
 
-@pytest.mark.parametrize("coverage,claims", [
-    (None, [{}]), (True, [{}]), ({}, [{}]), ([], [{}]), ("UNKNOWN", [{}]),
-    ("INSUFFICIENT", [{}]), ("SUFFICIENT", []), ("PARTIAL", []),
-])
+@pytest.mark.parametrize(
+    "coverage,claims",
+    [
+        (None, [{}]),
+        (True, [{}]),
+        ({}, [{}]),
+        ([], [{}]),
+        ("UNKNOWN", [{}]),
+        ("INSUFFICIENT", [{}]),
+        ("SUFFICIENT", []),
+        ("PARTIAL", []),
+    ],
+)
 def test_coverage_metadata_rejects_malformed_or_contradictory_values(coverage, claims):
     with pytest.raises(VerificationError):
         _parse_claims(json.dumps({"coverage": coverage, "claims": claims}))
 
 
 def test_insufficient_coverage_keeps_explicit_empty_abstention():
-    assert _parse_claims(json.dumps({
-        "coverage": "INSUFFICIENT", "claims": [],
-        "abstain_reason_code": "INSUFFICIENT_EVIDENCE",
-    })) == []
+    assert (
+        _parse_claims(
+            json.dumps(
+                {
+                    "coverage": "INSUFFICIENT",
+                    "claims": [],
+                    "abstain_reason_code": "INSUFFICIENT_EVIDENCE",
+                }
+            )
+        )
+        == []
+    )
 
 
 @pytest.fixture
 def source_window_context():
     return {
-        "schema_version": 1, "system": "B0", "question": "Nguồn nói gì?",
-        "case_facts": [], "issues": [], "evidence_path": [],
-        "evidence": [{"evidence_id": "E1", "text": "nguồn fixture", "citation": {
-            "document_number": "01/TEST", "title": "Nguồn fixture", "locator": "Điều 1",
-            "version_id": "v1", "url": "https://vbpl.example.test/1",
-        }, "source_window": {"word_start": 3, "word_end": 5, "total_words": 20}}],
+        "schema_version": 1,
+        "system": "B0",
+        "question": "Nguồn nói gì?",
+        "case_facts": [],
+        "issues": [],
+        "evidence_path": [],
+        "evidence": [
+            {
+                "evidence_id": "E1",
+                "text": "nguồn fixture",
+                "citation": {
+                    "document_number": "01/TEST",
+                    "title": "Nguồn fixture",
+                    "locator": "Điều 1",
+                    "version_id": "v1",
+                    "url": "https://vbpl.example.test/1",
+                },
+                "source_window": {"word_start": 3, "word_end": 5, "total_words": 20},
+            }
+        ],
     }
 
 
@@ -129,27 +177,34 @@ def test_source_window_reaches_prompt_and_evidence_budget(source_window_context)
     assert context == before
 
 
-@pytest.mark.parametrize("window", [
-    {}, {"word_start": 0, "word_end": 2},
-    {"word_start": True, "word_end": 2, "total_words": 3},
-    {"word_start": -1, "word_end": 2, "total_words": 3},
-    {"word_start": 2, "word_end": 2, "total_words": 3},
-    {"word_start": 0, "word_end": 4, "total_words": 3},
-    {"word_start": 0, "word_end": 2, "total_words": 3, "status": "VERIFIED"},
-])
+@pytest.mark.parametrize(
+    "window",
+    [
+        {},
+        {"word_start": 0, "word_end": 2},
+        {"word_start": True, "word_end": 2, "total_words": 3},
+        {"word_start": -1, "word_end": 2, "total_words": 3},
+        {"word_start": 2, "word_end": 2, "total_words": 3},
+        {"word_start": 0, "word_end": 4, "total_words": 3},
+        {"word_start": 0, "word_end": 2, "total_words": 3, "status": "VERIFIED"},
+    ],
+)
 def test_source_window_cannot_forge_extent_or_certification(source_window_context, window):
     source_window_context["evidence"][0]["source_window"] = window
     with pytest.raises(GeneratorContextError):
         validate_generator_context(source_window_context)
 
 
-@pytest.mark.parametrize("raw", [
-    '{"claims":[],"claims":[],"abstain_reason_code":"INSUFFICIENT_EVIDENCE"}',
-    '{"claims":[{"claim_id":"fake","claim_id":"C1","text":"Đúng"}]}',
-    '{"claims":[{"text":NaN}]}',
-    '{"claims":[{"text":Infinity}]}',
-    '{"claims":[{"text":-Infinity}]}',
-])
+@pytest.mark.parametrize(
+    "raw",
+    [
+        '{"claims":[],"claims":[],"abstain_reason_code":"INSUFFICIENT_EVIDENCE"}',
+        '{"claims":[{"claim_id":"fake","claim_id":"C1","text":"Đúng"}]}',
+        '{"claims":[{"text":NaN}]}',
+        '{"claims":[{"text":Infinity}]}',
+        '{"claims":[{"text":-Infinity}]}',
+    ],
+)
 def test_generator_json_rejects_duplicate_keys_and_nonfinite_values(raw):
     with pytest.raises(InvalidGeneratorJSON):
         _parse_claims(raw)
@@ -310,7 +365,9 @@ def test_repair_puts_previous_answer_in_assistant_turn_and_keeps_budget():
         ('{"claims":[]}}', False, False),
     ],
 )
-def test_generator_records_stop_reason_and_detects_truncated_json(output, ended, truncated, caplog, monkeypatch):
+def test_generator_records_stop_reason_and_detects_truncated_json(
+    output, ended, truncated, caplog, monkeypatch
+):
     import numpy as np
 
     torch = pytest.importorskip("torch")
@@ -354,7 +411,9 @@ def test_generator_records_stop_reason_and_detects_truncated_json(output, ended,
         _DEBUG_REQUEST.reset(token)
     event = json.loads(caplog.records[-1].message)
     assert generation_options[0]["do_sample"] is False
-    assert {key: generation_options[0][key] for key in ["temperature", "top_p", "top_k", "min_p"]} == {"temperature": None, "top_p": None, "top_k": None, "min_p": None}
+    assert {
+        key: generation_options[0][key] for key in ["temperature", "top_p", "top_k", "min_p"]
+    } == {"temperature": None, "top_p": None, "top_k": None, "min_p": None}
     assert torch.equal(torch.get_rng_state(), rng_before)
     assert generator.model_info["sampling"]["seed"] == 42
     assert "logits_processor" not in generation_options[0]
@@ -388,33 +447,60 @@ def test_structured_prefix_selects_21_sources_and_preserves_vietnamese_text(monk
     from llguidance._tokenizer import TokenizerWrapper
 
     from labor_law_rag.generation.qa import _parse_generator_output
+
     texts = [f'Quy tắc fixture {i}: đủ A và B, trừ C.\nDấu "trích" và \\.' for i in range(21)]
     context = {
-        "schema_version": 1, "system": system, "question": "Điều kiện nào?",
-        "case_facts": [], "issues": [], "evidence_path": [], "evidence": [{
-            "evidence_id": f"E{i}", "text": text,
-            "citation": {"document_number": "01/TEST", "title": "Nguồn fixture", "locator": "Điều 1",
-                         "version_id": f"v{i}", "url": "https://vbpl.example.test/1"},
-        } for i, text in enumerate(texts, start=1)],
+        "schema_version": 1,
+        "system": system,
+        "question": "Điều kiện nào?",
+        "case_facts": [],
+        "issues": [],
+        "evidence_path": [],
+        "evidence": [
+            {
+                "evidence_id": f"E{i}",
+                "text": text,
+                "citation": {
+                    "document_number": "01/TEST",
+                    "title": "Nguồn fixture",
+                    "locator": "Điều 1",
+                    "version_id": f"v{i}",
+                    "url": "https://vbpl.example.test/1",
+                },
+            }
+            for i, text in enumerate(texts, start=1)
+        ],
     }
     if system != "B0":
-        context["issues"] = [{"issue_id": "I1", "text": context["question"],
-            "evidence_role": "DIRECT_RULE", "required_evidence_roles": ["DIRECT_RULE"],
-            "time_basis": "EXPLICIT_QUERY_DATE", "case_fact_ids": []}]
+        context["issues"] = [
+            {
+                "issue_id": "I1",
+                "text": context["question"],
+                "evidence_role": "DIRECT_RULE",
+                "required_evidence_roles": ["DIRECT_RULE"],
+                "time_basis": "EXPLICIT_QUERY_DATE",
+                "case_fact_ids": [],
+            }
+        ]
         for row in context["evidence"]:
             row.update(roles=["DIRECT_RULE"], issue_ids=["I1"])
-    raw = json.dumps({"sources": {f"E{i}": True for i in range(1,22)}, "coverage": "PARTIAL"}, separators=(",", ":"))
+    raw = json.dumps(
+        {"sources": {f"E{i}": True for i in range(1, 22)}, "coverage": "PARTIAL"},
+        separators=(",", ":"),
+    )
     expanded = _parse_generator_output(raw, context=context)
     claims = validate_claims(expanded["claims"], context, coverage="PARTIAL")
     assert [c["text"] for c in claims] == texts
     assert len(claims) == 21 and all(c["claim_type"] == "QUOTE" for c in claims)
     assert json.loads(json.dumps(expanded, ensure_ascii=False)) == expanded
     eos = 256
+
     class FixtureTokenizer:
         eos_token_id = eos
         bos_token_id = None
         special_token_ids = (eos,)
         tokens = [bytes([i]) for i in range(256)] + [b"<eos>", b'true,"']
+
         def __call__(self, value):
             value = value.encode() if isinstance(value, str) else value
             result = []
@@ -426,6 +512,7 @@ def test_structured_prefix_selects_21_sources_and_preserves_vietnamese_text(monk
                     result.append(value[0])
                     value = value[1:]
             return result
+
     tokenizer = FixtureTokenizer()
     data = llg.LLTokenizer(TokenizerWrapper(tokenizer))
     monkeypatch.setattr("llguidance.hf.from_tokenizer", lambda *_args, **_kwargs: data)
@@ -506,11 +593,17 @@ def test_schema_parser_rejects_unknown_ids_extra_claim_fields_and_trailing_objec
         context["evidence"][0].update(roles=["DIRECT_RULE"], issue_ids=["I1"])
         claim["issue_ids"] = ["I1"]
     schema = generator_output_schema(context)
+
     def accepted(raw):
-        matcher = llg.LLMatcher(tokenizer, llg.LLMatcher.grammar_from_json_schema(
-            schema, defaults={"whitespace_flexible": True},
-        ))
+        matcher = llg.LLMatcher(
+            tokenizer,
+            llg.LLMatcher.grammar_from_json_schema(
+                schema,
+                defaults={"whitespace_flexible": True},
+            ),
+        )
         return matcher.consume_tokens(list(raw.encode())) and matcher.is_accepting()
+
     native = json.dumps({"sources": {"E1": True}, "coverage": "PARTIAL"})
     assert accepted(native)
     example = '{"sources":{},"coverage":"INSUFFICIENT"}'
@@ -518,9 +611,9 @@ def test_schema_parser_rejects_unknown_ids_extra_claim_fields_and_trailing_objec
     legacy = json.dumps({"claims": [claim]})
     assert _parse_claims(legacy) == [claim]
     assert not accepted(legacy)
-    assert not accepted(native + '{}')
+    assert not accepted(native + "{}")
     assert not accepted(native[:-1])
-    assert not accepted(native.replace('E1', 'E99'))
+    assert not accepted(native.replace("E1", "E99"))
     assert not accepted(native[:-1] + ',"text":"Chỉ cần một điều kiện"}')
 
 

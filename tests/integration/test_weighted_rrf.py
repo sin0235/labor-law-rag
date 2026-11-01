@@ -118,8 +118,10 @@ def test_weighted_rrf_limits_input_and_output_to_100():
 
 
 def test_full_fusion_keeps_channel_union_and_preserves_existing_top100():
-    channels = [[_hit(channel, i + 1, f"{channel}-{i}") for i in range(100)]
-                for channel in ("exact_reference", "dense", "bm25")]
+    channels = [
+        [_hit(channel, i + 1, f"{channel}-{i}") for i in range(100)]
+        for channel in ("exact_reference", "dense", "bm25")
+    ]
     full = rank_fusion_candidates(*channels)
     assert len(full) == 300
     assert weighted_rrf(*channels) == full[:100]

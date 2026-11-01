@@ -367,7 +367,11 @@ def prepare_source_evidence_job(
 
 
 def prepare_source_assertions_job(
-    dataset_dir: Path, pack_path: Path, output_dir: Path, *, kernel_id: str,
+    dataset_dir: Path,
+    pack_path: Path,
+    output_dir: Path,
+    *,
+    kernel_id: str,
     parent_family_dir: Path | None = None,
 ) -> dict:
     """Đóng cohort và assertion đã khóa để dựng gold/family trên Kaggle CPU."""
@@ -454,7 +458,8 @@ def _package_family_parent(files, spec, parent_family_dir, source_manifest_sha25
 
     parent_dir = Path(parent_family_dir)
     parent, parent_hash, payloads = _checked(
-        parent_dir, "SOURCE_GOLD_FAMILY_AUDIT", ("groups.jsonl", "train_exclusions.jsonl"))
+        parent_dir, "SOURCE_GOLD_FAMILY_AUDIT", ("groups.jsonl", "train_exclusions.jsonl")
+    )
     if parent["source_manifest_sha256"] != source_manifest_sha256:
         raise ValueError("Family cha khác cohort")
     spec["parent_family"] = "data/processed/expand/evaluation/family_parent"
@@ -465,7 +470,11 @@ def _package_family_parent(files, spec, parent_family_dir, source_manifest_sha25
 
 
 def prepare_family_audit_job(
-    dataset_dir: Path, gold_dir: Path, output_dir: Path, *, kernel_id: str,
+    dataset_dir: Path,
+    gold_dir: Path,
+    output_dir: Path,
+    *,
+    kernel_id: str,
     parent_family_dir: Path | None = None,
 ) -> dict:
     """Khóa input family; grounding gold kiểm local, closure toàn inventory chạy Kaggle."""
@@ -515,8 +524,12 @@ def prepare_family_audit_job(
 
 
 def prepare_temporal_alignment_job(
-    panels: dict[str, tuple[Path, Path]], corpus_manifest: Path, index_dirs: dict[str, Path],
-    output_dir: Path, *, kernel_id: str,
+    panels: dict[str, tuple[Path, Path]],
+    corpus_manifest: Path,
+    index_dirs: dict[str, Path],
+    output_dir: Path,
+    *,
+    kernel_id: str,
 ) -> dict:
     """Đóng gold/nguồn và view corpus để nối version trên Kaggle CPU."""
     from labor_law_rag.evaluation.cohort_sources import canonical, strict_json
@@ -544,7 +557,11 @@ def prepare_temporal_alignment_job(
         for name in ("index_manifest.json", "metadata.jsonl", "exact_reference_lookup.json"):
             add(folder / name)
         prefix = "b0_articles" if system == "B0" else "logical_units"
-        for relative in ("catalog/expanded.json", prefix + "/logical_retrieval_units.jsonl", prefix + "/run.json"):
+        for relative in (
+            "catalog/expanded.json",
+            prefix + "/logical_retrieval_units.jsonl",
+            prefix + "/run.json",
+        ):
             add(corpus_manifest.parent / relative, corpus["files"][relative]["sha256"])
     for name, (source, gold) in sorted(panels.items()):
         if not name.isidentifier():
@@ -560,20 +577,36 @@ def prepare_temporal_alignment_job(
         assertions = strict_json((gold / "assertions.json").read_bytes())
         for spec in assertions["sources"].values():
             _package_primary_source(files, spec)
-        entries[name] = {"dataset": source.resolve().relative_to(ROOT).as_posix(),
-                         "gold": gold.resolve().relative_to(ROOT).as_posix()}
+        entries[name] = {
+            "dataset": source.resolve().relative_to(ROOT).as_posix(),
+            "gold": gold.resolve().relative_to(ROOT).as_posix(),
+        }
     _package_source_code(files)
-    spec = {"namespace": "expand", "panels": entries, "corpus_manifest": corpus_path,
-            "index_dirs": {s: p.resolve().relative_to(ROOT).as_posix() for s, p in index_dirs.items()}}
+    spec = {
+        "namespace": "expand",
+        "panels": entries,
+        "corpus_manifest": corpus_path,
+        "index_dirs": {s: p.resolve().relative_to(ROOT).as_posix() for s, p in index_dirs.items()},
+    }
     config = "configs/evaluation/temporal_alignment_job.json"
     files[config] = canonical(spec)
-    return _prepare_job(files, output_dir, kernel_id=kernel_id, temporal_alignment_config=config,
-                        original_config_sha256=hashlib.sha256(files[config]).hexdigest())
+    return _prepare_job(
+        files,
+        output_dir,
+        kernel_id=kernel_id,
+        temporal_alignment_config=config,
+        original_config_sha256=hashlib.sha256(files[config]).hexdigest(),
+    )
 
 
 def prepare_history_family_audit_job(
-    dataset_dir: Path, gold_dir: Path, parent_family_dir: Path, history_dir: Path,
-    output_dir: Path, *, kernel_id: str,
+    dataset_dir: Path,
+    gold_dir: Path,
+    parent_family_dir: Path,
+    history_dir: Path,
+    output_dir: Path,
+    *,
+    kernel_id: str,
 ) -> dict:
     """Khóa gold đã grounding; audit toàn family/exposure chạy trên Kaggle CPU."""
     from labor_law_rag.evaluation.cohort_sources import canonical
@@ -585,14 +618,25 @@ def prepare_history_family_audit_job(
     history_grounding = verify_history_gold(history_dir, ROOT)
     _args, lineage = family_inputs(dataset_dir, gold_dir)
     parent, _sha, _payloads = _checked(
-        parent_family_dir, "SOURCE_GOLD_FAMILY_AUDIT", ("groups.jsonl", "train_exclusions.jsonl"))
+        parent_family_dir, "SOURCE_GOLD_FAMILY_AUDIT", ("groups.jsonl", "train_exclusions.jsonl")
+    )
     parent_names = set(parent["files_sha256"])
-    allowed_parent_names = {"groups.jsonl", "train_exclusions.jsonl", "query_roles.jsonl", "gold_ledger.jsonl",
-                            "additional_edges.jsonl", "parent_manifest.json", "parent_groups.jsonl", "parent_train_exclusions.jsonl"}
+    allowed_parent_names = {
+        "groups.jsonl",
+        "train_exclusions.jsonl",
+        "query_roles.jsonl",
+        "gold_ledger.jsonl",
+        "additional_edges.jsonl",
+        "parent_manifest.json",
+        "parent_groups.jsonl",
+        "parent_train_exclusions.jsonl",
+    }
     if not parent_names <= allowed_parent_names:
         raise ValueError("Family cha có payload ngoài allowlist")
-    if (parent["source_manifest_sha256"] != lineage["source_manifest_sha256"]
-            or parent["gold_manifest_sha256"] != lineage["gold_manifest_sha256"]):
+    if (
+        parent["source_manifest_sha256"] != lineage["source_manifest_sha256"]
+        or parent["gold_manifest_sha256"] != lineage["gold_manifest_sha256"]
+    ):
         raise ValueError("Family cha khác cohort/gold")
     spec = {
         "artifact_kind": "HISTORY_FAMILY_EXTENSION_AUDIT",
@@ -606,12 +650,25 @@ def prepare_history_family_audit_job(
     }
     files = {}
     for directory, key, names in (
-        (dataset_dir, "dataset", ("manifest.json", "groups.jsonl", "train_exclusions.jsonl",
-                                  "queries.jsonl", "exposure_inventory.json", "records.jsonl")),
+        (
+            dataset_dir,
+            "dataset",
+            (
+                "manifest.json",
+                "groups.jsonl",
+                "train_exclusions.jsonl",
+                "queries.jsonl",
+                "exposure_inventory.json",
+                "records.jsonl",
+            ),
+        ),
         (gold_dir, "gold", ("manifest.json", "labels.jsonl", "clauses.json")),
         (parent_family_dir, "parent_family", ("manifest.json", *sorted(parent_names))),
-        (history_dir, "history", ("manifest.json", "labels.jsonl", "clauses.json",
-                                  "cohort/queries.jsonl")),
+        (
+            history_dir,
+            "history",
+            ("manifest.json", "labels.jsonl", "clauses.json", "cohort/queries.jsonl"),
+        ),
     ):
         for name in names:
             files[spec[key] + "/" + name] = _read_packaged_file(Path(directory) / name)
@@ -620,15 +677,23 @@ def prepare_history_family_audit_job(
         source = clause["source"]
         path = _official_source_path(source["path"])
         files[str(path.relative_to(ROOT))] = _read_packaged_file(path, source["sha256"])
-    for name in ("evaluation/cohort.py", "evaluation/cohort_sources.py",
-                 "evaluation/source_families.py", "evaluation/source_history_families.py",
-                 "parsing/__init__.py", "parsing/source_text.py"):
+    for name in (
+        "evaluation/cohort.py",
+        "evaluation/cohort_sources.py",
+        "evaluation/source_families.py",
+        "evaluation/source_history_families.py",
+        "parsing/__init__.py",
+        "parsing/source_text.py",
+    ):
         path = "src/labor_law_rag/" + name
         files[path] = (ROOT / path).read_bytes()
     name = "configs/evaluation/history_family_audit_job.json"
     files[name] = canonical(spec)
     return _prepare_job(
-        files, output_dir, kernel_id=kernel_id, family_audit_config=name,
+        files,
+        output_dir,
+        kernel_id=kernel_id,
+        family_audit_config=name,
         original_config_sha256=hashlib.sha256(canonical(spec)).hexdigest(),
     )
 
@@ -689,7 +754,6 @@ def _package_primary_source(files, spec):
         files[spec["path"]] = _read_packaged_file(ROOT / spec["path"], spec["sha256"])
         return spec["path"]
     if spec.get("source_format") in PDF_SOURCE_FORMATS:
-
         raw_path = Path(spec["path"])
         if raw_path.parts[:2] != ("data", "raw") or raw_path.suffix.lower() != ".pdf":
             raise ValueError("Raw PDF phải nằm trong data/raw")
@@ -733,7 +797,9 @@ def prepare_gold_author_job(
     files: dict[str, bytes] = {}
     dataset_target = "data/processed/expand/evaluation/gold_author_source_dataset"
     for name in dataset_names:
-        expected = None if name == "manifest.json" else dataset_manifest.get("files_sha256", {}).get(name)
+        expected = (
+            None if name == "manifest.json" else dataset_manifest.get("files_sha256", {}).get(name)
+        )
         if expected is None and name != "manifest.json":
             raise ValueError(f"Thiếu checksum trong manifest dataset: {name}")
         files[f"{dataset_target}/{name}"] = _read_packaged_file(dataset_dir / name, expected)
@@ -742,10 +808,18 @@ def prepare_gold_author_job(
     seed_manifest = json.loads(seed_manifest_raw)
     if seed_manifest.get("namespace") != "expand":
         raise ValueError("Seed gold sai namespace")
-    seed_names = ("manifest.json", "assertions.json", "clauses.json", "labels.jsonl", "train_exclusions.jsonl")
+    seed_names = (
+        "manifest.json",
+        "assertions.json",
+        "clauses.json",
+        "labels.jsonl",
+        "train_exclusions.jsonl",
+    )
     seed_target = "data/processed/expand/evaluation/gold_author_seed"
     for name in seed_names:
-        expected = None if name == "manifest.json" else seed_manifest.get("files_sha256", {}).get(name)
+        expected = (
+            None if name == "manifest.json" else seed_manifest.get("files_sha256", {}).get(name)
+        )
         if expected is None and name != "manifest.json":
             raise ValueError(f"Thiếu checksum trong manifest seed: {name}")
         files[f"{seed_target}/{name}"] = _read_packaged_file(seed_dir / name, expected)
@@ -801,7 +875,9 @@ def prepare_gold_author_job(
             "document_key": document_key,
             "artifact_id": artifact.get("artifact_id"),
         }
-        if not all(source_spec.get(key) for key in ("revision", "source_url", "checked_at", "locator")):
+        if not all(
+            source_spec.get(key) for key in ("revision", "source_url", "checked_at", "locator")
+        ):
             raise ValueError(f"VBPL source thiếu provenance: {storage_path}")
         if stable_key in catalog_sources and catalog_sources[stable_key] != source_spec:
             raise ValueError("Stable source key bị trùng với provenance khác")
@@ -883,10 +959,17 @@ def _prepare_job(
     gold_author_config: str | None = None,
     original_config_sha256: str | None = None,
 ) -> dict:
-    uses_dataset = any(config is not None for config in (
-        cohort_config, source_evidence_config, source_gold_assertions_config,
-        temporal_alignment_config, family_audit_config, gold_author_config,
-    ))
+    uses_dataset = any(
+        config is not None
+        for config in (
+            cohort_config,
+            source_evidence_config,
+            source_gold_assertions_config,
+            temporal_alignment_config,
+            family_audit_config,
+            gold_author_config,
+        )
+    )
     if uses_dataset and not 6 <= len(kernel_id.rsplit("/", 1)[-1] + "-inputs") <= 50:
         raise ValueError("Dataset slug Kaggle phải có từ 6 đến 50 ký tự, kể cả hậu tố -inputs")
     for name in (
@@ -946,8 +1029,11 @@ def _prepare_job(
         "is_private": True,
         "enable_gpu": gold_author_config is not None,
         "enable_tpu": False,
-        "enable_internet": (gold_author_config is not None or source_gold_assertions_config is not None
-                            or temporal_alignment_config is not None),
+        "enable_internet": (
+            gold_author_config is not None
+            or source_gold_assertions_config is not None
+            or temporal_alignment_config is not None
+        ),
         "dataset_sources": [dataset_id] if dataset_id else [],
         "competition_sources": [],
         "kernel_sources": [],
@@ -1060,8 +1146,12 @@ def main(argv: list[str] | None = None) -> None:
             if args.parent_family is None:
                 parser.error("Family lịch sử cần --parent-family")
             prepare_history_family_audit_job(
-                args.family_dataset, args.gold_dir, args.parent_family, args.history_gold,
-                args.output_dir, kernel_id=args.kernel_id,
+                args.family_dataset,
+                args.gold_dir,
+                args.parent_family,
+                args.history_gold,
+                args.output_dir,
+                kernel_id=args.kernel_id,
             )
         else:
             prepare_family_audit_job(

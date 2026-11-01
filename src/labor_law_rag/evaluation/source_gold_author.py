@@ -26,8 +26,27 @@ from .source_runtime import load_source_queries
 
 MODEL = "Qwen/Qwen3-4B-Instruct-2507"
 REVISION = "cdbee75f17c01a7cc42f958dc650907174af0554"
-_STOP = {"và", "là", "của", "cho", "được", "có", "các", "một", "những", "trong",
-         "về", "với", "theo", "không", "người", "thì", "này", "tại", "để"}
+_STOP = {
+    "và",
+    "là",
+    "của",
+    "cho",
+    "được",
+    "có",
+    "các",
+    "một",
+    "những",
+    "trong",
+    "về",
+    "với",
+    "theo",
+    "không",
+    "người",
+    "thì",
+    "này",
+    "tại",
+    "để",
+}
 _LOCK = threading.Lock()
 
 INSTRUCTION = """Bạn chú giải tập đánh giá pháp luật Việt Nam từ câu hỏi thật và các
@@ -135,7 +154,7 @@ def _main_content_boundary(html, text, soup):
         if type(line) is not int or type(column) is not int:
             raise ValueError("Không xác định được vị trí HTML của tiêu đề phụ lục")
         starts = [0, *(m.end() for m in re.finditer("\n", html))]
-        prefix = visible_html_text(html[:starts[line - 1] + column])
+        prefix = visible_html_text(html[: starts[line - 1] + column])
         if not text.startswith(prefix):
             raise ValueError("Không chiếu được ranh giới phụ lục vào text nguồn")
         return len(prefix), (line, column)
@@ -150,8 +169,11 @@ def _bank(catalog, project_root):
             document = load_docx_source(spec, project_root)
             for start, end in document["paragraphs"]:
                 key = f"c_{spec['sha256'][:10]}_{start:x}_{end:x}"
-                clauses[key] = {"source_id": source_id, "article_key": None,
-                                "text": document["text"][start:end]}
+                clauses[key] = {
+                    "source_id": source_id,
+                    "article_key": None,
+                    "text": document["text"][start:end],
+                }
             sources[source_id] = spec
             continue
         if spec.get("source_format") in PDF_SOURCE_FORMATS:
@@ -169,15 +191,22 @@ def _bank(catalog, project_root):
                         untranscribed += 1
                         continue
                     key = f"c_{spec['sha256'][:10]}_{left:x}_{right:x}"
-                    clauses[key] = {"source_id": source_id,
-                                    "article_key": f"{pdf['number']}::article:{article}" if article else None,
-                                    "text": pdf["text"][left:right]}
+                    clauses[key] = {
+                        "source_id": source_id,
+                        "article_key": f"{pdf['number']}::article:{article}" if article else None,
+                        "text": pdf["text"][left:right],
+                    }
                     added += 1
             if added:
                 sources[source_id] = spec
             if untranscribed:
-                gaps.append({"source_id": source_id, "reason": "PDF_TEXT_NOT_TRANSCRIBED_FROM_SOURCE_IMAGES",
-                             "paragraphs": untranscribed})
+                gaps.append(
+                    {
+                        "source_id": source_id,
+                        "reason": "PDF_TEXT_NOT_TRANSCRIBED_FROM_SOURCE_IMAGES",
+                        "paragraphs": untranscribed,
+                    }
+                )
             continue
         raw, _ = checked_bytes(spec, project_root)
         payload = strict_json(raw)
@@ -191,14 +220,22 @@ def _bank(catalog, project_root):
         try:
             main_end, appendix_position = _main_content_boundary(html, text, soup)
         except ValueError as error:
-            gaps.append({"source_id": source_id, "reason": "UNRESOLVED_APPENDIX_BOUNDARY",
-                         "detail": str(error)})
+            gaps.append(
+                {
+                    "source_id": source_id,
+                    "reason": "UNRESOLVED_APPENDIX_BOUNDARY",
+                    "detail": str(error),
+                }
+            )
             continue
         if appendix_position is not None:
             gaps.append({"source_id": source_id, "reason": "APPENDIX_LOCATOR_NOT_SUPPORTED"})
         headings, paragraphs, ambiguous = [], [], 0
         for node in soup.find_all(["p", "h1", "h2", "h3", "li", "td"]):
-            if appendix_position is not None and (node.sourceline, node.sourcepos) >= appendix_position:
+            if (
+                appendix_position is not None
+                and (node.sourceline, node.sourcepos) >= appendix_position
+            ):
                 break
             if node.find(["p", "h1", "h2", "h3", "li", "td"]) is not None:
                 continue
@@ -220,8 +257,13 @@ def _bank(catalog, project_root):
             continue
         number = normalize_reference_key(data["docNum"]).upper()
         if ambiguous:
-            gaps.append({"source_id": source_id, "reason": "AMBIGUOUS_PARAGRAPH_SPANS",
-                         "paragraphs": ambiguous})
+            gaps.append(
+                {
+                    "source_id": source_id,
+                    "reason": "AMBIGUOUS_PARAGRAPH_SPANS",
+                    "paragraphs": ambiguous,
+                }
+            )
         sections = headings or [(None, 0)]
         for index, (article, start) in enumerate(sections):
             end = sections[index + 1][1] if index + 1 < len(sections) else main_end
@@ -265,19 +307,30 @@ def _candidates(question, label, clauses, discovery):
     for article in label.get("source_article_keys", []):
         members = articles.get(article.casefold(), [])
         seeded.extend(members)
-        substantive = [key for key in members
-                       if not re.match(r"^Điều\s+\d+[a-zđ]?\.\s", clauses[key]["text"], re.IGNORECASE)]
+        substantive = [
+            key
+            for key in members
+            if not re.match(r"^Điều\s+\d+[a-zđ]?\.\s", clauses[key]["text"], re.IGNORECASE)
+        ]
         if substantive or members:
             article_leads.append(max(substantive or members, key=lambda key: (scores[key], key)))
-    quotes = [normalized(row["text"]) for row in label.get("source_quotes") or []
-              if isinstance(row, dict) and row.get("origin") == "SOURCE_EXPLICIT_QUOTATION"
-              and isinstance(row.get("text"), str) and len(row["text"].split()) >= 8]
+    quotes = [
+        normalized(row["text"])
+        for row in label.get("source_quotes") or []
+        if isinstance(row, dict)
+        and row.get("origin") == "SOURCE_EXPLICIT_QUOTATION"
+        and isinstance(row.get("text"), str)
+        and len(row["text"].split()) >= 8
+    ]
     quoted = []
     if quotes:
         for key in dict.fromkeys(seeded):
             text = normalized(clauses[key]["text"])
-            if (len(text.split()) >= 8 and not re.match(r"^điều\s+\d+[a-zđ]?\.", text)
-                    and any(quote in text or text in quote for quote in quotes)):
+            if (
+                len(text.split()) >= 8
+                and not re.match(r"^điều\s+\d+[a-zđ]?\.", text)
+                and any(quote in text or text in quote for quote in quotes)
+            ):
                 quoted.append(key)
     ranked = sorted(scores, key=lambda key: (-scores[key], key))
     seed_sources = {clauses[key]["source_id"] for key in seeded}
@@ -286,30 +339,54 @@ def _candidates(question, label, clauses, discovery):
     for key in ranked:
         row = clauses[key]
         identity = row["source_id"], row["article_key"]
-        if row["source_id"] not in seed_sources or not row["article_key"] or identity in seen_articles:
+        if (
+            row["source_id"] not in seed_sources
+            or not row["article_key"]
+            or identity in seen_articles
+        ):
             continue
         seen_articles.add(identity)
         # Đọc đủ Điều lân cận cùng nguồn để không bỏ các nhánh ngắn ít trùng từ khóa.
-        neighbours.extend(k for k in articles[row["article_key"].casefold()]
-                          if clauses[k]["source_id"] == row["source_id"])
+        neighbours.extend(
+            k
+            for k in articles[row["article_key"].casefold()]
+            if clauses[k]["source_id"] == row["source_id"]
+        )
     # Phủ các tình tiết khác nhau trước khi lặp lại những đoạn cùng chủ đề chung.
     remaining = set(query_tokens)
     pool = set(seeded)
     facets = []
     while pool and len(facets) < 8:
-        key = max(pool, key=lambda k: (
-            sum(weights[t] for t in _tokens(clauses[k]["text"]) & remaining), scores[k], k))
+        key = max(
+            pool,
+            key=lambda k: (
+                sum(weights[t] for t in _tokens(clauses[k]["text"]) & remaining),
+                scores[k],
+                k,
+            ),
+        )
         facets.append(key)
         pool.remove(key)
         remaining -= _tokens(clauses[key]["text"])
-    selected = list(dict.fromkeys(quoted + article_leads + facets + sorted(seeded, key=lambda k: (-scores[k], k))
-                                 + neighbours + ranked[:12]))
+    selected = list(
+        dict.fromkeys(
+            quoted
+            + article_leads
+            + facets
+            + sorted(seeded, key=lambda k: (-scores[k], k))
+            + neighbours
+            + ranked[:12]
+        )
+    )
     chapeaux = []
     for key in selected[:5]:
         article = clauses[key]["article_key"]
         if article:
-            members = [k for k in articles[article.casefold()]
-                       if clauses[k]["source_id"] == clauses[key]["source_id"]]
+            members = [
+                k
+                for k in articles[article.casefold()]
+                if clauses[k]["source_id"] == clauses[key]["source_id"]
+            ]
             chapeaux.extend(members[:2])
     related = {clauses[k]["source_id"] for k in selected[:8]}
     temporal, scope = [], []
@@ -320,25 +397,45 @@ def _candidates(question, label, clauses, discovery):
                 temporal.append(key)
             elif re.search(r"phạm vi điều chỉnh|đối tượng áp dụng|giải thích từ ngữ", heading):
                 scope.append(key)
-    time_sensitive = bool(label.get("question_time_mentions") or re.search(
-        r"\b(?:19|20)\d{2}\b|hiệu lực|chuyển tiếp|lịch sử|qua các năm", question, re.IGNORECASE))
+    time_sensitive = bool(
+        label.get("question_time_mentions")
+        or re.search(
+            r"\b(?:19|20)\d{2}\b|hiệu lực|chuyển tiếp|lịch sử|qua các năm", question, re.IGNORECASE
+        )
+    )
     # Phủ từng Điều được dẫn trước; câu tra quy tắc không bị đoạn hiệu lực chung chiếm budget.
-    tail = temporal[:8] + scope[:2] + selected if time_sensitive else selected + scope[:2] + temporal[:8]
+    tail = (
+        temporal[:8] + scope[:2] + selected
+        if time_sensitive
+        else selected + scope[:2] + temporal[:8]
+    )
     return list(dict.fromkeys(quoted + article_leads + facets + chapeaux + tail))
 
 
 def _messages(question, keys, clauses):
     bank = [{"clause_id": key, **clauses[key]} for key in keys]
-    return [{"role": "system", "content": INSTRUCTION},
-            {"role": "user", "content": json.dumps(
-                {"question": question, "primary_source_clauses": bank}, ensure_ascii=False)}]
+    return [
+        {"role": "system", "content": INSTRUCTION},
+        {
+            "role": "user",
+            "content": json.dumps(
+                {"question": question, "primary_source_clauses": bank}, ensure_ascii=False
+            ),
+        },
+    ]
 
 
 def _prompt_keys(question, keys, clauses, tokenizer):
     """Giữ prefix nguồn nguyên vẹn theo token budget, không cắt cứng 24 paragraph."""
+
     def size(count):
-        return len(tokenizer.apply_chat_template(
-            _messages(question, keys[:count], clauses), add_generation_prompt=True, return_dict=False))
+        return len(
+            tokenizer.apply_chat_template(
+                _messages(question, keys[:count], clauses),
+                add_generation_prompt=True,
+                return_dict=False,
+            )
+        )
 
     if size(0) > 7900:
         raise ValueError("Câu hỏi và chỉ dẫn đã vượt token budget trước khi chọn căn cứ")
@@ -379,13 +476,18 @@ def _case_pack(value, query, parent, sources, clauses, source_hash, dataset, pro
     for issue in value["issues"]:
         if not issue.get("fact_requirements"):
             raise ValueError("Issue chưa đối chứng nhu cầu tình tiết")
-    case = {"query_id": query["query_id"], "case_checksum": parent["case_checksum"],
-            "issue_coverage": value["issue_coverage"], "issues": value["issues"]}
+    case = {
+        "query_id": query["query_id"],
+        "case_checksum": parent["case_checksum"],
+        "issue_coverage": value["issue_coverage"],
+        "issues": value["issues"],
+    }
     ids = set()
     for issue in case["issues"]:
         for alternative in issue["alternative_evidence_sets"]:
-            if alternative and all(clauses[item["clause_id"]]["text"].rstrip().endswith(":")
-                                   for item in alternative):
+            if alternative and all(
+                clauses[item["clause_id"]]["text"].rstrip().endswith(":") for item in alternative
+            ):
                 raise ValueError("Tập căn cứ chỉ có chapeau mở danh sách, chưa có nội dung trả lời")
             ids.update(item["clause_id"] for item in alternative)
         for fact in issue["fact_requirements"]:
@@ -396,20 +498,31 @@ def _case_pack(value, query, parent, sources, clauses, source_hash, dataset, pro
             ids.add(check["candidate_clause_id"])
             ids.update(check["basis"])
     selected = {key: clauses[key] for key in sorted(ids)}
-    pack = {"schema_version": 2, "namespace": "expand", "source_manifest_sha256": source_hash,
-            "sources": {row["source_id"]: sources[row["source_id"]] for row in selected.values()},
-            "clauses": selected, "cases": [case]}
+    pack = {
+        "schema_version": 2,
+        "namespace": "expand",
+        "source_manifest_sha256": source_hash,
+        "sources": {row["source_id"]: sources[row["source_id"]] for row in selected.values()},
+        "clauses": selected,
+        "cases": [case],
+    }
     bound, _labels = _derive(dataset, pack, project_root)
     for source_id, spec in pack["sources"].items():
-        if (spec.get("source_format") in PDF_SOURCE_FORMATS
-                or spec.get("source_format") == DOCX_SOURCE_FORMAT):
+        if (
+            spec.get("source_format") in PDF_SOURCE_FORMATS
+            or spec.get("source_format") == DOCX_SOURCE_FORMAT
+        ):
             continue
         raw, _source = checked_bytes(spec, project_root)
         html = strict_json(raw)["data"]["documentContent"]["content"]
         text = visible_html_text(html)
         main_end, _position = _main_content_boundary(html, text, BeautifulSoup(html, "html.parser"))
-        if any(c["source_id"] == source_id and c["article_key"] is not None
-               and c["source_span"]["end"] > main_end for c in bound.values()):
+        if any(
+            c["source_id"] == source_id
+            and c["article_key"] is not None
+            and c["source_span"]["end"] > main_end
+            for c in bound.values()
+        ):
             raise ValueError("Căn cứ phụ lục không được gán vào Điều trước nó")
     return pack
 
@@ -423,11 +536,19 @@ def _countercheck(case, response):
         for fact in issue["fact_requirements"]:
             if fact["state"] != "MISSING":
                 continue
-            matches = [c for c in checks if isinstance(c, dict)
-                       and c.get("issue_id") == issue["issue_id"] and c.get("field") == fact["field"]]
-            if (len(matches) != 1 or matches[0].get("confirmed") is not True
-                    or not isinstance(matches[0].get("rationale"), str)
-                    or not matches[0]["rationale"].strip()):
+            matches = [
+                c
+                for c in checks
+                if isinstance(c, dict)
+                and c.get("issue_id") == issue["issue_id"]
+                and c.get("field") == fact["field"]
+            ]
+            if (
+                len(matches) != 1
+                or matches[0].get("confirmed") is not True
+                or not isinstance(matches[0].get("rationale"), str)
+                or not matches[0]["rationale"].strip()
+            ):
                 fact["state"] = "UNKNOWN"
                 fact["rationale"] += " Chưa vượt qua đối chứng tự động về tính cần thiết."
 
@@ -439,14 +560,23 @@ def _review(case, response):
         reviews = []
     kept = []
     for issue in case["issues"]:
-        matches = [row for row in reviews if isinstance(row, dict)
-                   and row.get("issue_id") == issue["issue_id"]]
-        if (len(matches) == 1 and matches[0].get("supported") is True
-                and isinstance(matches[0].get("rationale"), str)
-                and matches[0]["rationale"].strip()):
+        matches = [
+            row
+            for row in reviews
+            if isinstance(row, dict) and row.get("issue_id") == issue["issue_id"]
+        ]
+        if (
+            len(matches) == 1
+            and matches[0].get("supported") is True
+            and isinstance(matches[0].get("rationale"), str)
+            and matches[0]["rationale"].strip()
+        ):
             kept.append(issue)
-    if (len(kept) != len(case["issues"]) or not isinstance(response, dict)
-            or response.get("coverage_confirmed") is not True):
+    if (
+        len(kept) != len(case["issues"])
+        or not isinstance(response, dict)
+        or response.get("coverage_confirmed") is not True
+    ):
         case["issue_coverage"] = "PARTIAL"
     case["issues"] = kept
     _countercheck(case, response)
@@ -472,12 +602,26 @@ def author_source_gold(dataset_dir, source_catalog_path, seed_pack_path, project
     if len(parents) != len(queries) or set(parents) != {q["query_id"] for q in queries}:
         raise ValueError("ID nguồn trùng hoặc thiếu")
     catalog = strict_json(Path(source_catalog_path).read_bytes())
-    print(json.dumps({"phase": "PRIMARY_SOURCE_BANK_BUILD", "sources": len(catalog["sources"])},
-                     ensure_ascii=False), flush=True)
+    print(
+        json.dumps(
+            {"phase": "PRIMARY_SOURCE_BANK_BUILD", "sources": len(catalog["sources"])},
+            ensure_ascii=False,
+        ),
+        flush=True,
+    )
     sources, clauses, source_gaps = _bank(catalog, project_root)
-    print(json.dumps({"phase": "PRIMARY_SOURCE_BANK_READY", "clauses": len(clauses),
-                      "sources": len(sources), "source_gaps": len(source_gaps)},
-                     ensure_ascii=False), flush=True)
+    print(
+        json.dumps(
+            {
+                "phase": "PRIMARY_SOURCE_BANK_READY",
+                "clauses": len(clauses),
+                "sources": len(sources),
+                "source_gaps": len(source_gaps),
+            },
+            ensure_ascii=False,
+        ),
+        flush=True,
+    )
     discovery = _discovery(clauses)
     seed = strict_json(Path(seed_pack_path).read_bytes())
     _derive(dataset, seed, project_root)
@@ -489,19 +633,28 @@ def author_source_gold(dataset_dir, source_catalog_path, seed_pack_path, project
     devices = min(2, torch.cuda.device_count())
     if not devices:
         raise RuntimeError("Chú giải toàn cohort cần GPU từ xa")
-    report = {"namespace": "expand", "model": MODEL, "revision": REVISION,
-              "torch": torch.__version__, "transformers": transformers.__version__,
-              "gpu_devices": [torch.cuda.get_device_name(i) for i in range(devices)],
-              "source_manifest_sha256": source_hash, "queries": len(queries),
-              "seed_queries": len(seed_ids), "pending_queries": len(pending),
-              "author_inference_executed": False,
-              "system_under_evaluation_inference_executed": False,
-              "author_code_sha256": digest(Path(__file__).read_bytes()),
-              "format_code_sha256": digest(Path(author_format.__file__).read_bytes()),
-              "author_prompt_sha256": digest(INSTRUCTION.encode()),
-              "review_prompt_sha256": digest(REVIEW_INSTRUCTION.encode()),
-              "normative_gold_certified": False, "manual_review_required": False,
-              "benchmark_executed": False, "responsible_person": "Trần Phúc Toàn"}
+    report = {
+        "namespace": "expand",
+        "model": MODEL,
+        "revision": REVISION,
+        "torch": torch.__version__,
+        "transformers": transformers.__version__,
+        "gpu_devices": [torch.cuda.get_device_name(i) for i in range(devices)],
+        "source_manifest_sha256": source_hash,
+        "queries": len(queries),
+        "seed_queries": len(seed_ids),
+        "pending_queries": len(pending),
+        "author_inference_executed": False,
+        "system_under_evaluation_inference_executed": False,
+        "author_code_sha256": digest(Path(__file__).read_bytes()),
+        "format_code_sha256": digest(Path(author_format.__file__).read_bytes()),
+        "author_prompt_sha256": digest(INSTRUCTION.encode()),
+        "review_prompt_sha256": digest(REVIEW_INSTRUCTION.encode()),
+        "normative_gold_certified": False,
+        "manual_review_required": False,
+        "benchmark_executed": False,
+        "responsible_person": "Trần Phúc Toàn",
+    }
     (logs / "inputs.json").write_bytes(canonical(report))
     (logs / "source_gaps.json").write_bytes(canonical(source_gaps))
 
@@ -514,13 +667,19 @@ def author_source_gold(dataset_dir, source_catalog_path, seed_pack_path, project
 
     def work(device):
         tokenizer = AutoTokenizer.from_pretrained(
-            MODEL, revision=REVISION, padding_side="left", token=False)
+            MODEL, revision=REVISION, padding_side="left", token=False
+        )
         tokenizer.pad_token = tokenizer.eos_token
         with _LOCK:
             model = AutoModelForCausalLM.from_pretrained(
-                MODEL, revision=REVISION, torch_dtype=torch.float16,
-                device_map={"": device}, attn_implementation="sdpa", low_cpu_mem_usage=True,
-                token=False)
+                MODEL,
+                revision=REVISION,
+                torch_dtype=torch.float16,
+                device_map={"": device},
+                attn_implementation="sdpa",
+                low_cpu_mem_usage=True,
+                token=False,
+            )
         model.eval()
         if getattr(model.config, "_commit_hash", None) != REVISION:
             raise ValueError("Model author không khớp revision khóa")
@@ -529,56 +688,96 @@ def author_source_gold(dataset_dir, source_catalog_path, seed_pack_path, project
 
         def generate(messages, schemas, max_tokens=2304, purpose="ANNOTATION"):
             generation_started = time.monotonic()
-            prompts = [tokenizer.apply_chat_template(m, tokenize=False, add_generation_prompt=True)
-                       for m in messages]
+            prompts = [
+                tokenizer.apply_chat_template(m, tokenize=False, add_generation_prompt=True)
+                for m in messages
+            ]
             inputs = tokenizer(prompts, return_tensors="pt", padding=True).to(f"cuda:{device}")
             if inputs["input_ids"].shape[1] > 8192:
                 raise ValueError("Prompt vượt budget, không tự cắt nguồn hoặc input")
             prefix = author_format.structured_prefix(
-                tokenizer_data, schemas, inputs["input_ids"].shape[1], tokenizer.eos_token_id)
+                tokenizer_data, schemas, inputs["input_ids"].shape[1], tokenizer.eos_token_id
+            )
             with torch.inference_mode():
-                generated = model.generate(**inputs, max_new_tokens=max_tokens, do_sample=False,
-                                           pad_token_id=tokenizer.pad_token_id,
-                                           eos_token_id=tokenizer.eos_token_id,
-                                           prefix_allowed_tokens_fn=prefix)
+                generated = model.generate(
+                    **inputs,
+                    max_new_tokens=max_tokens,
+                    do_sample=False,
+                    pad_token_id=tokenizer.pad_token_id,
+                    eos_token_id=tokenizer.eos_token_id,
+                    prefix_allowed_tokens_fn=prefix,
+                )
             report["author_inference_executed"] = True
-            continuations = generated[:, inputs["input_ids"].shape[1]:]
+            continuations = generated[:, inputs["input_ids"].shape[1] :]
             lengths = []
             for tokens in continuations.tolist():
-                lengths.append(tokens.index(tokenizer.eos_token_id) + 1
-                               if tokenizer.eos_token_id in tokens else len(tokens))
-            event({"phase": "GENERATION_DONE", "gpu": device, "purpose": purpose,
-                   "input_tokens": inputs["input_ids"].shape[1], "output_tokens": lengths,
-                   "generation_seconds": round(time.monotonic() - generation_started, 3)})
+                lengths.append(
+                    tokens.index(tokenizer.eos_token_id) + 1
+                    if tokenizer.eos_token_id in tokens
+                    else len(tokens)
+                )
+            event(
+                {
+                    "phase": "GENERATION_DONE",
+                    "gpu": device,
+                    "purpose": purpose,
+                    "input_tokens": inputs["input_ids"].shape[1],
+                    "output_tokens": lengths,
+                    "generation_seconds": round(time.monotonic() - generation_started, 3),
+                }
+            )
             return tokenizer.batch_decode(continuations, skip_special_tokens=True)
 
         rows = queries[device::devices]
         for offset in range(0, len(rows), 2):
             batch_start = time.monotonic()
-            batch, prompts, banks, schemas, budgets = rows[offset:offset + 2], [], [], [], []
+            batch, prompts, banks, schemas, budgets = rows[offset : offset + 2], [], [], [], []
             for query in batch:
-                available = _candidates(query["question"], parents[query["query_id"]], clauses, discovery)
+                available = _candidates(
+                    query["question"], parents[query["query_id"]], clauses, discovery
+                )
                 keys = _prompt_keys(query["question"], available, clauses, tokenizer)
                 messages = _messages(query["question"], keys, clauses)
                 prompts.append(messages)
                 banks.append({key: clauses[key] for key in keys})
                 schemas.append(author_format.annotation_schema(query["question"], keys))
-                budgets.append({"available_clauses": len(available), "offered_clauses": len(keys),
-                                "prompt_tokens": len(tokenizer.apply_chat_template(
-                                    messages, add_generation_prompt=True, return_dict=False)),
-                                "truncated_by_token_budget": len(keys) < len(available)})
+                budgets.append(
+                    {
+                        "available_clauses": len(available),
+                        "offered_clauses": len(keys),
+                        "prompt_tokens": len(
+                            tokenizer.apply_chat_template(
+                                messages, add_generation_prompt=True, return_dict=False
+                            )
+                        ),
+                        "truncated_by_token_budget": len(keys) < len(available),
+                    }
+                )
             answers = generate(prompts, schemas)
             for query, messages, bank, schema, answer, budget in zip(
-                    batch, prompts, banks, schemas, answers, budgets, strict=True):
-                result = {"query_id": query["query_id"], "prompt_sha256": digest(canonical(messages)),
-                          "candidate_clause_ids": list(bank), "candidate_budget": budget,
-                          "raw_response": answer}
+                batch, prompts, banks, schemas, answers, budgets, strict=True
+            ):
+                result = {
+                    "query_id": query["query_id"],
+                    "prompt_sha256": digest(canonical(messages)),
+                    "candidate_clause_ids": list(bank),
+                    "candidate_budget": budget,
+                    "raw_response": answer,
+                }
                 pack = None
                 for attempt in range(2):
                     try:
                         value = _parse(answer)
-                        pack = _case_pack(value, query, parents[query["query_id"]], sources,
-                                          bank, source_hash, dataset, project_root)
+                        pack = _case_pack(
+                            value,
+                            query,
+                            parents[query["query_id"]],
+                            sources,
+                            bank,
+                            source_hash,
+                            dataset,
+                            project_root,
+                        )
                         result["status"] = "GROUNDED" if pack else "UNRESOLVED_EVIDENCE"
                         if pack is None:
                             result["reason"] = value["reason"]
@@ -587,62 +786,123 @@ def author_source_gold(dataset_dir, source_catalog_path, seed_pack_path, project
                     except (ValueError, KeyError, TypeError, IndexError, AttributeError) as error:
                         result["validation_error"] = str(error)
                         if attempt == 0:
-                            repair = messages + [{"role": "assistant", "content": answer},
-                                      {"role": "user", "content": "Sửa JSON theo schema. Lỗi: "
-                                       + str(error) + ". Sửa đúng trường sai; lỗi nhãn không chứng minh "
-                                       "nguồn bị thiếu. Không dựng ID hoặc tình tiết."}]
+                            repair = messages + [
+                                {"role": "assistant", "content": answer},
+                                {
+                                    "role": "user",
+                                    "content": "Sửa JSON theo schema. Lỗi: "
+                                    + str(error)
+                                    + ". Sửa đúng trường sai; lỗi nhãn không chứng minh "
+                                    "nguồn bị thiếu. Không dựng ID hoặc tình tiết.",
+                                },
+                            ]
                             # Chỉ giữ phần yêu cầu sửa nếu toàn hội thoại vượt context đã khóa.
-                            if len(tokenizer.apply_chat_template(
-                                    repair, add_generation_prompt=True, return_dict=False)) > 8192:
-                                repair = messages + [{"role": "user", "content": "Lần trước sai: "
-                                          + str(error) + ". Sửa nhãn ANNOTATED theo nguồn đã có."}]
+                            if (
+                                len(
+                                    tokenizer.apply_chat_template(
+                                        repair, add_generation_prompt=True, return_dict=False
+                                    )
+                                )
+                                > 8192
+                            ):
+                                repair = messages + [
+                                    {
+                                        "role": "user",
+                                        "content": "Lần trước sai: "
+                                        + str(error)
+                                        + ". Sửa nhãn ANNOTATED theo nguồn đã có.",
+                                    }
+                                ]
                             repair_schema = schema["anyOf"][0] if "anyOf" in schema else schema
                             answer = generate(
-                                [repair], [repair_schema], max_tokens=3072, purpose="REPAIR")[0]
+                                [repair], [repair_schema], max_tokens=3072, purpose="REPAIR"
+                            )[0]
                             result["repair_response"] = answer
                         else:
                             result["status"] = "INVALID_ANNOTATION"
                 if pack:
                     case = pack["cases"][0]
                     result["proposed_case"] = json.loads(json.dumps(case, ensure_ascii=False))
-                    challenge = [{"role": "system", "content": REVIEW_INSTRUCTION},
-                                 {"role": "user", "content": json.dumps({
-                                     "question": query["question"], "proposed_case": case,
-                                     "primary_source_clauses": [
-                                         {"clause_id": key, **bank[key]}
-                                         for key in pack["clauses"]]}, ensure_ascii=False)}]
+                    challenge = [
+                        {"role": "system", "content": REVIEW_INSTRUCTION},
+                        {
+                            "role": "user",
+                            "content": json.dumps(
+                                {
+                                    "question": query["question"],
+                                    "proposed_case": case,
+                                    "primary_source_clauses": [
+                                        {"clause_id": key, **bank[key]} for key in pack["clauses"]
+                                    ],
+                                },
+                                ensure_ascii=False,
+                            ),
+                        },
+                    ]
                     try:
-                        if len(tokenizer.apply_chat_template(
-                                challenge, add_generation_prompt=True, return_dict=False)) > 8192:
+                        if (
+                            len(
+                                tokenizer.apply_chat_template(
+                                    challenge, add_generation_prompt=True, return_dict=False
+                                )
+                            )
+                            > 8192
+                        ):
                             raise ValueError("Đối chứng vượt context")
                         result["countercheck_response"] = generate(
-                            [challenge], [author_format.review_schema(case["issues"])],
-                            max_tokens=1024, purpose="SOURCE_SUPPORT_CHECK")[0]
+                            [challenge],
+                            [author_format.review_schema(case["issues"])],
+                            max_tokens=1024,
+                            purpose="SOURCE_SUPPORT_CHECK",
+                        )[0]
                         check = _parse(result["countercheck_response"])
                     except (ValueError, TypeError) as error:
                         check = {}
                         result["countercheck_error"] = str(error)
                     if _review(case, check):
                         pack = _case_pack(
-                            {"status": "ANNOTATED", "issue_coverage": case["issue_coverage"],
-                             "issues": case["issues"]}, query, parents[query["query_id"]], sources,
-                            bank, source_hash, dataset, project_root)
+                            {
+                                "status": "ANNOTATED",
+                                "issue_coverage": case["issue_coverage"],
+                                "issues": case["issues"],
+                            },
+                            query,
+                            parents[query["query_id"]],
+                            sources,
+                            bank,
+                            source_hash,
+                            dataset,
+                            project_root,
+                        )
                     else:
                         pack = None
                         result["status"] = "ANNOTATION_UNVERIFIED"
                         result["reason"] = "Chú giải chưa vượt qua đối chứng nội dung nguồn"
                         result["reason_scope"] = "MODEL_SUPPORT_CHECK"
                 result["pack"] = pack
-                (logs / (digest(query["query_id"].encode()) + ".json")).write_bytes(canonical(result))
-            event({"phase": "BATCH_DONE", "gpu": device, "batch_queries": len(batch),
-                   "gpu_queries_done": offset + len(batch), "gpu_queries_total": len(rows),
-                   "batch_seconds": round(time.monotonic() - batch_start, 3)})
+                (logs / (digest(query["query_id"].encode()) + ".json")).write_bytes(
+                    canonical(result)
+                )
+            event(
+                {
+                    "phase": "BATCH_DONE",
+                    "gpu": device,
+                    "batch_queries": len(batch),
+                    "gpu_queries_done": offset + len(batch),
+                    "gpu_queries_total": len(rows),
+                    "batch_seconds": round(time.monotonic() - batch_start, 3),
+                }
+            )
         return len(rows)
 
     with ThreadPoolExecutor(max_workers=devices) as pool:
         list(pool.map(work, range(devices)))
-    combined = {**seed, "sources": dict(seed["sources"]), "clauses": dict(seed["clauses"]),
-                "cases": list(seed["cases"])}
+    combined = {
+        **seed,
+        "sources": dict(seed["sources"]),
+        "clauses": dict(seed["clauses"]),
+        "cases": list(seed["cases"]),
+    }
     gaps, statuses, calibration = [], Counter(), []
     seed_by_id = {case["query_id"]: case for case in seed["cases"]}
     for query in queries:
@@ -651,14 +911,28 @@ def author_source_gold(dataset_dir, source_catalog_path, seed_pack_path, project
         if query["query_id"] in seed_ids:
             seed_case = seed_by_id[query["query_id"]]
             states = [f["state"] for i in seed_case["issues"] for f in i["fact_requirements"]]
-            proposed = [f["state"] for i in row["pack"]["cases"][0]["issues"]
-                        for f in i["fact_requirements"]] if row["pack"] else []
-            calibration.append({"query_id": query["query_id"], "status": row["status"],
-                                "seed_fact_states": states, "proposed_fact_states": proposed,
-                                "unresolved_on_existing_gold": row["pack"] is None,
-                                "false_missing_proposal": bool(proposed) and "MISSING" in proposed
-                                and bool(states) and all(s in {"PRESENT", "NOT_REQUIRED"}
-                                                         for s in states)})
+            proposed = (
+                [
+                    f["state"]
+                    for i in row["pack"]["cases"][0]["issues"]
+                    for f in i["fact_requirements"]
+                ]
+                if row["pack"]
+                else []
+            )
+            calibration.append(
+                {
+                    "query_id": query["query_id"],
+                    "status": row["status"],
+                    "seed_fact_states": states,
+                    "proposed_fact_states": proposed,
+                    "unresolved_on_existing_gold": row["pack"] is None,
+                    "false_missing_proposal": bool(proposed)
+                    and "MISSING" in proposed
+                    and bool(states)
+                    and all(s in {"PRESENT", "NOT_REQUIRED"} for s in states),
+                }
+            )
             continue
         if row["pack"]:
             for field in ("sources", "clauses"):
@@ -668,29 +942,45 @@ def author_source_gold(dataset_dir, source_catalog_path, seed_pack_path, project
                     combined[field][key] = value
             combined["cases"].extend(row["pack"]["cases"])
         else:
-            gaps.append({"query_id": query["query_id"], "status": row["status"],
-                         "reason": row.get("reason", row.get("validation_error")),
-                         "reason_scope": row.get("reason_scope", "ANNOTATION_VALIDATION")})
+            gaps.append(
+                {
+                    "query_id": query["query_id"],
+                    "status": row["status"],
+                    "reason": row.get("reason", row.get("validation_error")),
+                    "reason_scope": row.get("reason_scope", "ANNOTATION_VALIDATION"),
+                }
+            )
     assert len(combined["cases"]) + len(gaps) == len(queries)
     (logs / "assertions.json").write_bytes(canonical(combined))
     build_source_gold(dataset, logs / "assertions.json", project_root, output)
     report["verification"] = verify_source_gold(output, dataset, project_root)
-    report.update(status_counts=dict(statuses), label_gaps=gaps,
-                  seed_calibration=calibration,
-                  elapsed_seconds=time.monotonic() - started)
-    if all((dataset / name).is_file() for name in ("groups.jsonl", "exposure_inventory.json",
-                                                   "train_exclusions.jsonl")):
+    report.update(
+        status_counts=dict(statuses),
+        label_gaps=gaps,
+        seed_calibration=calibration,
+        elapsed_seconds=time.monotonic() - started,
+    )
+    if all(
+        (dataset / name).is_file()
+        for name in ("groups.jsonl", "exposure_inventory.json", "train_exclusions.jsonl")
+    ):
         from .source_families import build_family_audit, verify_family_audit
 
         family = project_root.parent / "gold_family_audit"
         build_family_audit(dataset, output, family)
         report["family_audit"] = verify_family_audit(family, dataset, output)
-        with zipfile.ZipFile(project_root.parent / "gold_family_audit.zip", "w",
-                             compression=zipfile.ZIP_DEFLATED) as archive:
+        with zipfile.ZipFile(
+            project_root.parent / "gold_family_audit.zip", "w", compression=zipfile.ZIP_DEFLATED
+        ) as archive:
             for path in sorted(family.iterdir()):
                 if path.is_file():
                     archive.write(path, path.name)
     (logs / "report.json").write_bytes(canonical(report))
-    event({"phase": "AUTHORING_COMPLETE", "grounded_queries": len(combined["cases"]),
-           "label_gap_queries": len(gaps)})
+    event(
+        {
+            "phase": "AUTHORING_COMPLETE",
+            "grounded_queries": len(combined["cases"]),
+            "label_gap_queries": len(gaps),
+        }
+    )
     return report

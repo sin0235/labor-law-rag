@@ -922,8 +922,10 @@ def test_source_snapshot_proof_replays_structure_before_c1_accepts_content(tmp_p
         {
             "domain_normative_legislative_actions.jsonl": [],
             "provision_domain_decisions.jsonl": [
-                {"provision_id": row["provision_id"],
-                 "labor_domain_eligible": case != "snapshot_scope"}
+                {
+                    "provision_id": row["provision_id"],
+                    "labor_domain_eligible": case != "snapshot_scope",
+                }
                 for row in written["provision_identities.jsonl"]
             ],
         },
@@ -983,14 +985,27 @@ def test_source_snapshot_proof_replays_structure_before_c1_accepts_content(tmp_p
         assert (directories["out"] / "logical_retrieval_units.jsonl").read_bytes() == b""
         article_dir = tmp_path / "articles"
         article_dir.mkdir()
-        article = next(row for row in versions
-                       if row["version_kind"] == "SOURCE_COMPOSED_FROM_DESCENDANTS_CANDIDATE")
-        _stage(article_dir, catalog_sha, {"logical_retrieval_units.jsonl": [{
-            "source_entity_id": article["version_id"],
-            "verification_status": "B0_SOURCE_BOUND_CONTENT",
-            "provenance": {"artifact_id": article["artifact_id"],
-                           "source_version_ids": [article["version_id"]]},
-        }]})
+        article = next(
+            row
+            for row in versions
+            if row["version_kind"] == "SOURCE_COMPOSED_FROM_DESCENDANTS_CANDIDATE"
+        )
+        _stage(
+            article_dir,
+            catalog_sha,
+            {
+                "logical_retrieval_units.jsonl": [
+                    {
+                        "source_entity_id": article["version_id"],
+                        "verification_status": "B0_SOURCE_BOUND_CONTENT",
+                        "provenance": {
+                            "artifact_id": article["artifact_id"],
+                            "source_version_ids": [article["version_id"]],
+                        },
+                    }
+                ]
+            },
+        )
         kwargs["snapshot_article_units_path"] = article_dir / "logical_retrieval_units.jsonl"
     if case not in {"valid", "addition_without_checksum", "snapshot_scope"}:
         with pytest.raises(ValueError, match="snapshot|identity|structure|input|base"):
@@ -1017,5 +1032,6 @@ def test_source_snapshot_proof_replays_structure_before_c1_accepts_content(tmp_p
         assert run["snapshot_content_scope"]["normative_scope_preserved"] is True
         assert all(unit["normative_retrieval_eligible"] is False for unit in units)
         assert all(unit["temporal"]["normative_temporal_query_eligible"] is False for unit in units)
-        assert all(unit["temporal"]["legal_interval"]["end_bound_state"] == "KNOWN"
-                   for unit in units)
+        assert all(
+            unit["temporal"]["legal_interval"]["end_bound_state"] == "KNOWN" for unit in units
+        )

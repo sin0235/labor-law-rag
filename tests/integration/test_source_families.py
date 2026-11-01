@@ -17,11 +17,25 @@ from labor_law_rag.evaluation.source_families import (
 
 def test_parent_partition_covers_inventory_beyond_selected_queries():
     groups, exclusions, _labels, _clauses, _inventory, _queries = _fixture()
-    _validate_parent_partition(groups, exclusions, ["a"], groups, exclusions, "f" * 64,
-                               {"source_manifest_sha256": "f" * 64})
+    _validate_parent_partition(
+        groups,
+        exclusions,
+        ["a"],
+        groups,
+        exclusions,
+        "f" * 64,
+        {"source_manifest_sha256": "f" * 64},
+    )
     with pytest.raises(ValueError, match="thiếu/trùng query"):
-        _validate_parent_partition(groups, exclusions, ["outside"], groups, exclusions, "f" * 64,
-                                   {"source_manifest_sha256": "f" * 64})
+        _validate_parent_partition(
+            groups,
+            exclusions,
+            ["outside"],
+            groups,
+            exclusions,
+            "f" * 64,
+            {"source_manifest_sha256": "f" * 64},
+        )
 
 
 def _io_fixture(tmp_path):
@@ -214,9 +228,9 @@ def _parent_fixture(tmp_path):
                 "case_checksum": "b" * 64,
                 "issues": [
                     {
-                        "alternative_evidence_sets": [[
-                            {"clause_id": q2_target, "role": "DIRECT_RULE"}
-                        ]],
+                        "alternative_evidence_sets": [
+                            [{"clause_id": q2_target, "role": "DIRECT_RULE"}]
+                        ],
                         "fact_requirements": [],
                         "temporal_applicability_gold": [],
                     }
@@ -300,9 +314,7 @@ def test_no_gold_target_change_preserves_the_existing_partition():
 def test_unarticled_targets_group_by_overlapping_source_span_and_keep_training_protection():
     args = list(copy.deepcopy(_fixture()))
     args[3]["target"]["article_key"] = None
-    args[3]["overlap"] = {
-        **args[3]["target"], "source_span": {"start": 4, "end": 9}
-    }
+    args[3]["overlap"] = {**args[3]["target"], "source_span": {"start": 4, "end": 9}}
     second = copy.deepcopy(args[2][0])
     second.update(query_id="c", case_checksum="c" * 64)
     second["issues"][0]["alternative_evidence_sets"][0][0]["clause_id"] = "overlap"
@@ -324,9 +336,9 @@ def test_source_span_inventory_match_checks_overlap_not_whole_source_url(overlap
     args = list(copy.deepcopy(_fixture()))
     args[3]["target"]["article_key"] = None
     start, end = (3, 8) if overlap else (5, 8)
-    args[4]["records"].append({
-        "role": "TRAIN", "context_ids": [f"gold-span:{'f' * 64}:{start}:{end}"]
-    })
+    args[4]["records"].append(
+        {"role": "TRAIN", "context_ids": [f"gold-span:{'f' * 64}:{start}:{end}"]}
+    )
     result = derive_family_closure(*args)
     row = next(r for r in result["query_roles.jsonl"] if r["query_id"] == "a")
     assert (row["evaluation_role"] == "DEVELOPMENT_EXPOSED") is overlap
@@ -374,7 +386,9 @@ def test_parent_snapshot_preserves_old_protection_and_does_not_create_proof_only
     assert (output / "parent_train_exclusions.jsonl").read_bytes() == parent_exclusions_raw
 
     parent_groups = [json.loads(line) for line in parent_groups_raw.splitlines()]
-    current_groups = [json.loads(line) for line in (output / "groups.jsonl").read_bytes().splitlines()]
+    current_groups = [
+        json.loads(line) for line in (output / "groups.jsonl").read_bytes().splitlines()
+    ]
     assert {tuple(row["record_ids"]) for row in current_groups} == {
         tuple(row["record_ids"]) for row in parent_groups
     }
@@ -394,15 +408,20 @@ def test_parent_snapshot_preserves_old_protection_and_does_not_create_proof_only
     assert roles["q1"]["previous_evaluation_role"] == "DEVELOPMENT_EXPOSED"
     assert roles["q2"]["evaluation_role"] == "NO_MATCH_DECLARED_INVENTORY"
     assert roles["q1"]["family_id"] != roles["q2"]["family_id"]
-    assert not any(edge["kind"] == "GOLD_TARGET_ARTICLE" for edge in map(
-        json.loads, (output / "additional_edges.jsonl").read_bytes().splitlines()
-    ))
+    assert not any(
+        edge["kind"] == "GOLD_TARGET_ARTICLE"
+        for edge in map(json.loads, (output / "additional_edges.jsonl").read_bytes().splitlines())
+    )
 
     without_parent = tmp_path / "expand" / "family-v5-without-parent"
     build_family_audit(dataset, gold_v5, without_parent)
-    current_q1 = next(row for row in map(
-        json.loads, (without_parent / "train_exclusions.jsonl").read_bytes().splitlines()
-    ) if row["query_id"] == "q1")
+    current_q1 = next(
+        row
+        for row in map(
+            json.loads, (without_parent / "train_exclusions.jsonl").read_bytes().splitlines()
+        )
+        if row["query_id"] == "q1"
+    )
     assert old_span not in current_q1["context_ids"]
 
     relocated = tmp_path / "relocated" / "family-v5"
@@ -429,7 +448,9 @@ def test_parent_snapshot_preserves_old_protection_and_does_not_create_proof_only
         verify_family_audit(linked, dataset, gold_v5)
 
 
-@pytest.mark.parametrize("mutation", ["wrong_source", "altered_case", "truncated", "lost_protection"])
+@pytest.mark.parametrize(
+    "mutation", ["wrong_source", "altered_case", "truncated", "lost_protection"]
+)
 def test_parent_family_must_match_source_and_preserve_its_complete_protections(tmp_path, mutation):
     dataset, gold_v4, gold_v5, _old_span = _parent_fixture(tmp_path)
     parent = tmp_path / "expand" / "family-v4"

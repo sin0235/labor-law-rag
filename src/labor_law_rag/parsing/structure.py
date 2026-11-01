@@ -576,9 +576,7 @@ def _parse_html(document: dict, content: str) -> tuple[list[dict], dict]:
     anonymous_appendices = []
     seen_article = False
     for element in parser.elements:
-        heading_text = (
-            _ocr_heading_text(element["text"]) if pdf_ocr else element["text"]
-        )
+        heading_text = _ocr_heading_text(element["text"]) if pdf_ocr else element["text"]
         if _is_element_heading(element, "ARTICLE", pdf_ocr=pdf_ocr):
             seen_article = True
         if _is_element_heading(element, "APPENDIX", pdf_ocr=pdf_ocr):
@@ -635,9 +633,10 @@ def _parse_html(document: dict, content: str) -> tuple[list[dict], dict]:
             )
         ):
             attachments.add(element["index"])
-        if _is_element_heading(element, "ARTICLE", pdf_ocr=pdf_ocr) or position == len(
-            parser.elements
-        ) - 1:
+        if (
+            _is_element_heading(element, "ARTICLE", pdf_ocr=pdf_ocr)
+            or position == len(parser.elements) - 1
+        ):
             if len(chapeaux) > 1:
                 grouped_list_indexes.update(range(chapeaux[0] + 1, position))
             chapeaux = []
@@ -889,9 +888,12 @@ def _parse_html(document: dict, content: str) -> tuple[list[dict], dict]:
 
         if element["index"] in unnumbered_forms or element["index"] in attachments:
             appendix_index = next(
-                (i for i in range(len(stack) - 1, -1, -1)
-                 if stack[i]["node_type"] == "APPENDIX"
-                 and stack[i].get("parser") != "EXPLICIT_FORM_HEADING"),
+                (
+                    i
+                    for i in range(len(stack) - 1, -1, -1)
+                    if stack[i]["node_type"] == "APPENDIX"
+                    and stack[i].get("parser") != "EXPLICIT_FORM_HEADING"
+                ),
                 None,
             )
             if appendix_index is not None and element["index"] in unnumbered_forms:
@@ -908,9 +910,12 @@ def _parse_html(document: dict, content: str) -> tuple[list[dict], dict]:
         elif element["index"] in form_indexes:
             form = _FORM_HEADING.fullmatch(heading_text)
             appendix_index = next(
-                (i for i in range(len(stack) - 1, -1, -1)
-                 if stack[i]["node_type"] == "APPENDIX"
-                 and stack[i].get("parser") != "EXPLICIT_FORM_HEADING"),
+                (
+                    i
+                    for i in range(len(stack) - 1, -1, -1)
+                    if stack[i]["node_type"] == "APPENDIX"
+                    and stack[i].get("parser") != "EXPLICIT_FORM_HEADING"
+                ),
                 None,
             )
             if appendix_index is not None:

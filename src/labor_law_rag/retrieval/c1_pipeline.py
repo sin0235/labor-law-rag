@@ -117,12 +117,15 @@ def _query_clarification(query_plan: dict) -> tuple[str, str] | None:
     if unresolved_times:
         issue_ids = {issue["issue_id"] for issue in unresolved_times}
         reasons = [
-            item["reason"] for item in unresolved
+            item["reason"]
+            for item in unresolved
             if item.get("issue_id") in issue_ids
             and item.get("field") in {"legal_as_of", "legal_interval", "legal_time"}
         ]
-        reason = next((reason for reason in reasons if reason != "UNRESOLVED_LEGAL_TIME_BASIS"),
-                      reasons[0] if reasons else "MISSING_LEGAL_TIME")
+        reason = next(
+            (reason for reason in reasons if reason != "UNRESOLVED_LEGAL_TIME_BASIS"),
+            reasons[0] if reasons else "MISSING_LEGAL_TIME",
+        )
         if reason == "UNRESOLVED_LEGAL_TIME_BASIS":
             return "INSUFFICIENT_EVIDENCE", reason
         return "NEED_TIME_CLARIFICATION", reason
@@ -193,7 +196,9 @@ class C1Pipeline:
             or not isinstance(dense_model["revision"], str)
             or not re.fullmatch(r"[0-9a-f]{40}", dense_model["revision"])
         ):
-            raise C1PipelineError("dense_model phải là {name: owner/name, revision: commit SHA 40 hex}")
+            raise C1PipelineError(
+                "dense_model phải là {name: owner/name, revision: commit SHA 40 hex}"
+            )
         if type(reranker_max_length) is not int or reranker_max_length <= 0:
             raise C1PipelineError("reranker_max_length phải là số nguyên dương")
         if type(reranker_batch_size) is not int or reranker_batch_size <= 0:

@@ -154,11 +154,15 @@ def _validated_query_references(
             )
         ):
             raise ExactReferenceError("explicit_provision_refs sai schema")
-        if document_number is None and ref.get("source_span") is not None and any(
-            item.get("field") == "document_number"
-            and item.get("reason") == "AMBIGUOUS_PROVISION_SCOPE"
-            and item.get("source_span") == ref.get("source_span")
-            for item in unresolved
+        if (
+            document_number is None
+            and ref.get("source_span") is not None
+            and any(
+                item.get("field") == "document_number"
+                and item.get("reason") == "AMBIGUOUS_PROVISION_SCOPE"
+                and item.get("source_span") == ref.get("source_span")
+                for item in unresolved
+            )
         ):
             continue
         provisions.append(

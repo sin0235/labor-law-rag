@@ -17,7 +17,10 @@ from labor_law_rag.evaluation.cohort_sources import normalized
 
 ROOT = Path(__file__).resolve().parents[4]
 EVAL = ROOT / "data/processed/expand/evaluation"
-OFFICIAL = ROOT / "data/processed/expand/training/official_qa_train_inputs_2026-11-01_v2/official_pairs.jsonl"
+OFFICIAL = (
+    ROOT
+    / "data/processed/expand/training/official_qa_train_inputs_2026-11-01_v2/official_pairs.jsonl"
+)
 PROTECTED_QUESTIONS = [
     (EVAL / "fair_filtered_source_2026-10-25_v32/queries.jsonl", "question"),
     (EVAL / "holdout_2026-10-28_v1/queries.jsonl", "question"),
@@ -25,7 +28,9 @@ PROTECTED_QUESTIONS = [
 SPLIT = EVAL / "official_qa_split_2026-11-01_v2/split_ledger.jsonl"
 SOURCE_RECORDS = EVAL / "official_qa_source_2026-11-01_v1/records.jsonl"
 MIN_WORDS, MAX_WORDS, COPY_RATIO = 8, 90, 0.6
-REFERENCE = re.compile(r"\b(?:điều|khoản|điểm)\s+\d|\d+/\d{4}/|\bnghị định số\b|\bthông tư số\b", re.IGNORECASE)
+REFERENCE = re.compile(
+    r"\b(?:điều|khoản|điểm)\s+\d|\d+/\d{4}/|\bnghị định số\b|\bthông tư số\b", re.IGNORECASE
+)
 
 
 def sha(path):
@@ -90,39 +95,58 @@ def main():
             kept.append((g, seed, text))
 
     texts = [normalized(t) for _, _, t in kept] + [normalized(q) for q in protected]
-    exact = set(texts[len(kept):])
+    exact = set(texts[len(kept) :])
     near = {i for i, j in near_duplicate_pairs(texts) if i < len(kept) <= j}
     out = []
     for i, (g, seed, text) in enumerate(kept):
         if texts[i] in exact or i in near:
             reasons["NEAR_DUPLICATE_EVAL_OR_DEV"] += 1
             continue
-        out.append({
-            "query_id": "synthetic:" + hashlib.sha256((seed["seed_id"] + text).encode()).hexdigest()[:24],
-            "query": text,
-            "family_id": "synthetic:" + seed["article_keys"][0],
-            "origin": "SYNTHETIC",
-            "positives": seed["unit_ids"],
-            "seed_id": seed["seed_id"],
-            "generator": {"model": g["model"], "revision": g["revision"], "prompt_sha256": g["prompt_sha256"]},
-        })
+        out.append(
+            {
+                "query_id": "synthetic:"
+                + hashlib.sha256((seed["seed_id"] + text).encode()).hexdigest()[:24],
+                "query": text,
+                "family_id": "synthetic:" + seed["article_keys"][0],
+                "origin": "SYNTHETIC",
+                "positives": seed["unit_ids"],
+                "seed_id": seed["seed_id"],
+                "generator": {
+                    "model": g["model"],
+                    "revision": g["revision"],
+                    "prompt_sha256": g["prompt_sha256"],
+                },
+            }
+        )
     args.output_dir.mkdir(parents=True, exist_ok=False)
     payload = "".join(json.dumps(x, ensure_ascii=False, sort_keys=True) + "\n" for x in out)
     (args.output_dir / "synthetic_queries.jsonl").write_text(payload, encoding="utf-8")
     manifest = {
-        "schema_version": 1, "namespace": "expand", "artifact_kind": "SYNTHETIC_QUERIES_FILTERED",
-        "use": "TRAIN_ONLY", "label_strength": "WEAK_TRAIN_LABEL",
+        "schema_version": 1,
+        "namespace": "expand",
+        "artifact_kind": "SYNTHETIC_QUERIES_FILTERED",
+        "use": "TRAIN_ONLY",
+        "label_strength": "WEAK_TRAIN_LABEL",
         "thresholds": {"min_words": MIN_WORDS, "max_words": MAX_WORDS, "copy_ratio": COPY_RATIO},
-        "counts": {"generations": len(gens), "kept": len(out), "dropped": dict(reasons),
-                   "protected_questions": len(protected)},
-        "inputs_sha256": {"seeds": sha(args.seeds), "generations": sha(args.generations),
-                          **{str(p.relative_to(ROOT)): sha(p) for p, _ in PROTECTED_QUESTIONS},
-                          str(OFFICIAL.relative_to(ROOT)): sha(OFFICIAL)},
+        "counts": {
+            "generations": len(gens),
+            "kept": len(out),
+            "dropped": dict(reasons),
+            "protected_questions": len(protected),
+        },
+        "inputs_sha256": {
+            "seeds": sha(args.seeds),
+            "generations": sha(args.generations),
+            **{str(p.relative_to(ROOT)): sha(p) for p, _ in PROTECTED_QUESTIONS},
+            str(OFFICIAL.relative_to(ROOT)): sha(OFFICIAL),
+        },
         "code_sha256": sha(__file__),
         "files_sha256": {"synthetic_queries.jsonl": hashlib.sha256(payload.encode()).hexdigest()},
         "responsible_person": "Trần Phúc Toàn",
     }
-    (args.output_dir / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
+    (args.output_dir / "manifest.json").write_text(
+        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n"
+    )
     print(json.dumps(manifest["counts"], ensure_ascii=False))
 
 

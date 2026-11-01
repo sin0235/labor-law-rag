@@ -32,10 +32,12 @@ def test_gold_coverage_keeps_unlabeled_queries_and_uncertain_fact_states(tmp_pat
     first, second = list(two_sources)[:2]
     two_sources[second]["source"]["sha256"] = "d" * 64
     alternatives = copy.deepcopy(labels)
-    alternatives[0]["issues"][0]["alternative_evidence_sets"] = [[
-        {"clause_id": first, "role": "DIRECT_RULE"},
-        {"clause_id": second, "role": "CONDITION_EXCEPTION"},
-    ]]
+    alternatives[0]["issues"][0]["alternative_evidence_sets"] = [
+        [
+            {"clause_id": first, "role": "DIRECT_RULE"},
+            {"clause_id": second, "role": "CONDITION_EXCEPTION"},
+        ]
+    ]
     same_document = gold_label_coverage(queries, alternatives, two_sources)
     assert same_document["facets"]["CROSS_DOCUMENT_OBLIGATION"]["queries"] == 0
     two_sources[second]["document_number"] = "45/2019/QH14"

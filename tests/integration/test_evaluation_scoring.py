@@ -18,10 +18,19 @@ def test_cli_reads_mapping_from_real_dataset_builder(tmp_path):
     predictions = tmp_path / "predictions.jsonl"
     predictions.write_text("")
     output = tmp_path / "scores"
-    assert main([
-        "--dataset-dir", str(dataset), "--predictions", str(predictions),
-        "--output-dir", str(output),
-    ]) == 0
+    assert (
+        main(
+            [
+                "--dataset-dir",
+                str(dataset),
+                "--predictions",
+                str(predictions),
+                "--output-dir",
+                str(output),
+            ]
+        )
+        == 0
+    )
     report = json.loads((output / "scoring_report.json").read_text())
     assert report["query_count"] == 19
     assert report["mapping_coverage"]["value"] == 1
@@ -354,16 +363,19 @@ def test_cli_writes_json_report_after_dataset_verification(
     monkeypatch.setitem(__import__("sys").modules, verifier.__name__, verifier)
 
     output_dir = tmp_path / "report"
-    assert main(
-        [
-            "--dataset-dir",
-            str(dataset_dir),
-            "--predictions",
-            str(predictions_path),
-            "--output-dir",
-            str(output_dir),
-        ]
-    ) == 0
+    assert (
+        main(
+            [
+                "--dataset-dir",
+                str(dataset_dir),
+                "--predictions",
+                str(predictions_path),
+                "--output-dir",
+                str(output_dir),
+            ]
+        )
+        == 0
+    )
 
     report = json.loads((output_dir / "scoring_report.json").read_text(encoding="utf-8"))
     assert report["systems"]["B0"]["macro"]["token_f1"] == {"value": 1, "denominator": 1}

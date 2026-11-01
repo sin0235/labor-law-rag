@@ -260,9 +260,7 @@ def test_reparse_selected_preserves_unselected_bytes_and_replaces_selected(tmp_p
     assert (selected_identity / "documents.jsonl").read_bytes() == b"".join(
         _line(row) for row in source["identity_rows"][:2]
     )
-    selected_identity_run = json.loads(
-        (selected_identity / "run.json").read_text(encoding="utf-8")
-    )
+    selected_identity_run = json.loads((selected_identity / "run.json").read_text(encoding="utf-8"))
     assert selected_identity_run["output_sha256"]["documents.jsonl"] == _sha(
         (selected_identity / "documents.jsonl").read_bytes()
     )
@@ -360,7 +358,12 @@ def test_selected_official_html_uses_verified_subset_parent(tmp_path, monkeypatc
 
     monkeypatch.setattr(reparse, "parse_structure", selected_parse)
     result = reparse.reparse_selected(
-        source["catalog_path"], source["manifest_path"], source["identity_dir"],
-        source["parent_dir"], tmp_path / "result", {"document:selected"},
-        official_html_document_ids={"document:selected"})
+        source["catalog_path"],
+        source["manifest_path"],
+        source["identity_dir"],
+        source["parent_dir"],
+        tmp_path / "result",
+        {"document:selected"},
+        official_html_document_ids={"document:selected"},
+    )
     assert result["incremental_reparse"]["official_html_document_ids"] == ["document:selected"]

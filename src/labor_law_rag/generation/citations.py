@@ -137,9 +137,9 @@ def build_b0_context(retrieval_result: dict, retriever) -> tuple[dict, dict]:
             "version_id": unit.get("version_id"),
             "url": provenance.get("official_source_url"),
         }
-        evidence.append({
-            "evidence_id": evidence_id, "text": row["text"], "citation": citation, **source_window
-        })
+        evidence.append(
+            {"evidence_id": evidence_id, "text": row["text"], "citation": citation, **source_window}
+        )
         audit_nodes.append(
             {
                 "evidence_id": evidence_id,

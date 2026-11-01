@@ -5,6 +5,7 @@ Article Recall@10 không phân biệt version: Điều của văn bản đã h�
 Complete-Evidence Recall@50, rồi báo riêng theo thời kỳ của gold so với mốc tra cứu.
 Hiệu lực lấy từ interval trong metadata C1; không suy từ tiêu đề hay kiến thức ngoài corpus.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -29,8 +30,9 @@ def article_status(metadata_rows, as_of):
 
 def _article_key(row):
     number = (row.get("document") or {}).get("number")
-    articles = [part for part in (row.get("structure") or {}).get("path", [])
-                if part.startswith("ARTICLE:")]
+    articles = [
+        part for part in (row.get("structure") or {}).get("path", []) if part.startswith("ARTICLE:")
+    ]
     return f"{number}::article:{articles[0].split(':', 1)[1]}" if number and articles else None
 
 
@@ -39,7 +41,7 @@ def article_ends(metadata_rows):
     for row in metadata_rows:
         key = _article_key(row)
         if key:
-            interval = ((row.get("temporal") or {}).get("legal_interval") or {})
+            interval = (row.get("temporal") or {}).get("legal_interval") or {}
             ends[key].append(interval.get("valid_to"))
     # shortcut: gộp theo Điều vì checkpoint chỉ còn khóa Điều; cần trace version để chấm từng version.
     return ends
@@ -57,8 +59,11 @@ def document_ends(metadata_rows, documents):
         if number and row.get("is_canonical"):
             full = row.get("effectivity_status_raw") == "Hết hiệu lực toàn bộ"
             ended[number] = row.get("effective_to") if full else None
-    return {key: [ended[key.split("::")[0].lower()]]
-            for key in article_ends(metadata_rows) if key.split("::")[0].lower() in ended}
+    return {
+        key: [ended[key.split("::")[0].lower()]]
+        for key in article_ends(metadata_rows)
+        if key.split("::")[0].lower() in ended
+    }
 
 
 def verified_articles(metadata_rows, units, snapshot_cutoff):
@@ -74,9 +79,14 @@ def verified_articles(metadata_rows, units, snapshot_cutoff):
     def at(as_of):
         if as_of not in cache:
             cache[as_of] = {
-                keys[uid] for uid, unit in by_id.items() if keys.get(uid)
-                and temporal_validity(unit, {"legal_as_of": as_of},
-                                      snapshot_cutoff=snapshot_cutoff)["status"] == "TRUE"}
+                keys[uid]
+                for uid, unit in by_id.items()
+                if keys.get(uid)
+                and temporal_validity(
+                    unit, {"legal_as_of": as_of}, snapshot_cutoff=snapshot_cutoff
+                )["status"]
+                == "TRUE"
+            }
         return cache[as_of]
 
     return at
@@ -100,12 +110,15 @@ def score_query(checkpoint, gold, status, epoch):
         "article_recall_at_10": recall,
         "mrr_at_10": mrr,
         "complete_evidence_recall_at_50": float(set(gold) <= set(ranked[:50])),
-        "wrong_version_at_10": (sum(status.get(key) == "ENDED" for key in top10) / len(top10)
-                                if top10 else None),
+        "wrong_version_at_10": (
+            sum(status.get(key) == "ENDED" for key in top10) / len(top10) if top10 else None
+        ),
         # Chỉ định nghĩa khi gold còn hiệu lực; gold STALE chưa có Điều kế nhiệm để đối chiếu.
-        "correct_version_at_1": (float(bool(ranked) and ranked[0] in gold
-                                       and status.get(ranked[0]) != "ENDED")
-                                 if epoch == "CURRENT" else None),
+        "correct_version_at_1": (
+            float(bool(ranked) and ranked[0] in gold and status.get(ranked[0]) != "ENDED")
+            if epoch == "CURRENT"
+            else None
+        ),
     }
 
 
@@ -115,13 +128,17 @@ def lookup_date(row, default):
     Ngày nêu trong câu (legal_as_of chung của plan) đứng trước mốc ngầm định của context.
     """
     plan = (row.get("result") or {}).get("query_plan") or {}
-    return (plan.get("legal_as_of")
-            or (plan.get("query_time_context") or {}).get("lookup_date") or default)
+    return (
+        plan.get("legal_as_of")
+        or (plan.get("query_time_context") or {}).get("lookup_date")
+        or default
+    )
 
 
 def score(rows, labels, ends, panel, default_as_of, verified=None):
-    gold = {row["query_id"]: row["source_article_keys"] for row in labels
-            if row["source_article_keys"]}
+    gold = {
+        row["query_id"]: row["source_article_keys"] for row in labels if row["source_article_keys"]
+    }
     lookup = {(row["system"], row["query_id"]): row for row in rows if row["panel"] == panel}
     missing = {(system, qid) for system in SYSTEMS for qid in gold} - lookup.keys()
     if missing:
@@ -131,32 +148,46 @@ def score(rows, labels, ends, panel, default_as_of, verified=None):
 
     def status(qid):
         if as_of[qid] not in cache:
-            cache[as_of[qid]] = {key: status_at(values, as_of[qid])
-                                 for key, values in ends.items()}
+            cache[as_of[qid]] = {key: status_at(values, as_of[qid]) for key, values in ends.items()}
         return cache[as_of[qid]]
 
     epochs = {qid: gold_epoch(keys, status(qid)) for qid, keys in gold.items()}
     # Chỉ phụ, không đổi gold_epoch của bảng chính; CURRENT_UNVERIFIED = có Điều gold chưa có version TRUE.
-    detail = {qid: ("CURRENT_VERIFIED" if set(gold[qid]) <= verified(as_of[qid]) else "CURRENT_UNVERIFIED")
-              if verified and epochs[qid] == "CURRENT" else None for qid in gold}
+    detail = {
+        qid: (
+            "CURRENT_VERIFIED" if set(gold[qid]) <= verified(as_of[qid]) else "CURRENT_UNVERIFIED"
+        )
+        if verified and epochs[qid] == "CURRENT"
+        else None
+        for qid in gold
+    }
     scored = []
     for qid in sorted(gold):
         for system in SYSTEMS:
             row = lookup[system, qid]
-            item = {"system": system, "query_id": qid, "gold_epoch": epochs[qid], "current_detail": detail[qid],
-                    "as_of": as_of[qid],
-                    "run_status": row["run_status"],
-                    "native_status": (row.get("result") or {}).get("status")}
+            item = {
+                "system": system,
+                "query_id": qid,
+                "gold_epoch": epochs[qid],
+                "current_detail": detail[qid],
+                "as_of": as_of[qid],
+                "run_status": row["run_status"],
+                "native_status": (row.get("result") or {}).get("status"),
+            }
             for stage in STAGES:
                 checkpoint = row["retrieval"][stage] if row["run_status"] == "COMPLETED" else []
                 item[stage] = score_query(checkpoint, gold[qid], status(qid), epochs[qid])
             scored.append(item)
     summary = {}
     groups = ["ALL", "CURRENT", "STALE", "MIXED"] + (
-        ["CURRENT_VERIFIED", "CURRENT_UNVERIFIED"] if verified else [])
+        ["CURRENT_VERIFIED", "CURRENT_UNVERIFIED"] if verified else []
+    )
     for group in groups:
-        members = [row for row in scored
-                   if group == "ALL" or group in (row["gold_epoch"], row["current_detail"])]
+        members = [
+            row
+            for row in scored
+            if group == "ALL" or group in (row["gold_epoch"], row["current_detail"])
+        ]
         if not members:
             continue
         summary[group] = {"query_count": len(members) // len(SYSTEMS)}
@@ -165,10 +196,15 @@ def score(rows, labels, ends, panel, default_as_of, verified=None):
             for metric in members[0][stage]:
                 summary[group][stage][metric] = {}
                 for system in SYSTEMS:
-                    values = [row[stage][metric] for row in members if row["system"] == system
-                              and row[stage][metric] is not None]
+                    values = [
+                        row[stage][metric]
+                        for row in members
+                        if row["system"] == system and row[stage][metric] is not None
+                    ]
                     summary[group][stage][metric][system] = {
-                        "value": mean(values) if values else None, "denominator": len(values)}
+                        "value": mean(values) if values else None,
+                        "denominator": len(values),
+                    }
         by_query = {(row["system"], row["query_id"]): row for row in members}
         wins = Counter()
         for qid in {row["query_id"] for row in members}:
@@ -176,8 +212,9 @@ def score(rows, labels, ends, panel, default_as_of, verified=None):
             c1 = by_query["C1", qid]["post_rerank"]["article_recall_at_10"]
             wins["C1" if c1 > b0 else "B0" if b0 > c1 else "tie"] += 1
         summary[group]["paired_post_recall"] = dict(wins)
-        summary[group]["c1_native_status"] = dict(Counter(
-            row["native_status"] for row in members if row["system"] == "C1"))
+        summary[group]["c1_native_status"] = dict(
+            Counter(row["native_status"] for row in members if row["system"] == "C1")
+        )
     return summary, scored
 
 
@@ -188,25 +225,37 @@ def main():
     parser.add_argument("--labels", type=Path, required=True)
     parser.add_argument("--metadata", type=Path, required=True)
     parser.add_argument("--as-of", required=True)
-    parser.add_argument("--documents", type=Path,
-                        help="identity_documents.jsonl: dùng hiệu lực cấp văn bản VBPL thay interval C1")
-    parser.add_argument("--units", type=Path,
-                        help="logical_retrieval_units.jsonl: thêm panel CURRENT_VERIFIED/CURRENT_UNVERIFIED")
+    parser.add_argument(
+        "--documents",
+        type=Path,
+        help="identity_documents.jsonl: dùng hiệu lực cấp văn bản VBPL thay interval C1",
+    )
+    parser.add_argument(
+        "--units",
+        type=Path,
+        help="logical_retrieval_units.jsonl: thêm panel CURRENT_VERIFIED/CURRENT_UNVERIFIED",
+    )
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     metadata = jsonl(args.metadata)
     verified = verified_articles(metadata, jsonl(args.units), args.as_of) if args.units else None
-    ends = document_ends(metadata, jsonl(args.documents)) if args.documents else article_ends(metadata)
-    summary, scored = score(jsonl(args.results), jsonl(args.labels), ends, args.panel, args.as_of, verified)
+    ends = (
+        document_ends(metadata, jsonl(args.documents)) if args.documents else article_ends(metadata)
+    )
+    summary, scored = score(
+        jsonl(args.results), jsonl(args.labels), ends, args.panel, args.as_of, verified
+    )
     receipt = {
         "scope": "VERSION_AWARE_RESCORE_OF_EXISTING_CHECKPOINTS",
-        "default_as_of": args.as_of, "panel": args.panel,
-        "status_source": ("VBPL_DOCUMENT_EFFECTIVITY" if args.documents
-                          else "C1_METADATA_LEGAL_INTERVAL"),
+        "default_as_of": args.as_of,
+        "panel": args.panel,
+        "status_source": (
+            "VBPL_DOCUMENT_EFFECTIVITY" if args.documents else "C1_METADATA_LEGAL_INTERVAL"
+        ),
         "definitions": {
             "as_of": "legal_as_of chung của query plan C1, rồi lookup_date của query_time_context, rồi default_as_of",
             "gold_epoch": "STALE nếu mọi Điều gold ENDED tại as_of theo interval metadata C1; "
-                          "CURRENT nếu không Điều nào ENDED; còn lại MIXED",
+            "CURRENT nếu không Điều nào ENDED; còn lại MIXED",
             "wrong_version_at_10": "tỷ lệ Điều ENDED trong top-10 Điều khác nhau",
             "correct_version_at_1": "top-1 là Điều gold và không ENDED; chỉ tính trên CURRENT",
             "complete_evidence_recall_at_50": "mọi Điều gold nằm trong top-50; một tập gold duy nhất",
@@ -214,14 +263,19 @@ def main():
         "limitations": [
             "Hiệu lực gộp theo Điều vì checkpoint không còn version id",
             "END_UNKNOWN được xem là NOT_ENDED",
-            ("--units tách CURRENT_VERIFIED (mọi Điều gold có version TRUE) khỏi CURRENT_UNVERIFIED; "
-             "bảng chính vẫn dùng CURRENT"),
+            (
+                "--units tách CURRENT_VERIFIED (mọi Điều gold có version TRUE) khỏi CURRENT_UNVERIFIED; "
+                "bảng chính vẫn dùng CURRENT"
+            ),
             "Gold chỉ ở cấp Điều, không có alternative set hay gold cấp version",
         ],
-        "inputs_sha256": {"results": sha(args.results), "labels": sha(args.labels),
-                          "metadata": sha(args.metadata),
-                          "documents": sha(args.documents) if args.documents else None,
-                          "units": sha(args.units) if args.units else None},
+        "inputs_sha256": {
+            "results": sha(args.results),
+            "labels": sha(args.labels),
+            "metadata": sha(args.metadata),
+            "documents": sha(args.documents) if args.documents else None,
+            "units": sha(args.units) if args.units else None,
+        },
         "scorer_sha256": sha(__file__),
         "model_calls": 0,
         "responsible_person": "Trần Phúc Toàn",
@@ -230,7 +284,8 @@ def main():
     args.output.mkdir(parents=True, exist_ok=False)
     (args.output / "summary.json").write_text(json.dumps(receipt, ensure_ascii=False, indent=2))
     (args.output / "scored_queries.jsonl").write_text(
-        "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in scored))
+        "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in scored)
+    )
     print(json.dumps(summary, ensure_ascii=False, indent=1))
 
 

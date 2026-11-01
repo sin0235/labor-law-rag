@@ -301,10 +301,12 @@ def test_b0_pipeline_runs_exact_bm25_dense_rrf_and_scores_every_window(indexed_b
     assert result["models"]["reranker"]["max_length"] == 1024
     assert result["models"]["reranker"]["batch_size"] == 4
     assert result["models"]["context_token_budget"] == 2000
-    assert result["context"]["priority_source_ids"] == list(dict.fromkeys(
-        row["source_entity_id"]
-        for row in [*result["channels"]["exact_reference"], *result["channels"]["dense"][:1]]
-    ))
+    assert result["context"]["priority_source_ids"] == list(
+        dict.fromkeys(
+            row["source_entity_id"]
+            for row in [*result["channels"]["exact_reference"], *result["channels"]["dense"][:1]]
+        )
+    )
 
 
 @pytest.mark.parametrize(
@@ -506,13 +508,17 @@ def test_b0_context_preserves_user_time_without_eligibility(indexed_b0, time):
     validate_bound_context(context, packet)
     payload = json.loads(prompt_messages(context)[1]["content"])
     for evidence, node, window in zip(
-        payload["evidence"], packet["evidence_nodes"], result["context"]["selected_windows"],
+        payload["evidence"],
+        packet["evidence_nodes"],
+        result["context"]["selected_windows"],
         strict=True,
     ):
         unit = pipeline.units_by_id[window["unit_id"]]
-        assert evidence["source_window"] == node["source_window"] == {
-            field: unit[field] for field in ("word_start", "word_end", "total_words")
-        }
+        assert (
+            evidence["source_window"]
+            == node["source_window"]
+            == {field: unit[field] for field in ("word_start", "word_end", "total_words")}
+        )
     for field, value in time.items():
         assert payload[field] == value
     assert "issues" not in payload and "evidence_path" not in payload
@@ -534,7 +540,9 @@ def test_b0_source_window_must_match_source_unit_and_packet(indexed_b0, tamper):
             validate_bound_context(context, packet)
     else:
         if tamper == "coordinates":
-            result["context"]["generator_context"]["evidence"][0]["source_window"]["total_words"] += 1
+            result["context"]["generator_context"]["evidence"][0]["source_window"][
+                "total_words"
+            ] += 1
         else:
             unit_id = result["context"]["selected_windows"][0]["unit_id"]
             pipeline.units_by_id[unit_id]["text_raw"] += " thêm"
@@ -575,13 +583,12 @@ def test_b0_filter_masks_all_three_channels_and_reranker_input(indexed_b0, monke
 
     monkeypatch.setattr(b0_pipeline, "retrieve_exact_reference_seeds", exact_spy)
 
-    result = pipeline.retrieve(
-        "01/2025/TT-X Điều 1 nội dung", eligible_source_entity_ids=allowed
-    )
+    result = pipeline.retrieve("01/2025/TT-X Điều 1 nội dung", eligible_source_entity_ids=allowed)
 
     rows = {row["row_id"] for row in pipeline.metadata_rows if row["source_entity_id"] in allowed}
-    assert all(calls[name]["eligible_row_ids"] == rows
-               for name in ("dense", "bm25", "exact_reference"))
+    assert all(
+        calls[name]["eligible_row_ids"] == rows for name in ("dense", "bm25", "exact_reference")
+    )
     for channel in result["channels"].values():
         assert {hit["source_entity_id"] for hit in channel} <= allowed
     assert {row["source_entity_id"] for row in pipeline.reranker.seen} <= allowed
@@ -604,4 +611,6 @@ def test_b0_filter_with_no_eligible_version_returns_insufficient_evidence(indexe
 def test_b0_filter_rejects_unknown_version_ids(indexed_b0):
     index_dir, _units_path, _model = indexed_b0
     with pytest.raises(b0_pipeline.B0PipelineError, match="không có trong index"):
-        _pipeline(index_dir).retrieve("Điều 1", eligible_source_entity_ids={"b0-article-version:khong-co"})
+        _pipeline(index_dir).retrieve(
+            "Điều 1", eligible_source_entity_ids={"b0-article-version:khong-co"}
+        )

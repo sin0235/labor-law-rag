@@ -85,13 +85,22 @@ def main():
         "artifact_kind": "SYNTHETIC_QA_SEEDS",
         "contains_eval_queries_or_gold": False,
         "min_tokens": MIN_TOKENS,
-        "counts": {"seeds": len(items), "seed_units": sum(len(x["unit_ids"]) for x in items), "sample": len(sample)},
-        "inputs_sha256": {"c1_v49_units": UNITS_SHA, "train_inputs_manifest": sha(INPUTS / "manifest.json")},
+        "counts": {
+            "seeds": len(items),
+            "seed_units": sum(len(x["unit_ids"]) for x in items),
+            "sample": len(sample),
+        },
+        "inputs_sha256": {
+            "c1_v49_units": UNITS_SHA,
+            "train_inputs_manifest": sha(INPUTS / "manifest.json"),
+        },
         "code_sha256": sha(__file__),
         "files_sha256": files,
         "responsible_person": "Trần Phúc Toàn",
     }
-    (OUT / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    (OUT / "manifest.json").write_text(
+        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
     print(json.dumps(manifest["counts"]))
 
 

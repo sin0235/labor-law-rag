@@ -26,7 +26,12 @@ def test_runtime_accepts_dataset_builder_contract_without_reading_gold(tmp_path,
     original = Path.open
 
     def guarded(path, *args, **kwargs):
-        assert path.name not in {"labels.jsonl", "question.json", "training_candidates.jsonl", "dev_queries.jsonl"}
+        assert path.name not in {
+            "labels.jsonl",
+            "question.json",
+            "training_candidates.jsonl",
+            "dev_queries.jsonl",
+        }
         return original(path, *args, **kwargs)
 
     monkeypatch.setattr(Path, "open", guarded)
@@ -66,9 +71,12 @@ def test_reference_expansion_replaces_tail_when_pool_is_full(tmp_path):
     build_snapshot_indexes(dataset, index_dir, encoder=encoder)
     pipeline = _pipeline(index_dir, "C1", encoder, FakeReranker(), FakeGenerator())
     source, target = "unit-1-article", "unit-110-article"
-    pipeline.references_by_source[source] = [{
-        "edge_id": "fixture-reference", "target_unit_id": target,
-    }]
+    pipeline.references_by_source[source] = [
+        {
+            "edge_id": "fixture-reference",
+            "target_unit_id": target,
+        }
+    ]
     seeds = [f"unit-{number}-article" for number in range(1, 101)]
 
     pool, trace = pipeline._expand_reference_pool(seeds, [{"source_entity_id": source}])
@@ -92,10 +100,16 @@ def test_b0_bm25_scores_do_not_depend_on_c1_structure(tmp_path):
     point = dict(next(unit for unit in units if unit["kind"] == "POINT"))
     point["unit_id"] = "alternate-segmentation"
     units.append(point)
-    edges.append({"edge_id": "alternate-structural", "edge_type": "STRUCTURAL_PARENT",
-                  "source_unit_id": point["parent_unit_id"], "target_unit_id": point["unit_id"],
-                  "article_key": point["article_key"],
-                  "source_span": {key: point[key] for key in ("start", "end", "text")}})
+    edges.append(
+        {
+            "edge_id": "alternate-structural",
+            "edge_type": "STRUCTURAL_PARENT",
+            "source_unit_id": point["parent_unit_id"],
+            "target_unit_id": point["unit_id"],
+            "article_key": point["article_key"],
+            "source_span": {key: point[key] for key in ("start", "end", "text")},
+        }
+    )
     manifest = json.loads((dataset / "manifest.json").read_text())
     for name, rows in (("units.jsonl", units), ("edges.jsonl", edges)):
         digest = _jsonl(dataset / name, rows)
@@ -144,10 +158,7 @@ class FakeReranker:
 
     def rerank(self, question, windows):
         self.calls.append((question, windows))
-        return [
-            {**row, "reranker_score": 1.0 - index / 1000}
-            for index, row in enumerate(windows)
-        ]
+        return [{**row, "reranker_score": 1.0 - index / 1000} for index, row in enumerate(windows)]
 
 
 class FakeGenerator:
@@ -159,9 +170,11 @@ class FakeGenerator:
         self.repairs = 0
 
     def count_evidence_tokens(self, context):
-        return len("\n\n".join(
-            f"[{row['evidence_id']}]\n{row['text']}" for row in context["evidence"]
-        ).split())
+        return len(
+            "\n\n".join(
+                f"[{row['evidence_id']}]\n{row['text']}" for row in context["evidence"]
+            ).split()
+        )
 
     def generate(self, context, *, repair_feedback=None):
         if self.timeout:
@@ -172,12 +185,15 @@ class FakeGenerator:
         evidence_ids = [row["evidence_id"] for row in context["evidence"]]
         if self.invalid_first and self.repairs == 0:
             evidence_ids = ["not-in-corpus"]
-        return json.dumps({
-            "answer": self.answer,
-            "explanation": "Nguồn được chọn hỗ trợ câu trả lời.",
-            "evidence_ids": evidence_ids,
-            "abstained": not evidence_ids,
-        }, ensure_ascii=False)
+        return json.dumps(
+            {
+                "answer": self.answer,
+                "explanation": "Nguồn được chọn hỗ trợ câu trả lời.",
+                "evidence_ids": evidence_ids,
+                "abstained": not evidence_ids,
+            },
+            ensure_ascii=False,
+        )
 
 
 def _sha256(value: str | bytes) -> str:
@@ -199,7 +215,9 @@ def _write_dataset(root: Path, *, article_count=2, bad_reference_span=False):
     for number in range(1, article_count + 1):
         article_key = f"law::article:{number}"
         if number == 1 and article_count == 2:
-            text = "Điều 1. Khoản 1. Quỹ xanh xử lý yêu cầu đơn giản; xem Điều 2 để biết mức trợ cấp."
+            text = (
+                "Điều 1. Khoản 1. Quỹ xanh xử lý yêu cầu đơn giản; xem Điều 2 để biết mức trợ cấp."
+            )
         elif number == 2 and article_count == 2:
             text = "Điều 2. Mức trợ cấp là tám tháng tiền lương."
         else:
@@ -209,86 +227,98 @@ def _write_dataset(root: Path, *, article_count=2, bad_reference_span=False):
             "sha256": "a" * 64,
             "locator": f"Điều {number}",
         }
-        articles.append({
-            "article_key": article_key,
-            "law_id": "law",
-            "article_id": str(number),
-            "text": text,
-            "text_sha256": _sha256(text),
-            "source": source,
-        })
+        articles.append(
+            {
+                "article_key": article_key,
+                "law_id": "law",
+                "article_id": str(number),
+                "text": text,
+                "text_sha256": _sha256(text),
+                "source": source,
+            }
+        )
         article_unit_id = f"unit-{number}-article"
-        units.append({
-            "unit_id": article_unit_id,
-            "article_key": article_key,
-            "kind": "ARTICLE",
-            "parent_unit_id": None,
-            "text": text,
-            "start": 0,
-            "end": len(text),
-            "heading": f"Điều {number}",
-        })
+        units.append(
+            {
+                "unit_id": article_unit_id,
+                "article_key": article_key,
+                "kind": "ARTICLE",
+                "parent_unit_id": None,
+                "text": text,
+                "start": 0,
+                "end": len(text),
+                "heading": f"Điều {number}",
+            }
+        )
         if number == 1 and article_count == 2:
             clause_start = text.index("Khoản 1.")
             reference_start = text.index("Điều 2")
             clause_text = text[clause_start:]
             clause_id = "unit-1-clause"
-            units.extend([
-                {
-                    "unit_id": clause_id,
-                    "article_key": article_key,
-                    "kind": "CLAUSE",
-                    "parent_unit_id": article_unit_id,
-                    "text": clause_text,
-                    "start": clause_start,
-                    "end": len(text),
-                    "heading": "Khoản 1",
-                },
-                {
-                    "unit_id": "unit-1-point",
-                    "article_key": article_key,
-                    "kind": "POINT",
-                    "parent_unit_id": clause_id,
-                    "text": "Quỹ xanh xử lý yêu cầu đơn giản",
-                    "start": text.index("Quỹ xanh"),
-                    "end": text.index("; xem"),
-                    "heading": "",
-                },
-            ])
-            edges.extend([
-                {
-                    "edge_id": "parent-clause",
-                    "edge_type": "STRUCTURAL_PARENT",
-                    "source_unit_id": article_unit_id,
-                    "target_unit_id": clause_id,
-                    "source_span": {"start": clause_start, "end": len(text), "text": clause_text},
-                    "article_key": article_key,
-                },
-                {
-                    "edge_id": "parent-point",
-                    "edge_type": "STRUCTURAL_PARENT",
-                    "source_unit_id": clause_id,
-                    "target_unit_id": "unit-1-point",
-                    "source_span": {
+            units.extend(
+                [
+                    {
+                        "unit_id": clause_id,
+                        "article_key": article_key,
+                        "kind": "CLAUSE",
+                        "parent_unit_id": article_unit_id,
+                        "text": clause_text,
+                        "start": clause_start,
+                        "end": len(text),
+                        "heading": "Khoản 1",
+                    },
+                    {
+                        "unit_id": "unit-1-point",
+                        "article_key": article_key,
+                        "kind": "POINT",
+                        "parent_unit_id": clause_id,
+                        "text": "Quỹ xanh xử lý yêu cầu đơn giản",
                         "start": text.index("Quỹ xanh"),
                         "end": text.index("; xem"),
-                        "text": "Quỹ xanh xử lý yêu cầu đơn giản",
+                        "heading": "",
                     },
-                    "article_key": article_key,
-                },
-                {
-                    "edge_id": "reference-2",
-                    "edge_type": "REFERENCES",
-                    "source_unit_id": clause_id,
-                    "target_unit_id": "unit-2-article",
-                    "source_span": {
-                        "start": reference_start,
-                        "end": reference_start + len("Điều 2"),
-                        "text": "Điều 2" if not bad_reference_span else "Điều X",
+                ]
+            )
+            edges.extend(
+                [
+                    {
+                        "edge_id": "parent-clause",
+                        "edge_type": "STRUCTURAL_PARENT",
+                        "source_unit_id": article_unit_id,
+                        "target_unit_id": clause_id,
+                        "source_span": {
+                            "start": clause_start,
+                            "end": len(text),
+                            "text": clause_text,
+                        },
+                        "article_key": article_key,
                     },
-                    "article_key": article_key,
-                },
-            ])
+                    {
+                        "edge_id": "parent-point",
+                        "edge_type": "STRUCTURAL_PARENT",
+                        "source_unit_id": clause_id,
+                        "target_unit_id": "unit-1-point",
+                        "source_span": {
+                            "start": text.index("Quỹ xanh"),
+                            "end": text.index("; xem"),
+                            "text": "Quỹ xanh xử lý yêu cầu đơn giản",
+                        },
+                        "article_key": article_key,
+                    },
+                    {
+                        "edge_id": "reference-2",
+                        "edge_type": "REFERENCES",
+                        "source_unit_id": clause_id,
+                        "target_unit_id": "unit-2-article",
+                        "source_span": {
+                            "start": reference_start,
+                            "end": reference_start + len("Điều 2"),
+                            "text": "Điều 2" if not bad_reference_span else "Điều X",
+                        },
+                        "article_key": article_key,
+                    },
+                ]
+            )
 
     hashes = {
         "articles.jsonl": _jsonl(root / "articles.jsonl", articles),
@@ -309,9 +339,7 @@ def _write_dataset(root: Path, *, article_count=2, bad_reference_span=False):
         "status": "FROZEN_DATASET_VERIFIED",
         "task_mode": "SNAPSHOT_QA",
         "corpus_snapshot_id": "snapshot-test-1",
-        "runtime_inputs": {
-            name: {"path": name, "sha256": value} for name, value in hashes.items()
-        },
+        "runtime_inputs": {name: {"path": name, "sha256": value} for name, value in hashes.items()},
         "files": {
             name: {"path": name, "sha256": value}
             for name, value in {
@@ -406,10 +434,23 @@ def test_b0_and_c1_run_the_same_query_under_the_same_context_budget_without_gold
     c1_result = c1.run(_query())
 
     assert b0_result["run_status"] == c1_result["run_status"] == "COMPLETED"
-    assert set(b0_result) == set(c1_result) == {
-        "query_id", "system", "task_mode", "run_status", "abstained", "answer",
-        "explanation", "citations", "retrieval", "latency_seconds", "reason_code",
-    }
+    assert (
+        set(b0_result)
+        == set(c1_result)
+        == {
+            "query_id",
+            "system",
+            "task_mode",
+            "run_status",
+            "abstained",
+            "answer",
+            "explanation",
+            "citations",
+            "retrieval",
+            "latency_seconds",
+            "reason_code",
+        }
+    )
     assert b0_result["system"] == "B0" and c1_result["system"] == "C1"
     assert b0_result["task_mode"] == c1_result["task_mode"] == "SNAPSHOT_QA"
     assert b0_result["retrieval"]["context"]
@@ -539,7 +580,9 @@ def test_c1_repairs_bad_evidence_ids_once_but_b0_does_not(snapshot_fixture):
 
 def test_generator_timeout_is_recorded_as_run_failure(snapshot_fixture):
     _, index_dir, _, encoder, reranker, _ = snapshot_fixture
-    result = _pipeline(index_dir, "C1", encoder, reranker, FakeGenerator(timeout=True)).run(_query())
+    result = _pipeline(index_dir, "C1", encoder, reranker, FakeGenerator(timeout=True)).run(
+        _query()
+    )
 
     assert result["run_status"] == "RUN_FAILURE"
     assert result["reason_code"] == "GENERATOR_TIMEOUT"
@@ -580,7 +623,11 @@ def test_c1_without_graph_does_not_expand_references(snapshot_fixture):
     assert with_graph._reference_targets
 
     no_graph = SnapshotPipeline(
-        index_dir, "C1", dense_encoder=encoder, reranker=reranker, generator=generator,
+        index_dir,
+        "C1",
+        dense_encoder=encoder,
+        reranker=reranker,
+        generator=generator,
         graph_expansion=False,
     )
     no_graph.retrieve(_query()["question"])
@@ -588,14 +635,19 @@ def test_c1_without_graph_does_not_expand_references(snapshot_fixture):
     assert no_graph._last_retrieval_details["graph"]["expanded_unit_ids"] == []
     assert not no_graph._reference_targets
     assert no_graph._last_retrieval_details["variant"] == {
-        "graph_expansion": False, "b0_priority": True,
+        "graph_expansion": False,
+        "b0_priority": True,
     }
 
 
 def test_b0_without_priority_orders_by_reranker_score_only(snapshot_fixture):
     _, index_dir, _, encoder, reranker, generator = snapshot_fixture
     pipeline = SnapshotPipeline(
-        index_dir, "B0", dense_encoder=encoder, reranker=reranker, generator=generator,
+        index_dir,
+        "B0",
+        dense_encoder=encoder,
+        reranker=reranker,
+        generator=generator,
         b0_priority=False,
     )
     pipeline.retrieve(_query()["question"])
@@ -611,15 +663,28 @@ def test_default_flags_keep_current_variant_trace(snapshot_fixture):
     pipeline.retrieve(_query()["question"])
 
     assert pipeline._last_retrieval_details["variant"] == {
-        "graph_expansion": True, "b0_priority": True,
+        "graph_expansion": True,
+        "b0_priority": True,
     }
 
 
 def test_variant_switches_reject_the_wrong_system(snapshot_fixture):
     _, index_dir, _, encoder, reranker, generator = snapshot_fixture
     with pytest.raises(SnapshotRuntimeError):
-        SnapshotPipeline(index_dir, "B0", dense_encoder=encoder, reranker=reranker,
-                         generator=generator, graph_expansion=False)
+        SnapshotPipeline(
+            index_dir,
+            "B0",
+            dense_encoder=encoder,
+            reranker=reranker,
+            generator=generator,
+            graph_expansion=False,
+        )
     with pytest.raises(SnapshotRuntimeError):
-        SnapshotPipeline(index_dir, "C1", dense_encoder=encoder, reranker=reranker,
-                         generator=generator, b0_priority=False)
+        SnapshotPipeline(
+            index_dir,
+            "C1",
+            dense_encoder=encoder,
+            reranker=reranker,
+            generator=generator,
+            b0_priority=False,
+        )

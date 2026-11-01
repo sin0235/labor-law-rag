@@ -209,7 +209,14 @@ def test_catalog_markup_is_unique_and_loads_after_legacy_chat() -> None:
 
     assert len(inventory.ids) == len(set(inventory.ids))
     assert inventory.scripts[-2:] == ["./static/js/home.js", "./static/js/catalog.js"]
-    assert {"catalogSearch", "catalogFilters", "catalogList", "readerDialog", "readerToc", "qaStatus"} <= set(inventory.ids)
+    assert {
+        "catalogSearch",
+        "catalogFilters",
+        "catalogList",
+        "readerDialog",
+        "readerToc",
+        "qaStatus",
+    } <= set(inventory.ids)
     assert "legacyCatalog" in inventory.ids
 
 
@@ -218,8 +225,10 @@ def test_catalog_uses_read_only_contract_and_renders_untrusted_values_as_text() 
 
     for endpoint in ("/api/catalog?", "/api/corpus-summary", "/api/documents/", "/api/provisions/"):
         assert endpoint in javascript
-    assert "fetch(\"/api/documents\")" not in javascript
-    assert '"/api/documents"' in (ROOT / "frontend" / "static" / "js" / "home.js").read_text(encoding="utf-8")
+    assert 'fetch("/api/documents")' not in javascript
+    assert '"/api/documents"' in (ROOT / "frontend" / "static" / "js" / "home.js").read_text(
+        encoding="utf-8"
+    )
     assert "textContent = value" in javascript
     assert "createTextNode" not in javascript
     assert '["http:", "https:"]' in javascript
@@ -227,11 +236,17 @@ def test_catalog_uses_read_only_contract_and_renders_untrusted_values_as_text() 
     assert "relation.relation_type" in javascript
     assert "relation.verification_status" in javascript
     assert 'values.set("q", query.value.trim())' in javascript
-    assert 'summary.qa_available !== false' in javascript
+    assert "summary.qa_available !== false" in javascript
     assert "relation.source_label" in javascript and "relation.target_label" in javascript
     assert "Thông tin kiểm tra kỹ thuật" not in javascript
-    assert "version.domain_verification_status" in javascript and "version.source_reader_url" not in javascript
-    assert 'openLegacyDocument(relation.target_document_id, relation.target_provision_id || "")' in javascript
+    assert (
+        "version.domain_verification_status" in javascript
+        and "version.source_reader_url" not in javascript
+    )
+    assert (
+        'openLegacyDocument(relation.target_document_id, relation.target_provision_id || "")'
+        in javascript
+    )
     assert "result.document?.document_id !== activeDocument?.document_id" in javascript
     assert "result.provision?.provision_id !== provisionId" in javascript
     assert "Vị trí này không thuộc văn bản đang mở." in javascript

@@ -304,11 +304,21 @@ def source_structure_context(node: dict, provenance: dict, text_raw: str) -> lis
     parts = []
     heading = node.get("heading_text")
     if heading:
-        if not isinstance(heading, str) or not node.get("source_element_indexes") or not node.get("source_locator"):
+        if (
+            not isinstance(heading, str)
+            or not node.get("source_element_indexes")
+            or not node.get("source_locator")
+        ):
             raise ValueError("heading cấu trúc thiếu locator/phần tử nguồn")
-        parts.append({**base, "kind": "HEADING", "text": heading,
-                      "source_locator": node["source_locator"],
-                      "source_element_indexes": node["source_element_indexes"]})
+        parts.append(
+            {
+                **base,
+                "kind": "HEADING",
+                "text": heading,
+                "source_locator": node["source_locator"],
+                "source_element_indexes": node["source_element_indexes"],
+            }
+        )
     direct = node.get("direct_content")
     if direct is not None and not isinstance(direct, str):
         raise ValueError("lời dẫn cấu trúc phải là text")
@@ -316,18 +326,28 @@ def source_structure_context(node: dict, provenance: dict, text_raw: str) -> lis
         if hashlib.sha256(direct.encode()).hexdigest() != node.get("direct_content_sha256"):
             raise ValueError("lời dẫn cấu trúc sai checksum")
         segments = node.get("direct_content_segments") or []
-        if (not segments or [s.get("element_index") for s in segments]
-                != node.get("direct_content_element_indexes")):
+        if not segments or [s.get("element_index") for s in segments] != node.get(
+            "direct_content_element_indexes"
+        ):
             raise ValueError("lời dẫn cấu trúc thiếu ánh xạ phần tử nguồn")
         projected = project_source_segments(node, 0, len(direct))
-        parts.append({**base, "kind": "DIRECT_CONTENT", "text": direct,
-                      "source_element_indexes": node["direct_content_element_indexes"],
-                      "source_segments": projected})
+        parts.append(
+            {
+                **base,
+                "kind": "DIRECT_CONTENT",
+                "text": direct,
+                "source_element_indexes": node["direct_content_element_indexes"],
+                "source_segments": projected,
+            }
+        )
     selected = []
     for part in parts:
         text = part["text"]
-        if (text not in text_raw and text_raw not in text
-                and not any(text in prior["text"] for prior in selected)):
+        if (
+            text not in text_raw
+            and text_raw not in text
+            and not any(text in prior["text"] for prior in selected)
+        ):
             selected = [prior for prior in selected if prior["text"] not in text]
             selected.append(part)
     return selected
@@ -342,9 +362,11 @@ def _provision_source_context(provision, provenance, text_raw, structures):
         if candidate_id in seen:
             raise ValueError("chuỗi ngữ cảnh cấu trúc có vòng lặp")
         seen.add(candidate_id)
-        if (node.get("document_id") != provision["document_id"]
-                or node.get("artifact_id") != provenance.get("artifact_id")
-                or node.get("source_content_sha256") != provenance.get("source_content_hash")):
+        if (
+            node.get("document_id") != provision["document_id"]
+            or node.get("artifact_id") != provenance.get("artifact_id")
+            or node.get("source_content_sha256") != provenance.get("source_content_hash")
+        ):
             break
         chain.append(node)
         parent = structures.get(node.get("parent_node_candidate_id"))
@@ -417,13 +439,19 @@ def with_source_structure_context(unit: dict, provision: dict, structures: dict)
         return unit
     header += "\n[STRUCTURAL_CONTEXT]\n" + "\n".join(part["text"] for part in parts)
     text = f"{header}\n[TEXT] {unit['text_raw']}"
-    return {**unit, "context_header": header, "retrieval_text": text,
-            "content_hash": hashlib.sha256(text.encode()).hexdigest(),
-            "structural_context_sources": parts, "chunker_version": "logical-structure-v3"}
+    return {
+        **unit,
+        "context_header": header,
+        "retrieval_text": text,
+        "content_hash": hashlib.sha256(text.encode()).hexdigest(),
+        "structural_context_sources": parts,
+        "chunker_version": "logical-structure-v3",
+    }
 
 
 def _snapshot_source_versions(article_units, versions, provisions):
     """Lấy cùng Điều vật lý với corpus đối chứng, không dùng nhãn domain hoặc gold."""
+
     def anchor(version):
         provision = provisions.get(version.get("provision_id"))
         if provision is None or not isinstance(provision.get("path_raw"), list):
@@ -433,15 +461,18 @@ def _snapshot_source_versions(article_units, versions, provisions):
         artifact = version.get("artifact_id")
         if not isinstance(artifact, str) or not artifact:
             raise ValueError("snapshot thiếu artifact nguồn")
-        return (artifact, *path[:index + 1]) if index is not None else None
+        return (artifact, *path[: index + 1]) if index is not None else None
 
     anchors, unresolved = set(), set()
     for unit in article_units:
         provenance = unit.get("provenance") or {}
         members = provenance.get("source_version_ids")
-        if (unit.get("verification_status") != "B0_SOURCE_BOUND_CONTENT"
-                or not isinstance(members, list) or not members
-                or any(not isinstance(value, str) or not value for value in members)):
+        if (
+            unit.get("verification_status") != "B0_SOURCE_BOUND_CONTENT"
+            or not isinstance(members, list)
+            or not members
+            or any(not isinstance(value, str) or not value for value in members)
+        ):
             raise ValueError("roster Điều snapshot chưa có binding nguồn")
         artifacts = {provenance.get("artifact_id"), *provenance.get("artifact_ids", [])}
         artifacts.update(row.get("artifact_id") for row in provenance.get("artifact_bindings", []))
@@ -455,8 +486,9 @@ def _snapshot_source_versions(article_units, versions, provisions):
             value = anchor(version)
             if value is not None:
                 anchors.add(value)
-    selected = {version_id for version_id, version in versions.items()
-                if anchor(version) in anchors}
+    selected = {
+        version_id for version_id, version in versions.items() if anchor(version) in anchors
+    }
     return selected, sorted(unresolved)
 
 
@@ -536,8 +568,9 @@ def build_logical_units(
             reconstruction_rows["provision_identities.jsonl"],
             reconstruction_rows.get("provision_versions.jsonl", []),
         )
-        structures = _unique(structure_rows["structure_candidates.jsonl"],
-                             "node_candidate_id", "structure")
+        structures = _unique(
+            structure_rows["structure_candidates.jsonl"], "node_candidate_id", "structure"
+        )
         for node in structure_rows["structure_candidates.jsonl"]:
             key = (node["artifact_id"], node["source_locator"])
             digest = node["source_content_sha256"]
@@ -702,22 +735,35 @@ def build_logical_units(
     snapshot_checksums, snapshot_unresolved, snapshot_only_ids = {}, [], set()
     if snapshot_article_units_path is not None:
         article_path = Path(snapshot_article_units_path)
-        if (article_path.name != "logical_retrieval_units.jsonl" or not source_versions
-                or "provision_versions.jsonl" not in reconstruction_rows):
+        if (
+            article_path.name != "logical_retrieval_units.jsonl"
+            or not source_versions
+            or "provision_versions.jsonl" not in reconstruction_rows
+        ):
             raise ValueError("snapshot cần roster Điều và cấu trúc nguồn đã xác minh")
         _, snapshot_checksums, snapshot_rows = _verified_stage(
-            article_path.parent, "snapshot article inventory", catalog_sha256,
-            (article_path.name,), snapshot=snapshot,
+            article_path.parent,
+            "snapshot article inventory",
+            catalog_sha256,
+            (article_path.name,),
+            snapshot=snapshot,
         )
-        base_versions = _unique(reconstruction_rows["provision_versions.jsonl"],
-                                "version_id", "snapshot source version")
-        base_provisions = _unique(reconstruction_rows["provision_identities.jsonl"],
-                                  "provision_id", "snapshot source identity")
+        base_versions = _unique(
+            reconstruction_rows["provision_versions.jsonl"], "version_id", "snapshot source version"
+        )
+        base_provisions = _unique(
+            reconstruction_rows["provision_identities.jsonl"],
+            "provision_id",
+            "snapshot source identity",
+        )
         selected, snapshot_unresolved = _snapshot_source_versions(
-            snapshot_rows[article_path.name], base_versions, base_provisions,
+            snapshot_rows[article_path.name],
+            base_versions,
+            base_provisions,
         )
-        snapshot_unresolved = [version_id for version_id in snapshot_unresolved
-                               if version_id not in versions]
+        snapshot_unresolved = [
+            version_id for version_id in snapshot_unresolved if version_id not in versions
+        ]
         snapshot_only_ids = selected - versions.keys()
         if snapshot_only_ids - source_versions.keys():
             raise ValueError("snapshot có version chưa kiểm nội dung với cấu trúc nguồn")
@@ -798,8 +844,11 @@ def build_logical_units(
         blockers = unresolved_transition_ids(
             interval, transitions_by_provision.get(version["provision_id"], [])
         )
-        temporal_eligible = (version_id in normative_scope_version_ids
-                             and _temporal_eligible(version, interval) and not blockers)
+        temporal_eligible = (
+            version_id in normative_scope_version_ids
+            and _temporal_eligible(version, interval)
+            and not blockers
+        )
         content_eligible = bool(
             (version.get("text_raw") or version.get("text_normalized"))
             and (

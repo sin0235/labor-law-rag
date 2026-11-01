@@ -397,8 +397,9 @@ def test_business_start_period_is_not_inherited_as_redundancy_event_time():
     )
     plan = compile_query(question)
     assert len(plan["issues"]) == 2
-    assert all(issue["legal_interval"] is None and issue["legal_as_of"] is None
-               for issue in plan["issues"])
+    assert all(
+        issue["legal_interval"] is None and issue["legal_as_of"] is None for issue in plan["issues"]
+    )
     assert all(issue["time_basis"] == "UNRESOLVED" for issue in plan["issues"])
     assert plan["date_mentions"][0]["source_span"]["text"] == "tháng 5/2021"
     assert any(fact["type"] == "USER_CONTEXT" for fact in plan["case_facts"])
@@ -420,11 +421,12 @@ def test_contract_term_end_is_not_inherited_as_dismissal_time(actor):
     )
     plan = compile_query(question)
     assert any(f["type"] == "CONTRACT_SIGNED" for f in plan["case_facts"])
-    assert all(i["legal_as_of"] is None and i["legal_interval"] is None
-               for i in plan["issues"])
+    assert all(i["legal_as_of"] is None and i["legal_interval"] is None for i in plan["issues"])
     assert all(i["legal_time_scope"] == "UNRESOLVED_EVENT" for i in plan["issues"])
     assert {m["source_span"]["text"] for m in plan["date_mentions"]} == {
-        "tháng 7/2018", "tháng 4/2020"}
+        "tháng 7/2018",
+        "tháng 4/2020",
+    }
 
 
 def test_explicit_termination_date_is_used_instead_of_contract_term_end():
@@ -455,13 +457,19 @@ def test_ambiguous_alias_does_not_bind_article_list_to_other_document(explicit):
         "ngày nghỉ theo Điều 112, Điều 113, Điều 114 và Điều 115 của " + title + ". "
         "Xin hỏi, cách tính ngày nghỉ như vậy có đúng không?"
     )
-    plan = compile_query(question, document_aliases={
-        "10/2012/QH13": ["Bộ luật Lao động"], "45/2019/QH14": ["Bộ luật Lao động"],
-    })
+    plan = compile_query(
+        question,
+        document_aliases={
+            "10/2012/QH13": ["Bộ luật Lao động"],
+            "45/2019/QH14": ["Bộ luật Lao động"],
+        },
+    )
     refs = {row["path"][0]: row for row in plan["explicit_provision_refs"]}
     assert refs["ARTICLE:66"]["document_number"] == "145/2020/NĐ-CP"
-    assert all(refs[f"ARTICLE:{number}"]["document_number"]
-               == ("45/2019/QH14" if explicit else None) for number in range(112, 116))
+    assert all(
+        refs[f"ARTICLE:{number}"]["document_number"] == ("45/2019/QH14" if explicit else None)
+        for number in range(112, 116)
+    )
     from labor_law_rag.retrieval.exact_reference import _validated_query_references
 
     _, exact_refs = _validated_query_references(plan)
@@ -473,15 +481,20 @@ def test_ambiguous_alias_does_not_bind_article_list_to_other_document(explicit):
         else:
             assert (f"article:{number}",) not in exact
     if not explicit:
-        assert any(field["reason"] == "AMBIGUOUS_DOCUMENT_ALIAS"
-                   for field in plan["unresolved_fields"])
+        assert any(
+            field["reason"] == "AMBIGUOUS_DOCUMENT_ALIAS" for field in plan["unresolved_fields"]
+        )
 
 
 def test_raw_catalog_titles_and_expanded_aliases_have_the_same_reference_scope():
-    raw = {"10/2012/QH13": ["Bộ luật Lao động số 10/2012/QH13"],
-           "45/2019/QH14": ["Bộ Luật lao động số 45/2019/QH14"]}
-    expanded = {number: [*titles, "Bộ luật Lao động", f"Bộ luật Lao động {number[3:7]}"]
-                for number, titles in raw.items()}
+    raw = {
+        "10/2012/QH13": ["Bộ luật Lao động số 10/2012/QH13"],
+        "45/2019/QH14": ["Bộ Luật lao động số 45/2019/QH14"],
+    }
+    expanded = {
+        number: [*titles, "Bộ luật Lao động", f"Bộ luật Lao động {number[3:7]}"]
+        for number, titles in raw.items()
+    }
     question = (
         "Điều 66 Nghị định số 145/2020/NĐ-CP dẫn chiếu Điều 112, Điều 113, "
         "Điều 114 và Điều 115 của Bộ luật Lao động. Quy định đó được áp dụng thế nào?"
@@ -537,7 +550,9 @@ def test_compile_query_distinguishes_unresolved_date_role_from_missing_date(even
     issue = plan["issues"][0]
     assert issue["time_basis"] == "UNRESOLVED"
     assert issue["legal_as_of"] is None
-    limit = next(item for item in plan["unresolved_fields"] if item.get("issue_id") == issue["issue_id"])
+    limit = next(
+        item for item in plan["unresolved_fields"] if item.get("issue_id") == issue["issue_id"]
+    )
     assert limit["reason"] == "UNRESOLVED_LEGAL_TIME_BASIS"
     assert limit["case_fact_ids"] == issue["case_fact_ids"]
     assert limit["source_spans"] == [plan["case_facts"][0]["date_source_span"]]
@@ -566,9 +581,7 @@ def test_compile_query_does_not_use_nondate_fact_as_evidence_of_available_time(v
 
 
 def test_compile_query_keeps_missing_history_interval_separate_from_event_date():
-    plan = compile_query(
-        "Tôi ký hợp đồng ngày 01/02/2024. Lịch sử thay đổi Điều 36 ra sao?"
-    )
+    plan = compile_query("Tôi ký hợp đồng ngày 01/02/2024. Lịch sử thay đổi Điều 36 ra sao?")
 
     assert plan["intent"] == "CHANGE_HISTORY"
     assert plan["issues"][0]["time_basis"] == "UNRESOLVED"
@@ -577,11 +590,13 @@ def test_compile_query_keeps_missing_history_interval_separate_from_event_date()
 
 @pytest.mark.parametrize(
     ("event", "kind"),
-    [("ký hợp đồng", "CONTRACT_SIGNED"),
-     ("chấm dứt hợp đồng", "EMPLOYMENT_TERMINATED"),
-     ("thôi việc", "EMPLOYMENT_TERMINATED"),
-     ("nghỉ việc", "EMPLOYMENT_TERMINATED"),
-     ("nộp hồ sơ BHTN", "APPLICATION_SUBMITTED")],
+    [
+        ("ký hợp đồng", "CONTRACT_SIGNED"),
+        ("chấm dứt hợp đồng", "EMPLOYMENT_TERMINATED"),
+        ("thôi việc", "EMPLOYMENT_TERMINATED"),
+        ("nghỉ việc", "EMPLOYMENT_TERMINATED"),
+        ("nộp hồ sơ BHTN", "APPLICATION_SUBMITTED"),
+    ],
 )
 def test_compile_query_preserves_date_before_event_without_selecting_legal_time(event, kind):
     question = f"Ngày 01/02/2024, người lao động {event}. Tôi có được hưởng trợ cấp không?"
@@ -597,16 +612,23 @@ def test_compile_query_preserves_date_before_event_without_selecting_legal_time(
 
 @pytest.mark.parametrize(
     "event",
-    ["Nếu ngày 01/02/2024 tôi thôi việc", "Ngày 01/02/2024 tôi chưa thôi việc",
-     "Ngày 01/02/2024 tôi không nộp hồ sơ", "Ngày 32/02/2024 tôi chấm dứt hợp đồng"],
+    [
+        "Nếu ngày 01/02/2024 tôi thôi việc",
+        "Ngày 01/02/2024 tôi chưa thôi việc",
+        "Ngày 01/02/2024 tôi không nộp hồ sơ",
+        "Ngày 32/02/2024 tôi chấm dứt hợp đồng",
+    ],
 )
 def test_compile_query_does_not_accept_invalid_or_unasserted_prefix_event_date(event):
     plan = compile_query(f"{event}. Tôi có được hưởng trợ cấp không?")
 
-    assert not any(fact["type"] in {"EMPLOYMENT_TERMINATED", "APPLICATION_SUBMITTED"}
-                   for fact in plan["case_facts"])
-    assert not any(item.get("reason") == "UNRESOLVED_LEGAL_TIME_BASIS"
-                   for item in plan["unresolved_fields"])
+    assert not any(
+        fact["type"] in {"EMPLOYMENT_TERMINATED", "APPLICATION_SUBMITTED"}
+        for fact in plan["case_facts"]
+    )
+    assert not any(
+        item.get("reason") == "UNRESOLVED_LEGAL_TIME_BASIS" for item in plan["unresolved_fields"]
+    )
     assert plan["issues"][0]["legal_as_of"] is None
 
 
@@ -886,7 +908,9 @@ def test_compile_query_keeps_projected_termination_hypothetical_and_unbound_from
     plan = compile_query(question)
 
     assert len(plan["issues"]) == 3
-    scenario = next(fact for fact in plan["case_facts"] if fact["type"] == "SCENARIO_EMPLOYMENT_TERMINATED")
+    scenario = next(
+        fact for fact in plan["case_facts"] if fact["type"] == "SCENARIO_EMPLOYMENT_TERMINATED"
+    )
     assert scenario["assertion_status"] == "HYPOTHETICAL"
     assert scenario["date_interval"] == {"start": "2026-04-01", "end": "2026-04-30"}
     assert scenario["date_source_span"] == _span(question, "tháng 4/2026")
@@ -1239,8 +1263,9 @@ def test_compile_query_resolves_scenario_time_without_asserting_event_occurred()
 
     assert plan["issues"][0]["legal_as_of"] == "2020-01-01"
     assert not any(fact["type"] == "EMPLOYMENT_TERMINATED" for fact in plan["case_facts"])
-    scenario = next(fact for fact in plan["case_facts"]
-                    if fact["type"] == "SCENARIO_EMPLOYMENT_TERMINATED")
+    scenario = next(
+        fact for fact in plan["case_facts"] if fact["type"] == "SCENARIO_EMPLOYMENT_TERMINATED"
+    )
     assert scenario["assertion_status"] == "HYPOTHETICAL"
 
 
@@ -1295,16 +1320,19 @@ def test_compile_query_keeps_first_person_rule_lookup_as_source_question():
     assert plan["requires_case_application"] is False
 
 
-@pytest.mark.parametrize("question", [
-    "Thử việc là gì? Nội dung thử việc bao gồm những gì?",
-    "Kết thúc thời gian thử việc thì xử lý thế nào?",
-    "Điều kiện hưởng trợ cấp thất nghiệp",
-    "Tiền lương tháng đóng bảo hiểm xã hội theo quy định pháp luật",
-    "Quyền đơn phương chấm dứt hợp đồng lao động của người sử dụng lao động",
-    "Phụ lục hợp đồng lao động khi thay đổi thời giờ làm việc",
-    "Nghị định 38/2022/NĐ-CP quy định mức lương tối thiểu. Tôi xin hỏi, thông tin này có đúng không?",
-    "Công ty tôi có hợp đồng lao động. Đề nghị cơ quan chức năng hướng dẫn hồ sơ hưởng trợ cấp thất nghiệp.",
-])
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Thử việc là gì? Nội dung thử việc bao gồm những gì?",
+        "Kết thúc thời gian thử việc thì xử lý thế nào?",
+        "Điều kiện hưởng trợ cấp thất nghiệp",
+        "Tiền lương tháng đóng bảo hiểm xã hội theo quy định pháp luật",
+        "Quyền đơn phương chấm dứt hợp đồng lao động của người sử dụng lao động",
+        "Phụ lục hợp đồng lao động khi thay đổi thời giờ làm việc",
+        "Nghị định 38/2022/NĐ-CP quy định mức lương tối thiểu. Tôi xin hỏi, thông tin này có đúng không?",
+        "Công ty tôi có hợp đồng lao động. Đề nghị cơ quan chức năng hướng dẫn hồ sơ hưởng trợ cấp thất nghiệp.",
+    ],
+)
 def test_legal_topics_and_contextual_requests_keep_issues_without_inventing_time(question):
     plan = compile_query(question)
     assert plan["issues"]
@@ -1312,34 +1340,46 @@ def test_legal_topics_and_contextual_requests_keep_issues_without_inventing_time
     assert all(issue["legal_as_of"] is None for issue in plan["issues"])
     for issue in plan["issues"]:
         span = issue["source_span"]
-        assert question[span["start"]:span["end"]] == span["text"]
+        assert question[span["start"] : span["end"]] == span["text"]
 
 
-@pytest.mark.parametrize("question", [
-    "Tôi đã đóng bảo hiểm xã hội.",
-    "Tôi ký hợp đồng lao động và nhận lương hàng tháng.",
-    "Quyền truy cập thư mục trên máy tính",
-    "Thời gian nấu cơm",
-    "Tôi xin hỏi, thông tin này có đúng không?",
-])
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Tôi đã đóng bảo hiểm xã hội.",
+        "Tôi ký hợp đồng lao động và nhận lương hàng tháng.",
+        "Quyền truy cập thư mục trên máy tính",
+        "Thời gian nấu cơm",
+        "Tôi xin hỏi, thông tin này có đúng không?",
+    ],
+)
 def test_topic_support_does_not_turn_narration_or_unrelated_text_into_legal_asks(question):
     assert not compile_query(question, legal_as_of="2026-09-04")["issues"]
 
 
 def test_legal_validity_question_uses_asked_end_date():
-    plan = compile_query("Phụ lục ký trước ngày 1/1/2021. Phụ lục còn hiệu lực đến ngày 31/12/2021 không?")
+    plan = compile_query(
+        "Phụ lục ký trước ngày 1/1/2021. Phụ lục còn hiệu lực đến ngày 31/12/2021 không?"
+    )
     assert plan["issues"][0]["legal_as_of"] == "2021-12-31"
     assert plan["issues"][0]["time_basis_source"] == "question_legal_validity_date"
 
 
 def test_back_contribution_question_keeps_prior_month_window():
-    plan = compile_query("Tôi thực tập từ tháng 9/2017, chính thức từ tháng 11/2017, công ty mới đóng BHXH từ tháng 5/2018. Tôi có được đóng bù BHXH những tháng trước đó không?")
+    plan = compile_query(
+        "Tôi thực tập từ tháng 9/2017, chính thức từ tháng 11/2017, công ty mới đóng BHXH từ tháng 5/2018. Tôi có được đóng bù BHXH những tháng trước đó không?"
+    )
     assert plan["issues"][0]["legal_interval"] == {"start": "2017-09-01", "end": "2018-04-30"}
 
 
-@pytest.mark.parametrize("narrative", [
-    "quá trình đóng BHXH", "lịch sử đóng BHXH", "diễn biến bệnh",
-])
+@pytest.mark.parametrize(
+    "narrative",
+    [
+        "quá trình đóng BHXH",
+        "lịch sử đóng BHXH",
+        "diễn biến bệnh",
+    ],
+)
 def test_personal_history_is_not_legislative_change_history(narrative):
     plan = compile_query(
         f"Tôi có {narrative} từ năm 2010. Tôi có được hưởng lương hưu không?",
@@ -1351,19 +1391,20 @@ def test_personal_history_is_not_legislative_change_history(narrative):
 
 @pytest.mark.parametrize("prefix", ["Lịch sử sửa đổi", "Quá trình sửa đổi", "Diễn biến thay đổi"])
 def test_legislative_history_remains_interval_scoped(prefix):
-    plan = compile_query(
-        f"{prefix} Điều 36 từ ngày 01/01/2020 đến ngày 01/01/2024?"
-    )
+    plan = compile_query(f"{prefix} Điều 36 từ ngày 01/01/2020 đến ngày 01/01/2024?")
     assert plan["intent"] == "CHANGE_HISTORY"
     assert plan["legal_interval"]["start"] == "2020-01-01"
     assert plan["legal_interval"]["end"] == "2024-01-01"
 
 
-@pytest.mark.parametrize("question", [
-    "Thay đổi điều kiện đóng BHXH thì tôi có được hưởng trợ cấp không?",
-    "Tôi có quá trình thay đổi mức lương. Tôi có được hưởng lương hưu không?",
-    "Sau các lần thay đổi mức lương, tôi có được hưởng lương hưu không?",
-])
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Thay đổi điều kiện đóng BHXH thì tôi có được hưởng trợ cấp không?",
+        "Tôi có quá trình thay đổi mức lương. Tôi có được hưởng lương hưu không?",
+        "Sau các lần thay đổi mức lương, tôi có được hưởng lương hưu không?",
+    ],
+)
 def test_changes_to_personal_conditions_are_not_legislative_history(question):
     assert compile_query(question, legal_as_of="2026-09-04")["intent"] != "CHANGE_HISTORY"
 
@@ -1388,5 +1429,5 @@ def test_antecedent_context_is_kept_alongside_inferred_dates():
     context = next(f for f in plan["case_facts"] if f["type"] == "USER_CONTEXT")
     assert "chưa được chốt sổ" in context["value"]
     span = context["source_span"]
-    assert question[span["start"]:span["end"]] == context["value"]
+    assert question[span["start"] : span["end"]] == context["value"]
     assert context["case_fact_id"] in plan["issues"][0]["case_fact_ids"]

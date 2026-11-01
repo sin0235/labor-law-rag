@@ -1,5 +1,3 @@
-
-
 def test_b0_versions_are_eligible_when_any_source_provision_is_eligible():
     from labor_law_rag.retrieval.b0 import b0_eligible_versions
 

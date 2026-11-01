@@ -1,4 +1,5 @@
 """Bootstrap ghép cặp theo câu từ scored_queries.jsonl; không phụ thuộc cấu trúc family."""
+
 from __future__ import annotations
 
 import argparse
@@ -22,8 +23,11 @@ def paired_bootstrap(a, b, *, seed=42, draws=5000):
     diffs = [a[qid] - b[qid] for qid in sorted(a)]
     rng = random.Random(seed)
     samples = sorted(mean(rng.choices(diffs, k=len(diffs))) for _ in range(draws))
-    return {"n": len(diffs), "mean_diff": mean(diffs),
-            "ci95": [samples[int(draws * 0.025) - 1], samples[int(draws * 0.975) - 1]]}
+    return {
+        "n": len(diffs),
+        "mean_diff": mean(diffs),
+        "ci95": [samples[int(draws * 0.025) - 1], samples[int(draws * 0.975) - 1]],
+    }
 
 
 def main(argv=None):
@@ -43,11 +47,15 @@ def main(argv=None):
     for item in args.pairs.split(","):
         left, right = item.split(":")
         summary["pairs"][f"{left.lower()}_minus_{right.lower()}"] = {
-            stage: {metric: paired_bootstrap(
-                {q: r[stage][metric] for (s, q), r in values.items() if s == left},
-                {q: r[stage][metric] for (s, q), r in values.items() if s == right})
-                for metric in _METRICS}
-            for stage in _STAGES}
+            stage: {
+                metric: paired_bootstrap(
+                    {q: r[stage][metric] for (s, q), r in values.items() if s == left},
+                    {q: r[stage][metric] for (s, q), r in values.items() if s == right},
+                )
+                for metric in _METRICS
+            }
+            for stage in _STAGES
+        }
     args.output.mkdir(parents=True, exist_ok=False)
     (args.output / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2))
     return summary

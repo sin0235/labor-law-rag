@@ -968,10 +968,20 @@ def test_mixed_case_issuer_suffix_in_title_preserves_exact_local_identity_anchor
     )
 
     description = "Về việc trợ cấp cho những người đã hết tuổi lao động tại thời điểm ngừng hưởng trợ cấp mất sức lao động hàng tháng"
-    target = {"number_normalized": "91/2000/QĐ-TTG", "issue_date": "2000-07-04",
-              "title": "Quyết định số 91/2000/QĐ-TTg " + description}
-    text = "Quyết định số 91/2000/QĐ-TTg ngày 04 tháng 8 năm 2000 của Thủ tướng Chính phủ " + description
+    target = {
+        "number_normalized": "91/2000/QĐ-TTG",
+        "issue_date": "2000-07-04",
+        "title": "Quyết định số 91/2000/QĐ-TTg " + description,
+    }
+    text = (
+        "Quyết định số 91/2000/QĐ-TTg ngày 04 tháng 8 năm 2000 của Thủ tướng Chính phủ "
+        + description
+    )
     match = next(_DOCUMENT_NUMBER.finditer(text))
     assert _reference_identity_date_matches(text, match.start(), match.end(), target)
-    assert not _reference_identity_date_matches(text, match.start(), match.end(), target | {"issue_date": "2001-07-04"})
-    assert not _reference_identity_date_matches(text.replace(description, "Về việc khác"), match.start(), match.end(), target)
+    assert not _reference_identity_date_matches(
+        text, match.start(), match.end(), target | {"issue_date": "2001-07-04"}
+    )
+    assert not _reference_identity_date_matches(
+        text.replace(description, "Về việc khác"), match.start(), match.end(), target
+    )

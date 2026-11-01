@@ -893,7 +893,12 @@ def main(argv: list[str] | None = None) -> None:
     prepare.add_argument("--kernel-dir", type=Path, required=True)
     prepare.add_argument("--repo-root", type=Path, default=Path.cwd())
     prepare.add_argument("--source-local-git-sha", required=True)
-    prepare.add_argument("--gh-env", type=Path, default=Path("gh.env"), help="file token GitHub, nhúng vào notebook riêng tư")
+    prepare.add_argument(
+        "--gh-env",
+        type=Path,
+        default=Path("gh.env"),
+        help="file token GitHub, nhúng vào notebook riêng tư",
+    )
     args = parser.parse_args(argv)
     manifest = build_input_bundle(
         args.repo_root,
@@ -901,7 +906,9 @@ def main(argv: list[str] | None = None) -> None:
         source_local_git_sha=args.source_local_git_sha,
     )
     verify_input_bundle(args.input_dir, args.repo_root)
-    notebook, metadata = build_notebook(args.kernel_dir, args.input_dir / "input_manifest.json", args.gh_env)
+    notebook, metadata = build_notebook(
+        args.kernel_dir, args.input_dir / "input_manifest.json", args.gh_env
+    )
     print(
         json.dumps(
             {

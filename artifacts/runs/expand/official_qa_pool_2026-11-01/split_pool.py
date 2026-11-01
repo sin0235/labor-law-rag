@@ -15,7 +15,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[4]
 POOL = ROOT / "data/processed/expand/evaluation/official_qa_pool_2026-11-01_v1"
 PANELS = [
-    ROOT / "data/processed/expand/evaluation/fair_filtered_source_2026-10-25_v32/source_labels.jsonl",
+    ROOT
+    / "data/processed/expand/evaluation/fair_filtered_source_2026-10-25_v32/source_labels.jsonl",
     ROOT / "data/processed/expand/evaluation/holdout_2026-10-28_v1/source_labels.jsonl",
 ]
 OUT = ROOT / "data/processed/expand/evaluation/official_qa_split_2026-11-01_v2"
@@ -101,18 +102,32 @@ def main():
         "split_rule": "ARTICLE_DISJOINT_PANEL_2026-10-28_ARTICLES_FORCED_EVAL",
         "eval_target_ratio": TARGET,
         "supersedes": "official_qa_split_2026-11-01_v1 (chỉ ép Điều của holdout, 78 câu train chạm Điều bảng chính)",
-        "search": {"seeds": list(SEEDS), "steps": STEPS, "chosen_seed": seed, "chosen_cost": chosen_cost},
+        "search": {
+            "seeds": list(SEEDS),
+            "steps": STEPS,
+            "chosen_seed": seed,
+            "chosen_cost": chosen_cost,
+        },
         "decided_by": "Trần Phúc Toàn",
         "decided_at": "2026-11-01",
         "selection_uses_system_output": False,
         "counts": {s: labels.count(s) for s in ("EVAL", "TRAIN", "DROPPED_BRIDGE")}
-        | {"eval_articles": len(eval_arts), "train_articles": len(train_arts), "panel_articles": len(panel)},
-        "inputs_sha256": {str(p.relative_to(ROOT)): sha(p) for p in (POOL / "manifest.json", POOL / "pool_ledger.jsonl", *PANELS)},
+        | {
+            "eval_articles": len(eval_arts),
+            "train_articles": len(train_arts),
+            "panel_articles": len(panel),
+        },
+        "inputs_sha256": {
+            str(p.relative_to(ROOT)): sha(p)
+            for p in (POOL / "manifest.json", POOL / "pool_ledger.jsonl", *PANELS)
+        },
         "code_sha256": sha(__file__),
         "files_sha256": {"split_ledger.jsonl": hashlib.sha256(payload.encode()).hexdigest()},
         "responsible_person": "Trần Phúc Toàn",
     }
-    (OUT / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    (OUT / "manifest.json").write_text(
+        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
     print(json.dumps(manifest["counts"] | {"seed": seed}, ensure_ascii=False))
 
 

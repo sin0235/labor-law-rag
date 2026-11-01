@@ -45,8 +45,17 @@ _FAILURE_MESSAGES = {
 def _source_url(value: object) -> str | None:
     try:
         parsed = urlsplit(value) if isinstance(value, str) else None
-        return value if (parsed and parsed.scheme in {"https", "http"} and parsed.netloc
-                         and parsed.username is None and parsed.password is None) else None
+        return (
+            value
+            if (
+                parsed
+                and parsed.scheme in {"https", "http"}
+                and parsed.netloc
+                and parsed.username is None
+                and parsed.password is None
+            )
+            else None
+        )
     except ValueError:
         return None
 
@@ -78,8 +87,9 @@ def _corpus_documents(retriever) -> list[dict]:
 class QAService:
     """Giữ các pipeline đã cấu hình và generator/verifier dùng chung khi hỏi đáp."""
 
-    def __init__(self, pipelines: dict, *, model_info: dict | None = None, documents=None,
-                 catalog=None):
+    def __init__(
+        self, pipelines: dict, *, model_info: dict | None = None, documents=None, catalog=None
+    ):
         systems = set(pipelines)
         if not systems or not systems <= {"b0", "c1"} or systems == {"b0"}:
             raise ValueError("dịch vụ cần pipeline c1; chỉ hỗ trợ c1 hoặc b0/c1")

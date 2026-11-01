@@ -7,11 +7,16 @@ from pathlib import Path
 
 import pytest
 
-IMPORTER_PATH = (Path(__file__).resolve().parents[1] / "artifacts/runs/expand"
-                 / "comprehensive_dataset_2026-10-17/import_gold_batch_colab_v6.py")
+IMPORTER_PATH = (
+    Path(__file__).resolve().parents[1]
+    / "artifacts/runs/expand"
+    / "comprehensive_dataset_2026-10-17/import_gold_batch_colab_v6.py"
+)
 if not IMPORTER_PATH.is_file():
-    pytest.skip("Importer của lượt chạy nằm trong artifact local không tái phân phối",
-                allow_module_level=True)
+    pytest.skip(
+        "Importer của lượt chạy nằm trong artifact local không tái phân phối",
+        allow_module_level=True,
+    )
 SPEC = importlib.util.spec_from_file_location("gold_batch_intake_importer", IMPORTER_PATH)
 IMPORTER = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(IMPORTER)
@@ -39,8 +44,9 @@ def _make_run(tmp_path, monkeypatch, platform):
     source_path = root / "data/raw/source.json"
     source_path.parent.mkdir(parents=True)
     source_path.write_bytes(source)
-    catalog = json.dumps({"sources": {"fixture": {
-        "path": "data/raw/source.json", "sha256": _sha(source)}}}).encode()
+    catalog = json.dumps(
+        {"sources": {"fixture": {"path": "data/raw/source.json", "sha256": _sha(source)}}}
+    ).encode()
     files = {
         "configs/evaluation/gold_author_source_catalog.json": catalog,
         "configs/evaluation/gold_author_job.json": b"{}",
@@ -78,18 +84,22 @@ def _make_run(tmp_path, monkeypatch, platform):
         "runtime": {"backend_environment": BACKEND_ENVIRONMENT.copy()},
     }
     if platform == "colab":
-        expected.update({
-            "payload_path": str(payload),
-            "execution_platform": "colab",
-            "colab_session": "fixture-session",
-            "runtime_environment": BACKEND_ENVIRONMENT.copy(),
-            "source_worker_sha256": _sha(b"source worker"),
-        })
-        receipt.update({
-            "execution_platform": "colab",
-            "colab_session": "fixture-session",
-            "source_worker_sha256": expected["source_worker_sha256"],
-        })
+        expected.update(
+            {
+                "payload_path": str(payload),
+                "execution_platform": "colab",
+                "colab_session": "fixture-session",
+                "runtime_environment": BACKEND_ENVIRONMENT.copy(),
+                "source_worker_sha256": _sha(b"source worker"),
+            }
+        )
+        receipt.update(
+            {
+                "execution_platform": "colab",
+                "colab_session": "fixture-session",
+                "source_worker_sha256": expected["source_worker_sha256"],
+            }
+        )
         submission_path = download / "launch.json"
         submission = {
             "execution_platform": "colab",
@@ -98,18 +108,26 @@ def _make_run(tmp_path, monkeypatch, platform):
             "payload_sha256": expected["payload_sha256"],
         }
     else:
-        expected.update({
-            "kernel": "luphuc/tlcn-eval-gold-batch-20261017",
-            "input_dataset": IMPORTER.KAGGLE_INPUT_DATASET,
-        })
-        _write_json(job / "dataset_submission_receipt.json", {
-            "returncode": 0,
-            "output": "Upload successful: cohort_payload.bin",
-        })
-        _write_json(job / "dataset_status.json", {
-            "returncode": 0,
-            "output": json.dumps({"status": "ready", "current_version_number": 3}),
-        })
+        expected.update(
+            {
+                "kernel": "luphuc/tlcn-eval-gold-batch-20261017",
+                "input_dataset": IMPORTER.KAGGLE_INPUT_DATASET,
+            }
+        )
+        _write_json(
+            job / "dataset_submission_receipt.json",
+            {
+                "returncode": 0,
+                "output": "Upload successful: cohort_payload.bin",
+            },
+        )
+        _write_json(
+            job / "dataset_status.json",
+            {
+                "returncode": 0,
+                "output": json.dumps({"status": "ready", "current_version_number": 3}),
+            },
+        )
         submission_path = job / "kernel_submission_receipt.json"
         submission = {
             "returncode": 0,
@@ -118,19 +136,28 @@ def _make_run(tmp_path, monkeypatch, platform):
             "worker_sha256": worker_sha256,
             "output": "Kernel version 9 successfully pushed",
         }
-        _write_json(job / "remote_source_verification.json", {
-            "returncode": 0,
-            "remote_code_matches": True,
-            "local_worker_sha256": worker_sha256,
-            "remote_worker_sha256": worker_sha256,
-        })
+        _write_json(
+            job / "remote_source_verification.json",
+            {
+                "returncode": 0,
+                "remote_code_matches": True,
+                "local_worker_sha256": worker_sha256,
+                "remote_worker_sha256": worker_sha256,
+            },
+        )
 
     _write_json(job / "input_receipt.json", expected)
     _write_json(download / "evaluation_dataset_execution.json", receipt)
     _write_json(submission_path, submission)
-    return {"platform": platform, "job": job, "download": download,
-            "payload": payload, "expected": expected, "receipt": receipt,
-            "submission": submission}
+    return {
+        "platform": platform,
+        "job": job,
+        "download": download,
+        "payload": payload,
+        "expected": expected,
+        "receipt": receipt,
+        "submission": submission,
+    }
 
 
 def _validate(run):
@@ -148,10 +175,13 @@ def test_accepts_matching_platform_receipts_and_hashes(tmp_path, monkeypatch, pl
     assert payload == run["payload"]
 
 
-@pytest.mark.parametrize(("fixture_platform", "claimed_platform"), [
-    ("colab", "kaggle"),
-    ("kaggle", "colab"),
-])
+@pytest.mark.parametrize(
+    ("fixture_platform", "claimed_platform"),
+    [
+        ("colab", "kaggle"),
+        ("kaggle", "colab"),
+    ],
+)
 def test_rejects_cross_platform_receipt_mixing(
     tmp_path, monkeypatch, fixture_platform, claimed_platform
 ):
@@ -230,9 +260,15 @@ def test_rejects_catalog_source_hash_mismatch(tmp_path, monkeypatch):
         _validate(run)
 
 
-@pytest.mark.parametrize("key", [
-    "payload_path", "execution_platform", "colab_session", "source_worker_sha256",
-])
+@pytest.mark.parametrize(
+    "key",
+    [
+        "payload_path",
+        "execution_platform",
+        "colab_session",
+        "source_worker_sha256",
+    ],
+)
 def test_rejects_colab_fields_in_kaggle_input_receipt(tmp_path, monkeypatch, key):
     run = _make_run(tmp_path, monkeypatch, "kaggle")
     run["expected"][key] = "colab"
@@ -242,15 +278,16 @@ def test_rejects_colab_fields_in_kaggle_input_receipt(tmp_path, monkeypatch, key
         _validate(run)
 
 
-@pytest.mark.parametrize("field,value", [
-    ("runtime", {"backend_environment": {**BACKEND_ENVIRONMENT, "USE_TF": "1"}}),
-    ("kernel_version", 8),
-    ("dataset_version", 2),
-    ("output", "Kernel push failed"),
-])
-def test_rejects_wrong_kaggle_runtime_or_submission_version(
-    tmp_path, monkeypatch, field, value
-):
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("runtime", {"backend_environment": {**BACKEND_ENVIRONMENT, "USE_TF": "1"}}),
+        ("kernel_version", 8),
+        ("dataset_version", 2),
+        ("output", "Kernel push failed"),
+    ],
+)
+def test_rejects_wrong_kaggle_runtime_or_submission_version(tmp_path, monkeypatch, field, value):
     run = _make_run(tmp_path, monkeypatch, "kaggle")
     if field == "runtime":
         run["receipt"][field] = value
@@ -266,12 +303,19 @@ def test_rejects_wrong_kaggle_runtime_or_submission_version(
         _validate(run)
 
 
-@pytest.mark.parametrize(("name", "value"), [
-    ("dataset_status.json", {"returncode": 0,
-                             "output": json.dumps({"status": "ready", "current_version_number": 2})}),
-    ("dataset_submission_receipt.json", {"returncode": 1,
-                                          "output": "Upload failed"}),
-])
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        (
+            "dataset_status.json",
+            {
+                "returncode": 0,
+                "output": json.dumps({"status": "ready", "current_version_number": 2}),
+            },
+        ),
+        ("dataset_submission_receipt.json", {"returncode": 1, "output": "Upload failed"}),
+    ],
+)
 def test_rejects_wrong_kaggle_input_dataset_receipt(tmp_path, monkeypatch, name, value):
     run = _make_run(tmp_path, monkeypatch, "kaggle")
     _write_json(run["job"] / name, value)

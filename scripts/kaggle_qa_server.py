@@ -335,11 +335,15 @@ def _verify_runtime_snapshot(
                 "sha256": record["sha256"],
                 "bytes": record["bytes"],
             }
-        return None, {
-            "schema_version": 1,
-            "scope": "OFFLINE_C1_CANDIDATE",
-            "files": manifest_files,
-        }, None
+        return (
+            None,
+            {
+                "schema_version": 1,
+                "scope": "OFFLINE_C1_CANDIDATE",
+                "files": manifest_files,
+            },
+            None,
+        )
 
     pointer = _read_json(RUNTIME_POINTER, "runtime_current")
     if pointer.get("namespace") != "expand" or pointer.get("snapshot_cutoff") != LEGAL_AS_OF:
@@ -582,19 +586,26 @@ def collect_bundle(
         config["b0_index_dir"] = b0_relative_text
     if pointer is not None and pointer.get("verifier_policy_path"):
         policy = _pointer_path(
-            pointer, "verifier_policy_path", label="verifier policy", allowed_root="artifacts/models/expand"
+            pointer,
+            "verifier_policy_path",
+            label="verifier policy",
+            allowed_root="artifacts/models/expand",
         )
         digest = pointer.get("verifier_policy_sha256")
         if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
             raise PackageError("Runtime thiếu SHA-256 của verifier policy")
         _add_file(
-            files, ROOT / policy, origin="verified_verifier_policy",
+            files,
+            ROOT / policy,
+            origin="verified_verifier_policy",
             expected_sha256=digest,
         )
         config["verifier_policy_path"] = policy.as_posix()
     if runtime_selected and c1_only:
         receipt_path = _pointer_path(
-            pointer, "verification_receipt_path", label="runtime verification",
+            pointer,
+            "verification_receipt_path",
+            label="runtime verification",
             allowed_root="artifacts/reports/expand",
         )
         digest = pointer.get("verification_receipt_sha256")
@@ -603,8 +614,10 @@ def collect_bundle(
         _add_file(files, ROOT / receipt_path, origin="runtime_verification", expected_sha256=digest)
         verification = _read_json(ROOT / receipt_path, "runtime verification")
         bindings = {
-            "namespace": "expand", "snapshot_cutoff": LEGAL_AS_OF,
-            "status": "C1_RUNTIME_VERIFIED", "systems": ["c1"],
+            "namespace": "expand",
+            "snapshot_cutoff": LEGAL_AS_OF,
+            "status": "C1_RUNTIME_VERIFIED",
+            "systems": ["c1"],
             "code_snapshot_manifest_sha256": pointer["manifest_sha256"],
             "c1_index_dir": selected["c1_index_dir"].as_posix(),
             "graph_dir": selected["graph_dir"].as_posix(),
@@ -644,9 +657,8 @@ def collect_bundle(
 
 
 def _notebook_source(manifest_sha256: str, source_project_roots: list[str]) -> str:
-    return (
-        NOTEBOOK_CELL.replace("__EXPECTED_BUNDLE_MANIFEST_SHA256__", manifest_sha256)
-        .replace("__EXPECTED_SOURCE_PROJECT_ROOTS__", json.dumps(source_project_roots))
+    return NOTEBOOK_CELL.replace("__EXPECTED_BUNDLE_MANIFEST_SHA256__", manifest_sha256).replace(
+        "__EXPECTED_SOURCE_PROJECT_ROOTS__", json.dumps(source_project_roots)
     )
 
 
@@ -1397,9 +1409,7 @@ def _build_dataset_metadata(dataset_id: str = DATASET_ID) -> dict:
     }
 
 
-def _build_kernel_metadata(
-    dataset_id: str = DATASET_ID, kernel_id: str = KERNEL_ID
-) -> dict:
+def _build_kernel_metadata(dataset_id: str = DATASET_ID, kernel_id: str = KERNEL_ID) -> dict:
     return {
         "id": kernel_id,
         "title": "TLCN WEB_QA B0 C1",
@@ -1426,16 +1436,16 @@ def _package_output_path(output_dir: Path | None) -> Path:
         or len(relative.parts) < 5
         or relative.name != "package"
     ):
-        raise PackageError(
-            "package output phải là artifacts/runs/expand/<run>/package"
-        )
+        raise PackageError("package output phải là artifacts/runs/expand/<run>/package")
     return ROOT / relative
 
 
 def build_package(
     b0_index_dir: Path | None, output_dir: Path | None = None, *, c1_only: bool = False
 ) -> Path:
-    files, lineage = collect_bundle(b0_index_dir, c1_only=True) if c1_only else collect_bundle(b0_index_dir)
+    files, lineage = (
+        collect_bundle(b0_index_dir, c1_only=True) if c1_only else collect_bundle(b0_index_dir)
+    )
     output = _package_output_path(output_dir)
     if output.exists():
         raise PackageError(f"Không ghi đè package đã có: {output}")
@@ -1496,9 +1506,7 @@ def build_package(
         _write_json(dataset_dir / "bundle_manifest.json", manifest)
         manifest_sha = _sha256(dataset_dir / "bundle_manifest.json")
         c1_only = lineage["config"].get("systems") == ["c1"]
-        dataset_id = (
-            "phctontrn/tlcn-c1-runtime-20261016-input" if c1_only else DATASET_ID
-        )
+        dataset_id = "phctontrn/tlcn-c1-runtime-20261016-input" if c1_only else DATASET_ID
         kernel_id = "phctontrn/tlcn-c1-runtime-20261016" if c1_only else KERNEL_ID
         dataset_metadata = _build_dataset_metadata(dataset_id)
         kernel_metadata = _build_kernel_metadata(dataset_id, kernel_id)

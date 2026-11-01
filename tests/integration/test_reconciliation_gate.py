@@ -1512,32 +1512,46 @@ def test_text_replacement_gate_replays_source_and_predecessor(tmp_path, tamper):
     source_text = 'Thay thế cụm từ "cũ" bằng cụm từ "mới".'
     instruction = _text_replacement_instruction(source_text)
     previous = {
-        "version_id": "previous", "provision_id": "p", "text_normalized": "Nội dung cũ.",
+        "version_id": "previous",
+        "provision_id": "p",
+        "text_normalized": "Nội dung cũ.",
         "content_hash": hashlib.sha256("Nội dung cũ.".encode()).hexdigest(),
     }
     evidence = {
-        "source_node_candidate_id": "node", "artifact_id": "artifact",
-        "artifact_locator": "locator", "source_content_sha256": "source-hash",
-        "source_action_candidate_id": "action", "source_adjudication_id": "adjudication",
+        "source_node_candidate_id": "node",
+        "artifact_id": "artifact",
+        "artifact_locator": "locator",
+        "source_content_sha256": "source-hash",
+        "source_action_candidate_id": "action",
+        "source_adjudication_id": "adjudication",
         "replacement_span_start": instruction["source_span_start"],
         "replacement_span_end": instruction["source_span_end"],
     }
     text = "Nội dung mới." if tamper != "successor" else "Nội dung sai."
     digest = hashlib.sha256(text.encode()).hexdigest()
     successor = {
-        "version_id": _stable_id("provision-version", "p", digest), "provision_id": "p",
-        "text_normalized": text, "content_hash": digest,
-        "evidence": [evidence | {
-            "text_replacement_instruction": instruction, "predecessor_version_id": "previous",
-            "predecessor_content_hash": previous["content_hash"],
-        }],
+        "version_id": _stable_id("provision-version", "p", digest),
+        "provision_id": "p",
+        "text_normalized": text,
+        "content_hash": digest,
+        "evidence": [
+            evidence
+            | {
+                "text_replacement_instruction": instruction,
+                "predecessor_version_id": "previous",
+                "predecessor_content_hash": previous["content_hash"],
+            }
+        ],
     }
     event = {
-        "provision_id": "p", "source_action_candidate_id": "action",
-        "source_adjudication_id": "adjudication", "predecessor_version_id": "previous",
+        "provision_id": "p",
+        "source_action_candidate_id": "action",
+        "source_adjudication_id": "adjudication",
+        "predecessor_version_id": "previous",
         "successor_version_id": successor["version_id"],
         "content_status": "FULL_TEXT_REPLACEMENT_EXTRACTED",
-        "text_replacement_instruction": instruction, "text_replacement_evidence": evidence,
+        "text_replacement_instruction": instruction,
+        "text_replacement_evidence": evidence,
     }
     if tamper == "instruction":
         event["text_replacement_instruction"] = instruction | {"new_text": "sai"}
@@ -1546,13 +1560,19 @@ def test_text_replacement_gate_replays_source_and_predecessor(tmp_path, tamper):
         previous["content_hash"] = hashlib.sha256(previous["text_normalized"].encode()).hexdigest()
     payloads = {
         "structure/structure_candidates.jsonl": {
-            "node_candidate_id": "node", "artifact_id": "artifact", "source_locator": "locator",
-            "source_content_sha256": "source-hash", "direct_content": source_text,
+            "node_candidate_id": "node",
+            "artifact_id": "artifact",
+            "source_locator": "locator",
+            "source_content_sha256": "source-hash",
+            "direct_content": source_text,
         },
         "targets/action_provision_targets.jsonl": {
-            "source_action_candidate_id": "action", "candidate_provision_ids": ["p"],
+            "source_action_candidate_id": "action",
+            "candidate_provision_ids": ["p"],
             "resolution_status": "EXACT_UNIQUE" if tamper != "scope" else "PARTIAL_EXACT_MATCH",
-            "action_type": "AMEND", "artifact_id": "artifact", "artifact_locator": "locator",
+            "action_type": "AMEND",
+            "artifact_id": "artifact",
+            "artifact_locator": "locator",
         },
         "reconstruction/provision_versions.jsonl": previous,
         "transitions/successor_version_candidates.jsonl": successor,
@@ -1561,7 +1581,10 @@ def test_text_replacement_gate_replays_source_and_predecessor(tmp_path, tamper):
         path = tmp_path / name
         path.parent.mkdir(exist_ok=True)
         path.write_text(json.dumps(row) + "\n")
-    args = (event, *(tmp_path / name for name in ("structure", "reconstruction", "transitions", "targets")))
+    args = (
+        event,
+        *(tmp_path / name for name in ("structure", "reconstruction", "transitions", "targets")),
+    )
     if tamper is None:
         _verify_text_replacement_event(*args)
     else:
@@ -1574,24 +1597,55 @@ def test_addition_document_end_replays_genesis_and_full_document_scope(tmp_path,
     from labor_law_rag.parsing.vbpl import _stable_id
     from labor_law_rag.temporal.reconciliation_gate import _verify_addition_document_end
 
-    addition = {"provision_id": "added-provision:p", "version_id": "new", "target_document_id": "d",
-                "source_action_candidate_id": "add", "structure_key": ["ARTICLE:7", "CLAUSE:2", "POINT:c"],
-                "effective_date": "2015-11-25"}
-    mapping = {"action_provision_target_id": "mapping", "source_action_candidate_id": "end", "target_document_id": "d",
-               "source_adjudication_id": "adjudication", "action_type": "REPEAL", "target_scope_kind": "DOCUMENT",
-               "document_scope_operation": "REPEAL", "resolution_status": "EXACT_DOCUMENT_SCOPE",
-               "reference_scope_complete": True, "scope_node_candidate_ids": ["n"], "parsed_references": [],
-               "artifact_id": "raw", "artifact_locator": "locator"}
+    addition = {
+        "provision_id": "added-provision:p",
+        "version_id": "new",
+        "target_document_id": "d",
+        "source_action_candidate_id": "add",
+        "structure_key": ["ARTICLE:7", "CLAUSE:2", "POINT:c"],
+        "effective_date": "2015-11-25",
+    }
+    mapping = {
+        "action_provision_target_id": "mapping",
+        "source_action_candidate_id": "end",
+        "target_document_id": "d",
+        "source_adjudication_id": "adjudication",
+        "action_type": "REPEAL",
+        "target_scope_kind": "DOCUMENT",
+        "document_scope_operation": "REPEAL",
+        "resolution_status": "EXACT_DOCUMENT_SCOPE",
+        "reference_scope_complete": True,
+        "scope_node_candidate_ids": ["n"],
+        "parsed_references": [],
+        "artifact_id": "raw",
+        "artifact_locator": "locator",
+    }
     creator_id = _stable_id("provision-transition-candidate", "add", "d", addition["provision_id"])
     event = {
-        "transition_candidate_id": _stable_id("provision-transition-candidate", "end", "d", addition["provision_id"]),
-        "provision_id": addition["provision_id"], "predecessor_version_id": "new", "successor_version_id": None,
-        "action_id": "action", "source_action_candidate_id": "end", "source_adjudication_id": "adjudication",
-        "action_type": "REPEAL", "effective_date": "2020-04-15", "artifact_id": "raw", "artifact_locator": "locator",
-        "chain_status": "CHAIN_READY_REPEAL", "content_status": "REPEAL_END_ONLY", "target_resolution_status": "EXACT_DOCUMENT_SCOPE",
-        "target_scope_kind": "DOCUMENT", "document_scope_operation": "REPEAL", "reference_scope_complete": True,
-        "addition_document_end_evidence": {"creating_transition_candidate_id": creator_id,
-                                          "creating_source_action_candidate_id": "add", "ending_action_provision_target_id": "mapping"},
+        "transition_candidate_id": _stable_id(
+            "provision-transition-candidate", "end", "d", addition["provision_id"]
+        ),
+        "provision_id": addition["provision_id"],
+        "predecessor_version_id": "new",
+        "successor_version_id": None,
+        "action_id": "action",
+        "source_action_candidate_id": "end",
+        "source_adjudication_id": "adjudication",
+        "action_type": "REPEAL",
+        "effective_date": "2020-04-15",
+        "artifact_id": "raw",
+        "artifact_locator": "locator",
+        "chain_status": "CHAIN_READY_REPEAL",
+        "content_status": "REPEAL_END_ONLY",
+        "target_resolution_status": "EXACT_DOCUMENT_SCOPE",
+        "target_scope_kind": "DOCUMENT",
+        "document_scope_operation": "REPEAL",
+        "reference_scope_complete": True,
+        "addition_document_end_evidence": {
+            "creating_transition_candidate_id": creator_id,
+            "creating_source_action_candidate_id": "add",
+            "ending_action_provision_target_id": "mapping",
+        },
     }
     if tamper == "date":
         event["effective_date"] = "2021-01-01"
@@ -1601,24 +1655,50 @@ def test_addition_document_end_replays_genesis_and_full_document_scope(tmp_path,
         mapping["reference_scope_complete"] = False
     rows = {
         "transitions/addition_version_candidates.jsonl": [addition],
-        "transitions/provision_transition_candidates.jsonl": [{"transition_candidate_id": creator_id,
-             "chain_status": "CHAIN_READY_ADDITION", "successor_version_id": "new", "effective_date": "2015-11-25"}, event],
-        "targets/action_provision_targets.jsonl": [mapping, {
-            "source_action_candidate_id": "add", "target_document_id": "d", "action_type": "ADD",
-            "reference_scope_complete": True, "addition_anchors": [{"new_structure_key": addition["structure_key"]}],
-            "resolution_status": "EXACT_ANCHOR_MATCH", "parsed_references": [],
-        }],
-        "reconstruction/legislative_actions.jsonl": [{"action_id": "action", "source_action_candidate_id": "end",
-                                                      "target_entity_id": "d", "effective_date": "2020-04-15"}],
+        "transitions/provision_transition_candidates.jsonl": [
+            {
+                "transition_candidate_id": creator_id,
+                "chain_status": "CHAIN_READY_ADDITION",
+                "successor_version_id": "new",
+                "effective_date": "2015-11-25",
+            },
+            event,
+        ],
+        "targets/action_provision_targets.jsonl": [
+            mapping,
+            {
+                "source_action_candidate_id": "add",
+                "target_document_id": "d",
+                "action_type": "ADD",
+                "reference_scope_complete": True,
+                "addition_anchors": [{"new_structure_key": addition["structure_key"]}],
+                "resolution_status": "EXACT_ANCHOR_MATCH",
+                "parsed_references": [],
+            },
+        ],
+        "reconstruction/legislative_actions.jsonl": [
+            {
+                "action_id": "action",
+                "source_action_candidate_id": "end",
+                "target_entity_id": "d",
+                "effective_date": "2020-04-15",
+            }
+        ],
     }
     for name, payload in rows.items():
         path = tmp_path / name
         path.parent.mkdir(exist_ok=True)
         path.write_text("".join(json.dumps(row) + "\n" for row in payload))
     addition_path = tmp_path / "transitions/addition_version_candidates.jsonl"
-    (addition_path.parent / "run.json").write_text(json.dumps({"output_sha256": {
-        addition_path.name: hashlib.sha256(addition_path.read_bytes()).hexdigest(),
-    }}))
+    (addition_path.parent / "run.json").write_text(
+        json.dumps(
+            {
+                "output_sha256": {
+                    addition_path.name: hashlib.sha256(addition_path.read_bytes()).hexdigest(),
+                }
+            }
+        )
+    )
     args = (event, *(tmp_path / name for name in ("transitions", "reconstruction", "targets")))
     if tamper is None:
         _verify_addition_document_end(*args)
@@ -1627,18 +1707,34 @@ def test_addition_document_end_replays_genesis_and_full_document_scope(tmp_path,
             _verify_addition_document_end(*args)
 
 
-@pytest.mark.parametrize("tamper", [None, "missing_proof", "new_state_promoted", "wrong_date", "prior_blocker"])
+@pytest.mark.parametrize(
+    "tamper", [None, "missing_proof", "new_state_promoted", "wrong_date", "prior_blocker"]
+)
 def test_same_date_repeal_certifies_old_end_and_keeps_new_state_blocked(tmp_path, tamper):
     from labor_law_rag.temporal.reconciliation_gate import _verified_transitions
 
-    ending = {"transition_candidate_id": "ending", "provision_id": "p", "source_action_candidate_id": "end",
-              "effective_date": "2009-07-10", "action_type": "REPEAL", "content_status": "REPEAL_END_ONLY",
-              "target_resolution_status": "EXACT_UNIQUE", "reference_scope_complete": True,
-              "predecessor_version_id": "old", "successor_version_id": None, "chain_status": "CHAIN_READY_REPEAL",
-              "same_date_end_evidence": ["amendment"]}
-    amendment = ending | {"transition_candidate_id": "amendment", "source_action_candidate_id": "amend",
-                         "action_type": "AMEND", "content_status": "FULL_REPLACEMENT_EXTRACTED",
-                         "successor_version_id": "new", "chain_status": "BLOCKED_SAME_DATE_MULTIPLE_ACTIONS"}
+    ending = {
+        "transition_candidate_id": "ending",
+        "provision_id": "p",
+        "source_action_candidate_id": "end",
+        "effective_date": "2009-07-10",
+        "action_type": "REPEAL",
+        "content_status": "REPEAL_END_ONLY",
+        "target_resolution_status": "EXACT_UNIQUE",
+        "reference_scope_complete": True,
+        "predecessor_version_id": "old",
+        "successor_version_id": None,
+        "chain_status": "CHAIN_READY_REPEAL",
+        "same_date_end_evidence": ["amendment"],
+    }
+    amendment = ending | {
+        "transition_candidate_id": "amendment",
+        "source_action_candidate_id": "amend",
+        "action_type": "AMEND",
+        "content_status": "FULL_REPLACEMENT_EXTRACTED",
+        "successor_version_id": "new",
+        "chain_status": "BLOCKED_SAME_DATE_MULTIPLE_ACTIONS",
+    }
     amendment.pop("same_date_end_evidence")
     if tamper == "missing_proof":
         ending.pop("same_date_end_evidence")
@@ -1648,25 +1744,54 @@ def test_same_date_repeal_certifies_old_end_and_keeps_new_state_blocked(tmp_path
         ending["effective_date"] = "2010-01-01"
     events = [ending, amendment]
     if tamper == "prior_blocker":
-        events.append(amendment | {"transition_candidate_id": "prior", "effective_date": "2008-01-01",
-                                   "chain_status": "BLOCKED_UNSUPPORTED_EVENT"})
+        events.append(
+            amendment
+            | {
+                "transition_candidate_id": "prior",
+                "effective_date": "2008-01-01",
+                "chain_status": "BLOCKED_UNSUPPORTED_EVENT",
+            }
+        )
     output, targets = tmp_path / "transitions", tmp_path / "targets"
     output.mkdir()
     targets.mkdir()
-    (targets / "action_provision_targets.jsonl").write_text(json.dumps({
-        "source_action_candidate_id": "end", "candidate_provision_ids": ["p"], "resolution_status": "EXACT_UNIQUE",
-    }) + "\n")
-    (output / "provision_transition_candidates.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
+    (targets / "action_provision_targets.jsonl").write_text(
+        json.dumps(
+            {
+                "source_action_candidate_id": "end",
+                "candidate_provision_ids": ["p"],
+                "resolution_status": "EXACT_UNIQUE",
+            }
+        )
+        + "\n"
+    )
+    (output / "provision_transition_candidates.jsonl").write_text(
+        "".join(json.dumps(e) + "\n" for e in events)
+    )
     for name in ("successor_version_candidates.jsonl", "interval_adjustment_candidates.jsonl"):
         (output / name).write_text("")
-    counts = {"transition_candidates": len(events), "successor_version_candidates": 0, "interval_adjustment_candidates": 0}
+    counts = {
+        "transition_candidates": len(events),
+        "successor_version_candidates": 0,
+        "interval_adjustment_candidates": 0,
+    }
     for event in events:
         key = "chain_status:" + event["chain_status"]
         counts[key] = counts.get(key, 0) + 1
-    (output / "run.json").write_text(json.dumps({
-        "status": "SUCCEEDED", "catalog_sha256": "catalog", "inputs": {}, "counts": counts,
-        "output_sha256": {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in output.glob("*.jsonl")},
-    }))
+    (output / "run.json").write_text(
+        json.dumps(
+            {
+                "status": "SUCCEEDED",
+                "catalog_sha256": "catalog",
+                "inputs": {},
+                "counts": counts,
+                "output_sha256": {
+                    p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+                    for p in output.glob("*.jsonl")
+                },
+            }
+        )
+    )
     if tamper is None:
         _verified_transitions(output, "catalog", {}, targets)
     else:

@@ -53,10 +53,7 @@ def _fixture(source_dir: Path) -> tuple[list[dict], list[dict]]:
             "id": LABOR_LAW,
             "articles": [
                 {"id": "1", "text": ARTICLE_TEXT},
-                *[
-                    {"id": str(i), "text": f"Điều {i} về lao động."}
-                    for i in range(2, 15)
-                ],
+                *[{"id": str(i), "text": f"Điều {i} về lao động."} for i in range(2, 15)],
             ],
         },
         {
@@ -160,7 +157,9 @@ def test_build_is_deterministic_and_verifiable(tmp_path: Path) -> None:
     mapping = json.loads((first / "mapping.json").read_text(encoding="utf-8"))
     source_key = f"{LABOR_LAW}::article:1"
     assert mapping["articles"][source_key]["article_key"] == source_key
-    assert mapping["articles"][source_key]["root_unit_id"].startswith(f"{source_key}::unit:article:")
+    assert mapping["articles"][source_key]["root_unit_id"].startswith(
+        f"{source_key}::unit:article:"
+    )
     assert mapping["articles"][source_key]["unit_ids"]
     assert verify_dataset(first)["valid"] is True
 
@@ -230,8 +229,14 @@ def test_units_preserve_chapeau_and_unicode_character_spans(tmp_path: Path) -> N
     output_dir = tmp_path / "output"
     build_dataset(source_dir, output_dir)
 
-    article = next(row for row in _read_jsonl(output_dir / "articles.jsonl") if row["article_id"] == "1")
-    units = [row for row in _read_jsonl(output_dir / "units.jsonl") if row["article_key"] == article["article_key"]]
+    article = next(
+        row for row in _read_jsonl(output_dir / "articles.jsonl") if row["article_id"] == "1"
+    )
+    units = [
+        row
+        for row in _read_jsonl(output_dir / "units.jsonl")
+        if row["article_key"] == article["article_key"]
+    ]
     root = next(row for row in units if row["kind"] == "ARTICLE")
     clause = next(row for row in units if row["kind"] == "CLAUSE" and row["heading"] == "Khoản 1")
     points = [row for row in units if row["kind"] == "POINT"]
@@ -248,9 +253,7 @@ def test_reference_titles_resolve_from_source_text_or_stay_in_ledger(tmp_path: P
     source_dir = tmp_path / "source"
     laws, _ = _fixture(source_dir)
     civil_articles = laws[1]["articles"]
-    civil_articles[0]["text"] = (
-        "Bộ luật Lao động số 45/2019/QH14 có nội dung tại Điều 1."
-    )
+    civil_articles[0]["text"] = "Bộ luật Lao động số 45/2019/QH14 có nội dung tại Điều 1."
     civil_articles[1]["text"] = "Điều 2 của Luật Tên Không Có."
     civil_articles[2]["text"] = "Điều 3 của Bộ luật này."
     _write_json(source_dir / "law.json", laws)
@@ -265,23 +268,20 @@ def test_reference_titles_resolve_from_source_text_or_stay_in_ledger(tmp_path: P
     title_edge = next(
         edge
         for edge in edges
-        if edge["edge_type"] == "REFERENCES"
-        and edge["article_key"] == f"{CIVIL_LAW}::article:1"
+        if edge["edge_type"] == "REFERENCES" and edge["article_key"] == f"{CIVIL_LAW}::article:1"
     )
     assert title_edge["target_unit_id"] == labor_target
     internal_edge = next(
         edge
         for edge in edges
-        if edge["edge_type"] == "REFERENCES"
-        and edge["article_key"] == f"{CIVIL_LAW}::article:3"
+        if edge["edge_type"] == "REFERENCES" and edge["article_key"] == f"{CIVIL_LAW}::article:3"
     )
     assert internal_edge["target_unit_id"].startswith(f"{CIVIL_LAW}::article:3::unit:article:")
     unresolved = [row for row in ledger if row["article_key"] == f"{CIVIL_LAW}::article:2"]
     assert len(unresolved) == 1
     assert unresolved[0]["status"] == "UNRESOLVED"
     assert not any(
-        edge["edge_type"] == "REFERENCES"
-        and edge["article_key"] == f"{CIVIL_LAW}::article:2"
+        edge["edge_type"] == "REFERENCES" and edge["article_key"] == f"{CIVIL_LAW}::article:2"
         for edge in edges
     )
 
@@ -304,7 +304,10 @@ def test_test_families_precede_train_and_dev_and_near_duplicates_stay_together(
     assert entries["q-near-a"]["family_id"] == entries["q-near-b"]["family_id"]
     assert entries["q-shared-a"]["family_id"] == entries["q-shared-b"]["family_id"]
     assert train_ids.isdisjoint(dev_ids)
-    assert not ({entries[qid]["family_id"] for qid in train_ids} & {entries[qid]["family_id"] for qid in dev_ids})
+    assert not (
+        {entries[qid]["family_id"] for qid in train_ids}
+        & {entries[qid]["family_id"] for qid in dev_ids}
+    )
     protected = split["test_protection"]
     assert set(protected["query_ids"]) == {f"q-test-{i:02d}" for i in range(19)}
     assert len(protected["article_keys"]) == 14

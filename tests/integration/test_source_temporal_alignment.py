@@ -44,18 +44,22 @@ def _unit(system, version, text, source, html):
         }
     else:
         common["provenance"] = {
-            "artifact_bindings": [{
-                "artifact_id": source["artifact_id"],
-                "sha256": source["sha256"],
-                "storage_path": source["path"],
-                "source_url": source["source_url"],
-                "version_bindings": [{
-                    "version_id": version,
-                    "artifact_locator": source["locator"],
-                    "source_content_sha256": digest(html.encode("utf-8")),
-                    "source_element_indexes": [0],
-                }],
-            }]
+            "artifact_bindings": [
+                {
+                    "artifact_id": source["artifact_id"],
+                    "sha256": source["sha256"],
+                    "storage_path": source["path"],
+                    "source_url": source["source_url"],
+                    "version_bindings": [
+                        {
+                            "version_id": version,
+                            "artifact_locator": source["locator"],
+                            "source_content_sha256": digest(html.encode("utf-8")),
+                            "source_element_indexes": [0],
+                        }
+                    ],
+                }
+            ]
         }
     return common
 
@@ -81,10 +85,12 @@ def _build_fixture(root):
     html = "<p>1. Điều khoản A áp dụng.</p><p>2. Điều khoản B được giữ lại.</p><p>3. Không được chọn.</p>"
     visible_text = visible_html_text(html)
     source_path = "data/raw/expand/law.json"
-    source_payload = canonical({
-        "success": True,
-        "data": {"documentContent": {"content": html}},
-    })
+    source_payload = canonical(
+        {
+            "success": True,
+            "data": {"documentContent": {"content": html}},
+        }
+    )
     _write(root / source_path, source_payload)
     source = {
         "artifact_id": "law-artifact-1",
@@ -110,12 +116,14 @@ def _build_fixture(root):
         }
     label = {
         "query_id": "q1",
-        "issues": [{
-            "temporal_applicability_gold": [
-                {"candidate_clause_id": "candidate-a", "expected": "TRUE"},
-                {"candidate_clause_id": "candidate-b", "expected": "UNKNOWN"},
-            ]
-        }],
+        "issues": [
+            {
+                "temporal_applicability_gold": [
+                    {"candidate_clause_id": "candidate-a", "expected": "TRUE"},
+                    {"candidate_clause_id": "candidate-b", "expected": "UNKNOWN"},
+                ]
+            }
+        ],
     }
     gold = root / "data/processed/expand/primary-gold"
     assertions = canonical({"sources": {"law": source}})
@@ -161,12 +169,14 @@ def _build_fixture(root):
         relative = "b0_articles" if system == "B0" else "logical_units"
         units_raw = b"".join(canonical(unit) for unit in units)
         units_path = corpus_dir / relative / "logical_retrieval_units.jsonl"
-        run = canonical({
-            "status": "SUCCEEDED",
-            "snapshot_cutoff": cutoff,
-            "catalog_sha256": digest(catalog),
-            "output_sha256": {"logical_retrieval_units.jsonl": digest(units_raw)},
-        })
+        run = canonical(
+            {
+                "status": "SUCCEEDED",
+                "snapshot_cutoff": cutoff,
+                "catalog_sha256": digest(catalog),
+                "output_sha256": {"logical_retrieval_units.jsonl": digest(units_raw)},
+            }
+        )
         run_path = corpus_dir / relative / "run.json"
         _write(units_path, units_raw)
         _write(run_path, run)
@@ -216,7 +226,10 @@ def _build_fixture(root):
             "namespace": "expand",
             "snapshot_cutoff": cutoff,
             "inputs": {
-                "catalog.json": {"path": "/old-host/catalog/expanded.json", "sha256": digest(catalog)},
+                "catalog.json": {
+                    "path": "/old-host/catalog/expanded.json",
+                    "sha256": digest(catalog),
+                },
                 "logical_retrieval_units.jsonl": {
                     "path": "/home/sin235/Projects/TLCN/old-host/units.jsonl",
                     "sha256": digest(units_raw),
@@ -248,7 +261,8 @@ def _build_fixture(root):
         "clauses": clauses,
         "visible_text": visible_text,
         "unit_paths": {
-            system: corpus_dir / ("b0_articles" if system == "B0" else "logical_units")
+            system: corpus_dir
+            / ("b0_articles" if system == "B0" else "logical_units")
             / "logical_retrieval_units.jsonl"
             for system in unit_rows
         },
@@ -264,8 +278,11 @@ def tiny_inputs(tmp_path, monkeypatch):
 
 def _build(values):
     return alignment.build_temporal_alignment(
-        values["gold"], values["dataset"], values["corpus_manifest"],
-        values["index_dirs"], values["root"],
+        values["gold"],
+        values["dataset"],
+        values["corpus_manifest"],
+        values["index_dirs"],
+        values["root"],
     )
 
 
@@ -277,7 +294,8 @@ def test_aligns_only_gold_candidates_and_keeps_ambiguity_and_unresolved(tiny_inp
     assert result["clause_bindings"]["B0"]["candidate-a"]["status"] == "SINGLE"
     assert result["clause_bindings"]["C1"]["candidate-a"]["status"] == "AMBIGUOUS"
     assert result["clause_bindings"]["C1"]["candidate-a"]["candidate_version_ids"] == [
-        "child-version-a", "parent-version-a"
+        "child-version-a",
+        "parent-version-a",
     ]
     assert result["clause_bindings"]["B0"]["candidate-b"]["status"] == "UNRESOLVED"
     assert result["clause_bindings"]["C1"]["candidate-b"]["status"] == "UNRESOLVED"
@@ -291,9 +309,10 @@ def test_aligns_only_gold_candidates_and_keeps_ambiguity_and_unresolved(tiny_inp
     assert result["corpus_manifest_path"] == "data/processed/expand/corpus-fixture/manifest.json"
     assert result["index_inputs"]["B0"]["metadata_dir"] == "artifacts/indexes/expand/B0/metadata"
     assert result["index_inputs"]["B0"]["logical_retrieval_units_sha256"]
-    assert result["index_inputs"]["B0"]["corpus_inputs"]["logical_retrieval_units.jsonl"][
-        "path"
-    ] == "b0_articles/logical_retrieval_units.jsonl"
+    assert (
+        result["index_inputs"]["B0"]["corpus_inputs"]["logical_retrieval_units.jsonl"]["path"]
+        == "b0_articles/logical_retrieval_units.jsonl"
+    )
 
 
 def test_fragment_output_pins_source_identity_path_and_exact_span_hash(tiny_inputs):
@@ -307,7 +326,9 @@ def test_fragment_output_pins_source_identity_path_and_exact_span_hash(tiny_inpu
     assert fragment["source"]["sha256"] == tiny_inputs["source"]["sha256"]
     assert fragment["source"]["source_url"] == "https://example.test/law"
     assert fragment["source_span"]["start"] == tiny_inputs["visible_text"].index(expected_text)
-    assert fragment["source_span_sha256"] == hashlib.sha256(expected_text.encode("utf-8")).hexdigest()
+    assert (
+        fragment["source_span_sha256"] == hashlib.sha256(expected_text.encode("utf-8")).hexdigest()
+    )
 
 
 def test_rejects_changed_corpus_units_and_raw_source_hash(tiny_inputs):

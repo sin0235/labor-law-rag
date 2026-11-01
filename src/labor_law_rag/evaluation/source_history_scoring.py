@@ -67,8 +67,11 @@ def _coverage(groups, prompt_contexts, clauses, bindings=None):
             name: [
                 clause_id
                 for clause_id in ids
-                if not (covered_history_clause(clauses[clause_id], contexts, bindings[clause_id])
-                        if bindings is not None else _span_covered(clauses[clause_id], contexts))
+                if not (
+                    covered_history_clause(clauses[clause_id], contexts, bindings[clause_id])
+                    if bindings is not None
+                    else _span_covered(clauses[clause_id], contexts)
+                )
             ]
             for name, ids in groups.items()
         }
@@ -93,8 +96,9 @@ def _prompt_contexts(prediction):
     return prompts
 
 
-def score_history_evidence(labels: list[dict], clauses: dict, predictions: list[dict],
-                           *, source_alignment=None) -> dict:
+def score_history_evidence(
+    labels: list[dict], clauses: dict, predictions: list[dict], *, source_alignment=None
+) -> dict:
     """Chấm độ phủ văn bản nguồn cho lịch sử trong từng query."""
     if not isinstance(labels, list) or not labels or not isinstance(clauses, dict):
         raise ValueError("Gold phải có nhãn và clauses dạng object")
@@ -178,9 +182,13 @@ def score_history_evidence(labels: list[dict], clauses: dict, predictions: list[
             for kind, issue_id, item_id, groups in prepared[query_id]:
                 for ids in groups.values():
                     all_groups[f"group-{len(all_groups)}"] = ids
-                context_sha256, missing = _coverage(groups, prompts, clauses) if completed else (
-                    None,
-                    {name: list(ids) for name, ids in groups.items()},
+                context_sha256, missing = (
+                    _coverage(groups, prompts, clauses)
+                    if completed
+                    else (
+                        None,
+                        {name: list(ids) for name, ids in groups.items()},
+                    )
                 )
                 reason = (
                     "SUPPORTED"
@@ -247,17 +255,24 @@ def score_history_evidence(labels: list[dict], clauses: dict, predictions: list[
     }
     if source_alignment is not None:
         result["source_version_evidence"] = _score_version_evidence(
-            prepared, outputs, clauses, source_alignment)
+            prepared, outputs, clauses, source_alignment
+        )
     return result
 
 
 def _score_version_evidence(prepared, outputs, clauses, alignment):
     """Chấm cùng nhóm nối duy nhất ở cả B0/C1, giữ nhóm chưa đo trong báo cáo."""
-    if (alignment.get("scope") != "SOURCE_FRAGMENT_VERSION_CANDIDATES_NOT_ELIGIBILITY"
-            or set(alignment.get("clause_bindings", {})) != set(SYSTEMS)):
+    if alignment.get("scope") != "SOURCE_FRAGMENT_VERSION_CANDIDATES_NOT_ELIGIBILITY" or set(
+        alignment.get("clause_bindings", {})
+    ) != set(SYSTEMS):
         raise ValueError("Alignment lịch sử sai scope hoặc thiếu cặp B0/C1")
-    required = {key for items in prepared.values() for _, _, _, groups in items
-                for ids in groups.values() for key in ids}
+    required = {
+        key
+        for items in prepared.values()
+        for _, _, _, groups in items
+        for ids in groups.values()
+        for key in ids
+    }
     if any(not required <= alignment["clause_bindings"][system].keys() for system in SYSTEMS):
         raise ValueError("Alignment thiếu căn cứ lịch sử bắt buộc")
     systems = {}
@@ -272,11 +287,18 @@ def _score_version_evidence(prepared, outputs, clauses, alignment):
             rows, all_groups = [], {}
             for kind, issue_id, item_id, groups in items:
                 ids = {key for keys in groups.values() for key in keys}
-                unresolved = {key: {
-                    peer: alignment["clause_bindings"][peer][key]["status"] for peer in SYSTEMS
-                    if alignment["clause_bindings"][peer][key]["status"] != "SINGLE"
-                } for key in sorted(ids) if any(
-                    alignment["clause_bindings"][peer][key]["status"] != "SINGLE" for peer in SYSTEMS)}
+                unresolved = {
+                    key: {
+                        peer: alignment["clause_bindings"][peer][key]["status"]
+                        for peer in SYSTEMS
+                        if alignment["clause_bindings"][peer][key]["status"] != "SINGLE"
+                    }
+                    for key in sorted(ids)
+                    if any(
+                        alignment["clause_bindings"][peer][key]["status"] != "SINGLE"
+                        for peer in SYSTEMS
+                    )
+                }
                 for keys in groups.values():
                     all_groups[f"group-{len(all_groups)}"] = keys
                 context_hash = None
@@ -286,15 +308,31 @@ def _score_version_evidence(prepared, outputs, clauses, alignment):
                     if completed:
                         context_hash, _missing = _coverage(groups, prompts, clauses, bindings)
                     value = float(context_hash is not None)
-                    reason = ("BOUND_SOURCE_SPANS_IN_ONE_PROMPT" if value else
-                              "MISSING_BOUND_SOURCE_SPAN" if completed else run_status)
+                    reason = (
+                        "BOUND_SOURCE_SPANS_IN_ONE_PROMPT"
+                        if value
+                        else "MISSING_BOUND_SOURCE_SPAN"
+                        if completed
+                        else run_status
+                    )
                     (stage_values if kind == "stage" else action_values).append(value)
-                rows.append({"kind": kind, "issue_id": issue_id, "item_id": item_id,
-                             "value": value, "reason": reason, "run_status": run_status,
-                             "unresolved_gold_bindings": unresolved, "context_sha256": context_hash})
+                rows.append(
+                    {
+                        "kind": kind,
+                        "issue_id": issue_id,
+                        "item_id": item_id,
+                        "value": value,
+                        "reason": reason,
+                        "run_status": run_status,
+                        "unresolved_gold_bindings": unresolved,
+                        "context_sha256": context_hash,
+                    }
+                )
             joint = None
             if all(row["value"] is not None for row in rows):
-                joint = float(completed and _coverage(all_groups, prompts, clauses, bindings)[0] is not None)
+                joint = float(
+                    completed and _coverage(all_groups, prompts, clauses, bindings)[0] is not None
+                )
                 joint_values.append(joint)
             per_query.append({"query_id": query_id, "groups": rows, "joint_completion": joint})
         systems[system] = {
@@ -302,14 +340,28 @@ def _score_version_evidence(prepared, outputs, clauses, alignment):
             "history_action_bound_source_completion": _mean(action_values),
             "history_joint_bound_source_completion": _mean(joint_values),
             "required_clause_count": len(required),
-            "single_version_clause_count": sum(bindings[key]["status"] == "SINGLE" for key in required),
-            "unresolved_clause_ids": sorted(key for key in required if bindings[key]["status"] != "SINGLE"),
-            "stage_group_count": sum(kind == "stage" for items in prepared.values() for kind, *_ in items),
-            "action_group_count": sum(kind == "action" for items in prepared.values() for kind, *_ in items),
+            "single_version_clause_count": sum(
+                bindings[key]["status"] == "SINGLE" for key in required
+            ),
+            "unresolved_clause_ids": sorted(
+                key for key in required if bindings[key]["status"] != "SINGLE"
+            ),
+            "stage_group_count": sum(
+                kind == "stage" for items in prepared.values() for kind, *_ in items
+            ),
+            "action_group_count": sum(
+                kind == "action" for items in prepared.values() for kind, *_ in items
+            ),
             "per_query": per_query,
         }
-    return {"scope": "PINNED_PRIMARY_SOURCE_VERSION_AND_TEXT_NOT_TEMPORAL_DECISION_ACCURACY",
-            "scorable_group_policy": "SHARED_PRECOMMITTED_SINGLE_BINDINGS_FOR_B0_AND_C1",
-            "unresolved_gold_policy": "NOT_MEASURED_PRESERVED_IN_GROUP_COUNTS",
-            "not_measured": ["full_temporal_applicability", "semantic_entailment", "full_query_completeness"],
-            "systems": systems}
+    return {
+        "scope": "PINNED_PRIMARY_SOURCE_VERSION_AND_TEXT_NOT_TEMPORAL_DECISION_ACCURACY",
+        "scorable_group_policy": "SHARED_PRECOMMITTED_SINGLE_BINDINGS_FOR_B0_AND_C1",
+        "unresolved_gold_policy": "NOT_MEASURED_PRESERVED_IN_GROUP_COUNTS",
+        "not_measured": [
+            "full_temporal_applicability",
+            "semantic_entailment",
+            "full_query_completeness",
+        ],
+        "systems": systems,
+    }

@@ -6,21 +6,38 @@ from labor_law_rag.chunking.logical_units import _snapshot_source_versions
 
 
 def _sources():
-    provisions = {key: {"provision_id": key, "path_raw": path} for key, path in (
-        ("article", ["CHAPTER:X", "ARTICLE:155"]),
-        ("missing", ["CHAPTER:X", "ARTICLE:155", "CLAUSE:3"]),
-        ("kept", ["CHAPTER:X", "ARTICLE:155", "CLAUSE:4"]),
-        ("appendix", ["APPENDIX:1", "ARTICLE:155"]),
-        ("other", ["CHAPTER:X", "ARTICLE:156"]),
-    )}
-    versions = {key: {"version_id": key, "provision_id": pid, "artifact_id": artifact}
-                for key, pid, artifact in (
-                    ("root", "article", "source"), ("clause3", "missing", "source"),
-                    ("clause4", "kept", "source"), ("other-version", "missing", "amended"),
-                    ("appendix-version", "appendix", "source"), ("outside", "other", "source"))}
-    articles = [{"source_entity_id": "root", "verification_status": "B0_SOURCE_BOUND_CONTENT",
-                 "provenance": {"source_version_ids": ["root", "unresolved-addition"],
-                                "artifact_ids": ["source"], "artifact_id": "source"}}]
+    provisions = {
+        key: {"provision_id": key, "path_raw": path}
+        for key, path in (
+            ("article", ["CHAPTER:X", "ARTICLE:155"]),
+            ("missing", ["CHAPTER:X", "ARTICLE:155", "CLAUSE:3"]),
+            ("kept", ["CHAPTER:X", "ARTICLE:155", "CLAUSE:4"]),
+            ("appendix", ["APPENDIX:1", "ARTICLE:155"]),
+            ("other", ["CHAPTER:X", "ARTICLE:156"]),
+        )
+    }
+    versions = {
+        key: {"version_id": key, "provision_id": pid, "artifact_id": artifact}
+        for key, pid, artifact in (
+            ("root", "article", "source"),
+            ("clause3", "missing", "source"),
+            ("clause4", "kept", "source"),
+            ("other-version", "missing", "amended"),
+            ("appendix-version", "appendix", "source"),
+            ("outside", "other", "source"),
+        )
+    }
+    articles = [
+        {
+            "source_entity_id": "root",
+            "verification_status": "B0_SOURCE_BOUND_CONTENT",
+            "provenance": {
+                "source_version_ids": ["root", "unresolved-addition"],
+                "artifact_ids": ["source"],
+                "artifact_id": "source",
+            },
+        }
+    ]
     return articles, versions, provisions
 
 

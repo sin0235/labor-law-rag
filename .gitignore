@@ -108,3 +108,7 @@ tmp/
 
 # Manifest lineage lịch sử của các bước 10-11/10-2026; chỉ giữ cục bộ, pointer active nằm ở data/manifests/expand/*.json.
 data/manifests/expand/*/
+
+# Trạng thái workflow cục bộ từ nhánh main.
+docs/superpowers/*
+/.superpowers/

@@ -14,52 +14,122 @@ from labor_law_rag.evaluation.cohort_sources import canonical, digest
 def _fixture(root):
     sources = {}
     texts = {
-        "old": ["Loại hợp đồng cũ gồm A và B.",
-                "Bộ luật này có hiệu lực từ ngày 01 tháng 01 năm 2010."],
-        "new": ["Loại hợp đồng mới gồm A và C.",
-                "Bộ luật này có hiệu lực từ ngày 01 tháng 01 năm 2020.",
-                "Bộ luật OLD hết hiệu lực kể từ ngày Bộ luật này có hiệu lực."],
+        "old": [
+            "Loại hợp đồng cũ gồm A và B.",
+            "Bộ luật này có hiệu lực từ ngày 01 tháng 01 năm 2010.",
+        ],
+        "new": [
+            "Loại hợp đồng mới gồm A và C.",
+            "Bộ luật này có hiệu lực từ ngày 01 tháng 01 năm 2020.",
+            "Bộ luật OLD hết hiệu lực kể từ ngày Bộ luật này có hiệu lực.",
+        ],
     }
     clauses = {}
     for source_id, paragraphs in texts.items():
         path = root / "expand" / (source_id + ".json")
         path.parent.mkdir(exist_ok=True)
-        path.write_bytes(canonical({"success": True, "data": {
-            "docNum": source_id.upper(), "documentContent": {
-                "content": "".join("<p>" + text + "</p>" for text in paragraphs)}}}))
+        path.write_bytes(
+            canonical(
+                {
+                    "success": True,
+                    "data": {
+                        "docNum": source_id.upper(),
+                        "documentContent": {
+                            "content": "".join("<p>" + text + "</p>" for text in paragraphs)
+                        },
+                    },
+                }
+            )
+        )
         sha = digest(path.read_bytes())
-        sources[source_id] = {"path": str(path.relative_to(root)), "sha256": sha, "revision": sha,
-                              "source_url": "https://vbpl.example.test/" + source_id,
-                              "locator": "$.data.documentContent.content",
-                              "checked_at": "2026-10-17T00:00:00+00:00"}
+        sources[source_id] = {
+            "path": str(path.relative_to(root)),
+            "sha256": sha,
+            "revision": sha,
+            "source_url": "https://vbpl.example.test/" + source_id,
+            "locator": "$.data.documentContent.content",
+            "checked_at": "2026-10-17T00:00:00+00:00",
+        }
         for i, text in enumerate(paragraphs):
             clauses[source_id + str(i)] = {"source_id": source_id, "text": text}
     question = "Hình thức giao kết thế nào? Quy định thay đổi như thế nào qua các năm?"
     path = root / "expand/question.json"
-    path.write_bytes(canonical({"namespace": "expand", "source_url": "https://qa.example.test/q",
-                               "question_origin": "PUBLISHED_QA_TEXT_VERBATIM", "question": question}))
+    path.write_bytes(
+        canonical(
+            {
+                "namespace": "expand",
+                "source_url": "https://qa.example.test/q",
+                "question_origin": "PUBLISHED_QA_TEXT_VERBATIM",
+                "question": question,
+            }
+        )
+    )
     sha = digest(path.read_bytes())
-    descriptor = {"path": str(path.relative_to(root)), "sha256": sha, "revision": sha,
-                  "source_url": "https://qa.example.test/q", "locator": "$.question",
-                  "checked_at": "2026-10-17T00:00:00+00:00"}
-    issue = {"issue_id": "history", "question_text": "Quy định thay đổi như thế nào qua các năm?",
-             "intent": "CHANGE_HISTORY", "rationale": "Fixture kiểm hai giai đoạn có nguồn.",
-             "scope_coverage_basis": [],
-             "stages": [
-                 {"stage_id": "v_old", "identity_source_id": "old", "rule_clause_ids": ["old0"],
-                  "start_date": "2010-01-01", "start_basis": ["old1"],
-                  "end_date": "2020-01-01", "end_status": "SOURCE_SUPPORTED",
-                  "end_basis": ["new1", "new2"]},
-                 {"stage_id": "v_new", "identity_source_id": "new", "rule_clause_ids": ["new0"],
-                  "start_date": "2020-01-01", "start_basis": ["new1"],
-                  "end_date": None, "end_status": "UNKNOWN", "end_basis": []}],
-             "actions": [{"action_id": "repeal", "before_stage_id": "v_old", "after_stage_id": "v_new",
-                          "operation": "REPEALS", "basis": ["new2"], "effective_date": "2020-01-01",
-                          "effective_basis": ["new1"], "target_document": "old",
-                          "target_scope": "DOCUMENT", "target_locator": "Bộ luật OLD"}]}
-    return {"schema_version": 1, "namespace": "expand", "sources": sources, "clauses": clauses,
-            "cases": [{"query_id": "fixture", "question_source": descriptor,
-                       "issue_coverage": "PARTIAL", "issues": [issue]}]}
+    descriptor = {
+        "path": str(path.relative_to(root)),
+        "sha256": sha,
+        "revision": sha,
+        "source_url": "https://qa.example.test/q",
+        "locator": "$.question",
+        "checked_at": "2026-10-17T00:00:00+00:00",
+    }
+    issue = {
+        "issue_id": "history",
+        "question_text": "Quy định thay đổi như thế nào qua các năm?",
+        "intent": "CHANGE_HISTORY",
+        "rationale": "Fixture kiểm hai giai đoạn có nguồn.",
+        "scope_coverage_basis": [],
+        "stages": [
+            {
+                "stage_id": "v_old",
+                "identity_source_id": "old",
+                "rule_clause_ids": ["old0"],
+                "start_date": "2010-01-01",
+                "start_basis": ["old1"],
+                "end_date": "2020-01-01",
+                "end_status": "SOURCE_SUPPORTED",
+                "end_basis": ["new1", "new2"],
+            },
+            {
+                "stage_id": "v_new",
+                "identity_source_id": "new",
+                "rule_clause_ids": ["new0"],
+                "start_date": "2020-01-01",
+                "start_basis": ["new1"],
+                "end_date": None,
+                "end_status": "UNKNOWN",
+                "end_basis": [],
+            },
+        ],
+        "actions": [
+            {
+                "action_id": "repeal",
+                "before_stage_id": "v_old",
+                "after_stage_id": "v_new",
+                "operation": "REPEALS",
+                "basis": ["new2"],
+                "effective_date": "2020-01-01",
+                "effective_basis": ["new1"],
+                "target_document": "old",
+                "target_scope": "DOCUMENT",
+                "target_locator": "Bộ luật OLD",
+            }
+        ],
+    }
+    return {
+        "schema_version": 1,
+        "namespace": "expand",
+        "sources": sources,
+        "clauses": clauses,
+        "cases": [
+            {
+                "query_id": "fixture",
+                "question_source": descriptor,
+                "issue_coverage": "PARTIAL",
+                "issues": [issue],
+            }
+        ],
+    }
 
 
 def test_history_grounding_keeps_unknown_end_and_separates_identity_version(tmp_path):
@@ -74,10 +144,20 @@ def test_history_grounding_keeps_unknown_end_and_separates_identity_version(tmp_
     assert labels[0]["issue_coverage"] == "PARTIAL"
 
 
-@pytest.mark.parametrize("mutation", [
-    "invented_quote", "invented_date", "unknown_as_open", "missing_action", "wrong_target",
-    "wrong_transition", "wrong_operation", "wrong_question_origin", "duplicate_stage",
-])
+@pytest.mark.parametrize(
+    "mutation",
+    [
+        "invented_quote",
+        "invented_date",
+        "unknown_as_open",
+        "missing_action",
+        "wrong_target",
+        "wrong_transition",
+        "wrong_operation",
+        "wrong_question_origin",
+        "duplicate_stage",
+    ],
+)
 def test_history_rejects_ungrounded_or_unsupported_annotations(tmp_path, mutation):
     pack = _fixture(tmp_path)
     issue = pack["cases"][0]["issues"][0]
@@ -103,7 +183,8 @@ def test_history_rejects_ungrounded_or_unsupported_annotations(tmp_path, mutatio
         raw["question_origin"] = "SYNTHETIC"
         path.write_bytes(canonical(raw))
         pack["cases"][0]["question_source"].update(
-            sha256=digest(path.read_bytes()), revision=digest(path.read_bytes()))
+            sha256=digest(path.read_bytes()), revision=digest(path.read_bytes())
+        )
     with pytest.raises((ValueError, KeyError)):
         source_history._derive(pack, tmp_path)
 
@@ -124,7 +205,9 @@ def test_history_freeze_replays_and_does_not_overwrite(tmp_path):
 
 
 @pytest.mark.parametrize("aligned", [False, True])
-def test_history_runner_commits_before_inference_and_never_reads_labels(tmp_path, monkeypatch, aligned):
+def test_history_runner_commits_before_inference_and_never_reads_labels(
+    tmp_path, monkeypatch, aligned
+):
     pack = tmp_path / "pack.json"
     pack.write_bytes(canonical(_fixture(tmp_path)))
     gold = tmp_path / "gold"
@@ -136,22 +219,33 @@ def test_history_runner_commits_before_inference_and_never_reads_labels(tmp_path
     output = tmp_path / "run"
     alignment_path = None
     if aligned:
-        inputs = {s: {"index_manifest_sha256": "a" * 64, "metadata_sha256": "b" * 64}
-                  for s in ("B0", "C1")}
+        inputs = {
+            s: {"index_manifest_sha256": "a" * 64, "metadata_sha256": "b" * 64}
+            for s in ("B0", "C1")
+        }
         binding.write_bytes(canonical({"index_inputs": inputs}))
         manifest = json.loads((gold / "manifest.json").read_bytes())
-        rows = {str(i): {"status": "UNRESOLVED", "candidate_version_ids": []}
-                for i in range(manifest["counts"]["clauses"])}
+        rows = {
+            str(i): {"status": "UNRESOLVED", "candidate_version_ids": []}
+            for i in range(manifest["counts"]["clauses"])
+        }
         alignment_path = tmp_path / "alignment.json"
-        alignment_path.write_bytes(canonical({
-            "namespace": "expand", "schema_version": 1,
-            "artifact_kind": "HISTORY_SOURCE_VERSION_ALIGNMENT",
-            "scope": "SOURCE_FRAGMENT_VERSION_CANDIDATES_NOT_ELIGIBILITY",
-            "gold_manifest_sha256": digest((gold / "manifest.json").read_bytes()),
-            "gold_files_sha256": manifest["files_sha256"],
-            "binding_sha256": digest(binding.read_bytes()), "fixture_only": True,
-            "index_inputs": inputs, "clause_bindings": {"B0": rows, "C1": rows},
-        }))
+        alignment_path.write_bytes(
+            canonical(
+                {
+                    "namespace": "expand",
+                    "schema_version": 1,
+                    "artifact_kind": "HISTORY_SOURCE_VERSION_ALIGNMENT",
+                    "scope": "SOURCE_FRAGMENT_VERSION_CANDIDATES_NOT_ELIGIBILITY",
+                    "gold_manifest_sha256": digest((gold / "manifest.json").read_bytes()),
+                    "gold_files_sha256": manifest["files_sha256"],
+                    "binding_sha256": digest(binding.read_bytes()),
+                    "fixture_only": True,
+                    "index_inputs": inputs,
+                    "clause_bindings": {"B0": rows, "C1": rows},
+                }
+            )
+        )
 
     def run(dataset, bound, pipelines, destination):
         assert dataset == gold / "cohort" and bound == binding and destination == output
@@ -159,13 +253,17 @@ def test_history_runner_commits_before_inference_and_never_reads_labels(tmp_path
         if aligned:
             commitment = json.loads(output.with_name("run.history_commitment.json").read_bytes())
             assert commitment["source_alignment_sha256"] == digest(alignment_path.read_bytes())
-            assert output.with_name("run.history_source_alignment.json").read_bytes() == alignment_path.read_bytes()
+            assert (
+                output.with_name("run.history_source_alignment.json").read_bytes()
+                == alignment_path.read_bytes()
+            )
             assert output.with_name("run.history_binding.json").read_bytes() == binding.read_bytes()
         return {"fixture_called": True}
 
     monkeypatch.setattr(source_history, "run_source_queries", run)
     assert source_history.run_history_queries(
-        gold, binding, {}, output, source_alignment_path=alignment_path)["fixture_called"]
+        gold, binding, {}, output, source_alignment_path=alignment_path
+    )["fixture_called"]
 
 
 def test_history_rejects_duplicate_issues(tmp_path):
@@ -195,27 +293,53 @@ def _paired_history_run(tmp_path):
     def callback(system):
         def run(question):
             calls.append((system, question))
-            evidence = [{"evidence_id": key, "text": row["text"], "citation": {
-                "document_number": row["source_id"].upper(), "title": "Nguồn fixture",
-                "locator": "Đoạn nguồn", "version_id": row["source_id"],
-                "url": "https://vbpl.example.test/" + row["source_id"]}}
-                for key, row in pack["clauses"].items()]
-            context = {"schema_version": 1, "system": system, "question": question,
-                       "case_facts": [], "issues": [], "evidence_path": [], "evidence": evidence}
+            evidence = [
+                {
+                    "evidence_id": key,
+                    "text": row["text"],
+                    "citation": {
+                        "document_number": row["source_id"].upper(),
+                        "title": "Nguồn fixture",
+                        "locator": "Đoạn nguồn",
+                        "version_id": row["source_id"],
+                        "url": "https://vbpl.example.test/" + row["source_id"],
+                    },
+                }
+                for key, row in pack["clauses"].items()
+            ]
+            context = {
+                "schema_version": 1,
+                "system": system,
+                "question": question,
+                "case_facts": [],
+                "issues": [],
+                "evidence_path": [],
+                "evidence": evidence,
+            }
             for event in [
                 {"stage": "GENERATOR_CONTEXT", "context": context},
                 {"stage": "GENERATION_START", "repair_feedback": None},
-                {"stage": "MODEL_INPUT", "messages": prompt_messages(context), "max_new_tokens": 2048},
+                {
+                    "stage": "MODEL_INPUT",
+                    "messages": prompt_messages(context),
+                    "max_new_tokens": 2048,
+                },
                 {"stage": "GENERATION_FINISH", "finish_reason": "EOS"},
             ]:
                 logging.getLogger("labor_law_rag.qa_debug").debug(json.dumps(event))
             return {"response": {"status": "PARTIAL", "answer": "Kết quả fixture."}}
+
         return run
 
-    pipelines = {system: SimpleNamespace(
-        system=system, generator=SimpleNamespace(model_info={"name": "fixture", "revision": "r1"}),
-        retriever=SimpleNamespace(metadata_dir=views[system], snapshot_cutoff="2026-09-04"),
-        run=callback(system)) for system in ("B0", "C1")}
+    pipelines = {
+        system: SimpleNamespace(
+            system=system,
+            generator=SimpleNamespace(model_info={"name": "fixture", "revision": "r1"}),
+            retriever=SimpleNamespace(metadata_dir=views[system], snapshot_cutoff="2026-09-04"),
+            run=callback(system),
+        )
+        for system in ("B0", "C1")
+    }
     output = tmp_path / "run"
     source_history.run_history_queries(gold, binding, pipelines, output)
     return gold, output, calls
@@ -250,20 +374,41 @@ def _aligned_history_run(tmp_path):
                 provenance = unit["provenance"]
                 source = provenance["artifact_bindings"][0] if system == "B0" else provenance
                 raw = json.loads((tmp_path / source["storage_path"]).read_bytes())
-                evidence.append({"evidence_id": unit["unit_id"], "text": unit["text_raw"], "citation": {
-                    "document_number": raw["data"]["docNum"], "title": "Corpus fixture",
-                    "locator": "Đoạn corpus", "version_id": unit["source_entity_id"],
-                    "url": source.get("source_url") or source["official_source_url"]}})
-            context = {"schema_version": 1, "system": system, "question": question,
-                       "case_facts": [], "issues": [], "evidence_path": [], "evidence": evidence}
+                evidence.append(
+                    {
+                        "evidence_id": unit["unit_id"],
+                        "text": unit["text_raw"],
+                        "citation": {
+                            "document_number": raw["data"]["docNum"],
+                            "title": "Corpus fixture",
+                            "locator": "Đoạn corpus",
+                            "version_id": unit["source_entity_id"],
+                            "url": source.get("source_url") or source["official_source_url"],
+                        },
+                    }
+                )
+            context = {
+                "schema_version": 1,
+                "system": system,
+                "question": question,
+                "case_facts": [],
+                "issues": [],
+                "evidence_path": [],
+                "evidence": evidence,
+            }
             for event in (
                 {"stage": "GENERATOR_CONTEXT", "context": context},
                 {"stage": "GENERATION_START", "repair_feedback": None},
-                {"stage": "MODEL_INPUT", "messages": prompt_messages(context), "max_new_tokens": 2048},
+                {
+                    "stage": "MODEL_INPUT",
+                    "messages": prompt_messages(context),
+                    "max_new_tokens": 2048,
+                },
                 {"stage": "GENERATION_FINISH", "finish_reason": "EOS"},
             ):
                 logging.getLogger("labor_law_rag.qa_debug").debug(json.dumps(event))
             return {"response": {"status": "PARTIAL", "answer": "Kết quả fixture."}}
+
         return run
 
     for system, input_row in bound["index_inputs"].items():
@@ -272,11 +417,15 @@ def _aligned_history_run(tmp_path):
         units_path = index["inputs"]["logical_retrieval_units.jsonl"]["path"]
         units = [json.loads(line) for line in Path(units_path).read_bytes().splitlines()]
         pipelines[system] = SimpleNamespace(
-            system=system, generator=SimpleNamespace(model_info={"name": "CPU_FIXTURE", "revision": "r1"}),
+            system=system,
+            generator=SimpleNamespace(model_info={"name": "CPU_FIXTURE", "revision": "r1"}),
             retriever=SimpleNamespace(metadata_dir=metadata, snapshot_cutoff="2026-09-04"),
-            run=callback(system, units))
+            run=callback(system, units),
+        )
     output = tmp_path / "aligned-run"
-    source_history.run_history_queries(gold, binding, pipelines, output, source_alignment_path=alignment_path)
+    source_history.run_history_queries(
+        gold, binding, pipelines, output, source_alignment_path=alignment_path
+    )
     return gold, output, calls
 
 

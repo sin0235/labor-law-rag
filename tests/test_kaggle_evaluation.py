@@ -22,8 +22,9 @@ from scripts.kaggle_evaluation import (
 def test_dataset_slug_limit_is_checked_before_packaging_or_writing(tmp_path):
     output = tmp_path / "too-long"
     with pytest.raises(ValueError, match="Dataset slug Kaggle"):
-        kaggle_evaluation._prepare_job({}, output, kernel_id="user/" + "a" * 44,
-                                       family_audit_config="job.json")
+        kaggle_evaluation._prepare_job(
+            {}, output, kernel_id="user/" + "a" * 44, family_audit_config="job.json"
+        )
     assert not output.exists()
 
 
@@ -124,22 +125,29 @@ def test_history_family_worker_preserves_gold_and_executes_small_fixture(tmp_pat
     job = tmp_path / "job"
     before = (history / "manifest.json").read_bytes()
     receipt = kaggle_evaluation.prepare_history_family_audit_job(
-        dataset, gold, parent, history, job, kernel_id="testuser/history-family")
+        dataset, gold, parent, history, job, kernel_id="testuser/history-family"
+    )
     metadata = json.loads((job / "kernel-metadata.json").read_bytes())
     assert metadata["is_private"] and not metadata["enable_gpu"]
     assert not metadata["enable_internet"]
     with zipfile.ZipFile(job / "dataset/cohort_payload.bin") as archive:
         assert set(archive.namelist()) == set(receipt["files_sha256"])
-        assert archive.read("data/processed/expand/evaluation/family_history/manifest.json") == before
+        assert (
+            archive.read("data/processed/expand/evaluation/family_history/manifest.json") == before
+        )
         assert not any("credential" in name or "baseline" in name for name in archive.namelist())
     working = tmp_path / "working"
     working.mkdir()
     worker = tmp_path / "worker.py"
-    worker.write_text((job / "run_dataset.py").read_text()
-                      .replace("/kaggle/working", str(working))
-                      .replace("/kaggle/input", str(job / "dataset")))
-    result = subprocess.run([sys.executable, str(worker)], capture_output=True, text=True,
-                            check=False, timeout=30)
+    worker.write_text(
+        (job / "run_dataset.py")
+        .read_text()
+        .replace("/kaggle/working", str(working))
+        .replace("/kaggle/input", str(job / "dataset"))
+    )
+    result = subprocess.run(
+        [sys.executable, str(worker)], capture_output=True, text=True, check=False, timeout=30
+    )
     assert result.returncode == 0, result.stderr
     report = json.loads((working / "evaluation_dataset_execution.json").read_bytes())
     assert report["manifest"]["artifact_kind"] == "HISTORY_FAMILY_EXTENSION_AUDIT"
@@ -514,15 +522,21 @@ def test_gold_author_job_packages_only_verified_inputs_for_private_gpu(tmp_path,
         names = set(archive.namelist())
         catalog = json.loads(archive.read("configs/evaluation/gold_author_source_catalog.json"))
         assert len(catalog["sources"]) == 2
-        official = next(source for source in catalog["sources"].values() if source["source_id"] == "legal-1")
-        seed = next(source for source in catalog["sources"].values() if source["source_id"] == "civil")
+        official = next(
+            source for source in catalog["sources"].values() if source["source_id"] == "legal-1"
+        )
+        seed = next(
+            source for source in catalog["sources"].values() if source["source_id"] == "civil"
+        )
         assert official["locator"] == "$.data.documentContent.content"
         assert official["original_locator"] == "https://example.test/legal"
         assert archive.read(official["path"]) == raw
         assert archive.read(seed["path"]) == seed_raw
         assert "data/processed/expand/evaluation/gold_author_seed/assertions.json" in names
         assert "data/processed/expand/evaluation/gold_author_source_dataset/queries.jsonl" in names
-        assert "data/processed/expand/evaluation/gold_author_source_dataset/records.jsonl" not in names
+        assert (
+            "data/processed/expand/evaluation/gold_author_source_dataset/records.jsonl" not in names
+        )
         assert "src/labor_law_rag/baseline/secret.py" not in names
         packaged_seed = json.loads(
             archive.read("data/processed/expand/evaluation/gold_author_seed/assertions.json")
@@ -543,10 +557,15 @@ def test_gold_author_job_packages_only_verified_inputs_for_private_gpu(tmp_path,
 
 
 def _canonical_bytes(value):
-    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode() + b"\n"
+    return (
+        json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
+        + b"\n"
+    )
 
 
-def test_temporal_alignment_transport_keeps_panels_private_and_dispatches_without_inference(tmp_path, monkeypatch):
+def test_temporal_alignment_transport_keeps_panels_private_and_dispatches_without_inference(
+    tmp_path, monkeypatch
+):
     import shutil
 
     from labor_law_rag.evaluation import source_gold
@@ -557,19 +576,32 @@ def test_temporal_alignment_transport_keeps_panels_private_and_dispatches_withou
     gold = project / "data/processed/expand/gold"
     gold.mkdir()
     (gold / "assertions.json").write_bytes(pack_path.read_bytes())
-    (gold / "manifest.json").write_bytes(_canonical_bytes({"files_sha256": {
-        "assertions.json": hashlib.sha256(pack_path.read_bytes()).hexdigest(),
-    }}))
+    (gold / "manifest.json").write_bytes(
+        _canonical_bytes(
+            {
+                "files_sha256": {
+                    "assertions.json": hashlib.sha256(pack_path.read_bytes()).hexdigest(),
+                }
+            }
+        )
+    )
     corpus = project / "data/processed/expand/corpus"
     corpus.mkdir()
     files = {}
-    for name in ("catalog/expanded.json", "b0_articles/logical_retrieval_units.jsonl", "b0_articles/run.json",
-                 "logical_units/logical_retrieval_units.jsonl", "logical_units/run.json"):
+    for name in (
+        "catalog/expanded.json",
+        "b0_articles/logical_retrieval_units.jsonl",
+        "b0_articles/run.json",
+        "logical_units/logical_retrieval_units.jsonl",
+        "logical_units/run.json",
+    ):
         target = corpus / name
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(b"{}\n")
         files[name] = {"sha256": hashlib.sha256(target.read_bytes()).hexdigest()}
-    (corpus / "manifest.json").write_bytes(_canonical_bytes({"namespace": "expand", "files": files}))
+    (corpus / "manifest.json").write_bytes(
+        _canonical_bytes({"namespace": "expand", "files": files})
+    )
     indexes = {}
     for system in ("B0", "C1"):
         folder = project / "artifacts/indexes/expand" / system
@@ -594,7 +626,10 @@ def test_temporal_alignment_transport_keeps_panels_private_and_dispatches_withou
     output = tmp_path / "temporal-job"
     receipt = kaggle_evaluation.prepare_temporal_alignment_job(
         {"primary": (dataset_in_project, gold), "challenge": (dataset_in_project, gold)},
-        corpus / "manifest.json", indexes, output, kernel_id="testuser/temporal-alignment",
+        corpus / "manifest.json",
+        indexes,
+        output,
+        kernel_id="testuser/temporal-alignment",
     )
     metadata = json.loads((output / "kernel-metadata.json").read_bytes())
     assert metadata["is_private"] is True and metadata["enable_gpu"] is False
@@ -604,9 +639,15 @@ def test_temporal_alignment_transport_keeps_panels_private_and_dispatches_withou
     working = tmp_path / "temporal-working"
     working.mkdir()
     worker = tmp_path / "temporal-worker.py"
-    worker.write_text((output / "run_dataset.py").read_text().replace(
-        "/kaggle/working", str(working)).replace("/kaggle/input", str(output / "dataset")))
-    result = subprocess.run([sys.executable, str(worker)], capture_output=True, text=True, timeout=30, check=False)
+    worker.write_text(
+        (output / "run_dataset.py")
+        .read_text()
+        .replace("/kaggle/working", str(working))
+        .replace("/kaggle/input", str(output / "dataset"))
+    )
+    result = subprocess.run(
+        [sys.executable, str(worker)], capture_output=True, text=True, timeout=30, check=False
+    )
     assert result.returncode == 0, result.stderr
     execution = json.loads((working / "evaluation_dataset_execution.json").read_bytes())
     assert execution["status"] == "SOURCE_TEMPORAL_ALIGNMENTS_VERIFIED"
@@ -614,13 +655,20 @@ def test_temporal_alignment_transport_keeps_panels_private_and_dispatches_withou
     assert execution["inference_executed"] is False and execution["benchmark_executed"] is False
     with zipfile.ZipFile(working / "evaluation_dataset.zip") as archive:
         assert set(archive.namelist()) == {
-            "manifest.json", "primary.json", "challenge.json", "primary_binding.json", "challenge_binding.json",
+            "manifest.json",
+            "primary.json",
+            "challenge.json",
+            "primary_binding.json",
+            "challenge_binding.json",
         }
     with pytest.raises(ValueError, match="checksum"):
         (corpus / "catalog/expanded.json").write_bytes(b"changed")
         kaggle_evaluation.prepare_temporal_alignment_job(
-            {"primary": (dataset_in_project, gold)}, corpus / "manifest.json", indexes,
-            tmp_path / "changed-job", kernel_id="testuser/changed",
+            {"primary": (dataset_in_project, gold)},
+            corpus / "manifest.json",
+            indexes,
+            tmp_path / "changed-job",
+            kernel_id="testuser/changed",
         )
     assert not (tmp_path / "changed-job").exists()
 
@@ -746,17 +794,14 @@ def test_source_assertions_job_runs_cpu_worker_and_archives_both_outputs(tmp_pat
     config = next(
         node.value.value
         for node in tree.body
-        if isinstance(node, ast.Assign)
-        and node.targets[0].id == "SOURCE_GOLD_ASSERTIONS_CONFIG"
+        if isinstance(node, ast.Assign) and node.targets[0].id == "SOURCE_GOLD_ASSERTIONS_CONFIG"
     )
     assert config == "configs/evaluation/source_gold_assertions_job.json"
     with zipfile.ZipFile(output / "dataset/cohort_payload.bin") as archive:
         names = set(archive.namelist())
         target = "data/processed/expand/evaluation/source_assertions"
         assert {
-            name.removeprefix(target + "/")
-            for name in names
-            if name.startswith(target + "/")
+            name.removeprefix(target + "/") for name in names if name.startswith(target + "/")
         } == {
             "manifest.json",
             "queries.jsonl",
@@ -767,9 +812,10 @@ def test_source_assertions_job_runs_cpu_worker_and_archives_both_outputs(tmp_pat
             "assertions.json",
         }
         packaged_pack = json.loads(archive.read(target + "/assertions.json"))
-        assert packaged_pack["source_manifest_sha256"] == hashlib.sha256(
-            archive.read(target + "/manifest.json")
-        ).hexdigest()
+        assert (
+            packaged_pack["source_manifest_sha256"]
+            == hashlib.sha256(archive.read(target + "/manifest.json")).hexdigest()
+        )
         assert archive.read("data/raw/vbpl/fixture.json") == raw
         assert {
             "src/labor_law_rag/evaluation/source_gold.py",
@@ -813,17 +859,26 @@ def test_source_assertions_job_runs_cpu_worker_and_archives_both_outputs(tmp_pat
     with zipfile.ZipFile(working / "evaluation_dataset.zip") as archive:
         assertions = json.loads(archive.read("assertions.json"))
         assert assertions["sources"]["fixture"]["path"] == "data/raw/vbpl/fixture.json"
-        assert assertions["source_manifest_sha256"] == hashlib.sha256(
-            (dataset / "manifest.json").read_bytes()
-        ).hexdigest()
+        assert (
+            assertions["source_manifest_sha256"]
+            == hashlib.sha256((dataset / "manifest.json").read_bytes()).hexdigest()
+        )
     with zipfile.ZipFile(working / "gold_family_audit.zip") as archive:
         assert "groups.jsonl" in archive.namelist()
 
 
 @pytest.mark.parametrize(
     "mutation",
-    ["cohort_checksum", "cohort_kind", "pack_schema", "pack_kind", "parent_hash", "source_checksum",
-     "pack_duplicate_key", "manifest_duplicate_key"],
+    [
+        "cohort_checksum",
+        "cohort_kind",
+        "pack_schema",
+        "pack_kind",
+        "parent_hash",
+        "source_checksum",
+        "pack_duplicate_key",
+        "manifest_duplicate_key",
+    ],
 )
 def test_source_assertions_job_rejects_unbound_or_invalid_inputs(tmp_path, monkeypatch, mutation):
     project, dataset, pack_path, _raw = _source_assertions_fixture(tmp_path)
@@ -850,7 +905,9 @@ def test_source_assertions_job_rejects_unbound_or_invalid_inputs(tmp_path, monke
     elif mutation == "pack_duplicate_key":
         pack_path.write_bytes(pack_path.read_bytes().rstrip()[:-1] + b',"namespace":"expand"}\n')
     elif mutation == "manifest_duplicate_key":
-        manifest_path.write_bytes(manifest_path.read_bytes().rstrip()[:-1] + b',"namespace":"expand"}\n')
+        manifest_path.write_bytes(
+            manifest_path.read_bytes().rstrip()[:-1] + b',"namespace":"expand"}\n'
+        )
     output = tmp_path / "invalid-job"
 
     with pytest.raises((ValueError, TypeError)):
@@ -861,18 +918,29 @@ def test_source_assertions_job_rejects_unbound_or_invalid_inputs(tmp_path, monke
 
 
 @pytest.mark.parametrize("wrong_source", [False, True])
-def test_source_assertions_job_transports_parent_protection_into_worker(tmp_path, monkeypatch, wrong_source):
+def test_source_assertions_job_transports_parent_protection_into_worker(
+    tmp_path, monkeypatch, wrong_source
+):
     project, dataset, pack_path, _raw = _source_assertions_fixture(tmp_path)
     monkeypatch.setattr(kaggle_evaluation, "ROOT", project)
     parent = tmp_path / "parent"
     parent.mkdir()
-    payloads = {"groups.jsonl": b'{"family_id":"old-protection"}\n',
-                "train_exclusions.jsonl": b'{"context_ids":["old-span"]}\n'}
+    payloads = {
+        "groups.jsonl": b'{"family_id":"old-protection"}\n',
+        "train_exclusions.jsonl": b'{"context_ids":["old-span"]}\n',
+    }
     for name, raw in payloads.items():
         (parent / name).write_bytes(raw)
-    manifest = {"namespace": "expand", "artifact_kind": "SOURCE_GOLD_FAMILY_AUDIT",
-                "source_manifest_sha256": ("0" * 64 if wrong_source else hashlib.sha256((dataset / "manifest.json").read_bytes()).hexdigest()),
-                "files_sha256": {n: hashlib.sha256(v).hexdigest() for n, v in payloads.items()}}
+    manifest = {
+        "namespace": "expand",
+        "artifact_kind": "SOURCE_GOLD_FAMILY_AUDIT",
+        "source_manifest_sha256": (
+            "0" * 64
+            if wrong_source
+            else hashlib.sha256((dataset / "manifest.json").read_bytes()).hexdigest()
+        ),
+        "files_sha256": {n: hashlib.sha256(v).hexdigest() for n, v in payloads.items()},
+    }
     (parent / "manifest.json").write_bytes(_canonical_bytes(manifest))
     family_code = project / "src/labor_law_rag/evaluation/source_families.py"
     family_code.write_text(
@@ -889,28 +957,45 @@ def test_source_assertions_job_transports_parent_protection_into_worker(tmp_path
     output = tmp_path / "parent-job"
     if wrong_source:
         with pytest.raises(ValueError, match="Family cha khác cohort"):
-            kaggle_evaluation.prepare_source_assertions_job(dataset, pack_path, output,
-                kernel_id="testuser/parent-gold", parent_family_dir=parent)
+            kaggle_evaluation.prepare_source_assertions_job(
+                dataset,
+                pack_path,
+                output,
+                kernel_id="testuser/parent-gold",
+                parent_family_dir=parent,
+            )
         assert not output.exists()
         return
-    kaggle_evaluation.prepare_source_assertions_job(dataset, pack_path, output,
-        kernel_id="testuser/parent-gold", parent_family_dir=parent)
+    kaggle_evaluation.prepare_source_assertions_job(
+        dataset, pack_path, output, kernel_id="testuser/parent-gold", parent_family_dir=parent
+    )
     working = tmp_path / "parent-working"
     working.mkdir()
     worker = tmp_path / "parent-worker.py"
-    worker.write_text((output / "run_dataset.py").read_text().replace(
-        "/kaggle/working", str(working)).replace("/kaggle/input", str(output / "dataset")))
-    result = subprocess.run([sys.executable, str(worker)], capture_output=True, text=True, timeout=30, check=False)
+    worker.write_text(
+        (output / "run_dataset.py")
+        .read_text()
+        .replace("/kaggle/working", str(working))
+        .replace("/kaggle/input", str(output / "dataset"))
+    )
+    result = subprocess.run(
+        [sys.executable, str(worker)], capture_output=True, text=True, timeout=30, check=False
+    )
     assert result.returncode == 0, result.stderr
     execution = json.loads((working / "evaluation_dataset_execution.json").read_bytes())
     assert execution["status"] == "SOURCE_GOLD_ASSERTIONS_FROZEN_AND_FAMILIES_AUDITED"
-    assert execution["source_gold_assertions_job"]["parent_family_manifest_sha256"] == hashlib.sha256((parent / "manifest.json").read_bytes()).hexdigest()
+    assert (
+        execution["source_gold_assertions_job"]["parent_family_manifest_sha256"]
+        == hashlib.sha256((parent / "manifest.json").read_bytes()).hexdigest()
+    )
     with zipfile.ZipFile(working / "gold_family_audit.zip") as archive:
         for name in ("manifest.json", "groups.jsonl", "train_exclusions.jsonl"):
             assert archive.read("parent_" + name) == (parent / name).read_bytes()
 
 
-def test_source_assertions_transport_imports_native_producers_in_isolated_process(tmp_path, monkeypatch):
+def test_source_assertions_transport_imports_native_producers_in_isolated_process(
+    tmp_path, monkeypatch
+):
     project, dataset, pack_path, _raw = _source_assertions_fixture(tmp_path)
     source = kaggle_evaluation.ROOT
     for path in (source / "src/labor_law_rag").rglob("*.py"):
@@ -939,6 +1024,10 @@ def test_source_assertions_transport_imports_native_producers_in_isolated_proces
     )
     result = subprocess.run(
         [sys.executable, "-I", "-c", code, str(isolated / "src")],
-        cwd=tmp_path, capture_output=True, text=True, timeout=30, check=False,
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
     )
     assert result.returncode == 0, result.stderr

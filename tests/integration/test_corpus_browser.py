@@ -271,11 +271,20 @@ def test_version_without_retrieval_unit_uses_same_artifact_source(tmp_path):
     from labor_law_rag.api.catalog import CorpusBrowser
 
     pointer = make_pointer(tmp_path)
-    replace_records(pointer, "domain_boundary/domain_temporal_provision_versions.jsonl", [{
-        "version_id": "v2", "provision_id": "p1", "artifact_id": "a1",
-        "text_normalized": "Nội dung khác", "verification_status": "CANDIDATE",
-        "source_content_sha256": "source-hash",
-    }])
+    replace_records(
+        pointer,
+        "domain_boundary/domain_temporal_provision_versions.jsonl",
+        [
+            {
+                "version_id": "v2",
+                "provision_id": "p1",
+                "artifact_id": "a1",
+                "text_normalized": "Nội dung khác",
+                "verification_status": "CANDIDATE",
+                "source_content_sha256": "source-hash",
+            }
+        ],
+    )
     versions = CorpusBrowser.from_pointer(pointer).provision("p1")["versions"]
     assert versions[1]["source_url"] == "https://vbpl.vn/doc"
     assert versions[1]["content_verification_status"] is None

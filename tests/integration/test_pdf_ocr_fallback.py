@@ -206,10 +206,14 @@ def test_sparse_pdf_text_uses_ocr_with_stable_page_line_locators(monkeypatch, tm
 
 def test_ocr_renders_long_pdf_in_bounded_page_batches(monkeypatch, tmp_path):
     page_count = 21
-    pdf_xml = "<pdf2xml>" + "".join(
-        f'<page number="{page}"><text top="10" left="10" width="40" height="10">Ký bởi</text></page>'
-        for page in range(1, page_count + 1)
-    ) + "</pdf2xml>"
+    pdf_xml = (
+        "<pdf2xml>"
+        + "".join(
+            f'<page number="{page}"><text top="10" left="10" width="40" height="10">Ký bởi</text></page>'
+            for page in range(1, page_count + 1)
+        )
+        + "</pdf2xml>"
+    )
     header = (
         "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\t"
         "width\theight\tconf\ttext\n"

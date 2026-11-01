@@ -20,7 +20,10 @@ USED = [
     ROOT / "data/processed/expand/evaluation/source_reference_combined_2026-10-17_v2",
     ROOT / "data/processed/expand/evaluation/holdout_source_2026-10-28_v1",
 ]
-META = ROOT / "artifacts/runs/expand/fair_eval_2026-10-24_v31/original_278/snapshot_time_v49/full_version_inputs/metadata.jsonl"
+META = (
+    ROOT
+    / "artifacts/runs/expand/fair_eval_2026-10-24_v31/original_278/snapshot_time_v49/full_version_inputs/metadata.jsonl"
+)
 OUT = ROOT / "data/processed/expand/evaluation/official_qa_pool_2026-11-01_v1"
 
 
@@ -39,13 +42,20 @@ def norm_key(key):
 
 
 def main():
-    new, labels = rows(NEW / "records.jsonl"), {r["query_id"]: r for r in rows(NEW / "labels.jsonl")}
+    new, labels = (
+        rows(NEW / "records.jsonl"),
+        {r["query_id"]: r for r in rows(NEW / "labels.jsonl")},
+    )
     used = [r for d in USED for r in rows(d / "records.jsonl") if r["disposition"] == "SELECTED"]
     corpus = {norm_key(k) for k in _lookup(rows(META))}
-    used_urls = {r["source"]["source_url"] for r in used if r["query_id"].startswith("official-qa:")}
+    used_urls = {
+        r["source"]["source_url"] for r in used if r["query_id"].startswith("official-qa:")
+    }
     selected = [r for r in new if r["disposition"] == "SELECTED"]
-    texts = [normalized(r["question"]) for r in selected] + [normalized(r["question"]) for r in used]
-    exact = set(texts[len(selected):])
+    texts = [normalized(r["question"]) for r in selected] + [
+        normalized(r["question"]) for r in used
+    ]
+    exact = set(texts[len(selected) :])
     near = {i for i, j in near_duplicate_pairs(texts) if i < len(selected) <= j}
     ledger = []
     for i, r in enumerate(selected):
@@ -91,13 +101,16 @@ def main():
             "reasons": dict(Counter(c for x in ledger for c in x["reason_codes"])),
         },
         "inputs_sha256": {
-            str(p.relative_to(ROOT)): sha(p) for p in (NEW / "manifest.json", *(d / "manifest.json" for d in USED), META)
+            str(p.relative_to(ROOT)): sha(p)
+            for p in (NEW / "manifest.json", *(d / "manifest.json" for d in USED), META)
         },
         "code_sha256": sha(__file__),
         "files_sha256": {"pool_ledger.jsonl": hashlib.sha256(payload.encode()).hexdigest()},
         "responsible_person": "Trần Phúc Toàn",
     }
-    (OUT / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    (OUT / "manifest.json").write_text(
+        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
     print(json.dumps(manifest["counts"], ensure_ascii=False))
 
 

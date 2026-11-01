@@ -85,28 +85,40 @@ def test_selector_preserves_source_bound_chapeau_in_the_actual_projection(select
 
     unit = selector_inputs["units_by_id"]["narrow"]
     lead = "Quy định này chỉ áp dụng cho người lao động thuộc nhóm A:"
-    unit["provenance"].update(artifact_id="source", artifact_sha256="a" * 64,
-                              source_content_hash="b" * 64)
-    unit["structural_context_sources"] = [{
-        "kind": "DIRECT_CONTENT", "text": lead, "artifact_id": "source",
-        "artifact_sha256": "a" * 64, "source_content_sha256": "b" * 64,
-        "verification_basis": "SOURCE_BOUND_STRUCTURE",
-    }]
+    unit["provenance"].update(
+        artifact_id="source", artifact_sha256="a" * 64, source_content_hash="b" * 64
+    )
+    unit["structural_context_sources"] = [
+        {
+            "kind": "DIRECT_CONTENT",
+            "text": lead,
+            "artifact_id": "source",
+            "artifact_sha256": "a" * 64,
+            "source_content_sha256": "b" * 64,
+            "verification_basis": "SOURCE_BOUND_STRUCTURE",
+        }
+    ]
     frame = "[DOCUMENT] 01/TEST — Nguồn\n[STRUCTURE] ARTICLE:45 > CLAUSE:2\n"
     frame += "[STRUCTURAL_CONTEXT]\n" + lead + "\n[TEXT] " + unit["text_raw"]
     unit["retrieval_text"] = frame
     unit["content_hash"] = hashlib.sha256(frame.encode()).hexdigest()
-    node = next(n for n in selector_inputs["issue_packets"][0]["evidence_nodes"]
-                if n["unit_id"] == "narrow")
+    node = next(
+        n for n in selector_inputs["issue_packets"][0]["evidence_nodes"] if n["unit_id"] == "narrow"
+    )
     node.update(deepcopy(unit))
     result = _select(selector_inputs)
-    projected = next(n for n in result["generator_context"]["evidence"]
-                     if n["citation"]["version_id"] == unit["source_entity_id"])
+    projected = next(
+        n
+        for n in result["generator_context"]["evidence"]
+        if n["citation"]["version_id"] == unit["source_entity_id"]
+    )
     assert projected["text"] == frame
     assert source_quote_text(projected, "C1") == unit["text_raw"]
     assert lead in result["evidence_body"]
     node["retrieval_text"] = unit["retrieval_text"] = frame.replace("nhóm A", "nhóm B")
-    node["content_hash"] = unit["content_hash"] = hashlib.sha256(unit["retrieval_text"].encode()).hexdigest()
+    node["content_hash"] = unit["content_hash"] = hashlib.sha256(
+        unit["retrieval_text"].encode()
+    ).hexdigest()
     with pytest.raises(ValueError, match="context cấu trúc"):
         _select(selector_inputs)
 
@@ -281,25 +293,51 @@ def test_benefit_rule_does_not_require_literal_duoc_huong_to_cover_its_role(text
 @pytest.mark.parametrize(
     ("question", "text", "accepted"),
     [
-        ("Tôi có được hưởng trợ cấp thất nghiệp không?", "Người lao động được hưởng trợ cấp thôi việc.", False),
-        ("Tôi có được hưởng trợ cấp thất nghiệp không?", "Người lao động được hưởng trợ cấp mất việc làm.", False),
-        ("Tôi có được hưởng trợ cấp thất nghiệp không?", "Người lao động được hưởng trợ cấp thất nghiệp khi đáp ứng điều kiện.", True),
-        ("Mức trợ cấp thôi việc là bao nhiêu?", "Mỗi năm làm việc được trợ cấp một nửa tháng tiền lương.", True),
-        ("Trợ cấp thôi việc và trợ cấp thất nghiệp được quy định thế nào?", "Người lao động được hưởng trợ cấp thôi việc.", True),
+        (
+            "Tôi có được hưởng trợ cấp thất nghiệp không?",
+            "Người lao động được hưởng trợ cấp thôi việc.",
+            False,
+        ),
+        (
+            "Tôi có được hưởng trợ cấp thất nghiệp không?",
+            "Người lao động được hưởng trợ cấp mất việc làm.",
+            False,
+        ),
+        (
+            "Tôi có được hưởng trợ cấp thất nghiệp không?",
+            "Người lao động được hưởng trợ cấp thất nghiệp khi đáp ứng điều kiện.",
+            True,
+        ),
+        (
+            "Mức trợ cấp thôi việc là bao nhiêu?",
+            "Mỗi năm làm việc được trợ cấp một nửa tháng tiền lương.",
+            True,
+        ),
+        (
+            "Trợ cấp thôi việc và trợ cấp thất nghiệp được quy định thế nào?",
+            "Người lao động được hưởng trợ cấp thôi việc.",
+            True,
+        ),
     ],
 )
 def test_benefit_role_does_not_substitute_a_different_named_regime(question, text, accepted):
     plan = compile_query(question, legal_as_of="2026-09-04")
     unit = {
-        "unit_id": "benefit-unit", "source_entity_id": "benefit-version",
-        "source_entity_type": "PROVISION_VERSION", "unit_type": "PROVISION_VERSION",
-        "text_raw": text, "content_hash": hashlib.sha256(text.encode()).hexdigest(),
+        "unit_id": "benefit-unit",
+        "source_entity_id": "benefit-version",
+        "source_entity_type": "PROVISION_VERSION",
+        "unit_type": "PROVISION_VERSION",
+        "text_raw": text,
+        "content_hash": hashlib.sha256(text.encode()).hexdigest(),
         "context_header": "[DOCUMENT] 45/2019/QH14 — Bộ luật Lao động\n[STRUCTURE] ARTICLE:46",
     }
     source = unit["source_entity_id"]
     roles, _ = build_source_role_assignments(
-        plan, [unit], {"issue-1": frozenset([source])},
-        {source: {"version_content_sha256": unit["content_hash"]}}, {"issue-1": {source}},
+        plan,
+        [unit],
+        {"issue-1": frozenset([source])},
+        {source: {"version_content_sha256": unit["content_hash"]}},
+        {"issue-1": {source}},
     )
     assert ("PROCEDURE_BENEFIT" in roles["issue-1"].get(source, [])) is accepted
     assert ("DIRECT_RULE" in roles["issue-1"].get(source, [])) is accepted
@@ -617,11 +655,16 @@ def test_selection_is_invariant_to_raw_logit_offset(selector_inputs, offset):
 def test_self_reference_stays_in_packet_without_single_endpoint_generator_path(selector_inputs):
     packet = selector_inputs["issue_packets"][0]
     seed = packet["evidence_nodes"][0]
-    packet["paths"] = [{
-        "path_id": "self-reference",
-        "node_refs": [{"entity_type": "PROVISION_VERSION", "entity_id": seed["source_entity_id"]}] * 2,
-        "steps": [{"edge_id": "reference-self", "edge_type": "REFERENCES"}],
-    }]
+    packet["paths"] = [
+        {
+            "path_id": "self-reference",
+            "node_refs": [
+                {"entity_type": "PROVISION_VERSION", "entity_id": seed["source_entity_id"]}
+            ]
+            * 2,
+            "steps": [{"edge_id": "reference-self", "edge_type": "REFERENCES"}],
+        }
+    ]
     for row in selector_inputs["reranked_candidates"]:
         row["reranker_score"] -= 100
     result = _select(selector_inputs)

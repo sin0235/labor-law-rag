@@ -88,9 +88,13 @@ def _status_index(
 def _candidate_status_keys(statuses) -> set[tuple[str, str, str]]:
     """Node PDF bind companion nguồn, status vẫn giữ artifact identity chính."""
     return {
-        (row["document_id"], row["document_candidate_id"],
-         row.get("source_artifact_id") or row["artifact_id"])
-        for row, _ in statuses if row.get("parse_status") != "DUPLICATE_DOCUMENT_SKIPPED"
+        (
+            row["document_id"],
+            row["document_candidate_id"],
+            row.get("source_artifact_id") or row["artifact_id"],
+        )
+        for row, _ in statuses
+        if row.get("parse_status") != "DUPLICATE_DOCUMENT_SKIPPED"
     }
 
 
@@ -179,7 +183,9 @@ def _merge_candidates(
             key = _row_key(row, parent_path)
             node_id = row.get("node_candidate_id")
             if not isinstance(node_id, str) or not node_id or node_id in parent_node_ids:
-                raise StructureParsingError(f"parent structure candidate ID bị trùng: {parent_path}")
+                raise StructureParsingError(
+                    f"parent structure candidate ID bị trùng: {parent_path}"
+                )
             parent_node_ids.add(node_id)
             document_id = key[0]
             if document_id in selected_ids:
@@ -194,7 +200,9 @@ def _merge_candidates(
             output.write(line)
             count += 1
         if digest.hexdigest() != parent_sha256:
-            raise StructureParsingError(f"parent structure checksum đổi trong lúc merge: {parent_path}")
+            raise StructureParsingError(
+                f"parent structure checksum đổi trong lúc merge: {parent_path}"
+            )
         for document_id in sorted(selected_ids - inserted):
             write_selected(document_id, output)
     return count, merged_keys
@@ -280,7 +288,10 @@ def reparse_selected(
     manifest_bytes = manifest_path.read_bytes()
     manifest_sha256 = hashlib.sha256(manifest_bytes).hexdigest()
     manifest = json.loads(manifest_bytes)
-    if not isinstance(manifest, dict) or manifest.get("snapshot_cutoff") != catalog["snapshot_cutoff"]:
+    if (
+        not isinstance(manifest, dict)
+        or manifest.get("snapshot_cutoff") != catalog["snapshot_cutoff"]
+    ):
         raise StructureParsingError("catalog và source manifest khác snapshot_cutoff")
 
     identity_run, identity_documents = _identity_documents(identity_dir, catalog_sha256)
@@ -382,29 +393,45 @@ def reparse_selected(
             # View lọc giữ nguyên bytes parent để dùng hợp đồng chọn HTML native.
             selected_parent = output_dir / "selected_parent"
             selected_parent.mkdir()
-            subset_statuses = [(r, line) for r, line in parent_status_rows
-                               if r["document_id"] in selected_ids]
+            subset_statuses = [
+                (r, line) for r, line in parent_status_rows if r["document_id"] in selected_ids
+            ]
             (selected_parent / _CORE_OUTPUTS[0]).write_bytes(
-                b"".join(line for _, line in subset_statuses))
+                b"".join(line for _, line in subset_statuses)
+            )
             with (selected_parent / _CORE_OUTPUTS[1]).open("wb") as stream:
                 for row, line in _iter_jsonl(parent_candidates_path):
                     if row["document_id"] in selected_ids:
                         stream.write(line)
-            _write_json(selected_parent / "run.json", {
-                **parent_run,
-                "structure_run_id": str(uuid.uuid4()),
-                "input_identity_run_id": selected_identity_run["identity_run_id"],
-                "input_identity_documents_sha256": selected_identity_sha256,
-                "counts": {"documents": len(selected_identity_rows)},
-                "output_sha256": {name: _sha256(selected_parent / name) for name in _CORE_OUTPUTS},
-                "derived_view": {"parent_run_sha256": parent_run_sha256,
-                                 "document_ids": sorted(selected_ids),
-                                 "method": "BYTE_PRESERVING_IDENTITY_SUBSET"},
-            })
-            source_options = {"official_html_document_ids": html_ids,
-                              "parent_structure_dir": selected_parent}
-        parse_structure(catalog_path, manifest_path, selected_identity_dir,
-                        selected_structure_dir, **source_options)
+            _write_json(
+                selected_parent / "run.json",
+                {
+                    **parent_run,
+                    "structure_run_id": str(uuid.uuid4()),
+                    "input_identity_run_id": selected_identity_run["identity_run_id"],
+                    "input_identity_documents_sha256": selected_identity_sha256,
+                    "counts": {"documents": len(selected_identity_rows)},
+                    "output_sha256": {
+                        name: _sha256(selected_parent / name) for name in _CORE_OUTPUTS
+                    },
+                    "derived_view": {
+                        "parent_run_sha256": parent_run_sha256,
+                        "document_ids": sorted(selected_ids),
+                        "method": "BYTE_PRESERVING_IDENTITY_SUBSET",
+                    },
+                },
+            )
+            source_options = {
+                "official_html_document_ids": html_ids,
+                "parent_structure_dir": selected_parent,
+            }
+        parse_structure(
+            catalog_path,
+            manifest_path,
+            selected_identity_dir,
+            selected_structure_dir,
+            **source_options,
+        )
         selected_structure_run_path = selected_structure_dir / "run.json"
         selected_structure_run = _read_json(selected_structure_run_path)
         selected_structure_run_sha256 = _sha256(selected_structure_run_path)
@@ -450,7 +477,9 @@ def reparse_selected(
                 raise StructureParsingError(f"selected structure row thiếu/trùng ID: {key}")
             selected_candidate_ids.add(node_id)
 
-        merged_status_rows = _merge_status_rows(parent_status_rows, selected_status_rows, selected_ids)
+        merged_status_rows = _merge_status_rows(
+            parent_status_rows, selected_status_rows, selected_ids
+        )
         merged_status_path = output_dir / _CORE_OUTPUTS[0]
         merged_status_path.write_bytes(b"".join(line for _, line in merged_status_rows))
         merged_candidate_count, merged_candidate_keys = _merge_candidates(
@@ -490,9 +519,7 @@ def reparse_selected(
             "incremental_reparse": {
                 "parent_structure_dir": parent_dir.as_posix(),
                 "parent_run_sha256": parent_run_sha256,
-                "parent_core_sha256": {
-                    name: parent_output_sha256[name] for name in _CORE_OUTPUTS
-                },
+                "parent_core_sha256": {name: parent_output_sha256[name] for name in _CORE_OUTPUTS},
                 "selected_identity_run_sha256": _sha256(selected_identity_dir / "run.json"),
                 "selected_identity_documents_sha256": selected_identity_sha256,
                 "selected_structure_run_sha256": selected_structure_run_sha256,

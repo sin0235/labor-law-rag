@@ -86,7 +86,11 @@ def positives_for(label, answer, keys, lookup, texts):
                 grams = trigrams(texts[e["unit_id"]])
                 shared = len(grams & answer_grams)
                 score = shared / len(grams) if grams else 0.0
-                if shared >= MIN_SHARED and score >= MIN_COVERAGE and (score, e["unit_id"]) > (best_score, best or ""):
+                if (
+                    shared >= MIN_SHARED
+                    and score >= MIN_COVERAGE
+                    and (score, e["unit_id"]) > (best_score, best or "")
+                ):
                     best, best_score = e["unit_id"], score
             if best:
                 hits.add(best)
@@ -148,13 +152,19 @@ def main():
     protected = {norm_key(k) for p in PANELS for r in rows(p) for k in r["source_article_keys"]}
     protected |= {k for x in split if x["split"] == "EVAL" for k in x["source_article_keys"]}
     train = [x for x in split if x["split"] == "TRAIN"]
-    assert not {k for x in train for k in x["source_article_keys"]} & protected, "Train chạm Điều được bảo vệ"
+    assert not {k for x in train for k in x["source_article_keys"]} & protected, (
+        "Train chạm Điều được bảo vệ"
+    )
 
     candidates = []
     for x in train:
         label, record = labels[x["query_id"]], records[x["query_id"]]
-        assert label["case_checksum"] == x["case_checksum"] == record["case_checksum"], x["query_id"]
-        pos, method = positives_for(label, record["reference_answer"], x["source_article_keys"], lookup, texts)
+        assert label["case_checksum"] == x["case_checksum"] == record["case_checksum"], x[
+            "query_id"
+        ]
+        pos, method = positives_for(
+            label, record["reference_answer"], x["source_article_keys"], lookup, texts
+        )
         candidates.append(
             {
                 "query_id": x["query_id"],
@@ -183,9 +193,15 @@ def main():
     blocked = protected | dev_arts
     unit_article = {e["unit_id"]: k for k, v in lookup.items() for e in v}
     seeds = [
-        {"unit_id": uid, "article_key": unit_article[uid], "source_entity_id": r["source_entity_id"]}
+        {
+            "unit_id": uid,
+            "article_key": unit_article[uid],
+            "source_entity_id": r["source_entity_id"],
+        }
         for uid, r in sorted(units.items())
-        if r["unit_type"] == "PROVISION_VERSION" and uid in unit_article and unit_article[uid] not in blocked
+        if r["unit_type"] == "PROVISION_VERSION"
+        and uid in unit_article
+        and unit_article[uid] not in blocked
     ]
 
     OUT.mkdir(parents=True, exist_ok=False)
@@ -193,7 +209,12 @@ def main():
         "official_pairs.jsonl": dump(OUT / "official_pairs.jsonl", candidates),
         "synthetic_seed_units.jsonl": dump(OUT / "synthetic_seed_units.jsonl", seeds),
     }
-    payload = json.dumps({"eval": sorted(protected), "dev": sorted(dev_arts)}, ensure_ascii=False, indent=0) + "\n"
+    payload = (
+        json.dumps(
+            {"eval": sorted(protected), "dev": sorted(dev_arts)}, ensure_ascii=False, indent=0
+        )
+        + "\n"
+    )
     (OUT / "protected_articles.json").write_text(payload, encoding="utf-8")
     files["protected_articles.json"] = hashlib.sha256(payload.encode()).hexdigest()
     manifest = {
@@ -201,8 +222,19 @@ def main():
         "namespace": "expand",
         "artifact_kind": "TRAIN_INPUT_PREPARATION",
         "positive_rule": "QUOTE_ANCHOR_THEN_ANSWER_TRIGRAM_COVERAGE_ALL_VERSIONS",
-        "thresholds": {"min_quote": MIN_QUOTE, "min_unit_in_quote": MIN_UNIT_IN_QUOTE, "min_coverage": MIN_COVERAGE, "min_shared": MIN_SHARED},
-        "dev_split": {"rule": "ARTICLE_DISJOINT", "target": DEV_TARGET, "seeds": list(SEEDS), "steps": STEPS, "chosen_seed": seed},
+        "thresholds": {
+            "min_quote": MIN_QUOTE,
+            "min_unit_in_quote": MIN_UNIT_IN_QUOTE,
+            "min_coverage": MIN_COVERAGE,
+            "min_shared": MIN_SHARED,
+        },
+        "dev_split": {
+            "rule": "ARTICLE_DISJOINT",
+            "target": DEV_TARGET,
+            "seeds": list(SEEDS),
+            "steps": STEPS,
+            "chosen_seed": seed,
+        },
         "decided_by": "Trần Phúc Toàn",
         "decided_at": "2026-11-01",
         "label_strength": "WEAK_TRAIN_LABEL",
@@ -218,7 +250,10 @@ def main():
             "synthetic_seed_articles": len({s["article_key"] for s in seeds}),
         },
         "inputs_sha256": {
-            **{str(p.relative_to(ROOT)): sha(p) for p in (SPLIT, SRC / "labels.jsonl", SRC / "records.jsonl", *PANELS)},
+            **{
+                str(p.relative_to(ROOT)): sha(p)
+                for p in (SPLIT, SRC / "labels.jsonl", SRC / "records.jsonl", *PANELS)
+            },
             "c1_v49_units": UNITS_SHA,
             "c1_v49_metadata": META_SHA,
         },
@@ -226,7 +261,9 @@ def main():
         "files_sha256": files,
         "responsible_person": "Trần Phúc Toàn",
     }
-    (OUT / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    (OUT / "manifest.json").write_text(
+        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
     print(json.dumps(manifest["counts"], ensure_ascii=False))
 
 

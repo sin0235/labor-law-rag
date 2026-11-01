@@ -83,14 +83,23 @@ def test_context_prompt_binding_survives_canonical_trace_serialization(repair):
     context = _context()
     context["case_facts"] = [{"text": "Tình tiết fixture", "fact_id": "f1"}]
     feedback = {"reason": "fixture", "errors": ["schema"]} if repair else None
-    events = [{"stage": "GENERATOR_CONTEXT", "context": context},
-              {"stage": "GENERATION_START", "repair_feedback": feedback},
-              {"stage": "MODEL_INPUT", "messages": prompt_messages(context, repair_feedback=feedback),
-               "max_new_tokens": 2048}, {"stage": "GENERATION_FINISH"}]
+    events = [
+        {"stage": "GENERATOR_CONTEXT", "context": context},
+        {"stage": "GENERATION_START", "repair_feedback": feedback},
+        {
+            "stage": "MODEL_INPUT",
+            "messages": prompt_messages(context, repair_feedback=feedback),
+            "max_new_tokens": 2048,
+        },
+        {"stage": "GENERATION_FINISH"},
+    ]
     assert _context_rows(json.loads(canonical(events))) == _context_rows(events)
 
 
-@pytest.mark.parametrize("change", ["text", "fact", "evidence_order", "system_prompt", "duplicate_key", "extra_message", "role"])
+@pytest.mark.parametrize(
+    "change",
+    ["text", "fact", "evidence_order", "system_prompt", "duplicate_key", "extra_message", "role"],
+)
 def test_persisted_prompt_binding_rejects_changes_beyond_json_mapping_order(change):
     context = _context()
     context["case_facts"] = [{"text": "Tình tiết fixture", "fact_id": "f1"}]
@@ -114,10 +123,12 @@ def test_persisted_prompt_binding_rejects_changes_beyond_json_mapping_order(chan
         messages.append({"role": "user", "content": "Chỉ dẫn khác"})
     else:
         messages[1]["role"] = "assistant"
-    events = [{"stage": "GENERATOR_CONTEXT", "context": context},
-              {"stage": "GENERATION_START", "repair_feedback": None},
-              {"stage": "MODEL_INPUT", "messages": messages, "max_new_tokens": 2048},
-              {"stage": "GENERATION_FINISH"}]
+    events = [
+        {"stage": "GENERATOR_CONTEXT", "context": context},
+        {"stage": "GENERATION_START", "repair_feedback": None},
+        {"stage": "MODEL_INPUT", "messages": messages, "max_new_tokens": 2048},
+        {"stage": "GENERATION_FINISH"},
+    ]
     with pytest.raises(ValueError, match="prompt"):
         _context_rows(json.loads(canonical(events)))
 
@@ -128,9 +139,14 @@ def _input(tmp_path, *, query_ids=("q",)):
     manifest = json.loads(path.read_bytes())
     labels = [json.loads(line) for line in (dataset / "labels.jsonl").read_bytes().splitlines()]
     labels = [{**labels[0], "query_id": query_id} for query_id in query_ids]
-    (dataset / "queries.jsonl").write_bytes(b"".join(canonical({
-        "query_id": query_id, "question": "Câu hỏi nguồn", "task_mode": "NORMATIVE_QA"
-    }) for query_id in query_ids))
+    (dataset / "queries.jsonl").write_bytes(
+        b"".join(
+            canonical(
+                {"query_id": query_id, "question": "Câu hỏi nguồn", "task_mode": "NORMATIVE_QA"}
+            )
+            for query_id in query_ids
+        )
+    )
     manifest["files_sha256"]["queries.jsonl"] = digest((dataset / "queries.jsonl").read_bytes())
     for label in labels:
         label.update(
@@ -153,22 +169,27 @@ def _input(tmp_path, *, query_ids=("q",)):
                 "exposure_matches": [],
             }
         ),
-        "train_exclusions.jsonl": b"".join(canonical(
-            {
-                "query_id": query_id,
-                "family_id": "family-fixture",
-                "case_checksum": "c" * 64,
-                "article_keys": labels[0]["source_article_keys"],
-                "context_ids": ["qa:q"],
-                "role": "PROTECTED_SOURCE_EVALUATION",
-            }
-        ) for query_id in query_ids),
+        "train_exclusions.jsonl": b"".join(
+            canonical(
+                {
+                    "query_id": query_id,
+                    "family_id": "family-fixture",
+                    "case_checksum": "c" * 64,
+                    "article_keys": labels[0]["source_article_keys"],
+                    "context_ids": ["qa:q"],
+                    "role": "PROTECTED_SOURCE_EVALUATION",
+                }
+            )
+            for query_id in query_ids
+        ),
         "exposure_inventory.json": canonical({"complete": False, "records": []}),
     }
     for name, raw in family_payloads.items():
         (dataset / name).write_bytes(raw)
         manifest["files_sha256"][name] = digest(raw)
-    manifest.update(setting="TLCN_CORPUS_SOURCE_REFERENCE_STUDY", counts={"queries": len(query_ids)})
+    manifest.update(
+        setting="TLCN_CORPUS_SOURCE_REFERENCE_STUDY", counts={"queries": len(query_ids)}
+    )
     path.write_bytes(canonical(manifest))
     binding = tmp_path / "binding.json"
     audit_source_binding(dataset, corpus / "manifest.json", views, binding)
@@ -323,8 +344,9 @@ def test_query_reader_rejects_symlink_manifest(tmp_path):
         load_source_queries(dataset)
 
 
-def _paired_run(tmp_path, *, before_run=None, execution_query_ids=None, input_query_ids=("q",),
-                c1_result=None):
+def _paired_run(
+    tmp_path, *, before_run=None, execution_query_ids=None, input_query_ids=("q",), c1_result=None
+):
     dataset, views, binding = _input(tmp_path, query_ids=input_query_ids)
     family_audit = before_run(dataset) if before_run is not None else None
     calls = []
@@ -374,7 +396,9 @@ def test_execution_subset_is_precommitted_and_only_calls_selected_queries(tmp_pa
     assert calls == [("B0", "Câu hỏi nguồn", {}), ("C1", "Câu hỏi nguồn", {})]
     assert receipt["query_count"] == 2 and receipt["executed_query_count"] == 1
     assert receipt["execution_query_ids"] == ["q"]
-    assert receipt["execution_selection_sha256"] == digest((run / "execution_selection.json").read_bytes())
+    assert receipt["execution_selection_sha256"] == digest(
+        (run / "execution_selection.json").read_bytes()
+    )
     report = source_scoring.score_source_run(dataset, binding, run, tmp_path / "subset.json")
     assert report["query_count"] == 1
     assert report["systems"]["C1"]["metrics"]["failure_rate"] == {"value": 1, "denominator": 1}
@@ -411,8 +435,13 @@ def test_execution_subset_gold_uses_complete_family_inventory_but_selected_denom
         tmp_path, before_run=before_run, execution_query_ids=["q"], input_query_ids=("q", "q2")
     )
     report = source_scoring.score_source_run(
-        dataset, binding, run, tmp_path / "subset_gold.json", gold_dir=prepared["gold"],
-        family_audit_dir=prepared["family"], project_root=tmp_path,
+        dataset,
+        binding,
+        run,
+        tmp_path / "subset_gold.json",
+        gold_dir=prepared["gold"],
+        family_audit_dir=prepared["family"],
+        project_root=tmp_path,
     )
     assert report["query_count"] == report["gold_supplement"]["query_count"] == 1
     assert report["execution_scope"]["cohort_query_count"] == 2
@@ -441,9 +470,12 @@ def test_query_plan_trace_cannot_be_borrowed_from_another_input(tmp_path):
     dataset, binding, run, *_rest = _paired_run(tmp_path)
     trace_path = run / "consumer_trace.jsonl"
     traces = [json.loads(line) for line in trace_path.read_bytes().splitlines()]
-    traces[0]["events"].append({"stage": "QUERY_PLAN", "query_plan": {
-        "question": "Một câu hỏi khác", "intent": "LEGAL_STATE", "issues": []
-    }})
+    traces[0]["events"].append(
+        {
+            "stage": "QUERY_PLAN",
+            "query_plan": {"question": "Một câu hỏi khác", "intent": "LEGAL_STATE", "issues": []},
+        }
+    )
     trace_path.write_bytes(b"".join(canonical(row) for row in traces))
     receipt_path = run / "execution_receipt.json"
     receipt = json.loads(receipt_path.read_bytes())
@@ -583,9 +615,15 @@ def test_query_symlink_is_rejected_before_reading_target(tmp_path, monkeypatch):
 def test_query_result_reports_failure_or_abstention_and_keeps_qa_trace(tmp_path, capsys, abstain):
     """Kết thúc lời gọi không được che mất lỗi hoặc trả về trước generator."""
     result = {
-        "response": {"status": "NEED_TIME_CLARIFICATION", "answer": "",
-                     "reason_code": "MISSING_LEGAL_TIME"},
-        "trace": {"generator_output_received": False, "retrieval_status": "NEED_TIME_CLARIFICATION"},
+        "response": {
+            "status": "NEED_TIME_CLARIFICATION",
+            "answer": "",
+            "reason_code": "MISSING_LEGAL_TIME",
+        },
+        "trace": {
+            "generator_output_received": False,
+            "retrieval_status": "NEED_TIME_CLARIFICATION",
+        },
     }
     _, _, output, *_ = _paired_run(tmp_path, c1_result=result if abstain else None)
     events = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
@@ -593,9 +631,9 @@ def test_query_result_reports_failure_or_abstention_and_keeps_qa_trace(tmp_path,
     assert event["phase"] == "QUERY_RESULT" and event["query_id"] == "q"
     assert event["abstained"] is True
     assert event["run_status"] == ("COMPLETED" if abstain else "RUN_FAILURE")
-    assert event["reason_code"] == (
-        "MISSING_LEGAL_TIME" if abstain else "CONSUMER_EXECUTION_ERROR"
-    )
+    assert event["reason_code"] == ("MISSING_LEGAL_TIME" if abstain else "CONSUMER_EXECUTION_ERROR")
     assert event["generator_output_received"] is (False if abstain else None)
-    traces = [json.loads(line) for line in (output / "consumer_trace.jsonl").read_text().splitlines()]
+    traces = [
+        json.loads(line) for line in (output / "consumer_trace.jsonl").read_text().splitlines()
+    ]
     assert traces[1]["qa_trace"] == (result["trace"] if abstain else None)

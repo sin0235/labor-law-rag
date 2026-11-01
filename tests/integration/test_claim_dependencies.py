@@ -144,18 +144,25 @@ def test_bound_context_accepts_the_pinned_frame_but_quotes_only_its_source_body(
 
     context = _bound_context(system)
     body = context["evidence"][0]["text"]
-    frame = ("[DOCUMENT] 01/TEST — Nguồn\n[STRUCTURE] ARTICLE:1 > CLAUSE:1\n"
-             "[STRUCTURAL_CONTEXT]\nChỉ áp dụng cho nhóm A:\n[TEXT] " + body)
+    frame = (
+        "[DOCUMENT] 01/TEST — Nguồn\n[STRUCTURE] ARTICLE:1 > CLAUSE:1\n"
+        "[STRUCTURAL_CONTEXT]\nChỉ áp dụng cho nhóm A:\n[TEXT] " + body
+    )
     context["evidence"][0]["text"] = frame
     packet = _bound_packet(context)
     node = packet["evidence_nodes"][0]
     node["text_raw"] = body
     node["provenance"]["source_content_hash"] = "b" * 64
-    node["structural_context_sources"] = [{
-        "kind": "DIRECT_CONTENT", "text": "Chỉ áp dụng cho nhóm A:",
-        "artifact_id": node["provenance"]["artifact_id"], "artifact_sha256": "a" * 64,
-        "source_content_sha256": "b" * 64, "verification_basis": "SOURCE_BOUND_STRUCTURE",
-    }]
+    node["structural_context_sources"] = [
+        {
+            "kind": "DIRECT_CONTENT",
+            "text": "Chỉ áp dụng cho nhóm A:",
+            "artifact_id": node["provenance"]["artifact_id"],
+            "artifact_sha256": "a" * 64,
+            "source_content_sha256": "b" * 64,
+            "verification_basis": "SOURCE_BOUND_STRUCTURE",
+        }
+    ]
     validate_bound_context(context, packet)
     assert source_quote_text(context["evidence"][0], system) == body
     context["evidence"][0]["text"] = frame.replace("nhóm A", "nhóm khác")
@@ -183,9 +190,7 @@ def test_bound_context_rejects_query_plan_issue_projection_mismatch(system):
     context = _bound_context(system)
     packet = _bound_packet(context)
     packet["query_plan"]["issues"][0]["text"] = "issue projection khác"
-    packet["eligibility_receipt"]["query_plan_sha256"] = query_plan_sha256(
-        packet["query_plan"]
-    )
+    packet["eligibility_receipt"]["query_plan_sha256"] = query_plan_sha256(packet["query_plan"])
 
     with pytest.raises(VerificationError, match="issue projection issue-1 khác QueryPlan gốc"):
         validate_bound_context(context, packet)
@@ -278,9 +283,7 @@ def _quote_claim(context, claim_id="quote"):
     body = " \nKhoản 1: nội dung trích nguyên văn.\n "
     if context["system"] == "B0":
         evidence["text"] = (
-            "[DOCUMENT] 01/TEST - Bộ luật fixture\n"
-            "[STRUCTURE] ARTICLE: Điều 1\n[TEXT] "
-            + body
+            "[DOCUMENT] 01/TEST - Bộ luật fixture\n[STRUCTURE] ARTICLE: Điều 1\n[TEXT] " + body
         )
     else:
         evidence["text"] = body
@@ -472,9 +475,7 @@ def test_long_exact_rule_quote_uses_source_identity_without_loading_nli(system, 
         raise AssertionError("quote RULE nguyên văn không được nạp NLI")
 
     monkeypatch.setattr(nli, "_load", fail_if_loaded)
-    result = verify_claim_support(
-        claims, context, nli, original_claim_texts={"rule": source_text}
-    )
+    result = verify_claim_support(claims, context, nli, original_claim_texts={"rule": source_text})
 
     assert result["verdict"] == "PASS"
     assert result["model"]["name"] == "MoritzLaurer/mDeBERTa-v3-base-mnli-xnli"
@@ -689,7 +690,9 @@ def test_exact_rule_cannot_bypass_missing_history_segments():
         verify_claim_support(
             [claim],
             context,
-            SimpleNamespace(score=lambda *_args, **_kwargs: pytest.fail("không được gọi NLI"), model_info={}),
+            SimpleNamespace(
+                score=lambda *_args, **_kwargs: pytest.fail("không được gọi NLI"), model_info={}
+            ),
         )
 
 
@@ -779,9 +782,7 @@ def test_complete_quote_sources_do_not_require_fictitious_case_fact_claims(syste
 
 @pytest.mark.parametrize("system", ["C1", "P1"])
 @pytest.mark.parametrize("coverage", [None, "SUFFICIENT", "INSUFFICIENT"])
-def test_full_quote_still_requires_complete_issue_role_and_history_coverage(
-    system, coverage
-):
+def test_full_quote_still_requires_complete_issue_role_and_history_coverage(system, coverage):
     context = _context(system)
     _make_partial_history_incomplete(context)
     claim = _quote_claim(context)

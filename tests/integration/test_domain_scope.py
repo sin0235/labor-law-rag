@@ -30,22 +30,37 @@ def test_pension_coverage_exception_keeps_worker_insurance_scope_and_listed_cond
     parent = "Người lao động đang hưởng lương hưu, trợ cấp bảo hiểm xã hội hằng tháng dưới đây thì không thuộc đối tượng tham gia bảo hiểm xã hội bắt buộc:"
     assert classify_provision(parent) == "BHXH_HDLD"
     assert classify_provision(parent, verification_status="CONFLICT") == "UNKNOWN"
-    assert classify_provision("Người lao động hưởng lương hưu theo mức trợ cấp hưu trí.") == "OUT_OF_SCOPE"
-    ancestors = [{"provision_id": "clause", "node_type": "CLAUSE", "heading_text": parent,
-                  "domain_decision": "BHXH_HDLD"}]
+    assert (
+        classify_provision("Người lao động hưởng lương hưu theo mức trợ cấp hưu trí.")
+        == "OUT_OF_SCOPE"
+    )
+    ancestors = [
+        {
+            "provision_id": "clause",
+            "node_type": "CLAUSE",
+            "heading_text": parent,
+            "domain_decision": "BHXH_HDLD",
+        }
+    ]
     child = domain_scope_module._classify_source_domain(
         "Người đang hưởng trợ cấp hằng tháng theo Quyết định số 91/2000/QĐ-TTg.",
-        node_type="POINT", heading_text="d) Người đang hưởng trợ cấp hằng tháng.", ancestors=ancestors,
+        node_type="POINT",
+        heading_text="d) Người đang hưởng trợ cấp hằng tháng.",
+        ancestors=ancestors,
     )
     assert child["domain_decision"] == "BHXH_HDLD"
     assert child["domain_context_source_provision_id"] == "clause"
     assert child["domain_decision_basis"] == "STRUCTURAL_ANCESTOR_CONTEXT"
     unrelated = domain_scope_module._classify_source_domain(
-        "Thủ tục hưởng lương hưu.", node_type="POINT", ancestors=ancestors,
+        "Thủ tục hưởng lương hưu.",
+        node_type="POINT",
+        ancestors=ancestors,
     )
     assert unrelated["domain_decision"] == "OUT_OF_SCOPE"
     blocked = domain_scope_module._classify_source_domain(
-        "Người đang hưởng trợ cấp hằng tháng.", node_type="POINT", ancestors=ancestors,
+        "Người đang hưởng trợ cấp hằng tháng.",
+        node_type="POINT",
+        ancestors=ancestors,
         blocked_reason="SOURCE_CONFLICT",
     )
     assert blocked["domain_decision"] == "UNKNOWN"
@@ -328,6 +343,7 @@ def test_wage_contribution_rates_are_not_excluded_by_fund_names(fund, rate):
 def test_contribution_signal_does_not_admit_voluntary_insurance_or_benefit_conditions(text):
     assert classify_provision(text, "Luật Bảo hiểm xã hội") == "OUT_OF_SCOPE"
     assert _provision_content_terms(text, "Luật Bảo hiểm xã hội") == []
+
 
 def test_mixed_insurance_heading_and_employee_coverage_survive_exclusion():
     heading = "Điều 168. Tham gia bảo hiểm xã hội, bảo hiểm y tế, bảo hiểm thất nghiệp"

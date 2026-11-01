@@ -106,21 +106,34 @@ def _system(report, name="B0"):
 
 
 def _alignment(clauses):
-    versions = {"old_rule": "version-old", "new_rule": "version-new",
-                "amendment": "version-amendment", "effective": "version-amendment"}
+    versions = {
+        "old_rule": "version-old",
+        "new_rule": "version-new",
+        "amendment": "version-amendment",
+        "effective": "version-amendment",
+    }
     return {
         "scope": "SOURCE_FRAGMENT_VERSION_CANDIDATES_NOT_ELIGIBILITY",
-        "clause_bindings": {system: {
-            key: {"status": "SINGLE", "candidate_version_ids": [versions[key]],
-                  "projected_text": clause["text"]} for key, clause in clauses.items()
-        } for system in ("B0", "C1")},
+        "clause_bindings": {
+            system: {
+                key: {
+                    "status": "SINGLE",
+                    "candidate_version_ids": [versions[key]],
+                    "projected_text": clause["text"],
+                }
+                for key, clause in clauses.items()
+            }
+            for system in ("B0", "C1")
+        },
     }
 
 
 def test_bound_history_rejects_same_text_from_wrong_version():
     labels, clauses, predictions = _fixture()
     predictions[1]["contexts"][0]["version_id"] = "wrong-version"
-    report = score_history_evidence(labels, clauses, predictions, source_alignment=_alignment(clauses))
+    report = score_history_evidence(
+        labels, clauses, predictions, source_alignment=_alignment(clauses)
+    )
     assert report["systems"]["C1"]["history_stage_source_completion"]["value"] == 1
     bound = report["source_version_evidence"]["systems"]
     assert bound["B0"]["history_stage_bound_source_completion"] == {"value": 1.0, "denominator": 2}
@@ -132,7 +145,8 @@ def test_ambiguous_gold_binding_is_unmeasured_with_group_counts_preserved():
     labels, clauses, predictions = _fixture()
     alignment = _alignment(clauses)
     alignment["clause_bindings"]["C1"]["amendment"].update(
-        status="AMBIGUOUS", candidate_version_ids=["parent", "child"])
+        status="AMBIGUOUS", candidate_version_ids=["parent", "child"]
+    )
     report = score_history_evidence(labels, clauses, predictions, source_alignment=alignment)
     for system, result in report["source_version_evidence"]["systems"].items():
         assert result["history_stage_bound_source_completion"] == {"value": None, "denominator": 0}
@@ -196,7 +210,8 @@ def test_missing_effectivity_and_zero_action_denominator():
     labels, clauses, predictions = _fixture()
     for prediction in predictions:
         prediction["contexts"] = [
-            context for context in prediction["contexts"]
+            context
+            for context in prediction["contexts"]
             if context["text"] != clauses["effective"]["text"]
         ]
 
@@ -222,9 +237,9 @@ def test_joint_requires_every_history_group_in_one_prompt_hash():
     contexts = predictions[0]["contexts"]
     for context in contexts:
         context["context_sha256"] = (
-            "prompt-stage-1" if context["text"] in {
-                clauses["old_rule"]["text"], clauses["amendment"]["text"]
-            } else "prompt-stage-2"
+            "prompt-stage-1"
+            if context["text"] in {clauses["old_rule"]["text"], clauses["amendment"]["text"]}
+            else "prompt-stage-2"
         )
     contexts.append(_context(clauses["amendment"], "version-amendment", "prompt-stage-2"))
     predictions[1]["contexts"] = deepcopy(contexts)
@@ -262,9 +277,7 @@ def test_chunks_from_different_versions_cannot_complete_one_clause():
 
 def test_missing_and_failed_predictions_remain_in_all_denominators():
     labels, clauses, predictions = _fixture()
-    predictions = [
-        {**predictions[0], "run_status": "RUN_FAILURE", "contexts": []}
-    ]
+    predictions = [{**predictions[0], "run_status": "RUN_FAILURE", "contexts": []}]
 
     report = score_history_evidence(labels, clauses, predictions)
 
@@ -302,4 +315,3 @@ def test_duplicate_unknown_query_and_invalid_system_are_rejected(mutation):
 
     with pytest.raises(ValueError):
         score_history_evidence(labels, clauses, predictions)
-

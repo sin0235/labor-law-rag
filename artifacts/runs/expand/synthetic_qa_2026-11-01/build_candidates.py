@@ -54,8 +54,14 @@ def load_bm25(sparse_dir):
 
 
 def bm25_scores(retriever, tokenizer, row_to_unit, query):
-    terms = bm25s.tokenize([query], lower=tokenizer["lower"], token_pattern=tokenizer["token_pattern"],
-                           stopwords=tokenizer.get("stopwords"), show_progress=False, return_ids=False)[0]
+    terms = bm25s.tokenize(
+        [query],
+        lower=tokenizer["lower"],
+        token_pattern=tokenizer["token_pattern"],
+        stopwords=tokenizer.get("stopwords"),
+        show_progress=False,
+        return_ids=False,
+    )[0]
     if not terms:
         return {}
     values = retriever.get_scores(terms)
@@ -81,21 +87,43 @@ def main():
     synthetic = [s for s in rows(args.synthetic)] if args.synthetic else []
     # Dev phụ tổng hợp: Điều tách rời với train; Điều đó được bảo vệ như dev chính thức (không vào positive/negative train).
     dev_articles = {
-        a for s in synthetic for a in {view.article[u] for u in s["positives"]}
+        a
+        for s in synthetic
+        for a in {view.article[u] for u in s["positives"]}
         if a and hashlib.sha256(a.encode()).digest()[0] % SYNTHETIC_DEV_MOD == 0
     }
     protected_units = tm.protect(view, protected | dev_articles)
     quotes = {r["query_id"]: [q["text"] for q in r["source_quotes"]] for r in rows(SRC_LABELS)}
 
     queries = [
-        {**{k: c[k] for k in ("query_id", "query", "query_time", "split", "family_id", "origin", "positives")},
-         "quotes": quotes[c["query_id"]]}
-        for c in rows(INPUTS / "official_pairs.jsonl") if c["split"] in ("train", "dev")
+        {
+            **{
+                k: c[k]
+                for k in (
+                    "query_id",
+                    "query",
+                    "query_time",
+                    "split",
+                    "family_id",
+                    "origin",
+                    "positives",
+                )
+            },
+            "quotes": quotes[c["query_id"]],
+        }
+        for c in rows(INPUTS / "official_pairs.jsonl")
+        if c["split"] in ("train", "dev")
     ]
     # Câu Q&A chính thức về lương hưu nằm ngoài vòng đời hợp đồng; rule do scope v2 khóa (EVAL không đổi).
-    rule = next(r for r in json.loads(SCOPE_CONFIG.read_text())["scope"]["rules"] if r["id"] == "pension_benefit")
+    rule = next(
+        r
+        for r in json.loads(SCOPE_CONFIG.read_text())["scope"]["rules"]
+        if r["id"] == "pension_benefit"
+    )
     pension = re.compile(rule["pattern"], re.IGNORECASE)
-    out_of_scope = [q for q in queries if q["origin"] == "OFFICIAL_QA" and pension.search(q["query"])]
+    out_of_scope = [
+        q for q in queries if q["origin"] == "OFFICIAL_QA" and pension.search(q["query"])
+    ]
     queries = [q for q in queries if q not in out_of_scope]
     # Positive trùng văn bản với unit bị bảo vệ bị bỏ (train: eval và dev; dev: eval); câu hết positive thì bỏ hẳn.
     trimmed_official = 0
@@ -136,7 +164,9 @@ def main():
         assert not set(q["positives"]) & (units - own), q["query_id"]
     evals = [normalized(x) for x in protected_questions(include_dev=False)]
     texts = [normalized(q["query"]) for q in queries] + evals
-    leaks = {i for i, j in near_duplicate_pairs(texts) if i < len(queries) <= j}  # Jaccard 1 gồm cả trùng hẳn
+    leaks = {
+        i for i, j in near_duplicate_pairs(texts) if i < len(queries) <= j
+    }  # Jaccard 1 gồm cả trùng hẳn
     assert not leaks, [queries[i]["query_id"] for i in sorted(leaks)][:10]
 
     out = []
@@ -145,23 +175,44 @@ def main():
         scores = bm25_scores(retriever, tokenizer, row_to_unit, q["query"])
         negatives = (
             [{"unit_id": u, "type": "N_LEX"} for u in tm.n_lex(scores, mask, K_LEX)]
-            + [{"unit_id": u, "type": "N_STRUCT"} for u in tm.n_struct(view, q["positives"], scores, mask, K_STRUCT)]
-            + [{"unit_id": u, "type": "N_TEMP"} for u in tm.n_temp(view, q["positives"], q["query_time"], protected_units)]
+            + [
+                {"unit_id": u, "type": "N_STRUCT"}
+                for u in tm.n_struct(view, q["positives"], scores, mask, K_STRUCT)
+            ]
+            + [
+                {"unit_id": u, "type": "N_TEMP"}
+                for u in tm.n_temp(view, q["positives"], q["query_time"], protected_units)
+            ]
         )
         seen, unique = set(), []
         for n in negatives:
             if n["unit_id"] not in seen:
                 seen.add(n["unit_id"])
                 unique.append(n)
-        out.append({k: q[k] for k in ("query_id", "query", "query_time", "split", "family_id", "origin", "positives")}
-                   | {"negative_candidates": unique})
+        out.append(
+            {
+                k: q[k]
+                for k in (
+                    "query_id",
+                    "query",
+                    "query_time",
+                    "split",
+                    "family_id",
+                    "origin",
+                    "positives",
+                )
+            }
+            | {"negative_candidates": unique}
+        )
 
     args.output_dir.mkdir(parents=True, exist_ok=False)
     payload = "".join(json.dumps(x, ensure_ascii=False, sort_keys=True) + "\n" for x in out)
     (args.output_dir / "candidates.jsonl").write_text(payload, encoding="utf-8")
     counts = {
         "queries": dict(Counter(f"{x['split']}/{x['origin']}" for x in out)),
-        "negative_candidates": dict(Counter(n["type"] for x in out for n in x["negative_candidates"])),
+        "negative_candidates": dict(
+            Counter(n["type"] for x in out for n in x["negative_candidates"])
+        ),
         "queries_with_time": sum(x["query_time"] is not None for x in out),
         "queries_without_negative": sum(not x["negative_candidates"] for x in out),
         "synthetic_dropped_protected_text": dropped_protected_text,
@@ -173,18 +224,31 @@ def main():
         "protected_units": len(protected_units),
     }
     manifest = {
-        "schema_version": 1, "namespace": "expand", "artifact_kind": "TRAIN_NEGATIVE_CANDIDATES",
-        "label_strength": "WEAK_TRAIN_LABEL", "k": {"N_LEX": K_LEX, "N_STRUCT": K_STRUCT},
-        "false_negative_filter": "PENDING_KAGGLE_BGE_M3", "counts": counts,
-        "inputs_sha256": {"scope_config": sha(SCOPE_CONFIG), "c1_v49_units": UNITS_SHA, "c1_v49_metadata": META_SHA,
-                          "graph_edges": sha(args.graph_edges), "train_inputs_manifest": sha(INPUTS / "manifest.json"),
-                          **({"synthetic": sha(args.synthetic)} if args.synthetic else {})},
-        "code_sha256": {"build_candidates.py": sha(__file__),
-                        "train_mining.py": sha(ROOT / "src/labor_law_rag/evaluation/train_mining.py")},
+        "schema_version": 1,
+        "namespace": "expand",
+        "artifact_kind": "TRAIN_NEGATIVE_CANDIDATES",
+        "label_strength": "WEAK_TRAIN_LABEL",
+        "k": {"N_LEX": K_LEX, "N_STRUCT": K_STRUCT},
+        "false_negative_filter": "PENDING_KAGGLE_BGE_M3",
+        "counts": counts,
+        "inputs_sha256": {
+            "scope_config": sha(SCOPE_CONFIG),
+            "c1_v49_units": UNITS_SHA,
+            "c1_v49_metadata": META_SHA,
+            "graph_edges": sha(args.graph_edges),
+            "train_inputs_manifest": sha(INPUTS / "manifest.json"),
+            **({"synthetic": sha(args.synthetic)} if args.synthetic else {}),
+        },
+        "code_sha256": {
+            "build_candidates.py": sha(__file__),
+            "train_mining.py": sha(ROOT / "src/labor_law_rag/evaluation/train_mining.py"),
+        },
         "files_sha256": {"candidates.jsonl": hashlib.sha256(payload.encode()).hexdigest()},
         "responsible_person": "Trần Phúc Toàn",
     }
-    (args.output_dir / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
+    (args.output_dir / "manifest.json").write_text(
+        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n"
+    )
     print(json.dumps(counts, ensure_ascii=False))
 
 

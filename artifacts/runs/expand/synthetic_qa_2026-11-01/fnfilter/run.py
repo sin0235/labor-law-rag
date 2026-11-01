@@ -14,7 +14,15 @@ def find(name):
 
 code = find("fnfilter.py")
 subprocess.run(
-    [sys.executable, str(code), "--candidates", str(find("candidates.jsonl")),
-     "--units", str(find("logical_retrieval_units.jsonl")), "--output-dir", "/kaggle/working/out"],
+    [
+        sys.executable,
+        str(code),
+        "--candidates",
+        str(find("candidates.jsonl")),
+        "--units",
+        str(find("logical_retrieval_units.jsonl")),
+        "--output-dir",
+        "/kaggle/working/out",
+    ],
     check=True,
 )

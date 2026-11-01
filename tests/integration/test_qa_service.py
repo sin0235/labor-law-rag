@@ -76,7 +76,11 @@ def test_partial_answer_keeps_its_content_citations_and_coverage_metadata():
     assert result["citations"][0]["evidence_id"] == "E1"
     assert result["citations"][0]["version_id"] == "V1"
     assert result["citations"][0]["source_url"] == "https://vbpl.vn/example"
-    assert result["evidence"][0]["source_window"] == {"word_start": 12, "word_end": 13, "total_words": 28}
+    assert result["evidence"][0]["source_window"] == {
+        "word_start": 12,
+        "word_end": 13,
+        "total_words": 28,
+    }
 
 
 @pytest.mark.parametrize("url", ["javascript:alert(1)", "https://user:password@vbpl.vn/doc"])
@@ -160,12 +164,18 @@ def test_service_forwards_history_interval():
 
 
 @pytest.mark.parametrize(
-    "reason", [
-        "INVALID_GENERATOR_JSON", "INVALID_GENERATOR_CLAIMS", "GENERATOR_OUTPUT_TRUNCATED",
-        "GENERATOR_UNAVAILABLE", "SEMANTIC_VERIFICATION_UNAVAILABLE",
-        "PROMPT_BUDGET_EXCEEDED", "INVALID_EVIDENCE_PACKET",
-        "TOKENIZER_UNAVAILABLE", "EVIDENCE_CONTEXT_BUDGET_EXCEEDED",
-    ]
+    "reason",
+    [
+        "INVALID_GENERATOR_JSON",
+        "INVALID_GENERATOR_CLAIMS",
+        "GENERATOR_OUTPUT_TRUNCATED",
+        "GENERATOR_UNAVAILABLE",
+        "SEMANTIC_VERIFICATION_UNAVAILABLE",
+        "PROMPT_BUDGET_EXCEEDED",
+        "INVALID_EVIDENCE_PACKET",
+        "TOKENIZER_UNAVAILABLE",
+        "EVIDENCE_CONTEXT_BUDGET_EXCEEDED",
+    ],
 )
 def test_generation_failure_is_not_displayed_as_missing_legal_evidence(reason):
     response = {
@@ -181,10 +191,16 @@ def test_generation_failure_is_not_displayed_as_missing_legal_evidence(reason):
     assert result["answer"] != _MESSAGES["INSUFFICIENT_EVIDENCE"]
 
 
-@pytest.mark.parametrize("reason", ["UNSUPPORTED_ISSUE_DECOMPOSITION", "ISSUE_DECOMPOSITION_UNRESOLVED"])
+@pytest.mark.parametrize(
+    "reason", ["UNSUPPORTED_ISSUE_DECOMPOSITION", "ISSUE_DECOMPOSITION_UNRESOLVED"]
+)
 def test_issue_parser_limit_does_not_request_missing_user_information(reason):
-    response = {"status": "INSUFFICIENT_EVIDENCE", "reason_code": reason,
-                "answer": "", "citations": []}
+    response = {
+        "status": "INSUFFICIENT_EVIDENCE",
+        "reason_code": reason,
+        "answer": "",
+        "citations": [],
+    }
     pipeline = SimpleNamespace(run=lambda *_args, **_kwargs: {"response": response, "trace": {}})
     result = QAService({"b0": pipeline, "c1": pipeline}).ask("Hỏi", system="c1")
     assert result["status"] == "INSUFFICIENT_EVIDENCE"
@@ -196,7 +212,9 @@ def test_issue_parser_limit_does_not_request_missing_user_information(reason):
 
 @pytest.mark.parametrize("graph_valid", [True, False])
 @pytest.mark.parametrize("gpu_count", [1, 2])
-def test_startup_validates_graph_before_loading_models(tmp_path, monkeypatch, graph_valid, gpu_count):
+def test_startup_validates_graph_before_loading_models(
+    tmp_path, monkeypatch, graph_valid, gpu_count
+):
     import torch
 
     from labor_law_rag.generation import qa, verifier
@@ -431,8 +449,10 @@ def test_b0_receives_lookup_context_for_prompt_after_unfiltered_retrieval():
     from labor_law_rag.generation.qa import QAPipeline
 
     calls = []
-    plan = {"issues": [{"issue_id": "i1", "time_basis": "UNRESOLVED"}],
-            "unresolved_fields": [{"issue_id": "i1", "reason": "MISSING_LEGAL_TIME"}]}
+    plan = {
+        "issues": [{"issue_id": "i1", "time_basis": "UNRESOLVED"}],
+        "unresolved_fields": [{"issue_id": "i1", "reason": "MISSING_LEGAL_TIME"}],
+    }
 
     def retrieve(question, **options):
         calls.append((question, options))
@@ -441,8 +461,12 @@ def test_b0_receives_lookup_context_for_prompt_after_unfiltered_retrieval():
     pipeline = object.__new__(QAPipeline)
     pipeline.system = "B0"
     pipeline.retriever = SimpleNamespace(retrieve=retrieve)
-    context = {"lookup_date": "2026-09-04", "basis": "AS_OF_SNAPSHOT_SCENARIO",
-               "source_url": "https://example.com/snapshot", "source_sha256": "a" * 64}
+    context = {
+        "lookup_date": "2026-09-04",
+        "basis": "AS_OF_SNAPSHOT_SCENARIO",
+        "source_url": "https://example.com/snapshot",
+        "source_sha256": "a" * 64,
+    }
     result = pipeline._retrieve("Câu hỏi", {"query_time_context": context})
     assert calls == [("Câu hỏi", {})]
     assert result["query_plan"]["legal_as_of"] == "2026-09-04"

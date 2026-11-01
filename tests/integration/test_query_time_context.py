@@ -35,22 +35,31 @@ def _field(issue_id, reason="MISSING_LEGAL_TIME"):
     return {"issue_id": issue_id, "field": "legal_as_of", "reason": reason}
 
 
-@pytest.mark.parametrize("question", [
-    "Theo Nghị định số 12/2022/NĐ-CP, tỷ lệ trả bù là bao nhiêu?",
-    "Nghị quyết 261/2025/QH15 ngày 11/12/2025 áp dụng cho ai?",
-    "Theo Nghị định 173/2025/NĐ-CP và Luật BHXH năm 2024, phải đóng thế nào?",
-    "Nghị định 38/2022/NĐ-CP có hiệu lực ngày 1/7/2022 quy định thế nào?",
-])
-@pytest.mark.parametrize("basis", [
-    "USER_REQUEST_DATE", "AS_OF_PUBLICATION_SCENARIO", "AS_OF_SNAPSHOT_SCENARIO",
-])
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Theo Nghị định số 12/2022/NĐ-CP, tỷ lệ trả bù là bao nhiêu?",
+        "Nghị quyết 261/2025/QH15 ngày 11/12/2025 áp dụng cho ai?",
+        "Theo Nghị định 173/2025/NĐ-CP và Luật BHXH năm 2024, phải đóng thế nào?",
+        "Nghị định 38/2022/NĐ-CP có hiệu lực ngày 1/7/2022 quy định thế nào?",
+    ],
+)
+@pytest.mark.parametrize(
+    "basis",
+    [
+        "USER_REQUEST_DATE",
+        "AS_OF_PUBLICATION_SCENARIO",
+        "AS_OF_SNAPSHOT_SCENARIO",
+    ],
+)
 def test_missing_time_fills_per_issue_despite_raw_document_dates(context, question, basis):
     context["basis"] = basis
     plan = {
         "question": question,
         "issues": [_issue("missing"), _issue("event")],
         "unresolved_fields": [
-            _field("missing"), _field("event", "UNRESOLVED_LEGAL_TIME_BASIS"),
+            _field("missing"),
+            _field("event", "UNRESOLVED_LEGAL_TIME_BASIS"),
         ],
         "legal_as_of": None,
     }
@@ -67,10 +76,15 @@ def test_missing_time_fills_per_issue_despite_raw_document_dates(context, questi
     assert result["question"] == question
 
 
-@pytest.mark.parametrize("reason", [
-    "UNRESOLVED_LEGAL_TIME_BASIS", "MISSING_EVENT_TIME_FACT",
-    "INVALID_EVENT_TIME_FACT", "AMBIGUOUS_EVENT_TIME_FACT",
-])
+@pytest.mark.parametrize(
+    "reason",
+    [
+        "UNRESOLVED_LEGAL_TIME_BASIS",
+        "MISSING_EVENT_TIME_FACT",
+        "INVALID_EVENT_TIME_FACT",
+        "AMBIGUOUS_EVENT_TIME_FACT",
+    ],
+)
 @pytest.mark.parametrize("also_missing", [False, True])
 def test_context_never_overrides_unresolved_event_basis(context, reason, also_missing):
     fields = [_field("event", reason)]
@@ -100,14 +114,17 @@ def test_business_background_date_cannot_be_replaced_by_lookup_date(context):
 def test_resolved_as_of_and_interval_remain_when_another_issue_is_filled(context):
     as_of = _issue("as_of")
     as_of.update(
-        legal_as_of="2022-03-01", time_basis="LEGAL_AS_OF:2022-03-01 (question_event)",
-        time_basis_source="question_event", time_basis_fact_ids=["termination"],
+        legal_as_of="2022-03-01",
+        time_basis="LEGAL_AS_OF:2022-03-01 (question_event)",
+        time_basis_source="question_event",
+        time_basis_fact_ids=["termination"],
         time_basis_source_spans=[{"start": 0, "end": 8, "text": "1/3/2022"}],
     )
     interval = _issue("interval")
     interval.update(
         legal_interval={"start": "2025-05", "end": "2025-06", "precision": "MONTH"},
-        time_basis="LEGAL_INTERVAL", time_basis_source="question",
+        time_basis="LEGAL_INTERVAL",
+        time_basis_source="question",
     )
     plan = {
         "legal_as_of": "2022-03-01",
@@ -124,8 +141,7 @@ def test_resolved_as_of_and_interval_remain_when_another_issue_is_filled(context
 
 
 def test_all_missing_issues_set_shared_lookup_date(context):
-    plan = {"issues": [_issue("a"), _issue("b")],
-            "unresolved_fields": [_field("a"), _field("b")]}
+    plan = {"issues": [_issue("a"), _issue("b")], "unresolved_fields": [_field("a"), _field("b")]}
     result = apply_query_time_context(plan, context)
     assert result["legal_as_of"] == context["lookup_date"]
     assert result["legal_as_of_source"] == context["basis"]
@@ -138,19 +154,22 @@ def test_issue_without_missing_field_is_not_filled(context):
     assert result["issues"] == plan["issues"]
 
 
-@pytest.mark.parametrize(("key", "value"), [
-    ("lookup_date", "2026-02-30"),
-    ("lookup_date", "20260904"),
-    ("lookup_date", 20260904),
-    ("basis", "IMPLICIT_CURRENT_DATE"),
-    ("source_url", "http://example.gov.vn/question"),
-    ("source_url", ""),
-    ("source_url", None),
-    ("source_sha256", "a" * 63),
-    ("source_sha256", "A" * 64),
-    ("source_sha256", "g" * 64),
-    ("source_sha256", None),
-])
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("lookup_date", "2026-02-30"),
+        ("lookup_date", "20260904"),
+        ("lookup_date", 20260904),
+        ("basis", "IMPLICIT_CURRENT_DATE"),
+        ("source_url", "http://example.gov.vn/question"),
+        ("source_url", ""),
+        ("source_url", None),
+        ("source_sha256", "a" * 63),
+        ("source_sha256", "A" * 64),
+        ("source_sha256", "g" * 64),
+        ("source_sha256", None),
+    ],
+)
 def test_invalid_context_provenance_is_rejected_without_mutation(context, key, value):
     context[key] = value
     plan = {"issues": [_issue("a")], "unresolved_fields": [_field("a")]}
@@ -174,7 +193,9 @@ def test_extra_provenance_field_is_rejected(context):
 
 
 @pytest.mark.parametrize("period", ["đầu năm 2026", "đầu tháng 2/2026"])
-def test_asserted_beginning_period_ends_at_publication_without_inventing_event_date(context, period):
+def test_asserted_beginning_period_ends_at_publication_without_inventing_event_date(
+    context, period
+):
     from labor_law_rag.retrieval.query_compiler import compile_query
 
     context["lookup_date"] = "2026-02-13"
@@ -192,8 +213,7 @@ def test_asserted_beginning_period_ends_at_publication_without_inventing_event_d
     assert plan == original
 
 
-@pytest.mark.parametrize("period", ["năm 2026", "cuối năm 2026", "giữa năm 2026",
-                                    "đầu năm 2027"])
+@pytest.mark.parametrize("period", ["năm 2026", "cuối năm 2026", "giữa năm 2026", "đầu năm 2027"])
 def test_publication_context_does_not_shorten_explicit_or_future_period(context, period):
     from labor_law_rag.retrieval.query_compiler import compile_query
 
@@ -206,7 +226,9 @@ def test_hypothetical_beginning_period_is_not_capped_at_publication(context):
     from labor_law_rag.retrieval.query_compiler import compile_query
 
     context["lookup_date"] = "2026-02-13"
-    plan = compile_query("Nếu công ty sẽ đổi tên vào đầu năm 2026 thì tôi có được trả bảo hiểm không?")
+    plan = compile_query(
+        "Nếu công ty sẽ đổi tên vào đầu năm 2026 thì tôi có được trả bảo hiểm không?"
+    )
     assert apply_query_time_context(plan, context)["issues"] == plan["issues"]
 
 
@@ -245,13 +267,20 @@ def _open_period_plan():
     start = question.index("15/5/2025")
     issue = _issue("period")
     issue.update(
-        legal_time_scope="OPEN_PERIOD", legal_period_start="2025-05-15",
-        pending_legal_period={"source_spans": [
-            {"start": start, "end": start + 9, "text": "15/5/2025"},
-        ]},
+        legal_time_scope="OPEN_PERIOD",
+        legal_period_start="2025-05-15",
+        pending_legal_period={
+            "source_spans": [
+                {"start": start, "end": start + 9, "text": "15/5/2025"},
+            ]
+        },
     )
-    return {"question": question, "issues": [issue], "case_facts": [],
-            "unresolved_fields": [_field("period", "OPEN_LEGAL_PERIOD_END")]}
+    return {
+        "question": question,
+        "issues": [issue],
+        "case_facts": [],
+        "unresolved_fields": [_field("period", "OPEN_LEGAL_PERIOD_END")],
+    }
 
 
 def test_open_period_closes_at_lookup_context_without_inventing_event_day(context):
@@ -264,12 +293,14 @@ def test_open_period_closes_at_lookup_context_without_inventing_event_day(contex
     assert issue["legal_as_of"] is result["legal_as_of"] is None
     assert issue["time_basis_source"] == f"question_period+{context['basis']}"
     assert issue["time_basis"] == (
-        f"LEGAL_INTERVAL:2025-05-15..{context['lookup_date']} "
-        f"(question_period+{context['basis']})"
+        f"LEGAL_INTERVAL:2025-05-15..{context['lookup_date']} (question_period+{context['basis']})"
     )
     assert issue["interval_end_context"] == context
     assert issue["interval_end_context"] is not context
-    assert issue["time_basis_source_spans"] == plan["issues"][0]["pending_legal_period"]["source_spans"]
+    assert (
+        issue["time_basis_source_spans"]
+        == plan["issues"][0]["pending_legal_period"]["source_spans"]
+    )
     assert issue["time_basis_fact_ids"] == result["case_facts"] == []
     assert result["unresolved_fields"] == []
     assert plan == original
@@ -290,9 +321,12 @@ def test_open_period_with_lookup_before_start_remains_unresolved(context):
 def test_open_period_does_not_erase_another_blocker_on_same_issue(context):
     plan = _open_period_plan()
     plan["issues"].append(_issue("missing"))
-    plan["unresolved_fields"].extend([
-        _field("period", "UNRESOLVED_LEGAL_TIME_BASIS"), _field("missing"),
-    ])
+    plan["unresolved_fields"].extend(
+        [
+            _field("period", "UNRESOLVED_LEGAL_TIME_BASIS"),
+            _field("missing"),
+        ]
+    )
     original = deepcopy(plan)
     result = apply_query_time_context(plan, context)
     assert result["issues"][0] == plan["issues"][0]
@@ -335,13 +369,24 @@ def test_real_pension_question_crosses_graph_time_contract(context):
     plan = apply_query_time_context(compile_query(question), context)
     assert plan["intent"] != "CHANGE_HISTORY"
     assert len(plan["issues"]) == 3
-    graph = SimpleNamespace(manifest={
-        "graph_role": "CONTENT_QUERY_SCOPED", "logical_units_sha256": "b" * 64,
-        "snapshot_cutoff": "2026-09-04", "graph_snapshot_id": "snapshot:test",
-    })
+    graph = SimpleNamespace(
+        manifest={
+            "graph_role": "CONTENT_QUERY_SCOPED",
+            "logical_units_sha256": "b" * 64,
+            "snapshot_cutoff": "2026-09-04",
+            "graph_snapshot_id": "snapshot:test",
+        }
+    )
     receipt = QueryEligibilityContext(
-        query_plan_sha256(plan), "b" * 64, "2026-09-04", "c" * 64,
-        {}, {}, {}, {}, {},
+        query_plan_sha256(plan),
+        "b" * 64,
+        "2026-09-04",
+        "c" * 64,
+        {},
+        {},
+        {},
+        {},
+        {},
     )
     for issue in plan["issues"]:
         scoped, selected = _content_query_scope(plan, graph, receipt, issue["issue_id"])

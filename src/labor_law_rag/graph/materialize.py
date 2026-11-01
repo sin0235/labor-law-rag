@@ -1708,19 +1708,30 @@ def _content_relation_edges(
 
 
 def _content_provision_reference_edges(
-    units: dict[str, dict], versions: dict[str, dict],
-    nodes: dict[tuple[str, str], dict], snapshot_id: str,
+    units: dict[str, dict],
+    versions: dict[str, dict],
+    nodes: dict[tuple[str, str], dict],
+    snapshot_id: str,
 ) -> tuple[list[dict], list[dict]]:
     """Đích Điều/Khoản thuộc snapshot nội dung, độc lập với relation interval normative."""
     from labor_law_rag.cross_document.provision_references import resolve_provision_references
 
-    identities = {key[1]: {**row, "provision_id": key[1]}
-                  for key, row in nodes.items() if key[0] == "PROVISION_IDENTITY"}
-    documents = {key[1]: {**row, "document_id": key[1],
-                         "number_normalized": row.get("official_number"),
-                         "type_raw": row.get("document_type"),
-                         "artifact_id": row.get("canonical_artifact_id")}
-                 for key, row in nodes.items() if key[0] == "DOCUMENT"}
+    identities = {
+        key[1]: {**row, "provision_id": key[1]}
+        for key, row in nodes.items()
+        if key[0] == "PROVISION_IDENTITY"
+    }
+    documents = {
+        key[1]: {
+            **row,
+            "document_id": key[1],
+            "number_normalized": row.get("official_number"),
+            "type_raw": row.get("document_type"),
+            "artifact_id": row.get("canonical_artifact_id"),
+        }
+        for key, row in nodes.items()
+        if key[0] == "DOCUMENT"
+    }
     facts, ledger = resolve_provision_references(units, versions, identities, documents)
     edges = []
     for fact in facts:
@@ -1733,24 +1744,45 @@ def _content_provision_reference_edges(
         if not isinstance(target.get("source_structure_binding"), dict):
             ledger.append({**fact, "reason": "REFERENCE_TARGET_SOURCE_BINDING_MISSING"})
             continue
-        edges.append(_content_edge(
-            "REFERENCES", "PROVISION_VERSION", source_id, "PROVISION_IDENTITY", target_id,
-            snapshot_id=snapshot_id, source_version_binding_status="BOUND",
-            artifact_id=proof["artifact_id"], artifact_locator=proof["source_locator"],
-            source_span_start=fact["source_span_start"], source_span_end=fact["source_span_end"],
-            source_span_text=fact["source_span_text"],
-            source_content_hash=proof["source_content_sha256"], source_content_verification=proof,
-            reference_kind="PROVISION_REFERENCE", reference_text=fact["source_span_text"],
-            reference_target_binding={
-                key: fact[key] for key in (
-                    "target_document_id", "target_structure_key", "target_number",
-                    "target_document_type", "self_reference",
-                )
-            } | {"target_structure_binding": target.get("source_structure_binding")},
-            verification_basis="EXACT_SOURCE_REFERENCE_UNIQUE_PROVISION",
-            relation_id=_stable_id("content-provision-reference", source_id,
-                                   fact["source_span_start"], fact["source_span_end"], target_id),
-        ))
+        edges.append(
+            _content_edge(
+                "REFERENCES",
+                "PROVISION_VERSION",
+                source_id,
+                "PROVISION_IDENTITY",
+                target_id,
+                snapshot_id=snapshot_id,
+                source_version_binding_status="BOUND",
+                artifact_id=proof["artifact_id"],
+                artifact_locator=proof["source_locator"],
+                source_span_start=fact["source_span_start"],
+                source_span_end=fact["source_span_end"],
+                source_span_text=fact["source_span_text"],
+                source_content_hash=proof["source_content_sha256"],
+                source_content_verification=proof,
+                reference_kind="PROVISION_REFERENCE",
+                reference_text=fact["source_span_text"],
+                reference_target_binding={
+                    key: fact[key]
+                    for key in (
+                        "target_document_id",
+                        "target_structure_key",
+                        "target_number",
+                        "target_document_type",
+                        "self_reference",
+                    )
+                }
+                | {"target_structure_binding": target.get("source_structure_binding")},
+                verification_basis="EXACT_SOURCE_REFERENCE_UNIQUE_PROVISION",
+                relation_id=_stable_id(
+                    "content-provision-reference",
+                    source_id,
+                    fact["source_span_start"],
+                    fact["source_span_end"],
+                    target_id,
+                ),
+            )
+        )
     return edges, ledger
 
 
@@ -2374,15 +2406,20 @@ def materialize_content_query_graph(
     if "snapshot_article_units.jsonl" in logical_inputs:
         scope = logical_run.get("snapshot_content_scope") or {}
         article_path = Path(scope.get("article_units_path", "")).resolve()
-        if (scope.get("basis") != "LOCKED_SOURCE_ARTICLE_INVENTORY"
-                or scope.get("normative_scope_preserved") is not True
-                or article_path.name != "logical_retrieval_units.jsonl"
-                or not article_path.is_relative_to(project_root)
-                or "expand" not in article_path.parts or "baseline" in article_path.parts):
+        if (
+            scope.get("basis") != "LOCKED_SOURCE_ARTICLE_INVENTORY"
+            or scope.get("normative_scope_preserved") is not True
+            or article_path.name != "logical_retrieval_units.jsonl"
+            or not article_path.is_relative_to(project_root)
+            or "expand" not in article_path.parts
+            or "baseline" in article_path.parts
+        ):
             raise GraphMaterializationError("snapshot article inventory không có lineage hợp lệ")
         stage_dirs["snapshot_articles"] = article_path.parent
         stage_runs["snapshot_articles"] = _record_stage_lineage(
-            article_path.parent, snapshot_cutoff, input_hashes,
+            article_path.parent,
+            snapshot_cutoff,
+            input_hashes,
         )
         input_paths["snapshot_article_units.jsonl"] = article_path
     transition_key = "transition_provision_transition_candidates.jsonl"
@@ -2841,7 +2878,10 @@ def materialize_content_query_graph(
     relation_edge_count = len(relation_edges)
 
     reference_edges, reference_ledger = _content_provision_reference_edges(
-        unit_by_entity, version_rows, nodes, snapshot_id,
+        unit_by_entity,
+        version_rows,
+        nodes,
+        snapshot_id,
     )
     edges.extend(reference_edges)
     ledger.extend(reference_ledger)

@@ -30,17 +30,24 @@ def expand_source_selection(selection: dict, context: dict) -> dict:
         for row in value["evidence"]
     ]
     # B0 chọn Điều-version; không để lựa chọn một window làm rơi điều kiện ở window khác.
-    selected_articles = {key for row, key in rows if row["evidence_id"] in sources and key is not None}
+    selected_articles = {
+        key for row, key in rows if row["evidence_id"] in sources and key is not None
+    }
     claims = []
     for row, article_key in rows:
         if row["evidence_id"] not in sources and article_key not in selected_articles:
             continue
-        claims.append({
-            "claim_id": f"Q{len(claims) + 1}", "claim_type": "QUOTE",
-            "evidence_ids": [row["evidence_id"]], "case_fact_ids": [],
-            "issue_ids": list(row.get("issue_ids", [])), "depends_on": [],
-            "text": source_quote_text(row, value["system"]),
-        })
+        claims.append(
+            {
+                "claim_id": f"Q{len(claims) + 1}",
+                "claim_type": "QUOTE",
+                "evidence_ids": [row["evidence_id"]],
+                "case_fact_ids": [],
+                "issue_ids": list(row.get("issue_ids", [])),
+                "depends_on": [],
+                "text": source_quote_text(row, value["system"]),
+            }
+        )
     result = {"coverage": coverage, "claims": claims}
     if not claims:
         result["abstain_reason_code"] = "INSUFFICIENT_EVIDENCE"
@@ -58,7 +65,9 @@ def render_quote_answer(claims: list[dict], context: dict) -> str:
         row = evidence[claim["evidence_ids"][0]]
         if claim["text"] != source_quote_text(row, context["system"]):
             raise ValueError("câu trích đã khác nguồn")
-        pieces.append(_render_piece(row, _with_extent_markers(claim["text"], row), context["system"]))
+        pieces.append(
+            _render_piece(row, _with_extent_markers(claim["text"], row), context["system"])
+        )
         merge_key = _merge_key(claim, row, context["system"])
         if merge_key is not None:
             merge_groups.setdefault(merge_key, []).append((index, claim, row))
@@ -85,12 +94,12 @@ def _render_piece(row: dict, excerpt: str, system: str) -> str:
     label.append(citation["locator"])
     if system in {"C1", "P1"} and row.get("applicable_segments"):
         spans = dict.fromkeys(
-            (item["start_inclusive"], item["end_exclusive"])
-            for item in row["applicable_segments"]
+            (item["start_inclusive"], item["end_exclusive"]) for item in row["applicable_segments"]
         )
-        label.append("Thời gian nguồn: " + "; ".join(
-            f"từ {start} đến trước {end}" for start, end in sorted(spans)
-        ))
+        label.append(
+            "Thời gian nguồn: "
+            + "; ".join(f"từ {start} đến trước {end}" for start, end in sorted(spans))
+        )
     return f"Trích {' — '.join(label)}:\n“{excerpt}”"
 
 

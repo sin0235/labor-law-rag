@@ -157,7 +157,7 @@ def test_replacement_articles_stay_bound_to_the_amending_article(tmp_path):
     payload = json.loads(source_path.read_bytes())
     payload["data"]["documentContent"]["content"] = (
         '<p class="prov-article">Điều 1.</p>'
-        '<p>1. Sửa đổi, bổ sung Điều 7a và Điều 7b như sau:</p>'
+        "<p>1. Sửa đổi, bổ sung Điều 7a và Điều 7b như sau:</p>"
         '<p class="prov-content">“Điều 7a. Nội dung thứ nhất.</p>'
         '<p class="prov-content">Điều 7b. Nội dung thứ hai.</p>'
         '<p class="prov-content">Một điều kiện áp dụng phải được giữ.”</p>'
@@ -424,11 +424,16 @@ def test_month_anchor_preserves_the_entire_half_open_calendar_interval(tmp_path)
     assert verify_source_gold(output, dataset, tmp_path)["valid"] is True
 
 
-@pytest.mark.parametrize("text,start,end,facet", [
-    ("năm 2022", "2022-01-01", "2023-01-01", "YEAR_PRECISION"),
-    ("từ năm 2007 đến năm 2015", "2007-01-01", "2016-01-01", "YEAR_RANGE_PRECISION"),
-])
-def test_year_anchor_preserves_calendar_scope_and_coverage_granularity(tmp_path, text, start, end, facet):
+@pytest.mark.parametrize(
+    "text,start,end,facet",
+    [
+        ("năm 2022", "2022-01-01", "2023-01-01", "YEAR_PRECISION"),
+        ("từ năm 2007 đến năm 2015", "2007-01-01", "2016-01-01", "YEAR_RANGE_PRECISION"),
+    ],
+)
+def test_year_anchor_preserves_calendar_scope_and_coverage_granularity(
+    tmp_path, text, start, end, facet
+):
     from labor_law_rag.evaluation.source_scoring import gold_label_coverage
     from labor_law_rag.evaluation.source_temporal_scoring import _anchor_matches, _gold_anchor
 
@@ -446,17 +451,25 @@ def test_year_anchor_preserves_calendar_scope_and_coverage_granularity(tmp_path,
     assert coverage["facets"]["MONTH_PRECISION"]["queries"] == 0
     anchor, _ = _gold_anchor(check)
     assert not _anchor_matches({"legal_as_of": start, "legal_interval": None}, anchor)
-    assert _anchor_matches({"legal_as_of": None, "legal_interval": {
-        "start": start, "end": str(int(end[:4]) - 1) + "-12-31"}}, anchor)
+    assert _anchor_matches(
+        {
+            "legal_as_of": None,
+            "legal_interval": {"start": start, "end": str(int(end[:4]) - 1) + "-12-31"},
+        },
+        anchor,
+    )
 
 
-@pytest.mark.parametrize("text,start,end", [
-    ("năm 2022", "2022-01-01", "2022-02-01"),
-    ("năm 2022", "2022-07-01", "2023-01-01"),
-    ("từ năm 2007 đến năm 2015", "2007-01-01", "2015-01-01"),
-    ("từ năm 2015 đến năm 2007", "2007-01-01", "2016-01-01"),
-    ("2022", "2022-01-01", "2023-01-01"),
-])
+@pytest.mark.parametrize(
+    "text,start,end",
+    [
+        ("năm 2022", "2022-01-01", "2022-02-01"),
+        ("năm 2022", "2022-07-01", "2023-01-01"),
+        ("từ năm 2007 đến năm 2015", "2007-01-01", "2015-01-01"),
+        ("từ năm 2015 đến năm 2007", "2007-01-01", "2016-01-01"),
+        ("2022", "2022-01-01", "2023-01-01"),
+    ],
+)
 def test_year_anchor_rejects_narrowed_reversed_or_unqualified_year(tmp_path, text, start, end):
     dataset, path, pack, check = _month_fixture(tmp_path, text)
     check["legal_interval"] = {"start": start, "end": end}
@@ -507,7 +520,8 @@ def test_temporal_validity_does_not_promote_unknown_case_applicability(tmp_path)
         "temporal_applicability_gold"
     ]
     assert [(c["decision_scope"], c["expected"]) for c in checks] == [
-        ("TEMPORAL_VALIDITY", "TRUE"), ("CASE_APPLICABILITY", "UNKNOWN")
+        ("TEMPORAL_VALIDITY", "TRUE"),
+        ("CASE_APPLICABILITY", "UNKNOWN"),
     ]
     full["expected"] = "TRUE"
     path.write_bytes(canonical(pack))
@@ -551,8 +565,11 @@ def test_unarticled_span_needs_the_same_source_document(document_number):
     from labor_law_rag.evaluation.source_scoring import _span_covered
 
     clause = {"article_key": None, "document_number": "38/2022/NĐ-CP", "text": "Căn cứ gốc."}
-    context = {"article_key": None, "text": clause["text"],
-               "citation": {"document_number": document_number}}
+    context = {
+        "article_key": None,
+        "text": clause["text"],
+        "citation": {"document_number": document_number},
+    }
     assert _span_covered(clause, [context]) is (document_number == clause["document_number"])
 
 

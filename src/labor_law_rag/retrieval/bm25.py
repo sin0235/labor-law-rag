@@ -239,10 +239,13 @@ class BM25Retriever:
     ) -> list[dict]:
         """Trả BM25 seed sau mask eligibility và gộp cửa sổ cùng source entity."""
         validate_limit(limit, BM25RetrievalError)
-        return rank_channel_hits("bm25", self.score_rows(query, eligible_row_ids=eligible_row_ids),
-                                 self.metadata, limit)
+        return rank_channel_hits(
+            "bm25", self.score_rows(query, eligible_row_ids=eligible_row_ids), self.metadata, limit
+        )
 
-    def score_rows(self, query: str, *, eligible_row_ids: set[int] | None = None) -> dict[int, float]:
+    def score_rows(
+        self, query: str, *, eligible_row_ids: set[int] | None = None
+    ) -> dict[int, float]:
         """Giữ score trước top-k; graph không phải truy xuất lại để chấm trong từng văn bản."""
         if not isinstance(query, str):
             raise BM25RetrievalError("query phải là chuỗi")

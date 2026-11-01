@@ -32,7 +32,10 @@ def rows(path):
 
 
 def log(stage, **fields):
-    print(json.dumps({"t": time.strftime("%H:%M:%S"), "stage": stage, **fields}, ensure_ascii=False), flush=True)
+    print(
+        json.dumps({"t": time.strftime("%H:%M:%S"), "stage": stage, **fields}, ensure_ascii=False),
+        flush=True,
+    )
 
 
 def select(candidate, scores):
@@ -59,7 +62,11 @@ def main():
     from sentence_transformers import SentenceTransformer
 
     candidates = rows(args.candidates)[: args.limit]
-    needed = {u for c in candidates for u in c["positives"] + [n["unit_id"] for n in c["negative_candidates"]]}
+    needed = {
+        u
+        for c in candidates
+        for u in c["positives"] + [n["unit_id"] for n in c["negative_candidates"]]
+    }
     texts = {r["unit_id"]: r["retrieval_text"] for r in rows(args.units) if r["unit_id"] in needed}
     missing = needed - texts.keys()
     if missing:
@@ -69,11 +76,21 @@ def main():
     if model.device.type == "cuda":
         model.half()
     unit_ids = sorted(texts)
-    unit_vec = model.encode([texts[u] for u in unit_ids], batch_size=args.batch_size, normalize_embeddings=True,
-                            convert_to_tensor=True, show_progress_bar=False)
+    unit_vec = model.encode(
+        [texts[u] for u in unit_ids],
+        batch_size=args.batch_size,
+        normalize_embeddings=True,
+        convert_to_tensor=True,
+        show_progress_bar=False,
+    )
     log("units_encoded", n=len(unit_ids))
-    query_vec = model.encode([c["query"] for c in candidates], batch_size=64, normalize_embeddings=True,
-                             convert_to_tensor=True, show_progress_bar=False)
+    query_vec = model.encode(
+        [c["query"] for c in candidates],
+        batch_size=64,
+        normalize_embeddings=True,
+        convert_to_tensor=True,
+        show_progress_bar=False,
+    )
     index = {u: i for i, u in enumerate(unit_ids)}
     out, dpr, dropped_total = [], [], 0
     for qi, cand in enumerate(candidates):
@@ -94,10 +111,19 @@ def main():
     (args.output_dir / "train_pairs_dpr.jsonl").write_text(payload_dpr, encoding="utf-8")
     import sentence_transformers
     import torch
+
     receipt = {
-        "schema_version": 1, "namespace": "expand", "artifact_kind": "TRAIN_PAIRS",
+        "schema_version": 1,
+        "namespace": "expand",
+        "artifact_kind": "TRAIN_PAIRS",
         "contract": "docs/plans/plan.md#hop-dong-train_pairs (duyệt 01/11/2026)",
-        "label_strength": "WEAK_TRAIN_LABEL", "false_negative_filter": {"model": MODEL, "ratio": RATIO, "keep": KEEP, "exempt": ["N_TEMP"]},
+        "label_strength": "WEAK_TRAIN_LABEL",
+        "false_negative_filter": {
+            "model": MODEL,
+            "ratio": RATIO,
+            "keep": KEEP,
+            "exempt": ["N_TEMP"],
+        },
         "counts": {
             "queries": dict(Counter(f"{x['split']}/{x['origin']}" for x in out)),
             "negatives": dict(Counter(n["type"] for x in out for n in x["negatives"])),
@@ -106,14 +132,26 @@ def main():
             "queries_with_time": sum(x["query_time"] is not None for x in out),
         },
         "inputs_sha256": {"candidates.jsonl": sha(args.candidates), "units": sha(args.units)},
-        "outputs_sha256": {"train_pairs.jsonl": hashlib.sha256(payload.encode()).hexdigest(),
-                           "train_pairs_dpr.jsonl": hashlib.sha256(payload_dpr.encode()).hexdigest()},
-        "recipes": {"train_pairs.jsonl": "PROPOSED", "train_pairs_dpr.jsonl": "DPR_INBATCH_PLUS_N_LEX"},
+        "outputs_sha256": {
+            "train_pairs.jsonl": hashlib.sha256(payload.encode()).hexdigest(),
+            "train_pairs_dpr.jsonl": hashlib.sha256(payload_dpr.encode()).hexdigest(),
+        },
+        "recipes": {
+            "train_pairs.jsonl": "PROPOSED",
+            "train_pairs_dpr.jsonl": "DPR_INBATCH_PLUS_N_LEX",
+        },
         "code_sha256": sha(__file__),
-        "versions": {"torch": torch.__version__, "sentence_transformers": sentence_transformers.__version__},
-        "device": str(model.device), "limit": args.limit, "responsible_person": "Trần Phúc Toàn",
+        "versions": {
+            "torch": torch.__version__,
+            "sentence_transformers": sentence_transformers.__version__,
+        },
+        "device": str(model.device),
+        "limit": args.limit,
+        "responsible_person": "Trần Phúc Toàn",
     }
-    (args.output_dir / "receipt.json").write_text(json.dumps(receipt, ensure_ascii=False, indent=2) + "\n")
+    (args.output_dir / "receipt.json").write_text(
+        json.dumps(receipt, ensure_ascii=False, indent=2) + "\n"
+    )
     log("finished", **receipt["counts"])
 
 

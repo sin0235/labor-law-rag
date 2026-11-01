@@ -1,4 +1,5 @@
 """Hợp nhất và chấm hai shard retrieval-only theo danh sách câu đã khóa."""
+
 import argparse
 import gzip
 import hashlib
@@ -9,8 +10,10 @@ from pathlib import Path
 
 SYSTEMS = ("B0", "C1")
 METRICS = (
-    "article_recall_pre_rerank@10", "article_recall_post_rerank@10",
-    "mrr_pre_rerank@10", "mrr_post_rerank@10",
+    "article_recall_pre_rerank@10",
+    "article_recall_post_rerank@10",
+    "mrr_pre_rerank@10",
+    "mrr_post_rerank@10",
 )
 FILES = ("retrieval_results.jsonl", "retrieval_traces.jsonl.gz", "retrieval_scores.json")
 
@@ -28,8 +31,11 @@ def read_evaluation_plan(path):
     path = Path(path)
     if tarfile.is_tarfile(path):
         with tarfile.open(path, "r:*") as archive:
-            members = [item for item in archive.getmembers()
-                       if Path(item.name).name == "evaluation_plan_v30.json"]
+            members = [
+                item
+                for item in archive.getmembers()
+                if Path(item.name).name == "evaluation_plan_v30.json"
+            ]
             if len(members) != 1:
                 raise ValueError(f"{path}: evaluation_plan_v30.json không duy nhất")
             raw = archive.extractfile(members[0]).read()
@@ -78,7 +84,10 @@ def _validate_result_row(row, expected, *, source):
         raise ValueError(f"{source}: có checkpoint ngoài selection {key}")
     if row.get("run_status") not in {"COMPLETED", "RUN_FAILURE"}:
         raise ValueError(f"{source}: run_status không hợp lệ tại {key}")
-    if row.get("execution_mode") != "RETRIEVAL_ONLY" or row.get("generation_evaluated") is not False:
+    if (
+        row.get("execution_mode") != "RETRIEVAL_ONLY"
+        or row.get("generation_evaluated") is not False
+    ):
         raise ValueError(f"{source}: checkpoint không đúng retrieval-only tại {key}")
     return key
 
@@ -111,17 +120,21 @@ def _load_shard(results_dir, selection_path, plan_path, shard_id, full_plan, ful
     if plan_sha != read_json(results_dir / "completion_receipt.json").get("plan_sha256"):
         raise ValueError(f"shard {shard_id}: checksum evaluation plan sai")
     expected_plan = full_plan["shards"][shard_id]
-    if (selection["main_execution_query_ids"] != expected_plan["main_execution_query_ids"]
-            or selection["include_supplementary"] != expected_plan["include_supplementary"]
-            or selection["expected_native_calls"] != expected_plan["expected_native_calls"]
-            or plan.get("main_execution_query_ids") != selection["main_execution_query_ids"]
-            or plan.get("include_supplementary") != selection["include_supplementary"]
-            or plan.get("expected_native_calls") != selection["expected_native_calls"]):
+    if (
+        selection["main_execution_query_ids"] != expected_plan["main_execution_query_ids"]
+        or selection["include_supplementary"] != expected_plan["include_supplementary"]
+        or selection["expected_native_calls"] != expected_plan["expected_native_calls"]
+        or plan.get("main_execution_query_ids") != selection["main_execution_query_ids"]
+        or plan.get("include_supplementary") != selection["include_supplementary"]
+        or plan.get("expected_native_calls") != selection["expected_native_calls"]
+    ):
         raise ValueError(f"shard {shard_id}: selection khác two-shard plan")
     query_ids = panel_queries(selection)
     plan_panels = plan.get("selection", {}).get("panels", {})
-    if any(plan_panels.get(panel, {}).get("execution_query_ids", []) != ids
-           for panel, ids in query_ids.items()):
+    if any(
+        plan_panels.get(panel, {}).get("execution_query_ids", []) != ids
+        for panel, ids in query_ids.items()
+    ):
         raise ValueError(f"shard {shard_id}: panel query ID khác evaluation plan")
     expected_calls = 2 * sum(map(len, query_ids.values()))
     if expected_calls != selection["expected_native_calls"]:
@@ -131,33 +144,48 @@ def _load_shard(results_dir, selection_path, plan_path, shard_id, full_plan, ful
 
     receipt = read_json(results_dir / "completion_receipt.json")
     retrieval_receipt = read_json(results_dir / "retrieval_receipt.json")
-    if (receipt.get("status") != "RETRIEVAL_ONLY_DIAGNOSTIC_FINISHED"
-            or receipt.get("execution_mode") != "RETRIEVAL_ONLY"
-            or receipt.get("generation_evaluated") is not False
-            or receipt.get("expected_native_calls") != expected_calls
-            or receipt.get("completed", 0) + receipt.get("failed", 0) != expected_calls):
+    if (
+        receipt.get("status") != "RETRIEVAL_ONLY_DIAGNOSTIC_FINISHED"
+        or receipt.get("execution_mode") != "RETRIEVAL_ONLY"
+        or receipt.get("generation_evaluated") is not False
+        or receipt.get("expected_native_calls") != expected_calls
+        or receipt.get("completed", 0) + receipt.get("failed", 0) != expected_calls
+    ):
         raise ValueError(f"shard {shard_id}: completion receipt không đạt")
-    if retrieval_receipt != {key: value for key, value in receipt.items()
-                             if key not in {"status", "expected_native_calls"}}:
+    if retrieval_receipt != {
+        key: value
+        for key, value in receipt.items()
+        if key not in {"status", "expected_native_calls"}
+    }:
         raise ValueError(f"shard {shard_id}: receipt kết quả và completion receipt lệch nhau")
     hashes = {name: sha256(results_dir / name) for name in FILES}
-    if hashes != receipt.get("outputs_sha256") or hashes["retrieval_results.jsonl"] != receipt.get("results_sha256"):
+    if hashes != receipt.get("outputs_sha256") or hashes["retrieval_results.jsonl"] != receipt.get(
+        "results_sha256"
+    ):
         raise ValueError(f"shard {shard_id}: checksum output sai")
-    rows = _validate_result_rows(_read_rows(results_dir / FILES[0]),
-                                 _expected_keys(selection), source=f"shard {shard_id}")
+    rows = _validate_result_rows(
+        _read_rows(results_dir / FILES[0]), _expected_keys(selection), source=f"shard {shard_id}"
+    )
     if len(rows) != expected_calls:
         raise ValueError(f"shard {shard_id}: số checkpoint không khớp")
-    if (sum(row["run_status"] == "COMPLETED" for row in rows.values()) != receipt["completed"]
-            or sum(row["run_status"] == "RUN_FAILURE" for row in rows.values()) != receipt["failed"]):
+    if (
+        sum(row["run_status"] == "COMPLETED" for row in rows.values()) != receipt["completed"]
+        or sum(row["run_status"] == "RUN_FAILURE" for row in rows.values()) != receipt["failed"]
+    ):
         raise ValueError(f"shard {shard_id}: số checkpoint lỗi khác receipt")
     scores = read_json(results_dir / FILES[2])
-    if (scores.get("generation_evaluated") is not False
-            or scores.get("query_count") != len(query_ids["main"])
-            or set(scores.get("systems", {})) != set(SYSTEMS)):
+    if (
+        scores.get("generation_evaluated") is not False
+        or scores.get("query_count") != len(query_ids["main"])
+        or set(scores.get("systems", {})) != set(SYSTEMS)
+    ):
         raise ValueError(f"shard {shard_id}: retrieval scores sai phạm vi")
     score_rows = {(row["system"], row["query_id"]): row for row in scores.get("per_query", [])}
     expected_score_keys = {(system, qid) for system in SYSTEMS for qid in query_ids["main"]}
-    if len(score_rows) != len(scores.get("per_query", [])) or score_rows.keys() != expected_score_keys:
+    if (
+        len(score_rows) != len(scores.get("per_query", []))
+        or score_rows.keys() != expected_score_keys
+    ):
         raise ValueError(f"shard {shard_id}: điểm main thiếu hoặc trùng")
     for (system, query_id), row in score_rows.items():
         if row.get("run_status") != rows[("main", system, query_id)]["run_status"]:
@@ -196,10 +224,13 @@ def _aggregate_scores(score_sets, main_query_ids):
     if len(keyed) != len(per_query) or keyed.keys() != expected:
         raise ValueError("Điểm main sau hợp nhất thiếu hoặc trùng")
     for query_id in main_query_ids:
-        if keyed[("B0", query_id)].get("gold_article_keys") != keyed[("C1", query_id)].get("gold_article_keys"):
+        if keyed[("B0", query_id)].get("gold_article_keys") != keyed[("C1", query_id)].get(
+            "gold_article_keys"
+        ):
             raise ValueError(f"Nhãn nguồn B0/C1 lệch tại {query_id}")
-    scored_query_count = sum(bool(keyed[("B0", qid)].get("gold_article_keys"))
-                             for qid in main_query_ids)
+    scored_query_count = sum(
+        bool(keyed[("B0", qid)].get("gold_article_keys")) for qid in main_query_ids
+    )
     systems = {}
     for system in SYSTEMS:
         systems[system] = {}
@@ -212,23 +243,35 @@ def _aggregate_scores(score_sets, main_query_ids):
                 "value": sum(defined) / len(defined) if defined else None,
                 "denominator": len(defined),
             }
-    return {"scope": "FULL_LOCKED_MAIN_COHORT",
-            "query_count": len(main_query_ids),
-            "definition": score_sets[0]["definition"],
-            "generation_evaluated": False,
-            "scored_query_count": scored_query_count,
-            "systems": systems,
-            "per_query": [keyed[key] for key in sorted(keyed)]}
+    return {
+        "scope": "FULL_LOCKED_MAIN_COHORT",
+        "query_count": len(main_query_ids),
+        "definition": score_sets[0]["definition"],
+        "generation_evaluated": False,
+        "scored_query_count": scored_query_count,
+        "systems": systems,
+        "per_query": [keyed[key] for key in sorted(keyed)],
+    }
 
 
-def merge_shards(shard_a_dir, shard_b_dir, selection_a_path, selection_b_path,
-                 full_plan_path, output_dir, plan_a_path=None, plan_b_path=None):
+def merge_shards(
+    shard_a_dir,
+    shard_b_dir,
+    selection_a_path,
+    selection_b_path,
+    full_plan_path,
+    output_dir,
+    plan_a_path=None,
+    plan_b_path=None,
+):
     """驗證鎖定分片、receipt 與 checkpoint 後輸出完整合併結果。"""
     full_plan = read_json(full_plan_path)
     full_plan_sha = sha256(full_plan_path)
-    if (full_plan.get("execution_mode") != "RETRIEVAL_ONLY"
-            or full_plan.get("generation_evaluated") is not False
-            or full_plan.get("merge_key") != ["panel", "system", "query_id"]):
+    if (
+        full_plan.get("execution_mode") != "RETRIEVAL_ONLY"
+        or full_plan.get("generation_evaluated") is not False
+        or full_plan.get("merge_key") != ["panel", "system", "query_id"]
+    ):
         raise ValueError("two-shard plan không khóa retrieval-only hoặc merge key")
     if plan_a_path is None or plan_b_path is None:
         raise ValueError("Cần evaluation plan của cả hai shard để xác minh lineage")
@@ -252,11 +295,18 @@ def merge_shards(shard_a_dir, shard_b_dir, selection_a_path, selection_b_path,
     if len(rows_a) + len(rows_b) != full_plan["expected_native_calls"]:
         raise ValueError("Tổng checkpoint hai shard khác expected_native_calls")
     rows = {**rows_a, **rows_b}
-    all_query_ids = {panel: sel_a["main_execution_query_ids"] + sel_b["main_execution_query_ids"]
-                     if panel == "main" else panel_queries(sel_a)[panel] + panel_queries(sel_b)[panel]
-                     for panel in query_counts}
-    expected = {(panel, system, query_id) for panel, ids in all_query_ids.items()
-                for system in SYSTEMS for query_id in ids}
+    all_query_ids = {
+        panel: sel_a["main_execution_query_ids"] + sel_b["main_execution_query_ids"]
+        if panel == "main"
+        else panel_queries(sel_a)[panel] + panel_queries(sel_b)[panel]
+        for panel in query_counts
+    }
+    expected = {
+        (panel, system, query_id)
+        for panel, ids in all_query_ids.items()
+        for system in SYSTEMS
+        for query_id in ids
+    }
     if rows.keys() != expected:
         raise ValueError("Tổng checkpoint sau hợp nhất thiếu hoặc ngoài full plan")
     scores = _aggregate_scores((scores_a, scores_b), all_query_ids["main"])
@@ -267,42 +317,58 @@ def merge_shards(shard_a_dir, shard_b_dir, selection_a_path, selection_b_path,
     output_dir.parent.mkdir(parents=True, exist_ok=True)
     order = sorted(rows)
     input_shards = {
-        "a": {"notebook_id": "phctontrn/tlcn-retrieval-only-v30-shard-a",
-              "plan_sha256": receipt_a["plan_sha256"], "code_sha256": receipt_a["code_sha256"],
-              "expected_native_calls": receipt_a["expected_native_calls"],
-              "completed": receipt_a["completed"], "failed": receipt_a["failed"],
-              "outputs_sha256": hashes_a},
-        "b": {"notebook_id": "phctontrn/tlcn-retrieval-only-v30-shard-b",
-              "plan_sha256": receipt_b["plan_sha256"], "code_sha256": receipt_b["code_sha256"],
-              "expected_native_calls": receipt_b["expected_native_calls"],
-              "completed": receipt_b["completed"], "failed": receipt_b["failed"],
-              "outputs_sha256": hashes_b},
+        "a": {
+            "notebook_id": "phctontrn/tlcn-retrieval-only-v30-shard-a",
+            "plan_sha256": receipt_a["plan_sha256"],
+            "code_sha256": receipt_a["code_sha256"],
+            "expected_native_calls": receipt_a["expected_native_calls"],
+            "completed": receipt_a["completed"],
+            "failed": receipt_a["failed"],
+            "outputs_sha256": hashes_a,
+        },
+        "b": {
+            "notebook_id": "phctontrn/tlcn-retrieval-only-v30-shard-b",
+            "plan_sha256": receipt_b["plan_sha256"],
+            "code_sha256": receipt_b["code_sha256"],
+            "expected_native_calls": receipt_b["expected_native_calls"],
+            "completed": receipt_b["completed"],
+            "failed": receipt_b["failed"],
+            "outputs_sha256": hashes_b,
+        },
     }
-    receipt = {"status": "FULL_RETRIEVAL_ONLY_MERGED",
-               "namespace": full_plan["namespace"],
-               "execution_mode": "RETRIEVAL_ONLY", "generation_evaluated": False,
-               "answer_metrics": "NOT_EVALUATED", "merge_key": full_plan["merge_key"],
-               "expected_native_calls": full_plan["expected_native_calls"],
-               "observed_native_calls": len(rows),
-               "query_counts": query_counts, "shards": input_shards,
-               "two_shard_plan_sha256": full_plan_sha,
-               "source_plan_sha256": full_plan["source_plan_sha256"],
-               "output_sha256": {}}
+    receipt = {
+        "status": "FULL_RETRIEVAL_ONLY_MERGED",
+        "namespace": full_plan["namespace"],
+        "execution_mode": "RETRIEVAL_ONLY",
+        "generation_evaluated": False,
+        "answer_metrics": "NOT_EVALUATED",
+        "merge_key": full_plan["merge_key"],
+        "expected_native_calls": full_plan["expected_native_calls"],
+        "observed_native_calls": len(rows),
+        "query_counts": query_counts,
+        "shards": input_shards,
+        "two_shard_plan_sha256": full_plan_sha,
+        "source_plan_sha256": full_plan["source_plan_sha256"],
+        "output_sha256": {},
+    }
     with tempfile.TemporaryDirectory(prefix=f".{output_dir.name}.", dir=output_dir.parent) as temp:
         staged_dir = Path(temp)
         with (staged_dir / FILES[0]).open("x", encoding="utf-8") as stream:
             for key in order:
                 stream.write(json.dumps(rows[key], ensure_ascii=False) + "\n")
-        with (staged_dir / FILES[1]).open("xb") as raw, gzip.GzipFile(
-            filename="", mode="wb", fileobj=raw, mtime=0, compresslevel=1
-        ) as stream:
+        with (
+            (staged_dir / FILES[1]).open("xb") as raw,
+            gzip.GzipFile(filename="", mode="wb", fileobj=raw, mtime=0, compresslevel=1) as stream,
+        ):
             _append_trace_rows(trace_path_a, rows_a, stream, source="trace shard a")
             _append_trace_rows(trace_path_b, rows_b, stream, source="trace shard b")
         (staged_dir / FILES[2]).write_text(
-            json.dumps(scores, ensure_ascii=False, indent=2), encoding="utf-8")
+            json.dumps(scores, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
         receipt["output_sha256"] = {name: sha256(staged_dir / name) for name in FILES}
         (staged_dir / "merge_receipt.json").write_text(
-            json.dumps(receipt, ensure_ascii=False, indent=2), encoding="utf-8")
+            json.dumps(receipt, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
         if output_dir.exists():
             raise FileExistsError(output_dir)
         staged_dir.rename(output_dir)
@@ -320,9 +386,22 @@ def main():
     parser.add_argument("--full-plan", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    print(json.dumps(merge_shards(args.shard_a, args.shard_b, args.selection_a,
-                                  args.selection_b, args.full_plan, args.output,
-                                  args.plan_a, args.plan_b), ensure_ascii=False, indent=2))
+    print(
+        json.dumps(
+            merge_shards(
+                args.shard_a,
+                args.shard_b,
+                args.selection_a,
+                args.selection_b,
+                args.full_plan,
+                args.output,
+                args.plan_a,
+                args.plan_b,
+            ),
+            ensure_ascii=False,
+            indent=2,
+        )
+    )
 
 
 if __name__ == "__main__":

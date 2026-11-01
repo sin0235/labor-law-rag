@@ -1,4 +1,5 @@
 """Bootstrap ghép cặp theo câu, dùng khi family quá ít để resample."""
+
 import json
 
 import pytest
@@ -39,10 +40,19 @@ def test_rejects_different_query_sets_empty_input_and_few_draws():
 
 
 def test_main_reports_every_pair_stage_and_metric(tmp_path):
-    rows = [{"system": system, "query_id": f"q{i}", "run_status": "COMPLETED",
-             **{stage: {"article_recall_at_10": float(system == "C1" or i % 2),
-                        "mrr_at_10": 0.5} for stage in ("pre_rerank", "post_rerank")}}
-            for system in ("B0", "C1") for i in range(10)]
+    rows = [
+        {
+            "system": system,
+            "query_id": f"q{i}",
+            "run_status": "COMPLETED",
+            **{
+                stage: {"article_recall_at_10": float(system == "C1" or i % 2), "mrr_at_10": 0.5}
+                for stage in ("pre_rerank", "post_rerank")
+            },
+        }
+        for system in ("B0", "C1")
+        for i in range(10)
+    ]
     scored = tmp_path / "scored.jsonl"
     scored.write_text("".join(json.dumps(row) + "\n" for row in rows))
     out = tmp_path / "out"

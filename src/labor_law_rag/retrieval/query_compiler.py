@@ -12,8 +12,10 @@ from datetime import date, timedelta
 
 from labor_law_rag.indexing.metadata import normalize_reference_key
 
-_DATE = (r"(?:\d{4}-\d{2}-\d{2}|\d{1,2}[/-]\d{1,2}[/-]\d{4}|"
-         r"\d{1,2}\s+tháng\s+\d{1,2}\s+năm\s+\d{4})")
+_DATE = (
+    r"(?:\d{4}-\d{2}-\d{2}|\d{1,2}[/-]\d{1,2}[/-]\d{4}|"
+    r"\d{1,2}\s+tháng\s+\d{1,2}\s+năm\s+\d{4})"
+)
 _CASE_APPLICATION_RE = re.compile(
     r"\b(?:tôi|chúng tôi)\s+(?:có\s+)?(?:được|phải|cần|bị)\b"
     r"|\btrường hợp\s+(?:hồ\s+sơ\s+)?(?:của\s+)?(?:tôi|chúng tôi)\b",
@@ -79,16 +81,27 @@ _EVENT_ACTIONS = (
     ),
     (
         "APPLICATION_SUBMITTED",
-        (r"(?:nộp(?:\s+lại)?\s+(?:hồ\s+sơ|đơn(?!\s+xin\s+nghỉ))|gửi(?:\s+lại)?\s+(?:bộ\s+)?hồ\s+sơ)"),
+        (
+            r"(?:nộp(?:\s+lại)?\s+(?:hồ\s+sơ|đơn(?!\s+xin\s+nghỉ))|gửi(?:\s+lại)?\s+(?:bộ\s+)?hồ\s+sơ)"
+        ),
     ),
     ("ILLNESS_ONSET", r"(?:mắc|bị\s+(?:mắc|bệnh))\s*(?:COVID\s*-?\s*19|F0|bệnh)?"),
     ("ISOLATION_COMPLETED", r"(?:hoàn\s+thành|kết\s+thúc|hết)\s+(?:thời\s+gian\s+)?cách\s+ly"),
     ("CERTIFICATE_SIGNED", r"(?:ngày\s+ký|ký\s+(?:giấy\s+)?chứng\s+nhận)(?:\s+là)?"),
-    ("CERTIFICATE_ISSUED", r"(?:cấp(?:\s+lại)?\s+(?:giấy\s+)?chứng\s+nhận|ngày\s+cấp(?:\s+giấy)?)(?:\s+là)?"),
+    (
+        "CERTIFICATE_ISSUED",
+        r"(?:cấp(?:\s+lại)?\s+(?:giấy\s+)?chứng\s+nhận|ngày\s+cấp(?:\s+giấy)?)(?:\s+là)?",
+    ),
     ("APPLICATION_RECEIVED", r"(?:nhận\s+đủ|tiếp\s+nhận)\s+hồ\s+sơ"),
     ("APPLICATION_RETURNED", r"(?:trả\s+(?:lại|về)\s+hồ\s+sơ|hồ\s+sơ\s+bị\s+trả\s+về)"),
-    ("EMPLOYMENT_RESUMED", r"(?:trở\s+lại\s+làm\s+việc|quay\s+lại\s+làm\s+việc|(?:bắt\s+đầu\s+)?đi\s+làm\s+lại|vào\s+làm\s+chính\s+thức)"),
-    ("INSURANCE_CONTRIBUTION", r"(?:đóng|nộp)\s+(?:BHXH|BHTN|BHYT|bảo\s+hiểm(?:\s+xã\s+hội|\s+thất\s+nghiệp|\s+y\s+tế)?)"),
+    (
+        "EMPLOYMENT_RESUMED",
+        r"(?:trở\s+lại\s+làm\s+việc|quay\s+lại\s+làm\s+việc|(?:bắt\s+đầu\s+)?đi\s+làm\s+lại|vào\s+làm\s+chính\s+thức)",
+    ),
+    (
+        "INSURANCE_CONTRIBUTION",
+        r"(?:đóng|nộp)\s+(?:BHXH|BHTN|BHYT|bảo\s+hiểm(?:\s+xã\s+hội|\s+thất\s+nghiệp|\s+y\s+tế)?)",
+    ),
     ("CHILDBIRTH", r"sinh\s+con"),
     ("MATERNITY_LEAVE", r"nghỉ\s+thai\s+sản"),
     ("EMPLOYMENT_STARTED", r"(?:vào\s+làm|bắt\s+đầu\s+làm\s+việc)"),
@@ -99,17 +112,25 @@ _EVENT_ACTIONS = (
     ("TERMINATION_NOTICE", r"nộp\s+đơn\s+xin\s+nghỉ\s+việc"),
 )
 _EVENT_PATTERNS = tuple(
-    (fact_type, re.compile(
-        rf"\b{action}\s+(?:(?:vào|tại)\s+)?ngày\s+(?P<date>{_DATE})\b",
-        re.IGNORECASE,
-    )) for fact_type, action in _EVENT_ACTIONS
+    (
+        fact_type,
+        re.compile(
+            rf"\b{action}\s+(?:(?:vào|tại)\s+)?ngày\s+(?P<date>{_DATE})\b",
+            re.IGNORECASE,
+        ),
+    )
+    for fact_type, action in _EVENT_ACTIONS
 ) + tuple(
-    (fact_type, re.compile(
-        rf"\bngày\s+(?P<date>{_DATE})\s*,?\s*"
-        rf"(?:(?:tôi|chúng\s+tôi|công\s+ty(?:\s+tôi)?|người\s+lao\s+động(?:\s+nêu\s+trên)?)\s+)?"
-        rf"(?:(?:đã|vừa|mới)\s+)?{action}\b",
-        re.IGNORECASE,
-    )) for fact_type, action in _EVENT_ACTIONS
+    (
+        fact_type,
+        re.compile(
+            rf"\bngày\s+(?P<date>{_DATE})\s*,?\s*"
+            rf"(?:(?:tôi|chúng\s+tôi|công\s+ty(?:\s+tôi)?|người\s+lao\s+động(?:\s+nêu\s+trên)?)\s+)?"
+            rf"(?:(?:đã|vừa|mới)\s+)?{action}\b",
+            re.IGNORECASE,
+        ),
+    )
+    for fact_type, action in _EVENT_ACTIONS
 )
 _EVENT_ACTION_RE = re.compile(
     "|".join(rf"(?P<E{index}>\b{action}\b)" for index, (_, action) in enumerate(_EVENT_ACTIONS)),
@@ -354,7 +375,8 @@ def _is_legal_topic(text: str) -> bool:
         and re.match(
             r"(?:điều\s+kiện|tiền\s+lương|quyền\b|thủ\s+tục|hồ\s+sơ|"
             r"phụ\s+lục|mức\s+hưởng|thời\s+hạn|bảo\s+hiểm|trợ\s+cấp)\b",
-            text, re.IGNORECASE,
+            text,
+            re.IGNORECASE,
         )
     )
 
@@ -466,10 +488,14 @@ def _issue_segments(question: str) -> tuple[list[dict], list[tuple[int, int]]]:
                     )
                 continue
         # Câu hỏi cuối có thể dùng chủ đề đã kể ở các câu trước, không cần lặp tên luật.
-        if _is_legal_ask(text, is_question) or (
-            inherited_legal_context
-            and (is_question or (not segments and _EXPLICIT_REQUEST_RE.search(text)))
-        ) or _is_legal_topic(text):
+        if (
+            _is_legal_ask(text, is_question)
+            or (
+                inherited_legal_context
+                and (is_question or (not segments and _EXPLICIT_REQUEST_RE.search(text)))
+            )
+            or _is_legal_topic(text)
+        ):
             segments.append(
                 {
                     "start": start,
@@ -488,8 +514,12 @@ def _issue_segments(question: str) -> tuple[list[dict], list[tuple[int, int]]]:
             context_parts.append((start, end))
     if not segments and (
         _is_bare_provision_lookup(question)
-        or (_LEGAL_ASK_RE.search(question) and not re.match(
-            r"(?:tôi|chúng\s+tôi|người\s+lao\s+động|công\s+ty\s+tôi)\b", question, re.IGNORECASE))
+        or (
+            _LEGAL_ASK_RE.search(question)
+            and not re.match(
+                r"(?:tôi|chúng\s+tôi|người\s+lao\s+động|công\s+ty\s+tôi)\b", question, re.IGNORECASE
+            )
+        )
         or re.search(r"\bthử\s+việc\b", question, re.IGNORECASE)
     ):
         # Tiêu đề/chủ đề pháp lý vẫn là một yêu cầu tra cứu ứng viên hợp lệ.
@@ -523,8 +553,9 @@ def _canonical_document_aliases(aliases: dict[str, list[str]]) -> dict[str, list
             if not isinstance(title, str) or not title.strip():
                 raise QueryCompilationError("document alias phải là chuỗi không rỗng")
             names.add(normalize_reference_key(title))
-            name = re.sub(rf"(?:\s+số)?\s*{re.escape(number)}\s*$", "", title,
-                          flags=re.IGNORECASE).strip()
+            name = re.sub(
+                rf"(?:\s+số)?\s*{re.escape(number)}\s*$", "", title, flags=re.IGNORECASE
+            ).strip()
             if name:
                 names.add(normalize_reference_key(name))
                 year = re.search(r"/((?:19|20)\d{2})/", number)
@@ -634,7 +665,9 @@ def _document_binds_provision(
             return False
         if re.fullmatch(
             r"\s*(?:(?:bộ\s+)?luật|nghị\s+định|thông\s+tư|nghị\s+quyết|quyết\s+định)?"
-            r"\s*(?:số\s*)?", before, re.IGNORECASE,
+            r"\s*(?:số\s*)?",
+            before,
+            re.IGNORECASE,
         ):
             return True
         return (
@@ -654,7 +687,9 @@ def _document_binds_provision(
 
 
 def _provision_refs(
-    question: str, document_refs: list[dict], alias_unresolved: list[dict],
+    question: str,
+    document_refs: list[dict],
+    alias_unresolved: list[dict],
 ) -> tuple[list[dict], list[dict]]:
     candidates: list[tuple[int, int, list[str], int, int]] = []
     occupied: list[tuple[int, int]] = []
@@ -712,20 +747,27 @@ def _provision_refs(
             for item in document_refs
             if local_start <= item["source_span"]["start"] < local_end
         ]
-        local_aliases = [item for item in alias_unresolved
-                         if local_start <= item["source_span"]["start"] < local_end]
+        local_aliases = [
+            item
+            for item in alias_unresolved
+            if local_start <= item["source_span"]["start"] < local_end
+        ]
         # Danh sách Điều liên tiếp dùng chung qualifier văn bản ở hai đầu nhóm.
         group_start, group_end = candidate[3:5]
         for other in reversed(candidates[:candidate_index]):
             if other[4] <= group_start and re.fullmatch(
-                r"\s*,?\s*(?:(?:và|hoặc)\s+)?", question[other[4]:group_start], re.IGNORECASE,
+                r"\s*,?\s*(?:(?:và|hoặc)\s+)?",
+                question[other[4] : group_start],
+                re.IGNORECASE,
             ):
                 group_start = other[3]
             elif other[4] < group_start:
                 break
-        for other in candidates[candidate_index + 1:]:
+        for other in candidates[candidate_index + 1 :]:
             if group_end <= other[3] and re.fullmatch(
-                r"\s*,?\s*(?:(?:và|hoặc)\s+)?", question[group_end:other[3]], re.IGNORECASE,
+                r"\s*,?\s*(?:(?:và|hoặc)\s+)?",
+                question[group_end : other[3]],
+                re.IGNORECASE,
             ):
                 group_end = other[4]
             elif group_end < other[3]:
@@ -736,14 +778,20 @@ def _provision_refs(
             for item in local_documents
             if _document_binds_provision(question, item, group, local_start)
         ]
-        bound_aliases = [item for item in local_aliases
-                         if _document_binds_provision(question, item, group, local_start)]
+        bound_aliases = [
+            item
+            for item in local_aliases
+            if _document_binds_provision(question, item, group, local_start)
+        ]
         bound_numbers = {item["number"] for item in bound_documents}
         document_number = None
         if len(bound_numbers) == 1 and not bound_aliases:
             document_number = next(iter(bound_numbers))
-        elif (not bound_numbers and not local_aliases
-              and len({item["number"] for item in local_documents}) == 1):
+        elif (
+            not bound_numbers
+            and not local_aliases
+            and len({item["number"] for item in local_documents}) == 1
+        ):
             document_number = local_documents[0]["number"]
         ref = {
             "document_number": document_number,
@@ -752,16 +800,19 @@ def _provision_refs(
         }
         refs.append(ref)
         scoped.append((local_start, local_end, local_documents))
-        if (document_number is None and local_aliases) or len(bound_numbers) > 1 or (
-            document_number is None and len({item["number"] for item in local_documents}) > 1
+        if (
+            (document_number is None and local_aliases)
+            or len(bound_numbers) > 1
+            or (document_number is None and len({item["number"] for item in local_documents}) > 1)
         ):
             unresolved.append(
                 {
                     "field": "document_number",
                     "reason": "AMBIGUOUS_PROVISION_SCOPE",
-                    "candidates": sorted({item["number"] for item in local_documents}
-                                         | {number for item in local_aliases
-                                            for number in item["candidates"]}),
+                    "candidates": sorted(
+                        {item["number"] for item in local_documents}
+                        | {number for item in local_aliases for number in item["candidates"]}
+                    ),
                     "source_span": ref["source_span"],
                 }
             )
@@ -818,78 +869,126 @@ def _question_date_mentions(question: str) -> list[dict]:
                 a, b = _question_date(pair["a"]), _question_date(pair["b"])
                 if a is not None and b is not None and a <= b:
                     interval = {"start": a, "end": b}
-            elif re.fullmatch(r"(?:tháng\s+)?\d{1,2}/\d{4}\s*[-–]\s*\d{1,2}/\d{4}", literal, re.IGNORECASE):
+            elif re.fullmatch(
+                r"(?:tháng\s+)?\d{1,2}/\d{4}\s*[-–]\s*\d{1,2}/\d{4}", literal, re.IGNORECASE
+            ):
                 precision = "MONTH_RANGE"
                 m1, y1, m2, y2 = numbers
-                interval = {"start": date(y1, m1, 1).isoformat(),
-                            "end": date(y2, m2, monthrange(y2, m2)[1]).isoformat()}
-            elif re.fullmatch(r"tháng\s+\d{1,2}\s*[-–]\s*\d{1,2}/\d{4}|từ\s+tháng\s+\d{1,2}\s+đến\s+(?:hết\s+)?tháng\s+\d{1,2}/\d{4}", literal, re.IGNORECASE):
+                interval = {
+                    "start": date(y1, m1, 1).isoformat(),
+                    "end": date(y2, m2, monthrange(y2, m2)[1]).isoformat(),
+                }
+            elif re.fullmatch(
+                r"tháng\s+\d{1,2}\s*[-–]\s*\d{1,2}/\d{4}|từ\s+tháng\s+\d{1,2}\s+đến\s+(?:hết\s+)?tháng\s+\d{1,2}/\d{4}",
+                literal,
+                re.IGNORECASE,
+            ):
                 precision = "MONTH_RANGE"
                 m1, m2, year = numbers
-                interval = {"start": date(year, m1, 1).isoformat(),
-                            "end": date(year, m2, monthrange(year, m2)[1]).isoformat()}
+                interval = {
+                    "start": date(year, m1, 1).isoformat(),
+                    "end": date(year, m2, monthrange(year, m2)[1]).isoformat(),
+                }
             elif re.fullmatch(r"\d{1,2}\s*[-–]\s*\d{1,2}/\d{1,2}/\d{4}", literal):
                 precision = "RANGE"
                 d1, d2, month, year = numbers
-                interval = {"start": date(year, month, d1).isoformat(),
-                            "end": date(year, month, d2).isoformat()}
-            elif re.fullmatch(r"(?:tháng\s+)?\d{1,2}/\d{4}|tháng\s+\d{1,2}\s+năm\s+\d{4}", literal, re.IGNORECASE):
+                interval = {
+                    "start": date(year, month, d1).isoformat(),
+                    "end": date(year, month, d2).isoformat(),
+                }
+            elif re.fullmatch(
+                r"(?:tháng\s+)?\d{1,2}/\d{4}|tháng\s+\d{1,2}\s+năm\s+\d{4}", literal, re.IGNORECASE
+            ):
                 precision = "MONTH"
                 month, year = numbers
-                interval = {"start": date(year, month, 1).isoformat(),
-                            "end": date(year, month, monthrange(year, month)[1]).isoformat()}
+                interval = {
+                    "start": date(year, month, 1).isoformat(),
+                    "end": date(year, month, monthrange(year, month)[1]).isoformat(),
+                }
             elif re.fullmatch(r"năm\s+\d{4}", literal, re.IGNORECASE):
                 precision = "YEAR"
                 year = numbers[0]
-                interval = {"start": date(year, 1, 1).isoformat(), "end": date(year, 12, 31).isoformat()}
-            elif parsed is None and re.fullmatch(r"(?:ngày\s+)?\d{1,2}/\d{1,2}", literal, re.IGNORECASE):
+                interval = {
+                    "start": date(year, 1, 1).isoformat(),
+                    "end": date(year, 12, 31).isoformat(),
+                }
+            elif parsed is None and re.fullmatch(
+                r"(?:ngày\s+)?\d{1,2}/\d{1,2}", literal, re.IGNORECASE
+            ):
                 precision = "DAY_MONTH"
         except ValueError:
             interval = None
         if interval is not None and interval["start"] > interval["end"]:
             interval = None
         left = max((b for _, b, _ in _sentence_parts(question) if b < match.start()), default=0)
-        prefix = question[max(left, match.start() - 140):match.start()]
+        prefix = question[max(left, match.start() - 140) : match.start()]
         qualifier = re.search(r"\b(đầu|giữa|cuối)\s*$", prefix, re.IGNORECASE)
         role = "PERIOD_SCOPE" if precision != "DAY" else "UNRESOLVED_DATE_ROLE"
         if re.search(r"\bsinh\s*$", prefix, re.IGNORECASE):
             role = "BIRTH_DATE"
         elif re.search(r"\b(?:có\s+)?hiệu\s+lực(?:\s+từ)?\s+(?:ngày\s+)?$", prefix, re.IGNORECASE):
             role = "DOCUMENT_EFFECTIVE_DATE"
-        elif re.search(r"\b(?:luật|nghị\s+định|thông\s+tư|nghị\s+quyết|quyết\s+định)\b[^.;]{0,100}$", prefix, re.IGNORECASE) and not _EVENT_ACTION_RE.search(prefix):
+        elif re.search(
+            r"\b(?:luật|nghị\s+định|thông\s+tư|nghị\s+quyết|quyết\s+định)\b[^.;]{0,100}$",
+            prefix,
+            re.IGNORECASE,
+        ) and not _EVENT_ACTION_RE.search(prefix):
             role = "DOCUMENT_REFERENCE" if precision == "YEAR" else "DOCUMENT_DATE"
         elif re.search(r"\b(?:trước|chậm\s+nhất|hạn)\s+(?:ngày\s+)?$", prefix, re.IGNORECASE):
             role = "DEADLINE"
-        elif _AS_OF_RE.search(question[max(0, match.start() - 50):match.end()]):
+        elif _AS_OF_RE.search(question[max(0, match.start() - 50) : match.end()]):
             role = "LEGAL_TIME_REQUEST"
-        mentions.append({
-            "source": "question", "source_span": _span(question, *match.span()),
-            "precision": precision, "value": parsed if precision == "DAY" else None,
-            "role": role, "calendar_interval": interval,
-            **({"period_qualifier": qualifier[1].casefold(),
-                "qualifier_source_span": _span(question, match.start() - len(prefix) + qualifier.start(), match.start())}
-               if qualifier and precision in {"YEAR", "MONTH"} else {}),
-            "status": ("INVALID_DATE" if parsed is None and interval is None
-                       and precision != "DAY_MONTH" else "CANDIDATE"),
-        })
+        mentions.append(
+            {
+                "source": "question",
+                "source_span": _span(question, *match.span()),
+                "precision": precision,
+                "value": parsed if precision == "DAY" else None,
+                "role": role,
+                "calendar_interval": interval,
+                **(
+                    {
+                        "period_qualifier": qualifier[1].casefold(),
+                        "qualifier_source_span": _span(
+                            question, match.start() - len(prefix) + qualifier.start(), match.start()
+                        ),
+                    }
+                    if qualifier and precision in {"YEAR", "MONTH"}
+                    else {}
+                ),
+                "status": (
+                    "INVALID_DATE"
+                    if parsed is None and interval is None and precision != "DAY_MONTH"
+                    else "CANDIDATE"
+                ),
+            }
+        )
     years = {
         (m["value"] or (m["calendar_interval"] or {}).get("start", ""))[:4]
-        for m in mentions if not m["role"].startswith("DOCUMENT_")
+        for m in mentions
+        if not m["role"].startswith("DOCUMENT_")
         and m["role"] != "BIRTH_DATE"
         and (m["value"] or m["calendar_interval"])
     }
     if len(years) == 1:
         year = int(next(iter(years)))
-        proof = [m["source_span"] for m in mentions
-                 if m["precision"] != "DAY_MONTH" and not m["role"].startswith("DOCUMENT_")
-                 and m["role"] != "BIRTH_DATE"]
+        proof = [
+            m["source_span"]
+            for m in mentions
+            if m["precision"] != "DAY_MONTH"
+            and not m["role"].startswith("DOCUMENT_")
+            and m["role"] != "BIRTH_DATE"
+        ]
         for mention in mentions:
             if mention["precision"] == "DAY_MONTH":
                 day, month = map(int, re.findall(r"\d+", mention["source_span"]["text"]))
                 try:
-                    mention.update(value=date(year, month, day).isoformat(), precision="DAY",
-                                   status="CANDIDATE", derivation={
-                                       "rule": "UNIQUE_EXPLICIT_TIMELINE_YEAR", "source_spans": proof})
+                    mention.update(
+                        value=date(year, month, day).isoformat(),
+                        precision="DAY",
+                        status="CANDIDATE",
+                        derivation={"rule": "UNIQUE_EXPLICIT_TIMELINE_YEAR", "source_spans": proof},
+                    )
                 except ValueError:
                     mention["status"] = "INVALID_DATE"
     return mentions
@@ -903,30 +1002,39 @@ def _question_facts(question: str) -> tuple[list[dict], set[tuple[int, int]], li
     as_of_spans = {match.span("date") for match in _AS_OF_RE.finditer(question)}
     candidates = [
         (fact_type, match.start(), match.end(), match.span("date"))
-        for fact_type, pattern in _EVENT_PATTERNS for match in pattern.finditer(question)
+        for fact_type, pattern in _EVENT_PATTERNS
+        for match in pattern.finditer(question)
     ]
     suffix_dates = {span for _, _, end, span in candidates if end == span[1]}
     candidates = [
-        item for item in candidates
-        if not (item[2] > item[3][1] and item[3] in suffix_dates)
+        item for item in candidates if not (item[2] > item[3][1] and item[3] in suffix_dates)
     ]
     covered = {item[3] for item in candidates}
     mentions = _question_date_mentions(question)
     by_span = {(m["source_span"]["start"], m["source_span"]["end"]): m for m in mentions}
-    candidates = [item for item in candidates if item[3] in by_span
-                  and not by_span[item[3]]["role"].startswith("DOCUMENT_")
-                  and by_span[item[3]]["role"] != "DEADLINE"
-                  and not (item[2] > item[3][1]
-                           and re.match(rf"\s+(?:vào\s+)?ngày\s+{_DATE}", question[item[2]:], re.IGNORECASE))]
+    candidates = [
+        item
+        for item in candidates
+        if item[3] in by_span
+        and not by_span[item[3]]["role"].startswith("DOCUMENT_")
+        and by_span[item[3]]["role"] != "DEADLINE"
+        and not (
+            item[2] > item[3][1]
+            and re.match(rf"\s+(?:vào\s+)?ngày\s+{_DATE}", question[item[2] :], re.IGNORECASE)
+        )
+    ]
     covered = {item[3] for item in candidates}
     # Ghép trong cùng câu, không vượt qua một ngày hay hành động khác.
     for mention in mentions:
         ds = mention["source_span"]
         date_match = (ds["start"], ds["end"])
-        if (date_match in covered or date_match in as_of_spans
-                or mention["role"].startswith("DOCUMENT_")
-                or mention["role"] in {"DEADLINE", "BIRTH_DATE"}
-                or (mention["value"] is None and mention["calendar_interval"] is None)):
+        if (
+            date_match in covered
+            or date_match in as_of_spans
+            or mention["role"].startswith("DOCUMENT_")
+            or mention["role"] in {"DEADLINE", "BIRTH_DATE"}
+            or (mention["value"] is None and mention["calendar_interval"] is None)
+        ):
             continue
         left, right = next((a, b) for a, b, _ in parts if a <= ds["start"] < b)
         actions = list(_EVENT_ACTION_RE.finditer(question, left, right))
@@ -935,23 +1043,38 @@ def _question_facts(question: str) -> tuple[list[dict], set[tuple[int, int]], li
         action = None
         if before:
             candidate = before[-1]
-            gap = question[candidate.end():ds["start"]]
-            if (len(gap) <= 120 and not re.search(r"[,;]|\bvà\b|\bnhưng\b", gap, re.IGNORECASE)
-                    and not any(candidate.end() <= m["source_span"]["start"] < ds["start"]
-                                for m in mentions)):
+            gap = question[candidate.end() : ds["start"]]
+            if (
+                len(gap) <= 120
+                and not re.search(r"[,;]|\bvà\b|\bnhưng\b", gap, re.IGNORECASE)
+                and not any(
+                    candidate.end() <= m["source_span"]["start"] < ds["start"] for m in mentions
+                )
+            ):
                 action = candidate
         if action is None and after:
             candidate = after[0]
-            gap = question[ds["end"]:candidate.start()]
-            if (len(gap) <= 60 and (not re.search(r"[,;]", gap)
-                                   or re.fullmatch(r"\s*,\s*(?:tôi|công\s+ty(?:\s+tôi)?|đơn\s+vị(?:\s+tôi)?)\s+(?:đã\s+)?", gap, re.IGNORECASE))
-                    and not any(ds["end"] <= m["source_span"]["start"] < candidate.start()
-                                for m in mentions)):
+            gap = question[ds["end"] : candidate.start()]
+            if (
+                len(gap) <= 60
+                and (
+                    not re.search(r"[,;]", gap)
+                    or re.fullmatch(
+                        r"\s*,\s*(?:tôi|công\s+ty(?:\s+tôi)?|đơn\s+vị(?:\s+tôi)?)\s+(?:đã\s+)?",
+                        gap,
+                        re.IGNORECASE,
+                    )
+                )
+                and not any(
+                    ds["end"] <= m["source_span"]["start"] < candidate.start() for m in mentions
+                )
+            ):
                 action = candidate
         if action is not None:
             kind = _EVENT_ACTIONS[int(action.lastgroup[1:])][0]
-            candidates.append((kind, min(action.start(), ds["start"]),
-                               max(action.end(), ds["end"]), date_match))
+            candidates.append(
+                (kind, min(action.start(), ds["start"]), max(action.end(), ds["end"]), date_match)
+            )
             covered.add(date_match)
     seen = set()
     for fact_type, event_start, event_end, date_match in candidates:
@@ -959,8 +1082,10 @@ def _question_facts(question: str) -> tuple[list[dict], set[tuple[int, int]], li
         if key in seen:
             continue
         seen.add(key)
-        if (date_match in as_of_spans
-                and question[event_start:date_match[0]].strip().casefold() == "ngày"):
+        if (
+            date_match in as_of_spans
+            and question[event_start : date_match[0]].strip().casefold() == "ngày"
+        ):
             continue
         clause_start = next(
             (start for start, end, _ in parts if start <= event_start < end),
@@ -970,13 +1095,23 @@ def _question_facts(question: str) -> tuple[list[dict], set[tuple[int, int]], li
         event_span = _span(question, event_start, event_end)
         date_span = _span(question, *date_match)
         assertion_prefix = question[clause_start:event_end]
-        conditional = bool(re.search(r"\b(?:nếu|giả\s+sử|dự\s+kiến|dự\s+định|sẽ|muốn)\b", assertion_prefix, re.IGNORECASE))
+        conditional = bool(
+            re.search(
+                r"\b(?:nếu|giả\s+sử|dự\s+kiến|dự\s+định|sẽ|muốn)\b", assertion_prefix, re.IGNORECASE
+            )
+        )
         action_pattern = next(pattern for kind, pattern in _EVENT_ACTIONS if kind == fact_type)
         action = re.search(action_pattern, question[event_start:event_end], re.IGNORECASE)
         action_start = event_start + action.start() if action else event_start
-        negation_prefix = question[max(clause_start, action_start - 30):action_start]
-        if (re.search(r"\b(?:chưa|không)(?:\s+(?:được|phải|còn|từng))?\s*$", negation_prefix, re.IGNORECASE)
-                and not conditional):
+        negation_prefix = question[max(clause_start, action_start - 30) : action_start]
+        if (
+            re.search(
+                r"\b(?:chưa|không)(?:\s+(?:được|phải|còn|từng))?\s*$",
+                negation_prefix,
+                re.IGNORECASE,
+            )
+            and not conditional
+        ):
             event_date_spans.add(date_match)
             unresolved.append(
                 {
@@ -988,7 +1123,7 @@ def _question_facts(question: str) -> tuple[list[dict], set[tuple[int, int]], li
                 }
             )
             continue
-        before_date = question[max(0, date_match[0] - 15):date_match[0]]
+        before_date = question[max(0, date_match[0] - 15) : date_match[0]]
         if (
             re.search(r"\btại\s+ngày\s+$", before_date, re.IGNORECASE)
             and _PROCEDURE_AS_OF_RE.search(preceding)
@@ -1017,8 +1152,14 @@ def _question_facts(question: str) -> tuple[list[dict], set[tuple[int, int]], li
                 "source": "question",
                 "source_span": event_span,
                 "date_source_span": date_span,
-                **({"date_precision": mention["precision"], "date_interval": mention["calendar_interval"]}
-                   if mention["calendar_interval"] is not None else {}),
+                **(
+                    {
+                        "date_precision": mention["precision"],
+                        "date_interval": mention["calendar_interval"],
+                    }
+                    if mention["calendar_interval"] is not None
+                    else {}
+                ),
                 **({"derivation": mention["derivation"]} if "derivation" in mention else {}),
                 **({"assertion_status": "HYPOTHETICAL"} if conditional else {}),
             }
@@ -1150,49 +1291,99 @@ def _event_selectors(question: str) -> list[dict]:
     ]
 
 
-def _implicit_issue_time(question: str, segment: dict, facts: list[dict],
-                         mentions: list[dict], previous: dict | None) -> dict:
+def _implicit_issue_time(
+    question: str, segment: dict, facts: list[dict], mentions: list[dict], previous: dict | None
+) -> dict:
     """Gắn mốc theo ý hỏi; lịch sử cá nhân không tự thành ngày tra cứu thủ tục."""
     start, end = segment["start"], segment["end"]
     text = question[start:end]
-    local = [m for m in mentions if start <= m["source_span"]["start"]
-             and m["source_span"]["end"] <= end]
-    meaningful = [m for m in mentions if not m["role"].startswith("DOCUMENT_")
-                  and m["role"] != "BIRTH_DATE"]
+    local = [
+        m for m in mentions if start <= m["source_span"]["start"] and m["source_span"]["end"] <= end
+    ]
+    meaningful = [
+        m for m in mentions if not m["role"].startswith("DOCUMENT_") and m["role"] != "BIRTH_DATE"
+    ]
     local = [m for m in local if m in meaningful]
-    procedure = bool(re.search(
-        r"\b(?:kiểm\s+tra,?\s*xử\s+lý|xem\s+xét,?\s*giải\s+quyết|"
-        r"cách\s+đăng\s+ký|đăng\s+ký.{0,40}lần\s+đầu|thẩm\s+quyền|"
-        r"cần\s+đến\s+đâu|thủ\s+tục|hướng\s+dẫn.{0,30}hồ\s+sơ|"
-        r"(?:chốt|gộp|nối\s+lại)\s+(?:sổ|thời\s+gian|BHXH))\b", text, re.IGNORECASE))
+    procedure = bool(
+        re.search(
+            r"\b(?:kiểm\s+tra,?\s*xử\s+lý|xem\s+xét,?\s*giải\s+quyết|"
+            r"cách\s+đăng\s+ký|đăng\s+ký.{0,40}lần\s+đầu|thẩm\s+quyền|"
+            r"cần\s+đến\s+đâu|thủ\s+tục|hướng\s+dẫn.{0,30}hồ\s+sơ|"
+            r"(?:chốt|gộp|nối\s+lại)\s+(?:sổ|thời\s+gian|BHXH))\b",
+            text,
+            re.IGNORECASE,
+        )
+    )
     # Ý tiếp nối cùng yêu cầu giữ mốc đã nêu, không lấy mốc của chủ đề mới.
-    if (not local and previous and previous.get("time_basis") != "UNRESOLVED"
-            and re.match(r"(?:thủ\s+tục\s+cần|căn\s+cứ\s+văn\s+bản|nếu\s+(?:sai|có)\b)", text, re.IGNORECASE)):
-        return {key: previous[key] for key in (
-            "legal_as_of", "legal_interval", "time_basis_source",
-            "time_basis_source_spans", "time_basis_fact_ids", "legal_time_scope")}
-    if procedure and (not local or re.search(r"(?:chốt|gộp|nối\s+lại)\s+(?:sổ|thời\s+gian|BHXH)", text, re.IGNORECASE)):
+    if (
+        not local
+        and previous
+        and previous.get("time_basis") != "UNRESOLVED"
+        and re.match(
+            r"(?:thủ\s+tục\s+cần|căn\s+cứ\s+văn\s+bản|nếu\s+(?:sai|có)\b)", text, re.IGNORECASE
+        )
+    ):
+        return {
+            key: previous[key]
+            for key in (
+                "legal_as_of",
+                "legal_interval",
+                "time_basis_source",
+                "time_basis_source_spans",
+                "time_basis_fact_ids",
+                "legal_time_scope",
+            )
+        }
+    if procedure and (
+        not local
+        or re.search(r"(?:chốt|gộp|nối\s+lại)\s+(?:sổ|thời\s+gian|BHXH)", text, re.IGNORECASE)
+    ):
         return {"legal_time_scope": "CURRENT_PROCEDURE"}
 
     kinds: set[str] = set()
-    if re.search(r"ngày.{0,35}ký|ký.{0,35}(?:trùng|giấy|chứng\s+nhận)|cấp\s+lại.{0,35}giấy", text, re.IGNORECASE):
+    if re.search(
+        r"ngày.{0,35}ký|ký.{0,35}(?:trùng|giấy|chứng\s+nhận)|cấp\s+lại.{0,35}giấy",
+        text,
+        re.IGNORECASE,
+    ):
         kinds = {"CERTIFICATE_SIGNED", "CERTIFICATE_ISSUED"}
-    elif re.search(r"hồ\s+sơ.{0,80}(?:quá|vượt).{0,15}tháng|hạn.{0,30}(?:nộp|giải\s+quyết)", text, re.IGNORECASE):
+    elif re.search(
+        r"hồ\s+sơ.{0,80}(?:quá|vượt).{0,15}tháng|hạn.{0,30}(?:nộp|giải\s+quyết)",
+        text,
+        re.IGNORECASE,
+    ):
         kinds = {"APPLICATION_SUBMITTED", "APPLICATION_RECEIVED"}
     elif re.search(r"thai\s+sản", text, re.IGNORECASE):
-        kinds = {"CHILDBIRTH"} if any(f.get("type", "").removeprefix("SCENARIO_") == "CHILDBIRTH" for f in facts) else {"MATERNITY_LEAVE"}
+        kinds = (
+            {"CHILDBIRTH"}
+            if any(f.get("type", "").removeprefix("SCENARIO_") == "CHILDBIRTH" for f in facts)
+            else {"MATERNITY_LEAVE"}
+        )
     elif re.search(r"lương\s+hưu|nghỉ\s+hưu", text, re.IGNORECASE):
         kinds = {"RETIREMENT"}
-    elif re.search(r"trợ\s+cấp\s+(?:thôi|mất)\s+việc|thất\s+nghiệp|\b(?:BHTN|TCTN)\b", text, re.IGNORECASE):
+    elif re.search(
+        r"trợ\s+cấp\s+(?:thôi|mất)\s+việc|thất\s+nghiệp|\b(?:BHTN|TCTN)\b", text, re.IGNORECASE
+    ):
         kinds = {"EMPLOYMENT_TERMINATED"}
         # Việc đã nghỉ ở chỗ cũ không xác định ngày nghỉ dự kiến ở chỗ mới.
-        if re.search(r"\bnay\b.{0,30}(?:muốn|dự\s+định).{0,35}(?:chấm\s+dứt|nghỉ\s+việc)", text, re.IGNORECASE) and not local:
+        if (
+            re.search(
+                r"\bnay\b.{0,30}(?:muốn|dự\s+định).{0,35}(?:chấm\s+dứt|nghỉ\s+việc)",
+                text,
+                re.IGNORECASE,
+            )
+            and not local
+        ):
             kinds = set()
     elif re.search(r"lãi|báo\s+chậm", text, re.IGNORECASE):
         kinds = {"EMPLOYMENT_REPORTED"}
-    elif re.search(r"BHXH|bảo\s+hiểm", text, re.IGNORECASE) and re.search(r"bắt\s+buộc|cần\s+tham\s+gia", text, re.IGNORECASE):
+    elif re.search(r"BHXH|bảo\s+hiểm", text, re.IGNORECASE) and re.search(
+        r"bắt\s+buộc|cần\s+tham\s+gia", text, re.IGNORECASE
+    ):
         kinds = {"EMPLOYER_REGISTERED"}
-    elif re.search(r"nghỉ\s+ốm|trừ\s+lương|làm\s+như\s+vậy.{0,30}(?:đúng|sai)", text, re.IGNORECASE) and any(f.get("type") == "SICK_LEAVE" for f in facts):
+    elif re.search(
+        r"nghỉ\s+ốm|trừ\s+lương|làm\s+như\s+vậy.{0,30}(?:đúng|sai)", text, re.IGNORECASE
+    ) and any(f.get("type") == "SICK_LEAVE" for f in facts):
         kinds = {"SICK_LEAVE"}
     relevant = [f for f in facts if f.get("type", "").removeprefix("SCENARIO_") in kinds]
     if relevant:
@@ -1204,61 +1395,113 @@ def _implicit_issue_time(question: str, segment: dict, facts: list[dict],
         scenarios = []
         for key, members in signatures.items():
             interval = members[0].get("date_interval")
-            scenarios.append({
-                "legal_as_of": key[0],
-                "legal_interval": ({**interval, "precision": members[0]["date_precision"],
-                                    "source": "question_event_period"} if interval else None),
-                "time_basis_source": ("question_event_scenario" if any(f.get("assertion_status") == "HYPOTHETICAL" for f in members) else "question_event"),
-                "time_basis_source_spans": [f["date_source_span"] for f in members],
-                "time_basis_fact_ids": [f["case_fact_id"] for f in members],
-                "legal_time_scope": "EVENT_SCENARIO",
-            })
+            scenarios.append(
+                {
+                    "legal_as_of": key[0],
+                    "legal_interval": (
+                        {
+                            **interval,
+                            "precision": members[0]["date_precision"],
+                            "source": "question_event_period",
+                        }
+                        if interval
+                        else None
+                    ),
+                    "time_basis_source": (
+                        "question_event_scenario"
+                        if any(f.get("assertion_status") == "HYPOTHETICAL" for f in members)
+                        else "question_event"
+                    ),
+                    "time_basis_source_spans": [f["date_source_span"] for f in members],
+                    "time_basis_fact_ids": [f["case_fact_id"] for f in members],
+                    "legal_time_scope": "EVENT_SCENARIO",
+                }
+            )
         return scenarios[0] if len(scenarios) == 1 else {"scenarios": scenarios}
 
-    direct_until = re.search(rf"(?:còn\s+hiệu\s+lực|áp\s+dụng)\s+đến\s+(?:ngày\s+)?(?P<date>{_DATE})", text, re.IGNORECASE)
+    direct_until = re.search(
+        rf"(?:còn\s+hiệu\s+lực|áp\s+dụng)\s+đến\s+(?:ngày\s+)?(?P<date>{_DATE})",
+        text,
+        re.IGNORECASE,
+    )
     if direct_until and _question_date(direct_until["date"]) is not None:
         a, b = direct_until.span("date")
-        return {"legal_as_of": _question_date(direct_until["date"]), "legal_interval": None,
-                "time_basis_source": "question_legal_validity_date",
-                "time_basis_source_spans": [_span(question, start + a, start + b)],
-                "time_basis_fact_ids": [], "legal_time_scope": "EXPLICIT_LEGAL_TIME"}
+        return {
+            "legal_as_of": _question_date(direct_until["date"]),
+            "legal_interval": None,
+            "time_basis_source": "question_legal_validity_date",
+            "time_basis_source_spans": [_span(question, start + a, start + b)],
+            "time_basis_fact_ids": [],
+            "legal_time_scope": "EXPLICIT_LEGAL_TIME",
+        }
     if re.search(r"đóng\s+bù.{0,40}(?:tháng|trước)", text, re.IGNORECASE):
-        months = [m for m in meaningful if m["precision"] == "MONTH"
-                  and m["calendar_interval"] is not None]
+        months = [
+            m
+            for m in meaningful
+            if m["precision"] == "MONTH" and m["calendar_interval"] is not None
+        ]
         if len(months) >= 2:
             beginning = min(m["calendar_interval"]["start"] for m in months)
             paid_from = max(m["calendar_interval"]["start"] for m in months)
             prior_end = (date.fromisoformat(paid_from) - timedelta(days=1)).isoformat()
             if beginning <= prior_end:
-                return {"legal_as_of": None, "legal_interval": {"start": beginning, "end": prior_end},
-                        "time_basis_source": "question_prior_contribution_period",
-                        "time_basis_source_spans": [m["source_span"] for m in months],
-                        "time_basis_fact_ids": [], "legal_time_scope": "PERIOD_APPLICABILITY"}
+                return {
+                    "legal_as_of": None,
+                    "legal_interval": {"start": beginning, "end": prior_end},
+                    "time_basis_source": "question_prior_contribution_period",
+                    "time_basis_source_spans": [m["source_span"] for m in months],
+                    "time_basis_fact_ids": [],
+                    "legal_time_scope": "PERIOD_APPLICABILITY",
+                }
 
     # Kỳ hỏi rõ ràng được tra cả kỳ; biên lịch không phải ngày sự kiện.
     event_spans = [fact.get("date_source_span") for fact in facts]
-    background_bounds = [(a, b) for a, b, _ in _sentence_parts(question)
-                         if b <= start and any(
-                             fact.get("source") == "question"
-                             and a <= fact.get("source_span", {}).get("start", -1)
-                             and fact.get("source_span", {}).get("end", -1) <= b
-                             for fact in facts)]
-    background_periods = [m for m in meaningful if m["calendar_interval"] is not None
-                          and m not in local and (
-                              (m["source_span"] not in event_spans
-                               and any(a <= m["source_span"]["start"]
-                                       and m["source_span"]["end"] <= b
-                                       for a, b in background_bounds))
-                              or any(fact.get("type") == "USER_CONTEXT"
-                                     and fact["source_span"]["start"] <= m["source_span"]["start"]
-                                     and m["source_span"]["end"] <= fact["source_span"]["end"]
-                                     for fact in facts))]
+    background_bounds = [
+        (a, b)
+        for a, b, _ in _sentence_parts(question)
+        if b <= start
+        and any(
+            fact.get("source") == "question"
+            and a <= fact.get("source_span", {}).get("start", -1)
+            and fact.get("source_span", {}).get("end", -1) <= b
+            for fact in facts
+        )
+    ]
+    background_periods = [
+        m
+        for m in meaningful
+        if m["calendar_interval"] is not None
+        and m not in local
+        and (
+            (
+                m["source_span"] not in event_spans
+                and any(
+                    a <= m["source_span"]["start"] and m["source_span"]["end"] <= b
+                    for a, b in background_bounds
+                )
+            )
+            or any(
+                fact.get("type") == "USER_CONTEXT"
+                and fact["source_span"]["start"] <= m["source_span"]["start"]
+                and m["source_span"]["end"] <= fact["source_span"]["end"]
+                for fact in facts
+            )
+        )
+    ]
     periods = [m for m in local if m["calendar_interval"] is not None]
     if not periods and not procedure:
         # Chỉ kế thừa kỳ duy nhất của chủ đề; không chọn đầu/cuối một timeline nhiều kỳ.
-        periods = [m for m in meaningful if m["calendar_interval"] is not None
-                   and m["source_span"] not in event_spans and m not in background_periods]
-        if len({(m["calendar_interval"]["start"], m["calendar_interval"]["end"]) for m in periods}) != 1:
+        periods = [
+            m
+            for m in meaningful
+            if m["calendar_interval"] is not None
+            and m["source_span"] not in event_spans
+            and m not in background_periods
+        ]
+        if (
+            len({(m["calendar_interval"]["start"], m["calendar_interval"]["end"]) for m in periods})
+            != 1
+        ):
             periods = []
     if periods:
         unique = {(m["calendar_interval"]["start"], m["calendar_interval"]["end"]) for m in periods}
@@ -1266,39 +1509,81 @@ def _implicit_issue_time(question: str, segment: dict, facts: list[dict],
             mention = periods[0]
             interval = mention["calendar_interval"]
             span = mention["source_span"]
-            latest = bool(re.search(r"mới\s+nhất\s*$", question[max(start, span["start"] - 25):span["start"]], re.IGNORECASE))
-            pending = bool(re.search(r"\btừ\s*$", question[max(0, span["start"] - 8):span["start"]], re.IGNORECASE)
-                           and re.match(r"\s+đến\s+nay\b", question[span["end"]:], re.IGNORECASE))
+            latest = bool(
+                re.search(
+                    r"mới\s+nhất\s*$",
+                    question[max(start, span["start"] - 25) : span["start"]],
+                    re.IGNORECASE,
+                )
+            )
+            pending = bool(
+                re.search(
+                    r"\btừ\s*$", question[max(0, span["start"] - 8) : span["start"]], re.IGNORECASE
+                )
+                and re.match(r"\s+đến\s+nay\b", question[span["end"] :], re.IGNORECASE)
+            )
             if pending:
-                return {"legal_time_scope": "OPEN_PERIOD", "legal_period_start": interval["start"],
-                        "time_precision": mention["precision"], "pending_legal_period": {
-                    "start": interval["start"], "end": None, "precision": mention["precision"],
-                    "source": "question_period", "source_spans": [span]}}
-            return {"legal_as_of": interval["end"] if latest else None,
-                    "legal_interval": None if latest else {**interval, "precision": mention["precision"], "source": "question_period"},
-                    "time_basis_source": "question_period_latest" if latest else "question_period",
-                    "time_basis_source_spans": [m["source_span"] for m in periods],
-                    "time_basis_fact_ids": [], "legal_time_scope": "PERIOD_APPLICABILITY",
-                    **({"legal_period_qualifier": mention["period_qualifier"],
-                        "legal_period_assertion": "HYPOTHETICAL" if re.search(
-                            r"\b(?:nếu|giả\s+sử|dự\s+kiến|dự\s+định|sẽ)\b", text, re.IGNORECASE)
-                        else "ASSERTED"}
-                       if mention.get("period_qualifier") else {}),
-                    "time_precision": mention["precision"]}
+                return {
+                    "legal_time_scope": "OPEN_PERIOD",
+                    "legal_period_start": interval["start"],
+                    "time_precision": mention["precision"],
+                    "pending_legal_period": {
+                        "start": interval["start"],
+                        "end": None,
+                        "precision": mention["precision"],
+                        "source": "question_period",
+                        "source_spans": [span],
+                    },
+                }
+            return {
+                "legal_as_of": interval["end"] if latest else None,
+                "legal_interval": None
+                if latest
+                else {**interval, "precision": mention["precision"], "source": "question_period"},
+                "time_basis_source": "question_period_latest" if latest else "question_period",
+                "time_basis_source_spans": [m["source_span"] for m in periods],
+                "time_basis_fact_ids": [],
+                "legal_time_scope": "PERIOD_APPLICABILITY",
+                **(
+                    {
+                        "legal_period_qualifier": mention["period_qualifier"],
+                        "legal_period_assertion": "HYPOTHETICAL"
+                        if re.search(
+                            r"\b(?:nếu|giả\s+sử|dự\s+kiến|dự\s+định|sẽ)\b", text, re.IGNORECASE
+                        )
+                        else "ASSERTED",
+                    }
+                    if mention.get("period_qualifier")
+                    else {}
+                ),
+                "time_precision": mention["precision"],
+            }
     # Ngày trong giấy tờ/lịch sử vẫn ở date_mentions và case_facts. Nó chỉ chặn
     # ý hỏi nếu chính ý đó cần mốc này mà chưa xác định được vai trò hoặc độ chính xác.
     unbound_benefit = bool(re.search(r"hưởng\s+trợ\s+cấp", text, re.IGNORECASE))
-    asserted_date_spans = [f["date_source_span"] for f in facts
-                           if f.get("date_source_span") and f.get("value") is not None
-                           and not f.get("type", "").startswith("SCENARIO_")]
-    prior_dates = [m for m in meaningful if m["source_span"]["end"] <= end
-                   and m["source_span"] in asserted_date_spans]
-    unresolved = [m for m in (prior_dates if unbound_benefit else local)
-                  if m["role"] not in {"DEADLINE", "LEGAL_TIME_REQUEST"}]
+    asserted_date_spans = [
+        f["date_source_span"]
+        for f in facts
+        if f.get("date_source_span")
+        and f.get("value") is not None
+        and not f.get("type", "").startswith("SCENARIO_")
+    ]
+    prior_dates = [
+        m
+        for m in meaningful
+        if m["source_span"]["end"] <= end and m["source_span"] in asserted_date_spans
+    ]
+    unresolved = [
+        m
+        for m in (prior_dates if unbound_benefit else local)
+        if m["role"] not in {"DEADLINE", "LEGAL_TIME_REQUEST"}
+    ]
     if not unresolved:
         unresolved = background_periods
-    return {"legal_time_scope": "UNRESOLVED_EVENT" if unresolved else "CURRENT_RULE_LOOKUP",
-            **({"unresolved_date_mentions": unresolved} if unresolved else {})}
+    return {
+        "legal_time_scope": "UNRESOLVED_EVENT" if unresolved else "CURRENT_RULE_LOOKUP",
+        **({"unresolved_date_mentions": unresolved} if unresolved else {}),
+    }
 
 
 def _compile_issue_plans(
@@ -1690,7 +1975,8 @@ def _compile_issue_plans(
             time_source = "request"
         else:
             implicit_time = _implicit_issue_time(
-                question, segment, facts, date_mentions, issues[-1] if issues else None)
+                question, segment, facts, date_mentions, issues[-1] if issues else None
+            )
             scenarios = implicit_time.get("scenarios", [])
             resolved_time = scenarios[0] if scenarios else implicit_time
             legal_as_of = resolved_time.get("legal_as_of")
@@ -1701,17 +1987,33 @@ def _compile_issue_plans(
             case_fact_ids = list(dict.fromkeys([*case_fact_ids, *time_basis_fact_ids]))
             if time_source is None:
                 remaining_mentions = implicit_time.get("unresolved_date_mentions", [])
-                issue_unresolved.append({
-                    "issue_id": issue_id, "field": "legal_as_of",
-                    "reason": ("OPEN_LEGAL_PERIOD_END" if implicit_time.get("legal_time_scope") == "OPEN_PERIOD"
-                               else "UNRESOLVED_LEGAL_TIME_BASIS" if remaining_mentions
-                               else "MISSING_LEGAL_TIME"),
-                    **({"source_spans": implicit_time["pending_legal_period"]["source_spans"]}
-                       if "pending_legal_period" in implicit_time else {}),
-                    **({"date_mentions": remaining_mentions, "case_fact_ids": list(case_fact_ids),
-                        "source_spans": [m["source_span"] for m in remaining_mentions]}
-                       if remaining_mentions else {}),
-                })
+                issue_unresolved.append(
+                    {
+                        "issue_id": issue_id,
+                        "field": "legal_as_of",
+                        "reason": (
+                            "OPEN_LEGAL_PERIOD_END"
+                            if implicit_time.get("legal_time_scope") == "OPEN_PERIOD"
+                            else "UNRESOLVED_LEGAL_TIME_BASIS"
+                            if remaining_mentions
+                            else "MISSING_LEGAL_TIME"
+                        ),
+                        **(
+                            {"source_spans": implicit_time["pending_legal_period"]["source_spans"]}
+                            if "pending_legal_period" in implicit_time
+                            else {}
+                        ),
+                        **(
+                            {
+                                "date_mentions": remaining_mentions,
+                                "case_fact_ids": list(case_fact_ids),
+                                "source_spans": [m["source_span"] for m in remaining_mentions],
+                            }
+                            if remaining_mentions
+                            else {}
+                        ),
+                    }
+                )
         roles = _issue_roles(question[start:end])
         required_roles = ["DIRECT_RULE", *roles]
         issue = {
@@ -1728,12 +2030,25 @@ def _compile_issue_plans(
             "time_basis_fact_ids": time_basis_fact_ids,
             "case_fact_ids": case_fact_ids,
             "legal_time_scope": implicit_time.get("legal_time_scope", "EXPLICIT_LEGAL_TIME"),
-            **({key: implicit_time[key] for key in ("pending_legal_period", "legal_period_start", "time_precision",
-                                                   "legal_period_qualifier", "legal_period_assertion")
-                if key in implicit_time}),
-            **({"temporal_query_mode": "PERIOD_APPLICABILITY"}
-               if legal_interval is not None and time_source in {
-                   "question_period", "question_event", "question_event_scenario"} else {}),
+            **(
+                {
+                    key: implicit_time[key]
+                    for key in (
+                        "pending_legal_period",
+                        "legal_period_start",
+                        "time_precision",
+                        "legal_period_qualifier",
+                        "legal_period_assertion",
+                    )
+                    if key in implicit_time
+                }
+            ),
+            **(
+                {"temporal_query_mode": "PERIOD_APPLICABILITY"}
+                if legal_interval is not None
+                and time_source in {"question_period", "question_event", "question_event_scenario"}
+                else {}
+            ),
             "explicit_document_refs": [
                 ref
                 for ref in document_refs
@@ -1755,13 +2070,22 @@ def _compile_issue_plans(
         if scenarios:
             for scenario_index, scenario in enumerate(scenarios, start=1):
                 scenario_id = f"{issue_id}-scenario-{scenario_index}"
-                issues.append({**issue, **scenario, "issue_id": scenario_id,
-                               "case_fact_ids": list(dict.fromkeys([
-                                   *case_fact_ids, *scenario["time_basis_fact_ids"]])),
-                               "time_basis": _time_basis(scenario["legal_as_of"],
-                                                        scenario["legal_interval"],
-                                                        scenario["time_basis_source"]),
-                               "scenario_status": "CONDITIONAL_LEGAL_TIME"})
+                issues.append(
+                    {
+                        **issue,
+                        **scenario,
+                        "issue_id": scenario_id,
+                        "case_fact_ids": list(
+                            dict.fromkeys([*case_fact_ids, *scenario["time_basis_fact_ids"]])
+                        ),
+                        "time_basis": _time_basis(
+                            scenario["legal_as_of"],
+                            scenario["legal_interval"],
+                            scenario["time_basis_source"],
+                        ),
+                        "scenario_status": "CONDITIONAL_LEGAL_TIME",
+                    }
+                )
                 unresolved.extend({**item, "issue_id": scenario_id} for item in issue_unresolved)
         else:
             issues.append(issue)
@@ -1834,7 +2158,9 @@ def compile_query(
 
     caller_facts = _validate_case_facts(case_facts)
     document_refs, alias_unresolved = _document_refs(question, document_aliases)
-    provision_refs, provision_unresolved = _provision_refs(question, document_refs, alias_unresolved)
+    provision_refs, provision_unresolved = _provision_refs(
+        question, document_refs, alias_unresolved
+    )
     inferred_facts, event_date_spans, event_unresolved = _question_facts(question)
     intervals, interval_unresolved = _history_intervals(question)
     as_of_dates, as_of_unresolved = _question_as_of(question, event_date_spans)
@@ -1857,9 +2183,12 @@ def compile_query(
         context = question[start:end]
         # Giữ lời kể nguyên văn làm premise do người hỏi cung cấp, không diễn
         # giải thành sự kiện có ngày hoặc quy phạm đã xác minh của corpus.
-        if re.match(r"(?:tôi|chúng\s+tôi|công\s+ty\s+tôi|mẹ\s+tôi|bố\s+tôi)\s+"
-                    r"(?:đã|vừa|đang|làm|hay|nghỉ|bị|đóng|nhận|mắc|có|là)\b",
-                    context, re.IGNORECASE):
+        if re.match(
+            r"(?:tôi|chúng\s+tôi|công\s+ty\s+tôi|mẹ\s+tôi|bố\s+tôi)\s+"
+            r"(?:đã|vừa|đang|làm|hay|nghỉ|bị|đóng|nhận|mắc|có|là)\b",
+            context,
+            re.IGNORECASE,
+        ):
             context_id = "question_context_1"
             while context_id in used_ids:
                 context_id += "_context"
@@ -1995,22 +2324,29 @@ def compile_query(
                 for item in unresolved
             )
         ):
-            date_mentions = [m for m in _question_date_mentions(question)
-                             if not m["role"].startswith("DOCUMENT_")
-                             and m["role"] not in {"BIRTH_DATE", "DEADLINE"}]
+            date_mentions = [
+                m
+                for m in _question_date_mentions(question)
+                if not m["role"].startswith("DOCUMENT_")
+                and m["role"] not in {"BIRTH_DATE", "DEADLINE"}
+            ]
             unresolved.append(
                 {
                     "field": "legal_interval" if _HISTORY_RE.search(question) else "legal_as_of",
-                    "reason": ("UNRESOLVED_LEGAL_TIME_BASIS"
-                               if date_mentions and not _HISTORY_RE.search(question)
-                               else "MISSING_LEGAL_TIME"),
+                    "reason": (
+                        "UNRESOLVED_LEGAL_TIME_BASIS"
+                        if date_mentions and not _HISTORY_RE.search(question)
+                        else "MISSING_LEGAL_TIME"
+                    ),
                     **({"date_mentions": date_mentions} if date_mentions else {}),
                 }
             )
         legal_as_of_spans = [item["source_span"] for item in as_of_dates]
 
-    if (final_interval is not None and time_source not in {
-            "question_period", "question_event", "question_event_scenario"}) or _HISTORY_RE.search(question):
+    if (
+        final_interval is not None
+        and time_source not in {"question_period", "question_event", "question_event_scenario"}
+    ) or _HISTORY_RE.search(question):
         intent = "CHANGE_HISTORY"
     elif _INTERDOCUMENT_RE.search(question):
         intent = "INTERDOCUMENT_APPLICATION"

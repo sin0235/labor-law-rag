@@ -315,10 +315,13 @@ class DenseRetriever:
     ) -> list[dict]:
         """Trả dense seed sau mask eligibility và gộp cửa sổ cùng source entity."""
         validate_limit(limit, DenseRetrievalError)
-        return rank_channel_hits("dense", self.score_rows(query, eligible_row_ids=eligible_row_ids),
-                                 self.metadata, limit)
+        return rank_channel_hits(
+            "dense", self.score_rows(query, eligible_row_ids=eligible_row_ids), self.metadata, limit
+        )
 
-    def score_rows(self, query: str, *, eligible_row_ids: set[int] | None = None) -> dict[int, float]:
+    def score_rows(
+        self, query: str, *, eligible_row_ids: set[int] | None = None
+    ) -> dict[int, float]:
         """Chấm một lần trên mask nguồn để seed và graph dùng cùng thang điểm toàn cục."""
         if not isinstance(query, str):
             raise DenseRetrievalError("query phải là chuỗi")

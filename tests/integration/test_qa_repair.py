@@ -21,12 +21,20 @@ from labor_law_rag.generation.verifier import NLIVerdict, VerificationError
 from labor_law_rag.temporal.eligibility import query_plan_sha256
 
 
-@pytest.mark.parametrize("reason", [
-    "TOKENIZER_UNAVAILABLE", "INVALID_EVIDENCE_PACKET", "GENERATOR_UNAVAILABLE",
-    "SEMANTIC_VERIFICATION_UNAVAILABLE", "PROMPT_BUDGET_EXCEEDED",
-    "EVIDENCE_CONTEXT_BUDGET_EXCEEDED", "INVALID_GENERATOR_JSON",
-    "INVALID_GENERATOR_CLAIMS", "GENERATOR_OUTPUT_TRUNCATED",
-])
+@pytest.mark.parametrize(
+    "reason",
+    [
+        "TOKENIZER_UNAVAILABLE",
+        "INVALID_EVIDENCE_PACKET",
+        "GENERATOR_UNAVAILABLE",
+        "SEMANTIC_VERIFICATION_UNAVAILABLE",
+        "PROMPT_BUDGET_EXCEEDED",
+        "EVIDENCE_CONTEXT_BUDGET_EXCEEDED",
+        "INVALID_GENERATOR_JSON",
+        "INVALID_GENERATOR_CLAIMS",
+        "GENERATOR_OUTPUT_TRUNCATED",
+    ],
+)
 def test_execution_failure_has_no_legal_insufficiency_status(reason):
     response = _empty_response("INSUFFICIENT_EVIDENCE", None, reason)
     assert response["status"] == "RUN_FAILURE"
@@ -34,10 +42,16 @@ def test_execution_failure_has_no_legal_insufficiency_status(reason):
     assert response["answer"] == "" and response["evidence"] == []
 
 
-@pytest.mark.parametrize("reason", [
-    "UNKNOWN_EFFECTIVITY_BOUND", "UNSUPPORTED_CLAIM", "LOOKUP_BUDGET_EXHAUSTED",
-    "CONTEXT_SELECTION_INCOMPLETE", "INSUFFICIENT_EVIDENCE",
-])
+@pytest.mark.parametrize(
+    "reason",
+    [
+        "UNKNOWN_EFFECTIVITY_BOUND",
+        "UNSUPPORTED_CLAIM",
+        "LOOKUP_BUDGET_EXHAUSTED",
+        "CONTEXT_SELECTION_INCOMPLETE",
+        "INSUFFICIENT_EVIDENCE",
+    ],
+)
 def test_source_or_selection_limits_keep_legal_insufficiency_status(reason):
     response = _empty_response("INSUFFICIENT_EVIDENCE", None, reason)
     assert response["status"] == "INSUFFICIENT_EVIDENCE"
@@ -262,9 +276,7 @@ def test_repair_uses_the_same_evidence_once_and_preserves_abstention(failure, ca
             "persistent",
             "redundant_closer_unsupported",
             "identity_dependency",
-        } or (
-            failure in {"semantic", "semantic_abstain", "dependency"} and len(nli_calls) == 1
-        )
+        } or (failure in {"semantic", "semantic_abstain", "dependency"} and len(nli_calls) == 1)
         scores = {"entailment": 0.01 if failed else 0.99, "neutral": 0.99 if failed else 0.01}
         scores["contradiction"] = 0.0
         return NLIVerdict(
@@ -278,7 +290,8 @@ def test_repair_uses_the_same_evidence_once_and_preserves_abstention(failure, ca
         retriever,
         system=system,
         generator=SimpleNamespace(
-            generate=generate, count_evidence_tokens=lambda _ctx: 10,
+            generate=generate,
+            count_evidence_tokens=lambda _ctx: 10,
             model_info={"output_format": "SOURCE_SELECTION_THEN_CORPUS_QUOTATIONS_V1"}
             if failure in {"source_selection", "source_selection_facts", "native_format_bypass"}
             else None,
@@ -370,9 +383,13 @@ def test_repair_uses_the_same_evidence_once_and_preserves_abstention(failure, ca
             "invalid_abstain",
         }
         assert result["response"]["status"] == (
-            "INSUFFICIENT_EVIDENCE" if failure == "abstain"
-            else "RUN_FAILURE" if failure in invalid
-            else "PARTIAL" if failure in {"partial", "persistent", "source_selection", "source_selection_facts"} else "ANSWERED"
+            "INSUFFICIENT_EVIDENCE"
+            if failure == "abstain"
+            else "RUN_FAILURE"
+            if failure in invalid
+            else "PARTIAL"
+            if failure in {"partial", "persistent", "source_selection", "source_selection_facts"}
+            else "ANSWERED"
         )
         assert generation_calls[0][1] is None
         if failure in {"partial", "persistent", "source_selection", "source_selection_facts"}:
@@ -382,9 +399,28 @@ def test_repair_uses_the_same_evidence_once_and_preserves_abstention(failure, ca
         return
 
     assert len(generation_calls) == (
-        1 if failure in {None, "abstain", "duplicate", "redundant_closer", "partial", "source_selection", "source_selection_facts"} else 2
+        1
+        if failure
+        in {
+            None,
+            "abstain",
+            "duplicate",
+            "redundant_closer",
+            "partial",
+            "source_selection",
+            "source_selection_facts",
+        }
+        else 2
     )
-    if failure not in {None, "abstain", "duplicate", "redundant_closer", "partial", "source_selection", "source_selection_facts"}:
+    if failure not in {
+        None,
+        "abstain",
+        "duplicate",
+        "redundant_closer",
+        "partial",
+        "source_selection",
+        "source_selection_facts",
+    }:
         assert generation_calls[0][0] == generation_calls[1][0]
         assert generation_calls[0][1] is None
         assert generation_calls[1][1] is not None
@@ -404,12 +440,13 @@ def test_repair_uses_the_same_evidence_once_and_preserves_abstention(failure, ca
         assert result["trace"]["evidence_certification"] == certification
         assert certification["scope"] == "QUERY_EVIDENCE"
         assert certification["status"] == "VERIFIED"
-        assert certification["query_plan_sha256"] == packet["eligibility_receipt"][
-            "query_plan_sha256"
-        ]
-        assert certification["logical_units_sha256"] == packet["eligibility_receipt"][
-            "logical_units_sha256"
-        ]
+        assert (
+            certification["query_plan_sha256"] == packet["eligibility_receipt"]["query_plan_sha256"]
+        )
+        assert (
+            certification["logical_units_sha256"]
+            == packet["eligibility_receipt"]["logical_units_sha256"]
+        )
         assert certification["evidence_ids"] == ["E1"]
         assert certification["verification_policy"] == verification["policy"]
         assert certification["nli_pair_count"] == 0
@@ -437,12 +474,24 @@ def test_repair_uses_the_same_evidence_once_and_preserves_abstention(failure, ca
         "invalid_abstain": "INVALID_GENERATOR_CLAIMS",
         "application_without_facts": "INVALID_GENERATOR_CLAIMS",
     }
-    execution_failures = {"json", "truncated", "claims", "empty_claims", "mixed_abstain",
-                          "invalid_abstain", "application_without_facts", "native_format_bypass"}
+    execution_failures = {
+        "json",
+        "truncated",
+        "claims",
+        "empty_claims",
+        "mixed_abstain",
+        "invalid_abstain",
+        "application_without_facts",
+        "native_format_bypass",
+    }
     assert response["status"] == (
-        "RUN_FAILURE" if failure in execution_failures
-        else "INSUFFICIENT_EVIDENCE" if failure in reasons
-        else "PARTIAL" if failure in {"partial", "source_selection", "source_selection_facts"} else "ANSWERED"
+        "RUN_FAILURE"
+        if failure in execution_failures
+        else "INSUFFICIENT_EVIDENCE"
+        if failure in reasons
+        else "PARTIAL"
+        if failure in {"partial", "source_selection", "source_selection_facts"}
+        else "ANSWERED"
     )
     if failure in {"source_selection", "source_selection_facts"}:
         assert response["answer_kind"] == "SOURCE_EXCERPTS"
@@ -490,9 +539,7 @@ def test_repair_uses_the_same_evidence_once_and_preserves_abstention(failure, ca
         feedback = generation_calls[1][1]
         identity = next(row for row in feedback["failed_claims"] if row["claim_id"] == "claim-1")
         assert identity["unsupported_dependency_ids"] == ["claim-2"]
-        assert identity["evidence"] == [
-            {"evidence_id": "E1", "proof_kind": "SOURCE_TEXT_IDENTITY"}
-        ]
+        assert identity["evidence"] == [{"evidence_id": "E1", "proof_kind": "SOURCE_TEXT_IDENTITY"}]
         assert len(nli_calls) == 1
 
 
@@ -590,9 +637,18 @@ def test_c1_qa_cli_uses_selected_artifacts(tmp_path, monkeypatch, capsys):
             run=lambda *_args, **_options: {"response": {"status": "FIXTURE_OK"}}
         ),
     )
-    qa.main([
-        "Câu hỏi", "--system", "C1", "--index-dir", str(tmp_path / "c1"),
-        "--graph-dir", str(tmp_path / "graph"), "--graph-config", str(config),
-    ])
+    qa.main(
+        [
+            "Câu hỏi",
+            "--system",
+            "C1",
+            "--index-dir",
+            str(tmp_path / "c1"),
+            "--graph-dir",
+            str(tmp_path / "graph"),
+            "--graph-config",
+            str(config),
+        ]
+    )
     assert selected == {"index_dir": tmp_path / "c1", "graph_dir": tmp_path / "graph"}
     assert json.loads(capsys.readouterr().out)["status"] == "FIXTURE_OK"

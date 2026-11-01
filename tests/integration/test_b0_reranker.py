@@ -368,12 +368,30 @@ def test_context_tie_for_same_source_keeps_stable_window_order_after_shuffle():
 def test_context_preserves_dense_article_and_tail_when_reranker_prefers_distractors():
     tokenizer = SimpleNamespace(encode=lambda text, **_kwargs: text.split())
     rows = [
-        {"unit_id": "distractor", "source_entity_id": "other", "text": "noise " * 9,
-         "reranker_score": 10.0},
-        {"unit_id": "grounds", "source_entity_id": "direct", "text": "grounds conditions",
-         "reranker_score": 1.0, "word_start": 0, "word_end": 2, "total_words": 4},
-        {"unit_id": "notice", "source_entity_id": "direct", "text": "notice exceptions",
-         "reranker_score": 0.5, "word_start": 2, "word_end": 4, "total_words": 4},
+        {
+            "unit_id": "distractor",
+            "source_entity_id": "other",
+            "text": "noise " * 9,
+            "reranker_score": 10.0,
+        },
+        {
+            "unit_id": "grounds",
+            "source_entity_id": "direct",
+            "text": "grounds conditions",
+            "reranker_score": 1.0,
+            "word_start": 0,
+            "word_end": 2,
+            "total_words": 4,
+        },
+        {
+            "unit_id": "notice",
+            "source_entity_id": "direct",
+            "text": "notice exceptions",
+            "reranker_score": 0.5,
+            "word_start": 2,
+            "word_end": 4,
+            "total_words": 4,
+        },
     ]
     old = reranker.select_b0_context(rows, tokenizer, token_budget=12)
     assert [row["unit_id"] for row in old["selected_windows"]] == ["distractor"]
@@ -507,8 +525,13 @@ def test_context_budget_includes_source_window_metadata():
 
     tokenizer = SimpleNamespace(encode=lambda text, **_kwargs: list(text.encode()))
     window = {"word_start": 3, "word_end": 5, "total_words": 20}
-    row = {"unit_id": "u1", "source_entity_id": "v1", "text": "nguồn fixture",
-           "reranker_score": 1.0, **window}
+    row = {
+        "unit_id": "u1",
+        "source_entity_id": "v1",
+        "text": "nguồn fixture",
+        "reranker_score": 1.0,
+        **window,
+    }
     plain = render_evidence_body([{"evidence_id": "E1", "text": row["text"]}])
     full = reranker.select_b0_context([row], tokenizer, token_budget=1000)
     evidence = full["generator_context"]["evidence"]
@@ -518,11 +541,18 @@ def test_context_budget_includes_source_window_metadata():
     assert limited["status"] == "BUDGET_EXHAUSTED"
 
 
-@pytest.mark.parametrize("available,count,requested,expected", [
-    (False, 0, None, "cpu"), (True, 1, None, "cuda"),
-    (True, 2, None, "cuda:1"), (True, 2, "cuda:0", "cuda:0"),
-])
-def test_default_reranker_keeps_other_gpu_for_dense(monkeypatch, available, count, requested, expected):
+@pytest.mark.parametrize(
+    "available,count,requested,expected",
+    [
+        (False, 0, None, "cpu"),
+        (True, 1, None, "cuda"),
+        (True, 2, None, "cuda:1"),
+        (True, 2, "cuda:0", "cuda:0"),
+    ],
+)
+def test_default_reranker_keeps_other_gpu_for_dense(
+    monkeypatch, available, count, requested, expected
+):
     model = _Model()
     monkeypatch.setattr(reranker, "_load_components", lambda: (torch, _Tokenizer(), model))
     monkeypatch.setattr(torch.cuda, "is_available", lambda: available)

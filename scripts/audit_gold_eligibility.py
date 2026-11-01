@@ -1,4 +1,5 @@
 """Phân loại Điều gold theo độ phủ corpus và cờ eligibility tĩnh; chỉ đọc, không đổi dữ liệu."""
+
 from __future__ import annotations
 
 import argparse
@@ -18,9 +19,10 @@ def _article_id(path):
 def audit(labels, versions, metadata):
     """Cờ `normative_retrieval_eligible` là cờ tĩnh, chưa phải gate theo từng câu hỏi."""
     version_keys = {
-        f"{row['document_label'].split(' — ')[0].strip()}::article:{row['article_label'].partition(':')[2]}"
-        .casefold()
-        for row in versions if row["article_label"].startswith("ARTICLE:")}
+        f"{row['document_label'].split(' — ')[0].strip()}::article:{row['article_label'].partition(':')[2]}".casefold()
+        for row in versions
+        if row["article_label"].startswith("ARTICLE:")
+    }
     units = defaultdict(list)
     for row in metadata:
         article = _article_id(row["structure"]["path"])
@@ -51,22 +53,31 @@ def audit(labels, versions, metadata):
             label = "ALL_ELIGIBLE" if eligible == len(rows) else "PARTIAL"
         if label == "BLOCKED_ALL":
             reasons.update(row["temporal"].get("eligibility_reason") for row in rows)
-        per_article[key] = {"classification": label, "c1_units": len(rows),
-                            "eligible_units": eligible, "in_b0_corpus": folded in version_keys}
+        per_article[key] = {
+            "classification": label,
+            "c1_units": len(rows),
+            "eligible_units": eligible,
+            "in_b0_corpus": folded in version_keys,
+        }
 
     unreachable = {key for key, row in per_article.items() if row["classification"] in _UNREACHABLE}
     return {
         "gate": "STATIC_FLAG_NOT_PER_QUERY_GATE",
         "queries_total": len(queries),
         "per_article": per_article,
-        "article_counts": {name: sum(row["classification"] == name for row in per_article.values())
-                           for name in _CLASSES},
+        "article_counts": {
+            name: sum(row["classification"] == name for row in per_article.values())
+            for name in _CLASSES
+        },
         "articles_missing_in_b0_corpus": sorted(
-            key for key, row in per_article.items() if not row["in_b0_corpus"]),
+            key for key, row in per_article.items() if not row["in_b0_corpus"]
+        ),
         "queries_with_unreachable_gold": sorted(
-            qid for qid, keys in queries.items() if unreachable & set(keys)),
+            qid for qid, keys in queries.items() if unreachable & set(keys)
+        ),
         "queries_all_gold_unreachable": sorted(
-            qid for qid, keys in queries.items() if keys and set(keys) <= unreachable),
+            qid for qid, keys in queries.items() if keys and set(keys) <= unreachable
+        ),
         "blocked_reasons": dict(reasons),
     }
 
@@ -87,11 +98,13 @@ def main(argv=None):
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args(argv)
     result = audit(_jsonl(args.labels), _jsonl(args.versions), _jsonl(args.metadata))
-    result["inputs_sha256"] = {name: _sha(getattr(args, name))
-                               for name in ("labels", "versions", "metadata")}
+    result["inputs_sha256"] = {
+        name: _sha(getattr(args, name)) for name in ("labels", "versions", "metadata")
+    }
     args.output.mkdir(parents=True, exist_ok=False)
     (args.output / "audit.json").write_text(
-        json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+        json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
     return result
 
 

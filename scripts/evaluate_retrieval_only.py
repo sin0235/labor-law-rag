@@ -1,4 +1,5 @@
 """Chạy chẩn đoán B0/C1 tới evidence selection, không nạp model sinh câu trả lời."""
+
 import argparse
 import gzip
 import hashlib
@@ -11,17 +12,29 @@ def project_checkpoint(result, metadata_rows):
     """Dùng cùng phép chiếu metadata của scorer; giữ trace đầy đủ trong gzip."""
     from labor_law_rag.evaluation.source_runtime import _retrieval_keys
 
-    events = [{"stage": stage, "candidates": result.get(field, [])}
-              for stage, field in (("RRF", "fused_candidates"),
-                                   ("RERANKER", "reranked_candidates"))]
+    events = [
+        {"stage": stage, "candidates": result.get(field, [])}
+        for stage, field in (("RRF", "fused_candidates"), ("RERANKER", "reranked_candidates"))
+    ]
     retrieval = _retrieval_keys(events, metadata_rows)
     seeds = {r["source_entity_id"] for r in result.get("fused_candidates", [])}
     admitted = {r["source_entity_id"] for r in result.get("reranked_candidates", [])}
-    compact = {key: value for key, value in result.items()
-               if key not in {"eligibility", "applicability", "evidence_packet", "channels",
-                              "fused_candidates", "reranked_candidates"}}
+    compact = {
+        key: value
+        for key, value in result.items()
+        if key
+        not in {
+            "eligibility",
+            "applicability",
+            "evidence_packet",
+            "channels",
+            "fused_candidates",
+            "reranked_candidates",
+        }
+    }
     compact["candidate_counts"] = {
-        "seed_sources": len(seeds), "admitted_sources": len(admitted),
+        "seed_sources": len(seeds),
+        "admitted_sources": len(admitted),
         "graph_added_sources": len(admitted - seeds),
         "seed_removed_sources": len(seeds - admitted),
     }
@@ -34,7 +47,11 @@ def score_checkpoints(rows, labels, query_ids):
     """Chấm Recall@10 theo scorer gốc; câu lỗi vẫn có điểm 0 trong mẫu số."""
     from labor_law_rag.evaluation.scoring import _gold_articles, _ranked_articles, _retrieval_scores
 
-    if not query_ids or len(query_ids) != len(set(query_ids)) or any(qid not in labels for qid in query_ids):
+    if (
+        not query_ids
+        or len(query_ids) != len(set(query_ids))
+        or any(qid not in labels for qid in query_ids)
+    ):
         raise ValueError("Mẫu Recall@10 phải có ID unique và đủ nhãn nguồn")
     expected = {(system, qid) for system in ("B0", "C1") for qid in query_ids}
     if len(rows) != len(expected) or {(r["system"], r["query_id"]) for r in rows} != expected:
@@ -45,37 +62,57 @@ def score_checkpoints(rows, labels, query_ids):
         item = {key: row[key] for key in ("system", "query_id", "run_status")}
         item["gold_article_keys"] = sorted(key for _, key in gold)
         for stage in ("pre_rerank", "post_rerank"):
-            keys = row.get("retrieval", {}).get(stage, []) if row["run_status"] == "COMPLETED" else []
+            keys = (
+                row.get("retrieval", {}).get(stage, []) if row["run_status"] == "COMPLETED" else []
+            )
             recall, mrr = _retrieval_scores(keys, gold)
             item[f"article_recall_{stage}@10"] = recall
             item[f"mrr_{stage}@10"] = mrr
             ranked = _ranked_articles(keys)
             item[f"{stage}_top10"] = [key[1] if key is not None else None for key in ranked[:10]]
-            item[f"{stage}_gold_in_pool"] = sorted(key for kind, key in gold & {k for k in ranked if k is not None})
+            item[f"{stage}_gold_in_pool"] = sorted(
+                key for kind, key in gold & {k for k in ranked if k is not None}
+            )
         item["gold_added_after_graph_admission"] = sorted(
-            set(item["post_rerank_gold_in_pool"]) - set(item["pre_rerank_gold_in_pool"]))
+            set(item["post_rerank_gold_in_pool"]) - set(item["pre_rerank_gold_in_pool"])
+        )
         item["gold_lost_after_graph_admission"] = sorted(
-            set(item["pre_rerank_gold_in_pool"]) - set(item["post_rerank_gold_in_pool"]))
+            set(item["pre_rerank_gold_in_pool"]) - set(item["post_rerank_gold_in_pool"])
+        )
         per_query.append(item)
     for system in ("B0", "C1"):
         members = [row for row in per_query if row["system"] == system]
         systems[system] = {}
-        for metric in ("article_recall_pre_rerank@10", "article_recall_post_rerank@10",
-                       "mrr_pre_rerank@10", "mrr_post_rerank@10"):
+        for metric in (
+            "article_recall_pre_rerank@10",
+            "article_recall_post_rerank@10",
+            "mrr_pre_rerank@10",
+            "mrr_post_rerank@10",
+        ):
             values = [row[metric] for row in members if row[metric] is not None]
-            systems[system][metric] = {"value": sum(values) / len(values) if values else None,
-                                       "denominator": len(values)}
-    return {"scope": "DEVELOPMENT_SAMPLE_NOT_FULL_BENCHMARK", "query_count": len(query_ids),
-            "definition": "SOURCE_ARTICLE_MACRO_RECALL_TOP10_DISTINCT_ARTICLES",
-            "generation_evaluated": False, "systems": systems, "per_query": per_query}
+            systems[system][metric] = {
+                "value": sum(values) / len(values) if values else None,
+                "denominator": len(values),
+            }
+    return {
+        "scope": "DEVELOPMENT_SAMPLE_NOT_FULL_BENCHMARK",
+        "query_count": len(query_ids),
+        "definition": "SOURCE_ARTICLE_MACRO_RECALL_TOP10_DISTINCT_ARTICLES",
+        "generation_evaluated": False,
+        "systems": systems,
+        "per_query": per_query,
+    }
 
 
 def run_queries(pipelines, queries, output, contexts, history_window, metadata):
     """Ghi từng checkpoint; lỗi vẫn giữ nguyên trong mẫu số."""
     completed = failed = 0
-    with (output / "retrieval_results.jsonl").open("x") as stream, gzip.open(
-        output / "retrieval_traces.jsonl.gz", "xt", encoding="utf-8", compresslevel=1
-    ) as traces:
+    with (
+        (output / "retrieval_results.jsonl").open("x") as stream,
+        gzip.open(
+            output / "retrieval_traces.jsonl.gz", "xt", encoding="utf-8", compresslevel=1
+        ) as traces,
+    ):
         for panel, query in queries:
             for system, pipeline in pipelines.items():
                 key = {"panel": panel, "system": system, "query_id": query["query_id"]}
@@ -93,11 +130,18 @@ def run_queries(pipelines, queries, output, contexts, history_window, metadata):
                     row = {**key, "run_status": "COMPLETED", "result": result}
                     completed += 1
                 except Exception as error:  # noqa: BLE001 -- Giữ câu lỗi trong mẫu số của batch.
-                    row = {**key, "run_status": "RUN_FAILURE",
-                           "error_type": type(error).__name__, "error": str(error)}
+                    row = {
+                        **key,
+                        "run_status": "RUN_FAILURE",
+                        "error_type": type(error).__name__,
+                        "error": str(error),
+                    }
                     failed += 1
-                row.update(latency_seconds=time.perf_counter() - started,
-                           execution_mode="RETRIEVAL_ONLY", generation_evaluated=False)
+                row.update(
+                    latency_seconds=time.perf_counter() - started,
+                    execution_mode="RETRIEVAL_ONLY",
+                    generation_evaluated=False,
+                )
                 traces.write(json.dumps(row, ensure_ascii=False) + "\n")
                 traces.flush()
                 if row["run_status"] == "COMPLETED":
@@ -106,11 +150,24 @@ def run_queries(pipelines, queries, output, contexts, history_window, metadata):
                     row["retrieval"] = {"pre_rerank": [], "post_rerank": []}
                 stream.write(json.dumps(row, ensure_ascii=False) + "\n")
                 stream.flush()
-                print(json.dumps({"phase": "QUERY_FINISHED", **key,
-                                  "run_status": row["run_status"],
-                                  "latency_seconds": row["latency_seconds"]}), flush=True)
-    return {"execution_mode": "RETRIEVAL_ONLY", "completed": completed, "failed": failed,
-            "generation_evaluated": False, "answer_metrics": "NOT_EVALUATED"}
+                print(
+                    json.dumps(
+                        {
+                            "phase": "QUERY_FINISHED",
+                            **key,
+                            "run_status": row["run_status"],
+                            "latency_seconds": row["latency_seconds"],
+                        }
+                    ),
+                    flush=True,
+                )
+    return {
+        "execution_mode": "RETRIEVAL_ONLY",
+        "completed": completed,
+        "failed": failed,
+        "generation_evaluated": False,
+        "answer_metrics": "NOT_EVALUATED",
+    }
 
 
 def run(plan_path, root):
@@ -136,13 +193,17 @@ def run(plan_path, root):
         return value if value.is_absolute() else config_path.parent / value
 
     budget = config.get("context_token_budget", 4096)
-    b0 = B0Pipeline(path("b0_index_dir"), context_token_budget=budget,
-                    device=config.get("device"))
+    b0 = B0Pipeline(path("b0_index_dir"), context_token_budget=budget, device=config.get("device"))
     graph_path = path("graph_config_path")
-    c1 = C1Pipeline(path("c1_index_dir"), device=config.get("device"),
-                     graph_dir=path("graph_dir"), graph_config_path=graph_path,
-                     graph_config=json.loads(graph_path.read_bytes()),
-                     context_token_budget=budget, context_tokenizer=b0.context_tokenizer)
+    c1 = C1Pipeline(
+        path("c1_index_dir"),
+        device=config.get("device"),
+        graph_dir=path("graph_dir"),
+        graph_config_path=graph_path,
+        graph_config=json.loads(graph_path.read_bytes()),
+        context_token_budget=budget,
+        context_tokenizer=b0.context_tokenizer,
+    )
     c1.reranker = b0.reranker
     c1._load_content_graph()
     contexts = {}
@@ -156,7 +217,11 @@ def run(plan_path, root):
     for panel, spec in plan["selection"]["panels"].items():
         if panel != "main" and not plan.get("include_supplementary", True):
             continue
-        ids = plan.get("main_execution_query_ids", spec["execution_query_ids"]) if panel == "main" else spec["execution_query_ids"]
+        ids = (
+            plan.get("main_execution_query_ids", spec["execution_query_ids"])
+            if panel == "main"
+            else spec["execution_query_ids"]
+        )
         if len(ids) != len(set(ids)) or not set(ids) <= set(spec["execution_query_ids"]):
             raise ValueError("Selection trùng hoặc ngoài tập khóa")
         dataset = root / spec["dataset"] if "dataset" in spec else root / spec["gold"] / "cohort"
@@ -164,9 +229,14 @@ def run(plan_path, root):
         queries.extend((panel, by_id[qid]) for qid in ids)
     output = root / plan["paths"]["output"]
     output.mkdir(parents=True, exist_ok=False)
-    receipt = run_queries({"B0": b0, "C1": c1}, queries, output, contexts,
-                          plan["history_query_options"]["legal_interval"],
-                          {"B0": b0.metadata_rows, "C1": list(c1.metadata_by_row_id.values())})
+    receipt = run_queries(
+        {"B0": b0, "C1": c1},
+        queries,
+        output,
+        contexts,
+        plan["history_query_options"]["legal_interval"],
+        {"B0": b0.metadata_rows, "C1": list(c1.metadata_by_row_id.values())},
+    )
     scoring = plan["retrieval_scoring"]
     raw_labels = (root / scoring["labels_path"]).read_bytes()
     if hashlib.sha256(raw_labels).hexdigest() != scoring["labels_sha256"]:
@@ -179,11 +249,17 @@ def run(plan_path, root):
     print(json.dumps({"phase": "RETRIEVAL_SCORES", "systems": scores["systems"]}), flush=True)
     with (output / "retrieval_results.jsonl").open("rb") as stream:
         results_hash = hashlib.file_digest(stream, "sha256").hexdigest()
-    receipt.update(plan_sha256=hashlib.sha256(args.plan.read_bytes()).hexdigest(),
-                   code_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
-                   results_sha256=results_hash)
+    receipt.update(
+        plan_sha256=hashlib.sha256(args.plan.read_bytes()).hexdigest(),
+        code_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+        results_sha256=results_hash,
+    )
     receipt["outputs_sha256"] = {}
-    for filename in ("retrieval_results.jsonl", "retrieval_traces.jsonl.gz", "retrieval_scores.json"):
+    for filename in (
+        "retrieval_results.jsonl",
+        "retrieval_traces.jsonl.gz",
+        "retrieval_scores.json",
+    ):
         with (output / filename).open("rb") as source:
             receipt["outputs_sha256"][filename] = hashlib.file_digest(source, "sha256").hexdigest()
     (output / "retrieval_receipt.json").write_text(json.dumps(receipt, indent=2))

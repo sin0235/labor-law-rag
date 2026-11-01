@@ -97,7 +97,9 @@ def _offline_bundle_fixture(tmp_path, monkeypatch):
     pointer_path = write_json("data/manifests/expand/content_indexes_current.json", pointer_value)
     monkeypatch.setattr(server, "ROOT", root)
     monkeypatch.setattr(server, "CONTENT_POINTER", pointer_path)
-    monkeypatch.setattr(server, "RUNTIME_POINTER", root / "data/manifests/expand/runtime_current.json")
+    monkeypatch.setattr(
+        server, "RUNTIME_POINTER", root / "data/manifests/expand/runtime_current.json"
+    )
     monkeypatch.setattr(server, "GRAPH_CONFIG", root / "configs/retrieval/c1_full.json")
     return root, pointer_value
 
@@ -112,9 +114,7 @@ def _verified_snapshot_fixture(root):
         }
     )
     paths.update(
-        path.relative_to(root)
-        for path in (root / "frontend").rglob("*")
-        if path.is_file()
+        path.relative_to(root) for path in (root / "frontend").rglob("*") if path.is_file()
     )
     return {
         "files": {
@@ -156,8 +156,7 @@ def test_collect_bundle_uses_current_root_and_pointer_selected_c1(tmp_path, monk
     assert lineage["runtime_activated"] is False
     assert lineage["runtime_pointer"] is None
     expected_snapshot = {
-        path.relative_to(root).as_posix()
-        for path in (root / "src/labor_law_rag").rglob("*.py")
+        path.relative_to(root).as_posix() for path in (root / "src/labor_law_rag").rglob("*.py")
     } | {"configs/retrieval/c1_full.json"}
     assert set(lineage["snapshot_manifest"]["files"]) == expected_snapshot
     assert lineage["snapshot_manifest"]["files"]["src/labor_law_rag/generation/excerpts.py"]
@@ -208,10 +207,13 @@ def test_active_c1_runtime_requires_bound_receipt_and_policy(tmp_path, monkeypat
         "verifier_device": "cpu",
     }
     verification = {
-        "namespace": "expand", "snapshot_cutoff": "2026-09-04",
-        "status": "C1_RUNTIME_VERIFIED", "systems": ["c1"],
+        "namespace": "expand",
+        "snapshot_cutoff": "2026-09-04",
+        "status": "C1_RUNTIME_VERIFIED",
+        "systems": ["c1"],
         "code_snapshot_manifest_sha256": "a" * 64,
-        "c1_index_dir": content["c1_index_dir"], "graph_dir": content["graph_dir"],
+        "c1_index_dir": content["c1_index_dir"],
+        "graph_dir": content["graph_dir"],
         "verifier_policy_sha256": hashlib.sha256(policy.read_bytes()).hexdigest(),
         "runtime_parameters": runtime_parameters,
     }
@@ -223,7 +225,9 @@ def test_active_c1_runtime_requires_bound_receipt_and_policy(tmp_path, monkeypat
         verification["runtime_parameters"] = {**runtime_parameters, "max_new_tokens": 2048}
     verification_path.write_text(json.dumps(verification))
     pointer = {
-        "systems": ["c1"], "runtime_activated": True, "manifest_sha256": "a" * 64,
+        "systems": ["c1"],
+        "runtime_activated": True,
+        "manifest_sha256": "a" * 64,
         "verification_receipt_path": verification_path.relative_to(root).as_posix(),
         "verification_receipt_sha256": server._sha256(verification_path),
         "verifier_policy_path": policy.relative_to(root).as_posix(),
@@ -238,7 +242,8 @@ def test_active_c1_runtime_requires_bound_receipt_and_policy(tmp_path, monkeypat
         (root / server.OVERLAYS[0]).write_text("changed after snapshot\n")
     server.RUNTIME_POINTER.write_text(json.dumps(pointer))
     monkeypatch.setattr(
-        server, "_verify_runtime_snapshot",
+        server,
+        "_verify_runtime_snapshot",
         lambda _files: (pointer, snapshot_manifest, root / "snapshot"),
     )
     if tamper is not None:
@@ -258,28 +263,22 @@ def test_notebook_c1_only_health_and_smoke_follow_runtime_config():
     tree = ast.parse(server._notebook_source("a" * 64, ["/home/example/Projects/TLCN"]))
     names = {"configured_systems", "health_ready", "smoke_questions_for"}
     functions = [
-        node
-        for node in tree.body
-        if isinstance(node, ast.FunctionDef) and node.name in names
+        node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in names
     ]
-    namespace = {
-        "SMOKE_QUESTION_CATALOG": {"b0": "Câu hỏi B0", "c1": "Câu hỏi C1"}
-    }
-    exec(compile(ast.Module(body=functions, type_ignores=[]), "notebook_systems", "exec"), namespace)  # noqa: S102
+    namespace = {"SMOKE_QUESTION_CATALOG": {"b0": "Câu hỏi B0", "c1": "Câu hỏi C1"}}
+    exec(  # noqa: S102
+        compile(ast.Module(body=functions, type_ignores=[]), "notebook_systems", "exec"), namespace
+    )
 
     c1_systems = namespace["configured_systems"]({"runtime_config": {"systems": ["c1"]}})
     assert c1_systems == ["c1"]
     assert namespace["health_ready"]({"status": "ready", "systems": ["c1"]}, c1_systems)
-    assert not namespace["health_ready"](
-        {"status": "ready", "systems": ["b0", "c1"]}, c1_systems
-    )
+    assert not namespace["health_ready"]({"status": "ready", "systems": ["b0", "c1"]}, c1_systems)
     assert namespace["smoke_questions_for"](c1_systems) == {"c1": "Câu hỏi C1"}
 
     dual_systems = namespace["configured_systems"]({})
     assert dual_systems == ["b0", "c1"]
-    assert namespace["health_ready"](
-        {"status": "ready", "systems": ["b0", "c1"]}, dual_systems
-    )
+    assert namespace["health_ready"]({"status": "ready", "systems": ["b0", "c1"]}, dual_systems)
     assert set(namespace["smoke_questions_for"](dual_systems)) == {"b0", "c1"}
 
 
@@ -309,7 +308,9 @@ def test_notebook_installs_safe_source_project_alias_without_changing_payload(tm
 
     assert source_root.is_symlink()
     assert source_root.resolve() == project_root.resolve()
-    assert (source_root / payload.relative_to(project_root)).read_bytes() == b"\x00bound payload\xff\n"
+    assert (
+        source_root / payload.relative_to(project_root)
+    ).read_bytes() == b"\x00bound payload\xff\n"
     namespace["install_source_project_aliases"](source_roots)
 
 
@@ -331,7 +332,10 @@ def test_notebook_rejects_invalid_or_unexpected_source_project_roots(tmp_path, s
         "PROJECT_ROOT": tmp_path / "kaggle" / "working" / "tlcn",
         "EXPECTED_SOURCE_PROJECT_ROOTS": expected_roots,
     }
-    exec(compile(ast.Module(body=functions, type_ignores=[]), "notebook_alias_invalid", "exec"), namespace)  # noqa: S102
+    exec(  # noqa: S102
+        compile(ast.Module(body=functions, type_ignores=[]), "notebook_alias_invalid", "exec"),
+        namespace,
+    )
 
     with pytest.raises(RuntimeError, match="root|đường dẫn|allowlist"):
         namespace["validate_source_project_roots"](source_roots)
@@ -358,7 +362,10 @@ def test_notebook_does_not_replace_existing_source_alias_to_other_path(tmp_path)
         "PROJECT_ROOT": project_root,
         "EXPECTED_SOURCE_PROJECT_ROOTS": source_roots,
     }
-    exec(compile(ast.Module(body=functions, type_ignores=[]), "notebook_alias_existing", "exec"), namespace)  # noqa: S102
+    exec(  # noqa: S102
+        compile(ast.Module(body=functions, type_ignores=[]), "notebook_alias_existing", "exec"),
+        namespace,
+    )
 
     with pytest.raises(RuntimeError, match="existing|đã tồn tại|khác"):
         namespace["install_source_project_aliases"](source_roots)
@@ -381,9 +388,7 @@ def test_content_pointer_rejects_tampered_hashes(tmp_path, monkeypatch, relative
         server.collect_bundle()
 
 
-def test_declared_expand_interim_input_is_allowed_only_with_matching_hash(
-    tmp_path, monkeypatch
-):
+def test_declared_expand_interim_input_is_allowed_only_with_matching_hash(tmp_path, monkeypatch):
     root = tmp_path / "project"
     relative = Path(
         "data/interim/expand/2026-09-04/primary_boundary_known_2026-10-13"
@@ -468,7 +473,7 @@ def test_runtime_snapshot_still_rejects_manifest_hash_mismatch(tmp_path, monkeyp
         ),
         encoding="utf-8",
     )
-    manifest_path.write_text("{\"files\": {\"x.py\": {}}}\n", encoding="utf-8")
+    manifest_path.write_text('{"files": {"x.py": {}}}\n', encoding="utf-8")
     monkeypatch.setattr(server, "ROOT", root)
     monkeypatch.setattr(server, "RUNTIME_POINTER", runtime_pointer)
 
@@ -666,9 +671,7 @@ def test_build_package_hashes_generated_config_and_writes_upload_files(tmp_path,
     c1_dataset = json.loads(
         (c1_output / "dataset/dataset-metadata.json").read_text(encoding="utf-8")
     )
-    c1_kernel = json.loads(
-        (c1_output / "kernel/kernel-metadata.json").read_text(encoding="utf-8")
-    )
+    c1_kernel = json.loads((c1_output / "kernel/kernel-metadata.json").read_text(encoding="utf-8"))
     assert c1_dataset["id"] == "phctontrn/tlcn-c1-runtime-20261016-input"
     assert c1_dataset["title"] == "TLCN C1 runtime private input"
     assert c1_kernel["id"] == "phctontrn/tlcn-c1-runtime-20261016"
@@ -841,7 +844,11 @@ def test_smoke_accepts_query_abstention_but_rejects_broken_contract(tmp_path, ca
         coverage="PARTIAL",
         answer="Một phần câu trả lời có căn cứ.",
         evidence=[
-            {"evidence_id": "E1", "text": "Nguồn", "source_window": {"word_start": 12, "word_end": 13, "total_words": 28}}
+            {
+                "evidence_id": "E1",
+                "text": "Nguồn",
+                "source_window": {"word_start": 12, "word_end": 13, "total_words": 28},
+            }
         ],
     )
     partial = ask("b0", "Câu hỏi")
@@ -850,7 +857,11 @@ def test_smoke_accepts_query_abstention_but_rejects_broken_contract(tmp_path, ca
     saved = json.loads((tmp_path / "response.json").read_text())
     assert saved["response"]["coverage"] == "PARTIAL"
     assert saved["response"]["reason_code"] == "PARTIAL_EVIDENCE"
-    assert saved["response"]["evidence"][0]["source_window"] == {"word_start": 12, "word_end": 13, "total_words": 28}
+    assert saved["response"]["evidence"][0]["source_window"] == {
+        "word_start": 12,
+        "word_end": 13,
+        "total_words": 28,
+    }
 
     result["answer"] = "  "
     with pytest.raises(RuntimeError, match="thiếu citation"):

@@ -448,7 +448,9 @@ class B0Pipeline:
             "reranked_candidates": [],
             "reranked_window_count": 0,
             "context": select_b0_context(
-                [], self.context_tokenizer, token_budget=self.context_token_budget,
+                [],
+                self.context_tokenizer,
+                token_budget=self.context_token_budget,
                 priority_source_ids=[],
             ),
             "index_input_hashes": self.index_input_hashes,
@@ -478,10 +480,13 @@ class B0Pipeline:
             known = {row["source_entity_id"] for row in self.metadata_rows}
             if not eligible_source_entity_ids <= known:
                 raise B0PipelineError("eligible_source_entity_ids không có trong index B0")
-            mask = {"eligible_row_ids": {
-                row["row_id"] for row in self.metadata_rows
-                if row["source_entity_id"] in eligible_source_entity_ids
-            }}
+            mask = {
+                "eligible_row_ids": {
+                    row["row_id"]
+                    for row in self.metadata_rows
+                    if row["source_entity_id"] in eligible_source_entity_ids
+                }
+            }
             if not mask["eligible_row_ids"]:
                 return self._no_eligible_result(query_plan)
         exact_hits = retrieve_exact_reference_seeds(
@@ -580,11 +585,13 @@ class B0Pipeline:
         scores_by_source = {row["source_entity_id"]: row["reranker_score"] for row in candidates}
         if dense_hits and scores_by_source.get(dense_hits[0]["source_entity_id"], -math.inf) > 0:
             priority_hits.extend(dense_hits[:1])
-        priority_source_ids = list(dict.fromkeys(
-            row["source_entity_id"]
-            for row in priority_hits
-            if row["source_entity_id"] in source_ids
-        ))
+        priority_source_ids = list(
+            dict.fromkeys(
+                row["source_entity_id"]
+                for row in priority_hits
+                if row["source_entity_id"] in source_ids
+            )
+        )
         context_selection = select_b0_context(
             ranked_for_context,
             self.context_tokenizer,

@@ -39,10 +39,25 @@ _MAX_POOL = 100
 _MAX_GRAPH_EDGES = 10_000
 _MAX_GRAPH_NODES = 2_000
 _MAX_REFERENCE_HOPS = 2
-_OUTPUT_FILES = {"articles.jsonl", "units.jsonl", "edges.jsonl", "documents.jsonl", "embeddings.npy"}
+_OUTPUT_FILES = {
+    "articles.jsonl",
+    "units.jsonl",
+    "edges.jsonl",
+    "documents.jsonl",
+    "embeddings.npy",
+}
 _PREDICTION_FIELDS = {
-    "query_id", "system", "task_mode", "run_status", "abstained", "answer",
-    "explanation", "citations", "retrieval", "latency_seconds", "reason_code",
+    "query_id",
+    "system",
+    "task_mode",
+    "run_status",
+    "abstained",
+    "answer",
+    "explanation",
+    "citations",
+    "retrieval",
+    "latency_seconds",
+    "reason_code",
 }
 _DEFAULT_ENCODER = None
 _DEFAULT_RERANKER = None
@@ -111,8 +126,10 @@ def _safe_dataset_file(root: Path, relative: object, label: str) -> Path:
     if not isinstance(relative, str) or not relative or "\\" in relative or ":" in relative:
         raise SnapshotRuntimeError(f"đường dẫn {label} sai schema")
     posix = PurePosixPath(relative)
-    if posix.is_absolute() or posix.as_posix() != relative or any(
-        part in {"", ".", ".."} for part in posix.parts
+    if (
+        posix.is_absolute()
+        or posix.as_posix() != relative
+        or any(part in {"", ".", ".."} for part in posix.parts)
     ):
         raise SnapshotRuntimeError(f"đường dẫn {label} không an toàn")
     path = root.joinpath(*posix.parts)
@@ -168,12 +185,13 @@ def _load_runtime_dataset(dataset_dir: str | Path) -> tuple[dict, dict, dict, di
         raise SnapshotRuntimeError("dataset chưa ở trạng thái FROZEN_DATASET_VERIFIED")
     if manifest["schema_version"] == 2 and (
         manifest.get("dataset_kind") != "EVALUATION_COHORT"
-        or any(manifest.get("run_readiness", {}).get(system) not in {
-            "READY_SNAPSHOT", "READY_COVERAGE_STUDY"
-        } for system in ("B0", "C1"))
-        or set(manifest.get("runtime_inputs", {})) != {
-            "articles.jsonl", "units.jsonl", "edges.jsonl", "queries.jsonl"
-        }
+        or any(
+            manifest.get("run_readiness", {}).get(system)
+            not in {"READY_SNAPSHOT", "READY_COVERAGE_STUDY"}
+            for system in ("B0", "C1")
+        )
+        or set(manifest.get("runtime_inputs", {}))
+        != {"articles.jsonl", "units.jsonl", "edges.jsonl", "queries.jsonl"}
     ):
         raise SnapshotRuntimeError("cohort chưa sẵn sàng hoặc runtime_inputs lẫn nhãn")
 
@@ -208,9 +226,15 @@ def _validate_corpus(article_rows: list[dict], unit_rows: list[dict], edge_rows:
         if set(row) != required:
             raise SnapshotRuntimeError("article row sai schema")
         key, law_id, article_id, text = (
-            row["article_key"], row["law_id"], row["article_id"], row["text"]
+            row["article_key"],
+            row["law_id"],
+            row["article_id"],
+            row["text"],
         )
-        if any(not isinstance(value, str) or not value.strip() for value in (key, law_id, article_id, text)):
+        if any(
+            not isinstance(value, str) or not value.strip()
+            for value in (key, law_id, article_id, text)
+        ):
             raise SnapshotRuntimeError("article row có định danh hoặc text rỗng")
         if key != f"{law_id}::article:{article_id}" or key in articles:
             raise SnapshotRuntimeError("article_key sai hoặc trùng")
@@ -220,8 +244,10 @@ def _validate_corpus(article_rows: list[dict], unit_rows: list[dict], edge_rows:
         if (
             not isinstance(source, dict)
             or set(source) != {"path", "sha256", "locator"}
-            or any(not isinstance(source.get(field), str) or not source[field].strip()
-                   for field in ("path", "sha256", "locator"))
+            or any(
+                not isinstance(source.get(field), str) or not source[field].strip()
+                for field in ("path", "sha256", "locator")
+            )
             or len(source["sha256"]) != 64
         ):
             raise SnapshotRuntimeError(f"source provenance sai schema ở {key}")
@@ -232,19 +258,31 @@ def _validate_corpus(article_rows: list[dict], unit_rows: list[dict], edge_rows:
     units = {}
     for row in unit_rows:
         required = {
-            "unit_id", "article_key", "kind", "parent_unit_id", "text", "start", "end", "heading"
+            "unit_id",
+            "article_key",
+            "kind",
+            "parent_unit_id",
+            "text",
+            "start",
+            "end",
+            "heading",
         }
         if set(row) != required:
             raise SnapshotRuntimeError("unit row sai schema")
         unit_id = row["unit_id"]
         article = articles.get(row["article_key"])
         if (
-            not isinstance(unit_id, str) or not unit_id.strip() or unit_id in units
-            or article is None or row["kind"] not in {"ARTICLE", "CLAUSE", "POINT"}
-            or not isinstance(row["text"], str) or not row["text"].strip()
-            or type(row["start"]) is not int or type(row["end"]) is not int
+            not isinstance(unit_id, str)
+            or not unit_id.strip()
+            or unit_id in units
+            or article is None
+            or row["kind"] not in {"ARTICLE", "CLAUSE", "POINT"}
+            or not isinstance(row["text"], str)
+            or not row["text"].strip()
+            or type(row["start"]) is not int
+            or type(row["end"]) is not int
             or not 0 <= row["start"] < row["end"] <= len(article["text"])
-            or row["text"] != article["text"][row["start"]:row["end"]]
+            or row["text"] != article["text"][row["start"] : row["end"]]
             or not isinstance(row["heading"], str)
         ):
             raise SnapshotRuntimeError(f"unit sai source span hoặc schema: {unit_id}")
@@ -255,7 +293,14 @@ def _validate_corpus(article_rows: list[dict], unit_rows: list[dict], edge_rows:
     structural_pairs = set()
     edges = {}
     for row in edge_rows:
-        required = {"edge_id", "edge_type", "source_unit_id", "target_unit_id", "source_span", "article_key"}
+        required = {
+            "edge_id",
+            "edge_type",
+            "source_unit_id",
+            "target_unit_id",
+            "source_span",
+            "article_key",
+        }
         if set(row) != required:
             raise SnapshotRuntimeError("edge row sai schema")
         edge_id = row["edge_id"]
@@ -264,39 +309,54 @@ def _validate_corpus(article_rows: list[dict], unit_rows: list[dict], edge_rows:
         article = articles.get(row["article_key"])
         span = row["source_span"]
         if (
-            not isinstance(edge_id, str) or not edge_id.strip() or edge_id in edges
-            or source is None or target is None or article is None
+            not isinstance(edge_id, str)
+            or not edge_id.strip()
+            or edge_id in edges
+            or source is None
+            or target is None
+            or article is None
             or row["edge_type"] not in {"STRUCTURAL_PARENT", "REFERENCES"}
             or source["article_key"] != row["article_key"]
-            or not isinstance(span, dict) or set(span) != {"start", "end", "text"}
-            or type(span.get("start")) is not int or type(span.get("end")) is not int
+            or not isinstance(span, dict)
+            or set(span) != {"start", "end", "text"}
+            or type(span.get("start")) is not int
+            or type(span.get("end")) is not int
             or not 0 <= span["start"] < span["end"] <= len(article["text"])
             or not isinstance(span.get("text"), str)
-            or span["text"] != article["text"][span["start"]:span["end"]]
+            or span["text"] != article["text"][span["start"] : span["end"]]
             or not source["start"] <= span["start"] < span["end"] <= source["end"]
         ):
             raise SnapshotRuntimeError(f"edge có endpoint hoặc source_span sai: {edge_id}")
         if row["edge_type"] == "STRUCTURAL_PARENT":
-            if target["article_key"] != source["article_key"] or target["parent_unit_id"] != source["unit_id"]:
+            if (
+                target["article_key"] != source["article_key"]
+                or target["parent_unit_id"] != source["unit_id"]
+            ):
                 raise SnapshotRuntimeError(f"STRUCTURAL_PARENT không khớp unit parent: {edge_id}")
             structural_pairs.add((target["unit_id"], source["unit_id"]))
         edges[edge_id] = row
     expected_parents = {
         (row["unit_id"], row["parent_unit_id"])
-        for row in units.values() if row["parent_unit_id"] is not None
+        for row in units.values()
+        if row["parent_unit_id"] is not None
     }
     if structural_pairs != expected_parents:
         raise SnapshotRuntimeError("STRUCTURAL_PARENT edges không khớp parent_unit_id")
     for row in units.values():
         parent_id = row["parent_unit_id"]
         if parent_id is None:
-            if row["kind"] != "ARTICLE" or row["start"] != 0 or row["end"] != len(articles[row["article_key"]]["text"]):
+            if (
+                row["kind"] != "ARTICLE"
+                or row["start"] != 0
+                or row["end"] != len(articles[row["article_key"]]["text"])
+            ):
                 raise SnapshotRuntimeError(f"ARTICLE unit không phủ toàn Điều: {row['unit_id']}")
             continue
         parent = units.get(parent_id)
         expected_kind = {"CLAUSE": "ARTICLE", "POINT": "CLAUSE"}.get(row["kind"])
         if (
-            parent is None or parent["article_key"] != row["article_key"]
+            parent is None
+            or parent["article_key"] != row["article_key"]
             or parent["kind"] != expected_kind
             or not parent["start"] <= row["start"] < row["end"] <= parent["end"]
         ):
@@ -334,12 +394,14 @@ def _dense_text_windows(text: str, tokenizer, max_length: int) -> list[str]:
         low, high, last_word = first_word, len(ends) - 1, None
         while low <= high:
             middle = (low + high) // 2
-            if len(_token_ids(tokenizer, text[start:ends[middle]], special=True)) <= max_length:
+            if len(_token_ids(tokenizer, text[start : ends[middle]], special=True)) <= max_length:
                 last_word, low = middle, middle + 1
             else:
                 high = middle - 1
         if last_word is None:
-            raise SnapshotRuntimeError("một từ nguồn vượt token limit; không được cắt hoặc sửa nguồn")
+            raise SnapshotRuntimeError(
+                "một từ nguồn vượt token limit; không được cắt hoặc sửa nguồn"
+            )
         end = ends[last_word]
         windows.append(text[start:end])
         if last_word == len(ends) - 1:
@@ -347,7 +409,10 @@ def _dense_text_windows(text: str, tokenizer, max_length: int) -> list[str]:
         low, high, next_word = first_word + 1, last_word, last_word + 1
         while low <= high:
             middle = (low + high) // 2
-            if len(_token_ids(tokenizer, text[ends[middle - 1]:end], special=False)) <= _DENSE_WINDOW_OVERLAP:
+            if (
+                len(_token_ids(tokenizer, text[ends[middle - 1] : end], special=False))
+                <= _DENSE_WINDOW_OVERLAP
+            ):
                 next_word, high = middle, middle - 1
             else:
                 low = middle + 1
@@ -368,23 +433,36 @@ def _make_documents(articles: dict, units: dict, encoder) -> list[dict]:
             pieces = _dense_text_windows(window["text"], tokenizer, max_length)
             for part, text in enumerate(pieces):
                 evidence_id = base_id if len(pieces) == 1 else f"{base_id}::part:{part}"
-                documents.append({
-                    "system": "B0", "evidence_id": evidence_id,
-                    "article_key": article_key, "unit_id": None,
-                    "source_entity_id": article_key, "text": text,
-                    "word_start": window["word_start"], "word_end": window["word_end"],
-                    "total_words": total_words,
-                })
+                documents.append(
+                    {
+                        "system": "B0",
+                        "evidence_id": evidence_id,
+                        "article_key": article_key,
+                        "unit_id": None,
+                        "source_entity_id": article_key,
+                        "text": text,
+                        "word_start": window["word_start"],
+                        "word_end": window["word_end"],
+                        "total_words": total_words,
+                    }
+                )
     for unit_id, unit in units.items():
         pieces = _dense_text_windows(unit["text"], tokenizer, max_length)
         for part, text in enumerate(pieces):
             evidence_id = unit_id if len(pieces) == 1 else f"{unit_id}::window:{part}"
-            documents.append({
-                "system": "C1", "evidence_id": evidence_id,
-                "article_key": unit["article_key"], "unit_id": unit_id,
-                "source_entity_id": unit_id, "text": text,
-                "word_start": None, "word_end": None, "total_words": None,
-            })
+            documents.append(
+                {
+                    "system": "C1",
+                    "evidence_id": evidence_id,
+                    "article_key": unit["article_key"],
+                    "unit_id": unit_id,
+                    "source_entity_id": unit_id,
+                    "text": text,
+                    "word_start": None,
+                    "word_end": None,
+                    "total_words": None,
+                }
+            )
     if not documents:
         raise SnapshotRuntimeError("không tạo được dense/BM25 document")
     seen = set()
@@ -395,12 +473,24 @@ def _make_documents(articles: dict, units: dict, encoder) -> list[dict]:
         seen.add(key)
         row["row_id"] = row_id
         row["text_sha256"] = _sha256_bytes(row["text"].encode("utf-8"))
-        row["mapping_sha256"] = _sha256_bytes(_canonical_json({
-            field: row[field] for field in (
-                "row_id", "system", "evidence_id", "article_key", "unit_id",
-                "source_entity_id", "word_start", "word_end", "total_words",
+        row["mapping_sha256"] = _sha256_bytes(
+            _canonical_json(
+                {
+                    field: row[field]
+                    for field in (
+                        "row_id",
+                        "system",
+                        "evidence_id",
+                        "article_key",
+                        "unit_id",
+                        "source_entity_id",
+                        "word_start",
+                        "word_end",
+                        "total_words",
+                    )
+                }
             )
-        }))
+        )
     return documents
 
 
@@ -420,8 +510,11 @@ def _encode_documents(documents: list[dict], encoder) -> np.ndarray:
         batch = [documents[index] for index in indices]
         try:
             encoded = encoder.encode(
-                [row["text"] for row in batch], batch_size=len(batch),
-                show_progress_bar=False, convert_to_numpy=True, normalize_embeddings=True,
+                [row["text"] for row in batch],
+                batch_size=len(batch),
+                show_progress_bar=False,
+                convert_to_numpy=True,
+                normalize_embeddings=True,
             )
         except (TypeError, ValueError, RuntimeError) as error:
             raise SnapshotRuntimeError("BGE-M3 encode thất bại") from error
@@ -439,7 +532,9 @@ def _encode_documents(documents: list[dict], encoder) -> np.ndarray:
 def _write_jsonl(path: Path, rows: list[dict]) -> None:
     with path.open("w", encoding="utf-8", newline="\n") as stream:
         for row in rows:
-            stream.write(json.dumps(row, ensure_ascii=False, separators=(",", ":"), allow_nan=False))
+            stream.write(
+                json.dumps(row, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+            )
             stream.write("\n")
 
 
@@ -493,7 +588,9 @@ def build_snapshot_indexes(
         raise SnapshotRuntimeError("embedding rows không khớp documents mapping")
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix=f".{output_path.name}-", dir=output_path.parent) as temp_name:
+    with tempfile.TemporaryDirectory(
+        prefix=f".{output_path.name}-", dir=output_path.parent
+    ) as temp_name:
         stage = Path(temp_name)
         _write_jsonl(stage / "articles.jsonl", list(articles.values()))
         _write_jsonl(stage / "units.jsonl", list(units.values()))
@@ -505,17 +602,27 @@ def build_snapshot_indexes(
         for system in ("B0", "C1"):
             view = [row["text"] for row in documents if row["system"] == system]
             tokenized = bm25s.tokenize(
-                view, lower=_TOKENIZER["lower"], token_pattern=_TOKENIZER["token_pattern"],
-                stopwords=_TOKENIZER["stopwords"], show_progress=False,
+                view,
+                lower=_TOKENIZER["lower"],
+                token_pattern=_TOKENIZER["token_pattern"],
+                stopwords=_TOKENIZER["stopwords"],
+                show_progress=False,
             )
             sparse = bm25s.BM25(**_BM25)
             sparse.index(tokenized, show_progress=False)
             sparse.save(sparse_dir / system, show_progress=False)
-        rows_hash = _sha256_bytes(_canonical_json([
-            {"row_id": row["row_id"], "text_sha256": row["text_sha256"],
-             "mapping_sha256": row["mapping_sha256"]}
-            for row in documents
-        ]))
+        rows_hash = _sha256_bytes(
+            _canonical_json(
+                [
+                    {
+                        "row_id": row["row_id"],
+                        "text_sha256": row["text_sha256"],
+                        "mapping_sha256": row["mapping_sha256"],
+                    }
+                    for row in documents
+                ]
+            )
+        )
         output_hashes = _hash_tree(stage)
         index_manifest = {
             "schema_version": 1,
@@ -547,19 +654,25 @@ def build_snapshot_indexes(
                 "statistics_scope": "SEPARATE_B0_AND_C1_CORPUS_VIEWS",
             },
             "retrieval": {
-                "rrf_weights": [3, 2, 1], "b_pre": _MAX_POOL,
+                "rrf_weights": [3, 2, 1],
+                "b_pre": _MAX_POOL,
                 "graph_max_hops": _MAX_REFERENCE_HOPS,
                 "graph_edge_budget": _MAX_GRAPH_EDGES,
                 "graph_node_budget": _MAX_GRAPH_NODES,
             },
             "reranker": {
-                "name": _RERANKER_NAME, "revision": _RERANKER_REVISION,
-                "max_length": 1024, "batch_size": 4,
+                "name": _RERANKER_NAME,
+                "revision": _RERANKER_REVISION,
+                "max_length": 1024,
+                "batch_size": 4,
             },
             "context_token_budget_default": 4096,
             "counts": {
-                "articles": len(articles), "units": len(units), "edges": len(edges),
-                "documents": len(documents), "dense_vectors": int(embeddings.shape[0]),
+                "articles": len(articles),
+                "units": len(units),
+                "edges": len(edges),
+                "documents": len(documents),
+                "dense_vectors": int(embeddings.shape[0]),
             },
             "output_sha256": output_hashes,
         }
@@ -603,9 +716,12 @@ def _load_index(index_dir: str | Path):
         or bm25.get("library") != {"name": "bm25s", "version": _BM25S_VERSION}
         or bm25.get("configuration") != _BM25
         or bm25.get("tokenizer") != _TOKENIZER
-        or reranker != {
-            "name": _RERANKER_NAME, "revision": _RERANKER_REVISION,
-            "max_length": 1024, "batch_size": 4,
+        or reranker
+        != {
+            "name": _RERANKER_NAME,
+            "revision": _RERANKER_REVISION,
+            "max_length": 1024,
+            "batch_size": 4,
         }
     ):
         raise SnapshotRuntimeError("snapshot index không khớp model/config đã pin")
@@ -615,7 +731,9 @@ def _load_index(index_dir: str | Path):
     actual = _hash_tree(root)
     if actual != outputs:
         raise SnapshotRuntimeError("output files hoặc hash index không khớp manifest")
-    if not set(_OUTPUT_FILES) <= set(outputs) or not any(name.startswith("bm25/") for name in outputs):
+    if not set(_OUTPUT_FILES) <= set(outputs) or not any(
+        name.startswith("bm25/") for name in outputs
+    ):
         raise SnapshotRuntimeError("snapshot index thiếu dữ liệu corpus hoặc native BM25")
     articles = _read_jsonl_bytes((root / "articles.jsonl").read_bytes(), "index articles.jsonl")
     units = _read_jsonl_bytes((root / "units.jsonl").read_bytes(), "index units.jsonl")
@@ -624,45 +742,72 @@ def _load_index(index_dir: str | Path):
     documents = _read_jsonl_bytes((root / "documents.jsonl").read_bytes(), "index documents.jsonl")
     embeddings = np.load(root / "embeddings.npy", mmap_mode="r", allow_pickle=False)
     if (
-        embeddings.dtype != np.float32 or embeddings.ndim != 2
+        embeddings.dtype != np.float32
+        or embeddings.ndim != 2
         or embeddings.shape != (len(documents), _ENCODER_DIMENSION)
         or not np.isfinite(embeddings).all()
     ):
-        raise SnapshotRuntimeError("embedding matrix sai shape, dtype hoặc chứa giá trị không hữu hạn")
+        raise SnapshotRuntimeError(
+            "embedding matrix sai shape, dtype hoặc chứa giá trị không hữu hạn"
+        )
     seen_rows = set()
     seen_ids = set()
     for row_id, row in enumerate(documents):
         key = (row.get("system"), row.get("evidence_id"))
         if (
-            row.get("row_id") != row_id or type(row.get("row_id")) is not int
-            or key in seen_ids or row.get("system") not in {"B0", "C1"}
+            row.get("row_id") != row_id
+            or type(row.get("row_id")) is not int
+            or key in seen_ids
+            or row.get("system") not in {"B0", "C1"}
             or row.get("article_key") not in article_map
-            or not isinstance(row.get("text"), str) or not row["text"]
+            or not isinstance(row.get("text"), str)
+            or not row["text"]
             or row.get("text_sha256") != _sha256_bytes(row["text"].encode("utf-8"))
         ):
             raise SnapshotRuntimeError("documents mapping sai schema hoặc hash text")
-        expected_mapping = _sha256_bytes(_canonical_json({
-            field: row.get(field) for field in (
-                "row_id", "system", "evidence_id", "article_key", "unit_id",
-                "source_entity_id", "word_start", "word_end", "total_words",
+        expected_mapping = _sha256_bytes(
+            _canonical_json(
+                {
+                    field: row.get(field)
+                    for field in (
+                        "row_id",
+                        "system",
+                        "evidence_id",
+                        "article_key",
+                        "unit_id",
+                        "source_entity_id",
+                        "word_start",
+                        "word_end",
+                        "total_words",
+                    )
+                }
             )
-        }))
+        )
         if row.get("mapping_sha256") != expected_mapping:
             raise SnapshotRuntimeError("documents mapping hash không khớp")
         if row["system"] == "B0":
             if row.get("source_entity_id") != row["article_key"] or row.get("unit_id") is not None:
                 raise SnapshotRuntimeError("B0 document mapping sai entity")
-        elif row.get("unit_id") not in unit_map or row.get("source_entity_id") != row.get("unit_id"):
+        elif row.get("unit_id") not in unit_map or row.get("source_entity_id") != row.get(
+            "unit_id"
+        ):
             raise SnapshotRuntimeError("C1 document mapping sai unit")
         seen_rows.add(row_id)
         seen_ids.add(key)
     if seen_rows != set(range(len(documents))):
         raise SnapshotRuntimeError("documents có row mapping thiếu")
-    expected_rows_hash = _sha256_bytes(_canonical_json([
-        {"row_id": row["row_id"], "text_sha256": row["text_sha256"],
-         "mapping_sha256": row["mapping_sha256"]}
-        for row in documents
-    ]))
+    expected_rows_hash = _sha256_bytes(
+        _canonical_json(
+            [
+                {
+                    "row_id": row["row_id"],
+                    "text_sha256": row["text_sha256"],
+                    "mapping_sha256": row["mapping_sha256"],
+                }
+                for row in documents
+            ]
+        )
+    )
     if expected_rows_hash != dense.get("rows_text_mapping_sha256"):
         raise SnapshotRuntimeError("dense row text/mapping hash không khớp manifest")
     sparse = {}
@@ -698,9 +843,14 @@ def _channel_hits(channel: str, scores: dict[int, float], documents: list[dict])
             best_by_source[source_id] = (score, row_id)
     ordered = sorted(best_by_source.items(), key=lambda item: (-item[1][0], item[0]))[:_MAX_POOL]
     return [
-        {"channel": channel, "rank": rank, "row_id": row_id,
-         "unit_id": documents[row_id]["evidence_id"], "source_entity_id": source_id,
-         "score": float(score)}
+        {
+            "channel": channel,
+            "rank": rank,
+            "row_id": row_id,
+            "unit_id": documents[row_id]["evidence_id"],
+            "source_entity_id": source_id,
+            "score": float(score),
+        }
         for rank, (source_id, (score, row_id)) in enumerate(ordered, start=1)
     ]
 
@@ -713,12 +863,15 @@ def _exact_article_keys(question: str, articles: dict) -> list[str]:
     selected = []
     for reference in refs:
         matches = [
-            row for row in articles.values()
+            row
+            for row in articles.values()
             if row["article_id"].casefold() == reference
             and re.sub(r"\s+", "", row["law_id"].casefold()) in compact_question
         ]
         if not matches:
-            matches = [row for row in articles.values() if row["article_id"].casefold() == reference]
+            matches = [
+                row for row in articles.values() if row["article_id"].casefold() == reference
+            ]
         if len(matches) == 1:
             selected.append(matches[0]["article_key"])
     return list(dict.fromkeys(selected))
@@ -737,12 +890,18 @@ def _validate_reranked(rows: object, expected: list[dict]) -> list[dict]:
         source_id = row.get("source_entity_id")
         original = expected_by_id.get(evidence_id)
         if (
-            original is None or evidence_id in seen or source_id != original["source_entity_id"]
+            original is None
+            or evidence_id in seen
+            or source_id != original["source_entity_id"]
             or row.get("text") != original["text"]
         ):
             raise SnapshotRuntimeError("reranker làm sai mapping window/corpus")
         score = row.get("reranker_score", 0.0)
-        if isinstance(score, bool) or not isinstance(score, (int, float)) or not math.isfinite(score):
+        if (
+            isinstance(score, bool)
+            or not isinstance(score, (int, float))
+            or not math.isfinite(score)
+        ):
             raise SnapshotRuntimeError("reranker_score không hữu hạn")
         result.append({**original, "reranker_score": float(score)})
         seen.add(evidence_id)
@@ -777,8 +936,13 @@ class SnapshotPipeline:
         if type(context_token_budget) is not int or context_token_budget <= 0:
             raise SnapshotRuntimeError("context_token_budget phải là số nguyên dương")
         (
-            self.index_manifest, self.articles, self.units, self.edges,
-            self.documents, self.embeddings, self.bm25,
+            self.index_manifest,
+            self.articles,
+            self.units,
+            self.edges,
+            self.documents,
+            self.embeddings,
+            self.bm25,
         ) = _load_index(index_dir)
         self.index_dir = Path(index_dir)
         self.system = system
@@ -823,11 +987,19 @@ class SnapshotPipeline:
         examined_nodes = set(pool)
         visited = set()
         self._reference_targets = defaultdict(list)
-        trace = {"edges_examined": 0, "nodes_visited": len(examined_nodes),
-                 "expanded_unit_ids": [], "replaced_seed_ids": []}
+        trace = {
+            "edges_examined": 0,
+            "nodes_visited": len(examined_nodes),
+            "expanded_unit_ids": [],
+            "replaced_seed_ids": [],
+        }
         while queue and trace["edges_examined"] < _MAX_GRAPH_EDGES:
             source_id, depth = queue.popleft()
-            if source_id not in admitted or depth >= _MAX_REFERENCE_HOPS or (source_id, depth) in visited:
+            if (
+                source_id not in admitted
+                or depth >= _MAX_REFERENCE_HOPS
+                or (source_id, depth) in visited
+            ):
                 continue
             visited.add((source_id, depth))
             for edge in self.references_by_source.get(source_id, []):
@@ -843,8 +1015,14 @@ class SnapshotPipeline:
                     continue
                 if target not in admitted:
                     if len(pool) >= _MAX_POOL:
-                        removable = next((value for value in reversed(pool)
-                                          if value not in protected and value != source_id), None)
+                        removable = next(
+                            (
+                                value
+                                for value in reversed(pool)
+                                if value not in protected and value != source_id
+                            ),
+                            None,
+                        )
                         if removable is None:
                             continue
                         pool.remove(removable)
@@ -879,7 +1057,9 @@ class SnapshotPipeline:
         try:
             query_vector = np.asarray(
                 self.encoder.encode(
-                    [question], show_progress_bar=False, convert_to_numpy=True,
+                    [question],
+                    show_progress_bar=False,
+                    convert_to_numpy=True,
                     normalize_embeddings=True,
                 ),
                 dtype=np.float32,
@@ -901,8 +1081,12 @@ class SnapshotPipeline:
         dense_hits = _channel_hits("dense", dense_scores, self.documents)
 
         tokenized = bm25s.tokenize(
-            [question], lower=_TOKENIZER["lower"], token_pattern=_TOKENIZER["token_pattern"],
-            stopwords=_TOKENIZER["stopwords"], show_progress=False, return_ids=False,
+            [question],
+            lower=_TOKENIZER["lower"],
+            token_pattern=_TOKENIZER["token_pattern"],
+            stopwords=_TOKENIZER["stopwords"],
+            show_progress=False,
+            return_ids=False,
         )
         terms = tokenized[0]
         bm25_scores = {}
@@ -924,34 +1108,53 @@ class SnapshotPipeline:
                 )
             else:
                 root = next(
-                    (row for row in self.units.values()
-                     if row["article_key"] == source and row["kind"] == "ARTICLE"),
+                    (
+                        row
+                        for row in self.units.values()
+                        if row["article_key"] == source and row["kind"] == "ARTICLE"
+                    ),
                     None,
                 )
                 if root is not None and root["unit_id"] in self.documents_by_source:
-                    exact_scores[root["unit_id"]] = self.documents_by_source[root["unit_id"]][0]["row_id"]
+                    exact_scores[root["unit_id"]] = self.documents_by_source[root["unit_id"]][0][
+                        "row_id"
+                    ]
         exact_hits = []
         for rank, (source_id, row_id) in enumerate(exact_scores.items(), start=1):
-            exact_hits.append({
-                "channel": "exact_reference", "rank": rank, "row_id": row_id,
-                "unit_id": self.documents[row_id]["evidence_id"],
-                "source_entity_id": source_id if self.system == "B0" else self.documents[row_id]["source_entity_id"],
-                "score": float(len(exact_scores) - rank + 1),
-            })
+            exact_hits.append(
+                {
+                    "channel": "exact_reference",
+                    "rank": rank,
+                    "row_id": row_id,
+                    "unit_id": self.documents[row_id]["evidence_id"],
+                    "source_entity_id": source_id
+                    if self.system == "B0"
+                    else self.documents[row_id]["source_entity_id"],
+                    "score": float(len(exact_scores) - rank + 1),
+                }
+            )
         fused = weighted_rrf(exact_hits, dense_hits, bm25_hits, weights=(3, 2, 1), limit=_MAX_POOL)
         candidate_ids = [row["source_entity_id"] for row in fused]
-        self._current_trace["pre_rerank"] = list(dict.fromkeys(
-            self.documents_by_source[source_id][0]["article_key"] for source_id in candidate_ids
-        ))
+        self._current_trace["pre_rerank"] = list(
+            dict.fromkeys(
+                self.documents_by_source[source_id][0]["article_key"] for source_id in candidate_ids
+            )
+        )
         self._stage_timings["retrieval_seconds"] = time.perf_counter() - retrieval_started
         graph_started = time.perf_counter()
-        graph_trace = {"edges_examined": 0, "nodes_visited": len(set(candidate_ids)), "expanded_unit_ids": []}
+        graph_trace = {
+            "edges_examined": 0,
+            "nodes_visited": len(set(candidate_ids)),
+            "expanded_unit_ids": [],
+        }
         self._reference_targets = defaultdict(list)
         if self.system == "C1" and self.graph_expansion:
             candidate_ids, graph_trace = self._expand_reference_pool(candidate_ids, exact_hits)
-        graph_trace["pool_article_keys"] = list(dict.fromkeys(
-            self.documents_by_source[source_id][0]["article_key"] for source_id in candidate_ids
-        ))
+        graph_trace["pool_article_keys"] = list(
+            dict.fromkeys(
+                self.documents_by_source[source_id][0]["article_key"] for source_id in candidate_ids
+            )
+        )
         graph_trace["pool_is_ranked"] = False
         self._stage_timings["graph_seconds"] = time.perf_counter() - graph_started
 
@@ -961,15 +1164,21 @@ class SnapshotPipeline:
         if len({row["source_entity_id"] for row in pool_docs}) > _MAX_POOL:
             raise SnapshotRuntimeError("pre-rerank source entity budget vượt 100")
         rerank_input = [
-            {"unit_id": row["evidence_id"], "source_entity_id": row["source_entity_id"], "text": row["text"]}
+            {
+                "unit_id": row["evidence_id"],
+                "source_entity_id": row["source_entity_id"],
+                "text": row["text"],
+            }
             for row in pool_docs
         ]
         rerank_started = time.perf_counter()
         reranked = _validate_reranked(self.reranker.rerank(question, rerank_input), pool_docs)
         self._stage_timings["rerank_seconds"] = time.perf_counter() - rerank_started
-        post_article_keys = list(dict.fromkeys(
-            row["article_key"] for row in reranked if row["article_key"] in self.articles
-        ))
+        post_article_keys = list(
+            dict.fromkeys(
+                row["article_key"] for row in reranked if row["article_key"] in self.articles
+            )
+        )
         self._current_trace["post_rerank"] = post_article_keys
         context_started = time.perf_counter()
         if self.system == "B0":
@@ -978,10 +1187,12 @@ class SnapshotPipeline:
             )
         else:
             evidence_rows, context_receipt = self._select_c1_context(question, reranked)
-        context_article_keys = list(dict.fromkeys(
-            self._context_source_by_id[row["evidence_id"]]["article_key"]
-            for row in evidence_rows
-        ))
+        context_article_keys = list(
+            dict.fromkeys(
+                self._context_source_by_id[row["evidence_id"]]["article_key"]
+                for row in evidence_rows
+            )
+        )
         self._current_trace["context"] = context_article_keys
         trace = self._current_trace
         self._stage_timings["context_seconds"] = time.perf_counter() - context_started
@@ -1001,10 +1212,15 @@ class SnapshotPipeline:
         return trace, evidence_rows, details
 
     def _count_tokens(self, question: str, evidence: list[dict]) -> int:
-        context = validate_generator_context({
-            "schema_version": 1, "system": self.system, "task_mode": "SNAPSHOT_QA",
-            "question": question, "evidence": evidence,
-        })
+        context = validate_generator_context(
+            {
+                "schema_version": 1,
+                "system": self.system,
+                "task_mode": "SNAPSHOT_QA",
+                "question": question,
+                "evidence": evidence,
+            }
+        )
         counter = getattr(self.generator, "count_evidence_tokens", None)
         if not callable(counter):
             raise SnapshotRuntimeError("generator thiếu bộ đếm rendered evidence token")
@@ -1024,7 +1240,8 @@ class SnapshotPipeline:
                 row["reranker_score"], best_score.get(row["source_entity_id"], -math.inf)
             )
         priority_ids = [
-            row["source_entity_id"] for row in exact_hits
+            row["source_entity_id"]
+            for row in exact_hits
             if self.b0_priority and row["source_entity_id"] in best_score
         ]
         if self.b0_priority and dense_hits:
@@ -1033,15 +1250,24 @@ class SnapshotPipeline:
                 priority_ids.append(dense_top)
         priority_ids = list(dict.fromkeys(priority_ids))
         priority = {source_id: rank for rank, source_id in enumerate(priority_ids)}
-        ordered = sorted(ranked, key=lambda row: (
-            priority.get(row["source_entity_id"], len(priority)),
-            -row["reranker_score"], row["source_entity_id"], row["evidence_id"],
-        ))
+        ordered = sorted(
+            ranked,
+            key=lambda row: (
+                priority.get(row["source_entity_id"], len(priority)),
+                -row["reranker_score"],
+                row["source_entity_id"],
+                row["evidence_id"],
+            ),
+        )
         selected = []
         selected_rows = []
         omissions = []
         for row in ordered:
-            same_source = [item for item in selected_rows if item["source_entity_id"] == row["source_entity_id"]]
+            same_source = [
+                item
+                for item in selected_rows
+                if item["source_entity_id"] == row["source_entity_id"]
+            ]
             covered_end = row["word_start"]
             for item in sorted(same_source, key=lambda item: item["word_start"]):
                 if item["word_start"] <= covered_end:
@@ -1058,8 +1284,11 @@ class SnapshotPipeline:
             selected_rows.append(row)
         token_count = self._count_tokens(question, selected) if selected else 0
         return selected, {
-            "policy": ("EXACT_THEN_POSITIVE_DENSE_TOP_THEN_RERANKED_WINDOW_PACKING_V1"
-                       if self.b0_priority else "RERANKED_WINDOW_PACKING_V1"),
+            "policy": (
+                "EXACT_THEN_POSITIVE_DENSE_TOP_THEN_RERANKED_WINDOW_PACKING_V1"
+                if self.b0_priority
+                else "RERANKED_WINDOW_PACKING_V1"
+            ),
             "priority_source_ids": priority_ids,
             "selected_window_ids": [row["evidence_id"] for row in selected_rows],
             "omitted_windows": omissions,
@@ -1094,10 +1323,16 @@ class SnapshotPipeline:
         for ancestor in self._unit_ancestors(unit["unit_id"]):
             children = self.children_by_parent[ancestor["unit_id"]]
             end = min(child["start"] for child in children)
-            text = self.articles[ancestor["article_key"]]["text"][ancestor["start"]:end]
+            text = self.articles[ancestor["article_key"]]["text"][ancestor["start"] : end]
             if text.strip():
-                documents.append({**ancestor, "end": end, "text": text,
-                                  "evidence_id": f"{ancestor['unit_id']}::chapeau:{ancestor['start']}:{end}"})
+                documents.append(
+                    {
+                        **ancestor,
+                        "end": end,
+                        "text": text,
+                        "evidence_id": f"{ancestor['unit_id']}::chapeau:{ancestor['start']}:{end}",
+                    }
+                )
         documents.append({**unit, "evidence_id": unit["unit_id"]})
         return [self._evidence_row(row) for row in documents]
 
@@ -1113,8 +1348,11 @@ class SnapshotPipeline:
                 if (
                     source["article_key"] == other["article_key"]
                     and other["start"] <= source["start"] < source["end"] <= other["end"]
-                    and (other["start"] < source["start"] or source["end"] < other["end"]
-                         or other_id < evidence_id)
+                    and (
+                        other["start"] < source["start"]
+                        or source["end"] < other["end"]
+                        or other_id < evidence_id
+                    )
                 ):
                     covered = True
                     break
@@ -1140,7 +1378,9 @@ class SnapshotPipeline:
             candidate_rows = list(candidate_map.values())
             token_count = self._count_tokens(question, candidate_rows) if candidate_rows else 0
             if token_count > self.context_token_budget:
-                omissions.append({"unit_id": unit["unit_id"], "reason": "MANDATORY_GROUP_OVER_BUDGET"})
+                omissions.append(
+                    {"unit_id": unit["unit_id"], "reason": "MANDATORY_GROUP_OVER_BUDGET"}
+                )
                 continue
             selected_by_id = candidate_map
         selected = list(selected_by_id.values())
@@ -1159,13 +1399,31 @@ class SnapshotPipeline:
         self._last_retrieval_details = details
         return trace
 
-    def _prediction(self, query_id, *, run_status, abstained, answer, explanation,
-                    citations, retrieval, latency_seconds, reason_code):
+    def _prediction(
+        self,
+        query_id,
+        *,
+        run_status,
+        abstained,
+        answer,
+        explanation,
+        citations,
+        retrieval,
+        latency_seconds,
+        reason_code,
+    ):
         result = {
-            "query_id": query_id, "system": self.system, "task_mode": "SNAPSHOT_QA",
-            "run_status": run_status, "abstained": abstained, "answer": answer,
-            "explanation": explanation, "citations": citations, "retrieval": retrieval,
-            "latency_seconds": latency_seconds, "reason_code": reason_code,
+            "query_id": query_id,
+            "system": self.system,
+            "task_mode": "SNAPSHOT_QA",
+            "run_status": run_status,
+            "abstained": abstained,
+            "answer": answer,
+            "explanation": explanation,
+            "citations": citations,
+            "retrieval": retrieval,
+            "latency_seconds": latency_seconds,
+            "reason_code": reason_code,
         }
         if set(result) != _PREDICTION_FIELDS:
             raise AssertionError("runtime prediction không khớp scorer schema")
@@ -1178,7 +1436,12 @@ class SnapshotPipeline:
             raise SnapshotRuntimeError("queryrecord phải có đúng query_id, question, task_mode")
         query_id = queryrecord["query_id"]
         question = queryrecord["question"]
-        if not isinstance(query_id, str) or not query_id.strip() or not isinstance(question, str) or not question.strip():
+        if (
+            not isinstance(query_id, str)
+            or not query_id.strip()
+            or not isinstance(question, str)
+            or not question.strip()
+        ):
             raise SnapshotRuntimeError("query_id/question không hợp lệ")
         if queryrecord["task_mode"] != "SNAPSHOT_QA":
             raise SnapshotRuntimeError("task_mode phải là SNAPSHOT_QA")
@@ -1193,16 +1456,29 @@ class SnapshotPipeline:
             if not evidence:
                 elapsed = time.perf_counter() - started
                 prediction = self._prediction(
-                    query_id, run_status="COMPLETED", abstained=True, answer="", explanation="",
-                    citations=[], retrieval=trace, latency_seconds=elapsed,
+                    query_id,
+                    run_status="COMPLETED",
+                    abstained=True,
+                    answer="",
+                    explanation="",
+                    citations=[],
+                    retrieval=trace,
+                    latency_seconds=elapsed,
                     reason_code="NO_EVIDENCE_WITHIN_CONTEXT_BUDGET",
                 )
-                self.last_receipt = self._make_receipt(query_id, details, repair_attempts, mechanical_scope)
+                self.last_receipt = self._make_receipt(
+                    query_id, details, repair_attempts, mechanical_scope
+                )
                 return prediction
-            context = validate_generator_context({
-                "schema_version": 1, "system": self.system, "task_mode": "SNAPSHOT_QA",
-                "question": question, "evidence": evidence,
-            })
+            context = validate_generator_context(
+                {
+                    "schema_version": 1,
+                    "system": self.system,
+                    "task_mode": "SNAPSHOT_QA",
+                    "question": question,
+                    "evidence": evidence,
+                }
+            )
             generation_started = time.perf_counter()
             raw = self.generator.generate(context)
             self._stage_timings["generation_seconds"] = time.perf_counter() - generation_started
@@ -1213,7 +1489,9 @@ class SnapshotPipeline:
                     raise
                 repair_attempts = 1
                 repair_started = time.perf_counter()
-                raw = self.generator.generate(context, repair_feedback={"mechanical_error": str(error)})
+                raw = self.generator.generate(
+                    context, repair_feedback={"mechanical_error": str(error)}
+                )
                 self._stage_timings["repair_seconds"] = time.perf_counter() - repair_started
                 parsed = decode_snapshot_output(raw, [row["evidence_id"] for row in evidence])
             evidence_by_id = self._context_source_by_id
@@ -1234,11 +1512,19 @@ class SnapshotPipeline:
                 citations.append(citation)
             elapsed = time.perf_counter() - started
             prediction = self._prediction(
-                query_id, run_status="COMPLETED", abstained=parsed["abstained"],
-                answer=parsed["answer"], explanation=parsed["explanation"],
-                citations=citations, retrieval=trace, latency_seconds=elapsed, reason_code=None,
+                query_id,
+                run_status="COMPLETED",
+                abstained=parsed["abstained"],
+                answer=parsed["answer"],
+                explanation=parsed["explanation"],
+                citations=citations,
+                retrieval=trace,
+                latency_seconds=elapsed,
+                reason_code=None,
             )
-            self.last_receipt = self._make_receipt(query_id, details, repair_attempts, mechanical_scope)
+            self.last_receipt = self._make_receipt(
+                query_id, details, repair_attempts, mechanical_scope
+            )
             return prediction
         except TimeoutError as error:
             reason = "GENERATOR_TIMEOUT"
@@ -1260,8 +1546,15 @@ class SnapshotPipeline:
             "traceback": "".join(traceback.format_exception(failure)),
         }
         return self._prediction(
-            query_id, run_status="RUN_FAILURE", abstained=True, answer="", explanation="",
-            citations=[], retrieval=trace, latency_seconds=elapsed, reason_code=reason,
+            query_id,
+            run_status="RUN_FAILURE",
+            abstained=True,
+            answer="",
+            explanation="",
+            citations=[],
+            retrieval=trace,
+            latency_seconds=elapsed,
+            reason_code=reason,
         )
 
     def _make_receipt(self, query_id, details, repair_attempts, mechanical_scope):
@@ -1276,10 +1569,16 @@ class SnapshotPipeline:
             "context_token_budget": self.context_token_budget,
             "models": {
                 "dense": {"name": _ENCODER_NAME, "revision": _ENCODER_REVISION},
-                "reranker": getattr(self.reranker, "model_info", {
-                    "name": _RERANKER_NAME, "revision": _RERANKER_REVISION,
-                    "max_length": 1024, "batch_size": 4,
-                }),
+                "reranker": getattr(
+                    self.reranker,
+                    "model_info",
+                    {
+                        "name": _RERANKER_NAME,
+                        "revision": _RERANKER_REVISION,
+                        "max_length": 1024,
+                        "batch_size": 4,
+                    },
+                ),
                 "generator": {
                     **getattr(self.generator, "model_info", {"name": "injected_fixture"}),
                     "output_format": "SNAPSHOT_QA_SHORT_ANSWER_V1",
@@ -1350,12 +1649,18 @@ def main(argv: list[str] | None = None) -> None:
         )
         args.predictions_jsonl.parent.mkdir(parents=True, exist_ok=True)
         receipt_path.parent.mkdir(parents=True, exist_ok=True)
-        with args.predictions_jsonl.open("x", encoding="utf-8", newline="\n") as predictions, \
-             receipt_path.open("x", encoding="utf-8", newline="\n") as receipts:
+        with (
+            args.predictions_jsonl.open("x", encoding="utf-8", newline="\n") as predictions,
+            receipt_path.open("x", encoding="utf-8", newline="\n") as receipts,
+        ):
             for query in queries:
                 prediction = pipeline.run(query)
-                predictions.write(json.dumps(prediction, ensure_ascii=False, allow_nan=False) + "\n")
-                receipts.write(json.dumps(pipeline.last_receipt, ensure_ascii=False, allow_nan=False) + "\n")
+                predictions.write(
+                    json.dumps(prediction, ensure_ascii=False, allow_nan=False) + "\n"
+                )
+                receipts.write(
+                    json.dumps(pipeline.last_receipt, ensure_ascii=False, allow_nan=False) + "\n"
+                )
     except (SnapshotRuntimeError, OSError, ValueError, ImportError) as error:
         parser.error(str(error))
 

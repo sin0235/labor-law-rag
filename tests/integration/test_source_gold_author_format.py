@@ -59,11 +59,14 @@ def test_annotation_schema_restricts_wire_values_and_omits_unreachable_dates():
     assert choices[0]["properties"]["legal_date"] == {"const": "2024-03-12"}
     assert choices[1]["properties"]["question_date_text"] == {"const": "tháng 3/2024"}
     assert choices[1]["properties"]["legal_interval"] == {
-        "const": {"start": "2024-03-01", "end": "2024-04-01"}}
+        "const": {"start": "2024-03-01", "end": "2024-04-01"}
+    }
 
 
 def test_input_quotes_preserve_decimal_and_bind_repeated_date_to_exact_value():
-    question = "Không được trả 21,5% vào lương. Ngày 1/3/2022 nghỉ việc, hỏi ngày 1/3/2022 áp dụng gì?"
+    question = (
+        "Không được trả 21,5% vào lương. Ngày 1/3/2022 nghỉ việc, hỏi ngày 1/3/2022 áp dụng gì?"
+    )
     schema = annotation_schema(question, ["c"])
     issue = schema["anyOf"][0]["properties"]["issues"]["items"]
     spans = issue["properties"]["question_text"]["enum"]
@@ -78,19 +81,26 @@ def test_input_quotes_preserve_decimal_and_bind_repeated_date_to_exact_value():
 
 
 def test_review_schema_bounds_actual_issue_and_missing_fact_rows():
-    schema = review_schema([{
-        "issue_id": "i3",
-        "fact_requirements": [{"field": "ngày công", "state": "MISSING"}],
-    }])
+    schema = review_schema(
+        [
+            {
+                "issue_id": "i3",
+                "fact_requirements": [{"field": "ngày công", "state": "MISSING"}],
+            }
+        ]
+    )
     properties = schema["properties"]
     assert set(properties) == {"issues", "checks", "coverage_confirmed"}
     assert properties["issues"]["maxItems"] == 1
     assert properties["issues"]["items"]["properties"]["issue_id"]["enum"] == ["i3"]
     assert properties["checks"]["maxItems"] == 1
     assert properties["checks"]["items"]["properties"]["field"]["enum"] == ["ngày công"]
-    assert review_schema([{"issue_id": "i3", "fact_requirements": []}])[
-        "properties"
-    ]["checks"]["maxItems"] == 0
+    assert (
+        review_schema([{"issue_id": "i3", "fact_requirements": []}])["properties"]["checks"][
+            "maxItems"
+        ]
+        == 0
+    )
 
 
 class _TokenIds(list):
@@ -186,9 +196,17 @@ def test_native_prefix_rejects_whitespace_loop_and_preserves_vietnamese_strings(
     prefix = structured_prefix(tokenizer, [schema], 0, 256)
     allowed = prefix(0, _TokenIds([ord("{")]))
     assert not {9, 10, 13, 32}.intersection(allowed)
-    value = {"issues": [{"issue_id": "i1", "supported": True,
-                         "rationale": "Đối chiếu nguyên văn có khoảng trắng."}],
-             "checks": [], "coverage_confirmed": True}
+    value = {
+        "issues": [
+            {
+                "issue_id": "i1",
+                "supported": True,
+                "rationale": "Đối chiếu nguyên văn có khoảng trắng.",
+            }
+        ],
+        "checks": [],
+        "coverage_confirmed": True,
+    }
     raw = json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode()
     assert prefix(0, _TokenIds(raw)) == [256]
     repeated = structured_prefix(tokenizer, [schema], 0, 256)

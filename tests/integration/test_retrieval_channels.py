@@ -111,7 +111,9 @@ def test_bm25_legacy_manifest_keeps_actual_english_stopwords(tmp_path):
     del manifest["tokenizer"]["implementation_revision"]
     tokenizer_path = index_dir / "tokenizer.json"
     _write_json(tokenizer_path, {"schema_version": 1, **manifest["tokenizer"]})
-    manifest["output_sha256"]["tokenizer.json"] = hashlib.sha256(tokenizer_path.read_bytes()).hexdigest()
+    manifest["output_sha256"]["tokenizer.json"] = hashlib.sha256(
+        tokenizer_path.read_bytes()
+    ).hexdigest()
     _write_json(manifest_path, manifest)
     retriever = BM25Retriever(index_dir, metadata_dir)
     assert retriever.stopwords == "english"

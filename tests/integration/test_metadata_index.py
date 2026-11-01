@@ -164,15 +164,23 @@ def test_build_metadata_index_splits_space_separated_structure_header(tmp_path):
     assert lookup["references"]["structure_path"]["chapter:iii>section:1>article:10"] == [0]
 
 
-@pytest.mark.parametrize(("separator", "form"), [
-    (" > ", "FORM:MẪU 01"), (" ", "FORM:MẪU 01"), (" > ", "FORM:PHẦN II: MẪU 01"),
-])
-def test_metadata_preserves_multiword_structure_labels_and_distinct_appendices(tmp_path, separator, form):
+@pytest.mark.parametrize(
+    ("separator", "form"),
+    [
+        (" > ", "FORM:MẪU 01"),
+        (" ", "FORM:MẪU 01"),
+        (" > ", "FORM:PHẦN II: MẪU 01"),
+    ],
+)
+def test_metadata_preserves_multiword_structure_labels_and_distinct_appendices(
+    tmp_path, separator, form
+):
     units_path, catalog_path, output_dir, _ = _fixture(tmp_path)
-    paths = [[f"APPENDIX:PHỤ LỤC {letter}", form, "ARTICLE:7"]
-             for letter in ("A", "B")]
-    rows = [_unit(f"unit-{i}", "[DOCUMENT] 45/2013/NĐ-CP\n[STRUCTURE] " + separator.join(path))
-            for i, path in enumerate(paths)]
+    paths = [[f"APPENDIX:PHỤ LỤC {letter}", form, "ARTICLE:7"] for letter in ("A", "B")]
+    rows = [
+        _unit(f"unit-{i}", "[DOCUMENT] 45/2013/NĐ-CP\n[STRUCTURE] " + separator.join(path))
+        for i, path in enumerate(paths)
+    ]
     units_sha = _write_units(units_path, rows)
     run_path = units_path.parent / "run.json"
     run = json.loads(run_path.read_text(encoding="utf-8"))
@@ -181,7 +189,9 @@ def test_metadata_preserves_multiword_structure_labels_and_distinct_appendices(t
 
     build_metadata_index(units_path, catalog_path, output_dir, "expand")
 
-    metadata = [json.loads(line) for line in (output_dir / "metadata.jsonl").read_text().splitlines()]
+    metadata = [
+        json.loads(line) for line in (output_dir / "metadata.jsonl").read_text().splitlines()
+    ]
     lookup = json.loads((output_dir / "exact_reference_lookup.json").read_text())
     assert [row["structure"]["path"] for row in metadata] == paths
     for i, path in enumerate(paths):

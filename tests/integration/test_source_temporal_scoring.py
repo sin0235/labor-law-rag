@@ -36,60 +36,100 @@ def test_unlabeled_temporal_queries_are_reported_without_inflating_decision_deno
 
 
 def _fixture():
-    labels = [{
-        "query_id": "q1",
-        "family_id": "family-1",
-        "evaluation_role": "TEST",
+    labels = [
+        {
+            "query_id": "q1",
+            "family_id": "family-1",
+            "evaluation_role": "TEST",
+            "issues": [
+                {
+                    "issue_id": "gold-case",
+                    "question_span": {"start": 0, "end": 10, "text": "Vụ việc A."},
+                    "fact_requirements": [{"field": "missing_fact", "state": "UNKNOWN"}],
+                    "temporal_applicability_gold": [
+                        _check("clause-case", "UNKNOWN", "CASE_APPLICABILITY", day="2020-01-01"),
+                        _check("clause-case", "TRUE", "TEMPORAL_VALIDITY", day="2020-01-01"),
+                    ],
+                },
+                {
+                    "issue_id": "gold-month",
+                    "question_span": {"start": 20, "end": 30, "text": "Vụ việc B."},
+                    "temporal_applicability_gold": [
+                        _check(
+                            "clause-month",
+                            "TRUE",
+                            "TEMPORAL_VALIDITY",
+                            interval={"start": "2020-01-01", "end": "2020-02-01"},
+                        ),
+                    ],
+                },
+                {
+                    "issue_id": "gold-false",
+                    "question_span": {"start": 40, "end": 50, "text": "Vụ việc C."},
+                    "temporal_applicability_gold": [
+                        _check("clause-false", "FALSE", "CASE_APPLICABILITY", day="2020-03-01"),
+                    ],
+                },
+                {
+                    "issue_id": "gold-no-anchor",
+                    "question_span": {"start": 60, "end": 70, "text": "Vụ việc D."},
+                    "temporal_applicability_gold": [],
+                },
+            ],
+        }
+    ]
+    plan = {
+        "intent": "APPLICABILITY_WITH_FACTS",
         "issues": [
             {
-                "issue_id": "gold-case",
-                "question_span": {"start": 0, "end": 10, "text": "Vụ việc A."},
-                "fact_requirements": [{"field": "missing_fact", "state": "UNKNOWN"}],
-                "temporal_applicability_gold": [
-                    _check("clause-case", "UNKNOWN", "CASE_APPLICABILITY", day="2020-01-01"),
-                    _check("clause-case", "TRUE", "TEMPORAL_VALIDITY", day="2020-01-01"),
-                ],
+                "issue_id": "native-A",
+                "source_span": {"start": 0, "end": 10, "text": "Vụ việc A."},
+                "legal_as_of": "2020-01-01",
+                "legal_interval": None,
             },
             {
-                "issue_id": "gold-month",
-                "question_span": {"start": 20, "end": 30, "text": "Vụ việc B."},
-                "temporal_applicability_gold": [
-                    _check("clause-month", "TRUE", "TEMPORAL_VALIDITY",
-                           interval={"start": "2020-01-01", "end": "2020-02-01"}),
-                ],
+                "issue_id": "native-B",
+                "source_span": {"start": 20, "end": 30, "text": "Vụ việc B."},
+                "legal_as_of": None,
+                "legal_interval": {
+                    "start": "2020-01-01",
+                    "end": "2020-01-31",
+                    "source": "question",
+                },
             },
             {
-                "issue_id": "gold-false",
-                "question_span": {"start": 40, "end": 50, "text": "Vụ việc C."},
-                "temporal_applicability_gold": [
-                    _check("clause-false", "FALSE", "CASE_APPLICABILITY", day="2020-03-01"),
-                ],
+                "issue_id": "native-C",
+                "source_span": {"start": 40, "end": 50, "text": "Vụ việc C."},
+                "legal_as_of": "2020-03-01",
+                "legal_interval": None,
             },
             {
-                "issue_id": "gold-no-anchor",
-                "question_span": {"start": 60, "end": 70, "text": "Vụ việc D."},
-                "temporal_applicability_gold": [],
+                "issue_id": "native-D",
+                "source_span": {"start": 60, "end": 70, "text": "Vụ việc D."},
+                "legal_as_of": "2020-04-01",
+                "legal_interval": None,
             },
         ],
-    }]
-    plan = {"intent": "APPLICABILITY_WITH_FACTS", "issues": [
-        {"issue_id": "native-A", "source_span": {"start": 0, "end": 10, "text": "Vụ việc A."},
-         "legal_as_of": "2020-01-01", "legal_interval": None},
-        {"issue_id": "native-B", "source_span": {"start": 20, "end": 30, "text": "Vụ việc B."},
-         "legal_as_of": None,
-         "legal_interval": {"start": "2020-01-01", "end": "2020-01-31", "source": "question"}},
-        {"issue_id": "native-C", "source_span": {"start": 40, "end": 50, "text": "Vụ việc C."},
-         "legal_as_of": "2020-03-01", "legal_interval": None},
-        {"issue_id": "native-D", "source_span": {"start": 60, "end": 70, "text": "Vụ việc D."},
-         "legal_as_of": "2020-04-01", "legal_interval": None},
-    ]}
+    }
     decisions = [
-        {"issue_id": "native-A", "source_entity_id": "version-case", "status": "UNKNOWN",
-         "temporal_validity": {"status": "TRUE", "reason_code": "VERIFIED_INTERVAL"}},
-        {"issue_id": "native-B", "source_entity_id": "version-month", "status": "TRUE",
-         "temporal_validity": {"status": "TRUE", "reason_code": "VERIFIED_INTERVAL"}},
-        {"issue_id": "native-C", "source_entity_id": "version-false", "status": "FALSE",
-         "temporal_validity": {"status": "FALSE", "reason_code": "OUTSIDE_INTERVAL"}},
+        {
+            "issue_id": "native-A",
+            "source_entity_id": "version-case",
+            "status": "UNKNOWN",
+            "temporal_validity": {"status": "TRUE", "reason_code": "VERIFIED_INTERVAL"},
+        },
+        {
+            "issue_id": "native-B",
+            "source_entity_id": "version-month",
+            "status": "TRUE",
+            "temporal_validity": {"status": "TRUE", "reason_code": "VERIFIED_INTERVAL"},
+        },
+        {
+            "issue_id": "native-C",
+            "source_entity_id": "version-false",
+            "status": "FALSE",
+            "temporal_validity": {"status": "FALSE", "reason_code": "OUTSIDE_INTERVAL"},
+        },
     ]
     bindings = {
         clause: {"status": "SINGLE", "candidate_version_ids": [version]}
@@ -106,9 +146,13 @@ def _fixture():
     }
     events = [
         {"stage": "QUERY_PLAN", "query_plan": plan},
-        {"stage": "ELIGIBILITY", "eligibility": {
-            "query_plan_sha256": query_plan_sha256(plan), "decisions": decisions,
-        }},
+        {
+            "stage": "ELIGIBILITY",
+            "eligibility": {
+                "query_plan_sha256": query_plan_sha256(plan),
+                "decisions": decisions,
+            },
+        },
     ]
     predictions = [{"system": "C1", "query_id": "q1", "run_status": "COMPLETED"}]
     return labels, predictions, {("C1", "q1"): events}, alignment
@@ -135,11 +179,13 @@ def _cli_fixture(root):
     queries = [
         {"query_id": "q1", "question": "Vụ việc A.", "task_mode": "NORMATIVE_QA"},
         {
-            "query_id": "q2", "question": "Vụ việc A. Bổ sung tình tiết.",
+            "query_id": "q2",
+            "question": "Vụ việc A. Bổ sung tình tiết.",
             "task_mode": "NORMATIVE_QA",
         },
         {
-            "query_id": "q3", "question": "Vụ việc A. Tình huống cha.",
+            "query_id": "q3",
+            "question": "Vụ việc A. Tình huống cha.",
             "task_mode": "NORMATIVE_QA",
         },
     ]
@@ -202,23 +248,26 @@ def _cli_fixture(root):
                 "folded-challenge-family" if query_id in {"q1", "q2"} else "parent-family"
             ),
             "evaluation_role": (
-                "DEVELOPMENT_EXPOSED"
-                if query_id in {"q1", "q2"}
-                else "NO_MATCH_DECLARED_INVENTORY"
+                "DEVELOPMENT_EXPOSED" if query_id in {"q1", "q2"} else "NO_MATCH_DECLARED_INVENTORY"
             ),
         }
         for query_id in ("q1", "q2", "q3")
     ]
     family_payloads = {
-        "groups.jsonl": b"".join(canonical({
-            "family_id": family_id,
-            "record_ids": record_ids,
-            "exposed": exposed,
-            "exposure_matches": [],
-        }) for family_id, record_ids, exposed in [
-            ("folded-challenge-family", ["q1", "q2"], True),
-            ("parent-family", ["q3"], False),
-        ]),
+        "groups.jsonl": b"".join(
+            canonical(
+                {
+                    "family_id": family_id,
+                    "record_ids": record_ids,
+                    "exposed": exposed,
+                    "exposure_matches": [],
+                }
+            )
+            for family_id, record_ids, exposed in [
+                ("folded-challenge-family", ["q1", "q2"], True),
+                ("parent-family", ["q3"], False),
+            ]
+        ),
         "query_roles.jsonl": b"".join(canonical(row) for row in family_roles),
         "train_exclusions.jsonl": b"",
         "gold_ledger.jsonl": b"",
@@ -264,14 +313,16 @@ def _cli_fixture(root):
         units_raw = canonical(unit)
         units_relative = f"{prefix}/logical_retrieval_units.jsonl"
         run_relative = f"{prefix}/run.json"
-        run_raw = canonical({
-            "schema_version": 2,
-            "status": "SUCCEEDED",
-            "snapshot_cutoff": cutoff,
-            "logical_units_run_id": f"run-{system}",
-            "catalog_sha256": digest(catalog_raw),
-            "output_sha256": {"logical_retrieval_units.jsonl": digest(units_raw)},
-        })
+        run_raw = canonical(
+            {
+                "schema_version": 2,
+                "status": "SUCCEEDED",
+                "snapshot_cutoff": cutoff,
+                "logical_units_run_id": f"run-{system}",
+                "catalog_sha256": digest(catalog_raw),
+                "output_sha256": {"logical_retrieval_units.jsonl": digest(units_raw)},
+            }
+        )
         _write(corpus_dir / units_relative, units_raw)
         _write(corpus_dir / run_relative, run_raw)
         corpus_payloads[units_relative] = units_raw
@@ -307,15 +358,17 @@ def _cli_fixture(root):
     corpus_raw = canonical(corpus_manifest)
     corpus_manifest_path = corpus_dir / "manifest.json"
     _write(corpus_manifest_path, corpus_raw)
-    alignment.update({
-        "source_cohort_manifest_sha256": digest(source_raw),
-        "gold_manifest_sha256": digest(gold_raw),
-        "gold_files_sha256": gold_manifest["files_sha256"],
-        "corpus_manifest_path": corpus_manifest_path.relative_to(root).as_posix(),
-        "corpus_manifest_sha256": digest(corpus_raw),
-        "corpus_input_sha256": all_corpus_inputs,
-        "index_inputs": index_inputs,
-    })
+    alignment.update(
+        {
+            "source_cohort_manifest_sha256": digest(source_raw),
+            "gold_manifest_sha256": digest(gold_raw),
+            "gold_files_sha256": gold_manifest["files_sha256"],
+            "corpus_manifest_path": corpus_manifest_path.relative_to(root).as_posix(),
+            "corpus_manifest_sha256": digest(corpus_raw),
+            "corpus_input_sha256": all_corpus_inputs,
+            "index_inputs": index_inputs,
+        }
+    )
     alignment_raw = canonical(alignment)
     alignment_path = root / "artifacts/alignment/temporal.json"
     _write(alignment_path, alignment_raw)
@@ -336,7 +389,9 @@ def _cli_fixture(root):
         "queries_sha256": digest(query_raw),
         "query_count": 3,
         "prediction_count": 3,
-        "code_sha256": digest(Path(source_temporal_scoring.__file__).with_name("source_runtime.py").read_bytes()),
+        "code_sha256": digest(
+            Path(source_temporal_scoring.__file__).with_name("source_runtime.py").read_bytes()
+        ),
         "evaluation_label_commitment": {
             "gold_manifest_sha256": digest(gold_raw),
             "family_audit_manifest_sha256": family_hash,
@@ -397,12 +452,24 @@ def test_scores_candidate_scope_and_anchor_without_composite_fallback():
     assert c1["query_count"] == 1 and c1["family_count"] == 1
 
 
-@pytest.mark.parametrize("mutation", [
-    "wrong_anchor", "ambiguous_native_binding", "stale_hash", "duplicate_plan",
-    "duplicate_receipt", "duplicate_rows",
-    "missing_output", "run_failure", "missing_plan", "missing_receipt", "no_observation",
-    "unresolved", "ambiguous",
-])
+@pytest.mark.parametrize(
+    "mutation",
+    [
+        "wrong_anchor",
+        "ambiguous_native_binding",
+        "stale_hash",
+        "duplicate_plan",
+        "duplicate_receipt",
+        "duplicate_rows",
+        "missing_output",
+        "run_failure",
+        "missing_plan",
+        "missing_receipt",
+        "no_observation",
+        "unresolved",
+        "ambiguous",
+    ],
+)
 def test_failures_and_unmapped_versions_keep_gold_denominator(mutation):
     args = _fixture()
     _labels, predictions, traces, alignment = args
@@ -516,7 +583,11 @@ def test_temporal_run_cli_verifies_precommit_receipts_and_lineage(tmp_path, monk
         lambda *_args: {"valid": True, "semantic_certification": False},
     )
     report = score_temporal_run(
-        dataset, gold, alignment, run, root / "artifacts/reports/temporal.json",
+        dataset,
+        gold,
+        alignment,
+        run,
+        root / "artifacts/reports/temporal.json",
         family_audit_dir=family,
         project_root=root,
     )
@@ -525,9 +596,7 @@ def test_temporal_run_cli_verifies_precommit_receipts_and_lineage(tmp_path, monk
     assert report["gold_decision_count"] == 8
     assert report["systems"]["C1"]["gold_decision_success"]["denominator"] == 8
     assert report["systems"]["C1"]["family_count"] == 1
-    assert {row["query_id"] for row in report["systems"]["C1"]["per_decision"]} == {
-        "q1", "q2"
-    }
+    assert {row["query_id"] for row in report["systems"]["C1"]["per_decision"]} == {"q1", "q2"}
     assert report["inputs_sha256"]["temporal_precommit"]
     assert report["inputs_sha256"]["corpus_manifest"]
     assert report["inputs_sha256"]["gold_clauses"] == digest((gold / "clauses.json").read_bytes())
@@ -535,10 +604,12 @@ def test_temporal_run_cli_verifies_precommit_receipts_and_lineage(tmp_path, monk
     assert contexts["gold_decision_count"] == 4
     assert contexts["case_applicability_assertions_not_scored"] == 4
     assert contexts["systems"]["B0"]["true_candidate_context_coverage"] == {
-        "value": 0.0, "denominator": 4,
+        "value": 0.0,
+        "denominator": 4,
     }
     assert contexts["systems"]["C1"]["false_candidate_context_exposure"] == {
-        "value": None, "denominator": 0,
+        "value": None,
+        "denominator": 0,
     }
 
 
@@ -559,12 +630,19 @@ def test_temporal_run_execution_subset_uses_locked_scope(tmp_path, monkeypatch, 
         raw = b"".join(canonical(row) for row in rows)
         (run / name).write_bytes(raw)
         receipt["output_sha256"][name] = digest(raw)
-    raw = canonical(source_runtime._selection_commitment(
-        receipt["source_manifest_sha256"], receipt["queries_sha256"], selected))
+    raw = canonical(
+        source_runtime._selection_commitment(
+            receipt["source_manifest_sha256"], receipt["queries_sha256"], selected
+        )
+    )
     (run / "execution_selection.json").write_bytes(raw)
-    receipt.update(execution_query_ids=selected, executed_query_count=2, prediction_count=2,
-                   execution_selection_sha256=digest(raw),
-                   code_sha256=digest(Path(source_runtime.__file__).read_bytes()))
+    receipt.update(
+        execution_query_ids=selected,
+        executed_query_count=2,
+        prediction_count=2,
+        execution_selection_sha256=digest(raw),
+        code_sha256=digest(Path(source_runtime.__file__).read_bytes()),
+    )
     receipt_raw = canonical(receipt)
     (run / "execution_receipt.json").write_bytes(receipt_raw)
     precommit = strict_json((run / "temporal_precommit.json").read_bytes())
@@ -572,16 +650,32 @@ def test_temporal_run_execution_subset_uses_locked_scope(tmp_path, monkeypatch, 
     precommit_raw = canonical(precommit)
     (run / "temporal_precommit.json").write_bytes(precommit_raw)
     temporal = strict_json((run / "temporal_execution_receipt.json").read_bytes())
-    temporal.update(precommit_sha256=digest(precommit_raw),
-                    consumer_execution_receipt_sha256=digest(receipt_raw))
+    temporal.update(
+        precommit_sha256=digest(precommit_raw),
+        consumer_execution_receipt_sha256=digest(receipt_raw),
+    )
     (run / "temporal_execution_receipt.json").write_bytes(canonical(temporal))
     if tamper:
         with pytest.raises(ValueError, match="Precommit|Trace"):
-            score_temporal_run(dataset, gold, alignment, run, root / "bad.json",
-                               family_audit_dir=family, project_root=root)
+            score_temporal_run(
+                dataset,
+                gold,
+                alignment,
+                run,
+                root / "bad.json",
+                family_audit_dir=family,
+                project_root=root,
+            )
         return
-    report = score_temporal_run(dataset, gold, alignment, run, root / "subset.json",
-                                family_audit_dir=family, project_root=root)
+    report = score_temporal_run(
+        dataset,
+        gold,
+        alignment,
+        run,
+        root / "subset.json",
+        family_audit_dir=family,
+        project_root=root,
+    )
     assert report["execution_scope"]["cohort_query_count"] == 3
     assert report["execution_scope"]["executed_query_count"] == report["query_count"] == 2
     assert report["gold_decision_count"] == 8
@@ -603,13 +697,19 @@ def test_temporal_run_cli_fails_closed_without_precommit(tmp_path, monkeypatch):
     )
     with pytest.raises(ValueError, match="temporal_precommit.json"):
         score_temporal_run(
-            dataset, gold, alignment, run, root / "artifacts/reports/temporal.json",
+            dataset,
+            gold,
+            alignment,
+            run,
+            root / "artifacts/reports/temporal.json",
             family_audit_dir=family,
             project_root=root,
         )
 
 
-@pytest.mark.parametrize("tamper", ["clauses", "shared_scoring_code", "reader_code", "fake_context"])
+@pytest.mark.parametrize(
+    "tamper", ["clauses", "shared_scoring_code", "reader_code", "fake_context"]
+)
 def test_context_scoring_rejects_stale_clauses_or_shared_code(tmp_path, monkeypatch, tamper):
     dataset, gold, alignment, run, family, root = _cli_fixture(tmp_path)
     monkeypatch.setattr(source_families, "verify_family_audit", lambda *_: {"valid": True})
@@ -620,11 +720,15 @@ def test_context_scoring_rejects_stale_clauses_or_shared_code(tmp_path, monkeypa
     else:
         receipt = strict_json((run / "execution_receipt.json").read_bytes())
         if tamper == "shared_scoring_code":
-            receipt["evaluation_label_commitment"]["scoring_code_sha256"]["source_scoring.py"] = "0" * 64
+            receipt["evaluation_label_commitment"]["scoring_code_sha256"]["source_scoring.py"] = (
+                "0" * 64
+            )
         elif tamper == "reader_code":
             receipt["code_sha256"] = "0" * 64
         else:
-            predictions = list(map(strict_json, (run / "predictions.jsonl").read_bytes().splitlines()))
+            predictions = list(
+                map(strict_json, (run / "predictions.jsonl").read_bytes().splitlines())
+            )
             predictions[0]["contexts"] = [{"text": "fake", "context_sha256": "fake"}]
             prediction_raw = b"".join(canonical(p) for p in predictions)
             (run / "predictions.jsonl").write_bytes(prediction_raw)
@@ -636,5 +740,12 @@ def test_context_scoring_rejects_stale_clauses_or_shared_code(tmp_path, monkeypa
         (run / "temporal_execution_receipt.json").write_bytes(canonical(temporal))
         message = "Context prediction" if tamper == "fake_context" else "Precommit/receipt"
     with pytest.raises(ValueError, match=message):
-        score_temporal_run(dataset, gold, alignment, run, root / "bad.json",
-                           family_audit_dir=family, project_root=root)
+        score_temporal_run(
+            dataset,
+            gold,
+            alignment,
+            run,
+            root / "bad.json",
+            family_audit_dir=family,
+            project_root=root,
+        )

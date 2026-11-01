@@ -249,19 +249,25 @@ def test_relations_keep_in_scope_repeal_path_without_metadata_candidate(
         rec = json.loads((dirs["reconstruction"] / "run.json").read_text())
         version_path = dirs["reconstruction"] / "provision_versions.jsonl"
         version = json.loads(version_path.read_text())
-        version_path.write_text("".join(
-            json.dumps(version | {"version_id": key}) + "\n" for key in endpoint_ids
-        ))
-        rec["output_sha256"][version_path.name] = hashlib.sha256(version_path.read_bytes()).hexdigest()
+        version_path.write_text(
+            "".join(json.dumps(version | {"version_id": key}) + "\n" for key in endpoint_ids)
+        )
+        rec["output_sha256"][version_path.name] = hashlib.sha256(
+            version_path.read_bytes()
+        ).hexdigest()
         _write(dirs["reconstruction"] / "run.json", rec)
         promotion = json.loads((dirs["promotion"] / "run.json").read_text())
-        for name, field in [("normative_legislative_actions.jsonl", "ends_version_id"),
-                            ("normative_effectivity_intervals.jsonl", "version_id")]:
+        for name, field in [
+            ("normative_legislative_actions.jsonl", "ends_version_id"),
+            ("normative_effectivity_intervals.jsonl", "version_id"),
+        ]:
             path = dirs["promotion"] / name
             row = json.loads(path.read_text())
             path.write_text("".join(json.dumps(row | {field: key}) + "\n" for key in endpoint_ids))
             promotion["output_sha256"][name] = hashlib.sha256(path.read_bytes()).hexdigest()
-        promotion["inputs"]["reconstruction_provision_versions.jsonl"] = rec["output_sha256"][version_path.name]
+        promotion["inputs"]["reconstruction_provision_versions.jsonl"] = rec["output_sha256"][
+            version_path.name
+        ]
         _write(dirs["promotion"] / "run.json", promotion)
     _build(dirs)
     relation_dir = dirs["out"].parent / "candidates"

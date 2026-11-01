@@ -1389,7 +1389,8 @@ def test_content_materializer_builds_action_path_from_bound_stages(tmp_path, rec
             if receipt_kind == "stale_snapshot_roster":
                 run["inputs"]["snapshot_article_units.jsonl"] = "0" * 64
             run["snapshot_content_scope"] = {
-                "basis": "LOCKED_SOURCE_ARTICLE_INVENTORY", "article_units_path": str(article_path),
+                "basis": "LOCKED_SOURCE_ARTICLE_INVENTORY",
+                "article_units_path": str(article_path),
                 "normative_scope_preserved": True,
             }
             path.write_text(json.dumps(run))
@@ -1420,7 +1421,7 @@ def test_content_materializer_builds_action_path_from_bound_stages(tmp_path, rec
     if receipt_kind.startswith("stale_"):
         with pytest.raises(
             graph.GraphMaterializationError,
-            match="lineage transitions|structure_candidates|snapshot_article_units"
+            match="lineage transitions|structure_candidates|snapshot_article_units",
         ):
             graph.materialize_content_query_graph(tmp_path / "graph", **kwargs)
         assert not (tmp_path / "graph").exists()

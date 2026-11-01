@@ -10,19 +10,39 @@ from labor_law_rag.evaluation.source_scoring import score_query_time_bindings
 def _fixture(*, month=False):
     check = (
         {"legal_interval": {"start": "2026-07-01", "end": "2026-08-01"}}
-        if month else {"legal_date": "2022-03-01"}
+        if month
+        else {"legal_date": "2022-03-01"}
     )
-    labels = [{
-        "query_id": "q", "family_id": "f", "evaluation_role": "DEVELOPMENT_EXPOSED",
-        "issues": [{"issue_id": "gold_a", "question_span": {"start": 20, "end": 40},
-                    "temporal_applicability_gold": [check, {**check, "expected": "FALSE"}]}],
-    }]
-    issue = {"issue_id": "pred_a", "source_span": {"start": 18, "end": 42},
-             "legal_as_of": None if month else "2022-03-01",
-             "legal_interval": {"start": "2026-07-01", "end": "2026-07-31", "source": "question"} if month else None}
-    plans = {("C1", "q"): [{"stage": "QUERY_PLAN", "query_plan": {
-        "intent": "APPLICABILITY_WITH_FACTS", "issues": [issue]
-    }}]}
+    labels = [
+        {
+            "query_id": "q",
+            "family_id": "f",
+            "evaluation_role": "DEVELOPMENT_EXPOSED",
+            "issues": [
+                {
+                    "issue_id": "gold_a",
+                    "question_span": {"start": 20, "end": 40},
+                    "temporal_applicability_gold": [check, {**check, "expected": "FALSE"}],
+                }
+            ],
+        }
+    ]
+    issue = {
+        "issue_id": "pred_a",
+        "source_span": {"start": 18, "end": 42},
+        "legal_as_of": None if month else "2022-03-01",
+        "legal_interval": {"start": "2026-07-01", "end": "2026-07-31", "source": "question"}
+        if month
+        else None,
+    }
+    plans = {
+        ("C1", "q"): [
+            {
+                "stage": "QUERY_PLAN",
+                "query_plan": {"intent": "APPLICABILITY_WITH_FACTS", "issues": [issue]},
+            }
+        ]
+    }
     predictions = [{"system": "C1", "query_id": "q", "run_status": "COMPLETED"}]
     return labels, predictions, plans
 
@@ -41,15 +61,26 @@ def test_question_mark_trim_does_not_break_binding_to_the_actual_compiler_span()
     labels, predictions, plans = _fixture()
     labels[0]["issues"][0]["question_span"] = {"start": 20, "end": 32, "text": "Câu hỏi này?"}
     plans[("C1", "q")][0]["query_plan"]["issues"][0]["source_span"] = {
-        "start": 10, "end": 31, "text": "Tôi hỏi:  Câu hỏi này"
+        "start": 10,
+        "end": 31,
+        "text": "Tôi hỏi:  Câu hỏi này",
     }
     result = score_query_time_bindings(labels, predictions, plans)["systems"]["C1"]
     assert result["time_anchor_accuracy"]["value"] == 1
 
 
-@pytest.mark.parametrize("mutation", [
-    "missing", "wrong_date", "ambiguous", "failure", "duplicate_plan", "partial_overlap", "invalid_span",
-])
+@pytest.mark.parametrize(
+    "mutation",
+    [
+        "missing",
+        "wrong_date",
+        "ambiguous",
+        "failure",
+        "duplicate_plan",
+        "partial_overlap",
+        "invalid_span",
+    ],
+)
 def test_missing_or_unbound_projection_stays_in_the_fixed_denominator(mutation):
     labels, predictions, plans = _fixture()
     events = plans[("C1", "q")]
@@ -73,7 +104,9 @@ def test_missing_or_unbound_projection_stays_in_the_fixed_denominator(mutation):
     assert result["time_anchor_accuracy"]["value"] == 0
 
 
-@pytest.mark.parametrize("mutation", ["invent_day", "history_intent", "shorten_month", "exclusive_native_end"])
+@pytest.mark.parametrize(
+    "mutation", ["invent_day", "history_intent", "shorten_month", "exclusive_native_end"]
+)
 def test_month_precision_is_not_a_day_or_a_request_for_change_history(mutation):
     labels, predictions, plans = _fixture(month=True)
     plan = plans[("C1", "q")][0]["query_plan"]
@@ -94,9 +127,13 @@ def test_false_missing_time_warning_is_bound_to_the_gold_issue(warning_issue, ex
     labels, predictions, plans = _fixture()
     plan = plans[("C1", "q")][0]["query_plan"]
     plan["issues"][0]["legal_as_of"] = None
-    plan["unresolved_fields"] = [{
-        "field": "legal_as_of", "issue_id": warning_issue, "reason": "MISSING_LEGAL_TIME",
-    }]
+    plan["unresolved_fields"] = [
+        {
+            "field": "legal_as_of",
+            "issue_id": warning_issue,
+            "reason": "MISSING_LEGAL_TIME",
+        }
+    ]
     # Cảnh báo toàn câu có thể thuộc issue khác, không được gán sang issue có gold.
     predictions[0]["reason_code"] = "MISSING_LEGAL_TIME"
     result = score_query_time_bindings(labels, predictions, plans)["systems"]["C1"]

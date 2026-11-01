@@ -17,10 +17,14 @@ from tests.integration.catalog_fixture import catalog_v2
 @pytest.mark.parametrize("explicit_appendix", [False, True])
 @pytest.mark.parametrize("numbered", [False, True])
 def test_standalone_forms_are_peers_instead_of_children_of_the_first_form(
-    explicit_appendix, numbered,
+    explicit_appendix,
+    numbered,
 ):
-    document = {"document_id": "doc", "document_candidate_id": "candidate",
-                "artifact_id": "artifact"}
+    document = {
+        "document_id": "doc",
+        "document_candidate_id": "candidate",
+        "artifact_id": "artifact",
+    }
     headings = ["Mẫu số 01", "Mẫu số 02"] if numbered else ["HỢP ĐỒNG LAO ĐỘNG", "HỒ SƠ ĐỀ NGHỊ"]
     content = "<p>Điều 1. Văn bản chính</p>"
     if explicit_appendix:
@@ -37,7 +41,9 @@ def test_standalone_forms_are_peers_instead_of_children_of_the_first_form(
     if explicit_appendix:
         appendix = next(node for node in nodes if node["heading_text"] == "Phụ lục I")
         assert all(node["node_type"] == "FORM" for node in forms)
-        assert {node["parent_node_candidate_id"] for node in forms} == {appendix["node_candidate_id"]}
+        assert {node["parent_node_candidate_id"] for node in forms} == {
+            appendix["node_candidate_id"]
+        }
     else:
         assert all(node["node_type"] == "APPENDIX" for node in forms)
         assert all(node["parent_node_candidate_id"] is None for node in forms)
@@ -49,13 +55,20 @@ def test_standalone_forms_are_peers_instead_of_children_of_the_first_form(
 @pytest.mark.parametrize("explicit_appendix", [False, True])
 @pytest.mark.parametrize("numbered", [False, True])
 def test_form_article_inline_body_survives_standalone_and_nested_scopes(
-    explicit_appendix, numbered,
+    explicit_appendix,
+    numbered,
 ):
-    document = {"document_id": "doc", "document_candidate_id": "candidate",
-                "artifact_id": "artifact", "content_locator": "html"}
+    document = {
+        "document_id": "doc",
+        "document_candidate_id": "candidate",
+        "artifact_id": "artifact",
+        "content_locator": "html",
+    }
     headings = ["Mẫu số 01", "Mẫu số 02"] if numbered else ["HỢP ĐỒNG LAO ĐỘNG", "HỒ SƠ ĐỀ NGHỊ"]
-    bodies = ["Cử ông (bà) ......6 làm trưởng đoàn kiểm tra ......4",
-              "Đình chỉ cuộc kiểm tra đối với ........6"]
+    bodies = [
+        "Cử ông (bà) ......6 làm trưởng đoàn kiểm tra ......4",
+        "Đình chỉ cuộc kiểm tra đối với ........6",
+    ]
     content = "<p>Điều 1. Phạm vi điều chỉnh</p>"
     if explicit_appendix:
         content += "<p>Phụ lục I</p>"
@@ -72,8 +85,8 @@ def test_form_article_inline_body_survives_standalone_and_nested_scopes(
     for node, body in zip(articles[1:], bodies, strict=True):
         assert node["direct_content_sha256"] == hashlib.sha256(body.encode()).hexdigest()
         assert node["direct_content_element_indexes"] == node["source_element_indexes"]
-        segment, = node["direct_content_segments"]
-        assert node["heading_text"][segment["source_start"]:segment["source_end"]] == body
+        (segment,) = node["direct_content_segments"]
+        assert node["heading_text"][segment["source_start"] : segment["source_end"]] == body
 
 
 def test_duplicate_chapter_label_does_not_block_unique_article_source_scope():

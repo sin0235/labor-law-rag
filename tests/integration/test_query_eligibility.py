@@ -160,20 +160,31 @@ def _structured_provision(unit, path, text):
     return unit
 
 
-@pytest.mark.parametrize(("query", "expected"), [
-    ("2019-12-31", "FALSE"), ("2020-01-01", "TRUE"),
-    ("2024-12-31", "TRUE"), ("2025-01-01", "FALSE"),
-])
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ("2019-12-31", "FALSE"),
+        ("2020-01-01", "TRUE"),
+        ("2024-12-31", "TRUE"),
+        ("2025-01-01", "FALSE"),
+    ],
+)
 def test_temporal_observation_keeps_half_open_effectivity(query, expected):
     unit = _unit("v", "2020-01-01", "2025-01-01")
-    assert temporal_validity(unit, _plan(query)["issues"][0], snapshot_cutoff=SNAPSHOT)["status"] == expected
+    assert (
+        temporal_validity(unit, _plan(query)["issues"][0], snapshot_cutoff=SNAPSHOT)["status"]
+        == expected
+    )
 
 
-@pytest.mark.parametrize(("start", "end", "expected"), [
-    ("2024-12-01", "2024-12-31", "TRUE"),
-    ("2025-01-01", "2025-01-31", "FALSE"),
-    ("2024-12-31", "2025-01-01", "UNKNOWN"),
-])
+@pytest.mark.parametrize(
+    ("start", "end", "expected"),
+    [
+        ("2024-12-01", "2024-12-31", "TRUE"),
+        ("2025-01-01", "2025-01-31", "FALSE"),
+        ("2024-12-31", "2025-01-01", "UNKNOWN"),
+    ],
+)
 def test_temporal_observation_requires_entire_inclusive_query_interval(start, end, expected):
     unit = _unit("v", "2020-01-01", "2025-01-01")
     issue = _plan("2024-12-01")["issues"][0]
@@ -181,7 +192,9 @@ def test_temporal_observation_requires_entire_inclusive_query_interval(start, en
     assert temporal_validity(unit, issue, snapshot_cutoff=SNAPSHOT)["status"] == expected
 
 
-@pytest.mark.parametrize("mutation", ["unknown_end", "conflict", "disabled", "future", "unverified", "transition"])
+@pytest.mark.parametrize(
+    "mutation", ["unknown_end", "conflict", "disabled", "future", "unverified", "transition"]
+)
 def test_temporal_observation_preserves_uncertainty(mutation):
     unit = _unit("v", "2020-01-01", "2025-01-01")
     issue = _plan("2024-01-01")["issues"][0]
@@ -207,26 +220,43 @@ def test_temporal_observation_does_not_promote_case_or_retrieval_mask():
     assert result["eligible_row_ids"] == []
     assert result["decisions"][0]["status"] == "UNKNOWN"
     assert result["decisions"][0]["temporal_validity"] == {
-        "status": "TRUE", "reason_code": "WITHIN_VERIFIED_EFFECTIVITY",
+        "status": "TRUE",
+        "reason_code": "WITHIN_VERIFIED_EFFECTIVITY",
     }
 
 
 @pytest.mark.parametrize(
     ("variant", "blocked"),
-    [("contained", True), ("candidate_chain", True), ("sibling", False),
-     ("same_level", False), ("different_artifact", False), ("different_source_hash", False),
-     ("different_text", False), ("expired_child", False), ("case_unknown", False)],
+    [
+        ("contained", True),
+        ("candidate_chain", True),
+        ("sibling", False),
+        ("same_level", False),
+        ("different_artifact", False),
+        ("different_source_hash", False),
+        ("different_text", False),
+        ("expired_child", False),
+        ("case_unknown", False),
+    ],
 )
 def test_whole_provision_cannot_hide_temporally_unresolved_contained_text(variant, blocked):
     plan = _plan("2024-01-01")
     parent = _structured_provision(
-        _unit("parent", "2020-01-01", "2025-01-01"), "ARTICLE:14",
+        _unit("parent", "2020-01-01", "2025-01-01"),
+        "ARTICLE:14",
         "Quy định chung. Khoản chưa rõ thời điểm kết thúc. Phần khác.",
     )
     child = _structured_provision(
-        _unit("child", "2020-01-01", None, eligible=False,
-              end_state="UNKNOWN", interval_status="PARTIAL_START_VERIFIED_END_UNKNOWN"),
-        "ARTICLE:14 > CLAUSE:5", "Khoản chưa rõ thời điểm kết thúc.",
+        _unit(
+            "child",
+            "2020-01-01",
+            None,
+            eligible=False,
+            end_state="UNKNOWN",
+            interval_status="PARTIAL_START_VERIFIED_END_UNKNOWN",
+        ),
+        "ARTICLE:14 > CLAUSE:5",
+        "Khoản chưa rõ thời điểm kết thúc.",
     )
     child["provenance"]["artifact_id"] = parent["provenance"]["artifact_id"]
     if variant == "sibling":
@@ -246,8 +276,10 @@ def test_whole_provision_cannot_hide_temporally_unresolved_contained_text(varian
         child["temporal"]["blocking_transition_candidate_ids"] = ["transition:pending"]
     decisions = [_decision(plan, parent), _decision(plan, child)]
     if variant in {"expired_child", "case_unknown"}:
-        decisions[1].update(status="FALSE" if variant == "expired_child" else "UNKNOWN",
-                            reason_code="CASE_CONTEXT_UNRESOLVED")
+        decisions[1].update(
+            status="FALSE" if variant == "expired_child" else "UNKNOWN",
+            reason_code="CASE_CONTEXT_UNRESOLVED",
+        )
     result = _run(plan, [parent, child], decisions)
     assert result["decisions"][0]["status"] == ("UNKNOWN" if blocked else "TRUE")
     assert (0 in result["eligible_row_ids"]) is not blocked

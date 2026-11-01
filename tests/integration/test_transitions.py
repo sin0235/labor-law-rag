@@ -27,29 +27,50 @@ def test_transition_stage_accepts_review_resolution_path():
 def test_same_date_end_selection_never_picks_new_version_or_incomplete_repeal():
     from labor_law_rag.temporal.transitions import _same_date_old_version_ending
 
-    ending = {"provision_id": "p", "effective_date": "2009-07-10", "action_type": "REPEAL",
-              "content_status": "REPEAL_END_ONLY", "target_resolution_status": "EXACT_UNIQUE",
-              "reference_scope_complete": True, "successor_version_id": None}
+    ending = {
+        "provision_id": "p",
+        "effective_date": "2009-07-10",
+        "action_type": "REPEAL",
+        "content_status": "REPEAL_END_ONLY",
+        "target_resolution_status": "EXACT_UNIQUE",
+        "reference_scope_complete": True,
+        "successor_version_id": None,
+    }
     other = ending | {"action_type": "AMEND", "content_status": "NO_FULL_REPLACEMENT_QUOTE"}
     assert _same_date_old_version_ending([other, ending]) is ending
     assert _same_date_old_version_ending([ending, ending.copy()]) is None
-    assert _same_date_old_version_ending([other, ending | {"reference_scope_complete": False}]) is None
+    assert (
+        _same_date_old_version_ending([other, ending | {"reference_scope_complete": False}]) is None
+    )
     assert _same_date_old_version_ending([other, ending | {"effective_date": "2010-01-01"}]) is None
 
 
-@pytest.mark.parametrize("mutation", [None, "same_date", "unknown_date", "partial_scope", "another_action"])
+@pytest.mark.parametrize(
+    "mutation", [None, "same_date", "unknown_date", "partial_scope", "another_action"]
+)
 def test_added_provision_can_chain_only_one_later_verified_document_ending(mutation):
     from labor_law_rag.temporal.transitions import (
         _addition_document_ending,
         _addition_lifecycle_blockers,
     )
 
-    addition = {"target_document_id": "d", "structure_key": ["ARTICLE:7", "CLAUSE:2", "POINT:c"],
-                "source_action_candidate_id": "add", "effective_date": "2015-11-25"}
-    ending = {"target_document_id": "d", "source_action_candidate_id": "end", "action_type": "REPEAL",
-              "document_scope_operation": "REPEAL", "target_scope_kind": "DOCUMENT",
-              "resolution_status": "EXACT_DOCUMENT_SCOPE", "reference_scope_complete": True,
-              "scope_node_candidate_ids": ["n"], "parsed_references": []}
+    addition = {
+        "target_document_id": "d",
+        "structure_key": ["ARTICLE:7", "CLAUSE:2", "POINT:c"],
+        "source_action_candidate_id": "add",
+        "effective_date": "2015-11-25",
+    }
+    ending = {
+        "target_document_id": "d",
+        "source_action_candidate_id": "end",
+        "action_type": "REPEAL",
+        "document_scope_operation": "REPEAL",
+        "target_scope_kind": "DOCUMENT",
+        "resolution_status": "EXACT_DOCUMENT_SCOPE",
+        "reference_scope_complete": True,
+        "scope_node_candidate_ids": ["n"],
+        "parsed_references": [],
+    }
     dates = {("end", "d"): "2020-04-15"}
     if mutation == "same_date":
         dates[("end", "d")] = addition["effective_date"]
@@ -61,7 +82,9 @@ def test_added_provision_can_chain_only_one_later_verified_document_ending(mutat
     if mutation == "another_action":
         targets.append(ending | {"source_action_candidate_id": "other"})
     blockers = _addition_lifecycle_blockers(addition, targets, dates)
-    assert (_addition_document_ending(addition, blockers, targets) is not None) == (mutation is None)
+    assert (_addition_document_ending(addition, blockers, targets) is not None) == (
+        mutation is None
+    )
 
 
 @pytest.mark.parametrize(

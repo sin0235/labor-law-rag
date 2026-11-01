@@ -1,0 +1,292 @@
+{
+  "actual_checks": {
+    "covered_roles": [
+      "DIRECT_RULE",
+      "GUIDANCE"
+    ],
+    "evidence_entity_ids": [
+      "fixture:v_guide",
+      "fixture:v_rule"
+    ],
+    "packet_status": "READY",
+    "reason_code": null
+  },
+  "adapter_name": "fixture",
+  "case_id": "fixture:legal_state",
+  "check_results": {
+    "complete_evidence_alternatives": true,
+    "covered_roles": true,
+    "evidence_entity_ids": true,
+    "packet_status": true,
+    "required_paths_any": true
+  },
+  "config_hash": "b4583d24faecc77ec73e6b84606239ea6ee0f67a01ee08fd8fc1250598438f6f",
+  "decision_stage": "TRAVERSAL",
+  "decisions": [
+    {
+      "direction": "INCOMING",
+      "edge_id": "fixture:e_creates",
+      "expansion_reason": "EXPLICIT_ROLE_POLICY",
+      "from_entity_id": "fixture:v_rule",
+      "missing_roles": [],
+      "path_id": "path:6fa124685376c0f7ace7",
+      "policy_version": "m1",
+      "reason_code": "ACCEPTED",
+      "required_edge_chain": null,
+      "stage": "TRAVERSAL",
+      "to_entity_id": "fixture:action"
+    },
+    {
+      "direction": "INCOMING",
+      "edge_id": "fixture:e_guidance",
+      "expansion_reason": "EXPLICIT_ROLE_POLICY",
+      "from_entity_id": "fixture:v_rule",
+      "missing_roles": [],
+      "path_id": "path:c88ff31a7edd15f702cc",
+      "policy_version": "m1",
+      "reason_code": "ACCEPTED",
+      "required_edge_chain": null,
+      "stage": "TRAVERSAL",
+      "to_entity_id": "fixture:v_guide"
+    },
+    {
+      "direction": "INCOMING",
+      "edge_id": "fixture:e_has_rule",
+      "expansion_reason": "EXPLICIT_ROLE_POLICY",
+      "from_entity_id": "fixture:v_rule",
+      "missing_roles": [],
+      "path_id": "path:57d3c6bfe09fe9747884",
+      "policy_version": "m1",
+      "reason_code": "ACCEPTED",
+      "required_edge_chain": null,
+      "stage": "TRAVERSAL",
+      "to_entity_id": "fixture:rule"
+    },
+    {
+      "direction": "OUTGOING",
+      "edge_id": "fixture:e_source_rule",
+      "expansion_reason": "EXPLICIT_ROLE_POLICY",
+      "from_entity_id": "fixture:v_rule",
+      "missing_roles": [],
+      "path_id": "path:321fb23f71ae35bf5855",
+      "policy_version": "m1",
+      "reason_code": "ACCEPTED",
+      "required_edge_chain": null,
+      "stage": "TRAVERSAL",
+      "to_entity_id": "fixture:artifact"
+    },
+    {
+      "direction": "OUTGOING",
+      "edge_id": "fixture:e_affects",
+      "from_entity_id": "fixture:action",
+      "policy_version": "m1",
+      "reason_code": "HOP_BUDGET",
+      "stage": "TRAVERSAL",
+      "to_entity_id": "fixture:rule"
+    },
+    {
+      "direction": "OUTGOING",
+      "edge_id": "fixture:e_creates",
+      "from_entity_id": "fixture:action",
+      "policy_version": "m1",
+      "reason_code": "CYCLE_PREVENTED",
+      "stage": "TRAVERSAL",
+      "to_entity_id": "fixture:v_rule"
+    },
+    {
+      "direction": "OUTGOING",
+      "edge_id": "fixture:e_guidance",
+      "from_entity_id": "fixture:v_guide",
+      "policy_version": "m1",
+      "reason_code": "CYCLE_PREVENTED",
+      "stage": "TRAVERSAL",
+      "to_entity_id": "fixture:v_rule"
+    },
+    {
+      "direction": "INCOMING",
+      "edge_id": "fixture:e_has_guide",
+      "expansion_reason": "EXPLICIT_ROLE_POLICY",
+      "from_entity_id": "fixture:v_guide",
+      "missing_roles": [],
+      "path_id": "path:db57ae3857af9c6808f1",
+      "policy_version": "m1",
+      "reason_code": "ACCEPTED",
+      "required_edge_chain": null,
+      "stage": "TRAVERSAL",
+      "to_entity_id": "fixture:guide"
+    },
+    {
+      "direction": "OUTGOING",
+      "edge_id": "fixture:e_source_guide",
+      "expansion_reason": "EXPLICIT_ROLE_POLICY",
+      "from_entity_id": "fixture:v_guide",
+      "missing_roles": [],
+      "path_id": "path:7740d385f52b9da5448c",
+      "policy_version": "m1",
+      "reason_code": "ACCEPTED",
+      "required_edge_chain": null,
+      "stage": "TRAVERSAL",
+      "to_entity_id": "fixture:artifact"
+    },
+    {
+      "direction": "INCOMING",
+      "edge_id": "fixture:e_affects",
+      "from_entity_id": "fixture:rule",
+      "policy_version": "m1",
+      "reason_code": "DIRECTION_NOT_ALLOWED",
+      "stage": "TRAVERSAL",
+      "to_entity_id": "fixture:action"
+    },
+    {
+      "direction": "INCOMING",
+      "edge_id": "fixture:e_contains_rule",
+      "from_entity_id": "fixture:rule",
+      "policy_version": "m1",
+      "reason_code": "DIRECTION_NOT_ALLOWED",
+      "stage": "TRAVERSAL",
+      "to_entity_id": "fixture:doc"
+    },
+    {
+      "direction": "OUTGOING",
+      "edge_id": "fixture:e_has_rule",
+      "from_entity_id": "fixture:rule",
+      "policy_version": "m1",
+      "reason_code": "CYCLE_PREVENTED",
+      "stage": "TRAVERSAL",
+      "to_entity_id": "fixture:v_rule"
+    },
+    {
+      "direction": "INCOMING",
+      "edge_id": "fixture:e_contains_guide",
+      "from_entity_id": "fixture:guide",
+      "policy_version": "m1",
+      "reason_code": "DIRECTION_NOT_ALLOWED",
+      "stage": "TRAVERSAL",
+      "to_entity_id": "fixture:doc"
+    },
+    {
+      "direction": "OUTGOING",
+      "edge_id": "fixture:e_has_guide",
+      "from_entity_id": "fixture:guide",
+      "policy_version": "m1",
+      "reason_code": "CYCLE_PREVENTED",
+      "stage": "TRAVERSAL",
+      "to_entity_id": "fixture:v_guide"
+    }
+  ],
+  "error_message": null,
+  "error_reason_code": null,
+  "error_type": null,
+  "evaluation_mode": "FIXTURE",
+  "expanded_ids": [
+    "fixture:v_rule",
+    "fixture:action",
+    "fixture:v_guide",
+    "fixture:rule",
+    "fixture:artifact",
+    "fixture:guide"
+  ],
+  "expected_checks": {
+    "case_id": "fixture:legal_state",
+    "complete_evidence_alternatives": [
+      [
+        "fixture:v_rule",
+        "fixture:v_guide"
+      ]
+    ],
+    "covered_roles": [
+      "DIRECT_RULE",
+      "GUIDANCE"
+    ],
+    "evidence_entity_ids": [
+      "fixture:v_rule",
+      "fixture:v_guide"
+    ],
+    "packet_status": "READY",
+    "required_paths_any": [
+      [
+        {
+          "edge_id": "fixture:e_guidance",
+          "edge_type": "DETAILS_OR_GUIDES",
+          "traversal_direction": "INCOMING"
+        }
+      ]
+    ]
+  },
+  "graph_snapshot_id": "fixture:snapshot:1",
+  "input_hashes": {
+    "cases.jsonl": "2ed0d8b3f87618464eb947e3cc2878b743a01ba5036d235264a63a959c06f586",
+    "expected.jsonl": "cdd76dc1b24b711b4586bc7c2867a05c82f885b28ace74597f3f3def8044cb70",
+    "graph_edges.jsonl": "02fc9112265043bd45fdb4f4d409a4bd4281c9b97e1d1ca55428efad7900cdce",
+    "graph_nodes.jsonl": "08616bfb971701a4453ca298ae35988f27e15a7b3387eded36590d958d1be31a",
+    "units.jsonl": "89f4cad21039077448f70753a5af7e73f59b3c1190a7f06e1a6abcc0780d9a88"
+  },
+  "intent": "LEGAL_STATE",
+  "metric_denominators": {
+    "complete_evidence_recall": 1,
+    "required_path_recall": 1,
+    "required_role_recall": 2
+  },
+  "metrics": {
+    "candidate_count": 6,
+    "complete_evidence_recall": {
+      "denominator": 1,
+      "numerator": 1,
+      "reason": null,
+      "value": 1.0
+    },
+    "evidence_count": 2,
+    "path_count": 6,
+    "required_path_recall": {
+      "denominator": 1,
+      "numerator": 1,
+      "reason": null,
+      "value": 1.0
+    },
+    "required_role_recall": {
+      "denominator": 2,
+      "numerator": 2,
+      "reason": null,
+      "value": 1.0
+    }
+  },
+  "outcome": "PASS",
+  "output_paths": {
+    "packet": "packets/case_000.json",
+    "trace": "traces/case_000.json"
+  },
+  "packet_status": "READY",
+  "path_ids": [
+    "path:6fa124685376c0f7ace7",
+    "path:c88ff31a7edd15f702cc",
+    "path:57d3c6bfe09fe9747884",
+    "path:321fb23f71ae35bf5855",
+    "path:db57ae3857af9c6808f1",
+    "path:7740d385f52b9da5448c"
+  ],
+  "pipeline_version": "graph-evidence.m1",
+  "policy_version": "m1",
+  "query_id": "fixture:q1",
+  "rejected_reason_codes": [
+    "CYCLE_PREVENTED",
+    "DIRECTION_NOT_ALLOWED",
+    "HOP_BUDGET"
+  ],
+  "run_id": "20261001T081042358347Z-a6f56cd5",
+  "schema_version": "graph-evidence.m1",
+  "seed_ids": [
+    "fixture:v_rule"
+  ],
+  "selected_evidence_ids": [
+    "evidence:1faeff5a719106af567a9654",
+    "evidence:1970524337704cbcfa872ac8"
+  ],
+  "snapshot_cutoff": "2026-09-01",
+  "stage_latency_ms": {
+    "adapter": 0.1,
+    "consumer": 0.828,
+    "evaluation": 4.076,
+    "expansion": 0.219,
+    "packet": 0.469
+  }
+}

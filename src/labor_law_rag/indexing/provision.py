@@ -396,10 +396,7 @@ def _load_prepared_bundle(
 
 
 def _same_resolved_path(path_value: object, expected_path: Path) -> bool:
-    return (
-        isinstance(path_value, str)
-        and Path(path_value).resolve() == expected_path.resolve()
-    )
+    return isinstance(path_value, str) and Path(path_value).resolve() == expected_path.resolve()
 
 
 def prepare_provision_indexes(
@@ -658,8 +655,14 @@ def refresh_sparse_channel(index_dir: str | Path, output_dir: str | Path) -> dic
         units_path, catalog_path, index_dir, revision, model_name
     )
     dense_source = _validate_dense_artifact(
-        index_dir, units_path, units, state, old_channels, revision,
-        verify_output_hashes=True, model_name=model_name,
+        index_dir,
+        units_path,
+        units,
+        state,
+        old_channels,
+        revision,
+        verify_output_hashes=True,
+        model_name=model_name,
     )
     if (
         checked["counts"].get("dense_vectors") != dense_source["counts"]["vectors"]
@@ -680,7 +683,8 @@ def refresh_sparse_channel(index_dir: str | Path, output_dir: str | Path) -> dic
         _atomic_write(stage / "dense" / "dense_manifest.json", _json(dense))
         channels = {
             channel: _channel_record(
-                stage / channel, manifest_name,
+                stage / channel,
+                manifest_name,
                 _read_json(stage / channel / manifest_name, f"{channel} manifest"),
             )
             for channel, manifest_name in (
@@ -690,7 +694,12 @@ def refresh_sparse_channel(index_dir: str | Path, output_dir: str | Path) -> dic
             )
         }
         bundle = _bundle_manifest(
-            state, units_path, catalog_path, revision, channels, status="SUCCEEDED",
+            state,
+            units_path,
+            catalog_path,
+            revision,
+            channels,
+            status="SUCCEEDED",
             model_name=model_name,
             dense_summary={
                 "dense_vectors": dense["counts"]["vectors"],
@@ -708,8 +717,14 @@ def refresh_sparse_channel(index_dir: str | Path, output_dir: str | Path) -> dic
         units_path, catalog_path, output_dir, revision, model_name
     )
     _validate_dense_artifact(
-        output_dir, units_path, units, state, channels, revision,
-        verify_output_hashes=True, model_name=model_name,
+        output_dir,
+        units_path,
+        units,
+        state,
+        channels,
+        revision,
+        verify_output_hashes=True,
+        model_name=model_name,
     )
     return bundle
 

@@ -15,11 +15,16 @@ from labor_law_rag.generation import qa
 
 
 def test_draft_only_contains_claim_text_at_every_json_boundary():
-    texts = ['Điều kiện "text": "giả" và đường dẫn \\;\nTiếng Việt 😀.', 'Căn cứ thứ hai.']
-    output = json.dumps({"coverage": "FULL", "claims": [
-        {"claim_id": f"private-{index}", "text": text, "evidence_ids": ["private-source"]}
-        for index, text in enumerate(texts)
-    ]})
+    texts = ['Điều kiện "text": "giả" và đường dẫn \\;\nTiếng Việt 😀.', "Căn cứ thứ hai."]
+    output = json.dumps(
+        {
+            "coverage": "FULL",
+            "claims": [
+                {"claim_id": f"private-{index}", "text": text, "evidence_ids": ["private-source"]}
+                for index, text in enumerate(texts)
+            ],
+        }
+    )
     expected = "\n\n".join(texts)
     previous = ""
     for end in range(len(output) + 1):
@@ -70,12 +75,15 @@ def test_api_stream_keeps_draft_separate_from_terminal_abstention(tmp_path: Path
         return {"answer": "Chưa đủ căn cứ", "status": "INSUFFICIENT_EVIDENCE"}
 
     with TestClient(create_app(SimpleNamespace(ask=ask), tmp_path)) as client:
-        response = client.post("/api/ask", json={"question": "Hỏi"},
-                               headers={"Accept": "application/x-ndjson"})
+        response = client.post(
+            "/api/ask", json={"question": "Hỏi"}, headers={"Accept": "application/x-ndjson"}
+        )
     events = [json.loads(line) for line in response.text.splitlines()]
     assert events == [
-        {"status": "PROCESSING"}, {"stage": "GENERATION"},
-        {"draft": "Nội dung chưa kiểm chứng"}, {"stage": "VERIFICATION"},
+        {"status": "PROCESSING"},
+        {"stage": "GENERATION"},
+        {"draft": "Nội dung chưa kiểm chứng"},
+        {"stage": "VERIFICATION"},
         {"result": {"answer": "Chưa đủ căn cứ", "status": "INSUFFICIENT_EVIDENCE"}},
     ]
 
@@ -104,18 +112,33 @@ def test_api_delivers_draft_while_worker_is_still_running(tmp_path: Path):
                     if "draft" in event:
                         received.set()
 
-        await app({
-            "type": "http", "asgi": {"version": "3.0", "spec_version": "2.4"},
-            "http_version": "1.1", "method": "POST", "scheme": "http",
-            "path": "/api/ask", "query_string": b"", "root_path": "",
-            "headers": [(b"content-type", b"application/json"),
-                        (b"accept", b"application/x-ndjson")],
-            "server": ("test", 80), "client": ("test", 123),
-        }, receive, send)
+        await app(
+            {
+                "type": "http",
+                "asgi": {"version": "3.0", "spec_version": "2.4"},
+                "http_version": "1.1",
+                "method": "POST",
+                "scheme": "http",
+                "path": "/api/ask",
+                "query_string": b"",
+                "root_path": "",
+                "headers": [
+                    (b"content-type", b"application/json"),
+                    (b"accept", b"application/x-ndjson"),
+                ],
+                "server": ("test", 80),
+                "client": ("test", 123),
+            },
+            receive,
+            send,
+        )
 
     asyncio.run(request())
-    assert events == [{"status": "PROCESSING"}, {"draft": "Đang sinh"},
-                      {"result": {"answer": "Kết quả cuối"}}]
+    assert events == [
+        {"status": "PROCESSING"},
+        {"draft": "Đang sinh"},
+        {"result": {"answer": "Kết quả cuối"}},
+    ]
 
 
 def test_generator_streams_model_output_without_prompt_or_stdout(monkeypatch, capsys):
@@ -124,9 +147,11 @@ def test_generator_streams_model_output_without_prompt_or_stdout(monkeypatch, ca
     np = pytest.importorskip("numpy")
     pytest.importorskip("transformers")
     fragments, options_seen = [], []
-    tokenizer = SimpleNamespace(pad_token_id=0, eos_token_id=0,
-                               decode=lambda ids, **_kw: "".join({1: "{", 2: "Nội dung ",
-                                                                3: "}", 0: ""}[i] for i in ids))
+    tokenizer = SimpleNamespace(
+        pad_token_id=0,
+        eos_token_id=0,
+        decode=lambda ids, **_kw: "".join({1: "{", 2: "Nội dung ", 3: "}", 0: ""}[i] for i in ids),
+    )
 
     def generate(**options):
         options_seen.append(options)
@@ -146,12 +171,14 @@ def test_generator_streams_model_output_without_prompt_or_stdout(monkeypatch, ca
     generator._tokenizer = tokenizer
     generator._torch = SimpleNamespace(
         random=SimpleNamespace(fork_rng=lambda **_kw: nullcontext()),
-        inference_mode=nullcontext, cuda=SimpleNamespace(device_count=lambda: 0),
+        inference_mode=nullcontext,
+        cuda=SimpleNamespace(device_count=lambda: 0),
         manual_seed=lambda _seed: None,
     )
     generator._model = SimpleNamespace(
         get_input_embeddings=lambda: SimpleNamespace(weight=SimpleNamespace(device="cpu")),
-        generate=generate, generation_config=SimpleNamespace(eos_token_id=0),
+        generate=generate,
+        generation_config=SimpleNamespace(eos_token_id=0),
     )
     assert generator.generate({}, on_text=fragments.append) == "{Nội dung }"
     assert capsys.readouterr().out == ""

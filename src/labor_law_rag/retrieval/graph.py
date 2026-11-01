@@ -1047,41 +1047,62 @@ def _content_reference_target_proof_ok(edge: dict, source: dict, nodes: dict) ->
 
     binding = edge.get("reference_target_binding")
     target = nodes.get(("PROVISION_IDENTITY", edge.get("target_entity_id")), {})
-    if (edge.get("edge_type") != "REFERENCES"
-            or edge.get("target_entity_type") != "PROVISION_IDENTITY"
-            or edge.get("normative_graph_eligible") is not False
-            or edge.get("start_bound_state") != "NOT_APPLICABLE"
-            or edge.get("end_bound_state") != "NOT_APPLICABLE"
-            or not isinstance(binding, dict)
-            or not _structure_binding_ok(binding.get("target_structure_binding"), target, nodes)):
+    if (
+        edge.get("edge_type") != "REFERENCES"
+        or edge.get("target_entity_type") != "PROVISION_IDENTITY"
+        or edge.get("normative_graph_eligible") is not False
+        or edge.get("start_bound_state") != "NOT_APPLICABLE"
+        or edge.get("end_bound_state") != "NOT_APPLICABLE"
+        or not isinstance(binding, dict)
+        or not _structure_binding_ok(binding.get("target_structure_binding"), target, nodes)
+    ):
         return False
     text = edge.get("source_span_text")
     source_text = source.get("text_raw")
-    references = [row for row in provision_reference_spans(source_text)
-                  if row["source_span_start"] == edge.get("source_span_start")
-                  and row["source_span_end"] == edge.get("source_span_end")
-                  and row["source_span_text"] == text] if isinstance(source_text, str) else []
+    references = (
+        [
+            row
+            for row in provision_reference_spans(source_text)
+            if row["source_span_start"] == edge.get("source_span_start")
+            and row["source_span_end"] == edge.get("source_span_end")
+            and row["source_span_text"] == text
+        ]
+        if isinstance(source_text, str)
+        else []
+    )
     if len(references) != 1:
         return False
     reference = references[0]
-    if (not reference["reference_scope_complete"]
-            or any(reference[key] != binding.get(key) for key in (
-                "target_number", "target_document_type", "self_reference"))
-            or binding.get("target_structure_key") not in [
-                row["structure_key"] for row in reference["parsed_references"]]
-            or list(provision_path(target)) != binding.get("target_structure_key")
-            or target.get("document_id") != binding.get("target_document_id")):
+    if (
+        not reference["reference_scope_complete"]
+        or any(
+            reference[key] != binding.get(key)
+            for key in ("target_number", "target_document_type", "self_reference")
+        )
+        or binding.get("target_structure_key")
+        not in [row["structure_key"] for row in reference["parsed_references"]]
+        or list(provision_path(target)) != binding.get("target_structure_key")
+        or target.get("document_id") != binding.get("target_document_id")
+    ):
         return False
     document_id = binding["target_document_id"]
     raw_document = nodes.get(("DOCUMENT", document_id), {})
-    document = {**raw_document, "document_id": document_id,
-                "number_normalized": raw_document.get("official_number"),
-                "type_raw": raw_document.get("document_type"),
-                "artifact_id": raw_document.get("canonical_artifact_id")}
+    document = {
+        **raw_document,
+        "document_id": document_id,
+        "number_normalized": raw_document.get("official_number"),
+        "type_raw": raw_document.get("document_type"),
+        "artifact_id": raw_document.get("canonical_artifact_id"),
+    }
     if reference["self_reference"]:
         source_identity = nodes.get(("PROVISION_IDENTITY", source.get("provision_id")), {})
-        return self_reference_scope_ok(reference, source.get("text_raw") or "",
-                                       source_identity, document, source.get("artifact_id"))
+        return self_reference_scope_ok(
+            reference,
+            source.get("text_raw") or "",
+            source_identity,
+            document,
+            source.get("artifact_id"),
+        )
     return reference_document_matches(reference, document)
 
 
@@ -2609,9 +2630,13 @@ def expand_from_seeds(
             if retain_path and len(paths) >= max_paths:
                 decisions.append({**decision, "reason_code": "PATH_BUDGET"})
                 continue
-            if retain_path and other not in candidates and (
-                len(candidates) >= expansion_candidate_budget
-                or len(candidates) >= expansion_node_budget
+            if (
+                retain_path
+                and other not in candidates
+                and (
+                    len(candidates) >= expansion_candidate_budget
+                    or len(candidates) >= expansion_node_budget
+                )
             ):
                 # Candidate graph bù role còn thiếu có thể thay seed thấp nhất nếu seed
                 # đó chưa được dùng làm đầu mút của path hoặc evidence.

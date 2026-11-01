@@ -14,19 +14,35 @@ from tests.integration.test_metadata_index import _fixture, _write_json
 
 def test_appendix_article_does_not_match_main_article_or_receive_recall_credit():
     rows = [
-        {"unit_id": "main", "source_entity_id": "main-v", "unit_type": "PROVISION_VERSION",
-         "document": {"number": "47/2015/TT-BLĐTBXH"},
-         "structure": {"path": ["ARTICLE:4", "CLAUSE:1"]}},
-        {"unit_id": "form", "source_entity_id": "form-v", "unit_type": "PROVISION_VERSION",
-         "document": {"number": "47/2015/TT-BLĐTBXH"},
-         "structure": {"path": ["APPENDIX:5", "ARTICLE:4", "FORM_FIELD:1"]}},
+        {
+            "unit_id": "main",
+            "source_entity_id": "main-v",
+            "unit_type": "PROVISION_VERSION",
+            "document": {"number": "47/2015/TT-BLĐTBXH"},
+            "structure": {"path": ["ARTICLE:4", "CLAUSE:1"]},
+        },
+        {
+            "unit_id": "form",
+            "source_entity_id": "form-v",
+            "unit_type": "PROVISION_VERSION",
+            "document": {"number": "47/2015/TT-BLĐTBXH"},
+            "structure": {"path": ["APPENDIX:5", "ARTICLE:4", "FORM_FIELD:1"]},
+        },
     ]
     matches = list(_lookup(rows).values())
     assert len(matches) == 1 and [r["unit_id"] for r in matches[0]] == ["main"]
-    projected = _retrieval_keys([{"stage": "RERANKER", "candidates": [
-        {"unit_id": "form", "source_entity_id": "form-v"},
-        {"unit_id": "main", "source_entity_id": "main-v"},
-    ]}], rows)
+    projected = _retrieval_keys(
+        [
+            {
+                "stage": "RERANKER",
+                "candidates": [
+                    {"unit_id": "form", "source_entity_id": "form-v"},
+                    {"unit_id": "main", "source_entity_id": "main-v"},
+                ],
+            }
+        ],
+        rows,
+    )
     assert projected["post_rerank"] == [None, "47/2015/TT-BLĐTBXH::article:4"]
 
 
