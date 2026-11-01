@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Tra cứu văn bản và hỏi Lexi về pháp luật lao động Việt Nam.">
+  <title>Lexi — Trợ lý pháp luật lao động</title>
+  <link rel="stylesheet" href="/static/css/fonts.css">
+  <link rel="stylesheet" href="./static/css/home.css?v=chat-workspace">
+  <link rel="stylesheet" href="/static/css/workspace.css">
+</head>
+<body>
+  <nav class="portal-nav" aria-label="Điều hướng chính">
+    <div class="portal-shell portal-nav-inner">
+      <a class="nav-logo" href="#top" aria-label="Lexi — Trang chủ">
+        <img src="./static/img/logo.svg" alt="Lexi">
+      </a>
+      <div class="portal-nav-right">
+        <a class="active" href="#documents" data-page="home"><span>Tra cứu</span></a>
+        <button type="button" data-open-chat data-page="chat"><span>Hỏi Lexi</span></button>
+        <a href="#about" data-page="about"><span>Giới thiệu</span></a>
+      </div>
+    </div>
+  </nav>
+
+  <main id="top">
+    <section class="portal-hero" aria-labelledby="heroTitle">
+      <svg class="hero-ribbons" viewBox="0 0 1440 440" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">
+        <defs>
+          <linearGradient id="silkFace" x1="0" y1="1" x2="1" y2="0">
+            <stop stop-color="#4b5865" stop-opacity="0"/>
+            <stop offset=".32" stop-color="#677582" stop-opacity=".35"/>
+            <stop offset=".58" stop-color="#d7e0e7" stop-opacity=".85"/>
+            <stop offset=".73" stop-color="#f0f3f5" stop-opacity=".95"/>
+            <stop offset="1" stop-color="#758491" stop-opacity=".15"/>
+          </linearGradient>
+          <linearGradient id="silkFold" x1="0" y1="0" x2="1" y2="1">
+            <stop stop-color="#40505e" stop-opacity="0"/>
+            <stop offset=".4" stop-color="#43525f" stop-opacity=".25"/>
+            <stop offset=".7" stop-color="#a4b4c1" stop-opacity=".65"/>
+            <stop offset="1" stop-color="#252f38" stop-opacity=".15"/>
+          </linearGradient>
+          <linearGradient id="silkRim">
+            <stop stop-color="#dce5ec" stop-opacity="0"/>
+            <stop offset=".62" stop-color="#ecf2f6" stop-opacity=".75"/>
+            <stop offset="1" stop-color="#9aafbf" stop-opacity="0"/>
+          </linearGradient>
+          <radialGradient id="silkSheen" cx="65%" cy="35%" r="38%">
+            <stop stop-color="#edf3f7" stop-opacity=".3"/>
+            <stop offset=".45" stop-color="#b9cbd8" stop-opacity=".09"/>
+            <stop offset="1" stop-color="#b9cbd8" stop-opacity="0"/>
+          </radialGradient>
+        </defs>
+        <g class="ribbon-fallback" stroke="url(#silkFace)" fill="none">
+          <path d="M 160 540 C 560 520 680 40 1020 100 S 1330 490 1620 190" stroke-width="36"/>
+          <path d="M 480 510 C 860 530 790 160 1120 170 S 1450 420 1600 270" stroke-width="22"/>
+        </g>
+      </svg>
+      <div class="portal-shell hero-inner">
+        <div class="hero-brandcopy">
+          <h1 id="heroTitle">Tra cứu pháp luật lao động</h1>
+          <p class="hero-intro">Tìm văn bản, đọc điều khoản và đối chiếu với văn bản gốc.</p>
+        </div>
+        <form class="portal-search" id="catalogSearch" role="search">
+          <label class="sr-only" for="catalogQuery">Từ khóa tìm kiếm</label>
+          <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m16 16 5 5"/></svg>
+          <input id="catalogQuery" name="q" type="search" autocomplete="off" placeholder="Tìm số hiệu, tên văn bản hoặc nội dung điều khoản">
+          <button type="submit">Tìm kiếm</button>
+        </form>
+        <div class="hero-footnote"><span>Bạn có thể tìm bằng số hiệu, tên văn bản hoặc một cụm từ trong điều khoản.</span><span id="snapshotLabel" hidden></span></div>
+      </div>
+    </section>
+
+    <details class="corpus-strip portal-shell corpus-summary" hidden>
+      <summary>Phạm vi dữ liệu và trạng thái nguồn</summary>
+      <div class="corpus-stats" id="corpusStats" aria-live="polite" hidden>
+        <p class="stats-loading">Đang thống kê dữ liệu…</p>
+      </div>
+    </details>
+
+    <div class="portal-main portal-shell">
+      <section class="portal-section catalog-section" id="documents" aria-labelledby="documentsTitle">
+        <div class="section-title-row">
+          <div><h2 id="documentsTitle">Danh mục văn bản</h2></div>
+          <p id="resultCount" class="result-count" aria-live="polite"></p>
+        </div>
+        <form class="catalog-filters" id="catalogFilters" aria-label="Lọc văn bản">
+          <label>Loại văn bản<select id="filterKind" name="kind"><option value="">Tất cả loại</option></select></label>
+          <label>Cơ quan ban hành<select id="filterIssuer" name="issuer"><option value="">Tất cả cơ quan</option></select></label>
+          <label>Năm ban hành<select id="filterYear" name="year"><option value="">Tất cả năm</option></select></label>
+          <button class="clear-filters" type="reset">Xóa bộ lọc</button>
+        </form>
+        <p class="catalog-status" id="catalogStatus" role="status" aria-live="polite">Đang tải danh mục…</p>
+        <div class="catalog-list" id="catalogList" aria-live="polite"></div>
+        <nav class="pagination" id="pagination" aria-label="Phân trang danh mục" hidden>
+          <button type="button" id="previousPage">← Trang trước</button>
+          <span id="pageLabel"></span>
+          <button type="button" id="nextPage">Trang sau →</button>
+        </nav>
+        <div class="catalog-fallback" id="catalogFallback" hidden>
+          <p>Chưa tải được danh mục đầy đủ. Bạn có thể tra cứu trong danh sách bên dưới.</p>
+          <button type="button" id="retryCatalog">Thử lại</button>
+        </div>
+      </section>
+
+      <section class="legacy-catalog" id="legacyCatalog" aria-label="Danh sách văn bản cơ bản" hidden>
+        <div class="section-title-row"><h2>Danh sách văn bản</h2></div>
+        <div class="table-wrap">
+          <table class="portal-table">
+            <thead><tr><th>Số ký hiệu</th><th>Tên văn bản</th><th>Nguồn chính thức</th></tr></thead>
+            <tbody id="documentList"></tbody>
+          </table>
+          <div class="empty-state" id="emptyState" hidden>Không tìm thấy văn bản phù hợp.</div>
+        </div>
+        <form class="legacy-search" id="documentSearch" role="search">
+          <label class="sr-only" for="searchInput">Lọc danh sách cơ bản</label>
+          <input id="searchInput" type="search" placeholder="Lọc theo số hiệu hoặc tên">
+          <button type="submit">Lọc</button>
+        </form>
+      </section>
+    </div>
+
+  </main>
+
+
+  <main class="about-page portal-shell" id="about" aria-labelledby="aboutTitle" hidden>
+    <div class="about-hero">
+    <header class="about-heading">
+      <p class="about-caption">Thư viện pháp luật lao động Việt Nam</p>
+      <h1 id="aboutTitle" tabindex="-1">Tra cứu luật lao động<br>và hỏi đáp cùng Lexi</h1>
+      <p>Lexi giúp bạn tìm văn bản pháp luật lao động, đọc điều khoản và đặt câu hỏi khi cần tìm hiểu thêm.</p>
+      <a class="about-action" href="#documents">Bắt đầu tra cứu</a>
+    </header>
+    <div class="about-visual" aria-hidden="true">
+      <div class="visual-paper"><span class="visual-source">Thư viện Lexi</span><span class="visual-document-title">Văn bản gốc<br>để bạn đối chiếu.</span><i></i><i></i><i></i><div class="visual-citation"><span>↗</span> Đối chiếu văn bản gốc</div></div>
+      <div class="visual-chat"><img src="/static/img/logo-without-text.svg" alt=""><div><strong>Hỏi Lexi về điều bạn chưa rõ</strong><span>Hợp đồng, tiền lương, bảo hiểm</span></div></div>
+    </div>
+    </div>
+    <div class="about-content">
+      <section><h2>Tìm và đọc văn bản</h2><p>Tìm văn bản bằng số hiệu, tên hoặc từ khóa. Bạn có thể lọc theo loại văn bản, cơ quan ban hành và năm ban hành, rồi chọn văn bản để đọc nội dung và xem các phiên bản.</p></section>
+      <section><h2>Đặt câu hỏi cho Lexi</h2><p>Gửi câu hỏi kèm thời điểm bạn cần tra cứu. Nếu có ngày ký hợp đồng, ngày nghỉ việc hoặc ngày nộp hồ sơ, bạn có thể bổ sung để hỏi cụ thể hơn.</p><button class="about-action" type="button" data-open-chat>Hỏi Lexi</button></section>
+      <section><h2>Kiểm tra lại văn bản gốc</h2><p>Thông tin trên Lexi chỉ dùng để tham khảo. Trước khi áp dụng, bạn cần kiểm tra quy định có phù hợp với thời điểm và tình huống của mình hay không. Bạn có thể đối chiếu văn bản gốc tại <a href="https://vbpl.vn/" target="_blank" rel="noopener noreferrer">Cơ sở dữ liệu quốc gia về pháp luật (VBPL)</a>.</p></section>
+      <section><h2>Lưu lại cuộc trò chuyện</h2><p>Lịch sử trò chuyện được lưu trong trình duyệt bạn đang dùng, chưa đồng bộ sang thiết bị khác. Bạn có thể đổi tên hoặc xóa từng cuộc trò chuyện. Nếu xóa dữ liệu trình duyệt, lịch sử cũng sẽ bị xóa.</p></section>
+    </div>
+  </main>
+
+  <dialog class="reader-dialog" id="readerDialog" aria-labelledby="readerTitle">
+    <div class="reader-shell">
+      <header class="reader-header">
+        <div><p class="section-eyebrow">HỒ SƠ VĂN BẢN</p><p class="reader-number" id="readerNumber"></p><h2 id="readerTitle">Đang tải văn bản…</h2></div>
+        <button class="icon-button" id="closeReader" type="button" aria-label="Đóng văn bản">×</button>
+      </header>
+      <div class="reader-meta" id="readerMeta"></div>
+      <p class="reader-coverage" id="readerCoverage"></p>
+      <div class="reader-layout">
+        <aside class="reader-toc"><h3>Mục lục cấu trúc</h3><nav id="readerToc" aria-label="Mục lục văn bản"></nav></aside>
+        <section class="provision-reader" id="provisionReader" aria-live="polite"><p class="reader-placeholder">Chọn một điều khoản trong mục lục để xem phiên bản và quan hệ.</p></section>
+      </div>
+    </div>
+  </dialog>
+
+  <button class="chat-fab" type="button" data-open-chat data-quick-chat aria-label="Mở trợ lý AI" aria-controls="chatPanel" aria-expanded="false">
+    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8 10h8M8 14h5m8-2a9 9 0 0 1-13.64 7.72L3 21l1.28-4.36A9 9 0 1 1 21 12Z"/></svg>
+  </button>
+
+  <main class="chat-panel" id="chatPanel" aria-label="Hỏi Lexi" hidden>
+    <aside class="chat-sidebar" id="chatSidebar" aria-label="Lịch sử trò chuyện">
+      <div class="sidebar-brand"><img src="/static/img/logo-without-text.svg" alt=""><span>Lexi</span><button id="hideHistory" type="button" aria-label="Đóng lịch sử"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg></button></div>
+      <button class="new-chat" id="newChat" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Trò chuyện mới</button>
+      <label class="sr-only" for="chatSearch">Tìm cuộc trò chuyện</label>
+      <div class="history-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg><input id="chatSearch" type="search" placeholder="Tìm cuộc trò chuyện…"></div>
+      <h2>Lịch sử trò chuyện</h2>
+      <div id="chatHistory" class="chat-history"></div>
+      <p class="history-note" id="historyStatus" role="status">Lịch sử được lưu trong trình duyệt này.</p>
+      <a href="#documents">← Về trang tra cứu</a>
+    </aside>
+    <button class="history-backdrop" id="historyBackdrop" type="button" aria-label="Đóng danh sách trò chuyện" tabindex="-1"></button>
+    <section class="chat-workspace" aria-label="Cuộc trò chuyện">
+    <header class="chat-header">
+      <button id="toggleHistory" type="button" aria-label="Mở lịch sử trò chuyện" aria-controls="chatSidebar" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="3"/><path d="M10 5v14"/></svg></button>
+      <div class="chat-header-title"><img class="chat-avatar" src="./static/img/logo-without-text.svg" alt=""><div><h2 id="chatTitle">Lexi</h2><p>Chỉ mang tính chất tham khảo.</p></div></div>
+      <div class="chat-actions"><button id="toggleChatSettings" type="button" aria-label="Tùy chọn câu hỏi" aria-expanded="false" aria-controls="chatSettings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2.5"/><circle cx="15" cy="17" r="2.5"/></svg><span>Tùy chọn</span></button>
+      <button id="expandChat" type="button" aria-label="Mở chat toàn trang" title="Mở toàn trang" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-8 8M10 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-5"/></svg></button>
+      <button id="closeChat" type="button" aria-label="Về trang tra cứu"><svg class="close-arrow" aria-hidden="true" viewBox="0 0 24 24"><path d="m14 6-6 6 6 6"/></svg><svg class="close-cross" aria-hidden="true" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></svg></button></div>
+    </header>
+    <section class="chat-settings" id="chatSettings" aria-label="Tùy chọn câu hỏi" hidden>
+      <details class="research-option" hidden><summary>Tùy chọn nghiên cứu</summary><label class="chat-setting" for="systemSelect"><span>Hệ thống</span><select id="systemSelect" name="system"><option value="c1" selected>C1</option><option value="b0">B0</option></select></label></details>
+      <label class="chat-setting" for="legalTimeMode"><span>Thời điểm tra cứu</span><select id="legalTimeMode" name="legal_time_mode"><option value="date" selected>Một ngày</option><option value="interval">Một khoảng thời gian</option></select></label>
+      <label class="chat-setting" for="legalAsOf"><span>Ngày áp dụng</span><input id="legalAsOf" name="legal_as_of" type="date"></label>
+      <label class="chat-setting" for="legalIntervalStart" hidden><span>Từ ngày (bao gồm)</span><input id="legalIntervalStart" name="legal_interval_start" type="date"></label>
+      <label class="chat-setting" for="legalIntervalEnd" hidden><span>Đến ngày (bao gồm)</span><input id="legalIntervalEnd" name="legal_interval_end" type="date"></label>
+      <details class="case-facts"><summary>Thêm ngày xảy ra sự việc</summary>
+        <div class="case-fact-entry"><label for="caseFactType">Sự kiện<select id="caseFactType"><option value="CONTRACT_SIGNED">Ký hợp đồng</option><option value="EMPLOYMENT_TERMINATED">Nghỉ việc</option><option value="APPLICATION_SUBMITTED">Nộp hồ sơ</option></select></label><label for="caseFactDate">Ngày<input id="caseFactDate" type="date"></label><button id="addCaseFact" type="button">Thêm</button></div>
+        <ul id="caseFactList" aria-live="polite"></ul>
+        <p class="fact-note">Chỉ điền những ngày bạn biết rõ, chẳng hạn ngày ký hợp đồng hoặc ngày nghỉ việc.</p>
+      </details>
+    </section>
+    <div class="chat-body" id="chatBody" aria-live="polite">
+      <div class="chat-welcome" id="chatWelcome">
+        <div class="welcome-mark"><img src="/static/img/logo-without-text.svg" alt=""></div>
+        <p class="welcome-greeting">Chào bạn, mình là Lexi</p>
+        <h1>Bạn muốn hỏi gì<br>về luật lao động?</h1>
+        <p>Bạn có thể hỏi về hợp đồng,<br class="mobile-break"> tiền lương hoặc bảo hiểm.</p>
+      </div>
+      <div class="suggestions" id="suggestions">
+        <button type="button" data-question="Nghỉ việc thế nào cho đúng luật?"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="3"/><path d="M9 8h6M9 12h6M9 16h3"/></svg><span>Hợp đồng lao động<small>Nghỉ việc thế nào cho đúng luật?</small></span><span aria-hidden="true">↗</span></button>
+        <button type="button" data-question="Nghỉ việc có được hưởng trợ cấp thất nghiệp không?"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 8 3v6c0 5-8 9-8 9s-8-4-8-9V6l8-3Z"/><path d="m8 12 3 3 5-5"/></svg><span>Bảo hiểm thất nghiệp<small>Nghỉ việc có được hưởng trợ cấp?</small></span><span aria-hidden="true">↗</span></button>
+        <button type="button" data-question="Cần điều kiện gì để hưởng bảo hiểm xã hội?"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M5 21v-3a7 7 0 0 1 14 0v3M8 21h8"/></svg><span>Bảo hiểm xã hội<small>Cần điều kiện gì để được hưởng?</small></span><span aria-hidden="true">↗</span></button>
+      </div>
+    </div>
+    <form class="chat-form" id="chatForm">
+      <label class="sr-only" for="chatInput">Nhập câu hỏi</label>
+      <textarea id="chatInput" rows="1" autocomplete="off" maxlength="1000" placeholder="Nhập câu hỏi của bạn…"></textarea>
+      <button type="submit" aria-label="Gửi câu hỏi"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button>
+    </form>
+    <div class="composer-note"><p class="qa-unavailable" id="qaStatus" role="status" hidden>Tính năng hỏi đáp chưa hoạt động.</p><p>Enter để gửi · Shift + Enter để xuống dòng</p></div>
+    </section>
+  </main>
+
+  <script src="/static/vendor/motion/motion-11.11.13.js"></script>
+  <script src="/static/js/effects.js"></script>
+  <script src="/static/js/ribbons.js"></script>
+  <script src="./static/js/home.js"></script>
+  <script src="./static/js/catalog.js"></script>
+</body>
+</html>
