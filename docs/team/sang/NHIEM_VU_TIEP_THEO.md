@@ -12,7 +12,7 @@ Chi tiết và lý do nằm trong `docs/TRAIN_PAIRS_CONTRACT.md`. Phạm vi sử
    - chọn checkpoint theo recall trên dev; báo riêng dev chính thức (`OFFICIAL_QA`) và dev phụ tổng hợp (`SYNTHETIC`), không gộp;
    - receipt ghi sha256 input, cấu hình, seed, phiên bản thư viện, đường cong dev; test fixture giả nhỏ chạy CPU.
 4. Notebook Kaggle smoke train: vài trăm bước cho mỗi backbone (PhoBERT, BGE-M3) trên fixture; kiểm loss giảm, lưu checkpoint, đẩy HF private lấy commit SHA, dựng index bằng `--model-name`, nạp qua `C1Pipeline(dense_model=...)`.
-5. Scorer hai tầng cho mọi mốc Q2 dựa trên `scripts/score_version_panels.py` (mở `SYSTEMS` ra khỏi `("B0", "C1")`), có test; giữ panel `CURRENT_VERIFIED`/`CURRENT_UNVERIFIED`.
+5. Scorer hai tầng cho mọi mốc Q2 dựa trên `scripts/score_version_panels.py` (mở `SYSTEMS` ra khỏi `("B0", "C1")`), có test; giữ panel `CURRENT_VERIFIED`/`CURRENT_UNVERIFIED` và đọc panel đóng băng qua `--frozen eval_set.jsonl --frozen-set PRIMARY_OFFICIAL_QA` để panel không đổi theo lần chạy (file do Toàn giao, không nằm trong gói dataset công khai).
 
 Dữ liệu từ Toàn: bản active v2 của `train_pairs.jsonl`, `train_pairs_dpr.jsonl` và receipt đã có (mốc M3) trong dataset `phctontrn/vn-labor-law-rag-c1-v49` (Kaggle) hoặc `sin0235/vn-labor-law-rag-c1-v49` (Hugging Face), thư mục `training/train_pairs_2026-11-01_v2/` (sha256 trong `TRANG_THAI.md`). Đọc bản active từ `training/CURRENT.json`. Sau mục 3-4 xong, Toàn khóa ngân sách và chạy 4 ô x 3 seed.
 

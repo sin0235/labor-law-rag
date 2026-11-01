@@ -155,3 +155,27 @@ def test_current_split_by_verified_version():
     }
     summary, _ = score(rows, labels, ends, "main", "2026-09-04")
     assert "CURRENT_VERIFIED" not in summary
+
+
+def test_frozen_panel_overrides_recomputed_epoch_and_requires_every_query():
+    ends = article_ends([_unit("a", "1", "2016-01-01")])  # tính lại sẽ ra STALE
+    labels = [{"query_id": "q", "source_article_keys": ["a::article:1"]}]
+    rows = [
+        {
+            "panel": "main",
+            "system": system,
+            "query_id": "q",
+            "run_status": "COMPLETED",
+            "result": {"status": "RETRIEVAL_COMPLETE"},
+            "retrieval": {"pre_rerank": ["a::article:1"], "post_rerank": ["a::article:1"]},
+        }
+        for system in ("B0", "C1")
+    ]
+    frozen = {"q": {"gold_epoch": "CURRENT", "current_detail": "CURRENT_UNVERIFIED"}}
+    summary, scored = score(rows, labels, ends, "main", "2026-09-04", frozen=frozen)
+    assert summary["CURRENT"]["query_count"] == 1
+    assert "STALE" not in summary
+    assert summary["CURRENT_UNVERIFIED"]["query_count"] == 1
+    assert {row["gold_epoch"] for row in scored} == {"CURRENT"}
+    with pytest.raises(ValueError, match="file đóng băng"):
+        score(rows, labels, ends, "main", "2026-09-04", frozen={})

@@ -135,7 +135,7 @@ def lookup_date(row, default):
     )
 
 
-def score(rows, labels, ends, panel, default_as_of, verified=None):
+def score(rows, labels, ends, panel, default_as_of, verified=None, frozen=None):
     gold = {
         row["query_id"]: row["source_article_keys"] for row in labels if row["source_article_keys"]
     }
@@ -161,6 +161,13 @@ def score(rows, labels, ends, panel, default_as_of, verified=None):
         else None
         for qid in gold
     }
+    if frozen is not None:
+        # Panel đóng băng độc lập với as_of của từng lần chạy; metric vẫn dùng as_of của query plan.
+        absent = gold.keys() - frozen.keys()
+        if absent:
+            raise ValueError(f"Thiếu {len(absent)} câu trong file đóng băng")
+        epochs = {qid: frozen[qid]["gold_epoch"] for qid in gold}
+        detail = {qid: frozen[qid]["current_detail"] for qid in gold}
     scored = []
     for qid in sorted(gold):
         for system in SYSTEMS:
@@ -180,7 +187,7 @@ def score(rows, labels, ends, panel, default_as_of, verified=None):
             scored.append(item)
     summary = {}
     groups = ["ALL", "CURRENT", "STALE", "MIXED"] + (
-        ["CURRENT_VERIFIED", "CURRENT_UNVERIFIED"] if verified else []
+        ["CURRENT_VERIFIED", "CURRENT_UNVERIFIED"] if verified or frozen is not None else []
     )
     for group in groups:
         members = [
@@ -235,15 +242,30 @@ def main():
         type=Path,
         help="logical_retrieval_units.jsonl: thêm panel CURRENT_VERIFIED/CURRENT_UNVERIFIED",
     )
+    parser.add_argument(
+        "--frozen",
+        type=Path,
+        help="eval_set.jsonl của eval_freeze: dùng panel đã đóng băng thay cho panel tính lại",
+    )
+    parser.add_argument(
+        "--frozen-set", help="giá trị trường set của --frozen, ví dụ PRIMARY_OFFICIAL_QA"
+    )
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
+    if bool(args.frozen) != bool(args.frozen_set):
+        parser.error("--frozen và --frozen-set đi cùng nhau")
+    frozen = (
+        {x["query_id"]: x for x in jsonl(args.frozen) if x["set"] == args.frozen_set}
+        if args.frozen
+        else None
+    )
     metadata = jsonl(args.metadata)
     verified = verified_articles(metadata, jsonl(args.units), args.as_of) if args.units else None
     ends = (
         document_ends(metadata, jsonl(args.documents)) if args.documents else article_ends(metadata)
     )
     summary, scored = score(
-        jsonl(args.results), jsonl(args.labels), ends, args.panel, args.as_of, verified
+        jsonl(args.results), jsonl(args.labels), ends, args.panel, args.as_of, verified, frozen
     )
     receipt = {
         "scope": "VERSION_AWARE_RESCORE_OF_EXISTING_CHECKPOINTS",
@@ -275,6 +297,7 @@ def main():
             "metadata": sha(args.metadata),
             "documents": sha(args.documents) if args.documents else None,
             "units": sha(args.units) if args.units else None,
+            "frozen": sha(args.frozen) if args.frozen else None,
         },
         "scorer_sha256": sha(__file__),
         "model_calls": 0,

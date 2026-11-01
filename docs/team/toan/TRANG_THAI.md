@@ -11,6 +11,7 @@ Cập nhật 01/11/2026. Trạng thái xác định từ code, manifest và rece
 - Mining negative `N_LEX`/`N_STRUCT`/`N_TEMP` trong `src/labor_law_rag/evaluation/train_mining.py` (có test), lọc false negative BGE-M3 zero-shot ngưỡng 0,95 trong `fnfilter/`.
 - Đã vá lỗ hổng rò rỉ: bảo vệ cấp văn bản (`protect`), guard không trùng/gần trùng câu eval, loại 8 câu lương hưu khỏi train (rule `pension_benefit` của scope v2), dev phụ tổng hợp khoảng 5% Điều. Sau vá trên mẫu: train official 155, dev official 41.
 - Hợp đồng dữ liệu cho Sáng: `docs/TRAIN_PAIRS_CONTRACT.md`.
+- Bộ eval đã đóng băng (01/11/2026): `data/processed/expand/evaluation/eval_freeze_2026-11-01_v1/` (`eval_set.jsonl` + `manifest.json`, dựng bằng `scripts/freeze_eval_set.py`). Bộ chính cho Q1/Q2: 178 câu Q&A chính thức. Panel tính tại mốc 2026-09-04, độc lập với output hệ thống: CURRENT 51 (CURRENT_VERIFIED 30, CURRENT_UNVERIFIED 21), MIXED 12, STALE 115. Bảng chính là CURRENT (51 câu) và luôn báo kèm hai phần VERIFIED/UNVERIFIED; STALE và MIXED là panel phụ. Hai panel cũ (fair v32 176 câu, holdout 133 câu) chỉ báo phụ vì đã lộ cho phát triển C1.
 - Scorer có thêm panel `CURRENT_VERIFIED`/`CURRENT_UNVERIFIED` (`scripts/score_version_panels.py --units`).
 - `scripts/kaggle_provision_index.py` đã bỏ `UserSecretsClient`, lấy token từ `gh.env`.
 
