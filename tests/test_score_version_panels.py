@@ -2,7 +2,13 @@
 
 import pytest
 
-from scripts.score_version_panels import article_ends, article_status, document_ends, score
+from scripts.score_version_panels import (
+    article_ends,
+    article_status,
+    check_gold_in_corpus,
+    document_ends,
+    score,
+)
 
 
 def _unit(number, article, valid_to):
@@ -155,3 +161,59 @@ def test_current_split_by_verified_version():
     }
     summary, _ = score(rows, labels, ends, "main", "2026-09-04")
     assert "CURRENT_VERIFIED" not in summary
+
+
+def test_frozen_panel_overrides_recomputed_epoch_and_requires_every_query():
+    ends = article_ends([_unit("a", "1", "2016-01-01")])  # tính lại sẽ ra STALE
+    labels = [{"query_id": "q", "source_article_keys": ["a::article:1"]}]
+    rows = [
+        {
+            "panel": "main",
+            "system": system,
+            "query_id": "q",
+            "run_status": "COMPLETED",
+            "result": {"status": "RETRIEVAL_COMPLETE"},
+            "retrieval": {"pre_rerank": ["a::article:1"], "post_rerank": ["a::article:1"]},
+        }
+        for system in ("B0", "C1")
+    ]
+    frozen = {"q": {"gold_epoch": "CURRENT", "current_detail": "CURRENT_UNVERIFIED"}}
+    summary, scored = score(rows, labels, ends, "main", "2026-09-04", frozen=frozen)
+    assert summary["CURRENT"]["query_count"] == 1
+    assert "STALE" not in summary
+    assert summary["CURRENT_UNVERIFIED"]["query_count"] == 1
+    assert {row["gold_epoch"] for row in scored} == {"CURRENT"}
+    with pytest.raises(ValueError, match="file đóng băng"):
+        score(rows, labels, ends, "main", "2026-09-04", frozen={})
+
+
+def test_gold_outside_corpus_is_an_error_not_current():
+    ends = article_ends([_unit("a", "1", None)])
+    check_gold_in_corpus([{"query_id": "ok", "source_article_keys": ["a::article:1"]}], ends)
+    with pytest.raises(ValueError, match="không có trong corpus"):
+        check_gold_in_corpus([{"query_id": "x", "source_article_keys": ["b::article:9"]}], ends)
+
+
+def test_score_accepts_extra_systems_and_pairs_first_two():
+    ends = article_ends([_unit("new", "1", None)])
+    labels = [{"query_id": "q", "source_article_keys": ["new::article:1"]}]
+    hits = {"B0": [], "C1": ["new::article:1"], "C1-BM25": ["new::article:1"]}
+    rows = [
+        {
+            "panel": "main",
+            "system": system,
+            "query_id": "q",
+            "run_status": "COMPLETED",
+            "result": {},
+            "retrieval": {"pre_rerank": checkpoint, "post_rerank": checkpoint},
+        }
+        for system, checkpoint in hits.items()
+    ]
+    systems = ("B0", "C1", "C1-BM25")
+    summary, scored = score(rows, labels, ends, "main", "2026-09-04", systems=systems)
+    recall = summary["ALL"]["post_rerank"]["article_recall_at_10"]
+    assert [recall[name]["value"] for name in systems] == [0, 1, 1]
+    assert summary["ALL"]["paired_post_recall"] == {"C1": 1}
+    assert len(scored) == 3
+    with pytest.raises(ValueError, match="Thiếu"):
+        score(rows[:2], labels, ends, "main", "2026-09-04", systems=systems)

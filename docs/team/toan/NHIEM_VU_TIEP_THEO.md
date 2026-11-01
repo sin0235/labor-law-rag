@@ -3,14 +3,10 @@
 Thứ tự ưu tiên. Mốc theo bảng M1-M4 của hợp đồng (`docs/TRAIN_PAIRS_CONTRACT.md`).
 
 1. Thu hồi và cấp lại token GitHub trong `gh.env` (việc của người, không phải của code).
-2. Bản v2 của dữ liệu train (thêm câu cho unit có N_TEMP):
-   - khi kernel `llllluuuuu/tlcn-synth-qa-ntemp` xong: tải output, chạy `filter_synthetic.py`, ghép với `synthetic_queries` cũ;
-   - chạy `build_candidates.py`, cập nhật dataset `tlcn-train-candidates-2026-11-01`, chạy kernel `tlcn-train-pairs-fnfilter`;
-   - kiểm schema và receipt, đẩy thư mục mới vào `training/` của dataset `tlcn-shared-corpus-v49` và đổi `training/CURRENT.json`.
-   Mọi thay đổi dữ liệu cho Sáng chỉ đi qua dataset này.
-3. Đóng băng bộ eval chính cho Q1/Q2: manifest có danh sách câu, checksum, mẫu số chấm; ghi rõ báo cáo cả `CURRENT_VERIFIED` và `CURRENT_UNVERIFIED`.
+2. Gói dữ liệu đã chốt ngày 01/11/2026 (`FREEZE.json`, `repo_commit` 5f06995): một dataset gồm `corpus/`, `train/`, `eval/`, `train/seeds/`, `train/lineage/fnfilter.py`. Kaggle `phctontrn/vn-labor-law-rag-c1-v49` và Hugging Face `sin0235/vn-labor-law-rag-c1-v49`, cả hai private. Thay đổi dữ liệu sau này chỉ đi qua dataset này: dựng lại bằng `scripts/build_training_release.py`, đẩy Kaggle bằng `kaggle datasets version --dir-mode zip` (không dùng `metadata --update`, xem cảnh báo public) và đẩy cả HF. Các dataset hạ tầng v48 của tài khoản cũ `llllluuuuu` không đưa vào gói.
+3. Bộ eval chính đã đóng băng (`eval_freeze_2026-11-01_v1`, nằm trong gói tại `eval/`). MDE đã có bản proxy (`eval/mde_proxy.json`); cần tính lại từ lượt chạy thử B0/C1 trên đúng bộ này. Scorer mọi mốc Q2 phải đọc `--frozen`.
 4. Quyết định còn chờ Toàn:
-   - có coi interval UNKNOWN là "chưa kết thúc" cho bảng chính CURRENT hay chỉ dùng `CURRENT_VERIFIED`;
+   - (đã chốt 01/11/2026: bảng chính CURRENT 51 câu, báo kèm VERIFIED và UNVERIFIED);
    - bake-off backbone dense trên dev (BGE-M3, Vietnamese_Embedding, Qwen3-Embedding-0.6B, multilingual-e5-large), nếu muốn thêm mốc tham chiếu; không đổi định nghĩa C1/P1 khi chưa quyết;
    - cấu hình đo `N_TEMP` khi không có gate (`SNAPSHOT_QA` hay ablation mới).
 5. Duyệt lại các luật thêm sau hợp đồng (mask in-batch, dev phụ tổng hợp, loại câu lương hưu, bảo vệ cấp văn bản) trong `docs/TRAIN_PAIRS_CONTRACT.md`.

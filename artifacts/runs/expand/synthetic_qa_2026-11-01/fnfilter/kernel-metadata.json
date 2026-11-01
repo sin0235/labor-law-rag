@@ -1,5 +1,5 @@
 {
-  "id": "llllluuuuu/tlcn-train-pairs-fnfilter",
+  "id": "phctontrn/tlcn-train-pairs-fnfilter",
   "title": "TLCN train pairs fnfilter",
   "code_file": "run.py",
   "language": "python",
@@ -8,7 +8,7 @@
   "enable_gpu": true,
   "enable_tpu": false,
   "enable_internet": true,
-  "dataset_sources": ["llllluuuuu/tlcn-shared-corpus-v49", "llllluuuuu/tlcn-train-candidates-2026-11-01"],
+  "dataset_sources": ["phctontrn/vn-labor-law-rag-c1-v49"],
   "kernel_sources": [],
   "competition_sources": [],
   "model_sources": []

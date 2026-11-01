@@ -92,6 +92,19 @@ def verified_articles(metadata_rows, units, snapshot_cutoff):
     return at
 
 
+def check_gold_in_corpus(labels, ends):
+    """Gold ngoài corpus không thể truy hồi; thiếu khóa khiến Điều bị tính là chưa kết thúc (CURRENT) một cách lặng lẽ."""
+    missing = {
+        row["query_id"]
+        for row in labels
+        if any(key not in ends for key in row["source_article_keys"])
+    }
+    if missing:
+        raise ValueError(
+            f"{len(missing)} câu có Điều gold không có trong corpus: {sorted(missing)[:5]}"
+        )
+
+
 def status_at(valid_tos, as_of):
     ended = all(value is not None and value <= as_of for value in valid_tos)
     return "ENDED" if ended else "NOT_ENDED"
@@ -135,12 +148,13 @@ def lookup_date(row, default):
     )
 
 
-def score(rows, labels, ends, panel, default_as_of, verified=None):
+def score(rows, labels, ends, panel, default_as_of, verified=None, frozen=None, systems=SYSTEMS):
+    """`systems` phải có C1 (nguồn as_of); ghép cặp thắng/thua chỉ tính giữa hai hệ thống đầu."""
     gold = {
         row["query_id"]: row["source_article_keys"] for row in labels if row["source_article_keys"]
     }
     lookup = {(row["system"], row["query_id"]): row for row in rows if row["panel"] == panel}
-    missing = {(system, qid) for system in SYSTEMS for qid in gold} - lookup.keys()
+    missing = {(system, qid) for system in systems for qid in gold} - lookup.keys()
     if missing:
         raise ValueError(f"Thiếu {len(missing)} lượt của panel {panel}")
     as_of = {qid: lookup_date(lookup["C1", qid], default_as_of) for qid in gold}
@@ -161,9 +175,16 @@ def score(rows, labels, ends, panel, default_as_of, verified=None):
         else None
         for qid in gold
     }
+    if frozen is not None:
+        # Panel đóng băng độc lập với as_of của từng lần chạy; metric vẫn dùng as_of của query plan.
+        absent = gold.keys() - frozen.keys()
+        if absent:
+            raise ValueError(f"Thiếu {len(absent)} câu trong file đóng băng")
+        epochs = {qid: frozen[qid]["gold_epoch"] for qid in gold}
+        detail = {qid: frozen[qid]["current_detail"] for qid in gold}
     scored = []
     for qid in sorted(gold):
-        for system in SYSTEMS:
+        for system in systems:
             row = lookup[system, qid]
             item = {
                 "system": system,
@@ -180,7 +201,7 @@ def score(rows, labels, ends, panel, default_as_of, verified=None):
             scored.append(item)
     summary = {}
     groups = ["ALL", "CURRENT", "STALE", "MIXED"] + (
-        ["CURRENT_VERIFIED", "CURRENT_UNVERIFIED"] if verified else []
+        ["CURRENT_VERIFIED", "CURRENT_UNVERIFIED"] if verified or frozen is not None else []
     )
     for group in groups:
         members = [
@@ -190,12 +211,12 @@ def score(rows, labels, ends, panel, default_as_of, verified=None):
         ]
         if not members:
             continue
-        summary[group] = {"query_count": len(members) // len(SYSTEMS)}
+        summary[group] = {"query_count": len(members) // len(systems)}
         for stage in STAGES:
             summary[group][stage] = {}
             for metric in members[0][stage]:
                 summary[group][stage][metric] = {}
-                for system in SYSTEMS:
+                for system in systems:
                     values = [
                         row[stage][metric]
                         for row in members
@@ -207,10 +228,11 @@ def score(rows, labels, ends, panel, default_as_of, verified=None):
                     }
         by_query = {(row["system"], row["query_id"]): row for row in members}
         wins = Counter()
+        first, second = systems[:2]
         for qid in {row["query_id"] for row in members}:
-            b0 = by_query["B0", qid]["post_rerank"]["article_recall_at_10"]
-            c1 = by_query["C1", qid]["post_rerank"]["article_recall_at_10"]
-            wins["C1" if c1 > b0 else "B0" if b0 > c1 else "tie"] += 1
+            a = by_query[first, qid]["post_rerank"]["article_recall_at_10"]
+            b = by_query[second, qid]["post_rerank"]["article_recall_at_10"]
+            wins[second if b > a else first if a > b else "tie"] += 1
         summary[group]["paired_post_recall"] = dict(wins)
         summary[group]["c1_native_status"] = dict(
             Counter(row["native_status"] for row in members if row["system"] == "C1")
@@ -235,15 +257,45 @@ def main():
         type=Path,
         help="logical_retrieval_units.jsonl: thêm panel CURRENT_VERIFIED/CURRENT_UNVERIFIED",
     )
+    parser.add_argument(
+        "--frozen",
+        type=Path,
+        help="eval_set.jsonl của eval_freeze: dùng panel đã đóng băng thay cho panel tính lại",
+    )
+    parser.add_argument(
+        "--frozen-set", help="giá trị trường set của --frozen, ví dụ PRIMARY_OFFICIAL_QA"
+    )
+    parser.add_argument(
+        "--systems",
+        default=",".join(SYSTEMS),
+        help="danh sách hệ thống phân tách bằng dấu phẩy, phải gồm C1; mặc định B0,C1",
+    )
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
+    if bool(args.frozen) != bool(args.frozen_set):
+        parser.error("--frozen và --frozen-set đi cùng nhau")
+    frozen = (
+        {x["query_id"]: x for x in jsonl(args.frozen) if x["set"] == args.frozen_set}
+        if args.frozen
+        else None
+    )
     metadata = jsonl(args.metadata)
     verified = verified_articles(metadata, jsonl(args.units), args.as_of) if args.units else None
     ends = (
         document_ends(metadata, jsonl(args.documents)) if args.documents else article_ends(metadata)
     )
+    labels = jsonl(args.labels)
+    if not args.documents:  # chế độ VBPL cố ý bỏ văn bản không có trong VBPL khỏi bảng
+        check_gold_in_corpus(labels, ends)
     summary, scored = score(
-        jsonl(args.results), jsonl(args.labels), ends, args.panel, args.as_of, verified
+        jsonl(args.results),
+        labels,
+        ends,
+        args.panel,
+        args.as_of,
+        verified,
+        frozen,
+        tuple(args.systems.split(",")),
     )
     receipt = {
         "scope": "VERSION_AWARE_RESCORE_OF_EXISTING_CHECKPOINTS",
@@ -275,6 +327,7 @@ def main():
             "metadata": sha(args.metadata),
             "documents": sha(args.documents) if args.documents else None,
             "units": sha(args.units) if args.units else None,
+            "frozen": sha(args.frozen) if args.frozen else None,
         },
         "scorer_sha256": sha(__file__),
         "model_calls": 0,

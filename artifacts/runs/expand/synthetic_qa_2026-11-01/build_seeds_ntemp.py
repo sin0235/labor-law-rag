@@ -40,16 +40,6 @@ def main():
     out.mkdir(exist_ok=True)
     payload = "".join(json.dumps(s, ensure_ascii=False, sort_keys=True) + "\n" for s in seeds)
     (out / "seeds_ntemp.jsonl").write_text(payload, encoding="utf-8")
-    (out / "dataset-metadata.json").write_text(
-        json.dumps(
-            {
-                "title": "TLCN synth seeds ntemp",
-                "id": "llllluuuuu/tlcn-synth-seeds-ntemp-2026-11-01",
-                "licenses": [{"name": "other"}],
-            },
-            indent=1,
-        )
-    )
     print(
         json.dumps(
             {"seeds": len(seeds), "unit_ids_per_seed": Counter(len(s["unit_ids"]) for s in seeds)}

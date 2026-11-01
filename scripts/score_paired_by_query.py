@@ -34,16 +34,22 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scored", type=Path, required=True)
     parser.add_argument("--pairs", required=True, help="Ví dụ C1:B0,C1:C1_NOGRAPH")
+    parser.add_argument(
+        "--group",
+        help="chỉ ghép cặp câu có gold_epoch hoặc current_detail bằng giá trị này, ví dụ CURRENT",
+    )
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args(argv)
     rows = [json.loads(line) for line in args.scored.read_text(encoding="utf-8").splitlines()]
     values = {}
     for row in rows:
+        if args.group and args.group not in (row.get("gold_epoch"), row.get("current_detail")):
+            continue
         key = (row["system"], row["query_id"])
         if key in values:
             raise ValueError(f"Dòng chấm trùng {key}")
         values[key] = row
-    summary = {"unit": "query", "pairs": {}}
+    summary = {"unit": "query", "group": args.group or "ALL", "pairs": {}}
     for item in args.pairs.split(","):
         left, right = item.split(":")
         summary["pairs"][f"{left.lower()}_minus_{right.lower()}"] = {
