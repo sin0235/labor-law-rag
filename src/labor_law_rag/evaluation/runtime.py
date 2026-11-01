@@ -407,9 +407,9 @@ def _make_documents(articles: dict, units: dict, encoder) -> list[dict]:
 def _load_default_encoder():
     global _DEFAULT_ENCODER
     if _DEFAULT_ENCODER is None:
-        from labor_law_rag.indexing.dense import _load_model
+        from labor_law_rag.indexing.dense import _MODEL_NAME, _load_model
 
-        _DEFAULT_ENCODER = _load_model(_ENCODER_REVISION)
+        _DEFAULT_ENCODER = _load_model(_ENCODER_REVISION, _MODEL_NAME)
     return _DEFAULT_ENCODER
 
 

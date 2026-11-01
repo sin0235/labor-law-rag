@@ -119,7 +119,7 @@ def indexed_b0(tmp_path, monkeypatch):
     build_sparse_index(units_path, metadata_dir, sparse_dir, "expand")
 
     dense_model = _FakeSentenceTransformer()
-    monkeypatch.setattr(dense_retrieval, "_load_model", lambda _revision: dense_model)
+    monkeypatch.setattr(dense_retrieval, "_load_model", lambda _revision, _model_name: dense_model)
     _build_b0_dense_index(index_dir, units_path)
     monkeypatch.setattr(b0_pipeline, "B0Reranker", _FakeReranker)
     return index_dir, units_path, dense_model
@@ -335,7 +335,7 @@ def test_b0_pipeline_preserves_hashlocked_header_when_metadata_number_is_lossy(
     assert {row["document"]["number"] for row in metadata_rows} == {expected_metadata_number}
     build_sparse_index(units_path, metadata_dir, index_dir / "sparse", "expand")
     dense_model = _FakeSentenceTransformer()
-    monkeypatch.setattr(dense_retrieval, "_load_model", lambda _revision: dense_model)
+    monkeypatch.setattr(dense_retrieval, "_load_model", lambda _revision, _model_name: dense_model)
     _build_b0_dense_index(index_dir, units_path)
     monkeypatch.setattr(b0_pipeline, "B0Reranker", _FakeReranker)
 

@@ -250,9 +250,9 @@ class _FakeSentenceTransformer:
 
 def test_dense_index_windows_long_units_and_filters_before_ranking(tmp_path, monkeypatch):
     model = _FakeSentenceTransformer()
-    monkeypatch.setattr(dense_index, "_resolve_model_revision", lambda: "a" * 40)
-    monkeypatch.setattr(dense_index, "_load_model", lambda revision: model)
-    monkeypatch.setattr(dense_retrieval, "_load_model", lambda revision: model)
+    monkeypatch.setattr(dense_index, "_resolve_model_revision", lambda _model_name: "a" * 40)
+    monkeypatch.setattr(dense_index, "_load_model", lambda revision, _model_name: model)
+    monkeypatch.setattr(dense_retrieval, "_load_model", lambda revision, _model_name: model)
     units_path, metadata_dir = _prepare_units(
         tmp_path,
         [
@@ -284,7 +284,7 @@ def test_dense_index_windows_long_units_and_filters_before_ranking(tmp_path, mon
 
 def test_dense_retriever_loads_kaggle_v9_jsonl_mapping_and_collapses_windows(tmp_path, monkeypatch):
     model = _FakeSentenceTransformer()
-    monkeypatch.setattr(dense_retrieval, "_load_model", lambda revision: model)
+    monkeypatch.setattr(dense_retrieval, "_load_model", lambda revision, _model_name: model)
     units_path, metadata_dir = _prepare_units(
         tmp_path,
         [
@@ -375,8 +375,8 @@ def test_dense_retriever_loads_kaggle_v9_jsonl_mapping_and_collapses_windows(tmp
 
 def test_dense_retrieval_rejects_tampered_embeddings(tmp_path, monkeypatch):
     model = _FakeSentenceTransformer()
-    monkeypatch.setattr(dense_index, "_resolve_model_revision", lambda: "a" * 40)
-    monkeypatch.setattr(dense_index, "_load_model", lambda revision: model)
+    monkeypatch.setattr(dense_index, "_resolve_model_revision", lambda _model_name: "a" * 40)
+    monkeypatch.setattr(dense_index, "_load_model", lambda revision, _model_name: model)
     units_path, metadata_dir = _prepare_units(tmp_path, [("unit-a", "article-1", "quartz")])
     index_dir = tmp_path / "data/processed/expand/2026-09-04/indexes/dense"
     dense_index.build_dense_index(units_path, metadata_dir, index_dir, "expand")
@@ -428,8 +428,8 @@ def test_dense_index_halves_batch_after_cuda_oom(tmp_path, monkeypatch):
         return encode(texts, **kwargs)
 
     model.encode = encode_with_oom
-    monkeypatch.setattr(dense_index, "_resolve_model_revision", lambda: "a" * 40)
-    monkeypatch.setattr(dense_index, "_load_model", lambda revision: model)
+    monkeypatch.setattr(dense_index, "_resolve_model_revision", lambda _model_name: "a" * 40)
+    monkeypatch.setattr(dense_index, "_load_model", lambda revision, _model_name: model)
     units_path, metadata_dir = _prepare_units(
         tmp_path,
         [("unit-a", "article-1", "quartz"), ("unit-b", "article-2", "cobalt")],
@@ -449,7 +449,7 @@ def test_dense_index_halves_batch_after_cuda_oom(tmp_path, monkeypatch):
 @pytest.mark.parametrize("target", ["corpus", "metadata", "metadata_child", "symlink"])
 def test_dense_publisher_preserves_input_on_invalid_output(tmp_path, monkeypatch, target):
     model = _FakeSentenceTransformer()
-    monkeypatch.setattr(dense_index, "_load_model", lambda revision: model)
+    monkeypatch.setattr(dense_index, "_load_model", lambda revision, _model_name: model)
     units_path, metadata_dir = _prepare_units(tmp_path, [("unit-a", "article-1", "quartz")])
     protected = [units_path, units_path.parent / "run.json", metadata_dir / "index_manifest.json"]
     before = {path: path.read_bytes() for path in protected}
@@ -486,8 +486,8 @@ def test_dense_windows_reject_overlap_without_forward_progress():
 
 def test_dense_retriever_accepts_same_units_through_resolved_alias(tmp_path, monkeypatch):
     model = _FakeSentenceTransformer()
-    monkeypatch.setattr(dense_index, "_load_model", lambda revision: model)
-    monkeypatch.setattr(dense_retrieval, "_load_model", lambda revision: model)
+    monkeypatch.setattr(dense_index, "_load_model", lambda revision, _model_name: model)
+    monkeypatch.setattr(dense_retrieval, "_load_model", lambda revision, _model_name: model)
     units_path, metadata_dir = _prepare_units(tmp_path, [("unit-a", "article-1", "quartz")])
     alias = units_path.parent.parent / "alias"
     alias.symlink_to(units_path.parent, target_is_directory=True)
@@ -510,18 +510,24 @@ def test_dense_indexes_reuse_only_the_same_encoder_revision(monkeypatch):
 
     calls = []
 
-    def load(revision):
-        calls.append(revision)
-        return {"revision": revision}
+    def load(revision, model_name):
+        calls.append((model_name, revision))
+        return {"revision": revision, "name": model_name}
 
     dense._load_model.cache_clear()
     monkeypatch.setattr(dense, "_load_encoder", load)
     try:
-        first = dense._load_model("a" * 40)
-        assert dense._load_model("a" * 40) is first
-        second = dense._load_model("b" * 40)
+        first = dense._load_model("a" * 40, "BAAI/bge-m3")
+        assert dense._load_model("a" * 40, "BAAI/bge-m3") is first
+        second = dense._load_model("b" * 40, "BAAI/bge-m3")
         assert second is not first and second["revision"] == "b" * 40
         assert first["revision"] == "a" * 40
-        assert calls == ["a" * 40, "b" * 40]
+        other = dense._load_model("a" * 40, "vinai/phobert-base-v2")
+        assert other is not first and other["name"] == "vinai/phobert-base-v2"
+        assert calls == [
+            ("BAAI/bge-m3", "a" * 40),
+            ("BAAI/bge-m3", "b" * 40),
+            ("vinai/phobert-base-v2", "a" * 40),
+        ]
     finally:
         dense._load_model.cache_clear()

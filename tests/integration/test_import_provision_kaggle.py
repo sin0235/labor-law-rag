@@ -60,8 +60,8 @@ def _transfer_fixture(tmp_path, monkeypatch):
     _write_json(run_path, run)
 
     model = _FakeSentenceTransformer()
-    monkeypatch.setattr(dense_index, "_load_model", lambda _revision: model)
-    monkeypatch.setattr(dense_retrieval, "_load_model", lambda _revision: model)
+    monkeypatch.setattr(dense_index, "_load_model", lambda _revision, _model_name: model)
+    monkeypatch.setattr(dense_retrieval, "_load_model", lambda _revision, _model_name: model)
     origin_dir = tmp_path / "data/processed/expand/2026-09-04/indexes/c1/gpu-2026-10-01"
     prepare_provision_indexes(units_path, catalog_path, origin_dir)
     completed = complete_provision_indexes(units_path, catalog_path, origin_dir)
