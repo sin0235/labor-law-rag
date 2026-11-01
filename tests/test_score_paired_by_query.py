@@ -65,3 +65,39 @@ def test_main_reports_every_pair_stage_and_metric(tmp_path):
     with pytest.raises(ValueError, match="trùng"):
         scored.write_text(scored.read_text() + json.dumps(rows[0]) + "\n")
         main(["--scored", str(scored), "--pairs", "C1:B0", "--output", str(tmp_path / "o2")])
+
+
+def test_group_filter_keeps_only_matching_queries_and_hyphenated_systems(tmp_path):
+    def row(system, qid, epoch, recall):
+        metrics = {"article_recall_at_10": recall, "mrr_at_10": recall}
+        return {
+            "system": system,
+            "query_id": qid,
+            "gold_epoch": epoch,
+            "current_detail": None,
+            "pre_rerank": metrics,
+            "post_rerank": metrics,
+        }
+
+    queries = [(f"c{i}", "CURRENT") for i in range(45)] + [(f"s{i}", "STALE") for i in range(5)]
+    rows = [
+        row(system, qid, epoch, recall)
+        for qid, epoch in queries
+        for system, recall in (("C1", 1.0), ("C1-BM25", 0.0 if epoch == "CURRENT" else 1.0))
+    ]
+    scored = tmp_path / "scored.jsonl"
+    scored.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    summary = main(
+        [
+            "--scored",
+            str(scored),
+            "--pairs",
+            "C1:C1-BM25",
+            "--group",
+            "CURRENT",
+            "--output",
+            str(tmp_path / "out"),
+        ]
+    )
+    result = summary["pairs"]["c1_minus_c1-bm25"]["post_rerank"]["article_recall_at_10"]
+    assert summary["group"] == "CURRENT" and result["n"] == 45 and result["mean_diff"] == 1.0
