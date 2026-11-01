@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "namespace": "expand",
+  "status": "B0_C1_SNAPSHOT_EVALUATION_VERIFIED",
+  "scope": "ALQAC_2022_TRAINING_RELEASE_HELD_OUT_SNAPSHOT_QA",
+  "task_mode": "SNAPSHOT_QA",
+  "systems": [
+    "B0",
+    "C1"
+  ],
+  "dataset_dir": "data/processed/expand/evaluation/alqac_2022_2026-10-16",
+  "dataset_manifest": {
+    "path": "data/processed/expand/evaluation/alqac_2022_2026-10-16/manifest.json",
+    "sha256": "c0bd943d13e6f02388cfb48a697bfe50eef75b8f06004eac85e260c13a04ca3e"
+  },
+  "index_dir": "artifacts/indexes/expand/evaluation_alqac_2022_2026-10-16/snapshot",
+  "index_manifest_sha256": "7ef4d559733781a5f12d03be029d7e3727918a4d796ee51a4d7507c01077b119",
+  "selected_run": "luphuc/tlcn-b0-c1-snapshot-evaluation-20261016/5",
+  "frozen_code_and_input_payload": {
+    "path": "artifacts/runs/expand/b0_c1_evaluation_completion_2026-10-16/gpu_v5/dataset/payload.zip",
+    "sha256": "b19624bbf494f459bedd10264a9db4f5d0e358677a37b864a7c4a5bfe5523c83"
+  },
+  "frozen_input_receipt": {
+    "path": "artifacts/runs/expand/b0_c1_evaluation_completion_2026-10-16/gpu_v5/dataset/input_receipt.json",
+    "sha256": "f88c851e4898b3bdb21dca3470f981b40967408656f89832fd33f9c4e2296546"
+  },
+  "predictions": {
+    "path": "artifacts/runs/expand/b0_c1_evaluation_completion_2026-10-16/gpu_v5/imported/predictions.jsonl",
+    "sha256": "c7ea498a2c569b8850464d10512ee1d2ab320356d27675cff8469a9de6c77573"
+  },
+  "completion_receipt": {
+    "path": "artifacts/reports/expand/b0_c1_evaluation_completion_2026-10-16/completion_receipt.json",
+    "sha256": "b8aa30b16242f187b315dd1637f88d2930033ea7ae54c77ebbbf98cb6a91a062"
+  },
+  "scoring_report": {
+    "path": "artifacts/reports/expand/b0_c1_evaluation_completion_2026-10-16/scoring/scoring_report.json",
+    "sha256": "814162e35e517ef06c2d32a46bb5e2a9ddea75519987051bb63ad5cf92e00536"
+  },
+  "runtime_activated": false,
+  "benchmark_executed": true,
+  "normative_claim": false,
+  "responsible_person": "Trần Phúc Toàn"
+}
