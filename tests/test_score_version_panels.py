@@ -2,7 +2,13 @@
 
 import pytest
 
-from scripts.score_version_panels import article_ends, article_status, document_ends, score
+from scripts.score_version_panels import (
+    article_ends,
+    article_status,
+    check_gold_in_corpus,
+    document_ends,
+    score,
+)
 
 
 def _unit(number, article, valid_to):
@@ -179,3 +185,10 @@ def test_frozen_panel_overrides_recomputed_epoch_and_requires_every_query():
     assert {row["gold_epoch"] for row in scored} == {"CURRENT"}
     with pytest.raises(ValueError, match="file đóng băng"):
         score(rows, labels, ends, "main", "2026-09-04", frozen={})
+
+
+def test_gold_outside_corpus_is_an_error_not_current():
+    ends = article_ends([_unit("a", "1", None)])
+    check_gold_in_corpus([{"query_id": "ok", "source_article_keys": ["a::article:1"]}], ends)
+    with pytest.raises(ValueError, match="không có trong corpus"):
+        check_gold_in_corpus([{"query_id": "x", "source_article_keys": ["b::article:9"]}], ends)

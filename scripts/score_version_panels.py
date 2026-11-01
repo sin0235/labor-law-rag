@@ -92,6 +92,19 @@ def verified_articles(metadata_rows, units, snapshot_cutoff):
     return at
 
 
+def check_gold_in_corpus(labels, ends):
+    """Gold ngoài corpus không thể truy hồi; thiếu khóa khiến Điều bị tính là chưa kết thúc (CURRENT) một cách lặng lẽ."""
+    missing = {
+        row["query_id"]
+        for row in labels
+        if any(key not in ends for key in row["source_article_keys"])
+    }
+    if missing:
+        raise ValueError(
+            f"{len(missing)} câu có Điều gold không có trong corpus: {sorted(missing)[:5]}"
+        )
+
+
 def status_at(valid_tos, as_of):
     ended = all(value is not None and value <= as_of for value in valid_tos)
     return "ENDED" if ended else "NOT_ENDED"
@@ -264,8 +277,11 @@ def main():
     ends = (
         document_ends(metadata, jsonl(args.documents)) if args.documents else article_ends(metadata)
     )
+    labels = jsonl(args.labels)
+    if not args.documents:  # chế độ VBPL cố ý bỏ văn bản không có trong VBPL khỏi bảng
+        check_gold_in_corpus(labels, ends)
     summary, scored = score(
-        jsonl(args.results), jsonl(args.labels), ends, args.panel, args.as_of, verified, frozen
+        jsonl(args.results), labels, ends, args.panel, args.as_of, verified, frozen
     )
     receipt = {
         "scope": "VERSION_AWARE_RESCORE_OF_EXISTING_CHECKPOINTS",

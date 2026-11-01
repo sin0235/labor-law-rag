@@ -1,67 +1,86 @@
-"""Dựng gói phát hành chốt (corpus C1 v49 + train pairs) cho Kaggle và Hugging Face.
+"""Dựng gói phát hành chốt duy nhất (corpus C1 v49 + train + eval) cho Kaggle và Hugging Face.
 
-Gói chỉ chứa dữ liệu train/corpus: không có query, gold hay danh sách Điều của bộ đánh giá
-(protected_articles.json bị loại có chủ đích). Mọi file được đối chiếu checksum trước khi chép và
-FREEZE.json ghi lại sha256 của toàn gói.
+Cấu trúc: corpus/, train/, eval/, README.md (thẻ dữ liệu), FREEZE.json (sha256 từng file, revision code).
+Gói chứa gold của bộ đánh giá nên chỉ để private; bản công khai phải bỏ eval/. Mọi file được đối chiếu
+checksum trước khi chép; câu eval không được trùng query_id hay văn bản với câu train/dev.
 """
 
 import argparse
 import hashlib
 import json
+import re
 import shutil
 import subprocess
+import unicodedata
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 TRAIN = ROOT / "data/processed/expand/training"
+EVAL = ROOT / "data/processed/expand/evaluation"
 RUNS = ROOT / "artifacts/runs/expand/synthetic_qa_2026-11-01"
-ACTIVE = "train_pairs_2026-11-01_v2"
+FREEZE_DIR = EVAL / "eval_freeze_2026-11-01_v1"
+PAIRS = TRAIN / "train_pairs_2026-11-01_v2"
 SLUG = "vn-labor-law-rag-c1-v49"
-TITLE = "VN Labor Law RAG: C1 v49 corpus and train pairs"
-SUBTITLE = "Vietnamese labor-law corpus with temporal validity and hard-negative pairs"
-# (nguồn trong repo, đường dẫn trong gói)
+TITLE = "VN Labor Law RAG: C1 v49 corpus, train and eval"
+SUBTITLE = "Vietnamese labor-law corpus with temporal validity, hard-negative pairs and eval set"
+# set trong eval_set.jsonl -> (thư mục trong gói, file nhãn nguồn); queries.jsonl nằm cạnh file nhãn
+EVAL_SETS = {
+    "PRIMARY_OFFICIAL_QA": (
+        "primary_official_qa",
+        EVAL / "official_qa_source_2026-11-01_v1/labels.jsonl",
+    ),
+    "LEGACY_FAIR_V32": (
+        "legacy_fair_v32",
+        EVAL / "fair_filtered_source_2026-10-25_v32/source_labels.jsonl",
+    ),
+    "LEGACY_HOLDOUT_V1": ("legacy_holdout_v1", EVAL / "holdout_2026-10-28_v1/source_labels.jsonl"),
+}
+# (nguồn trong repo, đường dẫn trong gói); tên cũ ghi vào FREEZE.renamed_from
 FILES = [
-    (TRAIN / ACTIVE / name, f"training/{ACTIVE}/{name}")
-    for name in ("train_pairs.jsonl", "train_pairs_dpr.jsonl", "receipt.json")
-] + [
-    (TRAIN / "train_candidates_2026-11-01_v2/candidates.jsonl", "training/inputs/candidates.jsonl"),
+    (PAIRS / "train_pairs.jsonl", "train/pairs.jsonl"),
+    (PAIRS / "train_pairs_dpr.jsonl", "train/pairs_dpr.jsonl"),
+    (PAIRS / "receipt.json", "train/receipt.json"),
+    (TRAIN / "train_candidates_2026-11-01_v2/candidates.jsonl", "train/inputs/candidates.jsonl"),
     (
         TRAIN / "synthetic_queries_2026-11-01_v2/synthetic_queries.jsonl",
-        "training/inputs/synthetic_queries.jsonl",
+        "train/inputs/queries_synthetic.jsonl",
     ),
     (
         TRAIN / "official_qa_train_inputs_2026-11-01_v2/official_pairs.jsonl",
-        "training/inputs/official_pairs.jsonl",
+        "train/inputs/queries_official.jsonl",
     ),
     (
         TRAIN / "official_qa_train_inputs_2026-11-01_v2/manifest.json",
-        "training/lineage/official_qa_train_inputs.manifest.json",
+        "train/lineage/official_qa_train_inputs.manifest.json",
     ),
-    (RUNS / "seeds/manifest.json", "training/lineage/synthetic_seeds.manifest.json"),
+    (RUNS / "seeds/manifest.json", "train/lineage/synthetic_seeds.manifest.json"),
     (
         RUNS / "full_output/out/receipt.json",
-        "training/lineage/synthetic_generation_full.receipt.json",
+        "train/lineage/synthetic_generation_full.receipt.json",
     ),
     (
         RUNS / "ntemp_output/out/receipt.json",
-        "training/lineage/synthetic_generation_ntemp.receipt.json",
+        "train/lineage/synthetic_generation_ntemp.receipt.json",
     ),
     (
         TRAIN / "synthetic_queries_2026-11-01_v1/manifest.json",
-        "training/lineage/synthetic_filter_v1.manifest.json",
+        "train/lineage/synthetic_filter_full.manifest.json",
     ),
     (
         TRAIN / "synthetic_queries_ntemp_2026-11-01_v1/manifest.json",
-        "training/lineage/synthetic_filter_ntemp.manifest.json",
+        "train/lineage/synthetic_filter_ntemp.manifest.json",
     ),
     (
         TRAIN / "synthetic_queries_2026-11-01_v2/manifest.json",
-        "training/lineage/synthetic_queries_v2.manifest.json",
+        "train/lineage/synthetic_queries.manifest.json",
     ),
     (
         TRAIN / "train_candidates_2026-11-01_v2/manifest.json",
-        "training/lineage/train_candidates_v2.manifest.json",
+        "train/lineage/train_candidates.manifest.json",
     ),
+    (FREEZE_DIR / "eval_set.jsonl", "eval/panels.jsonl"),
+    (FREEZE_DIR / "manifest.json", "eval/manifest.json"),
+    (FREEZE_DIR / "mde_proxy.json", "eval/mde_proxy.json"),
 ]
 
 
@@ -71,6 +90,22 @@ def sha(path):
         for block in iter(lambda: f.read(1 << 20), b""):
             digest.update(block)
     return digest.hexdigest()
+
+
+def rows(path):
+    return [json.loads(line) for line in open(path, encoding="utf-8") if line.strip()]
+
+
+def norm(text):
+    return re.sub(r"\s+", " ", unicodedata.normalize("NFC", text).casefold()).strip()
+
+
+def write_jsonl(path, items):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        "".join(json.dumps(x, ensure_ascii=False, sort_keys=True) + "\n" for x in items),
+        encoding="utf-8",
+    )
 
 
 def main():
@@ -86,42 +121,60 @@ def main():
     for rel, meta in manifest["files"].items():
         if sha(args.corpus_dir / rel) != meta["sha256"]:
             raise ValueError(f"Corpus lệch checksum: {rel}")
-    receipt = json.loads((TRAIN / ACTIVE / "receipt.json").read_text(encoding="utf-8"))
+    receipt = json.loads((PAIRS / "receipt.json").read_text(encoding="utf-8"))
     for name, digest in receipt["outputs_sha256"].items():
-        if sha(TRAIN / ACTIVE / name) != digest:
+        if sha(PAIRS / name) != digest:
             raise ValueError(f"train_pairs lệch receipt: {name}")
+    freeze = json.loads((FREEZE_DIR / "manifest.json").read_text(encoding="utf-8"))
+    if sha(FREEZE_DIR / "eval_set.jsonl") != freeze["files_sha256"]["eval_set.jsonl"]:
+        raise ValueError("eval_set.jsonl lệch manifest đóng băng")
+
+    panels = rows(FREEZE_DIR / "eval_set.jsonl")
+    eval_ids = {x["query_id"] for x in panels}
+    eval_items = {}
+    for name, (folder, labels_path) in EVAL_SETS.items():
+        ids = {x["query_id"] for x in panels if x["set"] == name}
+        questions = [q for q in rows(labels_path.parent / "queries.jsonl") if q["query_id"] in ids]
+        labels = [x for x in rows(labels_path) if x["query_id"] in ids]
+        if len(questions) != len(ids) or len(labels) != len(ids):
+            raise ValueError(f"Thiếu câu hoặc nhãn eval của {name}")
+        eval_items[folder] = (questions, labels)
+
+    pairs = rows(PAIRS / "train_pairs.jsonl")
+    train_ids = {x["query_id"] for x in pairs}
+    train_text = {norm(x["query"]) for x in pairs}
+    if eval_ids & train_ids:
+        raise ValueError("query_id eval nằm trong train/dev")
+    clash = [
+        q["query_id"]
+        for qs, _ in eval_items.values()
+        for q in qs
+        if norm(q["question"]) in train_text
+    ]
+    if clash:
+        raise ValueError(f"Câu eval trùng văn bản câu train/dev: {clash[:5]}")
 
     out = args.output_dir
     out.mkdir(parents=True, exist_ok=False)
     copies = [(args.corpus_dir / rel, f"corpus/{rel}") for rel in sorted(manifest["files"])]
-    copies.append((args.manifest, "corpus/SHARED_MANIFEST.json"))
+    copies.append((args.manifest, "corpus/MANIFEST.json"))
     copies += FILES
     for src, dest in copies:
         (out / dest).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(src, out / dest)
-    (out / "training/CURRENT.json").write_text(
-        json.dumps(
-            {
-                "active": ACTIVE,
-                "files": ["train_pairs.jsonl", "train_pairs_dpr.jsonl", "receipt.json"],
-                "note": "Bản mới ghi thư mục mới, không ghi đè bản cũ; đổi active khi có bản mới.",
-            },
-            ensure_ascii=False,
-            indent=2,
-        )
-        + "\n",
-        encoding="utf-8",
-    )
+    for folder, (questions, labels) in eval_items.items():
+        write_jsonl(out / f"eval/{folder}/queries.jsonl", questions)
+        write_jsonl(out / f"eval/{folder}/labels.jsonl", labels)
+
     card = (ROOT / "docs/DATA_CARD.md").read_text(encoding="utf-8")
     (out / "README.md").write_text(card, encoding="utf-8")
-    body = card.split("---\n", 2)[2]
     (out / "dataset-metadata.json").write_text(
         json.dumps(
             {
                 "title": TITLE,
                 "subtitle": SUBTITLE,
                 "id": f"{args.kaggle_user}/{SLUG}",
-                "description": body,
+                "description": card.split("---\n", 2)[2],
                 "licenses": [{"name": "other"}],
             },
             ensure_ascii=False,
@@ -141,7 +194,7 @@ def main():
     (out / "FREEZE.json").write_text(
         json.dumps(
             {
-                "schema_version": 1,
+                "schema_version": 2,
                 "frozen_on": "2026-11-01",
                 "name": SLUG,
                 "repo_commit": commit,
@@ -150,14 +203,22 @@ def main():
                     "units_sha256": "03e73f258fbc2f534cf4f402f0d0c092935ad87cddc5f763ae4550a34571bbed",
                     "metadata_sha256": "8d561bb1a29bbb1b2a5e92f97b84123501c35ea4b4ef42f42e97ee2be9762b1b",
                 },
-                "active_training": ACTIVE,
-                "counts": receipt["counts"],
+                "train_counts": receipt["counts"],
+                "eval_counts": freeze["counts"],
+                "renamed_from": {
+                    dest: str(src.relative_to(ROOT))
+                    for src, dest in FILES
+                    if src.is_relative_to(ROOT)
+                }
+                | {"corpus/MANIFEST.json": "SHARED_MANIFEST.json (gói Kaggle cũ)"},
                 "excluded": [
-                    "query, gold, đáp án và manifest của bộ đánh giá",
-                    "protected_articles.json (lộ Điều gold)",
-                    "dense index, B0 index, dữ liệu raw",
+                    "protected_articles.json (Điều gold đã nằm trong eval/)",
+                    "đáp án tham chiếu của Q&A chính thức",
+                    "dense index, B0 index, dữ liệu raw, ALQAC",
                 ],
+                "contains_eval_gold": True,
                 "visibility_at_freeze": "private",
+                "public_release_rule": "bỏ eval/ trước khi công khai",
                 "targets": {
                     "kaggle": f"{args.kaggle_user}/{SLUG}",
                     "huggingface": f"{args.hf_user}/{SLUG}" if args.hf_user else None,
