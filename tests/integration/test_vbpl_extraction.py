@@ -175,6 +175,27 @@ def _jsonl(path: Path) -> list[dict]:
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
 
 
+def test_extraction_hands_off_available_raw_after_targeted_partial_run(tmp_path):
+    catalog, manifest_path, manifest = _fixture(tmp_path)
+    manifest["artifacts"].pop()
+    manifest["status"] = "PARTIAL"
+    manifest["processing_runs"][-1].update(requested=1, succeeded=1)
+    manifest_path.write_text(json.dumps(manifest))
+    output = tmp_path / "extracted"
+    run = extract_vbpl(catalog, manifest_path, output)
+    assert run["status"] == "SUCCEEDED"
+    assert run["collection_status"] == "PARTIAL"
+    assert run["selected_artifacts"] == 2
+    assert _jsonl(output / "collection_gaps.jsonl")[0]["artifact_key"] == "vbpl-127767-record"
+
+
+def test_extraction_accepts_complete_raw_after_successful_subset_run(tmp_path):
+    catalog, manifest_path, manifest = _fixture(tmp_path)
+    manifest["processing_runs"][-1].update(requested=1, succeeded=1)
+    manifest_path.write_text(json.dumps(manifest))
+    assert extract_vbpl(catalog, manifest_path, tmp_path / "extracted")["selected_artifacts"] == 3
+
+
 def test_extract_vbpl_preserves_assertion_provenance_and_raw_fulltext_status(tmp_path):
     catalog_path, manifest_path, _ = _fixture(tmp_path)
     output_dir = tmp_path / "interim"
@@ -214,22 +235,30 @@ def test_extract_vbpl_preserves_assertion_provenance_and_raw_fulltext_status(tmp
     assert json.loads((output_dir / "run.json").read_text())["output_sha256"]
 
 
-def test_extract_vbpl_requires_a_whole_catalog_verification_run(tmp_path):
+def test_extract_vbpl_accepts_valid_records_from_a_partial_processing_run(tmp_path):
     catalog_path, manifest_path, manifest = _fixture(tmp_path)
     manifest["processing_runs"][-1]["status"] = "PARTIAL"
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
 
-    with pytest.raises(ExtractionValidationError, match="whole catalog"):
-        extract_vbpl(catalog_path, manifest_path, tmp_path / "interim")
+    assert (
+        extract_vbpl(catalog_path, manifest_path, tmp_path / "interim")["selected_artifacts"] == 3
+    )
 
 
-def test_extract_vbpl_rejects_empty_html_shell_as_embedded_fulltext(tmp_path):
+@pytest.mark.parametrize(
+    "document_content",
+    [
+        {
+            "content": "<!DOCTYPE html><html><head><title>API shell</title></head><body></body></html>"
+        },
+        ["invalid content shape"],
+    ],
+)
+def test_extract_vbpl_rejects_empty_html_shell_as_embedded_fulltext(tmp_path, document_content):
     catalog_path, manifest_path, manifest = _fixture(tmp_path)
     raw_path = Path(manifest["artifacts"][0]["storage_path"])
     payload = json.loads(raw_path.read_text(encoding="utf-8"))
-    payload["data"]["documentContent"] = {
-        "content": "<!DOCTYPE html>\n<html><head><title>API shell</title></head><body></body></html>"
-    }
+    payload["data"]["documentContent"] = document_content
     raw_path.write_text(json.dumps(payload), encoding="utf-8")
     manifest["artifacts"][0]["byte_size"] = raw_path.stat().st_size
     manifest["artifacts"][0]["sha256"] = hashlib.sha256(raw_path.read_bytes()).hexdigest()

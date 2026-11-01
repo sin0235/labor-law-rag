@@ -15,12 +15,30 @@ from datetime import UTC, datetime
 from html import unescape
 from pathlib import Path
 
-from labor_law_rag.cross_document.action_targets import _DOCUMENT_NUMBER, _normalized_number
+from labor_law_rag.cross_document.action_targets import (
+    _CONJOINED_DOCUMENT,
+    _DOCUMENT_NUMBER,
+    _DOCUMENT_TYPE_MENTION,
+    _normalized_number,
+    _reference_identity_date_matches,
+)
 from labor_law_rag.ingestion.acquire import load_catalog
 from labor_law_rag.parsing.source_text import resolve_source_locator
 from labor_law_rag.parsing.structure import _HtmlElements
 from labor_law_rag.parsing.vbpl import _sha256, _stable_id, _verified_artifacts
-from labor_law_rag.temporal.promotion import _atomic_outputs, _run, _verified_output
+from labor_law_rag.temporal.promotion import (
+    _action_endpoint_key,
+    _atomic_outputs,
+    _index_action_endpoints,
+    _require_inputs,
+    _run,
+    _verified_output,
+)
+from labor_law_rag.temporal.review_resolution import (
+    ReviewResolutionError,
+    apply_owned_resolutions,
+    load_resolution,
+)
 
 _OUTPUTS = (
     "domain_relation_decisions.jsonl",
@@ -40,9 +58,10 @@ _RAW_CONTEXT_TYPES = {
     12: "REPLACES",
     14: "EXPLAINS",
 }
-_ACTION_RAW_TYPES = {"AMEND": 10, "REPEAL": 1, "REPLACE": 12, "CORRECT": 6}
+_ACTION_RAW_TYPES = {"AMEND": 10, "ADD": 10, "REPEAL": 1, "REPLACE": 12, "CORRECT": 6}
 _ACTION_RELATION_TYPES = {
     "AMEND": "AMENDS",
+    "ADD": "AMENDS",
     "REPEAL": "REPEALS",
     "REPLACE": "REPLACES",
     "CORRECT": "CORRECTS",
@@ -55,10 +74,6 @@ _REVIEWED_OUT_DECISIONS = {
 }
 _MANUAL_VERIFIED_DECISION = "VERIFIED_DIRECT_OFFICIAL_SOURCE"
 _REVIEWED_UNRESOLVED_DECISION = "REVIEWED_NO_DIRECT_SOURCE_FOUND"
-_AUTO_OUT_OF_SCOPE_ENDPOINT = re.compile(
-    r"luật doanh nghiệp|bộ giáo dục và đào tạo|luật tổ chức quốc hội|hiến pháp",
-    re.IGNORECASE,
-)
 _CHECKED_SOURCE_SCOPE = "FULL_OFFICIAL_SOURCE_DOCUMENT_AND_ENDPOINT"
 _CHECKED_SOURCE_ONLY_SCOPE = "FULL_OFFICIAL_SOURCE_DOCUMENT_ENDPOINT_UNAVAILABLE"
 _PREAMBLE_END = re.compile(
@@ -89,7 +104,6 @@ def _load_relation_review_decisions(
         or data.get("catalog_sha256") != catalog_sha256
         or data.get("snapshot_cutoff") != snapshot_cutoff
         or data.get("normative_graph_eligible") is not False
-        or data.get("normative_gold_eligible") is not False
         or not isinstance(data.get("decisions"), list)
     ):
         raise ValueError("domain relation review decisions do not match the snapshot")
@@ -306,6 +320,46 @@ def _manual_source_evidence(review: dict, records_by_key: dict[str, dict]) -> di
     }
 
 
+def _bind_version_span(evidence: dict, version: dict) -> dict:
+    """Đổi offset chuẩn hóa/context sang span chính xác trên nội dung version đã khóa."""
+    text = version.get("text_raw") or version.get("text_normalized")
+    span = evidence.get("source_span_text")
+    start, end = (
+        evidence.get("normalized_text_span_start"),
+        evidence.get("normalized_text_span_end"),
+    )
+    if not isinstance(text, str) or not isinstance(span, str):
+        return evidence
+    if (
+        type(start) is int
+        and type(end) is int
+        and 0 <= start < end <= len(text)
+        and text[start:end] == span
+    ):
+        return evidence | {"source_span_start": start, "source_span_end": end}
+    normalized_span = " ".join(unicodedata.normalize("NFKC", span).casefold().split())
+    matched = evidence.get("matched_text")
+    if not isinstance(matched, str):
+        if type(start) is int and type(end) is int and 0 <= start < end <= len(normalized_span):
+            matched = normalized_span[start:end]
+        elif type(start) is int and type(end) is int and end - start == len(span):
+            matched = span
+        else:
+            return evidence
+    pattern = re.escape(matched.strip()).replace(r"\ ", r"\s+")
+    if not pattern:
+        return evidence
+    matches = list(re.finditer(pattern, text, re.IGNORECASE))
+    if len(matches) != 1:
+        return evidence
+    match = matches[0]
+    return evidence | {
+        "source_span_start": match.start(),
+        "source_span_end": match.end(),
+        "source_span_text": text[match.start() : match.end()],
+    }
+
+
 def _bind_source_version(
     evidence: dict,
     source_document_id: str,
@@ -313,8 +367,7 @@ def _bind_source_version(
 ) -> dict:
     """Gắn đoạn nguồn vào đúng một phiên bản quy định bằng bộ định vị nguồn đã khóa."""
 
-    if isinstance(evidence.get("source_version_id"), str):
-        return evidence | {"source_version_binding_status": "DIRECT_PROVISION_VERSION"}
+    direct_id = evidence.get("source_version_id")
     match = re.search(r"html_elements\[(\d+)\]$", evidence.get("artifact_locator") or "")
     if match is None:
         return evidence | {"source_version_binding_status": "NO_SOURCE_ELEMENT_LOCATOR"}
@@ -322,6 +375,11 @@ def _bind_source_version(
     if not isinstance(artifact_id, str):
         return evidence | {"source_version_binding_status": "NO_SOURCE_ELEMENT_LOCATOR"}
     versions = versions_by_element.get((source_document_id, artifact_id, int(match.group(1))), [])
+    if isinstance(direct_id, str):
+        direct = [version for version in versions if version.get("version_id") == direct_id]
+        return (_bind_version_span(evidence, direct[0]) if len(direct) == 1 else evidence) | {
+            "source_version_binding_status": "DIRECT_PROVISION_VERSION"
+        }
     if len(versions) != 1:
         return evidence | {
             "source_version_binding_status": (
@@ -329,7 +387,7 @@ def _bind_source_version(
             )
         }
     version = versions[0]
-    return evidence | {
+    return _bind_version_span(evidence, version) | {
         "legal_basis_provision_id": version["provision_id"],
         "source_version_id": version["version_id"],
         "source_version_content_hash": version["content_hash"],
@@ -529,7 +587,6 @@ def _inherited_element_contexts(elements: list[dict]) -> dict[int, str]:
 def _relation_context_kind(text: str, start: int, end: int) -> tuple[str, str]:
     context = text[max(0, start - 320) : min(len(text), end + 320)]
     before = " ".join(text[max(0, start - 320) : start].casefold().split())
-    after = " ".join(text[end : min(len(text), end + 320)].casefold().split())
     legal_basis = re.search(
         r"(?:^|[.;:]\s*)căn cứ\s+(?:bộ luật|luật|pháp lệnh|nghị quyết|nghị định|"
         r"quyết định|thông tư)[^.;:]{0,220}$",
@@ -540,7 +597,12 @@ def _relation_context_kind(text: str, start: int, end: int) -> tuple[str, str]:
         r"(?:bộ luật|luật|nghị định|quyết định|thông tư)\s+số\s*$",
         before,
     )
-    if historical_amendment:
+    historical_list = re.search(
+        r"(?:đã\s+)?được\s+sửa đổi(?:,\s*bổ sung)?[^.;:]{0,100}\btheo\s+"
+        r"(?:(?!\)\s+và\b)[^.;:])*$",
+        before,
+    )
+    if historical_amendment or historical_list:
         return ("LEGAL_BASIS" if legal_basis else "REFERENCES"), context
     whole_text = " ".join(text.casefold().split())
     if re.match(r"^(?:\d+\.\s*)?thay thế cụm từ\b[^.;:]{0,240}\bquy định tại\b", whole_text):
@@ -557,11 +619,56 @@ def _relation_context_kind(text: str, start: int, end: int) -> tuple[str, str]:
     )
     direct_action = [match for match in direct_action if not _DOCUMENT_NUMBER.search(match.group())]
     if direct_action:
+        preceding_context = before[: direct_action[-1].start()]
+        document_title = re.search(
+            _DOCUMENT_TYPE_MENTION.pattern + r"\s*$",
+            preceding_context,
+            re.IGNORECASE,
+        )
+        enactment = re.search(
+            r"\bban hành\s+" + _DOCUMENT_TYPE_MENTION.pattern + r"\s*$",
+            preceding_context,
+            re.IGNORECASE,
+        )
+        if _DOCUMENT_NUMBER.search(preceding_context) or (document_title and not enactment):
+            return (
+                "LEGAL_BASIS" if re.match(r"^\s*căn cứ\b", whole_text) else "REFERENCES"
+            ), context
         prefix = before[max(0, direct_action[-1].start() - 12) : direct_action[-1].start()]
         if not prefix.endswith("được "):
             return "AMENDS", context
-    if re.search(r"(?<!không )\bhết hiệu lực(?: thi hành)?\b", after):
-        return "REPEALS", context
+    # Chủ thể là văn bản trực tiếp trong cùng câu, không phải số hiệu nằm trong tên của nó.
+    separators = list(re.finditer(r"[.;]\s+", text[:start]))
+    clause_start = separators[-1].end() if separators else 0
+    tail = re.split(r"[.;]\s+", text[end:], maxsplit=1)[0]
+    tail = " ".join(tail.casefold().split())
+    expiry = re.search(r"\bhết hiệu lực(?: thi hành)?\b", tail)
+    if expiry and not re.search(r"\b(?:không|chưa)(?:\s+bị)?\s*$", tail[: expiry.start()]):
+        preceding = list(_DOCUMENT_NUMBER.finditer(text, clause_start, end))
+        first_subject = preceding and preceding[0].start() == start
+        subject_prefix = text[clause_start : preceding[0].start()] if preceding else ""
+        subject_document = re.fullmatch(
+            r"\s*(?:(?:\d+|[a-zđ])[.):]\s*)?(?:các\s+)?"
+            + _DOCUMENT_TYPE_MENTION.pattern
+            + r"(?:\s+[^.;:\d]*?)?(?:\s+số)?\s*",
+            subject_prefix,
+            re.IGNORECASE,
+        )
+        direct_list = bool(_CONJOINED_DOCUMENT.search(text[max(clause_start, start - 80) : start]))
+        direct_list = direct_list or bool(
+            re.search(
+                r"\bvà\s+" + _DOCUMENT_TYPE_MENTION.pattern + r"\s+số\s*$",
+                text[clause_start:start],
+                re.IGNORECASE,
+            )
+        )
+        nested_title = re.search(
+            r"\b(?:hướng dẫn|quy định chi tiết|ban hành kèm theo)\b",
+            text[clause_start:start],
+            re.IGNORECASE,
+        )
+        if subject_document and not nested_title and (first_subject or direct_list):
+            return "REPEALS", context
     guidance = re.search(
         r"(?:^|[.;:]\s*)(?:hướng dẫn (?:thi hành|thực hiện|áp dụng)|quy định chi tiết)\b"
         r"[^.;:]{0,280}\bsố\s*$",
@@ -613,12 +720,118 @@ def _slice_name(
     return "DOMAIN_OTHER_BOUNDARY"
 
 
+def _source_aligned_actions(actions: list[dict], evidence: dict | None) -> list[dict]:
+    """Nối Action theo nguồn trực tiếp khi loại metadata đã bị nguồn sửa lại."""
+    if evidence is None:
+        return []
+    return [
+        action
+        for action in actions
+        if _ACTION_RELATION_TYPES.get(action["action_type"]) == evidence["context_relation_type"]
+        and action.get("artifact_id") == evidence.get("artifact_id")
+        and action.get("artifact_locator") == evidence.get("artifact_locator")
+        and action.get("asserted_by_provision_id") == evidence.get("legal_basis_provision_id")
+        and isinstance(evidence.get("legal_basis_provision_id"), str)
+    ]
+
+
+def _source_action_aligned(action: dict, evidence: dict, provisions: dict | None) -> bool:
+    if _source_aligned_actions(
+        [action],
+        evidence
+        | {
+            "legal_basis_provision_id": evidence.get("legal_basis_provision_id")
+            or action["asserted_by_provision_id"]
+        },
+    ):
+        return True
+    source = (provisions or {}).get(action["asserted_by_provision_id"], {})
+    text_replacement = (
+        action.get("action_type") == "REPLACE"
+        and evidence["context_relation_type"] == "AMENDS"
+        and re.match(
+            r"^(?:\d+[.)]\s*)?thay\s+thế\s+(?:cụm\s+)?từ\b",
+            source.get("heading_text", ""),
+            re.IGNORECASE,
+        )
+    )
+    if (
+        not provisions
+        or action.get("artifact_id") != evidence.get("artifact_id")
+        or (
+            _ACTION_RELATION_TYPES.get(action["action_type"]) != evidence["context_relation_type"]
+            and not text_replacement
+        )
+    ):
+        return False
+    if (
+        text_replacement
+        and action.get("artifact_locator") == evidence.get("artifact_locator")
+        and evidence.get("legal_basis_provision_id") in (None, action["asserted_by_provision_id"])
+    ):
+        return True
+    if evidence.get("source_evidence_kind") == "DOCUMENT_PREAMBLE" and re.match(
+        r"^[—–-]*\s*(?:(?:Quốc\s+hội|Chính\s+phủ|Bộ\s+trưởng[^.;]{0,180})\s+ban\s+hành\s+"
+        r"(?:Luật|Bộ\s+luật|Nghị\s+định|Thông\s+tư)\s+)?"
+        r"(?:s[ửư]a\s+đổi|bổ\s+sung)\b",
+        (evidence.get("source_span_text") or "").strip(),
+        re.IGNORECASE,
+    ):
+        return True
+    if (
+        action.get("document_list_operation") is True
+        and action.get("source_list_item_locator") == evidence.get("artifact_locator")
+        and any(
+            segment.get("locator") == evidence.get("artifact_locator")
+            for segment in action.get("source_context_segments", [])
+        )
+    ):
+        return True
+    node = provisions.get(action["asserted_by_provision_id"])
+    context = " ".join((evidence.get("source_span_text") or "").casefold().split())
+    heading = " ".join((node or {}).get("heading_text", "").casefold().split())
+    if (
+        evidence.get("legal_basis_provision_id") in (None, action["asserted_by_provision_id"])
+        and heading
+        and context.startswith(heading)
+    ):
+        return True
+    seen = set()
+    while node and node.get("parent_id") not in seen:
+        parent_id = node.get("parent_id")
+        if parent_id is not None and parent_id == evidence.get("legal_basis_provision_id"):
+            return True
+        seen.add(parent_id)
+        node = provisions.get(parent_id)
+        heading = " ".join((node or {}).get("heading_text", "").casefold().split())
+        if not evidence.get("legal_basis_provision_id") and heading and context.startswith(heading):
+            return True
+    return False
+
+
+def _source_verified_actions_at_span(
+    actions: list[dict],
+    evidence: dict | None,
+    provisions: dict[str, dict] | None = None,
+) -> list[dict]:
+    """Bind Action nguồn đã xác minh; không đòi bản sửa đổi phải được dựng xong."""
+    if evidence is None:
+        return []
+
+    return [
+        action
+        for action in actions
+        if action.get("verification_status") == "EVIDENCE_VERIFIED_TRANSITION_UNRESOLVED"
+        and action.get("effective_date_bound_state") == "KNOWN"
+        and isinstance(action.get("effective_date"), str)
+        and _source_action_aligned(action, evidence, provisions)
+    ]
+
+
 def _decision(
     candidate: dict, evidence: list[dict], action_ids: list[str]
 ) -> tuple[str, bool, dict | None]:
     if candidate.get("endpoint_resolution_status") != "RESOLVED_EXTERNAL_ALIAS":
-        if _AUTO_OUT_OF_SCOPE_ENDPOINT.search(candidate.get("target_title_raw") or ""):
-            return "REVIEWED_OUT_RELATION_TYPE_FALSE_POSITIVE", False, None
         return "NEEDS_ENDPOINT", False, None
     if action_ids:
         return "VERIFIED_ACTION_BACKED", True, None
@@ -644,6 +857,277 @@ def _decision(
     return "NEEDS_SOURCE_SPAN", False, None
 
 
+def _cessation_date_aligned(candidate: dict, action: dict) -> bool:
+    """Ngày phát sinh phải gắn lệnh cessation, không lấy ngày ban hành target trong tên."""
+    from labor_law_rag.cross_document.legal_candidates import _parse_date
+
+    text = candidate.get("source_context") or ""
+    verb = re.search(r"hết\s+hiệu\s+lực(?:\s+thi\s+hành)?", text, re.IGNORECASE)
+    if verb is None or action.get("effective_date_bound_state") != "KNOWN":
+        return False
+    if candidate.get("document_list_operation") is True and re.match(
+        r"^(?:\d+[.)]\s*)?Kể\s+từ\s+ngày\s+(?:Nghị\s+định|Thông\s+tư|Luật|Bộ\s+luật|Quyết\s+định)\s+này\s+có\s+hiệu\s+lực\b",
+        text,
+        re.IGNORECASE,
+    ):
+        return True
+    suffix = text[verb.end() :]
+    relative = re.match(
+        r"\s+(?:kể\s+)?từ\s+ngày\s+(?:Thông\s+tư(?:\s+liên\s+tịch)?|"
+        r"Nghị\s+định|Bộ\s+luật|Luật|Quyết\s+định)\s+này\s+có\s+hiệu\s+lực\b",
+        suffix,
+        re.IGNORECASE,
+    )
+    if relative:
+        return True
+    explicit = re.match(
+        r"\s+(?:kể\s+)?từ\s+(?:ngày\s+)?(\d{1,2}\s+tháng\s+\d{1,2}\s+năm\s+\d{4}|"
+        r"\d{1,2}[/-]\d{1,2}[/-]\d{4})",
+        suffix,
+        re.IGNORECASE,
+    )
+    return bool(explicit and _parse_date(explicit.group(1))[0] == action.get("effective_date"))
+
+
+def _source_action_processing_context(directory: Path, catalog_sha256: str) -> dict:
+    """Nối ledger consumer đã khóa và kiểm lại phân hoạch, không dựng nội dung target ngoài miền."""
+    from labor_law_rag.cross_document.domain_scope import (
+        load_provision_domain_scope,
+        scope_processing_documents,
+    )
+    from labor_law_rag.cross_document.source_verification import (
+        _action_consumers,
+        _scope_node_consumers,
+        _verify_target_lineage,
+    )
+    from labor_law_rag.temporal.processing_scope import verify_processing_scope
+
+    run = _run(directory / "run.json", "source Action reconstruction")
+    binding = run["inputs"]["temporal_processing_scope"]
+    ledger_dir = Path(binding["path"])
+    if _sha256(ledger_dir / "run.json") != binding["sha256"]:
+        raise ValueError("source Action processing lineage không khớp")
+    ledger_run = verify_processing_scope(ledger_dir, catalog_sha256, run["inputs"])
+    paths = {Path(row["path"]).name: Path(row["path"]) for row in ledger_run["inputs"].values()}
+    scope_dir = paths["provision_domain_decisions.jsonl"].parent
+    load_provision_domain_scope(scope_dir, catalog_sha256)
+    targets_dir = paths["action_provision_targets.jsonl"].parent
+    _verify_target_lineage(
+        _run(targets_dir / "run.json", "source Action targets"),
+        paths["priority_review_queue.jsonl"],
+        paths["adjudications.jsonl"].parent,
+        paths["structure_candidates.jsonl"].parent,
+        paths["documents.jsonl"].parent,
+        paths["document_relation_candidates.jsonl"].parent,
+        scope_dir,
+    )
+    scope_rows = _load_jsonl(paths["provision_domain_decisions.jsonl"])
+    provisions = {row["provision_id"]: row for row in scope_rows}
+    by_node = {row["source_node_candidate_id"]: row for row in scope_rows}
+    node_consumers = _scope_node_consumers(scope_rows, scope_processing_documents(scope_dir))
+    adjudications = {row["subject_id"]: row for row in _load_jsonl(paths["adjudications.jsonl"])}
+    targets = defaultdict(list)
+    for row in _load_jsonl(paths["action_provision_targets.jsonl"]):
+        targets[row["source_action_candidate_id"]].append(row)
+    ledger = {
+        row["source_action_candidate_id"]: row
+        for row in _load_jsonl(ledger_dir / "action_processing_decisions.jsonl")
+    }
+    by_pair = defaultdict(list)
+    for item in _load_jsonl(paths["priority_review_queue.jsonl"]):
+        if item["subject_type"] != "LEGISLATIVE_ACTION_CANDIDATE":
+            continue
+        decision = adjudications[item["subject_id"]]
+        expected = _action_consumers(item, decision, targets[item["subject_id"]], node_consumers)
+        stored = ledger[item["subject_id"]]
+        if any(stored.get(key) != value for key, value in expected.items()):
+            raise ValueError("source Action consumer proof không khớp phân hoạch hiện có")
+        source = by_node[item["asserting_node_candidate_id"]]
+        alignment = item | {"asserted_by_provision_id": source["provision_id"]}
+        for target in item["candidate_target_document_ids"]:
+            target_scope = _action_consumers(
+                item
+                | {
+                    "number_matches": [
+                        match
+                        for match in item.get("number_matches") or []
+                        if target in match.get("candidate_document_ids", [])
+                    ]
+                },
+                decision,
+                [row for row in targets[item["subject_id"]] if row["target_document_id"] == target],
+                node_consumers,
+            )
+            by_pair[item["asserting_document_id"], target].append(
+                (alignment, decision, stored | target_scope)
+            )
+    return {
+        "by_pair": by_pair,
+        "provisions": provisions,
+        "ledger_sha256": _sha256(ledger_dir / "action_processing_decisions.jsonl"),
+    }
+
+
+def _relation_processing_scope_proof(
+    source_id: str, target_id: str, evidence: dict, context: dict
+) -> dict | None:
+    matched = [
+        (item, decision, ledger)
+        for item, decision, ledger in context["by_pair"].get((source_id, target_id), [])
+        if _source_action_aligned(item, evidence, context["provisions"])
+    ]
+    if not matched or any(
+        decision["decision"] != "VERIFIED"
+        or ledger["consumer_resolution_status"] != "RESOLVED"
+        or "C1" in ledger["consumers"]
+        for _, decision, ledger in matched
+    ):
+        return None
+    return {
+        "decision": "NO_REQUIRED_C1_CONSUMER",
+        "source_action_candidate_ids": sorted({item["subject_id"] for item, _, _ in matched}),
+        "consumers": sorted(
+            {consumer for _, _, ledger in matched for consumer in ledger["consumers"]}
+        ),
+        "action_processing_decisions_sha256": context["ledger_sha256"],
+    }
+
+
+def _source_action_supplement(
+    directory: Path, catalog_sha256: str, inputs: dict
+) -> tuple[list[dict], dict]:
+    """Nạp Action qua cùng protocol nguồn, không nhập version hoặc interval của lượt mới."""
+    run = _run(directory / "run.json", "source Action reconstruction")
+    if run.get("catalog_sha256") != catalog_sha256:
+        raise ValueError("source Action reconstruction khác catalog")
+    _require_inputs(
+        run,
+        {
+            "identity_documents": inputs["identity_documents.jsonl"],
+            "relations": inputs["document_relation_candidates.jsonl"],
+        },
+        "source Action reconstruction",
+    )
+    checksums = {
+        "source_action_reconstruction": {
+            "path": str(directory),
+            "sha256": _sha256(directory / "run.json"),
+        },
+        "source_action_legislative_actions.jsonl": _verified_output(
+            directory, run, "legislative_actions.jsonl"
+        ),
+        "source_action_provision_identities.jsonl": _verified_output(
+            directory, run, "provision_identities.jsonl"
+        ),
+    }
+    from labor_law_rag.temporal.reconciliation_gate import reconciliation_gate
+
+    gate_path = directory / "input_gate.json"
+    gate = json.loads(gate_path.read_text(encoding="utf-8"))
+    upstream = {key: value["path"] for key, value in gate["inputs"].items()}
+    structure_dir = Path(upstream["structure"])
+    structure_run = _run(structure_dir / "run.json", "source Action structure")
+    selection = structure_run.get("official_html_action_sources")
+    if selection is not None:
+        from labor_law_rag.parsing.structure import _parse_html
+
+        parent_dir = Path(selection["parent_path"])
+        parent_run = _run(parent_dir / "run.json", "source Action parent structure")
+        if (
+            _sha256(parent_dir / "run.json") != selection["parent_run_sha256"]
+            or _verified_output(parent_dir, parent_run, "structure_candidates.jsonl")
+            != selection["parent_structure_sha256"]
+            or parent_run["catalog_sha256"] != catalog_sha256
+            or parent_run["input_identity_documents_sha256"] != inputs["identity_documents.jsonl"]
+        ):
+            raise ValueError("source Action parent structure khác lineage")
+        docs = {
+            row["document_id"]: row
+            for row in _load_jsonl(Path(upstream["identity"]) / "documents.jsonl")
+            if row.get("is_canonical") is not False
+        }
+        manifest_path = Path(run["inputs"]["official_metadata_manifest"]["path"])
+        if _sha256(manifest_path) != structure_run["manifest_sha256"]:
+            raise ValueError("source Action HTML manifest khác lineage")
+        records = {
+            row["artifact_id"]: row
+            for row in json.loads(manifest_path.read_text(encoding="utf-8"))["artifacts"]
+        }
+        selected = set(selection["document_ids"])
+        actual_nodes = [
+            row
+            for row in _load_jsonl(structure_dir / "structure_candidates.jsonl")
+            if row["document_id"] in selected
+        ]
+        expected_nodes = []
+        for document_id in sorted(selected):
+            document = docs[document_id]
+            record = records[document["artifact_id"]]
+            path = Path(record["storage_path"])
+            if _sha256(path) != record["sha256"]:
+                raise ValueError("source Action HTML raw checksum không khớp")
+            content = json.loads(path.read_text(encoding="utf-8"))["data"]["documentContent"][
+                "content"
+            ]
+            if hashlib.sha256(content.encode()).hexdigest() != document["content_sha256"]:
+                raise ValueError("source Action HTML content checksum không khớp")
+            expected_nodes.extend(_parse_html(document, content)[0])
+        if {row["node_candidate_id"]: row for row in actual_nodes} != {
+            row["node_candidate_id"]: row for row in expected_nodes
+        }:
+            raise ValueError("source Action HTML structure không khớp tái dựng raw")
+        checksums["source_action_parent_structure_candidates"] = selection[
+            "parent_structure_sha256"
+        ]
+    with tempfile.TemporaryDirectory(prefix="source-action-gate-") as temporary:
+        replay = reconciliation_gate(
+            gate["catalog_path"],
+            upstream["identity"],
+            upstream["structure"],
+            upstream["relations"],
+            upstream["legal_candidates"],
+            upstream["action_targets"],
+            Path(temporary) / "gate.json",
+            adjudication_dir=upstream["adjudication"],
+            reconstruction_dir=directory,
+        )
+    if (
+        replay.get("hard_blockers")
+        or any(
+            replay["output_sha256"].get(key) != value
+            for key, value in gate["output_sha256"].items()
+        )
+        or replay["catalog_sha256"] != catalog_sha256
+    ):
+        raise ValueError("source Action input gate không khớp upstream hiện tại")
+    candidates_path = Path(upstream["legal_candidates"]) / "legislative_action_candidates.jsonl"
+    if _sha256(candidates_path) != run["inputs"]["actions"]:
+        raise ValueError("source Action candidates khác lineage")
+    candidates = {row["action_candidate_id"]: row for row in _load_jsonl(candidates_path)}
+    checksums["source_action_input_gate.json"] = _sha256(gate_path)
+    processing = run["inputs"].get("temporal_processing_scope")
+    if not isinstance(processing, dict):
+        raise TypeError("source Action thiếu ledger processing cùng lineage")
+    checksums["source_action_processing_decisions.jsonl"] = _sha256(
+        Path(processing["path"]) / "action_processing_decisions.jsonl"
+    )
+    actions = []
+    for row in _load_jsonl(directory / "legislative_actions.jsonl"):
+        if row.get("action_type") not in _ACTION_RELATION_TYPES:
+            continue
+        if row.get("verification_status") != "EVIDENCE_VERIFIED_TRANSITION_UNRESOLVED":
+            raise ValueError("source Action chưa xác minh evidence")
+        candidate = candidates.get(row["source_action_candidate_id"])
+        if candidate is None or candidate.get("action_verb_raw") != row.get("action_verb_raw"):
+            raise ValueError("source Action không khớp candidate")
+        passive = re.match(r"hết\s+hiệu\s+lực", row.get("action_verb_raw") or "", re.IGNORECASE)
+        if row.get("effective_date_bound_state") == "KNOWN" and (
+            not passive or _cessation_date_aligned(candidate, row)
+        ):
+            actions.append(row)
+    return actions, checksums
+
+
 def review_domain_relations(
     catalog_path: str | Path,
     identity_dir: str | Path,
@@ -656,6 +1140,8 @@ def review_domain_relations(
     source_manifest_path: str | Path | None = None,
     review_decisions_path: str | Path | None = None,
     review_source_queue_path: str | Path | None = None,
+    review_resolution_path: str | Path | None = None,
+    source_actions_reconstruction_dir: str | Path | None = None,
 ) -> dict:
     """Rà soát mọi quan hệ chạm vào lát cắt miền lao động đã đóng băng."""
 
@@ -680,6 +1166,15 @@ def review_domain_relations(
                     review_decisions_path = saved_decisions
                     review_source_queue_path = saved_queue
     catalog, catalog_sha256 = load_catalog(catalog_path)
+    resolution = (
+        load_resolution(
+            review_resolution_path,
+            snapshot_cutoff=catalog["snapshot_cutoff"],
+            catalog_sha256=catalog_sha256,
+        )
+        if review_resolution_path is not None
+        else None
+    )
     runs = {
         "identity": _run(identity_dir / "run.json", "identity run"),
         "relations": _run(relations_dir / "run.json", "relation run"),
@@ -720,6 +1215,30 @@ def review_domain_relations(
             domain_scope_dir, runs["domain_scope"], "domain_normative_legislative_actions.jsonl"
         ),
     }
+    _require_inputs(
+        runs["domain_scope"],
+        {
+            "identity_documents": input_checksums["identity_documents.jsonl"],
+            **{
+                key: input_checksums[key]
+                for key in (
+                    "reconstruction_provision_identities.jsonl",
+                    "reconstruction_provision_versions.jsonl",
+                    "reconstruction_legislative_actions.jsonl",
+                    "promotion_normative_legislative_actions.jsonl",
+                )
+            },
+        },
+        "domain relation scope",
+    )
+    _require_inputs(
+        runs["reconstruction"],
+        {
+            "identity_documents": input_checksums["identity_documents.jsonl"],
+            "relations": input_checksums["document_relation_candidates.jsonl"],
+        },
+        "domain relation reconstruction",
+    )
     source_records = {}
     source_records_by_key = {}
     if source_manifest_path is not None:
@@ -767,6 +1286,14 @@ def review_domain_relations(
     elif review_source_queue_path is not None:
         raise ValueError("review source queue requires review decisions")
 
+    dependency_path = domain_scope_dir / "source_dependency_candidates.jsonl"
+    has_dependencies = runs["domain_scope"].get("schema_version") == 3 or (
+        "source_dependency_candidates.jsonl" in runs["domain_scope"].get("output_sha256", {})
+    )
+    if has_dependencies:
+        input_checksums["source_dependency_candidates.jsonl"] = _verified_output(
+            domain_scope_dir, runs["domain_scope"], "source_dependency_candidates.jsonl"
+        )
     documents = {}
     for row in _load_jsonl(identity_dir / "documents.jsonl"):
         document_id = row["document_id"]
@@ -781,12 +1308,13 @@ def review_domain_relations(
         for row in _load_jsonl(domain_scope_dir / "promoted_transition_domain_decisions.jsonl")
         if row["domain_decision"] == "DEFERRED_BOUNDARY_PENDING_VERIFIED_RELATION"
     ]
-    deferred_action_ids = {row["action_id"] for row in deferred_transition_rows}
-    deferred_transition_by_action = {row["action_id"]: row for row in deferred_transition_rows}
-    promoted_actions = {
-        row["action_id"]: row
-        for row in _load_jsonl(promotion_dir / "normative_legislative_actions.jsonl")
-    }
+    deferred_transition_by_action = _index_action_endpoints(
+        deferred_transition_rows, "deferred transitions"
+    )
+    deferred_action_ids = set(deferred_transition_by_action)
+    promoted_actions = _index_action_endpoints(
+        _load_jsonl(promotion_dir / "normative_legislative_actions.jsonl"), "promotion"
+    )
     priority_boundary_ids = {
         promoted_actions[action_id]["target_entity_id"] for action_id in deferred_action_ids
     }
@@ -796,7 +1324,13 @@ def review_domain_relations(
     candidates_by_source_number: dict[str, dict[str, list[str]]] = defaultdict(
         lambda: defaultdict(list)
     )
-    for candidate in _load_jsonl(relations_dir / "document_relation_candidates.jsonl"):
+    relation_candidates = _load_jsonl(relations_dir / "document_relation_candidates.jsonl")
+    if has_dependencies:
+        dependencies = _load_jsonl(dependency_path)
+        if any(row.get("verification_status") != "CANDIDATE" for row in dependencies):
+            raise ValueError("dependency từ nội dung nguồn phải giữ trạng thái CANDIDATE")
+        relation_candidates.extend(dependencies)
+    for candidate in relation_candidates:
         slice_name = _slice_name(
             candidate["source_document_id"],
             candidate.get("target_document_id"),
@@ -843,14 +1377,48 @@ def review_domain_relations(
             ):
                 raise ValueError(f"stale relation endpoint artifact: {candidate_id}")
     deferred_actions = [promoted_actions[action_id] for action_id in sorted(deferred_action_ids)]
+    scoped_actions = _load_jsonl(domain_scope_dir / "domain_normative_legislative_actions.jsonl")
+    for action in scoped_actions:
+        promoted = promoted_actions.get(_action_endpoint_key(action))
+        if promoted is None or any(action.get(key) != value for key, value in promoted.items()):
+            raise ValueError(f"domain action does not match promotion: {action.get('action_id')}")
+    causal_actions = [
+        action
+        for action in scoped_actions + deferred_actions
+        if action["action_type"] in _ACTION_RELATION_TYPES
+    ]
     relation_actions = _load_jsonl(reconstruction_dir / "legislative_actions.jsonl")
+    supplemental_actions = {}
+    supplemental_provisions = []
+    processing_context = None
+    if source_actions_reconstruction_dir is not None:
+        directory = Path(source_actions_reconstruction_dir)
+        extra_actions, extra_inputs = _source_action_supplement(
+            directory, catalog_sha256, input_checksums
+        )
+        input_checksums.update(extra_inputs)
+        processing_context = _source_action_processing_context(directory, catalog_sha256)
+        input_checksums["source_action_processing_decisions.jsonl"] = processing_context[
+            "ledger_sha256"
+        ]
+        existing_action_ids = {row["action_id"] for row in relation_actions}
+        supplemental_actions = {
+            row["action_id"]: row
+            for row in extra_actions
+            if row["action_id"] not in existing_action_ids
+        }
+        relation_actions += list(supplemental_actions.values())
+        supplemental_provisions = _load_jsonl(directory / "provision_identities.jsonl")
     if any(
         action.get("verification_status") != "EVIDENCE_VERIFIED_TRANSITION_UNRESOLVED"
         for action in relation_actions
     ):
         raise ValueError("reconstruction contains a non-verified legislative action")
-    action_provision_ids = {row["asserted_by_provision_id"] for row in relation_actions}
+    action_provision_ids = {
+        row["asserted_by_provision_id"] for row in relation_actions + causal_actions
+    }
     provision_document = {}
+    source_provisions = {}
     with (reconstruction_dir / "provision_identities.jsonl").open(encoding="utf-8") as file:
         for line in file:
             row = json.loads(line)
@@ -859,15 +1427,29 @@ def review_domain_relations(
                 or row["provision_id"] in action_provision_ids
             ):
                 provision_document[row["provision_id"]] = row["document_id"]
+                source_provisions[row["provision_id"]] = row
+
+    for row in supplemental_provisions:
+        if row["provision_id"] in action_provision_ids:
+            existing = source_provisions.get(row["provision_id"])
+            if existing is not None and existing != row:
+                raise ValueError("source Action provision identity conflict")
+            provision_document[row["provision_id"]] = row["document_id"]
+            source_provisions[row["provision_id"]] = row
 
     actions_by_pair: dict[tuple[str, str], list[dict]] = defaultdict(list)
-    for action in relation_actions:
+    for action in causal_actions:
         source_id = provision_document.get(action["asserted_by_provision_id"])
         if source_id is None:
             raise ValueError(
                 f"missing action source provision: {action['asserted_by_provision_id']}"
             )
         actions_by_pair[(source_id, action["target_entity_id"])].append(action)
+    source_actions_by_pair: dict[tuple[str, str], list[dict]] = defaultdict(list)
+    for action in relation_actions:
+        source_id = provision_document[action["asserted_by_provision_id"]]
+        if source_id in source_document_ids:
+            source_actions_by_pair[(source_id, action["target_entity_id"])].append(action)
 
     deferred_pairs = {
         (provision_document[action["asserted_by_provision_id"]], action["target_entity_id"])
@@ -883,6 +1465,35 @@ def review_domain_relations(
 
     evidence_by_candidate: dict[str, list[dict]] = defaultdict(list)
     versions_by_element: dict[tuple[str, str, int], list[dict]] = defaultdict(list)
+    raw_elements_by_artifact: dict[str, dict[int, str]] = {}
+
+    def version_source_numbers(version: dict) -> dict[str, list[tuple[int, str]]]:
+        """Ánh xạ số hiệu trong version về đúng phần tử raw đã kiểm checksum."""
+        artifact_id = version.get("artifact_id")
+        record = source_records.get(artifact_id)
+        if record is None or not str(record.get("storage_path", "")).endswith(".json"):
+            return {}
+        if artifact_id not in raw_elements_by_artifact:
+            source_path = Path(record["storage_path"])
+            if _sha256(source_path) != record["sha256"]:
+                raise ValueError(f"source artifact checksum mismatch: {artifact_id}")
+            payload = json.loads(source_path.read_text(encoding="utf-8"))
+            content = ((payload.get("data") or {}).get("documentContent") or {}).get("content")
+            if not isinstance(content, str):
+                return {}
+            raw_elements_by_artifact[artifact_id] = {
+                element["index"]: element["text"] for element in _elements_and_preamble(content)[0]
+            }
+        by_number: dict[str, list[tuple[int, str]]] = defaultdict(list)
+        elements = raw_elements_by_artifact[artifact_id]
+        for index in dict.fromkeys(version.get("source_element_indexes") or []):
+            text = elements.get(index, "")
+            for match in _DOCUMENT_NUMBER.finditer(text):
+                number = _normalized_number(match.group())
+                if number:
+                    by_number[number].append((index, match.group()))
+        return by_number
+
     with (reconstruction_dir / "provision_versions.jsonl").open(encoding="utf-8") as file:
         for line in file:
             version = json.loads(line)
@@ -894,26 +1505,46 @@ def review_domain_relations(
                     version
                 )
             text = version.get("text_normalized") or ""
-            for match in _DOCUMENT_NUMBER.finditer(text):
+            matches = list(_DOCUMENT_NUMBER.finditer(text))
+            text_counts = Counter(_normalized_number(match.group()) for match in matches)
+            raw_numbers = version_source_numbers(version) if source_records else {}
+            ordinal_by_number: Counter[str] = Counter()
+            for match in matches:
                 number = _normalized_number(match.group())
+                ordinal = ordinal_by_number[number]
+                ordinal_by_number[number] += 1
                 candidate_ids = candidates_by_source_number[source_id].get(number or "")
                 if not candidate_ids:
                     continue
                 context_type, context = _relation_context_kind(text, match.start(), match.end())
+                raw_matches = raw_numbers.get(number or "", [])
+                if source_records and len(raw_matches) != text_counts[number]:
+                    continue
+                if source_records:
+                    element_index, raw_span = raw_matches[ordinal]
+                    if raw_span != match.group():
+                        continue
+                    locator = f"$.data.documentContent.content.html_elements[{element_index}]"
+                else:
+                    locator = version.get("artifact_locator")
+                    raw_span = context
                 evidence = {
                     "legal_basis_provision_id": version["provision_id"],
                     "source_version_id": version["version_id"],
                     "source_version_content_hash": version["content_hash"],
                     "source_version_binding_status": "DIRECT_PROVISION_VERSION",
                     "artifact_id": version.get("artifact_id"),
-                    "artifact_locator": version.get("artifact_locator"),
+                    "artifact_locator": locator,
                     "normalized_text_span_start": match.start(),
                     "normalized_text_span_end": match.end(),
-                    "source_span_text": context,
+                    "source_span_text": raw_span,
+                    "source_context_text": context,
                     "context_relation_type": context_type,
                 }
                 for candidate_id in candidate_ids:
-                    evidence_by_candidate[candidate_id].append(evidence)
+                    target = documents.get(candidates_by_id[candidate_id].get("target_document_id"))
+                    if _reference_identity_date_matches(text, match.start(), match.end(), target):
+                        evidence_by_candidate[candidate_id].append(evidence)
 
     fulltext_match_counts = Counter()
     title_date_match_counts = Counter()
@@ -940,17 +1571,31 @@ def review_domain_relations(
             inherited_contexts = _inherited_element_contexts(elements)
             for element in elements:
                 text = element["text"]
+                normalized_text = " ".join(text.casefold().split())
+                title = " ".join((document.get("title") or "").casefold().split())
+                is_document_title = (
+                    element["index"] in preamble_indexes
+                    and len(normalized_text) >= 30
+                    and normalized_text in title
+                )
                 for match_index, match in enumerate(_DOCUMENT_NUMBER.finditer(text)):
                     number = _normalized_number(match.group())
                     candidate_ids = candidates_by_number.get(number or "")
                     if not candidate_ids:
                         continue
                     context_type, context = _relation_context_kind(text, match.start(), match.end())
+                    if is_document_title:
+                        context_type = "REFERENCES"
                     if match_index == 0 and element["index"] in inherited_contexts:
                         context_type = inherited_contexts[element["index"]]
                     for candidate_id in candidate_ids:
                         fulltext_match_counts[candidate_id] += 1
                         candidate = candidates_by_id[candidate_id]
+                        target = documents.get(candidate.get("target_document_id"))
+                        if not _reference_identity_date_matches(
+                            text, match.start(), match.end(), target
+                        ):
+                            continue
                         is_preamble_basis = (
                             candidate.get("relation_type_raw") == 3
                             and element["index"] in preamble_indexes
@@ -973,7 +1618,7 @@ def review_domain_relations(
                                 ),
                                 "normalized_text_span_start": match.start(),
                                 "normalized_text_span_end": match.end(),
-                                "source_span_text": context,
+                                "source_span_text": text,
                                 "context_relation_type": context_type,
                                 "source_evidence_kind": "DOCUMENT_PREAMBLE",
                             }
@@ -998,7 +1643,7 @@ def review_domain_relations(
     verified_by_key = {}
     deferred_transition_decisions = []
     counts = Counter()
-    for action in deferred_actions:
+    for action in causal_actions:
         source_id = provision_document[action["asserted_by_provision_id"]]
         pair = (source_id, action["target_entity_id"])
         metadata_candidates = metadata_by_pair.get(pair, [])
@@ -1007,7 +1652,7 @@ def review_domain_relations(
             for candidate in metadata_candidates
             if candidate.get("relation_type_raw") == _ACTION_RAW_TYPES[action["action_type"]]
         )
-        key = ("ACTION", action["action_id"])
+        key = ("ACTION", *_action_endpoint_key(action))
         verified_by_key[key] = {
             "relation_id": _stable_id("domain-relation", *key),
             "source_relation_candidate_ids": aligned_candidate_ids,
@@ -1023,24 +1668,29 @@ def review_domain_relations(
             "source_span_start": action.get("source_span_start"),
             "source_span_end": action.get("source_span_end"),
             "event_date": action.get("effective_date"),
+            "creates_version_id": action.get("creates_version_id"),
+            "ends_version_id": action.get("ends_version_id"),
             "valid_from": None,
             "valid_to": None,
             "start_bound_state": "UNKNOWN",
             "end_bound_state": "UNKNOWN",
             "verification_status": "VERIFIED_ACTION_BACKED_RELATION",
             "normative_graph_eligible": False,
-            "normative_gold_eligible": False,
         }
         metadata_status = (
             "ACTION_AND_METADATA_RELATION_VERIFIED"
             if aligned_candidate_ids
             else "ACTION_RELATION_VERIFIED_METADATA_ABSENT"
         )
-        transition = deferred_transition_by_action[action["action_id"]]
+        transition = deferred_transition_by_action.get(_action_endpoint_key(action))
+        if transition is None:
+            continue
         deferred_transition_decisions.append(
             {
-                "transition_candidate_id": transition["transition_candidate_id"],
+                "transition_candidate_id": transition.get("transition_candidate_id"),
                 "action_id": action["action_id"],
+                "creates_version_id": action.get("creates_version_id"),
+                "ends_version_id": action.get("ends_version_id"),
                 "source_document_id": source_id,
                 "target_document_id": action["target_entity_id"],
                 "relation_type": _ACTION_RELATION_TYPES[action["action_type"]],
@@ -1053,7 +1703,6 @@ def review_domain_relations(
                 "effective_date_bound_state": action.get("effective_date_bound_state"),
                 "labor_domain_relation_path_eligible": True,
                 "normative_graph_eligible": False,
-                "normative_gold_eligible": False,
             }
         )
         counts[f"deferred_transition_relation:{metadata_status}"] += 1
@@ -1070,16 +1719,12 @@ def review_domain_relations(
         action_ids = sorted(action["action_id"] for action in aligned_actions)
         evidence = evidence_by_candidate.get(candidate["relation_candidate_id"], [])
         decision, source_verified, selected_evidence = _decision(candidate, evidence, action_ids)
+        if not aligned_actions and source_verified:
+            aligned_actions = _source_aligned_actions(pair_actions, selected_evidence)
+            if aligned_actions:
+                action_ids = sorted({action["action_id"] for action in aligned_actions})
+                decision = "VERIFIED_ACTION_BACKED"
         review = review_decisions.get(candidate["relation_candidate_id"])
-        if (
-            review is not None
-            and review["decision_status"] == _REVIEWED_UNRESOLVED_DECISION
-            and _AUTO_OUT_OF_SCOPE_ENDPOINT.search(candidate.get("target_title_raw") or "")
-        ):
-            review = None
-            decision = "REVIEWED_OUT_RELATION_TYPE_FALSE_POSITIVE"
-            source_verified = False
-            selected_evidence = None
         auto_reviewed_out = review is None and decision in _REVIEWED_OUT_DECISIONS
         reviewed_out = auto_reviewed_out or (
             review is not None and review["decision_status"] in _REVIEWED_OUT_DECISIONS
@@ -1101,6 +1746,26 @@ def review_domain_relations(
                 candidate["source_document_id"],
                 versions_by_element,
             )
+            if not aligned_actions:
+                aligned_actions = _source_verified_actions_at_span(
+                    source_actions_by_pair.get(
+                        (candidate["source_document_id"], candidate.get("target_document_id")), []
+                    ),
+                    selected_evidence,
+                    source_provisions,
+                )
+                if aligned_actions:
+                    action_ids = sorted({action["action_id"] for action in aligned_actions})
+                    decision = "VERIFIED_ACTION_BACKED"
+            if not aligned_actions and processing_context is not None:
+                proof = _relation_processing_scope_proof(
+                    candidate["source_document_id"],
+                    candidate["target_document_id"],
+                    selected_evidence,
+                    processing_context,
+                )
+                if proof is not None:
+                    selected_evidence = selected_evidence | {"processing_scope_evidence": proof}
         candidate_raw_type = candidate.get("relation_type_raw")
         row = candidate | {
             "relation_type_candidate": (
@@ -1150,7 +1815,6 @@ def review_domain_relations(
             ),
             "source_relation_verified": source_verified,
             "normative_graph_eligible": False,
-            "normative_gold_eligible": False,
         }
         decisions.append(row)
         counts[f"domain_slice:{candidate['domain_slice']}"] += 1
@@ -1168,7 +1832,7 @@ def review_domain_relations(
             if aligned_actions:
                 relation_inputs = [
                     (
-                        ("ACTION", action["action_id"]),
+                        ("ACTION", *_action_endpoint_key(action)),
                         _ACTION_RELATION_TYPES[action["action_type"]],
                         {
                             "legal_basis_provision_id": action["asserted_by_provision_id"],
@@ -1177,6 +1841,13 @@ def review_domain_relations(
                             "artifact_locator": action.get("artifact_locator"),
                             "source_span_start": action.get("source_span_start"),
                             "source_span_end": action.get("source_span_end"),
+                            "event_date": action.get("effective_date"),
+                            "source_action_verification_status": action.get("verification_status"),
+                            **(
+                                {"source_action_evidence": action}
+                                if action["action_id"] in supplemental_actions
+                                else {}
+                            ),
                         },
                         "VERIFIED_ACTION_BACKED_RELATION",
                     )
@@ -1220,7 +1891,6 @@ def review_domain_relations(
                         "end_bound_state": "UNKNOWN",
                         "verification_status": verification_status,
                         "normative_graph_eligible": False,
-                        "normative_gold_eligible": False,
                     },
                 )
                 verified_row["source_relation_candidate_ids"].append(
@@ -1250,6 +1920,63 @@ def review_domain_relations(
     verified = sorted(verified_by_key.values(), key=lambda row: row["relation_id"])
     for row in verified:
         row["source_relation_candidate_ids"] = sorted(set(row["source_relation_candidate_ids"]))
+        if row["source_entity_id"] not in documents or row["target_entity_id"] not in documents:
+            raise ValueError(f"domain relation endpoint is missing: {row['relation_id']}")
+    if resolution is not None:
+        try:
+            apply_owned_resolutions(
+                decisions,
+                resolution,
+                "domain_relations",
+                case_fields={"DOMAIN_RELATION_SOURCE": ("relation_candidate_id",)},
+                positive_predicates={
+                    "DOMAIN_RELATION_SOURCE": lambda row: (
+                        row.get("source_relation_verified") is True
+                    )
+                },
+                case_types={"DOMAIN_RELATION_SOURCE"},
+            )
+        except ReviewResolutionError as error:
+            raise ValueError(str(error)) from error
+        fail_closed_ids = {
+            row["relation_candidate_id"]
+            for row in decisions
+            if row.get("case_type") == "DOMAIN_RELATION_SOURCE"
+            and row.get("review_status") == row.get("final_decision")
+            and row.get("normative_graph_eligible") is False
+            and row.get("final_decision")
+            and row.get("final_decision") != "VERIFIED_DIRECT_OFFICIAL_SOURCE"
+        }
+        if fail_closed_ids:
+            verified = [
+                row
+                for row in verified
+                if not fail_closed_ids.intersection(row.get("source_relation_candidate_ids", []))
+            ]
+        markers = {
+            row["relation_candidate_id"]: {
+                key: row[key]
+                for key in (
+                    "review_case_id",
+                    "case_type",
+                    "case_checksum",
+                    "final_decision",
+                    "decision_basis",
+                    "decided_at",
+                    "reviewers",
+                )
+            }
+            for row in decisions
+            if row.get("case_type") == "DOMAIN_RELATION_SOURCE"
+            and isinstance(row.get("review_case_id"), str)
+        }
+        for row in verified:
+            candidates = row.get("source_relation_candidate_ids", [])
+            marker = next(
+                (markers[candidate] for candidate in candidates if candidate in markers), None
+            )
+            if marker is not None:
+                row.update(marker)
     output_rows = {
         "domain_relation_decisions.jsonl": decisions,
         "source_verified_domain_relations.jsonl": verified,
@@ -1273,13 +2000,16 @@ def review_domain_relations(
         "catalog_sha256": catalog_sha256,
         "inputs": dict(sorted(input_checksums.items())),
         "status": "SUCCEEDED",
-        "normative_graph_status": "BLOCKED_PENDING_TEMPORAL_RELATION_RECONCILIATION",
-        "normative_gold_status": "BLOCKED_PENDING_BENCHMARK_ADJUDICATION",
         "counts": dict(sorted(counts.items())),
         "started_at": started_at,
         "ended_at": _utc_now(),
         "output_sha256": {name: _sha256(output_dir / name) for name in _OUTPUTS},
     }
+    if resolution is not None:
+        run["inputs"]["review_resolution"] = {
+            "path": resolution.path.as_posix(),
+            "sha256": resolution.sha256,
+        }
     with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=output_dir, delete=False) as file:
         json.dump(run, file, ensure_ascii=False, indent=2)
         file.write("\n")
@@ -1302,6 +2032,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--source-manifest")
     parser.add_argument("--review-decisions")
     parser.add_argument("--review-source-queue")
+    parser.add_argument("--review-resolution")
+    parser.add_argument("--source-actions-reconstruction-dir")
     args = parser.parse_args(argv)
     try:
         result = review_domain_relations(
@@ -1315,6 +2047,8 @@ def main(argv: list[str] | None = None) -> None:
             source_manifest_path=args.source_manifest,
             review_decisions_path=args.review_decisions,
             review_source_queue_path=args.review_source_queue,
+            review_resolution_path=args.review_resolution,
+            source_actions_reconstruction_dir=args.source_actions_reconstruction_dir,
         )
     except (OSError, ValueError) as error:
         parser.exit(1, f"error: {error}\n")

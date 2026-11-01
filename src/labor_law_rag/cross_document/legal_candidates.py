@@ -13,6 +13,7 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 
 from labor_law_rag.ingestion.acquire import load_catalog
+from labor_law_rag.parsing.source_text import project_source_segments
 from labor_law_rag.parsing.vbpl import _sha256, _stable_id, _write_line
 
 
@@ -24,7 +25,7 @@ _ACTION_PATTERNS = {
     "ADD": re.compile(r"\bbổ\s+sung\b", re.IGNORECASE),
     "AMEND": re.compile(r"\bsửa\s+đổi\b", re.IGNORECASE),
     "REPLACE": re.compile(r"\bthay\s+thế\b", re.IGNORECASE),
-    "REPEAL": re.compile(r"\b(?:bãi\s+bỏ|bỏ)\b", re.IGNORECASE),
+    "REPEAL": re.compile(r"\b(?:bãi\s+bỏ|bỏ|hết\s+hiệu\s+lực(?:\s+thi\s+hành)?)\b", re.IGNORECASE),
     "SUSPEND": re.compile(
         r"\b(?:tạm\s+ngừng|ngưng|đình\s+chỉ)\s+"
         r"(?:thi\s+hành|hiệu\s+lực(?:\s+thi\s+hành)?)\b",
@@ -174,7 +175,8 @@ _VIETNAMESE_DATE = re.compile(
 _NUMERIC_DATE = re.compile(r"^(\d{1,2})\s*[/-]\s*(\d{1,2})\s*[/-]\s*(\d{4})$")
 _PARENTHETICAL_DATE = re.compile(r"^\s*\(\s*(?P<date>\d{1,2}[/-]\d{1,2}[/-]\d{4})\s*\)")
 _TARGET_REFERENCE = re.compile(
-    r"\b(?:Điều|Khoản|Điểm|Tiết|Chương|Mục|Phụ\s+lục)\s+[^.;]{1,240}",
+    r"\b(?:Điều|Khoản|Điểm|Tiết|Chương|Mục|Phụ\s+lục)\s+"
+    r"(?:[^.;]|(?<=\d)\.(?=\d)){1,240}",
     re.IGNORECASE,
 )
 _DIRECT_EFFECTIVITY_SUBJECT = re.compile(
@@ -284,10 +286,18 @@ def _structure_nodes(structure_dir: Path, catalog_sha256: str) -> tuple[dict, Pa
 
 
 def _context(text: str, start: int, end: int) -> tuple[str, int, int]:
-    boundaries = [match.start() for match in re.finditer(r"(?<!\d)\.|\.(?!\d)|[;\n]", text)]
+    text_replacement = bool(re.match(r"thay\s+thế\s+(?:cụm\s+)?từ\b", text[start:], re.IGNORECASE))
+    boundary = r"(?<!\d)\.|\.(?!\d)|\n" if text_replacement else r"(?<!\d)\.|\.(?!\d)|[;\n]"
+    boundaries = [match.start() for match in re.finditer(boundary, text)]
     left = max((position for position in boundaries if position < start), default=-1) + 1
     right = next((position + 1 for position in boundaries if position >= end), len(text))
-    if right - left > 1200:
+    if text_replacement:
+        next_action = re.search(
+            r";\s*(?:Sửa\s+đổi|Bổ\s+sung|Thay\s+thế|Bãi\s+bỏ)\b", text[end:right], re.IGNORECASE
+        )
+        if next_action:
+            right = end + next_action.start() + 1
+    if right - left > 1200 and not text_replacement:
         left = max(left, start - 500)
         right = min(right, end + 500)
     raw = text[left:right]
@@ -328,6 +338,16 @@ def _is_direct_action(
     action_type: str, context: str, match_start: int, heading_context: tuple[str, ...]
 ) -> bool:
     context = context.strip()
+    if action_type == "REPEAL" and re.match(
+        r"hết\s+hiệu\s+lực", context[match_start:], re.IGNORECASE
+    ):
+        from labor_law_rag.cross_document.action_targets import _DOCUMENT_NUMBER
+        from labor_law_rag.cross_document.domain_relations import _relation_context_kind
+
+        return any(
+            _relation_context_kind(context, match.start(), match.end())[0] == "REPEALS"
+            for match in _DOCUMENT_NUMBER.finditer(context[:match_start])
+        )
     action_context = context
     label_match = _LEADING_ITEM_LABEL.match(context)
     if label_match is not None and match_start >= label_match.end():
@@ -349,6 +369,7 @@ def _is_direct_action(
         or _NON_NORMATIVE_POLICY_ACTION.search(action_context)
         or _META_ACTION_CONTEXT.search(action_context)
         or _NON_NORMATIVE_PASSIVE_ACTION.search(action_context)
+        or re.search(r"\bđã\s+được\s*$", action_context[:match_start], re.IGNORECASE)
         or (action_type == "REPLACE" and _NON_NORMATIVE_PASSIVE_REPLACE.search(action_context))
         or any(_META_ACTION_HEADING.search(heading) for heading in heading_context)
         or (action_type == "REPEAL" and _NON_EXECUTED_PASSIVE_REPEAL.search(context))
@@ -457,6 +478,9 @@ def _source(
     context_end: int,
     ancestor_context: list[dict],
 ) -> dict:
+    span_segments = project_source_segments(node, start, end)
+    context_segments = project_source_segments(node, context_start, context_end)
+    locator = span_segments[0]["locator"] if span_segments else node.get("source_locator")
     return {
         "asserting_node_candidate_id": node["node_candidate_id"],
         "asserting_node_type": node.get("node_type"),
@@ -467,18 +491,64 @@ def _source(
         "asserting_document_candidate_id": node.get("document_candidate_id"),
         "identity_status": node.get("identity_status"),
         "artifact_id": node.get("artifact_id"),
-        "artifact_locator": node.get("source_locator"),
+        "artifact_locator": locator,
         "source_content_sha256": node.get("direct_content_sha256"),
         "source_span_start": start,
         "source_span_end": end,
         "source_span_text": node["direct_content"][start:end],
+        "source_span_segments": span_segments,
         "source_context_start": context_start,
         "source_context_end": context_end,
         "source_context": context,
+        "source_context_segments": context_segments,
+        "structure_issues": node.get("structure_issues", []),
         "ancestor_context": ancestor_context,
         "verification_status": "CANDIDATE",
-        "candidate_basis": "STRUCTURE_TEXT_CONTEXT_RULES_V16",
+        "candidate_basis": "STRUCTURE_TEXT_CONTEXT_RULES_V17",
     }
+
+
+def _document_list_source_context(parent: dict, child: dict) -> dict:
+    """Giữ câu dẫn và mục liệt kê trong cùng context với locator riêng của từng đoạn."""
+    content = parent["direct_content"]
+    child_text = child["direct_content"]
+    shift = len(content) + 1
+    parent_segments = project_source_segments(parent, 0, len(content)) or [
+        {"start": 0, "end": len(content), "locator": parent["source_locator"]}
+    ]
+    child_segments = project_source_segments(child, 0, len(child_text)) or [
+        {"start": 0, "end": len(child_text), "locator": child["source_locator"]}
+    ]
+    segments = parent_segments + [
+        segment | {"start": segment["start"] + shift, "end": segment["end"] + shift}
+        for segment in child_segments
+    ]
+    return parent | {
+        "direct_content": content + " " + child_text,
+        "direct_content_segments": segments,
+    }
+
+
+def _document_list_children(path: Path) -> dict[str, list[dict]]:
+    """Nối lệnh ở câu dẫn với từng mục trực tiếp, không lấy số hiệu bên trong tên làm chủ thể."""
+    declarations = set()
+    children = {}
+    for line in path.open(encoding="utf-8"):
+        node = json.loads(line)
+        content = node.get("direct_content") or ""
+        if re.search(
+            r"(?:\bbãi\s+bỏ\b[^.;]{0,240}(?:sau\s+đây|sau)|"
+            r"\bsau\s+đây\s+hết\s+hiệu\s+lực(?:\s+thi\s+hành)?"
+            r"(?:\s+kể\s+từ\s+ngày\s+(?:Thông\s+tư|Nghị\s+định|Luật|Bộ\s+luật|Quyết\s+định)"
+            r"\s+này\s+có\s+hiệu\s+lực(?:\s+thi\s+hành)?)?)\s*:\s*$",
+            content,
+            re.IGNORECASE,
+        ) and not content.lstrip().startswith(('"', "“")):
+            declarations.add(node["node_candidate_id"])
+        parent_id = node.get("parent_node_candidate_id")
+        if parent_id in declarations and node.get("node_type") in {"CLAUSE", "POINT"} and content:
+            children.setdefault(parent_id, []).append(node)
+    return children
 
 
 def extract_legal_candidates(
@@ -490,6 +560,7 @@ def extract_legal_candidates(
     vbhn_documents = _vbhn_document_candidates(catalog)
     structure_dir = Path(structure_dir)
     structure_run, nodes_path = _structure_nodes(structure_dir, catalog_sha256)
+    list_children = _document_list_children(nodes_path)
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
     names = ("legislative_action_candidates.jsonl", "effectivity_candidates.jsonl")
@@ -581,11 +652,69 @@ def extract_legal_candidates(
                 if node.get("document_candidate_id") in vbhn_documents:
                     counts["vbhn_structure_nodes_skipped"] += 1
                     continue
+                children = list_children.get(node["node_candidate_id"], [])
+                if children:
+                    match = _ACTION_PATTERNS["REPEAL"].search(content)
+                    for child in children:
+                        if match is None:
+                            break
+                        child_text = child["direct_content"]
+                        source_node = _document_list_source_context(node, child)
+                        context = source_node["direct_content"]
+                        candidate = _source(
+                            source_node,
+                            match.start(),
+                            match.end(),
+                            context,
+                            0,
+                            len(context),
+                            ancestor_context,
+                        )
+                        candidate |= {
+                            "action_candidate_id": _stable_id(
+                                "legislative-action-candidate",
+                                node["node_candidate_id"],
+                                "REPEAL",
+                                match.start(),
+                                match.end(),
+                                child["node_candidate_id"],
+                            ),
+                            "action_type": "REPEAL",
+                            "action_verb_raw": match.group(),
+                            "target_references_raw": _target_references(child_text),
+                            "document_list_operation": True,
+                            "source_list_item_node_candidate_id": child["node_candidate_id"],
+                            "source_list_item_locator": child["source_locator"],
+                        }
+                        _write_line(files["legislative_action_candidates.jsonl"], candidate)
+                        counts["action_candidates"]["REPEAL"] = (
+                            counts["action_candidates"].get("REPEAL", 0) + 1
+                        )
                 for action_type, pattern in _ACTION_PATTERNS.items():
                     for match in pattern.finditer(content):
+                        if children and action_type == "REPEAL":
+                            continue
                         context, context_start, context_end = _context(
                             content, match.start(), match.end()
                         )
+                        if (
+                            node.get("node_type") == "ARTICLE"
+                            and re.match(
+                                r"^Điều\s+\d+[a-zđ]?\.\s+Sửa\s+đổi(?:,\s*bổ\s+sung)?\s+"
+                                r"(?:Luật|Bộ\s+luật|Nghị\s+định|Thông\s+tư)\b",
+                                node.get("heading_text") or "",
+                                re.IGNORECASE,
+                            )
+                            and any(
+                                segment["start"] == match.start() and segment["start"] > 0
+                                for segment in node.get("direct_content_segments", [])
+                            )
+                        ):
+                            context, local_start, local_end = _context(
+                                content[match.start() :], 0, match.end() - match.start()
+                            )
+                            context_start = match.start() + local_start
+                            context_end = match.start() + local_end
                         if not _is_direct_action(
                             action_type,
                             context,

@@ -4,6 +4,7 @@ import json
 import threading
 import time
 from datetime import UTC, datetime
+from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request
 
@@ -14,6 +15,7 @@ from labor_law_rag.ingestion.acquire import (
     _load_manifest,
     _normalize_document_key,
     _open_checked,
+    _reconcile_manifest_artifacts,
     _write_manifest,
     acquire,
     run_catalog,
@@ -342,6 +344,11 @@ def test_targeted_catalog_run_keeps_manifest_partial_until_full_catalog_is_acqui
     )
     assert result["status"] == "SUCCEEDED"
     assert manifest["status"] == "PARTIAL"
+    assert result["collection_status"] == "PARTIAL"
+    assert (
+        result["code_sha256"]["acquire.py"]
+        == hashlib.sha256(Path("src/labor_law_rag/ingestion/acquire.py").read_bytes()).hexdigest()
+    )
 
 
 def test_load_manifest_applies_requested_catalog_hash(tmp_path):
@@ -643,16 +650,203 @@ def test_normalize_document_key_strips_legal_prefixes():
     )
 
 
-def test_manifest_writer_preserves_previous_bytes(tmp_path):
+def test_manifest_writer_replaces_active_without_history_copy(tmp_path):
     path = tmp_path / "official_sources_2026-09-04.json"
-    first = {"schema_version": 3, "status": "PARTIAL"}
-    second = {"schema_version": 3, "status": "SUCCEEDED"}
+    record = {"artifact_id": "source-1", "sha256": "a" * 64}
+    first = {"schema_version": 3, "status": "PARTIAL", "artifacts": [record]}
+    second = {"schema_version": 3, "status": "SUCCEEDED", "artifacts": [record]}
 
     _write_manifest(path, first)
-    first_bytes = path.read_bytes()
     _write_manifest(path, second)
 
-    backups = list((tmp_path / ".history").glob("official_sources_2026-09-04.json.*.bak"))
-    assert len(backups) == 1
-    assert backups[0].read_bytes() == first_bytes
+    assert not (tmp_path / ".history").exists()
     assert json.loads(path.read_text(encoding="utf-8")) == second
+
+
+def test_manifest_writer_keeps_replaced_source_provenance(tmp_path):
+    path = tmp_path / "official_sources_2026-09-04.json"
+    first = {"artifacts": [{"artifact_id": "source-1", "sha256": "a" * 64}]}
+    second = {"artifacts": [{"artifact_id": "source-2", "sha256": "b" * 64}]}
+    _write_manifest(path, first)
+    original = path.read_bytes()
+    _write_manifest(path, second)
+    _write_manifest(path, {**second, "status": "SUCCEEDED"})
+    backups = list((tmp_path / ".history").glob("*.bak"))
+    assert len(backups) == 1
+    assert backups[0].read_bytes() == original
+
+
+def test_manifest_writer_failure_preserves_active_and_cleans_temporary_file(tmp_path):
+    path = tmp_path / "official_sources_2026-09-04.json"
+    _write_manifest(path, {"artifacts": []})
+    original = path.read_bytes()
+    with pytest.raises(TypeError):
+        _write_manifest(path, {"artifacts": [], "invalid": object()})
+    assert path.read_bytes() == original
+    assert list(tmp_path.iterdir()) == [path]
+
+
+def _small_catalog(tmp_path, monkeypatch):
+    payload = b"<html>Official document</html>"
+    catalog = {
+        "schema_version": 2,
+        "catalog_stage": "SEED",
+        "snapshot_cutoff": "2026-09-04",
+        "catalog_lineage": {"scope_config_sha256": "a" * 64},
+        "sources": {"congbao": source_policy("example.test")},
+        "artifacts": [
+            {
+                "artifact_key": key,
+                "source": "congbao",
+                "source_id": key,
+                "document_key": key,
+                "catalog_stage": "SEED",
+                "selection_verification_status": "CANDIDATE",
+                "url": f"https://example.test/{key}.html",
+                "expected_media_types": ["text/html"],
+            }
+            for key in ("first", "second")
+        ],
+    }
+    path = tmp_path / "catalog.json"
+    path.write_text(json.dumps(catalog), encoding="utf-8")
+    monkeypatch.setattr(
+        "labor_law_rag.ingestion.acquire.urlopen",
+        lambda request, **kwargs: Response(payload, "text/html", request.full_url),
+    )
+    return path, catalog
+
+
+@pytest.mark.parametrize(
+    "number,accepted",
+    [
+        ("19 / 2008 / TT-BLĐTBXH", True),
+        ("119/2008/TT-BLĐTBXH", False),
+        ("19/2008/TT-BLĐTBXH-BTC", False),
+    ],
+)
+def test_html_identity_marker_normalizes_spaces_without_matching_another_number(
+    tmp_path, monkeypatch, number, accepted
+):
+    path, catalog = _small_catalog(tmp_path, monkeypatch)
+    artifact = catalog["artifacts"][0]
+    artifact.update(document_key="19/2008/TT-BLĐTBXH", required_text=["19/2008/TT-BLĐTBXH"])
+    catalog["artifacts"] = [artifact]
+    path.write_text(json.dumps(catalog))
+    monkeypatch.setattr(
+        "labor_law_rag.ingestion.acquire.urlopen",
+        lambda request, **kwargs: Response(
+            f"<p>Số: <b>{number}</b></p>".encode(), "text/html", request.full_url
+        ),
+    )
+    result = run_catalog(
+        path, raw_root=tmp_path / "raw", manifest_root=tmp_path / "manifests", retries=0
+    )
+    assert result["succeeded"] == int(accepted)
+    assert result["failed"] == int(not accepted)
+
+
+def test_acquire_quarantines_response_shorter_than_content_length(tmp_path, monkeypatch):
+    response = Response(b"<html>Official header", "text/html", "https://example.test/law")
+    response.headers["Content-Length"] = "1000"
+    monkeypatch.setattr("labor_law_rag.ingestion.acquire.urlopen", lambda *a, **kw: response)
+
+    with pytest.raises(AcquisitionValidationError, match="Content-Length"):
+        acquire(
+            "congbao",
+            response.url,
+            "2026-09-04",
+            raw_root=tmp_path / "raw",
+            manifest_root=tmp_path / "manifests",
+            source_id="1",
+            document_key="01/2026/QH14",
+            retries=0,
+        )
+
+    manifest = json.loads((tmp_path / "manifests/official_sources_2026-09-04.json").read_text())
+    assert manifest["artifacts"] == []
+    assert list((tmp_path / "raw/quarantine/congbao/2026-09-04").glob("*.part"))
+
+
+@pytest.mark.parametrize("changed", ["document_key", "min_bytes", "validation"])
+def test_targeted_run_revalidates_unselected_sources(tmp_path, monkeypatch, changed):
+    path, catalog = _small_catalog(tmp_path, monkeypatch)
+    options = {"raw_root": tmp_path / "raw", "manifest_root": tmp_path / "manifests"}
+    run_catalog(path, **options)
+    manifest_path = tmp_path / "manifests/official_sources_2026-09-04.json"
+    if changed == "validation":
+        manifest = json.loads(manifest_path.read_text())
+        manifest["artifacts"][1]["validation"]["status"] = "FAILED"
+        manifest_path.write_text(json.dumps(manifest))
+    else:
+        catalog["artifacts"][1][changed] = "different-law" if changed == "document_key" else 1000
+        path.write_text(json.dumps(catalog))
+
+    result = run_catalog(path, artifact_keys={"first"}, **options)
+
+    assert result["skipped"] == 1
+    assert json.loads(manifest_path.read_text())["status"] == "PARTIAL"
+
+
+@pytest.mark.parametrize("missing", ["retrieved_at", "resolved_url", "locator"])
+def test_resume_refetches_source_with_missing_provenance(tmp_path, monkeypatch, missing):
+    path, _ = _small_catalog(tmp_path, monkeypatch)
+    options = {"raw_root": tmp_path / "raw", "manifest_root": tmp_path / "manifests"}
+    run_catalog(path, **options)
+    manifest_path = tmp_path / "manifests/official_sources_2026-09-04.json"
+    manifest = json.loads(manifest_path.read_text())
+    del manifest["artifacts"][0][missing]
+    manifest_path.write_text(json.dumps(manifest))
+
+    result = run_catalog(path, **options)
+
+    assert result["succeeded"] == 1
+    assert result["skipped"] == 1
+    assert all(record.get(missing) for record in json.loads(manifest_path.read_text())["artifacts"])
+
+
+def test_reconcile_keeps_pdf_derived_from_current_raw_only():
+    raw = {
+        "artifact_key": "source-doc",
+        "artifact_id": "raw-id",
+        "source_url": "https://example.test/law.doc",
+        "sha256": "a" * 64,
+    }
+    pdf = {
+        "artifact_key": "derived-pdf",
+        "artifact_id": "pdf-id",
+        "source_url": "https://example.test/law.doc",
+        "derivation": {"source_artifact_id": "raw-id", "source_sha256": "a" * 64},
+    }
+    manifest = {"artifacts": [raw, pdf]}
+    catalog = {"artifacts": [{"artifact_key": "source-doc", "url": raw["source_url"]}]}
+
+    assert _reconcile_manifest_artifacts(manifest, catalog) == 0
+    assert manifest["artifacts"] == [raw, pdf]
+    raw["sha256"] = "b" * 64
+    assert _reconcile_manifest_artifacts(manifest, catalog) == 1
+    assert manifest["artifacts"] == [raw]
+
+
+def test_force_refetch_removes_pdf_linked_to_replaced_source(tmp_path, monkeypatch):
+    path, _ = _small_catalog(tmp_path, monkeypatch)
+    options = {"raw_root": tmp_path / "raw", "manifest_root": tmp_path / "manifests"}
+    run_catalog(path, **options)
+    manifest_path = tmp_path / "manifests/official_sources_2026-09-04.json"
+    manifest = json.loads(manifest_path.read_text())
+    source = manifest["artifacts"][0]
+    manifest["artifacts"].append(
+        {
+            "artifact_key": "converted-pdf",
+            "artifact_id": "derived-id",
+            "derivation": {
+                "source_artifact_id": source["artifact_id"],
+                "source_sha256": source["sha256"],
+            },
+        }
+    )
+    manifest_path.write_text(json.dumps(manifest))
+
+    run_catalog(path, force=True, **options)
+
+    assert all(not r.get("derivation") for r in json.loads(manifest_path.read_text())["artifacts"])

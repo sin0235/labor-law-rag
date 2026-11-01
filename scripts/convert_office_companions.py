@@ -1,13 +1,18 @@
 """Chuyển đổi tệp .doc và .rtf từ nguồn chính thức sang PDF kèm lưu vết provenance."""
 
+import argparse
 import hashlib
 import json
+import os
 import re
 import subprocess
-import urllib.request
+import tempfile
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
+from xml.dom import minidom
+
+from labor_law_rag.ingestion.acquire import _git_state, _load_manifest, _write_manifest
 
 TCVN3 = [
     "Aµ",
@@ -294,6 +299,65 @@ def tcvn3_to_unicode(text: str) -> str:
     return _TCVN_PATTERN.sub(lambda m: _MAPPING[m.group(0)], text)
 
 
+def convert_tcvn3_fodt(path: Path) -> None:
+    """Đổi bảng mã theo font từng run, giữ style và giá trị trường của bản Office."""
+    document = minidom.parse(str(path))
+    style_ns = "urn:oasis:names:tc:opendocument:xmlns:style:1.0"
+    text_ns = "urn:oasis:names:tc:opendocument:xmlns:text:1.0"
+    fo_ns = "urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0"
+    styles = {
+        node.getAttributeNS(style_ns, "name"): node
+        for node in document.getElementsByTagNameNS(style_ns, "style")
+    }
+
+    def font_for_style(name, visited=None):
+        visited = set() if visited is None else visited
+        if name not in styles or name in visited:
+            return None
+        visited.add(name)
+        style = styles[name]
+        properties = style.getElementsByTagNameNS(style_ns, "text-properties")
+        if properties:
+            font = properties[0].getAttributeNS(style_ns, "font-name") or properties[
+                0
+            ].getAttributeNS(fo_ns, "font-family")
+            if font:
+                return font.strip("'\"")
+        return font_for_style(style.getAttributeNS(style_ns, "parent-style-name"), visited)
+
+    def convert(value, font):
+        if not font or not re.match(r"\.?Vn", font):
+            return value
+        value = tcvn3_to_unicode(value)
+        return value.upper() if font.endswith("H") else value
+
+    def walk(node, inherited_font=None):
+        font = inherited_font
+        if node.nodeType == node.ELEMENT_NODE:
+            font = font_for_style(node.getAttributeNS(text_ns, "style-name")) or font
+            if node.localName == "param" and node.getAttributeNS(node.namespaceURI, "name") == (
+                "Dropdown_ListEntry"
+            ):
+                node.setAttributeNS(
+                    node.namespaceURI,
+                    node.prefix + ":value",
+                    convert(node.getAttributeNS(node.namespaceURI, "value"), font),
+                )
+        elif node.nodeType == node.TEXT_NODE:
+            node.data = convert(node.data, font)
+        for child in node.childNodes:
+            walk(child, font)
+
+    walk(document)
+    # Font Unicode thay font glyph cũ; các thuộc tính bold, cỡ chữ và bố cục giữ nguyên.
+    for node in document.getElementsByTagName("*"):
+        for namespace in (fo_ns, "urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0"):
+            if re.match(r"['\"]?\.?Vn", node.getAttributeNS(namespace, "font-family")):
+                attribute = node.getAttributeNodeNS(namespace, "font-family")
+                attribute.value = "Liberation Serif"
+    path.write_text(document.toxml(), encoding="utf-8")
+
+
 def file_sha256(path: Path) -> str:
     """Tính mã băm SHA-256 của tệp."""
     with path.open("rb") as f:
@@ -303,285 +367,186 @@ def file_sha256(path: Path) -> str:
 def run_conversion(
     project_root: Path,
     snapshot_cutoff: str = "2026-09-04",
-    reviewer: str = "Trần Phúc Toàn",
+    *,
+    manifest_path: Path | None = None,
 ) -> dict:
-    """Thực hiện chuyển đổi các tệp Word/RTF chính thức sang PDF và cập nhật pipeline."""
-    work_dir = project_root / ".cache" / "office_convert"
-    work_dir.mkdir(parents=True, exist_ok=True)
-    raw_dest_dir = project_root / "data" / "raw" / "chinhphu" / snapshot_cutoff
-    raw_dest_dir.mkdir(parents=True, exist_ok=True)
-
-    provenance_records = []
-
-    # 1. Xử lý 82/2008/TT-BTC (.doc)
-    doc_url = "https://datafiles.chinhphu.vn/cpp/files/vbpq/2008/10/80638_tt82btc.doc"
-    doc_path = work_dir / "80638_tt82btc.doc"
-    if not doc_path.is_file():
-        req = urllib.request.Request(doc_url, headers={"User-Agent": "Mozilla/5.0"})
-        with urllib.request.urlopen(req) as resp, doc_path.open("wb") as out:
-            out.write(resp.read())
-    doc_sha256 = file_sha256(doc_path)
-    doc_bytes = doc_path.stat().st_size
-
-    # Convert DOC to PDF
-    subprocess.run(
-        [
-            "libreoffice",
-            "--headless",
-            "--convert-to",
-            "pdf:writer_pdf_Export",
-            str(doc_path),
-            "--outdir",
-            str(work_dir),
-        ],
-        check=True,
-    )
-    converted_pdf_doc = work_dir / "80638_tt82btc.pdf"
-    pdf_doc_sha256 = file_sha256(converted_pdf_doc)
-    pdf_doc_bytes = converted_pdf_doc.stat().st_size
-    final_doc_pdf_name = f"chinhphu__82-2008-tt-btc__78399__{pdf_doc_sha256[:12]}.pdf"
-    final_doc_pdf_path = raw_dest_dir / final_doc_pdf_name
-    final_doc_pdf_path.write_bytes(converted_pdf_doc.read_bytes())
-
-    provenance_records.append(
-        {
-            "artifact_key": "chinhphu-82-2008-tt-btc-pdf",
-            "document_key": "82/2008/TT-BTC",
-            "source": "chinhphu",
-            "source_id": "78399",
-            "source_locator": "https://vanban.chinhphu.vn/default.aspx?docid=78399&pageid=27160",
-            "source_url": doc_url,
-            "source_format": "application/msword",
-            "source_sha256": doc_sha256,
-            "source_byte_size": doc_bytes,
-            "converted_format": "application/pdf",
-            "converted_sha256": pdf_doc_sha256,
-            "converted_byte_size": pdf_doc_bytes,
-            "storage_path": f"data/raw/chinhphu/{snapshot_cutoff}/{final_doc_pdf_name}",
-            "conversion_method": "LIBREOFFICE_HEADLESS_CONVERSION",
-            "encoding_normalization": "NONE_NATIVE_UNICODE",
-            "conversion_tool": "LibreOffice 26.2.6.3",
-            "converted_at": datetime.now(UTC).isoformat(),
-            "reviewer": reviewer,
-        }
-    )
-
-    # 2. Xử lý 58-TC/HCSN (.rtf)
-    rtf_url = "https://datafiles.chinhphu.vn/cpp/files/vbpq/2006/07/2693_tt58btc.rtf"
-    rtf_path = work_dir / "2693_tt58btc.rtf"
-    if not rtf_path.is_file():
-        req = urllib.request.Request(rtf_url, headers={"User-Agent": "Mozilla/5.0"})
-        with urllib.request.urlopen(req) as resp, rtf_path.open("wb") as out:
-            out.write(resp.read())
-    rtf_sha256 = file_sha256(rtf_path)
-    rtf_bytes = rtf_path.stat().st_size
-
-    # Convert RTF to TXT via LibreOffice first
-    subprocess.run(
-        [
-            "libreoffice",
-            "--headless",
-            "--convert-to",
-            "txt:Text",
-            str(rtf_path),
-            "--outdir",
-            str(work_dir),
-        ],
-        check=True,
-    )
-    raw_txt_path = work_dir / "2693_tt58btc.txt"
-    raw_txt = raw_txt_path.read_text(encoding="utf-8")
-    unicode_txt = tcvn3_to_unicode(raw_txt)
-
-    # Upper-case main section titles
-    clean_lines = []
-    for line in unicode_txt.splitlines():
-        trimmed = line.strip()
-        if re.match(r"^[IVXLCDM]+\s*[-.]", trimmed):
-            clean_lines.append(trimmed.upper())
-        else:
-            clean_lines.append(trimmed)
-    clean_txt_content = "\n".join(clean_lines)
-
-    clean_txt_path = work_dir / "58tc_unicode.txt"
-    clean_txt_path.write_text(clean_txt_content, encoding="utf-8")
-
-    # Convert unicode text to PDF via LibreOffice
-    subprocess.run(
-        [
-            "libreoffice",
-            "--headless",
-            "--convert-to",
-            "pdf:writer_pdf_Export",
-            str(clean_txt_path),
-            "--outdir",
-            str(work_dir),
-        ],
-        check=True,
-    )
-    converted_pdf_rtf = work_dir / "58tc_unicode.pdf"
-    pdf_rtf_sha256 = file_sha256(converted_pdf_rtf)
-    pdf_rtf_bytes = converted_pdf_rtf.stat().st_size
-    final_rtf_pdf_name = f"chinhphu__58-tc-hcsn__2693__{pdf_rtf_sha256[:12]}.pdf"
-    final_rtf_pdf_path = raw_dest_dir / final_rtf_pdf_name
-    final_rtf_pdf_path.write_bytes(converted_pdf_rtf.read_bytes())
-
-    provenance_records.append(
-        {
-            "artifact_key": "chinhphu-58-tc-hcsn-pdf",
-            "document_key": "58-TC/HCSN",
-            "source": "chinhphu",
-            "source_id": "2693",
-            "source_locator": "https://chinhphu.vn/default.aspx?docid=2693&pageid=27160",
-            "source_url": rtf_url,
-            "source_format": "text/rtf",
-            "source_sha256": rtf_sha256,
-            "source_byte_size": rtf_bytes,
-            "converted_format": "application/pdf",
-            "converted_sha256": pdf_rtf_sha256,
-            "converted_byte_size": pdf_rtf_bytes,
-            "storage_path": f"data/raw/chinhphu/{snapshot_cutoff}/{final_rtf_pdf_name}",
-            "conversion_method": "TCVN3_TO_UNICODE_LIBREOFFICE_HEADLESS_CONVERSION",
-            "encoding_normalization": "TCVN3_TO_UTF8",
-            "conversion_tool": "LibreOffice 26.2.6.3",
-            "converted_at": datetime.now(UTC).isoformat(),
-            "reviewer": reviewer,
-        }
-    )
-
-    # 3. Ghi tệp provenance
-    provenance_file = (
+    """Chuẩn hóa raw Office đã thu thập; ghi PDF dẫn xuất và receipt cùng output."""
+    project_root = Path(project_root).resolve()
+    explicit_manifest = manifest_path is not None
+    manifest_path = manifest_path or (
         project_root
-        / "configs"
-        / "acquisition"
-        / f"derived_companion_artifacts_{snapshot_cutoff}.json"
+        / "data/manifests/expand/augmented"
+        / f"official_sources_{snapshot_cutoff}.json"
     )
-    provenance_payload = {
-        "schema_version": 1,
-        "snapshot_cutoff": snapshot_cutoff,
-        "reviewer": reviewer,
-        "created_at": datetime.now(UTC).isoformat(),
-        "conversions": provenance_records,
-    }
-    provenance_file.write_text(
-        json.dumps(provenance_payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
-
-    # 4. Cập nhật labor_law_scope
-    scope_path = (
-        project_root / "configs" / "acquisition" / f"labor_law_scope_{snapshot_cutoff}.json"
-    )
-    scope_data = json.loads(scope_path.read_text(encoding="utf-8"))
-
-    existing_keys = {a["artifact_key"] for a in scope_data.get("static_artifacts", [])}
-    for rec in provenance_records:
-        if rec["artifact_key"] not in existing_keys:
-            scope_data["static_artifacts"].append(
-                {
-                    "artifact_key": rec["artifact_key"],
-                    "source": rec["source"],
-                    "source_id": rec["source_id"],
-                    "document_key": rec["document_key"],
-                    "domain_clusters": ["BHXH_HDLD"],
-                    "role": "official_companion_fulltext",
-                    "locator": rec["source_locator"],
-                    "url": rec["source_url"],
-                    "expected_media_types": ["application/pdf"],
-                    "min_bytes": 1000,
-                }
+    manifest = _load_manifest(manifest_path, snapshot_cutoff)
+    source_manifest_sha256 = file_sha256(manifest_path)
+    output_dir = project_root / "data/interim/expand" / snapshot_cutoff / "office_companions"
+    if explicit_manifest:
+        output_dir /= source_manifest_sha256[:12]
+    sources = []
+    for source in manifest["artifacts"]:
+        path = project_root / source["storage_path"]
+        if source.get("derivation") or path.suffix.lower() not in {".doc", ".rtf"}:
+            continue
+        if source.get("quality_status") != "PASSED":
+            raise ValueError(
+                f"original raw source must be acquired first: {source['artifact_key']}"
             )
+        if file_sha256(path) != source["sha256"] or path.stat().st_size != source["byte_size"]:
+            raise ValueError(
+                f"original raw checksum or byte_size mismatch: {source['artifact_key']}"
+            )
+        sources.append((source, path))
 
-    registry_by_key = {r["document_key"]: r for r in scope_data.get("document_registry", [])}
-    # Link 82/2008/TT-BTC
-    if "82/2008/TT-BTC" in registry_by_key:
-        registry_by_key["82/2008/TT-BTC"]["fulltext_artifact_key"] = "chinhphu-82-2008-tt-btc-pdf"
-    else:
-        scope_data["document_registry"].append(
-            {
-                "document_key": "82/2008/TT-BTC",
-                "source_id": "108252",
-                "domain_clusters": ["BHXH_HDLD"],
-                "role": "required_seed",
-                "fulltext_artifact_key": "chinhphu-82-2008-tt-btc-pdf",
-            }
-        )
-
-    # Link 58-TC/HCSN
-    if "58-TC/HCSN" in registry_by_key:
-        registry_by_key["58-TC/HCSN"]["fulltext_artifact_key"] = "chinhphu-58-tc-hcsn-pdf"
-    else:
-        scope_data["document_registry"].append(
-            {
-                "document_key": "58-TC/HCSN",
-                "source_id": "107830",
-                "domain_clusters": ["BHXH_HDLD"],
-                "role": "required_seed",
-                "fulltext_artifact_key": "chinhphu-58-tc-hcsn-pdf",
-            }
-        )
-
-    scope_path.write_text(
-        json.dumps(scope_data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    tool_version = (
+        subprocess.run(
+            ["libreoffice", "--version"], check=True, capture_output=True, text=True
+        ).stdout.strip()
+        if sources
+        else None
     )
-
-    # 5. Cập nhật manifest
-    manifest_path = project_root / "data" / "manifests" / f"official_sources_{snapshot_cutoff}.json"
-    manifest_data = json.loads(manifest_path.read_text(encoding="utf-8"))
-
-    existing_manifest_keys = {a.get("artifact_key") for a in manifest_data.get("artifacts", [])}
-    for rec in provenance_records:
-        if rec["artifact_key"] not in existing_manifest_keys:
-            manifest_data["artifacts"].append(
-                {
-                    "artifact_id": str(uuid.uuid4()),
-                    "artifact_key": rec["artifact_key"],
-                    "run_id": str(uuid.uuid4()),
-                    "source": rec["source"],
-                    "source_catalog_url": "https://vanban.chinhphu.vn/",
-                    "source_access": "public_ungated",
-                    "source_license": "not_declared",
-                    "source_revision": None,
-                    "source_limitations": [
-                        "Converted from official government source document with audit trail."
+    output_dir.mkdir(parents=True, exist_ok=True)
+    derived = []
+    with tempfile.TemporaryDirectory(prefix=".convert-", dir=output_dir) as directory:
+        work_dir = Path(directory)
+        for source, source_path in sources:
+            method = "LIBREOFFICE_HEADLESS_CONVERSION"
+            conversion_input = source_path
+            legacy_58 = source["artifact_key"] == "chinhphu-58-tc-hcsn-rtf"
+            tcvn3_font = source_path.suffix.lower() == ".rtf" and b".Vn" in source_path.read_bytes()
+            if tcvn3_font and not legacy_58:
+                subprocess.run(
+                    [
+                        "libreoffice",
+                        "--headless",
+                        "--convert-to",
+                        "fodt",
+                        str(source_path),
+                        "--outdir",
+                        str(work_dir),
                     ],
-                    "source_id": rec["source_id"],
-                    "document_key": rec["document_key"],
-                    "catalog_stage": "SEED",
-                    "selection_verification_status": "CANDIDATE",
-                    "role": "official_companion_fulltext",
-                    "selection_reason": "static_seed",
-                    "related_via": None,
-                    "locator": rec["source_locator"],
-                    "source_url": rec["source_url"],
-                    "resolved_url": rec["source_url"],
-                    "retrieved_at": rec["converted_at"],
-                    "http_status": 200,
+                    check=True,
+                )
+                conversion_input = work_dir / f"{source_path.stem}.fodt"
+                convert_tcvn3_fodt(conversion_input)
+                method = "TCVN3_FODT_TO_UNICODE_LIBREOFFICE_HEADLESS_CONVERSION"
+            elif legacy_58:
+                subprocess.run(
+                    [
+                        "libreoffice",
+                        "--headless",
+                        "--convert-to",
+                        "txt:Text",
+                        str(source_path),
+                        "--outdir",
+                        str(work_dir),
+                    ],
+                    check=True,
+                )
+                text = (work_dir / f"{source_path.stem}.txt").read_text(encoding="utf-8")
+                # Font cũ có thể chỉ nằm trong style không dùng; kiểm chữ trước khi chuyển mã.
+                if legacy_58 or re.search(r"(?:§iÒu|®iÒu|chÝnh|CH.?¬NG)", text, re.IGNORECASE):
+                    text = tcvn3_to_unicode(text)
+                    lines = [line.strip() for line in text.splitlines()]
+                    text = "\n".join(
+                        line.upper() if re.match(r"^[IVXLCDM]+\s*[-.]", line) else line
+                        for line in lines
+                    )
+                    conversion_input = work_dir / "unicode.txt"
+                    conversion_input.write_text(text, encoding="utf-8")
+                    method = "TCVN3_TO_UNICODE_LIBREOFFICE_HEADLESS_CONVERSION"
+            subprocess.run(
+                [
+                    "libreoffice",
+                    "--headless",
+                    "--convert-to",
+                    "pdf:writer_pdf_Export",
+                    str(conversion_input),
+                    "--outdir",
+                    str(work_dir),
+                ],
+                check=True,
+            )
+            pdf = work_dir / f"{conversion_input.stem}.pdf"
+            with pdf.open("rb") as file:
+                if file.read(5) != b"%PDF-":
+                    raise ValueError(f"conversion did not produce a PDF: {source['artifact_key']}")
+            digest = file_sha256(pdf)
+            key = source["artifact_key"].rsplit("-", 1)[0] + "-pdf"
+            destination = output_dir / f"{key}__{digest[:12]}.pdf"
+            if destination.exists():
+                if file_sha256(destination) != digest:
+                    raise ValueError(f"existing derived PDF checksum mismatch: {destination}")
+            else:
+                pdf.replace(destination)
+            record = {
+                field: value
+                for field, value in source.items()
+                if field not in {"http_status", "http_metadata", "run_id", "artifact_spec_sha256"}
+            }
+            record.update(
+                {
+                    "artifact_id": str(
+                        uuid.uuid5(uuid.NAMESPACE_URL, source["artifact_id"] + digest)
+                    ),
+                    "artifact_key": key,
+                    "role": "derived_companion_fulltext",
+                    "catalog_sha256": manifest["active_catalog_sha256"],
                     "media_type": "application/pdf",
-                    "byte_size": rec["converted_byte_size"],
-                    "sha256": rec["converted_sha256"],
-                    "storage_path": rec["storage_path"],
-                    "validation": {"status": "PASSED"},
-                    "quality_status": "PASSED",
-                    "http_metadata": {
-                        "content_length": str(rec["converted_byte_size"]),
-                        "converted_from": rec["source_format"],
-                        "original_sha256": rec["source_sha256"],
+                    "storage_path": destination.relative_to(project_root).as_posix(),
+                    "sha256": digest,
+                    "byte_size": destination.stat().st_size,
+                    "derivation": {
+                        "source_artifact_id": source["artifact_id"],
+                        "source_sha256": source["sha256"],
+                        "method": method,
+                        "tool_version": tool_version,
                     },
                 }
             )
+            derived.append(record)
 
-    manifest_path.write_text(
-        json.dumps(manifest_data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
-
-    return {
-        "status": "SUCCESS",
-        "conversions": provenance_records,
-        "provenance_file": str(provenance_file),
+    code_commit, code_dirty = _git_state()
+    receipt = {
+        "schema_version": 1,
+        "snapshot_cutoff": snapshot_cutoff,
+        "status": "SUCCEEDED",
+        "generated_at": datetime.now(UTC).isoformat(),
+        "source_manifest_sha256": source_manifest_sha256,
+        "source_manifest_path": str(manifest_path),
+        "converter_sha256": file_sha256(Path(__file__)),
+        "code_commit": code_commit,
+        "code_dirty": code_dirty,
+        "conversions": derived,
     }
+    receipt_path = output_dir / "run.json"
+    temporary_path = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            "w", dir=output_dir, encoding="utf-8", delete=False
+        ) as file:
+            temporary_path = Path(file.name)
+            json.dump(receipt, file, ensure_ascii=False, indent=2)
+            file.write("\n")
+            file.flush()
+            os.fsync(file.fileno())
+        temporary_path.replace(receipt_path)
+    finally:
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
+    derived_keys = {record["artifact_key"] for record in derived}
+    manifest["artifacts"] = [
+        record for record in manifest["artifacts"] if record["artifact_key"] not in derived_keys
+    ] + derived
+    _write_manifest(manifest_path, manifest)
+    return {"status": "SUCCEEDED", "conversions": derived, "provenance_file": str(receipt_path)}
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--manifest", type=Path)
+    parser.add_argument("--snapshot-cutoff", default="2026-09-04")
+    args = parser.parse_args()
     root = Path(__file__).resolve().parent.parent
-    res = run_conversion(root)
+    res = run_conversion(root, args.snapshot_cutoff, manifest_path=args.manifest)
     print(json.dumps(res, indent=2, ensure_ascii=False))

@@ -1,0 +1,121 @@
+{
+  "schema_version": 1,
+  "namespace": "expand",
+  "corpus_source_id": "alqac_2022",
+  "setting": "SNAPSHOT",
+  "sources": [
+    {
+      "source_id": "alqac_2022",
+      "format": "alqac_2022",
+      "revision": "699e0d080b010672c2231546a2f4b57bb97b308d",
+      "original_split": "train",
+      "laws": {
+        "source_url": "https://huggingface.co/datasets/nguyenlab/ALQAC/resolve/699e0d080b010672c2231546a2f4b57bb97b308d/additional_data/ALQAC_2022_training_data/law.json",
+        "revision": "699e0d080b010672c2231546a2f4b57bb97b308d",
+        "checked_at": "2026-10-10T13:42:32.116111+00:00",
+        "locator": "law.json",
+        "sha256": "f10fac76ccf112c446278c6a5c561bfb885dd93d55548520a63b3ca8f6376d28",
+        "path": "../../data/external/expand/2026-10-10/evaluation_access/alqac/additional_data/ALQAC_2022_training_data/law.json"
+      },
+      "questions": {
+        "source_url": "https://huggingface.co/datasets/nguyenlab/ALQAC/resolve/699e0d080b010672c2231546a2f4b57bb97b308d/additional_data/ALQAC_2022_training_data/question.json",
+        "revision": "699e0d080b010672c2231546a2f4b57bb97b308d",
+        "checked_at": "2026-10-10T13:42:32.642447+00:00",
+        "locator": "question.json",
+        "sha256": "151ba8f183b30c026885aa937fd912ed7c05ad2591975616f165f1c458c78afc",
+        "path": "../../data/external/expand/2026-10-10/evaluation_access/alqac/additional_data/ALQAC_2022_training_data/question.json"
+      }
+    },
+    {
+      "source_id": "vilegalexperts",
+      "format": "vilegalexperts",
+      "revision": "0bb255d8016b3bb8829d5b4b55e8719fd847e034",
+      "original_split": "test",
+      "questions": {
+        "source_url": "https://huggingface.co/datasets/DatNguyenAIML/ViLegalExperts/resolve/0bb255d8016b3bb8829d5b4b55e8719fd847e034/QA_single_context/test_data.json",
+        "revision": "0bb255d8016b3bb8829d5b4b55e8719fd847e034",
+        "checked_at": "2026-10-10T13:36:22.629444+00:00",
+        "locator": "QA_single_context/test_data.json",
+        "sha256": "8c1fbb881ffda920b1f6111271c651cc409704302651814bd654c227a076477b",
+        "path": "../../data/external/expand/2026-10-10/evaluation_access/vilegalexpert/QA_single_context/test_data.json"
+      }
+    }
+  ],
+  "scope": {
+    "discovery_instruments": [
+      "45/2019/QH14",
+      "38/2013/QH13",
+      "58/2014/QH13"
+    ],
+    "rules": [
+      {
+        "id": "contract_formation",
+        "pattern": "hợp đồng lao động|\\bhđlđ\\b|thử việc|phụ lục hợp đồng lao động",
+        "instruments": [],
+        "decision": "IN_SCOPE",
+        "topic": "CONTRACT_FORMATION"
+      },
+      {
+        "id": "contract_performance",
+        "pattern": "(?:thực hiện|tạm hoãn|sửa đổi|bổ sung).{0,70}(?:hợp đồng lao động|\\bhđlđ\\b)|chuyển.{0,40}người lao động.{0,40}công việc",
+        "instruments": [],
+        "decision": "IN_SCOPE",
+        "topic": "CONTRACT_PERFORMANCE"
+      },
+      {
+        "id": "contract_termination",
+        "pattern": "chấm dứt.{0,70}(?:hợp đồng lao động|\\bhđlđ\\b)|sa thải|trợ cấp thôi việc|trợ cấp mất việc|(?:công ty|người lao động|doanh nghiệp).{0,70}(?:thôi việc|mất việc|nghỉ việc)",
+        "instruments": [],
+        "decision": "IN_SCOPE",
+        "topic": "CONTRACT_TERMINATION"
+      },
+      {
+        "id": "unemployment_related",
+        "pattern": "trợ cấp thất nghiệp|bảo hiểm thất nghiệp|\\bbhtn\\b|\\btctn\\b",
+        "instruments": [],
+        "decision": "IN_SCOPE",
+        "topic": "UNEMPLOYMENT"
+      },
+      {
+        "id": "social_contribution",
+        "pattern": "(?s)^(?=.*(?:hợp đồng lao động|\\bhđlđ\\b|công ty|doanh nghiệp|người sử dụng lao động|tiền lương|tiền công))(?=.*(?:đóng|tham gia|truy đóng|nghĩa vụ|trách nhiệm))(?=.*(?:bảo hiểm xã hội|\\bbhxh\\b)).*",
+        "instruments": [],
+        "decision": "IN_SCOPE",
+        "topic": "SOCIAL_CONTRIBUTION"
+      },
+      {
+        "id": "insurance_outside_contract",
+        "pattern": "hưu trí|tử tuất|mai táng",
+        "instruments": [],
+        "decision": "OUT_OF_SCOPE",
+        "topic": "OUTSIDE_CONTRACT_LIFECYCLE"
+      },
+      {
+        "id": "outside_public_service_without_labor_contract",
+        "pattern": "(?s)^(?!.*(?:hợp đồng lao động|\\bhđlđ\\b|doanh nghiệp|công ty)).*(?:cán bộ|công chức|viên chức|tái cử|phụ cấp ưu đãi|chức danh nghề nghiệp)",
+        "instruments": [],
+        "decision": "OUT_OF_SCOPE",
+        "topic": "OUTSIDE_CONTRACT_LIFECYCLE"
+      },
+      {
+        "id": "outside_survivor_pension_voluntary",
+        "pattern": "(?s)^(?!.*(?:chấm dứt.*hợp đồng|hợp đồng.*người.*cao tuổi|trợ cấp thất nghiệp|bảo hiểm thất nghiệp|\\bbhtn\\b)).*(?:tử tuất|mai táng|chết|từ trần|cộng nối|cộng dồn.*thời gian.*quân|bhxh tự nguyện|bảo hiểm xã hội tự nguyện)",
+        "instruments": [],
+        "decision": "OUT_OF_SCOPE",
+        "topic": "OUTSIDE_CONTRACT_LIFECYCLE"
+      }
+    ]
+  },
+  "sampling": {
+    "seed": 17,
+    "challenge_families": 10
+  },
+  "training_inventory": {
+    "path": "artifacts/runs/expand/comprehensive_dataset_2026-10-17/exposure_inventory.json",
+    "sha256": "c95dc2790b785151431c39ce8934c37e41c32de0a726a8411e27a041313b0eb7",
+    "source_url": "https://github.com/sin0235/labor-law-rag",
+    "revision": "local-files:e6eb77ae9d239c7670adb48f54a94da409d3740df6b77f1270141d8957af75f0",
+    "checked_at": "2026-10-17T04:31:43.928415+00:00",
+    "locator": "KNOWN_PROJECT_RUNTIME_AND_DEVELOPMENT_QUERIES_ONLY"
+  }
+}

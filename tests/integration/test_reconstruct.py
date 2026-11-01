@@ -1,4 +1,5 @@
 import hashlib
+import inspect
 import json
 from collections import Counter
 from io import StringIO
@@ -12,7 +13,13 @@ from labor_law_rag.temporal.reconstruct import (
     _metadata_effectivity,
     _summarize_effectivity,
     _write_structure_snapshot,
+    reconstruct,
 )
+
+
+def test_reconstruction_accepts_review_resolution_path():
+    assert "review_resolution_path" in inspect.signature(reconstruct).parameters
+
 
 _OUTPUT_NAMES = (
     "provision_identities.jsonl",
@@ -150,7 +157,7 @@ def test_official_document_metadata_does_not_override_conflicting_adjudication()
     )
 
 
-def test_current_metadata_keeps_open_end_when_verified_start_differs():
+def test_current_metadata_does_not_certify_provision_end_when_start_differs():
     document = {
         "document_id": "document-current-mismatch",
         "artifact_id": "artifact-current-mismatch",
@@ -169,7 +176,8 @@ def test_current_metadata_keeps_open_end_when_verified_start_differs():
     )
 
     assert result["valid_from"] == "2025-06-30"
-    assert result["end_bound_state"] == "OPEN_ENDED_VERIFIED"
+    assert result["end_bound_state"] == "UNKNOWN"
+    assert "closure_certificate_id" not in result
 
 
 def test_full_expiry_metadata_keeps_official_end_when_start_candidate_differs():
@@ -234,6 +242,17 @@ def test_action_coverage_rejects_complete_certificate_with_unresolved_candidates
     with pytest.raises(ReconstructionError, match="còn candidate chưa giải quyết"):
         _load_action_coverage(coverage, "2026-09-04")
 
+    row = json.loads(coverage.read_text(encoding="utf-8"))
+    row["unresolved_action_candidate_ids"] = []
+    coverage.write_text(json.dumps(row) + "\n", encoding="utf-8")
+    with pytest.raises(ReconstructionError, match="thiếu Action xác minh"):
+        _load_action_coverage(coverage, "2026-09-04")
+
+    row["verified_action_ids"] = ["action-add"]
+    coverage.write_text(json.dumps(row) + "\n", encoding="utf-8")
+    with pytest.raises(ReconstructionError, match="thiếu version bị tác động"):
+        _load_action_coverage(coverage, "2026-09-04")
+
 
 def test_labelled_content_restores_the_marker_stripped_by_the_parser():
     clause = _node("n1", "CLAUSE", label="2", direct_content="Người lao động có quyền")
@@ -286,13 +305,23 @@ def test_article_holding_only_clauses_still_gets_a_base_version(tmp_path):
     assert composed[0]["text_normalized"] == "Điều 5. Hợp đồng 1. Khoản một. 2. Khoản hai."
     assert composed[0]["composed_descendant_count"] == 2
     assert composed[0]["source_element_indexes"] == [10, 11, 12]
-    assert composed[0]["normative_gold_eligible"] is False
+    assert "normative_gold_eligible" not in composed[0]
     assert counts["provision_versions_composed"] == 1
     assert counts["provision_identities_without_direct_content"] == 1
     assert len(written["effectivity_intervals.jsonl"]) == 3
 
 
-def test_structure_snapshot_opens_unaffected_partial_document_version(tmp_path):
+@pytest.mark.parametrize(
+    ("verified_action_ids", "affected_version_ids", "expected_state"),
+    [
+        ([], [], "UNKNOWN"),
+        (["action-add"], [], "UNKNOWN"),
+        (["action-amend"], ["version-other"], "OPEN_ENDED_VERIFIED"),
+    ],
+)
+def test_structure_snapshot_requires_action_coverage_for_partial_open_end(
+    tmp_path, verified_action_ids, affected_version_ids, expected_state
+):
     node = _node(
         "partial-article",
         "ARTICLE",
@@ -331,16 +360,17 @@ def test_structure_snapshot_opens_unaffected_partial_document_version(tmp_path):
                 "coverage_basis": "OFFICIAL_ACTION_COVERAGE_THROUGH_SNAPSHOT",
                 "coverage_certificate_id": "coverage:document-partial:2026-09-04",
                 "source_artifact_ids": ["artifact-1"],
-                "verified_action_ids": [],
+                "verified_action_ids": verified_action_ids,
                 "unresolved_action_candidate_ids": [],
-                "affected_version_ids": [],
+                "affected_version_ids": affected_version_ids,
             }
         },
     )
 
     interval = json.loads(files["effectivity_intervals.jsonl"].getvalue())
-    assert interval["end_bound_state"] == "OPEN_ENDED_VERIFIED"
-    assert interval["closure_basis"] == "OFFICIAL_ACTION_COVERAGE_THROUGH_SNAPSHOT"
+    assert interval["end_bound_state"] == expected_state
+    if expected_state == "OPEN_ENDED_VERIFIED":
+        assert interval["closure_basis"] == "OFFICIAL_ACTION_COVERAGE_THROUGH_SNAPSHOT"
 
 
 def test_composition_reaches_points_nested_under_clauses(tmp_path):
@@ -369,6 +399,51 @@ def test_composition_reaches_points_nested_under_clauses(tmp_path):
 
     assert len(composed) == 2
     assert set(composed.values()) == {"a) Điểm a.", "Điều 6. 1. a) Điểm a."}
+
+
+def test_article_composition_preserves_heading_indexes_of_unlabelled_descendants(tmp_path):
+    written, _ = _walk(
+        tmp_path,
+        [
+            _node("article", "ARTICLE", label="1", heading="Điều 1.", element_index=20),
+            _node(
+                "clause",
+                "CLAUSE",
+                parent="article",
+                heading="Khoản không có nhãn",
+                order=2,
+                element_index=21,
+            ),
+            _node(
+                "point",
+                "POINT",
+                parent="clause",
+                label="a",
+                direct_content="Điểm a.",
+                order=3,
+                element_index=22,
+            ),
+        ],
+    )
+
+    article = next(
+        row
+        for row in written["provision_versions.jsonl"]
+        if row["text_normalized"].startswith("Điều 1.")
+    )
+    clause = next(
+        row
+        for row in written["provision_versions.jsonl"]
+        if row["provision_id"]
+        == next(
+            identity["provision_id"]
+            for identity in written["provision_identities.jsonl"]
+            if identity["node_type"] == "CLAUSE"
+        )
+    )
+
+    assert article["source_element_indexes"] == [20, 21, 22]
+    assert clause["source_element_indexes"] == [21, 22]
 
 
 def test_a_node_with_its_own_content_never_gets_a_second_version(tmp_path):
@@ -509,4 +584,40 @@ def test_parent_content_after_child_requires_reparse(tmp_path):
         "b", "CLAUSE", parent="a", label="1", direct_content="Đoạn trước", order=2, element_index=2
     )
     with pytest.raises(ReconstructionError, match="source order"):
+        _walk(tmp_path, [parent, child])
+
+
+def test_parser_resolved_closing_paragraph_is_composed_in_raw_source_order(tmp_path):
+    from labor_law_rag.parsing.structure import _parse_html
+
+    nodes, status = _parse_html(
+        {
+            "document_id": "doc:test",
+            "artifact_id": "raw:test",
+            "document_candidate_id": "vbpl:test",
+            "content_locator": "content",
+            "content_sha256": "a" * 64,
+        },
+        "<p>Điều 1. Điều kiện</p><p>1. Áp dụng nếu:</p><p>a) Điều kiện A;</p><p>b) Điều kiện B.</p>"
+        "<p>Các điều kiện tại điểm a và điểm b khoản này phải đồng thời được đáp ứng.</p>",
+    )
+    assert not status["requires_structure_review"]
+    written, _ = _walk(tmp_path, nodes)
+    article = next(
+        v for v in written["provision_versions.jsonl"] if v["text_normalized"].startswith("Điều 1.")
+    )
+    assert (
+        article["text_normalized"]
+        == "Điều 1. Điều kiện 1. Áp dụng nếu: a) Điều kiện A; b) Điều kiện B. Các điều kiện tại điểm a và điểm b khoản này phải đồng thời được đáp ứng."
+    )
+
+
+def test_corrupt_interleaved_segments_are_rejected(tmp_path):
+    parent = _node("a", "ARTICLE", label="1", direct_content="Đoạn sau", element_index=1)
+    parent["direct_content_element_indexes"] = [5]
+    parent["direct_content_segments"] = [{"start": 0, "end": 3, "element_index": 5}]
+    child = _node(
+        "b", "CLAUSE", parent="a", label="1", direct_content="Đoạn trước", order=2, element_index=2
+    )
+    with pytest.raises(ReconstructionError, match="incomplete structure content segments"):
         _walk(tmp_path, [parent, child])

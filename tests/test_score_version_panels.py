@@ -1,7 +1,7 @@
 """Metric version phải phạt Điều hết hiệu lực và tách gold theo thời kỳ."""
 import pytest
 
-from scripts.score_version_panels import article_ends, article_status, score
+from scripts.score_version_panels import article_ends, article_status, document_ends, score
 
 
 def _unit(number, article, valid_to):
@@ -54,3 +54,26 @@ def test_lookup_date_from_c1_context_changes_epoch():
     assert scored[0]["as_of"] == "2022-07-21"
     assert scored[0]["gold_epoch"] == "CURRENT"
     assert summary["CURRENT"]["post_rerank"]["correct_version_at_1"]["C1"]["value"] == 1
+
+
+def test_document_ends_only_full_repeal_counts():
+    metadata = [_unit("A", "1", None), _unit("B", "1", None), _unit("C", "1", None), _unit("D", "1", None)]
+    documents = [
+        {"number_normalized": "a", "is_canonical": True,
+         "effectivity_status_raw": "Hết hiệu lực toàn bộ", "effective_to": "2021-01-01"},
+        {"number_normalized": "b", "is_canonical": True,
+         "effectivity_status_raw": "Hết hiệu lực một phần", "effective_to": "2021-01-01"},
+        {"number_normalized": "c", "is_canonical": True,
+         "effectivity_status_raw": "Còn hiệu lực", "effective_to": None},
+    ]
+    ends = document_ends(metadata, documents)
+    assert ends == {"A::article:1": ["2021-01-01"], "B::article:1": [None], "C::article:1": [None]}
+
+
+def test_lookup_date_prefers_the_date_c1_filtered_on():
+    from scripts.score_version_panels import lookup_date
+
+    plan = {"legal_as_of": "2022-03-01", "query_time_context": {"lookup_date": "2026-09-04"}}
+    assert lookup_date({"result": {"query_plan": plan}}, "2000-01-01") == "2022-03-01"
+    plan = {"legal_as_of": None, "query_time_context": {"lookup_date": "2026-09-04"}}
+    assert lookup_date({"result": {"query_plan": plan}}, "2000-01-01") == "2026-09-04"

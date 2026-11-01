@@ -112,7 +112,7 @@ def test_catalog_v2_requires_a_known_stage(catalog_stage):
     ("artifact_stage", "verification_status"),
     [
         ("SEED", "VERIFIED"),
-        ("EXPANDED", "CANDIDATE"),
+        ("EXPANDED", "UNKNOWN"),
         ("SEED", "UNKNOWN"),
     ],
 )
@@ -125,6 +125,12 @@ def test_catalog_v2_rejects_artifact_stage_status_mismatch(artifact_stage, verif
         match="catalog_stage.*selection_verification_status",
     ):
         validate_catalog(catalog)
+
+
+def test_expanded_catalog_accepts_unverified_seed_candidate():
+    catalog = _catalog(stage="EXPANDED")
+    catalog["artifacts"][0]["selection_verification_status"] = "CANDIDATE"
+    assert validate_catalog(catalog) is catalog
 
 
 @pytest.mark.parametrize(
@@ -301,6 +307,12 @@ def test_resume_requires_matching_recorded_size_and_validation(tmp_path):
     path.write_bytes(payload)
     sha256 = hashlib.sha256(payload).hexdigest()
     existing = {
+        "artifact_key": artifact["artifact_key"],
+        "source": artifact["source"],
+        "source_url": artifact["url"],
+        "resolved_url": artifact["url"],
+        "locator": artifact["url"],
+        "retrieved_at": "2026-09-04T12:00:00+00:00",
         "quality_status": "PASSED",
         "validation": {"status": "PASSED"},
         "storage_path": path.as_posix(),
@@ -315,7 +327,7 @@ def test_resume_requires_matching_recorded_size_and_validation(tmp_path):
         "byte_size": len(payload),
         "media_type": "application/json",
     }
-    policy = {"max_bytes": 1000}
+    policy = {"max_bytes": 1000, "allowed_hosts": ["example.test"]}
     assert _already_acquired(existing, artifact, policy, 1000)
     existing["byte_size"] += 1
     assert not _already_acquired(existing, artifact, policy, 1000)

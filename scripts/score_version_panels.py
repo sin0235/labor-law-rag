@@ -40,6 +40,22 @@ def article_ends(metadata_rows):
     return ends
 
 
+def document_ends(metadata_rows, documents):
+    """Hiệu lực cấp văn bản theo VBPL (SOURCE_ASSERTION), độc lập với interval C1 dựng lại.
+
+    Chỉ "Hết hiệu lực toàn bộ" có effective_to mới được coi là kết thúc; hết hiệu lực một phần,
+    còn hiệu lực hay không rõ đều giữ None. Văn bản không có trong VBPL thì bỏ khỏi bảng.
+    """
+    ended = {}
+    for row in documents:
+        number = (row.get("number_normalized") or "").lower()
+        if number and row.get("is_canonical"):
+            full = row.get("effectivity_status_raw") == "Hết hiệu lực toàn bộ"
+            ended[number] = row.get("effective_to") if full else None
+    return {key: [ended[key.split("::")[0].lower()]]
+            for key in article_ends(metadata_rows) if key.split("::")[0].lower() in ended}
+
+
 def status_at(valid_tos, as_of):
     ended = all(value is not None and value <= as_of for value in valid_tos)
     return "ENDED" if ended else "NOT_ENDED"
@@ -68,10 +84,13 @@ def score_query(checkpoint, gold, status, epoch):
 
 
 def lookup_date(row, default):
-    """Mốc mà C1 thực sự được giao; B0 chấm cùng mốc đó để so ghép cặp."""
+    """Mốc mà C1 thực sự lọc theo; B0 chấm cùng mốc đó để so ghép cặp.
+
+    Ngày nêu trong câu (legal_as_of chung của plan) đứng trước mốc ngầm định của context.
+    """
     plan = (row.get("result") or {}).get("query_plan") or {}
-    return ((plan.get("query_time_context") or {}).get("lookup_date")
-            or plan.get("legal_as_of") or default)
+    return (plan.get("legal_as_of")
+            or (plan.get("query_time_context") or {}).get("lookup_date") or default)
 
 
 def score(rows, labels, ends, panel, default_as_of):
@@ -137,15 +156,20 @@ def main():
     parser.add_argument("--labels", type=Path, required=True)
     parser.add_argument("--metadata", type=Path, required=True)
     parser.add_argument("--as-of", required=True)
+    parser.add_argument("--documents", type=Path,
+                        help="identity_documents.jsonl: dùng hiệu lực cấp văn bản VBPL thay interval C1")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    summary, scored = score(jsonl(args.results), jsonl(args.labels),
-                            article_ends(jsonl(args.metadata)), args.panel, args.as_of)
+    metadata = jsonl(args.metadata)
+    ends = document_ends(metadata, jsonl(args.documents)) if args.documents else article_ends(metadata)
+    summary, scored = score(jsonl(args.results), jsonl(args.labels), ends, args.panel, args.as_of)
     receipt = {
         "scope": "VERSION_AWARE_RESCORE_OF_EXISTING_CHECKPOINTS",
         "default_as_of": args.as_of, "panel": args.panel,
+        "status_source": ("VBPL_DOCUMENT_EFFECTIVITY" if args.documents
+                          else "C1_METADATA_LEGAL_INTERVAL"),
         "definitions": {
-            "as_of": "lookup_date của query_time_context C1, rồi legal_as_of của query plan, rồi default_as_of",
+            "as_of": "legal_as_of chung của query plan C1, rồi lookup_date của query_time_context, rồi default_as_of",
             "gold_epoch": "STALE nếu mọi Điều gold ENDED tại as_of theo interval metadata C1; "
                           "CURRENT nếu không Điều nào ENDED; còn lại MIXED",
             "wrong_version_at_10": "tỷ lệ Điều ENDED trong top-10 Điều khác nhau",
@@ -158,7 +182,8 @@ def main():
             "Gold chỉ ở cấp Điều, không có alternative set hay gold cấp version",
         ],
         "inputs_sha256": {"results": sha(args.results), "labels": sha(args.labels),
-                          "metadata": sha(args.metadata)},
+                          "metadata": sha(args.metadata),
+                          "documents": sha(args.documents) if args.documents else None},
         "scorer_sha256": sha(__file__),
         "model_calls": 0,
         "responsible_person": "Trần Phúc Toàn",

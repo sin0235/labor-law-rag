@@ -10,7 +10,15 @@ from collections import Counter, defaultdict
 from datetime import UTC, datetime
 from pathlib import Path
 
+from labor_law_rag.cross_document.action_targets import _DOCUMENT_NUMBER, _normalized_number
 from labor_law_rag.ingestion.acquire import load_catalog
+from labor_law_rag.parsing.vbpl import _stable_id
+from labor_law_rag.temporal.review_resolution import (
+    ReviewResolutionError,
+    apply_owned_resolutions,
+    is_fail_closed_decision,
+    load_resolution,
+)
 
 _SHA256_RE = re.compile(r"[0-9a-f]{64}")
 
@@ -25,6 +33,9 @@ _OUTPUTS = (
     "domain_normative_provision_versions.jsonl",
     "domain_normative_effectivity_intervals.jsonl",
     "domain_normative_legislative_actions.jsonl",
+    "b0_legislative_actions.jsonl",
+    "b0_provision_versions.jsonl",
+    "source_dependency_candidates.jsonl",
 )
 _HDLD = re.compile(
     r"hợp đồng lao động|quan hệ lao động|đơn phương chấm dứt hợp đồng lao động|kỷ luật lao động|"
@@ -54,8 +65,12 @@ _BHXH_LABOR_LINK = re.compile(
     re.IGNORECASE,
 )
 _BHXH_WAGE_CONTRIBUTION = re.compile(
-    r"\d+(?:[.,]\d+)?\s*%\s+tiền lương làm căn cứ đóng bảo hiểm xã hội"
-    r"(?:\s+bắt buộc)?\s+vào quỹ",
+    r"(?:\d+(?:[.,]\d+)?\s*%\s+tiền lương làm căn cứ đóng bảo hiểm xã hội"
+    r"(?:\s+bắt buộc)?\s+vào quỹ|tiền lương tháng đóng bảo hiểm xã hội)",
+    re.IGNORECASE,
+)
+_BHXH_COVERAGE_EXCEPTION = re.compile(
+    r"không\s+thuộc\s+đối\s+tượng\s+tham\s+gia\s+bảo\s+hiểm\s+xã\s+hội\s+bắt\s+buộc",
     re.IGNORECASE,
 )
 _HEALTH_CARE = re.compile(
@@ -124,6 +139,51 @@ _LEGAL_INSTRUMENT_TITLE = re.compile(
     re.IGNORECASE,
 )
 _LABOR_ISSUER = re.compile(r"Bộ Lao động|BLĐTBXH", re.IGNORECASE)
+_NON_LABOR_CONTRACT = re.compile(
+    r"hợp đồng (?:mua bán|tín dụng|vay|thuê(?! lại lao động)|dịch vụ|khám bệnh|chữa bệnh)",
+    re.IGNORECASE,
+)
+_NON_HDLD_INSURANCE_SUBJECT = re.compile(
+    r"cán bộ,? công chức|cán bộ, công chức, viên chức|sĩ quan|quân nhân|hạ sĩ quan|"
+    r"bảo hiểm xã hội tự nguyện",
+    re.IGNORECASE,
+)
+_INDEPENDENT_DOCUMENT_TOPIC = re.compile(
+    r"giáo dục nghề nghiệp|chứng chỉ kỹ năng nghề|kỹ năng nghề quốc gia|"
+    r"giám định tư pháp|tiêu chuẩn thương tật|tiêu chuẩn bệnh tật|"
+    r"miễn,? giảm thuế|kiểm toán độc lập|phòng,? chống tệ nạn xã hội|cai nghiện ma túy|"
+    r"bảo trợ xã hội|cơ sở trợ giúp xã hội|khám giám định|"
+    r"bảo hiểm xã hội một lần|chính sách việc làm công|"
+    r"phụ cấp khu vực|phụ cấp thâm niên (?:đối với )?nhà giáo|phụ cấp chống dịch|"
+    r"phụ cấp đặc thù.*(?:công chức|viên chức|y tế)|thi nâng ngạch|"
+    r"tiêu chuẩn viên chức|bảng lương.*(?:công chức|lực lượng vũ trang|cán bộ lãnh đạo)|"
+    r"chế độ tiền lương.*công chức|"
+    r"giáo dục quốc dân|học phí|vận động viên|huấn luyện viên thể thao|"
+    r"sinh hoạt phí.*cán bộ|trợ cấp mất sức lao động|"
+    r"(?:lao động|chuyên gia) Việt Nam đi làm việc.*ở n[uư]ớc ngoài|"
+    r"chuyển doanh nghiệp nhà nước thành.*cổ phần|thành lập tập đoàn kinh doanh|"
+    r"quản lý các hoạt động văn hoá|\bconstitution\b",
+    re.IGNORECASE,
+)
+_ADMINISTRATIVE_DOCUMENT_TOPIC = re.compile(
+    r"chức năng,? nhiệm vụ,? quyền hạn.*(?:cơ cấu tổ chức|tổ chức bộ máy)|"
+    r"phân định thẩm quyền.*quản lý nhà nước|"
+    r"thẩm quyền (?:xử phạt|lập biên bản)|thẩm quyền,? thủ tục xử phạt|"
+    r"thủ tục xử phạt vi phạm hành chính|thời hiệu xử phạt vi phạm hành chính|"
+    r"kinh phí.*(?:ngân sách|hoạt động của tổ chức|bảo vệ môi trường)",
+    re.IGNORECASE,
+)
+_EMPLOYMENT_DOCUMENT_TOPIC = re.compile(
+    r"quy chế lao động|tuyển (?:dụng|chọn).*?(?:lao động|người nước ngoài)|"
+    r"tuyển lao động|quản lý người nước ngoài làm việc|giấy phép lao động|lao động là người tàn tật|"
+    r"(?:sử dụng|chấm dứt sử dụng) lao động|lao động dôi dư|"
+    r"hòa giải (?:viên )?lao động|trọng tài lao động|lao động chưa thành niên|"
+    r"người dưới 15 tuổi làm việc|dân chủ ở doanh nghiệp|"
+    r"lĩnh vực lao động|vi phạm quy định về tiền lương|"
+    r"(?:thang lương|bảng lương|xếp lương|phụ cấp).*?(?:công ty|doanh nghiệp)|"
+    r"thỏa [uư][ớở]c lao động",
+    re.IGNORECASE,
+)
 
 
 def _strong_title_terms(title: str) -> list[str]:
@@ -194,8 +254,14 @@ def _requires_provision_scope(title: str) -> bool:
     """Đánh dấu tiêu đề cần xét ở cấp provision thay vì cấp văn bản."""
 
     return bool(
-        re.search(
-            r"cán bộ|công chức|viên chức|giáo dục nghề nghiệp|phạm nhân", title, re.IGNORECASE
+        re.search(r"cán bộ|công chức|giáo dục nghề nghiệp|phạm nhân", title, re.IGNORECASE)
+        or (
+            re.search(r"ở n[uư]ớc ngoài", title, re.IGNORECASE)
+            and (re.search(r"lĩnh vực lao động", title, re.IGNORECASE) or _BHXH_CORE.search(title))
+        )
+        or (
+            re.search(r"viên chức", title, re.IGNORECASE)
+            and not re.search(r"công ty|doanh nghiệp", title, re.IGNORECASE)
         )
     )
 
@@ -265,32 +331,27 @@ def _document_allows_ancestor_context(title: str) -> bool:
 
 
 def _ancestor_child_compatible(text: str, inherited_domain: str) -> bool:
-    """Kiểm tra tín hiệu cục bộ trước khi nhận nhãn từ ancestor."""
+    """Chặn chủ đề riêng trái ngữ cảnh, không bắt phần con lặp lại từ khóa."""
 
     value = " ".join(text.split())
     bhtn_local = _BHTN_CORE.search(value) and _BHTN_LINK.search(value)
     bhxh_local = _BHXH_CORE.search(value) and _BHXH_LABOR_LINK.search(value)
     if _OUT.search(value) and not (bhtn_local or _BHXH_WAGE_CONTRIBUTION.search(value)):
         return False
-    if _HEALTH_CARE.search(value) and not (bhtn_local or bhxh_local):
+    if _NON_LABOR_CONTRACT.search(value):
         return False
-    if inherited_domain == "HDLD_LIFECYCLE":
-        return bool(
-            _HDLD.search(value)
-            or re.search(
-                r"người lao động|người sử dụng lao động|hợp đồng|tiền lương|thời giờ|"
-                r"nghỉ|việc làm|đối thoại|tranh chấp|thương lượng|kỷ luật",
-                value,
-                re.IGNORECASE,
-            )
+    if (
+        _HEALTH_CARE.search(value)
+        and not (bhtn_local or bhxh_local)
+        and (
+            inherited_domain != "HDLD_LIFECYCLE"
+            or re.search(r"khám bệnh|chữa bệnh|bệnh viện|thuốc|chi phí", value, re.IGNORECASE)
         )
-    if inherited_domain == "BHTN_TERMINATION":
-        return bool(bhtn_local or re.search(r"trợ cấp|hưởng|hồ sơ|thời gian", value, re.IGNORECASE))
-    if inherited_domain == "BHXH_HDLD":
-        return bool(
-            bhxh_local or re.search(r"đóng|tham gia|bảo lưu|xác nhận|chốt", value, re.IGNORECASE)
-        )
-    return False
+    ):
+        return False
+    if inherited_domain == "BHXH_HDLD" and _NON_HDLD_INSURANCE_SUBJECT.search(value):
+        return bool(_HDLD.search(value))
+    return inherited_domain in {"HDLD_LIFECYCLE", "BHTN_TERMINATION", "BHXH_HDLD"}
 
 
 def _registry_local_domain(text: str, configured_domains: list[str]) -> str | None:
@@ -347,19 +408,23 @@ def _load_json(path: str | Path, label: str) -> dict:
     return value
 
 
-def _load_jsonl(path: Path) -> list[dict]:
+def _iter_jsonl(path: Path):
+    """Đọc từng record, giữ hành vi file tùy chọn của consumer cũ."""
     if not path.is_file():
-        return []
-    rows = []
-    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-        try:
-            value = json.loads(line)
-        except json.JSONDecodeError as error:
-            raise ValueError(f"invalid JSON at {path}:{number}") from error
-        if not isinstance(value, dict):
-            raise TypeError(f"invalid record at {path}:{number}")
-        rows.append(value)
-    return rows
+        return
+    with path.open(encoding="utf-8") as source:
+        for number, line in enumerate(source, 1):
+            try:
+                value = json.loads(line)
+            except json.JSONDecodeError as error:
+                raise ValueError(f"invalid JSON at {path}:{number}") from error
+            if not isinstance(value, dict):
+                raise TypeError(f"invalid record at {path}:{number}")
+            yield value
+
+
+def _load_jsonl(path: Path) -> list[dict]:
+    return list(_iter_jsonl(path))
 
 
 def _scope_hash(path: str | Path) -> tuple[dict, str]:
@@ -386,6 +451,9 @@ def classify_provision(
         return "BHTN_TERMINATION"
     # Tên quỹ không loại quy định tỷ lệ đóng từ tiền lương khỏi phạm vi nghĩa vụ BHXH.
     if _BHXH_WAGE_CONTRIBUTION.search(" ".join(text.split())):
+        return "BHXH_HDLD"
+    # Ngoại lệ tham gia BHXH của người lao động vẫn là quy tắc xác định đối tượng đóng.
+    if _BHXH_LABOR_LINK.search(value) and _BHXH_COVERAGE_EXCEPTION.search(value):
         return "BHXH_HDLD"
     if _OUT.search(value):
         return "OUT_OF_SCOPE"
@@ -421,16 +489,237 @@ def classify_provision(
     return "UNKNOWN"
 
 
+def _source_topic_domain(text: str, *, document_metadata: bool = False) -> str:
+    """Nhận chủ đề từ tiêu đề/câu dẫn nguồn, kể cả chủ đề ngoài domain."""
+    text = " ".join(text.split())
+    if (
+        document_metadata
+        and re.search(r"ở n[uư]ớc ngoài", text, re.IGNORECASE)
+        and (re.search(r"lĩnh vực lao động", text, re.IGNORECASE) or _BHXH_CORE.search(text))
+    ):
+        return "UNKNOWN"
+    if _ADMINISTRATIVE_DOCUMENT_TOPIC.search(text):
+        return "OUT_OF_SCOPE"
+    decision = classify_provision(text)
+    if decision != "UNKNOWN":
+        return decision
+    if (
+        _HEALTH_CARE.search(text)
+        and _BHXH_CORE.search(text)
+        and _BHXH_LINK.search(text)
+        and _BHTN_CORE.search(text)
+        and not _OUT.search(text)
+        and not _INDEPENDENT_DOCUMENT_TOPIC.search(text)
+    ):
+        return "UNKNOWN"
+    if (
+        _NON_LABOR_CONTRACT.search(text)
+        or _HEALTH_CARE.search(text)
+        or _METADATA_NON_LABOR_TITLE.search(text)
+        or _NON_HDLD_INSURANCE_SUBJECT.search(text)
+        or _INDEPENDENT_DOCUMENT_TOPIC.search(text)
+    ):
+        return "OUT_OF_SCOPE"
+    if _BHTN_CORE.search(text) and (
+        not _BHXH_CORE.search(text)
+        or re.search(r"bảo hiểm xã hội\s+về\s+bảo hiểm thất nghiệp", text, re.IGNORECASE)
+    ):
+        return "BHTN_TERMINATION"
+    if re.search(r"đóng bảo hiểm xã hội bắt buộc", text, re.IGNORECASE):
+        return "BHXH_HDLD"
+    if re.search(r"bộ luật lao động", text, re.IGNORECASE):
+        return "HDLD_LIFECYCLE"
+    if _EMPLOYMENT_DOCUMENT_TOPIC.search(text):
+        return "HDLD_LIFECYCLE"
+    return (_official_metadata_domain(text) or "UNKNOWN") if document_metadata else "UNKNOWN"
+
+
+def _classify_source_domain(
+    text: str,
+    *,
+    heading_text: str = "",
+    node_type: str = "",
+    ancestors: list[dict] | None = None,
+    document_title: str = "",
+    issuer: str = "",
+    configured_domains: list[str] | None = None,
+    blocked_reason: str | None = None,
+) -> dict:
+    """Phân loại trong đơn vị ngữ nghĩa; không lấy nội dung của sibling làm căn cứ."""
+    context, context_id, inherited, parent_type = document_title, None, "UNKNOWN", ""
+    ancestor_blocked = False
+    for ancestor in reversed(ancestors or []):
+        if (
+            ancestor.get("domain_decision_reason", "").startswith("SOURCE_")
+            and ancestor.get("domain_decision") == "UNKNOWN"
+        ):
+            context = ""
+            ancestor_blocked = True
+            break
+        parent_text = "\n".join(
+            value
+            for value in (ancestor.get("heading_text"), ancestor.get("direct_content"))
+            if value
+        )
+        inherited = ancestor.get("domain_decision") or _source_topic_domain(parent_text)
+        if inherited == "UNKNOWN":
+            continue
+        context = parent_text
+        if _source_topic_domain(parent_text) == "UNKNOWN":
+            context = "\n".join(
+                value
+                for value in (ancestor.get("domain_context") or document_title, parent_text)
+                if value
+            )
+        context_id = ancestor.get("provision_id")
+        parent_type = ancestor.get("node_type", "")
+        break
+
+    def result(decision: str, basis: str, reason: str) -> dict:
+        return {
+            "domain_decision": decision,
+            "domain_cluster": decision,
+            "labor_domain_eligible": decision
+            in {"HDLD_LIFECYCLE", "BHTN_TERMINATION", "BHXH_HDLD"},
+            "domain_decision_basis": basis,
+            "domain_decision_reason": reason,
+            "domain_context": context,
+            "domain_context_source_provision_id": context_id,
+        }
+
+    if blocked_reason:
+        return result("UNKNOWN", "SOURCE_BLOCKER", blocked_reason)
+    local = "\n".join(value for value in (heading_text, text) if value)
+    decision = classify_provision(local)
+    if (
+        node_type == "POINT" and parent_type == "CLAUSE" and inherited == "BHXH_HDLD"
+        and _BHXH_COVERAGE_EXCEPTION.search(context)
+        and re.match(r"^(?:[a-zđ]\)\s*)?(?:Người|Các\s+đối\s+tượng)\b", local, re.IGNORECASE)
+    ):
+        return result(inherited, "STRUCTURAL_ANCESTOR_CONTEXT", "ANCESTOR_TOPIC")
+    # Điểm con bị loại vẫn kế thừa exclusion nếu không có tín hiệu BHXH trực tiếp.
+    if (
+        inherited == "OUT_OF_SCOPE"
+        and node_type == "POINT"
+        and parent_type == "CLAUSE"
+        and decision != "BHXH_HDLD"
+    ):
+        return result("OUT_OF_SCOPE", "STRUCTURAL_ANCESTOR_CONTEXT", "ANCESTOR_EXCLUDED_TOPIC")
+    if decision != "UNKNOWN":
+        basis = (
+            "DIRECT_SOURCE_CONTENT" if classify_provision(text) == decision else "SOURCE_HEADING"
+        )
+        context = heading_text or text
+        context_id = None
+        return result(decision, basis, "SOURCE_CONTENT_TOPIC")
+    if (
+        node_type not in {"CLAUSE", "POINT"}
+        and _BHXH_CORE.search(local)
+        and re.search(r"bắt buộc", local, re.IGNORECASE)
+        and re.search(r"tự nguyện", local, re.IGNORECASE)
+        and _source_topic_domain(document_title, document_metadata=True) != "OUT_OF_SCOPE"
+    ):
+        context, context_id = local, None
+        return result("UNKNOWN", "UNRESOLVED_DOMAIN_CONTEXT", "MIXED_DOCUMENT_REQUIRES_LOCAL_SCOPE")
+    heading_domain = (
+        _source_topic_domain(local) if node_type not in {"CLAUSE", "POINT"} else "UNKNOWN"
+    )
+    if heading_domain != "UNKNOWN":
+        context = local
+        context_id = None
+        basis = (
+            "SOURCE_HEADING"
+            if _source_topic_domain(heading_text) == heading_domain
+            else "DIRECT_SOURCE_CONTENT"
+        )
+        return result(heading_domain, basis, "SOURCE_HEADING_TOPIC")
+    if ancestor_blocked:
+        return result("UNKNOWN", "SOURCE_BLOCKER", "SOURCE_ANCESTOR_CONTEXT_UNRESOLVED")
+    if (
+        _NON_LABOR_CONTRACT.search(local)
+        or (_INDEPENDENT_DOCUMENT_TOPIC.search(local) and inherited in {"UNKNOWN", "OUT_OF_SCOPE"})
+        or (
+            _METADATA_NON_LABOR_TITLE.search(local)
+            and _source_topic_domain(local) == "OUT_OF_SCOPE"
+            and not (inherited == "HDLD_LIFECYCLE" and _ancestor_child_compatible(local, inherited))
+        )
+    ):
+        return result("OUT_OF_SCOPE", "DIRECT_SOURCE_CONTENT", "INDEPENDENT_NON_LABOR_TOPIC")
+    if inherited == "OUT_OF_SCOPE":
+        return result(inherited, "STRUCTURAL_ANCESTOR_CONTEXT", "ANCESTOR_EXCLUDED_TOPIC")
+    if inherited != "UNKNOWN":
+        if _ancestor_child_compatible(local, inherited):
+            return result(inherited, "STRUCTURAL_ANCESTOR_CONTEXT", "ANCESTOR_TOPIC")
+        return result("OUT_OF_SCOPE", "DIRECT_SOURCE_CONTENT", "INDEPENDENT_NON_LABOR_TOPIC")
+    registry_domain = _registry_local_domain(local, configured_domains or [])
+    if registry_domain:
+        return result(registry_domain, "DOCUMENT_REGISTRY_LOCAL_CONTENT", "REGISTRY_CONTENT_TOPIC")
+    metadata_domain = _source_topic_domain(document_title, document_metadata=True)
+    if metadata_domain != "UNKNOWN" and (
+        metadata_domain == "OUT_OF_SCOPE" or not _requires_provision_scope(document_title)
+    ):
+        if metadata_domain == "OUT_OF_SCOPE" or _ancestor_child_compatible(local, metadata_domain):
+            return result(metadata_domain, "OFFICIAL_METADATA_TOPIC", "OFFICIAL_DOCUMENT_TOPIC")
+        return result("OUT_OF_SCOPE", "DIRECT_SOURCE_CONTENT", "INDEPENDENT_NON_LABOR_TOPIC")
+    if _official_metadata_out_of_scope(document_title, local, issuer):
+        return result(
+            "OUT_OF_SCOPE", "OFFICIAL_METADATA_OUT_OF_SCOPE", "OFFICIAL_NON_LABOR_DOCUMENT"
+        )
+    reason = (
+        "MIXED_DOCUMENT_REQUIRES_LOCAL_SCOPE"
+        if _requires_provision_scope(document_title)
+        else "NO_RESOLVED_DOMAIN_CONTEXT"
+    )
+    return result("UNKNOWN", "UNRESOLVED_DOMAIN_CONTEXT", reason)
+
+
 def _action_target_domain(
-    action: dict, versions_by_id: dict[str, dict], contexts: dict[str, str] | None = None
+    action: dict,
+    versions_by_id: dict[str, dict],
+    contexts: dict[str, str] | None = None,
+    *,
+    domain_decisions: dict[str, str] | None = None,
 ) -> str:
-    """Xét nội dung version đích; bãi bỏ dùng version bị chấm dứt."""
-    version_id = action.get("creates_version_id") or action.get("ends_version_id")
-    version = versions_by_id.get(version_id, {})
-    return classify_provision(
-        version.get("text_normalized") or version.get("text") or "",
-        (contexts or {}).get(version.get("provision_id"), ""),
-        verification_status=version.get("verification_status"),
+    """Giữ tác động tới lõi ở cả hai đầu, không bỏ version bị kết thúc."""
+    ids = [action[key] for key in ("creates_version_id", "ends_version_id") if action.get(key)]
+    if not ids or any(version_id not in versions_by_id for version_id in ids):
+        return "UNKNOWN"
+    decisions = []
+    for version_id in ids:
+        version = versions_by_id[version_id]
+        if domain_decisions is not None and version.get("version_kind") in {
+            "SOURCE_SNAPSHOT_CANDIDATE",
+            "SOURCE_COMPOSED_FROM_DESCENDANTS_CANDIDATE",
+        }:
+            decisions.append(domain_decisions.get(version.get("provision_id"), "UNKNOWN"))
+            continue
+        decision = _classify_source_domain(
+            version.get("text_normalized") or version.get("text") or "",
+            ancestors=[
+                {
+                    "direct_content": (contexts or {}).get(version.get("provision_id"), ""),
+                    "node_type": "CLAUSE",
+                }
+            ],
+            node_type="POINT",
+            blocked_reason=(
+                "SOURCE_VERIFICATION_UNRESOLVED"
+                if version.get("verification_status") in {"UNKNOWN", "CONFLICT"}
+                else None
+            ),
+        )["domain_decision"]
+        inherited = (domain_decisions or {}).get(version.get("provision_id"))
+        if (
+            decision == "UNKNOWN"
+            and version.get("verification_status") == "VERIFIED_LEGISLATIVE_TRANSITION"
+            and inherited in {"HDLD_LIFECYCLE", "BHTN_TERMINATION", "BHXH_HDLD"}
+        ):
+            # Version đã xác minh vẫn thuộc identity lõi đã phân loại từ nguồn.
+            decision = inherited
+        decisions.append(decision)
+    return next(
+        (decision for decision in decisions if decision not in {"OUT_OF_SCOPE", "UNKNOWN"}),
+        "OUT_OF_SCOPE" if all(decision == "OUT_OF_SCOPE" for decision in decisions) else "UNKNOWN",
     )
 
 
@@ -550,6 +839,450 @@ def _stage_check(directory: Path, catalog_sha256: str, scope_hash: str) -> None:
             raise ValueError(f"stage output checksum mismatch: {path}")
 
 
+def build_provision_domain_scope(
+    scope_path: str | Path,
+    catalog_path: str | Path,
+    identity_dir: str | Path,
+    structure_dir: str | Path,
+    relations_dir: str | Path,
+    output_dir: str | Path,
+) -> dict:
+    """Phân domain từ nguồn trước temporal; candidate chỉ giữ phụ thuộc để xử lý."""
+    from labor_law_rag.cross_document.adjudication import (
+        _atomic_json,
+        _atomic_jsonl,
+        _disk_jsonl_index,
+        _json_lines,
+        _load_run,
+        _verified_output,
+    )
+
+    scope, scope_hash = _scope_hash(scope_path)
+    catalog, catalog_hash = load_catalog(catalog_path)
+    if catalog["catalog_lineage"]["scope_config_sha256"] != scope_hash:
+        raise ValueError("catalog scope_config_sha256 mismatch")
+    inputs = {
+        "catalog": {"path": str(Path(catalog_path).resolve()), "sha256": catalog_hash},
+        "scope_config": {"path": str(Path(scope_path).resolve()), "sha256": scope_hash},
+    }
+    paths = {}
+    for key, directory, name in (
+        ("identity_documents", identity_dir, "documents.jsonl"),
+        ("structure_candidates", structure_dir, "structure_candidates.jsonl"),
+        ("document_relation_candidates", relations_dir, "document_relation_candidates.jsonl"),
+    ):
+        directory = Path(directory)
+        run = _load_run(directory, key)
+        path = _verified_output(run, directory, name, catalog_hash, key)
+        recorded_scope = run.get("scope_config_sha256", scope_hash)
+        if recorded_scope != scope_hash or run.get("snapshot_cutoff") != catalog["snapshot_cutoff"]:
+            raise ValueError(f"source scope input snapshot mismatch: {key}")
+        paths[key] = path
+        inputs[key] = {"path": str(path.resolve()), "sha256": _sha256(path)}
+        inputs[f"{key}_run"] = {
+            "path": str((directory / "run.json").resolve()),
+            "sha256": _sha256(directory / "run.json"),
+        }
+    identity_hash = inputs["identity_documents"]["sha256"]
+    structure_run = _load_run(Path(structure_dir), "structure")
+    if structure_run.get("input_identity_documents_sha256") != identity_hash:
+        raise ValueError("source scope identity lineage mismatch")
+    aliases = _verified_output(
+        _load_run(Path(identity_dir), "identity"),
+        Path(identity_dir),
+        "external_aliases.jsonl",
+        catalog_hash,
+        "identity aliases",
+    )
+    inputs["identity_external_aliases"] = {
+        "path": str(aliases.resolve()),
+        "sha256": _sha256(aliases),
+    }
+    relation_run = _load_run(Path(relations_dir), "relations")
+    if relation_run.get("input_external_aliases_sha256") != _sha256(aliases):
+        raise ValueError("source scope relation identity lineage mismatch")
+    documents = {}
+    for row in _json_lines(paths["identity_documents"], "identity"):
+        document_id = row["document_id"]
+        if document_id not in documents or row.get("is_canonical") is True:
+            documents[document_id] = row
+    registry = {
+        row["document_key"]: row.get("domain_clusters", [])
+        for row in scope.get("document_registry", [])
+    }
+    summaries = {
+        key: {"document_id": key, "counts": Counter(), "processing_required": False}
+        for key in documents
+    }
+    output = Path(output_dir)
+    output.mkdir(parents=True, exist_ok=True)
+    counts = Counter()
+    basis_counts, unknown_reasons = Counter(), Counter()
+
+    def decisions():
+        stack = []
+        for node in _json_lines(paths["structure_candidates"], "structure"):
+            document = documents.get(node.get("document_id"))
+            if document is None:
+                raise ValueError("source scope node document is missing")
+            parent_id = node.get("parent_node_candidate_id")
+            while stack and stack[-1]["node_candidate_id"] != parent_id:
+                stack.pop()
+            if parent_id is not None and (
+                not stack
+                or any(
+                    node.get(key) != stack[-1].get(key)
+                    for key in ("document_id", "artifact_id", "source_content_sha256")
+                )
+                or node["structure_path"][:-1] != stack[-1]["structure_path"]
+            ):
+                raise ValueError("source scope parent/source mismatch")
+            text = node.get("direct_content") or ""
+            if text and hashlib.sha256(text.encode()).hexdigest() != node.get(
+                "direct_content_sha256"
+            ):
+                raise ValueError("source scope direct content checksum mismatch")
+            if not node.get("source_locator") or not _SHA256_RE.fullmatch(
+                str(node.get("source_content_sha256", ""))
+            ):
+                raise ValueError("source scope provenance is missing")
+            blocked_reason = None
+            if node.get("structure_issues"):
+                blocked_reason = "SOURCE_STRUCTURE_ISSUES"
+            elif node.get("verification_status") in {"UNKNOWN", "CONFLICT"}:
+                blocked_reason = "SOURCE_VERIFICATION_UNRESOLVED"
+            elif document.get("identity_status") not in {
+                "UNIQUE_NUMBER",
+                "UNIQUE_COMPOSITE_KEY",
+                "EXACT_DUPLICATE",
+                "COMPOSITE_KEY_MATCH",
+            }:
+                blocked_reason = "SOURCE_IDENTITY_UNRESOLVED"
+            domain = _classify_source_domain(
+                text,
+                heading_text=node.get("heading_text") or "",
+                node_type=node["node_type"],
+                ancestors=stack,
+                document_title=document.get("title", ""),
+                issuer=document.get("issuer_name_raw", ""),
+                configured_domains=registry.get(document.get("number_normalized"), []),
+                blocked_reason=blocked_reason,
+            )
+            decision = domain["domain_decision"]
+            basis_counts[domain["domain_decision_basis"]] += 1
+            if decision == "UNKNOWN":
+                unknown_reasons[domain["domain_decision_reason"]] += 1
+            provision_id = _stable_id("provision", node["node_candidate_id"])
+            summary = summaries[node["document_id"]]
+            summary["counts"][decision] += 1
+            summary["processing_required"] |= decision != "OUT_OF_SCOPE"
+            counts[decision] += 1
+            yield {
+                "provision_id": provision_id,
+                "document_id": node["document_id"],
+                "parent_id": _stable_id("provision", parent_id) if parent_id else None,
+                "node_type": node["node_type"],
+                "heading_text": node.get("heading_text"),
+                "label_raw": node.get("label_raw"),
+                "display_order": node["node_order"],
+                "path_raw": node["structure_path"],
+                "source_node_candidate_id": node["node_candidate_id"],
+                "identity_status": "CANDIDATE_SOURCE_STRUCTURE",
+                "artifact_id": node["artifact_id"],
+                "artifact_locator": node["source_locator"],
+                "source_content_hash": node["source_content_sha256"],
+                "direct_content_hash": node.get("direct_content_sha256"),
+            } | domain
+            stack.append(node | domain | {"provision_id": provision_id})
+
+    # Index sẵn có phát hiện ID trùng mà không giữ một set toàn corpus trong RAM.
+    with _disk_jsonl_index(paths["structure_candidates"], "structure", "node_candidate_id"):
+        _atomic_jsonl(output / "provision_domain_decisions.jsonl", decisions())
+
+    numbers: dict[str, set[str]] = defaultdict(set)
+    for document_id, document in documents.items():
+        number = _normalized_number(document.get("number_normalized") or document.get("number"))
+        if number:
+            numbers[number].add(document_id)
+
+    def dependencies():
+        for node in _json_lines(paths["structure_candidates"], "structure"):
+            source = documents[node["document_id"]]
+            text = node.get("direct_content") or ""
+            for match in _DOCUMENT_NUMBER.finditer(text):
+                number = _normalized_number(match.group())
+                targets = sorted(numbers.get(number, set()))
+                target_id = targets[0] if len(targets) == 1 else None
+                target = documents.get(target_id, {})
+                yield {
+                    "relation_candidate_id": _stable_id(
+                        "source-dependency", node["node_candidate_id"], match.start(), number
+                    ),
+                    "source_document_id": node["document_id"],
+                    "source_external_id": source.get("external_id"),
+                    "target_document_id": target_id,
+                    "candidate_target_document_ids": targets,
+                    "target_external_id": target.get("external_id"),
+                    "target_number_raw": number,
+                    "target_title_raw": target.get("title"),
+                    "relation_type_raw": None,
+                    "artifact_id": node["artifact_id"],
+                    "artifact_locator": node["source_locator"],
+                    "source_node_candidate_id": node["node_candidate_id"],
+                    "source_content_hash": node["source_content_sha256"],
+                    "direct_content_hash": node.get("direct_content_sha256"),
+                    "source_span_start": match.start(),
+                    "source_span_end": match.end(),
+                    "source_span_text": match.group(),
+                    "endpoint_resolution_status": "RESOLVED_EXTERNAL_ALIAS"
+                    if target_id
+                    else "UNRESOLVED_SOURCE_REFERENCE",
+                    "verification_status": "CANDIDATE",
+                }
+
+    _atomic_jsonl(output / "source_dependency_candidates.jsonl", dependencies())
+    anchors = {
+        key
+        for key, summary in summaries.items()
+        if summary["processing_required"] or not summary["counts"]
+    }
+    for key in anchors:
+        summaries[key]["processing_required"] = True
+    for summary in summaries.values():
+        summary["content_processing_required"] = summary["processing_required"]
+    for relation_path in (
+        paths["document_relation_candidates"],
+        output / "source_dependency_candidates.jsonl",
+    ):
+        for relation in _json_lines(relation_path, "relations"):
+            source, target = relation.get("source_document_id"), relation.get("target_document_id")
+            targets = relation.get("candidate_target_document_ids") or ([target] if target else [])
+            if source in anchors or any(key in anchors for key in targets):
+                for endpoint in (source, *targets):
+                    if endpoint in summaries:
+                        summaries[endpoint]["processing_required"] = True
+                        summaries[endpoint]["dependency_basis"] = "DIRECT_RELATION_CANDIDATE"
+    _atomic_jsonl(
+        output / "document_scope_decisions.jsonl", (summaries[key] for key in sorted(summaries))
+    )
+    run = {
+        "schema_version": 1,
+        "stage": "PROVISION_DOMAIN_SCOPE",
+        "status": "SUCCEEDED",
+        "snapshot_cutoff": catalog["snapshot_cutoff"],
+        "catalog_sha256": catalog_hash,
+        "scope_config_sha256": scope_hash,
+        "code_sha256": _sha256(Path(__file__)),
+        "inputs": inputs,
+        "counts": dict(counts),
+        "domain_basis_counts": dict(basis_counts),
+        "unknown_reason_counts": dict(unknown_reasons),
+        "output_sha256": {
+            name: _sha256(output / name)
+            for name in (
+                "provision_domain_decisions.jsonl",
+                "document_scope_decisions.jsonl",
+                "source_dependency_candidates.jsonl",
+            )
+        },
+    }
+    _atomic_json(output / "run.json", run)
+    return run
+
+
+def _provision_scope_producer_signature(path: Path) -> str:
+    """So sánh AST producer, loại đúng các hàm chỉ phục vụ consumer temporal."""
+    import ast
+
+    consumers = {
+        "_action_target_domain",
+        "build_domain_scope",
+        "load_provision_domain_scope",
+        "main",
+        "_provision_scope_producer_signature",
+    }
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    tree.body = [
+        node
+        for node in tree.body
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        or node.name not in consumers
+    ]
+    return hashlib.sha256(ast.dump(tree, include_attributes=False).encode()).hexdigest()
+
+
+def load_provision_domain_scope(
+    directory: str | Path,
+    catalog_sha256: str,
+    *,
+    producer_code_path: str | Path | None = None,
+) -> dict:
+    """Xác minh input/output của quyết định sớm trước khi consumer dùng bộ lọc."""
+    directory = Path(directory)
+    run = _load_json(directory / "run.json", "provision scope run")
+    if run.get("stage") != "PROVISION_DOMAIN_SCOPE":
+        raise ValueError("provision scope code/stage mismatch")
+    if producer_code_path is not None:
+        producer = Path(producer_code_path)
+        if _sha256(producer) != run.get("code_sha256"):
+            raise ValueError("provision scope producer code checksum mismatch")
+        if _provision_scope_producer_signature(producer) != _provision_scope_producer_signature(
+            Path(__file__)
+        ):
+            raise ValueError("provision scope producer classifier mismatch")
+    elif run.get("code_sha256") != _sha256(Path(__file__)):
+        raise ValueError("provision scope code/stage mismatch")
+    _stage_check(directory, catalog_sha256, run.get("scope_config_sha256"))
+    if set(run.get("inputs", {})) != {
+        "catalog",
+        "scope_config",
+        "identity_documents",
+        "identity_documents_run",
+        "structure_candidates",
+        "structure_candidates_run",
+        "document_relation_candidates",
+        "document_relation_candidates_run",
+        "identity_external_aliases",
+    }:
+        raise ValueError("provision scope inputs are incomplete")
+    for key, item in run["inputs"].items():
+        if not Path(item["path"]).is_file() or _sha256(Path(item["path"])) != item["sha256"]:
+            raise ValueError(f"provision scope input checksum mismatch: {key}")
+    catalog, actual_catalog_hash = load_catalog(run["inputs"]["catalog"]["path"])
+    if (
+        actual_catalog_hash != catalog_sha256
+        or run.get("snapshot_cutoff") != catalog["snapshot_cutoff"]
+        or (
+            run["scope_config_sha256"] != run["inputs"]["scope_config"]["sha256"]
+            or run["scope_config_sha256"] != catalog["catalog_lineage"]["scope_config_sha256"]
+        )
+    ):
+        raise ValueError("provision scope catalog/snapshot lineage mismatch")
+    if set(run["output_sha256"]) != {
+        "provision_domain_decisions.jsonl",
+        "document_scope_decisions.jsonl",
+        "source_dependency_candidates.jsonl",
+    }:
+        raise ValueError("provision scope outputs are incomplete")
+    return run
+
+
+def scope_processing_documents(directory: str | Path) -> dict[str, dict]:
+    """Đọc quyết định xử lý ở cấp document; thiếu/UNKNOWN luôn được giữ."""
+    documents = {}
+    for row in _iter_jsonl(Path(directory) / "document_scope_decisions.jsonl"):
+        key = row.get("document_id")
+        if (
+            not isinstance(key, str)
+            or key in documents
+            or type(row.get("processing_required")) is not bool
+        ):
+            raise ValueError("invalid source document scope")
+        counts = row.get("counts")
+        if not isinstance(counts, dict) or any(
+            decision not in DOMAIN_SCOPE_VALUES or type(count) is not int or count <= 0
+            for decision, count in counts.items()
+        ):
+            raise ValueError("invalid source document scope counts")
+        if not row["processing_required"] and (not counts or set(counts) != {"OUT_OF_SCOPE"}):
+            raise ValueError("unsafe source document exclusion")
+        if "content_processing_required" in row and (
+            type(row["content_processing_required"]) is not bool
+            or (
+                not row["content_processing_required"]
+                and (not counts or set(counts) != {"OUT_OF_SCOPE"})
+            )
+            or (row["content_processing_required"] and not row["processing_required"])
+        ):
+            raise ValueError("unsafe source content exclusion")
+        documents[key] = row
+    articles = set()
+    nodes = []
+    for row in _iter_jsonl(Path(directory) / "provision_domain_decisions.jsonl"):
+        document = documents.get(row.get("document_id"))
+        if document is None:
+            raise ValueError("source provision document is missing")
+        path = row["path_raw"]
+        article = next(
+            (tuple(path[: i + 1]) for i, part in enumerate(path) if part.startswith("ARTICLE:")),
+            None,
+        )
+        required = row["domain_decision"] != "OUT_OF_SCOPE"
+        if required and article is not None:
+            articles.add((row["document_id"], article))
+        nodes.append((row["document_id"], row["source_node_candidate_id"], article, required))
+    for document_id, node_id, article, required in nodes:
+        processing = documents[document_id].setdefault("source_node_processing", {})
+        if node_id in processing:
+            raise ValueError("duplicate source provision scope")
+        processing[node_id] = required or (document_id, article) in articles
+    return documents
+
+
+def domain_processing_required(item: dict, documents: dict[str, dict]) -> bool:
+    """Chỉ loại việc đã rõ ngoài domain; không xác minh Action hay hiệu lực."""
+    source_id = item.get("asserting_document_id")
+    source = documents.get(source_id, {})
+    source_required = source.get("processing_required") is not False
+    if item.get("subject_type") == "LEGISLATIVE_ACTION_CANDIDATE":
+        # Giữ toàn Điều B0; dependency của tài liệu ngoài core vẫn cần xử lý riêng.
+        if source.get("content_processing_required") is True:
+            source_required = source.get("source_node_processing", {}).get(
+                item.get("asserting_node_candidate_id"), True
+            )
+        if source_required:
+            return True
+        if item.get("action_type") not in {
+            "AMEND",
+            "REPLACE",
+            "REPEAL",
+            "SUSPEND",
+            "RESUME",
+            "CORRECT",
+        }:
+            return True
+        targets = item.get("candidate_target_document_ids")
+        if not targets or item.get("target_resolution_status") not in {
+            "CANDIDATE_UNIQUE_EXACT_NUMBER",
+            "CANDIDATE_UNIQUE_OFFICIAL_MODIFICATION_RELATION",
+            "CANDIDATE_MULTIPLE_UNIQUE_EXACT_NUMBERS",
+        }:
+            return True
+        return any(
+            documents.get(key, {}).get("processing_required") is not False for key in targets
+        )
+    return (
+        source_required
+        or item.get("effectivity_subject_scope") != "ASSERTING_DOCUMENT"
+        or (item.get("effectivity_subject_kind") != "DOCUMENT")
+    )
+
+
+def provision_scope_main(argv: list[str] | None = None) -> int:
+    """CLI dựng domain nguồn cho một snapshot mới."""
+    parser = argparse.ArgumentParser(description=build_provision_domain_scope.__doc__)
+    for name in (
+        "scope",
+        "catalog",
+        "identity_dir",
+        "structure_dir",
+        "relations_dir",
+        "output_dir",
+    ):
+        parser.add_argument(name)
+    args = parser.parse_args(argv)
+    result = build_provision_domain_scope(
+        args.scope,
+        args.catalog,
+        args.identity_dir,
+        args.structure_dir,
+        args.relations_dir,
+        args.output_dir,
+    )
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0
+
+
 def _verified_boundary_rows(
     directories: list[Path], catalog: dict, identity_by_id: dict[str, dict]
 ) -> list[dict]:
@@ -596,7 +1329,6 @@ def _verified_boundary_rows(
                     | {
                         "domain_decision": "BOUNDARY",
                         "labor_domain_eligible": True,
-                        "normative_gold_eligible": False,
                     }
                 )
     return sorted(rows, key=lambda row: row.get("relation_id") or row.get("action_id"))
@@ -628,6 +1360,10 @@ def build_domain_scope(
     reconstruction_dir: str | Path,
     promotion_dir: str | Path,
     output_dir: str | Path,
+    *,
+    review_resolution_path: str | Path | None = None,
+    provision_scope_dir: str | Path | None = None,
+    provision_scope_producer_code_path: str | Path | None = None,
 ) -> dict:
     """Dựng quyết định domain theo provision, không dùng whole-document anchor."""
 
@@ -635,6 +1371,15 @@ def build_domain_scope(
     catalog, catalog_sha256 = load_catalog(catalog_path)
     if catalog["catalog_lineage"]["scope_config_sha256"] != scope_hash:
         raise ValueError("catalog scope_config_sha256 mismatch")
+    resolution = (
+        load_resolution(
+            review_resolution_path,
+            snapshot_cutoff=catalog["snapshot_cutoff"],
+            catalog_sha256=catalog_sha256,
+        )
+        if review_resolution_path is not None
+        else None
+    )
     directories = [
         Path(identity_dir),
         Path(adjudication_dir),
@@ -643,6 +1388,11 @@ def build_domain_scope(
     ]
     for directory in directories:
         _stage_check(directory, catalog_sha256, scope_hash)
+    queue_run = _load_json(Path(adjudication_dir) / "run.json", "adjudication run")
+    if provision_scope_dir is None:
+        provision_scope_dir = queue_run.get("provision_scope_dir")
+    if "provision_scope_run_sha256" in queue_run.get("inputs", {}) and provision_scope_dir is None:
+        raise ValueError("adjudication early domain scope path is missing")
     identity_rows = _load_jsonl(Path(identity_dir) / "documents.jsonl")
     identity_by_id: dict[str, dict] = {}
     for row in identity_rows:
@@ -652,156 +1402,169 @@ def build_domain_scope(
         ):
             identity_by_id[document_id] = row
     reconstruction = Path(reconstruction_dir)
-    provisions = _load_jsonl(reconstruction / "provision_identities.jsonl")
-    versions = _load_jsonl(reconstruction / "provision_versions.jsonl")
-    # Chỉ lấy nội dung nguồn trực tiếp của ancestor, không lấy bản gộp các sibling.
-    direct_text: dict[str, list[str]] = defaultdict(list)
-    for version in versions:
-        if version.get("version_kind") == "SOURCE_SNAPSHOT_CANDIDATE" and version.get(
-            "verification_status"
-        ) not in {"UNKNOWN", "CONFLICT"}:
-            direct_text[version["provision_id"]].append(version.get("text_normalized") or "")
-    provision_by_id = {row["provision_id"]: row for row in provisions}
-    contexts = {}
-    for provision in provisions:
-        title = identity_by_id.get(provision["document_id"], {}).get("title", "")
-        parent_id = provision.get("parent_id")
-        seen = set()
-        while parent_id in provision_by_id and parent_id not in seen:
-            seen.add(parent_id)
-            parent = provision_by_id[parent_id]
-            if parent["document_id"] != provision["document_id"]:
-                break
-            parent_text = "\n".join(direct_text.get(parent_id, []))
-            if classify_provision(parent_text) == "OUT_OF_SCOPE":
-                title = ""
-                break
-            if _strong_title_terms(parent_text):
-                title = parent_text
-                break
-            parent_id = parent.get("parent_id")
-        contexts[provision["provision_id"]] = title
-    text_by_provision: dict[str, list[str]] = defaultdict(list)
-    status_by_provision: dict[str, set[str]] = defaultdict(set)
-    for version in versions:
-        if isinstance(version.get("provision_id"), str):
-            text_by_provision[version["provision_id"]].append(
-                version.get("text_normalized") or version.get("text") or ""
+    from labor_law_rag.temporal.promotion import _require_inputs
+
+    reconstruction_run = _load_json(reconstruction / "run.json", "reconstruction run")
+    _require_inputs(
+        _load_json(Path(promotion_dir) / "run.json", "promotion run"),
+        {
+            f"reconstruction_{name}": _sha256(reconstruction / name)
+            for name in (
+                "provision_identities.jsonl",
+                "provision_versions.jsonl",
+                "legislative_actions.jsonl",
             )
-            status = version.get("verification_status")
-            if isinstance(status, str):
-                status_by_provision[version["provision_id"]].add(status)
-    registry_domains = {
-        row.get("document_key"): tuple(row.get("domain_clusters") or [])
-        for row in _scope.get("document_registry", [])
-        if isinstance(row.get("document_key"), str)
-    }
-    provision_rows = []
-    eligible_provisions: set[str] = set()
-    documents: dict[str, dict] = {}
-    for provision in sorted(provisions, key=lambda row: str(row.get("provision_id"))):
-        provision_id = provision.get("provision_id")
-        document_id = provision.get("document_id")
-        if not isinstance(provision_id, str) or not isinstance(document_id, str):
-            continue
-        title = identity_by_id.get(document_id, {}).get("title", "")
-        text = "\n".join(text_by_provision.get(provision_id, []))
-        statuses = status_by_provision.get(provision_id, set())
-        blocked = statuses & {"UNKNOWN", "CONFLICT"}
-        decision = classify_provision(
-            text,
-            contexts.get(provision_id, title),
-            verification_status=("UNKNOWN" if blocked else provision.get("verification_status")),
+        },
+        "domain promotion",
+    )
+    processing_binding = reconstruction_run.get("inputs", {}).get("temporal_processing_scope")
+    provision_scope_run = None
+    locked_decisions = None
+    if provision_scope_dir is not None:
+        provision_scope_run = load_provision_domain_scope(
+            provision_scope_dir,
+            catalog_sha256,
+            producer_code_path=provision_scope_producer_code_path,
         )
-        metadata_out_of_scope = False
-        metadata_labor_scope = False
-        registry_domain = None
-        if decision == "UNKNOWN" and not blocked:
-            registry_domain = _registry_local_domain(
-                text,
-                list(
-                    registry_domains.get(
-                        identity_by_id.get(document_id, {}).get("number_normalized"), ()
-                    )
-                ),
+        if provision_scope_run["inputs"]["identity_documents"]["sha256"] != _sha256(
+            Path(identity_dir) / "documents.jsonl"
+        ):
+            raise ValueError("domain scope source identity mismatch")
+        if queue_run.get("inputs", {}).get("provision_scope_run_sha256") != _sha256(
+            Path(provision_scope_dir) / "run.json"
+        ):
+            raise ValueError("domain scope does not match the early adjudication scope")
+        provision_rows = _load_jsonl(Path(provision_scope_dir) / "provision_domain_decisions.jsonl")
+        provisions = _load_jsonl(reconstruction / "provision_identities.jsonl")
+        if processing_binding is not None:
+            from labor_law_rag.temporal.processing_scope import load_processing_scope
+
+            processing_dir = Path(processing_binding["path"])
+            if _sha256(processing_dir / "run.json") != processing_binding["sha256"]:
+                raise ValueError("temporal processing binding checksum mismatch")
+            processing = load_processing_scope(
+                processing_dir,
+                catalog_sha256,
+                reconstruction_run["inputs"],
+                provision_scope_producer_code_path=provision_scope_producer_code_path,
             )
-            if registry_domain is not None:
-                decision = registry_domain
-            elif (metadata_domain := _official_metadata_domain(title)) is not None:
-                decision = metadata_domain
-                metadata_labor_scope = True
-            elif _official_metadata_out_of_scope(
-                title,
-                text,
-                identity_by_id.get(document_id, {}).get("issuer_name_raw", ""),
+            provision_rows = [
+                row
+                for row in provision_rows
+                if row["source_node_candidate_id"] in processing["node_ids"]
+            ]
+        if {row["provision_id"] for row in provisions} != {
+            row["provision_id"] for row in provision_rows
+        }:
+            raise ValueError("source domain identities do not match reconstruction")
+        locked_by_id = {row["provision_id"]: row for row in provision_rows}
+        if len(locked_by_id) != len(provision_rows) or len(provisions) != len(locked_by_id):
+            raise ValueError("duplicate source domain identities")
+        for provision in provisions:
+            label = locked_by_id[provision["provision_id"]]
+            if any(
+                provision.get(key) != label.get(key)
+                for key in ("document_id", "source_node_candidate_id", "parent_id", "path_raw")
             ):
-                decision = "OUT_OF_SCOPE"
-                metadata_out_of_scope = True
-        eligible = decision in {"HDLD_LIFECYCLE", "BHTN_TERMINATION", "BHXH_HDLD", "BOUNDARY"}
-        if eligible:
-            eligible_provisions.add(provision_id)
-            document = documents.setdefault(
-                document_id, {"document_id": document_id, "domain_clusters": []}
+                raise ValueError("source domain identity endpoint mismatch")
+        locked_decisions = {row["provision_id"]: row["domain_decision"] for row in provision_rows}
+        contexts = {row["provision_id"]: row["domain_context"] for row in provision_rows}
+        documents = {}
+        for row in provision_rows:
+            if row["labor_domain_eligible"]:
+                document = documents.setdefault(
+                    row["document_id"], {"document_id": row["document_id"], "domain_clusters": []}
+                )
+                document["domain_clusters"] = sorted(
+                    set(document["domain_clusters"]) | {row["domain_decision"]}
+                )
+        needed_versions = {
+            action.get(key)
+            for action in _iter_jsonl(Path(promotion_dir) / "normative_legislative_actions.jsonl")
+            for key in ("creates_version_id", "ends_version_id")
+            if action.get(key)
+        }
+        versions = [
+            row
+            for row in _iter_jsonl(reconstruction / "provision_versions.jsonl")
+            if row["version_id"] in needed_versions
+        ]
+    else:
+        provisions = _load_jsonl(reconstruction / "provision_identities.jsonl")
+        versions = _load_jsonl(reconstruction / "provision_versions.jsonl")
+        # Chỉ lấy nội dung nguồn trực tiếp của ancestor, không lấy bản gộp các sibling.
+        direct_text: dict[str, list[str]] = defaultdict(list)
+        for version in versions:
+            if version.get("version_kind") == "SOURCE_SNAPSHOT_CANDIDATE" and version.get(
+                "verification_status"
+            ) not in {"UNKNOWN", "CONFLICT"}:
+                direct_text[version["provision_id"]].append(version.get("text_normalized") or "")
+        provision_by_id = {row["provision_id"]: row for row in provisions}
+        text_by_provision: dict[str, list[str]] = defaultdict(list)
+        status_by_provision: dict[str, set[str]] = defaultdict(set)
+        for version in versions:
+            if isinstance(version.get("provision_id"), str):
+                text_by_provision[version["provision_id"]].append(
+                    version.get("text_normalized") or version.get("text") or ""
+                )
+                status = version.get("verification_status")
+                if isinstance(status, str):
+                    status_by_provision[version["provision_id"]].add(status)
+        registry_domains = {
+            row.get("document_key"): list(row.get("domain_clusters") or [])
+            for row in _scope.get("document_registry", [])
+            if isinstance(row.get("document_key"), str)
+        }
+        provision_rows = []
+        classified_by_id = {}
+        contexts = {}
+        documents: dict[str, dict] = {}
+        for provision in sorted(provisions, key=lambda row: len(row.get("path_raw") or [])):
+            provision_id = provision.get("provision_id")
+            document_id = provision.get("document_id")
+            if not isinstance(provision_id, str) or not isinstance(document_id, str):
+                continue
+            document = identity_by_id.get(document_id, {})
+            ancestors = []
+            parent_id = provision.get("parent_id")
+            seen = {provision_id}
+            while parent_id in provision_by_id:
+                if parent_id in seen:
+                    raise ValueError("domain scope source ancestry cycle")
+                seen.add(parent_id)
+                parent = provision_by_id[parent_id]
+                if parent["document_id"] != document_id:
+                    raise ValueError("domain scope parent/document mismatch")
+                ancestors.append(
+                    parent
+                    | classified_by_id.get(parent_id, {})
+                    | {"direct_content": "\n".join(direct_text.get(parent_id, []))}
+                )
+                parent_id = parent.get("parent_id")
+            blocked = status_by_provision.get(provision_id, set()) & {"UNKNOWN", "CONFLICT"}
+            if provision.get("verification_status") in {"UNKNOWN", "CONFLICT"}:
+                blocked = True
+            domain = _classify_source_domain(
+                "\n".join(text_by_provision.get(provision_id, [])),
+                heading_text=provision.get("heading_text") or "",
+                node_type=provision.get("node_type", ""),
+                ancestors=list(reversed(ancestors)),
+                document_title=document.get("title", ""),
+                issuer=document.get("issuer_name_raw", ""),
+                configured_domains=registry_domains.get(document.get("number_normalized"), []),
+                blocked_reason="SOURCE_VERIFICATION_UNRESOLVED" if blocked else None,
             )
-            document["domain_clusters"] = sorted(set(document["domain_clusters"]) | {decision})
-        provision_rows.append(
-            provision
-            | {
-                "domain_decision": decision,
-                "domain_cluster": decision if decision in DOMAIN_SCOPE_VALUES else "UNKNOWN",
-                "labor_domain_eligible": eligible,
-                "normative_gold_eligible": False,
-            }
-            | (
-                {"domain_decision_basis": "DOCUMENT_REGISTRY_LOCAL_CONTENT"}
-                if registry_domain
-                else {}
-            )
-            | (
-                {"domain_decision_basis": "OFFICIAL_METADATA_LABOR_SCOPE"}
-                if metadata_labor_scope
-                else {}
-            )
-            | (
-                {"domain_decision_basis": "OFFICIAL_METADATA_OUT_OF_SCOPE"}
-                if metadata_out_of_scope
-                else {}
-            )
-        )
-    decisions_by_id = {
-        row["provision_id"]: row["domain_decision"]
-        for row in provision_rows
-        if isinstance(row.get("provision_id"), str)
-    }
-    ancestor_context_by_document = {
-        document_id: _document_allows_ancestor_context(
-            identity_by_id.get(document_id, {}).get("title", "")
-        )
-        for document_id in identity_by_id
-    }
-    for row in sorted(provision_rows, key=lambda item: len(item.get("path_raw") or [])):
-        provision_id = row.get("provision_id")
-        if (
-            not isinstance(provision_id, str)
-            or row.get("domain_decision") != "UNKNOWN"
-            or not text_by_provision.get(provision_id)
-            or status_by_provision.get(provision_id, set()) & {"UNKNOWN", "CONFLICT"}
-        ):
-            continue
-        inherited = _inherit_ancestor_domain(
-            provision_id,
-            provision_by_id,
-            decisions_by_id,
-            allow_ancestor_context=ancestor_context_by_document.get(row.get("document_id"), False),
-        )
-        if inherited is not None and _ancestor_child_compatible(
-            "\n".join(text_by_provision[provision_id]), inherited
-        ):
-            row["domain_decision"] = inherited
-            row["domain_cluster"] = inherited
-            row["labor_domain_eligible"] = True
-            row["domain_decision_basis"] = "STRUCTURAL_ANCESTOR_CONTEXT"
-            decisions_by_id[provision_id] = inherited
+            row = provision | domain
+            provision_rows.append(row)
+            classified_by_id[provision_id] = domain
+            contexts[provision_id] = domain["domain_context"]
+            if row["labor_domain_eligible"]:
+                document_row = documents.setdefault(
+                    document_id, {"document_id": document_id, "domain_clusters": []}
+                )
+                document_row["domain_clusters"] = sorted(
+                    set(document_row["domain_clusters"]) | {row["domain_decision"]}
+                )
     boundary_rows = _verified_boundary_rows(
         [Path(adjudication_dir), reconstruction, Path(promotion_dir)], catalog, identity_by_id
     )
@@ -822,7 +1585,6 @@ def build_domain_scope(
                 "target_document_id": target_document_id,
                 "source_span": boundary["source_span"],
                 "labor_domain_eligible": True,
-                "normative_gold_eligible": False,
             }
         )
         for document_id in (source_document_id, target_document_id):
@@ -834,17 +1596,28 @@ def build_domain_scope(
     promoted_versions = _load_jsonl(promotion / "normative_provision_versions.jsonl")
     versions_by_id = {row["version_id"]: row for row in versions}
     versions_by_id.update({row["version_id"]: row for row in promoted_versions})
+    provision_by_id = {row["provision_id"]: row for row in provisions}
+    domain_provision_ids = {
+        row["provision_id"] for row in provision_rows if row["labor_domain_eligible"]
+    }
     action_rows = []
     boundary_ids = {row.get("relation_id") or row.get("action_id") for row in boundary_rows}
     for action in _load_jsonl(Path(promotion_dir) / "normative_legislative_actions.jsonl"):
         action_id = action.get("relation_id") or action.get("action_id")
-        provision_decision = _action_target_domain(action, versions_by_id, contexts)
+        provision_decision = _action_target_domain(
+            action, versions_by_id, contexts, domain_decisions=locked_decisions
+        )
         if action_id in boundary_ids and _verified_boundary_gate(action):
             decision = "IN_SCOPE_SOURCE_BACKED"
         elif provision_decision in {"HDLD_LIFECYCLE", "BHTN_TERMINATION", "BHXH_HDLD"}:
             decision = "IN_SCOPE_TARGET_PROVISION_SOURCE"
         elif provision_decision == "OUT_OF_SCOPE":
             decision = "OUT_OF_SCOPE_TARGET_PROVISION_REVIEWED"
+        elif action.get("action_type") in {"AMEND", "REPEAL", "REPLACE", "CORRECT"} and any(
+            versions_by_id.get(action.get(key), {}).get("provision_id") in domain_provision_ids
+            for key in ("creates_version_id", "ends_version_id")
+        ):
+            decision = "DEFERRED_BOUNDARY_PENDING_VERIFIED_RELATION"
         else:
             decision = "UNRESOLVED_NO_SOURCE_PATH"
         action_rows.append(
@@ -854,7 +1627,6 @@ def build_domain_scope(
                 "labor_domain_eligible": decision
                 in {"IN_SCOPE_SOURCE_BACKED", "IN_SCOPE_TARGET_PROVISION_SOURCE"},
                 "normative_transition_eligible": True,
-                "normative_gold_eligible": False,
             }
         )
     action_rows.extend(
@@ -863,49 +1635,197 @@ def build_domain_scope(
             "domain_decision": "IN_SCOPE_SOURCE_BACKED",
             "labor_domain_eligible": True,
             "normative_transition_eligible": True,
-            "normative_gold_eligible": False,
         }
         for row in boundary_rows
     )
-    selected_versions = [
-        row
-        for row in promoted_versions
-        if _action_target_domain(
-            {"creates_version_id": row["version_id"]}, versions_by_id, contexts
-        )
-        in {"HDLD_LIFECYCLE", "BHTN_TERMINATION", "BHXH_HDLD"}
-    ]
-    # Version bổ sung có thể chưa có identity trong cây reconstruction ban đầu.
     document_by_provision = {row["provision_id"]: row["document_id"] for row in provisions}
     target_by_version = {
         row["creates_version_id"]: row["target_entity_id"]
         for row in action_rows
         if row.get("creates_version_id") and row.get("target_entity_type") == "DOCUMENT"
     }
-    for version in selected_versions:
-        document_id = document_by_provision.get(version["provision_id"]) or target_by_version.get(
-            version["version_id"]
+    if resolution is not None:
+        try:
+            apply_owned_resolutions(
+                action_rows,
+                resolution,
+                "domain_scope",
+                case_fields={"DOMAIN_TRANSITION": ("action_id",)},
+                positive_predicates={
+                    "DOMAIN_TRANSITION": lambda row: str(row.get("domain_decision", "")).startswith(
+                        "IN_SCOPE"
+                    )
+                },
+                case_types={"DOMAIN_TRANSITION"},
+            )
+            apply_owned_resolutions(
+                provision_rows,
+                resolution,
+                "domain_scope",
+                case_fields={"DOMAIN_SCOPE": ("provision_id",)},
+                positive_predicates={
+                    "DOMAIN_SCOPE": lambda row: (
+                        row.get("domain_decision")
+                        in {"HDLD_LIFECYCLE", "BHTN_TERMINATION", "BHXH_HDLD"}
+                    )
+                },
+                case_types={"DOMAIN_SCOPE"},
+            )
+        except ReviewResolutionError as error:
+            raise ValueError(str(error)) from error
+        for row in provision_rows + action_rows:
+            if row.get("case_type") not in {"DOMAIN_SCOPE", "DOMAIN_TRANSITION"}:
+                continue
+            row["source_domain_decision"] = row["domain_decision"]
+            final_decision = row["final_decision"]
+            row["domain_decision"] = (
+                "UNKNOWN"
+                if final_decision == "KEEP_UNKNOWN" and row["case_type"] == "DOMAIN_SCOPE"
+                else "UNRESOLVED_NO_SOURCE_PATH"
+                if final_decision == "KEEP_UNKNOWN"
+                else final_decision
+            )
+            if row["case_type"] == "DOMAIN_SCOPE":
+                row["domain_cluster"] = row["domain_decision"]
+
+    excluded_provisions = {
+        row["provision_id"]
+        for row in provision_rows
+        if row.get("case_type") == "DOMAIN_SCOPE"
+        and is_fail_closed_decision(row.get("final_decision"))
+    }
+    excluded_versions = {
+        row[key]
+        for row in action_rows
+        if row.get("case_type") == "DOMAIN_TRANSITION"
+        and is_fail_closed_decision(row.get("final_decision"))
+        for key in ("creates_version_id", "ends_version_id")
+        if row.get(key)
+    }
+    for action in action_rows:
+        endpoints = [
+            versions_by_id[key]
+            for field in ("creates_version_id", "ends_version_id")
+            if (key := action.get(field)) in versions_by_id
+        ]
+        if endpoints and all(row["provision_id"] in excluded_provisions for row in endpoints):
+            action["labor_domain_eligible"] = False
+            action["domain_decision"] = "OUT_OF_SCOPE_TARGET_PROVISION_REVIEWED"
+    selected_actions = [row for row in action_rows if row["labor_domain_eligible"]]
+    required_version_ids = {
+        action[key]
+        for action in selected_actions
+        for key in ("creates_version_id", "ends_version_id")
+        if action.get(key)
+    }
+    if required_version_ids - set(versions_by_id):
+        raise ValueError("domain action version endpoint is missing")
+    selected_versions = [
+        row
+        for row in versions_by_id.values()
+        if row["version_id"] in required_version_ids
+        if row["provision_id"] not in excluded_provisions
+        and row["version_id"] not in excluded_versions
+    ]
+    selected_version_ids = {row["version_id"] for row in selected_versions}
+    selected_intervals = [
+        row
+        for row in _load_jsonl(promotion / "normative_effectivity_intervals.jsonl")
+        if row.get("version_id") in selected_version_ids
+    ]
+    if (
+        selected_version_ids != required_version_ids
+        or {row["version_id"] for row in selected_intervals} != required_version_ids
+        or len(selected_intervals) != len(required_version_ids)
+    ):
+        raise ValueError("domain action version/interval endpoint mismatch")
+
+    # Dựng lại membership sau resolution; nhãn nguồn vẫn ở ledger.
+    documents = {}
+    for row in [
+        row for row in provision_rows if row.get("labor_domain_eligible") is True
+    ] + selected_versions:
+        document_id = (
+            row.get("document_id")
+            or document_by_provision.get(row["provision_id"])
+            or target_by_version.get(row.get("version_id"))
         )
         if document_id not in identity_by_id:
-            raise ValueError(f"missing selected version document: {version['version_id']}")
-        decision = _action_target_domain(
-            {"creates_version_id": version["version_id"]}, versions_by_id, contexts
+            raise ValueError(f"missing selected provision document: {row['provision_id']}")
+        decision = row.get("domain_decision") or _action_target_domain(
+            {"creates_version_id": row["version_id"]},
+            versions_by_id,
+            contexts,
+            domain_decisions=locked_decisions,
         )
+        if decision not in {"HDLD_LIFECYCLE", "BHTN_TERMINATION", "BHXH_HDLD", "BOUNDARY"}:
+            continue
         document = documents.setdefault(
             document_id, {"document_id": document_id, "domain_clusters": []}
         )
         document["domain_clusters"] = sorted(set(document["domain_clusters"]) | {decision})
-    selected_intervals = [
-        row
-        for row in _load_jsonl(promotion / "normative_effectivity_intervals.jsonl")
-        if row.get("version_id") in {item.get("version_id") for item in selected_versions}
-    ]
-    selected_actions = [row for row in action_rows if row["labor_domain_eligible"]]
+        if row.get("domain_decision") == "BOUNDARY":
+            for endpoint in (row["source_document_id"], row["target_document_id"]):
+                boundary_document = documents.setdefault(
+                    endpoint, {"document_id": endpoint, "domain_clusters": []}
+                )
+                boundary_document["domain_clusters"] = sorted(
+                    set(boundary_document["domain_clusters"]) | {"BOUNDARY"}
+                )
+
+    def article_key(provision: dict, document_id: str | None = None):
+        path = provision.get("path_raw") or provision.get("structure_key") or []
+        for index, part in enumerate(path):
+            if part.startswith("ARTICLE:"):
+                return provision.get("document_id", document_id), tuple(path[: index + 1])
+        return None
+
+    retained_articles = {
+        article_key(provision_by_id.get(row["provision_id"], row), row.get("document_id"))
+        for row in provision_rows
+        if row.get("labor_domain_eligible") is True
+    }
+    retained_articles.update(
+        article_key(
+            provision_by_id.get(row["provision_id"], row), target_by_version.get(row["version_id"])
+        )
+        for row in selected_versions
+    )
+    retained_articles.discard(None)
+    b0_actions = []
+    for action in action_rows:
+        endpoint_keys = [
+            article_key(
+                provision_by_id.get(version["provision_id"], version),
+                action.get("target_entity_id"),
+            )
+            for field in ("creates_version_id", "ends_version_id")
+            if (version := versions_by_id.get(action.get(field))) is not None
+        ]
+        action["b0_content_required"] = (
+            action.get("verification_status") == "VERIFIED_LEGISLATIVE_TRANSITION"
+            and action.get("normative_transition_eligible") is True
+            and any(key in retained_articles for key in endpoint_keys)
+        )
+        if action["b0_content_required"]:
+            b0_actions.append(action)
+    b0_version_ids = {
+        action[key]
+        for action in b0_actions
+        for key in ("creates_version_id", "ends_version_id")
+        if action.get(key)
+    }
+    b0_versions = [versions_by_id[key] for key in sorted(b0_version_ids) if key in versions_by_id]
+    dependency_candidates = (
+        _load_jsonl(Path(provision_scope_dir) / "source_dependency_candidates.jsonl")
+        if provision_scope_dir is not None
+        else []
+    )
     output = Path(output_dir)
     output.mkdir(parents=True, exist_ok=True)
     rows_by_name = {
         "domain_documents.jsonl": [
-            row | {"labor_domain_eligible": True, "normative_gold_eligible": False}
+            row | {"labor_domain_eligible": True}
             for row in sorted(documents.values(), key=lambda row: row["document_id"])
         ],
         "verified_action_domain_decisions.jsonl": selected_actions,
@@ -914,9 +1834,22 @@ def build_domain_scope(
         "domain_normative_provision_versions.jsonl": selected_versions,
         "domain_normative_effectivity_intervals.jsonl": selected_intervals,
         "domain_normative_legislative_actions.jsonl": selected_actions,
+        "b0_legislative_actions.jsonl": b0_actions,
+        "b0_provision_versions.jsonl": b0_versions,
+        "source_dependency_candidates.jsonl": dependency_candidates,
     }
     output_sha256 = {name: _write_jsonl(output / name, rows) for name, rows in rows_by_name.items()}
     counts = Counter(row["domain_decision"] for row in provision_rows)
+    counts.update(
+        {
+            name.removesuffix(".jsonl"): len(rows_by_name[name])
+            for name in (
+                "b0_legislative_actions.jsonl",
+                "b0_provision_versions.jsonl",
+                "source_dependency_candidates.jsonl",
+            )
+        }
+    )
     counts.update(
         {
             "domain_documents": len(rows_by_name["domain_documents.jsonl"]),
@@ -951,7 +1884,7 @@ def build_domain_scope(
         }
     )
     run = {
-        "schema_version": 2,
+        "schema_version": 3,
         "status": "SUCCEEDED",
         "snapshot_cutoff": catalog["snapshot_cutoff"],
         "catalog_sha256": catalog_sha256,
@@ -984,8 +1917,24 @@ def build_domain_scope(
         "counts": dict(sorted(counts.items())),
         "output_sha256": output_sha256,
         "generated_at": datetime.now(UTC).isoformat(),
-        "normative_gold_eligible": False,
     }
+    if provision_scope_run is not None:
+        run["provision_scope_dir"] = str(Path(provision_scope_dir).resolve())
+        run["inputs"]["provision_scope_run_sha256"] = _sha256(
+            Path(provision_scope_dir) / "run.json"
+        )
+    if processing_binding is not None:
+        run["inputs"]["temporal_processing_scope"] = processing_binding
+    if provision_scope_producer_code_path is not None:
+        run["inputs"]["provision_scope_producer_code"] = {
+            "path": str(provision_scope_producer_code_path),
+            "sha256": _sha256(Path(provision_scope_producer_code_path)),
+        }
+    if resolution is not None:
+        run["inputs"]["review_resolution"] = {
+            "path": resolution.path.as_posix(),
+            "sha256": resolution.sha256,
+        }
     (output / "run.json").write_text(
         json.dumps(run, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
@@ -1001,8 +1950,23 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("reconstruction_dir")
     parser.add_argument("promotion_dir")
     parser.add_argument("output_dir")
+    parser.add_argument("--review-resolution")
+    parser.add_argument("--provision-scope-dir")
+    parser.add_argument("--provision-scope-producer-code")
     args = parser.parse_args(argv)
-    print(json.dumps(build_domain_scope(*vars(args).values()), ensure_ascii=False, indent=2))
+    result = build_domain_scope(
+        args.scope,
+        args.catalog,
+        args.identity_dir,
+        args.adjudication_dir,
+        args.reconstruction_dir,
+        args.promotion_dir,
+        args.output_dir,
+        review_resolution_path=args.review_resolution,
+        provision_scope_dir=args.provision_scope_dir,
+        provision_scope_producer_code_path=args.provision_scope_producer_code,
+    )
+    print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0
 
 

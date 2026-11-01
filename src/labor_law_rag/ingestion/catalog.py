@@ -7,17 +7,16 @@ import hashlib
 import json
 import os
 import re
-import shutil
 import tempfile
 from collections import Counter
 from datetime import date
 from pathlib import Path
 
+from labor_law_rag.ingestion.acquire import _normalize_document_key
+
 _SEED_CLUSTERS = ("HDLD_LIFECYCLE", "BHTN_TERMINATION", "BHXH_HDLD")
 _EXPANDED_CLUSTERS = frozenset((*_SEED_CLUSTERS, "BOUNDARY"))
 _SHA256_RE = re.compile(r"[0-9a-f]{64}")
-CANONICAL_SEED_FILENAME = "seed.json"
-CANONICAL_EXPANDED_FILENAME = "expanded.json"
 
 
 class CatalogBuildError(ValueError):
@@ -77,7 +76,7 @@ def _validate_bootstrap(config: dict) -> tuple[Path, Path]:
     if not isinstance(files, list):
         raise CatalogBuildError("bootstrap manifest files must be an array")
 
-    for expected_path in (metadata_path, relationships_path):
+    for expected_path in (metadata_path,):
         if not expected_path.is_file():
             raise CatalogBuildError(f"bootstrap file not found: {expected_path}")
         matching = [
@@ -114,14 +113,6 @@ def _validate_patterns(selection: dict) -> dict[str, tuple[re.Pattern, re.Patter
             title_regex = re.compile(title_pattern, re.IGNORECASE)
         except re.error as error:
             raise CatalogBuildError(f"invalid regex for cluster {cluster}: {error}") from error
-        if any(
-            regex.search(generic)
-            for regex in (field_regex, title_regex)
-            for generic in ("việc làm", "tiền lương")
-        ):
-            raise CatalogBuildError(
-                f"generic metadata pattern is not allowed for cluster {cluster}"
-            )
         compiled[cluster] = (field_regex, title_regex)
     return compiled
 
@@ -161,6 +152,10 @@ def _load_scope(path: str | Path) -> tuple[dict, Path, Path]:
         _required(config, name, expected_type)
     if config["timezone"] != "Asia/Ho_Chi_Minh":
         raise CatalogBuildError("scope config timezone must be Asia/Ho_Chi_Minh")
+    if date.fromisoformat(config["evaluation_start"]) > date.fromisoformat(
+        config["snapshot_cutoff"]
+    ):
+        raise CatalogBuildError("evaluation_start must not exceed snapshot_cutoff")
     _validate_registry(config)
     _validate_patterns(config["selection"])
     metadata_path, relationships_path = _validate_bootstrap(config)
@@ -196,15 +191,27 @@ def _metadata_candidates(
         )
     connection = _connect_duckdb()
     try:
+        columns = {
+            row[0]
+            for row in connection.execute(
+                "DESCRIBE SELECT * FROM read_parquet(?)", [metadata_path.as_posix()]
+            ).fetchall()
+        }
+        end_value = (
+            "try_strptime(cast(ngay_het_hieu_luc AS VARCHAR), '%d/%m/%Y')::DATE"
+            if "ngay_het_hieu_luc" in columns
+            else "NULL::DATE"
+        )
         rows = connection.execute(
-            """
+            f"""
             WITH metadata AS (
                 SELECT *,
-                    try_strptime(cast(ngay_ban_hanh AS VARCHAR), '%d/%m/%Y')::DATE AS issued
+                    try_strptime(cast(ngay_ban_hanh AS VARCHAR), '%d/%m/%Y')::DATE AS issued,
+                    {end_value} AS ended
                 FROM read_parquet(?)
             )
             SELECT cast(id AS VARCHAR), cast(so_ky_hieu AS VARCHAR),
-                cast(title AS VARCHAR), cast(linh_vuc AS VARCHAR), issued,
+                cast(title AS VARCHAR), cast(linh_vuc AS VARCHAR), issued, ended,
                 CASE
                     WHEN issued > CAST(? AS DATE) THEN 'AFTER_CUTOFF'
                     WHEN lower(trim(pham_vi)) = 'địa phương' THEN 'LOCAL_SCOPE'
@@ -236,7 +243,7 @@ def _metadata_candidates(
         for item in config["document_registry"]
         if "/" in item["document_key"]
     ]
-    for source_id, document_key, title, field, issued, sql_reason in rows:
+    for source_id, document_key, title, field, issued, ended, sql_reason in rows:
         title, field = " ".join((title or "").split()), " ".join((field or "").split())
         matches = {}
         reference_numbers = []
@@ -279,6 +286,9 @@ def _metadata_candidates(
                 decision, reason = "REVIEW_REQUIRED", "TOPIC_WITHOUT_DOMAIN_NEXUS"
             else:
                 decision, reason = "CANDIDATE", "TOPIC_OR_REFERENCE"
+        # Metadata chỉ định tuyến thu thập; không xác minh hiệu lực pháp lý.
+        if ended and issued and issued <= ended < evaluation_start:
+            decision, reason = "DEFERRED", "ENDED_BEFORE_EVALUATION"
         clusters = sorted(matches)
         if audit is not None:
             audit.append(
@@ -291,6 +301,8 @@ def _metadata_candidates(
                     "matched_fields": matches,
                     "reference_numbers": reference_numbers,
                     "predates_evaluation": issued < evaluation_start if issued else None,
+                    "issued_date": issued.isoformat() if issued else None,
+                    "metadata_end_date": ended.isoformat() if ended else None,
                 }
             )
         if decision == "CANDIDATE":
@@ -333,13 +345,6 @@ def _write_catalog(path: str | Path, catalog: dict) -> Path:
     output.parent.mkdir(parents=True, exist_ok=True)
     if output.exists() and not output.is_file():
         raise CatalogBuildError(f"catalog output is not a regular file: {output}")
-    if output.exists():
-        history = output.parent / ".history"
-        history.mkdir(parents=True, exist_ok=True)
-        digest = _sha256(output)
-        backup = history / f"{output.name}.{digest}.bak"
-        if not backup.exists():
-            shutil.copy2(output, backup)
     temporary_path: Path | None = None
     try:
         with tempfile.NamedTemporaryFile(
@@ -375,7 +380,18 @@ def build_seed_catalog(scope_path: str | Path, output_path: str | Path) -> dict:
             raise CatalogBuildError(f"conflicting metadata identity: {item['source_id']}")
         documents[item["source_id"]] = item
     discovered_ids = set(documents)
+    deferred = {
+        row["source_id"]: row
+        for row in discovery_decisions
+        if row["reason"] == "ENDED_BEFORE_EVALUATION"
+    }
     for item in _validate_registry(config):
+        if item["source_id"] in deferred:
+            if _normalize_document_key(item["document_key"]) != _normalize_document_key(
+                deferred[item["source_id"]]["document_key"]
+            ):
+                raise CatalogBuildError(f"conflicting registry identity: {item['source_id']}")
+            continue
         existing = documents.get(item["source_id"])
         if existing and existing["document_key"] != item["document_key"]:
             raise CatalogBuildError(
@@ -401,6 +417,12 @@ def build_seed_catalog(scope_path: str | Path, output_path: str | Path) -> dict:
     if not isinstance(static_artifacts, list):
         raise CatalogBuildError("static_artifacts must be an array")
     static_keys: set[str] = set()
+    deferred_static = []
+    deferred_numbers = {
+        _normalize_document_key(row["document_key"])
+        for row in deferred.values()
+        if isinstance(row["document_key"], str) and "/" in row["document_key"]
+    }
     for index, item in enumerate(static_artifacts):
         if not isinstance(item, dict):
             raise CatalogBuildError(f"static_artifacts[{index}] must be an object")
@@ -413,6 +435,27 @@ def build_seed_catalog(scope_path: str | Path, output_path: str | Path) -> dict:
         clusters = _required(artifact, "domain_clusters", list)
         if not all(isinstance(cluster, str) and cluster in _SEED_CLUSTERS for cluster in clusters):
             raise CatalogBuildError(f"invalid static_artifacts[{index}].domain_clusters")
+        if (
+            artifact["source"] == "vbpl"
+            and artifact["source_id"] in deferred
+            and _normalize_document_key(artifact["document_key"])
+            != _normalize_document_key(deferred[artifact["source_id"]]["document_key"])
+        ):
+            raise CatalogBuildError(f"conflicting static artifact: {artifact['artifact_key']}")
+        if (
+            artifact["source"] == "vbpl"
+            and artifact["source_id"] in deferred
+            or artifact["source"] != "vbpl"
+            and _normalize_document_key(artifact["document_key"]) in deferred_numbers
+        ):
+            deferred_static.append(
+                {
+                    "artifact_key": artifact["artifact_key"],
+                    "document_key": artifact["document_key"],
+                    "reason": "ENDED_BEFORE_EVALUATION",
+                }
+            )
+            continue
         artifact |= {
             "domain_clusters": sorted(set(clusters)),
             "catalog_stage": "SEED",
@@ -442,8 +485,10 @@ def build_seed_catalog(scope_path: str | Path, output_path: str | Path) -> dict:
         "schema_version": 2,
         "catalog_stage": "SEED",
         "snapshot_cutoff": config["snapshot_cutoff"],
+        "evaluation_start": config["evaluation_start"],
         "catalog_lineage": {
             "scope_config_sha256": _sha256(Path(scope_path)),
+            "builder_code_sha256": _sha256(Path(__file__)),
             "parent_catalog_sha256": None,
             "verified_relation_queue_sha256": None,
         },
@@ -460,8 +505,9 @@ def build_seed_catalog(scope_path: str | Path, output_path: str | Path) -> dict:
             "scope_config_sha256": catalog["catalog_lineage"]["scope_config_sha256"],
             "bootstrap_revision": config["bootstrap"]["revision"],
             "metadata_sha256": _sha256(metadata_path),
-            "normative_gold_eligible": False,
             "metadata_rows": len(discovery_decisions),
+            "evaluation_start": config["evaluation_start"],
+            "deferred_static_artifacts": deferred_static,
             "decision_counts": dict(Counter(row["decision"] for row in discovery_decisions)),
             "sql_reason_counts": dict(Counter(row["sql_reason"] for row in discovery_decisions)),
             "registry_overlap": len(discovered_ids & registry_ids),
@@ -476,7 +522,7 @@ def build_seed_catalog(scope_path: str | Path, output_path: str | Path) -> dict:
         "status": "BUILT",
         "output": output.as_posix(),
         "vbpl_documents": len(documents),
-        "static_artifacts": len(static_artifacts),
+        "static_artifacts": len(static_artifacts) - len(deferred_static),
         "artifacts": len(artifacts),
     }
 
@@ -569,22 +615,36 @@ def _load_relation_queue(
         if not isinstance(relation.get("required_for_domain"), bool):
             raise CatalogBuildError(f"relations[{index}].required_for_domain must be a boolean")
         span = relation.get("source_span")
-        if not isinstance(span, dict):
+        if span is not None and not isinstance(span, dict):
             raise CatalogBuildError(f"relations[{index}].source_span must be an object")
-        for field in ("artifact_id", "locator", "text"):
+        for field in ("artifact_id", "locator", "text") if span is not None else ():
             if not isinstance(span.get(field), str):
                 raise CatalogBuildError(f"relations[{index}].source_span.{field} must be a string")
     return queue, resolved
 
 
 def _eligible_relation(relation: dict, seed_identities: set[tuple[str, str]]) -> bool:
-    span = relation["source_span"]
     return (
-        relation["verification_status"] == "VERIFIED"
+        relation["verification_status"] in {"CANDIDATE", "VERIFIED"}
         and relation["required_for_domain"] is True
-        and (relation["source_id"], relation["source_document_key"]) in seed_identities
-        and bool(relation["target_document_key"] and relation["target_source_id"])
-        and bool(span["artifact_id"] and span["locator"] and span["text"].strip())
+        and any(
+            (relation[id_field], _normalize_document_key(relation[key_field])) in seed_identities
+            for id_field, key_field in (
+                ("source_id", "source_document_key"),
+                ("target_source_id", "target_document_key"),
+            )
+        )
+        and all(
+            relation[field].strip()
+            for field in (
+                "relation_id",
+                "relation_type",
+                "source_id",
+                "source_document_key",
+                "target_source_id",
+                "target_document_key",
+            )
+        )
         and bool(relation["domain_clusters"])
         and all(cluster in _EXPANDED_CLUSTERS for cluster in relation["domain_clusters"])
     )
@@ -595,7 +655,7 @@ def build_expanded_catalog(
     verified_relation_queue_path: str | Path,
     output_path: str | Path,
 ) -> dict:
-    """Tạo catalog EXPANDED bằng đúng một hàng đợi quan hệ đã xác minh."""
+    """Chọn nguồn dependency một hop; không nâng nhãn xác minh quan hệ pháp lý."""
 
     seed, seed_path = _load_seed_catalog(seed_catalog_path)
     queue, queue_path = _load_relation_queue(
@@ -617,41 +677,69 @@ def build_expanded_catalog(
         artifact["catalog_stage"] = "EXPANDED"
         artifact["selection_verification_status"] = "VERIFIED"
         artifacts[artifact["artifact_key"]] = artifact
-        seed_identities.add((artifact["source_id"], artifact["document_key"]))
+        if artifact["source"] == "vbpl":
+            seed_identities.add(
+                (artifact["source_id"], _normalize_document_key(artifact["document_key"]))
+            )
 
     added = 0
     for relation in queue["relations"]:
         if not _eligible_relation(relation, seed_identities):
             continue
-        source_id = relation["target_source_id"]
+        incoming = (
+            relation["source_id"],
+            _normalize_document_key(relation["source_document_key"]),
+        ) not in seed_identities
+        source_id = relation["source_id"] if incoming else relation["target_source_id"]
+        document_key = (
+            relation["source_document_key"] if incoming else relation["target_document_key"]
+        )
         artifact_key = f"vbpl-{_safe_key(source_id)}-record"
         if artifact_key in artifacts:
-            artifacts[artifact_key]["domain_clusters"] = sorted(
-                set(artifacts[artifact_key].get("domain_clusters", []))
-                | set(relation["domain_clusters"])
+            existing = artifacts[artifact_key]
+            if (
+                existing["source"] != "vbpl"
+                or existing["source_id"] != source_id
+                or _normalize_document_key(existing["document_key"])
+                != _normalize_document_key(document_key)
+            ):
+                raise CatalogBuildError(
+                    f"relation {relation['relation_id']}: conflicting target identity for {source_id}"
+                )
+            existing["domain_clusters"] = sorted(
+                set(existing.get("domain_clusters", [])) | set(relation["domain_clusters"])
             )
+            existing["selection_verification_status"] = "VERIFIED"
+            existing.setdefault("collection_dependencies", []).append(dict(relation))
             continue
         artifacts[artifact_key] = _vbpl_artifact(
             {
                 "source_id": source_id,
-                "document_key": relation["target_document_key"],
+                "document_key": document_key,
                 "domain_clusters": relation["domain_clusters"],
-                "role": "official_record_with_fulltext",
-                "selection_reason": "verified_relation",
+                "role": "official_relation_target",
+                "selection_reason": (
+                    "verified_relation"
+                    if relation["verification_status"] == "VERIFIED"
+                    else "relation_candidate"
+                ),
             },
             api_template,
             "EXPANDED",
             "VERIFIED",
         )
         artifacts[artifact_key]["related_via"] = relation["relation_type"]
+        artifacts[artifact_key]["collection_dependencies"] = [dict(relation)]
         added += 1
 
     catalog = {
         "schema_version": 2,
         "catalog_stage": "EXPANDED",
         "snapshot_cutoff": seed["snapshot_cutoff"],
+        **({"evaluation_start": seed["evaluation_start"]} if "evaluation_start" in seed else {}),
         "catalog_lineage": {
             "scope_config_sha256": seed["catalog_lineage"]["scope_config_sha256"],
+            "builder_code_sha256": _sha256(Path(__file__)),
             "parent_catalog_sha256": _sha256(seed_path),
             "verified_relation_queue_sha256": _sha256(queue_path),
         },
@@ -685,11 +773,6 @@ def main(argv: list[str] | None = None) -> None:
     expand.add_argument("verified_relation_queue")
     expand.add_argument("output")
     args = parser.parse_args(argv)
-    expected_name = (
-        CANONICAL_SEED_FILENAME if args.command == "seed" else CANONICAL_EXPANDED_FILENAME
-    )
-    if Path(args.output).name != expected_name:
-        parser.error(f"{args.command} output must be named {expected_name}")
     try:
         if args.command == "seed":
             result = build_seed_catalog(args.scope, args.output)

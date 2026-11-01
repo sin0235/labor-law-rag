@@ -27,6 +27,8 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urljoin, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
+from labor_law_rag.parsing.source_text import visible_html_text
+
 _ID_RE = re.compile(r"[a-z0-9][a-z0-9_.-]*")
 _SHA256_RE = re.compile(r"[0-9a-f]{64}")
 _CHUNK_SIZE = 1024 * 1024
@@ -212,8 +214,8 @@ def validate_catalog(catalog: dict) -> dict:
                 raise AcquisitionValidationError(f"{prefix}.{field} is required")
         if artifact.get("catalog_stage") != catalog_stage:
             raise AcquisitionValidationError(f"{prefix}.catalog_stage mismatch")
-        expected_status = "CANDIDATE" if catalog_stage == "SEED" else "VERIFIED"
-        if artifact.get("selection_verification_status") != expected_status:
+        allowed_statuses = {"CANDIDATE"} if catalog_stage == "SEED" else {"CANDIDATE", "VERIFIED"}
+        if artifact.get("selection_verification_status") not in allowed_statuses:
             raise AcquisitionValidationError(
                 f"{prefix}.catalog_stage and selection_verification_status mismatch"
             )
@@ -362,29 +364,60 @@ def _reconcile_manifest_artifacts(manifest: dict, catalog: dict) -> int:
         if identity in catalog_identities:
             latest_by_identity[identity] = record
 
-    manifest["artifacts"] = list(latest_by_identity.values())
+    current = list(latest_by_identity.values())
+    raw_hashes = {
+        record["artifact_id"]: record.get("sha256")
+        for record in current
+        if isinstance(record.get("artifact_id"), str)
+    }
+    for record in original:
+        derivation = record.get("derivation") if isinstance(record, dict) else None
+        if (
+            isinstance(derivation, dict)
+            and (record.get("artifact_key"), record.get("source_url")) not in catalog_identities
+            and derivation.get("source_artifact_id") in raw_hashes
+            and derivation.get("source_sha256") is not None
+            and derivation["source_sha256"] == raw_hashes[derivation["source_artifact_id"]]
+        ):
+            current.append(record)
+    manifest["artifacts"] = current
     return len(original) - len(manifest["artifacts"])
 
 
 def _write_manifest(path: Path, manifest: dict) -> None:
+    """Cập nhật checkpoint; chỉ lưu bản cũ khi provenance nguồn bị thay thế."""
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.exists() and not path.is_file():
         raise AcquisitionValidationError(f"manifest path is not a regular file: {path}")
     if path.exists():
-        history = path.parent / ".history"
-        history.mkdir(parents=True, exist_ok=True)
-        digest = _file_sha256(path)
-        backup = history / f"{path.name}.{digest}.bak"
-        if not backup.exists():
-            shutil.copy2(path, backup)
+        previous = json.loads(path.read_text(encoding="utf-8"))
+        current_records = {
+            json.dumps(record, sort_keys=True) for record in manifest.get("artifacts", [])
+        }
+        if any(
+            json.dumps(record, sort_keys=True) not in current_records
+            for record in previous.get("artifacts", [])
+        ):
+            history = path.parent / ".history"
+            history.mkdir(exist_ok=True)
+            backup = history / f"{path.name}.{_file_sha256(path)}.bak"
+            if not backup.exists():
+                shutil.copyfile(path, backup)
     # Chỉ cập nhật trong một tiến trình; chỉ thêm khóa khi đưa vào các tác vụ chạy đồng thời.
-    with tempfile.NamedTemporaryFile("w", dir=path.parent, encoding="utf-8", delete=False) as file:
-        json.dump(manifest, file, ensure_ascii=False, indent=2)
-        file.write("\n")
-        file.flush()
-        os.fsync(file.fileno())
-        temporary_path = Path(file.name)
-    temporary_path.replace(path)
+    temporary_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            "w", dir=path.parent, encoding="utf-8", delete=False
+        ) as file:
+            temporary_path = Path(file.name)
+            json.dump(manifest, file, ensure_ascii=False, indent=2)
+            file.write("\n")
+            file.flush()
+            os.fsync(file.fileno())
+        temporary_path.replace(path)
+    finally:
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
 
 
 def _media_type_matches(actual: str, expected: list[str]) -> bool:
@@ -475,7 +508,24 @@ def _validate_payload(path: Path, artifact: dict, media_type: str, sha256: str) 
                 raise AcquisitionValidationError("VBPL response document key mismatch")
     if required_text:
         text = path.read_text(encoding="utf-8", errors="replace")
-        missing = [item for item in required_text if item not in text]
+        html = media_type in {"text/html", "application/xhtml+xml"}
+        if html:
+            text = visible_html_text(text)
+        missing = []
+        for item in required_text:
+            if html and _normalize_document_key(item) == _normalize_document_key(
+                artifact.get("document_key")
+            ):
+                pattern = (
+                    r"(?<![\w/])"
+                    + r"\s*".join(re.escape(char) for char in _normalize_document_key(item))
+                    + r"(?![\w/-])"
+                )
+                present = re.search(pattern, text, re.IGNORECASE) is not None
+            else:
+                present = item in text
+            if not present:
+                missing.append(item)
         if missing:
             raise AcquisitionValidationError(f"missing required text markers: {missing}")
 
@@ -548,7 +598,7 @@ def _download_once(
             _validate_url(resolved_url, allowed_hosts)
             media_type = response.headers.get_content_type()
             content_length = response.headers.get("Content-Length")
-            if content_length:
+            if content_length is not None:
                 try:
                     declared_size = int(content_length)
                 except ValueError as error:
@@ -573,6 +623,10 @@ def _download_once(
             if byte_size < min_bytes:
                 raise AcquisitionValidationError(
                     f"response has {byte_size} bytes; expected at least {min_bytes}"
+                )
+            if content_length is not None and byte_size != declared_size:
+                raise AcquisitionValidationError(
+                    f"Content-Length mismatch: expected {declared_size}, received {byte_size}"
                 )
             sha256 = digest.hexdigest()
             _validate_payload(temporary_path, artifact, media_type, sha256)
@@ -687,7 +741,9 @@ def _record_fetch_success(
         _write_manifest(manifest_path, manifest)
 
 
-def _manifest_is_complete(manifest: dict, catalog: dict) -> bool:
+def _manifest_is_complete(
+    manifest: dict, catalog: dict, default_max_bytes: int = 100 * 1024 * 1024
+) -> bool:
     """Chỉ coi manifest hoàn tất khi mọi artifact hiện hành có file đã kiểm tra."""
 
     records = {
@@ -697,15 +753,8 @@ def _manifest_is_complete(manifest: dict, catalog: dict) -> bool:
     }
     for artifact in catalog["artifacts"]:
         record = records.get(artifact["artifact_key"])
-        storage_path = Path(record.get("storage_path", "")) if isinstance(record, dict) else None
-        if (
-            not isinstance(record, dict)
-            or record.get("source_url") != artifact["url"]
-            or record.get("quality_status") != "PASSED"
-            or storage_path is None
-            or not storage_path.is_file()
-            or not isinstance(record.get("sha256"), str)
-            or _file_sha256(storage_path) != record["sha256"]
+        if not _valid_source_record(
+            record, artifact, catalog["sources"][artifact["source"]], default_max_bytes
         ):
             return False
     return True
@@ -922,7 +971,9 @@ def acquire(
         max_bytes=max_bytes,
     )
     result["catalog_sha256"] = catalog_sha256
-    manifest["status"] = "SUCCEEDED" if _manifest_is_complete(manifest, catalog) else "PARTIAL"
+    manifest["status"] = (
+        "SUCCEEDED" if _manifest_is_complete(manifest, catalog, max_bytes) else "PARTIAL"
+    )
     _write_manifest(manifest_path, manifest)
     return result
 
@@ -932,15 +983,30 @@ def _file_sha256(path: Path) -> str:
         return hashlib.file_digest(file, "sha256").hexdigest()
 
 
-def _already_acquired(
+def _valid_source_record(
     existing: dict | None, artifact: dict, policy: dict, default_max_bytes: int
 ) -> bool:
+    """Kiểm nguồn đã lưu theo catalog hiện tại, không thay đổi record."""
     if (
-        not existing
+        not isinstance(existing, dict)
         or existing.get("quality_status") != "PASSED"
         or not isinstance(existing.get("validation"), dict)
         or existing["validation"].get("status") != "PASSED"
+        or existing.get("derivation") is not None
+        or existing.get("source") != artifact["source"]
+        or existing.get("artifact_key") != artifact["artifact_key"]
+        or existing.get("source_url") != artifact["url"]
+        or any(
+            not isinstance(existing.get(field), str) or not existing[field].strip()
+            for field in ("storage_path", "retrieved_at", "resolved_url", "locator", "media_type")
+        )
     ):
+        return False
+    try:
+        if datetime.fromisoformat(existing["retrieved_at"]).tzinfo is None:
+            return False
+        _validate_url(existing["resolved_url"], policy["allowed_hosts"])
+    except (ValueError, TypeError):
         return False
     path = Path(existing.get("storage_path", ""))
     if not path.is_file():
@@ -966,6 +1032,14 @@ def _already_acquired(
     try:
         _validate_payload(path, artifact, media_type, sha256)
     except AcquisitionValidationError:
+        return False
+    return True
+
+
+def _already_acquired(
+    existing: dict | None, artifact: dict, policy: dict, default_max_bytes: int
+) -> bool:
+    if not _valid_source_record(existing, artifact, policy, default_max_bytes):
         return False
 
     # Đồng bộ metadata danh mục khi artifact được thăng cấp (ví dụ SEED -> EXPANDED).
@@ -1062,6 +1136,10 @@ def run_catalog(
         "catalog_sha256": catalog_sha256,
         "code_commit": code_commit,
         "code_dirty": code_dirty,
+        "code_sha256": {
+            "acquire.py": _file_sha256(Path(__file__)),
+            "catalog.py": _file_sha256(Path(__file__).with_name("catalog.py")),
+        },
         "tool_versions": {"acquisition": "1", "python": platform.python_version()},
         "started_at": _utc_now(),
         "status": "RUNNING",
@@ -1240,6 +1318,7 @@ def run_catalog(
         raise
 
     processing_run["ended_at"] = _utc_now()
+    _reconcile_manifest_artifacts(manifest, catalog)
     if processing_run["failed"]:
         processing_run["status"] = "PARTIAL"
     else:
@@ -1248,9 +1327,10 @@ def run_catalog(
         processing_run["status"]
         if processing_run["status"] != "SUCCEEDED"
         else "SUCCEEDED"
-        if _manifest_is_complete(manifest, catalog)
+        if _manifest_is_complete(manifest, catalog, max_bytes)
         else "PARTIAL"
     )
+    processing_run["collection_status"] = manifest["status"]
     _write_manifest(manifest_path, manifest)
     return dict(processing_run)
 

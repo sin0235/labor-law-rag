@@ -6,13 +6,20 @@ import argparse
 import hashlib
 import json
 import re
+import uuid
 from collections import Counter, defaultdict
 from datetime import UTC, datetime
 from html.parser import HTMLParser
 from pathlib import Path
 from zipfile import ZipFile
 
-from labor_law_rag.ingestion.acquire import load_catalog
+from labor_law_rag.ingestion.acquire import _valid_source_record, load_catalog
+from labor_law_rag.parsing.source_text import visible_html_text
+from labor_law_rag.temporal.review_resolution import (
+    ReviewResolutionError,
+    application_marker,
+    load_resolution,
+)
 
 
 class SourceCoverageError(ValueError):
@@ -23,7 +30,7 @@ _TOPICS = {"2.1": "Bảo hiểm xã hội", "20.2": "Lao động", "20.4": "Vi�
 _COVERAGE_STATUSES = frozenset(
     {"DIRECT_OFFICIAL_CORROBORATION", "OFFICIAL_FALLBACK_ONLY", "UNRESOLVED"}
 )
-_CORROBORATING_SOURCES = frozenset({"congbao", "chinhphu", "moit"})
+_CORROBORATING_SOURCES = frozenset({"congbao", "chinhphu", "moit", "vbpl_files"})
 _GAP_DECISION_FIELDS = (
     "resolution_decision",
     "unresolved_reason",
@@ -31,7 +38,17 @@ _GAP_DECISION_FIELDS = (
     "decided_at",
 )
 _ITEM_ID = re.compile(r"[?&]ItemID=([0-9]+)", re.IGNORECASE)
-_GENERIC_DOCUMENT_KEYS = {"khongso"}
+_GENERIC_DOCUMENT_KEYS = {"khongso", "khôngsố"}
+_FULLTEXT_ROLES = frozenset(
+    {
+        "official_fulltext_attachment",
+        "official_companion_fulltext",
+        "official_fallback_fulltext",
+        "official_publication_pdf",
+        "signed_publication_pdf",
+        "official_consolidated_text",
+    }
+)
 
 
 def _sha256(path: Path) -> str:
@@ -66,8 +83,12 @@ def _load_scope(path: str | Path) -> tuple[dict, str]:
 
 def _verify_manifest(manifest_path: Path, catalog: dict, catalog_sha256: str) -> dict:
     manifest = _load_json(manifest_path, "source manifest")
-    if manifest.get("schema_version") != 3 or manifest.get("status") != "SUCCEEDED":
-        raise SourceCoverageError("source manifest must be schema v3 SUCCEEDED")
+    if manifest.get("schema_version") != 3 or manifest.get("status") not in {
+        "SUCCEEDED",
+        "PARTIAL",
+        "INTERRUPTED",
+    }:
+        raise SourceCoverageError("source manifest must be a schema v3 collection checkpoint")
     if manifest.get("snapshot_cutoff") != catalog.get("snapshot_cutoff"):
         raise SourceCoverageError("source manifest snapshot_cutoff mismatch")
     active = manifest.get("active_catalog_sha256")
@@ -79,18 +100,25 @@ def _verify_manifest(manifest_path: Path, catalog: dict, catalog_sha256: str) ->
     return manifest
 
 
-def _manifest_records(manifest: dict) -> dict[str, dict]:
+def _manifest_records(manifest: dict, catalog: dict) -> dict[str, dict]:
     records = {}
+    artifacts = {a["artifact_key"]: a for a in catalog["artifacts"]}
     for record in manifest.get("artifacts", []):
         if not isinstance(record, dict) or record.get("quality_status") != "PASSED":
             continue
         key = record.get("artifact_key")
+        artifact = artifacts.get(key)
+        if artifact is None:
+            continue
         path = Path(record.get("storage_path", ""))
         checksum = record.get("sha256")
         if isinstance(key, str) and path.is_file() and isinstance(checksum, str):
             if _sha256(path) != checksum:
                 raise SourceCoverageError(f"artifact checksum mismatch: {key}")
-            records[key] = record
+            if _valid_source_record(
+                record, artifact, catalog["sources"][artifact["source"]], 100 * 1024 * 1024
+            ):
+                records[key] = record
     return records
 
 
@@ -99,13 +127,25 @@ def _document_key_match(left: object, right: object) -> bool:
 
     if not isinstance(left, str) or not isinstance(right, str):
         return False
-    if left == right:
-        return True
     normalized = lambda value: re.sub(
         r"[^\w]+", "", value.casefold().replace("đ", "d"), flags=re.UNICODE
     )
     left_key, right_key = normalized(left), normalized(right)
-    return left_key == right_key and left_key not in _GENERIC_DOCUMENT_KEYS
+    return bool(left_key) and left_key == right_key and left_key not in _GENERIC_DOCUMENT_KEYS
+
+
+def _deduplicate_support(items: list[dict]) -> list[dict]:
+    """Một raw artifact tại cùng locator chỉ là một nguồn đối soát."""
+    unique = {}
+    for item in items:
+        sha = item.get("artifact_sha256")
+        key = (
+            item.get("source"),
+            sha if isinstance(sha, str) and sha else item.get("artifact_key"),
+            item.get("locator"),
+        )
+        unique.setdefault(key, item)
+    return list(unique.values())
 
 
 class _CitationParser(HTMLParser):
@@ -155,14 +195,11 @@ def _phapdien_support(path: Path, artifact: dict, record: dict) -> tuple[dict, l
             )
             if match and match.group(1) in _TOPICS:
                 topic_files[match.group(1)] = (member, match.group(2).strip(), text)
-        if set(topic_files) != set(_TOPICS):
-            raise SourceCoverageError(
-                f"missing Pháp điển topics: {sorted(set(_TOPICS) - set(topic_files))}"
-            )
         for code, title in _TOPICS.items():
-            member, actual_title, text = topic_files[code]
-            if actual_title.casefold() != title.casefold():
-                raise SourceCoverageError(f"unexpected Pháp điển topic title: {code}")
+            if code not in topic_files:
+                stats.append({"topic_code": code, "topic_title": title, "source_status": "MISSING"})
+                continue
+            member, _actual_title, text = topic_files[code]
             parser = _CitationParser()
             parser.feed(text)
             unique = {item["source_id"]: item for item in parser.citations}
@@ -189,16 +226,6 @@ def _phapdien_support(path: Path, artifact: dict, record: dict) -> tuple[dict, l
                 }
             )
     return by_id, stats
-
-
-def _is_fallback_eligible(artifact: dict) -> bool:
-    return artifact.get("selection_reason") in {
-        "required_seed",
-        "static_seed",
-    } or (
-        artifact.get("selection_verification_status") == "VERIFIED"
-        and artifact.get("catalog_stage") == "EXPANDED"
-    )
 
 
 def _load_gap_decisions(
@@ -230,8 +257,6 @@ def _load_gap_decisions(
             raise SourceCoverageError(f"unsupported source gap decision: {artifact_key}")
         if decision.get("unresolved_reason") != "NO_DIRECT_OFFICIAL_SOURCE_FOUND":
             raise SourceCoverageError(f"unsupported unresolved reason: {artifact_key}")
-        if decision.get("normative_gold_eligible") is not False:
-            raise SourceCoverageError(f"source gap decision must remain non-gold: {artifact_key}")
         for field in ("reviewer", "decided_at"):
             value = decision.get(field)
             if not isinstance(value, str) or not value.strip():
@@ -256,6 +281,36 @@ def _load_gap_decisions(
     return decisions
 
 
+def _load_review_resolutions(
+    path: str | Path | None, snapshot_cutoff: str, catalog_sha256: str
+) -> tuple[dict[str, dict], dict | None]:
+    """Đọc quyết định SOURCE_COVERAGE từ resolution đã khóa theo snapshot."""
+
+    if path is None:
+        return {}, None
+    try:
+        bundle = load_resolution(
+            path,
+            snapshot_cutoff=snapshot_cutoff,
+            catalog_sha256=catalog_sha256,
+            allow_legacy=True,
+        )
+    except ReviewResolutionError as error:
+        raise SourceCoverageError(str(error)) from error
+    decisions = {}
+    for row in bundle.rows:
+        if row["case_type"] != "SOURCE_COVERAGE":
+            continue
+        prefix = "SOURCE_COVERAGE:"
+        case_id = row["review_case_id"]
+        if not case_id.startswith(prefix) or case_id[len(prefix) :] in decisions:
+            raise SourceCoverageError(
+                f"SOURCE_COVERAGE resolution has invalid review_case_id: {case_id}"
+            )
+        decisions[case_id[len(prefix) :]] = row
+    return decisions, {"path": bundle.path.as_posix(), "sha256": bundle.sha256}
+
+
 def build_source_coverage(
     scope_path: str | Path,
     catalog_path: str | Path,
@@ -263,8 +318,9 @@ def build_source_coverage(
     output_dir: str | Path,
     *,
     decisions_path: str | Path | None = None,
+    review_resolution_path: str | Path | None = None,
 ) -> dict:
-    """Đối soát coverage; không nâng nguồn phụ thành căn cứ quy phạm."""
+    """Đối soát coverage và ghi nhận quyết định review đã gắn với resolution."""
 
     scope, scope_hash = _load_scope(scope_path)
     catalog, catalog_sha256 = load_catalog(catalog_path)
@@ -272,32 +328,59 @@ def build_source_coverage(
         raise SourceCoverageError("catalog scope_config_sha256 mismatch")
     manifest = _verify_manifest(Path(manifest_path), catalog, catalog_sha256)
     decisions = _load_gap_decisions(decisions_path, scope["snapshot_cutoff"], catalog_sha256)
-    records = _manifest_records(manifest)
+    review_decisions, resolution_input = _load_review_resolutions(
+        review_resolution_path, scope["snapshot_cutoff"], catalog_sha256
+    )
+    records = _manifest_records(manifest, catalog)
     phapdien_artifact = next(
         (row for row in catalog["artifacts"] if row.get("source") == "phapdien"), None
     )
-    if phapdien_artifact is None:
-        raise SourceCoverageError("catalog has no Pháp điển artifact")
-    phapdien_record = records.get(phapdien_artifact.get("artifact_key"))
-    if not isinstance(phapdien_record, dict):
-        raise SourceCoverageError("missing PASSED Pháp điển artifact")
-    support, topic_stats = _phapdien_support(
-        Path(phapdien_record["storage_path"]), phapdien_artifact, phapdien_record
-    )
+    phapdien_record = records.get(phapdien_artifact["artifact_key"]) if phapdien_artifact else None
+    support, topic_stats = {}, []
+    if phapdien_record is not None:
+        support, topic_stats = _phapdien_support(
+            Path(phapdien_record["storage_path"]), phapdien_artifact, phapdien_record
+        )
 
     artifacts = [row for row in catalog["artifacts"] if row.get("source") == "vbpl"]
     rows, gaps, status_counts = [], [], Counter()
     for artifact in artifacts:
         source_id = str(artifact.get("source_id"))
+        primary = records.get(artifact["artifact_key"])
+        content_support = []
+        if primary:
+            data = json.loads(Path(primary["storage_path"]).read_text(encoding="utf-8"))["data"]
+            document_content = data.get("documentContent")
+            content = (
+                document_content.get("content") if isinstance(document_content, dict) else None
+            )
+            if isinstance(content, str) and visible_html_text(content):
+                content_support.append(
+                    {
+                        "source": "vbpl",
+                        "artifact_key": artifact["artifact_key"],
+                        "artifact_sha256": primary["sha256"],
+                        "locator": "$.data.documentContent.content",
+                    }
+                )
         official = list(support.get(source_id, []))
         for other in catalog["artifacts"]:
             if other is artifact or other.get("source") not in _CORROBORATING_SOURCES:
                 continue
-            if other.get("source_id") == source_id or _document_key_match(
-                other.get("document_key"), artifact.get("document_key")
-            ):
+            if other["artifact_key"] == artifact.get(
+                "required_companion_artifact_key"
+            ) or _document_key_match(other.get("document_key"), artifact.get("document_key")):
                 record = records.get(other.get("artifact_key"))
                 if isinstance(record, dict):
+                    if other.get("role") in _FULLTEXT_ROLES:
+                        content_support.append(
+                            {
+                                "source": other["source"],
+                                "artifact_key": other["artifact_key"],
+                                "artifact_sha256": record["sha256"],
+                                "locator": other.get("locator") or other.get("url"),
+                            }
+                        )
                     official.append(
                         {
                             "source": other["source"],
@@ -307,6 +390,7 @@ def build_source_coverage(
                             "locator": other.get("locator") or other.get("url"),
                         }
                     )
+        official = _deduplicate_support(official)
         sources = {item["source"] for item in official}
         status = (
             "DIRECT_OFFICIAL_CORROBORATION"
@@ -314,6 +398,9 @@ def build_source_coverage(
             else ("OFFICIAL_FALLBACK_ONLY" if sources else "UNRESOLVED")
         )
         status_counts[status] += 1
+        content_status = (
+            "AVAILABLE" if content_support else ("MISSING_FULLTEXT" if primary else "MISSING_RAW")
+        )
         row = {
             "artifact_key": artifact["artifact_key"],
             "source_id": source_id,
@@ -322,17 +409,20 @@ def build_source_coverage(
             "selection_reason": artifact.get("selection_reason"),
             "source_coverage_status": status,
             "official_source_support": official,
-            "normative_gold_eligible": False,
+            "source_content_status": content_status,
+            "content_source_support": _deduplicate_support(content_support),
+            "requires_collection": content_status != "AVAILABLE",
         }
         rows.append(row)
-        if status == "UNRESOLVED" and _is_fallback_eligible(artifact):
+        if status == "UNRESOLVED":
             gaps.append(
                 {
                     "artifact_key": artifact["artifact_key"],
                     "source_id": source_id,
                     "document_key": artifact.get("document_key"),
                     "selection_reason": artifact.get("selection_reason"),
-                    "normative_gold_eligible": False,
+                    "source_content_status": content_status,
+                    "requires_collection": row["requires_collection"],
                 }
             )
     rows_by_key = {row["artifact_key"]: row for row in rows}
@@ -350,20 +440,67 @@ def build_source_coverage(
         if "notes" in decision:
             row["notes"] = decision["notes"]
             gap["notes"] = decision["notes"]
+    for artifact_key, decision in review_decisions.items():
+        row = rows_by_key.get(artifact_key)
+        if row is None:
+            raise SourceCoverageError(
+                f"review resolution does not target a catalog artifact: {artifact_key}"
+            )
+        status = row["source_coverage_status"]
+        support_sources = {item.get("source") for item in row["official_source_support"]}
+        expected_status = {
+            "VERIFIED_DIRECT_OFFICIAL_SOURCE": "DIRECT_OFFICIAL_CORROBORATION",
+            "OFFICIAL_FALLBACK_ONLY": "OFFICIAL_FALLBACK_ONLY",
+            "KEEP_UNRESOLVED": "UNRESOLVED",
+        }[decision["final_decision"]]
+        if status != expected_status:
+            raise SourceCoverageError(
+                f"review decision does not match official source support: {artifact_key}"
+            )
+        if decision["final_decision"] == "VERIFIED_DIRECT_OFFICIAL_SOURCE" and not (
+            support_sources & {"phapdien", "congbao"}
+        ):
+            raise SourceCoverageError(f"direct official source support is missing: {artifact_key}")
+        if decision["final_decision"] == "OFFICIAL_FALLBACK_ONLY" and not (
+            support_sources & _CORROBORATING_SOURCES
+        ):
+            raise SourceCoverageError(f"official fallback support is missing: {artifact_key}")
+        gap = gaps_by_key.get(artifact_key)
+        if decision["final_decision"] == "KEEP_UNRESOLVED" and (gap is None or support_sources):
+            raise SourceCoverageError(f"unresolved source gap was not retained: {artifact_key}")
+        annotation = application_marker(decision)
+        row.update(annotation)
+        if gap is not None:
+            gap.update(annotation)
     rows.sort(key=lambda row: row["artifact_key"])
     gaps.sort(key=lambda row: row["artifact_key"])
+    collection_gaps = [
+        {
+            "artifact_key": row["artifact_key"],
+            "source_id": row["source_id"],
+            "document_key": row["document_key"],
+            "reason": row["source_content_status"],
+            "requires_collection": True,
+        }
+        for row in rows
+        if row["requires_collection"]
+    ]
     output = Path(output_dir)
     output.mkdir(parents=True, exist_ok=True)
+    output_hashes = {}
     for name, values in (
         ("document_source_coverage.jsonl", rows),
         ("official_source_gap_queue.jsonl", gaps),
+        ("collection_gap_queue.jsonl", collection_gaps),
     ):
-        (output / name).write_text(
+        path = output / name
+        path.write_text(
             "".join(
                 json.dumps(value, ensure_ascii=False, sort_keys=True) + "\n" for value in values
             ),
             encoding="utf-8",
         )
+        output_hashes[name] = _sha256(path)
     report = {
         "schema_version": 2,
         "status": "SUCCEEDED",
@@ -372,15 +509,54 @@ def build_source_coverage(
         "scope_config_sha256": scope_hash,
         "catalog_sha256": catalog_sha256,
         "manifest_sha256": _sha256(Path(manifest_path)),
-        "normative_gold_eligible": False,
+        "review_resolution_sha256": resolution_input["sha256"] if resolution_input else None,
+        "output_sha256": output_hashes,
         "coverage_status_counts": dict(sorted(status_counts.items())),
+        "source_content_status_counts": dict(Counter(r["source_content_status"] for r in rows)),
+        "collection_status": "PARTIAL" if collection_gaps else "SUCCEEDED",
+        "collection_gap_count": len(collection_gaps),
         "phapdien_topics": topic_stats,
         "unresolved_artifacts": status_counts["UNRESOLVED"],
         "fallback_candidate_count": len(gaps),
-        "fallback_policy": "SEED_OR_VERIFIED_ONE_HOP_ONLY",
+        "fallback_policy": "UNRESOLVED_CATALOG_ARTIFACTS",
     }
-    (output / "source_coverage_report.json").write_text(
+    report_path = output / "source_coverage_report.json"
+    report_path.write_text(
         json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    run = {
+        "schema_version": 1,
+        "source_coverage_run_id": str(uuid.uuid4()),
+        "status": "SUCCEEDED",
+        "collection_status": report["collection_status"],
+        "snapshot_cutoff": scope["snapshot_cutoff"],
+        "catalog_sha256": catalog_sha256,
+        "inputs": {
+            "scope_config": {"path": Path(scope_path).as_posix(), "sha256": scope_hash},
+            "catalog": {"path": Path(catalog_path).as_posix(), "sha256": catalog_sha256},
+            "source_manifest": {
+                "path": Path(manifest_path).as_posix(),
+                "sha256": report["manifest_sha256"],
+            },
+            **({"review_resolution": resolution_input} if resolution_input else {}),
+            **(
+                {
+                    "legacy_gap_decisions": {
+                        "path": Path(decisions_path).as_posix(),
+                        "sha256": _sha256(Path(decisions_path)),
+                    }
+                }
+                if decisions_path is not None
+                else {}
+            ),
+        },
+        "output_sha256": {
+            **output_hashes,
+            report_path.name: _sha256(report_path),
+        },
+    }
+    (output / "run.json").write_text(
+        json.dumps(run, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
     return report
 
@@ -392,6 +568,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("manifest")
     parser.add_argument("output_dir")
     parser.add_argument("--decisions")
+    parser.add_argument("--review-resolution")
     args = parser.parse_args(argv)
     print(
         json.dumps(
@@ -401,6 +578,7 @@ def main(argv: list[str] | None = None) -> int:
                 args.manifest,
                 args.output_dir,
                 decisions_path=args.decisions,
+                review_resolution_path=args.review_resolution,
             ),
             ensure_ascii=False,
             indent=2,

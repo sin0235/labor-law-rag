@@ -1,0 +1,113 @@
+{
+  "schema_version": 1,
+  "namespace": "expand",
+  "corpus_source_id": "alqac_2022",
+  "setting": "SNAPSHOT",
+  "sources": [
+    {
+      "source_id": "alqac_2022",
+      "format": "alqac_2022",
+      "revision": "699e0d080b010672c2231546a2f4b57bb97b308d",
+      "original_split": "train",
+      "laws": {
+        "source_url": "https://huggingface.co/datasets/nguyenlab/ALQAC/resolve/699e0d080b010672c2231546a2f4b57bb97b308d/additional_data/ALQAC_2022_training_data/law.json",
+        "revision": "699e0d080b010672c2231546a2f4b57bb97b308d",
+        "checked_at": "2026-10-10T13:42:32.116111+00:00",
+        "locator": "law.json",
+        "sha256": "f10fac76ccf112c446278c6a5c561bfb885dd93d55548520a63b3ca8f6376d28",
+        "path": "../../data/external/expand/2026-10-10/evaluation_access/alqac/additional_data/ALQAC_2022_training_data/law.json"
+      },
+      "questions": {
+        "source_url": "https://huggingface.co/datasets/nguyenlab/ALQAC/resolve/699e0d080b010672c2231546a2f4b57bb97b308d/additional_data/ALQAC_2022_training_data/question.json",
+        "revision": "699e0d080b010672c2231546a2f4b57bb97b308d",
+        "checked_at": "2026-10-10T13:42:32.642447+00:00",
+        "locator": "question.json",
+        "sha256": "151ba8f183b30c026885aa937fd912ed7c05ad2591975616f165f1c458c78afc",
+        "path": "../../data/external/expand/2026-10-10/evaluation_access/alqac/additional_data/ALQAC_2022_training_data/question.json"
+      }
+    },
+    {
+      "source_id": "vilegalexperts",
+      "format": "vilegalexperts",
+      "revision": "0bb255d8016b3bb8829d5b4b55e8719fd847e034",
+      "original_split": "test",
+      "questions": {
+        "source_url": "https://huggingface.co/datasets/DatNguyenAIML/ViLegalExperts/resolve/0bb255d8016b3bb8829d5b4b55e8719fd847e034/QA_single_context/test_data.json",
+        "revision": "0bb255d8016b3bb8829d5b4b55e8719fd847e034",
+        "checked_at": "2026-10-10T13:36:22.629444+00:00",
+        "locator": "QA_single_context/test_data.json",
+        "sha256": "8c1fbb881ffda920b1f6111271c651cc409704302651814bd654c227a076477b",
+        "path": "../../data/external/expand/2026-10-10/evaluation_access/vilegalexpert/QA_single_context/test_data.json"
+      }
+    }
+  ],
+  "scope": {
+    "discovery_instruments": [
+      "45/2019/QH14",
+      "38/2013/QH13",
+      "58/2014/QH13"
+    ],
+    "rules": [
+      {
+        "id": "contract_formation",
+        "pattern": "giao kết|ký kết|hợp đồng lao động|thử việc|phụ lục hợp đồng",
+        "instruments": [
+          "45/2019/QH14"
+        ],
+        "decision": "IN_SCOPE",
+        "topic": "CONTRACT_FORMATION"
+      },
+      {
+        "id": "contract_performance",
+        "pattern": "thực hiện hợp đồng|tạm hoãn|sửa đổi.*hợp đồng|bổ sung.*hợp đồng|chuyển.*công việc",
+        "instruments": [
+          "45/2019/QH14"
+        ],
+        "decision": "IN_SCOPE",
+        "topic": "CONTRACT_PERFORMANCE"
+      },
+      {
+        "id": "contract_termination",
+        "pattern": "chấm dứt|đơn phương|sa thải|thôi việc|mất việc|hết hạn.*hợp đồng",
+        "instruments": [
+          "45/2019/QH14"
+        ],
+        "decision": "IN_SCOPE",
+        "topic": "CONTRACT_TERMINATION"
+      },
+      {
+        "id": "unemployment_related",
+        "pattern": "thất nghiệp|\\bbhtn\\b",
+        "instruments": [
+          "45/2019/QH14",
+          "38/2013/QH13"
+        ],
+        "decision": "IN_SCOPE",
+        "topic": "UNEMPLOYMENT"
+      },
+      {
+        "id": "social_contribution",
+        "pattern": "(?:đóng|tham gia|truy đóng|nghĩa vụ|trách nhiệm).*(?:bảo hiểm xã hội|bhxh)|(?:bảo hiểm xã hội|bhxh).*(?:hợp đồng|đóng|tham gia|chấm dứt)",
+        "instruments": [
+          "45/2019/QH14",
+          "58/2014/QH13"
+        ],
+        "decision": "IN_SCOPE",
+        "topic": "SOCIAL_CONTRIBUTION"
+      },
+      {
+        "id": "insurance_outside_contract",
+        "pattern": "hưu trí|tử tuất|mai táng",
+        "instruments": [
+          "58/2014/QH13"
+        ],
+        "decision": "OUT_OF_SCOPE",
+        "topic": "OUTSIDE_CONTRACT_LIFECYCLE"
+      }
+    ]
+  },
+  "sampling": {
+    "seed": 17,
+    "challenge_families": 10
+  }
+}

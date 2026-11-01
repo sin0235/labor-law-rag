@@ -10,7 +10,9 @@ from collections import Counter, defaultdict
 from datetime import UTC, datetime
 from pathlib import Path
 
+from labor_law_rag.cross_document.provision_targets import target_scope_resolved
 from labor_law_rag.parsing.vbpl import _sha256, _stable_id, _write_line
+from labor_law_rag.temporal.processing_scope import load_processing_scope
 
 
 class ActionCoverageError(ValueError):
@@ -151,14 +153,113 @@ def _provision_scopes(reconstruction_dir: Path) -> dict[str, tuple[str, tuple[st
 def _covered_row(row: dict) -> bool:
     action_type = row.get("action_type")
     status = row.get("resolution_status")
+    if row.get("target_scope_kind") == "AGGREGATE_CONTEXT":
+        return target_scope_resolved(row)
+    if status == "EXACT_DOCUMENT_SCOPE":
+        return action_type in {"AMEND", "REPEAL", "REPLACE"} and target_scope_resolved(row)
     if action_type == "ADD":
-        return (
-            status in {"EXACT_ANCHOR_MATCH", "EXACT_UNIQUE"}
-            and row.get("addition_anchor_status") == "EXACT_ANCHOR_MATCH"
-        )
+        return target_scope_resolved(row) and row.get("addition_anchor_status") in {
+            "EXACT_ANCHOR_MATCH",
+            "EXACT_DOCUMENT_ANCHOR",
+        }
     if action_type in {"AMEND", "REPEAL", "REPLACE"}:
         return status == "EXACT_UNIQUE"
     return False
+
+
+def scoped_action_coverage(
+    coverage: dict | None,
+    provision: dict,
+    targets: list[dict],
+    target_sha256: str,
+) -> dict | None:
+    """Khoanh blocker vào phạm vi đích rõ, không nâng coverage toàn văn bản."""
+    if not coverage or coverage.get("coverage_reason_code") != "UNRESOLVED_ACTION_TARGETS":
+        return coverage
+    path = provision.get("path_raw", [])
+    path = tuple(part for part in path if part.startswith(("ARTICLE:", "CLAUSE:", "POINT:")))
+    if not path:
+        return None
+    by_id = {}
+    for row in targets:
+        if row.get("target_document_id") == coverage["document_id"]:
+            key = row["source_action_candidate_id"]
+            if key in by_id:
+                return None
+            by_id[key] = row
+    excluded = {}
+    visiting = set()
+
+    def outside(candidate_id):
+        if candidate_id in visiting or candidate_id not in by_id:
+            return False
+        row = by_id[candidate_id]
+        if row.get("target_scope_kind") == "AGGREGATE_CONTEXT":
+            children = row.get("unresolved_child_action_candidate_ids")
+            if not isinstance(children, list) or not children:
+                return False
+            visiting.add(candidate_id)
+            safe = all(outside(child) for child in children)
+            visiting.remove(candidate_id)
+            return safe
+        scopes = []
+        if (
+            row.get("action_type") in {"ADD", "AMEND", "REPEAL", "REPLACE"}
+            and row.get("resolution_status") in {"EXACT_UNIQUE", "EXACT_ANCHOR_MATCH"}
+            and row.get("reference_scope_complete") is True
+        ):
+            # Action ngoài phạm vi temporal có thể khớp đích nhưng không được dựng event.
+            scopes = row.get("complete_scope_keys", [])
+            if any(
+                ref.get("structure_key") not in scopes for ref in row.get("parsed_references", [])
+            ):
+                return False
+        elif (
+            row.get("action_type") == "ADD"
+            and row.get("resolution_status") == "PARTIAL_EXACT_MATCH"
+            and len(row.get("candidate_provision_ids", [])) == 1
+            and len(row.get("parsed_references", [])) == 1
+            and row["parsed_references"][0].get("candidate_provision_ids")
+            == row["candidate_provision_ids"]
+        ):
+            scopes = [row["parsed_references"][0].get("structure_key", [])]
+        elif row.get("action_type") in {"ADD", "AMEND", "REPEAL", "REPLACE"} and row.get(
+            "resolution_status"
+        ) in {"NO_STRUCTURE_MATCH", "NO_EXACT_PROVISION_REFERENCE"}:
+            scopes = row.get("explicit_scope_keys", [])
+            if any(
+                ref.get("structure_key") not in scopes for ref in row.get("parsed_references", [])
+            ):
+                return False
+        if not scopes or any(
+            not scope
+            or not scope[0].startswith("ARTICLE:")
+            or tuple(path[: len(scope)]) == tuple(scope)
+            or tuple(scope[: len(path)]) == path
+            for scope in scopes
+        ):
+            return False
+        excluded[candidate_id] = scopes
+        return True
+
+    pending = coverage.get("unresolved_action_candidate_ids", [])
+    if not pending or not all(outside(candidate) for candidate in pending):
+        return None
+    proof = {
+        "document_coverage_certificate_id": coverage["coverage_certificate_id"],
+        "provision_id": provision["provision_id"],
+        "provision_path": list(path),
+        "action_provision_targets_sha256": target_sha256,
+        "unresolved_action_candidate_ids": sorted(pending),
+        "unresolved_action_scope_paths": excluded,
+    }
+    return coverage | {
+        "coverage_status": "COMPLETE",
+        "coverage_reason_code": None,
+        "unresolved_action_candidate_ids": [],
+        "coverage_certificate_id": _stable_id("coverage-scope", json.dumps(proof, sort_keys=True)),
+        "closure_scope_proof": proof,
+    }
 
 
 def build_action_coverage(
@@ -181,12 +282,44 @@ def build_action_coverage(
 
     numbers, excluded = _load_config(config_path, snapshot_cutoff)
     documents, coverage_gaps = _documents(identity_dir, numbers)
+    processing_scope = None
+    reconstruction_receipt = reconstruction_dir / "run.json"
+    if reconstruction_receipt.is_file():
+        reconstruction_run = json.loads(reconstruction_receipt.read_text(encoding="utf-8"))
+        binding = reconstruction_run.get("inputs", {}).get("temporal_processing_scope")
+        if binding is not None:
+            if _sha256(Path(binding["path"]) / "run.json") != binding["sha256"]:
+                raise ActionCoverageError("temporal processing binding mismatch")
+            for name in ("provision_versions.jsonl", "provision_identities.jsonl"):
+                if _sha256(reconstruction_dir / name) != reconstruction_run["output_sha256"][name]:
+                    raise ActionCoverageError("coverage reconstruction output checksum mismatch")
+            processing_scope = load_processing_scope(
+                binding["path"],
+                reconstruction_run["catalog_sha256"],
+                {
+                    **reconstruction_run["inputs"],
+                    "action_provision_targets": _sha256(
+                        provision_targets_dir / "action_provision_targets.jsonl"
+                    ),
+                },
+            )
+            documents = {
+                key: value
+                for key, value in documents.items()
+                if key in processing_scope["document_ids"]
+            }
     versions_by_provision = _version_ids_by_provision(reconstruction_dir)
     versions_by_scope = _version_ids_by_scope(reconstruction_dir)
     provision_scopes = _provision_scopes(reconstruction_dir)
     rows_by_document: dict[str, list[dict]] = {document_id: [] for document_id in documents}
     for row in _load_jsonl(provision_targets_dir / "action_provision_targets.jsonl"):
         document_id = row.get("target_document_id")
+        if (
+            processing_scope is not None
+            and (row["source_action_candidate_id"], document_id)
+            not in processing_scope["action_pairs"]
+        ):
+            continue
         if document_id in rows_by_document:
             rows_by_document[document_id].append(row)
 
@@ -204,7 +337,11 @@ def build_action_coverage(
                 evidence = []
                 affected_version_ids = set()
                 verified_action_ids = set()
-                unresolved_action_candidate_ids = []
+                unresolved_action_candidate_ids = set(
+                    processing_scope["pending_by_document"].get(document_id, ())
+                    if processing_scope
+                    else ()
+                )
                 coverage_scope_paths = set()
                 source_artifact_ids = {document["artifact_id"]}
                 excluded_for_document = {}
@@ -215,7 +352,9 @@ def build_action_coverage(
                         continue
                     if not _covered_row(row):
                         if isinstance(action_id, str):
-                            unresolved_action_candidate_ids.append(action_id)
+                            unresolved_action_candidate_ids.add(action_id)
+                        continue
+                    if row.get("target_scope_kind") == "AGGREGATE_CONTEXT":
                         continue
                     if isinstance(action_id, str):
                         verified_action_ids.add(action_id)
@@ -252,7 +391,22 @@ def build_action_coverage(
                             "target_references": row.get("target_references_raw") or [],
                         }
                     )
-                status = "COMPLETE" if not unresolved_action_candidate_ids else "INCOMPLETE"
+                status = (
+                    "COMPLETE"
+                    if verified_action_ids
+                    and affected_version_ids
+                    and not unresolved_action_candidate_ids
+                    else "INCOMPLETE"
+                )
+                reason_code = (
+                    "UNRESOLVED_ACTION_TARGETS"
+                    if unresolved_action_candidate_ids
+                    else "NO_VERIFIED_ACTION_COVERAGE"
+                    if not verified_action_ids
+                    else "NO_AFFECTED_VERSION_COVERAGE"
+                    if not affected_version_ids
+                    else None
+                )
                 counts[f"coverage_status:{status}"] += 1
                 counts["verified_actions"] += len(verified_action_ids)
                 counts["affected_version_ids"] += len(affected_version_ids)
@@ -263,6 +417,7 @@ def build_action_coverage(
                         "document_number": document["number_normalized"],
                         "snapshot_cutoff": snapshot_cutoff,
                         "coverage_status": status,
+                        "coverage_reason_code": reason_code,
                         "coverage_basis": "OFFICIAL_ACTION_COVERAGE_THROUGH_SNAPSHOT",
                         "coverage_certificate_id": _stable_id(
                             "coverage",
@@ -294,6 +449,11 @@ def build_action_coverage(
         "started_at": started_at,
         "ended_at": _utc_now(),
         "inputs": {
+            **(
+                {"temporal_processing_scope": processing_scope["binding"]}
+                if processing_scope
+                else {}
+            ),
             "config": _sha256(config_path),
             "identity_documents": _sha256(identity_dir / "documents.jsonl"),
             "reconstruction_provision_versions": _sha256(

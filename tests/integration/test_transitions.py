@@ -1,7 +1,14 @@
+import inspect
 import json
+from pathlib import Path
 
 import pytest
 
+from labor_law_rag.temporal.review_resolution import (
+    ResolutionBundle,
+    ReviewResolutionError,
+    apply_owned_resolutions,
+)
 from labor_law_rag.temporal.transitions import (
     _assembled_direct_content,
     _is_no_content_change,
@@ -9,7 +16,146 @@ from labor_law_rag.temporal.transitions import (
     _replacement_content,
     _supports_multi_clause_replacement,
     _unique_child_replacement,
+    build_transition_candidates,
 )
+
+
+def test_transition_stage_accepts_review_resolution_path():
+    assert "review_resolution_path" in inspect.signature(build_transition_candidates).parameters
+
+
+def test_same_date_end_selection_never_picks_new_version_or_incomplete_repeal():
+    from labor_law_rag.temporal.transitions import _same_date_old_version_ending
+
+    ending = {"provision_id": "p", "effective_date": "2009-07-10", "action_type": "REPEAL",
+              "content_status": "REPEAL_END_ONLY", "target_resolution_status": "EXACT_UNIQUE",
+              "reference_scope_complete": True, "successor_version_id": None}
+    other = ending | {"action_type": "AMEND", "content_status": "NO_FULL_REPLACEMENT_QUOTE"}
+    assert _same_date_old_version_ending([other, ending]) is ending
+    assert _same_date_old_version_ending([ending, ending.copy()]) is None
+    assert _same_date_old_version_ending([other, ending | {"reference_scope_complete": False}]) is None
+    assert _same_date_old_version_ending([other, ending | {"effective_date": "2010-01-01"}]) is None
+
+
+@pytest.mark.parametrize("mutation", [None, "same_date", "unknown_date", "partial_scope", "another_action"])
+def test_added_provision_can_chain_only_one_later_verified_document_ending(mutation):
+    from labor_law_rag.temporal.transitions import (
+        _addition_document_ending,
+        _addition_lifecycle_blockers,
+    )
+
+    addition = {"target_document_id": "d", "structure_key": ["ARTICLE:7", "CLAUSE:2", "POINT:c"],
+                "source_action_candidate_id": "add", "effective_date": "2015-11-25"}
+    ending = {"target_document_id": "d", "source_action_candidate_id": "end", "action_type": "REPEAL",
+              "document_scope_operation": "REPEAL", "target_scope_kind": "DOCUMENT",
+              "resolution_status": "EXACT_DOCUMENT_SCOPE", "reference_scope_complete": True,
+              "scope_node_candidate_ids": ["n"], "parsed_references": []}
+    dates = {("end", "d"): "2020-04-15"}
+    if mutation == "same_date":
+        dates[("end", "d")] = addition["effective_date"]
+    if mutation == "unknown_date":
+        dates = {}
+    if mutation == "partial_scope":
+        ending["reference_scope_complete"] = False
+    targets = [ending]
+    if mutation == "another_action":
+        targets.append(ending | {"source_action_candidate_id": "other"})
+    blockers = _addition_lifecycle_blockers(addition, targets, dates)
+    assert (_addition_document_ending(addition, blockers, targets) is not None) == (mutation is None)
+
+
+@pytest.mark.parametrize(
+    ("case_type", "owner", "case_id", "row", "fields"),
+    [
+        (
+            "TRANSITION_CHAIN",
+            "transitions",
+            "TRANSITION_CHAIN:transition-1",
+            {"transition_candidate_id": "transition-1", "chain_status": "BLOCKED"},
+            ("transition_candidate_id",),
+        ),
+        (
+            "TRANSITION_PROMOTION",
+            "promotion",
+            "TRANSITION_PROMOTION:transition-1",
+            {
+                "transition_candidate_id": "transition-1",
+                "legal_transition_decision": "NEEDS_REVIEW",
+            },
+            ("transition_candidate_id",),
+        ),
+        (
+            "DOMAIN_TRANSITION",
+            "domain_scope",
+            "DOMAIN_TRANSITION:action-1:target-1:0",
+            {"action_id": "action-1", "domain_decision": "UNRESOLVED_NO_SOURCE_PATH"},
+            ("action_id",),
+        ),
+        (
+            "DOMAIN_SCOPE",
+            "domain_scope",
+            "DOMAIN_SCOPE:provision-1",
+            {"provision_id": "provision-1", "domain_decision": "UNKNOWN"},
+            ("provision_id",),
+        ),
+    ],
+)
+def test_stage_resolution_is_terminal_and_fail_closed(case_type, owner, case_id, row, fields):
+    decision = (
+        "OUT_OF_SCOPE_TARGET_PROVISION_REVIEWED"
+        if case_type == "DOMAIN_TRANSITION"
+        else ("OUT_OF_SCOPE" if case_type == "DOMAIN_SCOPE" else "REVIEWED_OUT")
+    )
+    resolution = ResolutionBundle(
+        Path("review_resolution.jsonl"),
+        "a" * 64,
+        (
+            {
+                "review_case_id": case_id,
+                "case_type": case_type,
+                "case_checksum": "b" * 64,
+                "final_decision": decision,
+                "decision_basis": "Không đủ bằng chứng cấu trúc.",
+                "decided_at": "2026-09-25T10:00:00+00:00",
+                "reviewers": ["Trần Phúc Toàn"],
+                "requires_upstream_validation": True,
+            },
+        ),
+    )
+    apply_owned_resolutions([row], resolution, owner, case_fields={case_type: fields})
+    assert row["final_decision"] == decision
+    assert row["normative_graph_eligible"] is False
+
+
+def test_positive_stage_resolution_rejects_missing_structured_candidate():
+    resolution = ResolutionBundle(
+        Path("review_resolution.jsonl"),
+        "a" * 64,
+        (
+            {
+                "review_case_id": "TRANSITION_CHAIN:transition-1",
+                "case_type": "TRANSITION_CHAIN",
+                "case_checksum": "b" * 64,
+                "final_decision": "VERIFIED",
+                "decision_basis": "Reviewer đồng ý.",
+                "decided_at": "2026-09-25T10:00:00+00:00",
+                "reviewers": ["Trần Phúc Toàn"],
+                "requires_upstream_validation": True,
+            },
+        ),
+    )
+    with pytest.raises(ReviewResolutionError, match="STRUCTURED_PAYLOAD_REQUIRED"):
+        apply_owned_resolutions(
+            [{"transition_candidate_id": "transition-1", "chain_status": "BLOCKED"}],
+            resolution,
+            "transitions",
+            case_fields={"TRANSITION_CHAIN": ("transition_candidate_id",)},
+            positive_predicates={
+                "TRANSITION_CHAIN": lambda item: str(item.get("chain_status", "")).startswith(
+                    "CHAIN_"
+                )
+            },
+        )
 
 
 @pytest.mark.parametrize("action_type", ["AMEND", "REPEAL"])
@@ -110,7 +256,8 @@ def test_multi_provision_chain_keeps_temporal_and_normative_guards(
     assert len(events) == 2
     assert {r["chain_status"] for r in events} == {expected}
     assert all(
-        not r["normative_gold_eligible"] and not r["normative_transition_eligible"] for r in events
+        "normative_gold_eligible" not in r and not r["normative_transition_eligible"]
+        for r in events
     )
     successors = [
         json.loads(line)
@@ -725,3 +872,31 @@ def test_duplicate_replacement_requires_same_source_and_content():
     )
     sources["b"] = ({"asserting_document": {"document_id": "other"}}, {})
     assert not _same_source_replacement_duplicates([a, b], sources)
+
+
+def test_text_replacement_reconstructs_only_one_exact_occurrence_and_preserves_source_span():
+    from labor_law_rag.temporal.transitions import (
+        _apply_text_replacement,
+        _text_replacement_instruction,
+    )
+
+    source = "Sửa đổi, bổ sung khoản 3 Điều 14 như sau: Thay thế cụm từ ''Thanh tra viên lao động về an toàn lao động, vệ sinh lao động'' bằng cụm từ ''Thanh tra viên lao động''."
+    instruction = _text_replacement_instruction(source)
+    assert source[instruction["source_span_start"] : instruction["source_span_end"]].startswith(
+        "Thay thế cụm từ"
+    )
+    old = "Khiếu nại quyết định của Thanh tra viên lao động về an toàn lao động, vệ sinh lao động nhưng vẫn phải chấp hành."
+    assert (
+        _apply_text_replacement(old, instruction)
+        == "Khiếu nại quyết định của Thanh tra viên lao động nhưng vẫn phải chấp hành."
+    )
+    assert _apply_text_replacement(old + old, instruction) is None
+    assert _apply_text_replacement("Không có cụm từ cũ.", instruction) is None
+    assert _text_replacement_instruction(source + " Bãi bỏ khoản 4.") is None
+    assert _text_replacement_instruction(source.replace("bằng cụm từ", "và cụm từ")) is None
+    first = _text_replacement_instruction('Thay thế cụm từ "A" bằng cụm từ "B".')
+    second = _text_replacement_instruction('Thay thế cụm từ "B" bằng cụm từ "C".')
+    assert (
+        _apply_text_replacement(_apply_text_replacement("Nội dung A.", first), second)
+        == "Nội dung C."
+    )

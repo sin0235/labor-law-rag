@@ -1,3 +1,4 @@
+import inspect
 import json
 
 import pytest
@@ -16,8 +17,38 @@ from labor_law_rag.cross_document.domain_scope import (
     _stage_check,
     _verified_boundary_gate,
     _verified_boundary_rows,
+    build_domain_scope,
     classify_provision,
 )
+
+
+def test_domain_scope_accepts_review_resolution_path():
+    assert "review_resolution_path" in inspect.signature(build_domain_scope).parameters
+
+
+def test_pension_coverage_exception_keeps_worker_insurance_scope_and_listed_conditions():
+    parent = "Người lao động đang hưởng lương hưu, trợ cấp bảo hiểm xã hội hằng tháng dưới đây thì không thuộc đối tượng tham gia bảo hiểm xã hội bắt buộc:"
+    assert classify_provision(parent) == "BHXH_HDLD"
+    assert classify_provision(parent, verification_status="CONFLICT") == "UNKNOWN"
+    assert classify_provision("Người lao động hưởng lương hưu theo mức trợ cấp hưu trí.") == "OUT_OF_SCOPE"
+    ancestors = [{"provision_id": "clause", "node_type": "CLAUSE", "heading_text": parent,
+                  "domain_decision": "BHXH_HDLD"}]
+    child = domain_scope_module._classify_source_domain(
+        "Người đang hưởng trợ cấp hằng tháng theo Quyết định số 91/2000/QĐ-TTg.",
+        node_type="POINT", heading_text="d) Người đang hưởng trợ cấp hằng tháng.", ancestors=ancestors,
+    )
+    assert child["domain_decision"] == "BHXH_HDLD"
+    assert child["domain_context_source_provision_id"] == "clause"
+    assert child["domain_decision_basis"] == "STRUCTURAL_ANCESTOR_CONTEXT"
+    unrelated = domain_scope_module._classify_source_domain(
+        "Thủ tục hưởng lương hưu.", node_type="POINT", ancestors=ancestors,
+    )
+    assert unrelated["domain_decision"] == "OUT_OF_SCOPE"
+    blocked = domain_scope_module._classify_source_domain(
+        "Người đang hưởng trợ cấp hằng tháng.", node_type="POINT", ancestors=ancestors,
+        blocked_reason="SOURCE_CONFLICT",
+    )
+    assert blocked["domain_decision"] == "UNKNOWN"
 
 
 def test_domain_scope_inherits_verified_ancestor_for_unclassified_child():
@@ -166,7 +197,7 @@ def test_unrelated_contracts_and_pensions_are_not_labor_scope(text, expected):
     assert classify_provision(text) == expected
 
 
-def test_action_scope_uses_successor_then_repealed_version():
+def test_action_scope_checks_both_endpoints_and_requires_complete_versions():
     versions = {
         "old": {"text_normalized": "Giao kết hợp đồng lao động"},
         "new": {"text_normalized": "Điều kiện hưởng lương hưu"},
@@ -174,10 +205,36 @@ def test_action_scope_uses_successor_then_repealed_version():
     action = {"asserted_by_provision_id": "unrelated-source", "ends_version_id": "old"}
     assert _action_target_domain(action, versions) == "HDLD_LIFECYCLE"
     assert _action_target_domain(action | {"creates_version_id": "new"}, versions) == (
-        "OUT_OF_SCOPE"
+        "HDLD_LIFECYCLE"
     )
     assert _action_target_domain(action | {"creates_version_id": "missing"}, versions) == (
         "UNKNOWN"
+    )
+
+
+def test_action_scope_reuses_locked_source_label_without_reclassifying_successor():
+    versions = {
+        "old": {
+            "provision_id": "p",
+            "version_kind": "SOURCE_SNAPSHOT_CANDIDATE",
+            "text_normalized": "Điều khoản thi hành",
+        },
+        "new": {
+            "provision_id": "p",
+            "version_kind": "AMENDING_SOURCE_FULL_REPLACEMENT",
+            "text_normalized": "Giao kết hợp đồng lao động",
+        },
+    }
+    action = {"ends_version_id": "old"}
+    assert (
+        _action_target_domain(action, versions, domain_decisions={"p": "BHXH_HDLD"}) == "BHXH_HDLD"
+    )
+    assert _action_target_domain(action, versions, domain_decisions={"p": "UNKNOWN"}) == "UNKNOWN"
+    assert (
+        _action_target_domain(
+            {"creates_version_id": "new"}, versions, domain_decisions={"p": "OUT_OF_SCOPE"}
+        )
+        == "HDLD_LIFECYCLE"
     )
 
 
@@ -271,6 +328,59 @@ def test_wage_contribution_rates_are_not_excluded_by_fund_names(fund, rate):
 def test_contribution_signal_does_not_admit_voluntary_insurance_or_benefit_conditions(text):
     assert classify_provision(text, "Luật Bảo hiểm xã hội") == "OUT_OF_SCOPE"
     assert _provision_content_terms(text, "Luật Bảo hiểm xã hội") == []
+
+def test_mixed_insurance_heading_and_employee_coverage_survive_exclusion():
+    heading = "Điều 168. Tham gia bảo hiểm xã hội, bảo hiểm y tế, bảo hiểm thất nghiệp"
+    article = domain_scope_module._classify_source_domain(
+        "", heading_text=heading, node_type="ARTICLE"
+    )
+    assert article["domain_decision"] == "UNKNOWN"
+
+    clause = (
+        "Người sử dụng lao động, người lao động phải tham gia bảo hiểm xã hội bắt buộc, "
+        "bảo hiểm y tế, bảo hiểm thất nghiệp; người lao động được hưởng các chế độ theo "
+        "quy định của pháp luật về bảo hiểm xã hội, bảo hiểm y tế và bảo hiểm thất nghiệp."
+    )
+    decision = domain_scope_module._classify_source_domain(
+        clause,
+        heading_text=clause,
+        node_type="CLAUSE",
+        ancestors=[
+            {
+                "domain_decision": "OUT_OF_SCOPE",
+                "node_type": "ARTICLE",
+                "heading_text": "Chủ đề y tế bị loại khỏi phạm vi",
+            }
+        ],
+    )
+    assert decision["domain_decision"] == "BHXH_HDLD"
+
+
+def test_monthly_bhxh_wage_heading_survives_excluded_ancestor():
+    heading = "Điều 14. Tiền lương tháng đóng bảo hiểm xã hội"
+    decision = domain_scope_module._classify_source_domain(
+        "",
+        heading_text=heading,
+        node_type="ARTICLE",
+        ancestors=[
+            {
+                "domain_decision": "OUT_OF_SCOPE",
+                "node_type": "CHAPTER",
+                "heading_text": "Chủ đề ngoài phạm vi",
+            }
+        ],
+    )
+    assert decision["domain_decision"] == "BHXH_HDLD"
+
+    for status in ("UNKNOWN", "CONFLICT"):
+        assert classify_provision(heading, verification_status=status) == "UNKNOWN"
+
+    excluded_benefit = domain_scope_module._classify_source_domain(
+        "Người lao động đủ điều kiện hưởng chế độ thai sản.",
+        node_type="CLAUSE",
+        ancestors=[{"domain_decision": "OUT_OF_SCOPE", "node_type": "ARTICLE"}],
+    )
+    assert excluded_benefit["domain_decision"] == "OUT_OF_SCOPE"
 
 
 def test_contribution_title_alone_does_not_override_an_independent_benefit():
@@ -411,3 +521,39 @@ def test_source_backed_closure_does_not_recurse_beyond_one_hop():
     )
     assert set(documents) == {"seed", "child"}
     assert actions == {"first"}
+
+
+def test_ending_verified_version_inherits_known_scope_of_same_identity():
+    version = {
+        "provision_id": "p",
+        "version_kind": "AMENDING_SOURCE_FULL_REPLACEMENT",
+        "verification_status": "VERIFIED_LEGISLATIVE_TRANSITION",
+        "text_normalized": "Thời gian được hỗ trợ phụ thuộc vào thời gian đào tạo của từng nghề.",
+    }
+    action = {"ends_version_id": "derived"}
+    assert (
+        _action_target_domain(
+            action, {"derived": version}, domain_decisions={"p": "BHTN_TERMINATION"}
+        )
+        == "BHTN_TERMINATION"
+    )
+    assert (
+        _action_target_domain(action, {"derived": version}, domain_decisions={"p": "UNKNOWN"})
+        == "UNKNOWN"
+    )
+    assert (
+        _action_target_domain(
+            action,
+            {"derived": version | {"verification_status": "CONFLICT"}},
+            domain_decisions={"p": "BHTN_TERMINATION"},
+        )
+        == "UNKNOWN"
+    )
+    assert (
+        _action_target_domain(
+            action,
+            {"derived": version | {"provision_id": "other"}},
+            domain_decisions={"p": "BHTN_TERMINATION"},
+        )
+        == "UNKNOWN"
+    )

@@ -1,0 +1,36 @@
+{
+  "scope": "DIAGNOSTIC_ONLY",
+  "note": "Năm tình huống để bắt lỗi luồng QA; không phải benchmark gold hoặc dữ liệu train.",
+  "cases": [
+    {
+      "id": "employment_without_written_contract",
+      "question": "Tôi làm theo lịch cửa hàng giao, nhận lương hằng tháng từ 10/01/2026 nhưng chưa được đưa giấy hợp đồng. Hôm nay chủ nhắn mai khỏi đến. Tôi nên làm gì và cần giữ lại giấy tờ nào?",
+      "legal_as_of": "2026-09-04",
+      "check": "Nhận diện câu hỏi nhờ ngữ cảnh; không yêu cầu người hỏi biết Điều/Khoản; không tự kết luận tính hợp pháp khi thiếu dữ kiện."
+    },
+    {
+      "id": "termination_reasons_and_notice",
+      "question": "Tôi hay đi muộn. Chủ nói sẽ cho tôi nghỉ ngay. Tính đến 04/09/2026, trong những trường hợp nào công ty được chấm dứt hợp đồng lao động, có phải báo trước không?",
+      "legal_as_of": "2026-09-04",
+      "check": "Phủ cả căn cứ chấm dứt và nghĩa vụ báo trước, không lấy một trường hợp riêng làm câu trả lời tổng quát."
+    },
+    {
+      "id": "unemployment_missing_contribution_history",
+      "question": "Tôi vừa bị cho nghỉ vì công ty giảm nhân sự. Tính đến 04/09/2026, tôi có thể nhận trợ cấp thất nghiệp không?",
+      "legal_as_of": "2026-09-04",
+      "check": "Không khẳng định đủ điều kiện khi chưa biết thời gian đóng, ngày chấm dứt và dữ kiện cần thiết."
+    },
+    {
+      "id": "maternity_contract_expiry",
+      "question": "Tôi nghỉ sinh từ 15/05/2026, còn hợp đồng lao động hết hạn 30/06/2026. Công ty nói hết hợp đồng là dừng mọi quyền lợi BHXH. Tôi có thể yêu cầu kiểm tra quyền lợi nào và cần bổ sung dữ kiện gì?",
+      "legal_as_of": "2026-09-04",
+      "check": "Giữ nguyên ngày sự kiện, không lấy phát biểu của công ty làm căn cứ pháp lý; nêu dữ kiện còn thiếu."
+    },
+    {
+      "id": "social_insurance_transition_interval",
+      "question": "Tôi đã đóng BHXH nhiều năm rồi nghỉ việc. Khi xét quy định trong khoảng 30/06/2025–02/07/2025, xin hưởng BHXH một lần có điểm nào cần phân biệt theo ngày không? Tôi cần cung cấp thêm gì để biết trường hợp của mình?",
+      "legal_interval": {"start": "2025-06-30", "end": "2025-07-02"},
+      "check": "Giữ khoảng ngày gồm ngày cuối; xác minh coverage từng đoạn và version; không suy UNKNOWN thành hiệu lực."
+    }
+  ]
+}

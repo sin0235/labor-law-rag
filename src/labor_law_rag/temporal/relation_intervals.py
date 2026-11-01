@@ -13,11 +13,18 @@ from pathlib import Path
 
 from labor_law_rag.ingestion.acquire import load_catalog
 from labor_law_rag.parsing.vbpl import _sha256, _stable_id, _verified_artifacts
+from labor_law_rag.temporal.interval_coverage import unresolved_transition_ids
 from labor_law_rag.temporal.promotion import (
     _atomic_outputs,
     _load_selected,
+    _require_inputs,
     _run,
     _verified_output,
+)
+from labor_law_rag.temporal.review_resolution import (
+    ReviewResolutionError,
+    apply_owned_resolutions,
+    load_resolution,
 )
 
 _OUTPUTS = (
@@ -30,6 +37,7 @@ _CAUSAL_TYPES = {"AMENDS", "REPEALS", "REPLACES", "CORRECTS"}
 _PROVENANCE_TYPES = {"LEGAL_BASIS", "CONSOLIDATES"}
 _REVIEWABLE_DECISIONS = {
     "NEEDS_VERIFIED_ACTION_BINDING",
+    "SOURCE_VERSION_TRANSITION_CHAIN_UNRESOLVED",
     "SOURCE_VERSION_END_UNKNOWN",
     "SOURCE_VERSION_START_UNKNOWN",
     "SOURCE_VERSION_INTERVAL_CONFLICT",
@@ -41,6 +49,57 @@ _POSITIVE_REVIEW_DECISION = "VERIFIED_DIRECT_OFFICIAL_SOURCE_INTERVAL"
 
 def _utc_now() -> str:
     return datetime.now(UTC).isoformat()
+
+
+def _official_cessation_interval(
+    review: dict,
+    relation: dict,
+    version: dict,
+    manifest: dict,
+    source_interval: dict | None = None,
+) -> None:
+    """Biên của source version lấy từ lệnh toàn văn bản, không suy từ trạng thái Còn hiệu lực."""
+    from labor_law_rag.cross_document.action_targets import _normalized_number
+    from labor_law_rag.temporal.domain_boundary import _verified_document_cessation_span
+
+    start_record = manifest.get(review.get("interval_artifact_key"))
+    end_record = manifest.get(review.get("ending_artifact_key"))
+    if (
+        start_record is None
+        or end_record is None
+        or any(
+            _sha256(Path(row["storage_path"])) != row["sha256"]
+            for row in (start_record, end_record)
+        )
+    ):
+        raise ValueError("cessation interval thiếu raw đã xác minh")
+    start = json.loads(Path(start_record["storage_path"]).read_text(encoding="utf-8"))["data"]
+    end = json.loads(Path(end_record["storage_path"]).read_text(encoding="utf-8"))["data"]
+    verified_start = str(start.get("effFrom", "")).split("T", 1)[0]
+    if source_interval is not None:
+        if source_interval.get("start_bound_state") != "KNOWN":
+            raise ValueError("cessation interval thiếu biên bắt đầu đã xác minh")
+        verified_start = source_interval.get("valid_from")
+    if (
+        start_record["artifact_id"] != relation.get("artifact_id")
+        or version.get("artifact_id") != start_record["artifact_id"]
+        or str(start.get("id")) != str(review.get("source_external_id"))
+        or str(end.get("id")) != str(review.get("ending_external_id"))
+        or _normalized_number(start.get("docNum", ""))
+        != _normalized_number(review.get("source_document_number", ""))
+        or verified_start != review.get("valid_from")
+        or str(end.get("effFrom", "")).split("T", 1)[0] != review.get("valid_to")
+        or not review.get("valid_from", "") < review.get("valid_to", "")
+    ):
+        raise ValueError("cessation interval sai identity hoặc ngày")
+    _verified_document_cessation_span(
+        end,
+        start["docNum"],
+        review.get("ending_artifact_locator", ""),
+        review.get("ending_span_sha256", ""),
+        review.get("ending_parent_locator"),
+        review.get("ending_parent_sha256"),
+    )
 
 
 def _unique_index(rows: list[dict], key: str, label: str) -> dict[str, dict]:
@@ -68,6 +127,13 @@ def _validate_dependencies(
     boundary_run: dict,
     checksums: dict[str, str],
 ) -> None:
+    _require_inputs(
+        relation_run,
+        {
+            "reconstruction_provision_versions.jsonl": checksums["reconstruction_versions"],
+        },
+        "relation interval source versions",
+    )
     expected = (
         (promotion_run, "reconstruction_effectivity_intervals.jsonl", "reconstruction_intervals"),
         (scope_run, "promotion_normative_effectivity_intervals.jsonl", "promotion_intervals"),
@@ -181,6 +247,7 @@ def _load_reviews(
     catalog_sha256: str,
     versions: dict[str, dict],
     relations: dict[str, dict],
+    source_intervals: dict | None = None,
 ) -> dict[str, dict]:
     data = json.loads(path.read_text(encoding="utf-8"))
     if (
@@ -189,7 +256,6 @@ def _load_reviews(
         or data.get("catalog_sha256") != catalog_sha256
         or data.get("snapshot_cutoff") != catalog.get("snapshot_cutoff")
         or data.get("normative_graph_eligible") is not False
-        or data.get("normative_gold_eligible") is not False
         or not isinstance(data.get("reviews"), list)
     ):
         raise ValueError("relation temporal review không khớp snapshot")
@@ -263,8 +329,28 @@ def _load_reviews(
         ):
             raise ValueError(f"review chưa kiểm tra artifact nguồn: {relation_id}")
         if decision_status == _POSITIVE_REVIEW_DECISION:
+            if relation.get("relation_type") not in _SOURCE_INTERVAL_TYPES:
+                raise ValueError(
+                    f"interval review cho quan hệ causal cần binding Action: {relation_id}"
+                )
             if unbound_source_version:
                 raise ValueError(f"positive interval thiếu source version: {relation_id}")
+            if review.get("end_bound_evidence_kind") == "OFFICIAL_DOCUMENT_CESSATION":
+                if review.get("ending_artifact_key") not in checked_keys:
+                    raise ValueError("cessation interval chưa kiểm raw kết thúc")
+                intervals = (source_intervals or {}).get(version_id, ([], None))[0]
+                _official_cessation_interval(
+                    review,
+                    relation,
+                    version,
+                    manifest,
+                    intervals[0] if len(intervals) == 1 else None,
+                )
+                reviews[relation_id] = review | {
+                    "reviewed_at": reviewed_at,
+                    "checked_artifacts": checked,
+                }
+                continue
             artifact_key = review.get("interval_artifact_key")
             record = manifest.get(artifact_key)
             valid_from = review.get("valid_from")
@@ -299,10 +385,29 @@ def _load_reviews(
     return reviews
 
 
-def _classify(relation: dict, interval_entry: tuple[list[dict], str] | None) -> str:
+def _classify(
+    relation: dict,
+    interval_entry: tuple[list[dict], str] | None,
+    source_domain: dict | None = None,
+) -> str:
     if relation.get("verification_status") == "VERIFIED_ACTION_BACKED_RELATION":
         return "ACTION_PATH_ONLY"
+    if (relation.get("processing_scope_evidence") or {}).get(
+        "decision"
+    ) == "NO_REQUIRED_C1_CONSUMER":
+        return "NON_OPERATIVE_PROVENANCE_RELATION"
     relation_type = relation.get("relation_type")
+    if (
+        relation_type == "REFERENCES"
+        and source_domain is not None
+        and source_domain.get("labor_domain_eligible") is False
+        and source_domain.get("domain_decision")
+        in {
+            "OUT_OF_SCOPE",
+            "OUT_OF_SCOPE_PROVISION_REVIEWED",
+        }
+    ):
+        return "NON_OPERATIVE_PROVENANCE_RELATION"
     if relation_type in _PROVENANCE_TYPES:
         return "NON_OPERATIVE_PROVENANCE_RELATION"
     if relation_type in _SOURCE_INTERVAL_TYPES and not isinstance(
@@ -321,6 +426,8 @@ def _classify(relation: dict, interval_entry: tuple[list[dict], str] | None) -> 
     if len(intervals) != 1:
         return "SOURCE_VERSION_INTERVAL_CONFLICT"
     interval = intervals[0]
+    if interval.get("blocking_transition_candidate_ids"):
+        return "SOURCE_VERSION_TRANSITION_CHAIN_UNRESOLVED"
     states = {interval.get("start_bound_state"), interval.get("end_bound_state")}
     if "CONFLICT" in states:
         return "SOURCE_VERSION_INTERVAL_CONFLICT"
@@ -352,12 +459,24 @@ def build_relation_intervals(
     output_dir: str | Path,
     review_decisions_path: str | Path | None = None,
     source_manifest_path: str | Path | None = None,
+    *,
+    review_resolution_path: str | Path | None = None,
+    transitions_dir: str | Path | None = None,
 ) -> dict:
     """Phân loại theo thời gian cho mọi quan hệ đã xác minh nguồn theo nguyên tắc đóng khi lỗi."""
 
     started_at = _utc_now()
     catalog, catalog_sha256 = load_catalog(catalog_path)
     snapshot = catalog["snapshot_cutoff"]
+    resolution = (
+        load_resolution(
+            review_resolution_path,
+            snapshot_cutoff=snapshot,
+            catalog_sha256=catalog_sha256,
+        )
+        if review_resolution_path is not None
+        else None
+    )
     relation_dir = Path(domain_relations_dir)
     reconstruction_dir = Path(reconstruction_dir)
     promotion_dir = Path(promotion_dir)
@@ -392,6 +511,12 @@ def build_relation_intervals(
         "domain_temporal_intervals": _verified_output(
             boundary_dir, boundary_run, "domain_temporal_effectivity_intervals.jsonl"
         ),
+        "domain_scope_provisions": _verified_output(
+            scope_dir, scope_run, "provision_domain_decisions.jsonl"
+        ),
+        "domain_boundary_provisions": _verified_output(
+            boundary_dir, boundary_run, "boundary_provision_domain_decisions.jsonl"
+        ),
     }
     _validate_dependencies(
         relation_run,
@@ -404,6 +529,20 @@ def build_relation_intervals(
 
     relations = _load_selected(
         relation_dir / "source_verified_domain_relations.jsonl", "relation_id"
+    )
+    source_domains = _unique_index(
+        _load_selected(scope_dir / "provision_domain_decisions.jsonl", "provision_id"),
+        "provision_id",
+        "source provision domain",
+    )
+    source_domains.update(
+        _unique_index(
+            _load_selected(
+                boundary_dir / "boundary_provision_domain_decisions.jsonl", "provision_id"
+            ),
+            "provision_id",
+            "boundary provision domain",
+        )
     )
     relation_by_id = _unique_index(relations, "relation_id", "source relation")
     source_version_ids = {
@@ -437,6 +576,34 @@ def build_relation_intervals(
             source_version_ids,
         ),
     )
+    transition_events = {}
+    if (
+        "transition_provision_transition_candidates.jsonl" in boundary_run.get("inputs", {})
+        and transitions_dir is None
+    ):
+        raise ValueError("relation intervals thiếu transitions cùng lineage của domain boundary")
+    if transitions_dir is not None:
+        transitions_dir = Path(transitions_dir)
+        transition_run = _verified_run(transitions_dir, "transitions", catalog_sha256, snapshot)
+        digest = _verified_output(
+            transitions_dir, transition_run, "provision_transition_candidates.jsonl"
+        )
+        _require_inputs(
+            boundary_run,
+            {"transition_provision_transition_candidates.jsonl": digest},
+            "relation transition chain",
+        )
+        checksums["transition_candidates"] = digest
+        for event in _load_selected(
+            transitions_dir / "provision_transition_candidates.jsonl", "transition_candidate_id"
+        ):
+            transition_events.setdefault(event["provision_id"], []).append(event)
+        for version_id, (source_intervals, layer) in intervals.items():
+            provision_id = versions.get(version_id, {}).get("provision_id")
+            for interval in source_intervals:
+                interval["blocking_transition_candidate_ids"] = unresolved_transition_ids(
+                    interval, transition_events.get(provision_id, [])
+                )
 
     if (review_decisions_path is None) != (source_manifest_path is None):
         raise ValueError("review decisions và source manifest phải được cung cấp cùng nhau")
@@ -448,6 +615,7 @@ def build_relation_intervals(
             catalog_sha256,
             versions,
             relation_by_id,
+            intervals,
         )
         if review_decisions_path is not None and source_manifest_path is not None
         else {}
@@ -469,7 +637,8 @@ def build_relation_intervals(
             ):
                 raise ValueError(f"source version binding không khớp: {relation['relation_id']}")
         interval_entry = intervals.get(version_id) if isinstance(version_id, str) else None
-        decision = _classify(relation, interval_entry)
+        source_domain = source_domains.get(relation.get("legal_basis_provision_id"))
+        decision = _classify(relation, interval_entry, source_domain)
         source_decision = decision
         source_intervals = interval_entry[0] if interval_entry is not None else []
         interval = source_intervals[0] if len(source_intervals) == 1 else None
@@ -479,6 +648,19 @@ def build_relation_intervals(
         if review is not None and review.get("relation_temporal_decision") != source_decision:
             raise ValueError(f"review temporal decision đã cũ: {relation['relation_id']}")
         if review is not None and review["decision_status"] == _POSITIVE_REVIEW_DECISION:
+            if review.get("end_bound_evidence_kind") == "OFFICIAL_DOCUMENT_CESSATION" and (
+                interval is None
+                or interval.get("start_bound_state") != "KNOWN"
+                or interval.get("valid_from") != review.get("valid_from")
+                or interval.get("end_bound_state") != "UNKNOWN"
+            ):
+                raise ValueError("cessation review không khớp biên bắt đầu đã xác minh")
+            if unresolved_transition_ids(
+                review, transition_events.get(versions.get(version_id, {}).get("provision_id"), [])
+            ):
+                raise ValueError(
+                    f"review không đóng được chuỗi transition chưa phân giải: {relation['relation_id']}"
+                )
             decision = "VERIFIED_SOURCE_VERSION_INTERVAL"
             eligible = True
             interval = {
@@ -500,6 +682,10 @@ def build_relation_intervals(
             else "NOT_APPLICABLE"
         )
         temporal = {
+            "source_provision_domain_decision": (source_domain or {}).get("domain_decision"),
+            "source_provision_labor_domain_eligible": (source_domain or {}).get(
+                "labor_domain_eligible"
+            ),
             "relation_interval_decision_id": _stable_id(
                 "relation-interval-decision", relation["relation_id"], decision
             ),
@@ -530,7 +716,11 @@ def build_relation_intervals(
                 else None
             ),
             "normative_graph_eligible": eligible,
-            "normative_gold_eligible": False,
+            "blocking_transition_candidate_ids": interval.get(
+                "blocking_transition_candidate_ids", []
+            )
+            if interval
+            else [],
         }
         row = relation | temporal
         decisions.append(row)
@@ -561,6 +751,7 @@ def build_relation_intervals(
                 if decision
                 in {
                     "NEEDS_VERIFIED_ACTION_BINDING",
+                    "SOURCE_VERSION_TRANSITION_CHAIN_UNRESOLVED",
                     "SOURCE_VERSION_START_UNKNOWN",
                 }
                 else "NORMAL"
@@ -574,6 +765,7 @@ def build_relation_intervals(
                     "manual_review_priority": priority,
                     "manual_review_focus": {
                         "NEEDS_VERIFIED_ACTION_BINDING": "VERIFIED_LEGISLATIVE_ACTION",
+                        "SOURCE_VERSION_TRANSITION_CHAIN_UNRESOLVED": "RESOLVE_SOURCE_TRANSITION_CHAIN",
                         "SOURCE_VERSION_END_UNKNOWN": "DIRECT_OFFICIAL_END_BOUND",
                         "SOURCE_VERSION_START_UNKNOWN": "DIRECT_OFFICIAL_START_BOUND",
                         "SOURCE_VERSION_INTERVAL_CONFLICT": "CONFLICTING_SOURCE_INTERVALS",
@@ -595,6 +787,45 @@ def build_relation_intervals(
         row["relation_id"] for row in queue + normative if row.get("temporal_review") is not None
     }:
         raise ValueError("review chỉ được phép áp dụng cho relation temporal chưa giải quyết")
+    if resolution is not None:
+        try:
+            apply_owned_resolutions(
+                decisions,
+                resolution,
+                "relation_intervals",
+                case_fields={"RELATION_TEMPORAL": ("relation_id",)},
+                positive_predicates={
+                    "RELATION_TEMPORAL": lambda row: row.get("normative_graph_eligible") is True
+                },
+                case_types={"RELATION_TEMPORAL"},
+            )
+        except ReviewResolutionError as error:
+            raise ValueError(str(error)) from error
+        queue_by_id = {row["relation_id"]: row for row in queue}
+        for row in decisions:
+            if not isinstance(row.get("review_case_id"), str):
+                continue
+            final_decision = row.get("final_decision")
+            if final_decision != "VERIFIED_INTERVAL_OR_ACTION":
+                row["relation_temporal_decision"] = final_decision
+                row["normative_graph_eligible"] = False
+                queue_row = queue_by_id.get(row["relation_id"])
+                if queue_row is None:
+                    queue_row = row | {
+                        "source_version_content_hash": row.get("source_version_content_hash"),
+                        "manual_review_priority": "NORMAL",
+                        "manual_review_focus": "REVIEW_RESOLUTION",
+                    }
+                    queue.append(queue_row)
+                    queue_by_id[row["relation_id"]] = queue_row
+                else:
+                    queue_row.update(row)
+            elif row["relation_id"] in queue_by_id:
+                queue_by_id[row["relation_id"]].update(row)
+        normative = [row for row in decisions if row.get("normative_graph_eligible") is True]
+        counts["review_resolution_applied"] = sum(
+            isinstance(row.get("review_case_id"), str) for row in decisions
+        )
     output_rows = {
         "relation_interval_decisions.jsonl": decisions,
         "normative_domain_relations.jsonl": normative,
@@ -625,13 +856,16 @@ def build_relation_intervals(
         "catalog_sha256": catalog_sha256,
         "inputs": dict(sorted(inputs.items())),
         "status": "SUCCEEDED",
-        "normative_graph_status": "PARTIAL_TEMPORAL_CLOSURE",
-        "normative_gold_status": "BLOCKED_PENDING_BENCHMARK_ADJUDICATION",
         "counts": dict(sorted(counts.items())),
         "started_at": started_at,
         "ended_at": _utc_now(),
         "output_sha256": {name: _sha256(output_dir / name) for name in _OUTPUTS},
     }
+    if resolution is not None:
+        run["inputs"]["review_resolution"] = {
+            "path": resolution.path.as_posix(),
+            "sha256": resolution.sha256,
+        }
     with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=output_dir, delete=False) as file:
         json.dump(run, file, ensure_ascii=False, indent=2)
         file.write("\n")
@@ -653,6 +887,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("output_dir")
     parser.add_argument("--review-decisions")
     parser.add_argument("--source-manifest")
+    parser.add_argument("--review-resolution")
+    parser.add_argument("--transitions-dir")
     args = parser.parse_args(argv)
     try:
         result = build_relation_intervals(
@@ -665,6 +901,8 @@ def main(argv: list[str] | None = None) -> None:
             args.output_dir,
             args.review_decisions,
             args.source_manifest,
+            review_resolution_path=args.review_resolution,
+            transitions_dir=args.transitions_dir,
         )
     except (OSError, ValueError) as error:
         parser.exit(1, f"error: {error}\n")

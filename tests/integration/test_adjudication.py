@@ -1,5 +1,6 @@
 import csv
 import hashlib
+import inspect
 import json
 from pathlib import Path
 
@@ -18,7 +19,63 @@ from labor_law_rag.cross_document.adjudication import (
     review_queue,
     validate_adjudications,
 )
+from labor_law_rag.temporal.review_resolution import (
+    ResolutionBundle,
+    ReviewResolutionError,
+    apply_owned_resolutions,
+)
 from tests.integration.catalog_fixture import catalog_v2
+
+
+def test_adjudication_finalize_accepts_review_resolution_path():
+    assert "review_resolution_path" in inspect.signature(finalize_adjudications).parameters
+
+
+def _resolution_bundle(case_type: str, decision: str) -> ResolutionBundle:
+    return ResolutionBundle(
+        Path("review_resolution.jsonl"),
+        "a" * 64,
+        (
+            {
+                "review_case_id": f"{case_type}:review-1",
+                "case_type": case_type,
+                "case_checksum": "b" * 64,
+                "final_decision": decision,
+                "decision_basis": "Bằng chứng đã được đối soát.",
+                "decided_at": "2026-09-25T10:00:00+00:00",
+                "reviewers": ["Trần Phúc Toàn"],
+                "requires_upstream_validation": True,
+            },
+        ),
+    )
+
+
+def test_adjudication_resolution_marks_fail_closed_row():
+    rows = [{"review_item_id": "review-1", "decision": "CONFLICT"}]
+    apply_owned_resolutions(
+        rows,
+        _resolution_bundle("ADJUDICATION_CONFLICT", "REVIEWED_OUT"),
+        "adjudication",
+        case_fields={"ADJUDICATION_CONFLICT": ("review_item_id",)},
+        case_types={"ADJUDICATION_CONFLICT"},
+    )
+    assert rows[0]["review_status"] == "REVIEWED_OUT"
+    assert rows[0]["normative_graph_eligible"] is False
+    assert rows[0]["review_case_id"] == "ADJUDICATION_CONFLICT:review-1"
+
+
+def test_adjudication_positive_resolution_requires_existing_verified_evidence():
+    with pytest.raises(ReviewResolutionError, match="STRUCTURED_PAYLOAD_REQUIRED"):
+        apply_owned_resolutions(
+            [{"review_item_id": "review-1", "decision": "CONFLICT"}],
+            _resolution_bundle("ADJUDICATION_CONFLICT", "ACQUIRE_DIRECT_OFFICIAL_EVIDENCE"),
+            "adjudication",
+            case_fields={"ADJUDICATION_CONFLICT": ("review_item_id",)},
+            positive_predicates={
+                "ADJUDICATION_CONFLICT": lambda row: row["decision"] == "VERIFIED"
+            },
+            case_types={"ADJUDICATION_CONFLICT"},
+        )
 
 
 def _write_jsonl(path: Path, rows: list[dict]) -> str:
@@ -397,7 +454,7 @@ def test_build_queue_and_validate_complete_pilot(tmp_path):
     assert summary["counts"] == {"VERIFIED": 2}
     assert summary["precision_proxy"] == 1.0
     verified = [json.loads(line) for line in (tmp_path / "verified.jsonl").read_text().splitlines()]
-    assert all(item["normative_gold_eligible"] is False for item in verified)
+    assert all("normative_gold_eligible" not in item for item in verified)
 
 
 def test_build_queue_can_disable_stratified_sample(tmp_path):
@@ -500,7 +557,7 @@ def test_finalize_downgrades_human_verified_without_machine_evidence(tmp_path):
     ]
     assert {row["reviewer_decision"] for row in decisions} == {"VERIFIED"}
     assert {row["decision"] for row in decisions} == {"NEEDS_SOURCE", "VERIFIED"}
-    assert all(row["normative_gold_eligible"] is False for row in decisions)
+    assert all("normative_gold_eligible" not in row for row in decisions)
 
 
 def test_validate_keeps_previous_output_when_a_decision_is_missing(tmp_path):
@@ -990,7 +1047,7 @@ def test_rule_review_accepts_official_issue_date_metadata_with_explicit_provenan
 
     assert decision["decision"] == "VERIFIED"
     assert decision["review_rule"] == "VERIFY_OFFICIAL_METADATA_ISSUE_DATE"
-    assert decision["normative_gold_eligible"] is False
+    assert "normative_gold_eligible" not in decision
 
 
 def test_review_queue_decides_all_items_and_isolates_conflicts(tmp_path):
@@ -1177,7 +1234,7 @@ def test_review_queue_decides_all_items_and_isolates_conflicts(tmp_path):
     assert source_override["decision"] == "VERIFIED"
     assert source_override["review_rule"] == "VERIFY_DIRECT_EFFECTIVITY_SOURCE_OVERRIDES_METADATA"
     assert all(row["review_rule"] and row["review_evidence"] for row in adjudications)
-    assert all(row["normative_gold_eligible"] is False for row in adjudications)
+    assert all("normative_gold_eligible" not in row for row in adjudications)
 
 
 def test_rule_assisted_decision_rejects_false_positives():
@@ -1270,3 +1327,124 @@ def test_target_chain_accepts_official_source_typo_correction():
         ],
     }
     assert _target_chain_complete(item)
+
+
+@pytest.mark.parametrize("tamper", [False, True])
+def test_named_target_source_binding_is_checked_after_queue_sealing(tmp_path, tamper):
+    from labor_law_rag.cross_document.action_targets import resolve_action_targets
+
+    catalog, identity, legal, _ = _fixture(tmp_path)
+    catalog_hash = hashlib.sha256(catalog.read_bytes()).hexdigest()
+    documents = [
+        json.loads(line) for line in (identity / "documents.jsonl").read_text().splitlines()
+    ]
+    documents[0] |= {"artifact_id": "artifact:1", "artifact_locator": "$.data"}
+    documents[1] |= {"title": "Luật Kiểm thử số 2/2026/NĐ-CP", "type_raw": "Luật"}
+    _run(
+        identity,
+        catalog_hash,
+        {"documents.jsonl": _write_jsonl(identity / "documents.jsonl", documents)},
+    )
+    structure = tmp_path / "source-structure"
+    raw = structure / "raw.json"
+    raw.write_text(
+        json.dumps(
+            {
+                "data": {
+                    "id": "1",
+                    "documentContent": {
+                        "content": "<p>Luật này bãi bỏ Luật Kiểm thử số 2/2026/NĐ-CP.</p><p>Điều 1. Bãi bỏ văn bản số 2.</p>"
+                    },
+                }
+            }
+        )
+    )
+    manifest = structure / "manifest.json"
+    payload = json.loads(manifest.read_text())
+    for record in payload["artifacts"]:
+        record["sha256"] = hashlib.sha256(raw.read_bytes()).hexdigest()
+    manifest.write_text(json.dumps(payload))
+    run = json.loads((structure / "run.json").read_text())
+    run["manifest_sha256"] = hashlib.sha256(manifest.read_bytes()).hexdigest()
+    (structure / "run.json").write_text(json.dumps(run))
+    targets = tmp_path / "named-targets"
+    resolve_action_targets(catalog, legal, identity, targets)
+    target = json.loads((targets / "action_target_candidates.jsonl").read_text())
+    assert target["target_resolution_status"] == "CANDIDATE_UNIQUE_NAMED_SOURCE"
+    queue_dir = tmp_path / "named-queue"
+    build_review_queue(catalog, identity, legal, targets, queue_dir)
+    queue_path = queue_dir / "priority_review_queue.jsonl"
+    if tamper:
+        rows = [json.loads(line) for line in queue_path.read_text().splitlines()]
+        row = next(r for r in rows if r["subject_type"] == "LEGISLATIVE_ACTION_CANDIDATE")
+        row["target_resolution_evidence"]["text"] = "Luật này bãi bỏ luật khác."
+        queue_run = json.loads((queue_dir / "run.json").read_text())
+        queue_run["output_sha256"][queue_path.name] = _write_jsonl(queue_path, rows)
+        (queue_dir / "run.json").write_text(json.dumps(queue_run))
+        with pytest.raises(AdjudicationError, match="named target source binding mismatch"):
+            review_queue(queue_path, tmp_path / "review", "Trần Phúc Toàn")
+    else:
+        review_queue(queue_path, tmp_path / "review", "Trần Phúc Toàn")
+        rows = [
+            json.loads(line)
+            for line in (tmp_path / "review/adjudications.jsonl").read_text().splitlines()
+        ]
+        assert (
+            next(r for r in rows if r["subject_type"] == "LEGISLATIVE_ACTION_CANDIDATE")["decision"]
+            == "VERIFIED"
+        )
+
+
+def test_source_fields_preserves_legacy_schema_and_forwards_only_list_proof():
+    from labor_law_rag.cross_document.adjudication import _source_fields
+
+    legacy = _source_fields({"artifact_id": "artifact"})
+    assert "document_list_operation" not in legacy
+    item = _source_fields({"document_list_operation": True, "source_list_item_locator": "child"})
+    assert item["source_list_item_locator"] == "child"
+    assert set(item) - set(legacy) == {
+        "document_list_operation",
+        "source_list_item_locator",
+        "source_list_item_node_candidate_id",
+    }
+
+
+@pytest.mark.parametrize("change", ["consumer", "priority", "source"])
+def test_queue_compatibility_keeps_core_producer_logic_locked(tmp_path, monkeypatch, change):
+    import ast
+
+    from labor_law_rag.cross_document import adjudication
+
+    source = Path(adjudication.__file__).read_text()
+    tree = ast.parse(source)
+    for node in tree.body:
+        if isinstance(node, ast.FunctionDef):
+            if change == "consumer" and node.name == "_verify_review_queue":
+                node.body = [ast.Pass()]
+            if change == "priority" and node.name == "_priority":
+                node.body = [ast.Return(value=ast.Constant(value="P9"))]
+            if change == "source" and node.name == "_source_fields":
+                node.body = [ast.Return(value=ast.Dict(keys=[], values=[]))]
+    producer = tmp_path / "producer.py"
+    producer.write_text(ast.unparse(tree))
+    run = {
+        "schema_version": 2,
+        "provision_scope_dir": str(tmp_path),
+        "domain_processing_code_sha256": hashlib.sha256(producer.read_bytes()).hexdigest(),
+        "catalog_sha256": "catalog",
+    }
+
+    def reached_scope(*args, **kwargs):
+        raise RuntimeError("scope validation reached")
+
+    monkeypatch.setattr(adjudication, "load_provision_domain_scope", reached_scope)
+    if change == "consumer":
+        with pytest.raises(RuntimeError, match="scope validation reached"):
+            adjudication.verify_domain_processing_partition(
+                tmp_path, run, queue_producer_code_path=producer
+            )
+    else:
+        with pytest.raises(AdjudicationError, match="producer logic mismatch"):
+            adjudication.verify_domain_processing_partition(
+                tmp_path, run, queue_producer_code_path=producer
+            )

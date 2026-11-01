@@ -164,6 +164,7 @@ def test_build_seed_catalog_uses_registry_and_cluster_specific_metadata(tmp_path
     assert catalog["catalog_stage"] == "SEED"
     assert catalog["catalog_lineage"] == {
         "scope_config_sha256": _sha256(scope_path),
+        "builder_code_sha256": _sha256(Path("src/labor_law_rag/ingestion/catalog.py")),
         "parent_catalog_sha256": None,
         "verified_relation_queue_sha256": None,
     }
@@ -299,7 +300,7 @@ def test_discovery_records_uncertainty_without_promoting_it(
     report = json.loads(output.with_suffix(".discovery.json").read_text(encoding="utf-8"))
     assert report["decisions"][0]["decision"] == decision
     assert report["decisions"][0]["reason"] == reason
-    assert report["normative_gold_eligible"] is False
+    assert "normative_gold_eligible" not in report
     assert catalog["discovery_report"]["sha256"] == _sha256(output.with_suffix(".discovery.json"))
 
 
@@ -404,14 +405,15 @@ def test_build_seed_catalog_validates_bootstrap_before_query(tmp_path, monkeypat
         build_seed_catalog(scope_path, tmp_path / "seed.json")
 
 
-def test_build_seed_catalog_rejects_generic_cluster_pattern(tmp_path):
+def test_build_seed_catalog_accepts_user_selected_generic_cluster_pattern(tmp_path):
     scope_path = _write_bootstrap(tmp_path)
     scope = json.loads(scope_path.read_text(encoding="utf-8"))
     scope["selection"]["cluster_patterns"]["HDLD_LIFECYCLE"]["field_pattern"] = "việc làm"
     scope_path.write_text(json.dumps(scope, ensure_ascii=False), encoding="utf-8")
 
-    with pytest.raises(CatalogBuildError, match="generic"):
-        build_seed_catalog(scope_path, tmp_path / "seed.json")
+    build_seed_catalog(scope_path, tmp_path / "seed.json")
+    catalog = json.loads((tmp_path / "seed.json").read_text())
+    assert "400" in {row["source_id"] for row in catalog["artifacts"]}
 
 
 @pytest.mark.parametrize(
@@ -495,7 +497,7 @@ def test_build_expanded_catalog_adds_only_verified_required_resolved_relations(t
     }
     relations = [relation]
     for field, value in (
-        ("verification_status", "CANDIDATE"),
+        ("verification_status", "CONFLICT"),
         ("required_for_domain", False),
         ("target_source_id", ""),
         ("domain_clusters", ["OUT_OF_SCOPE"]),
@@ -510,6 +512,7 @@ def test_build_expanded_catalog_adds_only_verified_required_resolved_relations(t
         relation
         | {
             "relation_id": "rejected-span",
+            "verification_status": "CONFLICT",
             "target_source_id": "930",
             "target_document_key": "30/2024/NĐ-CP",
             "source_span": relation["source_span"] | {"text": ""},
@@ -544,6 +547,7 @@ def test_build_expanded_catalog_adds_only_verified_required_resolved_relations(t
     assert catalog["catalog_stage"] == "EXPANDED"
     assert catalog["catalog_lineage"] == {
         "scope_config_sha256": _sha256(scope_path),
+        "builder_code_sha256": _sha256(Path("src/labor_law_rag/ingestion/catalog.py")),
         "parent_catalog_sha256": _sha256(seed_path),
         "verified_relation_queue_sha256": _sha256(queue_path),
     }
@@ -572,6 +576,115 @@ def test_build_expanded_catalog_rejects_stale_relation_queue_catalog_hash(tmp_pa
     )
     with pytest.raises(CatalogBuildError, match="source_catalog_sha256"):
         build_expanded_catalog(seed_path, queue_path, tmp_path / "expanded.json")
+
+
+@pytest.mark.parametrize("target_id", ["100", "910"])
+@pytest.mark.parametrize("conflicting", [False, True])
+def test_expansion_checks_target_identity_before_merging(tmp_path, target_id, conflicting):
+    scope_path = _write_bootstrap(tmp_path)
+    seed_path = tmp_path / "seed.json"
+    build_seed_catalog(scope_path, seed_path)
+    number = "100/2020/NĐ-CP" if target_id == "100" else "10/2024/NĐ-CP"
+    relation = {
+        "relation_id": "r1",
+        "relation_type": "Sửa đổi, bổ sung",
+        "source_document_key": "Luật số: 45 /2019/QH14",
+        "source_id": "900",
+        "target_document_key": number,
+        "target_source_id": target_id,
+        "domain_clusters": ["BOUNDARY"],
+        "verification_status": "VERIFIED",
+        "required_for_domain": True,
+        "source_span": {"artifact_id": "artifact-900", "locator": "Điều 1", "text": number},
+    }
+    queue_path = tmp_path / "relations.json"
+    queue_path.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "snapshot_cutoff": "2026-09-03",
+                "source_catalog_sha256": _sha256(seed_path),
+                "relations": [
+                    relation,
+                    relation
+                    | {
+                        "relation_id": "r2",
+                        "target_document_key": (
+                            "99/2025/TT-BTP" if conflicting else "Nghị định số: " + number
+                        ),
+                        "domain_clusters": ["BHXH_HDLD"],
+                    },
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    output = tmp_path / "expanded.json"
+    output.write_text("giữ output trước", encoding="utf-8")
+    if conflicting:
+        with pytest.raises(CatalogBuildError, match="r2.*identity"):
+            build_expanded_catalog(seed_path, queue_path, output)
+        assert output.read_text(encoding="utf-8") == "giữ output trước"
+    else:
+        build_expanded_catalog(seed_path, queue_path, output)
+        catalog = json.loads(output.read_text(encoding="utf-8"))
+        target = next(a for a in catalog["artifacts"] if a["source_id"] == target_id)
+        assert target["document_key"] == number
+        assert "BHXH_HDLD" in target["domain_clusters"]
+        assert target["selection_verification_status"] == "VERIFIED"
+
+
+@pytest.mark.parametrize("non_vbpl_relation", [False, True])
+def test_expansion_confirms_seed_selection_without_promoting_foreign_relations(
+    tmp_path, non_vbpl_relation
+):
+    seed_path = tmp_path / "seed.json"
+    build_seed_catalog(_write_bootstrap(tmp_path), seed_path)
+    relations = []
+    if non_vbpl_relation:
+        seed = json.loads(seed_path.read_text(encoding="utf-8"))
+        seed["sources"]["congbao"] = seed["sources"]["vbpl"]
+        seed["artifacts"].append(
+            seed["artifacts"][0]
+            | {"artifact_key": "congbao-foreign", "source": "congbao", "source_id": "foreign"}
+        )
+        seed_path.write_text(json.dumps(seed), encoding="utf-8")
+        relations.append(
+            {
+                "relation_id": "non-vbpl",
+                "relation_type": "Sửa đổi, bổ sung",
+                "source_document_key": seed["artifacts"][0]["document_key"],
+                "source_id": "foreign",
+                "target_document_key": "10/2024/NĐ-CP",
+                "target_source_id": "910",
+                "domain_clusters": ["BOUNDARY"],
+                "verification_status": "VERIFIED",
+                "required_for_domain": True,
+                "source_span": {"artifact_id": "official", "locator": "Điều 1", "text": "Nguồn"},
+            }
+        )
+    queue_path = tmp_path / "relations.json"
+    queue_path.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "snapshot_cutoff": "2026-09-03",
+                "source_catalog_sha256": _sha256(seed_path),
+                "relations": relations,
+            }
+        ),
+        encoding="utf-8",
+    )
+    output = tmp_path / "expanded.json"
+    seed_checksum = _sha256(seed_path)
+    build_expanded_catalog(seed_path, queue_path, output)
+    catalog = json.loads(output.read_text(encoding="utf-8"))
+    assert {a["selection_verification_status"] for a in catalog["artifacts"]} == {"VERIFIED"}
+    assert not any(a["source_id"] == "910" for a in catalog["artifacts"])
+    assert _sha256(seed_path) == seed_checksum
+    seed = json.loads(seed_path.read_text(encoding="utf-8"))
+    assert {a["selection_verification_status"] for a in seed["artifacts"]} == {"CANDIDATE"}
+    validate_catalog(catalog)
 
 
 def test_current_scope_keeps_bhxh_contribution_provisions_with_fund_names():
@@ -656,28 +769,195 @@ def test_build_seed_catalog_rejects_excluded_source_id_overlapping_registry(tmp_
         build_seed_catalog(scope_path, tmp_path / "seed.json")
 
 
-def test_catalog_writer_preserves_previous_bytes(tmp_path):
+def test_catalog_writer_replaces_active_without_history_copy(tmp_path):
     output = tmp_path / "expanded.json"
     first = {"schema_version": 2, "catalog_stage": "EXPANDED", "version": 1}
     second = {"schema_version": 2, "catalog_stage": "EXPANDED", "version": 2}
 
     _write_catalog(output, first)
-    first_bytes = output.read_bytes()
     _write_catalog(output, second)
 
-    backups = list((tmp_path / ".history").glob("expanded.json.*.bak"))
-    assert len(backups) == 1
-    assert backups[0].read_bytes() == first_bytes
+    assert not (tmp_path / ".history").exists()
     assert json.loads(output.read_text(encoding="utf-8")) == second
 
 
-def test_catalog_cli_requires_canonical_expanded_filename(tmp_path):
-    with pytest.raises(SystemExit):
-        catalog_main(
-            [
-                "expand",
-                str(tmp_path / "seed.json"),
-                str(tmp_path / "relations.json"),
-                str(tmp_path / "expanded_available_v6.json"),
-            ]
+def test_catalog_cli_accepts_explicit_output_filename(tmp_path):
+    output = tmp_path / "chosen_seed.json"
+    catalog_main(["seed", str(_write_bootstrap(tmp_path)), str(output)])
+    assert json.loads(output.read_text())["catalog_stage"] == "SEED"
+
+
+def test_seed_window_defers_expired_registry_without_dropping_overlap(tmp_path):
+    scope_path = _write_bootstrap(tmp_path)
+    config = json.loads(scope_path.read_text())
+    metadata = Path(config["bootstrap"]["metadata_path"])
+    replacement = tmp_path / "replacement.parquet"
+    connection = duckdb.connect()
+    connection.execute("CREATE TABLE m AS SELECT * FROM read_parquet(?)", [str(metadata)])
+    connection.execute("UPDATE m SET ngay_het_hieu_luc = '01/01/2012' WHERE id = '100'")
+    connection.execute("COPY m TO ? (FORMAT PARQUET)", [str(replacement)])
+    connection.close()
+    replacement.replace(metadata)
+    manifest_path = Path(config["bootstrap"]["manifest_path"])
+    manifest = json.loads(manifest_path.read_text())
+    manifest["files"][0].update(bytes=metadata.stat().st_size, sha256=_sha256(metadata))
+    manifest_path.write_text(json.dumps(manifest))
+    config["document_registry"].append(
+        {
+            "source_id": "100",
+            "document_key": "100/2020/NĐ-CP",
+            "domain_clusters": ["HDLD_LIFECYCLE"],
+            "role": "official_record_with_fulltext",
+        }
+    )
+    # Ngày kết thúc trước ngày ban hành là bất nhất, phải giữ để kiểm tiếp.
+    output = tmp_path / "seed.json"
+    scope_path.write_text(json.dumps(config))
+    build_seed_catalog(scope_path, output)
+    assert "100" in {a["source_id"] for a in json.loads(output.read_text())["artifacts"]}
+    connection = duckdb.connect()
+    connection.execute("CREATE TABLE m AS SELECT * FROM read_parquet(?)", [str(metadata)])
+    connection.execute("UPDATE m SET ngay_ban_hanh = '01/01/2010' WHERE id = '100'")
+    connection.execute("COPY m TO ? (FORMAT PARQUET)", [str(replacement)])
+    connection.close()
+    replacement.replace(metadata)
+    manifest["files"][0].update(bytes=metadata.stat().st_size, sha256=_sha256(metadata))
+    manifest_path.write_text(json.dumps(manifest))
+    scope_path.write_text(json.dumps(config))
+    build_seed_catalog(scope_path, output)
+    artifacts = json.loads(output.read_text())["artifacts"]
+    assert "100" not in {a["source_id"] for a in artifacts}
+    assert "500" in {a["source_id"] for a in artifacts}  # Ban hành cũ nhưng còn chồng cửa sổ.
+    report = json.loads(output.with_suffix(".discovery.json").read_text())
+    assert next(r for r in report["decisions"] if r["source_id"] == "100")["reason"] == (
+        "ENDED_BEFORE_EVALUATION"
+    )
+
+
+def test_seed_does_not_require_unused_relationship_bootstrap(tmp_path):
+    scope_path = _write_bootstrap(tmp_path)
+    (tmp_path / "relationships.parquet").unlink()
+    assert build_seed_catalog(scope_path, tmp_path / "seed.json")["status"] == "BUILT"
+
+
+def test_expired_static_and_companion_return_only_for_an_explicit_dependency(tmp_path):
+    scope_path = _write_bootstrap(tmp_path)
+    config = json.loads(scope_path.read_text())
+    config["evaluation_start"] = "2016-01-01"
+    config["document_registry"].append(
+        {
+            "source_id": "500",
+            "document_key": "500/2010/NĐ-CP",
+            "domain_clusters": ["HDLD_LIFECYCLE"],
+            "role": "official_record_with_fulltext",
+            "fulltext_artifact_key": "congbao-500-pdf",
+        }
+    )
+    config["sources"]["congbao"] = config["sources"]["vbpl"]
+    config["static_artifacts"] = [
+        {
+            "artifact_key": "vbpl-500-record",
+            "source": "vbpl",
+            "source_id": "500",
+            "document_key": "500/2010/NĐ-CP",
+            "domain_clusters": ["HDLD_LIFECYCLE"],
+            "role": "official_relation_target",
+            "url": "https://example.test/doc/500",
+        },
+        {
+            "artifact_key": "congbao-500-pdf",
+            "source": "congbao",
+            "source_id": "500-file",
+            "document_key": "500/2010/NĐ-CP",
+            "domain_clusters": ["HDLD_LIFECYCLE"],
+            "role": "official_fulltext_attachment",
+            "url": "https://example.test/500.pdf",
+            "expected_media_types": ["application/pdf"],
+        },
+    ]
+    scope_path.write_text(json.dumps(config))
+    seed = tmp_path / "seed.json"
+    build_seed_catalog(scope_path, seed)
+    catalog = json.loads(seed.read_text())
+    validate_catalog(catalog)
+    assert not {"vbpl-500-record", "congbao-500-pdf"} & {
+        a["artifact_key"] for a in catalog["artifacts"]
+    }
+    audit = json.loads(seed.with_suffix(".discovery.json").read_text())
+    assert len(audit["deferred_static_artifacts"]) == 2
+    queue = tmp_path / "queue.json"
+    queue.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "snapshot_cutoff": config["snapshot_cutoff"],
+                "source_catalog_sha256": _sha256(seed),
+                "relations": [
+                    {
+                        "relation_id": "needed-predecessor",
+                        "relation_type": "Thay thế",
+                        "source_document_key": "45/2019/QH14",
+                        "source_id": "900",
+                        "target_document_key": "500/2010/NĐ-CP",
+                        "target_source_id": "500",
+                        "domain_clusters": ["HDLD_LIFECYCLE"],
+                        "verification_status": "CANDIDATE",
+                        "required_for_domain": True,
+                    }
+                ],
+            }
         )
+    )
+    expanded = tmp_path / "expanded.json"
+    build_expanded_catalog(seed, queue, expanded)
+    artifact = next(
+        a for a in json.loads(expanded.read_text())["artifacts"] if a["source_id"] == "500"
+    )
+    assert artifact["collection_dependencies"][0]["verification_status"] == "CANDIDATE"
+    assert artifact["selection_reason"] == "relation_candidate"
+
+
+@pytest.mark.parametrize("incoming", [False, True])
+def test_expand_fetches_required_candidate_in_both_directions_without_legal_promotion(
+    tmp_path, incoming
+):
+    seed = tmp_path / "seed.json"
+    build_seed_catalog(_write_bootstrap(tmp_path), seed)
+    relation = {
+        "relation_id": "candidate",
+        "relation_type": "Thay thế",
+        "source_document_key": "45/2019/QH14",
+        "source_id": "900",
+        "target_document_key": "10/2024/NĐ-CP",
+        "target_source_id": "910",
+        "domain_clusters": ["HDLD_LIFECYCLE"],
+        "verification_status": "CANDIDATE",
+        "required_for_domain": True,
+    }
+    if incoming:
+        relation["source_document_key"], relation["target_document_key"] = (
+            relation["target_document_key"],
+            relation["source_document_key"],
+        )
+        relation["source_id"], relation["target_source_id"] = "910", "900"
+    queue = tmp_path / "queue.json"
+    queue.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "snapshot_cutoff": "2026-09-03",
+                "source_catalog_sha256": _sha256(seed),
+                "relations": [relation],
+            }
+        )
+    )
+    output = tmp_path / "expanded.json"
+    build_expanded_catalog(seed, queue, output)
+    artifact = next(
+        a for a in json.loads(output.read_text())["artifacts"] if a["source_id"] == "910"
+    )
+    assert artifact["role"] == "official_relation_target"
+    assert artifact["selection_reason"] == "relation_candidate"
+    assert artifact["collection_dependencies"][0]["verification_status"] == "CANDIDATE"
+    assert "verification_status" not in artifact
+    assert json.loads(queue.read_text())["relations"][0] == relation

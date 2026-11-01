@@ -1,9 +1,81 @@
+import hashlib
+import inspect
 import json
 
 import pytest
 
 from labor_law_rag.cross_document import provision_targets
 from labor_law_rag.cross_document.provision_targets import _node_key, _reference_paths
+
+
+@pytest.mark.parametrize("tamper", [None, "body_target", "missing_scope", "wrong_marker"])
+def test_attached_instrument_target_keeps_body_identity_separate_and_replays_scope(tmp_path, tamper):
+    from labor_law_rag.temporal.reconciliation_gate import (
+        ReconciliationGateError,
+        _verified_provision_targets,
+    )
+    from labor_law_rag.temporal.reconstruct import _provision_id
+
+    item = {
+        "subject_id": "action", "candidate_target_documents": [{"document_id": "doc", "number": "12/CP"}],
+        "ancestor_context": [{"heading_text": "Sửa đổi một số điều của Điều lệ Bảo hiểm xã hội ban hành kèm theo Nghị định số 12/CP như sau:"}],
+    }
+    title = provision_targets._attached_target_title(item, "doc")
+    assert title == "điều lệ bảo hiểm xã hội"
+    heading = "ĐIỀU LỆ BẢO HIỂM XÃ HỘI"
+    annotation = "(Ban hành kèm theo Nghị định số 12/CP)"
+    marker = {
+        "node_candidate_id": "marker", "document_id": "doc", "artifact_id": "raw",
+        "source_content_sha256": "hash", "direct_content": heading + " " + annotation,
+        "direct_content_segments": [
+            {"start": 0, "end": len(heading), "element_index": 11, "locator": "title"},
+            {"start": len(heading) + 1, "end": len(heading) + 1 + len(annotation), "element_index": 12, "locator": "enactment"},
+        ],
+    }
+    body = {"node_candidate_id": "body", "document_id": "doc", "artifact_id": "raw",
+            "source_content_sha256": "hash", "node_type": "ARTICLE", "structure_path": ["ARTICLE:3"],
+            "source_element_indexes": [9]}
+    attached = body | {"node_candidate_id": "attached", "source_element_indexes": [22]}
+    nodes, proof = provision_targets._attached_instrument_matches([body, attached], title, [marker], "12/CP")
+    assert nodes == [attached]
+    assert not provision_targets._attached_instrument_matches([body, attached], title, [marker], "99/CP")[0]
+    row = {
+        "source_action_candidate_id": "action", "target_document_id": "doc", "target_instrument_title": title,
+        "resolution_status": "EXACT_UNIQUE", "parsed_references": [{
+            "structure_key": ["ARTICLE:3"], "candidate_provision_ids": [_provision_id("attached")],
+            "source_node_candidate_ids": ["attached"], "instrument_scope_evidence": proof,
+        }],
+    }
+    if tamper == "body_target":
+        row["parsed_references"][0].update(candidate_provision_ids=[_provision_id("body")], source_node_candidate_ids=["body"])
+    if tamper == "missing_scope":
+        row.pop("target_instrument_title")
+    if tamper == "wrong_marker":
+        row["parsed_references"][0]["instrument_scope_evidence"] = proof | {"title_segment": {"element_index": 8}}
+    targets, structure, adjudication = (tmp_path / name for name in ("targets", "structure", "adjudication"))
+    for directory in (targets, structure, adjudication):
+        directory.mkdir()
+    output = targets / "action_provision_targets.jsonl"
+    output.write_text(json.dumps(row) + "\n")
+    (targets / "run.json").write_text(json.dumps({
+        "status": "SUCCEEDED", "catalog_sha256": "catalog", "inputs": {},
+        "output_sha256": {output.name: hashlib.sha256(output.read_bytes()).hexdigest()},
+        "counts": {"action_document_targets": 1, "resolution_status:EXACT_UNIQUE": 1},
+    }))
+    (structure / "structure_candidates.jsonl").write_text("".join(json.dumps(r) + "\n" for r in [marker, body, attached]))
+    (adjudication / "priority_review_queue.jsonl").write_text(json.dumps(item) + "\n")
+    if tamper is None:
+        _verified_provision_targets(targets, "catalog", {}, structure, adjudication)
+    else:
+        with pytest.raises(ReconciliationGateError, match="Target Điều lệ"):
+            _verified_provision_targets(targets, "catalog", {}, structure, adjudication)
+
+
+def test_provision_target_stage_accepts_review_resolution_path():
+    assert (
+        "review_resolution_path"
+        in inspect.signature(provision_targets.resolve_provision_targets).parameters
+    )
 
 
 def test_spaced_article_suffix_does_not_target_existing_article():
@@ -335,7 +407,7 @@ def test_descriptive_chi_tiet_is_not_a_structural_reference():
     )
     assert complete
     assert [ref["structure_key"] for ref in refs] == [["ARTICLE:1"]]
-    assert not _reference_paths(["tiết a khoản 2 Điều 3"])[1]
+    assert not _reference_paths(["tiết a điểm 1.3 khoản 1 mục II"])[1]
 
 
 @pytest.mark.parametrize(
@@ -568,3 +640,301 @@ def test_title_exact_target_can_resolve_provisions(
         assert row["parsed_references"][0]["structure_key"] == ["ARTICLE:1", "CLAUSE:4"]
         assert row["addition_anchors"][0]["anchor_structure_key"] == ["ARTICLE:1"]
         assert row["normative_transition_eligible"] is False
+
+
+@pytest.fixture
+def scoped_mapping(tmp_path, monkeypatch):
+    structure = tmp_path / "structure"
+    structure.mkdir()
+    monkeypatch.setattr(
+        provision_targets,
+        "reconciliation_gate",
+        lambda *args: {
+            "status": "READY",
+            "snapshot_cutoff": "2026-09-04",
+            "catalog_sha256": "catalog",
+            "output_sha256": {},
+        },
+    )
+
+    def run(item, nodes):
+        (structure / "structure_candidates.jsonl").write_text(
+            "".join(json.dumps(node) + "\n" for node in nodes)
+        )
+        decision = {
+            "adjudication_id": "decision",
+            "review_evidence": {
+                "target_resolution_basis": "SOURCE_OR_ANCESTOR_EXACT_NUMBER",
+                "artifact_id": "source-raw",
+                "artifact_locator": "$.content[0]",
+                "source_span_start": item["source_span_start"],
+                "source_span_end": item["source_span_end"],
+            },
+        }
+        monkeypatch.setattr(
+            provision_targets, "_load_adjudicated_candidates", lambda _: ({}, [(item, decision)], 1)
+        )
+        provision_targets.resolve_provision_targets(
+            "catalog",
+            "identity",
+            structure,
+            "relations",
+            "legal",
+            "targets",
+            tmp_path / "adjudication",
+            tmp_path / "output",
+        )
+        return [
+            json.loads(line)
+            for line in (tmp_path / "output/action_provision_targets.jsonl")
+            .read_text()
+            .splitlines()
+        ]
+
+    return run
+
+
+def _mapping_action(text, action_type, targets, references):
+    verb = {"REPEAL": "Bãi bỏ", "REPLACE": "thay thế", "ADD": "Bổ sung"}[action_type]
+    start = text.index(verb)
+    return {
+        "subject_id": "action",
+        "action_type": action_type,
+        "source_context": text,
+        "source_context_start": 0,
+        "source_span_start": start,
+        "source_span_end": start + len(verb),
+        "asserting_document": {"document_id": "source"},
+        "candidate_target_documents": [{"document_id": doc} for doc, _ in targets],
+        "number_matches": [
+            {"number_raw": number, "candidate_document_ids": [doc]} for doc, number in targets
+        ],
+        "target_references_raw": references,
+    }
+
+
+def _mapping_node(doc, kind, path):
+    return {
+        "document_id": doc,
+        "node_type": kind,
+        "structure_path": path,
+        "node_candidate_id": "provision-candidate:" + doc + "-" + "-".join(path),
+    }
+
+
+def test_whole_document_replacement_maps_all_nodes_without_title_citations(scoped_mapping):
+    text = "Thông tư này thay thế Thông tư số 1/2020/TT-BTC hướng dẫn Điều 9 của Nghị định số 2/2019/NĐ-CP."
+    item = _mapping_action(
+        text, "REPLACE", [("target", "1/2020/TT-BTC")], ["Điều 9 của Nghị định số 2/2019/NĐ-CP"]
+    )
+    nodes = [
+        _mapping_node("target", "ARTICLE", ["ARTICLE:1"]),
+        _mapping_node("target", "CLAUSE", ["ARTICLE:1", "CLAUSE:1"]),
+    ]
+    (row,) = scoped_mapping(item, nodes)
+    assert row["resolution_status"] == "EXACT_DOCUMENT_SCOPE"
+    assert row["scope_node_candidate_ids"] == sorted(node["node_candidate_id"] for node in nodes)
+    assert len(row["candidate_provision_ids"]) == 2
+    assert row["parsed_references"] == []
+    assert row["normative_transition_eligible"] is False
+
+
+def test_whole_document_list_maps_each_direct_target(scoped_mapping):
+    text = "Thông tư này thay thế Thông tư số 1/2020/TT-BTC và Thông tư số 2/2020/TT-BTC."
+    item = _mapping_action(
+        text, "REPLACE", [("first", "1/2020/TT-BTC"), ("second", "2/2020/TT-BTC")], []
+    )
+    rows = scoped_mapping(
+        item, [_mapping_node(doc, "ARTICLE", ["ARTICLE:1"]) for doc in ("first", "second")]
+    )
+    assert {row["target_document_id"] for row in rows} == {"first", "second"}
+    assert all(row["resolution_status"] == "EXACT_DOCUMENT_SCOPE" for row in rows)
+    assert all(len(row["candidate_provision_ids"]) == 1 for row in rows)
+
+
+def test_multi_document_repeal_keeps_structural_targets_separate(scoped_mapping):
+    text = "Bãi bỏ Điều 1 tại Nghị định số 1/2020/NĐ-CP và Khoản 2 Điều 3 của Nghị định số 2/2020/NĐ-CP."
+    item = _mapping_action(
+        text, "REPEAL", [("first", "1/2020/NĐ-CP"), ("second", "2/2020/NĐ-CP")], [text]
+    )
+    rows = scoped_mapping(
+        item,
+        [
+            _mapping_node("first", "ARTICLE", ["ARTICLE:1"]),
+            _mapping_node("second", "CLAUSE", ["ARTICLE:3", "CLAUSE:2"]),
+        ],
+    )
+    assert all(row["resolution_status"] == "EXACT_UNIQUE" for row in rows)
+    assert [row["parsed_references"][0]["structure_key"] for row in rows] == [
+        ["ARTICLE:1"],
+        ["ARTICLE:3", "CLAUSE:2"],
+    ]
+    assert all(row["target_scope_kind"] == "PROVISION" for row in rows)
+
+
+def test_whole_document_exception_is_not_promoted(scoped_mapping):
+    text = "Bãi bỏ Nghị định số 1/2020/NĐ-CP, trừ Điều 2."
+    item = _mapping_action(
+        text, "REPEAL", [("target", "1/2020/NĐ-CP")], ["Nghị định số 1/2020/NĐ-CP, trừ Điều 2"]
+    )
+    (row,) = scoped_mapping(item, [_mapping_node("target", "ARTICLE", ["ARTICLE:1"])])
+    assert not provision_targets.target_scope_resolved(row)
+    assert row["target_scope_kind"] != "DOCUMENT"
+
+
+def test_new_article_has_document_anchor_without_invented_position(scoped_mapping):
+    item = _mapping_action(
+        "Bổ sung Điều 19a như sau:", "ADD", [("target", "1/2020/NĐ-CP")], ["Điều 19a"]
+    )
+    (row,) = scoped_mapping(item, [_mapping_node("target", "ARTICLE", ["ARTICLE:19"])])
+    assert row["resolution_status"] == "EXACT_DOCUMENT_ANCHOR"
+    assert row["candidate_provision_ids"] == []
+    assert row["addition_anchors"][0]["anchor_kind"] == "DOCUMENT"
+    assert row["addition_anchors"][0]["anchor_structure_key"] is None
+    assert row["normative_transition_eligible"] is False
+
+
+@pytest.mark.parametrize(
+    "raw,key",
+    [
+        ("điểm d vào sau điểm c khoản 1 Điều 34", ["ARTICLE:34", "CLAUSE:1", "POINT:d"]),
+        (
+            "điểm đ, điểm e vào khoản 4 Mục II Phần A",
+            ["PART:a", "SECTION:ii", "CLAUSE:4", "POINT:đ"],
+        ),
+    ],
+)
+def test_point_insertion_keeps_new_points_separate_from_existing_anchor(raw, key):
+    refs, complete = provision_targets._action_reference_paths(
+        {"action_type": "ADD", "target_references_raw": [raw]}
+    )
+    assert complete
+    assert refs[0]["structure_key"] == key
+    assert provision_targets._addition_anchor(refs[0]) == tuple(key[:-1])
+
+
+@pytest.mark.parametrize("child_resolved", [True, False])
+def test_aggregate_heading_links_children_and_preserves_unresolved_source(child_resolved):
+    parent = {
+        "subject_id": "parent",
+        "action_type": "AMEND",
+        "asserting_document_id": "source",
+        "asserting_node_candidate_id": "parent-node",
+        "source_context": "Sửa đổi, bổ sung một số điều của Luật như sau:",
+        "ancestor_context": [],
+    }
+    child = {
+        "subject_id": "child",
+        "action_type": "AMEND",
+        "asserting_document_id": "source",
+        "asserting_node_candidate_id": "child-node",
+        "candidate_target_document_ids": ["target"],
+        "source_context": "Sửa đổi Điều 3",
+        "ancestor_context": [{"node_candidate_id": "parent-node"}],
+    }
+    common = {
+        "target_document_id": "target",
+        "parsed_references": [],
+        "addition_anchors": [],
+        "scope_node_candidate_ids": [],
+    }
+    rows = [
+        common
+        | {
+            "source_action_candidate_id": "parent",
+            "resolution_status": "NO_EXACT_PROVISION_REFERENCE",
+        }
+    ]
+    if child_resolved:
+        rows.append(
+            common
+            | {
+                "source_action_candidate_id": "child",
+                "resolution_status": "EXACT_UNIQUE",
+                "parsed_references": [{"source_node_candidate_ids": ["target-node"]}],
+            }
+        )
+    provision_targets._aggregate_action_scopes(rows, [parent, child], set())
+    assert rows[0]["resolution_status"] == "AGGREGATE_CHILD_ACTIONS"
+    assert rows[0]["child_action_candidate_ids"] == ["child"]
+    assert provision_targets.target_scope_resolved(rows[0]) is child_resolved
+    assert rows[0]["candidate_provision_ids"] == []
+    assert rows[0]["unresolved_child_action_candidate_ids"] == ([] if child_resolved else ["child"])
+
+
+def test_generic_heading_and_concrete_repeal_in_same_node_keeps_local_target(scoped_mapping):
+    text = "Bãi bỏ một số quy định của Nghị định số 28/2015/NĐ-CP Bãi bỏ khoản 3, khoản 4 Điều 10;"
+    item = _mapping_action(
+        text, "REPEAL", [("target", "28/2015/NĐ-CP")], ["khoản 3, khoản 4 Điều 10"]
+    )
+    nodes = [_mapping_node("target", "CLAUSE", ["ARTICLE:10", f"CLAUSE:{n}"]) for n in (3, 4)]
+    (row,) = scoped_mapping(item, nodes)
+    assert row["resolution_status"] == "EXACT_UNIQUE"
+    assert row["scope_node_candidate_ids"] == []
+    assert [r["structure_key"] for r in row["parsed_references"]] == [
+        ["ARTICLE:10", "CLAUSE:3"],
+        ["ARTICLE:10", "CLAUSE:4"],
+    ]
+
+
+def test_global_term_edit_maps_document_scope_without_replacing_whole_content(scoped_mapping):
+    text = "Thay thế cụm từ “Bộ Bưu chính, Viễn thông” thành cụm từ “Bộ Thông tin và Truyền thông” trong toàn Nghị định số 26/2007/NĐ-CP."
+    item = _mapping_action(
+        text.replace("Thay thế", "thay thế"), "REPLACE", [("target", "26/2007/NĐ-CP")], []
+    )
+    (row,) = scoped_mapping(item, [_mapping_node("target", "ARTICLE", ["ARTICLE:1"])])
+    assert row["resolution_status"] == "EXACT_DOCUMENT_SCOPE"
+    assert row["document_scope_operation"] == "GLOBAL_TEXT_EDIT"
+    assert row["normative_transition_eligible"] is False
+
+
+def test_partial_repeal_keeps_exact_provision_separate_from_missing_appendix():
+    from labor_law_rag.cross_document.provision_targets import resolved_repeal_provision_scope
+
+    reference = {
+        "structure_key": ["ARTICLE:3", "CLAUSE:3", "POINT:e"],
+        "candidate_provision_ids": ["p"],
+        "source_node_candidate_ids": ["node"],
+    }
+    row = {
+        "action_type": "REPEAL",
+        "resolution_status": "PARTIAL_EXACT_MATCH",
+        "reference_scope_complete": False,
+        "target_references_raw": [
+            "điểm e khoản 3 Điều 3 và Phụ lục kèm theo của Nghị định số 74/2024/NĐ-CP"
+        ],
+        "parsed_references": [reference],
+    }
+    assert resolved_repeal_provision_scope(row, "p") == reference
+    assert row["reference_scope_complete"] is False
+    assert resolved_repeal_provision_scope(row, "other") is None
+    assert resolved_repeal_provision_scope(row | {"action_type": "AMEND"}, "p") is None
+    assert (
+        resolved_repeal_provision_scope(
+            row
+            | {
+                "parsed_references": [
+                    reference | {"source_node_candidate_ids": ["node", "duplicate"]}
+                ]
+            },
+            "p",
+        )
+        is None
+    )
+    compound = row | {
+        "target_references_raw": ["khoản 6 và sửa khoản 7 thành khoản 6 mới Điều 19"],
+    }
+    assert resolved_repeal_provision_scope(compound, "p") is None
+    missing = row | {"reference_scope_complete": True, "resolution_status": "NO_STRUCTURE_MATCH"}
+    assert resolved_repeal_provision_scope(missing, "p") == reference
+
+
+def test_historical_tiet_directly_below_clause_is_point_but_nested_tiet_stays_unresolved():
+    from labor_law_rag.cross_document.provision_targets import _reference_paths
+
+    references, complete = _reference_paths(["tiết a khoản 2 Điều 3"])
+    assert complete
+    assert [row["structure_key"] for row in references] == [["ARTICLE:3", "CLAUSE:2", "POINT:a"]]
+    references, complete = _reference_paths(["tiết a điểm 1.3 khoản 1 mục II"])
+    assert not complete
+    assert all(row["structure_key"] != ["ARTICLE:3", "CLAUSE:2", "POINT:a"] for row in references)

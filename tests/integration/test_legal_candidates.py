@@ -8,10 +8,29 @@ from labor_law_rag.cross_document.legal_candidates import (
     LegalCandidateError,
     _context,
     _is_direct_action,
+    _source,
     _target_references,
     extract_legal_candidates,
 )
 from tests.integration.catalog_fixture import catalog_v2
+
+
+def test_candidate_locator_points_to_line_containing_full_span():
+    content = "Hiệu lực thi hành Nghị định này có hiệu lực."
+    start = content.index("Nghị định")
+    node = {
+        "node_candidate_id": "node-1",
+        "direct_content": content,
+        "source_locator": "pdf.pages[4].lines[3]",
+        "direct_content_segments": [
+            {"start": 0, "end": start - 1, "locator": "pdf.pages[4].lines[3]"},
+            {"start": start, "end": len(content), "locator": "pdf.pages[4].lines[4]"},
+        ],
+    }
+
+    candidate = _source(node, start, len(content), content, 0, len(content), [])
+
+    assert candidate["artifact_locator"] == "pdf.pages[4].lines[4]"
 
 
 def test_target_references_stop_before_replacement_content():
@@ -43,6 +62,35 @@ def test_context_preserves_decimal_structural_labels():
     context, start, end = _context(text, 0, len("Sửa đổi"))
     assert context == "Sửa đổi số thứ tự 3.2 của Phụ lục I như sau: Nội dung mới."
     assert text[start:end] == context
+
+
+def test_target_reference_preserves_decimal_point_and_stops_at_sentence():
+    text = "Sửa đổi tiết a điểm 1.3 khoản 1 mục II như sau: Nội dung mới. Điều 9 khác."
+    assert _target_references(text) == ["tiết a điểm 1.3 khoản 1 mục II"]
+
+
+def test_historical_passive_amendment_is_not_a_new_action():
+    text = (
+        "Các chính sách theo quy định tại Điều 9, 10, 11 của Nghị định số 81/CP "
+        "đã được sửa đổi, bổ sung như sau:"
+    )
+    assert not _is_direct_action("AMEND", text, text.index("sửa đổi"), ())
+    current = "Khoản 3 (đã được sửa đổi tại Nghị định số 01/2025/NĐ-CP) được sửa đổi như sau:"
+    assert not _is_direct_action("AMEND", current, current.index("sửa đổi"), ())
+    assert _is_direct_action("AMEND", current, current.rindex("sửa đổi"), ())
+
+
+def test_text_replacement_keeps_semicolon_target_list_without_next_action():
+    text = (
+        'Thay thế cụm từ "cũ" bằng "mới" quy định tại Điều 35 của Luật số 83/2015/QH13; '
+        "Điều 74 của Luật số 92/2015/QH13; Điều 19 của Luật số 25/2018/QH14; "
+        "Bãi bỏ Điều 2 của Luật khác."
+    )
+    context, start, end = _context(text, 0, len("Thay thế"))
+    assert "25/2018/QH14" in context and "Bãi bỏ" not in context
+    assert text[start:end] == context
+    other, _, _ = _context(text, text.index("Bãi bỏ"), text.index("Bãi bỏ") + len("Bãi bỏ"))
+    assert other == "Bãi bỏ Điều 2 của Luật khác."
 
 
 def test_compound_repeal_keeps_replace_but_not_quoted_action():
@@ -676,3 +724,135 @@ def test_effectivity_keeps_source_offsets_when_co_hieu_is_joined():
     assert match["date"] == "01 tháng 01 năm 2003"
     assert text[match.start() : match.end()] == match.group()
     assert _effectivity_subject(text, match.group()) is not None
+
+
+def test_document_cessation_is_action_but_subject_and_negation_are_preserved():
+    from labor_law_rag.cross_document.legal_candidates import _is_direct_action
+
+    for text, expected in [
+        ("Nghị định số 38/2022/NĐ-CP hết hiệu lực kể từ ngày 01 tháng 7 năm 2024.", True),
+        ("Thông tư hướng dẫn Nghị định số 145/2004/NĐ-CP hết hiệu lực.", False),
+        ("Nghị định số 38/2022/NĐ-CP chưa hết hiệu lực.", False),
+        ("Hợp đồng lao động hết hiệu lực.", False),
+    ]:
+        assert _is_direct_action("REPEAL", text, text.index("hết hiệu lực"), ()) is expected
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Kể từ ngày Nghị định này có hiệu lực thi hành, các Nghị định sau đây hết hiệu lực thi hành:",
+        "Các văn bản sau đây hết hiệu lực kể từ ngày Thông tư này có hiệu lực thi hành:",
+    ],
+)
+def test_document_cessation_list_binds_parent_verb_and_child_source_segments(tmp_path, text):
+    catalog, structure = _fixture(tmp_path)
+    nodes_path = structure / "structure_candidates.jsonl"
+    parent = _jsonl(nodes_path)[0]
+    parent |= {
+        "node_candidate_id": "parent",
+        "node_type": "CLAUSE",
+        "label_raw": "2",
+        "heading_text": text,
+        "structure_path": ["ARTICLE:2", "CLAUSE:2"],
+        "parent_node_candidate_id": None,
+        "direct_content": text,
+        "direct_content_sha256": hashlib.sha256(text.encode()).hexdigest(),
+    }
+    child_text = "Nghị định số 01/2020/NĐ-CP quy định chi tiết Nghị định số 99/2019/NĐ-CP;"
+    child = parent | {
+        "node_candidate_id": "child",
+        "node_type": "POINT",
+        "label_raw": "a",
+        "heading_text": child_text,
+        "structure_path": ["ARTICLE:2", "CLAUSE:2", "POINT:a"],
+        "parent_node_candidate_id": "parent",
+        "source_locator": "$.data.documentContent.content.html_elements[2]",
+        "direct_content": child_text,
+        "direct_content_sha256": hashlib.sha256(child_text.encode()).hexdigest(),
+        "direct_content_segments": [
+            {
+                "start": 0,
+                "end": len(child_text),
+                "locator": "$.data.documentContent.content.html_elements[2]",
+                "source_start": 0,
+                "source_end": len(child_text),
+            }
+        ],
+    }
+    nodes_path.write_text(json.dumps(parent) + "\n" + json.dumps(child) + "\n")
+    run_path = structure / "run.json"
+    run = json.loads(run_path.read_text())
+    run["output_sha256"][nodes_path.name] = hashlib.sha256(nodes_path.read_bytes()).hexdigest()
+    run_path.write_text(json.dumps(run))
+    output = tmp_path / "list-actions"
+    extract_legal_candidates(catalog, structure, output)
+    actions = _jsonl(output / "legislative_action_candidates.jsonl")
+    assert len(actions) == 1
+    action = actions[0]
+    assert action["document_list_operation"] is True
+    assert action["asserting_node_candidate_id"] == "parent"
+    assert action["source_list_item_node_candidate_id"] == "child"
+    assert action["source_span_text"] == (
+        "hết hiệu lực" if text.startswith("Các văn bản") else "hết hiệu lực thi hành"
+    )
+    assert action["source_context"] == text + " " + child_text
+    assert action["source_context_segments"][-1]["locator"] == child["source_locator"]
+    from labor_law_rag.cross_document.action_targets import _matches
+
+    docs = {
+        "old": {"number_normalized": "01/2020/NĐ-CP"},
+        "nested": {"number_normalized": "99/2019/NĐ-CP"},
+    }
+    matches = _matches(
+        action["source_context"],
+        {"01/2020/NĐ-CP": ["old"], "99/2019/NĐ-CP": ["nested"]},
+        {},
+        docs,
+        "REPEAL",
+        document_list_operation=True,
+    )
+    assert [row["number_raw"] for row in matches] == ["01/2020/NĐ-CP"]
+
+
+def test_article_amendment_header_does_not_hide_body_action_at_source_segment(tmp_path):
+    catalog, structure = _fixture(tmp_path)
+    path = structure / "structure_candidates.jsonl"
+    node = _jsonl(path)[0]
+    heading = "Sửa đổi, bổ sung Luật Phí và lệ phí số 97/2015/QH13"
+    body = (
+        "Bổ sung số thứ tự 36 và 37 vào sau số thứ tự 35 mục III phần B của Phụ lục số 01 như sau:"
+    )
+    content = heading + " " + body
+    node |= {
+        "node_type": "ARTICLE",
+        "heading_text": "Điều 53. " + heading,
+        "direct_content": content,
+        "direct_content_sha256": hashlib.sha256(content.encode()).hexdigest(),
+        "direct_content_segments": [
+            {
+                "start": 0,
+                "end": len(heading),
+                "locator": "html[0]",
+                "source_start": 0,
+                "source_end": len(heading),
+            },
+            {
+                "start": len(heading) + 1,
+                "end": len(content),
+                "locator": "html[1]",
+                "source_start": 0,
+                "source_end": len(body),
+            },
+        ],
+    }
+    path.write_text(json.dumps(node) + "\n")
+    receipt_path = structure / "run.json"
+    receipt = json.loads(receipt_path.read_text())
+    receipt["output_sha256"][path.name] = hashlib.sha256(path.read_bytes()).hexdigest()
+    receipt_path.write_text(json.dumps(receipt))
+    extract_legal_candidates(catalog, structure, tmp_path / "out")
+    actions = _jsonl(tmp_path / "out/legislative_action_candidates.jsonl")
+    assert [(a["action_type"], a["source_context"]) for a in actions] == [("ADD", body)]
+    assert actions[0]["artifact_locator"] == "html[1]"
+    assert content[actions[0]["source_context_start"] : actions[0]["source_context_end"]] == body

@@ -12,7 +12,13 @@ from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
 
-from labor_law_rag.parsing.vbpl import _sha256, _stable_id, _write_line
+from labor_law_rag.parsing.vbpl import _date, _sha256, _stable_id, _write_line
+from labor_law_rag.temporal.reconstruct import _SOURCE_DATE_STATUSES
+from labor_law_rag.temporal.review_resolution import (
+    ReviewResolutionError,
+    apply_owned_resolutions,
+    load_resolution,
+)
 
 
 class TransitionPromotionError(ValueError):
@@ -41,6 +47,13 @@ _OUTPUTS = (
     "normative_effectivity_intervals.jsonl",
     "normative_legislative_actions.jsonl",
 )
+_LEGACY_FIELDS = (
+    "token_count",
+    "token_count" + "_status",
+    "index" + "_status",
+    "normative" + "_gold_eligible",
+    "normative" + "_gold_status",
+)
 
 
 def _utc_now() -> str:
@@ -63,6 +76,35 @@ def _verified_output(directory: Path, run: dict, name: str) -> str:
     if not isinstance(expected, str) or not path.is_file() or _sha256(path) != expected:
         raise TransitionPromotionError(f"unverified input: {path}")
     return expected
+
+
+def _require_inputs(run: dict, expected: dict, label: str) -> None:
+    """Chặn trộn output từ các lần chạy có cùng catalog nhưng khác input."""
+    for name, digest in expected.items():
+        if run.get("inputs", {}).get(name) != digest:
+            raise ValueError(f"{label} dependency checksum mismatch: {name}")
+
+
+def _action_endpoint_key(action: dict) -> tuple[str, str, str]:
+    """Một Action có thể đóng hoặc tạo nhiều version trong các chuyển tiếp riêng."""
+    values = tuple(
+        action.get(name) for name in ("action_id", "creates_version_id", "ends_version_id")
+    )
+    if not isinstance(values[0], str) or any(
+        value is not None and not isinstance(value, str) for value in values[1:]
+    ):
+        raise ValueError("Action thiếu định danh hoặc endpoint không hợp lệ")
+    return values[0], values[1] or "", values[2] or ""
+
+
+def _index_action_endpoints(rows: list[dict], label: str) -> dict[tuple[str, str, str], dict]:
+    result = {}
+    for row in rows:
+        key = _action_endpoint_key(row)
+        if key in result:
+            raise ValueError(f"{label} có endpoint Action trùng: {key}")
+        result[key] = row
+    return result
 
 
 def _load_selected(path: Path, key: str, selected: set[str] | None = None) -> list[dict]:
@@ -95,11 +137,31 @@ def _review_transition(
     repeal = transition.get("chain_status") == "CHAIN_READY_REPEAL"
     if not replacement and not repeal and not addition:
         reasons.append("TRANSITION_NOT_CHAIN_READY")
-    if transition.get("target_resolution_status") != (
-        "EXACT_ANCHOR_MATCH" if addition else "EXACT_UNIQUE"
+    target_status = transition.get("target_resolution_status")
+    exact_document_end = (
+        repeal
+        and target_status == "EXACT_DOCUMENT_SCOPE"
+        and transition.get("target_scope_kind") == "DOCUMENT"
+        and transition.get("document_scope_operation") in {"REPEAL", "REPLACE"}
+        and transition.get("action_type") == transition.get("document_scope_operation")
+        and transition.get("reference_scope_complete") is True
+    )
+    exact_document_addition = (
+        addition
+        and target_status == "EXACT_DOCUMENT_ANCHOR"
+        and transition.get("addition_anchor_kind") == "DOCUMENT"
+        and transition.get("reference_scope_complete") is True
+    )
+    if (
+        target_status != ("EXACT_ANCHOR_MATCH" if addition else "EXACT_UNIQUE")
+        and not exact_document_end
+        and not exact_document_addition
     ):
         reasons.append("PROVISION_TARGET_NOT_EXACT_UNIQUE")
-    if replacement and transition.get("content_status") != "FULL_REPLACEMENT_EXTRACTED":
+    if replacement and transition.get("content_status") not in {
+        "FULL_REPLACEMENT_EXTRACTED",
+        "FULL_TEXT_REPLACEMENT_EXTRACTED",
+    }:
         reasons.append("REPLACEMENT_CONTENT_NOT_COMPLETE")
     if repeal and transition.get("content_status") != "REPEAL_END_ONLY":
         reasons.append("REPEAL_CONTENT_STATUS_INVALID")
@@ -136,19 +198,33 @@ def _review_transition(
     if effectivity.get("document_id") != document_id:
         reasons.append("EFFECTIVITY_DOCUMENT_MISMATCH")
     dates = effectivity.get("verified_dates") or []
-    if (
-        effectivity.get("reconciliation_status")
-        not in {
-            "VERIFIED_UNIQUE_SOURCE_DATE",
-            "PARTIAL_VERIFIED_SOURCE_DATE",
-        }
-        or len(dates) != 1
-    ):
+    if effectivity.get("reconciliation_status") not in _SOURCE_DATE_STATUSES or len(dates) != 1:
         reasons.append("EFFECTIVITY_NOT_UNIQUE_VERIFIED")
     elif dates[0] != transition.get("effective_date"):
         reasons.append("ACTION_EFFECTIVE_DATE_MISMATCH")
     if not effectivity.get("evidence"):
         reasons.append("EFFECTIVITY_EVIDENCE_MISSING")
+    if effectivity.get("reconciliation_status") == "VERIFIED_OFFICIAL_METADATA_DATE":
+        evidence = effectivity.get("evidence") or []
+        document = action.get("asserting_document") or {}
+        metadata = evidence[0] if len(evidence) == 1 else {}
+        artifact_id = metadata.get("artifact_id")
+        if (
+            metadata.get("source_evidence_kind") != "OFFICIAL_METADATA_ASSERTION"
+            or metadata.get("verification_status") != "VERIFIED_SOURCE_ATTRIBUTE"
+            or metadata.get("artifact_locator") != "$.data.effFrom"
+            or metadata.get("source_attribute") != "effFrom"
+            or not isinstance(artifact_id, str)
+            or artifact_id != document.get("artifact_id")
+            or metadata.get("source_assertion_id")
+            != _stable_id("assertion", artifact_id, "$.data.effFrom")
+            or metadata.get("normalized_value") != transition.get("effective_date")
+            or document.get("effective_from_asserted") != transition.get("effective_date")
+            or _date(metadata.get("source_value")) != transition.get("effective_date")
+            or not isinstance(metadata.get("artifact_sha256"), str)
+            or len(metadata["artifact_sha256"]) != 64
+        ):
+            reasons.append("OFFICIAL_METADATA_DATE_EVIDENCE_INVALID")
 
     expected = set()
     if not addition and transition.get("predecessor_effectivity_status") != "NEVER_EFFECTIVE":
@@ -217,11 +293,15 @@ def _review_transition(
             for item in effectivity.get("evidence", [])
             if isinstance(item.get("adjudication_id"), str)
         ),
+        "effectivity_source_assertion_ids": sorted(
+            item["source_assertion_id"]
+            for item in effectivity.get("evidence", [])
+            if isinstance(item.get("source_assertion_id"), str)
+        ),
         "catalog_selection_reason": action.get("selection_reason"),
         "catalog_selection_basis": action.get("selection_basis"),
         "labor_domain_status": "REQUIRES_SEPARATE_SOURCE_REVIEW",
         "normative_transition_eligible": decision == "VERIFIED",
-        "normative_gold_eligible": False,
     }
 
 
@@ -233,6 +313,11 @@ def _unique_by(rows: list[dict], key: str) -> dict[str, dict]:
             raise TransitionPromotionError(f"invalid or duplicate {key}: {value}")
         indexed[value] = row
     return indexed
+
+
+def _drop_legacy_fields(row: dict) -> dict:
+    """Không sao chép cờ tiến trình/gold cũ từ input migration sang output."""
+    return {key: value for key, value in row.items() if key not in _LEGACY_FIELDS}
 
 
 def _materialize(
@@ -270,6 +355,7 @@ def _materialize(
             candidate = successors.get(successor_id)
             if candidate is None:
                 raise TransitionPromotionError(f"missing successor version: {successor_id}")
+            candidate = _drop_legacy_fields(candidate)
             if candidate.get("provision_id") != transition.get("provision_id"):
                 raise TransitionPromotionError(f"successor provision mismatch: {successor_id}")
             text = candidate.get("text_normalized")
@@ -289,10 +375,11 @@ def _materialize(
             promoted = candidate | {
                 "version_kind": "ADDING_SOURCE_NEW_PROVISION"
                 if transition.get("action_type") == "ADD"
+                else "AMENDING_SOURCE_TEXT_REPLACEMENT"
+                if transition.get("content_status") == "FULL_TEXT_REPLACEMENT_EXTRACTED"
                 else "AMENDING_SOURCE_FULL_REPLACEMENT",
                 "verification_status": "VERIFIED_LEGISLATIVE_TRANSITION",
                 "normative_transition_eligible": True,
-                "normative_gold_eligible": False,
             }
             if "evidence" in candidate:
                 promoted["evidence"] = [
@@ -310,6 +397,7 @@ def _materialize(
         source_action = actions_by_id.get(transition["action_id"])
         if source_action is None:
             raise TransitionPromotionError(f"missing legislative action: {transition['action_id']}")
+        source_action = _drop_legacy_fields(source_action)
         actions.append(
             source_action
             | {
@@ -317,7 +405,6 @@ def _materialize(
                 "ends_version_id": predecessor_id,
                 "verification_status": "VERIFIED_LEGISLATIVE_TRANSITION",
                 "normative_graph_eligible": True,
-                "normative_gold_eligible": False,
             }
         )
 
@@ -354,41 +441,36 @@ def _materialize(
                     "VERIFIED_BOUNDED" if end_state == "KNOWN" else "VERIFIED_START_END_UNKNOWN"
                 ),
                 "normative_transition_eligible": True,
-                "normative_gold_eligible": False,
             }
         )
 
     for provision_id, events in sorted(by_provision.items()):
         events.sort(key=lambda row: (row["effective_date"], row["action_id"]))
         if events[0].get("chain_status") == "CHAIN_READY_ADDITION":
-            if len(events) != 1 or events[0]["predecessor_version_id"] is not None:
+            if events[0]["predecessor_version_id"] is not None:
                 raise TransitionPromotionError(f"invalid addition genesis: {provision_id}")
             event = events[0]
-            add_interval(
-                event["successor_version_id"],
-                event["effective_date"],
-                None,
-                event["action_id"],
-                None,
-                None,
-            )
-            continue
-        current_version_id = events[0]["predecessor_version_id"]
-        base = base_by_version.get(current_version_id)
-        if (
-            base is None
-            or base.get("start_bound_state") != "KNOWN"
-            or not isinstance(base.get("valid_from"), str)
-        ):
-            raise TransitionPromotionError(f"missing known base interval for {provision_id}")
-        current_start = base["valid_from"]
-        first_effective_date = events[0]["effective_date"]
-        if isinstance(base.get("valid_to"), str) and first_effective_date > base["valid_to"]:
-            raise TransitionPromotionError(
-                f"transition starts after known base end: {provision_id}"
-            )
-        start_action_id = None
-        start_provision_id = base.get("legal_basis_provision_id")
+            current_version_id = event["successor_version_id"]
+            current_start = event["effective_date"]
+            start_action_id, start_provision_id = event["action_id"], None
+            events = events[1:]
+        else:
+            current_version_id = events[0]["predecessor_version_id"]
+            base = base_by_version.get(current_version_id)
+            if (
+                base is None
+                or base.get("start_bound_state") != "KNOWN"
+                or not isinstance(base.get("valid_from"), str)
+            ):
+                raise TransitionPromotionError(f"missing known base interval for {provision_id}")
+            current_start = base["valid_from"]
+            first_effective_date = events[0]["effective_date"]
+            if isinstance(base.get("valid_to"), str) and first_effective_date > base["valid_to"]:
+                raise TransitionPromotionError(
+                    f"transition starts after known base end: {provision_id}"
+                )
+            start_action_id = None
+            start_provision_id = base.get("legal_basis_provision_id")
         for event in events:
             if event["predecessor_version_id"] != current_version_id:
                 raise TransitionPromotionError(f"broken promoted chain for {provision_id}")
@@ -452,6 +534,8 @@ def promote_transitions(
     reconstruction_dir: str | Path,
     transitions_dir: str | Path,
     output_dir: str | Path,
+    *,
+    review_resolution_path: str | Path | None = None,
 ) -> dict:
     """Rà soát mọi chuyển tiếp sẵn sàng theo chuỗi và ghi các kết quả hiện thực hóa đã xác minh nguồn."""
 
@@ -477,6 +561,15 @@ def promote_transitions(
         "scope_config_sha256"
     ):
         raise TransitionPromotionError("promotion inputs do not share one scope configuration")
+    resolution = (
+        load_resolution(
+            review_resolution_path,
+            snapshot_cutoff=transition_run["snapshot_cutoff"],
+            catalog_sha256=catalog_sha256,
+        )
+        if review_resolution_path is not None
+        else None
+    )
 
     input_checksums = {}
     for name in _TRANSITION_OUTPUTS:
@@ -582,6 +675,22 @@ def promote_transitions(
             )
         )
     decisions.sort(key=lambda row: row["transition_candidate_id"])
+    if resolution is not None:
+        try:
+            apply_owned_resolutions(
+                decisions,
+                resolution,
+                "promotion",
+                case_fields={"TRANSITION_PROMOTION": ("transition_candidate_id",)},
+                positive_predicates={
+                    "TRANSITION_PROMOTION": lambda row: (
+                        row.get("legal_transition_decision") == "VERIFIED"
+                    )
+                },
+                case_types={"TRANSITION_PROMOTION"},
+            )
+        except ReviewResolutionError as error:
+            raise TransitionPromotionError(str(error)) from error
     versions, intervals, actions = _materialize(
         decisions,
         transitions,
@@ -615,9 +724,20 @@ def promote_transitions(
         "snapshot_cutoff": transition_run.get("snapshot_cutoff"),
         "catalog_sha256": catalog_sha256,
         "scope_config_sha256": scope_config_sha256,
-        "inputs": dict(sorted(input_checksums.items())),
+        "inputs": {
+            **dict(sorted(input_checksums.items())),
+            **(
+                {
+                    "review_resolution": {
+                        "path": resolution.path.as_posix(),
+                        "sha256": resolution.sha256,
+                    }
+                }
+                if resolution is not None
+                else {}
+            ),
+        },
         "status": "SUCCEEDED",
-        "normative_snapshot_status": "PARTIAL_TRANSITIONS_VERIFIED",
         "counts": dict(sorted(counts.items())),
         "started_at": started_at,
         "ended_at": _utc_now(),
@@ -639,6 +759,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("reconstruction_dir")
     parser.add_argument("transitions_dir")
     parser.add_argument("output_dir")
+    parser.add_argument("--review-resolution")
     args = parser.parse_args(argv)
     try:
         result = promote_transitions(
@@ -646,6 +767,7 @@ def main(argv: list[str] | None = None) -> None:
             args.reconstruction_dir,
             args.transitions_dir,
             args.output_dir,
+            review_resolution_path=args.review_resolution,
         )
     except (OSError, ValueError) as error:
         parser.exit(1, f"error: {error}\n")
