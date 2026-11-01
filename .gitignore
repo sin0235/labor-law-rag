@@ -13,6 +13,7 @@ htmlcov/
 venv/
 .env
 .env-hf
+/gh.env
 
 # IDE / hệ điều hành
 .idea/
@@ -31,6 +32,24 @@ data/manifests/**/.history/**
 configs/**/.history/**
 data/processed/**
 !data/processed/.gitkeep
+
+# Reviewer copy ở root không phải packet active.
+/reviewer_A.csv
+/reviewer_B.csv
+
+# Tài liệu kiến trúc/report AI chưa final; bản được duyệt ở docs/final/.
+/docs/architecture/**
+/docs/reports/**
+/docs/plans/**
+/docs/drafts/**
+/docs/ai/**
+**/*.draft.md
+**/*_Non_official.md
+**/*_non_official.md
+/danh_sach_470_van_ban_can_nguon_doi_chung.csv
+/danh_sach_60_van_ban_can_nguon_doi_chung.csv
+/danh_sach_60_van_ban_can_nguon_doi_chung.xlsx
+/.~lock.danh_sach_470_van_ban_can_nguon_doi_chung.csv#
 
 # Artifact sinh tự động
 artifacts/indexes/**
@@ -53,6 +72,7 @@ CLAUDE.md
 .claude/
 
 # Trạng thái agent cục bộ
+.worktreeinclude
 .codex/
 .tokensave/
 .serena/
@@ -67,6 +87,9 @@ site/
 *.egg
 
 # Tài liệu sinh trong workflow cục bộ
-docs/superpowers/*
 outputs
 .cache/
+tmp/
+
+# Manifest lineage lịch sử của các bước 10-11/10-2026; chỉ giữ cục bộ, pointer active nằm ở data/manifests/expand/*.json.
+data/manifests/expand/*/
