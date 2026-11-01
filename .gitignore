@@ -60,6 +60,21 @@ artifacts/reports/**
 !artifacts/reports/.gitkeep
 artifacts/runs/**
 !artifacts/runs/.gitkeep
+# Code tạo dữ liệu train (pool, split, câu tổng hợp, mining, lọc false negative); output vẫn bị ignore.
+!artifacts/runs/expand/
+!artifacts/runs/expand/official_qa_pool_2026-11-01/
+!artifacts/runs/expand/official_qa_pool_2026-11-01/*.py
+!artifacts/runs/expand/synthetic_qa_2026-11-01/
+!artifacts/runs/expand/synthetic_qa_2026-11-01/*.py
+!artifacts/runs/expand/synthetic_qa_2026-11-01/fnfilter/
+!artifacts/runs/expand/synthetic_qa_2026-11-01/fnfilter/*.py
+!artifacts/runs/expand/synthetic_qa_2026-11-01/fnfilter/kernel-metadata.json
+!artifacts/runs/expand/synthetic_qa_2026-11-01/kernel/
+!artifacts/runs/expand/synthetic_qa_2026-11-01/kernel/*.py
+!artifacts/runs/expand/synthetic_qa_2026-11-01/kernel/kernel-metadata.json
+!artifacts/runs/expand/synthetic_qa_2026-11-01/kernel_full/
+!artifacts/runs/expand/synthetic_qa_2026-11-01/kernel_full/*.py
+!artifacts/runs/expand/synthetic_qa_2026-11-01/kernel_full/kernel-metadata.json
 
 # Điểm kiểm tra Notebook
 .ipynb_checkpoints/

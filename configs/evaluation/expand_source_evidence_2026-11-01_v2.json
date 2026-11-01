@@ -1,0 +1,126 @@
+{
+  "namespace": "expand",
+  "scope": {
+    "discovery_instruments": [
+      "45/2019/QH14",
+      "38/2013/QH13",
+      "58/2014/QH13"
+    ],
+    "rules": [
+      {
+        "decision": "IN_SCOPE",
+        "id": "contract_formation",
+        "instruments": [],
+        "pattern": "hợp đồng lao động|\\bhđlđ\\b|thử việc|phụ lục hợp đồng lao động",
+        "topic": "CONTRACT_FORMATION"
+      },
+      {
+        "decision": "IN_SCOPE",
+        "id": "contract_performance",
+        "instruments": [],
+        "pattern": "(?:thực hiện|tạm hoãn|sửa đổi|bổ sung).{0,70}(?:hợp đồng lao động|\\bhđlđ\\b)|chuyển.{0,40}người lao động.{0,40}công việc",
+        "topic": "CONTRACT_PERFORMANCE"
+      },
+      {
+        "decision": "IN_SCOPE",
+        "id": "contract_termination",
+        "instruments": [],
+        "pattern": "chấm dứt.{0,70}(?:hợp đồng lao động|\\bhđlđ\\b)|sa thải|trợ cấp thôi việc|trợ cấp mất việc|(?:công ty|người lao động|doanh nghiệp).{0,70}(?:thôi việc|mất việc|nghỉ việc)",
+        "topic": "CONTRACT_TERMINATION"
+      },
+      {
+        "decision": "IN_SCOPE",
+        "id": "unemployment_related",
+        "instruments": [],
+        "pattern": "trợ cấp thất nghiệp|bảo hiểm thất nghiệp|\\bbhtn\\b|\\btctn\\b",
+        "topic": "UNEMPLOYMENT"
+      },
+      {
+        "decision": "IN_SCOPE",
+        "id": "social_contribution",
+        "instruments": [],
+        "pattern": "(?s)^(?=.*(?:hợp đồng lao động|\\bhđlđ\\b|công ty|doanh nghiệp|người sử dụng lao động|tiền lương|tiền công))(?=.*(?:đóng|tham gia|truy đóng|nghĩa vụ|trách nhiệm))(?=.*(?:bảo hiểm xã hội|\\bbhxh\\b)).*",
+        "topic": "SOCIAL_CONTRIBUTION"
+      },
+      {
+        "decision": "OUT_OF_SCOPE",
+        "id": "insurance_outside_contract",
+        "instruments": [],
+        "pattern": "hưu trí|tử tuất|mai táng",
+        "topic": "OUTSIDE_CONTRACT_LIFECYCLE"
+      },
+      {
+        "decision": "OUT_OF_SCOPE",
+        "id": "outside_public_service_without_labor_contract",
+        "instruments": [],
+        "pattern": "(?s)^(?!.*(?:hợp đồng lao động|\\bhđlđ\\b|doanh nghiệp|công ty)).*(?:cán bộ|công chức|viên chức|tái cử|phụ cấp ưu đãi|chức danh nghề nghiệp)",
+        "topic": "OUTSIDE_CONTRACT_LIFECYCLE"
+      },
+      {
+        "decision": "OUT_OF_SCOPE",
+        "id": "outside_survivor_pension_voluntary",
+        "instruments": [],
+        "pattern": "(?s)^(?!.*(?:chấm dứt.*hợp đồng|hợp đồng.*người.*cao tuổi|trợ cấp thất nghiệp|bảo hiểm thất nghiệp|\\bbhtn\\b)).*(?:tử tuất|mai táng|chết|từ trần|cộng nối|cộng dồn.*thời gian.*quân|bhxh tự nguyện|bảo hiểm xã hội tự nguyện)",
+        "topic": "OUTSIDE_CONTRACT_LIFECYCLE"
+      },
+      {
+        "decision": "OUT_OF_SCOPE",
+        "id": "outside_public_service_pay_appointment",
+        "instruments": [],
+        "pattern": "(?s)^(?=.*(?:viên chức|công chức|chức danh nghề nghiệp|mã ngạch))(?=.*(?:xếp (?:bậc )?lương|xếp lại lương|thăng hạng|miễn.{0,15}tập sự|tuyển dụng)).*",
+        "topic": "OUTSIDE_CONTRACT_LIFECYCLE"
+      },
+      {
+        "decision": "OUT_OF_SCOPE",
+        "id": "outside_exceptional_covid_fund_support",
+        "instruments": [],
+        "pattern": "(?s)^(?=.*(?:116/nq-cp|28/2021/qđ-ttg))(?=.*(?:hỗ trợ|dịch covid|covid-19)).*",
+        "topic": "OUTSIDE_CONTRACT_LIFECYCLE"
+      },
+      {
+        "id": "wages",
+        "pattern": "tiền lương|lương tối thiểu|trả lương|phụ cấp lương|thang lương|bảng lương|khấu trừ lương|tạm ứng lương",
+        "instruments": [],
+        "decision": "IN_SCOPE",
+        "topic": "WAGES"
+      },
+      {
+        "id": "working_time",
+        "pattern": "làm thêm|thời giờ làm việc|giờ làm việc|làm việc ban đêm|ca đêm|nghỉ hằng năm|nghỉ phép|ngày phép|nghỉ lễ|nghỉ tết|nghỉ việc riêng|nghỉ không hưởng lương|nghỉ giữa giờ|nghỉ hằng tuần",
+        "instruments": [],
+        "decision": "IN_SCOPE",
+        "topic": "WORKING_TIME"
+      },
+      {
+        "id": "discipline",
+        "pattern": "kỷ luật lao động|xử lý kỷ luật|nội quy lao động|trách nhiệm vật chất|tạm đình chỉ công việc",
+        "instruments": [],
+        "decision": "IN_SCOPE",
+        "topic": "DISCIPLINE"
+      },
+      {
+        "id": "special_workers",
+        "pattern": "lao động nữ|thai sản|mang thai|nuôi con dưới|lao động chưa thành niên|người lao động cao tuổi|lao động nước ngoài|giấy phép lao động",
+        "instruments": [],
+        "decision": "IN_SCOPE",
+        "topic": "SPECIAL_WORKERS"
+      },
+      {
+        "id": "collective_relations",
+        "pattern": "tranh chấp lao động|hòa giải viên lao động|thỏa ước lao động|đối thoại tại nơi làm việc|đình công|công đoàn|tổ chức đại diện người lao động",
+        "instruments": [],
+        "decision": "IN_SCOPE",
+        "topic": "COLLECTIVE_RELATIONS"
+      }
+    ],
+    "revision_note": "Nới phạm vi ngày 01/11/2026 theo quyết định của Trần Phúc Toàn: kế thừa build_config của holdout_source_2026-10-28_v1, thêm 5 luật IN_SCOPE (tiền lương, thời giờ làm việc/nghỉ ngơi, kỷ luật, lao động đặc thù, quan hệ tập thể). Luật OUT_OF_SCOPE cũ giữ nguyên; trùng IN/OUT cho CANDIDATE, không SELECTED."
+  },
+  "training_inventory": {
+    "checked_at": "2026-10-17T06:28:45.208395+00:00",
+    "locator": "KNOWN_PROJECT_QUERIES_AND_PREVIOUS_EVALUATION_ARTICLE_FAMILIES",
+    "path": "artifacts/runs/expand/comprehensive_dataset_2026-10-17/exposure_inventory_v2.json",
+    "revision": "local-files:933e403bd6eba19af600bca861e571b53150bea9403c2df3b3d2a96b7a2df091",
+    "sha256": "5a1d113b1aa9f266e160a81d9c53abb9f843aa85bf19ea804fc842bcbdd5f0b8",
+    "source_url": "https://github.com/sin0235/labor-law-rag"
+  }
+}

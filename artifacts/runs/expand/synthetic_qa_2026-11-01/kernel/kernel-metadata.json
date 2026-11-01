@@ -1,0 +1,15 @@
+{
+  "id": "llllluuuuu/tlcn-synth-qa-sample",
+  "title": "TLCN synth qa sample",
+  "code_file": "gen.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_tpu": false,
+  "enable_internet": true,
+  "dataset_sources": ["llllluuuuu/tlcn-synth-seeds-2026-11-01"],
+  "kernel_sources": [],
+  "competition_sources": [],
+  "model_sources": []
+}
