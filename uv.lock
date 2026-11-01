@@ -3691,7 +3691,6 @@ dependencies = [
     { name = "pytest" },
     { name = "ruff" },
     { name = "scikit-learn" },
-    { name = "torch" },
 ]
 
 [package.optional-dependencies]
@@ -3755,7 +3754,6 @@ requires-dist = [
     { name = "seaborn", marker = "extra == 'train'", specifier = ">=0.13,<1" },
     { name = "sentence-transformers", marker = "extra == 'dense'", specifier = ">=5.7,<6" },
     { name = "sentence-transformers", marker = "extra == 'train'", specifier = ">=5.7,<6" },
-    { name = "torch", specifier = ">=2.14.0" },
     { name = "torch", marker = "extra == 'train'", specifier = ">=2.4,<3" },
     { name = "uvicorn", marker = "extra == 'web'", specifier = ">=0.34,<1" },
 ]

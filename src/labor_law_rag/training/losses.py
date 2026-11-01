@@ -181,7 +181,7 @@ def group_mean(values: torch.Tensor, valid: torch.Tensor, groups: list[str]) -> 
     """Trung bình loss từng câu theo nhóm (ví dụ `origin`) để báo OFFICIAL_QA và SYNTHETIC riêng."""
     out = {}
     for group in sorted(set(groups)):
-        picked = torch.tensor([g == group for g in groups]) & valid
+        picked = torch.tensor([g == group for g in groups], device=valid.device) & valid
         if picked.any():
             out[group] = float(values[picked].mean())
     return out
