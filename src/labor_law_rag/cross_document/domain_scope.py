@@ -64,6 +64,10 @@ _BHXH_LABOR_LINK = re.compile(
     r"hợp đồng lao động|người lao động|quan hệ lao động|người sử dụng lao động",
     re.IGNORECASE,
 )
+# Số năm đã đóng nêu như điều kiện hưởng chế độ, không phải nghĩa vụ tham gia/đóng.
+_BHXH_DURATION_CONDITION = re.compile(
+    r"(?:có\s+)?(?:đủ|từ đủ|trên)\s+\d+\s+năm\s+đóng\s+bảo\s+hiểm\s+xã\s+hội", re.IGNORECASE
+)
 _BHXH_WAGE_CONTRIBUTION = re.compile(
     r"(?:\d+(?:[.,]\d+)?\s*%\s+tiền lương làm căn cứ đóng bảo hiểm xã hội"
     r"(?:\s+bắt buộc)?\s+vào quỹ|tiền lương tháng đóng bảo hiểm xã hội)",
@@ -602,7 +606,7 @@ def _classify_source_domain(
         inherited == "OUT_OF_SCOPE"
         and node_type == "POINT"
         and parent_type == "CLAUSE"
-        and decision != "BHXH_HDLD"
+        and (decision != "BHXH_HDLD" or _BHXH_DURATION_CONDITION.search(local))
     ):
         return result("OUT_OF_SCOPE", "STRUCTURAL_ANCESTOR_CONTEXT", "ANCESTOR_EXCLUDED_TOPIC")
     if decision != "UNKNOWN":
