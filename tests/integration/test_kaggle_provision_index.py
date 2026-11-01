@@ -151,7 +151,8 @@ def test_prepare_packages_only_pinned_inputs_and_notebook_is_clean(tmp_path):
     )
     cell_source = "".join(notebook["cells"][0]["source"])
     assert helper._sha256_file(input_dir / "input_manifest.json") in cell_source
-    assert 'get_secret("gh-token")' in cell_source
+    assert "UserSecretsClient" not in cell_source and "kaggle_secrets" not in cell_source
+    assert "GH_TOKEN = " in cell_source
     assert "EXPECTED_INPUT_MANIFEST_SHA256" in cell_source
     assert 'Path("/kaggle/input").rglob("input_manifest.json")' in cell_source
     assert cell_source.index("_sha256_file(manifest_path) !=") < cell_source.index(
@@ -339,3 +340,14 @@ def test_runtime_bootstrap_imports_provision_from_verified_src_in_clean_python(t
 
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == module_path.resolve().as_posix()
+
+
+def test_read_gh_token_accepts_bare_or_key_value_and_rejects_other(tmp_path):
+    path = tmp_path / "gh.env"
+    path.write_text("tok123\n", encoding="utf-8")
+    assert helper.read_gh_token(path) == "tok123"
+    path.write_text('GH_TOKEN="tok456"\n', encoding="utf-8")
+    assert helper.read_gh_token(path) == "tok456"
+    path.write_text("a\nb\n", encoding="utf-8")
+    with pytest.raises(helper.TransferError):
+        helper.read_gh_token(path)

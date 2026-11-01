@@ -670,14 +670,15 @@ lần dựng; lệnh từ chối ghi lên thư mục đã tồn tại. `SUCCEEDE
 index và row/vector mapping. Applicability của từng provision version do temporal kiểm tra
 theo truy vấn; trạng thái chạy index không thay thế kết quả đó.
 
-Để dựng dense trên Kaggle GPU, chạy helper chuẩn bị input/notebook; cung cấp `gh-token` trong
-Kaggle Secrets, không chèn token vào lệnh hay notebook:
+Để dựng dense trên Kaggle GPU, chạy helper chuẩn bị input/notebook; token GitHub lấy từ `gh.env` (nằm
+ngoài Git) và được nhúng vào notebook riêng tư; không dùng Kaggle Secrets, không đưa token vào lệnh:
 
 ```bash
 .venv/bin/python scripts/kaggle_provision_index.py prepare \
   --input-dir /path/to/c1-input \
   --kernel-dir /path/to/c1-kernel \
-  --source-local-git-sha "$(git rev-parse HEAD)"
+  --source-local-git-sha "$(git rev-parse HEAD)" \
+  --gh-env gh.env
 ```
 
 Sau khi Kaggle trả `provision_c1_bundle.zip` và `kaggle_run_receipt.json`, giữ `input_manifest.json`,
@@ -783,7 +784,6 @@ và tiêu chí chi tiết được mô tả trong proposal chính thức của �
 ## Tài liệu
 
 - Proposal: `docs/proposal/Research_Proposal.md`.
-- Thiết kế hiện hành: `docs/architecture/`.
 - Manifest dataset ngoài: `data/manifests/`.
 
 Runtime được chọn và kiểm checksum qua `data/manifests/expand/runtime_current.json` khi pointer này tồn tại. Corpus/index/graph offline được chọn qua `data/manifests/expand/content_indexes_current.json`; code và phạm vi kiểm chứng đi kèm receipt của lần chạy.

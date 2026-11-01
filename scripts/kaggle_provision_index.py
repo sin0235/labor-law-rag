@@ -257,7 +257,7 @@ def _clone_exact_commit(
     """Clone đúng commit bằng askpass tạm; không đưa token vào argv hay output."""
     repo_dir = Path(repo_dir)
     if not _SHA40.fullmatch(base_git_sha) or not token:
-        raise TransferError("thiếu commit hoặc Kaggle secret hợp lệ")
+        raise TransferError("thiếu commit hoặc GitHub token hợp lệ")
     if repo_dir.exists() or repo_dir.is_symlink():
         raise TransferError("thư mục clone phải mới")
     helper_dir = Path(tempfile.mkdtemp(prefix="tlcn-askpass-"))
@@ -581,8 +581,11 @@ def verify_input_bundle(input_dir: Path, repo_root: Path) -> tuple[dict, str]:
     return manifest, manifest_sha
 
 
-def _runtime_cell(input_manifest_sha: str) -> str:
-    """Sinh code cell tự chứa; nguồn hàm kiểm tra/clone được test trực tiếp."""
+def _runtime_cell(input_manifest_sha: str, gh_token: str = "") -> str:
+    """Sinh code cell tự chứa; nguồn hàm kiểm tra/clone được test trực tiếp.
+
+    gh_token chỉ được nhúng vào notebook riêng tư (build_notebook kiểm is_private), lấy từ gh.env.
+    """
     imports = """import hashlib
 import importlib.metadata
 import json
@@ -683,8 +686,7 @@ else:
 
 secret = None
 try:
-    from kaggle_secrets import UserSecretsClient
-    secret = UserSecretsClient().get_secret("gh-token")
+    secret = GH_TOKEN
     repo_dir = Path("/kaggle/working/repo")
     _clone_exact_commit(repo_dir, BASE_GIT_SHA, secret)
 finally:
@@ -808,10 +810,21 @@ print(json.dumps({"status": "SUCCEEDED", "units": receipt["unit_count"],
                   "vectors": receipt["vector_count"], "archive_sha256": archive_sha,
                   "model_revision": MODEL_REVISION}, sort_keys=True))
 """
-    return imports + helpers + "\n\n" + body
+    return imports + f"GH_TOKEN = {gh_token!r}\n" + helpers + "\n\n" + body
 
 
-def build_notebook(kernel_dir: Path, input_manifest_path: Path) -> tuple[Path, Path]:
+def read_gh_token(path: Path) -> str:
+    """Đọc token từ gh.env (một dòng token trần hoặc KEY=token); không in giá trị."""
+    lines = [x.strip() for x in Path(path).read_text(encoding="utf-8").splitlines() if x.strip()]
+    token = lines[0].rsplit("=", 1)[-1].strip().strip("\"'") if len(lines) == 1 else ""
+    if not token:
+        raise TransferError("gh.env phải có đúng một dòng token")
+    return token
+
+
+def build_notebook(
+    kernel_dir: Path, input_manifest_path: Path, gh_env_path: Path | None = None
+) -> tuple[Path, Path]:
     kernel_dir = Path(kernel_dir)
     kernel_metadata_path = kernel_dir / "kernel-metadata.json"
     metadata = _read_json(kernel_metadata_path, "kernel metadata template")
@@ -829,7 +842,7 @@ def build_notebook(kernel_dir: Path, input_manifest_path: Path) -> tuple[Path, P
     if notebook_path.exists() or notebook_path.is_symlink():
         raise TransferError("notebook đã tồn tại; không ghi đè")
     manifest_sha = _sha256_file(input_manifest_path)
-    cell = _runtime_cell(manifest_sha)
+    cell = _runtime_cell(manifest_sha, read_gh_token(gh_env_path) if gh_env_path else "")
     notebook = {
         "cells": [
             {
@@ -850,6 +863,7 @@ def build_notebook(kernel_dir: Path, input_manifest_path: Path) -> tuple[Path, P
     }
     compile(cell, notebook_name, "exec")
     notebook_path.write_text(json.dumps(notebook, ensure_ascii=False, indent=2) + "\n")
+    notebook_path.chmod(0o600)  # có thể chứa token; chỉ đẩy lên kernel is_private
     metadata.update(
         {
             "id": KERNEL_ID,
@@ -879,6 +893,7 @@ def main(argv: list[str] | None = None) -> None:
     prepare.add_argument("--kernel-dir", type=Path, required=True)
     prepare.add_argument("--repo-root", type=Path, default=Path.cwd())
     prepare.add_argument("--source-local-git-sha", required=True)
+    prepare.add_argument("--gh-env", type=Path, default=Path("gh.env"), help="file token GitHub, nhúng vào notebook riêng tư")
     args = parser.parse_args(argv)
     manifest = build_input_bundle(
         args.repo_root,
@@ -886,7 +901,7 @@ def main(argv: list[str] | None = None) -> None:
         source_local_git_sha=args.source_local_git_sha,
     )
     verify_input_bundle(args.input_dir, args.repo_root)
-    notebook, metadata = build_notebook(args.kernel_dir, args.input_dir / "input_manifest.json")
+    notebook, metadata = build_notebook(args.kernel_dir, args.input_dir / "input_manifest.json", args.gh_env)
     print(
         json.dumps(
             {
