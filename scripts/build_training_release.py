@@ -7,10 +7,12 @@ checksum trước khi chép; câu eval không được trùng query_id hay văn 
 
 import argparse
 import hashlib
+import io
 import json
 import re
 import shutil
 import subprocess
+import tarfile
 import unicodedata
 from pathlib import Path
 
@@ -118,6 +120,11 @@ def main():
     parser.add_argument("--manifest", type=Path, required=True, help="SHARED_MANIFEST.json")
     parser.add_argument("--hf-user", help="tên người dùng HF; bỏ trống nếu chưa chọn")
     parser.add_argument("--kaggle-user", required=True)
+    parser.add_argument(
+        "--runtime-dir",
+        type=Path,
+        help="thư mục chứa b0_index/ và c1_index/ đã kiểm checksum; chép vào runtime/",
+    )
     parser.add_argument("--output-dir", type=Path, required=True)
     args = parser.parse_args()
 
@@ -166,6 +173,19 @@ def main():
     for src, dest in copies:
         (out / dest).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(src, out / dest)
+    if args.runtime_dir:
+        for src in sorted(p for p in args.runtime_dir.rglob("*") if p.is_file()):
+            dest = out / "runtime" / src.relative_to(args.runtime_dir)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(src, dest)
+    archive = subprocess.run(
+        ["git", "archive", "--format=tar", "HEAD", "src", "pyproject.toml"],
+        cwd=ROOT,
+        capture_output=True,
+        check=True,
+    ).stdout
+    with tarfile.open(fileobj=io.BytesIO(archive)) as bundle:
+        bundle.extractall(out / "runtime/code", filter="data")
     for folder, (questions, labels) in eval_items.items():
         write_jsonl(out / f"eval/{folder}/queries.jsonl", questions)
         write_jsonl(out / f"eval/{folder}/labels.jsonl", labels)
@@ -218,7 +238,7 @@ def main():
                 "excluded": [
                     "protected_articles.json (Điều gold đã nằm trong eval/)",
                     "đáp án tham chiếu của Q&A chính thức",
-                    "dense index, B0 index, dữ liệu raw, ALQAC",
+                    "dữ liệu raw, ALQAC, index dense của C1-PhoBERT và P1 (do Sáng sinh sau khi train)",
                 ],
                 "contains_eval_gold": True,
                 "visibility_at_freeze": "private",
