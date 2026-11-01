@@ -33,3 +33,16 @@ Mỗi dòng là một câu hỏi:
 - Dev: `split=dev` gồm dev chính thức (`origin=OFFICIAL_QA`, tín hiệu chọn checkpoint chính, cỡ nhỏ) và dev phụ tổng hợp (`origin=SYNTHETIC`, khoảng 5% Điều có câu tổng hợp, tách rời Điều với train). Báo hai chỉ số dev riêng, không gộp; không dùng dev để chọn giữa C1-PhoBERT và P1 ngoài early stopping cùng luật cho mọi lượt. Câu Q&A chính thức về lương hưu (rule `pension_benefit` của scope v2) không vào train.
 - Luật chung cho mọi backbone khi unit dài hơn `max_seq_length` (PhoBERT gặp khoảng 16% unit): chia window như lúc dựng index; điểm của một unit (positive hoặc negative) = max qua các window của nó, khớp cách gộp lúc suy luận. Không chọn riêng một window làm positive.
 - Nếu cần đổi schema thì hai người thống nhất trước. Người đổi phải sửa fixture của Sáng trong cùng commit.
+
+## Luật loss và giới hạn khi diễn giải (02/11/2026, chờ Trần Phúc Toàn xem lại)
+
+Cài đặt nằm ở `src/labor_law_rag/training/losses.py`; kiểm trên batch thật (64 câu, `in_batch_masked` thật) cho thấy mỗi câu có khoảng 279 in-batch negative so với khoảng 3,5 hard negative.
+
+- Mọi câu train tham gia loss, kể cả 784 câu (5,4%) của `train/pairs.jsonl` không còn hard negative sau lọc: chúng dùng in-batch negative sau mask. Cả hai công thức dùng đúng cùng tập 14.605 câu train, nên lưới 2 x 2 không lệch tập câu. Chỉ câu không còn negative nào bị bỏ.
+- Temperature lưới {0,02; 0,05} cho cả hai backbone (BGE-M3 gốc huấn luyện với giá trị nhỏ; chưa kiểm nguồn nên để dev quyết).
+- Train gồm 99,0% câu `SYNTHETIC` (14.463 trên 14.605), 142 câu `OFFICIAL_QA`. Loss không đặt trọng số theo `origin`; mọi báo cáo tách `origin`. Dev chính thức chỉ 41 câu nên nhiễu, cần báo khoảng tin cậy.
+- Hai công thức khác nhau không chỉ ở loại negative: `pairs.jsonl` có trung bình 3,8 hard negative mỗi câu (0 đến 7), `pairs_dpr.jsonl` luôn 3. Khác biệt có thể một phần do số negative; logger ghi `neg_count/<loại>` để tách.
+- Lọc false negative loại 63.460 trên 122.558 ứng viên (52%), ngưỡng 0,95 theo điểm BGE-M3 gốc; negative còn lại là những cái BGE-M3 vốn xếp thấp hơn, nên P1 ít học được các cặp khó nhất. Đây là đánh đổi có chủ ý.
+- `N_TEMP` chỉ 1.028 negative trên 1.017 câu (khoảng 7% câu train); hiệu ứng lên recall nhỏ và khó đo, temporal hard filter của C1 vẫn quyết định hiệu lực.
+- Điểm unit nhiều window lấy max: gradient chỉ qua window cao nhất, nên positive có thể được kéo bằng window không chứa căn cứ. Logger ghi `windows_per_unit` và `split_unit_frac`.
+

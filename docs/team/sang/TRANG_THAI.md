@@ -14,7 +14,7 @@ Cập nhật 01/11/2026. Xác định từ code trong repo (`src/`, `scripts/`, 
 
 - Báo cáo kiểm môi trường Kaggle cho tách từ (VnCoreNLP/RDRSegmenter, Java): chưa có (mốc M2).
 - Trường `preprocessing` trong dense manifest và spec `dense_model`, kèm kiểm lệch: chưa có (không có `rdrsegmenter` hay `preprocessing` trong `src/`).
-- Trainer InfoNCE: `src/labor_law_rag/training/` chưa tồn tại.
+- Trainer InfoNCE (`training/dense.py`): chưa có. Đã có sẵn `training/losses.py` (loss có mask, test CPU) và `training/metrics_log.py` (logger, receipt) do Toàn viết; Sáng nối vào trainer.
 - Notebook Kaggle smoke train cho PhoBERT và BGE-M3: chưa có.
 
 ## Dữ liệu train từ Toàn
