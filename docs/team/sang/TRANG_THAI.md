@@ -8,6 +8,7 @@ Cập nhật 01/11/2026. Xác định từ code trong repo (`src/`, `scripts/`, 
 - Scorer cấp Điều có hai tầng `pre_rerank` và `post_rerank` cho B0 và C1 (`scripts/score_version_panels.py`).
 - Một nguồn dữ liệu duy nhất cho Sáng: dataset `phctontrn/vn-labor-law-rag-c1-v49` trên Kaggle (private) và `sin0235/vn-labor-law-rag-c1-v49` trên Hugging Face (private); hai nơi có nội dung giống hệt, `FREEZE.json` ghi sha256 từng file (Sáng cần được thêm làm collaborator trên Kaggle hoặc được cấp quyền đọc trên Hugging Face). Gói có `corpus/`, `train/` và `eval/` (cả bộ đánh giá kèm gold, nên gói để private), thẻ dữ liệu ở `README.md`. Mọi thay đổi dữ liệu của Toàn được đẩy lên đúng dataset này; bản mới có `FREEZE.json` mới.
 - Hợp đồng dữ liệu train: `docs/TRAIN_PAIRS_CONTRACT.md`.
+- Scorer nhận danh sách hệ thống qua `--systems` (mặc định `B0,C1`, có test) và `score_paired_by_query.py --group` cho bootstrap ghép cặp theo panel (01/11/2026). Kernel mẫu dựng bundle C1 với model khác và chạy eval nằm ở `artifacts/runs/expand/eval_runtime_2026-11-01/` (`build_c1_dense_aiteamvn`, `eval_q2_notrain`); chưa có kết quả chạy. Mốc `C1-BM25` và `C1-AITeamVN` không cần train nên Toàn chạy, không thuộc phần của Sáng.
 
 ## Chưa thấy trong repo
 
@@ -15,7 +16,6 @@ Cập nhật 01/11/2026. Xác định từ code trong repo (`src/`, `scripts/`, 
 - Trường `preprocessing` trong dense manifest và spec `dense_model`, kèm kiểm lệch: chưa có (không có `rdrsegmenter` hay `preprocessing` trong `src/`).
 - Trainer InfoNCE: `src/labor_law_rag/training/` chưa tồn tại.
 - Notebook Kaggle smoke train cho PhoBERT và BGE-M3: chưa có.
-- Scorer hai tầng cho mọi mốc Q2 (C1-BM25, C1-PhoBERT, C1, P1): `SYSTEMS` trong scorer hiện cố định `("B0", "C1")`.
 
 ## Dữ liệu train từ Toàn
 
