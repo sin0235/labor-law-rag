@@ -6,14 +6,14 @@
 
 Ba phương pháp sử dụng cùng snapshot nguồn, tập câu hỏi đánh giá, cấu hình fusion, ngân sách ứng viên trước reranker **`B_pre=100`** dùng chung, ngân sách context, reranker `BAAI/bge-reranker-v2-m3` và generator `Qwen/Qwen3-32B-AWQ`. `B_pre` đếm các source entity phân biệt sau khi gộp cửa sổ và bổ sung graph; B0 đếm Điều-version, C1/P1 đếm các đơn vị bằng chứng của mình. Số cửa sổ dùng để chấm điểm một source entity có thể lớn hơn một. Ngân sách context là số token tối đa dành cho bằng chứng đưa vào generator, được dùng chung giữa ba phương pháp.
 
-Các khác biệt nằm ở cách biểu diễn và truy xuất căn cứ; P1 chỉ thay dense retriever của C1. Cấu hình được khóa trước khi đánh giá test; chỉ tuning bằng dev độc lập.
+Các khác biệt nằm ở cách biểu diễn và truy xuất căn cứ; P1 chỉ thay dense retriever của C1. Cấu hình được khóa trước khi đánh giá test; chỉ tuning bằng dev độc lập. Trong TLCN, so sánh chính chấm ở tầng truy xuất và bằng chứng. Generator vẫn chạy với cùng cấu hình để kiểm trace đầu-cuối, nhưng đầu ra sinh chưa được chấm; phần đó thuộc KLTN.
 
 Thực nghiệm trả lời hai câu hỏi tách biệt, không trộn trong cùng một phép so:
 
 - **Q1 — giá trị của khung:** B0 so với C1, cùng BGE-M3 chưa fine-tune. Phép so đo cả gói cấu trúc–graph–temporal–evidence selection, như mô tả ở trên.
 - **Q2 — đóng góp của dense retriever và dữ liệu huấn luyện trong cùng khung C1:** mọi thành phần của C1 giữ cố định, chỉ thay **khe dense** theo ba thế hệ phương pháp, cùng một hàng tham chiếu (mục 2.4.1). Mốc truyền thống **C1-BM25** để khe dense rỗng, chỉ còn exact-reference và BM25. Mốc học sâu đời trước **C1-PhoBERT** là bi-encoder PhoBERT fine-tune theo công thức SBERT/DPR. Mốc đề xuất là **P1**. Hàng tham chiếu **C1** dùng BGE-M3 chưa fine-tune.
 
-Temporal gate và các bước sau fusion đóng vai trò như bộ giải mã dùng chung: chúng bảo đảm đầu ra chỉ gồm căn cứ đủ điều kiện, bất kể khe dense chứa mô hình nào. Vì vậy chênh lệch giữa các mốc của Q2 quy được về khe dense và dữ liệu huấn luyện. Lượt định lượng hiện so **B0, C1-Snapshot và P1-Snapshot** theo mục 1.2.5 và 2.3.4. C1/P1 đầy đủ ở các mục tiếp theo là thiết kế normative, không được gọi là đã kiểm chứng temporal qua lượt snapshot.
+Temporal gate và các bước sau fusion đóng vai trò như bộ giải mã dùng chung: chúng bảo đảm đầu ra chỉ gồm căn cứ đủ điều kiện, bất kể khe dense chứa mô hình nào. Vì vậy chênh lệch giữa các mốc của Q2 quy được về khe dense và dữ liệu huấn luyện. Thực nghiệm chính chạy `NORMATIVE_QA` trên bộ câu hỏi sinh từ corpus của đề tài. Bộ câu được chia panel theo trạng thái hiệu lực của gold tại mốc tra cứu: `CURRENT` là bảng chính, còn `STALE` và `MIXED` là panel phụ. Chỉ số chính gồm `correct_version_at_1`, `mrr_at_10`, `article_recall_at_10`, `complete_evidence_recall_at_50` và `wrong_version_at_10`. Hiệu lực hiện được xét ở cấp văn bản; sửa đổi cấp Điều chưa được phản ánh. Cấu hình C1 của bảng chính là C1 v49. ALQAC 2022 chạy theo hợp đồng `SNAPSHOT_QA` (mục 1.2.5, 2.1.6, 2.3.4) và chỉ là benchmark ngoài để kiểm tra hợp lý. Trên 62 câu đã chạy, mọi biến thể B0/C1 đều đạt recall@10 bằng 1.0, nên bộ này không phân biệt được các hệ thống.
 
 | Thành phần online | B0 | C1 | P1 |
 |---|---|---|---|
@@ -24,7 +24,7 @@ Temporal gate và các bước sau fusion đóng vai trò như bộ giải mã d
 | Verifier nội dung và một lần repair bằng cùng evidence | Không dùng trong đối chứng chính | Có | Giữ C1 |
 | Dense retriever | Chưa fine-tune | Chưa fine-tune | Đã fine-tune |
 
-Kiểm citation của B0 chỉ kiểm nguồn và nội dung hiện diện, không dùng applicability hoặc graph để sửa câu trả lời. Do khác cả cách chọn bằng chứng và verifier/repair, đối chiếu B0–C1 đo cả gói phương pháp; đối chứng trước/sau verifier-repair trên cùng output ban đầu tách phần tác động này.
+Kiểm citation của B0 chỉ kiểm nguồn và nội dung hiện diện, không dùng applicability hoặc graph để sửa câu trả lời. Do khác cả cách chọn bằng chứng và verifier/repair, đối chiếu B0–C1 đo cả gói phương pháp. Đối chứng trước/sau verifier-repair trên cùng output ban đầu tách phần tác động này; đối chứng đó thuộc phần đánh giá tầng sinh ở KLTN.
 
 Các nhãn `RULE`, `APPLICATION`, `CONCLUSION`, `LIMITATION` mô tả claim để audit; bản thân nhãn không chứng minh nội dung đúng. B0 không từ chối toàn bộ đầu ra chỉ vì claim bị phân loại thành `APPLICATION` nhưng thiếu fact hoặc chuỗi `RULE` tiền đề; B0 vẫn kiểm schema, ID tham chiếu, citation nguồn và dependency không có chu trình. C1/P1 kiểm binding fact, tiền đề, issue và nội dung theo hợp đồng riêng. Các phương pháp đều phải giữ đúng điều kiện đồng thời/thay thế và ngoại lệ của nguồn; có thể trình bày nhiều trường hợp trong cùng claim khi phù hợp, không bắt buộc tách mọi nhánh chỉ vì có từ “hoặc”.
 
@@ -36,7 +36,7 @@ Ngân sách 100 entity không đồng nghĩa cùng số token hoặc cùng chi p
 
 ## 2.1. Quy trình chuẩn bị dữ liệu và runtime dùng chung
 
-Pipeline offline chuyển văn bản nguồn thành dữ liệu có thể truy xuất: **nguồn → cấu trúc và provenance → phạm vi domain/dependency → phiên bản và quan hệ đã xác minh → corpus B0/C1 → index → gói runtime**. Mục này thiết kế quy trình xây dựng từ input của lần nghiên cứu mới, kết thúc ở các artifact sẵn sàng được nạp. Các mục 2.1.1–2.1.5 mô tả pipeline normative; nhánh đọc corpus dataset cho thực nghiệm hiện tại nằm ở mục 2.1.6. Các mục 2.2–2.4 trình bày phương pháp sử dụng chúng để xử lý câu hỏi.
+Pipeline offline chuyển văn bản nguồn thành dữ liệu có thể truy xuất: **nguồn → cấu trúc và provenance → phạm vi domain/dependency → phiên bản và quan hệ đã xác minh → corpus B0/C1 → index → gói runtime**. Mục này thiết kế quy trình xây dựng từ input của lần nghiên cứu mới, kết thúc ở các artifact sẵn sàng được nạp. Các mục 2.1.1–2.1.5 mô tả pipeline normative; nhánh đọc corpus dataset cho benchmark ngoài nằm ở mục 2.1.6. Các mục 2.2–2.4 trình bày phương pháp sử dụng chúng để xử lý câu hỏi.
 
 ### 2.1.1. Input của pipeline offline
 
@@ -156,7 +156,7 @@ Cả hai corpus giữ các phiên bản trong coverage đã công bố, không c
 
 - **Index exact-reference:** ánh xạ số hiệu và locator sang entity/version ID, không merge các phiên bản chỉ vì dùng chung số Điều.
 - **Index BM25:** lập chỉ mục text retrieval và giữ ánh xạ window–entity–source span.
-- **Dense index:** mã hóa window bằng BGE-M3 chưa fine-tune với tokenizer/model revision đã khóa; mỗi vector phải resolve về đúng window và entity của corpus.
+- **Dense index:** mã hóa window bằng encoder của khe dense với tokenizer/model revision đã khóa. B0 và C1 dùng BGE-M3 chưa fine-tune; các mốc Q2 dùng encoder riêng, còn C1-BM25 không có dense index; mỗi vector phải resolve về đúng window và entity của corpus.
 
 Graph C1 bind với snapshot và ID corpus C1. Index có thể chứa nhiều phiên bản và thông tin trạng thái; mặt nạ eligibility theo thời gian/tình tiết được tính online, không cố định theo một câu hỏi dev/test. Việc gộp window, fusion, reranking và chọn context thuộc pipeline online ở mục 2.2–2.3. `B_pre=100` giới hạn pool online trước reranker, không giới hạn số văn bản, phiên bản hay vector phải xử lý offline.
 
@@ -198,7 +198,7 @@ Các lớp nhãn được giữ riêng xuyên suốt offline, runtime và đánh
 
 ### 2.1.6. Chuẩn bị snapshot từ corpus dataset
 
-Nhánh thực nghiệm dùng **bản tải mới có revision/checksum**, bắt đầu từ `law.json` và giữ toàn bộ 4 văn bản, 1.377 Điều của ALQAC 2022. `question.json` được tách thành input câu hỏi và nhãn evaluator trước khi build; không dùng gold để cắt corpus hoặc bổ sung đúng Điều cho từng câu. Nguồn dataset được lưu tại `data/external/expand/`; corpus và index mới giữ namespace `expand`, không kế thừa artifact đã archive.
+Benchmark ngoài dùng **bản tải mới có revision/checksum**, bắt đầu từ `law.json` và giữ toàn bộ 4 văn bản, 1.377 Điều của ALQAC 2022. `question.json` được tách thành input câu hỏi và nhãn evaluator trước khi build; không dùng gold để cắt corpus hoặc bổ sung đúng Điều cho từng câu. Nguồn dataset được lưu tại `data/external/expand/`; corpus và index mới giữ namespace `expand`, không kế thừa artifact đã archive.
 
 Luồng chuẩn bị là **file nguồn → kiểm schema/ID/checksum → parse cấu trúc và span → hai view B0/C1-Snapshot → index/graph → runtime manifest**. B0 giữ toàn Điều với structure-blind windows; C1-Snapshot giữ unit dưới Điều và chapeau/ancestor từ cùng nội dung. Nhãn domain chỉ ghi phạm vi câu hỏi nghiên cứu; không loại distractor khỏi corpus đối chứng. Chỗ không parse chắc chắn giữ unit Điều, không tự tạo Khoản/Điểm.
 

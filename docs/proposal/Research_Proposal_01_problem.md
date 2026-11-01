@@ -12,9 +12,9 @@ Bài toán của đề tài là nghiên cứu hệ thống hỏi đáp trên m�
 
 Biểu diễn cấu trúc, phiên bản và sự kiện thay đổi quy phạm có cơ sở từ SAT-Graph RAG [2]; temporal filtering trước xếp hạng được khảo sát trong LegalSearch-R1 [3]. Tuy nhiên, kiến trúc khái niệm hoặc kết quả trên hệ thống pháp luật khác chưa chứng minh hiệu quả trên corpus của đề tài. Đồ thị chỉ hỗ trợ kết nối căn cứ; nguồn chính thức và vị trí chứng minh trong nguồn (`source_span`) mới là cơ sở xác minh nội dung và quan hệ.
 
-Đề tài phân biệt **thiết kế áp dụng pháp luật theo thời gian** với **thực nghiệm đọc nội dung một snapshot cố định**. Thiết kế C1/P1 hướng tới tập hợp căn cứ đã xác minh và xử lý trường hợp chưa đủ thông tin. Thực nghiệm hiện dùng nhãn Điều và đáp án có sẵn, khảo sát biểu diễn cấu trúc, truy xuất, chọn context và fine-tune dense; chưa đo được tính đúng của eligibility, chuyển tiếp hoặc độ đầy đủ pháp lý. Không mặc định việc kết hợp các cơ chế sẽ cải thiện chất lượng.
+Đề tài phân biệt **thiết kế áp dụng pháp luật theo thời gian** với **thực nghiệm đọc nội dung một snapshot cố định**. Thiết kế C1/P1 hướng tới tập hợp căn cứ đã xác minh và xử lý trường hợp chưa đủ thông tin. Thực nghiệm chính chạy `NORMATIVE_QA` trên bộ câu hỏi sinh từ corpus của đề tài và chấm ở tầng truy xuất và bằng chứng: Điều gold, đúng hoặc sai phiên bản theo hiệu lực cấp văn bản, độ phủ tập bằng chứng. Thực nghiệm chưa đo tính đúng của applicability theo tình tiết, chuyển tiếp hoặc độ đầy đủ pháp lý của câu trả lời. Chất lượng câu trả lời sinh được đánh giá ở KLTN. Không mặc định việc kết hợp các cơ chế sẽ cải thiện chất lượng.
 
-Dữ liệu train và evaluation chính được sinh từ corpus của đề tài: câu hỏi–đáp thật từ nguồn chính thức được nối về provision của corpus, và câu hỏi tổng hợp chỉ dùng cho train (mục 2.4.3). Bộ dữ liệu này là đóng góp chính, và được kiểm giá trị trên nhiều mô hình truy xuất thuộc các thế hệ khác nhau (mục 2.4.1, 2.4.5). ALQAC 2022 cung cấp corpus và nhãn retrieval/QA theo nội dung văn bản [16]; đề tài dùng nó làm benchmark ngoài để kiểm tra hợp lý, không phải nguồn train chính. ViLegalExperts [5] là nguồn mở rộng có điều kiện: file QA tải được nhưng context của nhóm câu lao động đã kiểm bị thiếu. Phương án không tạo gold hoặc review output thủ công; phạm vi dữ liệu, cách chấm và metric nằm trong [tài liệu đánh giá riêng](../reports/expand/evaluation_protocol.md).
+Dữ liệu train và evaluation chính được sinh từ corpus của đề tài: câu hỏi–đáp thật từ nguồn chính thức được nối về provision của corpus, và câu hỏi tổng hợp chỉ dùng cho train (mục 2.4.3). Bộ dữ liệu này là đóng góp chính, và được kiểm giá trị trên nhiều mô hình truy xuất thuộc các thế hệ khác nhau (mục 2.4.1, 2.4.5). ALQAC 2022 cung cấp corpus và nhãn retrieval/QA theo nội dung văn bản [16]; đề tài dùng nó làm benchmark ngoài để kiểm tra hợp lý, không phải nguồn train chính. ViLegalExperts [5] không được dùng: file QA tải được nhưng context của nhóm câu lao động đã kiểm bị thiếu. Phương án không tạo gold hoặc review output thủ công; phạm vi dữ liệu, cách chấm và metric nằm trong [tài liệu đánh giá riêng](../reports/expand/evaluation_protocol.md).
 
 ## 1.2. Đầu vào và đầu ra của bài toán
 
@@ -290,7 +290,7 @@ Các thành phần đầu ra phải nhất quán với nhau:
 
 Mô tả trên là hợp đồng của hệ thống đề xuất C1/P1. Trong đối chứng, B0 sử dụng cùng câu hỏi và snapshot nhưng không dùng temporal eligibility, cấu trúc dưới Điều hoặc graph expansion; sự khác biệt này cần được giữ nguyên khi so sánh.
 
-### 1.2.5. Hợp đồng đọc snapshot dùng trong thực nghiệm
+### 1.2.5. Hợp đồng đọc snapshot dùng cho benchmark ngoài
 
 `task_mode` xác định **loại nhiệm vụ**, khác với mode thời gian `POINT_IN_TIME`/`CHANGE_HISTORY` bên trong `NORMATIVE_QA`. Với `SNAPSHOT_QA`, yêu cầu là trả lời theo nội dung corpus đã khóa, không xác nhận quy định đang áp dụng cho một vụ việc. Thiếu `legal_as_of` không tạo yêu cầu làm rõ thời gian trong tác vụ này; ngày và tình tiết vốn có trong câu hỏi vẫn được giữ nguyên.
 

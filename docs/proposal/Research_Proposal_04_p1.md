@@ -4,7 +4,7 @@
 
 ### 2.4.1. Ý tưởng
 
-P1 giữ toàn bộ pipeline C1 **trong cùng task_mode** và chỉ thay dense BGE-M3 chưa fine-tune bằng bi-encoder đã thích nghi với dữ liệu pháp luật của đề tài. Đối chiếu định lượng hiện dùng P1-Snapshot với C1-Snapshot; không so P1-Snapshot với C1 normative. Mục tiêu là cải thiện relevance: trong tập nội dung snapshot ở thực nghiệm hiện tại, hoặc tập phiên bản đủ điều kiện khi dùng tác vụ normative. Khả năng phân biệt sai cấu trúc, quan hệ hoặc phiên bản chỉ được khảo sát khi có nhãn và input thích hợp, không suy từ số lượng dữ liệu retrieval cấp Điều.
+P1 giữ toàn bộ pipeline C1 **trong cùng task_mode** và chỉ thay dense BGE-M3 chưa fine-tune bằng bi-encoder đã thích nghi với dữ liệu pháp luật của đề tài. Đối chiếu định lượng dùng `NORMATIVE_QA` trên cùng panel chính như Q1 (chương 2), mọi mốc chạy cùng task_mode. Mục tiêu là cải thiện relevance trong tập phiên bản đủ điều kiện của tác vụ normative. Khả năng phân biệt sai cấu trúc, quan hệ hoặc phiên bản được đo bằng các chỉ số phiên bản của panel chính (`correct_version_at_1`, `wrong_version_at_10`) và panel thời gian; không suy từ số lượng dữ liệu retrieval cấp Điều.
 
 Reranker, generator, graph, temporal eligibility, selector và ngân sách truy xuất được giữ nguyên. Nhờ đó, so sánh C1–P1 tập trung vào đóng góp của dense retriever đã fine-tune.
 
@@ -105,7 +105,7 @@ Ba điều kiện bắt buộc của `N_TEMP`:
 
 Version có trạng thái `UNKNOWN` hoặc `CONFLICT`, hoặc trùng văn bản với positive, không được làm negative. Lý do: một bản cũ trùng nội dung không sai về mặt nội dung, và một trạng thái hiệu lực chưa xác minh không được suy thành "hết hiệu lực".
 
-Trong `NORMATIVE_QA`, temporal gate đã loại version ngoài hiệu lực trước dense, nên `N_TEMP` không tác động lúc suy luận của luồng này. Vai trò của `N_TEMP` là dạy encoder tách nội dung khác biệt giữa các version gần trùng. Tác dụng của nó được đo ở cấu hình không có gate (`SNAPSHOT_QA` hoặc ablation tắt gate), không được suy ra từ C1–P1 normative.
+Trong `NORMATIVE_QA`, temporal gate đã loại version ngoài hiệu lực trước dense, nên `N_TEMP` không tác động lúc suy luận của luồng này. Vai trò của `N_TEMP` là dạy encoder tách nội dung khác biệt giữa các version gần trùng. Tác dụng của nó được đo ở ablation tắt temporal gate trên cùng corpus normative, không được suy ra từ C1–P1 normative. ALQAC không có phiên bản nên không dùng để đo `N_TEMP`.
 
 In-batch item phải qua cùng mask theo từng query; không tự coi positive của câu khác là negative. Mẫu thiếu positive hoặc negative hợp lệ không tham gia loss. Dataset có qrels chưa đầy đủ không cho phép suy mọi item chưa gán nhãn thành negative. Không dùng ViLegalExperts đang thiếu context, Zalo ngoài scope hoặc DRiLL chưa kiểm file làm phụ thuộc huấn luyện.
 
@@ -137,7 +137,7 @@ Loss này học relevance theo nhãn huấn luyện, chưa trực tiếp tối �
 
 Version/action family split được khóa trước khi sinh synthetic query hoặc mine negative. Synthetic queries chỉ được sinh từ train families và chỉ sử dụng cho train; benchmark dùng nhãn tham chiếu có sẵn và được giữ độc lập với training. Test không được dùng cho training, mining hoặc chọn cấu hình.
 
-LoRA hoặc full fine-tune được chọn bằng dev độc lập để tạo cấu hình P1; checkpoint không chọn bằng test. Khi chưa có dev hợp lệ, khóa một cấu hình trước chạy và không tuyên bố đã tìm cấu hình tối ưu. Sau huấn luyện, embedding các window corpus được tính lại bằng mô hình đã chọn và dense index được xây tương ứng. Khi xử lý câu hỏi, cả embedding query và embedding window phải sử dụng cùng model/tokenizer revision; manifest không khớp thì runtime từ chối nạp index. Kết quả window vẫn được gộp về logical unit như C1, không thay đơn vị retrieval hoặc budget cuối.
+Chế độ full fine-tune hay LoRA theo quy tắc ở mục 2.4.5; checkpoint chọn bằng dev độc lập, không chọn bằng test. Khi chưa có dev hợp lệ, khóa một cấu hình trước chạy và không tuyên bố đã tìm cấu hình tối ưu. Sau huấn luyện, embedding các window corpus được tính lại bằng mô hình đã chọn và dense index được xây tương ứng. Khi xử lý câu hỏi, cả embedding query và embedding window phải sử dụng cùng model/tokenizer revision; manifest không khớp thì runtime từ chối nạp index. Kết quả window vẫn được gộp về logical unit như C1, không thay đơn vị retrieval hoặc budget cuối.
 
 Dense retriever đã fine-tune truy xuất đúng tập của C1 cùng tác vụ: content đã kiểm trong snapshot hoặc phiên bản đủ điều kiện trong normative. Nó không thay thế temporal hard filter của luồng normative hoặc tự quyết định hiệu lực. Mọi bước sau dense retrieval tiếp tục sử dụng cấu hình C1, từ fusion và graph expansion đến chọn bằng chứng, sinh và kiểm chứng câu trả lời.
 
