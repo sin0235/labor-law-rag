@@ -14,7 +14,7 @@ Biểu diễn cấu trúc, phiên bản và sự kiện thay đổi quy phạm c
 
 Đề tài phân biệt **thiết kế áp dụng pháp luật theo thời gian** với **thực nghiệm đọc nội dung một snapshot cố định**. Thiết kế C1/P1 hướng tới tập hợp căn cứ đã xác minh và xử lý trường hợp chưa đủ thông tin. Thực nghiệm chính chạy `NORMATIVE_QA` trên bộ câu hỏi sinh từ corpus của đề tài và chấm ở tầng truy xuất và bằng chứng: Điều gold, đúng hoặc sai phiên bản theo hiệu lực cấp văn bản, độ phủ tập bằng chứng. Thực nghiệm chưa đo tính đúng của applicability theo tình tiết, chuyển tiếp hoặc độ đầy đủ pháp lý của câu trả lời. Chất lượng câu trả lời sinh được đánh giá ở KLTN. Không mặc định việc kết hợp các cơ chế sẽ cải thiện chất lượng.
 
-Dữ liệu train và evaluation chính được sinh từ corpus của đề tài: câu hỏi–đáp thật từ nguồn chính thức được nối về provision của corpus, và câu hỏi tổng hợp chỉ dùng cho train (mục 2.4.3). Bộ dữ liệu này là đóng góp chính, và được kiểm giá trị trên nhiều mô hình truy xuất thuộc các thế hệ khác nhau (mục 2.4.1, 2.4.5). ALQAC 2022 cung cấp corpus và nhãn retrieval/QA theo nội dung văn bản [16]; đề tài dùng nó làm benchmark ngoài để kiểm tra hợp lý, không phải nguồn train chính. ViLegalExperts [5] không được dùng: file QA tải được nhưng context của nhóm câu lao động đã kiểm bị thiếu. Phương án không tạo gold hoặc review output thủ công; phạm vi dữ liệu, cách chấm và metric nằm trong [tài liệu đánh giá riêng](../reports/expand/evaluation_protocol.md).
+Dữ liệu train và evaluation chính được sinh từ corpus của đề tài: câu hỏi–đáp thật từ nguồn chính thức được nối về provision của corpus, và câu hỏi tổng hợp chỉ dùng cho train (mục 2.4.3). Bộ dữ liệu này là đóng góp chính, và được kiểm giá trị trên nhiều mô hình truy xuất thuộc các thế hệ khác nhau (mục 2.4.1, 2.4.5). ALQAC 2022 cung cấp corpus và nhãn retrieval/QA theo nội dung văn bản [16]; đề tài dùng nó làm benchmark ngoài để kiểm tra hợp lý, không phải nguồn train chính. ViLegalExperts [5] không được dùng: file QA tải được nhưng context của nhóm câu lao động đã kiểm bị thiếu. Phương án không tạo gold hoặc review output thủ công; panel đánh giá và metric chính được mô tả ở đầu chương 2.
 
 ## 1.2. Đầu vào và đầu ra của bài toán
 
@@ -52,7 +52,7 @@ Quy ước loại trừ thời điểm/khoảng áp dụng cho mode của lượ
 
 #### a. Câu hỏi pháp luật $q$
 
-Câu hỏi $q$ là một yêu cầu bằng tiếng Việt về nội dung pháp luật thuộc phạm vi nghiên cứu: quan hệ lao động theo vòng đời hợp đồng lao động, bảo hiểm thất nghiệp gắn với mất việc hoặc chấm dứt hợp đồng, và nghĩa vụ bảo hiểm xã hội theo hợp đồng lao động.
+Câu hỏi $q$ là một yêu cầu bằng tiếng Việt về nội dung pháp luật thuộc phạm vi nghiên cứu: quan hệ lao động theo vòng đời hợp đồng lao động, bảo hiểm thất nghiệp gắn với mất việc hoặc chấm dứt hợp đồng, và nghĩa vụ bảo hiểm xã hội theo hợp đồng lao động. Nhóm thứ nhất gồm cả các nội dung phát sinh trong quá trình thực hiện hợp đồng: tiền lương, thời giờ làm việc và nghỉ ngơi, kỷ luật lao động và trách nhiệm vật chất, lao động đặc thù (lao động nữ và thai sản, lao động nước ngoài, lao động chưa thành niên) và quan hệ lao động tập thể (thỏa ước, đối thoại, tranh chấp). Quan hệ công vụ của cán bộ, công chức, viên chức và chế độ hưu trí, tử tuất, mai táng nằm ngoài phạm vi.
 
 Câu hỏi có thể yêu cầu:
 
@@ -303,7 +303,7 @@ Mô tả trên là hợp đồng của hệ thống đề xuất C1/P1. Trong đ
 | Trạng thái | `run_status=COMPLETED` hoặc `RUN_FAILURE`; thêm `abstained` và lý do khi không trả lời được. $S$ pháp lý ở mục 1.2.3.e không áp dụng, không gán `ANSWERED` từ việc hoàn tất chạy |
 | Nhãn chấm | `reference_answer`, `relevant_articles` và metadata gold chỉ thuộc evaluator; không cấp cho compiler, retrieval, selector hoặc generator |
 
-Snapshot không được chọn theo Điều đúng của từng câu. Cả ba hệ thống tìm trên cùng toàn corpus đã khóa, gồm distractor; adapter chấm mới gộp unit/window về Điều. Citation phải trỏ tới nội dung thực trong snapshot, không tự dựng URL chính thức nếu dataset chỉ cung cấp file nguồn. Thời điểm tải hoặc năm phát hành dataset không được dùng thay `legal_as_of`.
+Snapshot không được chọn theo Điều đúng của từng câu. Mọi hệ thống tìm trên cùng toàn corpus đã khóa, gồm distractor; adapter chấm mới gộp unit/window về Điều. Citation phải trỏ tới nội dung thực trong snapshot, không tự dựng URL chính thức nếu dataset chỉ cung cấp file nguồn. Thời điểm tải hoặc năm phát hành dataset không được dùng thay `legal_as_of`.
 
 Các điều kiện $Verified$ và $Applicability$ ở mục 1.2.3.b giữ nguyên cho **bằng chứng normative**. Đọc snapshot kiểm ID, nội dung và span trong bản nguồn của dataset; kết quả này không nâng trạng thái hiệu lực, không chứng nhận đáp án tham chiếu đúng luật hiện hành. Hai tác vụ có corpus manifest và hợp đồng output riêng; kết quả snapshot không được chuyển thành kết luận normative.
 
