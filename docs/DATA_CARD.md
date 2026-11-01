@@ -41,7 +41,8 @@ English summary: a frozen snapshot (cutoff 2026-09-04) of 26,103 retrieval units
 | `train/pairs_dpr.jsonl` | cùng câu và positive, công thức DPR (3 N_LEX, không lọc) |
 | `train/receipt.json` | receipt bước lọc false negative (sha256 đầu vào và đầu ra; tên file trong receipt là tên cũ, xem `FREEZE.json`) |
 | `train/inputs/` | `candidates.jsonl` (negative ứng viên trước lọc), `queries_synthetic.jsonl`, `queries_official.jsonl` |
-| `train/lineage/` | manifest và receipt của từng bước tạo dữ liệu |
+| `train/seeds/` | seed sinh câu hỏi tổng hợp (`seeds.jsonl` 15.845 seed, `seeds_ntemp.jsonl` 162 seed, `sample_ids.json`); đủ để chạy lại kernel sinh câu |
+| `train/lineage/` | manifest và receipt của từng bước tạo dữ liệu; `fnfilter.py` là đúng file code đã chạy (sha256 khớp `code_sha256` trong `train/receipt.json`) |
 | `eval/primary_official_qa/` | bộ chính: 178 câu Q&A chính thức (`queries.jsonl`, `labels.jsonl`) |
 | `eval/legacy_fair_v32/`, `eval/legacy_holdout_v1/` | hai panel cũ (176 và 133 câu), chỉ báo phụ |
 | `eval/panels.jsonl` | panel từng câu (CURRENT, CURRENT_VERIFIED, CURRENT_UNVERIFIED, MIXED, STALE) tại mốc 2026-09-04 |
