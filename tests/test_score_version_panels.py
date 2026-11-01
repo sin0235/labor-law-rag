@@ -192,3 +192,28 @@ def test_gold_outside_corpus_is_an_error_not_current():
     check_gold_in_corpus([{"query_id": "ok", "source_article_keys": ["a::article:1"]}], ends)
     with pytest.raises(ValueError, match="không có trong corpus"):
         check_gold_in_corpus([{"query_id": "x", "source_article_keys": ["b::article:9"]}], ends)
+
+
+def test_score_accepts_extra_systems_and_pairs_first_two():
+    ends = article_ends([_unit("new", "1", None)])
+    labels = [{"query_id": "q", "source_article_keys": ["new::article:1"]}]
+    hits = {"B0": [], "C1": ["new::article:1"], "C1-BM25": ["new::article:1"]}
+    rows = [
+        {
+            "panel": "main",
+            "system": system,
+            "query_id": "q",
+            "run_status": "COMPLETED",
+            "result": {},
+            "retrieval": {"pre_rerank": checkpoint, "post_rerank": checkpoint},
+        }
+        for system, checkpoint in hits.items()
+    ]
+    systems = ("B0", "C1", "C1-BM25")
+    summary, scored = score(rows, labels, ends, "main", "2026-09-04", systems=systems)
+    recall = summary["ALL"]["post_rerank"]["article_recall_at_10"]
+    assert [recall[name]["value"] for name in systems] == [0, 1, 1]
+    assert summary["ALL"]["paired_post_recall"] == {"C1": 1}
+    assert len(scored) == 3
+    with pytest.raises(ValueError, match="Thiếu"):
+        score(rows[:2], labels, ends, "main", "2026-09-04", systems=systems)
