@@ -92,6 +92,7 @@ def main():
         for a in {view.article[u] for u in s["positives"]}
         if a and hashlib.sha256(a.encode()).digest()[0] % SYNTHETIC_DEV_MOD == 0
     }
+    dev_articles = tm.expand_article_groups(view, [s["positives"] for s in synthetic], dev_articles)
     protected_units = tm.protect(view, protected | dev_articles)
     quotes = {r["query_id"]: [q["text"] for q in r["source_quotes"]] for r in rows(SRC_LABELS)}
 

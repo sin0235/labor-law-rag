@@ -112,3 +112,9 @@ data/manifests/expand/*/
 # Trạng thái workflow cục bộ từ nhánh main.
 docs/superpowers/*
 /.superpowers/
+
+# Hai protocol đầu vào evaluation được Trần Phúc Toàn duyệt đưa vào Git.
+!/docs/reports/
+!/docs/reports/expand/
+!/docs/reports/expand/evaluation_protocol.md
+!/docs/reports/expand/temporal_evidence_gold_protocol_2026-10-17.md

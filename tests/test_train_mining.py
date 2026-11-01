@@ -140,3 +140,16 @@ def test_article_key_matches_lookup_convention():
         is None
     )
     assert tm.article_key({"document": None, "structure": None}) is None
+
+
+def test_dev_protection_closes_multi_article_positive_groups(view):
+    selected = {view.article["pos"]}
+    groups = [["prot", "sib"], ["pos", "prot"]]
+    articles = tm.expand_article_groups(view, groups, selected)
+    assert articles == {view.article[u] for u in ("pos", "prot", "sib")}
+    assert selected == {view.article["pos"]}
+    protected = tm.protect(view, articles)
+    assert {"pos", "same_art", "prot", "sib", "dup"} <= protected
+    assert "lex" not in protected
+    assert tm.n_lex({"same_art": 10.0, "sib": 8.0, "lex": 1.0}, protected, 8) == ["lex"]
+    assert tm.expand_article_groups(view, groups, set()) == set()

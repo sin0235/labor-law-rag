@@ -106,6 +106,19 @@ def protect(view: CorpusView, article_keys: set[str]) -> set[str]:
     return units | {v for u in units for v in view.by_text[view.text[u]]}
 
 
+def expand_article_groups(
+    view: CorpusView, positive_groups: list[list[str]], article_keys: set[str]
+) -> set[str]:
+    """Bảo vệ trọn nhóm Điều cùng positive, kể cả các nhóm nối gián tiếp."""
+    groups = [{view.article[u] for u in positives} - {None} for positives in positive_groups]
+    protected = set(article_keys)
+    while True:
+        expanded = protected | {a for group in groups if group & protected for a in group}
+        if expanded == protected:
+            return protected
+        protected = expanded
+
+
 def in_batch_masked(view: CorpusView, positives: list[str], uid: str) -> bool:
     """Luật cho trainer: item trong batch không là negative của câu nếu cùng Điều, trùng văn bản hoặc có quan hệ
     cấu trúc/dẫn chiếu VERIFIED với một positive của câu đó."""
