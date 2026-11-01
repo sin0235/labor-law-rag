@@ -397,6 +397,9 @@ def _ocr_heading_text(text: str) -> str:
 def _is_element_heading(element: dict, kind: str, *, pdf_ocr: bool) -> bool:
     if _class_type(element["classes"]) == kind:
         return True
+    # Nguồn đã đánh dấu nội dung thì không suy heading từ text.
+    if "prov-content" in element["classes"]:
+        return False
     text = _ocr_heading_text(element["text"]) if pdf_ocr else element["text"]
     return _heading(kind, text)[0] is not None
 
@@ -610,7 +613,7 @@ def _parse_html(document: dict, content: str) -> tuple[list[dict], dict]:
                 break
             following.append(candidate)
         issued_with = any(
-            re.match(r"^\s*Ban hành kèm theo\b", e["text"], re.IGNORECASE) for e in following
+            re.match(r"^\s*\(?\s*Ban hành kèm theo\b", e["text"], re.IGNORECASE) for e in following
         )
         if (
             text.isupper()
