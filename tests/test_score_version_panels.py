@@ -77,3 +77,21 @@ def test_lookup_date_prefers_the_date_c1_filtered_on():
     assert lookup_date({"result": {"query_plan": plan}}, "2000-01-01") == "2022-03-01"
     plan = {"legal_as_of": None, "query_time_context": {"lookup_date": "2026-09-04"}}
     assert lookup_date({"result": {"query_plan": plan}}, "2000-01-01") == "2026-09-04"
+
+
+def test_current_split_by_verified_version():
+    ends = article_ends([_unit("a", "1", None), _unit("b", "1", None)])
+    labels = [{"query_id": "ver", "source_article_keys": ["a::article:1"]},
+              {"query_id": "unk", "source_article_keys": ["b::article:1"]}]
+    rows = [{"panel": "main", "system": system, "query_id": qid, "run_status": "COMPLETED",
+             "result": {"status": "RETRIEVAL_COMPLETE"},
+             "retrieval": {"pre_rerank": [f"{k}::article:1"], "post_rerank": [f"{k}::article:1"]}}
+            for system in ("B0", "C1") for qid, k in (("ver", "a"), ("unk", "b"))]
+    summary, scored = score(rows, labels, ends, "main", "2026-09-04", lambda as_of: {"a::article:1"})
+    assert summary["CURRENT"]["query_count"] == 2
+    assert summary["CURRENT_VERIFIED"]["query_count"] == 1
+    assert summary["CURRENT_UNVERIFIED"]["query_count"] == 1
+    assert {row["query_id"]: row["current_detail"] for row in scored if row["system"] == "C1"} == {
+        "ver": "CURRENT_VERIFIED", "unk": "CURRENT_UNVERIFIED"}
+    summary, _ = score(rows, labels, ends, "main", "2026-09-04")
+    assert "CURRENT_VERIFIED" not in summary
