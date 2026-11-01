@@ -17,9 +17,17 @@ Cập nhật 01/11/2026. Trạng thái xác định từ code, manifest và rece
 
 ## Đã bàn giao (M3, bản v2 active)
 
-- Sinh câu tổng hợp xong (14.809 câu), sinh thêm 966 câu cho 162 seed N_TEMP (kernel `tlcn-synth-qa-ntemp`), lọc false negative xong trên Kaggle. Bản v2 ở `data/processed/expand/training/train_pairs_2026-11-01_v2/` (15.732 câu, N_TEMP 1.028 negative trên 1.017 câu train, kernel không có RUN_FAILURE), đã chốt và đẩy vào gói duy nhất `phctontrn/vn-labor-law-rag-c1-v49` trên Kaggle (private) và `sin0235/vn-labor-law-rag-c1-v49` trên Hugging Face (private); hai nơi có nội dung giống hệt, `FREEZE.json` ghi sha256 từng file; gói gồm `corpus/`, `train/` (v2) và `eval/` (bộ chính 178 câu và hai panel cũ, kèm gold nên private); v1 không nằm trong gói. Gói dựng bằng `scripts/build_training_release.py`; thẻ dữ liệu `docs/DATA_CARD.md`.
+- Sinh câu tổng hợp xong (14.809 câu), sinh thêm 966 câu cho 162 seed N_TEMP (kernel `tlcn-synth-qa-ntemp`), lọc false negative xong trên Kaggle. Bản v2 ở `data/processed/expand/training/train_pairs_2026-11-01_v2/` (15.732 câu, N_TEMP 1.028 negative trên 1.017 câu train, kernel không có RUN_FAILURE), đã chốt và đẩy vào gói duy nhất `phctontrn/vn-labor-law-rag-c1-v49` trên Kaggle (private) và `sin0235/vn-labor-law-rag-c1-v49` trên Hugging Face (private); hai nơi từng có nội dung giống hệt (nay Kaggle có thêm `runtime/`), `FREEZE.json` ghi sha256 từng file; gói gồm `corpus/`, `train/` (v2) và `eval/` (bộ chính 178 câu và hai panel cũ, kèm gold nên private); v1 không nằm trong gói. Gói dựng bằng `scripts/build_training_release.py`; thẻ dữ liệu `docs/DATA_CARD.md`.
 
 - Chốt corpus và dataset (01/11/2026): một gói duy nhất (corpus C1 v49, train v2, eval đóng băng, seed, `fnfilter.py`) trên Kaggle `phctontrn/vn-labor-law-rag-c1-v49` và Hugging Face `sin0235/vn-labor-law-rag-c1-v49`, private, `FREEZE.json` ghi sha256 từng file. Kích thước 52/52 file khớp trên Kaggle; sha256 đầy đủ khớp trên HF. Kernel sinh câu và lọc false negative đã đổi sang tài khoản `phctontrn` nhưng chưa chạy lại.
+
+## Đang chạy trên Kaggle (01/11/2026, chưa có kết quả)
+
+- Gói duy nhất đã thêm `runtime/` (code theo commit, index C1 đủ dense BGE-M3, index B0 và nguồn B0, cấu hình graph C1) ở phiên bản mới của `phctontrn/vn-labor-law-rag-c1-v49`; bản Hugging Face chưa đồng bộ `runtime/`.
+- `tlcn-eval-full` (T4 x2): B0 và C1 trong một notebook trên 178 câu PRIMARY, checkpoint từng câu, giữ `RUN_FAILURE`; `results.jsonl` đã chiếu sang khóa Điều, trace đầy đủ ở `traces.jsonl.gz`.
+- `tlcn-eval-q2-notrain` (T4 x2): hai mốc Q2 không cần train, `C1-BM25` (khe dense rỗng) và `C1-AITeamVN` (nguyên checkpoint `AITeamVN/Vietnamese_Embedding`, revision `dea33aa1ab339f38d66ae0a40e6c40e0a9249568`), dùng bundle dựng bởi `tlcn-c1-dense-aiteamvn` (đã xong, 26.103 unit, 26.107 vector).
+- Chấm: `score_version_panels.py --systems` rồi `score_paired_by_query.py --group CURRENT`.
+- Giới hạn đã biết: gói không có 64 trong 67 file lineage stage3 của graph C1, nên runner thu hẹp `input_hashes` trong bản chép graph (checksum nodes, edges, ledger của graph vẫn được kiểm); chạy lại stage3 từ stage2 v48 tái tạo đúng units B0 nhưng 5.768 trong 26.103 unit C1 khác `retrieval_text`, nên giữ bản đóng băng v49 (xem `docs/DATA_CARD.md`).
 
 ## Số liệu cần nhớ
 
