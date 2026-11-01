@@ -19,6 +19,8 @@ Cập nhật 01/11/2026. Trạng thái xác định từ code, manifest và rece
 
 - Sinh câu tổng hợp xong (14.809 câu), sinh thêm 966 câu cho 162 seed N_TEMP (kernel `tlcn-synth-qa-ntemp`), lọc false negative xong trên Kaggle. Bản v2 ở `data/processed/expand/training/train_pairs_2026-11-01_v2/` (15.732 câu, N_TEMP 1.028 negative trên 1.017 câu train, kernel không có RUN_FAILURE), đã chốt và đẩy vào gói duy nhất `phctontrn/vn-labor-law-rag-c1-v49` trên Kaggle (private) và `sin0235/vn-labor-law-rag-c1-v49` trên Hugging Face (private); hai nơi có nội dung giống hệt, `FREEZE.json` ghi sha256 từng file; gói gồm `corpus/`, `train/` (v2) và `eval/` (bộ chính 178 câu và hai panel cũ, kèm gold nên private); v1 không nằm trong gói. Gói dựng bằng `scripts/build_training_release.py`; thẻ dữ liệu `docs/DATA_CARD.md`.
 
+- Chốt corpus và dataset (01/11/2026): một gói duy nhất (corpus C1 v49, train v2, eval đóng băng, seed, `fnfilter.py`) trên Kaggle `phctontrn/vn-labor-law-rag-c1-v49` và Hugging Face `sin0235/vn-labor-law-rag-c1-v49`, private, `FREEZE.json` ghi sha256 từng file. Kích thước 52/52 file khớp trên Kaggle; sha256 đầy đủ khớp trên HF. Kernel sinh câu và lọc false negative đã đổi sang tài khoản `phctontrn` nhưng chưa chạy lại.
+
 ## Số liệu cần nhớ
 
 - Eval mới 178 câu: 51 CURRENT (30 VERIFIED, 21 UNVERIFIED), 12 MIXED, 115 STALE (quy tắc panel của `score_version_panels.py`, mốc 2026-09-04).

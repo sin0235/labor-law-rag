@@ -3,8 +3,8 @@
 Thứ tự ưu tiên. Mốc theo bảng M1-M4 của hợp đồng (`docs/TRAIN_PAIRS_CONTRACT.md`).
 
 1. Thu hồi và cấp lại token GitHub trong `gh.env` (việc của người, không phải của code).
-2. Thêm mốc dữ liệu: hoàn tất bản v2 (đã đẩy lên dataset duy nhất). Mọi thay đổi dữ liệu cho Sáng chỉ đi qua dataset này: dựng lại gói bằng `scripts/build_training_release.py` (có `FREEZE.json` mới) và đẩy cả Kaggle lẫn Hugging Face; khi đẩy Kaggle dùng `kaggle datasets version --dir-mode zip` (chế độ skip bỏ thư mục con).
-3. Bộ eval chính đã đóng băng (`eval_freeze_2026-11-01_v1`). Việc còn lại: tính MDE từ lượt chạy thử trên bộ này (chưa có phương sai ghép cặp) và cho scorer mọi mốc Q2 đọc `--frozen`.
+2. Gói dữ liệu đã chốt ngày 01/11/2026 (`FREEZE.json`, `repo_commit` 5f06995): một dataset gồm `corpus/`, `train/`, `eval/`, `train/seeds/`, `train/lineage/fnfilter.py`. Kaggle `phctontrn/vn-labor-law-rag-c1-v49` và Hugging Face `sin0235/vn-labor-law-rag-c1-v49`, cả hai private. Thay đổi dữ liệu sau này chỉ đi qua dataset này: dựng lại bằng `scripts/build_training_release.py`, đẩy Kaggle bằng `kaggle datasets version --dir-mode zip` (không dùng `metadata --update`, xem cảnh báo public) và đẩy cả HF. Các dataset hạ tầng v48 của tài khoản cũ `llllluuuuu` không đưa vào gói.
+3. Bộ eval chính đã đóng băng (`eval_freeze_2026-11-01_v1`, nằm trong gói tại `eval/`). MDE đã có bản proxy (`eval/mde_proxy.json`); cần tính lại từ lượt chạy thử B0/C1 trên đúng bộ này. Scorer mọi mốc Q2 phải đọc `--frozen`.
 4. Quyết định còn chờ Toàn:
    - (đã chốt 01/11/2026: bảng chính CURRENT 51 câu, báo kèm VERIFIED và UNVERIFIED);
    - bake-off backbone dense trên dev (BGE-M3, Vietnamese_Embedding, Qwen3-Embedding-0.6B, multilingual-e5-large), nếu muốn thêm mốc tham chiếu; không đổi định nghĩa C1/P1 khi chưa quyết;
