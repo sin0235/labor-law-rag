@@ -12,9 +12,14 @@ dependencies = [
     "bm25s>=0.3.11,<0.4",
     "bs4>=0.0.2",
     "fastapi>=0.142.2",
+    "matplotlib>=3.11.2",
+    "numpy>=2.4.6",
     "openpyxl>=3.1.5",
+    "pandas>=3.0.6",
     "pytest>=9.1.1",
     "ruff>=0.16.2",
+    "scikit-learn>=1.9.1",
+    "torch>=2.14.0",
 ]
 
 [project.scripts]
@@ -80,6 +85,13 @@ ai-review = [
 ]
 dense = [
   "sentence-transformers>=5.7,<6",
+]
+train = [
+  "torch>=2.4,<3",
+  "sentence-transformers>=5.7,<6",
+  "pandas>=2.2,<4",
+  "matplotlib>=3.9,<4",
+  "seaborn>=0.13,<1",
 ]
 dense-b0 = [
   "FlagEmbedding==1.4.2",

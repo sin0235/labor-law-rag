@@ -110,7 +110,7 @@ Version có trạng thái `UNKNOWN` hoặc `CONFLICT`, hoặc trùng văn bản 
 
 Trong `NORMATIVE_QA`, temporal gate đã loại version ngoài hiệu lực trước dense, nên `N_TEMP` không tác động lúc suy luận của luồng này. Vai trò của `N_TEMP` là dạy encoder tách nội dung khác biệt giữa các version gần trùng. Tác dụng của nó được đo ở ablation tắt temporal gate trên cùng corpus normative, không được suy ra từ C1–P1 normative. ALQAC không có phiên bản nên không dùng để đo `N_TEMP`.
 
-In-batch item phải qua cùng mask theo từng query; không tự coi positive của câu khác là negative. Mẫu thiếu positive hoặc negative hợp lệ không tham gia loss. Dataset có qrels chưa đầy đủ không cho phép suy mọi item chưa gán nhãn thành negative. Không dùng ViLegalExperts đang thiếu context, Zalo ngoài scope hoặc DRiLL chưa kiểm file làm phụ thuộc huấn luyện.
+In-batch item phải qua cùng mask theo từng query; không tự coi positive của câu khác là negative. Mẫu thiếu positive không tham gia loss. Câu không có hard negative sau lọc vẫn dùng in-batch negative đã qua mask; chỉ câu không còn negative nào bị bỏ. Hai công thức dữ liệu của lưới 2 x 2 dùng cùng tập câu train, nên khác biệt giữa chúng không do tập câu. Dataset có qrels chưa đầy đủ không cho phép suy mọi item chưa gán nhãn thành negative. Không dùng ViLegalExperts đang thiếu context, Zalo ngoài scope hoặc DRiLL chưa kiểm file làm phụ thuộc huấn luyện.
 
 P1 không thay gate hoặc tự xác lập hiệu lực. Lợi ích từ pool QA pháp luật rộng phải được đo trên evaluation lao động đã giữ độc lập; chưa đủ mẫu/checkpoint thì báo P1 chưa thực hiện, không đổi tên dense chưa fine-tune thành P1.
 
@@ -152,7 +152,7 @@ Dense retriever đã fine-tune truy xuất đúng tập của C1 cùng tác vụ
 3. **Cùng ngân sách tinh chỉnh trên dev:**
    - C1-BM25 chỉnh tham số $k_1$ và $b$.
    - C1-AITeamVN dùng nguyên checkpoint, không chọn checkpoint hoặc huấn luyện thêm bằng dữ liệu đề tài; không thêm vào lưới train 2 x 2. Chi phí bổ sung gồm encode corpus, dựng index và eval. Trước full eval phải chạy mẫu nhỏ B0/C1-AITeamVN trên đúng runtime Kaggle, kiểm trace và receipt theo gate chung.
-   - C1-PhoBERT và P1 chỉnh learning rate, temperature và số epoch với cùng số lượt thử, cùng 3 seed; báo trung bình và độ lệch.
+   - C1-PhoBERT và P1 chỉnh learning rate, temperature (lưới $\{0{,}02;\,0{,}05\}$) và số epoch với cùng số lượt thử, cùng 3 seed; báo trung bình và độ lệch.
    - Checkpoint chọn bằng dev. LoRA [29] chỉ dùng khi full fine-tune không vừa phần cứng, và áp dụng cùng chế độ cho hai mốc có huấn luyện.
 4. **Báo hai tầng chỉ số:** trước rerank để cô lập khe dense, và sau rerank cho kết quả đầu-cuối. Reranker dùng chung có thể làm co chênh lệch giữa các mốc; đây là đặc tính của khung, phải nêu khi diễn giải.
 5. **Tách backbone khỏi công thức dữ liệu:** chạy lưới 2 x 2 dưới đây. Nếu dữ liệu đề xuất cải thiện cả hai backbone, đó là bằng chứng giá trị của bộ dữ liệu không phụ thuộc vào một mô hình.
@@ -161,5 +161,7 @@ Dense retriever đã fine-tune truy xuất đúng tập của C1 cùng tác vụ
 |---|---|---|
 | PhoBERT | C1-PhoBERT | C1-PhoBERT + dữ liệu đề xuất |
 | BGE-M3 | P1 − dữ liệu đề xuất | P1 |
+
+Hai công thức còn khác nhau ở số negative mỗi câu: bản đề xuất trung bình 3,8 hard negative (0 đến 7), bản DPR luôn 3. Chênh lệch giữa hai ô có thể một phần do số negative chứ không do loại negative; số negative theo loại được ghi lúc huấn luyện để báo kèm. Bản đề xuất còn qua lọc false negative loại khoảng 52% ứng viên theo điểm BGE-M3 gốc, nên negative còn lại là những cái BGE-M3 vốn xếp thấp hơn positive.
 
 6. **Thống kê:** bootstrap ghép cặp theo câu hỏi, có khoảng tin cậy. Ước lượng sai khác tối thiểu phát hiện được (MDE) trên dev trước khi chốt cỡ test. Không kết luận "tốt hơn" khi khoảng tin cậy chứa 0.
