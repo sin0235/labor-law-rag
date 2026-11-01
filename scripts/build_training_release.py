@@ -22,7 +22,7 @@ FREEZE_DIR = EVAL / "eval_freeze_2026-11-01_v1"
 PAIRS = TRAIN / "train_pairs_2026-11-01_v2"
 SLUG = "vn-labor-law-rag-c1-v49"
 TITLE = "VN Labor Law RAG: C1 v49 corpus, train and eval"
-SUBTITLE = "Vietnamese labor-law corpus with temporal validity, hard-negative pairs and eval set"
+SUBTITLE = "Vietnamese labor-law corpus, temporal validity, hard negatives and eval set"
 # set trong eval_set.jsonl -> (thư mục trong gói, file nhãn nguồn); queries.jsonl nằm cạnh file nhãn
 EVAL_SETS = {
     "PRIMARY_OFFICIAL_QA": (
