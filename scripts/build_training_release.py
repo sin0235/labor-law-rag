@@ -18,9 +18,7 @@ RUNS = ROOT / "artifacts/runs/expand/synthetic_qa_2026-11-01"
 ACTIVE = "train_pairs_2026-11-01_v2"
 SLUG = "vn-labor-law-rag-c1-v49"
 TITLE = "VN Labor Law RAG: C1 v49 corpus and train pairs"
-SUBTITLE = (
-    "Vietnamese labor-law corpus snapshot with temporal validity and hard-negative train pairs"
-)
+SUBTITLE = "Vietnamese labor-law corpus with temporal validity and hard-negative pairs"
 # (nguồn trong repo, đường dẫn trong gói)
 FILES = [
     (TRAIN / ACTIVE / name, f"training/{ACTIVE}/{name}")
