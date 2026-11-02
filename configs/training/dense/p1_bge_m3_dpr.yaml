@@ -7,7 +7,6 @@ model:
   pooling: cls
   # sentence_bert_config.json: 8192; bảng position 8194, pad 1 nên giới hạn thật cũng 8192.
   max_seq_length: 8192
-  preprocessing: null
 data:
   pairs: train/pairs_dpr.jsonl
 output_dir: /kaggle/working/p1_bge_m3_dpr

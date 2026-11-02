@@ -6,7 +6,6 @@ model:
   revision: "???"
   pooling: "???"
   max_seq_length: "???"
-  preprocessing: "???"
 data:
   # Đường dẫn gói v49 trên Kaggle (log kernel M2 tlcn-m2-wseg-check v1, 02/11/2026).
   root: /kaggle/input/datasets/phctontrn/vn-labor-law-rag-c1-v49

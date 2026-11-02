@@ -43,8 +43,6 @@ class ModelSpec(_Strict):
     revision: Annotated[str, Field(pattern=_SHA)]
     pooling: Literal["mean", "cls"]
     max_seq_length: PositiveInt
-    # Chuỗi tiền xử lý (ví dụ tách từ VnCoreNLP). null: dùng văn bản gốc như BGE-M3.
-    preprocessing: Annotated[str, Field(min_length=1)] | None
 
 
 def _relative_data_path(value: str) -> str:

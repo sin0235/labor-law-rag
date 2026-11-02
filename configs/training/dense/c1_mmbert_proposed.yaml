@@ -1,0 +1,10 @@
+# C1-mmBERT + dữ liệu đề xuất: mmBERT-base + pairs (N_LEX, N_STRUCT, N_TEMP đã lọc).
+extends: base.yaml
+model:
+  name: jhu-clsp/mmBERT-base
+  revision: c5955035435e2bf121cde7f3c8863ef52ff35d82
+  pooling: mean
+  max_seq_length: "???"
+data:
+  pairs: train/pairs.jsonl
+output_dir: /kaggle/working/c1_mmbert_proposed

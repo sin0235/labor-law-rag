@@ -5,7 +5,6 @@ model:
   revision: 5617a9f61b028005a4858fdac845db406aefb181
   pooling: cls
   max_seq_length: 8192
-  preprocessing: null
 data:
   pairs: train/pairs.jsonl
 output_dir: /kaggle/working/p1_bge_m3_proposed

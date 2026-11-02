@@ -15,7 +15,7 @@ from labor_law_rag.training.config import (
 from labor_law_rag.training.metrics_log import MetricsLogger
 
 CONFIG_DIR = Path(__file__).resolve().parents[1] / "configs" / "training" / "dense"
-CELLS = ("c1_phobert_dpr", "c1_phobert_proposed", "p1_bge_m3_dpr", "p1_bge_m3_proposed")
+CELLS = ("c1_mmbert_dpr", "c1_mmbert_proposed", "p1_bge_m3_dpr", "p1_bge_m3_proposed")
 # Giá trị thử cho các ô "???"; giá trị thật chốt sau smoke.
 FILLED_BASE = {
     "train": {"gradcache_mini_batch_windows": 32},
@@ -37,15 +37,15 @@ def _deep_update(target: dict, changes: dict) -> dict:
     return target
 
 
-def _setup(tmp_path, cell="c1_phobert_dpr", base_changes=None, cell_changes=None) -> Path:
+def _setup(tmp_path, cell="c1_mmbert_dpr", base_changes=None, cell_changes=None) -> Path:
     """Chép base + một ô thật vào tmp, điền các ô "???" rồi áp thay đổi của test."""
     base = yaml.safe_load((CONFIG_DIR / "base.yaml").read_text(encoding="utf-8"))
     _deep_update(base, FILLED_BASE)
     _deep_update(base, base_changes or {})
     _write(tmp_path / "base.yaml", base)
     data = yaml.safe_load((CONFIG_DIR / f"{cell}.yaml").read_text(encoding="utf-8"))
-    if data["model"]["preprocessing"] == "???":
-        data["model"]["preprocessing"] = "vncorenlp-wseg@test"
+    if data["model"]["max_seq_length"] == "???":
+        data["model"]["max_seq_length"] = 1024
     _deep_update(data, cell_changes or {})
     _write(tmp_path / f"{cell}.yaml", data)
     return tmp_path / f"{cell}.yaml"
@@ -58,18 +58,19 @@ def test_repo_cells_load_once_placeholders_are_filled(tmp_path, cell):
     assert config.search.lr == [1.0e-5, 2.0e-5]
     assert config.search.temperature == [0.02, 0.05]
     assert config.data.pairs.startswith("train/pairs")
-    if cell.startswith("c1_phobert"):
-        assert (config.model.pooling, config.model.max_seq_length) == ("mean", 256)
+    if cell.startswith("c1_mmbert"):
+        assert config.model.name == "jhu-clsp/mmBERT-base"
+        assert (config.model.pooling, config.model.max_seq_length) == ("mean", 1024)
     else:
+        assert config.model.name == "BAAI/bge-m3"
         assert (config.model.pooling, config.model.max_seq_length) == ("cls", 8192)
-        assert config.model.preprocessing is None
 
 
 def test_repo_cells_refuse_to_load_with_placeholders():
     with pytest.raises(
         TrainingConfigError, match=r"chưa điền.*train\.gradcache_mini_batch_windows"
     ):
-        load_config(CONFIG_DIR / "c1_phobert_dpr.yaml")
+        load_config(CONFIG_DIR / "c1_mmbert_dpr.yaml")
 
 
 def test_missing_key_is_rejected(tmp_path):
@@ -199,7 +200,7 @@ def test_cli_overrides_are_recorded_in_config_and_receipt(tmp_path):
         "temperature": 0.02,
         "output_dir": str(tmp_path / "out"),
     }
-    assert record["resolved"]["config"]["output_dir"] == "/kaggle/working/c1_phobert_dpr"
+    assert record["resolved"]["config"]["output_dir"] == "/kaggle/working/c1_mmbert_dpr"
 
     with MetricsLogger(tmp_path / "out") as logger:
         logger.log_config(record)
@@ -211,7 +212,7 @@ def test_cli_overrides_are_recorded_in_config_and_receipt(tmp_path):
 
 def test_output_dir_defaults_to_yaml_and_is_not_listed_as_override(tmp_path):
     run, record = resolve_run(_setup(tmp_path), seed=11, lr=2.0e-5, temperature=0.05)
-    assert run.output_dir == "/kaggle/working/c1_phobert_dpr"
+    assert run.output_dir == "/kaggle/working/c1_mmbert_dpr"
     assert "output_dir" not in record["cli_overrides"]
 
 

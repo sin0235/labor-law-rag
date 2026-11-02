@@ -1,0 +1,13 @@
+# C1-mmBERT: mmBERT-base + pairs_dpr (in-batch + 3 N_LEX). Proposal 2.4.1, PR #28.
+extends: base.yaml
+model:
+  name: jhu-clsp/mmBERT-base
+  # SHA nhánh main trên HF (API, kiểm 02/11/2026).
+  revision: c5955035435e2bf121cde7f3c8863ef52ff35d82
+  # Proposal 2.4.1: mean pooling. Repo HF không có modules.json, sentence-transformers tự thêm Pooling mean.
+  pooling: mean
+  # Chốt sau khi kiểm mmBERT trên Kaggle T4 (NHIEM_VU_TIEP_THEO.md mục 1); train và index dùng cùng giá trị.
+  max_seq_length: "???"
+data:
+  pairs: train/pairs_dpr.jsonl
+output_dir: /kaggle/working/c1_mmbert_dpr
