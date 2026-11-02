@@ -360,6 +360,10 @@ def test_static_source_policy_merges_matching_discovery_but_rejects_conflicts(tm
         build_seed_catalog(scope_path, output)
 
 
+@pytest.mark.skipif(
+    not Path("data/external/vietnamese-legal-documents/data/metadata.parquet").exists(),
+    reason="cần dataset ngoài data/external (ngoài Git, không có trong CI)",
+)
 def test_snapshot_scope_builds_moit_fallback_artifact(tmp_path):
     output_path = tmp_path / "seed.json"
 
