@@ -87,6 +87,10 @@ class TrainSpec(_Strict):
     weight_decay: Annotated[float, Field(ge=0)]
     max_grad_norm: PositiveFloat
     max_epochs: PositiveInt
+    # Số lần đánh giá dev liên tiếp không cải thiện thì dừng; null: chạy hết max_epochs.
+    early_stopping_patience: PositiveInt | None
+    # Ngân sách một phiên (Kaggle giới hạn 12 giờ mỗi phiên); hết thì lưu last/ và thoát để resume.
+    time_budget_hours: PositiveFloat | None
     precision: Literal["fp32", "fp16", "bf16"]
 
 

@@ -29,6 +29,10 @@ train:
   weight_decay: 0.01
   max_grad_norm: 1.0
   max_epochs: 5
+  # Tính theo số lần đánh giá dev; chốt cùng eval.every_steps sau smoke.
+  early_stopping_patience: "???"
+  # Kaggle dừng phiên ở 12 giờ; chừa 1 giờ để lưu last/ (model + optimizer) và xuất output.
+  time_budget_hours: 11.0
   precision: fp16
 search:
   # Proposal 2.4.5: cùng số lượt thử, không bắt cùng giá trị lr. Mặc định là lưới của BGE-M3:

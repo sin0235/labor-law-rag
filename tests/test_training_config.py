@@ -18,7 +18,7 @@ CONFIG_DIR = Path(__file__).resolve().parents[1] / "configs" / "training" / "den
 CELLS = ("c1_mmbert_dpr", "c1_mmbert_proposed", "p1_bge_m3_dpr", "p1_bge_m3_proposed")
 # Giá trị thử cho các ô "???"; giá trị thật chốt sau smoke.
 FILLED_BASE = {
-    "train": {"gradcache_mini_batch_tokens": 16384},
+    "train": {"gradcache_mini_batch_tokens": 16384, "early_stopping_patience": 3},
     "eval": {"every_steps": 50},
     "seeds": [11, 22, 33],
 }
@@ -71,7 +71,8 @@ def test_repo_cells_load_once_placeholders_are_filled(tmp_path, cell):
 
 def test_repo_cells_refuse_to_load_with_placeholders():
     with pytest.raises(
-        TrainingConfigError, match=r"chưa điền.*model\.max_seq_length.*train\.gradcache_mini_batch_tokens"
+        TrainingConfigError,
+        match=r"chưa điền.*model\.max_seq_length.*train\.gradcache_mini_batch_tokens",
     ):
         load_config(CONFIG_DIR / "c1_mmbert_dpr.yaml")
 

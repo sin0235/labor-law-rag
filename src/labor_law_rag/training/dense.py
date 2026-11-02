@@ -1,0 +1,826 @@
+"""Trainer InfoNCE cho khe dense, dùng chung cho C1-mmBERT và P1 (lưới 2 x 2, proposal 2.4.5).
+
+Một lượt: `config.resolve_run` đọc YAML -> kiểm sha256 đầu vào theo `FREEZE.json` -> chia window toàn
+corpus bằng đúng `indexing.dense._unit_windows` (như lúc dựng index) -> train -> đánh giá dev định kỳ ->
+chọn checkpoint theo luật đã khóa -> lưu `best/` và `last/` -> receipt.
+
+Mỗi bước train (hợp đồng `docs/TRAIN_PAIRS_CONTRACT.md`, mục "Luật loss"):
+1. lấy `batch_queries` câu `split=train`; thứ tự mỗi epoch cố định theo seed;
+2. pool unit = positive và hard negative của cả batch, không trùng;
+3. encode query (nguyên văn, không prefix) và mọi window của pool;
+4. `cosine_scores` -> `aggregate_windows` (max qua window) -> `build_neg_type` -> `masked_infonce`.
+GradCache (luyug/GradCache, như `CachedLossMixin` của sentence-transformers 5.7): encode không gradient
+theo mini-batch tổng token, lấy gradient của loss theo embedding, rồi encode lại có gradient từng
+mini-batch và nối gradient vào. Kết quả bằng train cả batch một lần.
+
+Tối ưu: AdamW (không weight decay cho bias và tham số norm, như Trainer của transformers), lịch lr
+tuyến tính có warmup (`get_linear_schedule_with_warmup`), AMP fp16 với `GradScaler`, clip grad,
+gradient checkpointing.
+
+Chọn checkpoint (plan, Toàn chốt 02/11): so lần lượt recall@10 dev OFFICIAL_QA, MRR@10 OFFICIAL_QA,
+recall@10 SYNTHETIC, rồi ít bước hơn. Early stopping đếm số lần đánh giá liên tiếp không cải thiện.
+
+Resume: `last/` chứa model, trạng thái optimizer/scheduler/GradScaler/RNG, vị trí trong epoch, lịch
+sử dev, early stopping và hyperparameter tại thời điểm lưu. Hết `train.time_budget_hours` thì lưu
+`last/` và thoát với trạng thái PAUSED; phiên sau chạy lại cùng lệnh kèm `--resume-from <output cũ>`.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+import random
+import shutil
+import time
+from dataclasses import dataclass
+from functools import partial
+from pathlib import Path
+
+import numpy as np
+import torch
+
+from labor_law_rag.evaluation.retrieval_metrics import _mrr, _recall
+from labor_law_rag.evaluation.train_mining import CorpusView, build_view, in_batch_masked
+from labor_law_rag.indexing.dense import (
+    _WINDOW_OVERLAP,
+    _length_sorted_batches,
+    _token_count,
+    _unit_windows,
+)
+from labor_law_rag.training.config import ModelSpec, RunConfig, resolve_run
+from labor_law_rag.training.losses import (
+    aggregate_windows,
+    build_neg_type,
+    cosine_scores,
+    group_mean,
+    masked_infonce,
+    window_stats,
+)
+from labor_law_rag.training.metrics_log import MetricsLogger
+
+DEV_ORIGINS = ("OFFICIAL_QA", "SYNTHETIC")
+MRR_CUTOFF = 10  # MRR@10 như bảng eval
+STATE_FORMAT = 1
+_INPUTS = ("pairs", "units", "metadata", "graph_edges")
+
+
+class DenseTrainingError(ValueError):
+    """Đầu vào, cấu hình hoặc trạng thái resume không hợp lệ."""
+
+
+# ---------------------------------------------------------------------------------------------
+# Đầu vào
+
+
+@dataclass(frozen=True)
+class Query:
+    query_id: str
+    text: str
+    split: str
+    origin: str
+    positives: tuple[str, ...]
+    negatives: tuple[dict, ...]
+
+
+@dataclass
+class Corpus:
+    unit_ids: list[str]
+    column: dict[str, int]
+    window_texts: list[str]
+    window_lengths: list[int]
+    window_unit: list[int]
+    unit_windows: list[list[int]]
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as stream:
+        for block in iter(lambda: stream.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def _read_jsonl(path: Path) -> list[dict]:
+    with path.open(encoding="utf-8") as stream:
+        return [json.loads(line) for line in stream if line.strip()]
+
+
+def verified_inputs(run: RunConfig) -> dict[str, Path]:
+    """Đường dẫn đầu vào sau khi kiểm sha256 với `FREEZE.json` của gói dữ liệu."""
+    data = run.config.data
+    root = Path(data.root)
+    freeze_path = root / data.freeze
+    files = json.loads(freeze_path.read_text(encoding="utf-8")).get("files", {})
+    paths = {"freeze": freeze_path}
+    for key in _INPUTS:
+        rel = getattr(data, key)
+        if rel not in files:
+            raise DenseTrainingError(f"{rel} không có trong {data.freeze}")
+        path = root / rel
+        if _sha256(path) != files[rel]["sha256"]:
+            raise DenseTrainingError(f"lệch sha256 so với {data.freeze}: {rel}")
+        paths[key] = path
+    return paths
+
+
+def parse_queries(rows: list[dict], unit_ids: set[str]) -> list[Query]:
+    queries, seen = [], set()
+    for row in rows:
+        qid = row["query_id"]
+        if qid in seen:
+            raise DenseTrainingError(f"query_id trùng: {qid}")
+        seen.add(qid)
+        if row["split"] not in ("train", "dev") or row["origin"] not in DEV_ORIGINS:
+            raise DenseTrainingError(f"split/origin không hợp lệ: {qid}")
+        positives = tuple(row["positives"])
+        negatives = tuple(row["negatives"])
+        referenced = set(positives) | {item["unit_id"] for item in negatives}
+        if not positives or not referenced <= unit_ids:
+            raise DenseTrainingError(f"positive rỗng hoặc unit_id lạ: {qid}")
+        queries.append(Query(qid, row["query"], row["split"], row["origin"], positives, negatives))
+    return queries
+
+
+def build_corpus(units: list[dict], tokenizer, max_seq_length: int) -> Corpus:
+    """Window của mọi unit, đúng hàm và overlap của `build_dense_index` (`indexing/dense.py`)."""
+    overlap = min(_WINDOW_OVERLAP, max_seq_length // 4)
+    corpus = Corpus([], {}, [], [], [], [])
+    for unit in units:
+        row = len(corpus.unit_ids)
+        corpus.unit_ids.append(unit["unit_id"])
+        corpus.column[unit["unit_id"]] = row
+        indices = []
+        for text in _unit_windows(unit, tokenizer, max_seq_length, overlap):
+            indices.append(len(corpus.window_texts))
+            corpus.window_texts.append(text)
+            corpus.window_lengths.append(_token_count(tokenizer, text))
+            corpus.window_unit.append(row)
+        corpus.unit_windows.append(indices)
+    return corpus
+
+
+# ---------------------------------------------------------------------------------------------
+# Model và encode
+
+
+def _load_model(spec: ModelSpec, device: str, path: str | None = None):
+    """Nạp encoder từ HF (name + revision) hoặc từ thư mục `last/model` khi resume."""
+    from sentence_transformers import SentenceTransformer
+
+    kwargs = {"model_kwargs": {"attn_implementation": spec.attn_implementation}, "device": device}
+    if path is not None:
+        return SentenceTransformer(path, **kwargs)
+    return SentenceTransformer(spec.name, revision=spec.revision, **kwargs)
+
+
+def prepare_model(model, run: RunConfig) -> None:
+    spec, train = run.config.model, run.config.train
+    pooling = [module for module in model if type(module).__name__ == "Pooling"]
+    if len(pooling) != 1 or pooling[0].pooling_mode != spec.pooling:
+        raise DenseTrainingError(f"pooling của model khác YAML ({spec.pooling})")
+    if spec.max_seq_length > model.max_seq_length:
+        raise DenseTrainingError(
+            f"max_seq_length {spec.max_seq_length} vượt giới hạn model {model.max_seq_length}"
+        )
+    model.max_seq_length = spec.max_seq_length
+    if train.gradient_checkpointing:
+        model.gradient_checkpointing_enable({"use_reentrant": False})
+
+
+def _amp_dtype(precision: str, device: torch.device) -> torch.dtype | None:
+    if precision == "fp32":
+        return None
+    if device.type != "cuda":
+        raise DenseTrainingError(f"precision {precision} chỉ chạy trên GPU; CPU dùng fp32")
+    return torch.float16 if precision == "fp16" else torch.bfloat16
+
+
+def _features(model, texts: list[str], device: torch.device) -> dict:
+    features = model.preprocess(texts)
+    return {k: v.to(device) if isinstance(v, torch.Tensor) else v for k, v in features.items()}
+
+
+def _forward(model, features: dict, amp: torch.dtype | None) -> torch.Tensor:
+    with torch.autocast(features["input_ids"].device.type, dtype=amp, enabled=amp is not None):
+        return model(features)["sentence_embedding"].float()
+
+
+def token_chunks(lengths: list[int], budget: int) -> list[list[int]]:
+    """Mini-batch GradCache: gom chuỗi gần độ dài, tổng token sau padding không quá `budget`."""
+    order = sorted(range(len(lengths)), key=lambda i: (lengths[i], i))
+    chunks, chunk, longest = [], [], 0
+    for index in order:
+        grown = max(longest, lengths[index])
+        if chunk and grown * (len(chunk) + 1) > budget:
+            chunks.append(chunk)
+            chunk, grown = [], lengths[index]
+        chunk.append(index)
+        longest = grown
+    if chunk:
+        chunks.append(chunk)
+    return chunks
+
+
+@torch.no_grad()
+def encode_texts(model, texts, lengths, device, amp) -> torch.Tensor:
+    """Encode không gradient, gom batch như lúc dựng index (`_length_sorted_batches`)."""
+    out = None
+    for batch in _length_sorted_batches(lengths):
+        emb = _forward(model, _features(model, [texts[i] for i in batch], device), amp)
+        if out is None:
+            out = emb.new_empty((len(texts), emb.shape[1]))
+        out[batch] = emb
+    return out
+
+
+# ---------------------------------------------------------------------------------------------
+# Một bước train
+
+
+@dataclass
+class Batch:
+    query_texts: list[str]
+    query_lengths: list[int]
+    origins: list[str]
+    window_texts: list[str]
+    window_lengths: list[int]
+    window_unit: torch.Tensor
+    num_units: int
+    positive_mask: torch.Tensor
+    neg_type: torch.Tensor
+    mask_stats: dict[str, float]
+
+
+def make_batch(
+    queries: list[Query], corpus: Corpus, view: CorpusView, query_lengths: dict[str, int]
+) -> Batch:
+    pool: dict[str, None] = {}
+    for query in queries:
+        for uid in (*query.positives, *(item["unit_id"] for item in query.negatives)):
+            pool.setdefault(uid)
+    unit_ids = list(pool)
+    window_texts, window_lengths, window_unit = [], [], []
+    for j, uid in enumerate(unit_ids):
+        for w in corpus.unit_windows[corpus.column[uid]]:
+            window_texts.append(corpus.window_texts[w])
+            window_lengths.append(corpus.window_lengths[w])
+            window_unit.append(j)
+    positives = [list(q.positives) for q in queries]
+    neg_type, mask_stats = build_neg_type(
+        unit_ids, positives, [list(q.negatives) for q in queries], partial(in_batch_masked, view)
+    )
+    positive_mask = torch.tensor([[uid in set(pos) for uid in unit_ids] for pos in positives])
+    return Batch(
+        [q.text for q in queries],
+        [query_lengths[q.query_id] for q in queries],
+        [q.origin for q in queries],
+        window_texts,
+        window_lengths,
+        torch.tensor(window_unit, dtype=torch.long),
+        len(unit_ids),
+        positive_mask,
+        neg_type,
+        mask_stats,
+    )
+
+
+def backward_batch(model, batch: Batch, temperature, device, amp, scaler, budget):
+    """Tính loss của batch và backward vào tham số; GradCache khi `budget` là số nguyên."""
+    window_unit = batch.window_unit.to(device)
+    positive_mask = batch.positive_mask.to(device)
+    neg_type = batch.neg_type.to(device)
+
+    def loss_of(query_emb, window_emb):
+        unit_scores = aggregate_windows(
+            cosine_scores(query_emb, window_emb), window_unit, batch.num_units
+        )
+        return masked_infonce(unit_scores, positive_mask, neg_type, temperature)
+
+    def scaled(loss):
+        return scaler.scale(loss) if scaler is not None else loss
+
+    sides = ((batch.query_texts, batch.query_lengths), (batch.window_texts, batch.window_lengths))
+    if budget is None:
+        reps = [_forward(model, _features(model, texts, device), amp) for texts, _ in sides]
+        result = loss_of(*reps)
+        scaled(result.loss).backward()
+        return result
+
+    # GradCache bước 1: encode không gradient, giữ trạng thái RNG của từng mini-batch.
+    from sentence_transformers.base.losses.gradcache import RandContext
+
+    cached = []
+    for texts, lengths in sides:
+        chunks = []
+        rep = None
+        for idx in token_chunks(lengths, budget):
+            features = _features(model, [texts[i] for i in idx], device)
+            state = RandContext(*[v for v in features.values() if isinstance(v, torch.Tensor)])
+            with torch.no_grad():
+                emb = _forward(model, features, amp)
+            if rep is None:
+                rep = emb.new_empty((len(texts), emb.shape[1]))
+            rep[idx] = emb
+            chunks.append((idx, features, state))
+        cached.append((rep.detach().requires_grad_(), chunks))
+    # Bước 2: loss trên embedding, lấy gradient theo embedding.
+    result = loss_of(cached[0][0], cached[1][0])
+    scaled(result.loss).backward()
+    # Bước 3: encode lại có gradient từng mini-batch, nối gradient đã cache.
+    for rep, chunks in cached:
+        for idx, features, state in chunks:
+            with state:
+                emb = _forward(model, features, amp)
+            torch.dot(emb.flatten(), rep.grad[idx].flatten()).backward()
+    return result
+
+
+# ---------------------------------------------------------------------------------------------
+# Đánh giá dev
+
+
+def _ranked_units(
+    model, corpus, window_emb, window_unit, queries, lengths, max_len, k, device, amp
+):
+    ranked: dict[str, list[str]] = {}
+    accepted = [q for q in queries if lengths[q.query_id] <= max_len]
+    for q in queries:
+        ranked[q.query_id] = []  # query quá dài bị từ chối như runtime: tính là trượt
+    for start in range(0, len(accepted), 64):
+        part = accepted[start : start + 64]
+        query_emb = encode_texts(
+            model, [q.text for q in part], [lengths[q.query_id] for q in part], device, amp
+        )
+        unit_scores = aggregate_windows(
+            cosine_scores(query_emb, window_emb), window_unit, len(corpus.unit_ids)
+        )
+        top = unit_scores.topk(min(k, len(corpus.unit_ids)), dim=1).indices.tolist()
+        for q, row in zip(part, top, strict=True):
+            ranked[q.query_id] = [corpus.unit_ids[j] for j in row]
+    return ranked
+
+
+def evaluate_dev(model, corpus, queries, lengths, ks, max_len, device, amp) -> dict:
+    """recall@k, MRR@10 dense trên toàn corpus, theo origin (`evaluation/retrieval_metrics`)."""
+    was_training = model.training
+    model.eval()
+    window_emb = encode_texts(model, corpus.window_texts, corpus.window_lengths, device, amp)
+    window_unit = torch.tensor(corpus.window_unit, dtype=torch.long, device=window_emb.device)
+    ranked = _ranked_units(
+        model, corpus, window_emb, window_unit, queries, lengths, max_len, max(ks), device, amp
+    )
+    model.train(was_training)
+    metrics = {}
+    for origin in DEV_ORIGINS:
+        rows = [q for q in queries if q.origin == origin]
+        if not rows:
+            continue
+        values = {f"recall@{k}": [] for k in ks} | {"mrr": []}
+        for q in rows:
+            gold = set(q.positives)
+            for k in ks:
+                values[f"recall@{k}"].append(_recall(ranked[q.query_id], gold, k)["value"])
+            values["mrr"].append(_mrr(ranked[q.query_id], gold, MRR_CUTOFF)["value"])
+        metrics[origin] = {name: float(np.mean(v)) for name, v in values.items()}
+        metrics[origin]["n"] = float(len(rows))
+        metrics[origin]["rejected"] = float(sum(lengths[q.query_id] > max_len for q in rows))
+    return metrics
+
+
+def selection_key(metrics: dict, step: int) -> list[float]:
+    official = metrics.get("OFFICIAL_QA", {})
+    synthetic = metrics.get("SYNTHETIC", {})
+    return [
+        official.get("recall@10", 0.0),
+        official.get("mrr", 0.0),
+        synthetic.get("recall@10", 0.0),
+        -float(step),
+    ]
+
+
+# ---------------------------------------------------------------------------------------------
+# Checkpoint và resume
+
+
+def _resume_key(record: dict) -> str:
+    """sha256 của config đã phân giải, bỏ hai giá trị vận hành của từng phiên: output_dir (phiên
+    resume có thể ghi ra thư mục khác) và train.time_budget_hours (ngân sách của phiên)."""
+    resolved = json.loads(json.dumps(record["resolved"]))
+    resolved.pop("output_dir")
+    resolved["config"]["train"].pop("time_budget_hours")
+    canonical = json.dumps(resolved, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _rng_state() -> dict:
+    return {
+        "python": random.getstate(),
+        "numpy": np.random.get_state(),
+        "torch": torch.get_rng_state(),
+        "cuda": torch.cuda.get_rng_state_all() if torch.cuda.is_available() else [],
+    }
+
+
+def _set_rng_state(state: dict) -> None:
+    random.setstate(state["python"])
+    np.random.set_state(state["numpy"])
+    torch.set_rng_state(state["torch"])
+    if state["cuda"]:
+        torch.cuda.set_rng_state_all(state["cuda"])
+
+
+def _replace_dir(tmp: Path, final: Path) -> None:
+    """Thay thư mục gần như nguyên tử: phiên bị dừng giữa lúc lưu vẫn còn bản cũ hoặc bản mới."""
+    old = final.with_name(final.name + ".old")
+    if old.exists():
+        shutil.rmtree(old)
+    if final.exists():
+        final.rename(old)
+    tmp.rename(final)
+    if old.exists():
+        shutil.rmtree(old)
+
+
+def save_last(out: Path, model, optimizer, scheduler, scaler, state: dict) -> None:
+    tmp = out / "last.tmp"
+    if tmp.exists():
+        shutil.rmtree(tmp)
+    model.save(str(tmp / "model"))
+    torch.save(
+        {
+            "optimizer": optimizer.state_dict(),
+            "scheduler": scheduler.state_dict(),
+            "scaler": scaler.state_dict() if scaler is not None else None,
+            "rng": _rng_state(),
+        },
+        tmp / "optimizer.pt",
+    )
+    (tmp / "trainer_state.json").write_text(
+        json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    _replace_dir(tmp, out / "last")
+
+
+def save_best(out: Path, model) -> None:
+    tmp = out / "best.tmp"
+    if tmp.exists():
+        shutil.rmtree(tmp)
+    model.save(str(tmp))
+    _replace_dir(tmp, out / "best")
+
+
+def _truncate_metrics(path: Path, step: int) -> list[dict]:
+    """Bỏ các dòng ghi sau lần lưu last/ (bước đó sẽ chạy lại); trả các dòng dev còn giữ."""
+    if not path.exists():
+        return []
+    rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
+    kept = [row for row in rows if row["step"] <= step]
+    path.write_text(
+        "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in kept), encoding="utf-8"
+    )
+    return [row for row in kept if row["split"] == "dev"]
+
+
+def _prepare_resume(resume_from: Path, out: Path, record: dict, inputs_sha: dict) -> dict:
+    state = json.loads((resume_from / "last" / "trainer_state.json").read_text(encoding="utf-8"))
+    if state["format"] != STATE_FORMAT:
+        raise DenseTrainingError(f"trainer_state format {state['format']} không hỗ trợ")
+    if state["resume_key"] != _resume_key(record):
+        raise DenseTrainingError("config khác lượt đang resume (YAML, seed, lr hoặc temperature)")
+    if state["inputs_sha256"] != inputs_sha:
+        raise DenseTrainingError("dữ liệu đầu vào khác lượt đang resume")
+    # RUNNING: phiên trước bị ngắt (ví dụ Kaggle dừng ở 12 giờ) sau lần lưu last/ gần nhất.
+    if state["status"] not in ("RUNNING", "PAUSED", "MAX_STEPS"):
+        raise DenseTrainingError(f"lượt trước đã kết thúc ({state['status']}), không resume")
+    if resume_from.resolve() != out.resolve():
+        out.mkdir(parents=True, exist_ok=True)
+        if any(out.iterdir()):
+            raise DenseTrainingError(f"{out} phải rỗng khi resume từ thư mục khác")
+        shutil.copy2(resume_from / "metrics.jsonl", out / "metrics.jsonl")
+        if (resume_from / "best").exists():
+            shutil.copytree(resume_from / "best", out / "best")
+    return state
+
+
+# ---------------------------------------------------------------------------------------------
+# Vòng train
+
+
+def _seed_all(seed: int) -> None:
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+
+
+def epoch_order(n: int, seed: int, epoch: int) -> list[int]:
+    order = list(range(n))
+    random.Random(seed * 1_000_003 + epoch).shuffle(order)
+    return order
+
+
+def _decay_groups(model, weight_decay: float) -> list[dict]:
+    decay, no_decay = [], []
+    for param in model.parameters():
+        if param.requires_grad:
+            (decay if param.ndim >= 2 else no_decay).append(param)
+    return [
+        {"params": decay, "weight_decay": weight_decay},
+        {"params": no_decay, "weight_decay": 0.0},
+    ]
+
+
+def train(
+    run: RunConfig,
+    record: dict,
+    *,
+    max_steps: int | None = None,
+    resume_from: str | Path | None = None,
+    device: str | None = None,
+) -> dict:
+    """Chạy (hoặc resume) một lượt; trả trạng thái cuối (`status`, `best`, ...)."""
+    from transformers import get_linear_schedule_with_warmup
+
+    started = time.monotonic()
+    cfg = run.config
+    out = Path(run.output_dir)
+    device = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
+    amp = _amp_dtype(cfg.train.precision, device)
+    paths = verified_inputs(run)
+    inputs_sha = {key: _sha256(path) for key, path in sorted(paths.items())}
+
+    resume_from = Path(resume_from) if resume_from is not None else None
+    if resume_from is None and out.exists() and any(out.iterdir()):
+        raise DenseTrainingError(f"{out} đã có dữ liệu; dùng --resume-from hoặc thư mục mới")
+    state = _prepare_resume(resume_from, out, record, inputs_sha) if resume_from else None
+
+    _seed_all(run.seed)
+    units = _read_jsonl(paths["units"])
+    view = build_view(units, _read_jsonl(paths["metadata"]), _read_jsonl(paths["graph_edges"]))
+    queries = parse_queries(_read_jsonl(paths["pairs"]), set(view.units))
+    model_dir = str(resume_from / "last" / "model") if state else None
+    model = _load_model(cfg.model, str(device), model_dir)
+    prepare_model(model, run)
+    model.train()
+    max_len = cfg.model.max_seq_length
+    corpus = build_corpus(units, model.tokenizer, max_len)
+    lengths = {q.query_id: _token_count(model.tokenizer, q.text) for q in queries}
+    # Query dài hơn max_seq_length: runtime từ chối, nên bỏ khỏi train và tính trượt ở dev.
+    dropped = {q.query_id for q in queries if q.split == "train" and lengths[q.query_id] > max_len}
+    train_rows = [q for q in queries if q.split == "train" and q.query_id not in dropped]
+    dev_rows = [q for q in queries if q.split == "dev"]
+    if not train_rows or not dev_rows:
+        raise DenseTrainingError("cần cả câu train và câu dev")
+
+    batch_size = cfg.train.batch_queries
+    steps_per_epoch = math.ceil(len(train_rows) / batch_size)
+    total_steps = cfg.train.max_epochs * steps_per_epoch
+    warmup_steps = math.ceil(cfg.train.warmup_ratio * total_steps)
+    optimizer = torch.optim.AdamW(_decay_groups(model, cfg.train.weight_decay), lr=run.lr)
+    scheduler = get_linear_schedule_with_warmup(optimizer, warmup_steps, total_steps)
+    scaler = torch.amp.GradScaler(device.type) if amp == torch.float16 else None
+
+    if state is None:
+        state = {
+            "format": STATE_FORMAT,
+            "resume_key": _resume_key(record),
+            "inputs_sha256": inputs_sha,
+            "status": "RUNNING",
+            "step": 0,
+            "epoch": 0,
+            "batch_in_epoch": 0,
+            "best": None,
+            "evals_since_improvement": 0,
+            "dev_history": [],
+            "sessions": [],
+        }
+        dev_rows_kept: list[dict] = []
+    else:
+        resumed = torch.load(
+            resume_from / "last" / "optimizer.pt", map_location=device, weights_only=False
+        )
+        optimizer.load_state_dict(resumed["optimizer"])
+        scheduler.load_state_dict(resumed["scheduler"])
+        if scaler is not None:
+            scaler.load_state_dict(resumed["scaler"])
+        _set_rng_state(resumed["rng"])
+        dev_rows_kept = _truncate_metrics(out / "metrics.jsonl", state["step"])
+        state["status"] = "RUNNING"
+    session = {
+        "started_step": state["step"],
+        "max_steps": max_steps,
+        "resumed": resume_from is not None,
+    }
+    state["sessions"].append(session)
+
+    corpus_stats = window_stats(torch.tensor(corpus.window_unit), len(corpus.unit_ids))
+    record_extra = {
+        "config": record,
+        "dropped_train_queries": sorted(dropped),
+        "n_train": len(train_rows),
+        "n_dev": {o: sum(q.origin == o for q in dev_rows) for o in DEV_ORIGINS},
+        "corpus_windows": {"n_windows": len(corpus.window_texts), **corpus_stats},
+        "schedule": {
+            "steps_per_epoch": steps_per_epoch,
+            "total_steps": total_steps,
+            "warmup_steps": warmup_steps,
+        },
+        "device": _device_info(device),
+    }
+    budget_s = cfg.train.time_budget_hours * 3600 if cfg.train.time_budget_hours else None
+    every = cfg.eval.every_steps
+
+    def hyper() -> dict:
+        return {
+            "seed": run.seed,
+            "lr_peak": run.lr,
+            "lr_current": scheduler.get_last_lr()[0],
+            "temperature": run.temperature,
+            "batch_queries": batch_size,
+            "weight_decay": cfg.train.weight_decay,
+            "max_grad_norm": cfg.train.max_grad_norm,
+            "precision": cfg.train.precision,
+            "gradient_checkpointing": cfg.train.gradient_checkpointing,
+            "gradcache_mini_batch_tokens": cfg.train.gradcache_mini_batch_tokens,
+            "max_seq_length": max_len,
+            "amp_scale": scaler.get_scale() if scaler is not None else None,
+            **record_extra["schedule"],
+        }
+
+    def checkpoint(status: str) -> None:
+        state["status"] = status
+        state["hyper"] = hyper()
+        if state.get("saved_at_step") == state["step"] and (out / "last").exists():
+            # Model và optimizer đã lưu ở bước này; chỉ ghi lại trạng thái.
+            (out / "last" / "trainer_state.json").write_text(
+                json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+            )
+            return
+        state["saved_at_step"] = state["step"]
+        save_last(out, model, optimizer, scheduler, scaler, state)
+
+    def run_eval(logger: MetricsLogger) -> bool:
+        """Đánh giá dev; trả True nếu early stopping yêu cầu dừng."""
+        step = state["step"]
+        metrics = evaluate_dev(model, corpus, dev_rows, lengths, cfg.eval.ks, max_len, device, amp)
+        epoch = step / steps_per_epoch
+        for origin, values in metrics.items():
+            logger.log(step, "dev", values, origin=origin, epoch=epoch)
+        key = selection_key(metrics, step)
+        state["dev_history"].append({"step": step, "metrics": metrics})
+        if state["best"] is None or key > state["best"]["key"]:
+            state["best"] = {"step": step, "key": key, "metrics": metrics}
+            state["evals_since_improvement"] = 0
+            save_best(out, model)
+        else:
+            state["evals_since_improvement"] += 1
+        patience = cfg.train.early_stopping_patience
+        return patience is not None and state["evals_since_improvement"] >= patience
+
+    with MetricsLogger(out) as logger:
+        logger._dev.extend(  # đường cong dev của các phiên trước, để receipt đủ cả lượt
+            {k: row[k] for k in ("step", "name", "value", "origin") if k in row}
+            for row in dev_rows_kept
+        )
+        logger.log_config(record | {"hyper": hyper()})
+        orders: dict[int, list[int]] = {}
+        if state["step"] == 0 and not state["dev_history"] and run_eval(logger):
+            state["status"] = "EARLY_STOPPED"
+        while state["status"] == "RUNNING":
+            if state["step"] >= total_steps:
+                state["status"] = "COMPLETED"
+                break
+            if max_steps is not None and state["step"] >= max_steps:
+                state["status"] = "MAX_STEPS"
+                break
+            if budget_s is not None and time.monotonic() - started >= budget_s:
+                state["status"] = "PAUSED"
+                break
+            if state["epoch"] not in orders:
+                orders.clear()
+                orders[state["epoch"]] = epoch_order(len(train_rows), run.seed, state["epoch"])
+            order = orders[state["epoch"]]
+            start = state["batch_in_epoch"] * batch_size
+            picked = [train_rows[i] for i in order[start : start + batch_size]]
+            step_started = time.monotonic()
+            batch = make_batch(picked, corpus, view, lengths)
+            result = backward_batch(
+                model,
+                batch,
+                run.temperature,
+                device,
+                amp,
+                scaler,
+                cfg.train.gradcache_mini_batch_tokens,
+            )
+            if scaler is not None:
+                scaler.unscale_(optimizer)
+            grad_norm = float(
+                torch.nn.utils.clip_grad_norm_(model.parameters(), cfg.train.max_grad_norm)
+            )
+            lr_used = scheduler.get_last_lr()[0]
+            if scaler is not None:
+                scaler.step(optimizer)
+                scaler.update()
+            else:
+                optimizer.step()
+            scheduler.step()
+            optimizer.zero_grad(set_to_none=True)
+
+            state["step"] += 1
+            state["batch_in_epoch"] += 1
+            if state["batch_in_epoch"] >= steps_per_epoch:
+                state["epoch"] += 1
+                state["batch_in_epoch"] = 0
+            step = state["step"]
+            values = {
+                "loss": result.loss.item(),
+                "lr": lr_used,
+                "temperature": run.temperature,
+                "step_time_s": time.monotonic() - step_started,
+                "amp_skipped": float(not math.isfinite(grad_norm)),
+                **result.stats,
+                **batch.mask_stats,
+                **window_stats(batch.window_unit, batch.num_units),
+            }
+            if math.isfinite(grad_norm):
+                values["grad_norm"] = grad_norm
+            if device.type == "cuda":
+                values["cuda_max_mem_gb"] = torch.cuda.max_memory_allocated(device) / 2**30
+            epoch = step / steps_per_epoch
+            logger.log(step, "train", values, epoch=epoch)
+            for origin, loss in group_mean(result.per_query, result.valid, batch.origins).items():
+                logger.log(step, "train", {"loss": loss}, origin=origin, epoch=epoch)
+
+            if step % every == 0 or step == total_steps:
+                if run_eval(logger):
+                    state["status"] = "EARLY_STOPPED"
+                else:
+                    checkpoint("RUNNING")
+
+        if state["status"] in ("COMPLETED", "EARLY_STOPPED"):
+            if state["dev_history"][-1]["step"] != state["step"]:
+                run_eval(logger)  # bước cuối chưa được đánh giá
+            logger.log(state["best"]["step"], "dev", {"selected": 1.0})
+        checkpoint(state["status"])
+        session["ended_step"] = state["step"]
+        session["status"] = state["status"]
+        session["elapsed_s"] = round(time.monotonic() - started, 1)
+        logger.write_receipt(
+            paths,
+            seed=run.seed,
+            extra=record_extra
+            | {
+                "status": state["status"],
+                "best": state["best"],
+                "sessions": state["sessions"],
+                "hyper": state["hyper"],
+            },
+        )
+    return state
+
+
+def _device_info(device: torch.device) -> dict:
+    if device.type != "cuda":
+        return {"type": device.type}
+    props = torch.cuda.get_device_properties(device)
+    return {
+        "type": "cuda",
+        "name": props.name,
+        "total_memory_gb": round(props.total_memory / 2**30, 2),
+        "device_count": torch.cuda.device_count(),
+        "cuda": torch.version.cuda,
+    }
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description="Train dense bi-encoder theo YAML (lưới 2 x 2)")
+    parser.add_argument("--config", required=True, help="YAML của một ô, ví dụ c1_mmbert_dpr.yaml")
+    parser.add_argument("--seed", type=int, required=True)
+    parser.add_argument("--lr", type=float, required=True)
+    parser.add_argument("--temperature", type=float, required=True)
+    parser.add_argument("--output-dir")
+    parser.add_argument("--resume-from", help="thư mục output của phiên trước (có last/)")
+    parser.add_argument("--max-steps", type=int, help="chỉ cho smoke: dừng ở bước này, lưu last/")
+    args = parser.parse_args(argv)
+    run, record = resolve_run(
+        args.config,
+        seed=args.seed,
+        lr=args.lr,
+        temperature=args.temperature,
+        output_dir=args.output_dir,
+    )
+    if args.max_steps is not None:
+        record["cli_overrides"]["max_steps"] = args.max_steps
+    state = train(run, record, max_steps=args.max_steps, resume_from=args.resume_from)
+    print(
+        json.dumps(
+            {"status": state["status"], "step": state["step"], "best": state["best"]},
+            ensure_ascii=False,
+        )
+    )
+
+
+if __name__ == "__main__":
+    main()
