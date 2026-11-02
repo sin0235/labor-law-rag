@@ -58,6 +58,14 @@ def _metadata(unit_id: str, article: str) -> dict:
     }
 
 
+def _law_metadata(unit_id: str, path: list[str]) -> dict:
+    return {
+        "unit_id": unit_id,
+        "document": {"number": "45/2019/QH14", "title": "Bộ luật Lao động"},
+        "structure": {"path": path},
+    }
+
+
 def _renderer(evidence: list[dict]) -> str:
     return "\n\n".join(f"[{row['evidence_id']}]\n{row['text']}" for row in evidence)
 
@@ -309,7 +317,7 @@ def test_source_role_assignments_reject_reference_only_cue_and_unverified_conten
             "unit_id": "unit-source",
             "roles": ["DIRECT_RULE"],
             "assignment_basis": "FUSED_SEED",
-            "policy_version": "c1_source_role_cues_v2",
+            "policy_version": "c1_source_role_cues_v4",
             "content_hash": unit["content_hash"],
             "source_span": None,
             "resolved_reference": None,
@@ -386,7 +394,7 @@ def test_fused_seed_direct_rule_is_bound_to_explicit_document_and_provision_path
             "unit_id": target["unit_id"],
             "roles": ["DIRECT_RULE"],
             "assignment_basis": "FUSED_SEED",
-            "policy_version": "c1_source_role_cues_v2",
+            "policy_version": "c1_source_role_cues_v4",
             "content_hash": target["content_hash"],
             "source_span": None,
             "resolved_reference": {
@@ -399,7 +407,19 @@ def test_fused_seed_direct_rule_is_bound_to_explicit_document_and_provision_path
     ]
 
 
-def test_c1_selector_uses_reranker_relevance_before_token_savings_for_equal_role_gain():
+@pytest.mark.parametrize(
+    ("locked", "expected"),
+    [
+        # Locator đã khóa: chỉ giữ Điều 36 khoản 1, seed lạc đường dẫn không được thêm.
+        (True, ["version-law-36"]),
+        # Câu hỏi chưa khóa locator: selector bổ sung seed còn nội dung, nhưng seed
+        # có điểm rerank cao nhất vẫn đứng trước dù tốn nhiều token hơn.
+        (False, ["version-law-36", "version-law-62"]),
+    ],
+)
+def test_c1_selector_uses_reranker_relevance_before_token_savings_for_equal_role_gain(
+    locked, expected
+):
     plan = {
         "question": "Theo Điều 36 khoản 1 điểm a của Luật 45/2019/QH14?",
         "legal_as_of": "2026-09-04",
@@ -408,6 +428,15 @@ def test_c1_selector_uses_reranker_relevance_before_token_savings_for_equal_role
             {
                 "issue_id": "issue-1",
                 "text": "Nội dung tại Điều 36 khoản 1 điểm a?",
+                "explicit_provision_refs": [
+                    {
+                        "document_number": "45/2019/QH14",
+                        "path": ["ARTICLE:36", "CLAUSE:1"],
+                        "source_span": {"start": 10, "end": 34, "text": "Điều 36 khoản 1"},
+                    }
+                ]
+                if locked
+                else [],
                 "evidence_role": "DIRECT_RULE",
                 "required_evidence_roles": ["DIRECT_RULE"],
                 "time_basis": "LEGAL_AS_OF",
@@ -463,15 +492,15 @@ def test_c1_selector_uses_reranker_relevance_before_token_savings_for_equal_role
             },
         ],
         {
-            "unit-law-36": _metadata("unit-law-36", "36"),
-            "unit-law-62": _metadata("unit-law-62", "62"),
+            "unit-law-36": _law_metadata("unit-law-36", ["ARTICLE:36", "CLAUSE:1", "POINT:a"]),
+            "unit-law-62": _law_metadata("unit-law-62", ["ARTICLE:62", "CLAUSE:2", "POINT:a"]),
         },
         budget=4096,
     )
 
     assert result["status"] == "READY"
-    assert [row["source_entity_id"] for row in result["selected_evidence"]] == ["version-law-36"]
-    assert [row["text"] for row in result["generator_context"]["evidence"]] == [target_text]
+    assert [row["source_entity_id"] for row in result["selected_evidence"]] == expected
+    assert result["generator_context"]["evidence"][0]["text"] == target_text
 
 
 def test_interval_role_coverage_requires_the_full_half_open_query_window():
@@ -640,7 +669,7 @@ def test_c1_selector_never_selects_half_a_required_path_over_budget():
     )
 
     assert result["status"] == "INSUFFICIENT_EVIDENCE"
-    assert result["reason_code"] == "MANDATORY_PROOF_OVER_BUDGET"
+    assert result["reason_code"] == "CONTEXT_SELECTION_INCOMPLETE"
     assert result["missing_issue_roles"] == [("issue-1", "PROCEDURE")]
     assert result["generator_context"]["evidence_path"] == []
     assert [row["text"] for row in result["generator_context"]["evidence"]] == ["seed proof"]

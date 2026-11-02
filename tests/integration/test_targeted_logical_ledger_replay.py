@@ -13,6 +13,10 @@ ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = (
     ROOT / "artifacts/runs/expand/ledger_minimize_2026-10-13/" / "targeted_logical_ledger_replay.py"
 )
+if not SCRIPT.exists():
+    pytest.skip(
+        "driver nằm ở artifacts/runs (ngoài Git, không có trong CI)", allow_module_level=True
+    )
 SPEC = importlib.util.spec_from_file_location("targeted_logical_ledger_replay", SCRIPT)
 assert SPEC is not None and SPEC.loader is not None
 REPLAY = importlib.util.module_from_spec(SPEC)

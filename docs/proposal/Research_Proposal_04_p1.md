@@ -29,7 +29,7 @@ Các hạn chế đã biết của mốc mmBERT, nêu từ đặc tính đã cô
 3. 307 triệu tham số (110 triệu không tính embedding) theo model card; kích thước, tokenizer và độ dài ngữ cảnh khác BGE-M3, nên chênh lệch giữa C1-mmBERT và P1 không quy riêng cho công thức dữ liệu; lưới 2 x 2 ở mục 2.4.5 dùng để tách phần này.
 4. Negative lấy từ thứ hạng retriever dễ chứa false negative [25].
 
-`max_seq_length` dùng khi huấn luyện và khi dựng index phải bằng nhau và được ghi vào manifest. Giá trị cụ thể chốt sau lượt smoke train trên phần cứng Kaggle, theo bộ nhớ và tỷ lệ đơn vị chia được window ở các ngưỡng trên.
+`max_seq_length` dùng khi huấn luyện và khi dựng index phải bằng nhau và được ghi vào manifest. Phép đo trên Kaggle T4 cho thấy fine-tune đầy đủ fp16 với gradient checkpointing vừa bộ nhớ đến 8192 token; Trần Phúc Toàn chốt `max_seq_length = 8192` cho cả huấn luyện và dựng index của C1-mmBERT, vì chỉ ở ngưỡng này không còn đơn vị nào không chia được window.
 
 ### 2.4.2. Sơ đồ phương pháp
 
