@@ -23,7 +23,7 @@ STAGES = ("pre_rerank", "post_rerank")
 
 
 def article_status(metadata_rows, as_of):
-    """Điều ENDED khi mọi version có interval đã kết thúc trước hoặc tại mốc tra cứu."""
+    """Điều ENDED khi mọi version (PROVISION_VERSION) có interval đã kết thúc trước hoặc tại mốc tra cứu."""
     ends = article_ends(metadata_rows)
     return {key: status_at(values, as_of) for key, values in ends.items()}
 
@@ -39,7 +39,9 @@ def _article_key(row):
 def article_ends(metadata_rows):
     ends = defaultdict(list)
     for row in metadata_rows:
-        key = _article_key(row)
+        # Chỉ PROVISION_VERSION có interval; dòng LEGISLATIVE_ACTION (valid_to rỗng) không phải version
+        # và không được giữ một Điều đã hết hiệu lực ở trạng thái chưa kết thúc.
+        key = _article_key(row) if row.get("unit_type") == "PROVISION_VERSION" else None
         if key:
             interval = (row.get("temporal") or {}).get("legal_interval") or {}
             ends[key].append(interval.get("valid_to"))

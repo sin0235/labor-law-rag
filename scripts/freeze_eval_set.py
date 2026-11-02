@@ -2,7 +2,7 @@
 
 Panel (CURRENT/MIXED/STALE, và CURRENT_VERIFIED/CURRENT_UNVERIFIED) tính từ interval trong metadata và
 units C1 v49 tại mốc `--as-of` (mặc định snapshot 2026-09-04), cùng luật với scripts/score_version_panels.py.
-Khóa Điều được chuẩn hóa như build_train_inputs (số hiệu viết hoa) và Điều gold không có trong metadata bị
+Chỉ dòng PROVISION_VERSION tính vào ENDED. Khóa Điều được chuẩn hóa như build_train_inputs (số hiệu viết hoa) và Điều gold không có trong metadata bị
 báo lỗi thay vì lặng lẽ tính thành CURRENT. Scorer đọc file này qua --frozen để panel không đổi theo lần chạy.
 """
 
@@ -29,7 +29,8 @@ SOURCES = {
 }
 UNITS_SHA = "03e73f258fbc2f534cf4f402f0d0c092935ad87cddc5f763ae4550a34571bbed"
 META_SHA = "8d561bb1a29bbb1b2a5e92f97b84123501c35ea4b4ef42f42e97ee2be9762b1b"
-OUT = EVAL / "eval_freeze_2026-11-01_v1"
+PREVIOUS = EVAL / "eval_freeze_2026-11-01_v1"
+OUT = EVAL / "eval_freeze_2026-11-02_v2"
 
 
 def sha(path):
@@ -94,6 +95,24 @@ def main():
                     "has_time_mention": bool(label["question_time_mentions"]),
                 }
             )
+    before = {(x["set"], x["query_id"]): x for x in rows(PREVIOUS / "eval_set.jsonl")}
+    changed = [
+        {
+            "set": x["set"],
+            "query_id": x["query_id"],
+            "before": before[(x["set"], x["query_id"])]["current_detail"]
+            or before[(x["set"], x["query_id"])]["gold_epoch"],
+            "after": x["current_detail"] or x["gold_epoch"],
+        }
+        for x in frozen
+        if (
+            before[(x["set"], x["query_id"])]["gold_epoch"],
+            before[(x["set"], x["query_id"])]["current_detail"],
+        )
+        != (x["gold_epoch"], x["current_detail"])
+    ]
+    if set(before) != {(x["set"], x["query_id"]) for x in frozen}:
+        raise ValueError("Tập câu của bản đóng băng mới khác bản v1")
     OUT.mkdir(exist_ok=False)
     payload = "".join(json.dumps(x, ensure_ascii=False, sort_keys=True) + "\n" for x in frozen)
     (OUT / "eval_set.jsonl").write_text(payload, encoding="utf-8")
@@ -109,13 +128,21 @@ def main():
         "schema_version": 1,
         "namespace": "expand",
         "artifact_kind": "EVAL_SET_FREEZE",
-        "frozen_on": "2026-11-01",
+        "frozen_on": "2026-11-02",
+        "supersedes": {
+            "path": str(PREVIOUS.relative_to(ROOT)),
+            "manifest_sha256": sha(PREVIOUS / "manifest.json"),
+            "eval_set_sha256": sha(PREVIOUS / "eval_set.jsonl"),
+            "reason": "article_ends tính cả dòng LEGISLATIVE_ACTION (valid_to rỗng) nên Điều đã hết hiệu lực bị xếp chưa kết thúc",
+            "changed_queries": changed,
+        },
         "as_of": args.as_of,
-        "panel_rule": "Điều ENDED khi mọi version có valid_to <= as_of; CURRENT khi không Điều gold nào ENDED; "
+        "panel_rule": "Điều ENDED khi mọi version (PROVISION_VERSION) có valid_to <= as_of; CURRENT khi không Điều gold nào ENDED; "
         "STALE khi mọi Điều gold ENDED; còn lại MIXED. valid_to rỗng là NOT_ENDED. CURRENT_VERIFIED khi mọi "
         "Điều gold có version mà temporal_validity trả TRUE tại as_of.",
         "main_table": "CURRENT (gồm CURRENT_VERIFIED và CURRENT_UNVERIFIED, luôn báo kèm hai phần); "
-        "STALE và MIXED là panel phụ. Quyết định ngày 01/11/2026, trước khi có kết quả eval trên bộ này.",
+        "STALE và MIXED là panel phụ. Quyết định ngày 01/11/2026, trước khi có kết quả eval trên bộ này; "
+        "số câu theo quy tắc ENDED đã sửa ngày 02/11/2026 (xem supersedes).",
         "sets": {
             "PRIMARY_OFFICIAL_QA": "178 câu EVAL của Q&A chính thức, Điều tách rời với train; bộ chính cho Q1/Q2",
             "LEGACY_FAIR_V32": "panel bảng chính cũ (218 câu); đã dùng trong phát triển C1, chỉ báo phụ",
