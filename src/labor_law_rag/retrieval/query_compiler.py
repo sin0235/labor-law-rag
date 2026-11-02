@@ -566,7 +566,9 @@ def _canonical_document_aliases(aliases: dict[str, list[str]]) -> dict[str, list
 
 
 def _matching_aliases(
-    question: str, aliases: dict[str, list[str]] | None
+    question: str,
+    aliases: dict[str, list[str]] | None,
+    alias_resolution: dict[tuple[str, ...], str] | None = None,
 ) -> tuple[list[dict], list[dict]]:
     if aliases is None:
         return [], []
@@ -613,8 +615,11 @@ def _matching_aliases(
                 numbers = matched
                 end = explicit.end()
         span = _span(question, start, end)
+        chosen = (alias_resolution or {}).get(tuple(sorted(numbers)))
         if len(numbers) == 1:
             refs.append({"number": next(iter(numbers)), "source_span": span})
+        elif chosen in numbers:
+            refs.append({"number": chosen, "source_span": span})
         else:
             unresolved.append(
                 {
@@ -637,13 +642,15 @@ def document_aliases_sha256(aliases: dict[str, list[str]]) -> str:
 
 
 def _document_refs(
-    question: str, aliases: dict[str, list[str]] | None
+    question: str,
+    aliases: dict[str, list[str]] | None,
+    alias_resolution: dict[tuple[str, ...], str] | None = None,
 ) -> tuple[list[dict], list[dict]]:
     refs = [
         {"number": match.group(), "source_span": _span(question, match.start(), match.end())}
         for match in _DOCUMENT_RE.finditer(question)
     ]
-    alias_refs, unresolved = _matching_aliases(question, aliases)
+    alias_refs, unresolved = _matching_aliases(question, aliases, alias_resolution)
     seen = {(ref["number"], ref["source_span"]["start"]) for ref in refs}
     refs.extend(
         ref for ref in alias_refs if (ref["number"], ref["source_span"]["start"]) not in seen
@@ -2145,8 +2152,13 @@ def compile_query(
     legal_interval: dict | None = None,
     case_facts: list[dict] | None = None,
     document_aliases: dict[str, list[str]] | None = None,
+    alias_resolution: dict[tuple[str, ...], str] | None = None,
 ) -> dict:
-    """Tạo QueryPlan giữ nguyên span của câu hỏi và provenance của input caller."""
+    """Tạo QueryPlan giữ nguyên span của câu hỏi và provenance của input caller.
+
+    `alias_resolution` ánh xạ bộ số hiệu ứng viên (đã sắp xếp) tới số hiệu được chọn; chỉ caller có
+    dữ liệu hiệu lực (temporal) mới dựng bảng này, compiler không tự đoán.
+    """
     if not isinstance(question, str) or not question.strip():
         raise QueryCompilationError("question phải là chuỗi không rỗng")
     request_as_of = (
@@ -2157,7 +2169,7 @@ def compile_query(
         raise QueryCompilationError("legal_as_of và legal_interval loại trừ nhau")
 
     caller_facts = _validate_case_facts(case_facts)
-    document_refs, alias_unresolved = _document_refs(question, document_aliases)
+    document_refs, alias_unresolved = _document_refs(question, document_aliases, alias_resolution)
     provision_refs, provision_unresolved = _provision_refs(
         question, document_refs, alias_unresolved
     )

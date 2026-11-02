@@ -583,6 +583,31 @@ def temporal_validity(unit: dict, issue: dict, *, snapshot_cutoff: str) -> dict:
     return result("UNKNOWN", "MIXED_EFFECTIVITY_WITHIN_QUERY_INTERVAL")
 
 
+def resolve_alias_by_legal_time(
+    units_by_document: dict[str, list[dict]],
+    candidates: list[str],
+    issue: dict,
+    *,
+    snapshot_cutoff: str,
+) -> str | None:
+    """Chọn văn bản duy nhất có provision `TRUE` tại thời điểm của issue, nếu không thì `None`.
+
+    Mọi ứng viên phải có unit trong corpus: ứng viên không có dữ liệu không được coi là hết hiệu lực.
+    Ứng viên còn lại chỉ có `FALSE`/`UNKNOWN` nên không thể vào normative retrieval ở thời điểm này.
+    """
+    in_force = []
+    for number in candidates:
+        units = units_by_document.get(number)
+        if not units:
+            return None
+        if any(
+            temporal_validity(unit, issue, snapshot_cutoff=snapshot_cutoff)["status"] == "TRUE"
+            for unit in units
+        ):
+            in_force.append(number)
+    return in_force[0] if len(in_force) == 1 else None
+
+
 def query_applicable_segments(
     unit: dict,
     issue: dict,
