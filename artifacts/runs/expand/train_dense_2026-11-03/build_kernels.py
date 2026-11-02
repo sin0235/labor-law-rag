@@ -1,0 +1,151 @@
+"""Sinh kernel Kaggle (kernel.py + kernel-metadata.json) từ `runner.py`.
+
+Payload = `git archive <ref> src/labor_law_rag configs/training` (chỉ code đã commit), nhúng base64
+kèm sha256 và commit vào kernel. Không push: đẩy lên Kaggle là bước riêng, chỉ làm khi được yêu cầu.
+
+Ví dụ:
+  python build_kernels.py check
+  python build_kernels.py train --config c1_mmbert_dpr.yaml --seed 11 --lr 1e-4 --temperature 0.05
+  python build_kernels.py train ... --resume-kernel sangphanwpgg/<slug phiên trước>
+
+Với train, script phân giải YAML lấy từ chính payload bằng `resolve_run`, nên YAML còn "???" hoặc
+lr/temperature/seed ngoài lưới bị từ chối ngay lúc build thay vì trên Kaggle.
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import hashlib
+import io
+import json
+import subprocess
+import sys
+import tarfile
+import tempfile
+from pathlib import Path
+
+import yaml
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parents[3]
+OWNER = "sangphanwpgg"
+DATASET = "phctontrn/vn-labor-law-rag-c1-v49"
+CHECK_CELLS = ["c1_mmbert_dpr.yaml", "p1_bge_m3_dpr.yaml"]
+CHECK_LENGTHS = [512, 1024, 2048, 4096, 8192]
+
+
+def git(*args: str) -> bytes:
+    return subprocess.run(["git", *args], cwd=REPO, check=True, capture_output=True).stdout
+
+
+def payload(ref: str) -> tuple[bytes, str]:
+    commit = git("rev-parse", ref).decode().strip()
+    data = git("archive", "--format=tar.gz", commit, "src/labor_law_rag", "configs/training")
+    return data, commit
+
+
+def slug_part(value: float) -> str:
+    return f"{value:g}".replace(".", "p")
+
+
+def check_train_choice(data: bytes, args) -> None:
+    """Phân giải YAML trong payload như trainer sẽ làm trên Kaggle."""
+    with tempfile.TemporaryDirectory() as tmp:
+        with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
+            archive.extractall(tmp, filter="data")
+        sys.path.insert(0, str(Path(tmp) / "src"))
+        from labor_law_rag.training.config import resolve_run
+
+        resolve_run(
+            Path(tmp) / "configs/training/dense" / args.config,
+            seed=args.seed,
+            lr=args.lr,
+            temperature=args.temperature,
+        )
+        sys.path.pop(0)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("mode", choices=("check", "train"))
+    parser.add_argument("--ref", default="HEAD")
+    parser.add_argument("--config")
+    parser.add_argument("--seed", type=int)
+    parser.add_argument("--lr", type=float)
+    parser.add_argument("--temperature", type=float)
+    parser.add_argument("--max-steps", type=int)
+    parser.add_argument("--resume-kernel", help="owner/slug của kernel phiên trước (gắn output làm input)")
+    parser.add_argument("--out", type=Path, default=REPO / ".scratch" / "kaggle_kernels")
+    args = parser.parse_args()
+
+    data, commit = payload(args.ref)
+    if args.mode == "check":
+        base = yaml.safe_load((REPO / "configs/training/dense/base.yaml").read_text(encoding="utf-8"))
+        run = {
+            "mode": "check",
+            "cells": CHECK_CELLS,
+            "lengths": CHECK_LENGTHS,
+            "max_batch": 64,
+            "encode_length": 8192,
+            "units": base["data"]["units"],
+        }
+        slug = "tlcn-dense-backbone-check"
+    else:
+        missing = [k for k in ("config", "seed", "lr", "temperature") if getattr(args, k) is None]
+        if missing:
+            parser.error(f"train cần: {', '.join(missing)}")
+        check_train_choice(data, args)
+        run = {
+            "mode": "train",
+            "config": args.config,
+            "seed": args.seed,
+            "lr": args.lr,
+            "temperature": args.temperature,
+            "max_steps": args.max_steps,
+        }
+        cell = Path(args.config).stem.replace("_", "-")
+        slug = (
+            f"tlcn-train-{cell}-s{args.seed}-lr{slug_part(args.lr)}-t{slug_part(args.temperature)}"
+        )
+        if args.max_steps is not None:
+            slug += f"-smoke{args.max_steps}"
+
+    template = (HERE / "runner.py").read_text(encoding="utf-8")
+    kernel = (
+        template.replace("__RUN__", json.dumps(run, ensure_ascii=False))
+        .replace("__PAYLOAD_SHA__", hashlib.sha256(data).hexdigest())
+        .replace("__PAYLOAD__", base64.b64encode(data).decode())
+        .replace("__COMMIT__", commit)
+    )
+    out = args.out / slug
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "kernel.py").write_text(kernel, encoding="utf-8", newline="\n")
+    metadata = {
+        "id": f"{OWNER}/{slug}",
+        "title": slug.replace("-", " "),
+        "code_file": "kernel.py",
+        "language": "python",
+        "kernel_type": "script",
+        "is_private": True,
+        "enable_gpu": True,
+        "enable_tpu": False,
+        "enable_internet": True,
+        "dataset_sources": [DATASET],
+        "kernel_sources": [args.resume_kernel] if args.resume_kernel else [],
+        "competition_sources": [],
+        "model_sources": [],
+    }
+    (out / "kernel-metadata.json").write_text(
+        json.dumps(metadata, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n"
+    )
+    print(
+        json.dumps(
+            {"out": str(out), "commit": commit, "payload_bytes": len(data), "run": run},
+            ensure_ascii=False,
+        )
+    )
+
+
+if __name__ == "__main__":
+    main()
