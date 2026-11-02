@@ -1,0 +1,40 @@
+# Luật chung cho bốn ô của lưới 2 x 2 (plan_sang_trien_khai.md mục 6-8).
+# File của từng ô dùng `extends: base.yaml` và chỉ ghi đè khóa đã có ở đây.
+# "???" = chưa điền; trainer từ chối chạy khi còn "???".
+model:
+  name: "???"
+  revision: "???"
+  pooling: "???"
+  max_seq_length: "???"
+  preprocessing: "???"
+data:
+  # Đường dẫn gói v49 trên Kaggle (log kernel M2 tlcn-m2-wseg-check v1, 02/11/2026).
+  root: /kaggle/input/datasets/phctontrn/vn-labor-law-rag-c1-v49
+  # Đường dẫn tương đối trong gói, sha256 kiểm theo FREEZE.json; eval/ bị từ chối.
+  freeze: FREEZE.json
+  pairs: "???"
+  units: corpus/data/processed/expand/2026-09-04/fair_eval_v48_data_repair/logical_units/logical_retrieval_units.jsonl
+  metadata: corpus/artifacts/indexes/expand/fair_eval_v48_data_repair/c1/metadata/metadata.jsonl
+  graph_edges: corpus/artifacts/runs/expand/fair_eval_2026-10-24_v31/original_278/review_repair_v48/prepared_data_native/graph/graph_edges.jsonl
+train:
+  # Batch logic bằng nhau ở cả 4 ô; mốc 64 theo [31], chốt lại sau smoke (plan mục 8.3).
+  batch_queries: 64
+  # null = tắt GradCache; số window mỗi mini-batch đo ở smoke (plan mục 4).
+  gradcache_mini_batch_windows: "???"
+  warmup_ratio: 0.1
+  weight_decay: 0.01
+  max_grad_norm: 1.0
+  max_epochs: 5
+  precision: fp16
+search:
+  # Cùng lưới cho cả 4 ô (proposal 04 dòng 152-155).
+  lr: [1.0e-5, 2.0e-5]
+  temperature: [0.02, 0.05]
+eval:
+  every_steps: "???"
+  select_metric: recall@10
+  select_origin: OFFICIAL_QA
+  ks: [10, 50, 100]
+# 3 seed cố định, chốt trước khi chạy (proposal 2.4.5).
+seeds: "???"
+output_dir: "???"

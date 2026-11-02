@@ -1,0 +1,265 @@
+"""Nạp cấu hình train dense từ YAML, kiểm chặt, không có giá trị mặc định trong code.
+
+Bố cục (plan mục 7): mỗi ô của lưới 2 x 2 là một file YAML có khóa ``extends`` trỏ tới
+``base.yaml``. File ô chỉ được ghi đè khóa đã có trong base, nên gõ sai tên khóa thì báo lỗi
+thay vì lặng lẽ thêm khóa mới. Base giữ luật chung (lưới lr x temperature, seed, luật chọn
+checkpoint) để cả bốn ô có cùng số lượt thử.
+
+Giá trị chưa biết ghi ``"???"`` (theo quy ước MISSING của OmegaConf). Còn ``"???"`` sau khi
+gộp thì báo lỗi, kèm danh sách khóa chưa điền.
+
+Một lượt chạy chọn ``seed``, ``lr``, ``temperature`` từ CLI; giá trị phải nằm trong danh sách
+khai báo ở YAML. ``output_dir`` có thể ghi đè. Mọi ghi đè được trả lại để ghi vào receipt.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path, PurePosixPath
+from typing import Annotated, Any, Literal
+
+import yaml
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+
+MISSING = "???"
+_SHA = r"^[0-9a-f]{40}$"
+_REPO = r"^[\w.-]+/[\w.-]+$"
+
+PositiveInt = Annotated[int, Field(gt=0)]
+PositiveFloat = Annotated[float, Field(gt=0)]
+
+
+class TrainingConfigError(ValueError):
+    """YAML train dense sai cấu trúc, thiếu giá trị hoặc vi phạm miền giá trị."""
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+
+
+class ModelSpec(_Strict):
+    name: Annotated[str, Field(pattern=_REPO)]
+    revision: Annotated[str, Field(pattern=_SHA)]
+    pooling: Literal["mean", "cls"]
+    max_seq_length: PositiveInt
+    # Chuỗi tiền xử lý (ví dụ tách từ VnCoreNLP). null: dùng văn bản gốc như BGE-M3.
+    preprocessing: Annotated[str, Field(min_length=1)] | None
+
+
+def _relative_data_path(value: str) -> str:
+    path = PurePosixPath(value)
+    if not value or "\\" in value or path.is_absolute() or ".." in path.parts:
+        raise ValueError("phải là đường dẫn tương đối dạng posix trong gói dữ liệu")
+    if path.parts[0] == "eval":
+        raise ValueError("không được đọc eval/ khi train, mining hay chọn checkpoint")
+    return value
+
+
+class DataSpec(_Strict):
+    root: Annotated[str, Field(min_length=1)]
+    freeze: str
+    pairs: str
+    units: str
+    metadata: str
+    graph_edges: str
+
+    @field_validator("freeze", "pairs", "units", "metadata", "graph_edges")
+    @classmethod
+    def check_relative(cls, value: str) -> str:
+        return _relative_data_path(value)
+
+    @field_validator("pairs")
+    @classmethod
+    def check_pairs_under_train(cls, value: str) -> str:
+        if PurePosixPath(value).parts[0] != "train":
+            raise ValueError("pairs phải nằm trong train/")
+        return value
+
+
+class TrainSpec(_Strict):
+    batch_queries: PositiveInt
+    # null: tắt GradCache (cả batch vừa VRAM). Số nguyên: số window mỗi mini-batch.
+    gradcache_mini_batch_windows: PositiveInt | None
+    warmup_ratio: Annotated[float, Field(ge=0, lt=1)]
+    weight_decay: Annotated[float, Field(ge=0)]
+    max_grad_norm: PositiveFloat
+    max_epochs: PositiveInt
+    precision: Literal["fp32", "fp16", "bf16"]
+
+
+def _unique(values: list) -> list:
+    if len(set(values)) != len(values):
+        raise ValueError("không được có giá trị trùng")
+    return values
+
+
+class SearchSpec(_Strict):
+    """Lưới chỉnh tham số; giữ chung ở base.yaml để bốn ô có cùng số lượt thử."""
+
+    lr: Annotated[list[PositiveFloat], Field(min_length=1)]
+    temperature: Annotated[list[PositiveFloat], Field(min_length=1)]
+
+    @field_validator("lr", "temperature")
+    @classmethod
+    def check_distinct(cls, values: list[float]) -> list[float]:
+        return _unique(values)
+
+
+class EvalSpec(_Strict):
+    every_steps: PositiveInt
+    # Luật chọn checkpoint đã khóa (plan mục 3.4); YAML ghi lại để receipt tự mô tả.
+    select_metric: Literal["recall@10"]
+    select_origin: Literal["OFFICIAL_QA"]
+    ks: Annotated[list[PositiveInt], Field(min_length=1)]
+
+    @field_validator("ks")
+    @classmethod
+    def check_ks(cls, values: list[int]) -> list[int]:
+        if values != sorted(set(values)) or 10 not in values:
+            raise ValueError("ks phải tăng dần, không trùng và có 10")
+        return values
+
+
+class DenseTrainConfig(_Strict):
+    model: ModelSpec
+    data: DataSpec
+    train: TrainSpec
+    search: SearchSpec
+    eval: EvalSpec
+    seeds: Annotated[list[int], Field(min_length=1)]
+    output_dir: Annotated[str, Field(min_length=1)]
+
+    @field_validator("seeds")
+    @classmethod
+    def check_distinct_seeds(cls, values: list[int]) -> list[int]:
+        return _unique(values)
+
+
+class RunConfig(_Strict):
+    """Cấu hình đã phân giải của một lượt chạy: config chung + lựa chọn trong lưới."""
+
+    config: DenseTrainConfig
+    seed: int
+    lr: PositiveFloat
+    temperature: PositiveFloat
+    output_dir: Annotated[str, Field(min_length=1)]
+
+    @model_validator(mode="after")
+    def check_choice_in_declared_grid(self) -> RunConfig:
+        if self.seed not in self.config.seeds:
+            raise ValueError(f"seed {self.seed} không có trong seeds {self.config.seeds}")
+        if self.lr not in self.config.search.lr:
+            raise ValueError(f"lr {self.lr} không có trong search.lr {self.config.search.lr}")
+        if self.temperature not in self.config.search.temperature:
+            raise ValueError(
+                f"temperature {self.temperature} không có trong "
+                f"search.temperature {self.config.search.temperature}"
+            )
+        return self
+
+
+def _read_yaml(path: Path) -> dict:
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (OSError, yaml.YAMLError) as error:
+        raise TrainingConfigError(f"không đọc được {path}: {error}") from error
+    if not isinstance(data, dict):
+        raise TrainingConfigError(f"{path} phải là mapping YAML")
+    return data
+
+
+def _merge(base: dict, override: dict, prefix: str = "") -> dict:
+    """Gộp đệ quy; khóa của override phải có sẵn trong base, cùng loại mapping/không mapping."""
+    merged = dict(base)
+    for key, value in override.items():
+        dotted = f"{prefix}{key}"
+        if key not in base:
+            raise TrainingConfigError(f"khóa không có trong base: {dotted}")
+        if isinstance(base[key], dict) != isinstance(value, dict):
+            raise TrainingConfigError(f"khóa {dotted} khác loại mapping so với base")
+        merged[key] = _merge(base[key], value, f"{dotted}.") if isinstance(value, dict) else value
+    return merged
+
+
+def _missing_keys(data: Any, prefix: str = "") -> list[str]:
+    if isinstance(data, dict):
+        return [
+            key for name, value in data.items() for key in _missing_keys(value, f"{prefix}{name}.")
+        ]
+    if isinstance(data, list):
+        return [
+            key
+            for index, value in enumerate(data)
+            for key in _missing_keys(value, f"{prefix}{index}.")
+        ]
+    return [prefix.rstrip(".")] if data == MISSING else []
+
+
+def _sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def load_config(path: str | Path) -> tuple[DenseTrainConfig, dict[str, str]]:
+    """Đọc YAML của một ô (và base nếu có ``extends``); trả config và sha256 từng file."""
+    path = Path(path)
+    data = _read_yaml(path)
+    files = {path.name: _sha256(path)}
+    if "extends" in data:
+        extends = data.pop("extends")
+        if not isinstance(extends, str) or Path(extends).name != extends:
+            raise TrainingConfigError("extends phải là tên file cùng thư mục")
+        base_path = path.parent / extends
+        base = _read_yaml(base_path)
+        if "extends" in base:
+            raise TrainingConfigError("base không được extends tiếp")
+        data = _merge(base, data)
+        files[base_path.name] = _sha256(base_path)
+    missing = _missing_keys(data)
+    if missing:
+        raise TrainingConfigError(f"chưa điền giá trị ({MISSING}): {', '.join(missing)}")
+    try:
+        config = DenseTrainConfig.model_validate(data)
+    except ValidationError as error:
+        raise TrainingConfigError(str(error)) from error
+    return config, files
+
+
+def resolve_run(
+    path: str | Path,
+    *,
+    seed: int,
+    lr: float,
+    temperature: float,
+    output_dir: str | None = None,
+) -> tuple[RunConfig, dict]:
+    """Phân giải một lượt chạy và dựng bản ghi để đưa vào ``config.json``/``receipt.json``.
+
+    Bản ghi gồm config đã phân giải, sha256 từng file YAML, sha256 của config đã phân giải
+    (JSON chuẩn hóa) và mọi giá trị lấy từ CLI.
+    """
+    config, files = load_config(path)
+    overrides = {"seed": seed, "lr": lr, "temperature": temperature}
+    if output_dir is not None:
+        overrides["output_dir"] = output_dir
+    try:
+        run = RunConfig.model_validate(
+            {
+                "config": config,
+                "seed": seed,
+                "lr": lr,
+                "temperature": temperature,
+                "output_dir": config.output_dir if output_dir is None else output_dir,
+            }
+        )
+    except ValidationError as error:
+        raise TrainingConfigError(str(error)) from error
+    resolved = run.model_dump(mode="json")
+    canonical = json.dumps(resolved, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    record = {
+        "resolved": resolved,
+        "resolved_sha256": hashlib.sha256(canonical.encode("utf-8")).hexdigest(),
+        "yaml_sha256": files,
+        "cli_overrides": overrides,
+    }
+    return run, record
