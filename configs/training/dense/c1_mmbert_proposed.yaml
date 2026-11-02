@@ -5,6 +5,11 @@ model:
   revision: c5955035435e2bf121cde7f3c8863ef52ff35d82
   pooling: mean
   max_seq_length: "???"
+search:
+  # ModernBERT-base: tốt nhất 8e-5 trong lưới {1e-5..1e-4} (ModernBERT paper, bảng 9);
+  # mmBERT: tốt nhất 1e-4 trong {1e-4, 3e-4, 5e-4, 7e-4} (mmBERT paper, phụ lục B).
+  # Hai giá trị cách nhau 2 lần, bao khoảng [8e-5, 1e-4]; chỉnh lại sau khi chạy.
+  lr: [5.0e-5, 1.0e-4]
 data:
   pairs: train/pairs.jsonl
 output_dir: /kaggle/working/c1_mmbert_proposed

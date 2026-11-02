@@ -43,6 +43,8 @@ class ModelSpec(_Strict):
     revision: Annotated[str, Field(pattern=_SHA)]
     pooling: Literal["mean", "cls"]
     max_seq_length: PositiveInt
+    # T4 (Turing) không chạy FlashAttention 2 (chú thích trong transformers modeling_modernbert.py).
+    attn_implementation: Literal["sdpa", "eager"]
 
 
 def _relative_data_path(value: str) -> str:
@@ -77,8 +79,10 @@ class DataSpec(_Strict):
 
 class TrainSpec(_Strict):
     batch_queries: PositiveInt
-    # null: tắt GradCache (cả batch vừa VRAM). Số nguyên: số window mỗi mini-batch.
-    gradcache_mini_batch_windows: PositiveInt | None
+    # null: tắt GradCache (cả batch vừa VRAM). Số nguyên: tổng token tối đa mỗi mini-batch
+    # (như ``mini_batch_num_tokens`` của sentence-transformers), vì độ dài window lệch rất xa.
+    gradcache_mini_batch_tokens: PositiveInt | None
+    gradient_checkpointing: bool
     warmup_ratio: Annotated[float, Field(ge=0, lt=1)]
     weight_decay: Annotated[float, Field(ge=0)]
     max_grad_norm: PositiveFloat

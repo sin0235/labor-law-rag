@@ -6,8 +6,15 @@ model:
   revision: c5955035435e2bf121cde7f3c8863ef52ff35d82
   # Proposal 2.4.1: mean pooling. Repo HF không có modules.json, sentence-transformers tự thêm Pooling mean.
   pooling: mean
-  # Chốt sau khi kiểm mmBERT trên Kaggle T4 (NHIEM_VU_TIEP_THEO.md mục 1); train và index dùng cùng giá trị.
+  # Toàn chốt sau khi kiểm mmBERT trên Kaggle T4 (NHIEM_VU_TIEP_THEO.md mục 1); train và index dùng cùng giá trị.
+  # Số unit không chia được window (Toàn đo): 8192 = 0, 2048 = 3, 1024 = 27. Dựng index dừng khi còn
+  # unit như vậy (proposal 2.4.5), nên chỉ 8192 dựng được mà không đổi luật.
   max_seq_length: "???"
+search:
+  # ModernBERT-base: tốt nhất 8e-5 trong lưới {1e-5..1e-4} (ModernBERT paper, bảng 9);
+  # mmBERT: tốt nhất 1e-4 trong {1e-4, 3e-4, 5e-4, 7e-4} (mmBERT paper, phụ lục B).
+  # Hai giá trị cách nhau 2 lần, bao khoảng [8e-5, 1e-4]; chỉnh lại sau khi chạy.
+  lr: [5.0e-5, 1.0e-4]
 data:
   pairs: train/pairs_dpr.jsonl
 output_dir: /kaggle/working/c1_mmbert_dpr

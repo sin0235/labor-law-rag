@@ -6,6 +6,9 @@ model:
   revision: "???"
   pooling: "???"
   max_seq_length: "???"
+  # sdpa cho cả hai backbone: ModernBERT và XLM-R đều _supports_sdpa (transformers 4.57.6);
+  # FlashAttention 2 không hỗ trợ GPU Turing (T4).
+  attn_implementation: sdpa
 data:
   # Đường dẫn gói v49 trên Kaggle (log kernel M2 tlcn-m2-wseg-check v1, 02/11/2026).
   root: /kaggle/input/datasets/phctontrn/vn-labor-law-rag-c1-v49
@@ -18,16 +21,20 @@ data:
 train:
   # Batch logic bằng nhau ở cả 4 ô; mốc 64 theo [31], chốt lại sau smoke (plan mục 8.3).
   batch_queries: 64
-  # null = tắt GradCache; số window mỗi mini-batch đo ở smoke (plan mục 4).
-  gradcache_mini_batch_windows: "???"
+  # null = tắt GradCache; tổng token mỗi mini-batch, đo ở smoke.
+  gradcache_mini_batch_tokens: "???"
+  # Sáng chốt 02/11: bật. BGE-M3 paper cũng encode sub-batch bằng gradient checkpointing.
+  gradient_checkpointing: true
   warmup_ratio: 0.1
   weight_decay: 0.01
   max_grad_norm: 1.0
   max_epochs: 5
   precision: fp16
 search:
-  # Cùng lưới cho cả 4 ô (proposal 04 dòng 152-155).
+  # Proposal 2.4.5: cùng số lượt thử, không bắt cùng giá trị lr. Mặc định là lưới của BGE-M3:
+  # 1e-5 (FlagEmbedding m3.sh), 2e-5 (E5-base). Ô mmBERT ghi đè, giữ 2 giá trị.
   lr: [1.0e-5, 2.0e-5]
+  # Hợp đồng train_pairs: 0,02 (FlagEmbedding mặc định), 0,05 (= scale 20 của MNRL).
   temperature: [0.02, 0.05]
 eval:
   every_steps: "???"
