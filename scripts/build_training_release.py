@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 TRAIN = ROOT / "data/processed/expand/training"
 EVAL = ROOT / "data/processed/expand/evaluation"
 RUNS = ROOT / "artifacts/runs/expand/synthetic_qa_2026-11-01"
-FREEZE_DIR = EVAL / "eval_freeze_2026-11-01_v1"
+FREEZE_DIR = EVAL / "eval_freeze_2026-11-02_v2"
 PAIRS = TRAIN / "train_pairs_2026-11-01_v2"
 SLUG = "vn-labor-law-rag-c1-v49"
 TITLE = "VN Labor Law RAG: C1 v49 corpus, train and eval"
@@ -238,7 +238,7 @@ def main():
                 "excluded": [
                     "protected_articles.json (Điều gold đã nằm trong eval/)",
                     "đáp án tham chiếu của Q&A chính thức",
-                    "dữ liệu raw, ALQAC, index dense của C1-PhoBERT và P1 (do Sáng sinh sau khi train)",
+                    "dữ liệu raw, ALQAC, index dense của C1-mmBERT và P1 (do Sáng sinh sau khi train)",
                 ],
                 "contains_eval_gold": True,
                 "visibility_at_freeze": "private",

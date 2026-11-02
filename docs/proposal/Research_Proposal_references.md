@@ -63,3 +63,5 @@
 [30] Pham, N.-M., Nguyen, H.-T. và Do, T.-H. (2022). [Multi-stage Information Retrieval for Vietnamese Legal Texts](https://arxiv.org/abs/2209.14494). arXiv preprint; BM25+ và SPhoBERT bi-encoder trên Zalo Legal Text Retrieval 2021.
 
 [31] Pham Tien, S., Nguyen Doan, H., Nguyen Dai, A. và Dinh Viet, S. (2024). [Improving Vietnamese Legal Document Retrieval using Synthetic Data](https://arxiv.org/abs/2412.00657). arXiv preprint; bi-encoder PhoBERT-base-v2 fine-tune và hiện tượng giảm hiệu quả ngoài miền.
+
+[32] Marone, M., Weller, O., Fleshman, W., Yang, E., Lawrie, D. và Van Durme, B. (2025). [mmBERT: A Modern Multilingual Encoder with Annealed Language Learning](https://arxiv.org/abs/2509.06888). arXiv:2509.06888; encoder đa ngữ kiến trúc ModernBERT, tiền huấn luyện MLM trên hơn 1.800 ngôn ngữ; model `jhu-clsp/mmBERT-base`: 307 triệu tham số, ngữ cảnh 8192 token, giấy phép MIT (theo model card).

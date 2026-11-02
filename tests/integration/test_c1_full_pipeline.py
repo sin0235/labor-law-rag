@@ -222,6 +222,57 @@ def test_full_c1_reports_ambiguous_document_instead_of_missing_evidence_role(ful
     assert result["end_stage"] == "QUERY_COMPILER"
 
 
+def _expired_copy_under(pipeline, number):
+    unit = deepcopy(next(iter(pipeline.units_by_document["45/2013/NĐ-CP"])))
+    unit["temporal"]["legal_interval"].update(valid_from="2000-01-01", valid_to="2010-01-01")
+    return {number: [unit]}
+
+
+def test_full_c1_resolves_shared_alias_to_the_document_in_force(full_pipeline, monkeypatch):
+    pipeline = full_pipeline[0]
+    units = {
+        **pipeline.units_by_document,
+        **_expired_copy_under(pipeline, "46/2013/NĐ-CP"),
+    }
+    monkeypatch.setattr(pipeline, "units_by_document", units)
+    result = pipeline.retrieve(
+        "Điều 10 của Nghị định mẫu quy định gì?",
+        mode="full",
+        legal_as_of="2025-01-01",
+        document_aliases={"45/2013/NĐ-CP": ["Nghị định mẫu"], "46/2013/NĐ-CP": ["Nghị định mẫu"]},
+    )
+    plan = result["query_plan"]
+    assert result.get("reason_code") != "AMBIGUOUS_DOCUMENT_ALIAS"
+    assert not any(row["reason"] == "AMBIGUOUS_DOCUMENT_ALIAS" for row in plan["unresolved_fields"])
+    assert [row["number"] for row in plan["explicit_document_refs"]] == ["45/2013/NĐ-CP"]
+    assert plan["explicit_provision_refs"][0]["document_number"] == "45/2013/NĐ-CP"
+    assert plan["alias_resolutions"] == [
+        {
+            "candidates": ["45/2013/NĐ-CP", "46/2013/NĐ-CP"],
+            "resolved_number": "45/2013/NĐ-CP",
+            "basis": "DOCUMENT_IN_FORCE_AT_LEGAL_AS_OF",
+            "legal_as_of": "2025-01-01",
+        }
+    ]
+
+
+def test_full_c1_keeps_alias_ambiguous_when_an_issue_has_no_legal_time(full_pipeline, monkeypatch):
+    pipeline = full_pipeline[0]
+    monkeypatch.setattr(
+        pipeline,
+        "units_by_document",
+        {**pipeline.units_by_document, **_expired_copy_under(pipeline, "46/2013/NĐ-CP")},
+    )
+    result = pipeline.retrieve(
+        "Điều 10 của Nghị định mẫu tại ngày 2025-01-01 quy định gì? Thủ tục nộp hồ sơ thế nào?",
+        mode="full",
+        document_aliases={"45/2013/NĐ-CP": ["Nghị định mẫu"], "46/2013/NĐ-CP": ["Nghị định mẫu"]},
+    )
+    plan = result["query_plan"]
+    assert "alias_resolutions" not in plan
+    assert any(row["reason"] == "AMBIGUOUS_DOCUMENT_ALIAS" for row in plan["unresolved_fields"])
+
+
 def test_full_c1_keeps_resolved_issue_evidence_when_another_issue_needs_time(full_pipeline):
     pipeline = full_pipeline[0]
     question = (

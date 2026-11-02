@@ -57,6 +57,7 @@ from labor_law_rag.temporal.eligibility import (
     QueryEligibilityError,
     materialize_eligibility,
     query_plan_sha256,
+    resolve_alias_by_legal_time,
 )
 from labor_law_rag.temporal.interval_coverage import merge_intervals, uncovered_segments
 from labor_law_rag.temporal.support_evidence import SUPPORT_TYPES
@@ -300,6 +301,7 @@ class C1Pipeline:
             self.metadata_by_row_id = {}
             self.metadata_by_unit_id = {}
             self.row_by_entity = {}
+            self.units_by_document: dict[str, list[dict]] = defaultdict(list)
             aliases: dict[str, set[str]] = defaultdict(set)
             seen_entities: set[str] = set()
             for expected_row_id, row in enumerate(metadata_rows):
@@ -343,6 +345,8 @@ class C1Pipeline:
                         if isinstance(primary_document, dict)
                         else None
                     )
+                    if number:
+                        self.units_by_document[number].append(unit)
                     title = (
                         primary_document.get("title")
                         if isinstance(primary_document, dict)
@@ -386,6 +390,42 @@ class C1Pipeline:
             ValueError,
         ) as error:
             raise C1PipelineError(str(error)) from error
+
+    def _alias_resolution(self, query_plan: dict) -> dict[tuple[str, ...], str]:
+        """Giải alias mơ hồ theo văn bản duy nhất còn hiệu lực tại `legal_as_of`; thiếu căn cứ thì bỏ trống.
+
+        Chỉ áp dụng khi mọi ý dùng chung một `legal_as_of` đã xác định; mốc khác nhau hoặc khoảng thời gian
+        giữ nguyên trạng thái mơ hồ.
+        """
+        candidate_sets = {
+            tuple(sorted(item["candidates"]))
+            for item in query_plan.get("unresolved_fields", [])
+            if item.get("reason") == "AMBIGUOUS_DOCUMENT_ALIAS"
+        }
+        issues = query_plan.get("issues", [])
+        times = {issue.get("legal_as_of") for issue in issues}
+        if (
+            not candidate_sets
+            or not issues
+            or len(times) != 1
+            or None in times
+            or any(
+                issue.get("legal_interval") is not None or issue.get("time_basis") == "UNRESOLVED"
+                for issue in issues
+            )
+        ):
+            return {}
+        resolution = {}
+        for candidates in sorted(candidate_sets):
+            number = resolve_alias_by_legal_time(
+                self.units_by_document,
+                list(candidates),
+                issues[0],
+                snapshot_cutoff=self.snapshot_cutoff,
+            )
+            if number is not None:
+                resolution[candidates] = number
+        return resolution
 
     def _input_hashes(
         self, bundle: dict, state: dict, channels: dict, dense_manifest: dict
@@ -1194,6 +1234,28 @@ class C1Pipeline:
         from .query_time_context import apply_query_time_context
 
         query_plan = apply_query_time_context(query_plan, query_time_context)
+        resolution = self._alias_resolution(query_plan)
+        if resolution:
+            query_plan = apply_query_time_context(
+                compile_query(
+                    question,
+                    legal_as_of=legal_as_of,
+                    legal_interval=legal_interval,
+                    case_facts=case_facts,
+                    document_aliases=aliases,
+                    alias_resolution=resolution,
+                ),
+                query_time_context,
+            )
+            query_plan["alias_resolutions"] = [
+                {
+                    "candidates": list(candidates),
+                    "resolved_number": number,
+                    "basis": "DOCUMENT_IN_FORCE_AT_LEGAL_AS_OF",
+                    "legal_as_of": query_plan["legal_as_of"],
+                }
+                for candidates, number in sorted(resolution.items())
+            ]
         if mode == "full":
             stages.append("QUERY_COMPILER")
         if not query_plan.get("issues"):

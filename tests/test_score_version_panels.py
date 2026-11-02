@@ -11,8 +11,9 @@ from scripts.score_version_panels import (
 )
 
 
-def _unit(number, article, valid_to):
+def _unit(number, article, valid_to, unit_type="PROVISION_VERSION"):
     return {
+        "unit_type": unit_type,
         "document": {"number": number},
         "structure": {"path": ["CHAPTER:I", f"ARTICLE:{article}"]},
         "temporal": {"legal_interval": {"valid_from": "2015-01-01", "valid_to": valid_to}},
@@ -34,6 +35,19 @@ def test_status_needs_every_version_ended():
         "new::article:1": "NOT_ENDED",
         "mix::article:1": "NOT_ENDED",
     }
+
+
+def test_legislative_action_rows_do_not_keep_an_ended_article_current():
+    status = article_status(
+        [
+            _unit("old", "1", "2026-01-01"),
+            _unit("old", "1", None, unit_type="LEGISLATIVE_ACTION"),
+            _unit("new", "2", None),
+            _unit("new", "2", "2020-01-01", unit_type="LEGISLATIVE_ACTION"),
+        ],
+        "2026-09-04",
+    )
+    assert status == {"old::article:1": "ENDED", "new::article:2": "NOT_ENDED"}
 
 
 def test_scores_split_epochs_and_penalize_ended_articles():

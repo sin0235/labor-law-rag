@@ -366,6 +366,41 @@ def test_number_for_another_document_does_not_resolve_shared_title():
     assert any(row["reason"] == "AMBIGUOUS_DOCUMENT_ALIAS" for row in plan["unresolved_fields"])
 
 
+def test_alias_resolution_binds_shared_title_to_the_chosen_document():
+    aliases = {
+        "45/2019/QH14": ["Bộ luật Lao động"],
+        "10/2012/QH13": ["Bộ luật Lao động"],
+    }
+    question = "Khoản 1 Điều 24 Bộ luật Lao động quy định gì?"
+    resolution = {("10/2012/QH13", "45/2019/QH14"): "45/2019/QH14"}
+    plan = compile_query(
+        question,
+        legal_as_of="2026-09-04",
+        document_aliases=aliases,
+        alias_resolution=resolution,
+    )
+    assert [row["number"] for row in plan["explicit_document_refs"]] == ["45/2019/QH14"]
+    assert plan["explicit_provision_refs"][0]["document_number"] == "45/2019/QH14"
+    assert not plan["unresolved_fields"]
+    # không có bảng giải quyết thì vẫn không đoán số hiệu
+    plain = compile_query(question, document_aliases=aliases)
+    assert any(row["reason"] == "AMBIGUOUS_DOCUMENT_ALIAS" for row in plain["unresolved_fields"])
+
+
+def test_alias_resolution_ignores_other_candidate_sets_and_foreign_numbers():
+    aliases = {
+        "45/2019/QH14": ["Bộ luật Lao động"],
+        "10/2012/QH13": ["Bộ luật Lao động"],
+    }
+    question = "Điều 24 Bộ luật Lao động quy định gì?"
+    for resolution in (
+        {("10/2012/QH13", "46/2019/QH14"): "10/2012/QH13"},
+        {("10/2012/QH13", "45/2019/QH14"): "999/2020/NĐ-CP"},
+    ):
+        plan = compile_query(question, document_aliases=aliases, alias_resolution=resolution)
+        assert any(row["reason"] == "AMBIGUOUS_DOCUMENT_ALIAS" for row in plan["unresolved_fields"])
+
+
 def test_compile_query_reports_ambiguous_alias_without_guessing_number():
     question = "Luật Lao động 2019 áp dụng thế nào?"
 

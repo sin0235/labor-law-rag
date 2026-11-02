@@ -8,6 +8,7 @@ from labor_law_rag.temporal.eligibility import (
     QueryEligibilityError,
     materialize_eligibility,
     query_plan_sha256,
+    resolve_alias_by_legal_time,
     temporal_validity,
 )
 
@@ -701,3 +702,72 @@ def test_query_plan_hash_is_canonical_and_rejects_nonfinite_values():
     assert query_plan_sha256({"b": 2, "a": "đ"}) == query_plan_sha256({"a": "đ", "b": 2})
     with pytest.raises(QueryEligibilityError):
         query_plan_sha256({"not_json": float("nan")})
+
+
+def _alias_units():
+    return {
+        "OLD": [
+            _unit("old-1", "2012-05-01", "2021-01-01"),
+            _unit(
+                "old-2",
+                "2012-05-01",
+                None,
+                end_state="UNKNOWN",
+                interval_status="PARTIAL_START_VERIFIED_END_UNKNOWN",
+            ),
+        ],
+        "NEW": [
+            _unit(
+                "new-1",
+                "2021-01-01",
+                None,
+                end_state="OPEN_ENDED_VERIFIED",
+                interval_status="OPEN_ENDED_VERIFIED",
+            )
+        ],
+    }
+
+
+def test_alias_resolves_to_the_only_document_in_force_at_legal_time():
+    issue = _plan("2026-09-04")["issues"][0]
+    resolved = resolve_alias_by_legal_time(
+        _alias_units(), ["OLD", "NEW"], issue, snapshot_cutoff=SNAPSHOT
+    )
+    assert resolved == "NEW"
+    earlier = _plan("2019-06-01")["issues"][0]
+    assert (
+        resolve_alias_by_legal_time(
+            {"OLD": [_unit("old-1", "2012-05-01", "2021-01-01")], "NEW": _alias_units()["NEW"]},
+            ["OLD", "NEW"],
+            earlier,
+            snapshot_cutoff=SNAPSHOT,
+        )
+        == "OLD"
+    )
+
+
+@pytest.mark.parametrize(
+    "case", ["both_true", "none_true", "candidate_without_units", "unresolved_time"]
+)
+def test_alias_stays_unresolved_without_a_unique_verified_candidate(case):
+    units = _alias_units()
+    issue = _plan("2026-09-04")["issues"][0]
+    if case == "both_true":
+        units["OLD"] = [
+            _unit(
+                "old-1",
+                "2012-05-01",
+                None,
+                end_state="OPEN_ENDED_VERIFIED",
+                interval_status="OPEN_ENDED_VERIFIED",
+            )
+        ]
+    elif case == "none_true":
+        units["NEW"] = [_unit("new-1", "2021-01-01", "2022-01-01")]
+    elif case == "candidate_without_units":
+        units.pop("OLD")
+    else:
+        issue["time_basis"] = "UNRESOLVED"
+    assert (
+        resolve_alias_by_legal_time(units, ["OLD", "NEW"], issue, snapshot_cutoff=SNAPSHOT) is None
+    )
