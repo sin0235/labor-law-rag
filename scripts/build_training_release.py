@@ -238,7 +238,7 @@ def main():
                 "excluded": [
                     "protected_articles.json (Điều gold đã nằm trong eval/)",
                     "đáp án tham chiếu của Q&A chính thức",
-                    "dữ liệu raw, ALQAC, index dense của C1-PhoBERT và P1 (do Sáng sinh sau khi train)",
+                    "dữ liệu raw, ALQAC, index dense của C1-mmBERT và P1 (do Sáng sinh sau khi train)",
                 ],
                 "contains_eval_gold": True,
                 "visibility_at_freeze": "private",

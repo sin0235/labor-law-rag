@@ -2,7 +2,7 @@
 
 # 2. PHƯƠNG PHÁP ĐỀ XUẤT
 
-Đề tài xây dựng hai hệ thống, **B0 — Flat hybrid RAG** và **C1 — Structure–graph–temporal RAG**, rồi khảo sát khe dense của C1 qua các mốc **C1-BM25**, **C1-PhoBERT**, **C1** (BGE-M3 chưa fine-tune, tham chiếu), **C1-AITeamVN** (embedding tiếng Việt có sẵn, đối chứng) và **P1** (BGE-M3 được contrastive fine-tune). B0–C1 trả lời câu hỏi Q1; các mốc khe dense trả lời câu hỏi Q2. Hai câu hỏi được trình bày ngay dưới đây.
+Đề tài xây dựng hai hệ thống, **B0 — Flat hybrid RAG** và **C1 — Structure–graph–temporal RAG**, rồi khảo sát khe dense của C1 qua các mốc **C1-BM25**, **C1-mmBERT**, **C1** (BGE-M3 chưa fine-tune, tham chiếu), **C1-AITeamVN** (embedding tiếng Việt có sẵn, đối chứng) và **P1** (BGE-M3 được contrastive fine-tune). B0–C1 trả lời câu hỏi Q1; các mốc khe dense trả lời câu hỏi Q2. Hai câu hỏi được trình bày ngay dưới đây.
 
 Mọi hệ thống và mốc sử dụng cùng snapshot nguồn, tập câu hỏi đánh giá, cấu hình fusion, ngân sách ứng viên trước reranker **`B_pre=100`** dùng chung, ngân sách context, reranker `BAAI/bge-reranker-v2-m3` và generator `Qwen/Qwen3-32B-AWQ`. `B_pre` đếm các source entity phân biệt sau khi gộp cửa sổ và bổ sung graph; B0 đếm Điều-version, C1 và các mốc Q2 đếm các đơn vị bằng chứng của mình. Số cửa sổ dùng để chấm điểm một source entity có thể lớn hơn một. Ngân sách context là số token tối đa dành cho bằng chứng đưa vào generator, được dùng chung giữa mọi hệ thống.
 
@@ -11,18 +11,18 @@ Các khác biệt nằm ở cách biểu diễn và truy xuất căn cứ; các 
 Thực nghiệm trả lời hai câu hỏi tách biệt, không trộn trong cùng một phép so:
 
 - **Q1 — giá trị của khung:** B0 so với C1, cùng BGE-M3 chưa fine-tune. Phép so đo cả gói cấu trúc–graph–temporal–evidence selection, như mô tả ở trên.
-- **Q2 — đóng góp của dense retriever và dữ liệu huấn luyện trong cùng khung C1:** mọi thành phần của C1 giữ cố định, chỉ thay **khe dense** theo ba thế hệ phương pháp, cùng hai hàng tham chiếu (mục 2.4.1). Mốc truyền thống **C1-BM25** để khe dense rỗng, chỉ còn exact-reference và BM25. Mốc học sâu đời trước **C1-PhoBERT** là bi-encoder PhoBERT fine-tune theo công thức SBERT/DPR. Mốc đề xuất là **P1**. Hàng tham chiếu **C1** dùng BGE-M3 chưa fine-tune. Đối chứng **C1-AITeamVN** dùng nguyên checkpoint `AITeamVN/Vietnamese_Embedding`, đã được tác giả thích nghi tiếng Việt, không huấn luyện thêm trong đề tài. C1-PhoBERT và P1 bắt buộc được fine-tune trên dữ liệu sinh từ corpus của đề tài; không dùng encoder chưa huấn luyện thay cho hai mốc này.
+- **Q2 — đóng góp của dense retriever và dữ liệu huấn luyện trong cùng khung C1:** mọi thành phần của C1 giữ cố định, chỉ thay **khe dense** theo ba thế hệ phương pháp, cùng hai hàng tham chiếu (mục 2.4.1). Mốc truyền thống **C1-BM25** để khe dense rỗng, chỉ còn exact-reference và BM25. Mốc học sâu **C1-mmBERT** là bi-encoder mmBERT-base fine-tune theo công thức SBERT/DPR từ backbone chỉ tiền huấn luyện MLM. Mốc đề xuất là **P1**. Hàng tham chiếu **C1** dùng BGE-M3 chưa fine-tune. Đối chứng **C1-AITeamVN** dùng nguyên checkpoint `AITeamVN/Vietnamese_Embedding`, đã được tác giả thích nghi tiếng Việt, không huấn luyện thêm trong đề tài. C1-mmBERT và P1 bắt buộc được fine-tune trên dữ liệu sinh từ corpus của đề tài; không dùng encoder chưa huấn luyện thay cho hai mốc này.
 
 Temporal gate và các bước sau fusion đóng vai trò như bộ giải mã dùng chung: chúng bảo đảm đầu ra chỉ gồm căn cứ đủ điều kiện, bất kể khe dense chứa mô hình nào. Vì vậy chênh lệch giữa các mốc của Q2 quy được về khe dense và dữ liệu huấn luyện. Thực nghiệm chính chạy `NORMATIVE_QA` trên bộ câu hỏi sinh từ corpus của đề tài. Bộ câu được chia panel theo trạng thái hiệu lực của gold tại mốc tra cứu: `CURRENT` là bảng chính, còn `STALE` và `MIXED` là panel phụ. Chỉ số chính gồm `correct_version_at_1`, `mrr_at_10`, `article_recall_at_10`, `complete_evidence_recall_at_50` và `wrong_version_at_10`. Hiệu lực hiện được xét ở cấp văn bản; sửa đổi cấp Điều chưa được phản ánh. Cấu hình C1 của bảng chính là C1 v49. ALQAC 2022 chạy theo hợp đồng `SNAPSHOT_QA` (mục 1.2.5, 2.1.6, 2.3.4) và chỉ là benchmark ngoài để kiểm tra hợp lý. Trên 62 câu đã chạy, mọi biến thể B0/C1 đều đạt recall@10 bằng 1.0, nên bộ này không phân biệt được các hệ thống.
 
-| Thành phần online | B0 | C1 | Các mốc Q2 (C1-BM25, C1-PhoBERT, C1-AITeamVN, P1) |
+| Thành phần online | B0 | C1 | Các mốc Q2 (C1-BM25, C1-mmBERT, C1-AITeamVN, P1) |
 |---|---|---|---|
 | Input người dùng, fusion, `B_pre`, reranker, generator và context budget | Dùng chung | Dùng chung | Dùng chung |
 | Structural context, graph và selector theo issue | Không dùng | Có | Giữ C1 |
 | Temporal eligibility | Không dùng | Có trong `NORMATIVE_QA`; không xét applicability trong `SNAPSHOT_QA` | Giữ đúng tác vụ của C1 |
 | Citation renderer và kiểm ID/span của nội dung thực đã đưa vào prompt | Có | Có | Giữ C1 |
 | Verifier nội dung và một lần repair bằng cùng evidence | Không dùng trong đối chứng chính | Có | Giữ C1 |
-| Dense retriever | BGE-M3 chưa fine-tune | BGE-M3 chưa fine-tune | Rỗng (C1-BM25); PhoBERT đã fine-tune (C1-PhoBERT); checkpoint AITeamVN công bố (C1-AITeamVN); BGE-M3 đã fine-tune (P1) |
+| Dense retriever | BGE-M3 chưa fine-tune | BGE-M3 chưa fine-tune | Rỗng (C1-BM25); mmBERT-base đã fine-tune (C1-mmBERT); checkpoint AITeamVN công bố (C1-AITeamVN); BGE-M3 đã fine-tune (P1) |
 
 Kiểm citation của B0 chỉ kiểm nguồn và nội dung hiện diện, không dùng applicability hoặc graph để sửa câu trả lời. Do khác cả cách chọn bằng chứng và verifier/repair, đối chiếu B0–C1 đo cả gói phương pháp. Đối chứng trước/sau verifier-repair trên cùng output ban đầu tách phần tác động này; đối chứng đó thuộc phần đánh giá tầng sinh ở KLTN.
 
@@ -162,7 +162,7 @@ Graph C1 bind với snapshot và ID corpus C1. Index có thể chứa nhiều ph
 
 Gói runtime B0/C1 ghi corpus/index/graph sử dụng, checksum, code/config revision, model/tokenizer revision và dependency cần nạp. B0 nạp corpus/index B0; C1 nạp corpus/index C1 cùng graph và dữ liệu applicability. Model weights có thể là dependency được tham chiếu theo revision và kiểm tra khi nạp; không cần nhân bản toàn bộ trọng số chỉ để ghi lineage. GPU, embedding và graph toàn corpus được thực hiện trên Kaggle; local phục vụ chuẩn bị và kiểm tra nhỏ.
 
-Các mốc Q2 dùng lại corpus, BM25, exact-reference, graph và cấu hình runtime C1. Sau huấn luyện tại mục 2.4, C1-PhoBERT và P1 thay dense model, tạo lại embedding/index tương ứng và cập nhật manifest với tên model và commit revision; C1-AITeamVN cũng dựng embedding/index riêng từ checkpoint công bố và khóa model/tokenizer revision, nhưng không qua bước huấn luyện; C1-BM25 không nạp dense index. Fine-tune không làm thay đổi nội dung hoặc hiệu lực của corpus.
+Các mốc Q2 dùng lại corpus, BM25, exact-reference, graph và cấu hình runtime C1. Sau huấn luyện tại mục 2.4, C1-mmBERT và P1 thay dense model, tạo lại embedding/index tương ứng và cập nhật manifest với tên model và commit revision; C1-AITeamVN cũng dựng embedding/index riêng từ checkpoint công bố và khóa model/tokenizer revision, nhưng không qua bước huấn luyện; C1-BM25 không nạp dense index. Fine-tune không làm thay đổi nội dung hoặc hiệu lực của corpus.
 
 ### 2.1.5. Kiểm đầu ra và bàn giao cho pipeline online
 

@@ -30,7 +30,7 @@ $F_{\theta}$ là quy trình xử lý của hệ thống với tham số mô hìn
 
 | Ký hiệu | Nội dung và miền giá trị |
 |---|---|
-| $\theta$ | Tham số các mô hình sử dụng trong hệ thống; B0/C1 dùng dense chưa fine-tune, P1 thay tham số dense đã huấn luyện; các mốc C1-BM25 và C1-PhoBERT chỉ khác ở khe dense (mục 2.4.1) |
+| $\theta$ | Tham số các mô hình sử dụng trong hệ thống; B0/C1 dùng dense chưa fine-tune, P1 thay tham số dense đã huấn luyện; các mốc C1-BM25 và C1-mmBERT chỉ khác ở khe dense (mục 2.4.1) |
 | $q$ | Chuỗi câu hỏi tiếng Việt không rỗng |
 | $t$ | Ngày pháp lý theo dạng `YYYY-MM-DD`, dùng cho truy vấn tại một thời điểm |
 | $I_q$ | Khoảng khảo sát lịch sử $[t_a,t_b)$, với hai biên ngày và $t_a<t_b$ |

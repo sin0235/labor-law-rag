@@ -8,26 +8,28 @@ P1 giữ toàn bộ pipeline C1 **trong cùng task_mode** và chỉ thay dense B
 
 Reranker, generator, graph, temporal eligibility, selector và ngân sách truy xuất được giữ nguyên. Nhờ đó, so sánh C1–P1 tập trung vào đóng góp của dense retriever đã fine-tune.
 
-**Các mốc khe dense (câu hỏi Q2 ở chương 2).** Ba hướng C1-BM25, C1-PhoBERT và P1 dùng cùng khung C1; bổ sung BGE-M3 gốc và embedding tiếng Việt có sẵn làm hai mốc tham chiếu. Mỗi mốc là một cấu hình của cùng pipeline C1:
+**Các mốc khe dense (câu hỏi Q2 ở chương 2).** Ba hướng C1-BM25, C1-mmBERT và P1 dùng cùng khung C1; bổ sung BGE-M3 gốc và embedding tiếng Việt có sẵn làm hai mốc tham chiếu. Mỗi mốc là một cấu hình của cùng pipeline C1:
 
 | Mốc | Khe dense | Huấn luyện | Vai trò và căn cứ |
 |---|---|---|---|
 | C1-BM25 | Rỗng; chỉ còn exact-reference và BM25 trên văn bản đã tách từ | Không | Phương pháp truyền thống: trọng số từ được thiết kế thủ công, không học biểu diễn [20][21][22]. Đây là cận dưới thường được báo cáo trên văn bản luật tiếng Việt [30] |
-| C1-PhoBERT | Bi-encoder PhoBERT-base, mean pooling; query và corpus cùng tách từ RDRSegmenter | Bắt buộc fine-tune. Công thức SBERT/DPR: in-batch negative và `N_LEX` [17][24] | Học sâu đời trước. Đã được dùng cho văn bản luật tiếng Việt [30][31], nhưng có các hạn chế đã biết (xem dưới bảng) |
+| C1-mmBERT | Bi-encoder `jhu-clsp/mmBERT-base` [32], mean pooling; không cần bước tách từ | Bắt buộc fine-tune. Công thức SBERT/DPR: in-batch negative và `N_LEX` [17][24] | Mốc học sâu từ backbone chỉ tiền huấn luyện MLM, cùng loại với PhoBERT trong các công trình truy xuất luật tiếng Việt [30][31]. Thay mốc PhoBERT theo quyết định của Trần Phúc Toàn vì PhoBERT không chia được window cho phần lớn đơn vị (xem dưới bảng) |
 | C1 (tham chiếu) | BGE-M3 chưa fine-tune | Không | Hàng tham chiếu, tách tác dụng của riêng việc fine-tune |
 | C1-AITeamVN (đối chứng tiếng Việt) | `AITeamVN/Vietnamese_Embedding`, dùng nguyên checkpoint công bố | Không huấn luyện thêm trong đề tài; checkpoint đã được tác giả fine-tune từ BGE-M3 trên khoảng 300.000 triplet tiếng Việt | Đối chứng với embedding đã thích nghi tiếng Việt; đo tính cạnh tranh của P1 với mô hình có sẵn |
-| P1 (đề xuất) | BGE-M3 | Bắt buộc fine-tune. InfoNCE [28] với `N_LEX`, `N_STRUCT`, `N_TEMP` và lọc false negative (mục 2.4.3) | Khắc phục bốn hạn chế của mốc đời trước |
+| P1 (đề xuất) | BGE-M3 | Bắt buộc fine-tune. InfoNCE [28] với `N_LEX`, `N_STRUCT`, `N_TEMP` và lọc false negative (mục 2.4.3) | Khắc phục các hạn chế đã biết của mốc học sâu từ backbone MLM (xem dưới bảng) |
 
 C1–P1 đo tác dụng fine-tune từ cùng checkpoint BGE-M3 gốc; C1-AITeamVN–P1 so sánh hai checkpoint đã thích nghi bằng dữ liệu và quy trình khác nhau, không cô lập tác dụng riêng của công thức huấn luyện. Theo [model card của AITeamVN](https://huggingface.co/AITeamVN/Vietnamese_Embedding), model dùng vector 1024 chiều, dot product và giới hạn đầu vào 2048 token. Khóa model/tokenizer revision và cách encode trong manifest, dựng embedding/index riêng; không dùng lại vector BGE-M3 chỉ vì cùng số chiều. Dữ liệu train công bố chưa đủ chi tiết để xác nhận không giao với evaluation của đề tài; ghi rõ giới hạn này khi báo kết quả.
 
-Bốn hạn chế đã biết của mốc PhoBERT:
+**Lý do thay PhoBERT bằng mmBERT.** PhoBERT-base-v2 có độ dài tối đa 256 subword token và cần văn bản tách từ RDRSegmenter [22][23]. Đo trên 26.103 đơn vị C1 v49 bằng tokenizer `vinai/phobert-base-v2` với văn bản chưa tách từ: 18.959 đơn vị (72,6%) dài hơn 256 token, trong đó 16.236 đơn vị (62,2% toàn corpus) không chia được window vì phần tiền tố `context_header` và `[TEXT]` đã chiếm quá 189 token, tức không còn chỗ cho thân văn bản cộng phần chồng lấn. Chưa đo với văn bản đã tách từ. Cùng phép đo cho thấy mmBERT-base không chia được window với 0 đơn vị ở `max_seq_length` 8192, 3 đơn vị (0,01%) ở 2048, 27 đơn vị (0,10%) ở 1024 và 596 đơn vị (2,3%) ở 512.
 
-1. Độ dài tối đa 256 subword token [23], so với 8192 token của BGE-M3 [8].
-2. Phụ thuộc bước tách từ RDRSegmenter [22][23].
-3. Tiền huấn luyện MLM trên văn bản phổ thông [23], không có tiền huấn luyện hướng truy xuất như BGE-M3 [8].
+Các hạn chế đã biết của mốc mmBERT, nêu từ đặc tính đã công bố của mô hình và công thức huấn luyện, không từ kết quả thực nghiệm của đề tài:
+
+1. Tiền huấn luyện MLM, không có tiền huấn luyện hướng truy xuất như BGE-M3 [8][32].
+2. Model card của mmBERT liệt kê tiếng Việt (`vie`) trong metadata ngôn ngữ nhưng không nêu tiếng Việt có thuộc nhóm 110 ngôn ngữ của giai đoạn mở rộng ngữ cảnh 8K hay không; chưa có số liệu truy xuất tiếng Việt cho model này.
+3. 307 triệu tham số (110 triệu không tính embedding) theo model card; kích thước, tokenizer và độ dài ngữ cảnh khác BGE-M3, nên chênh lệch giữa C1-mmBERT và P1 không quy riêng cho công thức dữ liệu; lưới 2 x 2 ở mục 2.4.5 dùng để tách phần này.
 4. Negative lấy từ thứ hạng retriever dễ chứa false negative [25].
 
-Các hạn chế trên được nêu từ đặc tính đã công bố của mô hình và công thức huấn luyện, không từ kết quả thực nghiệm của đề tài.
+`max_seq_length` dùng khi huấn luyện và khi dựng index phải bằng nhau và được ghi vào manifest. Giá trị cụ thể chốt sau lượt smoke train trên phần cứng Kaggle, theo bộ nhớ và tỷ lệ đơn vị chia được window ở các ngưỡng trên.
 
 ### 2.4.2. Sơ đồ phương pháp
 
@@ -37,7 +39,7 @@ flowchart TD
         C["Corpus snapshot mới từ mục 2.1"]
         T["Train families đã khóa split"]
         P["Queries, positive từ nhãn gốc/anchor và negative theo dataset"]
-        L["Contrastive fine-tuning: BGE-M3 cho P1, PhoBERT cho C1-PhoBERT"]
+        L["Contrastive fine-tuning: BGE-M3 cho P1, mmBERT cho C1-mmBERT"]
         M["Bi-encoder đã fine-tune"]
         I["Tính lại embedding corpus và xây dense index"]
         C --> T --> P --> L --> M --> I
@@ -69,9 +71,9 @@ Các nhánh yêu cầu làm rõ và thiếu bằng chứng của P1 được gi�
 
 ### 2.4.3. Dữ liệu contrastive không gán nhãn thủ công
 
-Input encoder là $\tilde q=Serialize(task\_mode,q,t,I_q,c)$. `Serialize` chỉ định dạng nhiệm vụ, câu hỏi và dữ kiện đã có, không thêm đáp án hoặc suy luận pháp lý; trường không dùng nhận giá trị rỗng. C1 và các mốc Q2 dùng cùng serializer khi train/inference; C1-PhoBERT thêm bước tách từ RDRSegmenter cho cả query và window, ghi trong manifest dense. Trong `SNAPSHOT_QA`, dense nhận toàn câu hỏi như nhãn QA gốc; compiler dùng issue cho selector/graph, không tự tạo cặp issue–anchor chưa có nhãn. Không tự điền $t$ từ năm dataset.
+Input encoder là $\tilde q=Serialize(task\_mode,q,t,I_q,c)$. `Serialize` chỉ định dạng nhiệm vụ, câu hỏi và dữ kiện đã có, không thêm đáp án hoặc suy luận pháp lý; trường không dùng nhận giá trị rỗng. C1 và các mốc Q2 dùng cùng serializer khi train/inference; C1-mmBERT không thêm bước tiền xử lý tách từ. Trong `SNAPSHOT_QA`, dense nhận toàn câu hỏi như nhãn QA gốc; compiler dùng issue cho selector/graph, không tự tạo cặp issue–anchor chưa có nhãn. Không tự điền $t$ từ năm dataset.
 
-**Nguồn và split.** Dữ liệu train/dev của P1 và C1-PhoBERT được sinh từ corpus snapshot của đề tài, không lấy từ dataset ngoài corpus. Có hai nguồn:
+**Nguồn và split.** Dữ liệu train/dev của P1 và C1-mmBERT được sinh từ corpus snapshot của đề tài, không lấy từ dataset ngoài corpus. Có hai nguồn:
 
 1. **Câu hỏi–đáp thật từ nguồn chính thức.** Câu hỏi và trả lời trên cổng Chính sách Online (`chinhsachonline.chinhphu.vn`, mục lao động – tiền lương và bảo hiểm – trợ cấp xã hội) được thu thập có URL, thời điểm tải, locator và checksum, lọc theo phạm vi ở mục 1.2.1.a. robots.txt của nguồn cho phép thu thập; nội dung có bản quyền và khi phát hành lại phải ghi rõ nguồn, nên mỗi câu giữ `source_url`. Các Điều được trả lời viện dẫn được nối về provision của corpus bằng cùng quy trình `AUTO_SOURCE_DERIVED` của bộ evaluation. Mọi family nằm trong bộ evaluation hoặc trong danh sách loại trừ train của nó (`train_exclusions.jsonl` và các nguồn trong `train_mining_exclusion_required`) không được dùng.
 2. **Câu hỏi tổng hợp.** Câu hỏi được sinh từ provision version thuộc train family, chỉ sau khi khóa split. Mỗi câu ghi provision nguồn, model/revision của generator và prompt checksum. Chỉ dùng cho train, không dùng cho dev, test hoặc gold.
@@ -148,18 +150,18 @@ Dense retriever đã fine-tune truy xuất đúng tập của C1 cùng tác vụ
 ### 2.4.5. Quy tắc so sánh các mốc khe dense
 
 1. **Giữ chung:** snapshot, split, serializer $\tilde q$, đơn vị provision, trọng số weighted RRF, `B_pre=100`, reranker, generator và ngân sách context.
-2. **Window theo độ dài tối đa của model:** đơn vị dài hơn `max_seq_length` của model được chia thành các window chồng lấn, rồi lấy điểm cao nhất (max) gộp về đơn vị, như C1 hiện đang làm với BGE-M3. Theo đếm âm tiết (tách theo khoảng trắng) trên `retrieval_text` của 26.103 đơn vị C1 v49, 4.277 đơn vị (16,4%) dài hơn 256 âm tiết. Vì vậy C1-PhoBERT chia window cho nhiều đơn vị hơn hẳn BGE-M3. Tỷ lệ đơn vị bị chia window được báo cho từng mốc như một đặc tính của model, không đổi đơn vị riêng cho từng mốc.
+2. **Window theo độ dài tối đa của model:** đơn vị dài hơn `max_seq_length` của model được chia thành các window chồng lấn, rồi lấy điểm cao nhất (max) gộp về đơn vị, như C1 hiện đang làm với BGE-M3. Tỷ lệ đơn vị bị chia window và số đơn vị không chia được window (nếu có) được đo bằng tokenizer của từng model trên 26.103 đơn vị C1 v49 và báo cho từng mốc như một đặc tính của model, không đổi đơn vị riêng cho từng mốc. Dựng index dừng khi còn đơn vị không chia được window; không cắt bớt `context_header` riêng cho một mốc.
 3. **Cùng ngân sách tinh chỉnh trên dev:**
    - C1-BM25 chỉnh tham số $k_1$ và $b$.
    - C1-AITeamVN dùng nguyên checkpoint, không chọn checkpoint hoặc huấn luyện thêm bằng dữ liệu đề tài; không thêm vào lưới train 2 x 2. Chi phí bổ sung gồm encode corpus, dựng index và eval. Trước full eval phải chạy mẫu nhỏ B0/C1-AITeamVN trên đúng runtime Kaggle, kiểm trace và receipt theo gate chung.
-   - C1-PhoBERT và P1 chỉnh learning rate, temperature (lưới $\{0{,}02;\,0{,}05\}$) và số epoch với cùng số lượt thử, cùng 3 seed; báo trung bình và độ lệch.
+   - C1-mmBERT và P1 chỉnh learning rate, temperature (lưới $\{0{,}02;\,0{,}05\}$) và số epoch với cùng số lượt thử, cùng 3 seed; báo trung bình và độ lệch.
    - Checkpoint chọn bằng dev. LoRA [29] chỉ dùng khi full fine-tune không vừa phần cứng, và áp dụng cùng chế độ cho hai mốc có huấn luyện.
 4. **Báo hai tầng chỉ số:** trước rerank để cô lập khe dense, và sau rerank cho kết quả đầu-cuối. Reranker dùng chung có thể làm co chênh lệch giữa các mốc; đây là đặc tính của khung, phải nêu khi diễn giải.
 5. **Tách backbone khỏi công thức dữ liệu:** chạy lưới 2 x 2 dưới đây. Nếu dữ liệu đề xuất cải thiện cả hai backbone, đó là bằng chứng giá trị của bộ dữ liệu không phụ thuộc vào một mô hình.
 
 | | Negative kiểu DPR (in-batch + `N_LEX`) | Negative đề xuất (mục 2.4.3) |
 |---|---|---|
-| PhoBERT | C1-PhoBERT | C1-PhoBERT + dữ liệu đề xuất |
+| mmBERT | C1-mmBERT | C1-mmBERT + dữ liệu đề xuất |
 | BGE-M3 | P1 − dữ liệu đề xuất | P1 |
 
 Hai công thức còn khác nhau ở số negative mỗi câu: bản đề xuất trung bình 3,8 hard negative (0 đến 7), bản DPR luôn 3. Chênh lệch giữa hai ô có thể một phần do số negative chứ không do loại negative; số negative theo loại được ghi lúc huấn luyện để báo kèm. Bản đề xuất còn qua lọc false negative loại khoảng 52% ứng viên theo điểm BGE-M3 gốc, nên negative còn lại là những cái BGE-M3 vốn xếp thấp hơn positive.
