@@ -10,6 +10,7 @@ Ví dụ:
   python build_kernels.py vramdiag
   python build_kernels.py train --config c1_mmbert_dpr.yaml --seed 11 --lr 1e-4 --temperature 0.05
   python build_kernels.py train ... --resume-kernel sangphanwpgg/<slug phiên trước>  # ra <slug>-r2, -r3, ...
+  python build_kernels.py train ... --owner phctontrn  # kernel của tài khoản khác; resume dùng cùng --owner
 
 Với train, script phân giải YAML lấy từ chính payload bằng `resolve_run`, nên YAML còn "???" hoặc
 lr/temperature/seed ngoài lưới bị từ chối ngay lúc build thay vì trên Kaggle.
@@ -139,6 +140,9 @@ def main() -> None:
     parser.add_argument(
         "--resume-kernel", help="owner/slug của kernel phiên trước (gắn output làm input)"
     )
+    parser.add_argument(
+        "--owner", default=OWNER, help="tài khoản Kaggle chủ kernel (mặc định sangphanwpgg)"
+    )
     parser.add_argument("--out", type=Path, default=REPO / ".scratch" / "kaggle_kernels")
     args = parser.parse_args()
 
@@ -210,7 +214,7 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
     (out / "kernel.py").write_text(kernel, encoding="utf-8", newline="\n")
     metadata = {
-        "id": f"{OWNER}/{slug}",
+        "id": f"{args.owner}/{slug}",
         "title": slug.replace("-", " "),
         "code_file": "kernel.py",
         "language": "python",
