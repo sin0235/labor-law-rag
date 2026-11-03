@@ -1,6 +1,7 @@
 """Slug kernel phiên resume của `build_kernels.py` (train dense trên Kaggle)."""
 
 import importlib.util
+import types
 from pathlib import Path
 
 import pytest
@@ -49,3 +50,19 @@ def test_resume_slug_fits_kaggle_length():
     # Slug dài nhất của lưới: ô dữ liệu đề xuất, lr 5e-05.
     longest = "tlcn-c1-mmbert-proposed-s33-lr5e-05-t0p05"
     assert len(build_kernels.resume_slug(longest, f"o/{longest}-r9")) < 50
+
+
+def _args(resume_kernel=None):
+    return types.SimpleNamespace(
+        config="c1_mmbert_dpr.yaml",
+        seed=11,
+        lr=1e-4,
+        temperature=0.05,
+        max_steps=None,
+        resume_kernel=resume_kernel,
+    )
+
+
+def test_train_run_expects_resume_only_for_resume_kernel():
+    assert build_kernels.train_run(_args())["expect_resume"] is False
+    assert build_kernels.train_run(_args(f"sangphanwpgg/{BASE}"))["expect_resume"] is True

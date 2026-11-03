@@ -60,10 +60,19 @@ def _relative_data_path(value: str) -> str:
 class DataSpec(_Strict):
     root: Annotated[str, Field(min_length=1)]
     freeze: str
+    # sha256 của chính FREEZE.json: ghim đúng phiên bản gói dữ liệu, không chỉ kiểm file khớp FREEZE đang mount.
+    freeze_sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
     pairs: str
     units: str
     metadata: str
     graph_edges: str
+    # Loại negative bỏ khỏi dữ liệu train (ablation: P1 bỏ N_TEMP). [] = dùng nguyên file pairs.
+    drop_negative_types: list[Literal["N_LEX", "N_STRUCT", "N_TEMP"]]
+
+    @field_validator("drop_negative_types")
+    @classmethod
+    def check_drop_types(cls, values: list[str]) -> list[str]:
+        return _unique(values)
 
     @field_validator("freeze", "pairs", "units", "metadata", "graph_edges")
     @classmethod

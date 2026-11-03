@@ -14,7 +14,13 @@ data:
   root: /kaggle/input/datasets/phctontrn/vn-labor-law-rag-c1-v49
   # Đường dẫn tương đối trong gói, sha256 kiểm theo FREEZE.json; eval/ bị từ chối.
   freeze: FREEZE.json
+  # release10 (02/11/2026, repo_commit 832ca49), trùng sha256 mà smoke 2 và 3 ghi lại trên Kaggle. Đổi bản
+  # dữ liệu thì phải sửa dòng này có chủ ý; lượt chạy trên bản khác bị từ chối.
+  freeze_sha256: e36af358099c8f57c357d5df900e450517fa2dc2ab1d89702853b6c2a578d147
   pairs: "???"
+  # Bỏ loại negative này khỏi dữ liệu train trước khi dựng batch (ablation N_TEMP: P1 bỏ N_TEMP). Các
+  # unit chỉ xuất hiện như N_TEMP cũng rời pool in-batch của batch. [] = dùng nguyên file pairs.
+  drop_negative_types: []
   units: corpus/data/processed/expand/2026-09-04/fair_eval_v48_data_repair/logical_units/logical_retrieval_units.jsonl
   metadata: corpus/artifacts/indexes/expand/fair_eval_v48_data_repair/c1/metadata/metadata.jsonl
   graph_edges: corpus/artifacts/runs/expand/fair_eval_2026-10-24_v31/original_278/review_repair_v48/prepared_data_native/graph/graph_edges.jsonl

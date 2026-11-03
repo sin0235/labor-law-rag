@@ -30,6 +30,10 @@ giá dev (eval, không gradient) trước bước 1. Đo `backward_batch` như m
 
 MODE=train: chạy `labor_law_rag.training.dense` với YAML, seed, lr, temperature đã chọn lúc build;
 nếu có output phiên trước trong /kaggle/input (có last/trainer_state.json) thì resume.
+Trainer ghi checkpoint vào /kaggle/temp/run (trống hàng trăm GB); /kaggle/working chỉ khoảng 19,5 GB, không
+đủ giữ last/ + last.tmp + best/ của BGE-M3 (~16 GB, ước tính). Khi trainer thoát (kể cả lỗi), `publish` chép
+sang /kaggle/working/run phần cần giữ. Tiến trình bị giết đột ngột (hết RAM, Kaggle cắt phiên) thì
+/kaggle/temp mất, không resume được.
 """
 
 import base64
@@ -64,6 +68,9 @@ PACKAGES = [
 DATA_ROOT = None
 CODE = Path("/kaggle/temp/code")
 OUT = Path("/kaggle/working/out")
+STAGE = Path("/kaggle/temp/run")  # nơi trainer ghi checkpoint
+FINAL = Path("/kaggle/working/run")  # output của kernel; phiên sau đọc last/ ở đây
+RESUMABLE = ("RUNNING", "PAUSED", "MAX_STEPS")  # khớp `_prepare_resume` của trainer
 STARTED = time.monotonic()
 STATE = {"phase": "START"}
 
@@ -703,12 +710,97 @@ def run_vramdiag():
 # MODE=train
 
 
-def previous_output():
-    """Output phiên trước được gắn làm input (kernel_sources); None nếu là phiên đầu."""
-    hits = [p.parent.parent for p in Path("/kaggle/input").rglob("last/trainer_state.json")]
+def previous_output(root="/kaggle/input"):
+    """Output phiên trước được gắn làm input (kernel_sources); None nếu là phiên đầu.
+
+    `last.old/` là bản duy nhất còn lại khi phiên trước bị ngắt giữa hai lệnh rename của
+    `_replace_dir`; trainer biết đọc nó (`checkpoint_dir`).
+    """
+    hits = {
+        p.parent.parent
+        for pattern in ("last/trainer_state.json", "last.old/trainer_state.json")
+        for p in Path(root).rglob(pattern)
+    }
     if len(hits) > 1:
-        raise ValueError(f"nhiều hơn một output phiên trước trong /kaggle/input: {hits}")
-    return hits[0] if hits else None
+        raise ValueError(f"nhiều hơn một output phiên trước trong {root}: {sorted(hits)}")
+    return next(iter(hits), None)
+
+
+def check_resume(found, expected):
+    """Kernel dựng bằng --resume-kernel mà không thấy output phiên trước phải dừng, không được
+    chạy lại từ bước 0; ngược lại, output lạ gắn vào kernel phiên đầu cũng bị từ chối."""
+    if expected and found is None:
+        raise FileNotFoundError(
+            "kernel resume nhưng /kaggle/input không có last/trainer_state.json"
+        )
+    if found is not None and not expected:
+        raise ValueError(f"kernel phiên đầu nhưng thấy output phiên trước: {found}")
+
+
+def dir_bytes(path):
+    return sum(p.stat().st_size for p in Path(path).rglob("*") if p.is_file())
+
+
+def staged_status(stage):
+    """Trạng thái trong trainer_state.json của last/ (hoặc last.old/); None nếu chưa lưu lần nào."""
+    for name in ("last", "last.old"):
+        state = Path(stage) / name / "trainer_state.json"
+        if state.is_file():
+            return json.loads(state.read_text(encoding="utf-8"))["status"]
+    return None
+
+
+def _copy_dir(src, dst, only=None):
+    """Chép vào `dst.tmp` rồi rename: bản chép dở không bao giờ mang tên thư mục hợp lệ."""
+    tmp = dst.with_name(dst.name + ".tmp")
+    if tmp.exists():
+        shutil.rmtree(tmp)
+    if only is None:
+        shutil.copytree(src, tmp)
+    else:
+        tmp.mkdir()
+        shutil.copy2(src / only, tmp / only)
+    if dst.exists():
+        shutil.rmtree(dst)
+    tmp.rename(dst)
+
+
+def publish(stage, final):
+    """Chép kết quả train từ `stage` sang `final`; trả thống kê để ghi log.
+
+    File lẻ (metrics, receipt, config) và best/ luôn được chép. last/ chép đủ khi lượt còn resume
+    được (RUNNING sau lỗi, PAUSED, MAX_STEPS); lượt đã kết thúc chỉ giữ trainer_state.json, vì
+    optimizer và model của last/ không còn dùng. last/ chép sau cùng để best/ đã an toàn nếu hết chỗ.
+    Thiếu chỗ cho một mục thì dừng ngay với lỗi, không chép dở.
+    """
+    stage, final = Path(stage), Path(final)
+    if not stage.is_dir():
+        return {}
+    final.mkdir(parents=True, exist_ok=True)
+    status = staged_status(stage)
+    report = {"status": status, "staged_bytes": {}, "copied_bytes": {}}
+    last_names = ("last", "last.old")
+    for item in sorted(stage.iterdir(), key=lambda p: (p.name in last_names, p.name)):
+        if item.name.endswith(".tmp"):  # lần lưu dở của trainer
+            continue
+        if item.is_dir():
+            report["staged_bytes"][item.name] = dir_bytes(item)
+        light = item.name in last_names and status not in RESUMABLE
+        need = (item / "trainer_state.json").stat().st_size if light else None
+        if need is None:
+            need = dir_bytes(item) if item.is_dir() else item.stat().st_size
+        free = shutil.disk_usage(final).free
+        if need > free:
+            raise OSError(
+                f"không đủ chỗ chép {item.name} ({need / 2**30:.2f} GB) sang {final} "
+                f"(trống {free / 2**30:.2f} GB)"
+            )
+        if not item.is_dir():
+            shutil.copy2(item, final / item.name)
+        else:
+            _copy_dir(item, final / item.name, "trainer_state.json" if light else None)
+        report["copied_bytes"][item.name] = need
+    return report
 
 
 def run_train():
@@ -727,18 +819,22 @@ def run_train():
         "--temperature",
         str(RUN["temperature"]),
         "--output-dir",
-        "/kaggle/working/run",
+        str(STAGE),
         "--data-root",
         str(DATA_ROOT),
     ]
     if RUN.get("max_steps") is not None:
         args += ["--max-steps", str(RUN["max_steps"])]
     resume = previous_output()
+    check_resume(resume, RUN.get("expect_resume", False))
     if resume is not None:
         args += ["--resume-from", str(resume)]
     log("train_start", args=args, resume_from=str(resume) if resume else None)
     STATE["phase"] = "TRAIN"
-    train_main(args)
+    try:
+        train_main(args)
+    finally:
+        log("publish", **publish(STAGE, FINAL))
     log("train_end")
 
 

@@ -194,6 +194,7 @@ def setup(tmp_path, monkeypatch, tiny_model_dir):
         }
     }
     (root / "FREEZE.json").write_text(json.dumps(freeze), "utf-8")
+    freeze_sha = hashlib.sha256((root / "FREEZE.json").read_bytes()).hexdigest()
     base = {
         "model": {
             "name": "test/tiny",
@@ -205,10 +206,12 @@ def setup(tmp_path, monkeypatch, tiny_model_dir):
         "data": {
             "root": str(root),
             "freeze": "FREEZE.json",
+            "freeze_sha256": freeze_sha,
             "pairs": "train/pairs.jsonl",
             "units": "corpus/units.jsonl",
             "metadata": "corpus/metadata.jsonl",
             "graph_edges": "corpus/edges.jsonl",
+            "drop_negative_types": [],
         },
         "train": {
             "batch_queries": 4,
@@ -234,9 +237,10 @@ def setup(tmp_path, monkeypatch, tiny_model_dir):
         "output_dir": str(tmp_path / "out"),
     }
 
-    def make(name="out", lr=1.0e-3, train=None, data_root=None):
+    def make(name="out", lr=1.0e-3, train=None, data_root=None, data=None):
         config = json.loads(json.dumps(base))
         config["train"].update(train or {})
+        config["data"].update(data or {})
         path = tmp_path / f"cell_{name}.yaml"
         path.write_text(yaml.safe_dump(config, allow_unicode=True), "utf-8")
         return resolve_run(
@@ -327,10 +331,14 @@ def test_full_run_saves_best_last_receipt_and_selected(setup, tmp_path):
     assert state["status"] == "COMPLETED"
     assert state["step"] == 6  # 3 epoch x ceil(8 / 4)
     assert [h["step"] for h in state["dev_history"]] == [0, 2, 4, 6]
-    for rel in ("best", "last/model", "last/optimizer.pt", "last/trainer_state.json"):
+    for rel in ("best", "last/model", "last/trainer_state.json"):
         assert (out / rel).exists()
+    assert not (out / "last/optimizer.pt").exists()  # lượt đã kết thúc không resume được nữa
     saved = json.loads((out / "last/trainer_state.json").read_text("utf-8"))
     assert saved["status"] == "COMPLETED"
+    assert (
+        saved["sessions"][-1]["status"] == "COMPLETED" and saved["sessions"][-1]["ended_step"] == 6
+    )
     assert saved["hyper"]["lr_peak"] == 1.0e-3 and saved["hyper"]["total_steps"] == 6
     selected = [r for r in _rows(out) if r["name"] == "selected"]
     assert len(selected) == 1 and selected[0]["step"] == state["best"]["step"]
@@ -532,3 +540,145 @@ def test_rng_state_roundtrip_through_cuda_map_location(tmp_path):
     dense._set_rng_state(loaded["rng"])
     assert torch.equal(torch.rand(4), expected[0])
     assert torch.equal(torch.rand(4, device="cuda"), expected[1])
+
+
+# ---------------------------------------------------------------------------------------------
+# Dọn checkpoint và resume sau lần lưu bị ngắt
+
+
+def test_early_stopped_run_drops_optimizer_state(setup, tmp_path):
+    run, record = setup(train={"early_stopping_patience": 1, "max_epochs": 50})
+    assert dense.train(run, record, device="cpu")["status"] == "EARLY_STOPPED"
+    assert not (tmp_path / "out/last/optimizer.pt").exists()
+    assert (tmp_path / "out/last/model").is_dir() and (tmp_path / "out/best").is_dir()
+
+
+@pytest.mark.parametrize("budget", [None, 1e-9])
+def test_unfinished_run_keeps_optimizer_state(setup, tmp_path, budget):
+    # MAX_STEPS (smoke) và PAUSED (hết giờ phiên) còn resume được nên phải giữ trạng thái optimizer.
+    if budget is None:
+        run, record = setup()
+        state = dense.train(run, record, device="cpu", max_steps=3)
+        assert state["status"] == "MAX_STEPS"
+    else:
+        run, record = setup(train={"time_budget_hours": budget})
+        assert dense.train(run, record, device="cpu")["status"] == "PAUSED"
+    assert (tmp_path / "out/last/optimizer.pt").exists()
+
+
+def test_resume_reads_last_old_when_interrupted_between_renames(setup, tmp_path):
+    run, record = setup("part")
+    dense.train(run, record, device="cpu", max_steps=3)
+    part = tmp_path / "part"
+    (part / "last").rename(part / "last.old")  # phiên bị ngắt giữa hai lệnh rename của _replace_dir
+    (part / "best").rename(part / "best.old")
+    assert dense.checkpoint_dir(part, "last") == part / "last.old"
+
+    run, record = setup("resumed")
+    done = dense.train(run, record, device="cpu", resume_from=part)
+    assert done["status"] == "COMPLETED" and done["step"] == 6
+    assert (tmp_path / "resumed/best").is_dir()
+
+    run, record = setup("same")  # resume ngay trong thư mục có last.old
+    dense.train(run, record, device="cpu", max_steps=3)
+    same = tmp_path / "same"
+    (same / "last").rename(same / "last.old")
+    done = dense.train(run, record, device="cpu", resume_from=same)
+    assert done["status"] == "COMPLETED"
+    assert (same / "last").is_dir() and not (same / "last.old").exists()
+
+
+def test_resume_without_last_is_refused(setup, tmp_path):
+    (tmp_path / "empty").mkdir()
+    run, record = setup("resumed")
+    with pytest.raises(dense.DenseTrainingError, match="không có last/"):
+        dense.train(run, record, device="cpu", resume_from=tmp_path / "empty")
+
+
+def test_sweep_leftovers_keeps_only_copy_and_drops_stale(tmp_path):
+    for name in ("last.tmp", "best.tmp", "best", "best.old", "last.old"):
+        (tmp_path / name).mkdir()
+    dense.sweep_leftovers(tmp_path)
+    # last.old là bản duy nhất (không có last/); best.old thừa vì best/ đã có.
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["best", "last.old"]
+
+
+def test_resume_cleans_stale_partial_save(setup, tmp_path):
+    run, record = setup("budget", train={"time_budget_hours": 1e-9})
+    dense.train(run, record, device="cpu")
+    stale = tmp_path / "budget/last.tmp"
+    stale.mkdir()
+    (stale / "half_written").write_text("x", "utf-8")
+    run, record = setup("budget")
+    dense.train(run, record, device="cpu", resume_from=tmp_path / "budget")
+    assert not stale.exists()
+
+
+# ---------------------------------------------------------------------------------------------
+# Ablation: bỏ một loại negative khỏi dữ liệu train
+
+
+def _query(qid: str, types: list[str]) -> dense.Query:
+    negatives = tuple({"unit_id": f"n{i}", "type": t} for i, t in enumerate(types))
+    return dense.Query(qid, "câu hỏi", "train", "SYNTHETIC", ("p",), negatives)
+
+
+def test_drop_negatives_removes_only_requested_types():
+    queries = [_query("a", ["N_LEX", "N_TEMP", "N_STRUCT"]), _query("b", ["N_TEMP"])]
+    kept, removed = dense.drop_negatives(queries, ["N_TEMP"])
+    assert [[n["type"] for n in q.negatives] for q in kept] == [["N_LEX", "N_STRUCT"], []]
+    assert removed == {"N_TEMP": 2}
+    assert [q.negatives for q in queries] != [q.negatives for q in kept]  # đầu vào giữ nguyên
+
+
+def test_drop_negatives_without_types_is_identity():
+    queries = [_query("a", ["N_LEX", "N_TEMP"])]
+    kept, removed = dense.drop_negatives(queries, [])
+    assert kept is queries and removed == {}
+
+
+def test_run_without_a_negative_type_trains_and_records_what_was_dropped(setup, tmp_path):
+    run, record = setup(data={"drop_negative_types": ["N_LEX"]})
+    state = dense.train(run, record, device="cpu")
+    assert state["status"] == "COMPLETED"
+    receipt = json.loads((tmp_path / "out/receipt.json").read_text("utf-8"))
+    assert receipt["extra"]["dropped_negatives"] == {"N_LEX": 12}
+    counts = [r["value"] for r in _rows(tmp_path / "out") if r["name"] == "neg_count/N_LEX"]
+    assert counts and set(counts) == {0.0}  # không còn hard negative N_LEX trong batch
+
+
+def test_resume_refuses_changed_negative_filter(setup, tmp_path):
+    run, record = setup("part")
+    dense.train(run, record, device="cpu", max_steps=1)
+    run, record = setup("other", data={"drop_negative_types": ["N_TEMP"]})
+    with pytest.raises(dense.DenseTrainingError, match="config khác"):
+        dense.train(run, record, device="cpu", resume_from=tmp_path / "part")
+
+
+# ---------------------------------------------------------------------------------------------
+# Loader: ghim phiên bản dữ liệu và kiểm loại negative lúc nạp
+
+
+def test_refuses_data_package_other_than_the_pinned_one(setup, tmp_path):
+    run, record = setup()
+    freeze = tmp_path / "data/FREEZE.json"
+    freeze.write_text(freeze.read_text("utf-8") + " ", "utf-8")  # gói khác, vẫn tự nhất quán
+    with pytest.raises(dense.DenseTrainingError, match="không phải bản dữ liệu đã ghim"):
+        dense.train(run, record, device="cpu")
+
+
+def test_unknown_negative_type_is_refused_at_load(setup, tmp_path):
+    run, record = setup()
+    pairs = tmp_path / "data/train/pairs.jsonl"
+    rows = [json.loads(line) for line in pairs.read_text("utf-8").splitlines()]
+    rows[-1]["negatives"][0]["type"] = "N_TYPO"
+    _write_jsonl(pairs, rows)
+    freeze = tmp_path / "data/FREEZE.json"  # cập nhật sha file để chỉ còn lỗi loại negative
+    meta = json.loads(freeze.read_text("utf-8"))
+    meta["files"]["train/pairs.jsonl"]["sha256"] = hashlib.sha256(pairs.read_bytes()).hexdigest()
+    freeze.write_text(json.dumps(meta), "utf-8")
+    run, record = setup(
+        "again", data={"freeze_sha256": hashlib.sha256(freeze.read_bytes()).hexdigest()}
+    )
+    with pytest.raises(dense.DenseTrainingError, match="loại negative lạ ở q11: 'N_TYPO'"):
+        dense.train(run, record, device="cpu")

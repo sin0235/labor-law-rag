@@ -23,6 +23,11 @@ recall@10 SYNTHETIC, rồi ít bước hơn. Early stopping đếm số lần đ
 Resume: `last/` chứa model, trạng thái optimizer/scheduler/GradScaler/RNG, vị trí trong epoch, lịch
 sử dev, early stopping và hyperparameter tại thời điểm lưu. Hết `train.time_budget_hours` thì lưu
 `last/` và thoát với trạng thái PAUSED; phiên sau chạy lại cùng lệnh kèm `--resume-from <output cũ>`.
+
+Dọn checkpoint: chỉ giữ một `last/` và một `best/` (mỗi lần lưu thay bản cũ qua `*.tmp` rồi `*.old`).
+Bản lưu dở của phiên bị ngắt được dọn khi resume (`sweep_leftovers`); nếu phiên bị ngắt giữa hai lệnh
+rename thì resume đọc `last.old/` (`checkpoint_dir`). Lượt kết thúc (COMPLETED, EARLY_STOPPED) bỏ
+`last/optimizer.pt` vì không resume được nữa (`drop_resume_state`); MAX_STEPS và PAUSED giữ nguyên.
 """
 
 from __future__ import annotations
@@ -34,7 +39,8 @@ import math
 import random
 import shutil
 import time
-from dataclasses import dataclass
+from collections import Counter
+from dataclasses import dataclass, field, replace
 from functools import partial
 from pathlib import Path
 
@@ -50,6 +56,7 @@ from labor_law_rag.indexing.dense import (
 )
 from labor_law_rag.training.config import ModelSpec, RunConfig, resolve_run
 from labor_law_rag.training.losses import (
+    NEG_CODES,
     aggregate_windows,
     build_neg_type,
     cosine_scores,
@@ -111,6 +118,8 @@ def verified_inputs(run: RunConfig) -> dict[str, Path]:
     data = run.config.data
     root = Path(data.root)
     freeze_path = root / data.freeze
+    if _sha256(freeze_path) != data.freeze_sha256:
+        raise DenseTrainingError(f"{data.freeze} không phải bản dữ liệu đã ghim trong YAML")
     files = json.loads(freeze_path.read_text(encoding="utf-8")).get("files", {})
     paths = {"freeze": freeze_path}
     for key in _INPUTS:
@@ -135,11 +144,30 @@ def parse_queries(rows: list[dict], unit_ids: set[str]) -> list[Query]:
             raise DenseTrainingError(f"split/origin không hợp lệ: {qid}")
         positives = tuple(row["positives"])
         negatives = tuple(row["negatives"])
+        bad = [item for item in negatives if item.get("type") not in NEG_CODES]
+        if bad:  # lỗi lúc nạp, không để dừng giữa chừng ở batch đầu tiên chứa loại lạ
+            raise DenseTrainingError(f"loại negative lạ ở {qid}: {bad[0].get('type')!r}")
         referenced = set(positives) | {item["unit_id"] for item in negatives}
         if not positives or not referenced <= unit_ids:
             raise DenseTrainingError(f"positive rỗng hoặc unit_id lạ: {qid}")
         queries.append(Query(qid, row["query"], row["split"], row["origin"], positives, negatives))
     return queries
+
+
+def drop_negatives(queries: list[Query], types: list[str]) -> tuple[list[Query], dict[str, int]]:
+    """Bỏ các negative có `type` trong `types`; trả câu đã lọc và số negative bị bỏ theo loại.
+
+    Câu hỏi không còn hard negative vẫn train bằng in-batch negative (`build_neg_type`).
+    """
+    if not types:
+        return queries, {}
+    removed: Counter[str] = Counter()
+    kept = []
+    for query in queries:
+        negatives = tuple(item for item in query.negatives if item["type"] not in types)
+        removed.update(item["type"] for item in query.negatives if item["type"] in types)
+        kept.append(replace(query, negatives=negatives))
+    return kept, {name: removed[name] for name in types}
 
 
 def build_corpus(units: list[dict], tokenizer, max_seq_length: int) -> Corpus:
@@ -529,6 +557,40 @@ def _replace_dir(tmp: Path, final: Path) -> None:
         shutil.rmtree(old)
 
 
+def _remove_dir(path: Path) -> None:
+    if path.exists():
+        shutil.rmtree(path)
+
+
+def checkpoint_dir(root: Path, name: str) -> Path | None:
+    """`name/`, hoặc `name.old/` khi phiên bị ngắt giữa hai lệnh rename của `_replace_dir`."""
+    for candidate in (root / name, root / f"{name}.old"):
+        if candidate.is_dir():
+            return candidate
+    return None
+
+
+def sweep_leftovers(out: Path) -> None:
+    """Xóa phần dư của lần lưu bị ngắt: `*.tmp` chưa hoàn chỉnh và `*.old` khi bản mới đã có.
+
+    `X.old` đứng một mình là bản duy nhất còn lại (xem `checkpoint_dir`), nên được giữ.
+    """
+    for name in ("last", "best"):
+        _remove_dir(out / f"{name}.tmp")
+        if (out / name).is_dir():
+            _remove_dir(out / f"{name}.old")
+
+
+def drop_resume_state(out: Path) -> None:
+    """Lượt đã kết thúc (COMPLETED, EARLY_STOPPED) không resume được nữa: bỏ optimizer.pt.
+
+    Đây là file lớn nhất của `last/` (AdamW giữ hai tensor fp32 cho mỗi tham số). `last/model`
+    và `trainer_state.json` ở lại: `best/` là checkpoint được chọn, trainer_state làm bằng chứng
+    và để lần resume nhầm bị từ chối.
+    """
+    (out / "last" / "optimizer.pt").unlink(missing_ok=True)
+
+
 def _save_model(model, path: Path) -> None:
     """Lưu model rồi trả lại chế độ train/eval như trước khi lưu.
 
@@ -583,7 +645,10 @@ def _truncate_metrics(path: Path, step: int) -> list[dict]:
 
 
 def _prepare_resume(resume_from: Path, out: Path, record: dict, inputs_sha: dict) -> dict:
-    state = json.loads((resume_from / "last" / "trainer_state.json").read_text(encoding="utf-8"))
+    last = checkpoint_dir(resume_from, "last")
+    if last is None:
+        raise DenseTrainingError(f"{resume_from} không có last/ để resume")
+    state = json.loads((last / "trainer_state.json").read_text(encoding="utf-8"))
     if state["format"] != STATE_FORMAT:
         raise DenseTrainingError(f"trainer_state format {state['format']} không hỗ trợ")
     if state["resume_key"] != _resume_key(record):
@@ -598,8 +663,9 @@ def _prepare_resume(resume_from: Path, out: Path, record: dict, inputs_sha: dict
         if any(out.iterdir()):
             raise DenseTrainingError(f"{out} phải rỗng khi resume từ thư mục khác")
         shutil.copy2(resume_from / "metrics.jsonl", out / "metrics.jsonl")
-        if (resume_from / "best").exists():
-            shutil.copytree(resume_from / "best", out / "best")
+        best = checkpoint_dir(resume_from, "best")
+        if best is not None:
+            shutil.copytree(best, out / "best")
     return state
 
 
@@ -665,6 +731,7 @@ class Prepared:
     train_rows: list[Query]
     dev_rows: list[Query]
     dropped: set[str]
+    dropped_negatives: dict[str, int] = field(default_factory=dict)
 
 
 def prepare_run(run: RunConfig, paths: dict[str, Path], device, model_dir=None) -> Prepared:
@@ -673,6 +740,7 @@ def prepare_run(run: RunConfig, paths: dict[str, Path], device, model_dir=None) 
     units = _read_jsonl(paths["units"])
     view = build_view(units, _read_jsonl(paths["metadata"]), _read_jsonl(paths["graph_edges"]))
     queries = parse_queries(_read_jsonl(paths["pairs"]), set(view.units))
+    queries, dropped_negatives = drop_negatives(queries, cfg.data.drop_negative_types)
     model = _load_model(cfg.model, str(device), model_dir)
     prepare_model(model, run)
     model.train()
@@ -691,7 +759,7 @@ def prepare_run(run: RunConfig, paths: dict[str, Path], device, model_dir=None) 
     dev_rows = [q for q in queries if q.split == "dev"]
     if not train_rows or not dev_rows:
         raise DenseTrainingError("cần cả câu train và câu dev")
-    return Prepared(model, corpus, view, lengths, train_rows, dev_rows, dropped)
+    return Prepared(model, corpus, view, lengths, train_rows, dev_rows, dropped, dropped_negatives)
 
 
 def train(
@@ -717,9 +785,12 @@ def train(
     if resume_from is None and out.exists() and any(out.iterdir()):
         raise DenseTrainingError(f"{out} đã có dữ liệu; dùng --resume-from hoặc thư mục mới")
     state = _prepare_resume(resume_from, out, record, inputs_sha) if resume_from else None
+    last_dir = checkpoint_dir(resume_from, "last") if state else None
+    if state:
+        sweep_leftovers(out)
 
     _seed_all(run.seed)
-    model_dir = str(resume_from / "last" / "model") if state else None
+    model_dir = str(last_dir / "model") if state else None
     prep = prepare_run(run, paths, device, model_dir)
     model, corpus, view, lengths = prep.model, prep.corpus, prep.view, prep.lengths
     train_rows, dev_rows, dropped = prep.train_rows, prep.dev_rows, prep.dropped
@@ -749,9 +820,7 @@ def train(
         }
         dev_rows_kept: list[dict] = []
     else:
-        resumed = torch.load(
-            resume_from / "last" / "optimizer.pt", map_location=device, weights_only=False
-        )
+        resumed = torch.load(last_dir / "optimizer.pt", map_location=device, weights_only=False)
         optimizer.load_state_dict(resumed["optimizer"])
         scheduler.load_state_dict(resumed["scheduler"])
         if scaler is not None:
@@ -770,6 +839,7 @@ def train(
     record_extra = {
         "config": record,
         "dropped_train_queries": sorted(dropped),
+        "dropped_negatives": prep.dropped_negatives,
         "n_train": len(train_rows),
         "n_dev": {o: sum(q.origin == o for q in dev_rows) for o in DEV_ORIGINS},
         "corpus_windows": {"n_windows": len(corpus.window_texts), **corpus_stats},
@@ -920,10 +990,13 @@ def train(
             if state["dev_history"][-1]["step"] != state["step"]:
                 run_eval(logger)  # bước cuối chưa được đánh giá
             logger.log(state["best"]["step"], "dev", {"selected": 1.0})
-        checkpoint(state["status"])
+        # Điền phiên trước khi lưu để trainer_state.json cũng có ended_step, status, elapsed_s.
         session["ended_step"] = state["step"]
         session["status"] = state["status"]
         session["elapsed_s"] = round(time.monotonic() - started, 1)
+        checkpoint(state["status"])
+        if state["status"] in ("COMPLETED", "EARLY_STOPPED"):
+            drop_resume_state(out)
         logger.write_receipt(
             paths,
             seed=run.seed,

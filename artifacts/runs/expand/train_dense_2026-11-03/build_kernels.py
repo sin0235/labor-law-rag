@@ -97,6 +97,19 @@ def resume_slug(base: str, resume_kernel: str) -> str:
     return f"{base}-r{session + 1}"
 
 
+def train_run(args) -> dict:
+    """Tham số của kernel train. `expect_resume` buộc runner dừng nếu thiếu output phiên trước."""
+    return {
+        "mode": "train",
+        "config": args.config,
+        "seed": args.seed,
+        "lr": args.lr,
+        "temperature": args.temperature,
+        "max_steps": args.max_steps,
+        "expect_resume": args.resume_kernel is not None,
+    }
+
+
 def check_train_choice(data: bytes, args) -> None:
     """Phân giải YAML trong payload như trainer sẽ làm trên Kaggle."""
     with tempfile.TemporaryDirectory() as tmp:
@@ -174,14 +187,7 @@ def main() -> None:
         if missing:
             parser.error(f"train cần: {', '.join(missing)}")
         check_train_choice(data, args)
-        run = {
-            "mode": "train",
-            "config": args.config,
-            "seed": args.seed,
-            "lr": args.lr,
-            "temperature": args.temperature,
-            "max_steps": args.max_steps,
-        }
+        run = train_run(args)
         cell = Path(args.config).stem.replace("_", "-")
         # Smoke: một kernel mỗi ô; lượt thật: một kernel mỗi điểm lưới (tên ngắn, dưới 50 ký tự).
         if args.max_steps is not None:

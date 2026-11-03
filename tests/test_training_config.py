@@ -240,3 +240,28 @@ def test_data_root_override_is_applied_and_recorded(tmp_path):
     assert run.config.data.root == "/kaggle/input/x"
     assert record["cli_overrides"]["data_root"] == "/kaggle/input/x"
     assert record["resolved"]["config"]["data"]["root"] == "/kaggle/input/x"
+
+
+def test_ablation_cell_differs_from_p1_only_in_dropped_negative_type(tmp_path):
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    ablation, _ = load_config(_setup(tmp_path / "a", "p1_bge_m3_no_ntemp"))
+    proposed, _ = load_config(_setup(tmp_path / "b", "p1_bge_m3_proposed"))
+    assert ablation.data.drop_negative_types == ["N_TEMP"]
+    assert proposed.data.drop_negative_types == []
+    ignored = {"output_dir": True, "data": {"drop_negative_types": True}}
+    assert ablation.model_dump(exclude=ignored) == proposed.model_dump(exclude=ignored)
+
+
+@pytest.mark.parametrize("value", [["N_TYPO"], ["N_TEMP", "N_TEMP"], "N_TEMP"])
+def test_invalid_dropped_negative_types_are_rejected(tmp_path, value):
+    path = _setup(tmp_path, base_changes={"data": {"drop_negative_types": value}})
+    with pytest.raises(TrainingConfigError):
+        load_config(path)
+
+
+@pytest.mark.parametrize("value", ["", "abc", "E" * 64, "0" * 63])
+def test_malformed_freeze_pin_is_rejected(tmp_path, value):
+    path = _setup(tmp_path, base_changes={"data": {"freeze_sha256": value}})
+    with pytest.raises(TrainingConfigError):
+        load_config(path)
