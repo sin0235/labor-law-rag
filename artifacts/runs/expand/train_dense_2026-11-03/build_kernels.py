@@ -6,6 +6,7 @@ kernel từ 1 MB trở lên, nên không đóng gói cả package. Không push: 
 
 Ví dụ:
   python build_kernels.py check
+  python build_kernels.py memprobe
   python build_kernels.py train --config c1_mmbert_dpr.yaml --seed 11 --lr 1e-4 --temperature 0.05
   python build_kernels.py train ... --resume-kernel sangphanwpgg/<slug phiên trước>
 
@@ -97,7 +98,7 @@ def check_train_choice(data: bytes, args) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("mode", choices=("check", "train"))
+    parser.add_argument("mode", choices=("check", "memprobe", "train"))
     parser.add_argument("--ref", default="HEAD")
     parser.add_argument("--config")
     parser.add_argument("--seed", type=int)
@@ -125,6 +126,18 @@ def main() -> None:
             "eval_batch_tokens": base["eval"]["batch_tokens"],
         }
         slug = "tlcn-dense-backbone-check"
+    elif args.mode == "memprobe":
+        run = {
+            "mode": "memprobe",
+            "cells": ["c1_mmbert_dpr.yaml", "p1_bge_m3_dpr.yaml"],
+            "time_cells": {
+                "c1_mmbert_dpr.yaml": "c1_mmbert_proposed.yaml",
+                "p1_bge_m3_dpr.yaml": "p1_bge_m3_proposed.yaml",
+            },
+            # Không thể nhỏ hơn max_seq_length 8192 (một window dài nhất phải vừa một mini-batch).
+            "budgets": [8192, 16384, 32768],
+        }
+        slug = "tlcn-dense-memprobe"
     else:
         missing = [k for k in ("config", "seed", "lr", "temperature") if getattr(args, k) is None]
         if missing:

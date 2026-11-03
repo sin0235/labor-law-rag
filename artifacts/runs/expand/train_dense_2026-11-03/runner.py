@@ -17,6 +17,11 @@ MODE=check (NHIEM_VU_TIEP_THEO.md mục 1): với từng backbone (mmBERT, BGE-M
    tới khi tràn VRAM: bộ nhớ đỉnh và thời gian, làm căn cứ chốt batch và gradcache_mini_batch_tokens;
 6. thời gian encode toàn corpus và dev ở max_seq_length dự kiến (chi phí một lần đánh giá dev).
 
+MODE=memprobe: đo bộ nhớ và thời gian của đúng `backward_batch` trên batch thật (smoke 03/11 tràn
+VRAM dù bước đo bằng chuỗi giả không padding vừa 32768 token). Trạng thái AdamW được cấp sẵn để
+đo ở trạng thái ổn định; mỗi ngân sách GradCache chạy batch nặng nhất và batch trung vị của epoch 0;
+ghi tổng token mỗi batch của ô dpr và ô proposed để ước thời gian một epoch.
+
 MODE=train: chạy `labor_law_rag.training.dense` với YAML, seed, lr, temperature đã chọn lúc build;
 nếu có output phiên trước trong /kaggle/input (có last/trainer_state.json) thì resume.
 """
@@ -396,6 +401,172 @@ def run_check():
 
 
 # ---------------------------------------------------------------------------------------------
+# MODE=memprobe
+
+
+def resolve_cell(cell):
+    from labor_law_rag.training.config import load_config, resolve_run
+
+    path = CODE / "configs/training/dense" / cell
+    config, _ = load_config(path)
+    run, _ = resolve_run(
+        path,
+        seed=config.seeds[0],
+        lr=config.search.lr[0],
+        temperature=config.search.temperature[0],
+        output_dir="/kaggle/working/memprobe",
+        data_root=str(DATA_ROOT),
+    )
+    return run
+
+
+def epoch_batches(rows, seed, size):
+    from labor_law_rag.training.dense import epoch_order
+
+    order = epoch_order(len(rows), seed, 0)
+    return [[rows[i] for i in order[start : start + size]] for start in range(0, len(order), size)]
+
+
+def batch_tokens(rows, corpus, lengths):
+    """Token thật của một batch: query + mọi window của pool unit (positive + hard negative)."""
+    pool = {}
+    for q in rows:
+        for uid in (*q.positives, *(item["unit_id"] for item in q.negatives)):
+            pool.setdefault(uid)
+    windows = sum(
+        corpus.window_lengths[w] for uid in pool for w in corpus.unit_windows[corpus.column[uid]]
+    )
+    return windows + sum(lengths[q.query_id] for q in rows)
+
+
+def epoch_token_stats(rows, seed, size, corpus, lengths):
+    totals = [batch_tokens(b, corpus, lengths) for b in epoch_batches(rows, seed, size)]
+    return totals, describe(totals) | {"sum": sum(totals), "batches": len(totals)}
+
+
+def run_memprobe():
+    import gc
+
+    import torch
+
+    from labor_law_rag.training import dense as D
+
+    if not torch.cuda.is_available():
+        raise RuntimeError("MODE=memprobe cần GPU")
+    device = torch.device("cuda")
+    report = {"run": RUN, "environment": environment(), "cells": {}}
+    log("env", **report["environment"])
+    for cell in RUN["cells"]:
+        STATE["phase"] = f"PREPARE {cell}"
+        run = resolve_cell(cell)
+        D._seed_all(run.seed)
+        prep = D.prepare_run(run, D.verified_inputs(run), device)
+        model = prep.model
+        size = run.config.train.batch_queries
+        entry = {
+            "model": run.config.model.name,
+            "max_seq_length": run.config.model.max_seq_length,
+            "batch_queries": size,
+            "train_queries": len(prep.train_rows),
+            "dropped_train_queries": len(prep.dropped),
+            "epoch_tokens": {},
+            "probe": [],
+        }
+        report["cells"][cell] = entry
+        totals, entry["epoch_tokens"][cell] = epoch_token_stats(
+            prep.train_rows, run.seed, size, prep.corpus, prep.lengths
+        )
+        other = RUN["time_cells"].get(cell)
+        if other:
+            other_run = resolve_cell(other)
+            queries = D.parse_queries(
+                D._read_jsonl(D.verified_inputs(other_run)["pairs"]), set(prep.view.units)
+            )
+            lengths = {
+                q.query_id: prep.lengths.get(q.query_id) or D._token_count(model.tokenizer, q.text)
+                for q in queries
+            }
+            rows = [
+                q
+                for q in queries
+                if q.split == "train" and lengths[q.query_id] <= run.config.model.max_seq_length
+            ]
+            _, entry["epoch_tokens"][other] = epoch_token_stats(
+                rows, other_run.seed, size, prep.corpus, lengths
+            )
+        log("epoch_tokens", cell=cell, **entry["epoch_tokens"])
+
+        STATE["phase"] = f"PROBE {cell}"
+        amp = D._amp_dtype(run.config.train.precision, device)
+        optimizer = torch.optim.AdamW(
+            D._decay_groups(model, run.config.train.weight_decay), lr=run.lr
+        )
+        for group in optimizer.param_groups:
+            for param in group["params"]:
+                state = optimizer.state[param]
+                state["step"] = torch.tensor(0.0)
+                state["exp_avg"] = torch.zeros_like(param, memory_format=torch.preserve_format)
+                state["exp_avg_sq"] = torch.zeros_like(param, memory_format=torch.preserve_format)
+        scaler = torch.amp.GradScaler("cuda")
+        entry["baseline_gb"] = round(torch.cuda.memory_allocated(device) / 2**30, 2)
+        batches = epoch_batches(prep.train_rows, run.seed, size)
+        order = sorted(range(len(totals)), key=lambda i: totals[i])
+        picks = {"heaviest": order[-1], "median": order[len(order) // 2]}
+        keep = (
+            "gc_chunks",
+            "max_chunk_seqs",
+            "real_tokens",
+            "pad_tokens",
+            "time_encode_s",
+            "time_reencode_s",
+            "mem_peak_encode_gb",
+            "mem_peak_reencode_gb",
+        )
+        failed = False
+        for budget in RUN["budgets"]:
+            for name, index in picks.items():
+                row = {"budget": budget, "batch": name, "batch_tokens": totals[index]}
+                batch = D.make_batch(batches[index], prep.corpus, prep.view, prep.lengths)
+                torch.cuda.reset_peak_memory_stats(device)
+                started = time.monotonic()
+                try:
+                    result = D.backward_batch(
+                        model, batch, run.temperature, device, amp, scaler, budget
+                    )
+                    torch.cuda.synchronize(device)
+                    row["step_s"] = round(time.monotonic() - started, 2)
+                    row["peak_gb"] = round(
+                        max(
+                            result.stats.get("mem_peak_encode_gb", 0.0),
+                            torch.cuda.max_memory_allocated(device) / 2**30,
+                        ),
+                        2,
+                    )
+                    row |= {k: round(v, 3) for k, v in result.stats.items() if k in keep}
+                except torch.OutOfMemoryError as error:
+                    row["oom"] = True
+                    row["error"] = "; ".join(
+                        [str(error).splitlines()[0], *getattr(error, "__notes__", [])]
+                    )
+                    failed = True
+                finally:
+                    optimizer.zero_grad(set_to_none=True)
+                    torch.cuda.empty_cache()
+                entry["probe"].append(row)
+                log("probe", cell=cell, **row)
+                write_json("report.json", report)
+                if failed:
+                    break
+            if failed:
+                break
+        del model, optimizer, prep, batches
+        gc.collect()
+        torch.cuda.empty_cache()
+    report["elapsed_s"] = round(time.monotonic() - STARTED, 1)
+    write_json("report.json", report)
+
+
+# ---------------------------------------------------------------------------------------------
 # MODE=train
 
 
@@ -451,7 +622,7 @@ def main():
     threading.Thread(target=heartbeat, daemon=True).start()
     try:
         setup()
-        run_check() if RUN["mode"] == "check" else run_train()
+        {"check": run_check, "memprobe": run_memprobe, "train": run_train}[RUN["mode"]]()
         STATE["phase"] = "FINISHED"
         log("finished")
     except Exception as error:

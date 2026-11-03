@@ -288,6 +288,9 @@ def test_gradcache_gradients_match_full_batch(setup):
     model.zero_grad(set_to_none=True)
     cached = dense.backward_batch(model, batch, 0.05, torch.device("cpu"), None, None, 40)
     assert torch.allclose(full.loss, cached.loss, atol=1e-6)
+    assert cached.stats["gc_chunks"] > full.stats["gc_chunks"] == 2
+    assert cached.stats["pad_tokens"] >= cached.stats["real_tokens"] > 0
+    assert {"time_encode_s", "time_reencode_s"} <= set(cached.stats)
     for a, b in zip(expected, _grads(model), strict=True):
         assert torch.allclose(a, b, atol=1e-5, rtol=1e-4)
 

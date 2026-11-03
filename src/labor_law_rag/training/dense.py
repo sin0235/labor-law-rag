@@ -290,8 +290,35 @@ def make_batch(
     )
 
 
+def _phase_start(device: torch.device) -> float:
+    if device.type == "cuda":
+        torch.cuda.synchronize(device)
+        torch.cuda.reset_peak_memory_stats(device)
+    return time.monotonic()
+
+
+def _phase_end(device: torch.device, started: float, name: str, diag: dict) -> None:
+    if device.type == "cuda":
+        torch.cuda.synchronize(device)
+        diag[f"mem_peak_{name}_gb"] = torch.cuda.max_memory_allocated(device) / 2**30
+    diag[f"time_{name}_s"] = time.monotonic() - started
+
+
+def _oom_note(error: Exception, lengths: list[int], idx: list[int], budget) -> None:
+    error.add_note(
+        f"mini-batch {len(idx)} chuỗi, dài nhất {max(lengths[i] for i in idx)} token, "
+        f"ngân sách {budget} token"
+    )
+
+
 def backward_batch(model, batch: Batch, temperature, device, amp, scaler, budget):
-    """Tính loss của batch và backward vào tham số; GradCache khi `budget` là số nguyên."""
+    """Tính loss của batch và backward vào tham số; GradCache khi `budget` là số nguyên.
+
+    Ghi chẩn đoán vào `result.stats`: số mini-batch, số chuỗi nhiều nhất trong một mini-batch,
+    token thật và token sau padding, thời gian và VRAM đỉnh từng pha (encode; loss + encode lại).
+    Pha cuối không đặt lại bộ đếm VRAM, nên `max_memory_allocated` đọc sau bước optimizer vẫn
+    tính cả pha này.
+    """
     window_unit = batch.window_unit.to(device)
     positive_mask = batch.positive_mask.to(device)
     neg_type = batch.neg_type.to(device)
@@ -306,38 +333,72 @@ def backward_batch(model, batch: Batch, temperature, device, amp, scaler, budget
         return scaler.scale(loss) if scaler is not None else loss
 
     sides = ((batch.query_texts, batch.query_lengths), (batch.window_texts, batch.window_lengths))
+    plans = [
+        [list(range(len(lengths)))] if budget is None else token_chunks(lengths, budget)
+        for _, lengths in sides
+    ]
+    diag = {
+        "gc_chunks": float(sum(len(plan) for plan in plans)),
+        "max_chunk_seqs": float(max(len(chunk) for plan in plans for chunk in plan)),
+        "real_tokens": float(sum(sum(lengths) for _, lengths in sides)),
+        "pad_tokens": float(
+            sum(
+                max(lengths[i] for i in chunk) * len(chunk)
+                for (_, lengths), plan in zip(sides, plans, strict=True)
+                for chunk in plan
+            )
+        ),
+    }
     if budget is None:
+        started = _phase_start(device)
         reps = [_forward(model, _features(model, texts, device), amp) for texts, _ in sides]
         result = loss_of(*reps)
         scaled(result.loss).backward()
+        _phase_end(device, started, "full", diag)
+        result.stats.update(diag)
         return result
 
     # GradCache bước 1: encode không gradient, giữ trạng thái RNG của từng mini-batch.
     from sentence_transformers.base.losses.gradcache import RandContext
 
+    started = _phase_start(device)
     cached = []
-    for texts, lengths in sides:
+    for (texts, lengths), plan in zip(sides, plans, strict=True):
         chunks = []
         rep = None
-        for idx in token_chunks(lengths, budget):
+        for idx in plan:
             features = _features(model, [texts[i] for i in idx], device)
             state = RandContext(*[v for v in features.values() if isinstance(v, torch.Tensor)])
-            with torch.no_grad():
-                emb = _forward(model, features, amp)
+            try:
+                with torch.no_grad():
+                    emb = _forward(model, features, amp)
+            except torch.OutOfMemoryError as error:
+                _oom_note(error, lengths, idx, budget)
+                raise
             if rep is None:
                 rep = emb.new_empty((len(texts), emb.shape[1]))
             rep[idx] = emb
             chunks.append((idx, features, state))
-        cached.append((rep.detach().requires_grad_(), chunks))
+        cached.append((rep.detach().requires_grad_(), chunks, lengths))
+    _phase_end(device, started, "encode", diag)
     # Bước 2: loss trên embedding, lấy gradient theo embedding.
+    if device.type == "cuda":
+        torch.cuda.reset_peak_memory_stats(device)
+    started = time.monotonic()
     result = loss_of(cached[0][0], cached[1][0])
     scaled(result.loss).backward()
     # Bước 3: encode lại có gradient từng mini-batch, nối gradient đã cache.
-    for rep, chunks in cached:
+    for rep, chunks, lengths in cached:
         for idx, features, state in chunks:
-            with state:
-                emb = _forward(model, features, amp)
-            torch.dot(emb.flatten(), rep.grad[idx].flatten()).backward()
+            try:
+                with state:
+                    emb = _forward(model, features, amp)
+                torch.dot(emb.flatten(), rep.grad[idx].flatten()).backward()
+            except torch.OutOfMemoryError as error:
+                _oom_note(error, lengths, idx, budget)
+                raise
+    _phase_end(device, started, "reencode", diag)
+    result.stats.update(diag)
     return result
 
 
@@ -554,6 +615,44 @@ def _decay_groups(model, weight_decay: float) -> list[dict]:
     ]
 
 
+@dataclass
+class Prepared:
+    model: object
+    corpus: Corpus
+    view: CorpusView
+    lengths: dict[str, int]
+    train_rows: list[Query]
+    dev_rows: list[Query]
+    dropped: set[str]
+
+
+def prepare_run(run: RunConfig, paths: dict[str, Path], device, model_dir=None) -> Prepared:
+    """Nạp dữ liệu đã kiểm sha256, model và window toàn corpus; dùng chung cho train và đo bộ nhớ."""
+    cfg = run.config
+    units = _read_jsonl(paths["units"])
+    view = build_view(units, _read_jsonl(paths["metadata"]), _read_jsonl(paths["graph_edges"]))
+    queries = parse_queries(_read_jsonl(paths["pairs"]), set(view.units))
+    model = _load_model(cfg.model, str(device), model_dir)
+    prepare_model(model, run)
+    model.train()
+    max_len = cfg.model.max_seq_length
+    for name, budget in (
+        ("train.gradcache_mini_batch_tokens", cfg.train.gradcache_mini_batch_tokens),
+        ("eval.batch_tokens", cfg.eval.batch_tokens),
+    ):
+        if budget is not None and budget < max_len:
+            raise DenseTrainingError(f"{name} {budget} nhỏ hơn max_seq_length {max_len}")
+    corpus = build_corpus(units, model.tokenizer, max_len)
+    lengths = {q.query_id: _token_count(model.tokenizer, q.text) for q in queries}
+    # Query dài hơn max_seq_length: runtime từ chối, nên bỏ khỏi train và tính trượt ở dev.
+    dropped = {q.query_id for q in queries if q.split == "train" and lengths[q.query_id] > max_len}
+    train_rows = [q for q in queries if q.split == "train" and q.query_id not in dropped]
+    dev_rows = [q for q in queries if q.split == "dev"]
+    if not train_rows or not dev_rows:
+        raise DenseTrainingError("cần cả câu train và câu dev")
+    return Prepared(model, corpus, view, lengths, train_rows, dev_rows, dropped)
+
+
 def train(
     run: RunConfig,
     record: dict,
@@ -579,28 +678,11 @@ def train(
     state = _prepare_resume(resume_from, out, record, inputs_sha) if resume_from else None
 
     _seed_all(run.seed)
-    units = _read_jsonl(paths["units"])
-    view = build_view(units, _read_jsonl(paths["metadata"]), _read_jsonl(paths["graph_edges"]))
-    queries = parse_queries(_read_jsonl(paths["pairs"]), set(view.units))
     model_dir = str(resume_from / "last" / "model") if state else None
-    model = _load_model(cfg.model, str(device), model_dir)
-    prepare_model(model, run)
-    model.train()
+    prep = prepare_run(run, paths, device, model_dir)
+    model, corpus, view, lengths = prep.model, prep.corpus, prep.view, prep.lengths
+    train_rows, dev_rows, dropped = prep.train_rows, prep.dev_rows, prep.dropped
     max_len = cfg.model.max_seq_length
-    for name, budget in (
-        ("train.gradcache_mini_batch_tokens", cfg.train.gradcache_mini_batch_tokens),
-        ("eval.batch_tokens", cfg.eval.batch_tokens),
-    ):
-        if budget is not None and budget < max_len:
-            raise DenseTrainingError(f"{name} {budget} nhỏ hơn max_seq_length {max_len}")
-    corpus = build_corpus(units, model.tokenizer, max_len)
-    lengths = {q.query_id: _token_count(model.tokenizer, q.text) for q in queries}
-    # Query dài hơn max_seq_length: runtime từ chối, nên bỏ khỏi train và tính trượt ở dev.
-    dropped = {q.query_id for q in queries if q.split == "train" and lengths[q.query_id] > max_len}
-    train_rows = [q for q in queries if q.split == "train" and q.query_id not in dropped]
-    dev_rows = [q for q in queries if q.split == "dev"]
-    if not train_rows or not dev_rows:
-        raise DenseTrainingError("cần cả câu train và câu dev")
 
     batch_size = cfg.train.batch_queries
     steps_per_epoch = math.ceil(len(train_rows) / batch_size)
@@ -786,7 +868,11 @@ def train(
             if math.isfinite(grad_norm):
                 values["grad_norm"] = grad_norm
             if device.type == "cuda":
-                values["cuda_max_mem_gb"] = torch.cuda.max_memory_allocated(device) / 2**30
+                # Đỉnh của bước: pha encode (bộ đếm riêng) và pha encode lại + bước optimizer.
+                values["cuda_max_mem_gb"] = max(
+                    result.stats.get("mem_peak_encode_gb", 0.0),
+                    torch.cuda.max_memory_allocated(device) / 2**30,
+                )
             epoch = step / steps_per_epoch
             logger.log(step, "train", values, epoch=epoch)
             for origin, loss in group_mean(result.per_query, result.valid, batch.origins).items():
