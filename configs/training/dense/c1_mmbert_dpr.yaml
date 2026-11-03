@@ -12,9 +12,10 @@ model:
   # Chốt 8192 (03/11, Toàn đã chạy kiểm): cùng BGE-M3; 4096 và 8192 đều 0 unit lỗi (backbone-check v2).
   max_seq_length: 8192
 search:
-  # 8e-5: ModernBERT-base tốt nhất ở 8e-5 trong lưới {1e-5..1e-4} (ModernBERT paper, bảng 9) và là mặc định của
-  # script dense retrieval trong model card jhu-clsp/mmBERT-base (kiểm 03/11/2026). Chưa dò trên dữ liệu này.
-  lr: [8.0e-5]
+  # ModernBERT-base: tốt nhất 8e-5 trong lưới {1e-5..1e-4} (ModernBERT paper, bảng 9), 8e-5 cũng là mặc định
+  # của script dense retrieval trong model card jhu-clsp/mmBERT-base (kiểm 03/11/2026); hai điểm bao quanh 8e-5.
+  # Chưa dò trên dữ liệu này.
+  lr: [5.0e-5, 1.0e-4]
 data:
   pairs: train/pairs_dpr.jsonl
 output_dir: /kaggle/working/c1_mmbert_dpr

@@ -60,11 +60,11 @@ def test_repo_cells_load_once_placeholders_are_filled(tmp_path, cell):
     if cell.startswith("c1_mmbert"):
         assert config.model.name == "jhu-clsp/mmBERT-base"
         assert (config.model.pooling, config.model.max_seq_length) == ("mean", 8192)
-        assert config.search.lr == [8.0e-5]
+        assert config.search.lr == [5.0e-5, 1.0e-4]
     else:
         assert config.model.name == "BAAI/bge-m3"
         assert (config.model.pooling, config.model.max_seq_length) == ("cls", 8192)
-        assert config.search.lr == [1.0e-5]
+        assert config.search.lr == [1.0e-5, 2.0e-5]
     assert config.model.attn_implementation == "sdpa"
     assert config.train.gradient_checkpointing is True
 
@@ -324,9 +324,9 @@ def test_shared_settings_are_locked_against_cell_override(tmp_path, changes):
 
 def test_cell_lr_grid_must_keep_trial_count(tmp_path):
     with pytest.raises(TrainingConfigError, match="cùng số giá trị"):
-        load_config(_setup(tmp_path, cell_changes={"search": {"lr": [1.0e-5, 2.0e-5]}}))
-    config, _ = load_config(_setup(tmp_path, cell_changes={"search": {"lr": [8.0e-5]}}))
-    assert config.search.lr == [8.0e-5]
+        load_config(_setup(tmp_path, cell_changes={"search": {"lr": [8.0e-5]}}))
+    config, _ = load_config(_setup(tmp_path, cell_changes={"search": {"lr": [5.0e-5, 1.0e-4]}}))
+    assert config.search.lr == [5.0e-5, 1.0e-4]
 
 
 def test_repo_cells_only_override_allowed_keys_and_share_locked_values():
@@ -343,3 +343,12 @@ def test_repo_cells_only_override_allowed_keys_and_share_locked_values():
             loaded[0].search.temperature,
         )
         assert config.data.freeze_sha256 == loaded[0].data.freeze_sha256
+
+
+def test_time_budget_override_is_applied_recorded_and_validated(tmp_path):
+    path = _setup(tmp_path)
+    run, record = resolve_run(path, seed=11, lr=1.0e-5, temperature=0.05, time_budget_hours=3.5)
+    assert run.config.train.time_budget_hours == 3.5
+    assert record["cli_overrides"]["time_budget_hours"] == 3.5
+    with pytest.raises(TrainingConfigError, match="time_budget_hours"):
+        resolve_run(path, seed=11, lr=1.0e-5, temperature=0.05, time_budget_hours=0)

@@ -59,6 +59,7 @@ def _args(resume_kernel=None):
         lr=1e-4,
         temperature=0.05,
         max_steps=None,
+        time_budget_hours=None,
         resume_kernel=resume_kernel,
     )
 
