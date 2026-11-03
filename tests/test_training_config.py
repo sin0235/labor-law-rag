@@ -224,3 +224,12 @@ def test_loaded_config_is_frozen(tmp_path):
     config, _ = load_config(_setup(tmp_path))
     with pytest.raises(Exception, match="frozen"):
         config.train.max_epochs = 10
+
+
+def test_data_root_override_is_applied_and_recorded(tmp_path):
+    run, record = resolve_run(
+        _setup(tmp_path), seed=11, lr=2.0e-5, temperature=0.05, data_root="/kaggle/input/x"
+    )
+    assert run.config.data.root == "/kaggle/input/x"
+    assert record["cli_overrides"]["data_root"] == "/kaggle/input/x"
+    assert record["resolved"]["config"]["data"]["root"] == "/kaggle/input/x"

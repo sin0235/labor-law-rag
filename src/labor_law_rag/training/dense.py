@@ -405,11 +405,13 @@ def selection_key(metrics: dict, step: int) -> list[float]:
 
 
 def _resume_key(record: dict) -> str:
-    """sha256 của config đã phân giải, bỏ hai giá trị vận hành của từng phiên: output_dir (phiên
-    resume có thể ghi ra thư mục khác) và train.time_budget_hours (ngân sách của phiên)."""
+    """sha256 của config đã phân giải, bỏ ba giá trị vận hành của từng phiên: output_dir (phiên
+    resume có thể ghi ra thư mục khác), data.root (đường dẫn mount; dữ liệu kiểm bằng sha256 riêng)
+    và train.time_budget_hours (ngân sách của phiên)."""
     resolved = json.loads(json.dumps(record["resolved"]))
     resolved.pop("output_dir")
     resolved["config"]["train"].pop("time_budget_hours")
+    resolved["config"]["data"].pop("root")
     canonical = json.dumps(resolved, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
@@ -801,6 +803,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--lr", type=float, required=True)
     parser.add_argument("--temperature", type=float, required=True)
     parser.add_argument("--output-dir")
+    parser.add_argument("--data-root", help="đường dẫn gói dữ liệu, ghi đè data.root của YAML")
     parser.add_argument("--resume-from", help="thư mục output của phiên trước (có last/)")
     parser.add_argument("--max-steps", type=int, help="chỉ cho smoke: dừng ở bước này, lưu last/")
     args = parser.parse_args(argv)
@@ -810,6 +813,7 @@ def main(argv: list[str] | None = None) -> None:
         lr=args.lr,
         temperature=args.temperature,
         output_dir=args.output_dir,
+        data_root=args.data_root,
     )
     if args.max_steps is not None:
         record["cli_overrides"]["max_steps"] = args.max_steps

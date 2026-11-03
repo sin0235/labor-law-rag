@@ -9,7 +9,8 @@ Giá trị chưa biết ghi ``"???"`` (theo quy ước MISSING của OmegaConf).
 gộp thì báo lỗi, kèm danh sách khóa chưa điền.
 
 Một lượt chạy chọn ``seed``, ``lr``, ``temperature`` từ CLI; giá trị phải nằm trong danh sách
-khai báo ở YAML. ``output_dir`` có thể ghi đè. Mọi ghi đè được trả lại để ghi vào receipt.
+khai báo ở YAML. ``output_dir`` và ``data.root`` (đường dẫn mount của gói dữ liệu, đổi theo môi trường;
+dữ liệu vẫn được kiểm bằng sha256) có thể ghi đè. Mọi ghi đè được trả lại để ghi vào receipt.
 """
 
 from __future__ import annotations
@@ -238,6 +239,7 @@ def resolve_run(
     lr: float,
     temperature: float,
     output_dir: str | None = None,
+    data_root: str | None = None,
 ) -> tuple[RunConfig, dict]:
     """Phân giải một lượt chạy và dựng bản ghi để đưa vào ``config.json``/``receipt.json``.
 
@@ -248,6 +250,13 @@ def resolve_run(
     overrides = {"seed": seed, "lr": lr, "temperature": temperature}
     if output_dir is not None:
         overrides["output_dir"] = output_dir
+    if data_root is not None:
+        if not data_root:
+            raise TrainingConfigError("data_root rỗng")
+        overrides["data_root"] = data_root
+        config = config.model_copy(
+            update={"data": config.data.model_copy(update={"root": data_root})}
+        )
     try:
         run = RunConfig.model_validate(
             {

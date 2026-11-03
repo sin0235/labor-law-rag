@@ -48,7 +48,9 @@ PACKAGES = [
     "pydantic==2.13.5",
     "pyyaml==6.0.3",
 ]
-DATA_ROOT = Path("/kaggle/input/datasets/phctontrn/vn-labor-law-rag-c1-v49")
+# Đường dẫn mount đổi theo phiên Kaggle (v1 không thấy ở /kaggle/input/datasets/phctontrn/...),
+# nên tìm gói bằng FREEZE.json + train/pairs.jsonl; trainer nhận qua --data-root.
+DATA_ROOT = None
 CODE = Path("/kaggle/temp/code")
 OUT = Path("/kaggle/working/out")
 STARTED = time.monotonic()
@@ -86,8 +88,21 @@ def setup():
     with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
         archive.extractall(CODE, filter="data")
     sys.path.insert(0, str(CODE / "src"))
-    if not (DATA_ROOT / "FREEZE.json").is_file():
-        raise FileNotFoundError(f"không thấy gói dữ liệu ở {DATA_ROOT}")
+    global DATA_ROOT
+    DATA_ROOT = find_data_root()
+    log("data_root", path=str(DATA_ROOT))
+
+
+def find_data_root():
+    hits = [
+        p.parent
+        for p in Path("/kaggle/input").rglob("FREEZE.json")
+        if (p.parent / "train/pairs.jsonl").is_file() and (p.parent / "corpus").is_dir()
+    ]
+    if len(hits) != 1:
+        listing = sorted(str(p) for p in Path("/kaggle/input").glob("*/*"))[:50]
+        raise FileNotFoundError(f"cần đúng một gói dữ liệu, thấy {hits}; /kaggle/input: {listing}")
+    return hits[0]
 
 
 def environment():
@@ -403,6 +418,8 @@ def run_train():
         str(RUN["temperature"]),
         "--output-dir",
         "/kaggle/working/run",
+        "--data-root",
+        str(DATA_ROOT),
     ]
     if RUN.get("max_steps") is not None:
         args += ["--max-steps", str(RUN["max_steps"])]

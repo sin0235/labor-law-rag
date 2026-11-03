@@ -233,12 +233,19 @@ def setup(tmp_path, monkeypatch, tiny_model_dir):
         "output_dir": str(tmp_path / "out"),
     }
 
-    def make(name="out", lr=1.0e-3, train=None):
+    def make(name="out", lr=1.0e-3, train=None, data_root=None):
         config = json.loads(json.dumps(base))
         config["train"].update(train or {})
         path = tmp_path / f"cell_{name}.yaml"
         path.write_text(yaml.safe_dump(config, allow_unicode=True), "utf-8")
-        return resolve_run(path, seed=7, lr=lr, temperature=0.05, output_dir=str(tmp_path / name))
+        return resolve_run(
+            path,
+            seed=7,
+            lr=lr,
+            temperature=0.05,
+            output_dir=str(tmp_path / name),
+            data_root=data_root,
+        )
 
     return make
 
@@ -419,3 +426,17 @@ def test_fp16_requires_gpu(setup):
     run, record = setup(train={"precision": "fp16"})
     with pytest.raises(dense.DenseTrainingError, match="chỉ chạy trên GPU"):
         dense.train(run, record, device="cpu")
+
+
+def test_resume_accepts_data_mounted_elsewhere(setup, tmp_path):
+    """Đường dẫn mount đổi giữa hai phiên Kaggle; dữ liệu vẫn được kiểm bằng sha256."""
+    import shutil
+
+    run, record = setup("part")
+    dense.train(run, record, device="cpu", max_steps=2)
+    moved = tmp_path / "mounted_elsewhere"
+    shutil.copytree(tmp_path / "data", moved)
+    run, record = setup("resumed", data_root=str(moved))
+    assert record["cli_overrides"]["data_root"] == str(moved)
+    state = dense.train(run, record, device="cpu", resume_from=tmp_path / "part")
+    assert state["status"] == "COMPLETED"
