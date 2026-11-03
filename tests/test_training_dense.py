@@ -450,3 +450,31 @@ def test_refuses_token_budget_below_max_seq_length(setup):
     run, record = setup(train={"gradcache_mini_batch_tokens": 16})
     with pytest.raises(dense.DenseTrainingError, match="nhỏ hơn max_seq_length"):
         dense.train(run, record, device="cpu")
+
+
+def _step_fixture(grad_value: float, warmup: int = 2):
+    from transformers import get_linear_schedule_with_warmup
+
+    param = torch.nn.Parameter(torch.ones(3))
+    optimizer = torch.optim.AdamW([param], lr=0.1)
+    scheduler = get_linear_schedule_with_warmup(optimizer, warmup, 10)
+    scaler = torch.amp.GradScaler("cpu", init_scale=8.0)
+    # Gradient tạo qua scaler.scale(loss) như lúc train (GradScaler khởi tạo hệ số ở đây).
+    scaler.scale((param * grad_value).sum()).backward()
+    return param, optimizer, scheduler, scaler
+
+
+def test_skipped_amp_step_does_not_advance_lr_schedule():
+    param, optimizer, scheduler, scaler = _step_fixture(float("inf"))
+    _, skipped = dense.optimizer_step([param], optimizer, scheduler, scaler, 1.0)
+    assert skipped is True
+    assert scheduler.last_epoch == 0 and scaler.get_scale() == 4.0
+    assert torch.equal(param.detach(), torch.ones(3)) and param.grad is None
+
+
+def test_amp_step_that_runs_advances_lr_schedule():
+    param, optimizer, scheduler, scaler = _step_fixture(0.5, warmup=0)  # lr > 0 ngay bước đầu
+    grad_norm, skipped = dense.optimizer_step([param], optimizer, scheduler, scaler, 1.0)
+    assert skipped is False and scheduler.last_epoch == 1
+    assert grad_norm == pytest.approx((3 * 0.5**2) ** 0.5)  # gradient đã unscale
+    assert not torch.equal(param.detach(), torch.ones(3))

@@ -615,6 +615,32 @@ def _decay_groups(model, weight_decay: float) -> list[dict]:
     ]
 
 
+def optimizer_step(parameters, optimizer, scheduler, scaler, max_grad_norm) -> tuple[float, bool]:
+    """Unscale, clip grad, bước optimizer; chỉ tiến lịch lr khi optimizer thực sự chạy.
+
+    GradScaler bỏ qua `optimizer.step()` khi gradient có inf/NaN và khi đó `update()` giảm hệ số
+    (backoff); hệ số không giảm nghĩa là bước đã chạy. Như `Trainer` của transformers 4.57.6
+    (`if not self.accelerator.optimizer_step_was_skipped: self.lr_scheduler.step()`), bước bị bỏ
+    qua không tiến lịch lr, để warmup và decay tính theo số lần cập nhật thật.
+    Trả (grad_norm trước clip, có bị bỏ qua không).
+    """
+    if scaler is not None:
+        scaler.unscale_(optimizer)
+    grad_norm = float(torch.nn.utils.clip_grad_norm_(parameters, max_grad_norm))
+    if scaler is not None:
+        scale_before = scaler.get_scale()
+        scaler.step(optimizer)
+        scaler.update()
+        skipped = scaler.get_scale() < scale_before
+    else:
+        optimizer.step()
+        skipped = False
+    if not skipped:
+        scheduler.step()
+    optimizer.zero_grad(set_to_none=True)
+    return grad_norm, skipped
+
+
 @dataclass
 class Prepared:
     model: object
@@ -835,19 +861,10 @@ def train(
                 scaler,
                 cfg.train.gradcache_mini_batch_tokens,
             )
-            if scaler is not None:
-                scaler.unscale_(optimizer)
-            grad_norm = float(
-                torch.nn.utils.clip_grad_norm_(model.parameters(), cfg.train.max_grad_norm)
-            )
             lr_used = scheduler.get_last_lr()[0]
-            if scaler is not None:
-                scaler.step(optimizer)
-                scaler.update()
-            else:
-                optimizer.step()
-            scheduler.step()
-            optimizer.zero_grad(set_to_none=True)
+            grad_norm, skipped = optimizer_step(
+                model.parameters(), optimizer, scheduler, scaler, cfg.train.max_grad_norm
+            )
 
             state["step"] += 1
             state["batch_in_epoch"] += 1
@@ -860,7 +877,7 @@ def train(
                 "lr": lr_used,
                 "temperature": run.temperature,
                 "step_time_s": time.monotonic() - step_started,
-                "amp_skipped": float(not math.isfinite(grad_norm)),
+                "amp_skipped": float(skipped),
                 **result.stats,
                 **batch.mask_stats,
                 **window_stats(batch.window_unit, batch.num_units),
