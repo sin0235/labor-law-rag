@@ -139,11 +139,11 @@ def main() -> None:
             "max_steps": args.max_steps,
         }
         cell = Path(args.config).stem.replace("_", "-")
-        slug = (
-            f"tlcn-train-{cell}-s{args.seed}-lr{slug_part(args.lr)}-t{slug_part(args.temperature)}"
-        )
+        # Smoke: một kernel mỗi ô; lượt thật: một kernel mỗi điểm lưới (tên ngắn, dưới 50 ký tự).
         if args.max_steps is not None:
-            slug += f"-smoke{args.max_steps}"
+            slug = f"tlcn-smoke-{cell}"
+        else:
+            slug = f"tlcn-{cell}-s{args.seed}-lr{slug_part(args.lr)}-t{slug_part(args.temperature)}"
 
     template = (HERE / "runner.py").read_text(encoding="utf-8")
     kernel = (

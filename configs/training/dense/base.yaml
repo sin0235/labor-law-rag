@@ -31,8 +31,9 @@ train:
   weight_decay: 0.01
   max_grad_norm: 1.0
   max_epochs: 5
-  # Tính theo số lần đánh giá dev; chốt cùng eval.every_steps sau smoke.
-  early_stopping_patience: "???"
+  # Tính theo số lần đánh giá dev: 3 lần = 1,5 epoch không cải thiện. Không có căn cứ công bố;
+  # Sáng chốt 03/11, dùng chung cho 4 ô.
+  early_stopping_patience: 3
   # Kaggle dừng phiên ở 12 giờ; chừa 1 giờ để lưu last/ (model + optimizer) và xuất output.
   time_budget_hours: 11.0
   precision: fp16
@@ -43,12 +44,14 @@ search:
   # Hợp đồng train_pairs: 0,02 (FlagEmbedding mặc định), 0,05 (= scale 20 của MNRL).
   temperature: [0.02, 0.05]
 eval:
-  every_steps: "???"
+  # 14.605 câu train / 64 = 229 bước mỗi epoch: đánh giá 2 lần mỗi epoch. Encode toàn corpus ở 8192
+  # mất 284 s (mmBERT), 439 s (BGE-M3) theo kernel tlcn-dense-backbone-check v2. Sáng chốt 03/11.
+  every_steps: 115
   # Encode corpus/dev không gradient; bằng cỡ mini-batch có gradient đã đo vừa VRAM ở trên.
   batch_tokens: 32768
   select_metric: recall@10
   select_origin: OFFICIAL_QA
   ks: [10, 50, 100]
-# 3 seed cố định, chốt trước khi chạy (proposal 2.4.5).
-seeds: "???"
+# 3 seed cố định (proposal 2.4.5). Đề xuất, CHỜ TOÀN CHỐT cùng ngân sách train.
+seeds: [11, 22, 33]
 output_dir: "???"

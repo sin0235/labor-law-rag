@@ -4,7 +4,8 @@ model:
   name: jhu-clsp/mmBERT-base
   revision: c5955035435e2bf121cde7f3c8863ef52ff35d82
   pooling: mean
-  max_seq_length: "???"
+  # Đề xuất, CHỜ TOÀN CHỐT (xem c1_mmbert_dpr.yaml).
+  max_seq_length: 8192
 search:
   # ModernBERT-base: tốt nhất 8e-5 trong lưới {1e-5..1e-4} (ModernBERT paper, bảng 9);
   # mmBERT: tốt nhất 1e-4 trong {1e-4, 3e-4, 5e-4, 7e-4} (mmBERT paper, phụ lục B).

@@ -59,7 +59,7 @@ def test_repo_cells_load_once_placeholders_are_filled(tmp_path, cell):
     assert config.data.pairs.startswith("train/pairs")
     if cell.startswith("c1_mmbert"):
         assert config.model.name == "jhu-clsp/mmBERT-base"
-        assert (config.model.pooling, config.model.max_seq_length) == ("mean", 1024)
+        assert (config.model.pooling, config.model.max_seq_length) == ("mean", 8192)
         assert config.search.lr == [5.0e-5, 1.0e-4]
     else:
         assert config.model.name == "BAAI/bge-m3"
@@ -69,12 +69,19 @@ def test_repo_cells_load_once_placeholders_are_filled(tmp_path, cell):
     assert config.train.gradient_checkpointing is True
 
 
-def test_repo_cells_refuse_to_load_with_placeholders():
-    with pytest.raises(
-        TrainingConfigError,
-        match=r"chưa điền.*model\.max_seq_length.*train\.early_stopping_patience",
-    ):
-        load_config(CONFIG_DIR / "c1_mmbert_dpr.yaml")
+@pytest.mark.parametrize("cell", CELLS)
+def test_repo_cells_load_as_committed(cell):
+    config, _ = load_config(CONFIG_DIR / f"{cell}.yaml")
+    assert config.model.max_seq_length == 8192
+    assert config.train.gradcache_mini_batch_tokens == config.eval.batch_tokens == 32768
+    assert (config.eval.every_steps, config.train.early_stopping_patience) == (115, 3)
+    assert config.seeds == [11, 22, 33]
+
+
+def test_placeholder_is_refused_with_key_list(tmp_path):
+    path = _setup(tmp_path, cell_changes={"model": {"max_seq_length": "???"}})
+    with pytest.raises(TrainingConfigError, match=r"chưa điền.*model\.max_seq_length"):
+        load_config(path)
 
 
 def test_missing_key_is_rejected(tmp_path):
