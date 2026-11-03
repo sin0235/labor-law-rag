@@ -22,6 +22,12 @@ VRAM dù bước đo bằng chuỗi giả không padding vừa 32768 token). Tr�
 đo ở trạng thái ổn định; mỗi ngân sách GradCache chạy batch nặng nhất và batch trung vị của epoch 0;
 ghi tổng token mỗi batch của ô dpr và ô proposed để ước thời gian một epoch.
 
+MODE=vramdiag: smoke 2 (03/11) đo đỉnh VRAM của mmBERT khi train 13,05 GB, memprobe chỉ 6,65 GB
+trên cùng batch. Hai khác biệt đã biết: MLP của ModernBERT qua `torch.compile`, và lượt train đánh
+giá dev (eval, không gradient) trước bước 1. Đo `backward_batch` như memprobe ở từng tổ hợp
+{compile bật/tắt} × {có/không đánh giá dev trước}; mỗi tổ hợp nạp model mới sau
+`torch._dynamo.reset()`.
+
 MODE=train: chạy `labor_law_rag.training.dense` với YAML, seed, lr, temperature đã chọn lúc build;
 nếu có output phiên trước trong /kaggle/input (có last/trainer_state.json) thì resume.
 """
@@ -567,6 +573,133 @@ def run_memprobe():
 
 
 # ---------------------------------------------------------------------------------------------
+# MODE=vramdiag
+
+
+def dynamo_stats():
+    """Bộ đếm của torch._dynamo (API nội bộ, có thể đổi theo bản torch)."""
+    try:
+        from torch._dynamo.utils import counters
+
+        return {group: dict(values) for group, values in counters.items() if values}
+    except (ImportError, AttributeError) as error:  # chỉ để chẩn đoán, không chặn phép đo
+        return {"error": repr(error)}
+
+
+def run_vramdiag():
+    import gc
+
+    import torch
+
+    from labor_law_rag.training import dense as D
+
+    if not torch.cuda.is_available():
+        raise RuntimeError("MODE=vramdiag cần GPU")
+    device = torch.device("cuda")
+    report = {"run": RUN, "environment": environment(), "variants": []}
+    log("env", **report["environment"])
+    run = resolve_cell(RUN["cell"])
+    cfg = run.config
+    budget = cfg.train.gradcache_mini_batch_tokens
+    amp = D._amp_dtype(cfg.train.precision, device)
+    for variant in RUN["variants"]:
+        name = f"compile={variant['compile']} eval_first={variant['eval_first']}"
+        STATE["phase"] = f"PREPARE {name}"
+        torch._dynamo.reset()
+        gc.collect()
+        torch.cuda.empty_cache()
+        D._seed_all(run.seed)
+        prep = D.prepare_run(run, D.verified_inputs(run), device)
+        model = prep.model
+        backbone = model[0].auto_model
+        if not variant["compile"]:
+            backbone.config.reference_compile = False
+        entry = {**variant, "probe": []}
+        report["variants"].append(entry)
+        if variant["eval_first"]:
+            STATE["phase"] = f"EVAL {name}"
+            started = time.monotonic()
+            torch.cuda.reset_peak_memory_stats(device)
+            metrics = D.evaluate_dev(
+                model,
+                prep.corpus,
+                prep.dev_rows,
+                prep.lengths,
+                cfg.eval.ks,
+                cfg.model.max_seq_length,
+                device,
+                amp,
+                cfg.eval.batch_tokens,
+            )
+            entry["eval"] = {
+                "time_s": round(time.monotonic() - started, 1),
+                "peak_gb": round(torch.cuda.max_memory_allocated(device) / 2**30, 2),
+                "recall@10_official": metrics["OFFICIAL_QA"]["recall@10"],
+                "dynamo": dynamo_stats(),
+            }
+            log("eval", variant=name, **entry["eval"])
+        STATE["phase"] = f"PROBE {name}"
+        entry["training_mode"] = model.training
+        optimizer = torch.optim.AdamW(D._decay_groups(model, cfg.train.weight_decay), lr=run.lr)
+        for group in optimizer.param_groups:
+            for param in group["params"]:
+                state = optimizer.state[param]
+                state["step"] = torch.tensor(0.0)
+                state["exp_avg"] = torch.zeros_like(param, memory_format=torch.preserve_format)
+                state["exp_avg_sq"] = torch.zeros_like(param, memory_format=torch.preserve_format)
+        scaler = torch.amp.GradScaler("cuda")
+        entry["baseline_gb"] = round(torch.cuda.memory_allocated(device) / 2**30, 2)
+        size = cfg.train.batch_queries
+        batches = epoch_batches(prep.train_rows, run.seed, size)
+        totals = [batch_tokens(b, prep.corpus, prep.lengths) for b in batches]
+        order = sorted(range(len(totals)), key=lambda i: totals[i])
+        # Như memprobe: batch nặng nhất (bước 116 của smoke 2) rồi batch trung vị; lặp lại batch
+        # nặng nhất để thấy đỉnh có đổi sau khi compile đã chạy với gradient.
+        for label, index in (
+            ("heaviest", order[-1]),
+            ("median", order[len(order) // 2]),
+            ("heaviest_again", order[-1]),
+        ):
+            row = {"batch": label, "batch_tokens": totals[index]}
+            batch = D.make_batch(batches[index], prep.corpus, prep.view, prep.lengths)
+            torch.cuda.reset_peak_memory_stats(device)
+            started = time.monotonic()
+            try:
+                result = D.backward_batch(
+                    model, batch, run.temperature, device, amp, scaler, budget
+                )
+                torch.cuda.synchronize(device)
+                row["step_s"] = round(time.monotonic() - started, 2)
+                row |= {
+                    k: round(v, 3)
+                    for k, v in result.stats.items()
+                    if k.startswith(("mem_peak_", "time_", "gc_chunks", "pad_tokens"))
+                }
+            except torch.OutOfMemoryError as error:
+                row["oom"] = True
+                row["error"] = "; ".join(
+                    [str(error).splitlines()[0], *getattr(error, "__notes__", [])]
+                )
+            finally:
+                optimizer.zero_grad(set_to_none=True)
+                torch.cuda.empty_cache()
+            entry["probe"].append(row)
+            log("probe", variant=name, **row)
+            write_json("report.json", report)
+            if row.get("oom"):
+                break
+        entry["dynamo"] = dynamo_stats()
+        # None trước forward đầu tiên; ModernBERT tự đặt True nếu có triton.
+        entry["reference_compile"] = backbone.config.reference_compile
+        write_json("report.json", report)
+        del model, backbone, optimizer, scaler, prep, batches
+        gc.collect()
+        torch.cuda.empty_cache()
+    report["elapsed_s"] = round(time.monotonic() - STARTED, 1)
+    write_json("report.json", report)
+
+
+# ---------------------------------------------------------------------------------------------
 # MODE=train
 
 
@@ -622,7 +755,12 @@ def main():
     threading.Thread(target=heartbeat, daemon=True).start()
     try:
         setup()
-        {"check": run_check, "memprobe": run_memprobe, "train": run_train}[RUN["mode"]]()
+        {
+            "check": run_check,
+            "memprobe": run_memprobe,
+            "vramdiag": run_vramdiag,
+            "train": run_train,
+        }[RUN["mode"]]()
         STATE["phase"] = "FINISHED"
         log("finished")
     except Exception as error:
