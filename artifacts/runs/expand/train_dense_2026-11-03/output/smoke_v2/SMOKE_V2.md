@@ -82,3 +82,5 @@ Những điều đã kiểm được:
 - Lượt train đánh giá dev ở bước 0 (`model.eval()`, không gradient, toàn corpus) trước bước 1. Memprobe không làm bước này.
 
 Nguyên nhân **chưa xác định**. Lượt `pairs_dpr` còn dư 1,5 GB. Ô C1-mmBERT + dữ liệu đề xuất (`pairs`) có batch nặng nhất 217.095 token, lớn hơn 18%, nên có nguy cơ tràn VRAM.
+
+**Cập nhật (kernel `tlcn-mmbert-vramdiag`, xem `../vramdiag_v1/VRAMDIAG_V1.md`):** đã xác định nguyên nhân. `model.save()` sinh model card bằng `encode`, và `encode` chuyển model sang eval, làm tắt gradient checkpointing của mmBERT từ bước 1. Compile và đánh giá dev trước không phải nguyên nhân.
