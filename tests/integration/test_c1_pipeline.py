@@ -702,6 +702,56 @@ def test_c1_with_temporal_gate_keeps_default_output_shape(tmp_path, monkeypatch)
     }
 
 
+def test_c1_without_temporal_gate_ignores_unresolved_time_only(tmp_path, monkeypatch):
+    index_dir, _units_path, _rows, _units_sha256, _ = _indexed_c1(tmp_path, monkeypatch)
+    monkeypatch.setattr(c1_pipeline, "B0Reranker", _TrackingReranker)
+    question = "Điều kiện hưởng BHTN tại ngày 2025-07-01 là gì? Thủ tục nộp hồ sơ thế nào?"
+
+    result = C1Pipeline(index_dir, temporal_gate=False).retrieve(question)
+
+    assert result["ablation"] == {"temporal_gate": False}
+    assert result.get("reason_code") != "MISSING_LEGAL_TIME"
+    assert result["status"] != "NEED_TIME_CLARIFICATION"
+    assert result["end_stage"] != "ELIGIBILITY"
+
+
+def test_c1_without_temporal_gate_keeps_unresolved_decomposition_blocker(tmp_path, monkeypatch):
+    index_dir, _units_path, _rows, _units_sha256, loaded_revisions = _indexed_c1(
+        tmp_path, monkeypatch
+    )
+
+    result = C1Pipeline(index_dir, temporal_gate=False).retrieve(
+        "Định nghĩa của HĐLĐ và điều kiện giao kết có ý nghĩa gì?",
+        legal_as_of="2025-01-01",
+    )
+
+    assert result["status"] == "INSUFFICIENT_EVIDENCE"
+    assert result["reason_code"] == "ISSUE_DECOMPOSITION_UNRESOLVED"
+    assert loaded_revisions == []
+
+
+def test_non_temporal_clarification_keeps_alias_blocker_behind_unresolved_time():
+    plan = {
+        "issues": [{"issue_id": "I1", "time_basis": "UNRESOLVED"}],
+        "unresolved_fields": [
+            {"issue_id": "I1", "reason": "MISSING_LEGAL_TIME", "field": "legal_as_of"},
+            {"issue_id": "I1", "reason": "AMBIGUOUS_DOCUMENT_ALIAS", "field": "document_number"},
+        ],
+    }
+    # Có cả hai blocker thì _query_clarification trả blocker thời gian trước và che bí danh mơ hồ.
+    assert c1_pipeline._query_clarification(plan)[0] == "NEED_TIME_CLARIFICATION"
+    assert c1_pipeline._non_temporal_clarification(plan) == (
+        "INSUFFICIENT_EVIDENCE",
+        "AMBIGUOUS_DOCUMENT_ALIAS",
+    )
+    assert (
+        c1_pipeline._non_temporal_clarification(
+            {**plan, "unresolved_fields": plan["unresolved_fields"][:1]}
+        )
+        is None
+    )
+
+
 def test_c1_rejects_non_bool_temporal_gate(tmp_path):
     with pytest.raises(C1PipelineError, match="temporal_gate"):
         C1Pipeline(tmp_path, temporal_gate="no")

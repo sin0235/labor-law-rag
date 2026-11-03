@@ -136,6 +136,20 @@ def _query_clarification(query_plan: dict) -> tuple[str, str] | None:
     return None
 
 
+def _non_temporal_clarification(query_plan: dict) -> tuple[str, str] | None:
+    """Blocker còn lại khi bỏ qua thời gian (ablation tắt gate): phân rã ý và bí danh văn bản mơ hồ.
+
+    Đánh dấu ý chưa rõ thời gian là đã xử lý để dùng chung thứ tự ưu tiên của `_query_clarification`.
+    """
+    issues = query_plan.get("issues")
+    if isinstance(issues, list):
+        issues = [
+            {**issue, "time_basis": "IGNORED"} if issue.get("time_basis") == "UNRESOLVED" else issue
+            for issue in issues
+        ]
+    return _query_clarification({**query_plan, "issues": issues})
+
+
 def _issue_clarifications(query_plan: dict) -> dict[str, tuple[str, str]]:
     """Giữ blocker ở ý có lỗi; unresolved không định vị được chặn toàn query."""
     result = {}
@@ -1396,13 +1410,14 @@ class C1Pipeline:
         if mode == "full":
             stages.append("ELIGIBILITY")
 
-        # Gate tắt thì làm rõ thời gian không còn chặn truy xuất, giống B0 không lọc thời gian.
-        if clarification is not None and mode != "full" and self.temporal_gate:
+        # Gate tắt thì chỉ làm rõ thời gian thôi chặn truy xuất, giống B0; blocker khác vẫn giữ nguyên.
+        blocker = clarification if self.temporal_gate else _non_temporal_clarification(query_plan)
+        if blocker is not None and mode != "full":
             return self._response(
                 query_plan,
                 eligibility,
-                status=clarification[0],
-                reason_code=clarification[1],
+                status=blocker[0],
+                reason_code=blocker[1],
                 end_stage="ELIGIBILITY",
                 applicability=applicability,
                 query_compiler_hash=aliases_hash,
