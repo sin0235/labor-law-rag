@@ -73,7 +73,7 @@ def test_repo_cells_load_once_placeholders_are_filled(tmp_path, cell):
 def test_repo_cells_load_as_committed(cell):
     config, _ = load_config(CONFIG_DIR / f"{cell}.yaml")
     assert config.model.max_seq_length == 8192
-    assert config.train.gradcache_mini_batch_tokens == config.eval.batch_tokens == 32768
+    assert (config.train.gradcache_mini_batch_tokens, config.eval.batch_tokens) == (8192, 16384)
     assert (config.eval.every_steps, config.train.early_stopping_patience) == (115, 3)
     assert config.seeds == [11, 22, 33]
 

@@ -21,10 +21,10 @@ data:
 train:
   # Batch logic bằng nhau ở cả 4 ô; mốc 64 theo [31], chốt lại sau smoke (plan mục 8.3).
   batch_queries: 64
-  # null = tắt GradCache. Kernel tlcn-dense-backbone-check v2 (T4 14,56 GB, fp16, gradient
-  # checkpointing, AdamW): 32768 token/mini-batch có đỉnh 12,58 GB với BGE-M3 ở mọi độ dài
-  # 512-8192, 65536 tràn; mmBERT tối đa 9,23 GB (4 x 8192). Dùng chung cho hai backbone.
-  gradcache_mini_batch_tokens: 32768
+  # null = tắt GradCache. Kernel tlcn-dense-memprobe v1 (03/11, batch thật, AdamW cấp sẵn, T4 14,56 GB):
+  # 8192 token có đỉnh 6,65 GB (mmBERT) và 10,73 GB (BGE-M3), lại nhanh nhất (ít padding);
+  # 16384: 8,08 / 12,39 GB; 32768: 10,98 GB / BGE-M3 tràn. Không thể nhỏ hơn max_seq_length.
+  gradcache_mini_batch_tokens: 8192
   # Sáng chốt 02/11: bật. BGE-M3 paper cũng encode sub-batch bằng gradient checkpointing.
   gradient_checkpointing: true
   warmup_ratio: 0.1
@@ -48,8 +48,9 @@ eval:
   # 14.605 câu train / 64 = 229 bước mỗi epoch: đánh giá 2 lần mỗi epoch. Encode toàn corpus ở 8192
   # mất 284 s (mmBERT), 439 s (BGE-M3) theo kernel tlcn-dense-backbone-check v2. Sáng chốt 03/11.
   every_steps: 115
-  # Encode corpus/dev không gradient; bằng cỡ mini-batch có gradient đã đo vừa VRAM ở trên.
-  batch_tokens: 32768
+  # Encode corpus/dev không gradient khi AdamW đã chiếm bộ nhớ. memprobe v1: pha encode không gradient
+  # ở 16384 token đạt tối đa 8,74 GB (BGE-M3); 32768 chưa đo được khi có trạng thái AdamW.
+  batch_tokens: 16384
   select_metric: recall@10
   select_origin: OFFICIAL_QA
   ks: [10, 50, 100]

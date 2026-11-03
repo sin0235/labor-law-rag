@@ -98,6 +98,8 @@ artifacts/runs/**
 !artifacts/runs/expand/train_dense_2026-11-03/output/backbone_check_v2/*
 !artifacts/runs/expand/train_dense_2026-11-03/output/smoke_v1/
 !artifacts/runs/expand/train_dense_2026-11-03/output/smoke_v1/**
+!artifacts/runs/expand/train_dense_2026-11-03/output/memprobe_v1/
+!artifacts/runs/expand/train_dense_2026-11-03/output/memprobe_v1/**
 
 # Điểm kiểm tra Notebook
 .ipynb_checkpoints/
