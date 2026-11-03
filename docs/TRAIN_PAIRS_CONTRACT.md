@@ -42,6 +42,7 @@ Cài đặt nằm ở `src/labor_law_rag/training/losses.py`; kiểm trên batch
 - Temperature lưới {0,02; 0,05} cho cả hai backbone (BGE-M3 gốc huấn luyện với giá trị nhỏ; chưa kiểm nguồn nên để dev quyết).
 - Train gồm 99,0% câu `SYNTHETIC` (14.463 trên 14.605), 142 câu `OFFICIAL_QA`. Loss không đặt trọng số theo `origin`; mọi báo cáo tách `origin`. Dev chính thức chỉ 41 câu nên nhiễu, cần báo khoảng tin cậy.
 - Hai công thức khác nhau không chỉ ở loại negative: `pairs.jsonl` có trung bình 3,8 hard negative mỗi câu (0 đến 7), `pairs_dpr.jsonl` luôn 3. Khác biệt có thể một phần do số negative; logger ghi `neg_count/<loại>` để tách.
+- Số in-batch negative mỗi câu cũng khác giữa hai công thức (đo 03/11/2026, batch 64 câu: 286,3 với `pairs.jsonl` so với 241,3 với `pairs_dpr.jsonl`) vì pool batch gồm cả hard negative của câu khác, và `pairs.jsonl` có thêm `N_STRUCT`/`N_TEMP`. Đây là biến nhiễu thứ hai của lưới 2 x 2, cần nêu cùng chênh lệch số hard negative. Mask in-batch chỉ loại khoảng 0,07% item với batch ngẫu nhiên.
 - Lọc false negative loại 63.460 trên 122.558 ứng viên (52%), ngưỡng 0,95 theo điểm BGE-M3 gốc; negative còn lại là những cái BGE-M3 vốn xếp thấp hơn, nên P1 ít học được các cặp khó nhất. Đây là đánh đổi có chủ ý.
 - `N_TEMP` chỉ 1.028 negative trên 1.017 câu (khoảng 7% câu train); hiệu ứng lên recall nhỏ và khó đo, temporal hard filter của C1 vẫn quyết định hiệu lực.
 - Điểm unit nhiều window lấy max: gradient chỉ qua window cao nhất, nên positive có thể được kéo bằng window không chứa căn cứ. Logger ghi `windows_per_unit` và `split_unit_frac`.
