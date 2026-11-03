@@ -478,3 +478,23 @@ def test_amp_step_that_runs_advances_lr_schedule():
     assert skipped is False and scheduler.last_epoch == 1
     assert grad_norm == pytest.approx((3 * 0.5**2) ** 0.5)  # gradient đã unscale
     assert not torch.equal(param.detach(), torch.ones(3))
+
+
+@pytest.mark.parametrize("which", ["best", "last"])
+def test_checkpoint_save_keeps_training_mode(tmp_path, tiny_model_dir, which):
+    # SentenceTransformer.save sinh model card bằng encode(), mà encode() gọi eval(): checkpointing
+    # (chỉ chạy khi training) và dropout sẽ tắt cho phần còn lại của lượt train.
+    from sentence_transformers import SentenceTransformer
+    from transformers import get_linear_schedule_with_warmup
+
+    model = SentenceTransformer(str(tiny_model_dir), device="cpu")
+    model.gradient_checkpointing_enable({"use_reentrant": False})
+    model.train()
+    if which == "best":
+        dense.save_best(tmp_path, model)
+    else:
+        optimizer = torch.optim.AdamW(model.parameters(), lr=0.1)
+        scheduler = get_linear_schedule_with_warmup(optimizer, 1, 2)
+        dense.save_last(tmp_path, model, optimizer, scheduler, None, {"step": 0})
+    assert (tmp_path / which).is_dir()
+    assert all(module.training for module in model.modules())

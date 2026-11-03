@@ -527,11 +527,24 @@ def _replace_dir(tmp: Path, final: Path) -> None:
         shutil.rmtree(old)
 
 
+def _save_model(model, path: Path) -> None:
+    """Lưu model rồi trả lại chế độ train/eval như trước khi lưu.
+
+    `SentenceTransformer.save` (5.7.0) sinh model card khi model gốc chưa có card (như mmBERT); lúc
+    đó nó chạy `encode()` trên câu mẫu, và `encode()` gọi `eval()`. Không trả lại thì phần còn lại
+    của lượt train chạy ở eval: gradient checkpointing tắt (smoke 2: mmBERT 13 GB thay vì 6,6 GB)
+    và dropout tắt.
+    """
+    was_training = model.training
+    model.save(str(path))
+    model.train(was_training)
+
+
 def save_last(out: Path, model, optimizer, scheduler, scaler, state: dict) -> None:
     tmp = out / "last.tmp"
     if tmp.exists():
         shutil.rmtree(tmp)
-    model.save(str(tmp / "model"))
+    _save_model(model, tmp / "model")
     torch.save(
         {
             "optimizer": optimizer.state_dict(),
@@ -551,7 +564,7 @@ def save_best(out: Path, model) -> None:
     tmp = out / "best.tmp"
     if tmp.exists():
         shutil.rmtree(tmp)
-    model.save(str(tmp))
+    _save_model(model, tmp)
     _replace_dir(tmp, out / "best")
 
 
