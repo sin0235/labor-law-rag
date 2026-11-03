@@ -63,6 +63,6 @@ eval:
   select_metric: recall@10
   select_origin: OFFICIAL_QA
   ks: [10, 50, 100]
-# 3 seed cố định (proposal 2.4.5). Đề xuất, CHỜ TOÀN CHỐT cùng ngân sách train.
+# 3 seed cố định (proposal 2.4.5). Toàn chốt 03/11 cùng cấu hình chung; không đặt trần epoch.
 seeds: [11, 22, 33]
 output_dir: "???"
