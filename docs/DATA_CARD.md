@@ -39,7 +39,7 @@ English summary: a frozen snapshot (cutoff 2026-09-04) of 26,103 retrieval units
 | `corpus/` | snapshot C1 v49: units, catalog, metadata, sparse BM25, graph, ba file mapping version của graph (`reconstruction/provision_versions.jsonl`, `promotion/normative_provision_versions.jsonl`, `structure/structure_candidates.jsonl`); `corpus/MANIFEST.json` |
 | `runtime/` | code theo commit, index C1 đủ dense, index B0 và nguồn B0, cấu hình graph C1 để chạy eval |
 | `train/pairs.jsonl` | train pairs, công thức đề xuất (N_LEX, N_STRUCT, N_TEMP đã lọc false negative) |
-| `train/pairs_dpr.jsonl` | cùng câu và positive, công thức DPR (3 N_LEX, không lọc) |
+| `train/pairs_dpr.jsonl` | cùng câu và positive, công thức "DPR có mask" (3 N_LEX, không lọc, in-batch negative vẫn qua mask) |
 | `train/receipt.json` | receipt bước lọc false negative (sha256 đầu vào và đầu ra; tên file trong receipt là tên cũ, xem `FREEZE.json`) |
 | `train/inputs/` | `candidates.jsonl` (negative ứng viên trước lọc), `queries_synthetic.jsonl`, `queries_official.jsonl` |
 | `train/seeds/` | seed sinh câu hỏi tổng hợp (`seeds.jsonl` 15.845 seed, `seeds_ntemp.jsonl` 162 seed, `sample_ids.json`); đủ để chạy lại kernel sinh câu |
@@ -80,7 +80,7 @@ Văn bản unit lấy theo `unit_id` từ `corpus/`. Hợp đồng chi tiết n�
 | dev, SYNTHETIC | 1.086 |
 | Tổng mỗi file | 15.732 |
 
-- `pairs.jsonl`: negative N_LEX 37.531, N_STRUCT 20.539, N_TEMP 1.028 (trên 1.017 câu train); 861 câu không còn negative sau lọc, các câu này không tham gia loss. `pairs_dpr.jsonl`: cùng câu, cùng positive, cùng split; mỗi câu 3 N_LEX đầu bảng BM25 sau mask, không lọc false negative (cột "DPR" của lưới 2 x 2).
+- `pairs.jsonl`: negative N_LEX 37.531, N_STRUCT 20.539, N_TEMP 1.028 (trên 1.017 câu train); 861 câu không còn negative sau lọc, các câu này không tham gia loss. `pairs_dpr.jsonl`: cùng câu, cùng positive, cùng split; mỗi câu 3 N_LEX đầu bảng BM25 sau mask, không lọc false negative (cột "DPR có mask" của lưới 2 x 2).
 - Positive là nhãn yếu (`WEAK_TRAIN_LABEL`). Q&A chính thức: unit của Điều được đáp án viện dẫn, chọn bằng đoạn trích nguyên văn (`QUOTE_ANCHOR`) hoặc độ phủ trigram của đáp án (`ANSWER_OVERLAP`), cộng mọi unit cùng văn bản. Câu tổng hợp: Qwen3-14B-AWQ (revision `31c69efc29464b6bb0aee1398b5a7b50a99340c3`, vLLM 0.32.0, T4 x2, temperature 0,7) sinh một câu cho mỗi văn bản unit duy nhất (15.845 seed, prompt sha256 `26f498c8...`), cộng 8 câu cho mỗi trong 162 seed có thể sinh N_TEMP. Sau lọc còn 15.710 câu tổng hợp (loại: trích dẫn số Điều/số hiệu, chép seed, trùng, độ dài, bị cắt, gần trùng câu eval hoặc dev).
 - Negative: `N_LEX` (BM25 cao nhất ngoài mask), `N_STRUCT` (cùng văn bản và cùng Chương với positive, khác Điều, không có quan hệ cấu trúc hoặc dẫn chiếu với positive, xếp theo BM25), `N_TEMP` (cùng identity với positive, khác văn bản, không có hiệu lực tại `query_time`; `query_time` đặt bằng `valid_from` của positive khi sinh được N_TEMP). Mask loại cùng Điều, văn bản trùng chuẩn hóa, quan hệ cấu trúc hoặc dẫn chiếu đã xác minh với positive.
 - Lọc false negative: BGE-M3 zero-shot (revision `5617a9f61b028005a4858fdac845db406aefb181`), loại negative có cosine lớn hơn hoặc bằng 0,95 lần cosine lớn nhất của positive; N_TEMP được miễn vì cố ý gần trùng chữ. Giữ tối đa 3 N_LEX, 2 N_STRUCT, 2 N_TEMP.

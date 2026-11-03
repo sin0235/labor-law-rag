@@ -13,7 +13,7 @@ Reranker, generator, graph, temporal eligibility, selector và ngân sách truy 
 | Mốc | Khe dense | Huấn luyện | Vai trò và căn cứ |
 |---|---|---|---|
 | C1-BM25 | Rỗng; chỉ còn exact-reference và BM25 trên văn bản đã tách từ | Không | Phương pháp truyền thống: trọng số từ được thiết kế thủ công, không học biểu diễn [20][21][22]. Đây là cận dưới thường được báo cáo trên văn bản luật tiếng Việt [30] |
-| C1-mmBERT | Bi-encoder `jhu-clsp/mmBERT-base` [32], mean pooling; không cần bước tách từ | Bắt buộc fine-tune. Công thức SBERT/DPR: in-batch negative và `N_LEX` [17][24] | Mốc học sâu từ backbone chỉ tiền huấn luyện MLM, cùng loại với PhoBERT trong các công trình truy xuất luật tiếng Việt [30][31]. Thay mốc PhoBERT theo quyết định của Trần Phúc Toàn vì PhoBERT không chia được window cho phần lớn đơn vị (xem dưới bảng) |
+| C1-mmBERT | Bi-encoder `jhu-clsp/mmBERT-base` [32], mean pooling; không cần bước tách từ | Bắt buộc fine-tune. Công thức SBERT/DPR có mask: in-batch negative qua mask và `N_LEX` [17][24] | Mốc học sâu từ backbone chỉ tiền huấn luyện MLM, cùng loại với PhoBERT trong các công trình truy xuất luật tiếng Việt [30][31]. Thay mốc PhoBERT theo quyết định của Trần Phúc Toàn vì PhoBERT không chia được window cho phần lớn đơn vị (xem dưới bảng) |
 | C1 (tham chiếu) | BGE-M3 chưa fine-tune | Không | Hàng tham chiếu, tách tác dụng của riêng việc fine-tune |
 | C1-AITeamVN (đối chứng tiếng Việt) | `AITeamVN/Vietnamese_Embedding`, dùng nguyên checkpoint công bố | Không huấn luyện thêm trong đề tài; checkpoint đã được tác giả fine-tune từ BGE-M3 trên khoảng 300.000 triplet tiếng Việt | Đối chứng với embedding đã thích nghi tiếng Việt; đo tính cạnh tranh của P1 với mô hình có sẵn |
 | P1 (đề xuất) | BGE-M3 | Bắt buộc fine-tune. InfoNCE [28] với `N_LEX`, `N_STRUCT`, `N_TEMP` và lọc false negative (mục 2.4.3) | Khắc phục các hạn chế đã biết của mốc học sâu từ backbone MLM (xem dưới bảng) |
@@ -29,7 +29,7 @@ Các hạn chế đã biết của mốc mmBERT, nêu từ đặc tính đã cô
 3. 307 triệu tham số (110 triệu không tính embedding) theo model card; kích thước, tokenizer và độ dài ngữ cảnh khác BGE-M3, nên chênh lệch giữa C1-mmBERT và P1 không quy riêng cho công thức dữ liệu; lưới 2 x 2 ở mục 2.4.5 dùng để tách phần này.
 4. Negative lấy từ thứ hạng retriever dễ chứa false negative [25].
 
-`max_seq_length` dùng khi huấn luyện và khi dựng index phải bằng nhau và được ghi vào manifest. Giá trị cụ thể chốt sau lượt smoke train trên phần cứng Kaggle, theo bộ nhớ và tỷ lệ đơn vị chia được window ở các ngưỡng trên.
+`max_seq_length` dùng khi huấn luyện và khi dựng index phải bằng nhau và được ghi vào manifest. Phép đo trên Kaggle T4 cho thấy fine-tune đầy đủ fp16 với gradient checkpointing vừa bộ nhớ đến 8192 token; Trần Phúc Toàn chốt `max_seq_length = 8192` cho cả huấn luyện và dựng index của C1-mmBERT, vì chỉ ở ngưỡng này không còn đơn vị nào không chia được window.
 
 ### 2.4.2. Sơ đồ phương pháp
 
@@ -159,11 +159,11 @@ Dense retriever đã fine-tune truy xuất đúng tập của C1 cùng tác vụ
 4. **Báo hai tầng chỉ số:** trước rerank để cô lập khe dense, và sau rerank cho kết quả đầu-cuối. Reranker dùng chung có thể làm co chênh lệch giữa các mốc; đây là đặc tính của khung, phải nêu khi diễn giải.
 5. **Tách backbone khỏi công thức dữ liệu:** chạy lưới 2 x 2 dưới đây. Nếu dữ liệu đề xuất cải thiện cả hai backbone, đó là bằng chứng giá trị của bộ dữ liệu không phụ thuộc vào một mô hình.
 
-| | Negative kiểu DPR (in-batch + `N_LEX`) | Negative đề xuất (mục 2.4.3) |
+| | DPR có mask (in-batch qua mask + `N_LEX`) | Negative đề xuất (mục 2.4.3) |
 |---|---|---|
 | mmBERT | C1-mmBERT | C1-mmBERT + dữ liệu đề xuất |
 | BGE-M3 | P1 − dữ liệu đề xuất | P1 |
 
-Hai công thức còn khác nhau ở số negative mỗi câu: bản đề xuất trung bình 3,8 hard negative (0 đến 7), bản DPR luôn 3. Chênh lệch giữa hai ô có thể một phần do số negative chứ không do loại negative; số negative theo loại được ghi lúc huấn luyện để báo kèm. Bản đề xuất còn qua lọc false negative loại khoảng 52% ứng viên theo điểm BGE-M3 gốc, nên negative còn lại là những cái BGE-M3 vốn xếp thấp hơn positive.
+Hai công thức còn khác nhau ở số negative mỗi câu: bản đề xuất trung bình 3,8 hard negative (0 đến 7), bản DPR có mask luôn 3. Chênh lệch giữa hai ô có thể một phần do số negative chứ không do loại negative; số negative theo loại được ghi lúc huấn luyện để báo kèm. Bản đề xuất còn qua lọc false negative loại khoảng 52% ứng viên theo điểm BGE-M3 gốc, nên negative còn lại là những cái BGE-M3 vốn xếp thấp hơn positive.
 
 6. **Thống kê:** bootstrap ghép cặp theo câu hỏi, có khoảng tin cậy. Ước lượng sai khác tối thiểu phát hiện được (MDE) trên dev trước khi chốt cỡ test. Không kết luận "tốt hơn" khi khoảng tin cậy chứa 0.
