@@ -104,6 +104,8 @@ artifacts/runs/**
 !artifacts/runs/expand/train_dense_2026-11-03/output/smoke_v2/**
 !artifacts/runs/expand/train_dense_2026-11-03/output/vramdiag_v1/
 !artifacts/runs/expand/train_dense_2026-11-03/output/vramdiag_v1/**
+!artifacts/runs/expand/train_dense_2026-11-03/output/smoke_v3/
+!artifacts/runs/expand/train_dense_2026-11-03/output/smoke_v3/**
 
 # Điểm kiểm tra Notebook
 .ipynb_checkpoints/
