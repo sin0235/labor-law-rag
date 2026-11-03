@@ -508,11 +508,13 @@ def _rng_state() -> dict:
 
 
 def _set_rng_state(state: dict) -> None:
+    """Generator CPU và CUDA chỉ nhận ByteTensor trên CPU (`check_rng_state`, ATen Generator.h),
+    còn `torch.load(map_location="cuda")` lúc resume đã chuyển các tensor này sang GPU."""
     random.setstate(state["python"])
     np.random.set_state(state["numpy"])
-    torch.set_rng_state(state["torch"])
+    torch.set_rng_state(state["torch"].cpu())
     if state["cuda"]:
-        torch.cuda.set_rng_state_all(state["cuda"])
+        torch.cuda.set_rng_state_all([s.cpu() for s in state["cuda"]])
 
 
 def _replace_dir(tmp: Path, final: Path) -> None:

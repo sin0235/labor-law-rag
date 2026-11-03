@@ -498,3 +498,37 @@ def test_checkpoint_save_keeps_training_mode(tmp_path, tiny_model_dir, which):
         dense.save_last(tmp_path, model, optimizer, scheduler, None, {"step": 0})
     assert (tmp_path / which).is_dir()
     assert all(module.training for module in model.modules())
+
+
+class _NotOnCpu:
+    """Đóng vai tensor trạng thái RNG mà `torch.load(map_location="cuda")` đã chuyển sang GPU:
+    chỉ trả tensor CPU thật qua `.cpu()`."""
+
+    def __init__(self, tensor: torch.Tensor):
+        self._tensor = tensor
+
+    def cpu(self) -> torch.Tensor:
+        return self._tensor
+
+
+def test_rng_state_restores_after_load_moved_it_off_cpu():
+    # Kernel tlcn-smoke-c1-mmbert-dpr-r2 v1 (03/11): resume trên GPU dừng với
+    # "TypeError: RNG state must be a torch.ByteTensor" vì generator chỉ nhận ByteTensor trên CPU.
+    state = dense._rng_state()
+    expected = torch.rand(4)
+    moved = state | {
+        "torch": _NotOnCpu(state["torch"]),
+        "cuda": [_NotOnCpu(s) for s in state["cuda"]],
+    }
+    dense._set_rng_state(moved)
+    assert torch.equal(torch.rand(4), expected)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="cần GPU")
+def test_rng_state_roundtrip_through_cuda_map_location(tmp_path):
+    torch.save({"rng": dense._rng_state()}, tmp_path / "optimizer.pt")
+    expected = (torch.rand(4), torch.rand(4, device="cuda"))
+    loaded = torch.load(tmp_path / "optimizer.pt", map_location="cuda", weights_only=False)
+    dense._set_rng_state(loaded["rng"])
+    assert torch.equal(torch.rand(4), expected[0])
+    assert torch.equal(torch.rand(4, device="cuda"), expected[1])
