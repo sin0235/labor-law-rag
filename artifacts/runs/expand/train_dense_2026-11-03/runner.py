@@ -91,8 +91,9 @@ def setup():
 
 
 def environment():
-    import torch
     from importlib import metadata
+
+    import torch
 
     info = {
         "python": sys.version,
@@ -319,7 +320,10 @@ def run_check():
             raise ValueError(f"lệch sha256 so với FREEZE.json: {rel}")
     units = _read_jsonl(DATA_ROOT / units_rel)
     pairs = _read_jsonl(DATA_ROOT / pairs_rel)
-    report["inputs"] = {units_rel: freeze[units_rel]["sha256"], pairs_rel: freeze[pairs_rel]["sha256"]}
+    report["inputs"] = {
+        units_rel: freeze[units_rel]["sha256"],
+        pairs_rel: freeze[pairs_rel]["sha256"],
+    }
 
     for cell in RUN["cells"]:
         spec = read_cell(cell)

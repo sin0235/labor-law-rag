@@ -1,7 +1,8 @@
 """Sinh kernel Kaggle (kernel.py + kernel-metadata.json) từ `runner.py`.
 
-Payload = `git archive <ref> src/labor_law_rag configs/training` (chỉ code đã commit), nhúng base64
-kèm sha256 và commit vào kernel. Không push: đẩy lên Kaggle là bước riêng, chỉ làm khi được yêu cầu.
+Payload = `git archive <ref>` của `configs/training` và các module `labor_law_rag` mà trainer thật sự
+import (chỉ code đã commit), nhúng base64 kèm sha256 và commit vào kernel. Kaggle từ chối mã nguồn
+kernel từ 1 MB trở lên, nên không đóng gói cả package. Không push: đẩy lên Kaggle là bước riêng, chỉ làm khi được yêu cầu.
 
 Ví dụ:
   python build_kernels.py check
@@ -33,15 +34,43 @@ OWNER = "sangphanwpgg"
 DATASET = "phctontrn/vn-labor-law-rag-c1-v49"
 CHECK_CELLS = ["c1_mmbert_dpr.yaml", "p1_bge_m3_dpr.yaml"]
 CHECK_LENGTHS = [512, 1024, 2048, 4096, 8192]
+# API SaveKernel trả 400 "The kernel source must be less than 1 megabytes in size." (03/11/2026).
+SOURCE_LIMIT = 1_000_000
+# Module được import trong thân hàm (temporal/eligibility.py), không lộ ra khi chỉ import module.
+LAZY_IMPORTS = ("src/labor_law_rag/temporal/support_evidence.py",)
+_LIST_MODULES = (
+    "import sys; from pathlib import Path; sys.path.insert(0, 'src');"
+    "import labor_law_rag.training.dense, labor_law_rag.indexing.dense;"
+    "print(chr(10).join(sorted(Path(m.__file__).resolve().relative_to(Path.cwd()).as_posix()"
+    " for n, m in list(sys.modules.items())"
+    " if n.startswith('labor_law_rag') and getattr(m, '__file__', None))))"
+)
 
 
 def git(*args: str) -> bytes:
     return subprocess.run(["git", *args], cwd=REPO, check=True, capture_output=True).stdout
 
 
+def _imported_files(commit: str) -> list[str]:
+    """File `labor_law_rag` mà trainer và indexing.dense import, đo trên chính code của commit."""
+    data = git("archive", "--format=tar.gz", commit, "src/labor_law_rag")
+    with tempfile.TemporaryDirectory() as tmp:
+        with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
+            archive.extractall(tmp, filter="data")
+        listed = subprocess.run(
+            [sys.executable, "-I", "-c", _LIST_MODULES],
+            cwd=tmp,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.split()
+    return sorted(set(listed) | set(LAZY_IMPORTS))
+
+
 def payload(ref: str) -> tuple[bytes, str]:
     commit = git("rev-parse", ref).decode().strip()
-    data = git("archive", "--format=tar.gz", commit, "src/labor_law_rag", "configs/training")
+    files = _imported_files(commit)
+    data = git("archive", "--format=tar.gz", commit, "configs/training", *files)
     return data, commit
 
 
@@ -75,13 +104,17 @@ def main() -> None:
     parser.add_argument("--lr", type=float)
     parser.add_argument("--temperature", type=float)
     parser.add_argument("--max-steps", type=int)
-    parser.add_argument("--resume-kernel", help="owner/slug của kernel phiên trước (gắn output làm input)")
+    parser.add_argument(
+        "--resume-kernel", help="owner/slug của kernel phiên trước (gắn output làm input)"
+    )
     parser.add_argument("--out", type=Path, default=REPO / ".scratch" / "kaggle_kernels")
     args = parser.parse_args()
 
     data, commit = payload(args.ref)
     if args.mode == "check":
-        base = yaml.safe_load((REPO / "configs/training/dense/base.yaml").read_text(encoding="utf-8"))
+        base = yaml.safe_load(
+            (REPO / "configs/training/dense/base.yaml").read_text(encoding="utf-8")
+        )
         run = {
             "mode": "check",
             "cells": CHECK_CELLS,
@@ -118,6 +151,8 @@ def main() -> None:
         .replace("__PAYLOAD__", base64.b64encode(data).decode())
         .replace("__COMMIT__", commit)
     )
+    if len(kernel.encode("utf-8")) >= SOURCE_LIMIT:
+        raise SystemExit(f"kernel {len(kernel.encode())} byte, Kaggle chỉ nhận dưới {SOURCE_LIMIT}")
     out = args.out / slug
     out.mkdir(parents=True, exist_ok=True)
     (out / "kernel.py").write_text(kernel, encoding="utf-8", newline="\n")
@@ -141,7 +176,13 @@ def main() -> None:
     )
     print(
         json.dumps(
-            {"out": str(out), "commit": commit, "payload_bytes": len(data), "run": run},
+            {
+                "out": str(out),
+                "commit": commit,
+                "payload_bytes": len(data),
+                "kernel_bytes": len(kernel.encode("utf-8")),
+                "run": run,
+            },
             ensure_ascii=False,
         )
     )
