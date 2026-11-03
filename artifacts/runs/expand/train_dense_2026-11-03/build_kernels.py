@@ -9,7 +9,7 @@ Ví dụ:
   python build_kernels.py memprobe
   python build_kernels.py vramdiag
   python build_kernels.py train --config c1_mmbert_dpr.yaml --seed 11 --lr 1e-4 --temperature 0.05
-  python build_kernels.py train ... --resume-kernel sangphanwpgg/<slug phiên trước>
+  python build_kernels.py train ... --resume-kernel sangphanwpgg/<slug phiên trước>  # ra <slug>-r2, -r3, ...
 
 Với train, script phân giải YAML lấy từ chính payload bằng `resolve_run`, nên YAML còn "???" hoặc
 lr/temperature/seed ngoài lưới bị từ chối ngay lúc build thay vì trên Kaggle.
@@ -22,6 +22,7 @@ import base64
 import hashlib
 import io
 import json
+import re
 import subprocess
 import sys
 import tarfile
@@ -78,6 +79,22 @@ def payload(ref: str) -> tuple[bytes, str]:
 
 def slug_part(value: float) -> str:
     return f"{value:g}".replace(".", "p")
+
+
+def resume_slug(base: str, resume_kernel: str) -> str:
+    """Slug của phiên resume: `<base>-r2` sau phiên đầu, `<base>-r3` sau `<base>-r2`, ...
+
+    Phiên resume phải là kernel khác phiên trước: cùng slug thì kernel tự gắn chính nó làm
+    `kernel_sources`. Kernel nguồn phải cùng lượt (cùng `base`), không thì dừng.
+    """
+    owner, _, previous = resume_kernel.partition("/")
+    if not owner or not previous or "/" in previous:
+        raise SystemExit(f"--resume-kernel phải có dạng owner/slug: {resume_kernel}")
+    match = re.fullmatch(r"(.+)-r(\d+)", previous)
+    previous_base, session = (match[1], int(match[2])) if match else (previous, 1)
+    if previous_base != base:
+        raise SystemExit(f"kernel {resume_kernel} không phải phiên trước của lượt {base}")
+    return f"{base}-r{session + 1}"
 
 
 def check_train_choice(data: bytes, args) -> None:
@@ -171,6 +188,8 @@ def main() -> None:
             slug = f"tlcn-smoke-{cell}"
         else:
             slug = f"tlcn-{cell}-s{args.seed}-lr{slug_part(args.lr)}-t{slug_part(args.temperature)}"
+        if args.resume_kernel:
+            slug = resume_slug(slug, args.resume_kernel)
 
     template = (HERE / "runner.py").read_text(encoding="utf-8")
     kernel = (
