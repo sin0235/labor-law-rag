@@ -1,0 +1,94 @@
+{
+  "resolved": {
+    "config": {
+      "model": {
+        "name": "jhu-clsp/mmBERT-base",
+        "revision": "c5955035435e2bf121cde7f3c8863ef52ff35d82",
+        "pooling": "mean",
+        "max_seq_length": 8192,
+        "attn_implementation": "sdpa"
+      },
+      "data": {
+        "root": "/kaggle/input/datasets/phctontrn/vn-labor-law-rag-c1-v49",
+        "freeze": "FREEZE.json",
+        "pairs": "train/pairs_dpr.jsonl",
+        "units": "corpus/data/processed/expand/2026-09-04/fair_eval_v48_data_repair/logical_units/logical_retrieval_units.jsonl",
+        "metadata": "corpus/artifacts/indexes/expand/fair_eval_v48_data_repair/c1/metadata/metadata.jsonl",
+        "graph_edges": "corpus/artifacts/runs/expand/fair_eval_2026-10-24_v31/original_278/review_repair_v48/prepared_data_native/graph/graph_edges.jsonl"
+      },
+      "train": {
+        "batch_queries": 64,
+        "gradcache_mini_batch_tokens": 8192,
+        "gradient_checkpointing": true,
+        "warmup_ratio": 0.1,
+        "weight_decay": 0.01,
+        "max_grad_norm": 1.0,
+        "max_epochs": 5,
+        "early_stopping_patience": 3,
+        "time_budget_hours": 11.0,
+        "precision": "fp16"
+      },
+      "search": {
+        "lr": [
+          5e-05,
+          0.0001
+        ],
+        "temperature": [
+          0.02,
+          0.05
+        ]
+      },
+      "eval": {
+        "every_steps": 115,
+        "batch_tokens": 16384,
+        "select_metric": "recall@10",
+        "select_origin": "OFFICIAL_QA",
+        "ks": [
+          10,
+          50,
+          100
+        ]
+      },
+      "seeds": [
+        11,
+        22,
+        33
+      ],
+      "output_dir": "/kaggle/working/c1_mmbert_dpr"
+    },
+    "seed": 11,
+    "lr": 0.0001,
+    "temperature": 0.05,
+    "output_dir": "/kaggle/working/run"
+  },
+  "resolved_sha256": "9c013d5103645db72eb8f23c939264956d857b8b8d043813254cdabf55ffca06",
+  "yaml_sha256": {
+    "c1_mmbert_dpr.yaml": "9d7c9c615a9fb5e7cde788200f229d653a9c21fcfd6e34c229635d6d5c6f4bc3",
+    "base.yaml": "b4a4b3c1d465d94183b650a39611470ce5141b1536b4185b132791a34f2a2e0e"
+  },
+  "cli_overrides": {
+    "seed": 11,
+    "lr": 0.0001,
+    "temperature": 0.05,
+    "output_dir": "/kaggle/working/run",
+    "data_root": "/kaggle/input/datasets/phctontrn/vn-labor-law-rag-c1-v49",
+    "max_steps": 120
+  },
+  "hyper": {
+    "seed": 11,
+    "lr_peak": 0.0001,
+    "lr_current": 0.0,
+    "temperature": 0.05,
+    "batch_queries": 64,
+    "weight_decay": 0.01,
+    "max_grad_norm": 1.0,
+    "precision": "fp16",
+    "gradient_checkpointing": true,
+    "gradcache_mini_batch_tokens": 8192,
+    "max_seq_length": 8192,
+    "amp_scale": 65536.0,
+    "steps_per_epoch": 229,
+    "total_steps": 1145,
+    "warmup_steps": 115
+  }
+}
