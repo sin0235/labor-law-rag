@@ -1,6 +1,6 @@
 # Phân công train dense: Toàn (BGE-M3) và Sáng (phần còn lại)
 
-Ngày 03/11/2026. Toàn phụ trách BGE-M3, Sáng phụ trách phần còn lại (lời Toàn). Mục 3 (quy tắc ngân sách, lr, ngưỡng dừng) Toàn đã chốt; mục 4 còn chờ.
+Ngày 03/11/2026, cập nhật 04/11/2026 sau lượt dò lr. Toàn phụ trách BGE-M3, Sáng phụ trách phần còn lại (lời Toàn). Mục 3 (quy tắc ngân sách, lr, ngưỡng dừng) Toàn đã chốt; mục 4 còn chờ.
 
 ## 1. Phân công
 
@@ -35,10 +35,10 @@ Chưa có:
 
 File ô chỉ được ghi đè: `model.{name,revision,pooling,max_seq_length}`, `search.lr`, `data.pairs`, `data.drop_negative_types`, `output_dir`. Mọi khóa còn lại dùng chung và `load_config` từ chối ghi đè, để bốn ô và ablation so sánh công bằng. `search.lr` của ô phải cùng số giá trị với base.
 
-Giá trị chung: `batch_queries: 64` (Toàn giữ 03/11); GradCache 8192 token; gradient checkpointing bật; fp16; AdamW, `weight_decay: 0.01`, clip 1.0; `max_epochs: null` (train tới bão hòa); `early_stopping_patience: 3` lần eval dev kèm `early_stopping_min_delta: 0.005`; `warmup_steps: 115` rồi lr hằng; eval dev mỗi 115 bước; `time_budget_hours: 11`; temperature {0,02; 0,05}; seed [11, 22, 33].
+Giá trị chung: `batch_queries: 64` (Toàn giữ 03/11); GradCache 8192 token; gradient checkpointing bật; fp16; AdamW, `weight_decay: 0.01`, clip 1.0; `max_epochs: null` (train tới bão hòa); `early_stopping_patience: 6` lần eval dev (khoảng 1,5 epoch) kèm `early_stopping_min_delta: 0.005`; `warmup_steps: 115` rồi lr hằng; eval dev mỗi 58 bước (khoảng 4 lần mỗi epoch); `time_budget_hours: 11`; temperature {0,02; 0,05}; seed [11, 22, 33].
 
 Quy tắc ngân sách (Toàn chốt 03/11/2026): mỗi backbone một lr cố định, chỉ tinh chỉnh temperature. Mỗi ô: 2 lượt temperature ở seed 11, chọn theo dev, rồi thêm seed 22 và 33 với temperature đã chọn (4 lượt mỗi ô); ablation `p1_bge_m3_no_ntemp` 3 seed. Tổng 19 lượt.
-- lr BGE-M3 = 2e-5 (Toàn chốt 03/11 sau nghiên cứu `docs/reports/BGE_M3_HYPERPARAMETERS_2026-11-03.md`): BKAI truy hồi luật tiếng Việt dùng 2e-5 ở batch 64, fine-tune BGE-M3 cộng đồng dùng 2e-5; ví dụ FlagEmbedding dùng 1e-5 ở batch 4.
+- lr BGE-M3 = 1e-5 (Toàn đồng ý 04/11/2026 sau lượt dò, thay 2e-5 chốt 03/11). Lượt dò seed 11, temperature 0,02, 230 bước, dev OFFICIAL 41 câu (mỗi câu 2,4 điểm recall): chưa train recall@10 0,134; cả hai lr đạt đỉnh khoảng 0,30 ở bước 115; đến bước 230 lr 2e-5 sập về 0,134 (recall SYNTHETIC vẫn khoảng 0,77) còn lr 1e-5 giữ 0,280. Bằng chứng chỉ có 1 seed và dev nhỏ, nên chưa kết luận chắc về 2e-5; 1e-5 trùng ví dụ FlagEmbedding. Bước train trung vị 50,2 giây, chuẩn gradient trung vị 16,7 (luôn bị clip 1,0); 230 bước cộng 3 lần eval mất 3,64 giờ.
 - lr mmBERT = 8e-5: ModernBERT-base tốt nhất ở 8e-5 (ModernBERT paper, bảng 9) và là mặc định của script dense retrieval trong model card `jhu-clsp/mmBERT-base` (kiểm 03/11/2026). Cả hai là ví dụ công bố, chưa dò trên dữ liệu này.
 - `early_stopping_min_delta: 0.005` là giá trị TẠM THỜI: dev chính thức chỉ 41 câu (một câu = 2,4 điểm recall) nên cải thiện nhỏ là nhiễu. Chỉ đổi lúc dừng; checkpoint `best` vẫn chọn theo khóa đầy đủ (recall@10 OFFICIAL_QA, MRR@10, recall@10 SYNTHETIC, bước nhỏ hơn). Chỉnh sau khi xem dao động giữa các lần eval liền kề ở lượt thử đầu.
 
@@ -52,7 +52,7 @@ Quy tắc ngân sách (Toàn chốt 03/11/2026): mỗi backbone một lr cố đ
 ## 5. Việc tiếp theo, theo thứ tự
 
 Toàn (BGE-M3, tài khoản `phctontrn`, `build_kernels.py ... --owner phctontrn`):
-1. Tối 03/11: không smoke nữa (Toàn quyết); chạy thẳng `p1_bge_m3_proposed` seed 11, lr 2e-5, temperature 0,02 và 0,05, đặt `--time-budget-hours` theo hạn mức GPU còn lại của tài khoản (phctontrn chỉ còn khoảng 4 giờ); xem log `publish` để biết kích thước thật của `last/` và `best/`. `publish` chưa từng chạy trên Kaggle.
+1. `p1_bge_m3_proposed` seed 11, lr 1e-5, temperature 0,02 và 0,05, đặt `--time-budget-hours` theo hạn mức GPU còn lại của tài khoản (phctontrn chỉ còn khoảng 4 giờ, `luphuc` và `llllluuuuu` đã dùng khoảng 3,64 giờ mỗi tài khoản cho lượt dò). `publish` đã chạy trên Kaggle ở lượt dò: `best/` 2.293.236.251 byte, `last/` 6.827.230.699 byte.
 2. Sau khi có đường cong dev: chốt `min_delta`, chọn temperature, chạy seed 22 và 33, rồi `p1_bge_m3_dpr` và `p1_bge_m3_no_ntemp`.
 3. Đẩy gói dữ liệu release mới có `temporal_gate`, sửa `score()` đọc dòng C1 làm nguồn `as_of`, chạy ablation.
 
