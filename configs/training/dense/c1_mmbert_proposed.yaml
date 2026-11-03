@@ -7,10 +7,9 @@ model:
   # Chốt 8192 (03/11), xem c1_mmbert_dpr.yaml.
   max_seq_length: 8192
 search:
-  # ModernBERT-base: tốt nhất 8e-5 trong lưới {1e-5..1e-4} (ModernBERT paper, bảng 9);
-  # mmBERT: tốt nhất 1e-4 trong {1e-4, 3e-4, 5e-4, 7e-4} (mmBERT paper, phụ lục B).
-  # Hai giá trị cách nhau 2 lần, bao khoảng [8e-5, 1e-4]. Chạy theo đề xuất (03/11), chỉnh sau khi có kết quả.
-  lr: [5.0e-5, 1.0e-4]
+  # 8e-5: ModernBERT-base tốt nhất ở 8e-5 trong lưới {1e-5..1e-4} (ModernBERT paper, bảng 9) và là mặc định của
+  # script dense retrieval trong model card jhu-clsp/mmBERT-base (kiểm 03/11/2026). Chưa dò trên dữ liệu này.
+  lr: [8.0e-5]
 data:
   pairs: train/pairs.jsonl
 output_dir: /kaggle/working/c1_mmbert_proposed

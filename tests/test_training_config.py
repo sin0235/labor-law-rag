@@ -60,11 +60,11 @@ def test_repo_cells_load_once_placeholders_are_filled(tmp_path, cell):
     if cell.startswith("c1_mmbert"):
         assert config.model.name == "jhu-clsp/mmBERT-base"
         assert (config.model.pooling, config.model.max_seq_length) == ("mean", 8192)
-        assert config.search.lr == [5.0e-5, 1.0e-4]
+        assert config.search.lr == [8.0e-5]
     else:
         assert config.model.name == "BAAI/bge-m3"
         assert (config.model.pooling, config.model.max_seq_length) == ("cls", 8192)
-        assert config.search.lr == [1.0e-5, 2.0e-5]
+        assert config.search.lr == [1.0e-5]
     assert config.model.attn_implementation == "sdpa"
     assert config.train.gradient_checkpointing is True
 
@@ -177,13 +177,13 @@ def test_same_yaml_gives_same_hashes_and_change_gives_new(tmp_path):
     first = _setup(first_dir)
     shutil.copy(first_dir / "base.yaml", second_dir / "base.yaml")
     shutil.copy(first, second_dir / first.name)
-    _, record_a = resolve_run(first, seed=11, lr=2.0e-5, temperature=0.05)
-    _, record_b = resolve_run(second_dir / first.name, seed=11, lr=2.0e-5, temperature=0.05)
+    _, record_a = resolve_run(first, seed=11, lr=1.0e-5, temperature=0.05)
+    _, record_b = resolve_run(second_dir / first.name, seed=11, lr=1.0e-5, temperature=0.05)
     assert record_a["yaml_sha256"] == record_b["yaml_sha256"]
     assert record_a["resolved_sha256"] == record_b["resolved_sha256"]
 
     _setup(second_dir, base_changes={"train": {"warmup_steps": 100}})
-    _, record_c = resolve_run(second_dir / first.name, seed=11, lr=2.0e-5, temperature=0.05)
+    _, record_c = resolve_run(second_dir / first.name, seed=11, lr=1.0e-5, temperature=0.05)
     assert record_c["yaml_sha256"]["base.yaml"] != record_a["yaml_sha256"]["base.yaml"]
     assert record_c["resolved_sha256"] != record_a["resolved_sha256"]
 
@@ -191,11 +191,11 @@ def test_same_yaml_gives_same_hashes_and_change_gives_new(tmp_path):
 def test_run_choice_must_come_from_declared_grid(tmp_path):
     path = _setup(tmp_path)
     with pytest.raises(TrainingConfigError, match="seed"):
-        resolve_run(path, seed=99, lr=2.0e-5, temperature=0.05)
+        resolve_run(path, seed=99, lr=1.0e-5, temperature=0.05)
     with pytest.raises(TrainingConfigError, match="lr"):
         resolve_run(path, seed=11, lr=3.0e-5, temperature=0.05)
     with pytest.raises(TrainingConfigError, match="temperature"):
-        resolve_run(path, seed=11, lr=2.0e-5, temperature=0.07)
+        resolve_run(path, seed=11, lr=1.0e-5, temperature=0.07)
 
 
 def test_cli_overrides_are_recorded_in_config_and_receipt(tmp_path):
@@ -222,7 +222,7 @@ def test_cli_overrides_are_recorded_in_config_and_receipt(tmp_path):
 
 
 def test_output_dir_defaults_to_yaml_and_is_not_listed_as_override(tmp_path):
-    run, record = resolve_run(_setup(tmp_path), seed=11, lr=2.0e-5, temperature=0.05)
+    run, record = resolve_run(_setup(tmp_path), seed=11, lr=1.0e-5, temperature=0.05)
     assert run.output_dir == "/kaggle/working/p1_bge_m3_dpr"
     assert "output_dir" not in record["cli_overrides"]
 
@@ -235,7 +235,7 @@ def test_loaded_config_is_frozen(tmp_path):
 
 def test_data_root_override_is_applied_and_recorded(tmp_path):
     run, record = resolve_run(
-        _setup(tmp_path), seed=11, lr=2.0e-5, temperature=0.05, data_root="/kaggle/input/x"
+        _setup(tmp_path), seed=11, lr=1.0e-5, temperature=0.05, data_root="/kaggle/input/x"
     )
     assert run.config.data.root == "/kaggle/input/x"
     assert record["cli_overrides"]["data_root"] == "/kaggle/input/x"
@@ -324,9 +324,9 @@ def test_shared_settings_are_locked_against_cell_override(tmp_path, changes):
 
 def test_cell_lr_grid_must_keep_trial_count(tmp_path):
     with pytest.raises(TrainingConfigError, match="cùng số giá trị"):
-        load_config(_setup(tmp_path, cell_changes={"search": {"lr": [1.0e-5]}}))
-    config, _ = load_config(_setup(tmp_path, cell_changes={"search": {"lr": [5.0e-5, 1.0e-4]}}))
-    assert config.search.lr == [5.0e-5, 1.0e-4]
+        load_config(_setup(tmp_path, cell_changes={"search": {"lr": [1.0e-5, 2.0e-5]}}))
+    config, _ = load_config(_setup(tmp_path, cell_changes={"search": {"lr": [8.0e-5]}}))
+    assert config.search.lr == [8.0e-5]
 
 
 def test_repo_cells_only_override_allowed_keys_and_share_locked_values():

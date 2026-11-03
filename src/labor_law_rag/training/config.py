@@ -122,6 +122,9 @@ class TrainSpec(_Strict):
     max_epochs: PositiveInt | None
     # Số lần đánh giá dev liên tiếp không cải thiện thì dừng; null: chạy hết max_epochs.
     early_stopping_patience: PositiveInt | None
+    # Mức tăng tối thiểu (recall@10 hoặc MRR@10, thang 0-1) để một lần eval tính là cải thiện và reset patience.
+    # Dev chính thức chỉ 41 câu nên dao động nhỏ là nhiễu; best vẫn chọn theo khóa đầy đủ, không đổi.
+    early_stopping_min_delta: Annotated[float, Field(ge=0)]
     # Ngân sách một phiên (Kaggle giới hạn 12 giờ mỗi phiên); hết thì lưu last/ và thoát để resume.
     time_budget_hours: PositiveFloat | None
     precision: Literal["fp32", "fp16", "bf16"]

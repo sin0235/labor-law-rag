@@ -223,6 +223,7 @@ def setup(tmp_path, monkeypatch, tiny_model_dir):
             "max_grad_norm": 1.0,
             "max_epochs": 3,
             "early_stopping_patience": None,
+            "early_stopping_min_delta": 0.0,
             "time_budget_hours": None,
             "precision": "fp32",
         },
@@ -363,6 +364,24 @@ def test_uncapped_epochs_run_until_early_stopping_with_constant_lr(setup):
     saved = json.loads(Path(run.output_dir, "last/trainer_state.json").read_text("utf-8"))
     assert saved["hyper"]["total_steps"] is None and saved["hyper"]["warmup_steps"] == 2
     assert saved["hyper"]["lr_current"] == saved["hyper"]["lr_peak"]  # không decay sau warmup
+
+
+def test_significant_gain_uses_reference_and_threshold():
+    ref = [0.5, 0.40, 0.60]
+    assert dense.significant_gain([0.5, 0.41, 0.60, -9], ref, 0.005)
+    assert not dense.significant_gain([0.5, 0.402, 0.60, -9], ref, 0.005)  # tăng quá nhỏ
+    assert not dense.significant_gain([0.5, 0.40, 0.60, -9], ref, 0.0)  # bằng nhau
+    assert not dense.significant_gain(
+        [0.45, 0.90, 0.99, -9], ref, 0.0
+    )  # recall chính tụt: không hơn
+    assert dense.significant_gain([0.5, 0.401, 0.60, -9], ref, 0.0)  # min_delta 0 = mọi tăng
+
+
+def test_min_delta_makes_small_gains_count_toward_patience(setup):
+    train = {"early_stopping_patience": 1, "max_epochs": 50, "early_stopping_min_delta": 10.0}
+    state = dense.train(*setup(train=train), device="cpu")
+    assert state["status"] == "EARLY_STOPPED" and len(state["dev_history"]) == 2
+    assert state["plateau_ref"] is not None
 
 
 def test_early_stopping_stops_after_patience(setup):

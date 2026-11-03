@@ -43,14 +43,17 @@ train:
   # Tính theo số lần đánh giá dev: 3 lần = 1,5 epoch không cải thiện. Không có căn cứ công bố;
   # Sáng chốt 03/11, dùng chung cho 4 ô.
   early_stopping_patience: 3
+  # TẠM THỜI, chưa có căn cứ đo: 0,005 = 5 câu dev tổng hợp (1.086 câu) hoặc 0,5 điểm MRR. Chỉnh theo dao động
+  # giữa các lần eval liền kề ở lượt thử đầu (03/11/2026); chỉ ảnh hưởng lúc dừng, không đổi checkpoint best.
+  early_stopping_min_delta: 0.005
   # Kaggle dừng phiên ở 12 giờ; chừa 1 giờ để lưu last/ (model + optimizer) và xuất output.
   time_budget_hours: 11.0
   precision: fp16
 search:
-  # Proposal 2.4.5: cùng số lượt thử, không bắt cùng giá trị lr. Mặc định là lưới của BGE-M3:
-  # 1e-5 (FlagEmbedding m3.sh), 2e-5 (E5-base). Ô mmBERT ghi đè, giữ 2 giá trị. Lưới theo backbone
-  # chạy theo đề xuất (03/11), chỉnh sau khi có kết quả.
-  lr: [1.0e-5, 2.0e-5]
+  # Toàn chốt 03/11: mỗi backbone một lr cố định, chỉ tinh chỉnh temperature (cùng số lượt thử, proposal 2.4.5).
+  # BGE-M3: 1e-5 (ví dụ finetune embedder của FlagEmbedding, cùng temperature 0,02). Ô mmBERT ghi đè 8e-5.
+  # Giá trị lấy từ ví dụ công bố, chưa được dò trên dữ liệu này.
+  lr: [1.0e-5]
   # Hợp đồng train_pairs: 0,02 (FlagEmbedding mặc định), 0,05 (= scale 20 của MNRL).
   temperature: [0.02, 0.05]
 eval:

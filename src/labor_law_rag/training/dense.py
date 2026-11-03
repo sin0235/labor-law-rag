@@ -69,7 +69,7 @@ from labor_law_rag.training.metrics_log import MetricsLogger
 
 DEV_ORIGINS = ("OFFICIAL_QA", "SYNTHETIC")
 MRR_CUTOFF = 10  # MRR@10 như bảng eval
-STATE_FORMAT = 1
+STATE_FORMAT = 2
 _INPUTS = ("pairs", "units", "metadata", "graph_edges")
 
 
@@ -500,6 +500,13 @@ def evaluate_dev(model, corpus, queries, lengths, ks, max_len, device, amp, budg
     return metrics
 
 
+def significant_gain(key: list[float], ref: list[float], min_delta: float) -> bool:
+    """Early stopping: `key` (ba số đầu của khóa chọn) hơn `ref` theo thứ tự từ điển và ít nhất một số tăng
+    quá `min_delta`. `ref` là mốc ở lần cải thiện đáng kể gần nhất, nên tăng nhỏ dồn lại vẫn được tính."""
+    new = key[:3]
+    return new > ref and max(n - r for n, r in zip(new, ref, strict=True)) > min_delta
+
+
 def selection_key(metrics: dict, step: int) -> list[float]:
     official = metrics.get("OFFICIAL_QA", {})
     synthetic = metrics.get("SYNTHETIC", {})
@@ -822,6 +829,7 @@ def train(
             "batch_in_epoch": 0,
             "best": None,
             "evals_since_improvement": 0,
+            "plateau_ref": None,
             "dev_history": [],
             "sessions": [],
         }
@@ -910,8 +918,12 @@ def train(
         state["dev_history"].append({"step": step, "metrics": metrics})
         if state["best"] is None or key > state["best"]["key"]:
             state["best"] = {"step": step, "key": key, "metrics": metrics}
-            state["evals_since_improvement"] = 0
             save_best(out, model)
+        # Chọn best theo khóa đầy đủ (luật đã khóa); bộ đếm patience chỉ reset khi cải thiện đáng kể.
+        ref = state["plateau_ref"]
+        if ref is None or significant_gain(key, ref, cfg.train.early_stopping_min_delta):
+            state["plateau_ref"] = key[:3]
+            state["evals_since_improvement"] = 0
         else:
             state["evals_since_improvement"] += 1
         patience = cfg.train.early_stopping_patience
