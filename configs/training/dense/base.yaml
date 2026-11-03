@@ -1,0 +1,71 @@
+# Luật chung cho bốn ô của lưới 2 x 2 (plan_sang_trien_khai.md mục 6-8).
+# File của từng ô dùng `extends: base.yaml` và chỉ ghi đè khóa đã có ở đây.
+# "???" = chưa điền; trainer từ chối chạy khi còn "???".
+model:
+  name: "???"
+  revision: "???"
+  pooling: "???"
+  max_seq_length: "???"
+  # sdpa cho cả hai backbone: ModernBERT và XLM-R đều _supports_sdpa (transformers 4.57.6);
+  # FlashAttention 2 không hỗ trợ GPU Turing (T4).
+  attn_implementation: sdpa
+data:
+  # Đường dẫn gói v49 trên Kaggle (log kernel M2 tlcn-m2-wseg-check v1, 02/11/2026).
+  root: /kaggle/input/datasets/phctontrn/vn-labor-law-rag-c1-v49
+  # Đường dẫn tương đối trong gói, sha256 kiểm theo FREEZE.json; eval/ bị từ chối.
+  freeze: FREEZE.json
+  # release10 (02/11/2026, repo_commit 832ca49), trùng sha256 mà smoke 2 và 3 ghi lại trên Kaggle. Đổi bản
+  # dữ liệu thì phải sửa dòng này có chủ ý; lượt chạy trên bản khác bị từ chối.
+  freeze_sha256: e36af358099c8f57c357d5df900e450517fa2dc2ab1d89702853b6c2a578d147
+  pairs: "???"
+  # Bỏ loại negative này khỏi dữ liệu train trước khi dựng batch (ablation N_TEMP: P1 bỏ N_TEMP). Các
+  # unit chỉ xuất hiện như N_TEMP cũng rời pool in-batch của batch. [] = dùng nguyên file pairs.
+  drop_negative_types: []
+  units: corpus/data/processed/expand/2026-09-04/fair_eval_v48_data_repair/logical_units/logical_retrieval_units.jsonl
+  metadata: corpus/artifacts/indexes/expand/fair_eval_v48_data_repair/c1/metadata/metadata.jsonl
+  graph_edges: corpus/artifacts/runs/expand/fair_eval_2026-10-24_v31/original_278/review_repair_v48/prepared_data_native/graph/graph_edges.jsonl
+train:
+  # Batch logic bằng nhau ở cả 4 ô; mốc 64 theo [31], chốt lại sau smoke (plan mục 8.3).
+  batch_queries: 64
+  # null = tắt GradCache. Kernel tlcn-dense-memprobe v1 (03/11, batch thật, AdamW cấp sẵn, T4 14,56 GB):
+  # 8192 token có đỉnh 6,65 GB (mmBERT) và 10,73 GB (BGE-M3), lại nhanh nhất (ít padding);
+  # 16384: 8,08 / 12,39 GB; 32768: 10,98 GB / BGE-M3 tràn. Không thể nhỏ hơn max_seq_length.
+  gradcache_mini_batch_tokens: 8192
+  # Sáng chốt 02/11: bật. BGE-M3 paper cũng encode sub-batch bằng gradient checkpointing.
+  gradient_checkpointing: true
+  # Train tới bão hòa (Toàn chốt 03/11): không đặt trần epoch, early stopping quyết định lúc dừng. Không biết
+  # tổng bước nên lr giữ hằng sau warmup; 115 bước = nửa epoch, bằng 10% của kế hoạch 5 epoch cũ.
+  warmup_ratio: null
+  warmup_steps: 115
+  weight_decay: 0.01
+  max_grad_norm: 1.0
+  max_epochs: null
+  # Tính theo số lần đánh giá dev: 3 lần = 1,5 epoch không cải thiện. Không có căn cứ công bố;
+  # Sáng chốt 03/11, dùng chung cho 4 ô.
+  early_stopping_patience: 3
+  # TẠM THỜI, chưa có căn cứ đo: 0,005 = 5 câu dev tổng hợp (1.086 câu) hoặc 0,5 điểm MRR. Chỉnh theo dao động
+  # giữa các lần eval liền kề ở lượt thử đầu (03/11/2026); chỉ ảnh hưởng lúc dừng, không đổi checkpoint best.
+  early_stopping_min_delta: 0.005
+  # Kaggle dừng phiên ở 12 giờ; chừa 1 giờ để lưu last/ (model + optimizer) và xuất output.
+  time_budget_hours: 11.0
+  precision: fp16
+search:
+  # Toàn chốt 03/11: mỗi backbone một lr cố định, chỉ tinh chỉnh temperature (cùng số lượt thử, proposal 2.4.5).
+  # BGE-M3: 1e-5 (ví dụ finetune embedder của FlagEmbedding, cùng temperature 0,02). Ô mmBERT ghi đè 8e-5.
+  # Giá trị lấy từ ví dụ công bố, chưa được dò trên dữ liệu này.
+  lr: [1.0e-5]
+  # Hợp đồng train_pairs: 0,02 (FlagEmbedding mặc định), 0,05 (= scale 20 của MNRL).
+  temperature: [0.02, 0.05]
+eval:
+  # 14.605 câu train / 64 = 229 bước mỗi epoch: đánh giá 2 lần mỗi epoch. Encode toàn corpus ở 8192
+  # mất 284 s (mmBERT), 439 s (BGE-M3) theo kernel tlcn-dense-backbone-check v2. Sáng chốt 03/11.
+  every_steps: 115
+  # Encode corpus/dev không gradient khi AdamW đã chiếm bộ nhớ. memprobe v1: pha encode không gradient
+  # ở 16384 token đạt tối đa 8,74 GB (BGE-M3); 32768 chưa đo được khi có trạng thái AdamW.
+  batch_tokens: 16384
+  select_metric: recall@10
+  select_origin: OFFICIAL_QA
+  ks: [10, 50, 100]
+# 3 seed cố định (proposal 2.4.5). Toàn chốt 03/11 cùng cấu hình chung; không đặt trần epoch.
+seeds: [11, 22, 33]
+output_dir: "???"

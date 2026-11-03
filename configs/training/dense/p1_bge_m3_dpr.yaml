@@ -1,0 +1,12 @@
+# P1 - dữ liệu đề xuất: BGE-M3 + pairs_dpr.
+extends: base.yaml
+model:
+  name: BAAI/bge-m3
+  revision: 5617a9f61b028005a4858fdac845db406aefb181
+  # 1_Pooling/config.json tại revision này: pooling_mode_cls_token = true.
+  pooling: cls
+  # sentence_bert_config.json: 8192; bảng position 8194, pad 1 nên giới hạn thật cũng 8192.
+  max_seq_length: 8192
+data:
+  pairs: train/pairs_dpr.jsonl
+output_dir: /kaggle/working/p1_bge_m3_dpr

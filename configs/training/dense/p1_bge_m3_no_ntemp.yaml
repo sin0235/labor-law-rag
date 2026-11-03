@@ -1,0 +1,12 @@
+# Ablation N_TEMP (quyết định 03/11/2026): P1 bỏ N_TEMP. Giống p1_bge_m3_proposed.yaml, chỉ khác
+# drop_negative_types; cùng backbone, ngân sách, lưới và seed để so với P1 (gate tắt, eval đóng băng v2).
+extends: base.yaml
+model:
+  name: BAAI/bge-m3
+  revision: 5617a9f61b028005a4858fdac845db406aefb181
+  pooling: cls
+  max_seq_length: 8192
+data:
+  pairs: train/pairs.jsonl
+  drop_negative_types: [N_TEMP]
+output_dir: /kaggle/working/p1_bge_m3_no_ntemp

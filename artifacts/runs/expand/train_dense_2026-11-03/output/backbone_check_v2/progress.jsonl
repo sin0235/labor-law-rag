@@ -1,0 +1,113 @@
+{"stage": "install", "elapsed_s": 0.0, "packages": ["transformers==4.57.6", "tokenizers==0.22.2", "sentence-transformers==5.7.0", "huggingface-hub==0.36.2", "pydantic==2.13.5", "pyyaml==6.0.3"], "code_commit": "c6205738d3a2588097805059a20b0458bce52530"}
+{"stage": "data_root", "elapsed_s": 24.1, "path": "/kaggle/input/vn-labor-law-rag-c1-v49"}
+{"stage": "env", "elapsed_s": 72.6, "python": "3.13.16 (main, Oct  1 2026, 15:40:24) [GCC 13.3.0]", "torch": "2.11.0+cu130", "cuda": "13.0", "packages": {"transformers": "4.57.6", "tokenizers": "0.22.2", "sentence-transformers": "5.7.0", "pydantic": "2.13.5"}, "code_commit": "c6205738d3a2588097805059a20b0458bce52530", "payload_sha256": "e025c56c3153ee45e296c2ded3122e1c7def06388541c9c4a7eaa2be0d74535e", "gpus": [{"name": "Tesla T4", "total_memory_gb": 14.56, "capability": "7.5"}, {"name": "Tesla T4", "total_memory_gb": 14.56, "capability": "7.5"}], "disk_free_gb": {"/kaggle/working": 19.5, "/kaggle/temp": 966.63}, "bf16_supported": true, "ram_total_gb": 31.35, "cpu_count": 4}
+{"stage": "load", "elapsed_s": 77.3, "name": "jhu-clsp/mmBERT-base", "revision": "c5955035435e2bf121cde7f3c8863ef52ff35d82", "pooling": "mean", "attn_implementation": "sdpa"}
+{"stage": "loaded", "elapsed_s": 101.8, "default_max_seq_length": 8192, "modules": ["Transformer", "Pooling"], "pooling_mode": "mean", "attn_implementation": "sdpa", "max_position_embeddings": 8192, "num_parameters": 306939648, "special_tokens_added": 2, "tokenizer_class": "PreTrainedTokenizerFast"}
+{"stage": "windows", "elapsed_s": 148.9, "cell": "c1_mmbert_dpr.yaml", "max_seq_length": 512, "window_overlap": 128, "units": 26103, "error_units": {"context_header quá dài để chia cửa sổ": 596}, "windows": 33295, "split_units": 2313, "longest_window_tokens": 512, "decode_lossy_units": 0, "decode_lossy_examples": []}
+{"stage": "windows", "elapsed_s": 182.8, "cell": "c1_mmbert_dpr.yaml", "max_seq_length": 1024, "window_overlap": 256, "units": 26103, "error_units": {"context_header quá dài để chia cửa sổ": 27}, "windows": 27035, "split_units": 463, "longest_window_tokens": 1024, "decode_lossy_units": 0, "decode_lossy_examples": []}
+{"stage": "windows", "elapsed_s": 213.9, "cell": "c1_mmbert_dpr.yaml", "max_seq_length": 2048, "window_overlap": 256, "units": 26103, "error_units": {"context_header quá dài để chia cửa sổ": 3}, "windows": 26322, "split_units": 88, "longest_window_tokens": 2048, "decode_lossy_units": 0, "decode_lossy_examples": []}
+{"stage": "windows", "elapsed_s": 243.5, "cell": "c1_mmbert_dpr.yaml", "max_seq_length": 4096, "window_overlap": 256, "units": 26103, "error_units": {}, "windows": 26136, "split_units": 25, "longest_window_tokens": 4096, "decode_lossy_units": 0, "decode_lossy_examples": []}
+{"stage": "windows", "elapsed_s": 272.5, "cell": "c1_mmbert_dpr.yaml", "max_seq_length": 8192, "window_overlap": 256, "units": 26103, "error_units": {}, "windows": 26108, "split_units": 5, "longest_window_tokens": 8192, "decode_lossy_units": 0, "decode_lossy_examples": []}
+{"stage": "bench", "elapsed_s": 287.0, "gradient_checkpointing": true, "length": 512, "batch": 1, "peak_gb": 5.82, "step_s": 0.232, "tokens_per_s": 2207}
+{"stage": "bench", "elapsed_s": 292.7, "gradient_checkpointing": true, "length": 512, "batch": 2, "peak_gb": 5.83, "step_s": 0.24, "tokens_per_s": 4267}
+{"stage": "bench", "elapsed_s": 293.7, "gradient_checkpointing": true, "length": 512, "batch": 4, "peak_gb": 5.83, "step_s": 0.323, "tokens_per_s": 6341}
+{"stage": "bench", "elapsed_s": 295.2, "gradient_checkpointing": true, "length": 512, "batch": 8, "peak_gb": 5.82, "step_s": 0.51, "tokens_per_s": 8031}
+{"stage": "bench", "elapsed_s": 300.7, "gradient_checkpointing": true, "length": 512, "batch": 16, "peak_gb": 5.84, "step_s": 0.892, "tokens_per_s": 9184}
+{"stage": "bench", "elapsed_s": 305.7, "gradient_checkpointing": true, "length": 512, "batch": 32, "peak_gb": 5.87, "step_s": 1.667, "tokens_per_s": 9828}
+{"stage": "bench", "elapsed_s": 315.7, "gradient_checkpointing": true, "length": 512, "batch": 64, "peak_gb": 6.88, "step_s": 3.368, "tokens_per_s": 9729}
+{"stage": "bench", "elapsed_s": 316.5, "gradient_checkpointing": true, "length": 1024, "batch": 1, "peak_gb": 5.83, "step_s": 0.261, "tokens_per_s": 3923}
+{"stage": "bench", "elapsed_s": 317.6, "gradient_checkpointing": true, "length": 1024, "batch": 2, "peak_gb": 5.83, "step_s": 0.373, "tokens_per_s": 5491}
+{"stage": "bench", "elapsed_s": 319.5, "gradient_checkpointing": true, "length": 1024, "batch": 4, "peak_gb": 5.82, "step_s": 0.619, "tokens_per_s": 6617}
+{"stage": "bench", "elapsed_s": 322.9, "gradient_checkpointing": true, "length": 1024, "batch": 8, "peak_gb": 5.84, "step_s": 1.122, "tokens_per_s": 7301}
+{"stage": "bench", "elapsed_s": 329.3, "gradient_checkpointing": true, "length": 1024, "batch": 16, "peak_gb": 5.87, "step_s": 2.159, "tokens_per_s": 7589}
+{"stage": "bench", "elapsed_s": 342.7, "gradient_checkpointing": true, "length": 1024, "batch": 32, "peak_gb": 7.04, "step_s": 4.512, "tokens_per_s": 7262}
+{"stage": "bench", "elapsed_s": 369.0, "gradient_checkpointing": true, "length": 1024, "batch": 64, "peak_gb": 10.57, "step_s": 8.646, "tokens_per_s": 7580}
+{"stage": "bench", "elapsed_s": 370.5, "gradient_checkpointing": true, "length": 2048, "batch": 1, "peak_gb": 5.83, "step_s": 0.496, "tokens_per_s": 4129}
+{"stage": "bench", "elapsed_s": 373.0, "gradient_checkpointing": true, "length": 2048, "batch": 2, "peak_gb": 5.82, "step_s": 0.84, "tokens_per_s": 4876}
+{"stage": "bench", "elapsed_s": 377.6, "gradient_checkpointing": true, "length": 2048, "batch": 4, "peak_gb": 5.84, "step_s": 1.511, "tokens_per_s": 5422}
+{"stage": "bench", "elapsed_s": 386.2, "gradient_checkpointing": true, "length": 2048, "batch": 8, "peak_gb": 5.87, "step_s": 2.877, "tokens_per_s": 5695}
+{"stage": "bench", "elapsed_s": 403.4, "gradient_checkpointing": true, "length": 2048, "batch": 16, "peak_gb": 7.35, "step_s": 5.734, "tokens_per_s": 5715}
+{"stage": "bench", "elapsed_s": 437.9, "gradient_checkpointing": true, "length": 2048, "batch": 32, "peak_gb": 11.19, "step_s": 11.554, "tokens_per_s": 5672}
+{"stage": "bench_oom", "elapsed_s": 441.3, "gradient_checkpointing": true, "length": 2048, "batch": 64}
+{"stage": "bench", "elapsed_s": 445.2, "gradient_checkpointing": true, "length": 4096, "batch": 1, "peak_gb": 5.81, "step_s": 1.308, "tokens_per_s": 3131}
+{"stage": "bench", "elapsed_s": 452.2, "gradient_checkpointing": true, "length": 4096, "batch": 2, "peak_gb": 5.82, "step_s": 2.344, "tokens_per_s": 3495}
+{"stage": "bench", "elapsed_s": 465.7, "gradient_checkpointing": true, "length": 4096, "batch": 4, "peak_gb": 5.85, "step_s": 4.471, "tokens_per_s": 3665}
+{"stage": "bench", "elapsed_s": 492.1, "gradient_checkpointing": true, "length": 4096, "batch": 8, "peak_gb": 7.98, "step_s": 8.817, "tokens_per_s": 3716}
+{"stage": "bench", "elapsed_s": 544.0, "gradient_checkpointing": true, "length": 4096, "batch": 16, "peak_gb": 12.44, "step_s": 17.313, "tokens_per_s": 3785}
+{"stage": "bench_oom", "elapsed_s": 547.4, "gradient_checkpointing": true, "length": 4096, "batch": 32}
+{"stage": "bench", "elapsed_s": 561.8, "gradient_checkpointing": true, "length": 8192, "batch": 1, "peak_gb": 5.82, "step_s": 4.154, "tokens_per_s": 1972}
+{"stage": "bench", "elapsed_s": 585.2, "gradient_checkpointing": true, "length": 8192, "batch": 2, "peak_gb": 6.37, "step_s": 7.823, "tokens_per_s": 2094}
+{"stage": "bench", "elapsed_s": 630.9, "gradient_checkpointing": true, "length": 8192, "batch": 4, "peak_gb": 9.23, "step_s": 15.225, "tokens_per_s": 2152}
+{"stage": "bench_oom", "elapsed_s": 638.1, "gradient_checkpointing": true, "length": 8192, "batch": 8}
+{"stage": "bench", "elapsed_s": 638.5, "gradient_checkpointing": false, "length": 512, "batch": 1, "peak_gb": 5.81, "step_s": 0.185, "tokens_per_s": 2768}
+{"stage": "bench", "elapsed_s": 639.2, "gradient_checkpointing": false, "length": 512, "batch": 2, "peak_gb": 5.82, "step_s": 0.208, "tokens_per_s": 4923}
+{"stage": "bench", "elapsed_s": 640.0, "gradient_checkpointing": false, "length": 512, "batch": 4, "peak_gb": 5.81, "step_s": 0.284, "tokens_per_s": 7211}
+{"stage": "bench", "elapsed_s": 641.3, "gradient_checkpointing": false, "length": 512, "batch": 8, "peak_gb": 6.02, "step_s": 0.445, "tokens_per_s": 9204}
+{"stage": "bench", "elapsed_s": 643.6, "gradient_checkpointing": false, "length": 512, "batch": 16, "peak_gb": 8.27, "step_s": 0.77, "tokens_per_s": 10639}
+{"stage": "bench", "elapsed_s": 647.9, "gradient_checkpointing": false, "length": 512, "batch": 32, "peak_gb": 12.79, "step_s": 1.418, "tokens_per_s": 11554}
+{"stage": "bench_oom", "elapsed_s": 648.4, "gradient_checkpointing": false, "length": 512, "batch": 64}
+{"stage": "bench", "elapsed_s": 649.1, "gradient_checkpointing": false, "length": 1024, "batch": 1, "peak_gb": 5.81, "step_s": 0.225, "tokens_per_s": 4551}
+{"stage": "bench", "elapsed_s": 650.0, "gradient_checkpointing": false, "length": 1024, "batch": 2, "peak_gb": 5.81, "step_s": 0.32, "tokens_per_s": 6400}
+{"stage": "bench", "elapsed_s": 651.6, "gradient_checkpointing": false, "length": 1024, "batch": 4, "peak_gb": 6.11, "step_s": 0.515, "tokens_per_s": 7953}
+{"stage": "bench", "elapsed_s": 654.3, "gradient_checkpointing": false, "length": 1024, "batch": 8, "peak_gb": 8.46, "step_s": 0.903, "tokens_per_s": 9072}
+{"stage": "bench", "elapsed_s": 659.3, "gradient_checkpointing": false, "length": 1024, "batch": 16, "peak_gb": 13.2, "step_s": 1.685, "tokens_per_s": 9723}
+{"stage": "bench_oom", "elapsed_s": 659.9, "gradient_checkpointing": false, "length": 1024, "batch": 32}
+{"stage": "bench", "elapsed_s": 661.1, "gradient_checkpointing": false, "length": 2048, "batch": 1, "peak_gb": 5.82, "step_s": 0.418, "tokens_per_s": 4900}
+{"stage": "bench", "elapsed_s": 663.2, "gradient_checkpointing": false, "length": 2048, "batch": 2, "peak_gb": 6.31, "step_s": 0.689, "tokens_per_s": 5945}
+{"stage": "bench", "elapsed_s": 666.9, "gradient_checkpointing": false, "length": 2048, "batch": 4, "peak_gb": 8.87, "step_s": 1.217, "tokens_per_s": 6731}
+{"stage": "bench_oom", "elapsed_s": 666.9, "gradient_checkpointing": false, "length": 2048, "batch": 8}
+{"stage": "bench", "elapsed_s": 670.7, "gradient_checkpointing": false, "length": 4096, "batch": 1, "peak_gb": 6.73, "step_s": 1.045, "tokens_per_s": 3920}
+{"stage": "bench", "elapsed_s": 676.3, "gradient_checkpointing": false, "length": 4096, "batch": 2, "peak_gb": 9.7, "step_s": 1.849, "tokens_per_s": 4431}
+{"stage": "bench_oom", "elapsed_s": 677.3, "gradient_checkpointing": false, "length": 4096, "batch": 4}
+{"stage": "bench", "elapsed_s": 687.3, "gradient_checkpointing": false, "length": 8192, "batch": 1, "peak_gb": 11.35, "step_s": 3.324, "tokens_per_s": 2465}
+{"stage": "bench_oom", "elapsed_s": 688.9, "gradient_checkpointing": false, "length": 8192, "batch": 2}
+{"stage": "encode_cost", "elapsed_s": 1006.9, "cell": "c1_mmbert_dpr.yaml", "max_seq_length": 8192, "windows": 26108, "build_windows_s": 31.5, "encode_corpus_s": 284.3, "encode_dev_s": 2.0, "peak_gb": 14.29}
+{"stage": "load", "elapsed_s": 1006.9, "name": "BAAI/bge-m3", "revision": "5617a9f61b028005a4858fdac845db406aefb181", "pooling": "cls", "attn_implementation": "sdpa"}
+{"stage": "loaded", "elapsed_s": 1038.2, "default_max_seq_length": 8192, "modules": ["Transformer", "Pooling", "Normalize"], "pooling_mode": "cls", "attn_implementation": "sdpa", "max_position_embeddings": 8194, "num_parameters": 567754752, "special_tokens_added": 2, "tokenizer_class": "XLMRobertaTokenizerFast"}
+{"stage": "windows", "elapsed_s": 1084.0, "cell": "p1_bge_m3_dpr.yaml", "max_seq_length": 512, "window_overlap": 128, "units": 26103, "error_units": {"context_header quá dài để chia cửa sổ": 409}, "windows": 30680, "split_units": 1854, "longest_window_tokens": 512, "decode_lossy_units": 1, "decode_lossy_examples": ["logical-unit:7b66b05d20e40121a05a5c7b09ffcc1088cef7f64243efbaf06fe7bd136d0691"]}
+{"stage": "windows", "elapsed_s": 1119.7, "cell": "p1_bge_m3_dpr.yaml", "max_seq_length": 1024, "window_overlap": 256, "units": 26103, "error_units": {"context_header quá dài để chia cửa sổ": 26}, "windows": 26763, "split_units": 360, "longest_window_tokens": 1024, "decode_lossy_units": 1, "decode_lossy_examples": ["logical-unit:7b66b05d20e40121a05a5c7b09ffcc1088cef7f64243efbaf06fe7bd136d0691"]}
+{"stage": "windows", "elapsed_s": 1152.7, "cell": "p1_bge_m3_dpr.yaml", "max_seq_length": 2048, "window_overlap": 256, "units": 26103, "error_units": {}, "windows": 26237, "split_units": 66, "longest_window_tokens": 2048, "decode_lossy_units": 1, "decode_lossy_examples": ["logical-unit:7b66b05d20e40121a05a5c7b09ffcc1088cef7f64243efbaf06fe7bd136d0691"]}
+{"stage": "windows", "elapsed_s": 1184.7, "cell": "p1_bge_m3_dpr.yaml", "max_seq_length": 4096, "window_overlap": 256, "units": 26103, "error_units": {}, "windows": 26127, "split_units": 19, "longest_window_tokens": 4095, "decode_lossy_units": 0, "decode_lossy_examples": []}
+{"stage": "windows", "elapsed_s": 1216.1, "cell": "p1_bge_m3_dpr.yaml", "max_seq_length": 8192, "window_overlap": 256, "units": 26103, "error_units": {}, "windows": 26107, "split_units": 4, "longest_window_tokens": 8191, "decode_lossy_units": 0, "decode_lossy_examples": []}
+{"stage": "bench", "elapsed_s": 1219.6, "gradient_checkpointing": true, "length": 512, "batch": 1, "peak_gb": 11.74, "step_s": 0.347, "tokens_per_s": 1476}
+{"stage": "bench", "elapsed_s": 1220.9, "gradient_checkpointing": true, "length": 512, "batch": 2, "peak_gb": 11.74, "step_s": 0.43, "tokens_per_s": 2381}
+{"stage": "bench", "elapsed_s": 1222.7, "gradient_checkpointing": true, "length": 512, "batch": 4, "peak_gb": 11.75, "step_s": 0.615, "tokens_per_s": 3330}
+{"stage": "bench", "elapsed_s": 1225.7, "gradient_checkpointing": true, "length": 512, "batch": 8, "peak_gb": 11.76, "step_s": 0.976, "tokens_per_s": 4197}
+{"stage": "bench", "elapsed_s": 1230.9, "gradient_checkpointing": true, "length": 512, "batch": 16, "peak_gb": 11.77, "step_s": 1.749, "tokens_per_s": 4684}
+{"stage": "bench", "elapsed_s": 1240.8, "gradient_checkpointing": true, "length": 512, "batch": 32, "peak_gb": 11.8, "step_s": 3.341, "tokens_per_s": 4904}
+{"stage": "bench", "elapsed_s": 1259.5, "gradient_checkpointing": true, "length": 512, "batch": 64, "peak_gb": 12.58, "step_s": 6.119, "tokens_per_s": 5355}
+{"stage": "bench", "elapsed_s": 1260.9, "gradient_checkpointing": true, "length": 1024, "batch": 1, "peak_gb": 11.74, "step_s": 0.462, "tokens_per_s": 2216}
+{"stage": "bench", "elapsed_s": 1262.9, "gradient_checkpointing": true, "length": 1024, "batch": 2, "peak_gb": 11.75, "step_s": 0.667, "tokens_per_s": 3070}
+{"stage": "bench", "elapsed_s": 1266.2, "gradient_checkpointing": true, "length": 1024, "batch": 4, "peak_gb": 11.76, "step_s": 1.083, "tokens_per_s": 3782}
+{"stage": "bench", "elapsed_s": 1271.9, "gradient_checkpointing": true, "length": 1024, "batch": 8, "peak_gb": 11.77, "step_s": 1.916, "tokens_per_s": 4276}
+{"stage": "bench", "elapsed_s": 1282.5, "gradient_checkpointing": true, "length": 1024, "batch": 16, "peak_gb": 11.8, "step_s": 3.528, "tokens_per_s": 4644}
+{"stage": "bench", "elapsed_s": 1302.8, "gradient_checkpointing": true, "length": 1024, "batch": 32, "peak_gb": 12.58, "step_s": 6.8, "tokens_per_s": 4819}
+{"stage": "bench_oom", "elapsed_s": 1304.7, "gradient_checkpointing": true, "length": 1024, "batch": 64}
+{"stage": "bench", "elapsed_s": 1307.1, "gradient_checkpointing": true, "length": 2048, "batch": 1, "peak_gb": 11.75, "step_s": 0.785, "tokens_per_s": 2609}
+{"stage": "bench", "elapsed_s": 1311.0, "gradient_checkpointing": true, "length": 2048, "batch": 2, "peak_gb": 11.76, "step_s": 1.316, "tokens_per_s": 3112}
+{"stage": "bench", "elapsed_s": 1318.2, "gradient_checkpointing": true, "length": 2048, "batch": 4, "peak_gb": 11.77, "step_s": 2.404, "tokens_per_s": 3408}
+{"stage": "bench", "elapsed_s": 1332.0, "gradient_checkpointing": true, "length": 2048, "batch": 8, "peak_gb": 11.8, "step_s": 4.582, "tokens_per_s": 3576}
+{"stage": "bench", "elapsed_s": 1358.5, "gradient_checkpointing": true, "length": 2048, "batch": 16, "peak_gb": 12.58, "step_s": 8.824, "tokens_per_s": 3714}
+{"stage": "bench_oom", "elapsed_s": 1358.5, "gradient_checkpointing": true, "length": 2048, "batch": 32}
+{"stage": "bench", "elapsed_s": 1366.2, "gradient_checkpointing": true, "length": 4096, "batch": 1, "peak_gb": 11.76, "step_s": 1.793, "tokens_per_s": 2284}
+{"stage": "bench", "elapsed_s": 1376.2, "gradient_checkpointing": true, "length": 4096, "batch": 2, "peak_gb": 11.77, "step_s": 3.339, "tokens_per_s": 2453}
+{"stage": "bench", "elapsed_s": 1395.3, "gradient_checkpointing": true, "length": 4096, "batch": 4, "peak_gb": 11.8, "step_s": 6.399, "tokens_per_s": 2560}
+{"stage": "bench", "elapsed_s": 1433.2, "gradient_checkpointing": true, "length": 4096, "batch": 8, "peak_gb": 12.58, "step_s": 12.629, "tokens_per_s": 2595}
+{"stage": "bench_oom", "elapsed_s": 1433.3, "gradient_checkpointing": true, "length": 4096, "batch": 16}
+{"stage": "bench", "elapsed_s": 1452.3, "gradient_checkpointing": true, "length": 8192, "batch": 1, "peak_gb": 11.77, "step_s": 5.299, "tokens_per_s": 1546}
+{"stage": "bench", "elapsed_s": 1483.2, "gradient_checkpointing": true, "length": 8192, "batch": 2, "peak_gb": 11.8, "step_s": 10.297, "tokens_per_s": 1591}
+{"stage": "bench", "elapsed_s": 1544.5, "gradient_checkpointing": true, "length": 8192, "batch": 4, "peak_gb": 12.58, "step_s": 20.447, "tokens_per_s": 1603}
+{"stage": "bench_oom", "elapsed_s": 1544.6, "gradient_checkpointing": true, "length": 8192, "batch": 8}
+{"stage": "bench", "elapsed_s": 1550.4, "gradient_checkpointing": false, "length": 512, "batch": 1, "peak_gb": 11.74, "step_s": 0.31, "tokens_per_s": 1652}
+{"stage": "bench", "elapsed_s": 1551.5, "gradient_checkpointing": false, "length": 512, "batch": 2, "peak_gb": 11.74, "step_s": 0.376, "tokens_per_s": 2723}
+{"stage": "bench", "elapsed_s": 1553.1, "gradient_checkpointing": false, "length": 512, "batch": 4, "peak_gb": 11.75, "step_s": 0.504, "tokens_per_s": 4063}
+{"stage": "bench_oom", "elapsed_s": 1553.8, "gradient_checkpointing": false, "length": 512, "batch": 8}
+{"stage": "bench", "elapsed_s": 1554.9, "gradient_checkpointing": false, "length": 1024, "batch": 1, "peak_gb": 11.74, "step_s": 0.402, "tokens_per_s": 2547}
+{"stage": "bench", "elapsed_s": 1556.6, "gradient_checkpointing": false, "length": 1024, "batch": 2, "peak_gb": 11.75, "step_s": 0.552, "tokens_per_s": 3710}
+{"stage": "bench_oom", "elapsed_s": 1557.4, "gradient_checkpointing": false, "length": 1024, "batch": 4}
+{"stage": "bench", "elapsed_s": 1559.3, "gradient_checkpointing": false, "length": 2048, "batch": 1, "peak_gb": 11.75, "step_s": 0.639, "tokens_per_s": 3205}
+{"stage": "bench_oom", "elapsed_s": 1560.2, "gradient_checkpointing": false, "length": 2048, "batch": 2}
+{"stage": "bench_oom", "elapsed_s": 1561.4, "gradient_checkpointing": false, "length": 4096, "batch": 1}
+{"stage": "bench_oom", "elapsed_s": 1562.4, "gradient_checkpointing": false, "length": 8192, "batch": 1}
+{"stage": "encode_cost", "elapsed_s": 2036.9, "cell": "p1_bge_m3_dpr.yaml", "max_seq_length": 8192, "windows": 26107, "build_windows_s": 32.4, "encode_corpus_s": 438.7, "encode_dev_s": 3.3, "peak_gb": 14.36}
+{"stage": "finished", "elapsed_s": 2037.1}

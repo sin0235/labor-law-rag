@@ -1,0 +1,15 @@
+# C1-mmBERT + dữ liệu đề xuất: mmBERT-base + pairs (N_LEX, N_STRUCT, N_TEMP đã lọc).
+extends: base.yaml
+model:
+  name: jhu-clsp/mmBERT-base
+  revision: c5955035435e2bf121cde7f3c8863ef52ff35d82
+  pooling: mean
+  # Chốt 8192 (03/11), xem c1_mmbert_dpr.yaml.
+  max_seq_length: 8192
+search:
+  # 8e-5: ModernBERT-base tốt nhất ở 8e-5 trong lưới {1e-5..1e-4} (ModernBERT paper, bảng 9) và là mặc định của
+  # script dense retrieval trong model card jhu-clsp/mmBERT-base (kiểm 03/11/2026). Chưa dò trên dữ liệu này.
+  lr: [8.0e-5]
+data:
+  pairs: train/pairs.jsonl
+output_dir: /kaggle/working/c1_mmbert_proposed

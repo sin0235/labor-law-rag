@@ -1,0 +1,345 @@
+"""Nạp YAML train dense: thiếu/thừa khóa, miền giá trị, gộp base, sha256, ghi đè CLI."""
+
+import json
+import shutil
+from pathlib import Path
+
+import pytest
+import yaml
+
+from labor_law_rag.training.config import (
+    TrainingConfigError,
+    load_config,
+    resolve_run,
+)
+from labor_law_rag.training.metrics_log import MetricsLogger
+
+CONFIG_DIR = Path(__file__).resolve().parents[1] / "configs" / "training" / "dense"
+CELLS = ("c1_mmbert_dpr", "c1_mmbert_proposed", "p1_bge_m3_dpr", "p1_bge_m3_proposed")
+# Giá trị thử cho các ô "???"; giá trị thật chốt sau smoke.
+FILLED_BASE = {
+    "train": {"gradcache_mini_batch_tokens": 16384, "early_stopping_patience": 3},
+    "eval": {"every_steps": 50},
+    "seeds": [11, 22, 33],
+}
+
+
+def _write(path: Path, data: dict) -> None:
+    path.write_text(yaml.safe_dump(data, allow_unicode=True, sort_keys=False), encoding="utf-8")
+
+
+def _deep_update(target: dict, changes: dict) -> dict:
+    for key, value in changes.items():
+        if isinstance(value, dict) and isinstance(target.get(key), dict):
+            _deep_update(target[key], value)
+        else:
+            target[key] = value
+    return target
+
+
+def _setup(tmp_path, cell="p1_bge_m3_dpr", base_changes=None, cell_changes=None) -> Path:
+    """Chép base + một ô thật vào tmp, điền các ô "???" rồi áp thay đổi của test."""
+    base = yaml.safe_load((CONFIG_DIR / "base.yaml").read_text(encoding="utf-8"))
+    _deep_update(base, FILLED_BASE)
+    _deep_update(base, base_changes or {})
+    _write(tmp_path / "base.yaml", base)
+    data = yaml.safe_load((CONFIG_DIR / f"{cell}.yaml").read_text(encoding="utf-8"))
+    if data["model"]["max_seq_length"] == "???":
+        data["model"]["max_seq_length"] = 1024
+    _deep_update(data, cell_changes or {})
+    _write(tmp_path / f"{cell}.yaml", data)
+    return tmp_path / f"{cell}.yaml"
+
+
+@pytest.mark.parametrize("cell", CELLS)
+def test_repo_cells_load_once_placeholders_are_filled(tmp_path, cell):
+    config, files = load_config(_setup(tmp_path, cell))
+    assert set(files) == {f"{cell}.yaml", "base.yaml"}
+    assert config.search.temperature == [0.02, 0.05]
+    assert config.data.pairs.startswith("train/pairs")
+    if cell.startswith("c1_mmbert"):
+        assert config.model.name == "jhu-clsp/mmBERT-base"
+        assert (config.model.pooling, config.model.max_seq_length) == ("mean", 8192)
+        assert config.search.lr == [8.0e-5]
+    else:
+        assert config.model.name == "BAAI/bge-m3"
+        assert (config.model.pooling, config.model.max_seq_length) == ("cls", 8192)
+        assert config.search.lr == [1.0e-5]
+    assert config.model.attn_implementation == "sdpa"
+    assert config.train.gradient_checkpointing is True
+
+
+@pytest.mark.parametrize("cell", CELLS)
+def test_repo_cells_load_as_committed(cell):
+    config, _ = load_config(CONFIG_DIR / f"{cell}.yaml")
+    assert config.model.max_seq_length == 8192
+    assert (config.train.gradcache_mini_batch_tokens, config.eval.batch_tokens) == (8192, 16384)
+    assert (config.eval.every_steps, config.train.early_stopping_patience) == (115, 3)
+    assert config.seeds == [11, 22, 33]
+
+
+def test_placeholder_is_refused_with_key_list(tmp_path):
+    path = _setup(tmp_path, cell_changes={"model": {"max_seq_length": "???"}})
+    with pytest.raises(TrainingConfigError, match=r"chưa điền.*model\.max_seq_length"):
+        load_config(path)
+
+
+def test_missing_key_is_rejected(tmp_path):
+    path = _setup(tmp_path)
+    base = yaml.safe_load((tmp_path / "base.yaml").read_text(encoding="utf-8"))
+    del base["train"]["max_epochs"]
+    _write(tmp_path / "base.yaml", base)
+    with pytest.raises(TrainingConfigError, match="max_epochs"):
+        load_config(path)
+
+
+def test_cell_cannot_add_key_missing_from_base(tmp_path):
+    path = _setup(tmp_path, cell_changes={"train": {"learning_rate": 2.0e-5}})
+    with pytest.raises(
+        TrainingConfigError, match=r"khóa không có trong base: train\.learning_rate"
+    ):
+        load_config(path)
+
+
+def test_unknown_key_in_base_is_rejected(tmp_path):
+    path = _setup(tmp_path, base_changes={"train": {"lr_typo": 1.0}})
+    with pytest.raises(TrainingConfigError, match="lr_typo"):
+        load_config(path)
+
+
+def test_cell_cannot_replace_section_with_scalar(tmp_path):
+    path = _setup(tmp_path, cell_changes={"train": 3})
+    with pytest.raises(TrainingConfigError, match="khác loại mapping"):
+        load_config(path)
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"model": {"revision": "main"}},
+        {"model": {"pooling": "max"}},
+        {"model": {"max_seq_length": 0}},
+        {"data": {"pairs": "eval/primary_official_qa/queries.jsonl"}},
+        {"data": {"pairs": "corpus/pairs.jsonl"}},
+        {"data": {"units": "/kaggle/input/x/units.jsonl"}},
+        {"data": {"metadata": "corpus/../eval/labels.jsonl"}},
+        {"data": {"graph_edges": "eval/manifest.json"}},
+        {"train": {"precision": "fp8"}},
+        {"train": {"warmup_ratio": 1.0}},
+        {"train": {"max_grad_norm": 0}},
+        {"train": {"gradcache_mini_batch_tokens": 0}},
+        {"search": {"lr": []}},
+        {"search": {"lr": [2.0e-5, 2.0e-5]}},
+        {"search": {"temperature": [-0.05]}},
+        {"eval": {"ks": [50, 100]}},
+        {"eval": {"ks": [100, 10]}},
+        {"eval": {"select_metric": "recall@100"}},
+        {"eval": {"select_origin": "SYNTHETIC"}},
+        {"seeds": [1, 1, 2]},
+    ],
+)
+def test_out_of_domain_values_are_rejected(tmp_path, changes):
+    # Ghi vào file của ô: ô ghi đè được mọi khóa có trong base (model.*, data.pairs đều ở ô).
+    with pytest.raises(TrainingConfigError):
+        load_config(_setup(tmp_path, cell_changes=changes))
+
+
+def test_string_numbers_are_not_coerced(tmp_path):
+    # PyYAML (YAML 1.1) đọc 1e-5 không có dấu chấm thành chuỗi: phải lỗi, không tự ép kiểu.
+    path = _setup(tmp_path)
+    text = (tmp_path / "base.yaml").read_text(encoding="utf-8")
+    (tmp_path / "base.yaml").write_text(text.replace("- 1.0e-05", "- 1e-5"), encoding="utf-8")
+    assert "1e-5" in (tmp_path / "base.yaml").read_text(encoding="utf-8")
+    with pytest.raises(TrainingConfigError, match="search.lr"):
+        load_config(path)
+
+
+def test_gradcache_can_be_disabled_with_null(tmp_path):
+    config, _ = load_config(
+        _setup(tmp_path, base_changes={"train": {"gradcache_mini_batch_tokens": None}})
+    )
+    assert config.train.gradcache_mini_batch_tokens is None
+
+
+def test_extends_must_stay_in_same_directory(tmp_path):
+    path = _setup(tmp_path)
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    data["extends"] = "../base.yaml"
+    _write(path, data)
+    with pytest.raises(TrainingConfigError, match="extends"):
+        load_config(path)
+
+
+def test_same_yaml_gives_same_hashes_and_change_gives_new(tmp_path):
+    first_dir, second_dir = tmp_path / "a", tmp_path / "b"
+    first_dir.mkdir()
+    second_dir.mkdir()
+    first = _setup(first_dir)
+    shutil.copy(first_dir / "base.yaml", second_dir / "base.yaml")
+    shutil.copy(first, second_dir / first.name)
+    _, record_a = resolve_run(first, seed=11, lr=1.0e-5, temperature=0.05)
+    _, record_b = resolve_run(second_dir / first.name, seed=11, lr=1.0e-5, temperature=0.05)
+    assert record_a["yaml_sha256"] == record_b["yaml_sha256"]
+    assert record_a["resolved_sha256"] == record_b["resolved_sha256"]
+
+    _setup(second_dir, base_changes={"train": {"warmup_steps": 100}})
+    _, record_c = resolve_run(second_dir / first.name, seed=11, lr=1.0e-5, temperature=0.05)
+    assert record_c["yaml_sha256"]["base.yaml"] != record_a["yaml_sha256"]["base.yaml"]
+    assert record_c["resolved_sha256"] != record_a["resolved_sha256"]
+
+
+def test_run_choice_must_come_from_declared_grid(tmp_path):
+    path = _setup(tmp_path)
+    with pytest.raises(TrainingConfigError, match="seed"):
+        resolve_run(path, seed=99, lr=1.0e-5, temperature=0.05)
+    with pytest.raises(TrainingConfigError, match="lr"):
+        resolve_run(path, seed=11, lr=3.0e-5, temperature=0.05)
+    with pytest.raises(TrainingConfigError, match="temperature"):
+        resolve_run(path, seed=11, lr=1.0e-5, temperature=0.07)
+
+
+def test_cli_overrides_are_recorded_in_config_and_receipt(tmp_path):
+    path = _setup(tmp_path)
+    run, record = resolve_run(
+        path, seed=22, lr=1.0e-5, temperature=0.02, output_dir=str(tmp_path / "out")
+    )
+    assert (run.seed, run.lr, run.temperature) == (22, 1.0e-5, 0.02)
+    assert run.output_dir == str(tmp_path / "out")
+    assert record["cli_overrides"] == {
+        "seed": 22,
+        "lr": 1.0e-5,
+        "temperature": 0.02,
+        "output_dir": str(tmp_path / "out"),
+    }
+    assert record["resolved"]["config"]["output_dir"] == "/kaggle/working/p1_bge_m3_dpr"
+
+    with MetricsLogger(tmp_path / "out") as logger:
+        logger.log_config(record)
+        receipt = logger.write_receipt({"config": path}, seed=run.seed, extra={"config": record})
+    saved = json.loads((tmp_path / "out" / "config.json").read_text(encoding="utf-8"))
+    assert saved["cli_overrides"]["seed"] == 22
+    assert receipt["extra"]["config"]["resolved_sha256"] == record["resolved_sha256"]
+
+
+def test_output_dir_defaults_to_yaml_and_is_not_listed_as_override(tmp_path):
+    run, record = resolve_run(_setup(tmp_path), seed=11, lr=1.0e-5, temperature=0.05)
+    assert run.output_dir == "/kaggle/working/p1_bge_m3_dpr"
+    assert "output_dir" not in record["cli_overrides"]
+
+
+def test_loaded_config_is_frozen(tmp_path):
+    config, _ = load_config(_setup(tmp_path))
+    with pytest.raises(Exception, match="frozen"):
+        config.train.max_epochs = 10
+
+
+def test_data_root_override_is_applied_and_recorded(tmp_path):
+    run, record = resolve_run(
+        _setup(tmp_path), seed=11, lr=1.0e-5, temperature=0.05, data_root="/kaggle/input/x"
+    )
+    assert run.config.data.root == "/kaggle/input/x"
+    assert record["cli_overrides"]["data_root"] == "/kaggle/input/x"
+    assert record["resolved"]["config"]["data"]["root"] == "/kaggle/input/x"
+
+
+def test_ablation_cell_differs_from_p1_only_in_dropped_negative_type(tmp_path):
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    ablation, _ = load_config(_setup(tmp_path / "a", "p1_bge_m3_no_ntemp"))
+    proposed, _ = load_config(_setup(tmp_path / "b", "p1_bge_m3_proposed"))
+    assert ablation.data.drop_negative_types == ["N_TEMP"]
+    assert proposed.data.drop_negative_types == []
+    ignored = {"output_dir": True, "data": {"drop_negative_types": True}}
+    assert ablation.model_dump(exclude=ignored) == proposed.model_dump(exclude=ignored)
+
+
+@pytest.mark.parametrize("value", [["N_TYPO"], ["N_TEMP", "N_TEMP"], "N_TEMP"])
+def test_invalid_dropped_negative_types_are_rejected(tmp_path, value):
+    path = _setup(tmp_path, base_changes={"data": {"drop_negative_types": value}})
+    with pytest.raises(TrainingConfigError):
+        load_config(path)
+
+
+@pytest.mark.parametrize("value", ["", "abc", "E" * 64, "0" * 63])
+def test_malformed_freeze_pin_is_rejected(tmp_path, value):
+    path = _setup(tmp_path, base_changes={"data": {"freeze_sha256": value}})
+    with pytest.raises(TrainingConfigError):
+        load_config(path)
+
+
+_UNCAPPED = {
+    "max_epochs": None,
+    "warmup_ratio": None,
+    "warmup_steps": 5,
+    "early_stopping_patience": 2,
+}
+
+
+def test_uncapped_epochs_need_patience_and_warmup_steps(tmp_path):
+    config, _ = load_config(_setup(tmp_path, base_changes={"train": _UNCAPPED}))
+    assert config.train.max_epochs is None and config.train.warmup_steps == 5
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"early_stopping_patience": None},  # không trần và không patience: không bao giờ dừng
+        {"warmup_steps": None},
+        {"warmup_ratio": 0.1},
+    ],
+)
+def test_uncapped_epochs_reject_inconsistent_schedule(tmp_path, changes):
+    with pytest.raises(TrainingConfigError):
+        load_config(_setup(tmp_path, base_changes={"train": _UNCAPPED | changes}))
+
+
+_CAPPED = {"max_epochs": 5, "warmup_ratio": 0.1, "warmup_steps": None}
+
+
+def test_capped_epochs_use_warmup_ratio_only(tmp_path):
+    config, _ = load_config(_setup(tmp_path, base_changes={"train": _CAPPED}))
+    assert config.train.max_epochs == 5 and config.train.warmup_ratio == 0.1
+    for changes in ({"warmup_steps": 5}, {"warmup_ratio": None}):
+        with pytest.raises(TrainingConfigError):
+            load_config(_setup(tmp_path, base_changes={"train": _CAPPED | changes}))
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"train": {"batch_queries": 32}},
+        {"train": {"precision": "bf16"}},
+        {"train": {"early_stopping_patience": 5}},
+        {"eval": {"every_steps": 50}},
+        {"search": {"temperature": [0.05]}},
+        {"seeds": [1, 2, 3]},
+        {"data": {"units": "corpus/other.jsonl"}},
+        {"data": {"freeze_sha256": "0" * 64}},
+    ],
+)
+def test_shared_settings_are_locked_against_cell_override(tmp_path, changes):
+    with pytest.raises(TrainingConfigError, match="khóa|không có trong"):
+        load_config(_setup(tmp_path, cell_changes=changes))
+
+
+def test_cell_lr_grid_must_keep_trial_count(tmp_path):
+    with pytest.raises(TrainingConfigError, match="cùng số giá trị"):
+        load_config(_setup(tmp_path, cell_changes={"search": {"lr": [1.0e-5, 2.0e-5]}}))
+    config, _ = load_config(_setup(tmp_path, cell_changes={"search": {"lr": [8.0e-5]}}))
+    assert config.search.lr == [8.0e-5]
+
+
+def test_repo_cells_only_override_allowed_keys_and_share_locked_values():
+    cells = sorted(
+        (Path(__file__).resolve().parents[1] / "configs/training/dense").glob("*_*.yaml")
+    )
+    assert len(cells) >= 5
+    loaded = [load_config(path)[0] for path in cells]
+    for config in loaded:
+        assert config.train == loaded[0].train
+        assert (config.eval, config.seeds, config.search.temperature) == (
+            loaded[0].eval,
+            loaded[0].seeds,
+            loaded[0].search.temperature,
+        )
+        assert config.data.freeze_sha256 == loaded[0].data.freeze_sha256

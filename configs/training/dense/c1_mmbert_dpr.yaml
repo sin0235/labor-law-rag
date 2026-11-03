@@ -1,0 +1,20 @@
+# C1-mmBERT: mmBERT-base + pairs_dpr (in-batch + 3 N_LEX). Proposal 2.4.1, PR #28.
+extends: base.yaml
+model:
+  name: jhu-clsp/mmBERT-base
+  # SHA nhánh main trên HF (API, kiểm 02/11/2026).
+  revision: c5955035435e2bf121cde7f3c8863ef52ff35d82
+  # Proposal 2.4.1: mean pooling. Repo HF không có modules.json, sentence-transformers tự thêm Pooling mean.
+  pooling: mean
+  # Toàn chốt sau khi kiểm mmBERT trên Kaggle T4 (NHIEM_VU_TIEP_THEO.md mục 1); train và index dùng cùng giá trị.
+  # Số unit không chia được window (Toàn đo): 8192 = 0, 2048 = 3, 1024 = 27. Dựng index dừng khi còn
+  # unit như vậy (proposal 2.4.5), nên chỉ 8192 dựng được mà không đổi luật.
+  # Chốt 8192 (03/11, Toàn đã chạy kiểm): cùng BGE-M3; 4096 và 8192 đều 0 unit lỗi (backbone-check v2).
+  max_seq_length: 8192
+search:
+  # 8e-5: ModernBERT-base tốt nhất ở 8e-5 trong lưới {1e-5..1e-4} (ModernBERT paper, bảng 9) và là mặc định của
+  # script dense retrieval trong model card jhu-clsp/mmBERT-base (kiểm 03/11/2026). Chưa dò trên dữ liệu này.
+  lr: [8.0e-5]
+data:
+  pairs: train/pairs_dpr.jsonl
+output_dir: /kaggle/working/c1_mmbert_dpr

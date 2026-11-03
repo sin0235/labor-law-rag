@@ -1,0 +1,150 @@
+"""Chọn output phiên trước của `runner.py` (kernel train dense trên Kaggle)."""
+
+import importlib.util
+import json
+from pathlib import Path
+
+import pytest
+
+_PATH = (
+    Path(__file__).resolve().parents[1] / "artifacts/runs/expand/train_dense_2026-11-03/runner.py"
+)
+# runner.py là mẫu: build_kernels.py thay bốn chỗ giữ chỗ trước khi đẩy lên Kaggle.
+_SOURCE = (
+    _PATH.read_text(encoding="utf-8")
+    .replace("__RUN__", "{}")
+    .replace("__PAYLOAD_SHA__", "")
+    .replace("__PAYLOAD__", "")
+    .replace("__COMMIT__", "")
+)
+_spec = importlib.util.spec_from_loader("train_runner", loader=None)
+runner = importlib.util.module_from_spec(_spec)
+exec(compile(_SOURCE, str(_PATH), "exec"), runner.__dict__)  # noqa: S102 - mẫu của repo
+
+
+def _state(root: Path, run: str, name: str) -> Path:
+    path = root / run / name
+    path.mkdir(parents=True)
+    (path / "trainer_state.json").write_text("{}", "utf-8")
+    return root / run
+
+
+def test_no_previous_output(tmp_path):
+    assert runner.previous_output(tmp_path) is None
+
+
+def test_finds_last_and_last_old(tmp_path):
+    first = _state(tmp_path / "a", "run", "last")
+    assert runner.previous_output(tmp_path / "a") == first
+    only_old = _state(tmp_path / "b", "run", "last.old")
+    assert runner.previous_output(tmp_path / "b") == only_old
+
+
+def test_last_and_last_old_in_same_run_are_one_output(tmp_path):
+    run = _state(tmp_path, "run", "last")
+    _state(tmp_path, "run", "last.old")  # ngắt sau rename, trước khi xóa bản cũ
+    assert runner.previous_output(tmp_path) == run
+
+
+def test_two_runs_are_refused(tmp_path):
+    _state(tmp_path, "one", "last")
+    _state(tmp_path, "two", "last")
+    with pytest.raises(ValueError, match="nhiều hơn một"):
+        runner.previous_output(tmp_path)
+
+
+def test_resume_kernel_without_previous_output_stops():
+    with pytest.raises(FileNotFoundError):
+        runner.check_resume(None, True)
+
+
+def test_first_session_with_stray_output_stops(tmp_path):
+    with pytest.raises(ValueError):
+        runner.check_resume(tmp_path, False)
+
+
+def test_consistent_cases_pass(tmp_path):
+    runner.check_resume(None, False)
+    runner.check_resume(tmp_path, True)
+
+
+# ---------------------------------------------------------------------------------------------
+# publish: chép từ /kaggle/temp sang /kaggle/working khi trainer thoát
+
+
+def _stage(root: Path, status: str | None, *, old=False) -> Path:
+    stage = root / "stage"
+    (stage / "best").mkdir(parents=True)
+    (stage / "best" / "model.bin").write_bytes(b"b" * 10)
+    (stage / "metrics.jsonl").write_text("{}\n", "utf-8")
+    (stage / "receipt.json").write_text("{}", "utf-8")
+    if status is not None:
+        last = stage / ("last.old" if old else "last")
+        (last / "model").mkdir(parents=True)
+        (last / "model" / "w.bin").write_bytes(b"w" * 100)
+        (last / "optimizer.pt").write_bytes(b"o" * 200)
+        (last / "trainer_state.json").write_text(json.dumps({"status": status}), "utf-8")
+    return stage
+
+
+@pytest.mark.parametrize("status", ["COMPLETED", "EARLY_STOPPED"])
+def test_publish_finished_run_keeps_only_state_of_last(tmp_path, status):
+    final = tmp_path / "final"
+    report = runner.publish(_stage(tmp_path, status), final)
+    assert (final / "best/model.bin").read_bytes() == b"b" * 10
+    assert (final / "metrics.jsonl").exists() and (final / "receipt.json").exists()
+    assert [p.name for p in (final / "last").iterdir()] == ["trainer_state.json"]
+    assert report["status"] == status and report["staged_bytes"]["last"] == 100 + 200 + len(
+        json.dumps({"status": status})
+    )
+
+
+@pytest.mark.parametrize("status", ["RUNNING", "PAUSED", "MAX_STEPS"])
+def test_publish_resumable_run_keeps_whole_last(tmp_path, status):
+    final = tmp_path / "input" / "final"
+    runner.publish(_stage(tmp_path, status), final)
+    assert (final / "last/optimizer.pt").read_bytes() == b"o" * 200
+    assert (final / "last/model/w.bin").exists() and (final / "best").is_dir()
+    assert runner.previous_output(tmp_path / "input") == final
+
+
+def test_publish_keeps_last_old_and_skips_partial_tmp(tmp_path):
+    stage = _stage(tmp_path, "PAUSED", old=True)
+    (stage / "last.tmp").mkdir()
+    (stage / "last.tmp" / "half").write_text("x", "utf-8")
+    final = tmp_path / "input" / "final"
+    runner.publish(stage, final)
+    assert (final / "last.old/trainer_state.json").exists()
+    assert not (final / "last.tmp").exists() and not (final / "last").exists()
+    assert runner.previous_output(tmp_path / "input") == final
+
+
+def test_publish_without_checkpoint_or_stage(tmp_path):
+    assert runner.publish(tmp_path / "missing", tmp_path / "final") == {}
+    stage = _stage(tmp_path, None)  # trainer chết trước lần lưu đầu tiên
+    runner.publish(stage, tmp_path / "final")
+    assert not (tmp_path / "final" / "last").exists() and (tmp_path / "final/best").is_dir()
+
+
+def test_publish_stops_when_disk_is_too_small_and_leaves_no_valid_last(tmp_path, monkeypatch):
+    stage = _stage(tmp_path, "PAUSED")
+    final = tmp_path / "final"
+    monkeypatch.setattr(runner.shutil, "disk_usage", lambda _: type("U", (), {"free": 150})())
+    with pytest.raises(OSError, match="không đủ chỗ chép last"):
+        runner.publish(stage, final)
+    assert (final / "best/model.bin").exists()  # best/ đã chép trước last/
+    assert not (final / "last").exists()
+
+
+def test_publish_copy_failure_never_leaves_valid_looking_last(tmp_path, monkeypatch):
+    stage = _stage(tmp_path, "PAUSED")
+    final = tmp_path / "final"
+
+    def boom(src, dst, *args, **kwargs):
+        Path(dst).mkdir()
+        raise OSError("hết chỗ giữa chừng")
+
+    monkeypatch.setattr(runner.shutil, "copytree", boom)
+    with pytest.raises(OSError):
+        runner.publish(stage, final)
+    assert not (final / "last").exists()
