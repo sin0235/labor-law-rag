@@ -1,0 +1,42 @@
+{
+  "run": {
+    "mode": "train",
+    "config": "p1_bge_m3_dpr.yaml",
+    "seed": 11,
+    "lr": 1e-05,
+    "temperature": 0.02,
+    "max_steps": 120
+  },
+  "environment": {
+    "python": "3.13.16 (main, Oct  1 2026, 15:40:24) [GCC 13.3.0]",
+    "torch": "2.11.0+cu130",
+    "cuda": "13.0",
+    "packages": {
+      "transformers": "4.57.6",
+      "tokenizers": "0.22.2",
+      "sentence-transformers": "5.7.0",
+      "pydantic": "2.13.5"
+    },
+    "code_commit": "77af35e7305e3228ae862d0e287af1619995bf82",
+    "payload_sha256": "74b60c66d1e0b26523332d17c1889b05fd4456a6deea00858332ea449adb6e2d",
+    "gpus": [
+      {
+        "name": "Tesla T4",
+        "total_memory_gb": 14.56,
+        "capability": "7.5"
+      },
+      {
+        "name": "Tesla T4",
+        "total_memory_gb": 14.56,
+        "capability": "7.5"
+      }
+    ],
+    "disk_free_gb": {
+      "/kaggle/working": 19.5,
+      "/kaggle/temp": 966.75
+    },
+    "bf16_supported": true,
+    "ram_total_gb": 31.35,
+    "cpu_count": 4
+  }
+}

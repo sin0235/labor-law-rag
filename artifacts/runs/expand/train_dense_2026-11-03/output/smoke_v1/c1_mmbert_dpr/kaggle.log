@@ -1,0 +1,118 @@
+[{"stream_name":"stdout","time":1.150033327,"data":"{\"stage\": \"install\", \"elapsed_s\": 0.0, \"packages\": [\"transformers==4.57.6\", \"tokenizers==0.22.2\", \"sentence-transformers==5.7.0\", \"huggingface-hub==0.36.2\", \"pydantic==2.13.5\", \"pyyaml==6.0.3\"], \"code_commit\": \"77af35e7305e3228ae862d0e287af1619995bf82\"}\n"}
+,{"stream_name":"stderr","time":22.697158021,"data":"ERROR: pip's dependency resolver does not currently take into account all the packages that are installed. This behaviour is the source of the following dependency conflicts.\n"}
+,{"stream_name":"stderr","time":22.697183086,"data":"gradio-client 2.7.2 requires huggingface-hub\u003c3.0,\u003e=1.16.0, but you have huggingface-hub 0.36.2 which is incompatible.\n"}
+,{"stream_name":"stderr","time":22.697188697,"data":"gradio 6.30.0 requires huggingface-hub\u003c3.0,\u003e=1.16.0, but you have huggingface-hub 0.36.2 which is incompatible.\n"}
+,{"stream_name":"stderr","time":22.697193158,"data":"gradio 6.30.0 requires pillow\u003c13.0,\u003e=8.0, but you have pillow 13.0.0 which is incompatible.\n"}
+,{"stream_name":"stderr","time":22.697197696,"data":"diffusers 0.42.0 requires huggingface-hub\u003c3.0,\u003e=1.32.0, but you have huggingface-hub 0.36.2 which is incompatible.\n"}
+,{"stream_name":"stdout","time":27.27144921,"data":"{\"stage\": \"data_root\", \"elapsed_s\": 26.1, \"path\": \"/kaggle/input/datasets/phctontrn/vn-labor-law-rag-c1-v49\"}\n"}
+,{"stream_name":"stdout","time":35.791630731,"data":"{\"stage\": \"env\", \"elapsed_s\": 34.7, \"python\": \"3.13.16 (main, Oct  1 2026, 15:40:24) [GCC 13.3.0]\", \"torch\": \"2.11.0+cu130\", \"cuda\": \"13.0\", \"packages\": {\"transformers\": \"4.57.6\", \"tokenizers\": \"0.22.2\", \"sentence-transformers\": \"5.7.0\", \"pydantic\": \"2.13.5\"}, \"code_commit\": \"77af35e7305e3228ae862d0e287af1619995bf82\", \"payload_sha256\": \"74b60c66d1e0b26523332d17c1889b05fd4456a6deea00858332ea449adb6e2d\", \"gpus\": [{\"name\": \"Tesla T4\", \"total_memory_gb\": 14.56, \"capability\": \"7.5\"}, {\"name\": \"Tesla T4\", \"total_memory_gb\": 14.56, \"capability\": \"7.5\"}], \"disk_free_gb\": {\"/kaggle/working\": 19.5, \"/kaggle/temp\": 966.75}, \"bf16_supported\": true, \"ram_total_gb\": 31.35, \"cpu_count\": 4}\n"}
+,{"stream_name":"stdout","time":38.344681777,"data":"{\"stage\": \"train_start\", \"elapsed_s\": 37.2, \"args\": [\"--config\", \"/kaggle/temp/code/configs/training/dense/c1_mmbert_dpr.yaml\", \"--seed\", \"11\", \"--lr\", \"0.0001\", \"--temperature\", \"0.05\", \"--output-dir\", \"/kaggle/working/run\", \"--data-root\", \"/kaggle/input/datasets/phctontrn/vn-labor-law-rag-c1-v49\", \"--max-steps\", \"120\"], \"resume_from\": null}\n"}
+,{"stream_name":"stderr","time":78.497477377,"data":"WARNING: All log messages before absl::InitializeLog() is called are written to STDERR\n"}
+,{"stream_name":"stderr","time":78.4975196,"data":"I0000 00:00:1793674858.494603       7 cudart_stub.cc:31] Could not find cuda drivers on your machine, GPU will not be used.\n"}
+,{"stream_name":"stderr","time":112.083636799,"data":"Token indices sequence length is longer than the specified maximum sequence length for this model (13062 \u003e 8192). Running this sequence through the model will result in indexing errors\n"}
+,{"stream_name":"stderr","time":151.03015609,"data":"W1103 03:02:11.026000 7 torch/_inductor/utils.py:1731] [1/0_1] Not enough SMs to use max_autotune_gemm mode\n"}
+,{"stream_name":"stderr","time":425.246159379,"data":"Traceback (most recent call last):\n"}
+,{"stream_name":"stderr","time":425.248854088,"data":"  File \"/kaggle/src/script.py\", line 474, in \u003cmodule\u003e\n"}
+,{"stream_name":"stderr","time":425.248869248,"data":"    main()\n"}
+,{"stream_name":"stderr","time":425.248874272,"data":"    ~~~~^^\n"}
+,{"stream_name":"stderr","time":425.248938177,"data":"  File \"/kaggle/src/script.py\", line 454, in main\n"}
+,{"stream_name":"stderr","time":425.248989049,"data":"    run_check() if RUN[\"mode\"] == \"check\" else run_train()\n"}
+,{"stream_name":"stderr","time":425.248994706,"data":"                                               ~~~~~~~~~^^\n"}
+,{"stream_name":"stderr","time":425.248998822,"data":"  File \"/kaggle/src/script.py\", line 437, in run_train\n"}
+,{"stream_name":"stderr","time":425.249002914,"data":"    train_main(args)\n"}
+,{"stream_name":"stderr","time":425.249006674,"data":"    ~~~~~~~~~~^^^^^^\n"}
+,{"stream_name":"stderr","time":425.249014025,"data":"  File \"/kaggle/temp/code/src/labor_law_rag/training/dense.py\", line 857, in main\n"}
+,{"stream_name":"stderr","time":425.24901866,"data":"    state = train(run, record, max_steps=args.max_steps, resume_from=args.resume_from)\n"}
+,{"stream_name":"stderr","time":425.249078569,"data":"  File \"/kaggle/temp/code/src/labor_law_rag/training/dense.py\", line 747, in train\n"}
+,{"stream_name":"stderr","time":425.249087369,"data":"    result = backward_batch(\n"}
+,{"stream_name":"stderr","time":425.249091162,"data":"        model,\n"}
+,{"stream_name":"stderr","time":425.249094622,"data":"    ...\u003c5 lines\u003e...\n"}
+,{"stream_name":"stderr","time":425.249116888,"data":"        cfg.train.gradcache_mini_batch_tokens,\n"}
+,{"stream_name":"stderr","time":425.249133967,"data":"    )\n"}
+,{"stream_name":"stderr","time":425.249138139,"data":"  File \"/kaggle/temp/code/src/labor_law_rag/training/dense.py\", line 339, in backward_batch\n"}
+,{"stream_name":"stderr","time":425.249142202,"data":"    emb = _forward(model, features, amp)\n"}
+,{"stream_name":"stderr","time":425.249189383,"data":"  File \"/kaggle/temp/code/src/labor_law_rag/training/dense.py\", line 206, in _forward\n"}
+,{"stream_name":"stderr","time":425.249196804,"data":"    return model(features)[\"sentence_embedding\"].float()\n"}
+,{"stream_name":"stderr","time":425.249201074,"data":"           ~~~~~^^^^^^^^^^\n"}
+,{"stream_name":"stderr","time":425.250068714,"data":"  File \"/usr/local/lib/python3.13/dist-packages/torch/nn/modules/module.py\", line 1779, in _wrapped_call_impl\n"}
+,{"stream_name":"stderr","time":425.250082671,"data":"    return self._call_impl(*args, **kwargs)\n"}
+,{"stream_name":"stderr","time":425.250087726,"data":"           ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^\n"}
+,{"stream_name":"stderr","time":425.250092193,"data":"  File \"/usr/local/lib/python3.13/dist-packages/torch/nn/modules/module.py\", line 1790, in _call_impl\n"}
+,{"stream_name":"stderr","time":425.250096639,"data":"    return forward_call(*args, **kwargs)\n"}
+,{"stream_name":"stderr","time":425.25010067,"data":"  File \"/usr/local/lib/python3.13/dist-packages/sentence_transformers/base/model.py\", line 517, in forward\n"}
+,{"stream_name":"stderr","time":425.250105515,"data":"    input = module(input, **module_kwargs)\n"}
+,{"stream_name":"stderr","time":425.250109932,"data":"  File \"/usr/local/lib/python3.13/dist-packages/torch/nn/modules/module.py\", line 1779, in _wrapped_call_impl\n"}
+,{"stream_name":"stderr","time":425.25011424,"data":"    return self._call_impl(*args, **kwargs)\n"}
+,{"stream_name":"stderr","time":425.250117903,"data":"           ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^\n"}
+,{"stream_name":"stderr","time":425.25012181,"data":"  File \"/usr/local/lib/python3.13/dist-packages/torch/nn/modules/module.py\", line 1790, in _call_impl\n"}
+,{"stream_name":"stderr","time":425.250127153,"data":"    return forward_call(*args, **kwargs)\n"}
+,{"stream_name":"stderr","time":425.250130738,"data":"  File \"/usr/local/lib/python3.13/dist-packages/sentence_transformers/base/modules/transformer.py\", line 1196, in forward\n"}
+,{"stream_name":"stderr","time":425.250134385,"data":"    model_output = model_method(**filtered_kwargs)\n"}
+,{"stream_name":"stderr","time":425.250149072,"data":"  File \"/usr/local/lib/python3.13/dist-packages/transformers/models/modernbert/modeling_modernbert.py\", line 869, in forward\n"}
+,{"stream_name":"stderr","time":425.250153907,"data":"    layer_outputs = encoder_layer(\n"}
+,{"stream_name":"stderr","time":425.250158008,"data":"        hidden_states,\n"}
+,{"stream_name":"stderr","time":425.250161973,"data":"    ...\u003c5 lines\u003e...\n"}
+,{"stream_name":"stderr","time":425.250167079,"data":"        output_attentions=output_attentions,\n"}
+,{"stream_name":"stderr","time":425.250171135,"data":"    )\n"}
+,{"stream_name":"stderr","time":425.25018707,"data":"  File \"/usr/local/lib/python3.13/dist-packages/transformers/modeling_layers.py\", line 94, in __call__\n"}
+,{"stream_name":"stderr","time":425.250191342,"data":"    return super().__call__(*args, **kwargs)\n"}
+,{"stream_name":"stderr","time":425.250195182,"data":"           ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^\n"}
+,{"stream_name":"stderr","time":425.250199035,"data":"  File \"/usr/local/lib/python3.13/dist-packages/torch/nn/modules/module.py\", line 1779, in _wrapped_call_impl\n"}
+,{"stream_name":"stderr","time":425.250203113,"data":"    return self._call_impl(*args, **kwargs)\n"}
+,{"stream_name":"stderr","time":425.250206663,"data":"           ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^\n"}
+,{"stream_name":"stderr","time":425.25021094,"data":"  File \"/usr/local/lib/python3.13/dist-packages/torch/nn/modules/module.py\", line 1790, in _call_impl\n"}
+,{"stream_name":"stderr","time":425.250214386,"data":"    return forward_call(*args, **kwargs)\n"}
+,{"stream_name":"stderr","time":425.250218483,"data":"  File \"/usr/local/lib/python3.13/dist-packages/transformers/models/modernbert/modeling_modernbert.py\", line 553, in forward\n"}
+,{"stream_name":"stderr","time":425.25022283,"data":"    self.compiled_mlp(hidden_states)\n"}
+,{"stream_name":"stderr","time":425.250226734,"data":"    ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^\n"}
+,{"stream_name":"stderr","time":425.25023189,"data":"  File \"/usr/local/lib/python3.13/dist-packages/torch/_dynamo/eval_frame.py\", line 1024, in compile_wrapper\n"}
+,{"stream_name":"stderr","time":425.250236184,"data":"    return fn(*args, **kwargs)\n"}
+,{"stream_name":"stderr","time":425.250240074,"data":"  File \"/usr/local/lib/python3.13/dist-packages/transformers/models/modernbert/modeling_modernbert.py\", line 528, in compiled_mlp\n"}
+,{"stream_name":"stderr","time":425.250244512,"data":"    @torch.compile(dynamic=True)\n"}
+,{"stream_name":"stderr","time":425.250248186,"data":"  File \"/usr/local/lib/python3.13/dist-packages/torch/_dynamo/eval_frame.py\", line 1263, in _fn\n"}
+,{"stream_name":"stderr","time":425.250251966,"data":"    return fn(*args, **kwargs)\n"}
+,{"stream_name":"stderr","time":425.25025536,"data":"  File \"/usr/local/lib/python3.13/dist-packages/torch/_functorch/aot_autograd.py\", line 1200, in forward\n"}
+,{"stream_name":"stderr","time":425.250259034,"data":"    return compiled_fn(full_args)\n"}
+,{"stream_name":"stderr","time":425.250262538,"data":"  File \"/usr/local/lib/python3.13/dist-packages/torch/_functorch/_aot_autograd/runtime_wrappers.py\", line 2298, in __call__\n"}
+,{"stream_name":"stderr","time":425.250266404,"data":"    return self.compiled_fn(*args, **kwargs)\n"}
+,{"stream_name":"stderr","time":425.250269989,"data":"           ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^\n"}
+,{"stream_name":"stderr","time":425.25027359,"data":"  File \"/usr/local/lib/python3.13/dist-packages/torch/_functorch/_aot_autograd/runtime_wrappers.py\", line 566, in runtime_wrapper\n"}
+,{"stream_name":"stderr","time":425.250277453,"data":"    all_outs = call_func_at_runtime_with_args(\n"}
+,{"stream_name":"stderr","time":425.250288381,"data":"        compiled_fn, args_, disable_amp=disable_amp, steal_args=True\n"}
+,{"stream_name":"stderr","time":425.25029377,"data":"    )\n"}
+,{"stream_name":"stderr","time":425.250301984,"data":"  File \"/usr/local/lib/python3.13/dist-packages/torch/_functorch/_aot_autograd/utils.py\", line 138, in call_func_at_runtime_with_args\n"}
+,{"stream_name":"stderr","time":425.250305158,"data":"    out = normalize_as_list(f(args))\n"}
+,{"stream_name":"stderr","time":425.250307538,"data":"                            ~^^^^^^\n"}
+,{"stream_name":"stderr","time":425.25031004,"data":"  File \"/usr/local/lib/python3.13/dist-packages/torch/_functorch/_aot_autograd/utils.py\", line 105, in g\n"}
+,{"stream_name":"stderr","time":425.250312638,"data":"    return f(*args)\n"}
+,{"stream_name":"stderr","time":425.250315114,"data":"  File \"/usr/local/lib/python3.13/dist-packages/torch/autograd/function.py\", line 596, in apply\n"}
+,{"stream_name":"stderr","time":425.250317684,"data":"    return super().apply(*args, **kwargs)  # type: ignore[misc]\n"}
+,{"stream_name":"stderr","time":425.250320231,"data":"           ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^\n"}
+,{"stream_name":"stderr","time":425.250322709,"data":"  File \"/usr/local/lib/python3.13/dist-packages/torch/_functorch/_aot_autograd/runtime_wrappers.py\", line 2503, in forward\n"}
+,{"stream_name":"stderr","time":425.25032538,"data":"    fw_outs = call_func_at_runtime_with_args(\n"}
+,{"stream_name":"stderr","time":425.250327806,"data":"        CompiledFunction.compiled_fw,\n"}
+,{"stream_name":"stderr","time":425.250330193,"data":"    ...\u003c2 lines\u003e...\n"}
+,{"stream_name":"stderr","time":425.250332659,"data":"        disable_amp=disable_amp,\n"}
+,{"stream_name":"stderr","time":425.250335069,"data":"    )\n"}
+,{"stream_name":"stderr","time":425.250353407,"data":"  File \"/usr/local/lib/python3.13/dist-packages/torch/_functorch/_aot_autograd/utils.py\", line 138, in call_func_at_runtime_with_args\n"}
+,{"stream_name":"stderr","time":425.250357976,"data":"    out = normalize_as_list(f(args))\n"}
+,{"stream_name":"stderr","time":425.250361706,"data":"                            ~^^^^^^\n"}
+,{"stream_name":"stderr","time":425.250366002,"data":"  File \"/usr/local/lib/python3.13/dist-packages/torch/_functorch/_aot_autograd/runtime_wrappers.py\", line 783, in wrapper\n"}
+,{"stream_name":"stderr","time":425.25037052,"data":"    return compiled_fn(runtime_args)\n"}
+,{"stream_name":"stderr","time":425.25037454,"data":"  File \"/usr/local/lib/python3.13/dist-packages/torch/_functorch/_aot_autograd/runtime_wrappers.py\", line 1011, in inner_fn\n"}
+,{"stream_name":"stderr","time":425.250378532,"data":"    outs = compiled_fn(args)\n"}
+,{"stream_name":"stderr","time":425.25038203,"data":"  File \"/usr/local/lib/python3.13/dist-packages/torch/_inductor/output_code.py\", line 656, in __call__\n"}
+,{"stream_name":"stderr","time":425.250385909,"data":"    return self.current_callable(inputs)\n"}
+,{"stream_name":"stderr","time":425.250389467,"data":"           ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^\n"}
+,{"stream_name":"stderr","time":425.250392944,"data":"  File \"/usr/local/lib/python3.13/dist-packages/torch/_inductor/utils.py\", line 3401, in run\n"}
+,{"stream_name":"stderr","time":425.25039674,"data":"    out = model(new_inputs)\n"}
+,{"stream_name":"stderr","time":425.25040024,"data":"  File \"/tmp/torchinductor_root/6z/c6zfxmp2r2seuwm4e2vlkx4w3nk2mj6tmq2vvvdmy54igvshbnmi.py\", line 306, in call\n"}
+,{"stream_name":"stderr","time":425.25040405,"data":"    buf9 = empty_strided_cuda((s47*s87, 768), (768, 1), torch.float16)\n"}
+,{"stream_name":"stderr","time":425.250408844,"data":"torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 48.00 MiB. GPU 0 has a total capacity of 14.56 GiB of which 10.81 MiB is free. Including non-PyTorch memory, this process has 14.55 GiB memory in use. Of the allocated memory 14.24 GiB is allocated by PyTorch, and 175.41 MiB is reserved by PyTorch but unallocated. If reserved but unallocated memory is large try setting PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True to avoid fragmentation.  See documentation for Memory Management  (https://docs.pytorch.org/docs/stable/notes/cuda.html#optimizing-memory-usage-with-pytorch-cuda-alloc-conf)\n"}
+,{"stream_name":"stderr","time":435.125620248,"data":"/usr/local/lib/python3.13/dist-packages/mistune.py:435: SyntaxWarning: invalid escape sequence '\\|'\n"}
+,{"stream_name":"stderr","time":435.125664941,"data":"  cells[i][c] = re.sub('\\\\\\\\\\|', '|', cell)\n"}
+,{"stream_name":"stderr","time":435.372170854,"data":"/usr/local/lib/python3.13/dist-packages/nbconvert/filters/filter_links.py:36: SyntaxWarning: invalid escape sequence '\\_'\n"}
+,{"stream_name":"stderr","time":435.372196799,"data":"  text = re.sub(r'_', '\\_', text) # Escape underscores in display text\n"}
+,{"stream_name":"stderr","time":436.150827795,"data":"[NbConvertApp] Converting notebook __script__.ipynb to html\n"}
+,{"stream_name":"stderr","time":436.732773022,"data":"[NbConvertApp] Writing 477196 bytes to __results__.html\n"}
+]
