@@ -5,6 +5,9 @@ Bố cục (plan mục 7): mỗi ô của lưới 2 x 2 là một file YAML có 
 thay vì lặng lẽ thêm khóa mới. Base giữ luật chung (lưới lr x temperature, seed, luật chọn
 checkpoint) để cả bốn ô có cùng số lượt thử.
 
+File ô chỉ được ghi đè các khóa trong ``CELL_OVERRIDABLE`` (backbone, lưới lr, dữ liệu train,
+output_dir); phần còn lại của base.yaml bị khóa để bốn ô và ablation so sánh công bằng.
+
 Giá trị chưa biết ghi ``"???"`` (theo quy ước MISSING của OmegaConf). Còn ``"???"`` sau khi
 gộp thì báo lỗi, kèm danh sách khóa chưa điền.
 
@@ -24,6 +27,21 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 MISSING = "???"
+# Khóa mà file ô được ghi đè; mọi khóa còn lại là cấu hình chung của base.yaml, khóa để các ô so sánh
+# công bằng (batch, tối ưu, lịch lr, early stopping, đánh giá, seed, temperature, dữ liệu, mining).
+# lr khác nhau theo backbone nhưng phải cùng số giá trị (proposal 2.4.5: cùng số lượt thử).
+CELL_OVERRIDABLE = frozenset(
+    {
+        "model.name",
+        "model.revision",
+        "model.pooling",
+        "model.max_seq_length",
+        "search.lr",
+        "data.pairs",
+        "data.drop_negative_types",
+        "output_dir",
+    }
+)
 _SHA = r"^[0-9a-f]{40}$"
 _REPO = r"^[\w.-]+/[\w.-]+$"
 
@@ -93,15 +111,33 @@ class TrainSpec(_Strict):
     # (như ``mini_batch_num_tokens`` của sentence-transformers), vì độ dài window lệch rất xa.
     gradcache_mini_batch_tokens: PositiveInt | None
     gradient_checkpointing: bool
-    warmup_ratio: Annotated[float, Field(ge=0, lt=1)]
+    # Hai cách khởi động lr, loại trừ nhau theo max_epochs: có trần thì dùng tỉ lệ trên tổng bước (lr
+    # giảm tuyến tính về 0 ở bước cuối); không trần (null) thì dùng số bước cố định và lr giữ hằng.
+    warmup_ratio: Annotated[float, Field(ge=0, lt=1)] | None
+    warmup_steps: PositiveInt | None
     weight_decay: Annotated[float, Field(ge=0)]
     max_grad_norm: PositiveFloat
-    max_epochs: PositiveInt
+    # null: không đặt trần, train tới khi early stopping dừng (bão hòa); khi đó bắt buộc có
+    # early_stopping_patience và warmup_steps, vì không biết tổng bước nên lr không thể giảm tuyến tính.
+    max_epochs: PositiveInt | None
     # Số lần đánh giá dev liên tiếp không cải thiện thì dừng; null: chạy hết max_epochs.
     early_stopping_patience: PositiveInt | None
     # Ngân sách một phiên (Kaggle giới hạn 12 giờ mỗi phiên); hết thì lưu last/ và thoát để resume.
     time_budget_hours: PositiveFloat | None
     precision: Literal["fp32", "fp16", "bf16"]
+
+    @model_validator(mode="after")
+    def check_schedule(self) -> TrainSpec:
+        if self.max_epochs is None:
+            if self.early_stopping_patience is None:
+                raise ValueError(
+                    "max_epochs null cần early_stopping_patience, nếu không không bao giờ dừng"
+                )
+            if self.warmup_steps is None or self.warmup_ratio is not None:
+                raise ValueError("max_epochs null: dùng warmup_steps, đặt warmup_ratio null")
+        elif self.warmup_ratio is None or self.warmup_steps is not None:
+            raise ValueError("max_epochs có trần: dùng warmup_ratio, đặt warmup_steps null")
+        return self
 
 
 def _unique(values: list) -> list:
@@ -196,6 +232,10 @@ def _merge(base: dict, override: dict, prefix: str = "") -> dict:
             raise TrainingConfigError(f"khóa không có trong base: {dotted}")
         if isinstance(base[key], dict) != isinstance(value, dict):
             raise TrainingConfigError(f"khóa {dotted} khác loại mapping so với base")
+        if not isinstance(value, dict) and dotted not in CELL_OVERRIDABLE:
+            raise TrainingConfigError(
+                f"khóa dùng chung đã khóa trong base.yaml, ô không được ghi đè: {dotted}"
+            )
         merged[key] = _merge(base[key], value, f"{dotted}.") if isinstance(value, dict) else value
     return merged
 
@@ -232,6 +272,8 @@ def load_config(path: str | Path) -> tuple[DenseTrainConfig, dict[str, str]]:
         if "extends" in base:
             raise TrainingConfigError("base không được extends tiếp")
         data = _merge(base, data)
+        if len(data["search"]["lr"]) != len(base["search"]["lr"]):
+            raise TrainingConfigError("search.lr của ô phải có cùng số giá trị với base.yaml")
         files[base_path.name] = _sha256(base_path)
     missing = _missing_keys(data)
     if missing:

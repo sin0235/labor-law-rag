@@ -33,10 +33,13 @@ train:
   gradcache_mini_batch_tokens: 8192
   # Sáng chốt 02/11: bật. BGE-M3 paper cũng encode sub-batch bằng gradient checkpointing.
   gradient_checkpointing: true
-  warmup_ratio: 0.1
+  # Train tới bão hòa (Toàn chốt 03/11): không đặt trần epoch, early stopping quyết định lúc dừng. Không biết
+  # tổng bước nên lr giữ hằng sau warmup; 115 bước = nửa epoch, bằng 10% của kế hoạch 5 epoch cũ.
+  warmup_ratio: null
+  warmup_steps: 115
   weight_decay: 0.01
   max_grad_norm: 1.0
-  max_epochs: 5
+  max_epochs: null
   # Tính theo số lần đánh giá dev: 3 lần = 1,5 epoch không cải thiện. Không có căn cứ công bố;
   # Sáng chốt 03/11, dùng chung cho 4 ô.
   early_stopping_patience: 3

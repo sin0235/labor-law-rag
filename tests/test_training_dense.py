@@ -218,6 +218,7 @@ def setup(tmp_path, monkeypatch, tiny_model_dir):
             "gradcache_mini_batch_tokens": None,
             "gradient_checkpointing": False,
             "warmup_ratio": 0.1,
+            "warmup_steps": None,
             "weight_decay": 0.01,
             "max_grad_norm": 1.0,
             "max_epochs": 3,
@@ -347,6 +348,21 @@ def test_full_run_saves_best_last_receipt_and_selected(setup, tmp_path):
     receipt = json.loads((out / "receipt.json").read_text("utf-8"))
     assert receipt["extra"]["status"] == "COMPLETED"
     assert set(receipt["inputs_sha256"]) == {"freeze", "pairs", "units", "metadata", "graph_edges"}
+
+
+def test_uncapped_epochs_run_until_early_stopping_with_constant_lr(setup):
+    train = {
+        "max_epochs": None,
+        "warmup_ratio": None,
+        "warmup_steps": 2,
+        "early_stopping_patience": 1,
+    }
+    run, record = setup(train=train)
+    state = dense.train(run, record, device="cpu")
+    assert state["status"] == "EARLY_STOPPED" and state["evals_since_improvement"] == 1
+    saved = json.loads(Path(run.output_dir, "last/trainer_state.json").read_text("utf-8"))
+    assert saved["hyper"]["total_steps"] is None and saved["hyper"]["warmup_steps"] == 2
+    assert saved["hyper"]["lr_current"] == saved["hyper"]["lr_peak"]  # không decay sau warmup
 
 
 def test_early_stopping_stops_after_patience(setup):

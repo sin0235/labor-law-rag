@@ -14,7 +14,8 @@ theo mini-batch tổng token, lấy gradient của loss theo embedding, rồi en
 mini-batch và nối gradient vào. Kết quả bằng train cả batch một lần.
 
 Tối ưu: AdamW (không weight decay cho bias và tham số norm, như Trainer của transformers), lịch lr
-tuyến tính có warmup (`get_linear_schedule_with_warmup`), AMP fp16 với `GradScaler`, clip grad,
+tuyến tính có warmup (`get_linear_schedule_with_warmup`; khi `max_epochs` null thì lr hằng sau warmup,
+`get_constant_schedule_with_warmup`, và chỉ early stopping hoặc time budget mới dừng lượt), AMP fp16 với `GradScaler`, clip grad,
 gradient checkpointing.
 
 Chọn checkpoint (plan, Toàn chốt 02/11): so lần lượt recall@10 dev OFFICIAL_QA, MRR@10 OFFICIAL_QA,
@@ -771,7 +772,7 @@ def train(
     device: str | None = None,
 ) -> dict:
     """Chạy (hoặc resume) một lượt; trả trạng thái cuối (`status`, `best`, ...)."""
-    from transformers import get_linear_schedule_with_warmup
+    from transformers import get_constant_schedule_with_warmup, get_linear_schedule_with_warmup
 
     started = time.monotonic()
     cfg = run.config
@@ -798,10 +799,16 @@ def train(
 
     batch_size = cfg.train.batch_queries
     steps_per_epoch = math.ceil(len(train_rows) / batch_size)
-    total_steps = cfg.train.max_epochs * steps_per_epoch
-    warmup_steps = math.ceil(cfg.train.warmup_ratio * total_steps)
     optimizer = torch.optim.AdamW(_decay_groups(model, cfg.train.weight_decay), lr=run.lr)
-    scheduler = get_linear_schedule_with_warmup(optimizer, warmup_steps, total_steps)
+    if (
+        cfg.train.max_epochs is None
+    ):  # train tới bão hòa: không biết tổng bước nên lr giữ hằng sau warmup
+        total_steps, warmup_steps = None, cfg.train.warmup_steps
+        scheduler = get_constant_schedule_with_warmup(optimizer, warmup_steps)
+    else:
+        total_steps = cfg.train.max_epochs * steps_per_epoch
+        warmup_steps = math.ceil(cfg.train.warmup_ratio * total_steps)
+        scheduler = get_linear_schedule_with_warmup(optimizer, warmup_steps, total_steps)
     scaler = torch.amp.GradScaler(device.type) if amp == torch.float16 else None
 
     if state is None:
@@ -920,7 +927,7 @@ def train(
         if state["step"] == 0 and not state["dev_history"] and run_eval(logger):
             state["status"] = "EARLY_STOPPED"
         while state["status"] == "RUNNING":
-            if state["step"] >= total_steps:
+            if total_steps is not None and state["step"] >= total_steps:
                 state["status"] = "COMPLETED"
                 break
             if max_steps is not None and state["step"] >= max_steps:

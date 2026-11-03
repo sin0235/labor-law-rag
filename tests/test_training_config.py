@@ -182,7 +182,7 @@ def test_same_yaml_gives_same_hashes_and_change_gives_new(tmp_path):
     assert record_a["yaml_sha256"] == record_b["yaml_sha256"]
     assert record_a["resolved_sha256"] == record_b["resolved_sha256"]
 
-    _setup(second_dir, base_changes={"train": {"max_epochs": 4}})
+    _setup(second_dir, base_changes={"train": {"warmup_steps": 100}})
     _, record_c = resolve_run(second_dir / first.name, seed=11, lr=2.0e-5, temperature=0.05)
     assert record_c["yaml_sha256"]["base.yaml"] != record_a["yaml_sha256"]["base.yaml"]
     assert record_c["resolved_sha256"] != record_a["resolved_sha256"]
@@ -265,3 +265,81 @@ def test_malformed_freeze_pin_is_rejected(tmp_path, value):
     path = _setup(tmp_path, base_changes={"data": {"freeze_sha256": value}})
     with pytest.raises(TrainingConfigError):
         load_config(path)
+
+
+_UNCAPPED = {
+    "max_epochs": None,
+    "warmup_ratio": None,
+    "warmup_steps": 5,
+    "early_stopping_patience": 2,
+}
+
+
+def test_uncapped_epochs_need_patience_and_warmup_steps(tmp_path):
+    config, _ = load_config(_setup(tmp_path, base_changes={"train": _UNCAPPED}))
+    assert config.train.max_epochs is None and config.train.warmup_steps == 5
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"early_stopping_patience": None},  # không trần và không patience: không bao giờ dừng
+        {"warmup_steps": None},
+        {"warmup_ratio": 0.1},
+    ],
+)
+def test_uncapped_epochs_reject_inconsistent_schedule(tmp_path, changes):
+    with pytest.raises(TrainingConfigError):
+        load_config(_setup(tmp_path, base_changes={"train": _UNCAPPED | changes}))
+
+
+_CAPPED = {"max_epochs": 5, "warmup_ratio": 0.1, "warmup_steps": None}
+
+
+def test_capped_epochs_use_warmup_ratio_only(tmp_path):
+    config, _ = load_config(_setup(tmp_path, base_changes={"train": _CAPPED}))
+    assert config.train.max_epochs == 5 and config.train.warmup_ratio == 0.1
+    for changes in ({"warmup_steps": 5}, {"warmup_ratio": None}):
+        with pytest.raises(TrainingConfigError):
+            load_config(_setup(tmp_path, base_changes={"train": _CAPPED | changes}))
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"train": {"batch_queries": 32}},
+        {"train": {"precision": "bf16"}},
+        {"train": {"early_stopping_patience": 5}},
+        {"eval": {"every_steps": 50}},
+        {"search": {"temperature": [0.05]}},
+        {"seeds": [1, 2, 3]},
+        {"data": {"units": "corpus/other.jsonl"}},
+        {"data": {"freeze_sha256": "0" * 64}},
+    ],
+)
+def test_shared_settings_are_locked_against_cell_override(tmp_path, changes):
+    with pytest.raises(TrainingConfigError, match="khóa|không có trong"):
+        load_config(_setup(tmp_path, cell_changes=changes))
+
+
+def test_cell_lr_grid_must_keep_trial_count(tmp_path):
+    with pytest.raises(TrainingConfigError, match="cùng số giá trị"):
+        load_config(_setup(tmp_path, cell_changes={"search": {"lr": [1.0e-5]}}))
+    config, _ = load_config(_setup(tmp_path, cell_changes={"search": {"lr": [5.0e-5, 1.0e-4]}}))
+    assert config.search.lr == [5.0e-5, 1.0e-4]
+
+
+def test_repo_cells_only_override_allowed_keys_and_share_locked_values():
+    cells = sorted(
+        (Path(__file__).resolve().parents[1] / "configs/training/dense").glob("*_*.yaml")
+    )
+    assert len(cells) >= 5
+    loaded = [load_config(path)[0] for path in cells]
+    for config in loaded:
+        assert config.train == loaded[0].train
+        assert (config.eval, config.seeds, config.search.temperature) == (
+            loaded[0].eval,
+            loaded[0].seeds,
+            loaded[0].search.temperature,
+        )
+        assert config.data.freeze_sha256 == loaded[0].data.freeze_sha256
