@@ -659,6 +659,61 @@ def test_c1_rejects_non_bool_dense_enabled(tmp_path):
         C1Pipeline(tmp_path, dense_enabled="no")
 
 
+def test_c1_without_temporal_gate_retrieves_every_provision_version(tmp_path, monkeypatch):
+    index_dir, units_path, rows, _, _ = _indexed_c1(tmp_path, monkeypatch, extra_false=True)
+    monkeypatch.setattr(c1_pipeline, "B0Reranker", _TrackingReranker)
+    pipeline = C1Pipeline(index_dir, temporal_gate=False)
+    assignments = [
+        ("issue-1", "provision-version-z", "TRUE"),
+        ("issue-2", "provision-version-a", "TRUE"),
+        ("issue-1", "provision-version-x", "FALSE"),
+        ("issue-2", "provision-version-x", "FALSE"),
+    ]
+    _plan, decisions = _decision_envelope(pipeline, _QUESTION, units_path, rows, assignments)
+
+    result = pipeline.retrieve(_QUESTION, applicability_decisions=decisions)
+
+    assert result["status"] == "RETRIEVAL_COMPLETE"
+    assert result["ablation"] == {"temporal_gate": False}
+    reranked = {row["source_entity_id"] for row in result["reranked_candidates"]}
+    assert "provision-version-x" in reranked  # bản FALSE vẫn vào vì gate tắt
+    assert all(row["eligible_issue_ids"] for row in result["reranked_candidates"])
+    # Tắt gate chỉ mở cửa cho PROVISION_VERSION, không thêm loại unit khác.
+    assert all(row["unit_type"] == "PROVISION_VERSION" for row in result["reranked_candidates"])
+
+
+def test_c1_with_temporal_gate_keeps_default_output_shape(tmp_path, monkeypatch):
+    index_dir, units_path, rows, _, _ = _indexed_c1(tmp_path, monkeypatch, extra_false=True)
+    monkeypatch.setattr(c1_pipeline, "B0Reranker", _TrackingReranker)
+    pipeline = C1Pipeline(index_dir)
+    assignments = [
+        ("issue-1", "provision-version-z", "TRUE"),
+        ("issue-2", "provision-version-a", "TRUE"),
+        ("issue-1", "provision-version-x", "FALSE"),
+        ("issue-2", "provision-version-x", "FALSE"),
+    ]
+    _plan, decisions = _decision_envelope(pipeline, _QUESTION, units_path, rows, assignments)
+
+    result = pipeline.retrieve(_QUESTION, applicability_decisions=decisions)
+
+    assert "ablation" not in result
+    assert "provision-version-x" not in {
+        row["source_entity_id"] for row in result["reranked_candidates"]
+    }
+
+
+def test_c1_rejects_non_bool_temporal_gate(tmp_path):
+    with pytest.raises(C1PipelineError, match="temporal_gate"):
+        C1Pipeline(tmp_path, temporal_gate="no")
+
+
+def test_c1_rejects_full_mode_without_temporal_gate(tmp_path, monkeypatch):
+    index_dir, _units_path, _rows, _, _ = _indexed_c1(tmp_path, monkeypatch, extra_false=True)
+    pipeline = C1Pipeline(index_dir, temporal_gate=False)
+    with pytest.raises(C1PipelineError, match="temporal_gate"):
+        pipeline.retrieve(_QUESTION, mode="full")
+
+
 class _ShortEncoder(_FakeSentenceTransformer):
     """Encoder ngắn kiểu PhoBERT: 256 token, 768 chiều."""
 

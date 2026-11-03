@@ -183,9 +183,12 @@ class C1Pipeline:
         context_tokenizer=None,
         dense_enabled: bool = True,
         dense_model: dict | None = None,
+        temporal_gate: bool = True,
     ):
         if type(dense_enabled) is not bool:
             raise C1PipelineError("dense_enabled phải là bool")
+        if type(temporal_gate) is not bool:
+            raise C1PipelineError("temporal_gate phải là bool")
         # Khe dense của các mốc Q2; bundle và dense manifest phải khớp đúng spec người gọi khóa.
         if dense_model is None:
             dense_model = {"name": _DENSE_NAME, "revision": _DENSE_REVISION}
@@ -232,6 +235,8 @@ class C1Pipeline:
         self.context_tokenizer = context_tokenizer
         # False = mốc C1-BM25 (khe dense rỗng); index dense vẫn được kiểm để giữ cùng bundle.
         self.dense_enabled = dense_enabled
+        # False chỉ dành cho ablation N_TEMP (retrieval tầng seed); mặc định giữ hành vi C1.
+        self.temporal_gate = temporal_gate
         self.dense_model = dict(dense_model)
         self.dense = None
         self.reranker = None
@@ -537,6 +542,8 @@ class C1Pipeline:
             result["reason_code"] = reason_code
         if query_compiler_hash is not None:
             result["query_compiler"] = {"document_aliases_sha256": query_compiler_hash}
+        if not self.temporal_gate:
+            result["ablation"] = {"temporal_gate": False}
         if stage_mode == "full":
             result["models"]["context_tokenizer"] = self._context_tokenizer_info()
             result["models"]["context_token_budget"] = self.context_token_budget
@@ -582,6 +589,24 @@ class C1Pipeline:
                 }
             )
         return result
+
+    def _ungated_eligibility(self, query_plan: dict, eligibility: dict) -> dict:
+        """Ablation tắt temporal gate: mọi PROVISION_VERSION đủ điều kiện cho mọi issue.
+
+        Giữ `decisions` của gate để trace cho thấy phán quyết đã bị bỏ qua; loại unit hỗ trợ vì
+        chúng cần kiểm tra graph (thuộc gate).
+        """
+        issue_ids = [issue["issue_id"] for issue in query_plan["issues"]]
+        row_ids = sorted(
+            row_id
+            for row_id, row in self.metadata_by_row_id.items()
+            if row.get("unit_type") == "PROVISION_VERSION"
+        )
+        return {
+            **eligibility,
+            "eligible_row_ids": row_ids,
+            "issue_ids_by_row_id": {str(row_id): list(issue_ids) for row_id in row_ids},
+        }
 
     def _eligible_source(self, source_entity_id: str, issue_ids_by_row_id: dict) -> dict:
         row_id = self.row_by_entity.get(source_entity_id)
@@ -1203,6 +1228,9 @@ class C1Pipeline:
     ) -> dict:
         if mode not in {"seed", "full"}:
             raise C1PipelineError("mode phải là seed hoặc full")
+        if mode == "full" and not self.temporal_gate:
+            # Graph và evidence selection lọc lại hiệu lực nên sẽ che tác dụng của N_TEMP.
+            raise C1PipelineError("temporal_gate=False chỉ áp dụng cho mode seed")
         if not isinstance(question, str) or not question.strip():
             raise C1PipelineError("question phải là chuỗi không rỗng")
         if applicability_decisions is not None and applicability_rules is not None:
@@ -1363,10 +1391,13 @@ class C1Pipeline:
                 snapshot_cutoff=self.snapshot_cutoff,
                 units_sha256=self.index_input_hashes["logical_retrieval_units_sha256"],
             )
+        if not self.temporal_gate:
+            eligibility = self._ungated_eligibility(query_plan, eligibility)
         if mode == "full":
             stages.append("ELIGIBILITY")
 
-        if clarification is not None and mode != "full":
+        # Gate tắt thì làm rõ thời gian không còn chặn truy xuất, giống B0 không lọc thời gian.
+        if clarification is not None and mode != "full" and self.temporal_gate:
             return self._response(
                 query_plan,
                 eligibility,
