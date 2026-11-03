@@ -93,6 +93,9 @@ artifacts/runs/**
 !artifacts/runs/expand/eval_runtime_2026-11-01/eval_q2_notrain/kernel-metadata.json
 !artifacts/runs/expand/train_dense_2026-11-03/
 !artifacts/runs/expand/train_dense_2026-11-03/*.py
+!artifacts/runs/expand/train_dense_2026-11-03/output/
+!artifacts/runs/expand/train_dense_2026-11-03/output/backbone_check_v2/
+!artifacts/runs/expand/train_dense_2026-11-03/output/backbone_check_v2/*
 
 # Điểm kiểm tra Notebook
 .ipynb_checkpoints/

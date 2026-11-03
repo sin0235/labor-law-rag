@@ -45,7 +45,6 @@ from labor_law_rag.evaluation.retrieval_metrics import _mrr, _recall
 from labor_law_rag.evaluation.train_mining import CorpusView, build_view, in_batch_masked
 from labor_law_rag.indexing.dense import (
     _WINDOW_OVERLAP,
-    _length_sorted_batches,
     _token_count,
     _unit_windows,
 )
@@ -224,10 +223,15 @@ def token_chunks(lengths: list[int], budget: int) -> list[list[int]]:
 
 
 @torch.no_grad()
-def encode_texts(model, texts, lengths, device, amp) -> torch.Tensor:
-    """Encode không gradient, gom batch như lúc dựng index (`_length_sorted_batches`)."""
+def encode_texts(model, texts, lengths, device, amp, budget: int) -> torch.Tensor:
+    """Encode không gradient theo ngân sách token (`eval.batch_tokens`).
+
+    Không dùng `_length_sorted_batches` của lúc dựng index: kernel tlcn-dense-backbone-check v2
+    đo encode toàn corpus theo cách đó đạt đỉnh 14,29 GB trên T4 14,56 GB khi chỉ có model, còn
+    trong lúc train optimizer đã chiếm 5,8 GB (mmBERT) đến 11,7 GB (BGE-M3).
+    """
     out = None
-    for batch in _length_sorted_batches(lengths):
+    for batch in token_chunks(lengths, budget):
         emb = _forward(model, _features(model, [texts[i] for i in batch], device), amp)
         if out is None:
             out = emb.new_empty((len(texts), emb.shape[1]))
@@ -342,7 +346,7 @@ def backward_batch(model, batch: Batch, temperature, device, amp, scaler, budget
 
 
 def _ranked_units(
-    model, corpus, window_emb, window_unit, queries, lengths, max_len, k, device, amp
+    model, corpus, window_emb, window_unit, queries, lengths, max_len, k, device, amp, budget
 ):
     ranked: dict[str, list[str]] = {}
     accepted = [q for q in queries if lengths[q.query_id] <= max_len]
@@ -351,7 +355,12 @@ def _ranked_units(
     for start in range(0, len(accepted), 64):
         part = accepted[start : start + 64]
         query_emb = encode_texts(
-            model, [q.text for q in part], [lengths[q.query_id] for q in part], device, amp
+            model,
+            [q.text for q in part],
+            [lengths[q.query_id] for q in part],
+            device,
+            amp,
+            budget,
         )
         unit_scores = aggregate_windows(
             cosine_scores(query_emb, window_emb), window_unit, len(corpus.unit_ids)
@@ -362,14 +371,26 @@ def _ranked_units(
     return ranked
 
 
-def evaluate_dev(model, corpus, queries, lengths, ks, max_len, device, amp) -> dict:
+def evaluate_dev(model, corpus, queries, lengths, ks, max_len, device, amp, budget) -> dict:
     """recall@k, MRR@10 dense trên toàn corpus, theo origin (`evaluation/retrieval_metrics`)."""
     was_training = model.training
     model.eval()
-    window_emb = encode_texts(model, corpus.window_texts, corpus.window_lengths, device, amp)
+    window_emb = encode_texts(
+        model, corpus.window_texts, corpus.window_lengths, device, amp, budget
+    )
     window_unit = torch.tensor(corpus.window_unit, dtype=torch.long, device=window_emb.device)
     ranked = _ranked_units(
-        model, corpus, window_emb, window_unit, queries, lengths, max_len, max(ks), device, amp
+        model,
+        corpus,
+        window_emb,
+        window_unit,
+        queries,
+        lengths,
+        max_len,
+        max(ks),
+        device,
+        amp,
+        budget,
     )
     model.train(was_training)
     metrics = {}
@@ -566,6 +587,12 @@ def train(
     prepare_model(model, run)
     model.train()
     max_len = cfg.model.max_seq_length
+    for name, budget in (
+        ("train.gradcache_mini_batch_tokens", cfg.train.gradcache_mini_batch_tokens),
+        ("eval.batch_tokens", cfg.eval.batch_tokens),
+    ):
+        if budget is not None and budget < max_len:
+            raise DenseTrainingError(f"{name} {budget} nhỏ hơn max_seq_length {max_len}")
     corpus = build_corpus(units, model.tokenizer, max_len)
     lengths = {q.query_id: _token_count(model.tokenizer, q.text) for q in queries}
     # Query dài hơn max_seq_length: runtime từ chối, nên bỏ khỏi train và tính trượt ở dev.
@@ -665,7 +692,17 @@ def train(
     def run_eval(logger: MetricsLogger) -> bool:
         """Đánh giá dev; trả True nếu early stopping yêu cầu dừng."""
         step = state["step"]
-        metrics = evaluate_dev(model, corpus, dev_rows, lengths, cfg.eval.ks, max_len, device, amp)
+        metrics = evaluate_dev(
+            model,
+            corpus,
+            dev_rows,
+            lengths,
+            cfg.eval.ks,
+            max_len,
+            device,
+            amp,
+            cfg.eval.batch_tokens,
+        )
         epoch = step / steps_per_epoch
         for origin, values in metrics.items():
             logger.log(step, "dev", values, origin=origin, epoch=epoch)

@@ -122,6 +122,7 @@ def main() -> None:
             "max_batch": 64,
             "encode_length": 8192,
             "units": base["data"]["units"],
+            "eval_batch_tokens": base["eval"]["batch_tokens"],
         }
         slug = "tlcn-dense-backbone-check"
     else:

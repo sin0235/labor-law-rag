@@ -225,6 +225,7 @@ def setup(tmp_path, monkeypatch, tiny_model_dir):
         "search": {"lr": [1.0e-3, 5.0e-4], "temperature": [0.05]},
         "eval": {
             "every_steps": 2,
+            "batch_tokens": 64,
             "select_metric": "recall@10",
             "select_origin": "OFFICIAL_QA",
             "ks": [1, 10],
@@ -440,3 +441,9 @@ def test_resume_accepts_data_mounted_elsewhere(setup, tmp_path):
     assert record["cli_overrides"]["data_root"] == str(moved)
     state = dense.train(run, record, device="cpu", resume_from=tmp_path / "part")
     assert state["status"] == "COMPLETED"
+
+
+def test_refuses_token_budget_below_max_seq_length(setup):
+    run, record = setup(train={"gradcache_mini_batch_tokens": 16})
+    with pytest.raises(dense.DenseTrainingError, match="nhỏ hơn max_seq_length"):
+        dense.train(run, record, device="cpu")

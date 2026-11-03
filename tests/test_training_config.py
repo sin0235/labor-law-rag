@@ -72,7 +72,7 @@ def test_repo_cells_load_once_placeholders_are_filled(tmp_path, cell):
 def test_repo_cells_refuse_to_load_with_placeholders():
     with pytest.raises(
         TrainingConfigError,
-        match=r"chưa điền.*model\.max_seq_length.*train\.gradcache_mini_batch_tokens",
+        match=r"chưa điền.*model\.max_seq_length.*train\.early_stopping_patience",
     ):
         load_config(CONFIG_DIR / "c1_mmbert_dpr.yaml")
 

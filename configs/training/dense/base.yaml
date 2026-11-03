@@ -21,8 +21,10 @@ data:
 train:
   # Batch logic bằng nhau ở cả 4 ô; mốc 64 theo [31], chốt lại sau smoke (plan mục 8.3).
   batch_queries: 64
-  # null = tắt GradCache; tổng token mỗi mini-batch, đo ở smoke.
-  gradcache_mini_batch_tokens: "???"
+  # null = tắt GradCache. Kernel tlcn-dense-backbone-check v2 (T4 14,56 GB, fp16, gradient
+  # checkpointing, AdamW): 32768 token/mini-batch có đỉnh 12,58 GB với BGE-M3 ở mọi độ dài
+  # 512-8192, 65536 tràn; mmBERT tối đa 9,23 GB (4 x 8192). Dùng chung cho hai backbone.
+  gradcache_mini_batch_tokens: 32768
   # Sáng chốt 02/11: bật. BGE-M3 paper cũng encode sub-batch bằng gradient checkpointing.
   gradient_checkpointing: true
   warmup_ratio: 0.1
@@ -42,6 +44,8 @@ search:
   temperature: [0.02, 0.05]
 eval:
   every_steps: "???"
+  # Encode corpus/dev không gradient; bằng cỡ mini-batch có gradient đã đo vừa VRAM ở trên.
+  batch_tokens: 32768
   select_metric: recall@10
   select_origin: OFFICIAL_QA
   ks: [10, 50, 100]

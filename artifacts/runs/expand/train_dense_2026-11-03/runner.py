@@ -293,7 +293,12 @@ def encode_cost(model, units, pairs, max_len):
     torch.cuda.synchronize()
     started = time.monotonic()
     encode_texts(
-        model, corpus.window_texts, corpus.window_lengths, torch.device("cuda"), torch.float16
+        model,
+        corpus.window_texts,
+        corpus.window_lengths,
+        torch.device("cuda"),
+        torch.float16,
+        RUN["eval_batch_tokens"],
     )
     torch.cuda.synchronize()
     corpus_s = time.monotonic() - started
@@ -305,6 +310,7 @@ def encode_cost(model, units, pairs, max_len):
         [_token_count(model.tokenizer, q) for q in dev],
         torch.device("cuda"),
         torch.float16,
+        RUN["eval_batch_tokens"],
     )
     torch.cuda.synchronize()
     return {

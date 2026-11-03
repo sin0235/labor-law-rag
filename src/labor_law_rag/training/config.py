@@ -115,6 +115,8 @@ class SearchSpec(_Strict):
 
 class EvalSpec(_Strict):
     every_steps: PositiveInt
+    # Tổng token sau padding mỗi batch khi encode corpus/dev để đánh giá (không gradient).
+    batch_tokens: PositiveInt
     # Luật chọn checkpoint đã khóa (plan mục 3.4); YAML ghi lại để receipt tự mô tả.
     select_metric: Literal["recall@10"]
     select_origin: Literal["OFFICIAL_QA"]
