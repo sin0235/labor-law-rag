@@ -296,6 +296,7 @@ def resolve_run(
     temperature: float,
     output_dir: str | None = None,
     data_root: str | None = None,
+    time_budget_hours: float | None = None,
 ) -> tuple[RunConfig, dict]:
     """Phân giải một lượt chạy và dựng bản ghi để đưa vào ``config.json``/``receipt.json``.
 
@@ -312,6 +313,16 @@ def resolve_run(
         overrides["data_root"] = data_root
         config = config.model_copy(
             update={"data": config.data.model_copy(update={"root": data_root})}
+        )
+    if time_budget_hours is not None:
+        # Ngân sách phiên theo hạn mức GPU còn lại của tài khoản; không nằm trong resume_key (xem dense._resume_key).
+        if time_budget_hours <= 0:
+            raise TrainingConfigError("time_budget_hours phải dương")
+        overrides["time_budget_hours"] = time_budget_hours
+        config = config.model_copy(
+            update={
+                "train": config.train.model_copy(update={"time_budget_hours": time_budget_hours})
+            }
         )
     try:
         run = RunConfig.model_validate(

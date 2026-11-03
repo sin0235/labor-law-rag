@@ -825,6 +825,8 @@ def run_train():
     ]
     if RUN.get("max_steps") is not None:
         args += ["--max-steps", str(RUN["max_steps"])]
+    if RUN.get("time_budget_hours") is not None:
+        args += ["--time-budget-hours", str(RUN["time_budget_hours"])]
     resume = previous_output()
     check_resume(resume, RUN.get("expect_resume", False))
     if resume is not None:

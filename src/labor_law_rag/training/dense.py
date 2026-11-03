@@ -1051,6 +1051,9 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--temperature", type=float, required=True)
     parser.add_argument("--output-dir")
     parser.add_argument("--data-root", help="đường dẫn gói dữ liệu, ghi đè data.root của YAML")
+    parser.add_argument(
+        "--time-budget-hours", type=float, help="ghi đè train.time_budget_hours của YAML"
+    )
     parser.add_argument("--resume-from", help="thư mục output của phiên trước (có last/)")
     parser.add_argument("--max-steps", type=int, help="chỉ cho smoke: dừng ở bước này, lưu last/")
     args = parser.parse_args(argv)
@@ -1061,6 +1064,7 @@ def main(argv: list[str] | None = None) -> None:
         temperature=args.temperature,
         output_dir=args.output_dir,
         data_root=args.data_root,
+        time_budget_hours=args.time_budget_hours,
     )
     if args.max_steps is not None:
         record["cli_overrides"]["max_steps"] = args.max_steps

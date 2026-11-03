@@ -51,9 +51,10 @@ train:
   precision: fp16
 search:
   # Toàn chốt 03/11: mỗi backbone một lr cố định, chỉ tinh chỉnh temperature (cùng số lượt thử, proposal 2.4.5).
-  # BGE-M3: 1e-5 (ví dụ finetune embedder của FlagEmbedding, cùng temperature 0,02). Ô mmBERT ghi đè 8e-5.
-  # Giá trị lấy từ ví dụ công bố, chưa được dò trên dữ liệu này.
-  lr: [1.0e-5]
+  # BGE-M3: 2e-5 (BKAI truy hồi luật tiếng Việt dùng 2e-5 ở batch 64; fine-tune BGE-M3 cộng đồng 2e-5; ví dụ
+  # FlagEmbedding 1e-5 ở batch 4; nghiên cứu docs/reports/BGE_M3_HYPERPARAMETERS_2026-11-03.md). Ô mmBERT ghi đè.
+  # Giá trị lấy từ tiền lệ công bố, chưa được dò trên dữ liệu này.
+  lr: [2.0e-5]
   # Hợp đồng train_pairs: 0,02 (FlagEmbedding mặc định), 0,05 (= scale 20 của MNRL).
   temperature: [0.02, 0.05]
 eval:

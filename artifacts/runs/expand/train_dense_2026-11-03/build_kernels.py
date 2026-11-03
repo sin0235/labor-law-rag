@@ -108,6 +108,7 @@ def train_run(args) -> dict:
         "temperature": args.temperature,
         "max_steps": args.max_steps,
         "expect_resume": args.resume_kernel is not None,
+        "time_budget_hours": args.time_budget_hours,
     }
 
 
@@ -137,6 +138,9 @@ def main() -> None:
     parser.add_argument("--lr", type=float)
     parser.add_argument("--temperature", type=float)
     parser.add_argument("--max-steps", type=int)
+    parser.add_argument(
+        "--time-budget-hours", type=float, help="ngân sách phiên, đặt theo hạn mức GPU còn lại"
+    )
     parser.add_argument(
         "--resume-kernel", help="owner/slug của kernel phiên trước (gắn output làm input)"
     )
