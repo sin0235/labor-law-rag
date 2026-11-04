@@ -717,3 +717,18 @@ def test_unknown_negative_type_is_refused_at_load(setup, tmp_path):
     )
     with pytest.raises(dense.DenseTrainingError, match="loại negative lạ ở q11: 'N_TYPO'"):
         dense.train(run, record, device="cpu")
+
+
+def test_dev_line_summarizes_current_best_and_patience():
+    metrics = {
+        "OFFICIAL_QA": {"recall@10": 0.25, "mrr": 0.1},
+        "SYNTHETIC": {"recall@10": 0.75},
+    }
+    best = {"step": 116, "metrics": {"OFFICIAL_QA": {"recall@10": 0.3}}}
+    state = {"best": best, "evals_since_improvement": 2}
+    line = dense.dev_line(174, 0.76, metrics, state, 6)
+    assert "bước 174" in line
+    assert "OFFICIAL recall@10 0.250 mrr 0.100" in line
+    assert "best bước 116 (OFFICIAL recall@10 0.300)" in line
+    assert line.endswith("chưa cải thiện 2/6")
+    assert dense.dev_line(174, 0.76, metrics, state, None).endswith("2/-")

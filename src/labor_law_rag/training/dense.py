@@ -518,6 +518,26 @@ def selection_key(metrics: dict, step: int) -> list[float]:
     ]
 
 
+PROGRESS_EVERY = (
+    5  # in một dòng tiến độ train mỗi 5 bước (stdout, hiện trực tiếp ở Logs của Kaggle)
+)
+
+
+def dev_line(step: int, epoch: float, metrics: dict, state: dict, patience: int | None) -> str:
+    """Một dòng tóm tắt sau mỗi lần eval dev: số hiện tại, best, và bộ đếm early stopping."""
+    official = metrics.get("OFFICIAL_QA", {})
+    synthetic = metrics.get("SYNTHETIC", {})
+    best = state["best"]
+    best_official = best["metrics"].get("OFFICIAL_QA", {}).get("recall@10", 0.0)
+    return (
+        f"[dev] bước {step} | epoch {epoch:.2f}"
+        f" | OFFICIAL recall@10 {official.get('recall@10', 0.0):.3f} mrr {official.get('mrr', 0.0):.3f}"
+        f" | SYNTHETIC recall@10 {synthetic.get('recall@10', 0.0):.3f}"
+        f" | best bước {best['step']} (OFFICIAL recall@10 {best_official:.3f})"
+        f" | chưa cải thiện {state['evals_since_improvement']}/{patience if patience is not None else '-'}"
+    )
+
+
 # ---------------------------------------------------------------------------------------------
 # Checkpoint và resume
 
@@ -927,6 +947,7 @@ def train(
         else:
             state["evals_since_improvement"] += 1
         patience = cfg.train.early_stopping_patience
+        print(dev_line(step, epoch, metrics, state, patience), flush=True)
         return patience is not None and state["evals_since_improvement"] >= patience
 
     with MetricsLogger(out) as logger:
@@ -998,6 +1019,17 @@ def train(
             logger.log(step, "train", values, epoch=epoch)
             for origin, loss in group_mean(result.per_query, result.valid, batch.origins).items():
                 logger.log(step, "train", {"loss": loss}, origin=origin, epoch=epoch)
+            if step % PROGRESS_EVERY == 0:
+                used_h = (time.monotonic() - started) / 3600
+                limit = f"/{budget_s / 3600:.1f}h" if budget_s else ""
+                print(
+                    f"[train] bước {step} | epoch {epoch:.2f}"
+                    f" | loss {values['loss']:.4f} | top1 {values.get('top1_acc', float('nan')):.2f}"
+                    f" | lr {lr_used:.2e} | grad_norm {grad_norm:.1f}"
+                    f" | {values['step_time_s']:.1f}s/bước | phiên {used_h:.2f}h{limit}"
+                    f" | eval kế tiếp ở bước {(step // every + 1) * every}",
+                    flush=True,
+                )
 
             if step % every == 0 or step == total_steps:
                 if run_eval(logger):
