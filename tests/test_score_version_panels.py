@@ -231,3 +231,28 @@ def test_score_accepts_extra_systems_and_pairs_first_two():
     assert len(scored) == 3
     with pytest.raises(ValueError, match="Thiếu"):
         score(rows[:2], labels, ends, "main", "2026-09-04", systems=systems)
+
+
+def test_score_ablation_systems_use_c1_rows_only_for_as_of():
+    # Ablation N_TEMP: chấm P1 và P1-noNTEMP; dòng C1 đóng băng chỉ cấp as_of, không vào kết quả.
+    ends = article_ends([_unit("new", "1", None)])
+    labels = [{"query_id": "q", "source_article_keys": ["new::article:1"]}]
+    hits = {"C1": [], "P1": ["new::article:1"], "P1-noNTEMP": []}
+    rows = [
+        {
+            "panel": "main",
+            "system": system,
+            "query_id": "q",
+            "run_status": "COMPLETED",
+            "result": {"query_plan": {"legal_as_of": "2026-01-01"}} if system == "C1" else {},
+            "retrieval": {"pre_rerank": checkpoint, "post_rerank": checkpoint},
+        }
+        for system, checkpoint in hits.items()
+    ]
+    summary, scored = score(rows, labels, ends, "main", "2026-09-04", systems=("P1", "P1-noNTEMP"))
+    assert {item["system"] for item in scored} == {"P1", "P1-noNTEMP"}
+    assert {item["as_of"] for item in scored} == {"2026-01-01"}
+    recall = summary["ALL"]["post_rerank"]["article_recall_at_10"]
+    assert [recall[name]["value"] for name in ("P1", "P1-noNTEMP")] == [1, 0]
+    with pytest.raises(KeyError):
+        score(rows[1:], labels, ends, "main", "2026-09-04", systems=("P1", "P1-noNTEMP"))

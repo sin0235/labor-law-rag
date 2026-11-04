@@ -29,7 +29,7 @@ Chưa có:
 - Chưa có lượt train đầy đủ nào, nên chưa có checkpoint cho C1-mmBERT, P1 và P1 bỏ `N_TEMP`.
 - Chưa thấy smoke của các ô `*_proposed` (smoke hiện có ở ô `*_dpr`).
 - Cơ chế `publish` chưa chạy trên Kaggle; kích thước thật của `last/` và `best/` chưa đo (số 15,9 GB BGE-M3 và 8,6 GB mmBERT là ước tính).
-- Runner ablation `N_TEMP` chưa chạy được: thiếu hai checkpoint, hai kernel dựng bundle dense, bản gói dữ liệu mới chứa code có `temporal_gate`, và `score()` cần dòng C1 làm nguồn `as_of`.
+- Runner ablation `N_TEMP` chưa có (thư mục `eval_ntemp_ablation/` chưa tồn tại) và chưa chạy được: thiếu hai checkpoint, hai kernel dựng bundle dense, và bản gói dữ liệu mới chứa code có `temporal_gate` (runner mẫu `eval_q2_notrain/run_eval.py` nạp code từ `runtime/code/src` của gói). `score()` không cần sửa (test `test_score_ablation_systems_use_c1_rows_only_for_as_of`): chỉ cần nối dòng C1 đóng băng vào danh sách dòng để lấy `as_of`, truyền `systems=("P1", "P1-noNTEMP")`. Đẩy phiên bản gói dữ liệu mới là thao tác ra ngoài, cần Toàn đồng ý.
 
 ## 3. Cấu hình chung đã khóa (`base.yaml`)
 
@@ -54,7 +54,7 @@ Quy tắc ngân sách (Toàn chốt 03/11/2026): mỗi backbone một lr cố đ
 Toàn (BGE-M3, tài khoản `phctontrn`, `build_kernels.py ... --owner phctontrn`):
 1. `p1_bge_m3_proposed` seed 11, lr 1e-5, temperature 0,02 và 0,05, đặt `--time-budget-hours` theo hạn mức GPU còn lại của tài khoản (phctontrn chỉ còn khoảng 4 giờ, `luphuc` và `llllluuuuu` đã dùng khoảng 3,64 giờ mỗi tài khoản cho lượt dò). `publish` đã chạy trên Kaggle ở lượt dò: `best/` 2.293.236.251 byte, `last/` 6.827.230.699 byte.
 2. Sau khi có đường cong dev: chốt `min_delta`, chọn temperature, chạy seed 22 và 33, rồi `p1_bge_m3_dpr` và `p1_bge_m3_no_ntemp`.
-3. Đẩy gói dữ liệu release mới có `temporal_gate`, sửa `score()` đọc dòng C1 làm nguồn `as_of`, chạy ablation.
+3. Đẩy gói dữ liệu release mới có `temporal_gate` (cần Toàn đồng ý), viết runner ablation theo mẫu `eval_q2_notrain/run_eval.py`, nối dòng C1 đóng băng khi chấm, chạy ablation.
 
 Sáng (mmBERT, tài khoản `sangphanwpgg`):
 1. Lấy nhánh `toan/resume-hardening` (hoặc `main` sau khi PR #32 được merge) và đọc `base.yaml`, `config.py` (khóa cấu hình chung).
