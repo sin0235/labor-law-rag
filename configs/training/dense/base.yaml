@@ -40,9 +40,9 @@ train:
   weight_decay: 0.01
   max_grad_norm: 1.0
   max_epochs: null
-  # Tính theo số lần đánh giá dev: 3 lần = 1,5 epoch không cải thiện. Không có căn cứ công bố;
-  # Sáng chốt 03/11, dùng chung cho 4 ô.
-  early_stopping_patience: 3
+  # Tính theo số lần đánh giá dev: 6 lần x 58 bước = 348 bước (khoảng 1,5 epoch) không cải thiện, giữ nguyên
+  # độ dài chờ cũ (3 lần x 115 bước) khi eval dày gấp đôi. Không có căn cứ công bố; dùng chung cho 4 ô.
+  early_stopping_patience: 6
   # TẠM THỜI, chưa có căn cứ đo: 0,005 = 5 câu dev tổng hợp (1.086 câu) hoặc 0,5 điểm MRR. Chỉnh theo dao động
   # giữa các lần eval liền kề ở lượt thử đầu (03/11/2026); chỉ ảnh hưởng lúc dừng, không đổi checkpoint best.
   early_stopping_min_delta: 0.005
@@ -51,16 +51,17 @@ train:
   precision: fp16
 search:
   # Toàn chốt 03/11: mỗi backbone một lr cố định, chỉ tinh chỉnh temperature (cùng số lượt thử, proposal 2.4.5).
-  # BGE-M3: 2e-5 (BKAI truy hồi luật tiếng Việt dùng 2e-5 ở batch 64; fine-tune BGE-M3 cộng đồng 2e-5; ví dụ
-  # FlagEmbedding 1e-5 ở batch 4; nghiên cứu docs/reports/BGE_M3_HYPERPARAMETERS_2026-11-03.md). Ô mmBERT ghi đè.
-  # Giá trị lấy từ tiền lệ công bố, chưa được dò trên dữ liệu này.
-  lr: [2.0e-5]
+  # BGE-M3: 1e-5. Lượt dò 04/11/2026 (seed 11, temperature 0,02, 230 bước, 1 seed, dev OFFICIAL 41 câu):
+  # đều đạt đỉnh ở bước 115 (recall@10 khoảng 0,30 so với 0,134 chưa train); đến bước 230 lr 2e-5 sập về
+  # 0,134 còn lr 1e-5 giữ 0,280. Ví dụ FlagEmbedding cũng dùng 1e-5. Ô mmBERT ghi đè.
+  lr: [1.0e-5]
   # Hợp đồng train_pairs: 0,02 (FlagEmbedding mặc định), 0,05 (= scale 20 của MNRL).
   temperature: [0.02, 0.05]
 eval:
-  # 14.605 câu train / 64 = 229 bước mỗi epoch: đánh giá 2 lần mỗi epoch. Encode toàn corpus ở 8192
-  # mất 284 s (mmBERT), 439 s (BGE-M3) theo kernel tlcn-dense-backbone-check v2. Sáng chốt 03/11.
-  every_steps: 115
+  # 14.605 câu train / 64 = 229 bước mỗi epoch: đánh giá 4 lần mỗi epoch. Encode toàn corpus ở 8192
+  # mất 284 s (mmBERT), 439 s (BGE-M3) theo kernel tlcn-dense-backbone-check v2. Lượt dò 04/11: đỉnh dev nằm
+  # trước hoặc tại bước 115 nên eval 115 bước quá thưa để bắt đỉnh; giảm còn 58.
+  every_steps: 58
   # Encode corpus/dev không gradient khi AdamW đã chiếm bộ nhớ. memprobe v1: pha encode không gradient
   # ở 16384 token đạt tối đa 8,74 GB (BGE-M3); 32768 chưa đo được khi có trạng thái AdamW.
   batch_tokens: 16384

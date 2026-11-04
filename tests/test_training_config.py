@@ -64,7 +64,7 @@ def test_repo_cells_load_once_placeholders_are_filled(tmp_path, cell):
     else:
         assert config.model.name == "BAAI/bge-m3"
         assert (config.model.pooling, config.model.max_seq_length) == ("cls", 8192)
-        assert config.search.lr == [2.0e-5]
+        assert config.search.lr == [1.0e-5]
     assert config.model.attn_implementation == "sdpa"
     assert config.train.gradient_checkpointing is True
 
@@ -74,7 +74,7 @@ def test_repo_cells_load_as_committed(cell):
     config, _ = load_config(CONFIG_DIR / f"{cell}.yaml")
     assert config.model.max_seq_length == 8192
     assert (config.train.gradcache_mini_batch_tokens, config.eval.batch_tokens) == (8192, 16384)
-    assert (config.eval.every_steps, config.train.early_stopping_patience) == (115, 3)
+    assert (config.eval.every_steps, config.train.early_stopping_patience) == (58, 6)
     assert config.seeds == [11, 22, 33]
 
 
@@ -94,7 +94,7 @@ def test_missing_key_is_rejected(tmp_path):
 
 
 def test_cell_cannot_add_key_missing_from_base(tmp_path):
-    path = _setup(tmp_path, cell_changes={"train": {"learning_rate": 2.0e-5}})
+    path = _setup(tmp_path, cell_changes={"train": {"learning_rate": 1.0e-5}})
     with pytest.raises(
         TrainingConfigError, match=r"khóa không có trong base: train\.learning_rate"
     ):
@@ -129,7 +129,7 @@ def test_cell_cannot_replace_section_with_scalar(tmp_path):
         {"train": {"max_grad_norm": 0}},
         {"train": {"gradcache_mini_batch_tokens": 0}},
         {"search": {"lr": []}},
-        {"search": {"lr": [2.0e-5, 2.0e-5]}},
+        {"search": {"lr": [1.0e-5, 1.0e-5]}},
         {"search": {"temperature": [-0.05]}},
         {"eval": {"ks": [50, 100]}},
         {"eval": {"ks": [100, 10]}},
@@ -145,11 +145,11 @@ def test_out_of_domain_values_are_rejected(tmp_path, changes):
 
 
 def test_string_numbers_are_not_coerced(tmp_path):
-    # PyYAML (YAML 1.1) đọc 2e-5 không có dấu chấm thành chuỗi: phải lỗi, không tự ép kiểu.
+    # PyYAML (YAML 1.1) đọc 1e-5 không có dấu chấm thành chuỗi: phải lỗi, không tự ép kiểu.
     path = _setup(tmp_path)
     text = (tmp_path / "base.yaml").read_text(encoding="utf-8")
-    (tmp_path / "base.yaml").write_text(text.replace("- 2.0e-05", "- 2e-5"), encoding="utf-8")
-    assert "2e-5" in (tmp_path / "base.yaml").read_text(encoding="utf-8")
+    (tmp_path / "base.yaml").write_text(text.replace("- 1.0e-05", "- 1e-5"), encoding="utf-8")
+    assert "1e-5" in (tmp_path / "base.yaml").read_text(encoding="utf-8")
     with pytest.raises(TrainingConfigError, match="search.lr"):
         load_config(path)
 
@@ -177,13 +177,13 @@ def test_same_yaml_gives_same_hashes_and_change_gives_new(tmp_path):
     first = _setup(first_dir)
     shutil.copy(first_dir / "base.yaml", second_dir / "base.yaml")
     shutil.copy(first, second_dir / first.name)
-    _, record_a = resolve_run(first, seed=11, lr=2.0e-5, temperature=0.05)
-    _, record_b = resolve_run(second_dir / first.name, seed=11, lr=2.0e-5, temperature=0.05)
+    _, record_a = resolve_run(first, seed=11, lr=1.0e-5, temperature=0.05)
+    _, record_b = resolve_run(second_dir / first.name, seed=11, lr=1.0e-5, temperature=0.05)
     assert record_a["yaml_sha256"] == record_b["yaml_sha256"]
     assert record_a["resolved_sha256"] == record_b["resolved_sha256"]
 
     _setup(second_dir, base_changes={"train": {"warmup_steps": 100}})
-    _, record_c = resolve_run(second_dir / first.name, seed=11, lr=2.0e-5, temperature=0.05)
+    _, record_c = resolve_run(second_dir / first.name, seed=11, lr=1.0e-5, temperature=0.05)
     assert record_c["yaml_sha256"]["base.yaml"] != record_a["yaml_sha256"]["base.yaml"]
     assert record_c["resolved_sha256"] != record_a["resolved_sha256"]
 
@@ -191,23 +191,23 @@ def test_same_yaml_gives_same_hashes_and_change_gives_new(tmp_path):
 def test_run_choice_must_come_from_declared_grid(tmp_path):
     path = _setup(tmp_path)
     with pytest.raises(TrainingConfigError, match="seed"):
-        resolve_run(path, seed=99, lr=2.0e-5, temperature=0.05)
+        resolve_run(path, seed=99, lr=1.0e-5, temperature=0.05)
     with pytest.raises(TrainingConfigError, match="lr"):
         resolve_run(path, seed=11, lr=3.0e-5, temperature=0.05)
     with pytest.raises(TrainingConfigError, match="temperature"):
-        resolve_run(path, seed=11, lr=2.0e-5, temperature=0.07)
+        resolve_run(path, seed=11, lr=1.0e-5, temperature=0.07)
 
 
 def test_cli_overrides_are_recorded_in_config_and_receipt(tmp_path):
     path = _setup(tmp_path)
     run, record = resolve_run(
-        path, seed=22, lr=2.0e-5, temperature=0.02, output_dir=str(tmp_path / "out")
+        path, seed=22, lr=1.0e-5, temperature=0.02, output_dir=str(tmp_path / "out")
     )
-    assert (run.seed, run.lr, run.temperature) == (22, 2.0e-5, 0.02)
+    assert (run.seed, run.lr, run.temperature) == (22, 1.0e-5, 0.02)
     assert run.output_dir == str(tmp_path / "out")
     assert record["cli_overrides"] == {
         "seed": 22,
-        "lr": 2.0e-5,
+        "lr": 1.0e-5,
         "temperature": 0.02,
         "output_dir": str(tmp_path / "out"),
     }
@@ -222,7 +222,7 @@ def test_cli_overrides_are_recorded_in_config_and_receipt(tmp_path):
 
 
 def test_output_dir_defaults_to_yaml_and_is_not_listed_as_override(tmp_path):
-    run, record = resolve_run(_setup(tmp_path), seed=11, lr=2.0e-5, temperature=0.05)
+    run, record = resolve_run(_setup(tmp_path), seed=11, lr=1.0e-5, temperature=0.05)
     assert run.output_dir == "/kaggle/working/p1_bge_m3_dpr"
     assert "output_dir" not in record["cli_overrides"]
 
@@ -235,7 +235,7 @@ def test_loaded_config_is_frozen(tmp_path):
 
 def test_data_root_override_is_applied_and_recorded(tmp_path):
     run, record = resolve_run(
-        _setup(tmp_path), seed=11, lr=2.0e-5, temperature=0.05, data_root="/kaggle/input/x"
+        _setup(tmp_path), seed=11, lr=1.0e-5, temperature=0.05, data_root="/kaggle/input/x"
     )
     assert run.config.data.root == "/kaggle/input/x"
     assert record["cli_overrides"]["data_root"] == "/kaggle/input/x"
@@ -347,8 +347,8 @@ def test_repo_cells_only_override_allowed_keys_and_share_locked_values():
 
 def test_time_budget_override_is_applied_recorded_and_validated(tmp_path):
     path = _setup(tmp_path)
-    run, record = resolve_run(path, seed=11, lr=2.0e-5, temperature=0.05, time_budget_hours=3.5)
+    run, record = resolve_run(path, seed=11, lr=1.0e-5, temperature=0.05, time_budget_hours=3.5)
     assert run.config.train.time_budget_hours == 3.5
     assert record["cli_overrides"]["time_budget_hours"] == 3.5
     with pytest.raises(TrainingConfigError, match="time_budget_hours"):
-        resolve_run(path, seed=11, lr=2.0e-5, temperature=0.05, time_budget_hours=0)
+        resolve_run(path, seed=11, lr=1.0e-5, temperature=0.05, time_budget_hours=0)
