@@ -21,6 +21,13 @@ data:
   # Bỏ loại negative này khỏi dữ liệu train trước khi dựng batch (ablation N_TEMP: P1 bỏ N_TEMP). Các
   # unit chỉ xuất hiện như N_TEMP cũng rời pool in-batch của batch. [] = dùng nguyên file pairs.
   drop_negative_types: []
+  # Dev phụ SOURCE_QA (gói riêng, xem docs/team/toan/NHIEM_VU_TIEP_THEO.md); null = chỉ dev trong gói v49.
+  extra_dev: null
+  extra_dev_sha256: null
+  extra_dev_root: null
+  # unit: positive là unit gán nhãn. article: thêm unit cùng Điều (tối đa article_positive_cap positive mỗi câu), loss gộp kiểu multiple-instance.
+  positive_level: unit
+  article_positive_cap: 4
   units: corpus/data/processed/expand/2026-09-04/fair_eval_v48_data_repair/logical_units/logical_retrieval_units.jsonl
   metadata: corpus/artifacts/indexes/expand/fair_eval_v48_data_repair/c1/metadata/metadata.jsonl
   graph_edges: corpus/artifacts/runs/expand/fair_eval_2026-10-24_v31/original_278/review_repair_v48/prepared_data_native/graph/graph_edges.jsonl
@@ -67,6 +74,9 @@ eval:
   batch_tokens: 16384
   select_metric: recall@10
   select_origin: OFFICIAL_QA
+  # unit: recall cấp unit (luật 02/11). article: cấp Điều như bộ test. select_k: độ sâu recall chọn checkpoint (10 hoặc 100).
+  select_level: unit
+  select_k: 10
   ks: [10, 50, 100]
 # 3 seed cố định (proposal 2.4.5). Toàn chốt 03/11 cùng cấu hình chung; không đặt trần epoch.
 seeds: [11, 22, 33]

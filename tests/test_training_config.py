@@ -333,6 +333,8 @@ def test_repo_cells_only_override_allowed_keys_and_share_locked_values():
     cells = sorted(
         (Path(__file__).resolve().parents[1] / "configs/training/dense").glob("*_*.yaml")
     )
+    # Ô devx cố ý đổi giao thức dev; test_devx_cell_differs_from_p1_only_in_dev_protocol ghim đúng khóa khác.
+    cells = [path for path in cells if not path.stem.endswith(("_devx", "_article"))]
     assert len(cells) >= 5
     loaded = [load_config(path)[0] for path in cells]
     for config in loaded:
@@ -352,3 +354,64 @@ def test_time_budget_override_is_applied_recorded_and_validated(tmp_path):
     assert record["cli_overrides"]["time_budget_hours"] == 3.5
     with pytest.raises(TrainingConfigError, match="time_budget_hours"):
         resolve_run(path, seed=11, lr=1.0e-5, temperature=0.05, time_budget_hours=0)
+
+
+def test_extra_dev_selection_loads_when_pinned(tmp_path):
+    changes = {
+        "data": {"extra_dev": "dev_source_qa.jsonl", "extra_dev_sha256": "a" * 64},
+        "eval": {"select_origin": "OFFICIAL_QA+SOURCE_QA"},
+    }
+    config, _ = load_config(_setup(tmp_path, "p1_bge_m3_proposed", cell_changes=changes))
+    assert config.eval.select_origin == "OFFICIAL_QA+SOURCE_QA"
+    assert config.data.extra_dev == "dev_source_qa.jsonl"
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"data": {"extra_dev": "dev_source_qa.jsonl"}},  # thiếu sha256
+        {"data": {"extra_dev_sha256": "a" * 64}},  # thiếu đường dẫn
+        {
+            "eval": {"select_origin": "OFFICIAL_QA+SOURCE_QA"}
+        },  # chọn theo SOURCE_QA mà không có dữ liệu
+        {"data": {"extra_dev": "../eval/x.jsonl", "extra_dev_sha256": "a" * 64}},
+        {"data": {"extra_dev": "eval/x.jsonl", "extra_dev_sha256": "a" * 64}},
+    ],
+)
+def test_extra_dev_misconfiguration_is_rejected(tmp_path, changes):
+    with pytest.raises(TrainingConfigError):
+        load_config(_setup(tmp_path, "p1_bge_m3_proposed", cell_changes=changes))
+
+
+def test_devx_cell_differs_from_p1_only_in_dev_protocol():
+    devx, _ = load_config(CONFIG_DIR / "p1_bge_m3_proposed_devx.yaml")
+    proposed, _ = load_config(CONFIG_DIR / "p1_bge_m3_proposed.yaml")
+    ignored = {
+        "output_dir": True,
+        "data": {"extra_dev": True, "extra_dev_sha256": True},
+        "eval": {"select_origin": True},
+    }
+    assert devx.model_dump(exclude=ignored) == proposed.model_dump(exclude=ignored)
+    assert devx.eval.select_origin == "OFFICIAL_QA+SOURCE_QA" and devx.data.extra_dev
+    assert proposed.eval.select_origin == "OFFICIAL_QA" and proposed.data.extra_dev is None
+
+
+def test_article_cell_differs_from_p1_only_in_objective_and_selection():
+    article, _ = load_config(CONFIG_DIR / "p1_bge_m3_article.yaml")
+    proposed, _ = load_config(CONFIG_DIR / "p1_bge_m3_proposed.yaml")
+    ignored = {
+        "output_dir": True,
+        "data": {"positive_level": True},
+        "eval": {"select_level": True, "select_k": True},
+    }
+    assert article.model_dump(exclude=ignored) == proposed.model_dump(exclude=ignored)
+    assert (article.data.positive_level, article.eval.select_level, article.eval.select_k) == (
+        "article",
+        "article",
+        100,
+    )
+    assert (proposed.data.positive_level, proposed.eval.select_level, proposed.eval.select_k) == (
+        "unit",
+        "unit",
+        10,
+    )

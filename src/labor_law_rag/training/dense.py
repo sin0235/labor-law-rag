@@ -67,7 +67,7 @@ from labor_law_rag.training.losses import (
 )
 from labor_law_rag.training.metrics_log import MetricsLogger
 
-DEV_ORIGINS = ("OFFICIAL_QA", "SYNTHETIC")
+DEV_ORIGINS = ("OFFICIAL_QA", "SOURCE_QA", "SYNTHETIC")
 MRR_CUTOFF = 10  # MRR@10 như bảng eval
 STATE_FORMAT = 2
 _INPUTS = ("pairs", "units", "metadata", "graph_edges")
@@ -131,6 +131,15 @@ def verified_inputs(run: RunConfig) -> dict[str, Path]:
         if _sha256(path) != files[rel]["sha256"]:
             raise DenseTrainingError(f"lệch sha256 so với {data.freeze}: {rel}")
         paths[key] = path
+    if data.extra_dev is not None:
+        if not data.extra_dev_root:
+            raise DenseTrainingError(
+                "data.extra_dev đặt mà thiếu extra_dev_root (mount gói dev phụ)"
+            )
+        extra = Path(data.extra_dev_root) / data.extra_dev
+        if _sha256(extra) != data.extra_dev_sha256:
+            raise DenseTrainingError(f"lệch sha256 so với YAML: {data.extra_dev}")
+        paths["extra_dev"] = extra
     return paths
 
 
@@ -143,6 +152,8 @@ def parse_queries(rows: list[dict], unit_ids: set[str]) -> list[Query]:
         seen.add(qid)
         if row["split"] not in ("train", "dev") or row["origin"] not in DEV_ORIGINS:
             raise DenseTrainingError(f"split/origin không hợp lệ: {qid}")
+        if row["origin"] == "SOURCE_QA" and row["split"] != "dev":
+            raise DenseTrainingError(f"SOURCE_QA chỉ dùng làm dev, không train: {qid}")
         positives = tuple(row["positives"])
         negatives = tuple(row["negatives"])
         bad = [item for item in negatives if item.get("type") not in NEG_CODES]
@@ -169,6 +180,42 @@ def drop_negatives(queries: list[Query], types: list[str]) -> tuple[list[Query],
         removed.update(item["type"] for item in query.negatives if item["type"] in types)
         kept.append(replace(query, negatives=negatives))
     return kept, {name: removed[name] for name in types}
+
+
+def expand_article_positives(
+    queries: list[Query], view: CorpusView, cap: int
+) -> tuple[list[Query], dict[str, float]]:
+    """Cấp Điều cho câu train: giữ positive gốc, thêm unit cùng Điều (theo unit_id) cho đủ `cap`.
+
+    Negative trùng id hoặc trùng văn bản chuẩn hóa với một positive bị bỏ, để không có false negative.
+    Câu dev không đổi. Trả thêm thống kê số positive trước và sau, số negative bị bỏ."""
+    out, before, after, dropped = [], 0, 0, 0
+    for q in queries:
+        if q.split != "train":
+            out.append(q)
+            continue
+        positives = list(q.positives)
+        have = set(positives)
+        articles = dict.fromkeys(a for u in q.positives if (a := view.article.get(u)))
+        extra = [u for a in articles for u in sorted(view.by_article[a]) if u not in have]
+        positives += extra[: max(cap - len(positives), 0)]
+        pos_set = set(positives)
+        pos_text = {view.text[u] for u in positives}
+        negatives = tuple(
+            n
+            for n in q.negatives
+            if n["unit_id"] not in pos_set and view.text[n["unit_id"]] not in pos_text
+        )
+        before += len(q.positives)
+        after += len(positives)
+        dropped += len(q.negatives) - len(negatives)
+        out.append(replace(q, positives=tuple(positives), negatives=negatives))
+    n_train = max(sum(q.split == "train" for q in queries), 1)
+    return out, {
+        "mean_positives_before": before / n_train,
+        "mean_positives_after": after / n_train,
+        "negatives_dropped": float(dropped),
+    }
 
 
 def build_corpus(units: list[dict], tokenizer, max_seq_length: int) -> Corpus:
@@ -340,7 +387,9 @@ def _oom_note(error: Exception, lengths: list[int], idx: list[int], budget) -> N
     )
 
 
-def backward_batch(model, batch: Batch, temperature, device, amp, scaler, budget):
+def backward_batch(
+    model, batch: Batch, temperature, device, amp, scaler, budget, positive_pooling="mean"
+):
     """Tính loss của batch và backward vào tham số; GradCache khi `budget` là số nguyên.
 
     Ghi chẩn đoán vào `result.stats`: số mini-batch, số chuỗi nhiều nhất trong một mini-batch,
@@ -356,7 +405,9 @@ def backward_batch(model, batch: Batch, temperature, device, amp, scaler, budget
         unit_scores = aggregate_windows(
             cosine_scores(query_emb, window_emb), window_unit, batch.num_units
         )
-        return masked_infonce(unit_scores, positive_mask, neg_type, temperature)
+        return masked_infonce(
+            unit_scores, positive_mask, neg_type, temperature, positive_pooling=positive_pooling
+        )
 
     def scaled(loss):
         return scaler.scale(loss) if scaler is not None else loss
@@ -461,8 +512,18 @@ def _ranked_units(
     return ranked
 
 
-def evaluate_dev(model, corpus, queries, lengths, ks, max_len, device, amp, budget) -> dict:
-    """recall@k, MRR@10 dense trên toàn corpus, theo origin (`evaluation/retrieval_metrics`)."""
+def article_ranking(units: list[str], article_of: dict[str, str | None]) -> list[str]:
+    """Điều theo thứ tự xuất hiện đầu tiên trong danh sách unit; unit không có Điều (phụ lục) bị bỏ."""
+    return list(dict.fromkeys(a for u in units if (a := article_of.get(u))))
+
+
+def evaluate_dev(
+    model, corpus, queries, lengths, ks, max_len, device, amp, budget, article_of=None
+) -> dict:
+    """recall@k, MRR@10 dense trên toàn corpus, theo origin (`evaluation/retrieval_metrics`).
+
+    Có `article_of` (unit -> khóa Điều) thì thêm `article_recall@10` và `article_mrr`: gold là các Điều của
+    positive, như cách bộ test chấm (Article Recall@10)."""
     was_training = model.training
     model.eval()
     window_emb = encode_texts(
@@ -489,12 +550,25 @@ def evaluate_dev(model, corpus, queries, lengths, ks, max_len, device, amp, budg
         if not rows:
             continue
         values = {f"recall@{k}": [] for k in ks} | {"mrr": []}
+        if article_of is not None:
+            values |= {f"article_recall@{k}": [] for k in ks} | {"article_mrr": []}
         for q in rows:
             gold = set(q.positives)
+            if article_of is not None:
+                gold_articles = {a for u in q.positives if (a := article_of.get(u))}
+                ranked_articles = article_ranking(ranked[q.query_id], article_of)
+                if gold_articles:  # positive chỉ ở phụ lục thì không có Điều để chấm
+                    for k in ks:
+                        values[f"article_recall@{k}"].append(
+                            _recall(ranked_articles, gold_articles, k)["value"]
+                        )
+                    values["article_mrr"].append(
+                        _mrr(ranked_articles, gold_articles, MRR_CUTOFF)["value"]
+                    )
             for k in ks:
                 values[f"recall@{k}"].append(_recall(ranked[q.query_id], gold, k)["value"])
             values["mrr"].append(_mrr(ranked[q.query_id], gold, MRR_CUTOFF)["value"])
-        metrics[origin] = {name: float(np.mean(v)) for name, v in values.items()}
+        metrics[origin] = {name: float(np.mean(v)) for name, v in values.items() if v}
         metrics[origin]["n"] = float(len(rows))
         metrics[origin]["rejected"] = float(sum(lengths[q.query_id] > max_len for q in rows))
     return metrics
@@ -507,13 +581,26 @@ def significant_gain(key: list[float], ref: list[float], min_delta: float) -> bo
     return new > ref and max(n - r for n, r in zip(new, ref, strict=True)) > min_delta
 
 
-def selection_key(metrics: dict, step: int) -> list[float]:
+def selection_key(
+    metrics: dict,
+    step: int,
+    select_origin: str = "OFFICIAL_QA",
+    select_level: str = "unit",
+    select_k: int = 10,
+) -> list[float]:
+    """Khóa chọn: (recall@10 chọn, MRR OFFICIAL, recall@10 SYNTHETIC, -bước). `select_origin` dạng
+    "A" hoặc "A+B": trung bình đều recall@10 của các nhóm dev nêu tên (macro, không theo số câu).
+    `select_level` "article" dùng recall/MRR cấp Điều (cần `article_of` ở `evaluate_dev`) thay cấp unit."""
+    prefix = "article_" if select_level == "article" else ""
+    recall, mrr = f"{prefix}recall@{select_k}", f"{prefix}mrr"
     official = metrics.get("OFFICIAL_QA", {})
     synthetic = metrics.get("SYNTHETIC", {})
+    groups = select_origin.split("+")
+    primary = sum(metrics.get(g, {}).get(recall, 0.0) for g in groups) / len(groups)
     return [
-        official.get("recall@10", 0.0),
-        official.get("mrr", 0.0),
-        synthetic.get("recall@10", 0.0),
+        primary,
+        official.get(mrr, 0.0),
+        synthetic.get(recall, 0.0),
         -float(step),
     ]
 
@@ -529,11 +616,23 @@ def dev_line(step: int, epoch: float, metrics: dict, state: dict, patience: int 
     synthetic = metrics.get("SYNTHETIC", {})
     best = state["best"]
     best_official = best["metrics"].get("OFFICIAL_QA", {}).get("recall@10", 0.0)
+    source_part = source_best = ""
+    if "SOURCE_QA" in metrics:  # chỉ có khi cấu hình dùng dev phụ
+        source_part = f" | SOURCE recall@10 {metrics['SOURCE_QA'].get('recall@10', 0.0):.3f}"
+        source_best = (
+            f", SOURCE {best['metrics'].get('SOURCE_QA', {}).get('recall@10', 0.0):.3f}"
+            f", khóa chọn {best['key'][0]:.3f}"
+        )
+    article_part = ""
+    if "article_recall@10" in official:  # chỉ có khi trainer truyền article_of
+        article_part = f" | OFFICIAL cấp Điều recall@10 {official['article_recall@10']:.3f}"
     return (
         f"[dev] bước {step} | epoch {epoch:.2f}"
         f" | OFFICIAL recall@10 {official.get('recall@10', 0.0):.3f} mrr {official.get('mrr', 0.0):.3f}"
+        f"{article_part}"
+        f"{source_part}"
         f" | SYNTHETIC recall@10 {synthetic.get('recall@10', 0.0):.3f}"
-        f" | best bước {best['step']} (OFFICIAL recall@10 {best_official:.3f})"
+        f" | best bước {best['step']} (OFFICIAL recall@10 {best_official:.3f}{source_best})"
         f" | chưa cải thiện {state['evals_since_improvement']}/{patience if patience is not None else '-'}"
     )
 
@@ -550,6 +649,7 @@ def _resume_key(record: dict) -> str:
     resolved.pop("output_dir")
     resolved["config"]["train"].pop("time_budget_hours")
     resolved["config"]["data"].pop("root")
+    resolved["config"]["data"].pop("extra_dev_root")
     canonical = json.dumps(resolved, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
@@ -767,8 +867,14 @@ def prepare_run(run: RunConfig, paths: dict[str, Path], device, model_dir=None) 
     cfg = run.config
     units = _read_jsonl(paths["units"])
     view = build_view(units, _read_jsonl(paths["metadata"]), _read_jsonl(paths["graph_edges"]))
-    queries = parse_queries(_read_jsonl(paths["pairs"]), set(view.units))
+    rows = _read_jsonl(paths["pairs"])
+    if "extra_dev" in paths:  # gộp trước khi parse để query_id trùng giữa hai file bị từ chối
+        rows += _read_jsonl(paths["extra_dev"])
+    queries = parse_queries(rows, set(view.units))
     queries, dropped_negatives = drop_negatives(queries, cfg.data.drop_negative_types)
+    if cfg.data.positive_level == "article":
+        queries, expansion = expand_article_positives(queries, view, cfg.data.article_positive_cap)
+        print(f"[data] positive cấp Điều: {expansion}", flush=True)
     model = _load_model(cfg.model, str(device), model_dir)
     prepare_model(model, run)
     model.train()
@@ -930,11 +1036,14 @@ def train(
             device,
             amp,
             cfg.eval.batch_tokens,
+            article_of=prep.view.article,
         )
         epoch = step / steps_per_epoch
         for origin, values in metrics.items():
             logger.log(step, "dev", values, origin=origin, epoch=epoch)
-        key = selection_key(metrics, step)
+        key = selection_key(
+            metrics, step, cfg.eval.select_origin, cfg.eval.select_level, cfg.eval.select_k
+        )
         state["dev_history"].append({"step": step, "metrics": metrics})
         if state["best"] is None or key > state["best"]["key"]:
             state["best"] = {"step": step, "key": key, "metrics": metrics}
@@ -985,6 +1094,7 @@ def train(
                 amp,
                 scaler,
                 cfg.train.gradcache_mini_batch_tokens,
+                "lse" if cfg.data.positive_level == "article" else "mean",
             )
             lr_used = scheduler.get_last_lr()[0]
             grad_norm, skipped = optimizer_step(
@@ -1083,6 +1193,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--temperature", type=float, required=True)
     parser.add_argument("--output-dir")
     parser.add_argument("--data-root", help="đường dẫn gói dữ liệu, ghi đè data.root của YAML")
+    parser.add_argument("--extra-dev-root", help="mount gói dev phụ, ghi đè data.extra_dev_root")
     parser.add_argument(
         "--time-budget-hours", type=float, help="ghi đè train.time_budget_hours của YAML"
     )
@@ -1096,6 +1207,7 @@ def main(argv: list[str] | None = None) -> None:
         temperature=args.temperature,
         output_dir=args.output_dir,
         data_root=args.data_root,
+        extra_dev_root=args.extra_dev_root,
         time_budget_hours=args.time_budget_hours,
     )
     if args.max_steps is not None:

@@ -1,0 +1,17 @@
+# P1 với giao thức dev mở rộng: giữ nguyên dữ liệu train và siêu tham số của p1_bge_m3_proposed, chỉ thêm dev phụ
+# SOURCE_QA (88 câu / 46 Điều, gói riêng) và chọn checkpoint theo trung bình đều recall@10 của OFFICIAL_QA và
+# SOURCE_QA. Dev phụ chọn theo docs/reports/DEV_ENLARGEMENT_RESEARCH_2026-11-05.md, không dùng kết quả test.
+# Không cùng giao thức dev với P1 đã eval và các ô mmBERT: dùng như phân tích độ nhạy của giao thức dev.
+extends: base.yaml
+model:
+  name: BAAI/bge-m3
+  revision: 5617a9f61b028005a4858fdac845db406aefb181
+  pooling: cls
+  max_seq_length: 8192
+data:
+  pairs: train/pairs.jsonl
+  extra_dev: dev_source_qa.jsonl
+  extra_dev_sha256: ae709964a868357e008165b2f723d0515b2bc4f131a0352a7a4f4673ac73eca4
+eval:
+  select_origin: OFFICIAL_QA+SOURCE_QA
+output_dir: /kaggle/working/p1_bge_m3_proposed_devx

@@ -167,3 +167,23 @@ def test_build_neg_type_applies_mask_hard_and_positive_rules():
         build_neg_type(units, [["a"]], [[{"unit_id": "a", "type": "N_LEX"}]], masked)
     with pytest.raises(ValueError, match="Loại negative"):
         build_neg_type(units, [["a"]], [[{"unit_id": "b", "type": "X"}]], masked)
+
+
+def test_infonce_lse_pooling_equals_bag_softmax():
+    scores = torch.tensor([[0.9, 0.2, 0.5, 0.1]])
+    positive = torch.tensor([[True, True, False, False]])
+    neg_type = torch.tensor([[0, 0, 1, 1]])
+    t = 0.05
+    result = masked_infonce(scores, positive, neg_type, t, positive_pooling="lse")
+    e = (scores.double() / t).exp()[0]  # float64: loss ~3e-4, float32 mất chữ số cuối
+    expected = -math.log(float((e[0] + e[1]) / (e[0] + e[1] + e[2] + e[3])))
+    assert float(result.loss) == pytest.approx(expected, rel=1e-4)
+    # Một positive: lse trùng với công thức mean (mỗi positive đối đầu riêng với negative).
+    single = positive.clone()
+    single[0, 1] = False
+    neg_type_single = torch.tensor([[0, 1, 1, 1]])
+    mean = masked_infonce(scores, single, neg_type_single, t)
+    lse = masked_infonce(scores, single, neg_type_single, t, positive_pooling="lse")
+    assert float(lse.loss) == pytest.approx(float(mean.loss), rel=1e-5)
+    with pytest.raises(ValueError):
+        masked_infonce(scores, positive, neg_type, t, positive_pooling="max")

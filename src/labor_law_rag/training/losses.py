@@ -110,13 +110,20 @@ def masked_infonce(
     neg_type: torch.Tensor,
     temperature: float,
     sample_weight: torch.Tensor | None = None,
+    positive_pooling: str = "mean",
 ) -> InfoNCEResult:
     """Positive-averaged InfoNCE: với mỗi positive p của câu i, loss = -log(e^{s_p/t} / (e^{s_p/t} + sum_n e^{s_n/t})).
 
     n chạy trên negative của riêng câu i (`neg_type > 0`); các positive khác của câu i không vào mẫu số.
     Loss câu i là trung bình trên positive, loss batch là trung bình có trọng số trên câu hợp lệ.
     Dùng softplus(logsumexp(neg) - s_p), bằng đúng công thức trên nhưng ổn định số.
+
+    `positive_pooling="lse"` (multiple-instance): các positive của câu i gộp thành một "bag" có điểm
+    logsumexp(s_p/t); loss = softplus(logsumexp(neg) - logsumexp(pos)). Chỉ cần một positive trong bag điểm cao,
+    nên nhãn cấp Điều (mọi unit của Điều) không ép các unit khác phải khớp câu hỏi.
     """
+    if positive_pooling not in ("mean", "lse"):
+        raise ValueError("positive_pooling phải là mean hoặc lse")
     if temperature <= 0:
         raise ValueError("temperature phải dương")
     if scores.shape != positive_mask.shape or scores.shape != neg_type.shape:
@@ -131,9 +138,13 @@ def masked_infonce(
     neg_logits = logits.masked_fill(~negative, _MASKED)
     valid = negative.any(dim=1)
     lse = torch.logsumexp(neg_logits, dim=1)
-    per_positive = F.softplus(lse.unsqueeze(1) - logits)
-    n_pos = positive_mask.sum(dim=1)
-    per_query = (per_positive * positive_mask).sum(dim=1) / n_pos
+    if positive_pooling == "lse":
+        bag = torch.logsumexp(logits.masked_fill(~positive_mask, _MASKED), dim=1)
+        per_query = F.softplus(lse - bag)
+    else:
+        per_positive = F.softplus(lse.unsqueeze(1) - logits)
+        n_pos = positive_mask.sum(dim=1)
+        per_query = (per_positive * positive_mask).sum(dim=1) / n_pos
     per_query = torch.where(valid, per_query, torch.zeros_like(per_query))
 
     weight = valid.float()
