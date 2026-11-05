@@ -1,0 +1,19 @@
+# P1 cấp Điều với dev mở rộng: p1_bge_m3_article (positive cùng Điều, loss multiple-instance) cộng dev phụ SOURCE_QA
+# (88 câu / 46 Điều, gói riêng, không chạm Điều test). Khóa chọn checkpoint, chốt trước khi xem test: trung bình
+# đều recall@100 cấp Điều của OFFICIAL_QA và SOURCE_QA. Một seed (11), chạy đủ epoch theo time_budget_hours.
+extends: base.yaml
+model:
+  name: BAAI/bge-m3
+  revision: 5617a9f61b028005a4858fdac845db406aefb181
+  pooling: cls
+  max_seq_length: 8192
+data:
+  pairs: train/pairs.jsonl
+  positive_level: article
+  extra_dev: dev_source_qa.jsonl
+  extra_dev_sha256: ae709964a868357e008165b2f723d0515b2bc4f131a0352a7a4f4673ac73eca4
+eval:
+  select_origin: OFFICIAL_QA+SOURCE_QA
+  select_level: article
+  select_k: 100
+output_dir: /kaggle/working/p1_bge_m3_article_devx

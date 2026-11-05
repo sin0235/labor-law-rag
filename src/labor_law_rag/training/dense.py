@@ -624,8 +624,13 @@ def dev_line(step: int, epoch: float, metrics: dict, state: dict, patience: int 
             f", khóa chọn {best['key'][0]:.3f}"
         )
     article_part = ""
-    if "article_recall@10" in official:  # chỉ có khi trainer truyền article_of
-        article_part = f" | OFFICIAL cấp Điều recall@10 {official['article_recall@10']:.3f}"
+    for name, group in (("OFFICIAL", official), ("SOURCE", metrics.get("SOURCE_QA", {}))):
+        if "article_recall@10" in group:  # chỉ có khi trainer truyền article_of
+            article_part += (
+                f" | {name} cấp Điều recall@10 {group['article_recall@10']:.3f}"
+                f" @100 {group.get('article_recall@100', 0.0):.3f}"
+                f" mrr {group.get('article_mrr', 0.0):.3f}"
+            )
     return (
         f"[dev] bước {step} | epoch {epoch:.2f}"
         f" | OFFICIAL recall@10 {official.get('recall@10', 0.0):.3f} mrr {official.get('mrr', 0.0):.3f}"

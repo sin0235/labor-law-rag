@@ -415,3 +415,20 @@ def test_article_cell_differs_from_p1_only_in_objective_and_selection():
         "unit",
         10,
     )
+
+
+def test_article_devx_cell_is_article_cell_plus_extra_dev():
+    both, _ = load_config(CONFIG_DIR / "p1_bge_m3_article_devx.yaml")
+    article, _ = load_config(CONFIG_DIR / "p1_bge_m3_article.yaml")
+    devx, _ = load_config(CONFIG_DIR / "p1_bge_m3_proposed_devx.yaml")
+    ignored = {
+        "output_dir": True,
+        "data": {"extra_dev": True, "extra_dev_sha256": True},
+        "eval": {"select_origin": True},
+    }
+    assert both.model_dump(exclude=ignored) == article.model_dump(exclude=ignored)
+    assert (both.data.extra_dev, both.data.extra_dev_sha256) == (
+        devx.data.extra_dev,
+        devx.data.extra_dev_sha256,
+    )
+    assert both.eval.select_origin == "OFFICIAL_QA+SOURCE_QA"

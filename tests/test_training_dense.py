@@ -751,6 +751,15 @@ def test_dev_line_summarizes_current_best_and_patience():
     assert dense.dev_line(174, 0.76, metrics, state, None).endswith("2/-")
 
 
+def test_dev_line_prints_article_metrics_for_official_and_source():
+    group = {"recall@10": 0.2, "mrr": 0.1, "article_recall@10": 0.4, "article_recall@100": 0.9}
+    metrics = {"OFFICIAL_QA": group, "SOURCE_QA": group, "SYNTHETIC": {"recall@10": 0.5}}
+    state = {"best": {"step": 58, "key": [0.9], "metrics": metrics}, "evals_since_improvement": 0}
+    line = dense.dev_line(58, 0.2, metrics, state, 6)
+    assert "OFFICIAL cấp Điều recall@10 0.400 @100 0.900" in line
+    assert "SOURCE cấp Điều recall@10 0.400 @100 0.900" in line
+
+
 def test_selection_key_macro_averages_named_groups_and_keeps_default():
     metrics = {
         "OFFICIAL_QA": {"recall@10": 0.4, "mrr": 0.2},
