@@ -185,6 +185,10 @@ def _stats(scores, positive_mask, neg_type, logits, valid, per_query) -> dict[st
     stats["margin"] = float((pos_mean - hardest)[valid].mean())
     wins = (scores > hardest.unsqueeze(1)) & positive_mask
     stats["top1_acc"] = float((wins.sum(dim=1).float() / positive_mask.sum(dim=1))[valid].mean())
+    # Với bag (positive_pooling=lse) chỉ cần MỘT positive thắng; top1_acc đếm mọi positive nên bị chặn ở ~1/k.
+    best = scores.masked_fill(~positive_mask, float("-inf")).max(dim=1).values
+    stats["bag_top1_acc"] = float((best > hardest)[valid].float().mean())
+    stats["bag_size"] = float(positive_mask.sum(dim=1).float()[valid].mean())
     return stats
 
 

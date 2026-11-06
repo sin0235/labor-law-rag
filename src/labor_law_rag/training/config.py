@@ -40,6 +40,8 @@ CELL_OVERRIDABLE = frozenset(
         "data.pairs",
         "data.drop_negative_types",
         "data.positive_level",
+        "data.article_sibling_order",
+        "data.article_sibling_min_ratio",
         # Giao thức dev (không đổi dữ liệu train): dev phụ SOURCE_QA và khóa chọn checkpoint đi kèm.
         "data.extra_dev",
         "data.extra_dev_sha256",
@@ -105,6 +107,10 @@ class DataSpec(_Strict):
     # positive mỗi câu, positive gốc luôn giữ) và loss gộp positive kiểu multiple-instance (logsumexp).
     positive_level: Literal["unit", "article"] = "unit"
     article_positive_cap: PositiveInt = 4
+    # Thứ tự chọn unit cùng Điều làm positive thêm. unit_id: thứ tự băm (luật cũ). relevance: giảm dần theo độ
+    # trùng từ vựng có trọng số IDF với câu hỏi; chỉ giữ unit có điểm >= min_ratio x điểm unit gốc.
+    article_sibling_order: Literal["unit_id", "relevance"] = "unit_id"
+    article_sibling_min_ratio: Annotated[float, Field(ge=0.0, le=1.0)] = 0.0
     # Thay file pairs của gói v49 bằng file pairs dựng lại (câu tổng hợp mới) nằm trong gói phụ; đường dẫn
     # tương đối dưới `extra_dev_root`, ghim sha256. null = dùng `pairs` của gói v49.
     pairs_extra: str | None = None
@@ -128,6 +134,8 @@ class DataSpec(_Strict):
             raise ValueError("extra_dev và extra_dev_sha256 phải cùng có hoặc cùng null")
         if (self.pairs_extra is None) != (self.pairs_extra_sha256 is None):
             raise ValueError("pairs_extra và pairs_extra_sha256 phải cùng có hoặc cùng null")
+        if self.article_sibling_min_ratio > 0 and self.article_sibling_order != "relevance":
+            raise ValueError("article_sibling_min_ratio > 0 cần article_sibling_order = relevance")
         if self.pairs_extra is not None and self.extra_dev is None:
             raise ValueError("pairs_extra cần extra_dev (cùng gói phụ, cùng extra_dev_root)")
         return self

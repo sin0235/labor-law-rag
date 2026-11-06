@@ -38,6 +38,7 @@ import hashlib
 import json
 import math
 import random
+import re
 import shutil
 import time
 from collections import Counter
@@ -187,14 +188,40 @@ def drop_negatives(queries: list[Query], types: list[str]) -> tuple[list[Query],
     return kept, {name: removed[name] for name in types}
 
 
-def expand_article_positives(
-    queries: list[Query], view: CorpusView, cap: int
-) -> tuple[list[Query], dict[str, float]]:
-    """Cấp Điều cho câu train: giữ positive gốc, thêm unit cùng Điều (theo unit_id) cho đủ `cap`.
+_TOKEN = re.compile(r"\w+")
 
-    Negative trùng id hoặc trùng văn bản chuẩn hóa với một positive bị bỏ, để không có false negative.
-    Câu dev không đổi. Trả thêm thống kê số positive trước và sau, số negative bị bỏ."""
-    out, before, after, dropped = [], 0, 0, 0
+
+class _Relevance:
+    """Độ liên quan từ vựng câu hỏi - unit: phần trăm tổng IDF của từ trong câu hỏi có mặt trong unit."""
+
+    def __init__(self, texts: dict[str, str]):
+        self.tokens = {uid: set(_TOKEN.findall(text.casefold())) for uid, text in texts.items()}
+        self.df = Counter(word for tokens in self.tokens.values() for word in tokens)
+        self.n = len(texts)
+
+    def idf(self, word: str) -> float:
+        return math.log((self.n + 1) / (self.df[word] + 1)) + 1.0
+
+    def score(self, query: set[str], uid: str) -> float:
+        total = sum(self.idf(w) for w in query)
+        return sum(self.idf(w) for w in query & self.tokens[uid]) / total if total else 0.0
+
+
+def expand_article_positives(
+    queries: list[Query],
+    view: CorpusView,
+    cap: int,
+    order: str = "unit_id",
+    min_ratio: float = 0.0,
+) -> tuple[list[Query], dict[str, float]]:
+    """Cấp Điều cho câu train: giữ positive gốc, thêm unit cùng Điều cho đủ `cap`.
+
+    `order="unit_id"`: theo thứ tự unit_id (băm). `order="relevance"`: giảm dần theo độ trùng từ vựng IDF với
+    câu hỏi, bỏ unit có điểm < `min_ratio` x điểm tốt nhất của positive gốc. Negative trùng id hoặc trùng văn bản
+    chuẩn hóa với một positive bị bỏ, để không có false negative. Câu dev không đổi. Trả thêm thống kê số positive
+    trước và sau, số negative bị bỏ, số unit bị loại vì dưới ngưỡng liên quan."""
+    relevance = _Relevance(view.text) if order == "relevance" else None
+    out, before, after, dropped, below = [], 0, 0, 0, 0
     for q in queries:
         if q.split != "train":
             out.append(q)
@@ -203,6 +230,15 @@ def expand_article_positives(
         have = set(positives)
         articles = dict.fromkeys(a for u in q.positives if (a := view.article.get(u)))
         extra = [u for a in articles for u in sorted(view.by_article[a]) if u not in have]
+        if relevance is not None:
+            words = set(_TOKEN.findall(q.text.casefold()))
+            base = max(relevance.score(words, u) for u in positives)
+            ranked = sorted(
+                ((relevance.score(words, u), u) for u in extra), key=lambda x: (-x[0], x[1])
+            )
+            kept = [u for score, u in ranked if score >= min_ratio * base]
+            below += len(extra) - len(kept)
+            extra = kept
         positives += extra[: max(cap - len(positives), 0)]
         pos_set = set(positives)
         pos_text = {view.text[u] for u in positives}
@@ -220,6 +256,7 @@ def expand_article_positives(
         "mean_positives_before": before / n_train,
         "mean_positives_after": after / n_train,
         "negatives_dropped": float(dropped),
+        "siblings_below_ratio": float(below),
     }
 
 
@@ -883,7 +920,13 @@ def prepare_run(run: RunConfig, paths: dict[str, Path], device, model_dir=None) 
     queries = parse_queries(rows, set(view.units))
     queries, dropped_negatives = drop_negatives(queries, cfg.data.drop_negative_types)
     if cfg.data.positive_level == "article":
-        queries, expansion = expand_article_positives(queries, view, cfg.data.article_positive_cap)
+        queries, expansion = expand_article_positives(
+            queries,
+            view,
+            cfg.data.article_positive_cap,
+            cfg.data.article_sibling_order,
+            cfg.data.article_sibling_min_ratio,
+        )
         print(f"[data] positive cấp Điều: {expansion}", flush=True)
     model = _load_model(cfg.model, str(device), model_dir)
     prepare_model(model, run)
@@ -1145,6 +1188,7 @@ def train(
                 print(
                     f"[train] bước {step} | epoch {epoch:.2f}"
                     f" | loss {values['loss']:.4f} | top1 {values.get('top1_acc', float('nan')):.2f}"
+                    f" | bag_top1 {values.get('bag_top1_acc', float('nan')):.2f}"
                     f" | lr {lr_used:.2e} | grad_norm {grad_norm:.1f}"
                     f" | {values['step_time_s']:.1f}s/bước | phiên {used_h:.2f}h{limit}"
                     f" | eval kế tiếp ở bước {(step // every + 1) * every}",

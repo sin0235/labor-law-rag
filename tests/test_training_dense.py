@@ -824,6 +824,48 @@ def test_expand_article_positives_keeps_gold_caps_and_drops_colliding_negatives(
     assert capped[0].positives == ("a2", "a1")
 
 
+def test_expand_article_positives_by_relevance_orders_and_filters_siblings():
+    def unit(uid, text):
+        return {"unit_id": uid, "text_raw": text}
+
+    def meta(uid, article):
+        return {
+            "unit_id": uid,
+            "source_entity_id": f"se-{uid}",
+            "document": {"number": "1/2020"},
+            "structure": {"path": [f"ARTICLE:{article}"]},
+            "unit_type": "PROVISION_VERSION",
+        }
+
+    units = [
+        unit("a1", "nghỉ phép năm có lương mười hai ngày"),  # unit gốc
+        unit(
+            "a2", "tiền lương làm thêm giờ ban đêm"
+        ),  # thứ tự băm đứng trước a3 nhưng ít liên quan
+        unit("a3", "nghỉ phép năm tăng theo thâm niên làm việc"),
+        unit("a4", "quy định về an toàn vệ sinh"),  # không liên quan
+        unit("b1", "bốn"),
+    ]
+    metadata = [meta(u, 2 if u == "b1" else 1) for u in ("a1", "a2", "a3", "a4", "b1")]
+    view = dense.build_view(units, metadata, [])
+    query = dense.Query(
+        "t", "nghỉ phép năm có lương bao nhiêu ngày", "train", "SYNTHETIC", ("a1",), ()
+    )
+    by_hash, _ = dense.expand_article_positives([query], view, cap=3)
+    assert by_hash[0].positives == ("a1", "a2", "a3")
+    by_relevance, stats = dense.expand_article_positives([query], view, cap=3, order="relevance")
+    assert by_relevance[0].positives == (
+        "a1",
+        "a3",
+        "a2",
+    )  # a3 liên quan hơn a2, a4 xếp cuối bị cap loại
+    floored, stats = dense.expand_article_positives(
+        [query], view, cap=4, order="relevance", min_ratio=0.3
+    )
+    assert floored[0].positives[:2] == ("a1", "a3")
+    assert "a4" not in floored[0].positives and stats["siblings_below_ratio"] >= 1.0
+
+
 def test_selection_key_depth_100_uses_deeper_article_recall():
     metrics = {
         "OFFICIAL_QA": {"article_recall@10": 0.3, "article_recall@100": 0.8, "article_mrr": 0.1}

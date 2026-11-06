@@ -31,6 +31,10 @@ data:
   # unit: positive là unit gán nhãn. article: thêm unit cùng Điều (tối đa article_positive_cap positive mỗi câu), loss gộp kiểu multiple-instance.
   positive_level: unit
   article_positive_cap: 4
+  # Thứ tự chọn positive thêm cùng Điều: unit_id (băm, luật cũ) hoặc relevance (độ trùng từ vựng IDF với câu hỏi);
+  # min_ratio: chỉ giữ unit có điểm >= min_ratio x điểm unit gốc (0 = không lọc).
+  article_sibling_order: unit_id
+  article_sibling_min_ratio: 0.0
   units: corpus/data/processed/expand/2026-09-04/fair_eval_v48_data_repair/logical_units/logical_retrieval_units.jsonl
   metadata: corpus/artifacts/indexes/expand/fair_eval_v48_data_repair/c1/metadata/metadata.jsonl
   graph_edges: corpus/artifacts/runs/expand/fair_eval_2026-10-24_v31/original_278/review_repair_v48/prepared_data_native/graph/graph_edges.jsonl

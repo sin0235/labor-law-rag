@@ -187,3 +187,14 @@ def test_infonce_lse_pooling_equals_bag_softmax():
     assert float(lse.loss) == pytest.approx(float(mean.loss), rel=1e-5)
     with pytest.raises(ValueError):
         masked_infonce(scores, positive, neg_type, t, positive_pooling="max")
+
+
+def test_bag_top1_counts_one_winning_positive_while_top1_counts_all():
+    # 1 câu, 4 positive: chỉ positive đầu (0,9) thắng negative khó nhất (0,5); ba positive còn lại (0,2) thua.
+    scores = torch.tensor([[0.9, 0.2, 0.2, 0.2, 0.5, 0.1]])
+    positive = torch.tensor([[True, True, True, True, False, False]])
+    neg_type = torch.tensor([[0, 0, 0, 0, 1, 4]])
+    stats = masked_infonce(scores, positive, neg_type, 0.05, positive_pooling="lse").stats
+    assert stats["top1_acc"] == pytest.approx(0.25)
+    assert stats["bag_top1_acc"] == 1.0
+    assert stats["bag_size"] == 4.0
