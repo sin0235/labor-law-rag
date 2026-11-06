@@ -335,7 +335,9 @@ def test_repo_cells_only_override_allowed_keys_and_share_locked_values():
     )
     # Ô devx cố ý đổi giao thức dev; test_devx_cell_differs_from_p1_only_in_dev_protocol ghim đúng khóa khác.
     cells = [
-        path for path in cells if not path.stem.endswith(("_devx", "_article", "_luna", "_luna_v2"))
+        path
+        for path in cells
+        if not path.stem.endswith(("_devx", "_article", "_luna", "_luna_v2", "_luna_v3"))
     ]
     assert len(cells) >= 5
     loaded = [load_config(path)[0] for path in cells]
@@ -477,3 +479,18 @@ def test_luna_v2_cell_differs_from_luna_only_in_sibling_selection():
     )
     with pytest.raises(ValueError, match="article_sibling_min_ratio"):
         type(luna.data)(**{**luna.data.model_dump(), "article_sibling_min_ratio": 0.5})
+
+
+def test_luna_v3_cell_differs_from_luna_v2_only_in_pairs_and_selection_key():
+    v3, _ = load_config(CONFIG_DIR / "p1_bge_m3_article_luna_v3.yaml")
+    v2, _ = load_config(CONFIG_DIR / "p1_bge_m3_article_luna_v2.yaml")
+    ignored = {
+        "output_dir": True,
+        "data": {"pairs_extra": True, "pairs_extra_sha256": True},
+        "eval": {"select_origin": True},
+    }
+    assert v3.model_dump(exclude=ignored) == v2.model_dump(exclude=ignored)
+    assert v3.data.pairs_extra == "pairs_luna_v2.jsonl"
+    assert v3.data.pairs_extra_sha256 != v2.data.pairs_extra_sha256
+    assert v3.eval.select_origin == "OFFICIAL_QA"
+    assert v2.eval.select_origin == "OFFICIAL_QA+SOURCE_QA"
