@@ -7,6 +7,7 @@ import pytest
 torch = pytest.importorskip("torch")
 
 from labor_law_rag.training.losses import (
+    NEG_DENSE,
     NEG_INBATCH,
     NEG_LEX,
     NEG_STRUCT,
@@ -198,3 +199,15 @@ def test_bag_top1_counts_one_winning_positive_while_top1_counts_all():
     assert stats["top1_acc"] == pytest.approx(0.25)
     assert stats["bag_top1_acc"] == 1.0
     assert stats["bag_size"] == 4.0
+
+
+def test_dense_negative_counts_as_hard_and_is_reported_by_type():
+    units = ["a", "b", "c"]
+    hard = [[{"unit_id": "b", "type": "N_DENSE"}], []]
+    neg_type, _ = build_neg_type(units, [["a"], ["c"]], hard, lambda pos, uid: False)
+    assert neg_type[0, 1].item() == NEG_DENSE
+    scores = torch.tensor([[0.9, 0.6, 0.1], [0.2, 0.3, 0.8]])
+    positive = torch.tensor([[True, False, False], [False, False, True]])
+    stats = masked_infonce(scores, positive, neg_type, TAU).stats
+    assert stats["neg_count/N_DENSE"] == 0.5
+    assert stats["frac_zero_hard"] == 0.5

@@ -8,6 +8,7 @@ Quy ước `neg_type[i, j]` (câu i, unit j trong pool của batch):
     0 = không được làm negative (positive của chính câu i, hoặc bị mask in-batch)
     1/2/3 = hard negative của chính câu i (N_LEX / N_STRUCT / N_TEMP)
     4 = unit của câu khác, không bị mask, làm in-batch negative
+    5 = hard negative của chính câu i do dense retriever zero-shot chọn (N_DENSE)
 Câu không có hard negative vẫn dùng in-batch negative; câu không còn negative nào bị đánh dấu `valid=False`
 và không đóng góp vào loss.
 """
@@ -20,9 +21,17 @@ from dataclasses import dataclass
 import torch
 import torch.nn.functional as F
 
-NEG_NONE, NEG_LEX, NEG_STRUCT, NEG_TEMP, NEG_INBATCH = 0, 1, 2, 3, 4
-NEG_CODES = {"N_LEX": NEG_LEX, "N_STRUCT": NEG_STRUCT, "N_TEMP": NEG_TEMP}
-NEG_NAMES = {NEG_LEX: "N_LEX", NEG_STRUCT: "N_STRUCT", NEG_TEMP: "N_TEMP", NEG_INBATCH: "IN_BATCH"}
+NEG_NONE, NEG_LEX, NEG_STRUCT, NEG_TEMP, NEG_INBATCH, NEG_DENSE = 0, 1, 2, 3, 4, 5
+NEG_CODES = {"N_LEX": NEG_LEX, "N_STRUCT": NEG_STRUCT, "N_TEMP": NEG_TEMP, "N_DENSE": NEG_DENSE}
+NEG_NAMES = {
+    NEG_LEX: "N_LEX",
+    NEG_STRUCT: "N_STRUCT",
+    NEG_TEMP: "N_TEMP",
+    NEG_INBATCH: "IN_BATCH",
+    NEG_DENSE: "N_DENSE",
+}
+# Mã của hard negative riêng từng câu (khác in-batch); dùng để đếm câu không có hard negative.
+HARD_CODES = (NEG_LEX, NEG_STRUCT, NEG_TEMP, NEG_DENSE)
 # Giá trị đệm hữu hạn thay -inf để logsumexp và đạo hàm không ra NaN khi một câu không có negative.
 _MASKED = -1e30
 
@@ -167,7 +176,9 @@ def _stats(scores, positive_mask, neg_type, logits, valid, per_query) -> dict[st
         "n_queries": float(scores.shape[0]),
         "n_valid": float(valid.sum()),
         "frac_zero_hard": float(
-            (((neg_type >= 1) & (neg_type <= 3)).sum(dim=1) == 0).float().mean()
+            (torch.isin(neg_type, torch.tensor(HARD_CODES, device=neg_type.device)).sum(dim=1) == 0)
+            .float()
+            .mean()
         ),
         "pos_cos": float(scores[positive_mask].mean()),
     }

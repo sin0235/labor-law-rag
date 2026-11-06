@@ -96,7 +96,7 @@ class DataSpec(_Strict):
     metadata: str
     graph_edges: str
     # Loại negative bỏ khỏi dữ liệu train (ablation: P1 bỏ N_TEMP). [] = dùng nguyên file pairs.
-    drop_negative_types: list[Literal["N_LEX", "N_STRUCT", "N_TEMP"]]
+    drop_negative_types: list[Literal["N_LEX", "N_STRUCT", "N_TEMP", "N_DENSE"]]
     # Dev phụ không train: jsonl cùng schema pairs (split=dev, origin=SOURCE_QA) nằm ngoài gói v49, vì gói
     # dữ liệu là bản duy nhất không sửa. `extra_dev` là đường dẫn tương đối dưới `extra_dev_root` (mount của
     # gói dev phụ, đổi theo môi trường nên không vào resume_key); sha256 ghim đúng file. null = không dùng.
