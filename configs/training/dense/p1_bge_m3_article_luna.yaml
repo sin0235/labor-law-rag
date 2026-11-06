@@ -1,0 +1,21 @@
+# P1 cấp Điều với câu tổng hợp do GPT-6 Luna sinh (thay hẳn bộ Qwen), dev phụ SOURCE_QA như p1_bge_m3_article_devx.
+# Cùng ô article_devx về mô hình, loss, dev và khóa chọn checkpoint; chỉ khác file pairs: dựng lại từ
+# synthetic_queries_2026-11-06_luna_v1 (FULL + PARTIAL không lộ đáp án) và đọc từ gói phụ qua pairs_extra.
+extends: base.yaml
+model:
+  name: BAAI/bge-m3
+  revision: 5617a9f61b028005a4858fdac845db406aefb181
+  pooling: cls
+  max_seq_length: 8192
+data:
+  pairs: train/pairs.jsonl
+  positive_level: article
+  pairs_extra: pairs_luna.jsonl
+  pairs_extra_sha256: 6c4d261891aed5c8112bcf5c445ff2cadc066a61bc8372dcfd5c69ce1ee38fc5
+  extra_dev: dev_source_qa.jsonl
+  extra_dev_sha256: ae709964a868357e008165b2f723d0515b2bc4f131a0352a7a4f4673ac73eca4
+eval:
+  select_origin: OFFICIAL_QA+SOURCE_QA
+  select_level: article
+  select_k: 100
+output_dir: /kaggle/working/p1_bge_m3_article_luna

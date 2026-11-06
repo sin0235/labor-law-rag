@@ -25,6 +25,9 @@ data:
   extra_dev: null
   extra_dev_sha256: null
   extra_dev_root: null
+  # Thay file pairs của gói v49 bằng file pairs dựng lại nằm trong gói phụ (đường dẫn dưới extra_dev_root); null = dùng pairs của gói v49.
+  pairs_extra: null
+  pairs_extra_sha256: null
   # unit: positive là unit gán nhãn. article: thêm unit cùng Điều (tối đa article_positive_cap positive mỗi câu), loss gộp kiểu multiple-instance.
   positive_level: unit
   article_positive_cap: 4

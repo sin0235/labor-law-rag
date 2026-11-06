@@ -140,6 +140,11 @@ def verified_inputs(run: RunConfig) -> dict[str, Path]:
         if _sha256(extra) != data.extra_dev_sha256:
             raise DenseTrainingError(f"lệch sha256 so với YAML: {data.extra_dev}")
         paths["extra_dev"] = extra
+    if data.pairs_extra is not None:
+        pairs_extra = Path(data.extra_dev_root) / data.pairs_extra
+        if _sha256(pairs_extra) != data.pairs_extra_sha256:
+            raise DenseTrainingError(f"lệch sha256 so với YAML: {data.pairs_extra}")
+        paths["pairs"] = pairs_extra
     return paths
 
 

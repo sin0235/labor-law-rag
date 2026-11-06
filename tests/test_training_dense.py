@@ -891,3 +891,42 @@ def test_extra_dev_file_with_wrong_sha_is_refused(setup, tmp_path):
     )
     with pytest.raises(dense.DenseTrainingError, match="lệch sha256"):
         dense.verified_inputs(run)
+
+
+def test_pairs_extra_replaces_pairs_of_data_package(setup, tmp_path):
+    root = tmp_path / "extra"
+    _write_jsonl(root / "dev_source_qa.jsonl", [_row("source-qa:1", "dev", "SOURCE_QA")])
+    _write_jsonl(root / "pairs_new.jsonl", [_row("synthetic:new", "train", "SYNTHETIC")])
+    digest = {
+        name: hashlib.sha256((root / name).read_bytes()).hexdigest()
+        for name in ("dev_source_qa.jsonl", "pairs_new.jsonl")
+    }
+    run, _ = setup(
+        data={
+            "extra_dev": "dev_source_qa.jsonl",
+            "extra_dev_sha256": digest["dev_source_qa.jsonl"],
+            "extra_dev_root": str(root),
+            "pairs_extra": "pairs_new.jsonl",
+            "pairs_extra_sha256": digest["pairs_new.jsonl"],
+        }
+    )
+    paths = dense.verified_inputs(run)
+    assert paths["pairs"] == root / "pairs_new.jsonl"
+
+
+def test_pairs_extra_with_wrong_sha_is_refused(setup, tmp_path):
+    root = tmp_path / "extra"
+    _write_jsonl(root / "dev_source_qa.jsonl", [_row("source-qa:1", "dev", "SOURCE_QA")])
+    _write_jsonl(root / "pairs_new.jsonl", [_row("synthetic:new", "train", "SYNTHETIC")])
+    sha = hashlib.sha256((root / "dev_source_qa.jsonl").read_bytes()).hexdigest()
+    run, _ = setup(
+        data={
+            "extra_dev": "dev_source_qa.jsonl",
+            "extra_dev_sha256": sha,
+            "extra_dev_root": str(root),
+            "pairs_extra": "pairs_new.jsonl",
+            "pairs_extra_sha256": "0" * 64,
+        }
+    )
+    with pytest.raises(dense.DenseTrainingError, match="lệch sha256"):
+        dense.verified_inputs(run)

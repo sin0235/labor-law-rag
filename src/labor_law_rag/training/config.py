@@ -43,6 +43,8 @@ CELL_OVERRIDABLE = frozenset(
         # Giao thức dev (không đổi dữ liệu train): dev phụ SOURCE_QA và khóa chọn checkpoint đi kèm.
         "data.extra_dev",
         "data.extra_dev_sha256",
+        "data.pairs_extra",
+        "data.pairs_extra_sha256",
         "eval.select_origin",
         "eval.select_level",
         "eval.select_k",
@@ -103,13 +105,19 @@ class DataSpec(_Strict):
     # positive mỗi câu, positive gốc luôn giữ) và loss gộp positive kiểu multiple-instance (logsumexp).
     positive_level: Literal["unit", "article"] = "unit"
     article_positive_cap: PositiveInt = 4
+    # Thay file pairs của gói v49 bằng file pairs dựng lại (câu tổng hợp mới) nằm trong gói phụ; đường dẫn
+    # tương đối dưới `extra_dev_root`, ghim sha256. null = dùng `pairs` của gói v49.
+    pairs_extra: str | None = None
+    pairs_extra_sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")] | None = None
 
     @field_validator("drop_negative_types")
     @classmethod
     def check_drop_types(cls, values: list[str]) -> list[str]:
         return _unique(values)
 
-    @field_validator("freeze", "pairs", "units", "metadata", "graph_edges", "extra_dev")
+    @field_validator(
+        "freeze", "pairs", "units", "metadata", "graph_edges", "extra_dev", "pairs_extra"
+    )
     @classmethod
     def check_relative(cls, value: str | None) -> str | None:
         return value if value is None else _relative_data_path(value)
@@ -118,6 +126,10 @@ class DataSpec(_Strict):
     def check_extra_dev_pinned(self) -> DataSpec:
         if (self.extra_dev is None) != (self.extra_dev_sha256 is None):
             raise ValueError("extra_dev và extra_dev_sha256 phải cùng có hoặc cùng null")
+        if (self.pairs_extra is None) != (self.pairs_extra_sha256 is None):
+            raise ValueError("pairs_extra và pairs_extra_sha256 phải cùng có hoặc cùng null")
+        if self.pairs_extra is not None and self.extra_dev is None:
+            raise ValueError("pairs_extra cần extra_dev (cùng gói phụ, cùng extra_dev_root)")
         return self
 
     @field_validator("pairs")

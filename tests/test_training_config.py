@@ -334,7 +334,7 @@ def test_repo_cells_only_override_allowed_keys_and_share_locked_values():
         (Path(__file__).resolve().parents[1] / "configs/training/dense").glob("*_*.yaml")
     )
     # Ô devx cố ý đổi giao thức dev; test_devx_cell_differs_from_p1_only_in_dev_protocol ghim đúng khóa khác.
-    cells = [path for path in cells if not path.stem.endswith(("_devx", "_article"))]
+    cells = [path for path in cells if not path.stem.endswith(("_devx", "_article", "_luna"))]
     assert len(cells) >= 5
     loaded = [load_config(path)[0] for path in cells]
     for config in loaded:
@@ -432,3 +432,29 @@ def test_article_devx_cell_is_article_cell_plus_extra_dev():
         devx.data.extra_dev_sha256,
     )
     assert both.eval.select_origin == "OFFICIAL_QA+SOURCE_QA"
+
+
+def test_pairs_extra_must_be_pinned_and_come_with_extra_dev():
+    base, _ = load_config(CONFIG_DIR / "p1_bge_m3_article_devx.yaml")
+    data = base.data.model_dump()
+    with pytest.raises(ValueError, match="pairs_extra"):
+        type(base.data)(**{**data, "pairs_extra": "pairs.jsonl"})
+    with pytest.raises(ValueError, match="extra_dev"):
+        type(base.data)(
+            **{
+                **data,
+                "extra_dev": None,
+                "extra_dev_sha256": None,
+                "pairs_extra": "pairs.jsonl",
+                "pairs_extra_sha256": "0" * 64,
+            }
+        )
+
+
+def test_luna_cell_is_article_devx_cell_with_replaced_pairs():
+    luna, _ = load_config(CONFIG_DIR / "p1_bge_m3_article_luna.yaml")
+    devx, _ = load_config(CONFIG_DIR / "p1_bge_m3_article_devx.yaml")
+    ignored = {"output_dir": True, "data": {"pairs_extra": True, "pairs_extra_sha256": True}}
+    assert luna.model_dump(exclude=ignored) == devx.model_dump(exclude=ignored)
+    assert luna.data.pairs_extra == "pairs_luna.jsonl"
+    assert len(luna.data.pairs_extra_sha256) == 64
