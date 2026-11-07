@@ -337,7 +337,7 @@ def test_repo_cells_only_override_allowed_keys_and_share_locked_values():
     cells = [
         path
         for path in cells
-        if not path.stem.endswith(("_devx", "_article", "_luna", "_luna_v2", "_luna_v3", "_luna_v4"))
+        if not path.stem.endswith(("_devx", "_article", "_luna", "_luna_v2", "_luna_v3", "_luna_v4", "_luna_v4_lr5e6"))
     ]
     assert len(cells) >= 5
     loaded = [load_config(path)[0] for path in cells]
@@ -503,3 +503,12 @@ def test_luna_v4_cell_differs_from_luna_v3_only_in_pairs():
     assert v4.model_dump(exclude=ignored) == v3.model_dump(exclude=ignored)
     assert v4.data.pairs_extra == "pairs_luna_dense.jsonl"
     assert v4.data.pairs_extra_sha256 != v3.data.pairs_extra_sha256
+
+
+def test_luna_v4_lr5e6_cell_differs_from_luna_v4_only_in_lr():
+    lr5, _ = load_config(CONFIG_DIR / "p1_bge_m3_article_luna_v4_lr5e6.yaml")
+    v4, _ = load_config(CONFIG_DIR / "p1_bge_m3_article_luna_v4.yaml")
+    ignored = {"output_dir": True, "search": {"lr": True}}
+    assert lr5.model_dump(exclude=ignored) == v4.model_dump(exclude=ignored)
+    assert lr5.search.lr == [5.0e-6]
+    assert v4.search.lr == [1.0e-5]
