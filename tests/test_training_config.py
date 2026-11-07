@@ -526,7 +526,7 @@ def test_luna_v4_sched_cells_differ_from_luna_v4_only_in_schedule_and_lr():
         cell, _ = load_config(CONFIG_DIR / f"p1_bge_m3_article_{name}.yaml")
         assert cell.model_dump(exclude=ignored) == v4.model_dump(exclude=ignored)
         assert cell.search.lr == [lr]
-        assert (cell.train.max_epochs, cell.train.warmup_ratio, cell.train.warmup_steps) == (2, 0.1, None)
+        assert (cell.train.max_epochs, cell.train.warmup_ratio, cell.train.warmup_steps) == (4, 0.1, None)
 
 
 def test_luna_v4_guard_cell_differs_from_luna_v4_only_in_guard():

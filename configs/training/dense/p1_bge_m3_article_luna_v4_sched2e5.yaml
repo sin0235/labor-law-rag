@@ -1,4 +1,4 @@
-# p1_bge_m3_article_luna_v4_sched2e5: như luna_v4 nhưng có lịch lr giảm tuyến tính về 0 qua 2 epoch (warmup 10%), lr đỉnh 2.0e-5.
+# p1_bge_m3_article_luna_v4_sched2e5: như luna_v4 nhưng có lịch lr giảm tuyến tính về 0 qua 4 epoch (warmup 10%), lr đỉnh 2.0e-5.
 # Thăm dò: lr 2e-5 sập khi giữ hằng (lượt dò 04/11), thử lại khi lr giảm về 0. Tiêu chí phụ: recall@10 cấp Điều không thấp hơn lần eval đầu quá 0,02. Chọn checkpoint bằng dev, không bằng test.
 extends: base.yaml
 model:
@@ -24,7 +24,7 @@ eval:
 search:
   lr: [2.0e-5]
 train:
-  max_epochs: 2
+  max_epochs: 4
   warmup_ratio: 0.1
   warmup_steps: null
 output_dir: /kaggle/working/p1_bge_m3_article_luna_v4_sched2e5
