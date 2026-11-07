@@ -54,6 +54,8 @@ CELL_OVERRIDABLE = frozenset(
         "eval.select_origin",
         "eval.select_level",
         "eval.select_k",
+        "eval.select_guard_k",
+        "eval.select_guard_margin",
         "output_dir",
     }
 )
@@ -220,6 +222,11 @@ class EvalSpec(_Strict):
     select_level: Literal["unit", "article"] = "unit"
     # Độ sâu recall dùng chọn checkpoint: 10 (luật cũ) hoặc 100 (pool trước rerank, cần 100 trong `ks`).
     select_k: Literal[10, 100] = 10
+    # Tiêu chí phụ (07/11/2026): checkpoint chỉ được chọn làm best khi recall cấp `select_level` ở độ sâu
+    # `select_guard_k` trên `select_origin` không thấp hơn lần eval đầu (chưa train) quá `select_guard_margin`.
+    # null: không áp dụng (luật cũ). Eval bước 0 luôn đủ điều kiện nên best không bao giờ rỗng.
+    select_guard_k: Literal[10, 100] | None = None
+    select_guard_margin: Annotated[float, Field(ge=0, le=1)] = 0.02
     ks: Annotated[list[PositiveInt], Field(min_length=1)]
 
     @field_validator("ks")
@@ -233,6 +240,8 @@ class EvalSpec(_Strict):
     def check_select_k_in_ks(self) -> EvalSpec:
         if self.select_k not in self.ks:
             raise ValueError("select_k phải nằm trong ks")
+        if self.select_guard_k is not None and self.select_guard_k not in self.ks:
+            raise ValueError("select_guard_k phải nằm trong ks")
         return self
 
 

@@ -19,6 +19,8 @@ eval:
   select_origin: OFFICIAL_QA
   select_level: article
   select_k: 100
+  select_guard_k: 10
+  select_guard_margin: 0.02
 search:
   lr: [5.0e-6]
 output_dir: /kaggle/working/p1_bge_m3_article_luna_v4_lr5e6

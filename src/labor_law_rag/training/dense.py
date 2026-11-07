@@ -647,6 +647,27 @@ def selection_key(
     ]
 
 
+def guard_ok(
+    metrics: dict,
+    baseline: dict,
+    select_origin: str,
+    select_level: str,
+    guard_k: int | None,
+    margin: float,
+) -> bool:
+    """Tiêu chí phụ: recall ở độ sâu `guard_k` (trung bình các nhóm của `select_origin`) không thấp hơn
+    lần eval đầu (chưa train) quá `margin`. `guard_k` null: luôn đạt."""
+    if guard_k is None:
+        return True
+    name = f"{'article_' if select_level == 'article' else ''}recall@{guard_k}"
+    groups = select_origin.split("+")
+
+    def score(values: dict) -> float:
+        return sum(values.get(g, {}).get(name, 0.0) for g in groups) / len(groups)
+
+    return score(metrics) >= score(baseline) - margin - 1e-9
+
+
 PROGRESS_EVERY = (
     5  # in một dòng tiến độ train mỗi 5 bước (stdout, hiện trực tiếp ở Logs của Kaggle)
 )
@@ -1098,8 +1119,18 @@ def train(
             metrics, step, cfg.eval.select_origin, cfg.eval.select_level, cfg.eval.select_k
         )
         state["dev_history"].append({"step": step, "metrics": metrics})
-        if state["best"] is None or key > state["best"]["key"]:
-            state["best"] = {"step": step, "key": key, "metrics": metrics}
+        eligible = guard_ok(
+            metrics,
+            state["dev_history"][0]["metrics"],
+            cfg.eval.select_origin,
+            cfg.eval.select_level,
+            cfg.eval.select_guard_k,
+            cfg.eval.select_guard_margin,
+        )
+        best = state["best"]
+        best_eligible = best is None or best.get("eligible", True)
+        if best is None or (eligible and (not best_eligible or key > best["key"])):
+            state["best"] = {"step": step, "key": key, "metrics": metrics, "eligible": eligible}
             save_best(out, model)
         # Chọn best theo khóa đầy đủ (luật đã khóa); bộ đếm patience chỉ reset khi cải thiện đáng kể.
         ref = state["plateau_ref"]

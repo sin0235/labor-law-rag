@@ -86,6 +86,9 @@ eval:
   # unit: recall cấp unit (luật 02/11). article: cấp Điều như bộ test. select_k: độ sâu recall chọn checkpoint (10 hoặc 100).
   select_level: unit
   select_k: 10
+  # Tiêu chí phụ 07/11: null = tắt; ô đặt 10 để loại checkpoint có recall@10 thấp hơn lần eval đầu quá margin.
+  select_guard_k: null
+  select_guard_margin: 0.02
   ks: [10, 50, 100]
 # 3 seed cố định (proposal 2.4.5). Toàn chốt 03/11 cùng cấu hình chung; không đặt trần epoch.
 seeds: [11, 22, 33]

@@ -337,7 +337,7 @@ def test_repo_cells_only_override_allowed_keys_and_share_locked_values():
     cells = [
         path
         for path in cells
-        if not path.stem.endswith(("_devx", "_article", "_luna", "_luna_v2", "_luna_v3", "_luna_v4", "_luna_v4_lr5e6", "_luna_v4_sched", "_luna_v4_sched2e5"))
+        if not path.stem.endswith(("_devx", "_article", "_luna", "_luna_v2", "_luna_v3", "_luna_v4", "_luna_v4_lr5e6", "_luna_v4_sched", "_luna_v4_sched2e5", "_luna_v4_guard"))
     ]
     assert len(cells) >= 5
     loaded = [load_config(path)[0] for path in cells]
@@ -508,7 +508,7 @@ def test_luna_v4_cell_differs_from_luna_v3_only_in_pairs():
 def test_luna_v4_lr5e6_cell_differs_from_luna_v4_only_in_lr():
     lr5, _ = load_config(CONFIG_DIR / "p1_bge_m3_article_luna_v4_lr5e6.yaml")
     v4, _ = load_config(CONFIG_DIR / "p1_bge_m3_article_luna_v4.yaml")
-    ignored = {"output_dir": True, "search": {"lr": True}}
+    ignored = {"output_dir": True, "search": {"lr": True}, "eval": {"select_guard_k": True, "select_guard_margin": True}}
     assert lr5.model_dump(exclude=ignored) == v4.model_dump(exclude=ignored)
     assert lr5.search.lr == [5.0e-6]
     assert v4.search.lr == [1.0e-5]
@@ -519,6 +519,7 @@ def test_luna_v4_sched_cells_differ_from_luna_v4_only_in_schedule_and_lr():
     ignored = {
         "output_dir": True,
         "search": {"lr": True},
+        "eval": {"select_guard_k": True, "select_guard_margin": True},
         "train": {"max_epochs": True, "warmup_ratio": True, "warmup_steps": True},
     }
     for name, lr in (("luna_v4_sched", 1.0e-5), ("luna_v4_sched2e5", 2.0e-5)):
@@ -526,3 +527,11 @@ def test_luna_v4_sched_cells_differ_from_luna_v4_only_in_schedule_and_lr():
         assert cell.model_dump(exclude=ignored) == v4.model_dump(exclude=ignored)
         assert cell.search.lr == [lr]
         assert (cell.train.max_epochs, cell.train.warmup_ratio, cell.train.warmup_steps) == (2, 0.1, None)
+
+
+def test_luna_v4_guard_cell_differs_from_luna_v4_only_in_guard():
+    guard, _ = load_config(CONFIG_DIR / "p1_bge_m3_article_luna_v4_guard.yaml")
+    v4, _ = load_config(CONFIG_DIR / "p1_bge_m3_article_luna_v4.yaml")
+    ignored = {"output_dir": True, "eval": {"select_guard_k": True}}
+    assert guard.model_dump(exclude=ignored) == v4.model_dump(exclude=ignored)
+    assert (guard.eval.select_guard_k, v4.eval.select_guard_k) == (10, None)
