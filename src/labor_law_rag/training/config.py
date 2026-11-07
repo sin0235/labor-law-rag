@@ -37,6 +37,10 @@ CELL_OVERRIDABLE = frozenset(
         "model.pooling",
         "model.max_seq_length",
         "search.lr",
+        # Lịch lr (07/11/2026 Toàn): ô được đặt trần epoch để lr giảm tuyến tính về 0; khóa cặp với warmup.
+        "train.max_epochs",
+        "train.warmup_ratio",
+        "train.warmup_steps",
         "data.pairs",
         "data.drop_negative_types",
         "data.positive_level",
