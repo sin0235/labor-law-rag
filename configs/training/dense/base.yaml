@@ -70,7 +70,9 @@ search:
   # 0,134 còn lr 1e-5 giữ 0,280. Ví dụ FlagEmbedding cũng dùng 1e-5. Ô mmBERT ghi đè.
   lr: [1.0e-5]
   # Hợp đồng train_pairs: 0,02 (FlagEmbedding mặc định), 0,05 (= scale 20 của MNRL).
-  temperature: [0.02, 0.05]
+  # 07/11/2026 Toàn xác nhận thêm 0,1 để ablation nhiệt độ cho ô luna_v4 (0,02 và 0,05 làm negative khó mất gradient;
+  # xem thống kê neg_mass trong luna_v3/v4); ô khác không dùng.
+  temperature: [0.02, 0.05, 0.1]
 eval:
   # 14.605 câu train / 64 = 229 bước mỗi epoch: đánh giá 4 lần mỗi epoch. Encode toàn corpus ở 8192
   # mất 284 s (mmBERT), 439 s (BGE-M3) theo kernel tlcn-dense-backbone-check v2. Lượt dò 04/11: đỉnh dev nằm

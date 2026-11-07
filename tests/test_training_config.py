@@ -55,7 +55,7 @@ def _setup(tmp_path, cell="p1_bge_m3_dpr", base_changes=None, cell_changes=None)
 def test_repo_cells_load_once_placeholders_are_filled(tmp_path, cell):
     config, files = load_config(_setup(tmp_path, cell))
     assert set(files) == {f"{cell}.yaml", "base.yaml"}
-    assert config.search.temperature == [0.02, 0.05]
+    assert config.search.temperature == [0.02, 0.05, 0.1]
     assert config.data.pairs.startswith("train/pairs")
     if cell.startswith("c1_mmbert"):
         assert config.model.name == "jhu-clsp/mmBERT-base"
