@@ -107,6 +107,24 @@ artifacts/runs/**
 !artifacts/runs/expand/eval_luna_2026-11-09/replay_pub/support/
 !artifacts/runs/expand/eval_luna_2026-11-09/replay_pub/support/*.py
 !artifacts/runs/expand/eval_luna_2026-11-09/replay_pub/support/*.json
+# Shard A29 và replay Q2 ngày đăng (BM25, AITeamVN); output, trace và tar.bin vẫn bị ignore.
+!artifacts/runs/expand/eval_luna_2026-11-09/replay_a29/
+!artifacts/runs/expand/eval_luna_2026-11-09/replay_a29/*.py
+!artifacts/runs/expand/eval_luna_2026-11-09/replay_a29/kernel-metadata.json
+!artifacts/runs/expand/eval_luna_2026-11-09/replay_a29/support/
+!artifacts/runs/expand/eval_luna_2026-11-09/replay_a29/support/*.py
+!artifacts/runs/expand/eval_luna_2026-11-09/replay_a29/support/*.json
+!artifacts/runs/expand/eval_luna_2026-11-09/q2_pub/
+!artifacts/runs/expand/eval_luna_2026-11-09/q2_pub/*.py
+!artifacts/runs/expand/eval_luna_2026-11-09/q2_pub/support_*/
+!artifacts/runs/expand/eval_luna_2026-11-09/q2_pub/support_*/*.py
+!artifacts/runs/expand/eval_luna_2026-11-09/q2_pub/support_*/*.json
+!artifacts/runs/expand/eval_luna_2026-11-09/q2_pub/bm25/
+!artifacts/runs/expand/eval_luna_2026-11-09/q2_pub/bm25/*.py
+!artifacts/runs/expand/eval_luna_2026-11-09/q2_pub/bm25/kernel-metadata.json
+!artifacts/runs/expand/eval_luna_2026-11-09/q2_pub/aiteamvn/
+!artifacts/runs/expand/eval_luna_2026-11-09/q2_pub/aiteamvn/*.py
+!artifacts/runs/expand/eval_luna_2026-11-09/q2_pub/aiteamvn/kernel-metadata.json
 !artifacts/runs/expand/train_dense_2026-11-03/
 !artifacts/runs/expand/train_dense_2026-11-03/*.py
 !artifacts/runs/expand/train_dense_2026-11-03/output/
