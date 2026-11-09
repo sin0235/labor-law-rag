@@ -15,7 +15,7 @@ import yaml
 pytest.importorskip("sentence_transformers")
 
 from labor_law_rag.training import dense
-from labor_law_rag.training.config import resolve_run
+from labor_law_rag.training.config import DataSpec, resolve_run
 
 DOCS = {"10/2012/QH13": "lao động", "58/2014/QH13": "bảo hiểm xã hội", "45/2019/QH14": "việc làm"}
 WORDS = [
@@ -239,10 +239,11 @@ def setup(tmp_path, monkeypatch, tiny_model_dir):
         "output_dir": str(tmp_path / "out"),
     }
 
-    def make(name="out", lr=1.0e-3, train=None, data_root=None, data=None):
+    def make(name="out", lr=1.0e-3, train=None, data_root=None, data=None, eval_config=None):
         config = json.loads(json.dumps(base))
         config["train"].update(train or {})
         config["data"].update(data or {})
+        config["eval"].update(eval_config or {})
         path = tmp_path / f"cell_{name}.yaml"
         path.write_text(yaml.safe_dump(config, allow_unicode=True), "utf-8")
         return resolve_run(
@@ -688,6 +689,87 @@ def test_resume_refuses_changed_negative_filter(setup, tmp_path):
     run, record = setup("other", data={"drop_negative_types": ["N_TEMP"]})
     with pytest.raises(dense.DenseTrainingError, match="config khác"):
         dense.train(run, record, device="cpu", resume_from=tmp_path / "part")
+
+
+def test_resume_lr_override_is_saved_with_optimizer_and_keeps_resume_key(setup, tmp_path):
+    settings = {
+        "max_epochs": None,
+        "warmup_ratio": None,
+        "warmup_steps": 1,
+        "early_stopping_patience": 6,
+    }
+    # Gói runtime đã khóa có ba trường dev phụ bắt buộc; fixture này không dùng dev phụ.
+    data = {
+        key: None
+        for key in ("extra_dev", "extra_dev_sha256", "extra_dev_root")
+        if key in DataSpec.model_fields
+    }
+    run, record = setup("lr_part", train=settings, data=data)
+    before = dense.train(run, record, device="cpu", max_steps=2)
+    run, record = setup("lr_resume", train=settings, data=data)
+    after = dense.train(
+        run,
+        record,
+        device="cpu",
+        max_steps=3,
+        resume_from=tmp_path / "lr_part",
+        resume_lr=5e-6,
+        halve_lr_after_two_evals=True,
+    )
+    assert after["resume_key"] == before["resume_key"]
+    assert after["sessions"][-1]["started_step"] == 2
+    assert after["hyper"]["lr_current"] == 5e-6
+    assert after["lr_control"]["reductions"][0]["reason"] == "EXPLICIT_RESUME"
+    saved = torch.load(tmp_path / "lr_resume/last/optimizer.pt", weights_only=False)
+    assert saved["optimizer"]["param_groups"][0]["lr"] == 5e-6
+    assert saved["scheduler"]["base_lrs"][0] == 5e-6
+    receipt = json.loads((tmp_path / "lr_resume/resume_lr_receipt.json").read_text())
+    assert receipt["status"] == "APPLIED"
+    assert receipt["step"] == 2
+
+
+def test_resume_lr_counter_continues_across_sessions(setup, tmp_path, monkeypatch):
+    settings = {
+        "max_epochs": None,
+        "warmup_ratio": None,
+        "warmup_steps": 1,
+        "early_stopping_patience": 6,
+    }
+    data = {
+        key: None
+        for key in ("extra_dev", "extra_dev_sha256", "extra_dev_root")
+        if key in DataSpec.model_fields
+    }
+    monkeypatch.setattr(
+        dense,
+        "evaluate_dev",
+        lambda *args, **kwargs: {
+            "OFFICIAL_QA": {"recall@10": 0.4, "mrr": 0.2},
+            "SYNTHETIC": {"recall@10": 0.5},
+        },
+    )
+
+    def prepare(name):
+        return setup(name, train=settings, data=data, eval_config={"every_steps": 1})
+
+    run, record = prepare("lr_first")
+    dense.train(run, record, device="cpu", max_steps=1)
+    run, record = prepare("lr_second")
+    state = dense.train(
+        run,
+        record,
+        device="cpu",
+        max_steps=2,
+        resume_from=tmp_path / "lr_first",
+        resume_lr=5e-6,
+        halve_lr_after_two_evals=True,
+    )
+    assert state["lr_control"]["bad_evals"] == 1
+    run, record = prepare("lr_third")
+    state = dense.train(run, record, device="cpu", max_steps=3, resume_from=tmp_path / "lr_second")
+    assert state["lr_control"]["bad_evals"] == 0
+    assert state["hyper"]["lr_current"] == 2.5e-6
+    assert state["evals_since_improvement"] == 3
 
 
 # ---------------------------------------------------------------------------------------------
