@@ -12,6 +12,7 @@ import argparse
 import hashlib
 import json
 import re
+import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 
@@ -25,6 +26,12 @@ METADATA = (
 )
 OUT = EVAL / "eval_freeze_2026-11-09_v3"
 SNAPSHOT = "2026-09-04"
+# Units của index C1 v49: cổng `temporal_validity` dùng để chọn panel và chấm phải là cùng một chuẩn.
+UNITS = ROOT / (
+    "tmp/release_work/release10/corpus/data/processed/expand/2026-09-04/fair_eval_v48_data_repair/"
+    "logical_units/logical_retrieval_units.jsonl"
+)
+UNITS_SHA256 = "03e73f258fbc2f534cf4f402f0d0c092935ad87cddc5f763ae4550a34571bbed"
 
 
 def sha(path: Path) -> str:
@@ -83,7 +90,8 @@ def frame(snapshot: list[str], publication: list[str]) -> str:
     return "LABEL_REVIEW_NEEDED"
 
 
-def audit(freeze: list[dict], labels: dict, records: dict, versions: dict) -> list[dict]:
+def audit(freeze: list[dict], labels: dict, records: dict, versions: dict, valid_at=None) -> list[dict]:
+    """`valid_at(ngày)` trả tập Điều có version mà `temporal_validity` là TRUE; thiếu thì chỉ dùng interval thô."""
     result = []
     for item in freeze:
         qid = item["query_id"]
@@ -94,6 +102,12 @@ def audit(freeze: list[dict], labels: dict, records: dict, versions: dict) -> li
         # Điều CURRENT của panel v2 phải là COVERS tại snapshot; kiểm lại để bắt lệch luật.
         v2_current = item["gold_epoch"] == "CURRENT"
         events = sorted({m["date"] for m in labels[qid].get("question_time_mentions") or [] if m.get("date")})
+        verdict = frame(snapshot, publication)
+        gate = None
+        if valid_at is not None and day:
+            gate = [k in valid_at(day) for k in gold]
+            if verdict == "REPLAY_AT_PUBLICATION" and not all(gate):
+                verdict = "LABEL_REVIEW_NEEDED"  # interval thô nói còn hiệu lực nhưng cổng C1 không cho vào retrieval
         result.append(
             {
                 "query_id": qid,
@@ -102,11 +116,13 @@ def audit(freeze: list[dict], labels: dict, records: dict, versions: dict) -> li
                 "publication_date": day,
                 "publication_is_legal_as_of": records[qid].get("publication_is_legal_as_of"),
                 "event_dates_in_question": events,
+                "event_after_publication": bool(events and day and events[-1] > day),
                 "gold": [
-                    {"article_key": k, "at_snapshot": s, "at_publication": p}
-                    for k, s, p in zip(gold, snapshot, publication, strict=True)
+                    {"article_key": k, "at_snapshot": s, "at_publication": p,
+                     "gate_valid_at_publication": None if gate is None else g}
+                    for k, s, p, g in zip(gold, snapshot, publication, gate or [None] * len(gold), strict=True)
                 ],
-                "frame_v3": frame(snapshot, publication),
+                "frame_v3": verdict,
                 "snapshot_consistent_with_v2": (frame(snapshot, publication) == "SNAPSHOT_VALID") == v2_current
                 or not v2_current,
             }
@@ -123,7 +139,14 @@ def main() -> None:
     labels = {r["query_id"]: r for r in rows(EVAL / "official_qa_source_2026-11-01_v1/labels.jsonl")}
     records = {r["query_id"]: r for r in rows(SOURCE / "records.jsonl")}
     versions = versions_by_article(rows(METADATA))
-    audited = audit(freeze, labels, records, versions)
+    if sha(UNITS) != UNITS_SHA256:
+        raise ValueError("File units khác index C1 đã khóa")
+    sys.path.insert(0, str(ROOT))
+    sys.path.insert(1, str(ROOT / "src"))
+    from scripts.score_version_panels import verified_articles
+
+    valid_at = verified_articles(rows(METADATA), rows(UNITS), SNAPSHOT)
+    audited = audit(freeze, labels, records, versions, valid_at)
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / "label_audit.jsonl").write_text(
         "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in audited), encoding="utf-8"
@@ -148,10 +171,13 @@ def main() -> None:
                 sha(SOURCE / "labels.jsonl"),
             ],
             "metadata": [str(METADATA.relative_to(ROOT)), sha(METADATA)],
+            "units": [str(UNITS.relative_to(ROOT)), UNITS_SHA256],
         },
+        "event_after_publication": sum(r["event_after_publication"] for r in audited),
         "limits": [
             "Ngày đăng không phải legal_as_of của vụ việc; chỉ chứng minh Điều gold còn hiệu lực lúc trích dẫn",
             "valid_to là cận trên loại trừ; valid_to rỗng coi là chưa kết thúc, như scorer v2",
+            "REPLAY_AT_PUBLICATION đòi mọi Điều gold hợp lệ theo interval thô và theo temporal_validity (cổng C1)",
             "Cấp Điều, chưa phân biệt từng version",
             "Đây là kiểm tự động theo interval corpus, không phải review thủ công",
         ],
