@@ -91,6 +91,22 @@ artifacts/runs/**
 !artifacts/runs/expand/eval_runtime_2026-11-01/eval_q2_notrain/
 !artifacts/runs/expand/eval_runtime_2026-11-01/eval_q2_notrain/*.py
 !artifacts/runs/expand/eval_runtime_2026-11-01/eval_q2_notrain/kernel-metadata.json
+# Code eval Luna (runner, controller, scorer, replay) và gói hỗ trợ nhỏ; output, trace, index và tar.bin vẫn bị ignore.
+!artifacts/runs/expand/eval_luna_2026-11-07/
+!artifacts/runs/expand/eval_luna_2026-11-07/v3/
+!artifacts/runs/expand/eval_luna_2026-11-07/v3/best812_full/
+!artifacts/runs/expand/eval_luna_2026-11-07/v3/best812_full/*.py
+!artifacts/runs/expand/eval_luna_2026-11-07/v3/best812_full/kernel-metadata.json
+!artifacts/runs/expand/eval_luna_2026-11-07/v3/best812_full/support/
+!artifacts/runs/expand/eval_luna_2026-11-07/v3/best812_full/support/*.py
+!artifacts/runs/expand/eval_luna_2026-11-07/v3/best812_full/support/*.json
+!artifacts/runs/expand/eval_luna_2026-11-09/
+!artifacts/runs/expand/eval_luna_2026-11-09/replay_pub/
+!artifacts/runs/expand/eval_luna_2026-11-09/replay_pub/*.py
+!artifacts/runs/expand/eval_luna_2026-11-09/replay_pub/kernel-metadata.json
+!artifacts/runs/expand/eval_luna_2026-11-09/replay_pub/support/
+!artifacts/runs/expand/eval_luna_2026-11-09/replay_pub/support/*.py
+!artifacts/runs/expand/eval_luna_2026-11-09/replay_pub/support/*.json
 !artifacts/runs/expand/train_dense_2026-11-03/
 !artifacts/runs/expand/train_dense_2026-11-03/*.py
 !artifacts/runs/expand/train_dense_2026-11-03/output/
