@@ -149,14 +149,14 @@ Dense retriever đã fine-tune truy xuất đúng tập của C1 cùng tác vụ
 
 ### 2.4.5. Quy tắc so sánh các mốc khe dense
 
-1. **Giữ chung:** snapshot, split, serializer $\tilde q$, đơn vị provision, trọng số weighted RRF, `B_pre=100`, reranker, generator và ngân sách context.
+1. **Giữ chung:** snapshot, split, serializer $\tilde q$, đơn vị provision, trọng số weighted RRF, `B_pre=100`, reranker, generator và ngân sách context. Bảng chính dùng cùng 30 query ID của `CURRENT_VERIFIED` đã khóa ở đầu chương 2; `CURRENT_UNVERIFIED` không tham gia mẫu số bảng chính của bất kỳ mốc nào.
 2. **Window theo độ dài tối đa của model:** đơn vị dài hơn `max_seq_length` của model được chia thành các window chồng lấn, rồi lấy điểm cao nhất (max) gộp về đơn vị, như C1 hiện đang làm với BGE-M3. Tỷ lệ đơn vị bị chia window và số đơn vị không chia được window (nếu có) được đo bằng tokenizer của từng model trên 26.103 đơn vị C1 v49 và báo cho từng mốc như một đặc tính của model, không đổi đơn vị riêng cho từng mốc. Dựng index dừng khi còn đơn vị không chia được window; không cắt bớt `context_header` riêng cho một mốc.
 3. **Cùng ngân sách tinh chỉnh trên dev:**
    - C1-BM25 chỉnh tham số $k_1$ và $b$.
    - C1-AITeamVN dùng nguyên checkpoint, không chọn checkpoint hoặc huấn luyện thêm bằng dữ liệu đề tài; không thêm vào lưới train 2 x 2. Chi phí bổ sung gồm encode corpus, dựng index và eval. Trước full eval phải chạy mẫu nhỏ B0/C1-AITeamVN trên đúng runtime Kaggle, kiểm trace và receipt theo gate chung.
    - C1-mmBERT và P1 chỉnh learning rate, temperature (lưới $\{0{,}02;\,0{,}05\}$) và số epoch với cùng số lượt thử, cùng 3 seed; báo trung bình và độ lệch.
    - Checkpoint chọn bằng dev. LoRA [29] chỉ dùng khi full fine-tune không vừa phần cứng, và áp dụng cùng chế độ cho hai mốc có huấn luyện.
-4. **Báo hai tầng chỉ số:** trước rerank để cô lập khe dense, và sau rerank cho kết quả đầu-cuối. Reranker dùng chung có thể làm co chênh lệch giữa các mốc; đây là đặc tính của khung, phải nêu khi diễn giải.
+4. **Báo hai tầng chỉ số:** trước rerank để khảo sát ảnh hưởng của khe dense trong khung dùng chung, và sau rerank cho kết quả đầu-cuối, cùng panel `CURRENT_VERIFIED` và cùng mẫu số. Danh sách trước rerank đã qua fusion/graph theo pipeline, không gọi là kết quả dense-only. Reranker dùng chung có thể làm co chênh lệch giữa các mốc; đây là đặc tính của khung, phải nêu khi diễn giải.
 5. **Tách backbone khỏi công thức dữ liệu:** chạy lưới 2 x 2 dưới đây. Nếu dữ liệu đề xuất cải thiện cả hai backbone, đó là bằng chứng giá trị của bộ dữ liệu không phụ thuộc vào một mô hình.
 
 | | DPR có mask (in-batch qua mask + `N_LEX`) | Negative đề xuất (mục 2.4.3) |
