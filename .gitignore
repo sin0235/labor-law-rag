@@ -94,19 +94,12 @@ artifacts/runs/**
 # Code eval Luna (runner, controller, scorer, replay) và gói hỗ trợ nhỏ; output, trace, index và tar.bin vẫn bị ignore.
 !artifacts/runs/expand/eval_luna_2026-11-07/
 !artifacts/runs/expand/eval_luna_2026-11-07/v3/
-!artifacts/runs/expand/eval_luna_2026-11-07/v4/
 !artifacts/runs/expand/eval_luna_2026-11-07/v3/best812_full/
 !artifacts/runs/expand/eval_luna_2026-11-07/v3/best812_full/*.py
 !artifacts/runs/expand/eval_luna_2026-11-07/v3/best812_full/kernel-metadata.json
 !artifacts/runs/expand/eval_luna_2026-11-07/v3/best812_full/support/
 !artifacts/runs/expand/eval_luna_2026-11-07/v3/best812_full/support/*.py
 !artifacts/runs/expand/eval_luna_2026-11-07/v3/best812_full/support/*.json
-!artifacts/runs/expand/eval_luna_2026-11-07/v4/best754_full/
-!artifacts/runs/expand/eval_luna_2026-11-07/v4/best754_full/*.py
-!artifacts/runs/expand/eval_luna_2026-11-07/v4/best754_full/kernel-metadata.json
-!artifacts/runs/expand/eval_luna_2026-11-07/v4/best754_full/support/
-!artifacts/runs/expand/eval_luna_2026-11-07/v4/best754_full/support/*.py
-!artifacts/runs/expand/eval_luna_2026-11-07/v4/best754_full/support/*.json
 !artifacts/runs/expand/eval_luna_2026-11-09/
 !artifacts/runs/expand/eval_luna_2026-11-09/replay_pub/
 !artifacts/runs/expand/eval_luna_2026-11-09/replay_pub/*.py
