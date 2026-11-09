@@ -1,0 +1,22 @@
+{
+  "id": "luphuc/tlcn-eval-luna-v3-best812-full158",
+  "title": "TLCN eval luna v3 best812 full158",
+  "code_file": "run_eval.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_tpu": false,
+  "enable_internet": true,
+  "dataset_sources": [
+    "phctontrn/vn-labor-law-rag-c1-v49",
+    "luphuc/tlcn-v3-best812-eval-support",
+    "luphuc/tlcn-v3-step812-model",
+    "luphuc/tlcn-v3-step812-index"
+  ],
+  "kernel_sources": [],
+  "competition_sources": [],
+  "model_sources": [],
+  "docker_image": "gcr.io/kaggle-private-byod/python@sha256:de153e6d303881930c51286216393d56f56b26458d0661350305a1e8144eea01",
+  "machine_shape": "NvidiaTeslaT4"
+}
