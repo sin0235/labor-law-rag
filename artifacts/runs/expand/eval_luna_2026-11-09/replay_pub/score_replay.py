@@ -44,7 +44,6 @@ from scripts.score_version_panels import _article_key, verified_articles
 EVAL = ROOT / "artifacts/runs/expand/eval_luna_2026-11-07"
 FROZEN = EVAL / "results_b0_c1_q2_luna.jsonl"
 V3 = EVAL / "v3/best812_full/output/out/results.jsonl"
-V4 = EVAL / "v4/best754_full/output/out/results.jsonl"
 UNITS = ROOT / (
     "tmp/release_work/release10/corpus/data/processed/expand/2026-09-04/fair_eval_v48_data_repair/"
     "logical_units/logical_retrieval_units.jsonl"
@@ -59,6 +58,7 @@ DENSE = "dense_only"  # danh sách dense thuần (trước lọc thời gian và
 UNIT_ARTICLE = {}  # unit_id -> khóa Điều; điền trong main()
 METRICS = (
     "recall10",
+    "recall100",
     "mrr10",
     "complete50",
     "temporal_invalid10",
@@ -98,6 +98,7 @@ def score(keys, gold, day, valid, versions):
 
     return {
         "recall10": len({k for k in slots[:10] if k is not None} & gold) / len(gold),
+        "recall100": len(set(articles[:100]) & gold) / len(gold),
         "mrr10": next((1 / (i + 1) for i, k in enumerate(slots[:10]) if k in gold), 0.0),
         "complete50": float(gold <= set(articles[:50])),
         "temporal_invalid10": share({"ENDED", "NOT_YET"}),
@@ -187,7 +188,13 @@ def panel_table(name, ids, ctx, systems, pairs):
     for a, b in pairs:
         for stage in (*STAGES, DENSE):
             if (a, stage) in per and (b, stage) in per:
-                for metric in ("recall10", "mrr10", "complete50", "temporal_invalid10"):
+                for metric in (
+                    "recall10",
+                    "recall100",
+                    "mrr10",
+                    "complete50",
+                    "temporal_invalid10",
+                ):
                     paired[f"{a} - {b}/{stage}/{metric}"] = {
                         name: bootstrap(per[(a, stage)], per[(b, stage)], metric, mapping)
                         for name, mapping in (
@@ -230,14 +237,11 @@ def main():
         "C1",
         "C1-BM25",
         "C1-AITeamVN",
-        "P1-luna-v3-step580",
-        "P1-luna-v4-step580",
     }
     done, failed = collect(
         [
             (FROZEN, lambda r: r["system"], frozen_names),
             (V3, lambda r: "P1-luna-v3-step812", None),
-            (V4, lambda r: "P1-luna-v4-step754", None),
             *[(path, lambda r: r["system"] + "@pub", None) for path in args.replay],
         ]
     )
@@ -269,22 +273,20 @@ def main():
         "C1",
         "C1-BM25",
         "C1-AITeamVN",
-        "P1-luna-v3-step580",
-        "P1-luna-v4-step580",
         "P1-luna-v3-step812",
-        "P1-luna-v4-step754",
     ]
     a_pairs = [
         ("C1", "B0"),
         ("P1-luna-v3-step812", "C1"),
-        ("P1-luna-v4-step754", "C1"),
         ("C1-AITeamVN", "C1"),
         ("C1", "C1-BM25"),
-        ("P1-luna-v3-step580", "C1"),
     ]
     # B0 không lọc thời gian nên dùng lượt đóng băng; mọi hệ thống khác phải có lượt replay `@pub` (chưa có thì vắng).
     u_systems = ["B0"] + sorted(name for name in done if name.endswith("@pub"))
     u_pairs = [("C1@pub", "B0")] + [(s, "C1@pub") for s in u_systems[1:] if s != "C1@pub"]
+    u_pairs.append(
+        ("P1@pub", "C1-AITeamVN@pub")
+    )  # mô hình train của đề tài so với đối chứng train sẵn trên dữ liệu lớn
     ctx_a = (gold, a_day, done, failed, valid_at, versions, family)
     ctx_u = (gold, u_day, done, failed, valid_at, versions, family)
     report = {
