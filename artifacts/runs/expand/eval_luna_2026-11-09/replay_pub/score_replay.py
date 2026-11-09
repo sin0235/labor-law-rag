@@ -39,7 +39,7 @@ from scripts.audit_eval_labels import (
     status_on,
     versions_by_article,
 )
-from scripts.score_version_panels import verified_articles
+from scripts.score_version_panels import _article_key, verified_articles
 
 EVAL = ROOT / "artifacts/runs/expand/eval_luna_2026-11-07"
 FROZEN = EVAL / "results_b0_c1_q2_luna.jsonl"
@@ -55,6 +55,8 @@ AUDIT = EVALDIR / "eval_freeze_2026-11-09_v3/label_audit.jsonl"
 RECORDS = EVALDIR / "official_qa_source_2026-11-01_v1/records.jsonl"
 SELECTION = EVAL / "v3/best812_full/output/out/selection158.json"
 STAGES = ("pre_rerank", "post_rerank")
+DENSE = "dense_only"  # danh sách dense thuần (trước lọc thời gian và fusion), lấy từ `dense_top` của lượt replay
+UNIT_ARTICLE = {}  # unit_id -> khóa Điều; điền trong main()
 METRICS = ("recall10", "mrr10", "complete50", "temporal_invalid10", "ended10", "not_yet10", "unverified10")
 
 
@@ -141,15 +143,22 @@ def plan_date(row):
     return plan.get("legal_as_of") or (plan.get("query_time_context") or {}).get("lookup_date")
 
 
+def listing(row, stage):
+    """Danh sách khóa Điều của một lượt; dense_only đọc `dense_top`, đơn vị không có Điều thành None."""
+    if stage == DENSE:
+        return [UNIT_ARTICLE.get(d["unit_id"]) for d in row.get("dense_top") or []]
+    return row["retrieval"][stage]
+
+
 def panel_table(name, ids, ctx, systems, pairs):
     gold, day_of, done, failed, valid_at, versions, family = ctx
     per, table = {}, {}
     for system in systems:
-        for stage in STAGES:
+        for stage in (*STAGES, DENSE):
             scored = {
-                q: score(done[system][q]["retrieval"][stage], gold[q], day_of[q], valid_at(day_of[q]), versions)
+                q: score(listing(done[system][q], stage), gold[q], day_of[q], valid_at(day_of[q]), versions)
                 for q in ids
-                if q in done.get(system, {})
+                if q in done.get(system, {}) and (stage != DENSE or done[system][q].get("dense_top"))
             }
             if not scored:
                 continue
@@ -161,7 +170,7 @@ def panel_table(name, ids, ctx, systems, pairs):
             }
     paired = {}
     for a, b in pairs:
-        for stage in STAGES:
+        for stage in (*STAGES, DENSE):
             if (a, stage) in per and (b, stage) in per:
                 for metric in ("recall10", "mrr10", "complete50", "temporal_invalid10"):
                     paired[f"{a} - {b}/{stage}/{metric}"] = {
@@ -189,6 +198,7 @@ def main():
     if sha(UNITS) != UNITS_SHA256:
         raise ValueError("File units khác index C1 đã khóa")
     versions = versions_by_article(rows(METADATA))
+    UNIT_ARTICLE.update({row["unit_id"]: _article_key(row) for row in rows(METADATA)})
     valid_at = verified_articles(rows(METADATA), rows(UNITS), SNAPSHOT)
     audit = {r["query_id"]: r for r in map(json.loads, AUDIT.open())}
     records = {r["query_id"]: r for r in map(json.loads, RECORDS.open())}
