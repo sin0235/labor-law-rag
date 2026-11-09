@@ -14,8 +14,11 @@ Chuẩn chấm:
 - Khoảng tin cậy: bootstrap 10.000 lần, hạt giống 7, báo ba mức: theo câu (lạc quan), theo `split_family_id` và theo
   Điều gold nhỏ nhất của câu. `split_family_id` quá thô (một family chứa 166/178 câu), nên mức theo Điều gold mới là
   độ nhạy hữu ích; không mức nào thay được phân tích cỡ mẫu hiệu dụng.
-Panel A: 30 CURRENT_VERIFIED. Panel B: 116 câu REPLAY_AT_PUBLICATION, kèm độ nhạy trên tập con mọi Điều gold hợp lệ
-theo temporal_validity tại mốc chấm; panel B_clean bỏ các câu có mốc sự kiện sau ngày đăng. Cấp Điều, chưa phân biệt version; không gọi model.
+Panel thống nhất (quyết định 09/11/2026): 30 câu CURRENT_VERIFIED cộng các câu REPLAY_AT_PUBLICATION, mọi hệ thống
+chạy và chấm tại ngày đăng Q&A (câu có Điều gold không qua cổng temporal_validity tại mốc chấm bị loại và liệt kê trong `unified_excluded_gate`). B0 không lọc thời gian nên dùng lượt
+đóng băng. Hệ thống khác cần lượt replay `@pub`; thiếu thì vắng trong bảng (xem `unified_replay_missing`). Panel
+UNIFIED_clean bỏ câu có mốc sự kiện sau ngày đăng. `A_snapshot_reference_frozen` là bảng đã báo cáo (mốc snapshot, lượt
+đóng băng), giữ để đối chiếu, không so số trực tiếp với bảng thống nhất. Cấp Điều, chưa phân biệt version; không gọi model.
 """
 
 import argparse
@@ -180,7 +183,7 @@ def panel_table(name, ids, ctx, systems, pairs):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--replay", type=Path, required=True)
+    parser.add_argument("--replay", type=Path, nargs="+", required=True, help="một hoặc nhiều results.jsonl replay (hợp nhất theo system, query_id)")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     if sha(UNITS) != UNITS_SHA256:
@@ -197,25 +200,32 @@ def main():
             (FROZEN, lambda r: r["system"], frozen_names),
             (V3, lambda r: "P1-luna-v3-step812", None),
             (V4, lambda r: "P1-luna-v4-step754", None),
-            (args.replay, lambda r: r["system"] + "@pub", None),
+            *[(path, lambda r: r["system"] + "@pub", None) for path in args.replay],
         ]
     )
     gold = {q: {g["article_key"] for g in a["gold"]} for q, a in audit.items()}
     a_ids = sorted(q for q, r in selection.items() if r["current_detail"] == "CURRENT_VERIFIED")
     b_ids = sorted(q for q, a in audit.items() if a["frame_v3"] == "REPLAY_AT_PUBLICATION")
+    if set(a_ids) & set(b_ids):
+        raise ValueError("Panel A và B không được trùng câu")
     a_day = {q: plan_date(done["C1"].get(q)) or SNAPSHOT for q in a_ids}
-    pub = {q: audit[q]["publication_date"] for q in b_ids}
-    b_day, provisional, mismatch = {}, 0, []
-    for q in b_ids:
+    # Panel thống nhất: mọi câu (A cộng B) chấm tại ngày đăng.
+    u_all = sorted(a_ids + b_ids)
+    pub = {q: audit[q]["publication_date"] for q in u_all}
+    u_day, provisional, mismatch = {}, 0, []
+    for q in u_all:
         used = plan_date(done.get("C1@pub", {}).get(q))
         if used is None:
-            b_day[q], provisional = pub[q], provisional + 1
+            u_day[q], provisional = pub[q], provisional + 1
         else:
-            b_day[q] = used
+            u_day[q] = used
             if used != pub[q]:
                 mismatch.append({"query_id": q, "passed": pub[q], "plan": used})
-    strict = [q for q in b_ids if all(k in valid_at(b_day[q]) for k in gold[q])]  # kiểm nhất quán với audit
-    clean = [q for q in b_ids if not audit[q]["event_after_publication"]]
+    # Loại câu có Điều gold không qua cổng temporal_validity tại mốc chấm (quyết định 09/11/2026: không chấm được công
+    # bằng, ví dụ ngày đăng sau snapshot khiến C1 không có dữ liệu xác nhận hiệu lực). Câu bị loại được liệt kê.
+    u_ids = [q for q in u_all if all(k in valid_at(u_day[q]) for k in gold[q])]
+    excluded = sorted(set(u_all) - set(u_ids))
+    clean = [q for q in u_ids if not audit[q]["event_after_publication"]]
     a_systems = [
         "B0", "C1", "C1-BM25", "C1-AITeamVN", "P1-luna-v3-step580", "P1-luna-v4-step580",
         "P1-luna-v3-step812", "P1-luna-v4-step754",
@@ -224,29 +234,34 @@ def main():
         ("C1", "B0"), ("P1-luna-v3-step812", "C1"), ("P1-luna-v4-step754", "C1"),
         ("C1-AITeamVN", "C1"), ("C1", "C1-BM25"), ("P1-luna-v3-step580", "C1"),
     ]
-    b_systems = ["B0", "C1", "C1@pub", "P1@pub"]
-    b_pairs = [("C1", "B0"), ("C1@pub", "B0"), ("C1@pub", "C1"), ("P1@pub", "C1@pub"), ("P1@pub", "B0")]
+    # B0 không lọc thời gian nên dùng lượt đóng băng; mọi hệ thống khác phải có lượt replay `@pub` (chưa có thì vắng).
+    u_systems = ["B0"] + sorted(name for name in done if name.endswith("@pub"))
+    u_pairs = [("C1@pub", "B0")] + [(s, "C1@pub") for s in u_systems[1:] if s != "C1@pub"]
     ctx_a = (gold, a_day, done, failed, valid_at, versions, family)
-    ctx_b = (gold, b_day, done, failed, valid_at, versions, family)
+    ctx_u = (gold, u_day, done, failed, valid_at, versions, family)
     report = {
         "status": "PRELIMINARY_UNFROZEN_SCORER",
         "panels": [
-            panel_table("A_CURRENT_VERIFIED", a_ids, ctx_a, a_systems, a_pairs),
-            panel_table("B_REPLAY_AT_PUBLICATION", b_ids, ctx_b, b_systems, b_pairs),
-            panel_table("B_clean_no_event_after_publication", clean, ctx_b, b_systems, b_pairs),
+            panel_table("UNIFIED_AT_PUBLICATION", u_ids, ctx_u, u_systems, u_pairs),
+            panel_table("UNIFIED_clean_no_event_after_publication", clean, ctx_u, u_systems, u_pairs),
+            panel_table("A_snapshot_reference_frozen", a_ids, ctx_a, a_systems, a_pairs),
         ],
         "checks": {
-            "panel_b_queries": len(b_ids),
-            "panel_b_strict_queries": len(strict),
-            "panel_b_not_strict": sorted(set(b_ids) - set(strict)),
-            "panel_b_provisional_day": provisional,
-            "panel_b_plan_date_differs_from_passed": mismatch,
+            "unified_queries": len(u_ids),
+            "unified_a_queries": len(a_ids),
+            "unified_b_queries": len(b_ids),
+            "unified_replay_missing": {
+                s: len([q for q in u_ids if q not in done.get(s, {})]) for s in u_systems[1:]
+            },
+            "unified_excluded_gate": [{"query_id": q, "publication_date": pub[q]} for q in excluded],
+            "unified_provisional_day": provisional,
+            "unified_plan_date_differs_from_passed": mismatch,
             "panel_a_evaluation_role": dict(Counter(records[q]["evaluation_role"] for q in a_ids)),
             "panel_a_documents": len({k.split("::")[0] for q in a_ids for k in gold[q]}),
             "panel_a_articles": len({k for q in a_ids for k in gold[q]}),
             "panel_a_split_families": len({family[q] for q in a_ids}),
             "events_after_publication": [
-                q for q in b_ids
+                q for q in u_ids
                 if audit[q]["event_dates_in_question"] and max(audit[q]["event_dates_in_question"]) > pub[q]
             ],
             "units_sha256": UNITS_SHA256,
