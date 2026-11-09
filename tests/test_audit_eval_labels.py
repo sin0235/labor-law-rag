@@ -29,17 +29,31 @@ def test_frame_separates_stale_from_label_problem():
 
 def test_versions_ignore_legislative_action_rows():
     rows = [
-        {"unit_type": "LEGISLATIVE_ACTION", "document": {"number": "1/2020/QH14"},
-         "structure": {"path": ["ARTICLE:1"]}, "temporal": {"legal_interval": {"valid_from": "2020-01-01", "valid_to": None}}},
-        {"unit_type": "PROVISION_VERSION", "document": {"number": "1/2020/QH14"},
-         "structure": {"path": ["ARTICLE:1", "CLAUSE:2"]}, "temporal": {"legal_interval": {"valid_from": "2020-01-01", "valid_to": "2021-01-01"}}},
+        {
+            "unit_type": "LEGISLATIVE_ACTION",
+            "document": {"number": "1/2020/QH14"},
+            "structure": {"path": ["ARTICLE:1"]},
+            "temporal": {"legal_interval": {"valid_from": "2020-01-01", "valid_to": None}},
+        },
+        {
+            "unit_type": "PROVISION_VERSION",
+            "document": {"number": "1/2020/QH14"},
+            "structure": {"path": ["ARTICLE:1", "CLAUSE:2"]},
+            "temporal": {"legal_interval": {"valid_from": "2020-01-01", "valid_to": "2021-01-01"}},
+        },
     ]
     assert versions_by_article(rows) == {"1/2020/QH14::article:1": [("2020-01-01", "2021-01-01")]}
 
 
 def test_gate_rejects_gold_that_interval_only_calls_valid():
-    freeze = [{"query_id": "q", "gold_epoch": "STALE", "current_detail": None,
-               "source_article_keys": ["1/2020/QH14::article:1"]}]
+    freeze = [
+        {
+            "query_id": "q",
+            "gold_epoch": "STALE",
+            "current_detail": None,
+            "source_article_keys": ["1/2020/QH14::article:1"],
+        }
+    ]
     labels = {"q": {"question_time_mentions": [{"date": "2021-06-01"}]}}
     records = {"q": {"publication_text": "08:59 11/05/2021", "publication_is_legal_as_of": False}}
     versions = {"1/2020/QH14::article:1": [("2020-01-01", None)]}

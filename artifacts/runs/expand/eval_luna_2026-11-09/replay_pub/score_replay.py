@@ -39,7 +39,7 @@ from scripts.audit_eval_labels import (
     status_on,
     versions_by_article,
 )
-from scripts.score_version_panels import verified_articles
+from scripts.score_version_panels import _article_key, verified_articles
 
 EVAL = ROOT / "artifacts/runs/expand/eval_luna_2026-11-07"
 FROZEN = EVAL / "results_b0_c1_q2_luna.jsonl"
@@ -55,7 +55,17 @@ AUDIT = EVALDIR / "eval_freeze_2026-11-09_v3/label_audit.jsonl"
 RECORDS = EVALDIR / "official_qa_source_2026-11-01_v1/records.jsonl"
 SELECTION = EVAL / "v3/best812_full/output/out/selection158.json"
 STAGES = ("pre_rerank", "post_rerank")
-METRICS = ("recall10", "mrr10", "complete50", "temporal_invalid10", "ended10", "not_yet10", "unverified10")
+DENSE = "dense_only"  # danh sách dense thuần (trước lọc thời gian và fusion), lấy từ `dense_top` của lượt replay
+UNIT_ARTICLE = {}  # unit_id -> khóa Điều; điền trong main()
+METRICS = (
+    "recall10",
+    "mrr10",
+    "complete50",
+    "temporal_invalid10",
+    "ended10",
+    "not_yet10",
+    "unverified10",
+)
 
 
 def ranked(keys):
@@ -141,15 +151,29 @@ def plan_date(row):
     return plan.get("legal_as_of") or (plan.get("query_time_context") or {}).get("lookup_date")
 
 
+def listing(row, stage):
+    """Danh sách khóa Điều của một lượt; dense_only đọc `dense_top`, đơn vị không có Điều thành None."""
+    if stage == DENSE:
+        return [UNIT_ARTICLE.get(d["unit_id"]) for d in row.get("dense_top") or []]
+    return row["retrieval"][stage]
+
+
 def panel_table(name, ids, ctx, systems, pairs):
     gold, day_of, done, failed, valid_at, versions, family = ctx
     per, table = {}, {}
     for system in systems:
-        for stage in STAGES:
+        for stage in (*STAGES, DENSE):
             scored = {
-                q: score(done[system][q]["retrieval"][stage], gold[q], day_of[q], valid_at(day_of[q]), versions)
+                q: score(
+                    listing(done[system][q], stage),
+                    gold[q],
+                    day_of[q],
+                    valid_at(day_of[q]),
+                    versions,
+                )
                 for q in ids
                 if q in done.get(system, {})
+                and (stage != DENSE or done[system][q].get("dense_top"))
             }
             if not scored:
                 continue
@@ -161,7 +185,7 @@ def panel_table(name, ids, ctx, systems, pairs):
             }
     paired = {}
     for a, b in pairs:
-        for stage in STAGES:
+        for stage in (*STAGES, DENSE):
             if (a, stage) in per and (b, stage) in per:
                 for metric in ("recall10", "mrr10", "complete50", "temporal_invalid10"):
                     paired[f"{a} - {b}/{stage}/{metric}"] = {
@@ -183,18 +207,32 @@ def panel_table(name, ids, ctx, systems, pairs):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--replay", type=Path, nargs="+", required=True, help="một hoặc nhiều results.jsonl replay (hợp nhất theo system, query_id)")
+    parser.add_argument(
+        "--replay",
+        type=Path,
+        nargs="+",
+        required=True,
+        help="một hoặc nhiều results.jsonl replay (hợp nhất theo system, query_id)",
+    )
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     if sha(UNITS) != UNITS_SHA256:
         raise ValueError("File units khác index C1 đã khóa")
     versions = versions_by_article(rows(METADATA))
+    UNIT_ARTICLE.update({row["unit_id"]: _article_key(row) for row in rows(METADATA)})
     valid_at = verified_articles(rows(METADATA), rows(UNITS), SNAPSHOT)
     audit = {r["query_id"]: r for r in map(json.loads, AUDIT.open())}
     records = {r["query_id"]: r for r in map(json.loads, RECORDS.open())}
     family = {q: records[q]["split_family_id"] for q in audit}
     selection = {r["query_id"]: r for r in json.loads(SELECTION.read_text())["queries"]}
-    frozen_names = {"B0", "C1", "C1-BM25", "C1-AITeamVN", "P1-luna-v3-step580", "P1-luna-v4-step580"}
+    frozen_names = {
+        "B0",
+        "C1",
+        "C1-BM25",
+        "C1-AITeamVN",
+        "P1-luna-v3-step580",
+        "P1-luna-v4-step580",
+    }
     done, failed = collect(
         [
             (FROZEN, lambda r: r["system"], frozen_names),
@@ -227,12 +265,22 @@ def main():
     excluded = sorted(set(u_all) - set(u_ids))
     clean = [q for q in u_ids if not audit[q]["event_after_publication"]]
     a_systems = [
-        "B0", "C1", "C1-BM25", "C1-AITeamVN", "P1-luna-v3-step580", "P1-luna-v4-step580",
-        "P1-luna-v3-step812", "P1-luna-v4-step754",
+        "B0",
+        "C1",
+        "C1-BM25",
+        "C1-AITeamVN",
+        "P1-luna-v3-step580",
+        "P1-luna-v4-step580",
+        "P1-luna-v3-step812",
+        "P1-luna-v4-step754",
     ]
     a_pairs = [
-        ("C1", "B0"), ("P1-luna-v3-step812", "C1"), ("P1-luna-v4-step754", "C1"),
-        ("C1-AITeamVN", "C1"), ("C1", "C1-BM25"), ("P1-luna-v3-step580", "C1"),
+        ("C1", "B0"),
+        ("P1-luna-v3-step812", "C1"),
+        ("P1-luna-v4-step754", "C1"),
+        ("C1-AITeamVN", "C1"),
+        ("C1", "C1-BM25"),
+        ("P1-luna-v3-step580", "C1"),
     ]
     # B0 không lọc thời gian nên dùng lượt đóng băng; mọi hệ thống khác phải có lượt replay `@pub` (chưa có thì vắng).
     u_systems = ["B0"] + sorted(name for name in done if name.endswith("@pub"))
@@ -243,7 +291,9 @@ def main():
         "status": "PRELIMINARY_UNFROZEN_SCORER",
         "panels": [
             panel_table("UNIFIED_AT_PUBLICATION", u_ids, ctx_u, u_systems, u_pairs),
-            panel_table("UNIFIED_clean_no_event_after_publication", clean, ctx_u, u_systems, u_pairs),
+            panel_table(
+                "UNIFIED_clean_no_event_after_publication", clean, ctx_u, u_systems, u_pairs
+            ),
             panel_table("A_snapshot_reference_frozen", a_ids, ctx_a, a_systems, a_pairs),
         ],
         "checks": {
@@ -253,7 +303,9 @@ def main():
             "unified_replay_missing": {
                 s: len([q for q in u_ids if q not in done.get(s, {})]) for s in u_systems[1:]
             },
-            "unified_excluded_gate": [{"query_id": q, "publication_date": pub[q]} for q in excluded],
+            "unified_excluded_gate": [
+                {"query_id": q, "publication_date": pub[q]} for q in excluded
+            ],
             "unified_provisional_day": provisional,
             "unified_plan_date_differs_from_passed": mismatch,
             "panel_a_evaluation_role": dict(Counter(records[q]["evaluation_role"] for q in a_ids)),
@@ -261,8 +313,10 @@ def main():
             "panel_a_articles": len({k for q in a_ids for k in gold[q]}),
             "panel_a_split_families": len({family[q] for q in a_ids}),
             "events_after_publication": [
-                q for q in u_ids
-                if audit[q]["event_dates_in_question"] and max(audit[q]["event_dates_in_question"]) > pub[q]
+                q
+                for q in u_ids
+                if audit[q]["event_dates_in_question"]
+                and max(audit[q]["event_dates_in_question"]) > pub[q]
             ],
             "units_sha256": UNITS_SHA256,
         },

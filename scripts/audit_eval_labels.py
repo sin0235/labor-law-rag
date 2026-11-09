@@ -43,7 +43,9 @@ def sha(path: Path) -> str:
 
 
 def rows(path: Path) -> list[dict]:
-    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    return [
+        json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()
+    ]
 
 
 def article_key(row: dict) -> str | None:
@@ -52,7 +54,9 @@ def article_key(row: dict) -> str | None:
     return f"{number}::article:{parts[0].split(':', 1)[1]}" if number and parts else None
 
 
-def versions_by_article(metadata_rows: list[dict]) -> dict[str, list[tuple[str | None, str | None]]]:
+def versions_by_article(
+    metadata_rows: list[dict],
+) -> dict[str, list[tuple[str | None, str | None]]]:
     """Chỉ PROVISION_VERSION có interval; valid_to là cận trên loại trừ, như scripts/score_version_panels.py."""
     out = defaultdict(list)
     for row in metadata_rows:
@@ -67,7 +71,9 @@ def status_on(versions: list[tuple[str | None, str | None]] | None, day: str) ->
     """COVERS, ENDED (mọi version đã kết thúc), NOT_YET (mọi version chưa bắt đầu), UNKNOWN_START hoặc NO_VERSION."""
     if not versions:
         return "NO_VERSION"
-    if any(start is not None and start <= day and (end is None or day < end) for start, end in versions):
+    if any(
+        start is not None and start <= day and (end is None or day < end) for start, end in versions
+    ):
         return "COVERS"
     if any(start is None for start, _ in versions):
         return "UNKNOWN_START"
@@ -90,7 +96,9 @@ def frame(snapshot: list[str], publication: list[str]) -> str:
     return "LABEL_REVIEW_NEEDED"
 
 
-def audit(freeze: list[dict], labels: dict, records: dict, versions: dict, valid_at=None) -> list[dict]:
+def audit(
+    freeze: list[dict], labels: dict, records: dict, versions: dict, valid_at=None
+) -> list[dict]:
     """`valid_at(ngày)` trả tập Điều có version mà `temporal_validity` là TRUE; thiếu thì chỉ dùng interval thô."""
     result = []
     for item in freeze:
@@ -98,10 +106,14 @@ def audit(freeze: list[dict], labels: dict, records: dict, versions: dict, valid
         day = publication_day(records[qid].get("publication_text"))
         gold = item["source_article_keys"]
         snapshot = [status_on(versions.get(k), SNAPSHOT) for k in gold]
-        publication = [status_on(versions.get(k), day) if day else "NO_PUBLICATION_DATE" for k in gold]
+        publication = [
+            status_on(versions.get(k), day) if day else "NO_PUBLICATION_DATE" for k in gold
+        ]
         # Điều CURRENT của panel v2 phải là COVERS tại snapshot; kiểm lại để bắt lệch luật.
         v2_current = item["gold_epoch"] == "CURRENT"
-        events = sorted({m["date"] for m in labels[qid].get("question_time_mentions") or [] if m.get("date")})
+        events = sorted(
+            {m["date"] for m in labels[qid].get("question_time_mentions") or [] if m.get("date")}
+        )
         verdict = frame(snapshot, publication)
         gate = None
         if valid_at is not None and day:
@@ -118,12 +130,19 @@ def audit(freeze: list[dict], labels: dict, records: dict, versions: dict, valid
                 "event_dates_in_question": events,
                 "event_after_publication": bool(events and day and events[-1] > day),
                 "gold": [
-                    {"article_key": k, "at_snapshot": s, "at_publication": p,
-                     "gate_valid_at_publication": None if gate is None else g}
-                    for k, s, p, g in zip(gold, snapshot, publication, gate or [None] * len(gold), strict=True)
+                    {
+                        "article_key": k,
+                        "at_snapshot": s,
+                        "at_publication": p,
+                        "gate_valid_at_publication": None if gate is None else g,
+                    }
+                    for k, s, p, g in zip(
+                        gold, snapshot, publication, gate or [None] * len(gold), strict=True
+                    )
                 ],
                 "frame_v3": verdict,
-                "snapshot_consistent_with_v2": (frame(snapshot, publication) == "SNAPSHOT_VALID") == v2_current
+                "snapshot_consistent_with_v2": (frame(snapshot, publication) == "SNAPSHOT_VALID")
+                == v2_current
                 or not v2_current,
             }
         )
@@ -136,7 +155,9 @@ def main() -> None:
     args = parser.parse_args()
     freeze = rows(FREEZE_V2)
     freeze = [r for r in freeze if r["set"] == "PRIMARY_OFFICIAL_QA"]
-    labels = {r["query_id"]: r for r in rows(EVAL / "official_qa_source_2026-11-01_v1/labels.jsonl")}
+    labels = {
+        r["query_id"]: r for r in rows(EVAL / "official_qa_source_2026-11-01_v1/labels.jsonl")
+    }
     records = {r["query_id"]: r for r in rows(SOURCE / "records.jsonl")}
     versions = versions_by_article(rows(METADATA))
     if sha(UNITS) != UNITS_SHA256:
@@ -165,7 +186,10 @@ def main() -> None:
         ),
         "inputs": {
             "freeze_v2": [str(FREEZE_V2.relative_to(ROOT)), sha(FREEZE_V2)],
-            "source_records": [str((SOURCE / "records.jsonl").relative_to(ROOT)), sha(SOURCE / "records.jsonl")],
+            "source_records": [
+                str((SOURCE / "records.jsonl").relative_to(ROOT)),
+                sha(SOURCE / "records.jsonl"),
+            ],
             "source_labels": [
                 str((SOURCE / "labels.jsonl").relative_to(ROOT)),
                 sha(SOURCE / "labels.jsonl"),
@@ -182,8 +206,15 @@ def main() -> None:
             "Đây là kiểm tự động theo interval corpus, không phải review thủ công",
         ],
     }
-    (args.out / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(json.dumps({"queries": len(audited), "panel_v2_by_frame_v3": manifest["panel_v2_by_frame_v3"]}, ensure_ascii=False))
+    (args.out / "manifest.json").write_text(
+        json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    print(
+        json.dumps(
+            {"queries": len(audited), "panel_v2_by_frame_v3": manifest["panel_v2_by_frame_v3"]},
+            ensure_ascii=False,
+        )
+    )
 
 
 if __name__ == "__main__":
