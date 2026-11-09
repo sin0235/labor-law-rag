@@ -19,7 +19,12 @@ from pathlib import Path
 
 MODEL = {"name": "BAAI/bge-m3", "revision": "5617a9f61b028005a4858fdac845db406aefb181"}
 RATIO = 0.95
-KEEP = {"N_LEX": 3, "N_STRUCT": 2, "N_TEMP": 2}
+# Ngưỡng riêng theo loại (mặc định RATIO). N_DENSE: láng giềng dense hầu hết vượt hoặc sát positive, nên 0,95 chỉ còn
+# ~0,6 negative/câu; 1,0 chỉ loại negative vượt positive (xem --ratio-dense).
+RATIO_BY_TYPE = {}
+DENSE_RATIO = RATIO  # ngưỡng riêng cho N_DENSE; mặc định bằng RATIO, ghi đè bằng --dense-ratio
+KEEP = {"N_LEX": 3, "N_STRUCT": 2, "N_TEMP": 2, "N_DENSE": 3}
+DPR_N_LEX = 3  # cột DPR của lưới 2 x 2 cố định, không đổi theo --keep
 FIELDS = ("query_id", "query", "query_time", "split", "family_id", "origin", "positives")
 
 
@@ -40,10 +45,11 @@ def log(stage, **fields):
 
 def select(candidate, scores):
     """scores: unit_id -> cosine với query. Trả negative đã lọc và số bị loại."""
-    threshold = RATIO * max(scores[p] for p in candidate["positives"])
+    best = max(scores[p] for p in candidate["positives"])
     kept, dropped, per_type = [], 0, Counter()
     for neg in candidate["negative_candidates"]:
-        if neg["type"] != "N_TEMP" and scores[neg["unit_id"]] >= threshold:
+        ratio = DENSE_RATIO if neg["type"] == "N_DENSE" else RATIO
+        if neg["type"] != "N_TEMP" and scores[neg["unit_id"]] >= ratio * best:
             dropped += 1
         elif per_type[neg["type"]] < KEEP[neg["type"]]:
             per_type[neg["type"]] += 1
@@ -56,11 +62,33 @@ def main():
     parser.add_argument("--candidates", type=Path, required=True)
     parser.add_argument("--units", type=Path, required=True, help="units chứa retrieval_text")
     parser.add_argument("--output-dir", type=Path, required=True)
+    parser.add_argument(
+        "--keep",
+        help="ghi đè số negative giữ mỗi loại, ví dụ N_LEX=1,N_STRUCT=2,N_TEMP=2,N_DENSE=8",
+    )
+    parser.add_argument(
+        "--dense-ratio",
+        type=float,
+        help="ngưỡng false negative riêng cho N_DENSE (mặc định bằng RATIO); thấp hơn nghĩa là lọc chặt hơn",
+    )
+    parser.add_argument(
+        "--ratio-dense", type=float, help="ngưỡng ratio riêng cho N_DENSE (mặc định dùng RATIO)"
+    )
     parser.add_argument("--limit", type=int)
     parser.add_argument("--batch-size", type=int, default=16)
     args = parser.parse_args()
     from sentence_transformers import SentenceTransformer
 
+    global DENSE_RATIO
+    if args.dense_ratio is not None:
+        DENSE_RATIO = args.dense_ratio
+    if args.keep:
+        override = {k: int(v) for k, v in (item.split("=") for item in args.keep.split(","))}
+        if override.keys() != KEEP.keys():
+            raise ValueError(f"--keep phải nêu đủ các loại {sorted(KEEP)}")
+        KEEP.update(override)
+    if args.ratio_dense is not None:
+        RATIO_BY_TYPE["N_DENSE"] = args.ratio_dense
     candidates = rows(args.candidates)[: args.limit]
     needed = {
         u
@@ -99,7 +127,7 @@ def main():
         kept, dropped = select(cand, dict(zip(ids, sims)))
         dropped_total += dropped
         out.append({k: cand[k] for k in FIELDS} | {"negatives": kept})
-        lex = [n for n in cand["negative_candidates"] if n["type"] == "N_LEX"][: KEEP["N_LEX"]]
+        lex = [n for n in cand["negative_candidates"] if n["type"] == "N_LEX"][:DPR_N_LEX]
         dpr.append({k: cand[k] for k in FIELDS} | {"negatives": lex})
         if qi % 2000 == 0:
             log("progress", done=qi, total=len(candidates))
@@ -121,6 +149,8 @@ def main():
         "false_negative_filter": {
             "model": MODEL,
             "ratio": RATIO,
+            "ratio_by_type": RATIO_BY_TYPE,
+            "dense_ratio": DENSE_RATIO,
             "keep": KEEP,
             "exempt": ["N_TEMP"],
         },

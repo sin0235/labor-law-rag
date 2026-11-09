@@ -25,7 +25,7 @@ INPUTS = ROOT / "data/processed/expand/training/official_qa_train_inputs_2026-11
 SRC_LABELS = ROOT / "data/processed/expand/evaluation/official_qa_source_2026-11-01_v1/labels.jsonl"
 UNITS_SHA = "03e73f258fbc2f534cf4f402f0d0c092935ad87cddc5f763ae4550a34571bbed"
 META_SHA = "8d561bb1a29bbb1b2a5e92f97b84123501c35ea4b4ef42f42e97ee2be9762b1b"
-K_LEX, K_STRUCT = 8, 4
+K_LEX, K_STRUCT, K_DENSE = 8, 4, 8
 SYNTHETIC_DEV_MOD = 20  # ~5% Điều có câu tổng hợp làm dev phụ, chọn bằng hash cố định
 SCOPE_CONFIG = ROOT / "configs/evaluation/expand_cohort_2026-11-01_scope_v2.json"
 
@@ -75,6 +75,29 @@ def main():
     parser.add_argument("--graph-edges", type=Path, required=True)
     parser.add_argument("--sparse-dir", type=Path, required=True)
     parser.add_argument("--synthetic", type=Path, help="synthetic_queries.jsonl đã lọc")
+    parser.add_argument(
+        "--extra-protected-queries",
+        type=Path,
+        nargs="*",
+        default=[],
+        help="jsonl có positives của dev phụ (SOURCE_QA); Điều của chúng được bảo vệ như dev",
+    )
+    parser.add_argument(
+        "--dense-neighbors",
+        type=Path,
+        help="dense_neighbors.jsonl từ dense_mine.py (láng giềng BGE-M3 zero-shot toàn corpus); thêm N_DENSE",
+    )
+    parser.add_argument(
+        "--dense-k",
+        type=int,
+        default=K_DENSE,
+        help="số ứng viên N_DENSE giữ sau mask, trước ngưỡng false negative của fnfilter; lấy sâu hơn số cần giữ",
+    )
+    parser.add_argument(
+        "--official-to-dev",
+        type=Path,
+        help="json có query_ids OFFICIAL_QA train chuyển sang dev (nhóm Điều liên thông); Điều của chúng được bảo vệ như dev",
+    )
     parser.add_argument("--output-dir", type=Path, required=True)
     args = parser.parse_args()
     if sha(args.units) != UNITS_SHA or sha(args.metadata) != META_SHA:
@@ -83,6 +106,27 @@ def main():
     retriever, tokenizer, row_to_unit = load_bm25(args.sparse_dir)
     protected_doc = json.loads((INPUTS / "protected_articles.json").read_text())
     protected = set(protected_doc["eval"]) | set(protected_doc["dev"])
+    extra_protected = {
+        view.article[u]
+        for path in args.extra_protected_queries
+        for r in rows(path)
+        for u in r["positives"]
+        if view.article.get(u)
+    }
+    protected |= extra_protected
+    to_dev = set()
+    if args.official_to_dev:
+        to_dev = set(json.loads(args.official_to_dev.read_text(encoding="utf-8"))["query_ids"])
+        flipped = [
+            c
+            for c in rows(INPUTS / "official_pairs.jsonl")
+            if c["query_id"] in to_dev and c["origin"] == "OFFICIAL_QA" and c["split"] == "train"
+        ]
+        if {c["query_id"] for c in flipped} != to_dev:
+            raise ValueError("official-to-dev có query_id không phải OFFICIAL_QA train")
+        protected |= {
+            view.article[u] for c in flipped for u in c["positives"] if view.article.get(u)
+        }
     eval_units = tm.protect(view, set(protected_doc["eval"]))
     synthetic = [s for s in rows(args.synthetic)] if args.synthetic else []
     # Dev phụ tổng hợp: Điều tách rời với train; Điều đó được bảo vệ như dev chính thức (không vào positive/negative train).
@@ -94,6 +138,9 @@ def main():
     }
     dev_articles = tm.expand_article_groups(view, [s["positives"] for s in synthetic], dev_articles)
     protected_units = tm.protect(view, protected | dev_articles)
+    dense = {}
+    if args.dense_neighbors:
+        dense = {r["query_id"]: r["neighbors"] for r in rows(args.dense_neighbors)}
     quotes = {r["query_id"]: [q["text"] for q in r["source_quotes"]] for r in rows(SRC_LABELS)}
 
     queries = [
@@ -115,6 +162,9 @@ def main():
         for c in rows(INPUTS / "official_pairs.jsonl")
         if c["split"] in ("train", "dev")
     ]
+    for q in queries:
+        if q["query_id"] in to_dev:
+            q["split"] = "dev"
     # Câu Q&A chính thức về lương hưu nằm ngoài vòng đời hợp đồng; rule do scope v2 khóa (EVAL không đổi).
     rule = next(
         r
@@ -185,6 +235,21 @@ def main():
                 for u in tm.n_temp(view, q["positives"], q["query_time"], protected_units)
             ]
         )
+        if args.dense_neighbors:
+            if q["query_id"] not in dense:
+                raise ValueError(f"dense-neighbors thiếu câu {q['query_id']}")
+            # Thêm sau cùng để loại trùng giữ nguyên N_LEX/N_STRUCT/N_TEMP của bản không dense.
+            # Mọi phiên bản của cùng điều khoản với positive bị loại: unit gần nhất theo dense thường chính là chúng.
+            versions = {
+                v
+                for p in q["positives"]
+                if view.identity.get(p)
+                for v in view.by_identity[view.identity[p]]
+            }
+            negatives += [
+                {"unit_id": u, "type": "N_DENSE"}
+                for u in tm.n_lex(dict(dense[q["query_id"]]), mask | versions, args.dense_k)
+            ]
         seen, unique = set(), []
         for n in negatives:
             if n["unit_id"] not in seen:
@@ -219,6 +284,9 @@ def main():
         "synthetic_dropped_protected_text": dropped_protected_text,
         "official_trimmed_protected_text": trimmed_official,
         "synthetic_dev_articles": len(dev_articles),
+        "extra_protected_articles": len(extra_protected),
+        "official_train_moved_to_dev": len(to_dev),
+        "dense_neighbor_queries": len(dense),
         "train_dropped_near_dev": len(near_dev),
         "official_train_dropped_for_synthetic_dev_articles": dropped_official_dev_articles,
         "official_dropped_pension_scope": dict(Counter(q["split"] for q in out_of_scope)),
@@ -229,7 +297,7 @@ def main():
         "namespace": "expand",
         "artifact_kind": "TRAIN_NEGATIVE_CANDIDATES",
         "label_strength": "WEAK_TRAIN_LABEL",
-        "k": {"N_LEX": K_LEX, "N_STRUCT": K_STRUCT},
+        "k": {"N_LEX": K_LEX, "N_STRUCT": K_STRUCT, **({"N_DENSE": args.dense_k} if dense else {})},
         "false_negative_filter": "PENDING_KAGGLE_BGE_M3",
         "counts": counts,
         "inputs_sha256": {
@@ -239,6 +307,9 @@ def main():
             "graph_edges": sha(args.graph_edges),
             "train_inputs_manifest": sha(INPUTS / "manifest.json"),
             **({"synthetic": sha(args.synthetic)} if args.synthetic else {}),
+            **{f"extra_protected:{p.name}": sha(p) for p in args.extra_protected_queries},
+            **({"official_to_dev": sha(args.official_to_dev)} if args.official_to_dev else {}),
+            **({"dense_neighbors": sha(args.dense_neighbors)} if args.dense_neighbors else {}),
         },
         "code_sha256": {
             "build_candidates.py": sha(__file__),
