@@ -8,6 +8,7 @@ Quy ước `neg_type[i, j]` (câu i, unit j trong pool của batch):
     0 = không được làm negative (positive của chính câu i, hoặc bị mask in-batch)
     1/2/3 = hard negative của chính câu i (N_LEX / N_STRUCT / N_TEMP)
     4 = unit của câu khác, không bị mask, làm in-batch negative
+    5 = hard negative của chính câu i do dense retriever zero-shot chọn (N_DENSE)
 Câu không có hard negative vẫn dùng in-batch negative; câu không còn negative nào bị đánh dấu `valid=False`
 và không đóng góp vào loss.
 """
@@ -20,9 +21,17 @@ from dataclasses import dataclass
 import torch
 import torch.nn.functional as F
 
-NEG_NONE, NEG_LEX, NEG_STRUCT, NEG_TEMP, NEG_INBATCH = 0, 1, 2, 3, 4
-NEG_CODES = {"N_LEX": NEG_LEX, "N_STRUCT": NEG_STRUCT, "N_TEMP": NEG_TEMP}
-NEG_NAMES = {NEG_LEX: "N_LEX", NEG_STRUCT: "N_STRUCT", NEG_TEMP: "N_TEMP", NEG_INBATCH: "IN_BATCH"}
+NEG_NONE, NEG_LEX, NEG_STRUCT, NEG_TEMP, NEG_INBATCH, NEG_DENSE = 0, 1, 2, 3, 4, 5
+NEG_CODES = {"N_LEX": NEG_LEX, "N_STRUCT": NEG_STRUCT, "N_TEMP": NEG_TEMP, "N_DENSE": NEG_DENSE}
+NEG_NAMES = {
+    NEG_LEX: "N_LEX",
+    NEG_STRUCT: "N_STRUCT",
+    NEG_TEMP: "N_TEMP",
+    NEG_INBATCH: "IN_BATCH",
+    NEG_DENSE: "N_DENSE",
+}
+# Mã của hard negative riêng từng câu (khác in-batch); dùng để đếm câu không có hard negative.
+HARD_CODES = (NEG_LEX, NEG_STRUCT, NEG_TEMP, NEG_DENSE)
 # Giá trị đệm hữu hạn thay -inf để logsumexp và đạo hàm không ra NaN khi một câu không có negative.
 _MASKED = -1e30
 
@@ -110,13 +119,20 @@ def masked_infonce(
     neg_type: torch.Tensor,
     temperature: float,
     sample_weight: torch.Tensor | None = None,
+    positive_pooling: str = "mean",
 ) -> InfoNCEResult:
     """Positive-averaged InfoNCE: với mỗi positive p của câu i, loss = -log(e^{s_p/t} / (e^{s_p/t} + sum_n e^{s_n/t})).
 
     n chạy trên negative của riêng câu i (`neg_type > 0`); các positive khác của câu i không vào mẫu số.
     Loss câu i là trung bình trên positive, loss batch là trung bình có trọng số trên câu hợp lệ.
     Dùng softplus(logsumexp(neg) - s_p), bằng đúng công thức trên nhưng ổn định số.
+
+    `positive_pooling="lse"` (multiple-instance): các positive của câu i gộp thành một "bag" có điểm
+    logsumexp(s_p/t); loss = softplus(logsumexp(neg) - logsumexp(pos)). Chỉ cần một positive trong bag điểm cao,
+    nên nhãn cấp Điều (mọi unit của Điều) không ép các unit khác phải khớp câu hỏi.
     """
+    if positive_pooling not in ("mean", "lse"):
+        raise ValueError("positive_pooling phải là mean hoặc lse")
     if temperature <= 0:
         raise ValueError("temperature phải dương")
     if scores.shape != positive_mask.shape or scores.shape != neg_type.shape:
@@ -131,9 +147,13 @@ def masked_infonce(
     neg_logits = logits.masked_fill(~negative, _MASKED)
     valid = negative.any(dim=1)
     lse = torch.logsumexp(neg_logits, dim=1)
-    per_positive = F.softplus(lse.unsqueeze(1) - logits)
-    n_pos = positive_mask.sum(dim=1)
-    per_query = (per_positive * positive_mask).sum(dim=1) / n_pos
+    if positive_pooling == "lse":
+        bag = torch.logsumexp(logits.masked_fill(~positive_mask, _MASKED), dim=1)
+        per_query = F.softplus(lse - bag)
+    else:
+        per_positive = F.softplus(lse.unsqueeze(1) - logits)
+        n_pos = positive_mask.sum(dim=1)
+        per_query = (per_positive * positive_mask).sum(dim=1) / n_pos
     per_query = torch.where(valid, per_query, torch.zeros_like(per_query))
 
     weight = valid.float()
@@ -156,7 +176,9 @@ def _stats(scores, positive_mask, neg_type, logits, valid, per_query) -> dict[st
         "n_queries": float(scores.shape[0]),
         "n_valid": float(valid.sum()),
         "frac_zero_hard": float(
-            (((neg_type >= 1) & (neg_type <= 3)).sum(dim=1) == 0).float().mean()
+            (torch.isin(neg_type, torch.tensor(HARD_CODES, device=neg_type.device)).sum(dim=1) == 0)
+            .float()
+            .mean()
         ),
         "pos_cos": float(scores[positive_mask].mean()),
     }
@@ -174,6 +196,10 @@ def _stats(scores, positive_mask, neg_type, logits, valid, per_query) -> dict[st
     stats["margin"] = float((pos_mean - hardest)[valid].mean())
     wins = (scores > hardest.unsqueeze(1)) & positive_mask
     stats["top1_acc"] = float((wins.sum(dim=1).float() / positive_mask.sum(dim=1))[valid].mean())
+    # Với bag (positive_pooling=lse) chỉ cần MỘT positive thắng; top1_acc đếm mọi positive nên bị chặn ở ~1/k.
+    best = scores.masked_fill(~positive_mask, float("-inf")).max(dim=1).values
+    stats["bag_top1_acc"] = float((best > hardest)[valid].float().mean())
+    stats["bag_size"] = float(positive_mask.sum(dim=1).float()[valid].mean())
     return stats
 
 

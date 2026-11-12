@@ -7,6 +7,7 @@ import pytest
 torch = pytest.importorskip("torch")
 
 from labor_law_rag.training.losses import (
+    NEG_DENSE,
     NEG_INBATCH,
     NEG_LEX,
     NEG_STRUCT,
@@ -167,3 +168,46 @@ def test_build_neg_type_applies_mask_hard_and_positive_rules():
         build_neg_type(units, [["a"]], [[{"unit_id": "a", "type": "N_LEX"}]], masked)
     with pytest.raises(ValueError, match="Loại negative"):
         build_neg_type(units, [["a"]], [[{"unit_id": "b", "type": "X"}]], masked)
+
+
+def test_infonce_lse_pooling_equals_bag_softmax():
+    scores = torch.tensor([[0.9, 0.2, 0.5, 0.1]])
+    positive = torch.tensor([[True, True, False, False]])
+    neg_type = torch.tensor([[0, 0, 1, 1]])
+    t = 0.05
+    result = masked_infonce(scores, positive, neg_type, t, positive_pooling="lse")
+    e = (scores.double() / t).exp()[0]  # float64: loss ~3e-4, float32 mất chữ số cuối
+    expected = -math.log(float((e[0] + e[1]) / (e[0] + e[1] + e[2] + e[3])))
+    assert float(result.loss) == pytest.approx(expected, rel=1e-4)
+    # Một positive: lse trùng với công thức mean (mỗi positive đối đầu riêng với negative).
+    single = positive.clone()
+    single[0, 1] = False
+    neg_type_single = torch.tensor([[0, 1, 1, 1]])
+    mean = masked_infonce(scores, single, neg_type_single, t)
+    lse = masked_infonce(scores, single, neg_type_single, t, positive_pooling="lse")
+    assert float(lse.loss) == pytest.approx(float(mean.loss), rel=1e-5)
+    with pytest.raises(ValueError):
+        masked_infonce(scores, positive, neg_type, t, positive_pooling="max")
+
+
+def test_bag_top1_counts_one_winning_positive_while_top1_counts_all():
+    # 1 câu, 4 positive: chỉ positive đầu (0,9) thắng negative khó nhất (0,5); ba positive còn lại (0,2) thua.
+    scores = torch.tensor([[0.9, 0.2, 0.2, 0.2, 0.5, 0.1]])
+    positive = torch.tensor([[True, True, True, True, False, False]])
+    neg_type = torch.tensor([[0, 0, 0, 0, 1, 4]])
+    stats = masked_infonce(scores, positive, neg_type, 0.05, positive_pooling="lse").stats
+    assert stats["top1_acc"] == pytest.approx(0.25)
+    assert stats["bag_top1_acc"] == 1.0
+    assert stats["bag_size"] == 4.0
+
+
+def test_dense_negative_counts_as_hard_and_is_reported_by_type():
+    units = ["a", "b", "c"]
+    hard = [[{"unit_id": "b", "type": "N_DENSE"}], []]
+    neg_type, _ = build_neg_type(units, [["a"], ["c"]], hard, lambda pos, uid: False)
+    assert neg_type[0, 1].item() == NEG_DENSE
+    scores = torch.tensor([[0.9, 0.6, 0.1], [0.2, 0.3, 0.8]])
+    positive = torch.tensor([[True, False, False], [False, False, True]])
+    stats = masked_infonce(scores, positive, neg_type, TAU).stats
+    assert stats["neg_count/N_DENSE"] == 0.5
+    assert stats["frac_zero_hard"] == 0.5

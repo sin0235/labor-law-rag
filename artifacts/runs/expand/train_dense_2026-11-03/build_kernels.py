@@ -118,14 +118,13 @@ def check_train_choice(data: bytes, args) -> None:
         with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
             archive.extractall(tmp, filter="data")
         sys.path.insert(0, str(Path(tmp) / "src"))
-        from labor_law_rag.training.config import resolve_run
+        from labor_law_rag.training.config import load_config, resolve_run
 
-        resolve_run(
-            Path(tmp) / "configs/training/dense" / args.config,
-            seed=args.seed,
-            lr=args.lr,
-            temperature=args.temperature,
-        )
+        path = Path(tmp) / "configs/training/dense" / args.config
+        resolve_run(path, seed=args.seed, lr=args.lr, temperature=args.temperature)
+        has_extra = load_config(path)[0].data.extra_dev is not None
+        if has_extra != (args.extra_dataset is not None):
+            raise SystemExit("YAML dùng dev phụ khi và chỉ khi có --extra-dataset owner/slug")
         sys.path.pop(0)
 
 
@@ -143,6 +142,9 @@ def main() -> None:
     )
     parser.add_argument(
         "--resume-kernel", help="owner/slug của kernel phiên trước (gắn output làm input)"
+    )
+    parser.add_argument(
+        "--extra-dataset", help="owner/slug gói dev phụ; bắt buộc nếu YAML có data.extra_dev"
     )
     parser.add_argument(
         "--owner", default=OWNER, help="tài khoản Kaggle chủ kernel (mặc định sangphanwpgg)"
@@ -227,7 +229,7 @@ def main() -> None:
         "enable_gpu": True,
         "enable_tpu": False,
         "enable_internet": True,
-        "dataset_sources": [DATASET],
+        "dataset_sources": [DATASET, *([args.extra_dataset] if args.extra_dataset else [])],
         "kernel_sources": [args.resume_kernel] if args.resume_kernel else [],
         "competition_sources": [],
         "model_sources": [],

@@ -123,6 +123,14 @@ def find_data_root():
     return hits[0]
 
 
+def find_extra_dev_root(name):
+    """Thư mục mount của gói dev phụ (không có FREEZE.json); trainer kiểm sha256 file theo YAML."""
+    hits = [p.parent for p in Path("/kaggle/input").rglob(Path(name).name) if p.is_file()]
+    if len(hits) != 1:
+        raise FileNotFoundError(f"cần đúng một gói chứa {name}, thấy {hits}")
+    return hits[0]
+
+
 def environment():
     from importlib import metadata
 
@@ -823,6 +831,11 @@ def run_train():
         "--data-root",
         str(DATA_ROOT),
     ]
+    from labor_law_rag.training.config import load_config
+
+    extra_dev = load_config(CODE / "configs/training/dense" / RUN["config"])[0].data.extra_dev
+    if extra_dev is not None:
+        args += ["--extra-dev-root", str(find_extra_dev_root(extra_dev))]
     if RUN.get("max_steps") is not None:
         args += ["--max-steps", str(RUN["max_steps"])]
     if RUN.get("time_budget_hours") is not None:

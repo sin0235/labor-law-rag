@@ -37,8 +37,26 @@ CELL_OVERRIDABLE = frozenset(
         "model.pooling",
         "model.max_seq_length",
         "search.lr",
+        # Lịch lr (07/11/2026 Toàn): ô được đặt trần epoch để lr giảm tuyến tính về 0; khóa cặp với warmup.
+        "train.max_epochs",
+        "train.warmup_ratio",
+        "train.warmup_steps",
         "data.pairs",
         "data.drop_negative_types",
+        "data.positive_level",
+        "data.article_sibling_order",
+        "data.article_sibling_min_ratio",
+        # Giao thức dev (không đổi dữ liệu train): dev phụ SOURCE_QA và khóa chọn checkpoint đi kèm.
+        "data.extra_dev",
+        "data.extra_dev_sha256",
+        "data.pairs_extra",
+        "data.pairs_extra_sha256",
+        "data.official_train_repeat",
+        "eval.select_origin",
+        "eval.select_level",
+        "eval.select_k",
+        "eval.select_guard_k",
+        "eval.select_guard_margin",
         "output_dir",
     }
 )
@@ -85,17 +103,51 @@ class DataSpec(_Strict):
     metadata: str
     graph_edges: str
     # Loại negative bỏ khỏi dữ liệu train (ablation: P1 bỏ N_TEMP). [] = dùng nguyên file pairs.
-    drop_negative_types: list[Literal["N_LEX", "N_STRUCT", "N_TEMP"]]
+    drop_negative_types: list[Literal["N_LEX", "N_STRUCT", "N_TEMP", "N_DENSE"]]
+    # Dev phụ không train: jsonl cùng schema pairs (split=dev, origin=SOURCE_QA) nằm ngoài gói v49, vì gói
+    # dữ liệu là bản duy nhất không sửa. `extra_dev` là đường dẫn tương đối dưới `extra_dev_root` (mount của
+    # gói dev phụ, đổi theo môi trường nên không vào resume_key); sha256 ghim đúng file. null = không dùng.
+    extra_dev: str | None
+    extra_dev_sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")] | None
+    extra_dev_root: str | None
+    # unit: positive là unit gán nhãn (luật cũ). article: bổ sung unit cùng Điều (tối đa `article_positive_cap`
+    # positive mỗi câu, positive gốc luôn giữ) và loss gộp positive kiểu multiple-instance (logsumexp).
+    positive_level: Literal["unit", "article"] = "unit"
+    article_positive_cap: PositiveInt = 4
+    # Thứ tự chọn unit cùng Điều làm positive thêm. unit_id: thứ tự băm (luật cũ). relevance: giảm dần theo độ
+    # trùng từ vựng có trọng số IDF với câu hỏi; chỉ giữ unit có điểm >= min_ratio x điểm unit gốc.
+    article_sibling_order: Literal["unit_id", "relevance"] = "unit_id"
+    article_sibling_min_ratio: Annotated[float, Field(ge=0.0, le=1.0)] = 0.0
+    # Thay file pairs của gói v49 bằng file pairs dựng lại (câu tổng hợp mới) nằm trong gói phụ; đường dẫn
+    # tương đối dưới `extra_dev_root`, ghim sha256. null = dùng `pairs` của gói v49.
+    pairs_extra: str | None = None
+    pairs_extra_sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")] | None = None
+    # Số lần mỗi câu OFFICIAL_QA train xuất hiện trong một epoch (câu thật dài cùng văn phong test, số lượng ít).
+    official_train_repeat: PositiveInt = 1
 
     @field_validator("drop_negative_types")
     @classmethod
     def check_drop_types(cls, values: list[str]) -> list[str]:
         return _unique(values)
 
-    @field_validator("freeze", "pairs", "units", "metadata", "graph_edges")
+    @field_validator(
+        "freeze", "pairs", "units", "metadata", "graph_edges", "extra_dev", "pairs_extra"
+    )
     @classmethod
-    def check_relative(cls, value: str) -> str:
-        return _relative_data_path(value)
+    def check_relative(cls, value: str | None) -> str | None:
+        return value if value is None else _relative_data_path(value)
+
+    @model_validator(mode="after")
+    def check_extra_dev_pinned(self) -> DataSpec:
+        if (self.extra_dev is None) != (self.extra_dev_sha256 is None):
+            raise ValueError("extra_dev và extra_dev_sha256 phải cùng có hoặc cùng null")
+        if (self.pairs_extra is None) != (self.pairs_extra_sha256 is None):
+            raise ValueError("pairs_extra và pairs_extra_sha256 phải cùng có hoặc cùng null")
+        if self.article_sibling_min_ratio > 0 and self.article_sibling_order != "relevance":
+            raise ValueError("article_sibling_min_ratio > 0 cần article_sibling_order = relevance")
+        if self.pairs_extra is not None and self.extra_dev is None:
+            raise ValueError("pairs_extra cần extra_dev (cùng gói phụ, cùng extra_dev_root)")
+        return self
 
     @field_validator("pairs")
     @classmethod
@@ -167,7 +219,17 @@ class EvalSpec(_Strict):
     batch_tokens: PositiveInt
     # Luật chọn checkpoint đã khóa (plan mục 3.4); YAML ghi lại để receipt tự mô tả.
     select_metric: Literal["recall@10"]
-    select_origin: Literal["OFFICIAL_QA"]
+    # OFFICIAL_QA: luật gốc. OFFICIAL_QA+SOURCE_QA: trung bình đều recall@10 của hai nhóm dev (cần extra_dev).
+    select_origin: Literal["OFFICIAL_QA", "OFFICIAL_QA+SOURCE_QA"]
+    # unit: recall@10 cấp unit (luật 02/11). article: recall@10 cấp Điều, cùng cấp với Article Recall@10 của bộ test.
+    select_level: Literal["unit", "article"] = "unit"
+    # Độ sâu recall dùng chọn checkpoint: 10 (luật cũ) hoặc 100 (pool trước rerank, cần 100 trong `ks`).
+    select_k: Literal[10, 100] = 10
+    # Tiêu chí phụ (07/11/2026): checkpoint chỉ được chọn làm best khi recall cấp `select_level` ở độ sâu
+    # `select_guard_k` trên `select_origin` không thấp hơn lần eval đầu (chưa train) quá `select_guard_margin`.
+    # null: không áp dụng (luật cũ). Eval bước 0 luôn đủ điều kiện nên best không bao giờ rỗng.
+    select_guard_k: Literal[10, 100] | None = None
+    select_guard_margin: Annotated[float, Field(ge=0, le=1)] = 0.02
     ks: Annotated[list[PositiveInt], Field(min_length=1)]
 
     @field_validator("ks")
@@ -176,6 +238,14 @@ class EvalSpec(_Strict):
         if values != sorted(set(values)) or 10 not in values:
             raise ValueError("ks phải tăng dần, không trùng và có 10")
         return values
+
+    @model_validator(mode="after")
+    def check_select_k_in_ks(self) -> EvalSpec:
+        if self.select_k not in self.ks:
+            raise ValueError("select_k phải nằm trong ks")
+        if self.select_guard_k is not None and self.select_guard_k not in self.ks:
+            raise ValueError("select_guard_k phải nằm trong ks")
+        return self
 
 
 class DenseTrainConfig(_Strict):
@@ -191,6 +261,12 @@ class DenseTrainConfig(_Strict):
     @classmethod
     def check_distinct_seeds(cls, values: list[int]) -> list[int]:
         return _unique(values)
+
+    @model_validator(mode="after")
+    def check_selection_has_data(self) -> DenseTrainConfig:
+        if "SOURCE_QA" in self.eval.select_origin and self.data.extra_dev is None:
+            raise ValueError("select_origin có SOURCE_QA nhưng data.extra_dev là null")
+        return self
 
 
 class RunConfig(_Strict):
@@ -296,6 +372,7 @@ def resolve_run(
     temperature: float,
     output_dir: str | None = None,
     data_root: str | None = None,
+    extra_dev_root: str | None = None,
     time_budget_hours: float | None = None,
 ) -> tuple[RunConfig, dict]:
     """Phân giải một lượt chạy và dựng bản ghi để đưa vào ``config.json``/``receipt.json``.
@@ -313,6 +390,13 @@ def resolve_run(
         overrides["data_root"] = data_root
         config = config.model_copy(
             update={"data": config.data.model_copy(update={"root": data_root})}
+        )
+    if extra_dev_root is not None:
+        if not extra_dev_root:
+            raise TrainingConfigError("extra_dev_root rỗng")
+        overrides["extra_dev_root"] = extra_dev_root
+        config = config.model_copy(
+            update={"data": config.data.model_copy(update={"extra_dev_root": extra_dev_root})}
         )
     if time_budget_hours is not None:
         # Ngân sách phiên theo hạn mức GPU còn lại của tài khoản; không nằm trong resume_key (xem dense._resume_key).

@@ -55,7 +55,7 @@ def _setup(tmp_path, cell="p1_bge_m3_dpr", base_changes=None, cell_changes=None)
 def test_repo_cells_load_once_placeholders_are_filled(tmp_path, cell):
     config, files = load_config(_setup(tmp_path, cell))
     assert set(files) == {f"{cell}.yaml", "base.yaml"}
-    assert config.search.temperature == [0.02, 0.05]
+    assert config.search.temperature == [0.02, 0.05, 0.1]
     assert config.data.pairs.startswith("train/pairs")
     if cell.startswith("c1_mmbert"):
         assert config.model.name == "jhu-clsp/mmBERT-base"
@@ -333,6 +333,12 @@ def test_repo_cells_only_override_allowed_keys_and_share_locked_values():
     cells = sorted(
         (Path(__file__).resolve().parents[1] / "configs/training/dense").glob("*_*.yaml")
     )
+    # Ô devx cố ý đổi giao thức dev; test_devx_cell_differs_from_p1_only_in_dev_protocol ghim đúng khóa khác.
+    cells = [
+        path
+        for path in cells
+        if not path.stem.endswith(("_devx", "_article", "_luna", "_luna_v2", "_luna_v3", "_luna_v4", "_luna_v4_lr5e6", "_luna_v4_sched", "_luna_v4_sched2e5", "_luna_v4_guard", "_real_mix", "_real_only", "_qsplit_real", "_qsplit_mix"))
+    ]
     assert len(cells) >= 5
     loaded = [load_config(path)[0] for path in cells]
     for config in loaded:
@@ -352,3 +358,180 @@ def test_time_budget_override_is_applied_recorded_and_validated(tmp_path):
     assert record["cli_overrides"]["time_budget_hours"] == 3.5
     with pytest.raises(TrainingConfigError, match="time_budget_hours"):
         resolve_run(path, seed=11, lr=1.0e-5, temperature=0.05, time_budget_hours=0)
+
+
+def test_extra_dev_selection_loads_when_pinned(tmp_path):
+    changes = {
+        "data": {"extra_dev": "dev_source_qa.jsonl", "extra_dev_sha256": "a" * 64},
+        "eval": {"select_origin": "OFFICIAL_QA+SOURCE_QA"},
+    }
+    config, _ = load_config(_setup(tmp_path, "p1_bge_m3_proposed", cell_changes=changes))
+    assert config.eval.select_origin == "OFFICIAL_QA+SOURCE_QA"
+    assert config.data.extra_dev == "dev_source_qa.jsonl"
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"data": {"extra_dev": "dev_source_qa.jsonl"}},  # thiếu sha256
+        {"data": {"extra_dev_sha256": "a" * 64}},  # thiếu đường dẫn
+        {
+            "eval": {"select_origin": "OFFICIAL_QA+SOURCE_QA"}
+        },  # chọn theo SOURCE_QA mà không có dữ liệu
+        {"data": {"extra_dev": "../eval/x.jsonl", "extra_dev_sha256": "a" * 64}},
+        {"data": {"extra_dev": "eval/x.jsonl", "extra_dev_sha256": "a" * 64}},
+    ],
+)
+def test_extra_dev_misconfiguration_is_rejected(tmp_path, changes):
+    with pytest.raises(TrainingConfigError):
+        load_config(_setup(tmp_path, "p1_bge_m3_proposed", cell_changes=changes))
+
+
+def test_devx_cell_differs_from_p1_only_in_dev_protocol():
+    devx, _ = load_config(CONFIG_DIR / "p1_bge_m3_proposed_devx.yaml")
+    proposed, _ = load_config(CONFIG_DIR / "p1_bge_m3_proposed.yaml")
+    ignored = {
+        "output_dir": True,
+        "data": {"extra_dev": True, "extra_dev_sha256": True},
+        "eval": {"select_origin": True},
+    }
+    assert devx.model_dump(exclude=ignored) == proposed.model_dump(exclude=ignored)
+    assert devx.eval.select_origin == "OFFICIAL_QA+SOURCE_QA" and devx.data.extra_dev
+    assert proposed.eval.select_origin == "OFFICIAL_QA" and proposed.data.extra_dev is None
+
+
+def test_article_cell_differs_from_p1_only_in_objective_and_selection():
+    article, _ = load_config(CONFIG_DIR / "p1_bge_m3_article.yaml")
+    proposed, _ = load_config(CONFIG_DIR / "p1_bge_m3_proposed.yaml")
+    ignored = {
+        "output_dir": True,
+        "data": {"positive_level": True},
+        "eval": {"select_level": True, "select_k": True},
+    }
+    assert article.model_dump(exclude=ignored) == proposed.model_dump(exclude=ignored)
+    assert (article.data.positive_level, article.eval.select_level, article.eval.select_k) == (
+        "article",
+        "article",
+        100,
+    )
+    assert (proposed.data.positive_level, proposed.eval.select_level, proposed.eval.select_k) == (
+        "unit",
+        "unit",
+        10,
+    )
+
+
+def test_article_devx_cell_is_article_cell_plus_extra_dev():
+    both, _ = load_config(CONFIG_DIR / "p1_bge_m3_article_devx.yaml")
+    article, _ = load_config(CONFIG_DIR / "p1_bge_m3_article.yaml")
+    devx, _ = load_config(CONFIG_DIR / "p1_bge_m3_proposed_devx.yaml")
+    ignored = {
+        "output_dir": True,
+        "data": {"extra_dev": True, "extra_dev_sha256": True},
+        "eval": {"select_origin": True},
+    }
+    assert both.model_dump(exclude=ignored) == article.model_dump(exclude=ignored)
+    assert (both.data.extra_dev, both.data.extra_dev_sha256) == (
+        devx.data.extra_dev,
+        devx.data.extra_dev_sha256,
+    )
+    assert both.eval.select_origin == "OFFICIAL_QA+SOURCE_QA"
+
+
+def test_pairs_extra_must_be_pinned_and_come_with_extra_dev():
+    base, _ = load_config(CONFIG_DIR / "p1_bge_m3_article_devx.yaml")
+    data = base.data.model_dump()
+    with pytest.raises(ValueError, match="pairs_extra"):
+        type(base.data)(**{**data, "pairs_extra": "pairs.jsonl"})
+    with pytest.raises(ValueError, match="extra_dev"):
+        type(base.data)(
+            **{
+                **data,
+                "extra_dev": None,
+                "extra_dev_sha256": None,
+                "pairs_extra": "pairs.jsonl",
+                "pairs_extra_sha256": "0" * 64,
+            }
+        )
+
+
+def test_luna_cell_is_article_devx_cell_with_replaced_pairs():
+    luna, _ = load_config(CONFIG_DIR / "p1_bge_m3_article_luna.yaml")
+    devx, _ = load_config(CONFIG_DIR / "p1_bge_m3_article_devx.yaml")
+    ignored = {"output_dir": True, "data": {"pairs_extra": True, "pairs_extra_sha256": True}}
+    assert luna.model_dump(exclude=ignored) == devx.model_dump(exclude=ignored)
+    assert luna.data.pairs_extra == "pairs_luna.jsonl"
+    assert len(luna.data.pairs_extra_sha256) == 64
+
+
+def test_luna_v2_cell_differs_from_luna_only_in_sibling_selection():
+    v2, _ = load_config(CONFIG_DIR / "p1_bge_m3_article_luna_v2.yaml")
+    luna, _ = load_config(CONFIG_DIR / "p1_bge_m3_article_luna.yaml")
+    ignored = {
+        "output_dir": True,
+        "data": {"article_sibling_order": True, "article_sibling_min_ratio": True},
+    }
+    assert v2.model_dump(exclude=ignored) == luna.model_dump(exclude=ignored)
+    assert (v2.data.article_sibling_order, v2.data.article_sibling_min_ratio) == ("relevance", 0.5)
+    assert (luna.data.article_sibling_order, luna.data.article_sibling_min_ratio) == (
+        "unit_id",
+        0.0,
+    )
+    with pytest.raises(ValueError, match="article_sibling_min_ratio"):
+        type(luna.data)(**{**luna.data.model_dump(), "article_sibling_min_ratio": 0.5})
+
+
+def test_luna_v3_cell_differs_from_luna_v2_only_in_pairs_and_selection_key():
+    v3, _ = load_config(CONFIG_DIR / "p1_bge_m3_article_luna_v3.yaml")
+    v2, _ = load_config(CONFIG_DIR / "p1_bge_m3_article_luna_v2.yaml")
+    ignored = {
+        "output_dir": True,
+        "data": {"pairs_extra": True, "pairs_extra_sha256": True},
+        "eval": {"select_origin": True},
+    }
+    assert v3.model_dump(exclude=ignored) == v2.model_dump(exclude=ignored)
+    assert v3.data.pairs_extra == "pairs_luna_v2.jsonl"
+    assert v3.data.pairs_extra_sha256 != v2.data.pairs_extra_sha256
+    assert v3.eval.select_origin == "OFFICIAL_QA"
+    assert v2.eval.select_origin == "OFFICIAL_QA+SOURCE_QA"
+
+
+def test_luna_v4_cell_differs_from_luna_v3_only_in_pairs():
+    v4, _ = load_config(CONFIG_DIR / "p1_bge_m3_article_luna_v4.yaml")
+    v3, _ = load_config(CONFIG_DIR / "p1_bge_m3_article_luna_v3.yaml")
+    ignored = {"output_dir": True, "data": {"pairs_extra": True, "pairs_extra_sha256": True}}
+    assert v4.model_dump(exclude=ignored) == v3.model_dump(exclude=ignored)
+    assert v4.data.pairs_extra == "pairs_luna_dense.jsonl"
+    assert v4.data.pairs_extra_sha256 != v3.data.pairs_extra_sha256
+
+
+def test_luna_v4_lr5e6_cell_differs_from_luna_v4_only_in_lr():
+    lr5, _ = load_config(CONFIG_DIR / "p1_bge_m3_article_luna_v4_lr5e6.yaml")
+    v4, _ = load_config(CONFIG_DIR / "p1_bge_m3_article_luna_v4.yaml")
+    ignored = {"output_dir": True, "search": {"lr": True}, "eval": {"select_guard_k": True, "select_guard_margin": True}}
+    assert lr5.model_dump(exclude=ignored) == v4.model_dump(exclude=ignored)
+    assert lr5.search.lr == [5.0e-6]
+    assert v4.search.lr == [1.0e-5]
+
+
+def test_luna_v4_sched_cells_differ_from_luna_v4_only_in_schedule_and_lr():
+    v4, _ = load_config(CONFIG_DIR / "p1_bge_m3_article_luna_v4.yaml")
+    ignored = {
+        "output_dir": True,
+        "search": {"lr": True},
+        "eval": {"select_guard_k": True, "select_guard_margin": True},
+        "train": {"max_epochs": True, "warmup_ratio": True, "warmup_steps": True},
+    }
+    for name, lr in (("luna_v4_sched", 1.0e-5), ("luna_v4_sched2e5", 2.0e-5)):
+        cell, _ = load_config(CONFIG_DIR / f"p1_bge_m3_article_{name}.yaml")
+        assert cell.model_dump(exclude=ignored) == v4.model_dump(exclude=ignored)
+        assert cell.search.lr == [lr]
+        assert (cell.train.max_epochs, cell.train.warmup_ratio, cell.train.warmup_steps) == (4, 0.1, None)
+
+
+def test_luna_v4_guard_cell_differs_from_luna_v4_only_in_guard():
+    guard, _ = load_config(CONFIG_DIR / "p1_bge_m3_article_luna_v4_guard.yaml")
+    v4, _ = load_config(CONFIG_DIR / "p1_bge_m3_article_luna_v4.yaml")
+    ignored = {"output_dir": True, "eval": {"select_guard_k": True}}
+    assert guard.model_dump(exclude=ignored) == v4.model_dump(exclude=ignored)
+    assert (guard.eval.select_guard_k, v4.eval.select_guard_k) == (10, None)

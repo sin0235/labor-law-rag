@@ -212,6 +212,9 @@ def setup(tmp_path, monkeypatch, tiny_model_dir):
             "metadata": "corpus/metadata.jsonl",
             "graph_edges": "corpus/edges.jsonl",
             "drop_negative_types": [],
+            "extra_dev": None,
+            "extra_dev_sha256": None,
+            "extra_dev_root": None,
         },
         "train": {
             "batch_queries": 4,
@@ -239,11 +242,11 @@ def setup(tmp_path, monkeypatch, tiny_model_dir):
         "output_dir": str(tmp_path / "out"),
     }
 
-    def make(name="out", lr=1.0e-3, train=None, data_root=None, data=None, eval_config=None):
+    def make(name="out", lr=1.0e-3, train=None, data_root=None, data=None, evaluation=None):
         config = json.loads(json.dumps(base))
         config["train"].update(train or {})
         config["data"].update(data or {})
-        config["eval"].update(eval_config or {})
+        config["eval"].update(evaluation or {})
         path = tmp_path / f"cell_{name}.yaml"
         path.write_text(yaml.safe_dump(config, allow_unicode=True), "utf-8")
         return resolve_run(
@@ -391,6 +394,19 @@ def test_early_stopping_stops_after_patience(setup):
     assert state["status"] == "EARLY_STOPPED"
     assert state["evals_since_improvement"] == 1
     assert state["step"] < 50 * 2
+
+
+def test_article_level_training_runs_end_to_end_and_selects_on_article_metric(setup):
+    run, record = setup(
+        data={"positive_level": "article", "article_positive_cap": 4},
+        evaluation={"select_level": "article", "select_k": 10},
+        train={"max_epochs": 2},
+    )
+    state = dense.train(run, record, device="cpu")
+    assert state["status"] == "COMPLETED"
+    official = state["best"]["metrics"]["OFFICIAL_QA"]
+    assert "article_recall@10" in official and "article_mrr" in official
+    assert state["best"]["key"][0] == official["article_recall@10"]
 
 
 def _train_losses(out: Path) -> list[tuple[int, float]]:
@@ -750,7 +766,7 @@ def test_resume_lr_counter_continues_across_sessions(setup, tmp_path, monkeypatc
     )
 
     def prepare(name):
-        return setup(name, train=settings, data=data, eval_config={"every_steps": 1})
+        return setup(name, train=settings, data=data, evaluation={"every_steps": 1})
 
     run, record = prepare("lr_first")
     dense.train(run, record, device="cpu", max_steps=1)
@@ -814,3 +830,243 @@ def test_dev_line_summarizes_current_best_and_patience():
     assert "best bước 116 (OFFICIAL recall@10 0.300)" in line
     assert line.endswith("chưa cải thiện 2/6")
     assert dense.dev_line(174, 0.76, metrics, state, None).endswith("2/-")
+
+
+def test_dev_line_prints_article_metrics_for_official_and_source():
+    group = {"recall@10": 0.2, "mrr": 0.1, "article_recall@10": 0.4, "article_recall@100": 0.9}
+    metrics = {"OFFICIAL_QA": group, "SOURCE_QA": group, "SYNTHETIC": {"recall@10": 0.5}}
+    state = {"best": {"step": 58, "key": [0.9], "metrics": metrics}, "evals_since_improvement": 0}
+    line = dense.dev_line(58, 0.2, metrics, state, 6)
+    assert "OFFICIAL cấp Điều recall@10 0.400 @100 0.900" in line
+    assert "SOURCE cấp Điều recall@10 0.400 @100 0.900" in line
+
+
+def test_selection_key_macro_averages_named_groups_and_keeps_default():
+    metrics = {
+        "OFFICIAL_QA": {"recall@10": 0.4, "mrr": 0.2},
+        "SOURCE_QA": {"recall@10": 0.8, "mrr": 0.5},
+        "SYNTHETIC": {"recall@10": 0.9},
+    }
+    assert dense.selection_key(metrics, 58) == [0.4, 0.2, 0.9, -58.0]
+    macro = dense.selection_key(metrics, 58, "OFFICIAL_QA+SOURCE_QA")
+    assert macro == pytest.approx([0.6, 0.2, 0.9, -58.0])  # MRR phá hòa vẫn của OFFICIAL
+
+
+def test_article_ranking_dedupes_in_order_and_skips_appendix_units():
+    article_of = {"u1": "A::article:1", "u2": "A::article:1", "u3": "B::article:2", "u4": None}
+    assert dense.article_ranking(["u4", "u1", "u3", "u2"], article_of) == [
+        "A::article:1",
+        "B::article:2",
+    ]
+
+
+def test_selection_key_article_level_uses_article_metrics_only():
+    metrics = {
+        "OFFICIAL_QA": {
+            "recall@10": 0.4,
+            "mrr": 0.2,
+            "article_recall@10": 0.55,
+            "article_mrr": 0.3,
+        },
+        "SYNTHETIC": {"recall@10": 0.9, "article_recall@10": 0.95},
+    }
+    assert dense.selection_key(metrics, 58, "OFFICIAL_QA", "article") == [0.55, 0.3, 0.95, -58.0]
+    assert dense.selection_key(metrics, 58) == [0.4, 0.2, 0.9, -58.0]  # mặc định vẫn cấp unit
+
+
+def test_expand_article_positives_keeps_gold_caps_and_drops_colliding_negatives():
+    def unit(uid, text):
+        return {"unit_id": uid, "text_raw": text}
+
+    def meta(uid, article):
+        return {
+            "unit_id": uid,
+            "source_entity_id": f"se-{uid}",
+            "document": {"number": "1/2020"},
+            "structure": {"path": [f"ARTICLE:{article}"]},
+            "unit_type": "PROVISION_VERSION",
+        }
+
+    units = [unit("a1", "một"), unit("a2", "hai"), unit("a3", "ba"), unit("b1", "bốn")]
+    metadata = [meta("a1", 1), meta("a2", 1), meta("a3", 1), meta("b1", 2)]
+    view = dense.build_view(units, metadata, [])
+    negatives = (
+        {"unit_id": "a3", "type": "N_LEX"},  # cùng Điều: thành positive nên bị bỏ
+        {"unit_id": "b1", "type": "N_LEX"},
+    )
+    train = dense.Query("t", "q", "train", "OFFICIAL_QA", ("a2",), negatives)
+    dev = dense.Query("d", "q", "dev", "OFFICIAL_QA", ("a2",), negatives)
+    out, stats = dense.expand_article_positives([train, dev], view, cap=3)
+    assert out[0].positives == ("a2", "a1", "a3")  # gốc trước, rồi theo unit_id
+    assert [n["unit_id"] for n in out[0].negatives] == ["b1"]
+    assert out[1] == dev  # dev không đổi
+    assert stats["mean_positives_before"] == 1.0 and stats["mean_positives_after"] == 3.0
+    capped, _ = dense.expand_article_positives([train], view, cap=2)
+    assert capped[0].positives == ("a2", "a1")
+
+
+def test_expand_article_positives_by_relevance_orders_and_filters_siblings():
+    def unit(uid, text):
+        return {"unit_id": uid, "text_raw": text}
+
+    def meta(uid, article):
+        return {
+            "unit_id": uid,
+            "source_entity_id": f"se-{uid}",
+            "document": {"number": "1/2020"},
+            "structure": {"path": [f"ARTICLE:{article}"]},
+            "unit_type": "PROVISION_VERSION",
+        }
+
+    units = [
+        unit("a1", "nghỉ phép năm có lương mười hai ngày"),  # unit gốc
+        unit(
+            "a2", "tiền lương làm thêm giờ ban đêm"
+        ),  # thứ tự băm đứng trước a3 nhưng ít liên quan
+        unit("a3", "nghỉ phép năm tăng theo thâm niên làm việc"),
+        unit("a4", "quy định về an toàn vệ sinh"),  # không liên quan
+        unit("b1", "bốn"),
+    ]
+    metadata = [meta(u, 2 if u == "b1" else 1) for u in ("a1", "a2", "a3", "a4", "b1")]
+    view = dense.build_view(units, metadata, [])
+    query = dense.Query(
+        "t", "nghỉ phép năm có lương bao nhiêu ngày", "train", "SYNTHETIC", ("a1",), ()
+    )
+    by_hash, _ = dense.expand_article_positives([query], view, cap=3)
+    assert by_hash[0].positives == ("a1", "a2", "a3")
+    by_relevance, stats = dense.expand_article_positives([query], view, cap=3, order="relevance")
+    assert by_relevance[0].positives == (
+        "a1",
+        "a3",
+        "a2",
+    )  # a3 liên quan hơn a2, a4 xếp cuối bị cap loại
+    floored, stats = dense.expand_article_positives(
+        [query], view, cap=4, order="relevance", min_ratio=0.3
+    )
+    assert floored[0].positives[:2] == ("a1", "a3")
+    assert "a4" not in floored[0].positives and stats["siblings_below_ratio"] >= 1.0
+
+
+def test_selection_key_depth_100_uses_deeper_article_recall():
+    metrics = {
+        "OFFICIAL_QA": {"article_recall@10": 0.3, "article_recall@100": 0.8, "article_mrr": 0.1}
+    }
+    assert dense.selection_key(metrics, 58, "OFFICIAL_QA", "article", 100)[:2] == [0.8, 0.1]
+
+
+def _row(qid, split, origin):
+    return {
+        "query_id": qid,
+        "query": "q",
+        "split": split,
+        "origin": origin,
+        "positives": ["u1"],
+        "negatives": [],
+        "family_id": "f",
+        "query_time": None,
+    }
+
+
+def test_source_qa_is_dev_only_and_ids_must_be_unique():
+    assert dense.parse_queries([_row("a", "dev", "SOURCE_QA")], {"u1"})[0].origin == "SOURCE_QA"
+    with pytest.raises(dense.DenseTrainingError, match="chỉ dùng làm dev"):
+        dense.parse_queries([_row("a", "train", "SOURCE_QA")], {"u1"})
+    with pytest.raises(dense.DenseTrainingError, match="trùng"):
+        dense.parse_queries(
+            [_row("a", "dev", "SOURCE_QA"), _row("a", "dev", "OFFICIAL_QA")], {"u1"}
+        )
+
+
+def test_run_with_extra_dev_logs_source_group_and_selects_by_macro(setup, tmp_path):
+    root = tmp_path / "extra"
+    gold = dense._read_jsonl(tmp_path / "data/corpus/units.jsonl")[0]["unit_id"]
+    _write_jsonl(
+        root / "dev_source_qa.jsonl",
+        [_row("source-qa:1", "dev", "SOURCE_QA") | {"positives": [gold]}],
+    )
+    sha = hashlib.sha256((root / "dev_source_qa.jsonl").read_bytes()).hexdigest()
+    run, record = setup(
+        data={
+            "extra_dev": "dev_source_qa.jsonl",
+            "extra_dev_sha256": sha,
+            "extra_dev_root": str(root),
+        },
+        evaluation={"select_origin": "OFFICIAL_QA+SOURCE_QA"},
+    )
+    state = dense.train(run, record, device="cpu")
+    assert state["status"] == "COMPLETED"
+    best = state["best"]
+    recalls = [best["metrics"][o]["recall@10"] for o in ("OFFICIAL_QA", "SOURCE_QA")]
+    assert best["key"][0] == pytest.approx(sum(recalls) / 2)
+    receipt = json.loads((tmp_path / "out/receipt.json").read_text("utf-8"))
+    assert receipt["extra"]["n_dev"]["SOURCE_QA"] == 1
+
+
+def test_extra_dev_file_with_wrong_sha_is_refused(setup, tmp_path):
+    root = tmp_path / "extra"
+    _write_jsonl(root / "dev_source_qa.jsonl", [_row("source-qa:1", "dev", "SOURCE_QA")])
+    run, _ = setup(
+        data={
+            "extra_dev": "dev_source_qa.jsonl",
+            "extra_dev_sha256": "0" * 64,
+            "extra_dev_root": str(root),
+        }
+    )
+    with pytest.raises(dense.DenseTrainingError, match="lệch sha256"):
+        dense.verified_inputs(run)
+
+
+def test_pairs_extra_replaces_pairs_of_data_package(setup, tmp_path):
+    root = tmp_path / "extra"
+    _write_jsonl(root / "dev_source_qa.jsonl", [_row("source-qa:1", "dev", "SOURCE_QA")])
+    _write_jsonl(root / "pairs_new.jsonl", [_row("synthetic:new", "train", "SYNTHETIC")])
+    digest = {
+        name: hashlib.sha256((root / name).read_bytes()).hexdigest()
+        for name in ("dev_source_qa.jsonl", "pairs_new.jsonl")
+    }
+    run, _ = setup(
+        data={
+            "extra_dev": "dev_source_qa.jsonl",
+            "extra_dev_sha256": digest["dev_source_qa.jsonl"],
+            "extra_dev_root": str(root),
+            "pairs_extra": "pairs_new.jsonl",
+            "pairs_extra_sha256": digest["pairs_new.jsonl"],
+        }
+    )
+    paths = dense.verified_inputs(run)
+    assert paths["pairs"] == root / "pairs_new.jsonl"
+
+
+def test_pairs_extra_with_wrong_sha_is_refused(setup, tmp_path):
+    root = tmp_path / "extra"
+    _write_jsonl(root / "dev_source_qa.jsonl", [_row("source-qa:1", "dev", "SOURCE_QA")])
+    _write_jsonl(root / "pairs_new.jsonl", [_row("synthetic:new", "train", "SYNTHETIC")])
+    sha = hashlib.sha256((root / "dev_source_qa.jsonl").read_bytes()).hexdigest()
+    run, _ = setup(
+        data={
+            "extra_dev": "dev_source_qa.jsonl",
+            "extra_dev_sha256": sha,
+            "extra_dev_root": str(root),
+            "pairs_extra": "pairs_new.jsonl",
+            "pairs_extra_sha256": "0" * 64,
+        }
+    )
+    with pytest.raises(dense.DenseTrainingError, match="lệch sha256"):
+        dense.verified_inputs(run)
+
+
+def test_external_qa_is_train_only():
+    assert dense.parse_queries([_row("a", "train", "EXTERNAL_QA")], {"u1"})[0].origin == (
+        "EXTERNAL_QA"
+    )
+    with pytest.raises(dense.DenseTrainingError, match="chỉ dùng để train"):
+        dense.parse_queries([_row("a", "dev", "EXTERNAL_QA")], {"u1"})
+
+
+def test_repeat_official_only_multiplies_official_train_rows():
+    rows = dense.parse_queries(
+        [_row("a", "train", "OFFICIAL_QA"), _row("b", "train", "SYNTHETIC")], {"u1"}
+    )
+    assert dense.repeat_official(rows, 1) == rows
+    repeated = dense.repeat_official(rows, 4)
+    assert [q.query_id for q in repeated] == ["a", "b", "a", "a", "a"]

@@ -1,0 +1,24 @@
+# p1_bge_m3_article_luna với positive thêm chọn theo độ liên quan: unit cùng Điều xếp giảm dần theo độ trùng từ vựng
+# IDF với câu hỏi và chỉ giữ unit có điểm >= 0,5 x điểm unit gốc (luật cũ: thứ tự băm unit_id). Đo trên 1.500 câu train:
+# sibling theo thứ tự băm có điểm trung vị 0,75 x unit gốc và 26% sibling cao hơn unit gốc. Mọi thứ khác (dữ liệu,
+# loss lse, dev, khóa chọn checkpoint) giữ như ô luna để so cùng điều kiện.
+extends: base.yaml
+model:
+  name: BAAI/bge-m3
+  revision: 5617a9f61b028005a4858fdac845db406aefb181
+  pooling: cls
+  max_seq_length: 8192
+data:
+  pairs: train/pairs.jsonl
+  positive_level: article
+  article_sibling_order: relevance
+  article_sibling_min_ratio: 0.5
+  pairs_extra: pairs_luna.jsonl
+  pairs_extra_sha256: 6c4d261891aed5c8112bcf5c445ff2cadc066a61bc8372dcfd5c69ce1ee38fc5
+  extra_dev: dev_source_qa.jsonl
+  extra_dev_sha256: ae709964a868357e008165b2f723d0515b2bc4f131a0352a7a4f4673ac73eca4
+eval:
+  select_origin: OFFICIAL_QA+SOURCE_QA
+  select_level: article
+  select_k: 100
+output_dir: /kaggle/working/p1_bge_m3_article_luna_v2
