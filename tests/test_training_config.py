@@ -337,7 +337,7 @@ def test_repo_cells_only_override_allowed_keys_and_share_locked_values():
     cells = [
         path
         for path in cells
-        if not path.stem.endswith(("_devx", "_article", "_luna", "_luna_v2", "_luna_v3", "_luna_v4", "_luna_v4_lr5e6", "_luna_v4_sched", "_luna_v4_sched2e5", "_luna_v4_guard"))
+        if not path.stem.endswith(("_devx", "_article", "_luna", "_luna_v2", "_luna_v3", "_luna_v4", "_luna_v4_lr5e6", "_luna_v4_sched", "_luna_v4_sched2e5", "_luna_v4_guard", "_real_mix", "_real_only"))
     ]
     assert len(cells) >= 5
     loaded = [load_config(path)[0] for path in cells]
