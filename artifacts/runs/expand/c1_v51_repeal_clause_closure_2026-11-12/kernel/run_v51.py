@@ -130,8 +130,9 @@ def main():
                 pipeline.dense = DenseRetriever(pipeline.index_dir / "dense", pipeline.metadata_dir)
             return pipeline
 
-        def release(pipeline):
-            del pipeline
+        def release():
+            # Caller phải bỏ tham chiếu (pipeline = None) trước; del tham số ở đây không giải phóng
+            # đối tượng mà main còn giữ (lượt v2 ngày 12/11 OOM vì lý do này).
             gc.collect()
             dense_module._load_model.cache_clear()
             torch.cuda.empty_cache()
@@ -153,7 +154,25 @@ def main():
         (OUT / "parity_receipt.json").write_text(
             json.dumps({"status": "PASSED", "queries": parity}, indent=2)
         )
-        release(pipeline)
+        pipeline = None
+        release()
+        # Lượt v2 OOM khi nạp encoder v51 dù PyTorch chỉ giữ 3,49 GiB; đo lại trước khi encode.
+        free_b, total_b = torch.cuda.mem_get_info()
+        smi = subprocess.run(
+            ["nvidia-smi", "--query-compute-apps=pid,used_memory", "--format=csv"],
+            capture_output=True,
+            text=True,
+            check=False,
+        ).stdout
+        log(
+            "gpu_after_release",
+            free_gib=round(free_b / 2**30, 2),
+            total_gib=round(total_b / 2**30, 2),
+            torch_allocated_gib=round(torch.cuda.memory_allocated() / 2**30, 2),
+            nvidia_smi=smi,
+        )
+        if free_b < 8 * 2**30:
+            raise RuntimeError("GPU chưa được giải phóng sau parity v49; dừng trước khi encode")
 
         STATE["phase"] = "OVERLAY_UNITS"
         old_index = Path("/kaggle/temp/c1_index_v49")
@@ -376,7 +395,8 @@ def main():
                         raise RuntimeError(
                             f"Câu đầu của {system} RUN_FAILURE; dừng sớm: {row.get('error')}"
                         )
-                release(pipeline)
+                pipeline = None
+                release()
         rows = base.read_rows(results_path)
         keys = [(r["panel"], r["system"], r["query_id"]) for r in rows]
         expected = {(p, s, q) for s in SYSTEMS for p, q, _ in queries}
