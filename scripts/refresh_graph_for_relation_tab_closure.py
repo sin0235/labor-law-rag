@@ -29,7 +29,9 @@ def sha_file(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
-def refresh(graph_dir, old_units, new_units, output_dir):
+def refresh(
+    graph_dir, old_units, new_units, output_dir, manifest_key="relation_tab_closure_refresh"
+):
     graph_dir, output_dir = Path(graph_dir), Path(output_dir)
     old_units, new_units = Path(old_units), Path(new_units)
     manifest = json.loads((graph_dir / "manifest.json").read_text(encoding="utf-8"))
@@ -100,7 +102,7 @@ def refresh(graph_dir, old_units, new_units, output_dir):
         replaced[keys[0]] = manifest["input_hashes"][keys[0]]
         manifest["input_hashes"][keys[0]] = sha_file(new_path)
     manifest["output_sha256"]["graph_nodes.jsonl"] = sha_file(output_dir / "graph_nodes.jsonl")
-    manifest["relation_tab_closure_refresh"] = {
+    manifest[manifest_key] = {
         "input_graph_manifest_sha256": sha_file(graph_dir / "manifest.json"),
         "input_units_sha256": sha_file(old_units),
         "replaced_input_hashes_v49": replaced,
@@ -114,7 +116,7 @@ def refresh(graph_dir, old_units, new_units, output_dir):
     text = json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
     for name in ("manifest.json", "run.json"):
         (output_dir / name).write_text(text, encoding="utf-8")
-    return manifest["relation_tab_closure_refresh"]
+    return manifest[manifest_key]
 
 
 def main():
@@ -123,8 +125,15 @@ def main():
     parser.add_argument("--old-units", required=True)
     parser.add_argument("--new-units", required=True)
     parser.add_argument("--output-dir", required=True)
+    parser.add_argument(
+        "--manifest-key",
+        default="relation_tab_closure_refresh",
+        help="khóa lineage trong manifest graph; overlay khác v50 (vd v51) đặt tên riêng",
+    )
     args = parser.parse_args()
-    result = refresh(args.graph_dir, args.old_units, args.new_units, args.output_dir)
+    result = refresh(
+        args.graph_dir, args.old_units, args.new_units, args.output_dir, args.manifest_key
+    )
     print(json.dumps(result, ensure_ascii=False, indent=2))
 
 

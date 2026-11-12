@@ -1,0 +1,110 @@
+{
+  "schema_version": 1,
+  "namespace": "expand",
+  "basis": "REPEAL_CLAUSE_IN_CORPUS_OVER_VBPL_STATUS",
+  "decided_by": "Trần Phúc Toàn",
+  "decided_at": "2026-11-12",
+  "decision": "Dùng điều khoản bãi bỏ có trong corpus để đóng khoảng hiệu lực, dù trường trạng thái VBPL (tải 2026-09-04) ghi khác; mâu thuẫn được ghi vào từng unit. Bản corpus mới chạy song song, v49 vẫn là bảng chính.",
+  "limits": [
+    "Chỉ gồm các điều khoản bãi bỏ đã đọc câu chữ; bản quét partial_repeal_scan_2026-11-12_v1 còn mục chưa đọc.",
+    "Luật 71/2006/QH11: chỉ đóng phần rõ theo cấu trúc và tiêu đề (Chương V, Mục 3 Chương VI, Điều 125, 126); 11 Điều có khoản lẫn về bảo hiểm thất nghiệp (2, 3, 4, 5, 15, 16, 18, 110, 111, 139, 140) giữ nguyên.",
+    "Chương IX Luật Dạy nghề 76/2006/QH11 (cùng khoản 2 Điều 61 Luật Việc làm) chưa xử lý."
+  ],
+  "rules": [
+    {
+      "rule_id": "nd145-2020-art114-a",
+      "source_document": "145/2020/NĐ-CP",
+      "source_structure_suffix": ["ARTICLE:114", "CLAUSE:2", "POINT:a"],
+      "source_text_must_contain": ["03/2014/NĐ-CP"],
+      "source_parent_structure_suffix": ["ARTICLE:114", "CLAUSE:2"],
+      "parent_text_must_contain": ["hết hiệu lực thi hành"],
+      "cutoff": "2021-02-01",
+      "target_document": "03/2014/NĐ-CP",
+      "scope": "WHOLE_DOCUMENT"
+    },
+    {
+      "rule_id": "nd145-2020-art114-b-44",
+      "source_document": "145/2020/NĐ-CP",
+      "source_structure_suffix": ["ARTICLE:114", "CLAUSE:2", "POINT:b"],
+      "source_text_must_contain": ["44/2013/NĐ-CP"],
+      "source_parent_structure_suffix": ["ARTICLE:114", "CLAUSE:2"],
+      "parent_text_must_contain": ["hết hiệu lực thi hành"],
+      "cutoff": "2021-02-01",
+      "target_document": "44/2013/NĐ-CP",
+      "scope": "WHOLE_DOCUMENT"
+    },
+    {
+      "rule_id": "nd145-2020-art114-b-05",
+      "source_document": "145/2020/NĐ-CP",
+      "source_structure_suffix": ["ARTICLE:114", "CLAUSE:2", "POINT:b"],
+      "source_text_must_contain": ["05/2015/NĐ-CP"],
+      "source_parent_structure_suffix": ["ARTICLE:114", "CLAUSE:2"],
+      "parent_text_must_contain": ["hết hiệu lực thi hành"],
+      "cutoff": "2021-02-01",
+      "target_document": "05/2015/NĐ-CP",
+      "scope": "WHOLE_DOCUMENT"
+    },
+    {
+      "rule_id": "nd145-2020-art114-b-148",
+      "source_document": "145/2020/NĐ-CP",
+      "source_structure_suffix": ["ARTICLE:114", "CLAUSE:2", "POINT:b"],
+      "source_text_must_contain": ["148/2018/NĐ-CP"],
+      "source_parent_structure_suffix": ["ARTICLE:114", "CLAUSE:2"],
+      "parent_text_must_contain": ["hết hiệu lực thi hành"],
+      "cutoff": "2021-02-01",
+      "target_document": "148/2018/NĐ-CP",
+      "scope": "WHOLE_DOCUMENT"
+    },
+    {
+      "rule_id": "nd145-2020-art114-c",
+      "source_document": "145/2020/NĐ-CP",
+      "source_structure_suffix": ["ARTICLE:114", "CLAUSE:2", "POINT:c"],
+      "source_text_must_contain": ["29/2019/NĐ-CP"],
+      "source_parent_structure_suffix": ["ARTICLE:114", "CLAUSE:2"],
+      "parent_text_must_contain": ["hết hiệu lực thi hành"],
+      "cutoff": "2021-02-01",
+      "target_document": "29/2019/NĐ-CP",
+      "scope": "WHOLE_DOCUMENT"
+    },
+    {
+      "rule_id": "tt09-2020-art13-a",
+      "source_document": "09/2020/TT-BLĐTBXH",
+      "source_structure_suffix": ["ARTICLE:13", "CLAUSE:2", "POINT:a"],
+      "source_text_must_contain": ["10/2013/TT-BLĐTBXH"],
+      "source_parent_structure_suffix": ["ARTICLE:13", "CLAUSE:2"],
+      "parent_text_must_contain": ["hết hiệu lực thi hành"],
+      "cutoff": "2021-03-15",
+      "target_document": "10/2013/TT-BLĐTBXH",
+      "scope": "WHOLE_DOCUMENT"
+    },
+    {
+      "rule_id": "tt09-2020-art13-b",
+      "source_document": "09/2020/TT-BLĐTBXH",
+      "source_structure_suffix": ["ARTICLE:13", "CLAUSE:2", "POINT:b"],
+      "source_text_must_contain": ["11/2013/TT-BLĐTBXH"],
+      "source_parent_structure_suffix": ["ARTICLE:13", "CLAUSE:2"],
+      "parent_text_must_contain": ["hết hiệu lực thi hành"],
+      "cutoff": "2021-03-15",
+      "target_document": "11/2013/TT-BLĐTBXH",
+      "scope": "WHOLE_DOCUMENT"
+    },
+    {
+      "rule_id": "luat38-2013-art61-k2-bhtn",
+      "source_document": "38/2013/QH13",
+      "source_structure_suffix": ["ARTICLE:61", "CLAUSE:2"],
+      "source_text_must_contain": [
+        "Các quy định về bảo hiểm thất nghiệp của Luật Bảo hiểm xã hội số 71/2006/QH11",
+        "hết hiệu lực kể từ ngày Luật này có hiệu lực thi hành"
+      ],
+      "cutoff": "2015-01-01",
+      "target_document": "71/2006/QH11",
+      "scope": "STRUCTURE",
+      "target_structure_any": [
+        ["CHAPTER:V"],
+        ["CHAPTER:VI", "SECTION:3"],
+        ["ARTICLE:125"],
+        ["ARTICLE:126"]
+      ]
+    }
+  ]
+}
