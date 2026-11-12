@@ -1,0 +1,580 @@
+{
+  "schema_version": 1,
+  "namespace": "expand",
+  "basis": "REPEAL_CLAUSE_IN_CORPUS_OVER_VBPL_STATUS",
+  "decided_by": "Trần Phúc Toàn",
+  "decided_at": "2026-11-13",
+  "decision": "Dùng điều khoản bãi bỏ có trong corpus để đóng khoảng hiệu lực, dù trường trạng thái VBPL (tải 2026-09-04) ghi khác; mâu thuẫn được ghi vào từng unit. Bản corpus mới chạy song song, v49 vẫn là bảng chính. Bản v52 (13/11/2026) giữ nguyên luật v51 và thêm các điều khoản bãi bỏ một phần đã đọc câu chữ từ bản quét partial_repeal_scan_2026-11-12_v1; khi nhiều luật cùng chạm một unit, lấy mốc sớm nhất.",
+  "limits": [
+    "Chỉ gồm các điều khoản bãi bỏ đã đọc câu chữ; bản quét partial_repeal_scan_2026-11-12_v1 còn mục chưa đọc.",
+    "Luật 71/2006/QH11: chỉ đóng phần rõ theo cấu trúc và tiêu đề (Chương V, Mục 3 Chương VI, Điều 125, 126); 11 Điều có khoản lẫn về bảo hiểm thất nghiệp (2, 3, 4, 5, 15, 16, 18, 110, 111, 139, 140) giữ nguyên.",
+    "Đọc tự động câu chữ điều khoản bãi bỏ trong corpus, không phải review thủ công.",
+    "Không vá được khi nguồn chỉ có unit LEGISLATIVE_ACTION (không có khoảng hiệu lực): NĐ 88/2015/NĐ-CP Điều 2 khoản 2 bãi bỏ điểm b khoản 2 Điều 11 và Điều 25 NĐ 95/2013/NĐ-CP (25/11/2015).",
+    "Phụ lục, biểu mẫu bị bãi bỏ (Phụ lục NĐ 74/2024, Phụ lục I NĐ 128/2025, Mẫu của TT 28/2015/TT-BLĐTBXH) không có unit tương ứng trong corpus.",
+    "Văn bản đích không có trong corpus nên bỏ qua: NĐ 113/2004, NĐ 61/2001, NĐ 121/2003, TTLT 40/2011, Luật 39/2009/QH12, TT 10/LĐTBXH-TT, NĐ 68/2008.",
+    "Bãi bỏ một khoản chỉ đóng unit của khoản đó và các điểm con; unit cấp Điều chứa cả khoản bị bãi bỏ giữ nguyên.",
+    "BLTTDS 92/2015/QH13: mốc 01/07/2016 lấy theo valid_from của unit Điều 516 trong corpus; Điều 517 không có trong corpus nên chưa đối chiếu ngoại lệ hiệu lực.",
+    "Câu bãi bỏ của TT 28/2007/TT-BLĐTBXH được đọc là khoản 1, 2 mục III và khoản 4 mục V; câu chữ không ngắt rõ.",
+    "Mục bãi bỏ bị quét nhầm (sửa đổi, dẫn chiếu, văn bản hợp nhất ghi chú) không đưa vào luật.",
+    "Chương IX Luật Dạy nghề 76/2006/QH11 (bãi bỏ theo khoản 2 Điều 61 Luật Việc làm) không có unit trong corpus nên không có gì để đóng.",
+    "Đã đọc, đúng là bãi bỏ nhưng corpus đã đóng hiệu lực các unit đích đúng hoặc sớm hơn mốc nên không đưa vào luật: NĐ 128/2025 bãi bỏ điểm e khoản 3 Điều 3 NĐ 74/2024; TT 18/2008 bãi bỏ khoản 2 mục VI TT 12/2003; TT 15/2023 bãi bỏ khoản 1 Điều 12 TT 28/2015/TT-BLĐTBXH; NĐ 46/2011 bãi bỏ điểm c khoản 5 Điều 9 NĐ 34/2008; Luật 45/2019 bãi bỏ khoản 2 Điều 32 BLTTDS 92/2015; NĐ 293/2025 bãi bỏ khoản 7 Điều 15 NĐ 128/2025.",
+    "Luật 46/2014/QH13 bãi bỏ điểm b khoản 1 Điều 21, khoản 10 và 12 Điều 23 Luật BHYT 25/2008/QH12: không có unit cấp khoản/điểm tương ứng trong corpus."
+  ],
+  "rules": [
+    {
+      "rule_id": "nd145-2020-art114-a",
+      "source_document": "145/2020/NĐ-CP",
+      "source_structure_suffix": [
+        "ARTICLE:114",
+        "CLAUSE:2",
+        "POINT:a"
+      ],
+      "source_text_must_contain": [
+        "03/2014/NĐ-CP"
+      ],
+      "source_parent_structure_suffix": [
+        "ARTICLE:114",
+        "CLAUSE:2"
+      ],
+      "parent_text_must_contain": [
+        "hết hiệu lực thi hành"
+      ],
+      "cutoff": "2021-02-01",
+      "target_document": "03/2014/NĐ-CP",
+      "scope": "WHOLE_DOCUMENT"
+    },
+    {
+      "rule_id": "nd145-2020-art114-b-44",
+      "source_document": "145/2020/NĐ-CP",
+      "source_structure_suffix": [
+        "ARTICLE:114",
+        "CLAUSE:2",
+        "POINT:b"
+      ],
+      "source_text_must_contain": [
+        "44/2013/NĐ-CP"
+      ],
+      "source_parent_structure_suffix": [
+        "ARTICLE:114",
+        "CLAUSE:2"
+      ],
+      "parent_text_must_contain": [
+        "hết hiệu lực thi hành"
+      ],
+      "cutoff": "2021-02-01",
+      "target_document": "44/2013/NĐ-CP",
+      "scope": "WHOLE_DOCUMENT"
+    },
+    {
+      "rule_id": "nd145-2020-art114-b-05",
+      "source_document": "145/2020/NĐ-CP",
+      "source_structure_suffix": [
+        "ARTICLE:114",
+        "CLAUSE:2",
+        "POINT:b"
+      ],
+      "source_text_must_contain": [
+        "05/2015/NĐ-CP"
+      ],
+      "source_parent_structure_suffix": [
+        "ARTICLE:114",
+        "CLAUSE:2"
+      ],
+      "parent_text_must_contain": [
+        "hết hiệu lực thi hành"
+      ],
+      "cutoff": "2021-02-01",
+      "target_document": "05/2015/NĐ-CP",
+      "scope": "WHOLE_DOCUMENT"
+    },
+    {
+      "rule_id": "nd145-2020-art114-b-148",
+      "source_document": "145/2020/NĐ-CP",
+      "source_structure_suffix": [
+        "ARTICLE:114",
+        "CLAUSE:2",
+        "POINT:b"
+      ],
+      "source_text_must_contain": [
+        "148/2018/NĐ-CP"
+      ],
+      "source_parent_structure_suffix": [
+        "ARTICLE:114",
+        "CLAUSE:2"
+      ],
+      "parent_text_must_contain": [
+        "hết hiệu lực thi hành"
+      ],
+      "cutoff": "2021-02-01",
+      "target_document": "148/2018/NĐ-CP",
+      "scope": "WHOLE_DOCUMENT"
+    },
+    {
+      "rule_id": "nd145-2020-art114-c",
+      "source_document": "145/2020/NĐ-CP",
+      "source_structure_suffix": [
+        "ARTICLE:114",
+        "CLAUSE:2",
+        "POINT:c"
+      ],
+      "source_text_must_contain": [
+        "29/2019/NĐ-CP"
+      ],
+      "source_parent_structure_suffix": [
+        "ARTICLE:114",
+        "CLAUSE:2"
+      ],
+      "parent_text_must_contain": [
+        "hết hiệu lực thi hành"
+      ],
+      "cutoff": "2021-02-01",
+      "target_document": "29/2019/NĐ-CP",
+      "scope": "WHOLE_DOCUMENT"
+    },
+    {
+      "rule_id": "tt09-2020-art13-a",
+      "source_document": "09/2020/TT-BLĐTBXH",
+      "source_structure_suffix": [
+        "ARTICLE:13",
+        "CLAUSE:2",
+        "POINT:a"
+      ],
+      "source_text_must_contain": [
+        "10/2013/TT-BLĐTBXH"
+      ],
+      "source_parent_structure_suffix": [
+        "ARTICLE:13",
+        "CLAUSE:2"
+      ],
+      "parent_text_must_contain": [
+        "hết hiệu lực thi hành"
+      ],
+      "cutoff": "2021-03-15",
+      "target_document": "10/2013/TT-BLĐTBXH",
+      "scope": "WHOLE_DOCUMENT"
+    },
+    {
+      "rule_id": "tt09-2020-art13-b",
+      "source_document": "09/2020/TT-BLĐTBXH",
+      "source_structure_suffix": [
+        "ARTICLE:13",
+        "CLAUSE:2",
+        "POINT:b"
+      ],
+      "source_text_must_contain": [
+        "11/2013/TT-BLĐTBXH"
+      ],
+      "source_parent_structure_suffix": [
+        "ARTICLE:13",
+        "CLAUSE:2"
+      ],
+      "parent_text_must_contain": [
+        "hết hiệu lực thi hành"
+      ],
+      "cutoff": "2021-03-15",
+      "target_document": "11/2013/TT-BLĐTBXH",
+      "scope": "WHOLE_DOCUMENT"
+    },
+    {
+      "rule_id": "luat38-2013-art61-k2-bhtn",
+      "source_document": "38/2013/QH13",
+      "source_structure_suffix": [
+        "ARTICLE:61",
+        "CLAUSE:2"
+      ],
+      "source_text_must_contain": [
+        "Các quy định về bảo hiểm thất nghiệp của Luật Bảo hiểm xã hội số 71/2006/QH11",
+        "hết hiệu lực kể từ ngày Luật này có hiệu lực thi hành"
+      ],
+      "cutoff": "2015-01-01",
+      "target_document": "71/2006/QH11",
+      "scope": "STRUCTURE",
+      "target_structure_any": [
+        [
+          "CHAPTER:V"
+        ],
+        [
+          "CHAPTER:VI",
+          "SECTION:3"
+        ],
+        [
+          "ARTICLE:125"
+        ],
+        [
+          "ARTICLE:126"
+        ]
+      ]
+    },
+    {
+      "rule_id": "tt06-2021-art2-k2",
+      "source_document": "06/2021/TT-BLĐTBXH",
+      "source_structure_suffix": [
+        "ARTICLE:2",
+        "CLAUSE:2"
+      ],
+      "source_text_must_contain": [
+        "Bãi bỏ khoản 1 Điều 15; các khoản 1, 2 Điều 18",
+        "59/2015/TT-BLĐTBXH"
+      ],
+      "cutoff": "2021-09-01",
+      "target_document": "59/2015/TT-BLĐTBXH",
+      "scope": "STRUCTURE",
+      "target_structure_any": [
+        [
+          "ARTICLE:15",
+          "CLAUSE:1"
+        ],
+        [
+          "ARTICLE:18",
+          "CLAUSE:1"
+        ],
+        [
+          "ARTICLE:18",
+          "CLAUSE:2"
+        ]
+      ]
+    },
+    {
+      "rule_id": "nd140-2018-art13",
+      "source_document": "140/2018/NĐ-CP",
+      "source_structure_suffix": [
+        "ARTICLE:13"
+      ],
+      "source_text_must_contain": [
+        "Bãi bỏ điểm b Khoản 3 Điều 8 và Điều 17",
+        "11/2016/NĐ-CP"
+      ],
+      "cutoff": "2018-10-08",
+      "target_document": "11/2016/NĐ-CP",
+      "scope": "STRUCTURE",
+      "target_structure_any": [
+        [
+          "ARTICLE:8",
+          "CLAUSE:3",
+          "POINT:b"
+        ],
+        [
+          "ARTICLE:17"
+        ]
+      ]
+    },
+    {
+      "rule_id": "nd61-2020-art2",
+      "source_document": "61/2020/NĐ-CP",
+      "source_structure_suffix": [
+        "ARTICLE:2"
+      ],
+      "source_text_must_contain": [
+        "28/2015/NĐ-CP",
+        "Bãi bỏ khoản 3, khoản 4 Điều 10; bãi bỏ khoản 4 Điều 18; khoản 3, khoản 5, khoản 6 Điều 22 và khoản 11 Điều 30"
+      ],
+      "cutoff": "2020-07-15",
+      "target_document": "28/2015/NĐ-CP",
+      "scope": "STRUCTURE",
+      "target_structure_any": [
+        [
+          "ARTICLE:10",
+          "CLAUSE:3"
+        ],
+        [
+          "ARTICLE:10",
+          "CLAUSE:4"
+        ],
+        [
+          "ARTICLE:18",
+          "CLAUSE:4"
+        ],
+        [
+          "ARTICLE:22",
+          "CLAUSE:3"
+        ],
+        [
+          "ARTICLE:22",
+          "CLAUSE:5"
+        ],
+        [
+          "ARTICLE:22",
+          "CLAUSE:6"
+        ],
+        [
+          "ARTICLE:30",
+          "CLAUSE:11"
+        ]
+      ]
+    },
+    {
+      "rule_id": "tt17-2009-art3-k1",
+      "source_document": "17/2009/TT-BLĐTBXH",
+      "source_structure_suffix": [
+        "ARTICLE:3",
+        "CLAUSE:1"
+      ],
+      "source_text_must_contain": [
+        "Bãi bỏ khoản 2, mục II và khoản 3 mục III",
+        "21/2003/TT-BLĐTBXH"
+      ],
+      "cutoff": "2009-07-10",
+      "target_document": "21/2003/TT-BLĐTBXH",
+      "scope": "STRUCTURE",
+      "target_structure_any": [
+        [
+          "SECTION:II",
+          "CLAUSE:2"
+        ],
+        [
+          "SECTION:III",
+          "CLAUSE:3"
+        ]
+      ]
+    },
+    {
+      "rule_id": "tt28-2007-k3-13",
+      "source_document": "28/2007/TT-BLĐTBXH",
+      "source_structure_suffix": [
+        "CLAUSE:3"
+      ],
+      "source_text_must_contain": [
+        "Bãi bỏ khoản 1, khoản 2 mục III và khoản 4, mục V Thông tư số 13/2003/TT-BLĐTBXH"
+      ],
+      "cutoff": "2007-12-29",
+      "target_document": "13/2003/TT-BLĐTBXH",
+      "scope": "STRUCTURE",
+      "target_structure_any": [
+        [
+          "SECTION:III",
+          "CLAUSE:1"
+        ],
+        [
+          "SECTION:III",
+          "CLAUSE:2"
+        ],
+        [
+          "SECTION:V",
+          "CLAUSE:4"
+        ]
+      ]
+    },
+    {
+      "rule_id": "tt28-2007-k3-14",
+      "source_document": "28/2007/TT-BLĐTBXH",
+      "source_structure_suffix": [
+        "CLAUSE:3"
+      ],
+      "source_text_must_contain": [
+        "khoản 1, khoản 2 mục III và khoản 4, mục V Thông tư số 14/2003/TT-BLĐTBXH"
+      ],
+      "cutoff": "2007-12-29",
+      "target_document": "14/2003/TT-BLĐTBXH",
+      "scope": "STRUCTURE",
+      "target_structure_any": [
+        [
+          "SECTION:III",
+          "CLAUSE:1"
+        ],
+        [
+          "SECTION:III",
+          "CLAUSE:2"
+        ],
+        [
+          "SECTION:V",
+          "CLAUSE:4"
+        ]
+      ]
+    },
+    {
+      "rule_id": "nd39-2016-art47-k2",
+      "source_document": "39/2016/NĐ-CP",
+      "source_structure_suffix": [
+        "ARTICLE:47",
+        "CLAUSE:2"
+      ],
+      "source_text_must_contain": [
+        "Điều 9, 10, 11, 12, 13 và 14 của Nghị định số 45/2013/NĐ-CP",
+        "hết hiệu lực"
+      ],
+      "cutoff": "2016-07-01",
+      "target_document": "45/2013/NĐ-CP",
+      "scope": "STRUCTURE",
+      "target_structure_any": [
+        [
+          "ARTICLE:9"
+        ],
+        [
+          "ARTICLE:10"
+        ],
+        [
+          "ARTICLE:11"
+        ],
+        [
+          "ARTICLE:12"
+        ],
+        [
+          "ARTICLE:13"
+        ],
+        [
+          "ARTICLE:14"
+        ]
+      ]
+    },
+    {
+      "rule_id": "tt03-2026-bca-art16-k2",
+      "source_document": "03/2026/TT-BCA",
+      "source_structure_suffix": [
+        "ARTICLE:16",
+        "CLAUSE:2"
+      ],
+      "source_text_must_contain": [
+        "Thông tư số 04/2017/TT-BCA",
+        "hết hiệu lực thi hành"
+      ],
+      "cutoff": "2026-04-01",
+      "target_document": "04/2017/TT-BCA",
+      "scope": "WHOLE_DOCUMENT"
+    },
+    {
+      "rule_id": "tt15-2023-art1-k8",
+      "source_document": "15/2023/TT-BLĐTBXH",
+      "source_structure_suffix": [
+        "ARTICLE:1",
+        "CLAUSE:8"
+      ],
+      "source_text_must_contain": [
+        "Bãi bỏ khoản 2 Điều 10 của Thông tư số 28/2015/TT-BLĐTBXH"
+      ],
+      "cutoff": "2024-02-15",
+      "target_document": "28/2015/TT-BLĐTBXH",
+      "scope": "STRUCTURE",
+      "target_structure_any": [
+        [
+          "ARTICLE:10",
+          "CLAUSE:2"
+        ]
+      ]
+    },
+    {
+      "rule_id": "nd148-2018-art2-k2",
+      "source_document": "148/2018/NĐ-CP",
+      "source_structure_suffix": [
+        "ARTICLE:2",
+        "CLAUSE:2"
+      ],
+      "source_text_must_contain": [
+        "Bãi bỏ Điều 7 và Khoản 1, Khoản 3 Điều 10 Thông tư số 47/2015"
+      ],
+      "cutoff": "2018-12-15",
+      "target_document": "47/2015/TT-BLĐTBXH",
+      "scope": "STRUCTURE",
+      "target_structure_any": [
+        [
+          "ARTICLE:7"
+        ],
+        [
+          "ARTICLE:10",
+          "CLAUSE:1"
+        ],
+        [
+          "ARTICLE:10",
+          "CLAUSE:3"
+        ]
+      ]
+    },
+    {
+      "rule_id": "nd148-2018-art1-k6",
+      "source_document": "148/2018/NĐ-CP",
+      "source_structure_suffix": [
+        "ARTICLE:1",
+        "CLAUSE:6"
+      ],
+      "source_text_must_contain": [
+        "Bãi bỏ Khoản 5 Điều 14."
+      ],
+      "cutoff": "2018-12-15",
+      "target_document": "05/2015/NĐ-CP",
+      "scope": "STRUCTURE",
+      "target_structure_any": [
+        [
+          "ARTICLE:14",
+          "CLAUSE:5"
+        ]
+      ]
+    },
+    {
+      "rule_id": "blttds92-2015-art516-k2",
+      "source_document": "92/2015/QH13",
+      "source_structure_suffix": [
+        "ARTICLE:516",
+        "CLAUSE:2"
+      ],
+      "source_text_must_contain": [
+        "Bãi bỏ các điều 223, 224, 225, 226, 227, 228, 229, 230, 231, 232 và 234",
+        "10/2012/QH13"
+      ],
+      "cutoff": "2016-07-01",
+      "target_document": "10/2012/QH13",
+      "scope": "STRUCTURE",
+      "target_structure_any": [
+        [
+          "ARTICLE:223"
+        ],
+        [
+          "ARTICLE:224"
+        ],
+        [
+          "ARTICLE:225"
+        ],
+        [
+          "ARTICLE:226"
+        ],
+        [
+          "ARTICLE:227"
+        ],
+        [
+          "ARTICLE:228"
+        ],
+        [
+          "ARTICLE:229"
+        ],
+        [
+          "ARTICLE:230"
+        ],
+        [
+          "ARTICLE:231"
+        ],
+        [
+          "ARTICLE:232"
+        ],
+        [
+          "ARTICLE:234"
+        ]
+      ]
+    },
+    {
+      "rule_id": "tt47-2015-art14-k4-d",
+      "source_document": "47/2015/TT-BLĐTBXH",
+      "source_structure_suffix": [
+        "ARTICLE:14",
+        "CLAUSE:4",
+        "POINT:d"
+      ],
+      "source_text_must_contain": [
+        "Bãi bỏ Khoản 2 Điều 9."
+      ],
+      "source_parent_structure_suffix": [
+        "ARTICLE:14",
+        "CLAUSE:4"
+      ],
+      "parent_text_must_contain": [
+        "Thông tư số 23/2015/TT-BLĐTBXH"
+      ],
+      "cutoff": "2016-01-01",
+      "target_document": "23/2015/TT-BLĐTBXH",
+      "scope": "STRUCTURE",
+      "target_structure_any": [
+        [
+          "ARTICLE:9",
+          "CLAUSE:2"
+        ]
+      ]
+    }
+  ]
+}
