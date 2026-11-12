@@ -353,6 +353,7 @@ def test_repo_cells_only_override_allowed_keys_and_share_locked_values():
                 "_real_only",
                 "_qsplit_real",
                 "_qsplit_real_v3",
+                "_qsplit_mix13_v3",
                 "_qsplit_mix",
             )
         )

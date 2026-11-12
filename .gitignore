@@ -209,3 +209,6 @@ docs/superpowers/*
 !artifacts/runs/expand/external_real_qa_2026-11-12/fnfilter_kernel_qsplit_v3/
 !artifacts/runs/expand/external_real_qa_2026-11-12/fnfilter_kernel_qsplit_v3/*.py
 !artifacts/runs/expand/external_real_qa_2026-11-12/fnfilter_kernel_qsplit_v3/kernel-metadata.json
+!artifacts/runs/expand/external_real_qa_2026-11-12/fnfilter_kernel_qsplit_mix13_v3/
+!artifacts/runs/expand/external_real_qa_2026-11-12/fnfilter_kernel_qsplit_mix13_v3/*.py
+!artifacts/runs/expand/external_real_qa_2026-11-12/fnfilter_kernel_qsplit_mix13_v3/kernel-metadata.json

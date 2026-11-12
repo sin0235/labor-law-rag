@@ -23,6 +23,14 @@ import time
 import traceback
 from pathlib import Path
 
+# Lượt v4 ngày 12/11: trước parity, process cha đã giữ 11,03 GiB GPU 0 ngoài PyTorch (đúng 75% của 14,56 GiB,
+# mức JAX/XLA hoặc TensorFlow tự giữ trước khi được import). Tắt giữ trước trước mọi import nặng; process con kế thừa.
+os.environ.update(
+    XLA_PYTHON_CLIENT_PREALLOCATE="false",
+    XLA_PYTHON_CLIENT_ALLOCATOR="platform",
+    TF_FORCE_GPU_ALLOW_GROWTH="true",
+)
+
 V51_MANIFEST_SHA256 = "1fd55650ee970f8ec7451cb84f400110a7e92c3e6080f88e8cd593c78cae3330"
 MODEL = {"name": "BAAI/bge-m3", "revision": "5617a9f61b028005a4858fdac845db406aefb181"}
 CORPUS = "data/processed/expand/2026-09-04/fair_eval_v48_data_repair"
@@ -99,7 +107,12 @@ def main():
 
         if not torch.cuda.is_available() or torch.cuda.device_count() < 2:
             raise RuntimeError("Cần Kaggle T4 x2")
-        log("env", torch=torch.__version__, gpu=torch.cuda.get_device_name(0))
+        log(
+            "env",
+            torch=torch.__version__,
+            gpu=torch.cuda.get_device_name(0),
+            free_gib=[round(torch.cuda.mem_get_info(i)[0] / 2**30, 2) for i in range(2)],
+        )
         STATE["phase"] = "STAGE_V49"
         base.stage(root)
         config = json.loads((root / "runtime/config/c1_full.json").read_text())
@@ -138,24 +151,27 @@ def main():
             torch.cuda.empty_cache()
 
         STATE["phase"] = "PARITY_V49"
-        pipeline = make("C1")
-        log("v49_ready", **base.check_graph(pipeline))
+        # Parity chạy ở process con: lượt v3 ngày 12/11 cho thấy giải phóng trong cùng process vẫn để lại
+        # khoảng 13,5 GiB trên GPU 0, nên encoder v51 không nạp được. Process con thoát thì GPU được trả lại.
         old_meta_rows = base.read_rows(index_dir / "metadata/metadata.jsonl")
-        parity = []
-        for qid in base.SMOKE_IDS:
-            result = pipeline.retrieve(by_id[qid][2], mode="full", legal_as_of=base.AS_OF)
-            _, keys = base.compact(result, old_meta_rows)
-            signature = hashlib.sha256(json.dumps(keys, sort_keys=True).encode()).hexdigest()
-            expected = base.BASELINE_EXPECTED["C1"][qid]
-            parity.append({"query_id": qid, "signature": signature, "expected": expected})
-            log("parity_query", query_id=qid, matched=signature == expected)
-            if signature != expected:
-                raise RuntimeError(f"Parity v49 khác lượt đóng băng: {qid}")
-        (OUT / "parity_receipt.json").write_text(
-            json.dumps({"status": "PASSED", "queries": parity}, indent=2)
+        subprocess.run(
+            [sys.executable, __file__, "--parity"],
+            check=True,
+            env={
+                **os.environ,
+                "V51_PARITY_ARGS": json.dumps(
+                    {
+                        "delta": str(delta),
+                        "src": str(root / "runtime/code/src"),
+                        "config": str(root / "runtime/config/c1_full.json"),
+                        "queries": {q: by_id[q][2] for q in base.SMOKE_IDS},
+                    }
+                ),
+            },
         )
-        pipeline = None
-        release()
+        parity_receipt = json.loads((OUT / "parity_receipt.json").read_text())
+        if parity_receipt.get("status") != "PASSED":
+            raise RuntimeError("Process con parity v49 không ghi PASSED")
         # Lượt v2 OOM khi nạp encoder v51 dù PyTorch chỉ giữ 3,49 GiB; đo lại trước khi encode.
         free_b, total_b = torch.cuda.mem_get_info()
         smi = subprocess.run(
@@ -433,5 +449,46 @@ def main():
         stop.set()
 
 
+def parity_child():
+    """Chạy trong process con: C1 v49 trả đúng chữ ký đã đóng băng trên 3 câu SMOKE."""
+    args = json.loads(os.environ["V51_PARITY_ARGS"])
+    sys.path.insert(0, args["delta"])
+    sys.path.insert(0, args["src"])
+    import runtime_base as base
+
+    base.OUT = OUT
+    base.log = log
+    from labor_law_rag.retrieval.c1_pipeline import C1Pipeline
+    from labor_law_rag.retrieval.dense import DenseRetriever
+
+    index_dir = base.PROJECT / base.C1_INDEX
+    pipeline = C1Pipeline(
+        index_dir,
+        graph_dir=base.PROJECT / base.GRAPH,
+        graph_config=json.loads(Path(args["config"]).read_text()),
+        context_token_budget=base.BUDGET,
+    )
+    if pipeline.dense is None:
+        pipeline.dense = DenseRetriever(pipeline.index_dir / "dense", pipeline.metadata_dir)
+    log("v49_ready", **base.check_graph(pipeline))
+    meta_rows = base.read_rows(index_dir / "metadata/metadata.jsonl")
+    parity = []
+    for qid in base.SMOKE_IDS:
+        result = pipeline.retrieve(args["queries"][qid], mode="full", legal_as_of=base.AS_OF)
+        _, keys = base.compact(result, meta_rows)
+        signature = hashlib.sha256(json.dumps(keys, sort_keys=True).encode()).hexdigest()
+        expected = base.BASELINE_EXPECTED["C1"][qid]
+        parity.append({"query_id": qid, "signature": signature, "expected": expected})
+        log("parity_query", query_id=qid, matched=signature == expected)
+        if signature != expected:
+            raise RuntimeError(f"Parity v49 khác lượt đóng băng: {qid}")
+    (OUT / "parity_receipt.json").write_text(
+        json.dumps({"status": "PASSED", "queries": parity}, indent=2)
+    )
+
+
 if __name__ == "__main__":
-    main()
+    if sys.argv[1:] == ["--parity"]:
+        parity_child()
+    else:
+        main()
