@@ -133,6 +133,25 @@ def bootstrap(a, b, metric, family, n=10000, seed=7):
     }
 
 
+def gold_components(ids, gold):
+    """Cụm bootstrap: các câu chung ít nhất một Điều gold (trực tiếp hoặc bắc cầu) thuộc cùng một cụm.
+
+    Thay cách gom theo `min(gold[q])` (Điều đứng đầu bảng chữ cái, tùy tiện với câu nhiều Điều gold).
+    """
+    parent = {}
+
+    def find(x):
+        while parent.setdefault(x, x) != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    for q in ids:
+        for key in gold[q]:
+            parent[find(("q", q))] = find(("a", key))
+    return {q: find(("q", q)) for q in ids}
+
+
 def collect(sources):
     done, failed = {}, {}
     for path, rename, keep in sources:
@@ -200,13 +219,14 @@ def panel_table(name, ids, ctx, systems, pairs):
                         for name, mapping in (
                             ("query", {q: q for q in ids}),
                             ("split_family", family),
-                            ("gold_article", {q: min(gold[q]) for q in ids}),
+                            ("gold_component", gold_components(ids, gold)),
                         )
                     }
     return {
         "panel": name,
         "queries": len(ids),
         "clusters": len({family[q] for q in ids}),
+        "gold_component_clusters": len(set(gold_components(ids, gold).values())),
         "systems": table,
         "paired": paired,
     }
@@ -222,6 +242,23 @@ def main():
         help="một hoặc nhiều results.jsonl replay (hợp nhất theo system, query_id)",
     )
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument(
+        "--gold-overlay",
+        type=Path,
+        help="rebound_labels.jsonl của scripts/rebind_source_labels.py; chỉ thêm gold cho các panel thống nhất",
+    )
+    parser.add_argument("--overlay-tiers", nargs="+", default=["TEXTUAL"])
+    parser.add_argument(
+        "--overlay-exclude",
+        type=Path,
+        help="json {article_keys: [...]}: Điều đã là positive train của checkpoint được chấm; không nhận làm gold bổ sung",
+    )
+    parser.add_argument(
+        "--train-seen",
+        type=Path,
+        help="json {article_keys: [...]}: Điều là positive train của checkpoint được chấm; thêm hai panel tách gold "
+        "đã thấy và chưa thấy khi train (dùng khi train/eval tách theo câu hỏi, corpus dùng chung)",
+    )
     args = parser.parse_args()
     if sha(UNITS) != UNITS_SHA256:
         raise ValueError("File units khác index C1 đã khóa")
@@ -287,8 +324,53 @@ def main():
     u_pairs.append(
         ("P1@pub", "C1-AITeamVN@pub")
     )  # mô hình train của đề tài so với đối chứng train sẵn trên dữ liệu lớn
+    # Gold bổ sung: danh sách câu của panel giữ nguyên (chọn theo gold gốc); chỉ nhận khóa qua cổng tại mốc chấm.
+    gold_u, overlay = gold, None
+    if args.gold_overlay:
+        extra = {r["query_id"]: r["added"] for r in map(json.loads, args.gold_overlay.open())}
+        gold_u, overlay = (
+            dict(gold),
+            {"sha256": sha(args.gold_overlay), "tiers": args.overlay_tiers},
+        )
+        kept, dropped = Counter(), Counter()
+        seen_in_train, skipped_train = set(), 0
+        if args.overlay_exclude:
+            seen_in_train = set(json.loads(args.overlay_exclude.read_text())["article_keys"])
+            overlay["exclude_sha256"] = sha(args.overlay_exclude)
+        for q in u_ids:
+            for item in extra.get(q, []):
+                if item["article_key"] in seen_in_train:
+                    skipped_train += item["tier"] in args.overlay_tiers and item["in_corpus"]
+                    continue
+                if item["tier"] in args.overlay_tiers and item["in_corpus"]:
+                    ok = item["article_key"] in valid_at(u_day[q])
+                    (kept if ok else dropped)[item["rule"]] += 1
+                    if ok:
+                        gold_u[q] = gold_u[q] | {item["article_key"]}
+        overlay.update(
+            added_by_rule=dict(kept),
+            dropped_gate_by_rule=dict(dropped),
+            skipped_train_seen=int(skipped_train),
+            gold_pairs_before=sum(len(gold[q]) for q in u_ids),
+            gold_pairs_after=sum(len(gold_u[q]) for q in u_ids),
+        )
     ctx_a = (gold, a_day, done, failed, valid_at, versions, family)
-    ctx_u = (gold, u_day, done, failed, valid_at, versions, family)
+    ctx_u = (gold_u, u_day, done, failed, valid_at, versions, family)
+    seen_panels, seen_check = [], None
+    if args.train_seen:
+        seen_keys = set(json.loads(args.train_seen.read_text())["article_keys"])
+        for name, part in (
+            ("UNIFIED_gold_unseen_in_train", {q: gold_u[q] - seen_keys for q in u_ids}),
+            ("UNIFIED_gold_seen_in_train", {q: gold_u[q] & seen_keys for q in u_ids}),
+        ):
+            ids = [q for q in u_ids if part[q]]
+            ctx = (part, u_day, done, failed, valid_at, versions, family)
+            seen_panels.append(panel_table(name, ids, ctx, u_systems, u_pairs))
+        seen_check = {
+            "sha256": sha(args.train_seen),
+            "gold_pairs_seen": sum(len(gold_u[q] & seen_keys) for q in u_ids),
+            "gold_pairs_unseen": sum(len(gold_u[q] - seen_keys) for q in u_ids),
+        }
     report = {
         "status": "PRELIMINARY_UNFROZEN_SCORER",
         "panels": [
@@ -296,7 +378,15 @@ def main():
             panel_table(
                 "UNIFIED_clean_no_event_after_publication", clean, ctx_u, u_systems, u_pairs
             ),
+            panel_table(
+                "UNIFIED_A_current_verified_at_publication",
+                [q for q in u_ids if q in set(a_ids)],
+                ctx_u,
+                u_systems,
+                u_pairs,
+            ),
             panel_table("A_snapshot_reference_frozen", a_ids, ctx_a, a_systems, a_pairs),
+            *seen_panels,
         ],
         "checks": {
             "unified_queries": len(u_ids),
@@ -321,12 +411,15 @@ def main():
                 and max(audit[q]["event_dates_in_question"]) > pub[q]
             ],
             "units_sha256": UNITS_SHA256,
+            "gold_overlay": overlay,
+            "train_seen": seen_check,
         },
         "limits": [
             "Cấp Điều, chưa chấm version; scorer chưa đóng băng, chưa được Trần Phúc Toàn duyệt",
             "Ngày đăng là proxy; có câu có mốc sự kiện trong câu hỏi, trong đó có câu mốc sau ngày đăng",
             "Panel A: phần lớn câu là DEVELOPMENT_EXPOSED, ít văn bản, chọn bằng cổng C1 nên thiên về C1",
-            "split_family_id quá thô (115/116 câu panel B và 19/30 câu panel A cùng một family); CI theo family gần như suy biến",
+            "split_family_id quá thô (115/116 câu panel B và 19/30 câu panel A cùng một family); CI theo family gần như suy biến; dùng CI theo gold_component (câu chung Điều gold cùng cụm) làm CI gom cụm",
+            "recall100 là độ phủ của pool 100 đơn vị (khoảng 35-53 Điều), không phải recall trong 100 Điều",
             "temporal_invalid10 không cùng định nghĩa với wrong_version_at_10 đóng băng",
             "Checkpoint P1 bước 580 (đã báo cáo) và bước 812/754 (chọn theo dev) cùng được liệt kê",
         ],

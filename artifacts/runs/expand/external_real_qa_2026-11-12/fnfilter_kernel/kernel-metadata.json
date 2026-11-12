@@ -1,0 +1,15 @@
+{
+  "id": "luphuc/tlcn-real-mix-fnfilter",
+  "title": "TLCN real mix fnfilter",
+  "code_file": "run.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_tpu": false,
+  "enable_internet": true,
+  "dataset_sources": ["phctontrn/vn-labor-law-rag-c1-v49", "luphuc/tlcn-p1-real-mix-20261112"],
+  "kernel_sources": [],
+  "competition_sources": [],
+  "model_sources": []
+}
