@@ -69,6 +69,8 @@ from labor_law_rag.training.losses import (
 from labor_law_rag.training.metrics_log import MetricsLogger
 
 DEV_ORIGINS = ("OFFICIAL_QA", "SOURCE_QA", "SYNTHETIC")
+# Câu hỏi thật từ bộ dữ liệu công khai ngoài đề tài, gold đã khớp sang unit của corpus; chỉ train, không làm dev.
+TRAIN_ONLY_ORIGINS = ("EXTERNAL_QA",)
 MRR_CUTOFF = 10  # MRR@10 như bảng eval
 STATE_FORMAT = 2
 _INPUTS = ("pairs", "units", "metadata", "graph_edges")
@@ -156,8 +158,13 @@ def parse_queries(rows: list[dict], unit_ids: set[str]) -> list[Query]:
         if qid in seen:
             raise DenseTrainingError(f"query_id trùng: {qid}")
         seen.add(qid)
-        if row["split"] not in ("train", "dev") or row["origin"] not in DEV_ORIGINS:
+        if row["split"] not in ("train", "dev") or row["origin"] not in (
+            *DEV_ORIGINS,
+            *TRAIN_ONLY_ORIGINS,
+        ):
             raise DenseTrainingError(f"split/origin không hợp lệ: {qid}")
+        if row["origin"] in TRAIN_ONLY_ORIGINS and row["split"] != "train":
+            raise DenseTrainingError(f"{row['origin']} chỉ dùng để train: {qid}")
         if row["origin"] == "SOURCE_QA" and row["split"] != "dev":
             raise DenseTrainingError(f"SOURCE_QA chỉ dùng làm dev, không train: {qid}")
         positives = tuple(row["positives"])
@@ -930,6 +937,11 @@ class Prepared:
     dropped_negatives: dict[str, int] = field(default_factory=dict)
 
 
+def repeat_official(train_rows: list[Query], repeat: int) -> list[Query]:
+    """Thêm `repeat - 1` bản lặp của mỗi câu OFFICIAL_QA vào cuối danh sách train (thứ tự epoch do seed xáo)."""
+    return train_rows + [q for q in train_rows if q.origin == "OFFICIAL_QA"] * (repeat - 1)
+
+
 def prepare_run(run: RunConfig, paths: dict[str, Path], device, model_dir=None) -> Prepared:
     """Nạp dữ liệu đã kiểm sha256, model và window toàn corpus; dùng chung cho train và đo bộ nhớ."""
     cfg = run.config
@@ -964,6 +976,8 @@ def prepare_run(run: RunConfig, paths: dict[str, Path], device, model_dir=None) 
     # Query dài hơn max_seq_length: runtime từ chối, nên bỏ khỏi train và tính trượt ở dev.
     dropped = {q.query_id for q in queries if q.split == "train" and lengths[q.query_id] > max_len}
     train_rows = [q for q in queries if q.split == "train" and q.query_id not in dropped]
+    # Lặp câu OFFICIAL_QA train (cùng văn phong với test, số lượng ít) trong mỗi epoch; 1 = không lặp.
+    train_rows = repeat_official(train_rows, cfg.data.official_train_repeat)
     dev_rows = [q for q in queries if q.split == "dev"]
     if not train_rows or not dev_rows:
         raise DenseTrainingError("cần cả câu train và câu dev")

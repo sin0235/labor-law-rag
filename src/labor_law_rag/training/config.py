@@ -51,6 +51,7 @@ CELL_OVERRIDABLE = frozenset(
         "data.extra_dev_sha256",
         "data.pairs_extra",
         "data.pairs_extra_sha256",
+        "data.official_train_repeat",
         "eval.select_origin",
         "eval.select_level",
         "eval.select_k",
@@ -121,6 +122,8 @@ class DataSpec(_Strict):
     # tương đối dưới `extra_dev_root`, ghim sha256. null = dùng `pairs` của gói v49.
     pairs_extra: str | None = None
     pairs_extra_sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")] | None = None
+    # Số lần mỗi câu OFFICIAL_QA train xuất hiện trong một epoch (câu thật dài cùng văn phong test, số lượng ít).
+    official_train_repeat: PositiveInt = 1
 
     @field_validator("drop_negative_types")
     @classmethod

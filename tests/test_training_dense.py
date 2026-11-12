@@ -972,3 +972,20 @@ def test_pairs_extra_with_wrong_sha_is_refused(setup, tmp_path):
     )
     with pytest.raises(dense.DenseTrainingError, match="lệch sha256"):
         dense.verified_inputs(run)
+
+
+def test_external_qa_is_train_only():
+    assert dense.parse_queries([_row("a", "train", "EXTERNAL_QA")], {"u1"})[0].origin == (
+        "EXTERNAL_QA"
+    )
+    with pytest.raises(dense.DenseTrainingError, match="chỉ dùng để train"):
+        dense.parse_queries([_row("a", "dev", "EXTERNAL_QA")], {"u1"})
+
+
+def test_repeat_official_only_multiplies_official_train_rows():
+    rows = dense.parse_queries(
+        [_row("a", "train", "OFFICIAL_QA"), _row("b", "train", "SYNTHETIC")], {"u1"}
+    )
+    assert dense.repeat_official(rows, 1) == rows
+    repeated = dense.repeat_official(rows, 4)
+    assert [q.query_id for q in repeated] == ["a", "b", "a", "a", "a"]

@@ -1,0 +1,28 @@
+# p1_bge_m3_real_mix (12/11/2026, Trần Phúc Toàn cho phép đổi công thức dữ liệu P1 và lấy thêm câu hỏi thật ngoài đề tài).
+# Khác luna_v3: (1) pairs dựng từ train inputs v3 (nhãn Điều gắn lại, thêm câu Q&A chính thức và positive);
+# (2) thêm câu hỏi thật EXTERNAL_QA từ BKAI Legal Retrieval có gold khớp sang unit corpus, không chạm Điều eval/dev;
+# (3) mỗi câu OFFICIAL_QA train lặp 4 lần mỗi epoch (câu thật dài cùng văn phong test chỉ có ~1% dữ liệu);
+# (4) khóa chọn checkpoint là recall@10 cấp Điều trên dev OFFICIAL_QA (luna_v3 dùng recall@100: chọn checkpoint
+#     tăng độ phủ pool nhưng không tăng top 10). Negative vẫn là N_LEX/N_STRUCT/N_TEMP, lọc false negative 0,95.
+# Lý do: dev luna_v3 cho thấy câu tổng hợp tăng 0,52 -> 0,93 recall@10 cấp Điều còn OFFICIAL_QA đứng yên 0,41.
+extends: base.yaml
+model:
+  name: BAAI/bge-m3
+  revision: 5617a9f61b028005a4858fdac845db406aefb181
+  pooling: cls
+  max_seq_length: 8192
+data:
+  pairs: train/pairs.jsonl
+  positive_level: article
+  article_sibling_order: relevance
+  article_sibling_min_ratio: 0.5
+  pairs_extra: pairs_real_mix_v1.jsonl
+  pairs_extra_sha256: 26d961348cdae559bc80899185601c8334f3264b3f91ce6b416d5795e6b661b1
+  official_train_repeat: 4
+  extra_dev: dev_source_qa.jsonl
+  extra_dev_sha256: ae709964a868357e008165b2f723d0515b2bc4f131a0352a7a4f4673ac73eca4
+eval:
+  select_origin: OFFICIAL_QA
+  select_level: article
+  select_k: 10
+output_dir: /kaggle/working/p1_bge_m3_real_mix
