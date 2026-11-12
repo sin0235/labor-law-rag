@@ -1,0 +1,9 @@
+{
+ "files": {
+  "runtime_base.py": "80005f595035687eeca476375e1652c18185187b6cede93e3d1aab8a5535c365",
+  "graph_lineage_v49.tar.bin": "ea1b762f641e0a679d2ec8e5118f60cfc2739608f32cd1da803b3a14f68c90f8",
+  "model_publication.json": "f57d3b9464d9a7db49aaad599e40c73a1606feed4f6d27d89633f4b916202bfe",
+  "q2_asof.json": "6b6a7ff2c04e484384fa20e93e58933b6c06ff80fc2a673092daf7b1e26896ee"
+ },
+ "responsible_person": "Trần Phúc Toàn"
+}

@@ -1,0 +1,59 @@
+{
+  "status": "VERIFIED",
+  "model": {
+    "name": "sin0235/tlcn-p1-bge-m3-luna-v3-s11-step812",
+    "revision": "f90dec8ee06fc9c4f52eb9ea9ac4bfd368abcfea"
+  },
+  "step": 812,
+  "source_kernel": "llllluuuuu/tlcn-p1-luna-v3-s11-r3/1",
+  "training_state_sha256": "95741491f5009774dc2916b375e5af8d2bcb0ddf3ae9cb795b34221478607ba6",
+  "training_resume_key": "0dcc05e1d0d1431719c62de52c8af1282c918a04bea632689dde39d61be7a718",
+  "files": {
+    "1_Pooling/config.json": {
+      "sha256": "3025df12a1b175b53c881060f91cf18728671aeea841112a12e020c7540307b9",
+      "bytes": 90
+    },
+    "README.md": {
+      "sha256": "0b81ccf9134e5874d620a86e6905062ea999e779c34eb1a7e65eaeb7fe00e450",
+      "bytes": 15822
+    },
+    "config.json": {
+      "sha256": "70dae5884ced999af00244f776ac9eaa71538d68497d3d6a6091e0318cd32905",
+      "bytes": 658
+    },
+    "config_sentence_transformers.json": {
+      "sha256": "dea9493a73cc26a22396958288bd69a273c47a51d5220e17945e20b7b3776520",
+      "bytes": 284
+    },
+    "model.safetensors": {
+      "sha256": "0603faf9a07be877568db91c83757333f49e44205f3bb70165950c1106b52e17",
+      "bytes": 2271064456
+    },
+    "modules.json": {
+      "sha256": "fa7d796a215e1b2416773062891923b191fc5a4849bc44e322997433c90f459c",
+      "bytes": 429
+    },
+    "sentence_bert_config.json": {
+      "sha256": "3084164002c0bca01b0259c5327123803fce32e660a57feb93184ffead186fc8",
+      "bytes": 241
+    },
+    "sentencepiece.bpe.model": {
+      "sha256": "cfc8146abe2a0488e9e2a0c56de7952f7c11ab059eca145a0a727afce0db2865",
+      "bytes": 5069051
+    },
+    "special_tokens_map.json": {
+      "sha256": "8c785abebea9ae3257b61681b4e6fd8365ceafde980c21970d001e834cf10835",
+      "bytes": 964
+    },
+    "tokenizer.json": {
+      "sha256": "e4f7e21bec3fb0044ca0bb2d50eb5d4d8c596273c422baef84466d2c73748b9c",
+      "bytes": 17083053
+    },
+    "tokenizer_config.json": {
+      "sha256": "93baf286f35615b049be7a77627f257642f00ed1110e99c2b07ad05c1fc9a2d7",
+      "bytes": 1395
+    }
+  },
+  "private": true,
+  "responsible_person": "Trần Phúc Toàn"
+}

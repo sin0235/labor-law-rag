@@ -149,14 +149,14 @@ Dense retriever đã fine-tune truy xuất đúng tập của C1 cùng tác vụ
 
 ### 2.4.5. Quy tắc so sánh các mốc khe dense
 
-1. **Giữ chung:** snapshot, split, serializer $\tilde q$, đơn vị provision, trọng số weighted RRF, `B_pre=100`, reranker, generator và ngân sách context.
+1. **Giữ chung:** snapshot, split, serializer $\tilde q$, đơn vị provision, trọng số weighted RRF, `B_pre=100`, reranker, generator và ngân sách context. Bảng chính của Q1 và Q2 dùng panel thống nhất 143 câu tại ngày đăng Q&A (quyết định ngày 09/11/2026, thay quyết định 30 câu ngày 08/11/2026; xem đầu chương 2). Mốc P1 trong bảng chính là một checkpoint duy nhất, v3 bước 812, chọn theo dev trước khi chạy eval; các checkpoint v3 khác và v4 không đưa vào bảng.
 2. **Window theo độ dài tối đa của model:** đơn vị dài hơn `max_seq_length` của model được chia thành các window chồng lấn, rồi lấy điểm cao nhất (max) gộp về đơn vị, như C1 hiện đang làm với BGE-M3. Tỷ lệ đơn vị bị chia window và số đơn vị không chia được window (nếu có) được đo bằng tokenizer của từng model trên 26.103 đơn vị C1 v49 và báo cho từng mốc như một đặc tính của model, không đổi đơn vị riêng cho từng mốc. Dựng index dừng khi còn đơn vị không chia được window; không cắt bớt `context_header` riêng cho một mốc.
 3. **Cùng ngân sách tinh chỉnh trên dev:**
    - C1-BM25 chỉnh tham số $k_1$ và $b$.
    - C1-AITeamVN dùng nguyên checkpoint, không chọn checkpoint hoặc huấn luyện thêm bằng dữ liệu đề tài; không thêm vào lưới train 2 x 2. Chi phí bổ sung gồm encode corpus, dựng index và eval. Trước full eval phải chạy mẫu nhỏ B0/C1-AITeamVN trên đúng runtime Kaggle, kiểm trace và receipt theo gate chung.
    - C1-mmBERT và P1 chỉnh learning rate, temperature (lưới $\{0{,}02;\,0{,}05\}$) và số epoch với cùng số lượt thử, cùng 3 seed; báo trung bình và độ lệch.
    - Checkpoint chọn bằng dev. LoRA [29] chỉ dùng khi full fine-tune không vừa phần cứng, và áp dụng cùng chế độ cho hai mốc có huấn luyện.
-4. **Báo hai tầng chỉ số:** trước rerank để cô lập khe dense, và sau rerank cho kết quả đầu-cuối. Reranker dùng chung có thể làm co chênh lệch giữa các mốc; đây là đặc tính của khung, phải nêu khi diễn giải.
+4. **Báo hai tầng chỉ số:** trước rerank để khảo sát ảnh hưởng của khe dense trong khung dùng chung, và sau rerank cho kết quả đầu-cuối, cùng panel `CURRENT_VERIFIED` và cùng mẫu số. Danh sách trước rerank đã qua fusion/graph theo pipeline, không gọi là kết quả dense-only. Reranker dùng chung có thể làm co chênh lệch giữa các mốc; đây là đặc tính của khung, phải nêu khi diễn giải.
 5. **Tách backbone khỏi công thức dữ liệu:** chạy lưới 2 x 2 dưới đây. Nếu dữ liệu đề xuất cải thiện cả hai backbone, đó là bằng chứng giá trị của bộ dữ liệu không phụ thuộc vào một mô hình.
 
 | | DPR có mask (in-batch qua mask + `N_LEX`) | Negative đề xuất (mục 2.4.3) |
@@ -167,3 +167,48 @@ Dense retriever đã fine-tune truy xuất đúng tập của C1 cùng tác vụ
 Hai công thức còn khác nhau ở số negative mỗi câu: bản đề xuất trung bình 3,8 hard negative (0 đến 7), bản DPR có mask luôn 3. Chênh lệch giữa hai ô có thể một phần do số negative chứ không do loại negative; số negative theo loại được ghi lúc huấn luyện để báo kèm. Bản đề xuất còn qua lọc false negative loại khoảng 52% ứng viên theo điểm BGE-M3 gốc, nên negative còn lại là những cái BGE-M3 vốn xếp thấp hơn positive.
 
 6. **Thống kê:** bootstrap ghép cặp theo câu hỏi, có khoảng tin cậy. Ước lượng sai khác tối thiểu phát hiện được (MDE) trên dev trước khi chốt cỡ test. Không kết luận "tốt hơn" khi khoảng tin cậy chứa 0.
+
+7. **Quyết định về C1-AITeamVN (09/11/2026):** giữ làm mốc đối chứng, không fine-tune thêm. Checkpoint đã được tác giả huấn luyện trên khối dữ liệu lớn hơn nhiều so với 11.389 cặp tổng hợp của đề tài (khoảng 300.000 triplet theo model card; thành phần dữ liệu và mức trùng với panel chưa được kiểm), nên mốc này trả lời câu hỏi dữ liệu đề tài có đáng công so với một mô hình có sẵn. Fine-tune thêm làm lẫn đóng góp của hai nguồn dữ liệu và mất vai trò mốc không huấn luyện. Không loại trừ được khả năng checkpoint đã thấy văn bản pháp luật tiếng Việt khi huấn luyện; giới hạn này đi kèm mọi bảng có mốc này.
+
+### 2.4.6. Kết quả bản nháp trên panel thống nhất 143 câu
+
+Bản nháp, chưa đóng băng: scorer chưa được Trần Phúc Toàn duyệt, chấm ở cấp Điều (chưa phân biệt version), không gọi model.[^unified-results] Mọi hệ thống họ C1 chạy với `legal_as_of` bằng ngày đăng Q&A của từng câu (proxy, không phải `legal_as_of` của vụ việc); B0 không lọc thời gian nên dùng lượt đóng băng. Cả 143 câu đều hoàn tất, không có `RUN_FAILURE`. Khoảng tin cậy là bootstrap 10.000 lần, hạt giống 7.
+
+**Trước rerank (cột chính theo xác nhận ngày 07/11/2026)**
+
+| Hệ thống | recall@10 | MRR@10 | complete@50 | recall@100 | temporal_invalid@10 |
+|---|---|---|---|---|---|
+| B0 | 0,214 | 0,157 | 0,434 | 0,620 | 0,473 |
+| C1-BM25 | 0,300 | 0,189 | 0,538 | 0,613 | 0 |
+| C1 | 0,531 | 0,354 | 0,727 | 0,793 | 0 |
+| P1 (v3 bước 812) | 0,547 | 0,371 | 0,783 | 0,858 | 0 |
+| C1-AITeamVN | 0,582 | 0,371 | 0,818 | 0,870 | 0 |
+
+**Sau rerank**
+
+| Hệ thống | recall@10 | MRR@10 | complete@50 | recall@100 | temporal_invalid@10 |
+|---|---|---|---|---|---|
+| B0 | 0,248 | 0,145 | 0,441 | 0,620 | 0,504 |
+| C1-BM25 | 0,447 | 0,316 | 0,538 | 0,613 | 0 |
+| C1 | 0,575 | 0,359 | 0,720 | 0,786 | 0 |
+| P1 | 0,567 | 0,353 | 0,804 | 0,858 | 0 |
+| C1-AITeamVN | 0,579 | 0,351 | 0,818 | 0,870 | 0 |
+
+**Chỉ tầng dense, trước lọc thời gian và fusion** (lấy từ `dense_top`; C1-BM25 không có khe dense): recall@10 là 0,286 (C1), 0,279 (P1), 0,369 (C1-AITeamVN); MRR@10 là 0,147, 0,174, 0,267; recall@100 là 0,513, 0,590, 0,629. `temporal_invalid@10` của tầng này là 0,49 đến 0,57 vì chưa qua cổng temporal.
+
+**Kết luận được ủng hộ (khoảng tin cậy 95%, ghép cặp):**
+
+- **Q1, C1 so với B0:** recall@10 sau rerank tăng 0,327 (CI theo câu 0,26 đến 0,40; theo Điều gold 0,25 đến 0,40; thắng 62, thua 0); MRR@10 tăng 0,214; complete@50 tăng 0,280; `temporal_invalid@10` giảm 0,504. Phép so đo cả gói khung, như mô tả ở đầu chương 2. Việc `temporal_invalid@10` về 0 là hệ quả thiết kế của cổng temporal, không phải phát hiện thực nghiệm.
+- **Q2, khe dense có giá trị:** C1-BM25 kém C1 ở mọi chỉ số, recall@10 giảm 0,128 sau rerank và 0,231 trước rerank; complete@50 giảm khoảng 0,18; CI không chứa 0.
+- **Q2, fine-tune mở rộng độ phủ ứng viên:** recall@100 của P1 hơn C1 0,065 (CI 0,015 đến 0,119; thắng 17, thua 5); của C1-AITeamVN hơn C1 0,077 (CI 0,033 đến 0,125). Recall@100 được thêm vào scorer sau khi đã xem kết quả nên là chỉ số thăm dò (post hoc), không phải chỉ số khóa từ đầu.
+- **P1 so với C1-AITeamVN:** trên pipeline đầy đủ không phân biệt được ở mọi chỉ số (recall@10 sau rerank −0,012, CI −0,055 đến 0,029; recall@100 −0,012, CI −0,061 đến 0,037). Điều này cho thấy "không phân biệt được", không chứng minh "ngang nhau". Ở tầng dense thuần C1-AITeamVN xếp hạng tốt hơn ở top đầu: MRR@10 chênh 0,093 (CI của P1 trừ AITeamVN −0,153 đến −0,035).
+
+**Không được kết luận từ bảng này:**
+
+- P1 hơn C1 ở top 10: recall@10 sau rerank khác −0,008 (CI −0,05 đến 0,04) và MRR@10 khác −0,006.
+- Gain complete@50 sau rerank của P1 so với C1 là 0,084 (CI theo câu 0,02 đến 0,15) nhưng CI theo Điều gold chạm 0 (0,00 đến 0,16); chỉ ghi là xu hướng.
+- Reranker và fusion dùng chung làm co chênh lệch giữa các mốc ở top 10: C1-AITeamVN có độ phủ dense@100 cao hơn C1 nhưng recall@10 sau rerank chỉ hơn 0,005. Có 19 câu mà gold nằm trong top 100 dense của C1-AITeamVN nhưng mất khỏi top 10 cuối (10 với C1, 15 với P1); nguyên nhân từng câu chưa được phân tích và thuộc phạm vi KLTN.
+
+**Giới hạn phải đi kèm mọi bảng:** panel chỉ có 9 cụm `split_family_id` nên CI theo cụm gần như suy biến; gold chỉ gồm 2 văn bản và 22 Điều ở phần panel đến từ `CURRENT_VERIFIED`, trong đó 20 trong 30 câu thuộc `DEVELOPMENT_EXPOSED`; panel được chọn bằng cổng `temporal_validity` của C1 nên thiên về C1; ngày đăng là proxy; 5 câu có mốc sự kiện sau ngày đăng (panel `UNIFIED_clean` 138 câu bỏ các câu này và cho kết luận như trên); phạm vi báo cáo được chọn sau khi đã xem kết quả nên không phải test độc lập mới; `temporal_invalid@10` không cùng định nghĩa với `wrong_version_at_10` đóng băng; recall@100 là chỉ số post hoc. Panel snapshot 30 câu (`A_snapshot_reference_frozen`) được giữ để đối chiếu và không so số trực tiếp với bảng này. Việc phân tích 19 câu mất ở fusion hoặc rerank, test độc lập và cải thiện negative của P1 để lại cho KLTN.
+
+[^unified-results]: Bằng chứng nội bộ, tách khỏi danh mục tài liệu công bố: số liệu từ `artifacts/reports/expand/eval_unified_2026-11-09/multi_v13.json` do `artifacts/runs/expand/eval_luna_2026-11-09/replay_pub/score_replay.py` sinh (`status` là `PRELIMINARY_UNFROZEN_SCORER`), từ lượt replay `replay_pub`, `replay_a29`, `q2_pub/bm25`, `q2_pub/aiteamvn` (đều cùng `package_freeze_sha256` e36af358099c8f57c357d5df900e450517fa2dc2ab1d89702853b6c2a578d147; B0 lấy từ lượt đóng băng `eval_luna_2026-11-07/results_b0_c1_q2_luna.jsonl`). Nhãn panel từ `eval_freeze_2026-11-09_v3/label_audit.jsonl`. Thông tin dữ liệu huấn luyện của C1-AITeamVN lấy từ model card công bố (xem ghi chú ở mục 2.4.1); chưa kiểm độc lập.

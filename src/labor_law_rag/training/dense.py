@@ -66,6 +66,7 @@ from labor_law_rag.training.losses import (
     masked_infonce,
     window_stats,
 )
+from labor_law_rag.training.lr_control import configure_lr_control, step_lr_control
 from labor_law_rag.training.metrics_log import MetricsLogger
 
 DEV_ORIGINS = ("OFFICIAL_QA", "SOURCE_QA", "SYNTHETIC")
@@ -991,12 +992,18 @@ def train(
     max_steps: int | None = None,
     resume_from: str | Path | None = None,
     device: str | None = None,
+    resume_lr: float | None = None,
+    halve_lr_after_two_evals: bool = False,
 ) -> dict:
     """Chạy (hoặc resume) một lượt; trả trạng thái cuối (`status`, `best`, ...)."""
     from transformers import get_constant_schedule_with_warmup, get_linear_schedule_with_warmup
 
     started = time.monotonic()
     cfg = run.config
+    if (resume_lr is not None or halve_lr_after_two_evals) and resume_from is None:
+        raise DenseTrainingError("lịch LR plateau chỉ dùng khi resume từ checkpoint")
+    if (halve_lr_after_two_evals or resume_lr is not None) and cfg.train.max_epochs is not None:
+        raise DenseTrainingError("lịch LR plateau chỉ áp dụng cho lịch hằng sau warmup")
     out = Path(run.output_dir)
     device = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
     amp = _amp_dtype(cfg.train.precision, device)
@@ -1057,6 +1064,32 @@ def train(
         _set_rng_state(resumed["rng"])
         dev_rows_kept = _truncate_metrics(out / "metrics.jsonl", state["step"])
         state["status"] = "RUNNING"
+    if state.get("lr_control") and cfg.train.max_epochs is not None:
+        raise DenseTrainingError("checkpoint LR plateau không dùng lịch giảm tuyến tính")
+    configure_lr_control(
+        state, optimizer, scheduler, enabled=halve_lr_after_two_evals, resume_lr=resume_lr
+    )
+    if resume_lr is not None:
+        state.pop("saved_at_step", None)  # LR optimizer đã đổi, phải lưu lại đầy đủ.
+    if state.get("lr_control"):
+        out.mkdir(parents=True, exist_ok=True)
+        record["lr_control"] = json.loads(json.dumps(state["lr_control"]))
+        print("[lr_control] " + json.dumps(state["lr_control"], ensure_ascii=False), flush=True)
+        (out / "resume_lr_receipt.json").write_text(
+            json.dumps(
+                {
+                    "status": "APPLIED",
+                    "step": state["step"],
+                    "resume_key": state["resume_key"],
+                    "inputs_sha256": inputs_sha,
+                    "control": state["lr_control"],
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
     session = {
         "started_step": state["step"],
         "max_steps": max_steps,
@@ -1148,11 +1181,15 @@ def train(
             save_best(out, model)
         # Chọn best theo khóa đầy đủ (luật đã khóa); bộ đếm patience chỉ reset khi cải thiện đáng kể.
         ref = state["plateau_ref"]
-        if ref is None or significant_gain(key, ref, cfg.train.early_stopping_min_delta):
+        improved = ref is None or significant_gain(key, ref, cfg.train.early_stopping_min_delta)
+        if improved:
             state["plateau_ref"] = key[:3]
             state["evals_since_improvement"] = 0
         else:
             state["evals_since_improvement"] += 1
+        lr_event = step_lr_control(state, optimizer, scheduler, improved=improved)
+        if lr_event:
+            print("[lr_control] " + json.dumps(lr_event, ensure_ascii=False), flush=True)
         patience = cfg.train.early_stopping_patience
         print(dev_line(step, epoch, metrics, state, patience), flush=True)
         return patience is not None and state["evals_since_improvement"] >= patience
@@ -1297,6 +1334,12 @@ def main(argv: list[str] | None = None) -> None:
         "--time-budget-hours", type=float, help="ghi đè train.time_budget_hours của YAML"
     )
     parser.add_argument("--resume-from", help="thư mục output của phiên trước (có last/)")
+    parser.add_argument("--resume-lr", type=float, help="giảm LR sau khi nạp optimizer khi resume")
+    parser.add_argument(
+        "--halve-lr-after-two-evals",
+        action="store_true",
+        help="giảm LR một nửa sau hai lượt dev liên tiếp không cải thiện",
+    )
     parser.add_argument("--max-steps", type=int, help="chỉ cho smoke: dừng ở bước này, lưu last/")
     args = parser.parse_args(argv)
     run, record = resolve_run(
@@ -1311,7 +1354,14 @@ def main(argv: list[str] | None = None) -> None:
     )
     if args.max_steps is not None:
         record["cli_overrides"]["max_steps"] = args.max_steps
-    state = train(run, record, max_steps=args.max_steps, resume_from=args.resume_from)
+    state = train(
+        run,
+        record,
+        max_steps=args.max_steps,
+        resume_from=args.resume_from,
+        resume_lr=args.resume_lr,
+        halve_lr_after_two_evals=args.halve_lr_after_two_evals,
+    )
     print(
         json.dumps(
             {"status": state["status"], "step": state["step"], "best": state["best"]},

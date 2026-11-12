@@ -1,0 +1,20 @@
+{
+  "id": "minh0810/tlcn-c1-v51-build-replay",
+  "title": "TLCN c1 v51 build replay",
+  "code_file": "run_v51.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_tpu": false,
+  "enable_internet": true,
+  "dataset_sources": [
+    "phctontrn/vn-labor-law-rag-c1-v49",
+    "phctontrn/tlcn-c1-v51-repeal-closure"
+  ],
+  "kernel_sources": [],
+  "competition_sources": [],
+  "model_sources": [],
+  "docker_image": "gcr.io/kaggle-private-byod/python@sha256:de153e6d303881930c51286216393d56f56b26458d0661350305a1e8144eea01",
+  "machine_shape": "NvidiaTeslaT4"
+}

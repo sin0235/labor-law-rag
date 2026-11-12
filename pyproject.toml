@@ -119,3 +119,28 @@ target-version = "py311"
 
 [tool.ruff.lint]
 ignore = ["EXE002"]
+
+[tool.ruff.format]
+# Code Kaggle đã chạy và đóng băng theo checksum trong receipt; định dạng lại sẽ làm lệch lineage.
+exclude = [
+    "artifacts/runs/expand/eval_luna_2026-11-07/v3/best812_full/**",
+    "artifacts/runs/expand/eval_luna_2026-11-09/replay_a29/**",
+    "artifacts/runs/expand/eval_luna_2026-11-09/replay_pub/run_replay.py",
+    "artifacts/runs/expand/eval_luna_2026-11-09/replay_pub/support/**",
+    "artifacts/runs/expand/eval_luna_2026-11-09/q2_pub/run_q2_pub.py",
+    "artifacts/runs/expand/eval_luna_2026-11-09/q2_pub/aiteamvn/**",
+    "artifacts/runs/expand/eval_luna_2026-11-09/q2_pub/bm25/**",
+    "artifacts/runs/expand/eval_luna_2026-11-09/q2_pub/support_mefixbugswith/**",
+    "artifacts/runs/expand/eval_rerank_2026-11-12/c1/**",
+    "artifacts/runs/expand/eval_rerank_2026-11-12/aiteamvn/**",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Code Kaggle đã chạy và đóng băng theo checksum trong receipt; sửa file sẽ làm lệch lineage.
+"artifacts/runs/expand/eval_luna_2026-11-07/v3/best812_full/**" = ["PLW1510", "I001", "F401", "BLE001", "RUF100", "ISC004"]
+"artifacts/runs/expand/eval_luna_2026-11-09/replay_a29/**" = ["F401", "BLE001", "ISC004", "RUF100"]
+"artifacts/runs/expand/eval_luna_2026-11-09/replay_pub/**" = ["F401", "BLE001", "ISC004", "RUF100"]
+"artifacts/runs/expand/eval_rerank_2026-11-12/c1/**" = ["TRY004"]
+"artifacts/runs/expand/eval_rerank_2026-11-12/aiteamvn/**" = ["TRY004"]
+# Template còn placeholder do gen_pack.py điền.
+"artifacts/runs/expand/eval_luna_2026-11-09/q2_pub/run_q2_pub.py" = ["F821"]

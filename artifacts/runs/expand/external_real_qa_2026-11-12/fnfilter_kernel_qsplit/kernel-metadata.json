@@ -1,0 +1,15 @@
+{
+  "id": "mefixbugswith/tlcn-qsplit-fnfilter",
+  "title": "tlcn qsplit fnfilter",
+  "code_file": "run.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_tpu": false,
+  "enable_internet": true,
+  "dataset_sources": ["phctontrn/vn-labor-law-rag-c1-v49", "mefixbugswith/tlcn-p1-qsplit-20261112"],
+  "kernel_sources": [],
+  "competition_sources": [],
+  "model_sources": []
+}
