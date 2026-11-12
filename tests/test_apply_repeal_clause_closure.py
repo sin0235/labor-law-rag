@@ -5,7 +5,14 @@ import json
 
 import pytest
 
-from scripts.apply_repeal_clause_closure import apply, in_scope, patch_unit, resolve_sources
+from scripts.apply_repeal_clause_closure import (
+    apply,
+    in_scope,
+    patch_unit,
+    resolve_sources,
+    rule_for,
+    vbpl_record,
+)
 
 CUTOFF = "2021-02-01"
 BASIS = "REPEAL_CLAUSE_IN_CORPUS_OVER_VBPL_STATUS"
@@ -152,6 +159,33 @@ def _sources(point_text="Nghị định số 05/2015/NĐ-CP ngày 12 tháng 01 n
             text=point_text,
         ),
     ]
+
+
+def test_non_vbpl_raw_records_missing_status_instead_of_conflict(tmp_path):
+    raw = tmp_path / "data/raw/congbao/x.bin"
+    raw.parent.mkdir(parents=True)
+    raw.write_bytes(b"%PDF-1.4")
+    provenance = {
+        "storage_path": "data/raw/congbao/x.bin",
+        "artifact_sha256": hashlib.sha256(raw.read_bytes()).hexdigest(),
+    }
+    record = vbpl_record(_unit(provenance=provenance), tmp_path, {})
+    assert record["vbpl_status_available"] is False
+    patched, _ = patch_unit(_unit(), RULE, EVIDENCE, record, BASIS, "d" * 64)
+    assert patched["temporal"]["closure_evidence"]["source_conflict"] is None
+
+
+def test_earliest_in_scope_rule_wins_when_target_document_repeats():
+    clause = RULE | {
+        "rule_id": "r0",
+        "cutoff": "2018-12-15",
+        "scope": "STRUCTURE",
+        "target_structure_any": [["ARTICLE:14", "CLAUSE:5"]],
+    }
+    rules = [RULE, clause]
+    assert rule_for(_unit(structure="CHAPTER:III > ARTICLE:14 > CLAUSE:5"), rules) is clause
+    assert rule_for(_unit(structure="CHAPTER:III > ARTICLE:14 > CLAUSE:4"), rules) is RULE
+    assert rule_for(_unit(document="99/2019/NĐ-CP"), []) is None
 
 
 def test_source_clause_must_match_text_and_effective_date():

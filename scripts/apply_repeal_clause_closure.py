@@ -70,6 +70,12 @@ def in_scope(unit, rule):
     return any(set(tokens) <= path for tokens in rule["target_structure_any"])
 
 
+def rule_for(unit, rules):
+    """Luật vá áp cho unit: trong các luật cùng văn bản đích có unit thuộc phạm vi, lấy luật có mốc sớm nhất."""
+    matched = [rule for rule in rules if in_scope(unit, rule)]
+    return min(matched, key=lambda r: (r["cutoff"], r["rule_id"])) if matched else None
+
+
 def resolve_sources(units, rules):
     """rule_id -> bằng chứng nguồn; dừng nếu điều khoản bãi bỏ không còn đúng như luật vá mô tả."""
     wanted = {}
@@ -130,6 +136,14 @@ def vbpl_record(unit, root, cache):
         raw = Path(root) / path
         if sha_file(raw) != provenance.get("artifact_sha256"):
             raise ValueError(f"raw VBPL lệch checksum: {path}")
+        if not raw.read_bytes().lstrip().startswith(b"{"):
+            # Unit dựng từ nguồn khác (ví dụ PDF Công báo) không có trường trạng thái VBPL để đối chiếu.
+            cache[path] = {
+                "storage_path": path,
+                "artifact_sha256": provenance["artifact_sha256"],
+                "vbpl_status_available": False,
+            }
+            return cache[path]
         data = json.loads(raw.read_text(encoding="utf-8"))["data"]
         status = data.get("effStatus")
         cache[path] = {
@@ -205,7 +219,11 @@ def patch_unit(unit, rule, evidence, record, basis, rules_sha256):
             },
             "repeal_clause": evidence,
             "vbpl_record": record,
-            "source_conflict": record["eff_to"] is None or record["eff_to"][:10] != cutoff,
+            "source_conflict": (
+                record["eff_to"] is None or record["eff_to"][:10] != cutoff
+                if record.get("vbpl_status_available", True)
+                else None
+            ),
         },
     }
     # Chỉ unit bị chặn vì end UNKNOWN mới được mở; unit đã bounded giữ nguyên cờ (kể cả cờ chặn chưa rõ lý do).
@@ -223,15 +241,15 @@ def apply(units_path, rules_path, output_dir, catalog_path, raw_root):
         raise ValueError("units đầu vào không khớp run.json")
     spec = json.loads(rules_path.read_text(encoding="utf-8"))
     rules, basis, rules_sha = spec["rules"], spec["basis"], sha_file(rules_path)
-    if len({r["rule_id"] for r in rules}) != len(rules) or len(
-        {r["target_document"] for r in rules}
-    ) != len(rules):
-        raise ValueError("rule_id hoặc văn bản đích bị lặp trong luật vá")
+    if len({r["rule_id"] for r in rules}) != len(rules):
+        raise ValueError("rule_id bị lặp trong luật vá")
     if output_dir.exists():
         raise FileExistsError(output_dir)
     with units_path.open(encoding="utf-8") as source:
         evidence = resolve_sources((json.loads(line) for line in source), rules)
-    by_target = {r["target_document"]: r for r in rules}
+    by_target = {}
+    for rule in rules:
+        by_target.setdefault(rule["target_document"], []).append(rule)
 
     (output_dir / "logical_units").mkdir(parents=True)
     (output_dir / "catalog").mkdir()
@@ -245,8 +263,8 @@ def apply(units_path, rules_path, output_dir, catalog_path, raw_root):
     ):
         for line in source:
             unit = json.loads(line)
-            rule = by_target.get(document_of(unit))
-            if rule is None or not in_scope(unit, rule):
+            rule = rule_for(unit, by_target.get(document_of(unit), []))
+            if rule is None:
                 target.write(line)
                 continue
             patched, outcome = patch_unit(
