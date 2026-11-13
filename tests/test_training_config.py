@@ -310,7 +310,7 @@ def test_capped_epochs_use_warmup_ratio_only(tmp_path):
         {"train": {"batch_queries": 32}},
         {"train": {"precision": "bf16"}},
         {"train": {"early_stopping_patience": 5}},
-        {"eval": {"every_steps": 50}},
+        {"eval": {"batch_tokens": 8192}},
         {"search": {"temperature": [0.05]}},
         {"seeds": [1, 2, 3]},
         {"data": {"units": "corpus/other.jsonl"}},
@@ -320,6 +320,12 @@ def test_capped_epochs_use_warmup_ratio_only(tmp_path):
 def test_shared_settings_are_locked_against_cell_override(tmp_path, changes):
     with pytest.raises(TrainingConfigError, match="khóa|không có trong"):
         load_config(_setup(tmp_path, cell_changes=changes))
+
+
+def test_cell_may_set_eval_interval(tmp_path):
+    # Ô giai đoạn 2 chỉ có khoảng 4 bước mỗi epoch nên được đặt nhịp đánh giá dev riêng.
+    config, _ = load_config(_setup(tmp_path, cell_changes={"eval": {"every_steps": 4}}))
+    assert config.eval.every_steps == 4
 
 
 def test_cell_lr_grid_must_keep_trial_count(tmp_path):
@@ -356,6 +362,7 @@ def test_repo_cells_only_override_allowed_keys_and_share_locked_values():
                 "_qsplit_real_v3_sched",
                 "_qsplit_mix13_v3",
                 "_qsplit_mix",
+                "_qsplit_s2_v3",
             )
         )
     ]

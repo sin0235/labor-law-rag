@@ -57,6 +57,9 @@ CELL_OVERRIDABLE = frozenset(
         "eval.select_k",
         "eval.select_guard_k",
         "eval.select_guard_margin",
+        # Ô giai đoạn 2 (13/11/2026) chỉ có 257 câu OFFICIAL, khoảng 4 bước mỗi epoch: 58 bước của base là quá
+        # thưa để bắt đỉnh dev. Chỉ đổi lúc đánh giá, không đổi dữ liệu train hay khóa chọn checkpoint.
+        "eval.every_steps",
         "output_dir",
     }
 )
