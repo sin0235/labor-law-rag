@@ -1,0 +1,27 @@
+# p1_bge_m3_qsplit_tb_v3 (13/11/2026): ô đối chứng tách biến giữa real v1 (best 0,565) và real v3 (best 0,516).
+# v1 và v3 khác hai chỗ cùng lúc: v3 thêm câu ngoài VLE, ViLQA, DRiLL, Zalo và bỏ negative biểu mẫu/phụ lục. Ô này giữ
+# đúng nguồn câu ngoài của v1 (TVPL 4.001, BKAI 3.340) với negative đã sửa của v3; file lọc nguyên dòng từ
+# train_pairs_qsplit_real_v3.jsonl (train_pairs_qsplit_tb_v3.receipt.json). Tỉ lệ câu OFFICIAL mỗi epoch khoảng 12%
+# như v1 (v3: 9,9%). Quan sát 13/11: đỉnh dev OFFICIAL các ô giảm theo tỉ lệ OFFICIAL trong train.
+# Chọn theo cùng dev OFFICIAL cấp Điều recall@10, không nhìn panel 143 câu.
+extends: base.yaml
+model:
+  name: BAAI/bge-m3
+  revision: 5617a9f61b028005a4858fdac845db406aefb181
+  pooling: cls
+  max_seq_length: 8192
+data:
+  pairs: train/pairs.jsonl
+  positive_level: article
+  article_sibling_order: relevance
+  article_sibling_min_ratio: 0.5
+  pairs_extra: train_pairs_qsplit_tb_v3.jsonl
+  pairs_extra_sha256: 924a662d456187838165ca2dc2428c2602852d206c07a9126393ceeea39531e4
+  official_train_repeat: 4
+  extra_dev: dev_source_qa.jsonl
+  extra_dev_sha256: ae709964a868357e008165b2f723d0515b2bc4f131a0352a7a4f4673ac73eca4
+eval:
+  select_origin: OFFICIAL_QA
+  select_level: article
+  select_k: 10
+output_dir: /kaggle/working/p1_bge_m3_qsplit_tb_v3
