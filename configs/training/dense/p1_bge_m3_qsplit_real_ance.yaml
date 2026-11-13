@@ -1,8 +1,9 @@
 # p1_bge_m3_qsplit_real_ance (13/11/2026; Trần Phúc Toàn cho sửa thiết kế, sửa khóa chọn checkpoint, loss và dữ liệu train).
 # Dữ liệu giữ nguyên ô p1_bge_m3_qsplit_real_v3 (train/dev/eval tách theo câu hỏi, corpus dùng chung, negative v3 không biểu mẫu/phụ lục).
 # Chỉ câu thật: 9.379 EXTERNAL_QA và 334 OFFICIAL_QA, không SYNTHETIC.
-# Ba thay đổi so với p1_bge_m3_qsplit_real_v3, cùng áp cho ba ô real_ance, mix13_ance, synoff_ance:
-# (1) Khóa chọn checkpoint và early stopping là pipeline_recall@10 trên 77 câu dev OFFICIAL: kênh dense của model
+# Ba thay đổi so với p1_bge_m3_qsplit_real_v3, cùng áp cho bốn ô real_ance, mix13_ance, synoff_ance, synall_ance:
+# (1) Khóa chọn checkpoint và early stopping là pipeline_recall@10 trên 62 câu dev OFFICIAL (77 câu trừ 15 câu không
+#     chấm được tại ngày đăng, xem receipt của file dev pipeline): kênh dense của model
 #     đang train thay vào danh sách RRF của C1 v49 (exact 3, dense 2, BM25 1, k=60) chỉ trong row eligible tại ngày
 #     đăng, chấm cấp Điều như score_replay với gold gốc + overlay TEXTUAL/DATE (training/pipeline_dev.py). Khóa cũ
 #     đo dense trên toàn corpus, không lọc hiệu lực, không fusion, nên không cùng đại lượng với cột trước rerank
@@ -13,7 +14,8 @@
 #     (real_v3 0,26; Luna v3 0,036) trong khi model vẫn xếp sai các unit mà chính nó chấm cao.
 # (3) Nhịp eval và warmup tính theo epoch của dữ liệu ô (4 lần eval mỗi epoch, warmup 0,1 epoch) thay cho số bước
 #     cố định 58 và 115 đặt cho dữ liệu cũ 229 bước/epoch.
-# Luật chọn P1 đăng ký trước khi train: trong ba ô này, P1 là ô có pipeline_recall@10 dev cao nhất ở checkpoint
+# Luật chọn P1 đăng ký trước khi train: trong bốn ô (synall thêm 13/11 sau khi kiểm khóa trên checkpoint Luna cũ,
+# trước khi ô nào chạy), P1 là ô có pipeline_recall@10 dev cao nhất ở checkpoint
 # best của ô; panel 143 câu chạy đúng một lần với checkpoint đó. Hệ quả phải nêu khi báo cáo: Điều gold của panel
 # có thể là positive của câu train khác; khóa chọn dùng exact/BM25 của C1 nên dense được chọn vì phần bù cho hai
 # kênh kia, không vì dense đứng riêng.
