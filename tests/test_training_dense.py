@@ -80,6 +80,7 @@ def _units() -> tuple[list[dict], list[dict]]:
             )
             metadata.append(
                 {
+                    "row_id": len(metadata),
                     "unit_id": uid,
                     "source_entity_id": f"se-{uid}",
                     "document": {"number": number},
@@ -1070,3 +1071,148 @@ def test_repeat_official_only_multiplies_official_train_rows():
     assert dense.repeat_official(rows, 1) == rows
     repeated = dense.repeat_official(rows, 4)
     assert [q.query_id for q in repeated] == ["a", "b", "a", "a", "a"]
+
+
+# ---------------------------------------------------------------------------------------------
+# Khóa chọn theo thước đo panel (dev pipeline) và N_DENSE đào lại theo model đang train
+
+
+def _dev_pipeline_file(tmp_path) -> tuple[Path, str]:
+    """File dev pipeline cho hai câu dev OFFICIAL của dữ liệu giả: mọi row eligible, BM25 có positive ở hạng 3."""
+    from labor_law_rag.evaluation.source_runtime import _retrieval_keys
+    from labor_law_rag.training.pipeline_dev import text_sha256
+
+    units, metadata = _units()
+    keys = _retrieval_keys(
+        [
+            {
+                "stage": "RRF",
+                "candidates": [
+                    {"unit_id": m["unit_id"], "source_entity_id": m["source_entity_id"]}
+                    for m in metadata
+                ],
+            }
+        ],
+        metadata,
+    )["pre_rerank"]
+    key_of = dict(zip([m["unit_id"] for m in metadata], keys, strict=True))
+    queries = []
+    for row in _pairs(units):
+        if row["split"] != "dev" or row["origin"] != "OFFICIAL_QA":
+            continue
+        positive = row["positives"][0]
+        queries.append(
+            {
+                "query_id": row["query_id"],
+                "text_sha256": text_sha256(row["query"]),
+                "legal_as_of": "2022-01-01",
+                "eligible_row_ids": [m["row_id"] for m in metadata],
+                "exact": [],
+                "bm25": [
+                    [m["source_entity_id"], r]
+                    for r, m in enumerate(
+                        [m for m in metadata if m["unit_id"] != positive][:2]
+                        + [m for m in metadata if m["unit_id"] == positive],
+                        1,
+                    )
+                ],
+                "gold": [key_of[positive]],
+                "base_dense": [],
+                "base_pre_rerank_keys": [],
+            }
+        )
+    path = tmp_path / "extra" / "dev_pipeline.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps({"schema": 1, "unit_article_key": key_of, "queries": queries}), "utf-8"
+    )
+    return path, hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _pipeline_cell(tmp_path, **train):
+    path, sha = _dev_pipeline_file(tmp_path)
+    data = {
+        "dev_pipeline": "dev_pipeline.json",
+        "dev_pipeline_sha256": sha,
+        "extra_dev_root": str(path.parent),
+        "mine_dense_keep": 2,
+        "mine_dense_top_k": 8,
+        "mine_dense_ratio": 0.95,
+    }
+    evaluation = {"select_metric": "pipeline_recall@10"}
+    return {"data": data, "evaluation": evaluation, "train": train}
+
+
+def test_pipeline_selection_and_dense_mining_run_end_to_end(setup, tmp_path):
+    run, record = setup(**_pipeline_cell(tmp_path, max_epochs=2))
+    state = dense.train(run, record, device="cpu")
+    assert state["status"] == "COMPLETED"
+    best = state["best"]
+    pipeline = best["metrics"]["OFFICIAL_QA_PIPELINE"]
+    assert best["key"] == [pipeline["pipeline_recall@10"], -float(best["step"])]
+    assert pipeline["n"] == 2.0
+    # Một luật cho cả best và patience: mỗi lần best đổi, khóa tăng ít nhất 1 câu dev (1/2).
+    keys = [
+        h["metrics"]["OFFICIAL_QA_PIPELINE"]["pipeline_recall@10"] for h in state["dev_history"]
+    ]
+    running, changes = keys[0], 0
+    for value in keys[1:]:
+        if value >= running + 0.5 - 1e-9:
+            running, changes = value, changes + 1
+    assert best["key"][0] == running
+    mined = json.loads((tmp_path / "out" / dense.MINED_FILE).read_text("utf-8"))
+    units, metadata = _units()
+    view = dense.build_view(units, metadata, [])
+    pairs = {r["query_id"]: r for r in _pairs(units)}
+    for qid, items in mined["negatives"].items():
+        positives = pairs[qid]["positives"]
+        assert pairs[qid]["split"] == "train" and len(items) <= 2
+        for item in items:
+            assert item["type"] == "N_DENSE" and item["unit_id"] not in positives
+            assert not dense.in_batch_masked(view, positives, item["unit_id"])
+    names = {r["name"] for r in _rows(tmp_path / "out") if r["split"] == "train"}
+    assert {"mine/kept_per_query", "mine/dropped_fn_per_query"} <= names
+    receipt = json.loads((tmp_path / "out/receipt.json").read_text("utf-8"))
+    assert receipt["extra"]["dev_pipeline"]["queries"] == 2
+    assert "dev_pipeline" in receipt["inputs_sha256"]
+
+
+def test_pipeline_selection_stops_when_no_gain_of_one_dev_question(setup, tmp_path):
+    cell = _pipeline_cell(tmp_path, max_epochs=50, early_stopping_patience=1)
+    state = dense.train(*setup(**cell), device="cpu")
+    assert state["status"] == "EARLY_STOPPED" and state["evals_since_improvement"] == 1
+    last = state["dev_history"][-1]["metrics"]["OFFICIAL_QA_PIPELINE"]["pipeline_recall@10"]
+    assert last < state["best"]["key"][0] + 0.5
+
+
+def test_pipeline_selection_refuses_second_threshold(setup, tmp_path):
+    cell = _pipeline_cell(tmp_path, early_stopping_min_delta=0.005)
+    with pytest.raises(Exception, match="early_stopping_min_delta 0"):
+        setup(**cell)
+
+
+def test_mined_negatives_are_reused_after_resume(setup, tmp_path):
+    cell = _pipeline_cell(tmp_path, max_epochs=3)
+    part = dense.train(*setup("part", **cell), device="cpu", max_steps=3)
+    assert part["status"] == "MAX_STEPS"
+    saved = json.loads((tmp_path / "part" / dense.MINED_FILE).read_text("utf-8"))
+    resumed = dense.train(*setup("resumed", **cell), device="cpu", resume_from=tmp_path / "part")
+    assert resumed["status"] == "COMPLETED"
+    assert saved["step"] == 2  # đào ở lần eval gần nhất trước khi dừng
+
+
+def test_eval_interval_and_warmup_follow_epoch_of_the_cell(setup):
+    train = {
+        "max_epochs": None,
+        "warmup_ratio": None,
+        "warmup_steps": None,
+        "warmup_epochs": 0.5,
+        "early_stopping_patience": 2,
+    }
+    run, record = setup(train=train, evaluation={"every_steps": None, "evals_per_epoch": 2})
+    state = dense.train(run, record, device="cpu")
+    saved = json.loads(Path(run.output_dir, "last/trainer_state.json").read_text("utf-8"))
+    # 8 câu train / batch 4 = 2 bước mỗi epoch: eval mỗi 1 bước, warmup 1 bước.
+    assert saved["hyper"]["warmup_steps"] == 1 and saved["hyper"]["steps_per_epoch"] == 2
+    steps = [h["step"] for h in state["dev_history"]]
+    assert steps == list(range(len(steps)))

@@ -366,6 +366,7 @@ def test_repo_cells_only_override_allowed_keys_and_share_locked_values():
                 "_qsplit_real_v3_rep1",
                 "_qsplit_synoff_v3",
                 "_qsplit_tb_v3",
+                "_ance",
             )
         )
     ]
@@ -573,3 +574,35 @@ def test_luna_v4_guard_cell_differs_from_luna_v4_only_in_guard():
     ignored = {"output_dir": True, "eval": {"select_guard_k": True}}
     assert guard.model_dump(exclude=ignored) == v4.model_dump(exclude=ignored)
     assert (guard.eval.select_guard_k, v4.eval.select_guard_k) == (10, None)
+
+
+def test_ance_cells_change_only_selection_mining_and_schedule():
+    """Ba ô *_ance giữ dữ liệu ô v3 gốc, chỉ đổi khóa chọn, N_DENSE và nhịp eval/warmup, và giống nhau ngoài dữ liệu."""
+    root = Path(__file__).resolve().parents[1] / "configs/training/dense"
+    changed_data = {"dev_pipeline", "dev_pipeline_sha256", "mine_dense_keep"}
+    changed_train = {"warmup_steps", "warmup_epochs", "early_stopping_min_delta"}
+    changed_eval = {"every_steps", "evals_per_epoch", "select_metric"}
+    loaded = {}
+    for cell, base in (
+        ("real_ance", "real_v3"),
+        ("mix13_ance", "mix13_v3"),
+        ("synoff_ance", "synoff_v3"),
+    ):
+        new = load_config(root / f"p1_bge_m3_qsplit_{cell}.yaml")[0]
+        old = load_config(root / f"p1_bge_m3_qsplit_{base}.yaml")[0]
+        loaded[cell] = new
+        assert new.model == old.model and new.search == old.search and new.seeds == old.seeds
+        for part, allowed in (
+            ("data", changed_data),
+            ("train", changed_train),
+            ("eval", changed_eval),
+        ):
+            a, b = getattr(new, part).model_dump(), getattr(old, part).model_dump()
+            assert {k for k in a if a[k] != b[k]} <= allowed, part
+        assert new.eval.select_metric == "pipeline_recall@10" and new.data.mine_dense_keep == 4
+        assert new.train.early_stopping_min_delta == 0.0
+    first = loaded["real_ance"]
+    for config in loaded.values():
+        assert (config.train, config.eval) == (first.train, first.eval)
+        a, b = config.data.model_dump(), first.data.model_dump()
+        assert {k for k in a if a[k] != b[k]} <= {"pairs_extra", "pairs_extra_sha256"}
