@@ -1,0 +1,39 @@
+# p1_bge_m3_qsplit_mix13_v4_ance (14/11/2026): như mix13_ance, chỉ đổi file pairs sang bản vá nhãn EXTERNAL_QA v4.
+# fix_external_labels_v4.py vá ba lỗi tìm thấy khi đọc kiểm 30 câu external (artifacts/reports/expand/
+# external_label_audit_2026-11-14): bỏ câu dựa trên văn bản ngoài corpus hoặc có nhãn trượt sang Điều kế bên cùng văn
+# bản, bỏ Điều chỉ khớp văn mẫu (phủ < 0,10), bỏ khớp nhầm sang khoản luật sửa đổi; bỏ 397/9.379 câu external, cắt
+# positive ở 141 câu. Chỉ bỏ dòng hoặc bỏ positive nên negative đã lọc false negative vẫn dùng được. Không đụng
+# SYNTHETIC và OFFICIAL_QA. Lưới tỉ lệ synthetic trên câu thật v4: real 0, mix13 34,3%, mixall 53,5%.
+extends: base.yaml
+model:
+  name: BAAI/bge-m3
+  revision: 5617a9f61b028005a4858fdac845db406aefb181
+  pooling: cls
+  max_seq_length: 8192
+data:
+  pairs: train/pairs.jsonl
+  positive_level: article
+  article_sibling_order: relevance
+  article_sibling_min_ratio: 0.5
+  pairs_extra: train_pairs_qsplit_mix13_v4.jsonl
+  pairs_extra_sha256: a09e609aa7ed822d053e3a43a515f941a854bfe34f85f382cb402078917a4595
+  official_train_repeat: 4
+  extra_dev: dev_source_qa.jsonl
+  extra_dev_sha256: ae709964a868357e008165b2f723d0515b2bc4f131a0352a7a4f4673ac73eca4
+  dev_pipeline: dev_pipeline_official_v1.json
+  dev_pipeline_sha256: eb24e501f8c645e6046307d2d4b86f1a0b91479e7833040ed42b08f827a29387
+  mine_dense_keep: 4
+  mine_dense_top_k: 64
+  mine_dense_ratio: 0.95
+train:
+  warmup_steps: null
+  warmup_epochs: 0.1
+  early_stopping_min_delta: 0.0
+eval:
+  every_steps: null
+  evals_per_epoch: 4
+  select_metric: pipeline_recall@10
+  select_origin: OFFICIAL_QA
+  select_level: article
+  select_k: 10
+output_dir: /kaggle/working/p1_bge_m3_qsplit_mix13_v4_ance
