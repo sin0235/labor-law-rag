@@ -622,6 +622,18 @@ def test_ance_cells_change_only_selection_mining_and_schedule():
         assert {k for k in a if a[k] != b[k]} <= {"pairs_extra", "pairs_extra_sha256"}
 
 
+def test_v4_cells_change_only_external_label_fix():
+    """Ô *_v4_ance giống hệt ô *_ance tương ứng, chỉ đổi file pairs sang bản vá nhãn EXTERNAL_QA v4."""
+    root = Path(__file__).resolve().parents[1] / "configs/training/dense"
+    for cell in ("real", "mix13", "mixall"):
+        new = load_config(root / f"p1_bge_m3_qsplit_{cell}_v4_ance.yaml")[0]
+        old = load_config(root / f"p1_bge_m3_qsplit_{cell}_ance.yaml")[0]
+        assert new.data.pairs_extra == f"train_pairs_qsplit_{cell}_v4.jsonl"
+        assert new.data.pairs_extra_sha256 != old.data.pairs_extra_sha256
+        ignored = {"data": {"pairs_extra", "pairs_extra_sha256"}, "output_dir": True}
+        assert new.model_dump(exclude=ignored) == old.model_dump(exclude=ignored)
+
+
 def test_mmbert_ance_cells_mirror_bge_m3_cells():
     """Ba ô mmBERT của lưới tỉ lệ synthetic chỉ khác ô BGE-M3 cùng tên ở backbone và lr.
 
