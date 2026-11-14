@@ -94,3 +94,27 @@ python -m labor_law_rag.evaluation.handoff --fixtures artifacts/runs/sang/fixtur
 ZIP chứa `HANDOFF_MANIFEST.json` với SHA-256 từng file và có file `.sha256` riêng cho toàn ZIP. ZIP không gồm run cũ; run có lệnh tái tạo ở trên và hash output trong `run.json` tương ứng. Sau khi sửa source hoặc fixture, dùng tên bundle mới để không ghi đè bản review cũ. Việc đưa các file vào hệ thống quản lý phiên bản để lại sau khi chủ dự án kiểm tra.
 
 Chưa nối QA vì `qa.v1` yêu cầu `support_links` từ quan hệ upstream có lineage và response năm trường với claim/citation do consumer tạo; packet hiện không có các dữ kiện đó. Chưa chạy history/applicability vì chưa có policy/rule nguồn và gold tương ứng. Chưa chạy retrieval corpus thật vì chưa có registry, Article-version mapping và gold đã review trong phạm vi bàn giao này.
+
+## Chấm panel thống nhất Q1/Q2 (`panel_scoring.py`, `scripts/score_panel.py`)
+
+Bảng chính Q1/Q2 chấm bằng `scripts/score_panel.py score` theo config đã ghim
+`configs/evaluation/panel_unified_143_2026-11-13.json` (143 câu, mốc `legal_as_of` từng câu, `split_family_id`, sha256
+mọi input, overlay gold TEXTUAL + DATE). Không gọi trực tiếp `score_replay.py` cho bảng mới; file đó giữ để tái lập report
+cũ. Metric, gold overlay và bootstrap giữ đúng định nghĩa của `score_replay.py`; bản mới dừng ngay khi:
+
+- một input đã ghim khác sha256;
+- một `(system, query_id)` xuất hiện hai lần trong các file kết quả (shard chạy trùng);
+- một hệ thống thiếu câu của panel (hệ thống trong `required_systems` hoặc `--require` luôn bắt buộc; hệ thống khác chỉ
+  được bỏ khỏi bảng khi có `--allow-incomplete`, report ghi `INCOMPLETE_SYSTEMS_EXCLUDED`);
+- các lượt của một hệ thống khác model dense, reranker, units hoặc graph manifest, hoặc units khác bản đã ghim;
+- `legal_as_of` (trường ngoài hoặc `query_plan`) của một lượt `@pub` khác mốc đã ghim;
+- gold gốc của một câu không qua cổng `temporal_validity` tại mốc, hoặc chỉ một phần lượt có `dense_top`.
+
+`RUN_FAILURE` tính 0 ở mọi metric, mẫu số luôn là cỡ panel; `completed_only` chỉ để đối chiếu. Report ghi sha của code,
+config, input và file kết quả, cùng lệnh đã chạy. Ba stage (`pre_rerank` là cột chính của Q2, `post_rerank`,
+`dense_only`), tám metric, CI bootstrap 10.000 lần hạt giống 7 cho mọi cặp theo bốn kiểu cụm: câu, `split_family_id`,
+cụm Điều gold bắc cầu (`gold_component`) và Điều gold nhỏ nhất (`gold_article`). `cluster_diagnostics` của mỗi panel
+ghi số cụm và tỉ lệ câu của cụm lớn nhất; trên panel 143 câu với gold có overlay, `split_family_id` (9 cụm) và
+`gold_component` (một cụm 130/143 câu) suy biến, nên CI theo câu là CI báo cáo (mức lạc quan, nêu rõ) và `gold_article`
+(44 cụm) là độ nhạy. `--system-ci` thêm CI cho trung bình từng hệ thống theo câu và theo `gold_article`.
+`--legacy-gold-article-ci` chỉ xuất ba kiểu cụm như report trước tối 11/11 để tái lập.

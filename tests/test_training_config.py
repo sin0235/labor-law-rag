@@ -642,3 +642,19 @@ def test_off_ance_is_real_ance_with_official_only_pairs():
     assert new.data.pairs_extra == "train_pairs_qsplit_official_v3.jsonl"
     ignored = {"data": {"pairs_extra", "pairs_extra_sha256"}, "output_dir": True}
     assert new.model_dump(exclude=ignored) == old.model_dump(exclude=ignored)
+
+
+def test_mmbert_ance_cells_mirror_bge_m3_cells():
+    """Ba ô mmBERT của lưới tỉ lệ synthetic chỉ khác ô BGE-M3 cùng tên ở backbone và lr.
+
+    Dữ liệu, khóa chọn pipeline_recall@10, N_DENSE, nhịp eval, warmup và early stopping phải trùng để lưới 2 x 2
+    (backbone x tỉ lệ synthetic) so được; backbone và lr lấy đúng như c1_mmbert_proposed.yaml.
+    """
+    mmbert, _ = load_config(CONFIG_DIR / "c1_mmbert_proposed.yaml")
+    ignored = {"model": True, "search": True, "output_dir": True}
+    for cell in ("real", "mix13", "mixall"):
+        mm, _ = load_config(CONFIG_DIR / f"c1_mmbert_qsplit_{cell}_ance.yaml")
+        bge, _ = load_config(CONFIG_DIR / f"p1_bge_m3_qsplit_{cell}_ance.yaml")
+        assert mm.model == mmbert.model and mm.search == mmbert.search
+        assert mm.model_dump(exclude=ignored) == bge.model_dump(exclude=ignored)
+        assert mm.output_dir.endswith(f"c1_mmbert_qsplit_{cell}_ance")

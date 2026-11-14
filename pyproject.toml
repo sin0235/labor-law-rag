@@ -134,6 +134,10 @@ exclude = [
     "artifacts/runs/expand/eval_rerank_2026-11-12/c1/**",
     "artifacts/runs/expand/eval_rerank_2026-11-12/aiteamvn/**",
     "artifacts/runs/expand/external_real_qa_2026-11-12/finalize_synall_v3.py",
+    "artifacts/runs/expand/dev_pipeline_2026-11-13/kernel/kernel.py",
+    "artifacts/runs/expand/dev_pipeline_2026-11-13/validate_existing/validate.py",
+    "artifacts/runs/expand/eval_b0_aligned_2026-11-13/kaggle_b0_aligned.py",
+    "artifacts/runs/expand/eval_b0_aligned_2026-11-13/run_b0_aligned.py",
 ]
 
 [tool.ruff.lint.per-file-ignores]
@@ -145,3 +149,8 @@ exclude = [
 "artifacts/runs/expand/eval_rerank_2026-11-12/aiteamvn/**" = ["TRY004"]
 # Template còn placeholder do gen_pack.py điền.
 "artifacts/runs/expand/eval_luna_2026-11-09/q2_pub/run_q2_pub.py" = ["F821"]
+
+# Code đã chạy, sha ghi trong receipt (dev pipeline 13/11, B0_ALIGNED 13/11); sửa sẽ làm lệch lineage.
+"artifacts/runs/expand/dev_pipeline_2026-11-13/validate_existing/validate.py" = ["I001"]
+"artifacts/runs/expand/eval_b0_aligned_2026-11-13/kaggle_b0_aligned.py" = ["PLW1510"]
+"artifacts/runs/expand/eval_b0_aligned_2026-11-13/run_b0_aligned.py" = ["ISC004", "BLE001"]
