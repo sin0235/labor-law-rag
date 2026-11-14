@@ -39,6 +39,7 @@ def _write_c1(root, units: list[dict]):
         "snapshot_cutoff": _SNAPSHOT,
         "catalog_sha256": "c" * 64,
         "logical_units_run_id": "run-c1",
+        "inputs": {"source_manifest.json": "s" * 64},
         "output_sha256": {
             "logical_retrieval_units.jsonl": hashlib.sha256(units_path.read_bytes()).hexdigest()
         },
@@ -78,6 +79,7 @@ def test_derive_keeps_only_article_level_versions_and_binds_c1_lineage(tmp_path)
         row["normative_retrieval_eligible"] is False and row["temporal"] == {} for row in rows
     )
     assert run["logical_units_run_id"] == "run-c1"
+    assert run["inputs"]["source_manifest.json"] == "s" * 64
     assert run["counts"] == {
         "logical_source_versions": 3,
         "article_versions": 2,
@@ -106,3 +108,13 @@ def test_derive_refuses_to_overwrite_or_wrong_namespace(tmp_path):
         derive_b0_from_c1_units(source, output)
     with pytest.raises(DeriveB0Error, match="namespace"):
         derive_b0_from_c1_units(source, tmp_path / "out" / "other")
+
+
+def test_derive_requires_source_manifest_binding(tmp_path):
+    source = _write_c1(tmp_path / "in", [_unit("a", "ARTICLE:1", 10)])
+    run_path = source / "run.json"
+    run = json.loads(run_path.read_text())
+    del run["inputs"]
+    run_path.write_text(json.dumps(run))
+    with pytest.raises(DeriveB0Error, match="source_manifest"):
+        derive_b0_from_c1_units(source, tmp_path / "out" / "expand" / "b0")

@@ -93,8 +93,15 @@ def derive_b0_from_c1_units(logical_units_dir: str | Path, output_dir: str | Pat
         raise DeriveB0Error(str(error)) from error
     catalog_sha = run.get("catalog_sha256")
     logical_run_id = run.get("logical_units_run_id")
-    if not isinstance(catalog_sha, str) or not isinstance(logical_run_id, str):
-        raise DeriveB0Error("run.json của C1 thiếu catalog_sha256 hoặc logical_units_run_id")
+    source_manifest_sha = (run.get("inputs") or {}).get("source_manifest.json")
+    if (
+        not isinstance(catalog_sha, str)
+        or not isinstance(logical_run_id, str)
+        or not isinstance(source_manifest_sha, str)
+    ):
+        raise DeriveB0Error(
+            "run.json của C1 thiếu catalog_sha256, logical_units_run_id hoặc inputs.source_manifest.json"
+        )
 
     output.mkdir(parents=True, exist_ok=True)
     article_ids, windows, source_versions = set(), 0, 0
@@ -139,7 +146,11 @@ def derive_b0_from_c1_units(logical_units_dir: str | Path, output_dir: str | Pat
         "status": "SUCCEEDED",
         "snapshot_cutoff": snapshot,
         "catalog_sha256": catalog_sha,
-        "inputs": {"catalog.json": catalog_sha, "logical_retrieval_units.jsonl": units_sha},
+        "inputs": {
+            "catalog.json": catalog_sha,
+            "logical_retrieval_units.jsonl": units_sha,
+            "source_manifest.json": source_manifest_sha,
+        },
         "counts": counts,
         "window_words": _WINDOW_WORDS,
         "window_overlap_words": _WINDOW_OVERLAP,
