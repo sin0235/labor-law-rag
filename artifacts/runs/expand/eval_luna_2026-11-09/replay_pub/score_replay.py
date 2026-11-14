@@ -249,6 +249,12 @@ def main():
     )
     parser.add_argument("--overlay-tiers", nargs="+", default=["TEXTUAL"])
     parser.add_argument(
+        "--extra-pair",
+        nargs="+",
+        default=[],
+        help="cặp so sánh thêm cho panel thống nhất, dạng A:B (tính A trừ B), ví dụ C1-SEED-GATE@pub:B0_ALIGNED@pub",
+    )
+    parser.add_argument(
         "--overlay-exclude",
         type=Path,
         help="json {article_keys: [...]}: Điều đã là positive train của checkpoint được chấm; không nhận làm gold bổ sung",
@@ -324,6 +330,11 @@ def main():
     u_pairs.append(
         ("P1@pub", "C1-AITeamVN@pub")
     )  # mô hình train của đề tài so với đối chứng train sẵn trên dữ liệu lớn
+    for spec in args.extra_pair:
+        left, right = spec.split(":", 1)
+        if left not in u_systems or right not in u_systems or (left, right) in u_pairs:
+            raise ValueError(f"Cặp thêm không hợp lệ hoặc trùng: {spec}")
+        u_pairs.append((left, right))
     # Gold bổ sung: danh sách câu của panel giữ nguyên (chọn theo gold gốc); chỉ nhận khóa qua cổng tại mốc chấm.
     gold_u, overlay = gold, None
     if args.gold_overlay:
