@@ -632,3 +632,13 @@ def test_v4_cells_change_only_external_label_fix():
         assert new.data.pairs_extra_sha256 != old.data.pairs_extra_sha256
         ignored = {"data": {"pairs_extra", "pairs_extra_sha256"}, "output_dir": True}
         assert new.model_dump(exclude=ignored) == old.model_dump(exclude=ignored)
+
+
+def test_off_ance_is_real_ance_with_official_only_pairs():
+    """Ô mốc off_ance giống hệt real_ance, chỉ đổi file pairs sang các dòng OFFICIAL_QA của real v3."""
+    root = Path(__file__).resolve().parents[1] / "configs/training/dense"
+    new = load_config(root / "p1_bge_m3_qsplit_off_ance.yaml")[0]
+    old = load_config(root / "p1_bge_m3_qsplit_real_ance.yaml")[0]
+    assert new.data.pairs_extra == "train_pairs_qsplit_official_v3.jsonl"
+    ignored = {"data": {"pairs_extra", "pairs_extra_sha256"}, "output_dir": True}
+    assert new.model_dump(exclude=ignored) == old.model_dump(exclude=ignored)
