@@ -217,3 +217,16 @@ docs/superpowers/*
 !artifacts/runs/expand/eval_p1_qsplit_2026-11-13/kernel/
 !artifacts/runs/expand/eval_p1_qsplit_2026-11-13/kernel/*.py
 !artifacts/runs/expand/eval_p1_qsplit_2026-11-13/kernel/kernel-metadata.json
+!artifacts/runs/expand/external_real_qa_2026-11-12/fnfilter_kernel_qsplit_synall_v3/
+!artifacts/runs/expand/external_real_qa_2026-11-12/fnfilter_kernel_qsplit_synall_v3/run.py
+!artifacts/runs/expand/external_real_qa_2026-11-12/fnfilter_kernel_qsplit_synall_v3/kernel-metadata.json
+!artifacts/runs/expand/dev_pipeline_2026-11-13/
+!artifacts/runs/expand/dev_pipeline_2026-11-13/kernel/
+!artifacts/runs/expand/dev_pipeline_2026-11-13/kernel/kernel.py
+!artifacts/runs/expand/dev_pipeline_2026-11-13/kernel/kernel-metadata.json
+!artifacts/runs/expand/dev_pipeline_2026-11-13/validate_existing/
+!artifacts/runs/expand/dev_pipeline_2026-11-13/validate_existing/validate.py
+!artifacts/runs/expand/eval_b0_aligned_2026-11-13/
+!artifacts/runs/expand/eval_b0_aligned_2026-11-13/*.py
+!artifacts/runs/expand/eval_b0_aligned_2026-11-13/*.sh
+!artifacts/runs/expand/eval_b0_aligned_2026-11-13/kernel-metadata.json
