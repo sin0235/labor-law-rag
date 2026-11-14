@@ -1,0 +1,19 @@
+{
+  "id": "phctontrn/tlcn-seed-ablation-eval",
+  "title": "TLCN seed ablation eval",
+  "code_file": "run_seed_ablation.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_tpu": false,
+  "enable_internet": true,
+  "dataset_sources": [
+    "phctontrn/vn-labor-law-rag-c1-v49",
+    "phctontrn/tlcn-seed-ablation-support-20261114"
+  ],
+  "kernel_sources": [],
+  "competition_sources": [],
+  "model_sources": [],
+  "machine_shape": "NvidiaTeslaT4"
+}
