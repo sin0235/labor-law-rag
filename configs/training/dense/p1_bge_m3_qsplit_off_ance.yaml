@@ -1,0 +1,38 @@
+# p1_bge_m3_qsplit_off_ance (14/11/2026): ô mốc chỉ có câu OFFICIAL_QA (257 câu train, lặp 4 lần mỗi epoch), không
+# EXTERNAL_QA, không SYNTHETIC. File train_pairs_qsplit_official_v3.jsonl là các dòng OFFICIAL_QA lấy nguyên từ real v3,
+# nên câu OFFICIAL, positive và negative trùng với mọi ô ance. Mọi thứ khác giống real_ance (khóa pipeline_recall@10,
+# N_DENSE đào lại, 4 lần eval mỗi epoch, warmup 0,1 epoch). Đăng ký trước khi có kết quả: ô này chỉ làm mốc để tách
+# tác động riêng của EXTERNAL_QA (real so với off) và SYNTHETIC (synoff so với off), không làm ứng viên P1.
+extends: base.yaml
+model:
+  name: BAAI/bge-m3
+  revision: 5617a9f61b028005a4858fdac845db406aefb181
+  pooling: cls
+  max_seq_length: 8192
+data:
+  pairs: train/pairs.jsonl
+  positive_level: article
+  article_sibling_order: relevance
+  article_sibling_min_ratio: 0.5
+  pairs_extra: train_pairs_qsplit_official_v3.jsonl
+  pairs_extra_sha256: 3d884f52744c5735dd0ceadb95c03561b22afa80856cc6b3e90a721979c8b6f2
+  official_train_repeat: 4
+  extra_dev: dev_source_qa.jsonl
+  extra_dev_sha256: ae709964a868357e008165b2f723d0515b2bc4f131a0352a7a4f4673ac73eca4
+  dev_pipeline: dev_pipeline_official_v1.json
+  dev_pipeline_sha256: eb24e501f8c645e6046307d2d4b86f1a0b91479e7833040ed42b08f827a29387
+  mine_dense_keep: 4
+  mine_dense_top_k: 64
+  mine_dense_ratio: 0.95
+train:
+  warmup_steps: null
+  warmup_epochs: 0.1
+  early_stopping_min_delta: 0.0
+eval:
+  every_steps: null
+  evals_per_epoch: 4
+  select_metric: pipeline_recall@10
+  select_origin: OFFICIAL_QA
+  select_level: article
+  select_k: 10
+output_dir: /kaggle/working/p1_bge_m3_qsplit_off_ance
