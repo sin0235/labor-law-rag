@@ -579,7 +579,8 @@ def test_luna_v4_guard_cell_differs_from_luna_v4_only_in_guard():
 def test_ance_cells_change_only_selection_mining_and_schedule():
     """Bốn ô *_ance giữ dữ liệu ô v3 gốc, chỉ đổi khóa chọn, N_DENSE và nhịp eval/warmup, và giống nhau ngoài dữ liệu.
 
-    synall_ance so với synoff_v3: cùng công thức, chỉ đổi file pairs (toàn bộ synthetic thay vì 4.818 câu).
+    synall_ance so với synoff_v3 và mixall_ance so với mix13_v3: cùng công thức, chỉ đổi file pairs (toàn bộ
+    synthetic thay vì 4.818 câu).
     """
     root = Path(__file__).resolve().parents[1] / "configs/training/dense"
     changed_data = {"dev_pipeline", "dev_pipeline_sha256", "mine_dense_keep"}
@@ -591,6 +592,7 @@ def test_ance_cells_change_only_selection_mining_and_schedule():
         ("mix13_ance", "mix13_v3"),
         ("synoff_ance", "synoff_v3"),
         ("synall_ance", "synoff_v3"),
+        ("mixall_ance", "mix13_v3"),
     ):
         new = load_config(root / f"p1_bge_m3_qsplit_{cell}.yaml")[0]
         old = load_config(root / f"p1_bge_m3_qsplit_{base}.yaml")[0]
@@ -600,7 +602,11 @@ def test_ance_cells_change_only_selection_mining_and_schedule():
             (
                 "data",
                 changed_data
-                | ({"pairs_extra", "pairs_extra_sha256"} if cell == "synall_ance" else set()),
+                | (
+                    {"pairs_extra", "pairs_extra_sha256"}
+                    if cell in ("synall_ance", "mixall_ance")
+                    else set()
+                ),
             ),
             ("train", changed_train),
             ("eval", changed_eval),
