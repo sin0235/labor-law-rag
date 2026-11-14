@@ -1,0 +1,43 @@
+# c1_mmbert_qsplit_real_ance (14/11/2026; Trần Phúc Toàn yêu cầu đưa ràng buộc train của các ô ance sang mmBERT
+# cho Sáng). Bản sao của p1_bge_m3_qsplit_real_ance.yaml, chỉ đổi backbone sang mmBERT-base (name, revision,
+# pooling, max_seq_length như c1_mmbert_proposed.yaml) và lr 8e-5; dữ liệu, khóa chọn checkpoint, N_DENSE, nhịp eval,
+# warmup, early stopping giữ nguyên để lưới 2 x 2 (backbone x tỉ lệ synthetic) so được. Ô lưới: 0 câu SYNTHETIC (chỉ câu thật).
+# test_mmbert_ance_cells_mirror_bge_m3_cells khóa điều này. Temperature truyền bằng --temperature khi dựng kernel.
+# Khác ô BGE-M3: không có dòng [parity] ở bước 0 (chỉ kiểm cho BGE-M3 gốc), khóa bước 0 là mmBERT chưa train
+# trong RRF của C1, không phải 0,472. Hướng dẫn chạy: docs/team/sang/HUONG_DAN_TRAIN_ANCE.md.
+extends: base.yaml
+model:
+  name: jhu-clsp/mmBERT-base
+  revision: c5955035435e2bf121cde7f3c8863ef52ff35d82
+  pooling: mean
+  max_seq_length: 8192
+search:
+  # lr cố định theo backbone (Toàn chốt 03/11/2026, PHAN_CONG_TRAIN_DENSE.md mục 3), giữ như c1_mmbert_proposed.yaml.
+  lr: [8.0e-5]
+data:
+  pairs: train/pairs.jsonl
+  positive_level: article
+  article_sibling_order: relevance
+  article_sibling_min_ratio: 0.5
+  pairs_extra: train_pairs_qsplit_real_v3.jsonl
+  pairs_extra_sha256: 049addf6fa55239a7291bdd0b5fa24df0f4805d1cc00ebb91fb013038f51d731
+  official_train_repeat: 4
+  extra_dev: dev_source_qa.jsonl
+  extra_dev_sha256: ae709964a868357e008165b2f723d0515b2bc4f131a0352a7a4f4673ac73eca4
+  dev_pipeline: dev_pipeline_official_v1.json
+  dev_pipeline_sha256: eb24e501f8c645e6046307d2d4b86f1a0b91479e7833040ed42b08f827a29387
+  mine_dense_keep: 4
+  mine_dense_top_k: 64
+  mine_dense_ratio: 0.95
+train:
+  warmup_steps: null
+  warmup_epochs: 0.1
+  early_stopping_min_delta: 0.0
+eval:
+  every_steps: null
+  evals_per_epoch: 4
+  select_metric: pipeline_recall@10
+  select_origin: OFFICIAL_QA
+  select_level: article
+  select_k: 10
+output_dir: /kaggle/working/c1_mmbert_qsplit_real_ance
