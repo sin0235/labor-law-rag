@@ -230,3 +230,7 @@ docs/superpowers/*
 !artifacts/runs/expand/eval_b0_aligned_2026-11-13/*.py
 !artifacts/runs/expand/eval_b0_aligned_2026-11-13/*.sh
 !artifacts/runs/expand/eval_b0_aligned_2026-11-13/kernel-metadata.json
+!artifacts/runs/expand/eval_seed_ablation_2026-11-14/
+!artifacts/runs/expand/eval_seed_ablation_2026-11-14/*.py
+!artifacts/runs/expand/eval_seed_ablation_2026-11-14/*.sh
+!artifacts/runs/expand/eval_seed_ablation_2026-11-14/kernel-metadata.json

@@ -138,6 +138,7 @@ exclude = [
     "artifacts/runs/expand/dev_pipeline_2026-11-13/validate_existing/validate.py",
     "artifacts/runs/expand/eval_b0_aligned_2026-11-13/kaggle_b0_aligned.py",
     "artifacts/runs/expand/eval_b0_aligned_2026-11-13/run_b0_aligned.py",
+    "artifacts/runs/expand/eval_seed_ablation_2026-11-14/run_seed_ablation.py",
 ]
 
 [tool.ruff.lint.per-file-ignores]
