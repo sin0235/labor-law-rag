@@ -577,7 +577,10 @@ def test_luna_v4_guard_cell_differs_from_luna_v4_only_in_guard():
 
 
 def test_ance_cells_change_only_selection_mining_and_schedule():
-    """Ba ô *_ance giữ dữ liệu ô v3 gốc, chỉ đổi khóa chọn, N_DENSE và nhịp eval/warmup, và giống nhau ngoài dữ liệu."""
+    """Bốn ô *_ance giữ dữ liệu ô v3 gốc, chỉ đổi khóa chọn, N_DENSE và nhịp eval/warmup, và giống nhau ngoài dữ liệu.
+
+    synall_ance so với synoff_v3: cùng công thức, chỉ đổi file pairs (toàn bộ synthetic thay vì 4.818 câu).
+    """
     root = Path(__file__).resolve().parents[1] / "configs/training/dense"
     changed_data = {"dev_pipeline", "dev_pipeline_sha256", "mine_dense_keep"}
     changed_train = {"warmup_steps", "warmup_epochs", "early_stopping_min_delta"}
@@ -587,13 +590,18 @@ def test_ance_cells_change_only_selection_mining_and_schedule():
         ("real_ance", "real_v3"),
         ("mix13_ance", "mix13_v3"),
         ("synoff_ance", "synoff_v3"),
+        ("synall_ance", "synoff_v3"),
     ):
         new = load_config(root / f"p1_bge_m3_qsplit_{cell}.yaml")[0]
         old = load_config(root / f"p1_bge_m3_qsplit_{base}.yaml")[0]
         loaded[cell] = new
         assert new.model == old.model and new.search == old.search and new.seeds == old.seeds
         for part, allowed in (
-            ("data", changed_data),
+            (
+                "data",
+                changed_data
+                | ({"pairs_extra", "pairs_extra_sha256"} if cell == "synall_ance" else set()),
+            ),
             ("train", changed_train),
             ("eval", changed_eval),
         ):
