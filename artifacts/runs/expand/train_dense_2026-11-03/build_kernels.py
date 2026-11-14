@@ -98,9 +98,24 @@ def resume_slug(base: str, resume_kernel: str) -> str:
     return f"{base}-r{session + 1}"
 
 
+def init_model(path: Path | None) -> dict | None:
+    """Receipt HF của checkpoint khởi tạo (publish_model.py); chỉ giữ tên, revision và sha file."""
+    if path is None:
+        return None
+    receipt = json.loads(path.read_text(encoding="utf-8"))
+    if receipt.get("status") != "VERIFIED":
+        raise SystemExit("receipt checkpoint khởi tạo chưa VERIFIED")
+    return {
+        "name": receipt["model"]["name"],
+        "revision": receipt["model"]["revision"],
+        "files": {k: {"sha256": v["sha256"]} for k, v in receipt["files"].items()},
+    }
+
+
 def train_run(args) -> dict:
     """Tham số của kernel train. `expect_resume` buộc runner dừng nếu thiếu output phiên trước."""
     return {
+        "init_model": init_model(getattr(args, "init_publication", None)),
         "mode": "train",
         "config": args.config,
         "seed": args.seed,
@@ -149,6 +164,13 @@ def main() -> None:
     parser.add_argument(
         "--owner", default=OWNER, help="tài khoản Kaggle chủ kernel (mặc định sangphanwpgg)"
     )
+    parser.add_argument(
+        "--init-kernel",
+        help="owner/slug kernel train có best/ dùng làm model khởi tạo (giai đoạn 2)",
+    )
+    parser.add_argument(
+        "--init-publication", type=Path, help="model_publication.json của best/ đó (HF private)"
+    )
     parser.add_argument("--out", type=Path, default=REPO / ".scratch" / "kaggle_kernels")
     args = parser.parse_args()
 
@@ -196,6 +218,10 @@ def main() -> None:
         missing = [k for k in ("config", "seed", "lr", "temperature") if getattr(args, k) is None]
         if missing:
             parser.error(f"train cần: {', '.join(missing)}")
+        if (args.init_kernel is None) != (args.init_publication is None):
+            parser.error("--init-kernel và --init-publication phải đi cùng nhau")
+        if args.init_kernel and args.resume_kernel:
+            parser.error("chưa hỗ trợ resume ô khởi tạo từ kernel khác")
         check_train_choice(data, args)
         run = train_run(args)
         cell = Path(args.config).stem.replace("_", "-")
@@ -230,7 +256,11 @@ def main() -> None:
         "enable_tpu": False,
         "enable_internet": True,
         "dataset_sources": [DATASET, *([args.extra_dataset] if args.extra_dataset else [])],
-        "kernel_sources": [args.resume_kernel] if args.resume_kernel else [],
+        "kernel_sources": [
+            k
+            for k in (getattr(args, "resume_kernel", None), getattr(args, "init_kernel", None))
+            if k
+        ],
         "competition_sources": [],
         "model_sources": [],
     }

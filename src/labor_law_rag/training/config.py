@@ -57,6 +57,22 @@ CELL_OVERRIDABLE = frozenset(
         "eval.select_k",
         "eval.select_guard_k",
         "eval.select_guard_margin",
+        # Ô giai đoạn 2 (13/11/2026) chỉ có 257 câu OFFICIAL, khoảng 4 bước mỗi epoch: 58 bước của base là quá
+        # thưa để bắt đỉnh dev. Chỉ đổi lúc đánh giá, không đổi dữ liệu train hay khóa chọn checkpoint.
+        "eval.every_steps",
+        # 13/11/2026 (thiết kế lại sau khi rà loss và khóa chọn): khóa chọn đo đúng recall@10 trước rerank của C1
+        # trên dev (file dev pipeline), negative dense đào lại theo model đang train ở mỗi lần eval, và nhịp eval,
+        # warmup tính theo epoch của chính dữ liệu ô thay vì số bước cố định của bộ dữ liệu cũ.
+        "eval.select_metric",
+        "eval.evals_per_epoch",
+        "train.warmup_epochs",
+        # Khóa pipeline dùng ngưỡng 1 câu dev nên ô đặt min_delta 0; patience vẫn khóa chung ở base.
+        "train.early_stopping_min_delta",
+        "data.dev_pipeline",
+        "data.dev_pipeline_sha256",
+        "data.mine_dense_keep",
+        "data.mine_dense_top_k",
+        "data.mine_dense_ratio",
         "output_dir",
     }
 )
@@ -124,6 +140,17 @@ class DataSpec(_Strict):
     pairs_extra_sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")] | None = None
     # Số lần mỗi câu OFFICIAL_QA train xuất hiện trong một epoch (câu thật dài cùng văn phong test, số lượng ít).
     official_train_repeat: PositiveInt = 1
+    # Dev pipeline (training/pipeline_dev.py): exact, BM25, tập eligible tại ngày đăng và gold chính thức của câu
+    # dev OFFICIAL, tính sẵn bằng runtime C1 v49; nằm dưới `extra_dev_root` (gói phụ), ghim sha256. null = không dùng.
+    dev_pipeline: str | None = None
+    dev_pipeline_sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")] | None = None
+    # Negative dense đào lại ở mỗi lần eval bằng chính model đang train (kiểu ANCE): với mỗi câu train lấy
+    # `mine_dense_top_k` unit điểm cao nhất, bỏ positive, unit cùng Điều/trùng văn bản/liên quan (luật in-batch),
+    # unit không có Điều (phụ lục, biểu mẫu) và unit có điểm >= `mine_dense_ratio` x điểm positive cao nhất
+    # (lọc false negative như TopK-PercPos), giữ `mine_dense_keep` unit làm N_DENSE. 0 = tắt.
+    mine_dense_keep: Annotated[int, Field(ge=0)] = 0
+    mine_dense_top_k: PositiveInt = 64
+    mine_dense_ratio: Annotated[float, Field(gt=0, le=1)] = 0.95
 
     @field_validator("drop_negative_types")
     @classmethod
@@ -131,7 +158,14 @@ class DataSpec(_Strict):
         return _unique(values)
 
     @field_validator(
-        "freeze", "pairs", "units", "metadata", "graph_edges", "extra_dev", "pairs_extra"
+        "freeze",
+        "pairs",
+        "units",
+        "metadata",
+        "graph_edges",
+        "extra_dev",
+        "pairs_extra",
+        "dev_pipeline",
     )
     @classmethod
     def check_relative(cls, value: str | None) -> str | None:
@@ -147,6 +181,10 @@ class DataSpec(_Strict):
             raise ValueError("article_sibling_min_ratio > 0 cần article_sibling_order = relevance")
         if self.pairs_extra is not None and self.extra_dev is None:
             raise ValueError("pairs_extra cần extra_dev (cùng gói phụ, cùng extra_dev_root)")
+        if (self.dev_pipeline is None) != (self.dev_pipeline_sha256 is None):
+            raise ValueError("dev_pipeline và dev_pipeline_sha256 phải cùng có hoặc cùng null")
+        if self.mine_dense_keep and self.mine_dense_keep > self.mine_dense_top_k:
+            raise ValueError("mine_dense_keep không được lớn hơn mine_dense_top_k")
         return self
 
     @field_validator("pairs")
@@ -167,6 +205,8 @@ class TrainSpec(_Strict):
     # giảm tuyến tính về 0 ở bước cuối); không trần (null) thì dùng số bước cố định và lr giữ hằng.
     warmup_ratio: Annotated[float, Field(ge=0, lt=1)] | None
     warmup_steps: PositiveInt | None
+    # Không trần epoch: warmup tính theo phần epoch của chính dữ liệu ô (ví dụ 0,1), thay cho warmup_steps.
+    warmup_epochs: Annotated[float, Field(gt=0, le=1)] | None = None
     weight_decay: Annotated[float, Field(ge=0)]
     max_grad_norm: PositiveFloat
     # null: không đặt trần, train tới khi early stopping dừng (bão hòa); khi đó bắt buộc có
@@ -188,10 +228,20 @@ class TrainSpec(_Strict):
                 raise ValueError(
                     "max_epochs null cần early_stopping_patience, nếu không không bao giờ dừng"
                 )
-            if self.warmup_steps is None or self.warmup_ratio is not None:
-                raise ValueError("max_epochs null: dùng warmup_steps, đặt warmup_ratio null")
-        elif self.warmup_ratio is None or self.warmup_steps is not None:
-            raise ValueError("max_epochs có trần: dùng warmup_ratio, đặt warmup_steps null")
+            if (self.warmup_steps is None) == (
+                self.warmup_epochs is None
+            ) or self.warmup_ratio is not None:
+                raise ValueError(
+                    "max_epochs null: dùng đúng một trong warmup_steps/warmup_epochs, đặt warmup_ratio null"
+                )
+        elif (
+            self.warmup_ratio is None
+            or self.warmup_steps is not None
+            or self.warmup_epochs is not None
+        ):
+            raise ValueError(
+                "max_epochs có trần: dùng warmup_ratio, đặt warmup_steps và warmup_epochs null"
+            )
         return self
 
 
@@ -214,11 +264,15 @@ class SearchSpec(_Strict):
 
 
 class EvalSpec(_Strict):
-    every_steps: PositiveInt
+    # Đúng một trong hai: số bước cố định giữa hai lần eval, hoặc số lần eval mỗi epoch của dữ liệu ô.
+    every_steps: PositiveInt | None
+    evals_per_epoch: PositiveInt | None = None
     # Tổng token sau padding mỗi batch khi encode corpus/dev để đánh giá (không gradient).
     batch_tokens: PositiveInt
-    # Luật chọn checkpoint đã khóa (plan mục 3.4); YAML ghi lại để receipt tự mô tả.
-    select_metric: Literal["recall@10"]
+    # recall@10: dense thuần trên toàn corpus (luật cũ, cùng select_origin/select_level/select_k/guard).
+    # pipeline_recall@10: recall@10 cấp Điều trước rerank của C1 trên file dev pipeline (đúng thước đo panel);
+    # best và early stopping cùng một luật: chỉ tính cải thiện khi vượt best ít nhất 1 câu dev (1/n).
+    select_metric: Literal["recall@10", "pipeline_recall@10"]
     # OFFICIAL_QA: luật gốc. OFFICIAL_QA+SOURCE_QA: trung bình đều recall@10 của hai nhóm dev (cần extra_dev).
     select_origin: Literal["OFFICIAL_QA", "OFFICIAL_QA+SOURCE_QA"]
     # unit: recall@10 cấp unit (luật 02/11). article: recall@10 cấp Điều, cùng cấp với Article Recall@10 của bộ test.
@@ -241,6 +295,10 @@ class EvalSpec(_Strict):
 
     @model_validator(mode="after")
     def check_select_k_in_ks(self) -> EvalSpec:
+        if (self.every_steps is None) == (self.evals_per_epoch is None):
+            raise ValueError("dùng đúng một trong every_steps và evals_per_epoch")
+        if self.select_metric == "pipeline_recall@10" and self.select_guard_k is not None:
+            raise ValueError("pipeline_recall@10 không dùng guard")
         if self.select_k not in self.ks:
             raise ValueError("select_k phải nằm trong ks")
         if self.select_guard_k is not None and self.select_guard_k not in self.ks:
@@ -266,6 +324,14 @@ class DenseTrainConfig(_Strict):
     def check_selection_has_data(self) -> DenseTrainConfig:
         if "SOURCE_QA" in self.eval.select_origin and self.data.extra_dev is None:
             raise ValueError("select_origin có SOURCE_QA nhưng data.extra_dev là null")
+        if (self.eval.select_metric == "pipeline_recall@10") != (
+            self.data.dev_pipeline is not None
+        ):
+            raise ValueError("pipeline_recall@10 dùng khi và chỉ khi có data.dev_pipeline")
+        if self.eval.select_metric == "pipeline_recall@10" and self.train.early_stopping_min_delta:
+            raise ValueError(
+                "pipeline_recall@10 dùng ngưỡng 1 câu dev; đặt early_stopping_min_delta 0 để không có hai ngưỡng"
+            )
         return self
 
 

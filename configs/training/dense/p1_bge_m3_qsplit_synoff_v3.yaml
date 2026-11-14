@@ -1,0 +1,28 @@
+# p1_bge_m3_qsplit_synoff_v3 (13/11/2026): ô đối chứng synthetic, chỉ khác mix13_v3 ở chỗ bỏ toàn bộ EXTERNAL_QA.
+# Đo trên CPU (13/11): câu EXTERNAL_QA ngắn (trung vị 17 từ, trùng từ đơn với Điều positive 0,70, cặp từ 0,46),
+# còn OFFICIAL_QA và SYNTHETIC gần như cùng hình dạng (khoảng 72-78 từ, 0,32 và 0,10). Ở mix13 câu ngoài chiếm khoảng
+# 2/3 số câu train và dev SYNTHETIC tăng 0,30 -> 0,65 nhưng dev OFFICIAL không tăng. Ô này kiểm synthetic có kéo dev
+# OFFICIAL khi không bị câu ngoài lấn át. File pairs lọc nguyên dòng từ mix13 (train_pairs_qsplit_synoff_v3.receipt.json):
+# 4.818 SYNTHETIC + 257 OFFICIAL train, dev 77 OFFICIAL + 770 SYNTHETIC; synthetic chưa lọc round-trip.
+# Chọn theo cùng dev OFFICIAL cấp Điều recall@10, không nhìn panel 143 câu.
+extends: base.yaml
+model:
+  name: BAAI/bge-m3
+  revision: 5617a9f61b028005a4858fdac845db406aefb181
+  pooling: cls
+  max_seq_length: 8192
+data:
+  pairs: train/pairs.jsonl
+  positive_level: article
+  article_sibling_order: relevance
+  article_sibling_min_ratio: 0.5
+  pairs_extra: train_pairs_qsplit_synoff_v3.jsonl
+  pairs_extra_sha256: 8bca8de2755531f8249cdf2ef8fa9a444f958a26915b38fa9f1ca5dafacf473d
+  official_train_repeat: 4
+  extra_dev: dev_source_qa.jsonl
+  extra_dev_sha256: ae709964a868357e008165b2f723d0515b2bc4f131a0352a7a4f4673ac73eca4
+eval:
+  select_origin: OFFICIAL_QA
+  select_level: article
+  select_k: 10
+output_dir: /kaggle/working/p1_bge_m3_qsplit_synoff_v3

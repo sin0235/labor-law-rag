@@ -310,7 +310,7 @@ def test_capped_epochs_use_warmup_ratio_only(tmp_path):
         {"train": {"batch_queries": 32}},
         {"train": {"precision": "bf16"}},
         {"train": {"early_stopping_patience": 5}},
-        {"eval": {"every_steps": 50}},
+        {"eval": {"batch_tokens": 8192}},
         {"search": {"temperature": [0.05]}},
         {"seeds": [1, 2, 3]},
         {"data": {"units": "corpus/other.jsonl"}},
@@ -320,6 +320,12 @@ def test_capped_epochs_use_warmup_ratio_only(tmp_path):
 def test_shared_settings_are_locked_against_cell_override(tmp_path, changes):
     with pytest.raises(TrainingConfigError, match="khóa|không có trong"):
         load_config(_setup(tmp_path, cell_changes=changes))
+
+
+def test_cell_may_set_eval_interval(tmp_path):
+    # Ô giai đoạn 2 chỉ có khoảng 4 bước mỗi epoch nên được đặt nhịp đánh giá dev riêng.
+    config, _ = load_config(_setup(tmp_path, cell_changes={"eval": {"every_steps": 4}}))
+    assert config.eval.every_steps == 4
 
 
 def test_cell_lr_grid_must_keep_trial_count(tmp_path):
@@ -356,6 +362,11 @@ def test_repo_cells_only_override_allowed_keys_and_share_locked_values():
                 "_qsplit_real_v3_sched",
                 "_qsplit_mix13_v3",
                 "_qsplit_mix",
+                "_qsplit_s2_v3",
+                "_qsplit_real_v3_rep1",
+                "_qsplit_synoff_v3",
+                "_qsplit_tb_v3",
+                "_ance",
             )
         )
     ]
@@ -563,3 +574,65 @@ def test_luna_v4_guard_cell_differs_from_luna_v4_only_in_guard():
     ignored = {"output_dir": True, "eval": {"select_guard_k": True}}
     assert guard.model_dump(exclude=ignored) == v4.model_dump(exclude=ignored)
     assert (guard.eval.select_guard_k, v4.eval.select_guard_k) == (10, None)
+
+
+def test_ance_cells_change_only_selection_mining_and_schedule():
+    """Bốn ô *_ance giữ dữ liệu ô v3 gốc, chỉ đổi khóa chọn, N_DENSE và nhịp eval/warmup, và giống nhau ngoài dữ liệu.
+
+    synall_ance so với synoff_v3 và mixall_ance so với mix13_v3: cùng công thức, chỉ đổi file pairs (toàn bộ
+    synthetic thay vì 4.818 câu).
+    """
+    root = Path(__file__).resolve().parents[1] / "configs/training/dense"
+    changed_data = {"dev_pipeline", "dev_pipeline_sha256", "mine_dense_keep"}
+    changed_train = {"warmup_steps", "warmup_epochs", "early_stopping_min_delta"}
+    changed_eval = {"every_steps", "evals_per_epoch", "select_metric"}
+    loaded = {}
+    for cell, base in (
+        ("real_ance", "real_v3"),
+        ("mix13_ance", "mix13_v3"),
+        ("synoff_ance", "synoff_v3"),
+        ("synall_ance", "synoff_v3"),
+        ("mixall_ance", "mix13_v3"),
+    ):
+        new = load_config(root / f"p1_bge_m3_qsplit_{cell}.yaml")[0]
+        old = load_config(root / f"p1_bge_m3_qsplit_{base}.yaml")[0]
+        loaded[cell] = new
+        assert new.model == old.model and new.search == old.search and new.seeds == old.seeds
+        for part, allowed in (
+            (
+                "data",
+                changed_data
+                | (
+                    {"pairs_extra", "pairs_extra_sha256"}
+                    if cell in ("synall_ance", "mixall_ance")
+                    else set()
+                ),
+            ),
+            ("train", changed_train),
+            ("eval", changed_eval),
+        ):
+            a, b = getattr(new, part).model_dump(), getattr(old, part).model_dump()
+            assert {k for k in a if a[k] != b[k]} <= allowed, part
+        assert new.eval.select_metric == "pipeline_recall@10" and new.data.mine_dense_keep == 4
+        assert new.train.early_stopping_min_delta == 0.0
+    first = loaded["real_ance"]
+    for config in loaded.values():
+        assert (config.train, config.eval) == (first.train, first.eval)
+        a, b = config.data.model_dump(), first.data.model_dump()
+        assert {k for k in a if a[k] != b[k]} <= {"pairs_extra", "pairs_extra_sha256"}
+
+
+def test_mmbert_ance_cells_mirror_bge_m3_cells():
+    """Ba ô mmBERT của lưới tỉ lệ synthetic chỉ khác ô BGE-M3 cùng tên ở backbone và lr.
+
+    Dữ liệu, khóa chọn pipeline_recall@10, N_DENSE, nhịp eval, warmup và early stopping phải trùng để lưới 2 x 2
+    (backbone x tỉ lệ synthetic) so được; backbone và lr lấy đúng như c1_mmbert_proposed.yaml.
+    """
+    mmbert, _ = load_config(CONFIG_DIR / "c1_mmbert_proposed.yaml")
+    ignored = {"model": True, "search": True, "output_dir": True}
+    for cell in ("real", "mix13", "mixall"):
+        mm, _ = load_config(CONFIG_DIR / f"c1_mmbert_qsplit_{cell}_ance.yaml")
+        bge, _ = load_config(CONFIG_DIR / f"p1_bge_m3_qsplit_{cell}_ance.yaml")
+        assert mm.model == mmbert.model and mm.search == mmbert.search
+        assert mm.model_dump(exclude=ignored) == bge.model_dump(exclude=ignored)
+        assert mm.output_dir.endswith(f"c1_mmbert_qsplit_{cell}_ance")

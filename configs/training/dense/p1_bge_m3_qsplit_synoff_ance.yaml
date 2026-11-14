@@ -1,0 +1,54 @@
+# p1_bge_m3_qsplit_synoff_ance (13/11/2026; Trần Phúc Toàn cho sửa thiết kế, sửa khóa chọn checkpoint, loss và dữ liệu train).
+# Dữ liệu giữ nguyên ô p1_bge_m3_qsplit_synoff_v3 (train/dev/eval tách theo câu hỏi, corpus dùng chung, negative v3 không biểu mẫu/phụ lục).
+# 4.818 câu SYNTHETIC Luna của mix13 cộng OFFICIAL_QA, không EXTERNAL_QA (câu ngắn, khác hình dạng câu panel).
+# Ba thay đổi so với p1_bge_m3_qsplit_synoff_v3, cùng áp cho bốn ô real_ance, mix13_ance, synoff_ance, synall_ance:
+# (1) Khóa chọn checkpoint và early stopping là pipeline_recall@10 trên 62 câu dev OFFICIAL (77 câu trừ 15 câu không
+#     chấm được tại ngày đăng, xem receipt của file dev pipeline): kênh dense của model
+#     đang train thay vào danh sách RRF của C1 v49 (exact 3, dense 2, BM25 1, k=60) chỉ trong row eligible tại ngày
+#     đăng, chấm cấp Điều như score_replay với gold gốc + overlay TEXTUAL/DATE (training/pipeline_dev.py). Khóa cũ
+#     đo dense trên toàn corpus, không lọc hiệu lực, không fusion, nên không cùng đại lượng với cột trước rerank
+#     của panel. Best và patience dùng một luật: cải thiện khi tăng ít nhất 1 câu dev (1/n), không còn min_delta.
+# (2) N_DENSE: ở mỗi lần eval đào lại 4 negative mỗi câu train từ top 64 của chính model đang train (bỏ positive,
+#     cùng Điều, trùng văn bản, quan hệ VERIFIED, unit không có Điều, unit có cosine >= 0,95 x positive cao nhất).
+#     Negative tĩnh của file pairs lấy từ BM25/cấu trúc; khi model mạnh lên chúng thành dễ, loss train về gần 0
+#     (real_v3 0,26; Luna v3 0,036) trong khi model vẫn xếp sai các unit mà chính nó chấm cao.
+# (3) Nhịp eval và warmup tính theo epoch của dữ liệu ô (4 lần eval mỗi epoch, warmup 0,1 epoch) thay cho số bước
+#     cố định 58 và 115 đặt cho dữ liệu cũ 229 bước/epoch.
+# Luật chọn P1 đăng ký trước khi train: trong bốn ô (synall thêm 13/11 sau khi kiểm khóa trên checkpoint Luna cũ,
+# trước khi ô nào chạy), P1 là ô có pipeline_recall@10 dev cao nhất ở checkpoint
+# best của ô; panel 143 câu chạy đúng một lần với checkpoint đó. Hệ quả phải nêu khi báo cáo: Điều gold của panel
+# có thể là positive của câu train khác; khóa chọn dùng exact/BM25 của C1 nên dense được chọn vì phần bù cho hai
+# kênh kia, không vì dense đứng riêng.
+extends: base.yaml
+model:
+  name: BAAI/bge-m3
+  revision: 5617a9f61b028005a4858fdac845db406aefb181
+  pooling: cls
+  max_seq_length: 8192
+data:
+  pairs: train/pairs.jsonl
+  positive_level: article
+  article_sibling_order: relevance
+  article_sibling_min_ratio: 0.5
+  pairs_extra: train_pairs_qsplit_synoff_v3.jsonl
+  pairs_extra_sha256: 8bca8de2755531f8249cdf2ef8fa9a444f958a26915b38fa9f1ca5dafacf473d
+  official_train_repeat: 4
+  extra_dev: dev_source_qa.jsonl
+  extra_dev_sha256: ae709964a868357e008165b2f723d0515b2bc4f131a0352a7a4f4673ac73eca4
+  dev_pipeline: dev_pipeline_official_v1.json
+  dev_pipeline_sha256: eb24e501f8c645e6046307d2d4b86f1a0b91479e7833040ed42b08f827a29387
+  mine_dense_keep: 4
+  mine_dense_top_k: 64
+  mine_dense_ratio: 0.95
+train:
+  warmup_steps: null
+  warmup_epochs: 0.1
+  early_stopping_min_delta: 0.0
+eval:
+  every_steps: null
+  evals_per_epoch: 4
+  select_metric: pipeline_recall@10
+  select_origin: OFFICIAL_QA
+  select_level: article
+  select_k: 10
+output_dir: /kaggle/working/p1_bge_m3_qsplit_synoff_ance

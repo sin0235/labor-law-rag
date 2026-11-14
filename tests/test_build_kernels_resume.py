@@ -1,6 +1,7 @@
 """Slug kernel phiên resume của `build_kernels.py` (train dense trên Kaggle)."""
 
 import importlib.util
+import json
 import types
 from pathlib import Path
 
@@ -67,3 +68,22 @@ def _args(resume_kernel=None):
 def test_train_run_expects_resume_only_for_resume_kernel():
     assert build_kernels.train_run(_args())["expect_resume"] is False
     assert build_kernels.train_run(_args(f"sangphanwpgg/{BASE}"))["expect_resume"] is True
+
+
+def test_train_run_carries_init_model(tmp_path):
+    receipt = {
+        "status": "VERIFIED",
+        "model": {"name": "owner/repo", "revision": "b" * 40},
+        "files": {"model.safetensors": {"sha256": "c" * 64, "bytes": 1}},
+    }
+    path = tmp_path / "model_publication.json"
+    path.write_text(json.dumps(receipt), "utf-8")
+    args = _args()
+    args.init_publication = path
+    init = build_kernels.train_run(args)["init_model"]
+    assert init == {
+        "name": "owner/repo",
+        "revision": "b" * 40,
+        "files": {"model.safetensors": {"sha256": "c" * 64}},
+    }
+    assert build_kernels.train_run(_args())["init_model"] is None

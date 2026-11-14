@@ -1,0 +1,34 @@
+# p1_bge_m3_qsplit_s2_v3 (13/11/2026): giai đoạn 2 của huấn luyện hai giai đoạn.
+# Giai đoạn 1 là best của p1_bge_m3_qsplit_real_v3 (câu thật ngoài + OFFICIAL lặp 4 lần). Log dev của lượt đó cho thấy
+# dev SOURCE tăng tới 0,949 trong khi dev OFFICIAL cấp Điều đạt đỉnh 0,516 ở bước 116 rồi giảm: câu ngoài chiếm khoảng
+# 90% mỗi epoch và kéo encoder về phân phối của chúng. Giai đoạn 2 train tiếp chỉ trên 257 câu OFFICIAL_QA train
+# (train_pairs_qsplit_official_v3.jsonl, lọc nguyên dòng từ real v3), lr đỉnh 1e-5 giảm tuyến tính về 0 qua 10 epoch,
+# đánh giá dev mỗi epoch. Lần đánh giá ở bước 0 chính là best giai đoạn 1, nên nếu giai đoạn 2 không giúp thì best
+# vẫn là checkpoint khởi tạo. Chọn theo cùng dev OFFICIAL cấp Điều recall@10, không nhìn panel 143 câu.
+# model.name/revision là bản HF private của best giai đoạn 1 (publish_model.py); runner nạp từ output kernel nguồn.
+extends: base.yaml
+model:
+  name: sin0235/tlcn-p1-bge-m3-qsplit-real-v3-s11-step116
+  revision: 54ffec5cc5a914376da3968678d5978043831a2d
+  pooling: cls
+  max_seq_length: 8192
+data:
+  pairs: train/pairs.jsonl
+  positive_level: article
+  article_sibling_order: relevance
+  article_sibling_min_ratio: 0.5
+  pairs_extra: train_pairs_qsplit_official_v3.jsonl
+  pairs_extra_sha256: 3d884f52744c5735dd0ceadb95c03561b22afa80856cc6b3e90a721979c8b6f2
+  official_train_repeat: 1
+  extra_dev: dev_source_qa.jsonl
+  extra_dev_sha256: ae709964a868357e008165b2f723d0515b2bc4f131a0352a7a4f4673ac73eca4
+train:
+  max_epochs: 10
+  warmup_ratio: 0.1
+  warmup_steps: null
+eval:
+  every_steps: 4
+  select_origin: OFFICIAL_QA
+  select_level: article
+  select_k: 10
+output_dir: /kaggle/working/p1_bge_m3_qsplit_s2_v3

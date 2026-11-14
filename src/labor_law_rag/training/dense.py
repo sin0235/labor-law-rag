@@ -68,12 +68,16 @@ from labor_law_rag.training.losses import (
 )
 from labor_law_rag.training.lr_control import configure_lr_control, step_lr_control
 from labor_law_rag.training.metrics_log import MetricsLogger
+from labor_law_rag.training.pipeline_dev import DevPipeline, load_dev_pipeline
+from labor_law_rag.training.pipeline_dev import evaluate as evaluate_pipeline
 
 DEV_ORIGINS = ("OFFICIAL_QA", "SOURCE_QA", "SYNTHETIC")
 # Câu hỏi thật từ bộ dữ liệu công khai ngoài đề tài, gold đã khớp sang unit của corpus; chỉ train, không làm dev.
 TRAIN_ONLY_ORIGINS = ("EXTERNAL_QA",)
 MRR_CUTOFF = 10  # MRR@10 như bảng eval
 STATE_FORMAT = 2
+# N_DENSE đào ở lần eval gần nhất (`mine_dense_negatives`), để phiên resume dùng lại đúng negative đó.
+MINED_FILE = "mined_negatives.json"
 _INPUTS = ("pairs", "units", "metadata", "graph_edges")
 
 
@@ -149,6 +153,15 @@ def verified_inputs(run: RunConfig) -> dict[str, Path]:
         if _sha256(pairs_extra) != data.pairs_extra_sha256:
             raise DenseTrainingError(f"lệch sha256 so với YAML: {data.pairs_extra}")
         paths["pairs"] = pairs_extra
+    if data.dev_pipeline is not None:
+        if not data.extra_dev_root:
+            raise DenseTrainingError(
+                "data.dev_pipeline đặt mà thiếu extra_dev_root (mount gói phụ)"
+            )
+        dev_pipeline = Path(data.extra_dev_root) / data.dev_pipeline
+        if _sha256(dev_pipeline) != data.dev_pipeline_sha256:
+            raise DenseTrainingError(f"lệch sha256 so với YAML: {data.dev_pipeline}")
+        paths["dev_pipeline"] = dev_pipeline
     return paths
 
 
@@ -567,8 +580,118 @@ def article_ranking(units: list[str], article_of: dict[str, str | None]) -> list
     return list(dict.fromkeys(a for u in units if (a := article_of.get(u))))
 
 
+def encode_corpus(model, corpus, device, amp, budget) -> tuple[torch.Tensor, torch.Tensor]:
+    """Embedding mọi window của corpus (không gradient) và cột unit của từng window."""
+    window_emb = encode_texts(
+        model, corpus.window_texts, corpus.window_lengths, device, amp, budget
+    )
+    window_unit = torch.tensor(corpus.window_unit, dtype=torch.long, device=window_emb.device)
+    return window_emb, window_unit
+
+
+def unit_score_chunks(model, corpus, encoded, texts, lengths, device, amp, budget, size=64):
+    """Cosine (max qua window) của từng nhóm câu với mọi unit: lần lượt `(vị trí đầu, tensor [b, U])`."""
+    window_emb, window_unit = encoded
+    for start in range(0, len(texts), size):
+        query_emb = encode_texts(
+            model, texts[start : start + size], lengths[start : start + size], device, amp, budget
+        )
+        yield (
+            start,
+            aggregate_windows(
+                cosine_scores(query_emb, window_emb), window_unit, len(corpus.unit_ids)
+            ),
+        )
+
+
+def pipeline_dev_metrics(model, corpus, encoded, pipeline, dev_rows, lengths, device, amp, budget):
+    """Khóa chọn theo thước đo panel (`training/pipeline_dev.py`) trên câu dev OFFICIAL của file dev pipeline."""
+    text = {q.query_id: q.text for q in dev_rows}
+    ids = [q.query_id for q in pipeline.queries]
+    scores = np.empty((len(ids), len(corpus.unit_ids)), dtype=np.float32)
+    for start, part in unit_score_chunks(
+        model,
+        corpus,
+        encoded,
+        [text[q] for q in ids],
+        [lengths[q] for q in ids],
+        device,
+        amp,
+        budget,
+    ):
+        scores[start : start + part.shape[0]] = part.float().cpu().numpy()
+    return evaluate_pipeline(pipeline, scores)
+
+
+def mine_dense_negatives(
+    model, corpus, view, encoded, queries, lengths, device, amp, budget, keep, top_k, ratio
+) -> tuple[dict[str, tuple[dict, ...]], dict[str, float]]:
+    """N_DENSE cho từng câu train theo model hiện tại (luật ở `DataSpec.mine_dense_keep`).
+
+    Bỏ positive, unit bị mask như in-batch (cùng Điều, trùng văn bản, quan hệ VERIFIED), unit không có Điều
+    (phụ lục, biểu mẫu) và unit có điểm >= `ratio` x điểm positive cao nhất (nghi false negative). Trả negative
+    theo query_id và thống kê."""
+    mined: dict[str, tuple[dict, ...]] = {}
+    dropped_fn = short = 0
+    gap = []
+    for start, part in unit_score_chunks(
+        model,
+        corpus,
+        encoded,
+        [q.text for q in queries],
+        [lengths[q.query_id] for q in queries],
+        device,
+        amp,
+        budget,
+    ):
+        values, indices = part.topk(min(top_k, part.shape[1]), dim=1)
+        part_cpu = part.float().cpu()
+        for row, (vals, idx) in enumerate(zip(values.tolist(), indices.tolist(), strict=True)):
+            q = queries[start + row]
+            positives = list(q.positives)
+            pos_set = set(positives)
+            best = max(float(part_cpu[row, corpus.column[u]]) for u in positives)
+            kept = []
+            for value, j in zip(vals, idx, strict=True):
+                uid = corpus.unit_ids[j]
+                if uid in pos_set or view.article.get(uid) is None:
+                    continue
+                if in_batch_masked(view, positives, uid):
+                    continue
+                if value >= ratio * best:
+                    dropped_fn += 1
+                    continue
+                kept.append({"unit_id": uid, "type": "N_DENSE"})
+                gap.append(best - value)
+                if len(kept) == keep:
+                    break
+            short += len(kept) < keep
+            mined[q.query_id] = tuple(kept)
+    n = max(len(queries), 1)
+    stats = {
+        "mine/queries": float(len(queries)),
+        "mine/kept_per_query": sum(len(v) for v in mined.values()) / n,
+        "mine/short_frac": short / n,
+        "mine/dropped_fn_per_query": dropped_fn / n,
+    }
+    if gap:  # log metric không nhận NaN
+        stats["mine/pos_minus_neg_cos"] = float(np.mean(gap))
+    return mined, stats
+
+
+def with_mined(rows: list[Query], base: dict[str, tuple[dict, ...]], mined: dict) -> list[Query]:
+    """Negative của câu = negative gốc (không N_DENSE cũ) + N_DENSE mới đào, bỏ unit trùng."""
+    out = []
+    for q in rows:
+        original = base[q.query_id]
+        have = {item["unit_id"] for item in original}
+        extra = tuple(item for item in mined.get(q.query_id, ()) if item["unit_id"] not in have)
+        out.append(replace(q, negatives=original + extra))
+    return out
+
+
 def evaluate_dev(
-    model, corpus, queries, lengths, ks, max_len, device, amp, budget, article_of=None
+    model, corpus, queries, lengths, ks, max_len, device, amp, budget, article_of=None, encoded=None
 ) -> dict:
     """recall@k, MRR@10 dense trên toàn corpus, theo origin (`evaluation/retrieval_metrics`).
 
@@ -576,10 +699,9 @@ def evaluate_dev(
     positive, như cách bộ test chấm (Article Recall@10)."""
     was_training = model.training
     model.eval()
-    window_emb = encode_texts(
-        model, corpus.window_texts, corpus.window_lengths, device, amp, budget
+    window_emb, window_unit = (
+        encoded if encoded is not None else encode_corpus(model, corpus, device, amp, budget)
     )
-    window_unit = torch.tensor(corpus.window_unit, dtype=torch.long, device=window_emb.device)
     ranked = _ranked_units(
         model,
         corpus,
@@ -676,6 +798,35 @@ def guard_ok(
     return score(metrics) >= score(baseline) - margin - 1e-9
 
 
+# Ở bước 0 với BGE-M3 gốc, kênh dense của proxy phải trùng lượt C1 v49 đã tiền tính; thấp hơn là lỗi ánh xạ
+# (row/unit/source) chứ không phải sai số số học fp16 so với fp32.
+PARITY_MIN_OVERLAP = 0.9
+
+
+def check_pipeline_parity(values: dict, step: int, resume_from, model_spec) -> None:
+    """Dừng ngay nếu proxy ở bước 0 (model gốc, không resume) lệch lượt C1 gốc của file dev pipeline."""
+    if step != 0 or resume_from is not None:
+        return
+    if (model_spec.name, model_spec.revision) != (BASE_BGE_M3, BASE_BGE_M3_REVISION):
+        return
+    overlap = values.get("base_dense_overlap@100")
+    if overlap is None:
+        raise DenseTrainingError("file dev pipeline thiếu lượt dense C1 gốc để kiểm proxy ở bước 0")
+    print(
+        f"[parity] dense trùng C1 gốc {overlap:.3f}; recall@10 proxy"
+        f" {values['pipeline_recall@10']:.4f} so với C1 gốc {values['c1_base_recall@10']:.4f}",
+        flush=True,
+    )
+    if not overlap >= PARITY_MIN_OVERLAP:
+        raise DenseTrainingError(
+            f"proxy dev pipeline lệch C1 gốc: trùng top 100 dense {overlap:.3f}"
+        )
+
+
+BASE_BGE_M3 = "BAAI/bge-m3"
+BASE_BGE_M3_REVISION = "5617a9f61b028005a4858fdac845db406aefb181"
+
+
 PROGRESS_EVERY = (
     5  # in một dòng tiến độ train mỗi 5 bước (stdout, hiện trực tiếp ở Logs của Kaggle)
 )
@@ -702,6 +853,13 @@ def dev_line(step: int, epoch: float, metrics: dict, state: dict, patience: int 
                 f" @100 {group.get('article_recall@100', 0.0):.3f}"
                 f" mrr {group.get('article_mrr', 0.0):.3f}"
             )
+    pipeline = metrics.get("OFFICIAL_QA_PIPELINE")
+    if pipeline is not None:  # khóa chọn theo thước đo panel
+        best_pipe = best["metrics"]["OFFICIAL_QA_PIPELINE"]["pipeline_recall@10"]
+        article_part += (
+            f" | C1 trước rerank recall@10 {pipeline['pipeline_recall@10']:.3f}"
+            f" (dense trong eligible {pipeline['pipeline_dense_recall@10']:.3f}, best {best_pipe:.3f})"
+        )
     return (
         f"[dev] bước {step} | epoch {epoch:.2f}"
         f" | OFFICIAL recall@10 {official.get('recall@10', 0.0):.3f} mrr {official.get('mrr', 0.0):.3f}"
@@ -870,6 +1028,8 @@ def _prepare_resume(resume_from: Path, out: Path, record: dict, inputs_sha: dict
         best = checkpoint_dir(resume_from, "best")
         if best is not None:
             shutil.copytree(best, out / "best")
+        if (resume_from / MINED_FILE).exists():
+            shutil.copy2(resume_from / MINED_FILE, out / MINED_FILE)
     return state
 
 
@@ -936,6 +1096,7 @@ class Prepared:
     dev_rows: list[Query]
     dropped: set[str]
     dropped_negatives: dict[str, int] = field(default_factory=dict)
+    dev_pipeline: DevPipeline | None = None
 
 
 def repeat_official(train_rows: list[Query], repeat: int) -> list[Query]:
@@ -982,7 +1143,28 @@ def prepare_run(run: RunConfig, paths: dict[str, Path], device, model_dir=None) 
     dev_rows = [q for q in queries if q.split == "dev"]
     if not train_rows or not dev_rows:
         raise DenseTrainingError("cần cả câu train và câu dev")
-    return Prepared(model, corpus, view, lengths, train_rows, dev_rows, dropped, dropped_negatives)
+    dev_pipeline = None
+    if "dev_pipeline" in paths:
+        texts = {q.query_id: q.text for q in dev_rows if q.origin == "OFFICIAL_QA"}
+        dev_pipeline = load_dev_pipeline(paths["dev_pipeline"], corpus.unit_ids, view.meta, texts)
+        too_long = [q.query_id for q in dev_pipeline.queries if lengths[q.query_id] > max_len]
+        if too_long:
+            raise DenseTrainingError(f"câu dev pipeline dài hơn max_seq_length: {too_long[:3]}")
+        print(
+            f"[data] dev pipeline: {len(dev_pipeline.queries)} câu, sha {dev_pipeline.sha256[:12]}",
+            flush=True,
+        )
+    return Prepared(
+        model,
+        corpus,
+        view,
+        lengths,
+        train_rows,
+        dev_rows,
+        dropped,
+        dropped_negatives,
+        dev_pipeline,
+    )
 
 
 def train(
@@ -1031,7 +1213,10 @@ def train(
     if (
         cfg.train.max_epochs is None
     ):  # train tới bão hòa: không biết tổng bước nên lr giữ hằng sau warmup
-        total_steps, warmup_steps = None, cfg.train.warmup_steps
+        total_steps = None
+        warmup_steps = cfg.train.warmup_steps or math.ceil(
+            cfg.train.warmup_epochs * steps_per_epoch
+        )
         scheduler = get_constant_schedule_with_warmup(optimizer, warmup_steps)
     else:
         total_steps = cfg.train.max_epochs * steps_per_epoch
@@ -1113,7 +1298,25 @@ def train(
         "device": _device_info(device),
     }
     budget_s = cfg.train.time_budget_hours * 3600 if cfg.train.time_budget_hours else None
-    every = cfg.eval.every_steps
+    every = cfg.eval.every_steps or math.ceil(steps_per_epoch / cfg.eval.evals_per_epoch)
+    record_extra["schedule"]["eval_every_steps"] = every
+    dev_pipeline = prep.dev_pipeline
+    if dev_pipeline is not None:
+        record_extra["dev_pipeline"] = {
+            "sha256": dev_pipeline.sha256,
+            "queries": len(dev_pipeline.queries),
+            "min_gain": dev_pipeline.min_gain,
+        }
+    # Negative gốc của file pairs; N_DENSE đào lại thay phần N_DENSE ở mỗi lần eval.
+    base_negatives = {
+        q.query_id: tuple(item for item in q.negatives if item["type"] != "N_DENSE")
+        for q in train_rows
+    }
+    mine_rows = list({q.query_id: q for q in train_rows}.values())
+    if cfg.data.mine_dense_keep and (out / MINED_FILE).exists():
+        saved = json.loads((out / MINED_FILE).read_text(encoding="utf-8"))
+        train_rows[:] = with_mined(train_rows, base_negatives, saved["negatives"])
+        print(f"[mine] dùng lại N_DENSE đào ở bước {saved['step']}", flush=True)
 
     def hyper() -> dict:
         return {
@@ -1145,8 +1348,11 @@ def train(
         save_last(out, model, optimizer, scheduler, scaler, state)
 
     def run_eval(logger: MetricsLogger) -> bool:
-        """Đánh giá dev; trả True nếu early stopping yêu cầu dừng."""
+        """Đánh giá dev (và đào lại N_DENSE nếu bật); trả True nếu early stopping yêu cầu dừng."""
         step = state["step"]
+        was_training = model.training
+        model.eval()
+        encoded = encode_corpus(model, corpus, device, amp, cfg.eval.batch_tokens)
         metrics = evaluate_dev(
             model,
             corpus,
@@ -1158,35 +1364,88 @@ def train(
             amp,
             cfg.eval.batch_tokens,
             article_of=prep.view.article,
+            encoded=encoded,
         )
+        if dev_pipeline is not None:
+            metrics["OFFICIAL_QA_PIPELINE"] = pipeline_dev_metrics(
+                model,
+                corpus,
+                encoded,
+                dev_pipeline,
+                dev_rows,
+                lengths,
+                device,
+                amp,
+                cfg.eval.batch_tokens,
+            )
+            check_pipeline_parity(metrics["OFFICIAL_QA_PIPELINE"], step, resume_from, cfg.model)
+        if cfg.data.mine_dense_keep:
+            mined, mine_stats = mine_dense_negatives(
+                model,
+                corpus,
+                view,
+                encoded,
+                mine_rows,
+                lengths,
+                device,
+                amp,
+                cfg.eval.batch_tokens,
+                cfg.data.mine_dense_keep,
+                cfg.data.mine_dense_top_k,
+                cfg.data.mine_dense_ratio,
+            )
+            train_rows[:] = with_mined(train_rows, base_negatives, mined)
+            tmp = out / (MINED_FILE + ".tmp")
+            tmp.write_text(
+                json.dumps({"step": step, "negatives": mined}, ensure_ascii=False),
+                encoding="utf-8",
+            )
+            tmp.replace(out / MINED_FILE)
+            logger.log(step, "train", mine_stats, epoch=step / steps_per_epoch)
+            print("[mine] " + json.dumps(mine_stats, ensure_ascii=False), flush=True)
+        del encoded
+        if device.type == "cuda":
+            torch.cuda.empty_cache()
+        model.train(was_training)
         epoch = step / steps_per_epoch
         for origin, values in metrics.items():
             logger.log(step, "dev", values, origin=origin, epoch=epoch)
-        key = selection_key(
-            metrics, step, cfg.eval.select_origin, cfg.eval.select_level, cfg.eval.select_k
-        )
         state["dev_history"].append({"step": step, "metrics": metrics})
-        eligible = guard_ok(
-            metrics,
-            state["dev_history"][0]["metrics"],
-            cfg.eval.select_origin,
-            cfg.eval.select_level,
-            cfg.eval.select_guard_k,
-            cfg.eval.select_guard_margin,
-        )
         best = state["best"]
-        best_eligible = best is None or best.get("eligible", True)
-        if best is None or (eligible and (not best_eligible or key > best["key"])):
-            state["best"] = {"step": step, "key": key, "metrics": metrics, "eligible": eligible}
-            save_best(out, model)
-        # Chọn best theo khóa đầy đủ (luật đã khóa); bộ đếm patience chỉ reset khi cải thiện đáng kể.
-        ref = state["plateau_ref"]
-        improved = ref is None or significant_gain(key, ref, cfg.train.early_stopping_min_delta)
-        if improved:
-            state["plateau_ref"] = key[:3]
-            state["evals_since_improvement"] = 0
+        if dev_pipeline is not None:
+            # Một luật cho cả chọn best và early stopping: cải thiện khi vượt best ít nhất một câu dev.
+            key = [metrics["OFFICIAL_QA_PIPELINE"]["pipeline_recall@10"], -float(step)]
+            improved = best is None or key[0] >= best["key"][0] + dev_pipeline.min_gain - 1e-9
+            if improved:
+                state["best"] = {"step": step, "key": key, "metrics": metrics, "eligible": True}
+                save_best(out, model)
+                state["evals_since_improvement"] = 0
+            else:
+                state["evals_since_improvement"] += 1
         else:
-            state["evals_since_improvement"] += 1
+            key = selection_key(
+                metrics, step, cfg.eval.select_origin, cfg.eval.select_level, cfg.eval.select_k
+            )
+            eligible = guard_ok(
+                metrics,
+                state["dev_history"][0]["metrics"],
+                cfg.eval.select_origin,
+                cfg.eval.select_level,
+                cfg.eval.select_guard_k,
+                cfg.eval.select_guard_margin,
+            )
+            best_eligible = best is None or best.get("eligible", True)
+            if best is None or (eligible and (not best_eligible or key > best["key"])):
+                state["best"] = {"step": step, "key": key, "metrics": metrics, "eligible": eligible}
+                save_best(out, model)
+            # Chọn best theo khóa đầy đủ (luật đã khóa); bộ đếm patience chỉ reset khi cải thiện đáng kể.
+            ref = state["plateau_ref"]
+            improved = ref is None or significant_gain(key, ref, cfg.train.early_stopping_min_delta)
+            if improved:
+                state["plateau_ref"] = key[:3]
+                state["evals_since_improvement"] = 0
+            else:
+                state["evals_since_improvement"] += 1
         lr_event = step_lr_control(state, optimizer, scheduler, improved=improved)
         if lr_event:
             print("[lr_control] " + json.dumps(lr_event, ensure_ascii=False), flush=True)

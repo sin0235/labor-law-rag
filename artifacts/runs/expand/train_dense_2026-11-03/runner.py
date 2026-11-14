@@ -51,6 +51,12 @@ import traceback
 from pathlib import Path
 
 RUN = json.loads(r"""__RUN__""")
+# Ô khởi tạo từ checkpoint của kernel train khác (huấn luyện hai giai đoạn): model chỉ có trên HF private,
+# notebook không có token nên nạp từ output kernel nguồn đã bind vào cache HF; bật offline trước mọi import HF.
+if RUN.get("init_model"):
+    os.environ.update(
+        HF_HUB_CACHE="/kaggle/temp/hf/hub", HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1"
+    )
 PAYLOAD = "__PAYLOAD__"
 PAYLOAD_SHA = "__PAYLOAD_SHA__"
 CODE_COMMIT = "__COMMIT__"
@@ -718,17 +724,18 @@ def run_vramdiag():
 # MODE=train
 
 
-def previous_output(root="/kaggle/input"):
+def previous_output(root="/kaggle/input", exclude=None):
     """Output phiên trước được gắn làm input (kernel_sources); None nếu là phiên đầu.
 
     `last.old/` là bản duy nhất còn lại khi phiên trước bị ngắt giữa hai lệnh rename của
-    `_replace_dir`; trainer biết đọc nó (`checkpoint_dir`).
+    `_replace_dir`; trainer biết đọc nó (`checkpoint_dir`). `exclude` là output của kernel nguồn
+    dùng để khởi tạo model (ô hai giai đoạn), không phải phiên trước của chính lượt này.
     """
     hits = {
         p.parent.parent
         for pattern in ("last/trainer_state.json", "last.old/trainer_state.json")
         for p in Path(root).rglob(pattern)
-    }
+    } - ({Path(exclude)} if exclude is not None else set())
     if len(hits) > 1:
         raise ValueError(f"nhiều hơn một output phiên trước trong {root}: {sorted(hits)}")
     return next(iter(hits), None)
@@ -811,6 +818,40 @@ def publish(stage, final):
     return report
 
 
+def bind_init_model(spec, root="/kaggle/input", cache=None):
+    """Liên kết best/ của kernel nguồn vào cache HF dưới đúng tên + revision đã đăng HF private.
+
+    Mọi file trong `spec["files"]` phải khớp sha256 (cùng receipt publish_model.py); trả thư mục
+    output của kernel nguồn (cha của best/) để không nhầm là phiên trước khi resume.
+    """
+    hits = [p.parent for p in Path(root).rglob("best/model.safetensors")]
+    if len(hits) != 1:
+        raise FileNotFoundError(f"cần đúng một best/ của kernel nguồn, thấy {hits}")
+    source = hits[0]
+    cache = Path(cache or os.environ["HF_HUB_CACHE"])
+    folder = cache / ("models--" + spec["name"].replace("/", "--"))
+    target = folder / "snapshots" / spec["revision"]
+    for name, entry in spec["files"].items():
+        path = source / name
+        if not path.is_file() or sha_file(path) != entry["sha256"]:
+            raise ValueError(f"best/ của kernel nguồn khác bản HF đã đăng: {name}")
+        dest = target / name
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if not dest.exists():
+            dest.symlink_to(path)
+    (folder / "refs").mkdir(parents=True, exist_ok=True)
+    (folder / "refs/main").write_text(spec["revision"])
+    return source.parent
+
+
+def sha_file(path):
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as stream:
+        for block in iter(lambda: stream.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
 def run_train():
     from labor_law_rag.training.dense import main as train_main
 
@@ -840,7 +881,15 @@ def run_train():
         args += ["--max-steps", str(RUN["max_steps"])]
     if RUN.get("time_budget_hours") is not None:
         args += ["--time-budget-hours", str(RUN["time_budget_hours"])]
-    resume = previous_output()
+    init_source = None
+    if RUN.get("init_model"):
+        spec = RUN["init_model"]
+        cfg = load_config(CODE / "configs/training/dense" / RUN["config"])[0]
+        if (cfg.model.name, cfg.model.revision) != (spec["name"], spec["revision"]):
+            raise ValueError("model của YAML khác checkpoint khởi tạo")
+        init_source = bind_init_model(spec)
+        log("init_model", model={k: spec[k] for k in ("name", "revision")}, source=str(init_source))
+    resume = previous_output(exclude=init_source)
     check_resume(resume, RUN.get("expect_resume", False))
     if resume is not None:
         args += ["--resume-from", str(resume)]

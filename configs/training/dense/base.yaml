@@ -39,6 +39,14 @@ data:
   article_sibling_min_ratio: 0.0
   units: corpus/data/processed/expand/2026-09-04/fair_eval_v48_data_repair/logical_units/logical_retrieval_units.jsonl
   metadata: corpus/artifacts/indexes/expand/fair_eval_v48_data_repair/c1/metadata/metadata.jsonl
+  # Dev pipeline (13/11/2026): exact, BM25, tập eligible tại ngày đăng và gold chính thức của dev OFFICIAL, tính sẵn
+  # bằng runtime C1 v49; khóa chọn pipeline_recall@10 dùng file này. null = không dùng.
+  dev_pipeline: null
+  dev_pipeline_sha256: null
+  # N_DENSE đào lại theo model đang train ở mỗi lần eval (training/config.py DataSpec). 0 = tắt (luật cũ).
+  mine_dense_keep: 0
+  mine_dense_top_k: 64
+  mine_dense_ratio: 0.95
   graph_edges: corpus/artifacts/runs/expand/fair_eval_2026-10-24_v31/original_278/review_repair_v48/prepared_data_native/graph/graph_edges.jsonl
 train:
   # Batch logic bằng nhau ở cả 4 ô; mốc 64 theo [31], chốt lại sau smoke (plan mục 8.3).
@@ -53,6 +61,8 @@ train:
   # tổng bước nên lr giữ hằng sau warmup; 115 bước = nửa epoch, bằng 10% của kế hoạch 5 epoch cũ.
   warmup_ratio: null
   warmup_steps: 115
+  # Thay warmup_steps bằng phần epoch của dữ liệu ô (null = dùng warmup_steps).
+  warmup_epochs: null
   weight_decay: 0.01
   max_grad_norm: 1.0
   max_epochs: null
@@ -80,6 +90,8 @@ eval:
   # mất 284 s (mmBERT), 439 s (BGE-M3) theo kernel tlcn-dense-backbone-check v2. Lượt dò 04/11: đỉnh dev nằm
   # trước hoặc tại bước 115 nên eval 115 bước quá thưa để bắt đỉnh; giảm còn 58.
   every_steps: 58
+  # Thay every_steps bằng số lần eval mỗi epoch của dữ liệu ô (null = dùng every_steps).
+  evals_per_epoch: null
   # Encode corpus/dev không gradient khi AdamW đã chiếm bộ nhớ. memprobe v1: pha encode không gradient
   # ở 16384 token đạt tối đa 8,74 GB (BGE-M3); 32768 chưa đo được khi có trạng thái AdamW.
   batch_tokens: 16384

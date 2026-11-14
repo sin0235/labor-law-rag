@@ -1,0 +1,42 @@
+# p1_bge_m3_qsplit_mixall_ance (14/11/2026; Trần Phúc Toàn chốt chọn tỉ lệ synthetic so với câu thật trên dev).
+# Dữ liệu: toàn bộ câu thật của mix13 v3 (9.379 EXTERNAL_QA, 257 OFFICIAL_QA train) cộng toàn bộ 10.619 câu SYNTHETIC
+# Luna (52,4% số câu train, chưa lọc round-trip); file dựng bằng build_mixall_v3.py, là tập cha đúng của mix13 v3.
+# Lưới tỉ lệ synthetic (giữ nguyên câu thật, chỉ đổi lượng synthetic): real_ance 0, mix13_ance 4.818 câu (33,3%),
+# mixall_ance 10.619 câu (52,4%, toàn bộ synthetic hiện có). Luật chọn P1 sửa ngày 14/11/2026 sau khi đã thấy vài
+# lượt eval dev đầu của bốn ô ance (chưa thấy panel 143): P1 là ô có pipeline_recall@10 dev cao nhất ở checkpoint
+# best trong ba ô của lưới; synoff_ance và synall_ance (không có câu ngoài) chỉ là ablation, không làm ứng viên P1.
+# Mọi thứ khác giống mix13_ance: khóa pipeline_recall@10 trên 62 câu dev OFFICIAL, N_DENSE đào lại mỗi lần eval,
+# 4 lần eval mỗi epoch, warmup 0,1 epoch, best và patience cùng luật tăng ít nhất 1 câu dev.
+extends: base.yaml
+model:
+  name: BAAI/bge-m3
+  revision: 5617a9f61b028005a4858fdac845db406aefb181
+  pooling: cls
+  max_seq_length: 8192
+data:
+  pairs: train/pairs.jsonl
+  positive_level: article
+  article_sibling_order: relevance
+  article_sibling_min_ratio: 0.5
+  pairs_extra: train_pairs_qsplit_mixall_v3.jsonl
+  pairs_extra_sha256: 278c34f4b4f1963c70507f24e21ca05a7876c8c0ed301f15f6e67385a67a9c83
+  official_train_repeat: 4
+  extra_dev: dev_source_qa.jsonl
+  extra_dev_sha256: ae709964a868357e008165b2f723d0515b2bc4f131a0352a7a4f4673ac73eca4
+  dev_pipeline: dev_pipeline_official_v1.json
+  dev_pipeline_sha256: eb24e501f8c645e6046307d2d4b86f1a0b91479e7833040ed42b08f827a29387
+  mine_dense_keep: 4
+  mine_dense_top_k: 64
+  mine_dense_ratio: 0.95
+train:
+  warmup_steps: null
+  warmup_epochs: 0.1
+  early_stopping_min_delta: 0.0
+eval:
+  every_steps: null
+  evals_per_epoch: 4
+  select_metric: pipeline_recall@10
+  select_origin: OFFICIAL_QA
+  select_level: article
+  select_k: 10
+output_dir: /kaggle/working/p1_bge_m3_qsplit_mixall_ance

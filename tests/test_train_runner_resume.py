@@ -148,3 +148,31 @@ def test_publish_copy_failure_never_leaves_valid_looking_last(tmp_path, monkeypa
     with pytest.raises(OSError):
         runner.publish(stage, final)
     assert not (final / "last").exists()
+
+
+def test_init_source_is_not_previous_output(tmp_path):
+    init = _state(tmp_path / "init", "run", "last")
+    assert runner.previous_output(tmp_path, exclude=init) is None
+    own = _state(tmp_path / "own", "run", "last")
+    assert runner.previous_output(tmp_path, exclude=init) == own
+
+
+def test_bind_init_model_checks_sha_and_links(tmp_path):
+    best = tmp_path / "input/src/run/best"
+    (best / "1_Pooling").mkdir(parents=True)
+    (best / "model.safetensors").write_bytes(b"w")
+    (best / "1_Pooling/config.json").write_text("{}", "utf-8")
+    files = {
+        "model.safetensors": {"sha256": runner.sha_file(best / "model.safetensors")},
+        "1_Pooling/config.json": {"sha256": runner.sha_file(best / "1_Pooling/config.json")},
+    }
+    spec = {"name": "owner/repo", "revision": "a" * 40, "files": files}
+    cache = tmp_path / "hub"
+    source = runner.bind_init_model(spec, root=tmp_path / "input", cache=cache)
+    assert source == best.parent
+    snap = cache / "models--owner--repo/snapshots" / ("a" * 40)
+    assert (snap / "model.safetensors").read_bytes() == b"w"
+    assert (cache / "models--owner--repo/refs/main").read_text() == "a" * 40
+    bad = {**spec, "files": {"model.safetensors": {"sha256": "0" * 64}}}
+    with pytest.raises(ValueError, match="khác bản HF"):
+        runner.bind_init_model(bad, root=tmp_path / "input", cache=tmp_path / "hub2")
