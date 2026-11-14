@@ -38,7 +38,7 @@ METRICS = (
 PAIRED_METRICS = ("recall10", "recall100", "mrr10", "complete50", "temporal_invalid10")
 STAGES = ("pre_rerank", "post_rerank")
 DENSE = "dense_only"
-CLUSTERINGS = ("query", "split_family", "gold_component")
+CLUSTERINGS = ("query", "split_family", "gold_component", "gold_article")
 
 
 class PanelScoringError(ValueError):

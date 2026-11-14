@@ -157,9 +157,29 @@ def freeze(args: argparse.Namespace) -> None:
     print(json.dumps({"queries": len(queries), "excluded": len(excluded)}, ensure_ascii=False))
 
 
+def cluster_diagnostics(ids, clusterings):
+    """Số cụm và tỉ lệ câu của cụm lớn nhất; cụm lớn nhất quá nửa panel thì CI theo kiểu gom đó suy biến."""
+    out = {}
+    for kind, mapping in clusterings.items():
+        sizes = Counter(mapping[q] for q in ids)
+        largest = max(sizes.values()) / len(ids)
+        out[kind] = {
+            "clusters": len(sizes),
+            "largest_share": round(largest, 3),
+            "degenerate": largest > 0.5,
+        }
+    return out
+
+
 def panel_table(name, ids, ctx, systems, pairs, boot, system_ci, legacy_gold_article=False):
     gold, day_of, merged, valid_at, versions, family, unit_article = ctx
     per, table = {}, {}
+    clusterings = {
+        "query": {q: q for q in ids},
+        "split_family": family,
+        "gold_component": gold_components(ids, gold),
+        "gold_article": {q: min(gold[q]) for q in ids},
+    }
     for system in systems:
         done = merged["done"].get(system, {})
         failed = merged["failed"].get(system, {})
@@ -203,23 +223,18 @@ def panel_table(name, ids, ctx, systems, pairs, boot, system_ci, legacy_gold_art
                     for m in METRICS
                 }
             if system_ci:
-                clusters = gold_components(ids, gold)
-                row["ci95_gold_component"] = {
-                    m: mean_ci({q: scored[q][m] for q in ids}, clusters, **boot)
-                    for m in MAIN_METRICS
+                # CI theo câu (lạc quan) và theo Điều gold nhỏ nhất (độ nhạy); gold_component với gold có overlay dồn
+                # gần hết panel vào một cụm nên không dùng cho CI trung bình.
+                row["ci95"] = {
+                    kind: {
+                        m: mean_ci({q: scored[q][m] for q in ids}, clusterings[kind], **boot)
+                        for m in MAIN_METRICS
+                    }
+                    for kind in ("query", "gold_article")
                 }
             table[f"{system}/{stage}"] = row
     paired = {}
-    clusterings = {
-        "query": {q: q for q in ids},
-        "split_family": family,
-        "gold_component": gold_components(ids, gold),
-    }
-    kinds = CLUSTERINGS
-    if legacy_gold_article:
-        # Cách gom của report trước 11/11 tối (Điều gold nhỏ nhất của câu); chỉ để tái lập report cũ.
-        clusterings["gold_article"] = {q: min(gold[q]) for q in ids}
-        kinds = ("query", "split_family", "gold_article")
+    kinds = ("query", "split_family", "gold_article") if legacy_gold_article else CLUSTERINGS
     for a, b in pairs:
         for stage in (*STAGES, DENSE):
             if (a, stage) in per and (b, stage) in per:
@@ -235,6 +250,7 @@ def panel_table(name, ids, ctx, systems, pairs, boot, system_ci, legacy_gold_art
         "queries": len(ids),
         "clusters": len({family[q] for q in ids}),
         "gold_component_clusters": len(set(clusterings["gold_component"].values())),
+        "cluster_diagnostics": cluster_diagnostics(ids, clusterings),
         "systems": table,
         "paired": paired,
     }
@@ -403,7 +419,10 @@ def score(args: argparse.Namespace) -> None:
             "Cấp Điều, chưa chấm version; scorer chưa được Trần Phúc Toàn duyệt đóng băng",
             "Ngày đăng là proxy của mốc áp dụng; có câu có mốc sự kiện sau ngày đăng (xem panel clean)",
             "recall100 là độ phủ pool 100 unit (khoảng 35-53 Điều), thêm sau khi xem kết quả",
-            "split_family_id quá thô; CI theo gold_component là CI gom cụm nên dùng, CI theo câu là mức lạc quan",
+            (
+                "CI theo câu là mức lạc quan; split_family_id và gold_component suy biến trên panel này (xem "
+                "cluster_diagnostics: một cụm chứa quá nửa số câu); gold_article (Điều gold nhỏ nhất) chỉ là độ nhạy"
+            ),
             "temporal_invalid10 không cùng định nghĩa wrong_version_at_10 đóng băng",
             "RUN_FAILURE tính 0 ở mọi metric; completed_only chỉ để đối chiếu",
         ],
@@ -464,7 +483,7 @@ def main() -> None:
     s.add_argument(
         "--legacy-gold-article-ci",
         action="store_true",
-        help="thay CI gold_component bằng gom theo Điều gold nhỏ nhất như report trước 11/11 tối; chỉ để tái lập",
+        help="chỉ xuất ba kiểu gom như report trước 11/11 tối (query, split_family, gold_article) để tái lập",
     )
     s.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()

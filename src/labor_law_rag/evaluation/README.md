@@ -112,6 +112,9 @@ cũ. Metric, gold overlay và bootstrap giữ đúng định nghĩa của `score
 
 `RUN_FAILURE` tính 0 ở mọi metric, mẫu số luôn là cỡ panel; `completed_only` chỉ để đối chiếu. Report ghi sha của code,
 config, input và file kết quả, cùng lệnh đã chạy. Ba stage (`pre_rerank` là cột chính của Q2, `post_rerank`,
-`dense_only`), tám metric, CI bootstrap 10.000 lần hạt giống 7 cho mọi cặp theo câu, `split_family_id` và cụm Điều gold
-(`gold_component`); `--system-ci` thêm CI cho trung bình từng hệ thống. `--legacy-gold-article-ci` chỉ để tái lập report
-trước tối 11/11 (cụm theo Điều gold nhỏ nhất).
+`dense_only`), tám metric, CI bootstrap 10.000 lần hạt giống 7 cho mọi cặp theo bốn kiểu cụm: câu, `split_family_id`,
+cụm Điều gold bắc cầu (`gold_component`) và Điều gold nhỏ nhất (`gold_article`). `cluster_diagnostics` của mỗi panel
+ghi số cụm và tỉ lệ câu của cụm lớn nhất; trên panel 143 câu với gold có overlay, `split_family_id` (9 cụm) và
+`gold_component` (một cụm 130/143 câu) suy biến, nên CI theo câu là CI báo cáo (mức lạc quan, nêu rõ) và `gold_article`
+(44 cụm) là độ nhạy. `--system-ci` thêm CI cho trung bình từng hệ thống theo câu và theo `gold_article`.
+`--legacy-gold-article-ci` chỉ xuất ba kiểu cụm như report trước tối 11/11 để tái lập.
