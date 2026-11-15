@@ -82,6 +82,18 @@ def slug_part(value: float) -> str:
     return f"{value:g}".replace(".", "p")
 
 
+def _validated_slug(slug: str) -> str:
+    """Kiểm tra slug Kaggle chỉ gồm `[a-z0-9-]` và tối đa 50 ký tự."""
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", slug):
+        raise SystemExit(f"slug không hợp lệ (chỉ dùng a-z, 0-9, '-'): {slug}")
+    if len(slug) > 50:
+        raise SystemExit(
+            f"slug dài {len(slug)} ký tự (> 50 ký tự, Kaggle sẽ từ chối): {slug}; "
+            "hãy truyền --slug <tên-ngắn>"
+        )
+    return slug
+
+
 def resume_slug(base: str, resume_kernel: str) -> str:
     """Slug của phiên resume: `<base>-r2` sau phiên đầu, `<base>-r3` sau `<base>-r2`, ...
 
@@ -95,7 +107,7 @@ def resume_slug(base: str, resume_kernel: str) -> str:
     previous_base, session = (match[1], int(match[2])) if match else (previous, 1)
     if previous_base != base:
         raise SystemExit(f"kernel {resume_kernel} không phải phiên trước của lượt {base}")
-    return f"{base}-r{session + 1}"
+    return _validated_slug(f"{base}-r{session + 1}")
 
 
 def init_model(path: Path | None) -> dict | None:
@@ -171,6 +183,10 @@ def main() -> None:
     parser.add_argument(
         "--init-publication", type=Path, help="model_publication.json của best/ đó (HF private)"
     )
+    parser.add_argument(
+        "--slug",
+        help="slug Kaggle tùy chọn (<= 50 ký tự; bắt buộc khi tên config dài làm slug mặc định > 50)",
+    )
     parser.add_argument("--out", type=Path, default=REPO / ".scratch" / "kaggle_kernels")
     args = parser.parse_args()
 
@@ -225,11 +241,15 @@ def main() -> None:
         check_train_choice(data, args)
         run = train_run(args)
         cell = Path(args.config).stem.replace("_", "-")
-        # Smoke: một kernel mỗi ô; lượt thật: một kernel mỗi điểm lưới (tên ngắn, dưới 50 ký tự).
-        if args.max_steps is not None:
-            slug = f"tlcn-smoke-{cell}"
+        # Smoke: một kernel mỗi ô; lượt thật: một kernel mỗi điểm lưới (tên ngắn, tối đa 50 ký tự).
+        if args.slug:
+            slug = _validated_slug(args.slug)
+        elif args.max_steps is not None:
+            slug = _validated_slug(f"tlcn-smoke-{cell}")
         else:
-            slug = f"tlcn-{cell}-s{args.seed}-lr{slug_part(args.lr)}-t{slug_part(args.temperature)}"
+            slug = _validated_slug(
+                f"tlcn-{cell}-s{args.seed}-lr{slug_part(args.lr)}-t{slug_part(args.temperature)}"
+            )
         if args.resume_kernel:
             slug = resume_slug(slug, args.resume_kernel)
 

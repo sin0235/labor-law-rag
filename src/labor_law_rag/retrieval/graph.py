@@ -10,7 +10,7 @@ import copy
 import hashlib
 import heapq
 import json
-from collections import defaultdict, deque
+from collections import Counter, defaultdict, deque
 from dataclasses import dataclass
 from datetime import date, timedelta
 from functools import cached_property
@@ -102,7 +102,11 @@ def traversal_policy(
         return "UNSUPPORTED_PROFILE"
     if direction not in {"INCOMING", "OUTGOING"}:
         return "DIRECTION_NOT_ALLOWED"
-    if direction == "INCOMING" and edge["edge_type"] not in INCOMING_EDGES:
+    incoming_edges = INCOMING_EDGES
+    if query.get("_content_query_scoped") is True:
+        # Chiều tìm ứng viên không đảo nghĩa quan hệ; witness vẫn giữ source/target gốc.
+        incoming_edges = incoming_edges | {"CONTAINS", "REFERENCES"}
+    if direction == "INCOMING" and edge["edge_type"] not in incoming_edges:
         return "DIRECTION_NOT_ALLOWED"
     roles = set(query.get("required_evidence_roles", []))
     roles.update(issue["evidence_role"] for issue in query.get("issues", []))
@@ -2353,12 +2357,35 @@ def expand_from_seeds(
     if not isinstance(policy_version, str) or not policy_version:
         raise GraphInputError("INVALID_CONFIG", "policy_version")
     candidates: dict[tuple[str, str], dict] = {}
+    roles_set = frozenset(roles)
+    candidate_prov_roles: dict[tuple[str, str], frozenset[str]] = {}
+    role_cover_counts: Counter[str] = Counter()
+    retained_path_nodes: set[tuple[str, str]] = set()
+
+    def _register_candidate_roles(candidate_key: tuple[str, str], candidate: dict) -> None:
+        # Lưu chỉ số phủ role theo từng candidate để kiểm missing_roles và eviction trong O(1).
+        covered = (
+            frozenset(role for role in candidate["roles"] if role in roles_set)
+            if candidate["entity_type"] == "PROVISION_VERSION"
+            and any(unit_reasons[uid] is None for uid in candidate["unit_ids"])
+            else frozenset()
+        )
+        candidate_prov_roles[candidate_key] = covered
+        for role in covered:
+            role_cover_counts[role] += 1
+
+    def _unregister_candidate_roles(candidate_key: tuple[str, str]) -> None:
+        for role in candidate_prov_roles.pop(candidate_key, ()):
+            role_cover_counts[role] -= 1
+
     paths: list[dict] = []
+    discovery_paths: list[dict] = []
     decisions: list[dict] = []
     frontier = deque()
     # Node trung gian vẫn được duyệt; trong C1 chúng không chiếm quota evidence.
     traversal_nodes: set[tuple[str, str]] = set()
     seen_states: set[tuple] = set()
+    retained_endpoints: set[tuple] = set()
     budget_exhaustion_reason = None
 
     for seed in sorted(
@@ -2473,6 +2500,7 @@ def expand_from_seeds(
                 "roles": role_by_entity.get(key[1], []),
                 "seed_id": seed["source_entity_id"],
             }
+            _register_candidate_roles(key, candidates[key])
         traversal_nodes.add(key)
         initial_window = None
         if is_interval_query:
@@ -2493,24 +2521,41 @@ def expand_from_seeds(
                     }
                 )
                 continue
-        frontier.append((key, key, (), (key,), 0, 0, initial_window))
+        frontier.append((key, key, (), (key,), 0, 0, initial_window, False))
+    seed_candidate_keys = set(candidates)
     while frontier:
-        if work_budget.nodes_examined >= work_budget.max_nodes_examined:
-            budget_exhaustion_reason = "MAX_NODES_EXAMINED"
-            break
-        current, seed_key, steps, visited, semantic_hops, physical_steps, active_window = (
-            frontier.popleft()
-        )
-        work_budget.nodes_examined += 1
+        (
+            current,
+            seed_key,
+            steps,
+            visited,
+            semantic_hops,
+            physical_steps,
+            active_window,
+            discovery_only,
+        ) = frontier.popleft()
         if current not in traversal_nodes:
             continue
         # Artifact chỉ là nút truy vết cuối, không làm cầu nối sang quy định khác.
         if current[0] == "SOURCE_ARTIFACT" or (steps and steps[-1]["edge_type"] in CONTEXT_EDGES):
             continue
-        state = (current, seed_key, tuple(s["edge_id"] for s in steps), active_window)
+        state = (
+            (
+                current,
+                tuple(s["edge_type"] for s in steps if s["edge_type"] in SEMANTIC_EDGES),
+                active_window,
+                discovery_only,
+            )
+            if content_mode
+            else (current, seed_key, tuple(s["edge_id"] for s in steps), active_window)
+        )
         if state in seen_states:
             continue
+        if work_budget.nodes_examined >= work_budget.max_nodes_examined:
+            budget_exhaustion_reason = "MAX_NODES_EXAMINED"
+            break
         seen_states.add(state)
+        work_budget.nodes_examined += 1
         if physical_steps >= max_steps:
             decisions.append(
                 {
@@ -2556,21 +2601,13 @@ def expand_from_seeds(
             if next_hops > max_hops:
                 decisions.append({**decision, "reason_code": "HOP_BUDGET"})
                 continue
-            covered_roles = {
-                role
-                for candidate in candidates.values()
-                if candidate["entity_type"] == "PROVISION_VERSION"
-                for role in candidate["roles"]
-                if role in roles
-                if any(unit_reasons[uid] is None for uid in candidate["unit_ids"])
-            }
-            missing_roles = [role for role in roles if role not in covered_roles]
+            missing_roles = [role for role in roles if role_cover_counts[role] <= 0]
             semantic_chain = (
                 *semantic_prefix,
                 *([edge["edge_type"]] if edge["edge_type"] in SEMANTIC_EDGES else []),
             )
             chain_required = next_hops == 2 and semantic_chain in required_chains
-            if next_hops == 2 and not missing_roles and not chain_required:
+            if not content_mode and next_hops == 2 and not missing_roles and not chain_required:
                 decisions.append({**decision, "reason_code": "HOP_NOT_REQUIRED"})
                 continue
             reason = runtime_gate(
@@ -2581,6 +2618,17 @@ def expand_from_seeds(
                 issue_id=issue_id,
                 history_window=active_window,
             )
+            discovery_reason = None
+            if (
+                content_mode
+                and not is_interval_query
+                and edge["edge_type"] == "REFERENCES"
+                and reason in {"UNKNOWN_BOUND", "CLOSURE_NOT_VERIFIED"}
+            ):
+                # runtime_gate đã kiểm span, provenance và eligibility của cả hai endpoint.
+                # Thiếu interval của quan hệ chỉ cho discovery, tuyệt đối không tạo proof path.
+                discovery_reason, reason = reason, None
+            next_discovery_only = discovery_only or discovery_reason is not None
             if reason:
                 decisions.append({**decision, "stage": "RUNTIME_GATE", "reason_code": reason})
                 continue
@@ -2627,9 +2675,22 @@ def expand_from_seeds(
                 )
             )
             retain_path = content_path and (not content_mode or evidence_endpoint)
-            if retain_path and len(paths) >= max_paths:
+            endpoint_key = (
+                other,
+                next_window,
+                semantic_chain if required_chains else (),
+                next_discovery_only,
+            )
+            if content_mode and (
+                (next_hops == 0 and other in seed_candidate_keys)
+                or endpoint_key in retained_endpoints
+            ):
+                retain_path = False
+            retained_paths = discovery_paths if next_discovery_only else paths
+            if retain_path and len(retained_paths) >= max_paths:
                 decisions.append({**decision, "reason_code": "PATH_BUDGET"})
-                continue
+                # Quota lưu proof không được cắt frontier đang tìm ứng viên.
+                retain_path = False
             if (
                 retain_path
                 and other not in candidates
@@ -2640,32 +2701,28 @@ def expand_from_seeds(
             ):
                 # Candidate graph bù role còn thiếu có thể thay seed thấp nhất nếu seed
                 # đó chưa được dùng làm đầu mút của path hoặc evidence.
-                evictable = [
-                    key
-                    for key, candidate in candidates.items()
-                    if candidate["origin"] == "SEED"
-                    and key != seed_key
-                    and all(
-                        role not in roles
-                        or any(
-                            other_key != key
-                            and other_candidate["entity_type"] == "PROVISION_VERSION"
-                            and role in other_candidate["roles"]
-                            and any(
-                                unit_reasons[uid] is None for uid in other_candidate["unit_ids"]
-                            )
-                            for other_key, other_candidate in candidates.items()
-                        )
-                        for role in candidate["roles"]
-                    )
-                    and all(
-                        key
-                        not in {(ref["entity_type"], ref["entity_id"]) for ref in path["node_refs"]}
-                        for path in paths
-                    )
-                ]
                 new_roles = set(role_by_entity.get(other[1], [])) & set(missing_roles)
-                if other[0] == "PROVISION_VERSION" and new_roles and evictable:
+                evictable = (
+                    [
+                        key
+                        for key, candidate in candidates.items()
+                        if candidate["origin"] == "SEED"
+                        and key != seed_key
+                        and key not in retained_path_nodes
+                        and all(
+                            role not in roles_set
+                            or (
+                                role_cover_counts[role]
+                                - (1 if role in candidate_prov_roles[key] else 0)
+                            )
+                            > 0
+                            for role in candidate["roles"]
+                        )
+                    ]
+                    if other[0] == "PROVISION_VERSION" and not next_discovery_only and new_roles
+                    else ()
+                )
+                if evictable:
                     evicted = max(evictable, key=lambda key: (candidates[key]["rank"], key))
                     decisions.append(
                         {
@@ -2675,6 +2732,7 @@ def expand_from_seeds(
                         }
                     )
                     del candidates[evicted]
+                    _unregister_candidate_roles(evicted)
                     traversal_nodes.discard(evicted)
                     frontier = deque(
                         item for item in frontier if item[0] != evicted and item[1] != evicted
@@ -2691,12 +2749,17 @@ def expand_from_seeds(
                 "REQUIRED_EDGE_CHAIN"
                 if next_hops == 2 and chain_required
                 else "MISSING_REQUIRED_ROLE"
-                if next_hops == 2
+                if next_hops == 2 and missing_roles
                 else "EXPLICIT_ROLE_POLICY"
             )
             next_steps = (*steps, _step(edge, direction, expansion_reason, policy_version))
+            if discovery_reason:
+                next_steps[-1].update(
+                    eligibility_decision="DISCOVERY_ONLY", discovery_reason=discovery_reason
+                )
             path_id = None
             if retain_path:
+                retained_endpoints.add(endpoint_key)
                 path_id = (
                     "path:"
                     + hashlib.sha256(
@@ -2709,7 +2772,7 @@ def expand_from_seeds(
                         ).encode()
                     ).hexdigest()[:20]
                 )
-                paths.append(
+                retained_paths.append(
                     {
                         "path_id": path_id,
                         "seed": {"entity_type": seed_key[0], "entity_id": seed_key[1]},
@@ -2731,10 +2794,12 @@ def expand_from_seeds(
                         ),
                     }
                 )
+                retained_path_nodes.update((*visited, other))
             decisions.append(
                 {
                     **decision,
-                    "reason_code": "ACCEPTED",
+                    "reason_code": "DISCOVERY_ONLY" if next_discovery_only else "ACCEPTED",
+                    **({"discovery_reason": discovery_reason} if discovery_reason else {}),
                     **({"path_id": path_id} if path_id else {}),
                     "path_retained": retain_path,
                     "expansion_reason": expansion_reason,
@@ -2742,7 +2807,9 @@ def expand_from_seeds(
                     "required_edge_chain": list(semantic_chain) if chain_required else None,
                 }
             )
-            if other not in candidates and (not content_mode or evidence_endpoint):
+            if other not in candidates and (
+                not content_mode or (evidence_endpoint and retain_path)
+            ):
                 candidates[other] = {
                     "entity_type": other[0],
                     "entity_id": other[1],
@@ -2751,10 +2818,14 @@ def expand_from_seeds(
                     "rank": None,
                     "roles": role_by_entity.get(other[1], []),
                     "seed_id": seed_key[1],
+                    **({"discovery_only": True} if next_discovery_only else {}),
                 }
+                _register_candidate_roles(other, candidates[other])
+            elif other in candidates and retain_path and not next_discovery_only:
+                candidates[other].pop("discovery_only", None)
             if other[0] != "SOURCE_ARTIFACT":
                 traversal_nodes.add(other)
-            if content_mode and retain_path:
+            if content_mode and retain_path and not next_discovery_only:
                 support_refs = []
                 for relation_id in {edge.get("relation_id"), edge["edge_id"]} - {None}:
                     relation_key = ("RELATION", relation_id)
@@ -2776,9 +2847,8 @@ def expand_from_seeds(
                             }
                         )
                         continue
-                    candidates.setdefault(
-                        relation_key,
-                        {
+                    if relation_key not in candidates:
+                        candidates[relation_key] = {
                             "entity_type": "RELATION",
                             "entity_id": relation_id,
                             "unit_ids": [row["unit_id"] for row in relation_units],
@@ -2786,8 +2856,8 @@ def expand_from_seeds(
                             "rank": None,
                             "roles": role_by_entity.get(relation_id, []),
                             "seed_id": seed_key[1],
-                        },
-                    )
+                        }
+                        _register_candidate_roles(relation_key, candidates[relation_key])
                     support_refs.append({"entity_type": "RELATION", "entity_id": relation_id})
                 if support_refs:
                     paths[-1]["support_entity_refs"] = support_refs
@@ -2801,6 +2871,7 @@ def expand_from_seeds(
                         next_hops,
                         physical_steps + 1,
                         next_window,
+                        next_discovery_only,
                     )
                 )
         if budget_exhaustion_reason:
@@ -2829,6 +2900,7 @@ def expand_from_seeds(
         "role_assignment_proofs": copy.deepcopy(validated_role_proofs),
         "candidates": list(candidates.values()),
         "paths": paths,
+        "discovery_paths": discovery_paths,
         "decisions": decisions,
         "budget": {
             "policy_version": policy_version,
@@ -2841,6 +2913,7 @@ def expand_from_seeds(
             "max_physical_steps": max_steps,
             "candidate_count": len(candidates),
             "path_count": len(paths),
+            "discovery_path_count": len(discovery_paths),
             "work_budget": work_budget_result(),
         },
     }

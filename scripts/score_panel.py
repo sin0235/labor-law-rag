@@ -76,6 +76,21 @@ def plan_date(row: dict | None) -> str | None:
     return plan.get("legal_as_of") or (plan.get("query_time_context") or {}).get("lookup_date")
 
 
+def gold_validity(paths: dict[str, Path], snapshot: str, runtime_valid_at):
+    """Gold giữ nguồn xác lập đã khóa khi corpus runtime đổi; thiếu một nửa binding là lỗi."""
+    names = {"gold_reference_metadata", "gold_reference_units"}
+    present = names & paths.keys()
+    if not present:
+        return runtime_valid_at
+    if present != names:
+        raise PanelScoringError("gold reference cần cả metadata và units đã ghim")
+    return verified_articles(
+        read_jsonl(paths["gold_reference_metadata"]),
+        read_jsonl(paths["gold_reference_units"]),
+        snapshot,
+    )
+
+
 def _relative(path: Path, root: Path) -> str:
     try:
         return str(Path(path).resolve().relative_to(Path(root).resolve()))
@@ -263,14 +278,16 @@ def score(args: argparse.Namespace) -> None:
     metadata = read_jsonl(paths["metadata"])
     versions = versions_by_article(metadata)
     unit_article = {row["unit_id"]: _article_key(row) for row in metadata}
+    runtime_article_keys = set(unit_article.values())
     valid_at = verified_articles(metadata, read_jsonl(paths["units"]), config["snapshot_cutoff"])
+    gold_valid_at = gold_validity(paths, config["snapshot_cutoff"], valid_at)
     audit = {r["query_id"]: r for r in read_jsonl(paths["label_audit"])}
     queries = {q["query_id"]: q for q in config["queries"]}
     ids = sorted(queries)
     day_of = {q: queries[q]["legal_as_of"] for q in ids}
     family = {q: queries[q]["split_family_id"] for q in ids}
     gold = {q: {g["article_key"] for g in audit[q]["gold"]} for q in ids}
-    broken = [q for q in ids if not gold[q] or not gold[q] <= valid_at(day_of[q])]
+    broken = [q for q in ids if not gold[q] or not gold[q] <= gold_valid_at(day_of[q])]
     if broken:
         raise PanelScoringError(f"gold gốc không qua cổng tại mốc đã ghim: {broken[:5]}")
 
@@ -320,7 +337,7 @@ def score(args: argparse.Namespace) -> None:
                     skipped += item["tier"] in tiers and item["in_corpus"]
                     continue
                 if item["tier"] in tiers and item["in_corpus"]:
-                    ok = item["article_key"] in valid_at(day_of[q])
+                    ok = item["article_key"] in gold_valid_at(day_of[q])
                     (kept if ok else dropped)[item["rule"]] += 1
                     if ok:
                         gold_u[q] = gold_u[q] | {item["article_key"]}
@@ -412,6 +429,14 @@ def score(args: argparse.Namespace) -> None:
             "rows_outside_panel": outside,
             "lineage": lineage,
             "gold_overlay": overlay_info,
+            "gold_reference": {
+                "separate_from_runtime": "gold_reference_units" in paths,
+                "missing_from_runtime": [
+                    {"query_id": q, "article_keys": sorted(gold_u[q] - runtime_article_keys)}
+                    for q in ids
+                    if gold_u[q] - runtime_article_keys
+                ],
+            },
             "train_seen": train_seen,
             "pairs": [f"{a} - {b}" for a, b in pairs],
         },

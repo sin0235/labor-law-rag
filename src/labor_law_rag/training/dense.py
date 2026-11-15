@@ -34,6 +34,7 @@ rename thì resume đọc `last.old/` (`checkpoint_dir`). Lượt kết thúc (C
 from __future__ import annotations
 
 import argparse
+import gc
 import hashlib
 import json
 import math
@@ -50,7 +51,7 @@ import numpy as np
 import torch
 
 from labor_law_rag.evaluation.retrieval_metrics import _mrr, _recall
-from labor_law_rag.evaluation.train_mining import CorpusView, build_view, in_batch_masked
+from labor_law_rag.evaluation.train_mining import CorpusView, build_view, in_batch_masked, same_text
 from labor_law_rag.indexing.dense import (
     _WINDOW_OVERLAP,
     _token_count,
@@ -262,11 +263,11 @@ def expand_article_positives(
             extra = kept
         positives += extra[: max(cap - len(positives), 0)]
         pos_set = set(positives)
-        pos_text = {view.text[u] for u in positives}
         negatives = tuple(
             n
             for n in q.negatives
-            if n["unit_id"] not in pos_set and view.text[n["unit_id"]] not in pos_text
+            if n["unit_id"] not in pos_set
+            and not any(same_text(view, n["unit_id"], p) for p in positives)
         )
         before += len(q.positives)
         after += len(positives)
@@ -543,6 +544,43 @@ def backward_batch(
     _phase_end(device, started, "reencode", diag)
     result.stats.update(diag)
     return result
+
+
+def backward_training_batch(
+    model, batch, temperature, device, amp, scaler, budget, positive_pooling, optimizer
+):
+    """Thử lại cùng batch khi GradCache OOM; xóa gradient dở và khôi phục RNG trước khi chia nhỏ."""
+    rng = _rng_state() if budget is not None else None
+    retries = 0
+    while True:
+        try:
+            result = backward_batch(
+                model, batch, temperature, device, amp, scaler, budget, positive_pooling
+            )
+            result.stats["gc_oom_retries"] = float(retries)
+            if budget is not None:
+                result.stats["gc_effective_token_budget"] = float(budget)
+            return result
+        except torch.OutOfMemoryError:
+            lengths = (batch.query_lengths, batch.window_lengths)
+            if (
+                budget is None
+                or budget <= 1
+                or all(len(chunk) == 1 for side in lengths for chunk in token_chunks(side, budget))
+            ):
+                raise
+        # Ra khỏi except trước khi thu hồi tensor trong traceback của lần backward lỗi.
+        optimizer.zero_grad(set_to_none=True)
+        gc.collect()
+        if device.type == "cuda":
+            torch.cuda.empty_cache()
+        _set_rng_state(rng)
+        budget = max(1, budget // 2)
+        retries += 1
+        print(
+            json.dumps({"stage": "gradcache_oom_retry", "retry": retries, "token_budget": budget}),
+            flush=True,
+        )
 
 
 # ---------------------------------------------------------------------------------------------
@@ -1480,7 +1518,7 @@ def train(
             picked = [train_rows[i] for i in order[start : start + batch_size]]
             step_started = time.monotonic()
             batch = make_batch(picked, corpus, view, lengths)
-            result = backward_batch(
+            result = backward_training_batch(
                 model,
                 batch,
                 run.temperature,
@@ -1489,6 +1527,7 @@ def train(
                 scaler,
                 cfg.train.gradcache_mini_batch_tokens,
                 "lse" if cfg.data.positive_level == "article" else "mean",
+                optimizer,
             )
             lr_used = scheduler.get_last_lr()[0]
             grad_norm, skipped = optimizer_step(

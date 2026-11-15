@@ -3,6 +3,7 @@
 import importlib.util
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -31,6 +32,37 @@ def _state(root: Path, run: str, name: str) -> Path:
 
 def test_no_previous_output(tmp_path):
     assert runner.previous_output(tmp_path) is None
+
+
+def test_pipeline_dev_without_source_qa_still_binds_extra_root(tmp_path, monkeypatch):
+    """File chọn checkpoint không phụ thuộc việc bật dev chẩn đoán SOURCE_QA."""
+    from labor_law_rag.training import config, dense
+
+    calls = []
+    monkeypatch.setattr(
+        runner, "RUN", {"config": "cell.yaml", "seed": 11, "lr": 1e-5, "temperature": 0.05}
+    )
+    monkeypatch.setattr(runner, "OUT", tmp_path)
+    monkeypatch.setattr(runner, "environment", dict)
+    monkeypatch.setattr(runner, "previous_output", lambda **_: None)
+    monkeypatch.setattr(runner, "publish", lambda *_: {})
+    monkeypatch.setattr(runner, "find_extra_dev_root", lambda name: tmp_path / name)
+    monkeypatch.setattr(
+        config,
+        "load_config",
+        lambda _: (
+            SimpleNamespace(
+                data=SimpleNamespace(
+                    extra_dev=None, pairs_extra=None, dev_pipeline="dev_pipeline.json"
+                )
+            ),
+            {},
+        ),
+    )
+    monkeypatch.setattr(dense, "main", lambda args: calls.append(args))
+    runner.run_train()
+    args = calls[0]
+    assert args[args.index("--extra-dev-root") + 1] == str(tmp_path / "dev_pipeline.json")
 
 
 def test_finds_last_and_last_old(tmp_path):
@@ -176,3 +208,19 @@ def test_bind_init_model_checks_sha_and_links(tmp_path):
     bad = {**spec, "files": {"model.safetensors": {"sha256": "0" * 64}}}
     with pytest.raises(ValueError, match="khác bản HF"):
         runner.bind_init_model(bad, root=tmp_path / "input", cache=tmp_path / "hub2")
+
+
+def test_build_kernels_slug_validation():
+    """build_kernels phải kiểm tra slug <= 50 ký tự và xử lý resume theo --slug."""
+    bk_path = _PATH.with_name("build_kernels.py")
+    spec = importlib.util.spec_from_file_location("build_kernels", bk_path)
+    bk = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(bk)
+
+    assert bk._validated_slug("tlcn-mmbert-mix4k3k-v5-s11") == "tlcn-mmbert-mix4k3k-v5-s11"
+    with pytest.raises(SystemExit, match="50 ký tự"):
+        bk._validated_slug("a" * 51)
+    assert bk.resume_slug("tlcn-mmbert-real-v5", "sangphanwpgg/tlcn-mmbert-real-v5") == (
+        "tlcn-mmbert-real-v5-r2"
+    )

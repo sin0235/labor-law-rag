@@ -1,0 +1,1528 @@
+{
+ "schema_version": 1,
+ "panel": "UNIFIED_AT_PUBLICATION",
+ "snapshot_cutoff": "2026-09-04",
+ "definition": "30 câu CURRENT_VERIFIED (selection) cộng câu REPLAY_AT_PUBLICATION (label_audit), mốc chấm là legal_as_of của lượt C1@pub (không có thì ngày đăng), bỏ câu có Điều gold không qua cổng temporal_validity tại mốc; dựng bằng `scripts/score_panel.py freeze` theo đúng score_replay.py",
+ "inputs": {
+  "metadata": {
+   "path": "artifacts/indexes/expand/rebuild_2026-11-14_c1_v51layer/c1/metadata/metadata.jsonl",
+   "sha256": "56c8198b5ff05d202bbfd9e5dba682f11b7134330b2033e2363e8930d16d49fa"
+  },
+  "units": {
+   "path": "data/processed/expand/2026-09-04/rebuild_primary_2026-11-14_v51/logical_units/logical_retrieval_units.jsonl",
+   "sha256": "be6f634c7eb89dd0ee17c165e3fba859cd6a3e8186808d7cc97a6b2b289e39f2"
+  },
+  "label_audit": {
+   "path": "data/processed/expand/evaluation/eval_freeze_2026-11-09_v3/label_audit.jsonl",
+   "sha256": "cec208834c6d733871ae0c45ddd81af5a8d0262284576ad06db9ec2af4596758"
+  },
+  "records": {
+   "path": "data/processed/expand/evaluation/official_qa_source_2026-11-01_v1/records.jsonl",
+   "sha256": "1c3a677874ec8043220b07345a335c63c8febacfb5fd577ed8e4d7f3e2938526"
+  },
+  "selection": {
+   "path": "artifacts/runs/expand/eval_luna_2026-11-07/v3/best812_full/output/out/selection158.json",
+   "sha256": "28b3b81c716392e8c1c19fcd583cf7eb4ff731d0c03de4a4b3646232a2bb6711"
+  },
+  "b0_frozen": {
+   "path": "artifacts/runs/expand/corpus_primary_rebuild_2026-11-14/scoring_inputs/B0.jsonl",
+   "sha256": "54258f4e660a928cf0c1bc184b0fe49bf0bc52b0d81c92f1db72ab1b4913ec8e",
+   "source_kernel": "phctontrn/tlcn-rebuild-primary-q1",
+   "completion_receipt_results_sha256": "0d776432df1cebd3eabdf189300d3e2ac066a024e8d96b044bd52a2cc2aa2ba8"
+  },
+  "gold_overlay": {
+   "path": "data/processed/expand/evaluation/label_rebinding_2026-11-11_v1/rebound_labels.jsonl",
+   "sha256": "3e99c3af27a718759f2d1e81436d50a97e9880c20d8c122da3f0961867bf63c1"
+  },
+  "gold_reference_metadata": {
+   "path": "tmp/release_work/release10/corpus/artifacts/indexes/expand/fair_eval_v48_data_repair/c1/metadata/metadata.jsonl",
+   "sha256": "8d561bb1a29bbb1b2a5e92f97b84123501c35ea4b4ef42f42e97ee2be9762b1b"
+  },
+  "gold_reference_units": {
+   "path": "tmp/release_work/release10/corpus/data/processed/expand/2026-09-04/fair_eval_v48_data_repair/logical_units/logical_retrieval_units.jsonl",
+   "sha256": "03e73f258fbc2f534cf4f402f0d0c092935ad87cddc5f763ae4550a34571bbed"
+  }
+ },
+ "derived_from_c1_replay_sha256": {
+  "artifacts/runs/expand/eval_luna_2026-11-09/replay_a29/output_new/out/results.jsonl": "65ea9918bebbfee7834f9250f54e0657fcdaf9070a5962569b33b9af3d7fa4bb",
+  "artifacts/runs/expand/eval_luna_2026-11-09/replay_pub/output_new/out/results.jsonl": "e96a2ccfe87ed71d346061fbe57d98736526f8c7bfa387e4a795941349f3139c"
+ },
+ "gold_overlay_tiers": [
+  "TEXTUAL",
+  "DATE"
+ ],
+ "b0_frozen_system": "B0",
+ "required_systems": [
+  "B0",
+  "C1@pub"
+ ],
+ "baseline_system": "C1@pub",
+ "extra_pairs": [
+  [
+   "P1@pub",
+   "C1-AITeamVN@pub"
+  ]
+ ],
+ "bootstrap": {
+  "n": 10000,
+  "seed": 7
+ },
+ "queries": [
+  {
+   "query_id": "official-qa:08d46d0183e1035484c1",
+   "legal_as_of": "2026-03-22",
+   "publication_date": "2026-03-22",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:aaf21ed9f703c55ad740",
+   "in_panel_a_current_verified": true,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:0949b5c7844e7d0bfcfd",
+   "legal_as_of": "2020-10-29",
+   "publication_date": "2020-10-29",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:0c219efe4a7e2a9e28bd",
+   "legal_as_of": "2024-12-28",
+   "publication_date": "2024-12-28",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": true,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:10a663cd3abb3a207976",
+   "legal_as_of": "2020-11-02",
+   "publication_date": "2020-11-02",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:13c174dbb148695314eb",
+   "legal_as_of": "2020-06-18",
+   "publication_date": "2020-06-18",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:13e7f3bb1f52cd90db23",
+   "legal_as_of": "2019-04-25",
+   "publication_date": "2019-04-25",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:14f04521631dd61e3426",
+   "legal_as_of": "2018-06-15",
+   "publication_date": "2018-06-15",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:176ee2ea79f42713a1de",
+   "legal_as_of": "2022-07-09",
+   "publication_date": "2022-07-09",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:1aa0f97b6b6f23164a48",
+   "legal_as_of": "2022-12-01",
+   "publication_date": "2022-12-01",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:1d181d10f0078d803b87",
+   "legal_as_of": "2015-09-11",
+   "publication_date": "2015-09-11",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:1e0424f15be13dace20b",
+   "legal_as_of": "2017-04-01",
+   "publication_date": "2017-04-01",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:20284209d2a7b693629e",
+   "legal_as_of": "2016-03-02",
+   "publication_date": "2016-03-02",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:20febd22bd415a2355f3",
+   "legal_as_of": "2023-10-23",
+   "publication_date": "2023-10-23",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:c07e28b5afa2266c33b4",
+   "in_panel_a_current_verified": true,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:21a12f214719ecb8602a",
+   "legal_as_of": "2017-03-06",
+   "publication_date": "2017-03-06",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:22a3fc647e239e70849e",
+   "legal_as_of": "2023-05-10",
+   "publication_date": "2023-05-10",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:23efc9566da97bcdce93",
+   "legal_as_of": "2024-04-23",
+   "publication_date": "2024-04-23",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:2485b5c64710f561bff7",
+   "legal_as_of": "2025-10-07",
+   "publication_date": "2025-10-07",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:24ca332ca8037243590b",
+   "legal_as_of": "2017-08-03",
+   "publication_date": "2017-08-03",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": true,
+   "event_date_after_publication": true
+  },
+  {
+   "query_id": "official-qa:253fe67d92618bc67d25",
+   "legal_as_of": "2020-07-14",
+   "publication_date": "2020-07-14",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:27d496098b446c313592",
+   "legal_as_of": "2023-08-12",
+   "publication_date": "2023-08-12",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:2a2baf7bab129f79f813",
+   "legal_as_of": "2023-04-03",
+   "publication_date": "2023-04-03",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:2a7ce6a1852550dfdb61",
+   "legal_as_of": "2018-04-11",
+   "publication_date": "2018-04-11",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:2a98a74f153e3c827d7c",
+   "legal_as_of": "2023-01-17",
+   "publication_date": "2023-01-17",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:c07e28b5afa2266c33b4",
+   "in_panel_a_current_verified": true,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:2bc758c8fd1436fb4d42",
+   "legal_as_of": "2024-07-07",
+   "publication_date": "2024-07-07",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:2df58ea5e72bf2eec8f2",
+   "legal_as_of": "2023-07-18",
+   "publication_date": "2023-07-18",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": true,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:310433f67a8a67abe376",
+   "legal_as_of": "2023-12-17",
+   "publication_date": "2023-12-17",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:323e51e62ac842abc01c",
+   "legal_as_of": "2019-09-09",
+   "publication_date": "2019-09-09",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:32ab184e52b5d7bb1010",
+   "legal_as_of": "2023-11-13",
+   "publication_date": "2023-11-13",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:2699d328e3978959cf72",
+   "in_panel_a_current_verified": true,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:33b730d6ab02a88cd132",
+   "legal_as_of": "2024-05-11",
+   "publication_date": "2024-05-11",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:33cb82fd9885640998df",
+   "legal_as_of": "2020-11-04",
+   "publication_date": "2020-11-04",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:35f7261c2220f5e1fc45",
+   "legal_as_of": "2016-03-22",
+   "publication_date": "2016-03-22",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:36b4f8924e98b842a2bf",
+   "legal_as_of": "2023-08-02",
+   "publication_date": "2023-08-02",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:39c3b1d8dd7f43f35912",
+   "legal_as_of": "2016-04-26",
+   "publication_date": "2016-04-26",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:3b90945f9453ac03394d",
+   "legal_as_of": "2017-11-07",
+   "publication_date": "2017-11-07",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": true,
+   "event_date_after_publication": true
+  },
+  {
+   "query_id": "official-qa:409e96be0dbb25861c9d",
+   "legal_as_of": "2023-04-07",
+   "publication_date": "2023-04-07",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:433e70612d38e3590928",
+   "legal_as_of": "2026-02-13",
+   "publication_date": "2026-02-13",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": true,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:44f217c5618971e35657",
+   "legal_as_of": "2016-11-16",
+   "publication_date": "2016-11-16",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:44fd43b2dd6e165b0251",
+   "legal_as_of": "2024-02-11",
+   "publication_date": "2024-02-11",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": true,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:4571fe20ba58e8caacfc",
+   "legal_as_of": "2020-05-19",
+   "publication_date": "2020-05-19",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:4660ebf67f76101f7492",
+   "legal_as_of": "2024-10-23",
+   "publication_date": "2024-10-23",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": true,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:4776f4b658fc5f48032d",
+   "legal_as_of": "2018-04-03",
+   "publication_date": "2018-04-03",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:48bb546c50d0cef3e4ef",
+   "legal_as_of": "2025-10-07",
+   "publication_date": "2025-10-07",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": true,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:49c975cca8ee12228e6e",
+   "legal_as_of": "2020-12-22",
+   "publication_date": "2020-12-22",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:49da6cb7899781f13a8f",
+   "legal_as_of": "2021-09-20",
+   "publication_date": "2021-09-20",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:4b5a5281515377682f28",
+   "legal_as_of": "2025-11-14",
+   "publication_date": "2025-11-14",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": true,
+   "event_after_publication": true,
+   "event_date_after_publication": true
+  },
+  {
+   "query_id": "official-qa:4bb0af37ae27006e747c",
+   "legal_as_of": "2020-04-01",
+   "publication_date": "2020-04-01",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:4bd405c33501b3a0f375",
+   "legal_as_of": "2017-02-13",
+   "publication_date": "2017-02-13",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:4df2abbd9a1945a0a323",
+   "legal_as_of": "2015-12-16",
+   "publication_date": "2015-12-16",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:5429944d11698882d867",
+   "legal_as_of": "2018-04-05",
+   "publication_date": "2018-04-05",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:5f199149b9afccf4668c",
+   "legal_as_of": "2018-05-15",
+   "publication_date": "2018-05-15",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:62b373179a2b864139a2",
+   "legal_as_of": "2023-02-28",
+   "publication_date": "2023-02-28",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:630bbeca85260a33e6cd",
+   "legal_as_of": "2024-01-09",
+   "publication_date": "2024-01-09",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:6622543263bc8a9fccae",
+   "legal_as_of": "2020-01-21",
+   "publication_date": "2020-01-21",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:685f5bf7964a3d3b9d6b",
+   "legal_as_of": "2019-05-20",
+   "publication_date": "2019-05-20",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:6910d0fc6010206fcfaf",
+   "legal_as_of": "2024-10-08",
+   "publication_date": "2024-10-08",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:cf15d4a89fb554dd34c2",
+   "in_panel_a_current_verified": true,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:6998da1d60ed7ca355fd",
+   "legal_as_of": "2025-06-19",
+   "publication_date": "2025-06-19",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": true,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:6dc3e1ee8ebda64a31f4",
+   "legal_as_of": "2018-04-28",
+   "publication_date": "2018-04-28",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:6dff10a34fdd3a635bed",
+   "legal_as_of": "2018-07-03",
+   "publication_date": "2018-07-03",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:6f4c00d4fb0181971475",
+   "legal_as_of": "2017-08-16",
+   "publication_date": "2017-08-16",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:7100ff7ffb9ce5744c66",
+   "legal_as_of": "2017-08-01",
+   "publication_date": "2017-08-01",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:74e14b272fdb3fcfa7a1",
+   "legal_as_of": "2016-09-22",
+   "publication_date": "2016-09-22",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:775c1519fee05f71bd7c",
+   "legal_as_of": "2022-08-03",
+   "publication_date": "2022-08-03",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": true,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:7890153243b44405f2ae",
+   "legal_as_of": "2023-10-27",
+   "publication_date": "2023-10-27",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": true,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:78bb1d46421ceadce0e9",
+   "legal_as_of": "2026-01-06",
+   "publication_date": "2026-01-06",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": true,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:7a9e7638316f9bb12da8",
+   "legal_as_of": "2016-11-19",
+   "publication_date": "2016-11-19",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:7baea2c99a773a8aa9a2",
+   "legal_as_of": "2022-12-09",
+   "publication_date": "2022-12-09",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:7c52e69dbb5782e13a9d",
+   "legal_as_of": "2023-04-13",
+   "publication_date": "2023-04-13",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:7fc94eff69a8fda19d40",
+   "legal_as_of": "2022-01-14",
+   "publication_date": "2022-01-14",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:80f0a582d4d2b7d49968",
+   "legal_as_of": "2021-06-07",
+   "publication_date": "2021-06-07",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:5b14851ff60d99755728",
+   "in_panel_a_current_verified": true,
+   "event_after_publication": true,
+   "event_date_after_publication": true
+  },
+  {
+   "query_id": "official-qa:82c1808eebe74f86b468",
+   "legal_as_of": "2019-10-08",
+   "publication_date": "2019-10-08",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:830efd246003f83f02a1",
+   "legal_as_of": "2024-10-11",
+   "publication_date": "2024-10-11",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:84e6f4d33ba7988df41a",
+   "legal_as_of": "2023-04-10",
+   "publication_date": "2023-04-10",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:85d41045d37796f8d34c",
+   "legal_as_of": "2021-12-22",
+   "publication_date": "2021-12-22",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": true,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:85e9228f56ef22569902",
+   "legal_as_of": "2020-05-19",
+   "publication_date": "2020-05-19",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": true,
+   "event_date_after_publication": true
+  },
+  {
+   "query_id": "official-qa:86da72611dba130583a8",
+   "legal_as_of": "2020-07-06",
+   "publication_date": "2020-07-06",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:89c7f8fba36249e26962",
+   "legal_as_of": "2022-06-16",
+   "publication_date": "2022-06-16",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:8a9dc491854093dbd4f0",
+   "legal_as_of": "2020-04-06",
+   "publication_date": "2020-04-06",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:8b4cb9da8e634421dff4",
+   "legal_as_of": "2026-04-08",
+   "publication_date": "2026-04-08",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": true,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:8b85b53d832eb8aca584",
+   "legal_as_of": "2021-09-15",
+   "publication_date": "2021-09-15",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": true,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:92a6e7c14c6b5146f297",
+   "legal_as_of": "2020-09-03",
+   "publication_date": "2020-09-03",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:93e25b5f0b0073217163",
+   "legal_as_of": "2019-10-29",
+   "publication_date": "2019-10-29",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:94c52a40a8c6aed56791",
+   "legal_as_of": "2021-01-08",
+   "publication_date": "2021-01-08",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:9720785d021ae99a9e19",
+   "legal_as_of": "2019-02-15",
+   "publication_date": "2019-02-15",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:9b7aa2c7c98686009d9c",
+   "legal_as_of": "2024-01-30",
+   "publication_date": "2024-01-30",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:9c0b9b926fca43fe3a20",
+   "legal_as_of": "2024-01-24",
+   "publication_date": "2024-01-24",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:9d2e5f8c6e75306e82ab",
+   "legal_as_of": "2016-04-28",
+   "publication_date": "2016-04-28",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:9d53201e9a852c7bfee2",
+   "legal_as_of": "2018-05-31",
+   "publication_date": "2018-05-31",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:9f67bb522a5425d597cb",
+   "legal_as_of": "2023-04-08",
+   "publication_date": "2023-04-08",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:9f81ccdc0fb05ad08e56",
+   "legal_as_of": "2020-05-25",
+   "publication_date": "2020-05-25",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:a33796c3dea0150e461d",
+   "legal_as_of": "2021-11-26",
+   "publication_date": "2021-11-26",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:a3e02a0bc3f597407d6b",
+   "legal_as_of": "2022-12-01",
+   "publication_date": "2022-12-01",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:aaf21ed9f703c55ad740",
+   "in_panel_a_current_verified": true,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:a40ae1b7eb4eacfd080c",
+   "legal_as_of": "2021-10-19",
+   "publication_date": "2021-10-19",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:a53d50d1c7b3251a20b4",
+   "legal_as_of": "2018-09-11",
+   "publication_date": "2018-09-11",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:a602f556c5319100f75e",
+   "legal_as_of": "2018-06-29",
+   "publication_date": "2018-06-29",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:a9b81e06b6a1941f6c97",
+   "legal_as_of": "2026-04-01",
+   "publication_date": "2026-04-01",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:8157d44615607e7a1a8d",
+   "in_panel_a_current_verified": true,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:aa7f9065ff126167f962",
+   "legal_as_of": "2017-03-23",
+   "publication_date": "2017-03-23",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:aafb9adff409882a9112",
+   "legal_as_of": "2019-01-08",
+   "publication_date": "2019-01-08",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:ab069fcc532bd922e335",
+   "legal_as_of": "2023-06-07",
+   "publication_date": "2023-06-07",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:b055f25c0de1e905ca08",
+   "legal_as_of": "2015-06-04",
+   "publication_date": "2015-06-04",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:b120dcb6785ebef2d495",
+   "legal_as_of": "2017-03-03",
+   "publication_date": "2017-03-03",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:b251d2b5837d647c6073",
+   "legal_as_of": "2018-08-15",
+   "publication_date": "2018-08-15",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:b293d4e249c5870f2d24",
+   "legal_as_of": "2021-05-31",
+   "publication_date": "2021-05-31",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:b2c4a13703192ea547d2",
+   "legal_as_of": "2016-02-16",
+   "publication_date": "2016-02-16",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:b38cf7bf7656ec0069ee",
+   "legal_as_of": "2023-07-05",
+   "publication_date": "2023-07-05",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:b40c30246794522835ea",
+   "legal_as_of": "2021-12-08",
+   "publication_date": "2021-12-08",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:780f397c379a94fbe0bb",
+   "in_panel_a_current_verified": true,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:b5ee878984de39608ed8",
+   "legal_as_of": "2015-08-17",
+   "publication_date": "2015-08-17",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:b7acd86ea58cd5ffa58a",
+   "legal_as_of": "2016-06-15",
+   "publication_date": "2016-06-15",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:b9e23247d72eabc7aaf1",
+   "legal_as_of": "2018-07-31",
+   "publication_date": "2018-07-31",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:bb0a8599e2b1753feccd",
+   "legal_as_of": "2020-03-25",
+   "publication_date": "2020-03-25",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:bd6aa50c7cdabd16e1ca",
+   "legal_as_of": "2021-08-11",
+   "publication_date": "2021-08-11",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:bf85785adfc88e5c3156",
+   "legal_as_of": "2018-05-03",
+   "publication_date": "2018-05-03",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:c42d25eaecf7e57343ea",
+   "legal_as_of": "2021-03-29",
+   "publication_date": "2021-03-29",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:c56ff1fff01dd871b456",
+   "legal_as_of": "2024-07-13",
+   "publication_date": "2024-07-13",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:ca235be04539a4b6d252",
+   "legal_as_of": "2020-08-24",
+   "publication_date": "2020-08-24",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:4b0315ee6c9403aa93f9",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:cbc7f4eda7dae0a861fb",
+   "legal_as_of": "2022-10-24",
+   "publication_date": "2022-10-24",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": true,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:cf91efc064356269223a",
+   "legal_as_of": "2023-11-30",
+   "publication_date": "2023-11-30",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": true,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:d00abeadbbbbc89875ef",
+   "legal_as_of": "2023-03-17",
+   "publication_date": "2023-03-17",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": true,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:d05a96252ba6bfe58a4e",
+   "legal_as_of": "2021-09-08",
+   "publication_date": "2021-09-08",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:d09f444d09170e597617",
+   "legal_as_of": "2023-04-06",
+   "publication_date": "2023-04-06",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:d1f67b9ba450cfbb5af6",
+   "legal_as_of": "2016-01-04",
+   "publication_date": "2016-01-04",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:d8a433021e5a555089d2",
+   "legal_as_of": "2016-05-11",
+   "publication_date": "2016-05-11",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:dbf9750bb4471f541273",
+   "legal_as_of": "2020-10-15",
+   "publication_date": "2020-10-15",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:de211e998cb294aac80f",
+   "legal_as_of": "2025-04-04",
+   "publication_date": "2025-04-04",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:e1c6f1f7bf546a7dc0be",
+   "legal_as_of": "2016-05-19",
+   "publication_date": "2016-05-19",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:e2951ab04dd4faed9cf4",
+   "legal_as_of": "2019-06-05",
+   "publication_date": "2019-06-05",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:e2cd459725c9d8c3436d",
+   "legal_as_of": "2016-10-24",
+   "publication_date": "2016-10-24",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:e2f045cffa4f673b8a09",
+   "legal_as_of": "2022-07-15",
+   "publication_date": "2022-07-15",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:e72b95042ad0b510b09d",
+   "legal_as_of": "2021-11-05",
+   "publication_date": "2021-11-05",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:ea056d907b2ea48ed251",
+   "legal_as_of": "2016-03-11",
+   "publication_date": "2016-03-11",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:ea720b2c9794e6f442f6",
+   "legal_as_of": "2026-06-24",
+   "publication_date": "2026-06-24",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": true,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:eb8e11f430a607150dc6",
+   "legal_as_of": "2024-10-22",
+   "publication_date": "2024-10-22",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": true,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:ee631397447274f68e71",
+   "legal_as_of": "2020-05-11",
+   "publication_date": "2020-05-11",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:ee710258331e78a0c9e2",
+   "legal_as_of": "2022-06-24",
+   "publication_date": "2022-06-24",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:c07e28b5afa2266c33b4",
+   "in_panel_a_current_verified": true,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:ef3132cc46b224177284",
+   "legal_as_of": "2025-11-18",
+   "publication_date": "2025-11-18",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:ef86cddfa8d756b4b2c8",
+   "legal_as_of": "2020-03-19",
+   "publication_date": "2020-03-19",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:f16610105ee0cefc90ac",
+   "legal_as_of": "2024-04-08",
+   "publication_date": "2024-04-08",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:f204a62cc3605d220078",
+   "legal_as_of": "2019-12-09",
+   "publication_date": "2019-12-09",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:f3725acd14199f515bfc",
+   "legal_as_of": "2018-10-18",
+   "publication_date": "2018-10-18",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:f43cf7e6e53e6ec125f8",
+   "legal_as_of": "2020-11-10",
+   "publication_date": "2020-11-10",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:f5e5e882b4b9bc8de75b",
+   "legal_as_of": "2023-06-02",
+   "publication_date": "2023-06-02",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:f9477b5c4afda0875dfd",
+   "legal_as_of": "2023-04-22",
+   "publication_date": "2023-04-22",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:fbd5ce92e8ddecda27fc",
+   "legal_as_of": "2017-12-23",
+   "publication_date": "2017-12-23",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  },
+  {
+   "query_id": "official-qa:fcd76175b0acf93870e5",
+   "legal_as_of": "2016-04-28",
+   "publication_date": "2016-04-28",
+   "legal_as_of_from": "C1_REPLAY_PLAN",
+   "split_family_id": "family:19d88119bbf8d4c84a2a",
+   "in_panel_a_current_verified": false,
+   "event_after_publication": false,
+   "event_date_after_publication": false
+  }
+ ],
+ "excluded": [
+  {
+   "query_id": "official-qa:0ca7c45e12b101da6914",
+   "legal_as_of": "2026-09-11",
+   "publication_date": "2026-09-11",
+   "legal_as_of_from": "PUBLICATION_DATE",
+   "split_family_id": "family:280313f4c0c3b0159122",
+   "in_panel_a_current_verified": true,
+   "event_after_publication": false,
+   "event_date_after_publication": false,
+   "reason": "GOLD_NOT_VALID_AT_LEGAL_AS_OF"
+  }
+ ],
+ "responsible_person": "Trần Phúc Toàn",
+ "corpus_migration": {
+  "source_config": "configs/evaluation/panel_unified_143_2026-11-13.json",
+  "source_sha256": "c0fa419e93b5d7634b876d66e6300673407ae3c84009a7ae432a7b752a7b502a",
+  "query_ids_and_dates_preserved": true,
+  "selected_layer": "v51layer",
+  "gold_policy": "Giữ nguyên gold gốc + TEXTUAL/DATE được xác lập trên nguồn đóng băng; Điều thiếu ở runtime vẫn thuộc mẫu số.",
+  "previous_b0_reference": {
+   "path": "artifacts/runs/expand/eval_luna_2026-11-07/results_b0_c1_q2_luna.jsonl",
+   "sha256": "6431a169c7775c9f618cca5970ebf0390d43411190b45810f64a280671ea6609"
+  }
+ },
+ "status": "DRAFT_AWAITING_NEW_NATIVE_B0_RESULTS"
+}

@@ -297,6 +297,8 @@ def test_full_c1_keeps_resolved_issue_evidence_when_another_issue_needs_time(ful
     packets = result["evidence_packet"]["issue_packets"]
     assert packets[1]["status"] == "UNSUPPORTED"
     assert packets[1]["evidence_nodes"] == []
+    assert packets[1]["paths"] == []
+    assert packets[1]["discovery_paths"] == []
 
     def never_generate(*_args, **_options):
         raise AssertionError("không sinh câu trả lời đủ khi còn ý thiếu thời điểm")
@@ -331,7 +333,7 @@ def test_full_c1_does_not_drop_ambiguous_document_from_shared_question_context(f
     assert result["end_stage"] == "QUERY_COMPILER"
 
 
-def test_full_c1_shares_graph_work_limit_across_issues(full_pipeline):
+def test_full_c1_gives_each_issue_its_own_graph_work_limit(full_pipeline):
     pipeline = full_pipeline[0]
     pipeline.graph_config.update(max_nodes_examined=1, max_edges_examined=1)
     result = pipeline.retrieve(
@@ -341,7 +343,7 @@ def test_full_c1_shares_graph_work_limit_across_issues(full_pipeline):
     )
     packets = result["evidence_packet"]["issue_packets"]
     first, second = [packet["budget"]["work_budget"] for packet in packets]
-    assert second["start"] == first["end"]
+    assert first["start"] == second["start"] == {"nodes_examined": 0, "edges_examined": 0}
     assert second["end"]["nodes_examined"] <= 1
     assert second["end"]["edges_examined"] <= 1
     assert any(row["reason_code"] == "LOOKUP_BUDGET_EXHAUSTED" for row in packets[1]["diagnostics"])
@@ -603,3 +605,194 @@ def test_full_c1_accepts_plain_question_without_manual_query_receipt(full_pipeli
     assert any(
         node["origin"] == "EXPANSION" for node in result["evidence_packet"]["selected_evidence"]
     )
+
+
+def test_full_c1_selects_discovery_only_expansion_without_emitting_evidence_path(full_pipeline):
+    pipeline, graph, _units_path, _rows, versions = full_pipeline
+    target_unit = pipeline.units_by_id[versions[1]["unit_id"]]
+    distinct_text = "Ngừng hợp đồng lao động khác với quy định của seed."
+    target_unit["text_raw"] = distinct_text
+    target_unit["retrieval_text"] = f"{target_unit['context_header']}\n[TEXT] {distinct_text}"
+    target_unit["content_hash"] = hashlib.sha256(
+        target_unit["retrieval_text"].encode("utf-8")
+    ).hexdigest()
+    version_hash = hashlib.sha256(distinct_text.encode("utf-8")).hexdigest()
+    target_unit["source_content_verification"]["version_content_sha256"] = version_hash
+    target_node = graph.nodes[("PROVISION_VERSION", versions[1]["source_entity_id"])]
+    target_node["text_raw"] = distinct_text
+    target_node["content_hash"] = version_hash
+    target_node["retrieval_content_hash"] = target_unit["content_hash"]
+    target_node["source_content_verification"]["version_content_sha256"] = version_hash
+    for edge in graph.edges.values():
+        if edge["edge_type"] == "REFERENCES":
+            edge["end_bound_state"] = "UNKNOWN"
+            edge["valid_to"] = None
+    result = pipeline.retrieve(
+        "Khi nào được chấm dứt hợp đồng lao động?", mode="full", legal_as_of="2025-01-01"
+    )
+    assert result["status"] == "RETRIEVAL_COMPLETE"
+    assert result["evidence_packet"]["status"] == "READY"
+    expansion_nodes = [
+        node
+        for node in result["evidence_packet"]["selected_evidence"]
+        if node["origin"] == "EXPANSION"
+    ]
+    assert expansion_nodes
+    assert all(node.get("discovery_only") is True for node in expansion_nodes)
+    assert result["generator_context"]["evidence_path"] == []
+    assert result["evidence_packet"]["selected_paths"] == []
+
+
+def test_full_c1_after_snapshot_graph_error_stub_initializes_discovery_paths(
+    full_pipeline, monkeypatch
+):
+    pipeline, _graph, _units_path, _rows, _versions = full_pipeline
+
+    def raise_after_snapshot(*_args, **_kwargs):
+        raise GraphInputError("AFTER_SNAPSHOT", "vượt snapshot trong lúc duyệt graph")
+
+    monkeypatch.setattr(c1_pipeline, "expand_from_seeds", raise_after_snapshot)
+    result = pipeline.retrieve(
+        "Khi nào được chấm dứt hợp đồng lao động?", mode="full", legal_as_of="2025-01-01"
+    )
+    assert result["status"] == "INSUFFICIENT_EVIDENCE"
+    assert result["reason_code"] == "AFTER_SNAPSHOT"
+    assert result["evidence_packet"]["issue_packets"] == [
+        {
+            "issue_id": "issue-1",
+            "status": "UNSUPPORTED",
+            "reason_code": "AFTER_SNAPSHOT",
+            "evidence_nodes": [],
+            "paths": [],
+            "discovery_paths": [],
+        }
+    ]
+
+
+def test_replay_post_rrf_matches_full_retrieve_and_supports_two_phase_rerank(
+    full_pipeline, monkeypatch
+):
+    pipeline, _graph, units_path, rows, versions = full_pipeline
+    question = "Điều 10 Nghị định 45/2013/NĐ-CP quy định gì?"
+    plan = compile_query(question, legal_as_of="2025-01-01")
+    issue_id = plan["issues"][0]["issue_id"]
+    _plan, receipt = fixtures._decision_envelope(
+        pipeline,
+        question,
+        units_path,
+        rows,
+        [(issue_id, unit["source_entity_id"], "TRUE") for unit in versions],
+        legal_as_of="2025-01-01",
+    )
+    full_result = pipeline.retrieve(
+        question, mode="full", legal_as_of="2025-01-01", applicability_decisions=receipt
+    )
+    fused_top = [
+        {
+            "unit_id": item["unit_id"],
+            "source_entity_id": item["source_entity_id"],
+            "row_id": item["row_id"],
+            "score": item["score"],
+            "rank": item["rank"],
+        }
+        for item in full_result["fused_candidates"]
+    ]
+
+    def fail_reranker(*_args, **_kwargs):
+        raise AssertionError("không được khởi tạo hoặc gọi reranker khi tách pha")
+
+    original_reranker = pipeline.reranker
+    monkeypatch.setattr(c1_pipeline, "B0Reranker", fail_reranker)
+    try:
+        pipeline.reranker = None
+        prepared = pipeline.prepare_post_rrf(
+            question,
+            fused_top,
+            mode="full",
+            legal_as_of="2025-01-01",
+            applicability_decisions=receipt,
+        )
+        assert prepared["early_response"] is None
+        expected_windows = [
+            {
+                "unit_id": row["unit_id"],
+                "source_entity_id": row["source_entity_id"],
+                "text": row["retrieval_text"],
+            }
+            for row in full_result["reranked_candidates"]
+        ]
+        assert sorted(prepared["windows"], key=lambda row: row["unit_id"]) == sorted(
+            expected_windows, key=lambda row: row["unit_id"]
+        )
+
+        scores = {
+            row["unit_id"]: row["reranker_score"] for row in full_result["reranked_candidates"]
+        }
+        replayed = pipeline.finish_post_rrf(
+            question,
+            prepared,
+            mode="full",
+            reranked_scores_by_unit_id=scores,
+        )
+    finally:
+        pipeline.reranker = original_reranker
+
+    for field in ("status", "reason_code", "end_stage", "stages", "query_plan", "eligibility"):
+        assert replayed.get(field) == full_result.get(field)
+    assert replayed["selection"] == full_result["selection"]
+    assert replayed["generator_context"] == full_result["generator_context"]
+    assert (
+        replayed["evidence_packet"]["selected_evidence"]
+        == (full_result["evidence_packet"]["selected_evidence"])
+    )
+    assert (
+        replayed["evidence_packet"]["selected_paths"]
+        == (full_result["evidence_packet"]["selected_paths"])
+    )
+    assert [
+        {k: v for k, v in row.items() if k != "channel_hits"}
+        for row in replayed["reranked_candidates"]
+    ] == [
+        {k: v for k, v in row.items() if k != "channel_hits"}
+        for row in full_result["reranked_candidates"]
+    ]
+
+
+def test_replay_post_rrf_rejects_mismatched_or_ineligible_fused_top(full_pipeline):
+    pipeline = full_pipeline[0]
+    full_result = pipeline.retrieve(
+        "Khi nào được chấm dứt hợp đồng lao động?", mode="full", legal_as_of="2025-01-01"
+    )
+    fused_top = [
+        {
+            "unit_id": item["unit_id"],
+            "source_entity_id": item["source_entity_id"],
+            "row_id": item["row_id"],
+            "score": item["score"],
+            "rank": item["rank"],
+        }
+        for item in full_result["fused_candidates"]
+    ]
+    bad = deepcopy(fused_top)
+    bad[0]["row_id"] = 999999
+    with pytest.raises(C1PipelineError):
+        pipeline.prepare_post_rrf(
+            "Khi nào được chấm dứt hợp đồng lao động?",
+            bad,
+            mode="full",
+            legal_as_of="2025-01-01",
+        )
+
+    prepared = pipeline.prepare_post_rrf(
+        "Khi nào được chấm dứt hợp đồng lao động?",
+        fused_top,
+        mode="full",
+        legal_as_of="2025-01-01",
+    )
+    with pytest.raises(C1PipelineError, match="rerank"):
+        pipeline.finish_post_rrf(
+            "Khi nào được chấm dứt hợp đồng lao động?",
+            prepared,
+            mode="full",
+            reranked_scores_by_unit_id={},
+        )

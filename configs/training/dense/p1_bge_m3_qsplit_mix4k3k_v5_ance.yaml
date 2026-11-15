@@ -1,0 +1,39 @@
+# p1_bge_m3_qsplit_mix4k3k_v5_ance (15/11/2026): như mix13_v5_ance, chỉ đổi file pairs sang bản tinh lọc v5 mix4k3k.
+# build_curated_v5_subset.py lọc từ train_pairs_qsplit_mixall_v5.jsonl (đã vá nhãn v5, fn_remaining=0):
+# giữ 4.031 câu train/EXTERNAL_QA chất lượng cao (câu hỏi >= 14 từ kết thúc '?', loại tiêu đề tải mẫu/SEO,
+# <= 2 Điều, unit >= 20 từ, bkai>=0.90 / tvpl>=0.85&10sh / vle>=0.70, khử trùng mẫu số, cap=31/Điều),
+# 3.000 câu train/SYNTHETIC lấy mẫu vòng tròn phân tầng theo Điều (seed=11, phủ 2.851/2.851 Điều),
+# giữ nguyên 257 train/OFFICIAL_QA (repeat 4), 77 dev/OFFICIAL_QA và 770 dev/SYNTHETIC (tổng 8.135 dòng).
+extends: base.yaml
+model:
+  name: BAAI/bge-m3
+  revision: 5617a9f61b028005a4858fdac845db406aefb181
+  pooling: cls
+  max_seq_length: 8192
+data:
+  pairs: train/pairs.jsonl
+  positive_level: article
+  article_sibling_order: relevance
+  article_sibling_min_ratio: 0.5
+  pairs_extra: train_pairs_qsplit_mix4k3k_v5.jsonl
+  pairs_extra_sha256: 2262ff2f52e2888710e27674c27870c42748d51499a91b418ccf3196e0d095dd
+  official_train_repeat: 4
+  extra_dev: dev_source_qa.jsonl
+  extra_dev_sha256: ae709964a868357e008165b2f723d0515b2bc4f131a0352a7a4f4673ac73eca4
+  dev_pipeline: dev_pipeline_official_v1.json
+  dev_pipeline_sha256: eb24e501f8c645e6046307d2d4b86f1a0b91479e7833040ed42b08f827a29387
+  mine_dense_keep: 4
+  mine_dense_top_k: 64
+  mine_dense_ratio: 0.95
+train:
+  warmup_steps: null
+  warmup_epochs: 0.1
+  early_stopping_min_delta: 0.0
+eval:
+  every_steps: null
+  evals_per_epoch: 4
+  select_metric: pipeline_recall@10
+  select_origin: OFFICIAL_QA
+  select_level: article
+  select_k: 10
+output_dir: /kaggle/working/p1_bge_m3_qsplit_mix4k3k_v5_ance

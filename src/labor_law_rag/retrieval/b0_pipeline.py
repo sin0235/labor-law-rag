@@ -20,7 +20,7 @@ from labor_law_rag.indexing.metadata import (
     _sha256,
     _validate_namespace,
 )
-from labor_law_rag.retrieval._ranking import weighted_rrf
+from labor_law_rag.retrieval._ranking import rank_fusion_candidates
 from labor_law_rag.retrieval.b0 import resolve_b0_units_path
 from labor_law_rag.retrieval.bm25 import BM25RetrievalError, BM25Retriever
 from labor_law_rag.retrieval.dense import DenseRetrievalError, DenseRetriever
@@ -325,9 +325,12 @@ class B0Pipeline:
         device: str | None = None,
         reranker_max_length: int = 1024,
         reranker_batch_size: int = 4,
+        candidate_budget: int = 100,
     ):
         if type(context_token_budget) is not int or context_token_budget <= 0:
             raise B0PipelineError("context_token_budget phải là số nguyên dương")
+        if type(candidate_budget) is not int or not 1 <= candidate_budget <= 300:
+            raise B0PipelineError("candidate_budget phải nằm trong khoảng 1..300 hit của ba kênh")
         if type(reranker_max_length) is not int or reranker_max_length <= 0:
             raise B0PipelineError("reranker_max_length phải là số nguyên dương")
         if type(reranker_batch_size) is not int or reranker_batch_size <= 0:
@@ -338,6 +341,7 @@ class B0Pipeline:
         self.index_dir = Path(index_dir)
         self.metadata_dir = self.index_dir / "metadata"
         self.context_token_budget = context_token_budget
+        self.candidate_budget = candidate_budget
         try:
             _validate_namespace(
                 (
@@ -499,7 +503,7 @@ class B0Pipeline:
             "dense": dense_hits,
             "bm25": bm25_hits,
         }
-        fused = weighted_rrf(exact_hits, dense_hits, bm25_hits, limit=100)
+        fused = rank_fusion_candidates(exact_hits, dense_hits, bm25_hits)[: self.candidate_budget]
         fusion_by_source = {row["source_entity_id"]: row for row in fused}
         source_ids = set(fusion_by_source)
         windows = [
@@ -511,7 +515,7 @@ class B0Pipeline:
             for row in self.metadata_rows
             if row["source_entity_id"] in source_ids
         ]
-        reranked = self.reranker.rerank(question, windows)
+        reranked = self.reranker.rerank(question, windows, source_budget=self.candidate_budget)
         if len(reranked) != len(windows):
             raise B0PipelineError("reranker không trả score cho mọi B0 window")
 
@@ -597,6 +601,7 @@ class B0Pipeline:
             self.context_tokenizer,
             token_budget=self.context_token_budget,
             priority_source_ids=priority_source_ids,
+            source_budget=self.candidate_budget,
         )
         return {
             "system": "B0",
@@ -607,6 +612,7 @@ class B0Pipeline:
             "fused_candidates": fused,
             "reranked_candidates": candidates,
             "reranked_window_count": len(reranked),
+            "candidate_budget": self.candidate_budget,
             "context": context_selection,
             "models": {
                 "dense": {

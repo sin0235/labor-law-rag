@@ -287,6 +287,22 @@ def test_reranker_allows_more_than_100_windows_for_one_source(monkeypatch):
     assert len(result) == 101
 
 
+def test_reranker_supports_custom_source_budget_up_to_200(monkeypatch):
+    instance, _, _ = _make_reranker(monkeypatch)
+    within_budget = [
+        {"unit_id": f"u{i}", "source_entity_id": f"s{i}", "text": "body"} for i in range(150)
+    ]
+
+    result = instance.rerank("q", within_budget, source_budget=200)
+    assert len(result) == 150
+
+    over_budget = [
+        {"unit_id": f"u{i}", "source_entity_id": f"s{i}", "text": "body"} for i in range(201)
+    ]
+    with pytest.raises(reranker.B0RerankerError, match="tối đa 200"):
+        instance.rerank("q", over_budget, source_budget=200)
+
+
 def test_cached_bge_tokenizer_native_pair_api_without_loading_weights(monkeypatch):
     transformers = pytest.importorskip("transformers")
     try:
@@ -601,3 +617,16 @@ def test_reranker_restores_gpu_then_offloads_on_success_or_error(monkeypatch, ba
             assert instance.rerank("q", windows) == [{**windows[0], "reranker_score": 3.0}]
     assert moves == ["cuda:1", "cpu", "release_cache"] * 2
     assert instance.model_info["device"] == "cuda:1"
+
+
+def test_context_accepts_explicit_200_source_budget():
+    rows = [
+        {"unit_id": f"u{i}", "source_entity_id": f"s{i}", "text": "body", "reranker_score": 1.0}
+        for i in range(200)
+    ]
+    result = reranker.select_b0_context(
+        rows, _BudgetTokenizer(), token_budget=5000, source_budget=200
+    )
+    assert result
+    with pytest.raises(reranker.B0RerankerError, match="tối đa 100"):
+        reranker.select_b0_context(rows, _BudgetTokenizer(), token_budget=5000)
