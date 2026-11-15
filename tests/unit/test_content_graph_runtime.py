@@ -1,9 +1,14 @@
+import copy
 import hashlib
 from dataclasses import replace
 from types import MappingProxyType
 
-from labor_law_rag.retrieval.evidence import _unit_node, build_packet
+import pytest
+
+import labor_law_rag.retrieval.graph as graph_runtime
+from labor_law_rag.retrieval.evidence import _unit_node, build_packet, validate_packet
 from labor_law_rag.retrieval.graph import (
+    GraphInputError,
     GraphStore,
     QueryEligibilityContext,
     _content_query_scope,
@@ -550,3 +555,686 @@ def test_content_role_mapping_survives_expansion_and_packet_replay():
             issue_id="history-1",
         )
         assert packet["status"] == "READY"
+
+
+def _point_content_fixture(node_specs, edge_specs, *, issue_id="issue-1", legal_as_of="2023-06-01"):
+    nodes = {}
+    context_proofs = {}
+    units = {}
+    eligible_ids = set()
+    for entity_type, entity_id, text_raw in node_specs:
+        if entity_type == "PROVISION_VERSION":
+            artifact_id = f"artifact:{entity_id}"
+            artifact_sha = hashlib.sha256(artifact_id.encode()).hexdigest()
+            content_sha = hashlib.sha256(text_raw.encode()).hexdigest()
+            source_sha = hashlib.sha256((text_raw + " official").encode()).hexdigest()
+            proof = {
+                "status": "SOURCE_CONTENT_VERIFIED",
+                "artifact_id": artifact_id,
+                "artifact_sha256": artifact_sha,
+                "source_content_sha256": source_sha,
+                "version_content_sha256": content_sha,
+                "source_locator": f"$.provisions.{entity_id}",
+                "source_element_indexes": [0],
+                "verification_basis": "VALIDATED_STRUCTURE_STAGE_BINDING",
+            }
+            context_proofs[entity_id] = {
+                key: proof[key]
+                for key in (
+                    "status",
+                    "artifact_id",
+                    "artifact_sha256",
+                    "source_content_sha256",
+                    "version_content_sha256",
+                    "source_locator",
+                    "verification_basis",
+                )
+            }
+            nodes[("SOURCE_ARTIFACT", artifact_id)] = {
+                "entity_type": "SOURCE_ARTIFACT",
+                "entity_id": artifact_id,
+                "sha256": artifact_sha,
+            }
+            nodes[("PROVISION_VERSION", entity_id)] = {
+                "entity_type": "PROVISION_VERSION",
+                "entity_id": entity_id,
+                "verification_status": "CANDIDATE",
+                "content_hash": content_sha,
+                "text_raw": text_raw,
+                "artifact_id": artifact_id,
+                "artifact_locator": proof["source_locator"],
+                "source_content_hash": source_sha,
+                "source_content_verification": proof,
+            }
+            eligible_ids.add(entity_id)
+        else:
+            nodes[(entity_type, entity_id)] = {
+                "entity_type": entity_type,
+                "entity_id": entity_id,
+            }
+
+    edges = {}
+    outgoing = {}
+    incoming = {}
+    for spec in edge_specs:
+        src_type, src_id = spec["source"]
+        tgt_type, tgt_id = spec["target"]
+        edge_type = spec["edge_type"]
+        edge_id = spec["edge_id"]
+        edge = {
+            "edge_id": edge_id,
+            "edge_type": edge_type,
+            "source_entity_type": src_type,
+            "source_entity_id": src_id,
+            "target_entity_type": tgt_type,
+            "target_entity_id": tgt_id,
+            "snapshot_id": "snapshot_2026-09-04",
+            "verification_status": spec.get("verification_status", "VERIFIED"),
+            "normative_graph_eligible": False,
+        }
+        if edge_type == "REFERENCES":
+            src_node = nodes[(src_type, src_id)]
+            proof = src_node["source_content_verification"]
+            src_text = src_node["text_raw"]
+            edge.update(
+                {
+                    "source_version_binding_status": "BOUND",
+                    "source_version_id": src_id,
+                    "artifact_id": proof["artifact_id"],
+                    "artifact_locator": proof["source_locator"],
+                    "source_content_hash": proof["source_content_sha256"],
+                    "source_content_verification": proof,
+                    "source_span_start": 0,
+                    "source_span_end": len(src_text),
+                    "source_span_text": src_text,
+                    "reference_text": src_text,
+                    "reference_kind": "LEGAL_REFERENCE",
+                    "valid_from": spec.get("valid_from", "2022-01-01"),
+                    "valid_to": spec.get("valid_to", "2024-01-01"),
+                    "start_bound_state": spec.get("start_bound_state", "KNOWN"),
+                    "end_bound_state": spec.get("end_bound_state", "KNOWN"),
+                }
+            )
+            if "closure_verified_through" in spec:
+                edge["closure_verified_through"] = spec["closure_verified_through"]
+        else:
+            edge["verification_status"] = spec.get("verification_status", "SOURCE_BOUND_STRUCTURAL")
+            edge["verification_basis"] = spec.get("verification_basis", "SOURCE_BOUND_STRUCTURE")
+            edge["artifact_id"] = None
+            edge["artifact_locator"] = None
+            edge["source_content_hash"] = None
+            edge["source_span_start"] = None
+            edge["source_span_end"] = None
+            if edge_type == "CONTAINS":
+                nodes[(tgt_type, tgt_id)]["document_id"] = src_id
+            elif edge_type == "STRUCTURAL_PARENT":
+                nodes[(src_type, src_id)]["parent_id"] = tgt_id
+                doc_id = nodes[(src_type, src_id)].setdefault("document_id", "doc-1")
+                nodes[(tgt_type, tgt_id)].setdefault("document_id", doc_id)
+            elif edge_type == "HAS_VERSION":
+                nodes[(tgt_type, tgt_id)]["provision_id"] = src_id
+        edges[edge_id] = edge
+        outgoing.setdefault((src_type, src_id), []).append(edge_id)
+        incoming.setdefault((tgt_type, tgt_id), []).append(edge_id)
+
+    graph = GraphStore(
+        manifest={
+            "graph_role": "CONTENT_QUERY_SCOPED",
+            "graph_snapshot_id": "snapshot_2026-09-04",
+            "snapshot_cutoff": "2026-09-04",
+            "logical_units_sha256": "c" * 64,
+            "normative_graph_status": "NOT_CERTIFIED",
+        },
+        nodes=nodes,
+        edges=edges,
+        outgoing={key: tuple(value) for key, value in outgoing.items()},
+        incoming={key: tuple(value) for key, value in incoming.items()},
+    )
+    query = {
+        "intent": "LEGAL_STATE",
+        "_content_query_scoped": True,
+        "legal_as_of": legal_as_of,
+        "snapshot_cutoff": "2026-09-04",
+        "issues": [
+            {
+                "issue_id": issue_id,
+                "time_basis": f"LEGAL_AS_OF:{legal_as_of} (request)",
+                "legal_as_of": legal_as_of,
+                "evidence_role": "DIRECT_RULE",
+                "required_evidence_roles": ["DIRECT_RULE"],
+            }
+        ],
+        "required_evidence_roles": ["DIRECT_RULE"],
+    }
+    context = QueryEligibilityContext(
+        query_plan_sha256=query_plan_sha256(query),
+        logical_units_sha256="c" * 64,
+        snapshot_cutoff="2026-09-04",
+        receipt_sha256="d" * 64,
+        eligible_entity_ids_by_issue=MappingProxyType({issue_id: frozenset(eligible_ids)}),
+        decision_status_by_issue_entity=MappingProxyType(
+            {(issue_id, eid): "TRUE" for eid in eligible_ids}
+        ),
+        reviewed_coverage_by_issue_entity=MappingProxyType({}),
+        applicable_segments_by_issue_entity=MappingProxyType({}),
+        source_proof_by_entity=MappingProxyType(context_proofs),
+    )
+    for entity_id in eligible_ids:
+        units[f"unit:{entity_id}"] = _content_unit(graph, entity_id)
+    return graph, units, query, context
+
+
+def test_content_graph_discovers_incoming_contains_and_references(monkeypatch):
+    graph, units, query, context = _point_content_fixture(
+        [
+            ("PROVISION_VERSION", "version-seed", "Khoản seed."),
+            ("PROVISION_VERSION", "version-citer", "Điều khác dẫn chiếu về khoản seed."),
+        ],
+        [
+            {
+                "edge_id": "edge:ref-in",
+                "edge_type": "REFERENCES",
+                "source": ("PROVISION_VERSION", "version-citer"),
+                "target": ("PROVISION_VERSION", "version-seed"),
+            }
+        ],
+    )
+    assert (
+        traversal_policy(
+            {"edge_id": "e:contains", "edge_type": "CONTAINS"},
+            {
+                "intent": "LEGAL_STATE",
+                "_content_query_scoped": True,
+                "required_evidence_roles": ["DIRECT_RULE"],
+            },
+            "INCOMING",
+        )
+        is None
+    )
+    assert (
+        traversal_policy(
+            {"edge_id": "e:ref", "edge_type": "REFERENCES"},
+            {
+                "intent": "LEGAL_STATE",
+                "_content_query_scoped": True,
+                "required_evidence_roles": ["DIRECT_RULE"],
+            },
+            "INCOMING",
+        )
+        is None
+    )
+
+    expansion = expand_from_seeds(
+        graph,
+        units,
+        query,
+        [
+            {
+                "rank": 1,
+                "source_entity_type": "PROVISION_VERSION",
+                "source_entity_id": "version-seed",
+                "unit_ids": ["unit:version-seed"],
+            }
+        ],
+        {"max_hops": 2, "max_nodes": 100, "candidate_budget": 100, "max_paths": 20},
+        eligibility_context=context,
+        issue_id="issue-1",
+    )
+    assert len(expansion["paths"]) == 1
+    step = expansion["paths"][0]["steps"][0]
+    assert step["traversal_direction"] == "INCOMING"
+    assert (step["source_entity_id"], step["target_entity_id"]) == (
+        "version-citer",
+        "version-seed",
+    )
+    packet = build_packet(
+        graph,
+        units,
+        query,
+        expansion,
+        eligibility_context=context,
+        issue_id="issue-1",
+    )
+    validate_packet(
+        packet,
+        graph,
+        units,
+        eligibility_context=context,
+    )
+
+    monkeypatch.setattr(graph_runtime, "_content_structural_proof_ok", lambda *_args: True)
+    s_graph, s_units, s_query, s_context = _point_content_fixture(
+        [
+            ("DOCUMENT", "doc-1", ""),
+            ("PROVISION_IDENTITY", "ident-a", ""),
+            ("PROVISION_IDENTITY", "ident-b", ""),
+            ("PROVISION_VERSION", "version-a", "Khoản A."),
+            ("PROVISION_VERSION", "version-b", "Khoản B."),
+        ],
+        [
+            {
+                "edge_id": "edge:c-a",
+                "edge_type": "CONTAINS",
+                "source": ("DOCUMENT", "doc-1"),
+                "target": ("PROVISION_IDENTITY", "ident-a"),
+            },
+            {
+                "edge_id": "edge:c-b",
+                "edge_type": "CONTAINS",
+                "source": ("DOCUMENT", "doc-1"),
+                "target": ("PROVISION_IDENTITY", "ident-b"),
+            },
+            {
+                "edge_id": "edge:hv-a",
+                "edge_type": "HAS_VERSION",
+                "source": ("PROVISION_IDENTITY", "ident-a"),
+                "target": ("PROVISION_VERSION", "version-a"),
+            },
+            {
+                "edge_id": "edge:hv-b",
+                "edge_type": "HAS_VERSION",
+                "source": ("PROVISION_IDENTITY", "ident-b"),
+                "target": ("PROVISION_VERSION", "version-b"),
+            },
+        ],
+    )
+    s_exp = expand_from_seeds(
+        s_graph,
+        s_units,
+        s_query,
+        [
+            {
+                "rank": 1,
+                "source_entity_type": "PROVISION_VERSION",
+                "source_entity_id": "version-a",
+                "unit_ids": ["unit:version-a"],
+            }
+        ],
+        {
+            "max_hops": 2,
+            "max_nodes": 100,
+            "candidate_budget": 100,
+            "max_paths": 20,
+            "max_physical_steps": 16,
+        },
+        eligibility_context=s_context,
+        issue_id="issue-1",
+    )
+    assert len(s_exp["paths"]) == 1
+    assert [step["traversal_direction"] for step in s_exp["paths"][0]["steps"]] == [
+        "INCOMING",
+        "INCOMING",
+        "OUTGOING",
+        "OUTGOING",
+    ]
+
+
+def test_long_physical_chain_and_path_budget_frontier_survival(monkeypatch):
+    monkeypatch.setattr(graph_runtime, "_content_structural_proof_ok", lambda *_args: True)
+    node_specs = [
+        ("PROVISION_VERSION", "version-seed", "Khoản seed."),
+        ("PROVISION_VERSION", "version-near", "Khoản gần chiếm quota proof."),
+        ("PROVISION_VERSION", "version-long-mid", "Khoản trung gian không đạt."),
+        ("PROVISION_VERSION", "version-long-end", "Khoản cuối chuỗi vật lý dài."),
+        *[("PROVISION_IDENTITY", f"ident-{i}", "") for i in range(6)],
+    ]
+    edge_specs = [
+        {
+            "edge_id": "edge:01-near",
+            "edge_type": "REFERENCES",
+            "source": ("PROVISION_VERSION", "version-seed"),
+            "target": ("PROVISION_VERSION", "version-near"),
+        },
+        {
+            "edge_id": "edge:02-hv-start",
+            "edge_type": "HAS_VERSION",
+            "source": ("PROVISION_IDENTITY", "ident-0"),
+            "target": ("PROVISION_VERSION", "version-seed"),
+        },
+        *[
+            {
+                "edge_id": f"edge:{10 + i}-parent",
+                "edge_type": "STRUCTURAL_PARENT",
+                "source": ("PROVISION_IDENTITY", f"ident-{i}"),
+                "target": ("PROVISION_IDENTITY", f"ident-{i + 1}"),
+            }
+            for i in range(5)
+        ],
+        {
+            "edge_id": "edge:20-hv-end",
+            "edge_type": "HAS_VERSION",
+            "source": ("PROVISION_IDENTITY", "ident-5"),
+            "target": ("PROVISION_VERSION", "version-long-mid"),
+        },
+        {
+            "edge_id": "edge:21-ref-discovery",
+            "edge_type": "REFERENCES",
+            "source": ("PROVISION_VERSION", "version-long-mid"),
+            "target": ("PROVISION_VERSION", "version-long-end"),
+            "end_bound_state": "UNKNOWN",
+            "valid_to": None,
+        },
+    ]
+    graph, units, query, context = _point_content_fixture(node_specs, edge_specs)
+    expansion = expand_from_seeds(
+        graph,
+        units,
+        query,
+        [
+            {
+                "rank": 1,
+                "source_entity_type": "PROVISION_VERSION",
+                "source_entity_id": "version-seed",
+                "unit_ids": ["unit:version-seed"],
+            }
+        ],
+        {
+            "policy_version": "c1-full-query-scoped-v3",
+            "max_hops": 2,
+            "max_nodes": 100,
+            "candidate_budget": 100,
+            "max_paths": 1,
+            "max_physical_steps": 16,
+        },
+        eligibility_context=context,
+        issue_id="issue-1",
+    )
+    # Branch 1 chiếm đủ max_paths=1 và branch 2 chạm PATH_BUDGET ở version-long-mid,
+    # nhưng frontier vẫn đi tiếp >4 bước vật lý tới discovery_paths ở bước thứ 8.
+    assert any(row.get("reason_code") == "PATH_BUDGET" for row in expansion["decisions"])
+    assert len(expansion["paths"]) == 1
+    assert len(expansion["discovery_paths"]) == 1
+    assert expansion["discovery_paths"][0]["physical_edge_count"] == 8
+    packet = build_packet(
+        graph,
+        units,
+        query,
+        expansion,
+        eligibility_context=context,
+        issue_id="issue-1",
+    )
+    validate_packet(
+        packet,
+        graph,
+        units,
+        eligibility_context=context,
+    )
+
+
+def test_selector_accepts_discovery_target_when_intermediate_exceeds_path_budget(monkeypatch):
+    from labor_law_rag.retrieval.c1_evidence import _validated_packets
+
+    original = build_packet
+
+    def check_selector(graph, units, query, expansion, **kwargs):
+        packet = original(graph, units, query, expansion, **kwargs)
+        nodes, _paths, _unsupported = _validated_packets(query, [{"issue_id": "issue-1", **packet}])
+        assert any(node["source_entity_id"] == "version-long-end" for node in nodes.values())
+        return packet
+
+    monkeypatch.setattr(
+        __import__(__name__, fromlist=["build_packet"]), "build_packet", check_selector
+    )
+    test_long_physical_chain_and_path_budget_frontier_survival(monkeypatch)
+
+
+def test_discovery_only_isolation_interval_rejection_promotion_and_seed_protection(monkeypatch):
+    # 1. Interval query vẫn chặn UNKNOWN_BOUND (không đưa vào discovery_paths).
+    h_graph, h_context, h_query, h_edge = _history_fixture()
+    h_context = replace(h_context, query_plan_sha256=query_plan_sha256(h_query))
+    h_edge.update({"valid_to": None, "end_bound_state": "UNKNOWN"})
+    h_units = {
+        "unit:version-a": _content_unit(h_graph, "version-a"),
+        "unit:version-b": _content_unit(h_graph, "version-b"),
+    }
+    h_exp = expand_from_seeds(
+        h_graph,
+        h_units,
+        h_query,
+        [
+            {
+                "rank": 1,
+                "source_entity_type": "PROVISION_VERSION",
+                "source_entity_id": "version-a",
+                "unit_ids": ["unit:version-a"],
+            }
+        ],
+        {"max_hops": 2, "max_nodes": 100, "candidate_budget": 100, "max_paths": 20},
+        eligibility_context=h_context,
+        issue_id="history-1",
+    )
+    assert h_exp["paths"] == []
+    assert h_exp["discovery_paths"] == []
+
+    # 2. Point query đưa UNKNOWN_BOUND vào discovery_paths và bảo vệ seed khỏi eviction.
+    monkeypatch.setattr(graph_runtime, "_content_structural_proof_ok", lambda *_args: True)
+    graph, units, query, context = _point_content_fixture(
+        [
+            ("PROVISION_IDENTITY", "ident-1", ""),
+            ("PROVISION_IDENTITY", "ident-exc", ""),
+            ("PROVISION_VERSION", "seed-1", "Điều 1."),
+            ("PROVISION_VERSION", "seed-2", "Điều 2."),
+            ("PROVISION_VERSION", "exp-discovery", "Điều 3 được dẫn chiếu không rõ cận trên."),
+            ("PROVISION_VERSION", "exp-exception", "Điều 4 trừ trường hợp ngoại lệ."),
+        ],
+        [
+            {
+                "edge_id": "edge:01-hv-seed1",
+                "edge_type": "HAS_VERSION",
+                "source": ("PROVISION_IDENTITY", "ident-1"),
+                "target": ("PROVISION_VERSION", "seed-1"),
+            },
+            {
+                "edge_id": "edge:02-sp-exc",
+                "edge_type": "STRUCTURAL_PARENT",
+                "source": ("PROVISION_IDENTITY", "ident-1"),
+                "target": ("PROVISION_IDENTITY", "ident-exc"),
+            },
+            {
+                "edge_id": "edge:03-hv-exc",
+                "edge_type": "HAS_VERSION",
+                "source": ("PROVISION_IDENTITY", "ident-exc"),
+                "target": ("PROVISION_VERSION", "exp-exception"),
+            },
+            {
+                "edge_id": "edge:1-disc",
+                "edge_type": "REFERENCES",
+                "source": ("PROVISION_VERSION", "seed-2"),
+                "target": ("PROVISION_VERSION", "exp-discovery"),
+                "end_bound_state": "UNKNOWN",
+                "valid_to": None,
+            },
+        ],
+    )
+    query["required_evidence_roles"] = ["DIRECT_RULE", "CONDITION_EXCEPTION"]
+    query["issues"][0]["required_evidence_roles"] = ["DIRECT_RULE", "CONDITION_EXCEPTION"]
+    context = replace(context, query_plan_sha256=query_plan_sha256(query))
+    expansion = expand_from_seeds(
+        graph,
+        units,
+        query,
+        [
+            {
+                "rank": 1,
+                "source_entity_type": "PROVISION_VERSION",
+                "source_entity_id": "seed-1",
+                "unit_ids": ["unit:seed-1"],
+            },
+            {
+                "rank": 2,
+                "source_entity_type": "PROVISION_VERSION",
+                "source_entity_id": "seed-2",
+                "unit_ids": ["unit:seed-2"],
+            },
+        ],
+        {
+            "max_hops": 2,
+            "max_nodes": 3,
+            "candidate_budget": 2,
+            "expansion_candidate_budget": 3,
+            "expansion_node_budget": 3,
+            "max_paths": 20,
+            "max_physical_steps": 16,
+        },
+        eligibility_context=context,
+        issue_id="issue-1",
+    )
+    candidate_by_id = {c["entity_id"]: c for c in expansion["candidates"]}
+    assert "seed-2" in candidate_by_id
+    assert "exp-exception" not in candidate_by_id
+    assert candidate_by_id["exp-discovery"].get("discovery_only") is True
+    assert expansion["paths"] == []
+    assert len(expansion["discovery_paths"]) == 1
+    packet = build_packet(
+        graph, units, query, expansion, eligibility_context=context, issue_id="issue-1"
+    )
+    validate_packet(packet, graph, units, eligibility_context=context)
+    disc_node = next(
+        n for n in packet["evidence_nodes"] if n["source_entity_id"] == "exp-discovery"
+    )
+    assert disc_node.get("discovery_only") is True
+
+    bad_node_packet = copy.deepcopy(packet)
+    for n in bad_node_packet["evidence_nodes"]:
+        if n["source_entity_id"] == "exp-discovery":
+            n.pop("discovery_only", None)
+    with pytest.raises(GraphInputError, match="EVIDENCE_CANDIDATE_MISMATCH"):
+        validate_packet(bad_node_packet, graph, units, eligibility_context=context)
+
+    bad_budget_packet = copy.deepcopy(packet)
+    bad_budget_packet["budget"]["discovery_path_count"] = 0
+    with pytest.raises(GraphInputError, match="BUDGET_EXCEEDED"):
+        validate_packet(bad_budget_packet, graph, units, eligibility_context=context)
+
+    # 3. Promotion: discovery từ seed-2 trước rồi path xác minh từ seed-1 xóa cờ discovery_only.
+    seed1_node = graph.nodes[("PROVISION_VERSION", "seed-1")]
+    graph.edges["edge:promote"] = {
+        **graph.edges["edge:1-disc"],
+        "edge_id": "edge:promote",
+        "source_entity_id": "seed-1",
+        "source_version_id": "seed-1",
+        "artifact_id": seed1_node["artifact_id"],
+        "artifact_locator": seed1_node["artifact_locator"],
+        "source_content_hash": seed1_node["source_content_hash"],
+        "source_content_verification": seed1_node["source_content_verification"],
+        "source_span_start": 0,
+        "source_span_end": len(seed1_node["text_raw"]),
+        "source_span_text": seed1_node["text_raw"],
+        "reference_text": seed1_node["text_raw"],
+        "valid_to": "2024-01-01",
+        "end_bound_state": "KNOWN",
+    }
+    graph.outgoing[("PROVISION_VERSION", "seed-1")] = (
+        *graph.outgoing.get(("PROVISION_VERSION", "seed-1"), ()),
+        "edge:promote",
+    )
+    graph.incoming[("PROVISION_VERSION", "exp-discovery")] = (
+        *graph.incoming.get(("PROVISION_VERSION", "exp-discovery"), ()),
+        "edge:promote",
+    )
+    promoted_exp = expand_from_seeds(
+        graph,
+        units,
+        query,
+        [
+            {
+                "rank": 1,
+                "source_entity_type": "PROVISION_VERSION",
+                "source_entity_id": "seed-2",
+                "unit_ids": ["unit:seed-2"],
+            },
+            {
+                "rank": 2,
+                "source_entity_type": "PROVISION_VERSION",
+                "source_entity_id": "seed-1",
+                "unit_ids": ["unit:seed-1"],
+            },
+        ],
+        {"max_hops": 2, "max_nodes": 100, "candidate_budget": 100, "max_paths": 20},
+        eligibility_context=context,
+        issue_id="issue-1",
+    )
+    promoted_by_id = {c["entity_id"]: c for c in promoted_exp["candidates"]}
+    assert "discovery_only" not in promoted_by_id["exp-discovery"]
+    assert any(p["node_refs"][-1]["entity_id"] == "exp-discovery" for p in promoted_exp["paths"])
+    promoted_packet = build_packet(
+        graph, units, query, promoted_exp, eligibility_context=context, issue_id="issue-1"
+    )
+    validate_packet(promoted_packet, graph, units, eligibility_context=context)
+    promoted_node = next(
+        n for n in promoted_packet["evidence_nodes"] if n["source_entity_id"] == "exp-discovery"
+    )
+    assert "discovery_only" not in promoted_node
+
+
+def test_discovery_only_edge_cannot_evict_seed_when_candidate_budget_full(monkeypatch):
+    monkeypatch.setattr(graph_runtime, "_content_structural_proof_ok", lambda *_args: True)
+    graph, units, query, context = _point_content_fixture(
+        [
+            ("PROVISION_VERSION", "seed-1", "Điều 1."),
+            ("PROVISION_VERSION", "seed-2", "Điều 2."),
+            (
+                "PROVISION_VERSION",
+                "exp-disc-role",
+                "Điều 3 trừ trường hợp ngoại lệ dẫn chiếu không rõ cận trên.",
+            ),
+        ],
+        [
+            {
+                "edge_id": "edge:1-disc-evict",
+                "edge_type": "REFERENCES",
+                "source": ("PROVISION_VERSION", "seed-1"),
+                "target": ("PROVISION_VERSION", "exp-disc-role"),
+                "end_bound_state": "UNKNOWN",
+                "valid_to": None,
+            }
+        ],
+    )
+    query["required_evidence_roles"] = ["DIRECT_RULE", "CONDITION_EXCEPTION"]
+    query["issues"][0]["required_evidence_roles"] = ["DIRECT_RULE", "CONDITION_EXCEPTION"]
+    context = replace(context, query_plan_sha256=query_plan_sha256(query))
+    expansion = expand_from_seeds(
+        graph,
+        units,
+        query,
+        [
+            {
+                "rank": 1,
+                "source_entity_type": "PROVISION_VERSION",
+                "source_entity_id": "seed-1",
+                "unit_ids": ["unit:seed-1"],
+            },
+            {
+                "rank": 2,
+                "source_entity_type": "PROVISION_VERSION",
+                "source_entity_id": "seed-2",
+                "unit_ids": ["unit:seed-2"],
+            },
+        ],
+        {
+            "max_hops": 2,
+            "max_nodes": 2,
+            "candidate_budget": 2,
+            "expansion_candidate_budget": 2,
+            "expansion_node_budget": 2,
+            "max_paths": 20,
+            "max_physical_steps": 16,
+        },
+        eligibility_context=context,
+        issue_id="issue-1",
+    )
+    assert "CONDITION_EXCEPTION" in expansion["role_assignments"]["exp-disc-role"]
+    candidate_ids = {c["entity_id"] for c in expansion["candidates"]}
+    assert candidate_ids == {"seed-1", "seed-2"}
+    assert expansion["discovery_paths"] == []
+    assert any(
+        d["stage"] == "TRAVERSAL"
+        and d["reason_code"] == "BUDGET_EXCEEDED"
+        and d.get("to_entity_id") == "exp-disc-role"
+        for d in expansion["decisions"]
+    )
+    assert not any(d["reason_code"] == "LOW_PRIORITY_SEED_REPLACED" for d in expansion["decisions"])
+    packet = build_packet(
+        graph, units, query, expansion, eligibility_context=context, issue_id="issue-1"
+    )
+    validate_packet(packet, graph, units, eligibility_context=context)

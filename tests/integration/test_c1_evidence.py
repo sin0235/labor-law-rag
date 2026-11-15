@@ -671,3 +671,185 @@ def test_self_reference_stays_in_packet_without_single_endpoint_generator_path(s
     assert result["status"] == "READY"
     assert result["generator_context"]["evidence_path"] == []
     assert packet["paths"][0]["path_id"] == "self-reference"
+
+
+@pytest.mark.parametrize("intro_in_corpus", [False, True])
+def test_introductory_reference_outside_issue_span_does_not_block_selector_or_broad_expansion(
+    selector_inputs, intro_in_corpus
+):
+    question = (
+        "Theo khoản 2 Điều 20 Luật 45/2019/QH14: Trường hợp nào được đơn phương chấm dứt? "
+        "Người lao động phải báo trước bao lâu?"
+    )
+    ref = {
+        "document_number": "45/2019/QH14",
+        "path": ["ARTICLE:20", "CLAUSE:2"],
+        "source_span": {"start": 5, "end": 37, "text": "khoản 2 Điều 20 Luật 45/2019/QH14"},
+    }
+    plan = deepcopy(selector_inputs["query_plan"])
+    plan["question"] = question
+    plan["explicit_provision_refs"] = [ref]
+    plan["issues"] = [
+        {
+            "issue_id": "issue-1",
+            "text": "Trường hợp nào được đơn phương chấm dứt?",
+            "evidence_role": "DIRECT_RULE",
+            "required_evidence_roles": ["DIRECT_RULE"],
+            "time_basis": "AS_OF_REQUEST",
+            "legal_as_of": "2026-08-12",
+            "source_span": {
+                "start": 39,
+                "end": 79,
+                "text": "Trường hợp nào được đơn phương chấm dứt?",
+            },
+            "explicit_provision_refs": [ref],
+        },
+        {
+            "issue_id": "issue-2",
+            "text": "Người lao động phải báo trước bao lâu?",
+            "evidence_role": "DIRECT_RULE",
+            "required_evidence_roles": ["DIRECT_RULE"],
+            "time_basis": "AS_OF_REQUEST",
+            "legal_as_of": "2026-08-12",
+            "source_span": {
+                "start": 80,
+                "end": 118,
+                "text": "Người lao động phải báo trước bao lâu?",
+            },
+            "explicit_provision_refs": [ref],
+        },
+    ]
+
+    roles, _proofs = build_source_role_assignments(
+        plan,
+        list(selector_inputs["units_by_id"].values()),
+        {
+            "issue-1": frozenset({"v-narrow", "v-article"}),
+            "issue-2": frozenset({"v-narrow", "v-article"}),
+        },
+        {
+            uid: {"version_content_sha256": hashlib.sha256(unit["text_raw"].encode()).hexdigest()}
+            for uid, unit in [
+                ("v-narrow", selector_inputs["units_by_id"]["narrow"]),
+                ("v-article", selector_inputs["units_by_id"]["article"]),
+            ]
+        },
+        {"issue-1": {"v-narrow"}, "issue-2": {"v-narrow"}},
+    )
+    assert roles["issue-1"]["v-narrow"] == ["DIRECT_RULE"]
+    assert roles["issue-2"]["v-narrow"] == ["DIRECT_RULE"]
+
+    if intro_in_corpus:
+        intro_text = "Nội dung dẫn nhập tại khoản 2 Điều 20 không thuộc ý hỏi."
+        selector_inputs["units_by_id"]["intro"] = {
+            "unit_id": "intro",
+            "unit_type": "PROVISION_VERSION",
+            "source_entity_type": "PROVISION_VERSION",
+            "source_entity_id": "v-intro",
+            "version_id": "v-intro",
+            "text_raw": intro_text,
+            "retrieval_text": intro_text,
+            "content_hash": hashlib.sha256(intro_text.encode()).hexdigest(),
+            "provenance": {"official_source_url": "https://vbpl.example.test/document/1"},
+            "temporal": {"fixture": True},
+        }
+        selector_inputs["metadata_by_unit_id"]["intro"] = {
+            "unit_type": "PROVISION_VERSION",
+            "document": {"number": "45/2019/QH14", "title": "Văn bản fixture"},
+            "structure": {"path": ["ARTICLE:20", "CLAUSE:2"]},
+        }
+
+    selector_inputs["query_plan"] = plan
+    selector_inputs["issue_packets"] = [
+        {
+            "issue_id": iid,
+            "evidence_nodes": [
+                {**deepcopy(node), "issue_ids": [iid]}
+                for node in selector_inputs["issue_packets"][0]["evidence_nodes"]
+            ],
+            "paths": [],
+        }
+        for iid in ("issue-1", "issue-2")
+    ]
+    result = _select(selector_inputs)
+    assert result["status"] == "READY"
+    assert not any(
+        d.get("reason_code") == "MISSING_REFERENCED_EVIDENCE" for d in result["diagnostics"]
+    )
+    assert "article" in _selected_ids(result)
+
+
+def test_target_reference_inside_issue_span_still_requires_evidence(selector_inputs):
+    plan = deepcopy(selector_inputs["query_plan"])
+    plan["issues"][0]["source_span"] = {
+        "start": 0,
+        "end": 45,
+        "text": "Quy định tại Điều 99 Nghị định 01/TEST là gì?",
+    }
+    plan["issues"][0]["explicit_provision_refs"] = [
+        {
+            "document_number": "01/TEST",
+            "path": ["ARTICLE:99"],
+            "source_span": {"start": 13, "end": 38, "text": "Điều 99 Nghị định 01/TEST"},
+        }
+    ]
+    selector_inputs["query_plan"] = plan
+    result = _select(selector_inputs)
+    assert result["status"] == "INSUFFICIENT_EVIDENCE"
+    assert result["reason_code"] == "MISSING_REFERENCED_EVIDENCE"
+
+
+def test_discovery_only_expansion_is_selectable_without_creating_normative_path(selector_inputs):
+    issue = selector_inputs["query_plan"]["issues"][0]
+    issue["required_evidence_roles"] = ["DIRECT_RULE", "CONDITION_EXCEPTION"]
+    text = "Trừ trường hợp đặc biệt theo quy định dẫn chiếu."
+    unit = {
+        "unit_id": "exp-discovery",
+        "unit_type": "PROVISION_VERSION",
+        "source_entity_type": "PROVISION_VERSION",
+        "source_entity_id": "v-exp-discovery",
+        "version_id": "v-exp-discovery",
+        "text_raw": text,
+        "retrieval_text": text,
+        "content_hash": hashlib.sha256(text.encode()).hexdigest(),
+        "provenance": {"official_source_url": "https://vbpl.example.test/document/1"},
+        "temporal": {"fixture": True},
+    }
+    selector_inputs["units_by_id"]["exp-discovery"] = unit
+    selector_inputs["metadata_by_unit_id"]["exp-discovery"] = {
+        "document": {"number": "01/TEST", "title": "Văn bản fixture"},
+        "structure": {"path": ["ARTICLE:45", "CLAUSE:3"]},
+    }
+    selector_inputs["reranked_candidates"].append(
+        {
+            "unit_id": "exp-discovery",
+            "source_entity_id": "v-exp-discovery",
+            "reranker_score": 0.5,
+        }
+    )
+    packet = selector_inputs["issue_packets"][0]
+    packet["evidence_nodes"].append(
+        {
+            **deepcopy(unit),
+            "evidence_id": "exp-disc-node",
+            "roles": ["CONDITION_EXCEPTION"],
+            "issue_ids": [issue["issue_id"]],
+            "origin": "EXPANSION",
+            "discovery_only": True,
+        }
+    )
+    packet["discovery_paths"] = [
+        {
+            "path_id": "disc-path-1",
+            "node_refs": [
+                {"entity_type": "PROVISION_VERSION", "entity_id": "v-narrow"},
+                {"entity_type": "PROVISION_VERSION", "entity_id": "v-exp-discovery"},
+            ],
+            "steps": [{"edge_id": "ref-disc", "edge_type": "REFERENCES"}],
+        }
+    ]
+    result = _select(selector_inputs)
+    assert result["status"] == "READY"
+    assert "exp-discovery" in _selected_ids(result)
+    assert result["selected_paths"] == []
+    assert result["generator_context"]["evidence_path"] == []

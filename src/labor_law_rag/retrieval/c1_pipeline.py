@@ -9,6 +9,7 @@ import json
 import math
 import re
 from collections import defaultdict
+from collections.abc import Mapping
 from datetime import date, timedelta
 from pathlib import Path
 from time import perf_counter
@@ -28,6 +29,7 @@ from labor_law_rag.retrieval._ranking import weighted_rrf
 from labor_law_rag.retrieval.bm25 import BM25RetrievalError, BM25Retriever
 from labor_law_rag.retrieval.c1_evidence import (
     C1EvidenceError,
+    _reference_requirements,
     build_source_role_assignments,
     select_c1_evidence,
 )
@@ -75,7 +77,7 @@ _EVENT_FACT_REASONS = {
 }
 _CONTEXT_TOKENIZER_NAME = "Qwen/Qwen3-8B-AWQ"
 _CONTEXT_TOKENIZER_REVISION = "4da05a8edb55c6046cce958586c33b61da07bb79"
-_PRE_RERANK_BUDGET = 100
+_PRE_RERANK_BUDGET = 200
 
 
 class C1PipelineError(ValueError):
@@ -778,10 +780,6 @@ class C1Pipeline:
             seed_ids_by_issue,
         )
         packets = []
-        work_budget = GraphTraversalBudget(
-            max_nodes_examined=self.graph_config.get("max_nodes_examined", 2000),
-            max_edges_examined=self.graph_config.get("max_edges_examined", 10000),
-        )
         for issue in query_plan["issues"]:
             issue_id = issue["issue_id"]
             if issue_id in (issue_clarifications or {}):
@@ -792,6 +790,7 @@ class C1Pipeline:
                         "reason_code": issue_clarifications[issue_id][1],
                         "evidence_nodes": [],
                         "paths": [],
+                        "discovery_paths": [],
                     }
                 )
                 continue
@@ -809,6 +808,11 @@ class C1Pipeline:
             ]
             role_assignments = role_assignments_by_issue[issue_id]
             role_proofs = proofs_by_issue[issue_id]
+            # Mỗi issue có lượt duyệt riêng; issue trước không được tiêu hết lượt của issue sau.
+            work_budget = GraphTraversalBudget(
+                max_nodes_examined=self.graph_config.get("max_nodes_examined", 2000),
+                max_edges_examined=self.graph_config.get("max_edges_examined", 10000),
+            )
             try:
                 expansion = expand_from_seeds(
                     graph,
@@ -831,6 +835,7 @@ class C1Pipeline:
                     issue_id=issue_id,
                     role_assignments=role_assignments,
                     role_assignment_proofs=role_proofs,
+                    validate=False,
                 )
                 validate_packet(
                     packet,
@@ -839,6 +844,7 @@ class C1Pipeline:
                     eligibility_context=context,
                     role_assignments=role_assignments,
                     role_assignment_proofs=role_proofs,
+                    replay_expansion=expansion,
                 )
             except GraphInputError as error:
                 if error.reason_code != "AFTER_SNAPSHOT" or issue_clarifications is None:
@@ -851,6 +857,7 @@ class C1Pipeline:
                         "reason_code": error.reason_code,
                         "evidence_nodes": [],
                         "paths": [],
+                        "discovery_paths": [],
                     }
                 )
                 continue
@@ -925,7 +932,11 @@ class C1Pipeline:
         return pool
 
     def _admit_full_candidates(
-        self, query_plan: dict, issue_packets: list[dict], pool: dict
+        self,
+        query_plan: dict,
+        issue_packets: list[dict],
+        pool: dict,
+        eligibility_context=None,
     ) -> list[dict]:
         limit = _PRE_RERANK_BUDGET
         selected = []
@@ -1060,6 +1071,30 @@ class C1Pipeline:
                         (issue_order[issue_id], issue_id, path.get("path_id", ""), source_ids)
                     )
 
+        # Dùng cùng owner xác định target như selector, không để Điều được hỏi trực tiếp
+        # bị lấp mất bởi các Khoản có điểm fusion cao hơn.
+        nodes = {
+            (packet["issue_id"], node["evidence_id"]): node
+            for packet in issue_packets
+            for node in packet.get("evidence_nodes", [])
+        }
+        for requirement in _reference_requirements(
+            query_plan,
+            getattr(self, "metadata_by_unit_id", {}),
+            nodes,
+            eligibility_context,
+            target_only=True,
+        ):
+            sources = {
+                nodes[key]["source_entity_id"]
+                for key in requirement["node_keys"]
+                if nodes[key]["source_entity_id"] in pool
+            }
+            if sources:
+                best = min(sources, key=lambda sid: (pool[sid]["fusion_rank"] or math.inf, sid))
+                add_group([best])
+        refresh_covered_slots()
+
         def admit_required_groups(groups: list[tuple]) -> None:
             blocked = set()
             while len(selected_ids) < limit:
@@ -1078,6 +1113,7 @@ class C1Pipeline:
                             -gain,
                             new_count,
                             order,
+                            min((pool[sid]["fusion_rank"] or math.inf) for sid in source_ids),
                             group_id,
                             tuple(source_ids),
                             key,
@@ -1086,10 +1122,10 @@ class C1Pipeline:
                     )
                 if not options:
                     return
-                options.sort(key=lambda row: row[:6])
+                options.sort(key=lambda row: row[:7])
                 best = options[0]
-                if not add_group(best[7]):
-                    blocked.add(best[6])
+                if not add_group(best[8]):
+                    blocked.add(best[7])
                     continue
                 refresh_covered_slots()
 
@@ -1227,18 +1263,18 @@ class C1Pipeline:
         }
         return result
 
-    def retrieve(
+    def _prepare_retrieval_inputs(
         self,
         question: str,
         *,
-        mode: str = "seed",
-        legal_as_of: str | None = None,
-        legal_interval: dict | None = None,
-        case_facts: list[dict] | None = None,
-        applicability_decisions: dict | None = None,
-        applicability_rules: dict | None = None,
-        document_aliases: dict[str, list[str]] | None = None,
-        query_time_context: dict | None = None,
+        mode: str,
+        legal_as_of: str | None,
+        legal_interval: dict | None,
+        case_facts: list[dict] | None,
+        applicability_decisions: dict | None,
+        applicability_rules: dict | None,
+        document_aliases: dict[str, list[str]] | None,
+        query_time_context: dict | None,
     ) -> dict:
         if mode not in {"seed", "full"}:
             raise C1PipelineError("mode phải là seed hoặc full")
@@ -1302,36 +1338,40 @@ class C1Pipeline:
             stages.append("QUERY_COMPILER")
         if not query_plan.get("issues"):
             clarification = _query_clarification(query_plan)
-            return self._response(
-                query_plan,
-                None,
-                status=clarification[0],
-                reason_code=clarification[1],
-                end_stage="QUERY_COMPILER",
-                applicability=self._applicability_input(
-                    applicability_decisions, applicability_rules
-                ),
-                query_compiler_hash=aliases_hash,
-                stage_mode=mode,
-                stages=stages,
-            )
+            return {
+                "early_response": self._response(
+                    query_plan,
+                    None,
+                    status=clarification[0],
+                    reason_code=clarification[1],
+                    end_stage="QUERY_COMPILER",
+                    applicability=self._applicability_input(
+                        applicability_decisions, applicability_rules
+                    ),
+                    query_compiler_hash=aliases_hash,
+                    stage_mode=mode,
+                    stages=stages,
+                )
+            }
 
         clarification = _query_clarification(query_plan)
         issue_clarifications = _issue_clarifications(query_plan) if mode == "full" else {}
         if mode == "full" and len(issue_clarifications) == len(query_plan["issues"]):
-            return self._response(
-                query_plan,
-                None,
-                status=clarification[0],
-                reason_code=clarification[1],
-                end_stage="QUERY_COMPILER",
-                applicability=self._applicability_input(
-                    applicability_decisions, applicability_rules
-                ),
-                query_compiler_hash=aliases_hash,
-                stage_mode=mode,
-                stages=stages,
-            )
+            return {
+                "early_response": self._response(
+                    query_plan,
+                    None,
+                    status=clarification[0],
+                    reason_code=clarification[1],
+                    end_stage="QUERY_COMPILER",
+                    applicability=self._applicability_input(
+                        applicability_decisions, applicability_rules
+                    ),
+                    query_compiler_hash=aliases_hash,
+                    stage_mode=mode,
+                    stages=stages,
+                )
+            }
 
         if mode == "full":
             graph_load_started = perf_counter()
@@ -1413,17 +1453,19 @@ class C1Pipeline:
         # Gate tắt thì chỉ làm rõ thời gian thôi chặn truy xuất, giống B0; blocker khác vẫn giữ nguyên.
         blocker = clarification if self.temporal_gate else _non_temporal_clarification(query_plan)
         if blocker is not None and mode != "full":
-            return self._response(
-                query_plan,
-                eligibility,
-                status=blocker[0],
-                reason_code=blocker[1],
-                end_stage="ELIGIBILITY",
-                applicability=applicability,
-                query_compiler_hash=aliases_hash,
-                stage_mode=mode,
-                stages=stages,
-            )
+            return {
+                "early_response": self._response(
+                    query_plan,
+                    eligibility,
+                    status=blocker[0],
+                    reason_code=blocker[1],
+                    end_stage="ELIGIBILITY",
+                    applicability=applicability,
+                    query_compiler_hash=aliases_hash,
+                    stage_mode=mode,
+                    stages=stages,
+                )
+            }
 
         eligible_row_ids = set(eligibility["eligible_row_ids"])
         if not eligible_row_ids:
@@ -1441,18 +1483,45 @@ class C1Pipeline:
                 reason = "NO_APPLICABLE_PROVISIONS"
             else:
                 reason = "UNKNOWN_APPLICABILITY"
-            return self._response(
-                query_plan,
-                eligibility,
-                status="INSUFFICIENT_EVIDENCE",
-                reason_code=reason,
-                end_stage="ELIGIBILITY",
-                applicability=applicability,
-                query_compiler_hash=aliases_hash,
-                stage_mode=mode,
-                stages=stages,
-            )
+            return {
+                "early_response": self._response(
+                    query_plan,
+                    eligibility,
+                    status="INSUFFICIENT_EVIDENCE",
+                    reason_code=reason,
+                    end_stage="ELIGIBILITY",
+                    applicability=applicability,
+                    query_compiler_hash=aliases_hash,
+                    stage_mode=mode,
+                    stages=stages,
+                )
+            }
 
+        return {
+            "early_response": None,
+            "query_plan": query_plan,
+            "eligibility": eligibility,
+            "applicability_decisions": applicability_decisions,
+            "applicability": applicability,
+            "graph": graph,
+            "issue_clarifications": issue_clarifications,
+            "aliases_hash": aliases_hash,
+            "stage_timings": stage_timings,
+            "stages": stages,
+            "full_started": full_started,
+            "eligible_row_ids": eligible_row_ids,
+        }
+
+    def _run_channels_and_fusion(
+        self,
+        question: str,
+        prep: dict,
+        *,
+        mode: str,
+    ) -> tuple[dict, list[dict], dict[str, dict]]:
+        query_plan = prep["query_plan"]
+        eligibility = prep["eligibility"]
+        eligible_row_ids = prep["eligible_row_ids"]
         try:
             exact_hits = retrieve_exact_reference_seeds(
                 query_plan,
@@ -1485,7 +1554,7 @@ class C1Pipeline:
             "bm25": self._validate_hits("bm25", bm25_hits, eligible_row_ids, issue_ids_by_row_id),
         }
         if mode == "full":
-            stages.append("CHANNELS")
+            prep["stages"].append("CHANNELS")
         try:
             fused = weighted_rrf(
                 channels["exact_reference"],
@@ -1509,20 +1578,97 @@ class C1Pipeline:
                 source_provenance=resolved["source_provenance"],
             )
             fused_by_source[source_id] = candidate
+        return channels, fused, fused_by_source
+
+    def _reconstruct_fused_candidates(
+        self,
+        fused_top: list[dict],
+        prep: dict,
+        *,
+        mode: str,
+    ) -> tuple[dict, list[dict], dict[str, dict]]:
+        if not isinstance(fused_top, list):
+            raise C1PipelineError("fused_top phải là list")
+        eligible_row_ids = prep["eligible_row_ids"]
+        issue_ids_by_row_id = prep["eligibility"]["issue_ids_by_row_id"]
+        if mode == "full":
+            prep["stages"].append("CHANNELS")
+        fused = []
+        fused_by_source = {}
+        seen_units = set()
+        for index, item in enumerate(fused_top, start=1):
+            if not isinstance(item, dict):
+                raise C1PipelineError("phần tử fused_top phải là object")
+            unit_id = item.get("unit_id")
+            source_id = item.get("source_entity_id")
+            row_id = item.get("row_id")
+            rank = item.get("rank", index)
+            if (
+                not isinstance(unit_id, str)
+                or not unit_id
+                or not isinstance(source_id, str)
+                or not source_id
+                or type(row_id) is not int
+                or type(rank) is not int
+                or rank <= 0
+            ):
+                raise C1PipelineError("phần tử fused_top thiếu định danh hoặc thứ hạng hợp lệ")
+            if row_id not in eligible_row_ids:
+                raise C1PipelineError(f"fused_top chứa row_id={row_id} ngoài eligibility mask")
+            if source_id in fused_by_source or unit_id in seen_units:
+                raise C1PipelineError("fused_top trùng source_entity_id hoặc unit_id")
+            score = _number(item.get("score"), "fused_top.score")
+            resolved = self._eligible_source(source_id, issue_ids_by_row_id)
+            if resolved["row_id"] != row_id or resolved["unit"]["unit_id"] != unit_id:
+                raise C1PipelineError("fused_top không khớp metadata row_id/unit_id")
+            candidate = {
+                "source_entity_id": source_id,
+                "score": score,
+                "rank": rank,
+                "channel_hits": copy.deepcopy(item.get("channel_hits") or {}),
+                "row_id": resolved["row_id"],
+                "unit_id": resolved["unit"]["unit_id"],
+                "eligible_issue_ids": resolved["eligible_issue_ids"],
+                "source_provenance": resolved["source_provenance"],
+            }
+            seen_units.add(unit_id)
+            fused.append(candidate)
+            fused_by_source[source_id] = candidate
+        return {"exact_reference": [], "dense": [], "bm25": []}, fused, fused_by_source
+
+    def _prepare_post_rrf_stage(
+        self,
+        prep: dict,
+        channels: dict,
+        fused: list[dict],
+        fused_by_source: dict[str, dict],
+        *,
+        mode: str,
+    ) -> dict:
+        query_plan = prep["query_plan"]
+        eligibility = prep["eligibility"]
+        applicability = prep["applicability"]
+        applicability_decisions = prep["applicability_decisions"]
+        aliases_hash = prep["aliases_hash"]
+        stage_timings = prep["stage_timings"]
+        stages = prep["stages"]
+        issue_clarifications = prep["issue_clarifications"]
 
         if not fused:
-            return self._response(
-                query_plan,
-                eligibility,
-                status="INSUFFICIENT_EVIDENCE",
-                reason_code="NO_RETRIEVAL_CANDIDATES",
-                end_stage="CHANNELS",
-                applicability=applicability,
-                channels=channels,
-                query_compiler_hash=aliases_hash,
-                stage_mode=mode,
-                stages=stages,
-            )
+            return {
+                "early_response": self._response(
+                    query_plan,
+                    eligibility,
+                    status="INSUFFICIENT_EVIDENCE",
+                    reason_code="NO_RETRIEVAL_CANDIDATES",
+                    end_stage="CHANNELS",
+                    applicability=applicability,
+                    channels=channels,
+                    query_compiler_hash=aliases_hash,
+                    stage_mode=mode,
+                    stages=stages,
+                )
+            }
 
         issue_packets = []
         eligibility_context = None
@@ -1535,7 +1681,7 @@ class C1Pipeline:
                     applicability_decisions,
                     eligibility,
                     fused_by_source,
-                    graph,
+                    prep["graph"],
                     issue_clarifications,
                 )
             except (
@@ -1549,16 +1695,69 @@ class C1Pipeline:
             stage_timings["graph_expansion_and_replay_seconds"] = perf_counter() - graph_started
             stages.append("GRAPH_EXPANSION")
             full_pool = self._full_candidate_pool(
-                issue_packets, fused_by_source, issue_ids_by_row_id
+                issue_packets, fused_by_source, eligibility["issue_ids_by_row_id"]
             )
-            admitted = self._admit_full_candidates(query_plan, issue_packets, full_pool)
+            admitted = self._admit_full_candidates(
+                query_plan, issue_packets, full_pool, eligibility_context
+            )
             candidate_pool_by_source = {
                 candidate["source_entity_id"]: candidate for candidate in admitted
             }
             if len(candidate_pool_by_source) > _PRE_RERANK_BUDGET:
-                raise C1PipelineError("C1 full vượt B_pre=100 provision version")
+                raise C1PipelineError(f"C1 full vượt B_pre={_PRE_RERANK_BUDGET} provision version")
         else:
+            admitted = list(fused_by_source.values())
             candidate_pool_by_source = fused_by_source
+
+        windows = [
+            {
+                "unit_id": candidate["unit_id"],
+                "source_entity_id": source_id,
+                "text": self.units_by_id[candidate["unit_id"]]["retrieval_text"],
+            }
+            for source_id, candidate in candidate_pool_by_source.items()
+        ]
+        if len({row["source_entity_id"] for row in windows}) > _PRE_RERANK_BUDGET:
+            raise C1PipelineError(
+                f"candidate pool vượt giới hạn {_PRE_RERANK_BUDGET} source_entity_id"
+            )
+        return {
+            "early_response": None,
+            "fused": fused,
+            "issue_packets": issue_packets,
+            "eligibility_context": eligibility_context,
+            "admitted": admitted,
+            "candidate_pool_by_source": candidate_pool_by_source,
+            "windows": windows,
+        }
+
+    def _score_and_finalize(
+        self,
+        question: str,
+        prep: dict,
+        channels: dict,
+        post_rrf: dict,
+        *,
+        mode: str,
+        reranked_scores_by_unit_id: Mapping[str, float] | None = None,
+    ) -> dict:
+        if post_rrf["early_response"] is not None:
+            return post_rrf["early_response"]
+
+        query_plan = prep["query_plan"]
+        eligibility = prep["eligibility"]
+        applicability = prep["applicability"]
+        aliases_hash = prep["aliases_hash"]
+        stage_timings = prep["stage_timings"]
+        stages = prep["stages"]
+        full_started = prep["full_started"]
+        issue_clarifications = prep["issue_clarifications"]
+        fused = post_rrf["fused"]
+        issue_packets = post_rrf["issue_packets"]
+        eligibility_context = post_rrf["eligibility_context"]
+        candidate_pool_by_source = post_rrf["candidate_pool_by_source"]
+        windows = post_rrf["windows"]
+
         if not candidate_pool_by_source:
             if mode == "full":
                 stage_timings["total_seconds"] = perf_counter() - full_started
@@ -1588,39 +1787,52 @@ class C1Pipeline:
                 query_compiler_hash=aliases_hash,
             )
 
-        windows = [
-            {
-                "unit_id": candidate["unit_id"],
-                "source_entity_id": source_id,
-                "text": self.units_by_id[candidate["unit_id"]]["retrieval_text"],
-            }
-            for source_id, candidate in candidate_pool_by_source.items()
-        ]
-        if len({row["source_entity_id"] for row in windows}) > 100:
-            raise C1PipelineError("candidate pool vượt giới hạn 100 source_entity_id")
-        if self.reranker is None:
-            try:
-                self.reranker = B0Reranker(
-                    device=self.device,
-                    max_length=self.reranker_max_length,
-                    batch_size=self.reranker_batch_size,
+        if reranked_scores_by_unit_id is not None:
+            if not isinstance(reranked_scores_by_unit_id, Mapping):
+                raise C1PipelineError("reranked_scores_by_unit_id phải là mapping")
+            reranker_started = perf_counter()
+            reranked = []
+            for row in windows:
+                unit_id = row["unit_id"]
+                if unit_id not in reranked_scores_by_unit_id:
+                    raise C1PipelineError(f"rerank thiếu điểm cho unit_id={unit_id}")
+                reranked.append(
+                    {
+                        **row,
+                        "reranker_score": _number(
+                            reranked_scores_by_unit_id[unit_id], "reranker_score"
+                        ),
+                    }
                 )
-            except (B0RerankerError, ImportError, OSError, RuntimeError) as error:
-                raise C1PipelineError(str(error)) from error
-        model_info = getattr(self.reranker, "model_info", None)
-        if (
-            not isinstance(model_info, dict)
-            or model_info.get("name") != _RERANKER_NAME
-            or model_info.get("revision") != _RERANKER_REVISION
-            or model_info.get("max_length") != self.reranker_max_length
-            or model_info.get("batch_size") != self.reranker_batch_size
-            or "device" not in model_info
-        ):
-            raise C1PipelineError("reranker không khớp model pin hoặc tham số truy vấn")
-        reranker_started = perf_counter()
-        reranked = self.reranker.rerank(question, [dict(row) for row in windows])
-        if mode == "full":
-            stage_timings["reranker_seconds"] = perf_counter() - reranker_started
+            if mode == "full":
+                stage_timings["reranker_seconds"] = perf_counter() - reranker_started
+        else:
+            if self.reranker is None:
+                try:
+                    self.reranker = B0Reranker(
+                        device=self.device,
+                        max_length=self.reranker_max_length,
+                        batch_size=self.reranker_batch_size,
+                    )
+                except (B0RerankerError, ImportError, OSError, RuntimeError) as error:
+                    raise C1PipelineError(str(error)) from error
+            model_info = getattr(self.reranker, "model_info", None)
+            if (
+                not isinstance(model_info, dict)
+                or model_info.get("name") != _RERANKER_NAME
+                or model_info.get("revision") != _RERANKER_REVISION
+                or model_info.get("max_length") != self.reranker_max_length
+                or model_info.get("batch_size") != self.reranker_batch_size
+                or "device" not in model_info
+            ):
+                raise C1PipelineError("reranker không khớp model pin hoặc tham số truy vấn")
+            reranker_started = perf_counter()
+            reranked = self.reranker.rerank(
+                question, [dict(row) for row in windows], source_budget=_PRE_RERANK_BUDGET
+            )
+            if mode == "full":
+                stage_timings["reranker_seconds"] = perf_counter() - reranker_started
+
         expected_by_id = {row["unit_id"]: row for row in windows}
         if not isinstance(reranked, list) or len(reranked) != len(windows):
             raise C1PipelineError("reranker thiếu hoặc thêm C1 logical unit")
@@ -1698,6 +1910,139 @@ class C1Pipeline:
             reranked_candidates=ranked,
             query_compiler_hash=aliases_hash,
         )
+
+    def prepare_post_rrf(
+        self,
+        question: str,
+        fused_top: list[dict],
+        *,
+        mode: str = "full",
+        legal_as_of: str | None = None,
+        legal_interval: dict | None = None,
+        case_facts: list[dict] | None = None,
+        applicability_decisions: dict | None = None,
+        applicability_rules: dict | None = None,
+        document_aliases: dict[str, list[str]] | None = None,
+        query_time_context: dict | None = None,
+    ) -> dict:
+        """Khôi phục ngữ cảnh truy vấn và chạy hậu RRF đến trước bước reranker để tách pha CPU/GPU."""
+        prep = self._prepare_retrieval_inputs(
+            question,
+            mode=mode,
+            legal_as_of=legal_as_of,
+            legal_interval=legal_interval,
+            case_facts=case_facts,
+            applicability_decisions=applicability_decisions,
+            applicability_rules=applicability_rules,
+            document_aliases=document_aliases,
+            query_time_context=query_time_context,
+        )
+        if prep["early_response"] is not None:
+            return {
+                "early_response": prep["early_response"],
+                "prep": prep,
+                "channels": {"exact_reference": [], "dense": [], "bm25": []},
+                "post_rrf": {"early_response": prep["early_response"]},
+                "windows": [],
+                "admitted": [],
+            }
+        channels, fused, fused_by_source = self._reconstruct_fused_candidates(
+            fused_top, prep, mode=mode
+        )
+        post_rrf = self._prepare_post_rrf_stage(prep, channels, fused, fused_by_source, mode=mode)
+        return {
+            "early_response": post_rrf["early_response"],
+            "prep": prep,
+            "channels": channels,
+            "post_rrf": post_rrf,
+            "windows": list(post_rrf.get("windows", [])),
+            "admitted": list(post_rrf.get("admitted", [])),
+        }
+
+    def finish_post_rrf(
+        self,
+        question: str,
+        prepared: dict,
+        *,
+        mode: str = "full",
+        reranked_scores_by_unit_id: Mapping[str, float] | None = None,
+    ) -> dict:
+        """Hoàn tất reranker (hoặc nạp điểm đã chấm) và chọn bằng chứng từ trạng thái `prepare_post_rrf`."""
+        if prepared["early_response"] is not None:
+            return prepared["early_response"]
+        return self._score_and_finalize(
+            question,
+            prepared["prep"],
+            prepared["channels"],
+            prepared["post_rrf"],
+            mode=mode,
+            reranked_scores_by_unit_id=reranked_scores_by_unit_id,
+        )
+
+    def replay_post_rrf(
+        self,
+        question: str,
+        fused_top: list[dict],
+        *,
+        mode: str = "full",
+        legal_as_of: str | None = None,
+        legal_interval: dict | None = None,
+        case_facts: list[dict] | None = None,
+        applicability_decisions: dict | None = None,
+        applicability_rules: dict | None = None,
+        document_aliases: dict[str, list[str]] | None = None,
+        query_time_context: dict | None = None,
+        reranked_scores_by_unit_id: Mapping[str, float] | None = None,
+    ) -> dict:
+        """Chạy lại chuỗi hậu RRF (graph expansion, candidate admission, rerank, evidence selection)."""
+        prepared = self.prepare_post_rrf(
+            question,
+            fused_top,
+            mode=mode,
+            legal_as_of=legal_as_of,
+            legal_interval=legal_interval,
+            case_facts=case_facts,
+            applicability_decisions=applicability_decisions,
+            applicability_rules=applicability_rules,
+            document_aliases=document_aliases,
+            query_time_context=query_time_context,
+        )
+        return self.finish_post_rrf(
+            question,
+            prepared,
+            mode=mode,
+            reranked_scores_by_unit_id=reranked_scores_by_unit_id,
+        )
+
+    def retrieve(
+        self,
+        question: str,
+        *,
+        mode: str = "seed",
+        legal_as_of: str | None = None,
+        legal_interval: dict | None = None,
+        case_facts: list[dict] | None = None,
+        applicability_decisions: dict | None = None,
+        applicability_rules: dict | None = None,
+        document_aliases: dict[str, list[str]] | None = None,
+        query_time_context: dict | None = None,
+    ) -> dict:
+        prep = self._prepare_retrieval_inputs(
+            question,
+            mode=mode,
+            legal_as_of=legal_as_of,
+            legal_interval=legal_interval,
+            case_facts=case_facts,
+            applicability_decisions=applicability_decisions,
+            applicability_rules=applicability_rules,
+            document_aliases=document_aliases,
+            query_time_context=query_time_context,
+        )
+        if prep["early_response"] is not None:
+            return prep["early_response"]
+        channels, fused, fused_by_source = self._run_channels_and_fusion(question, prep, mode=mode)
+        post_rrf = self._prepare_post_rrf_stage(prep, channels, fused, fused_by_source, mode=mode)
+        return self._score_and_finalize(question, prep, channels, post_rrf, mode=mode)
 
 
 def main(argv: list[str] | None = None) -> None:

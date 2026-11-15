@@ -86,7 +86,7 @@ class _FakeReranker:
             "device": device or "cpu",
         }
 
-    def rerank(self, question, windows):
+    def rerank(self, question, windows, *, source_budget=100):
         self.seen = [dict(row) for row in windows]
         assert all(set(row) == {"unit_id", "source_entity_id", "text"} for row in windows)
         return sorted(
@@ -356,8 +356,11 @@ def test_b0_does_not_reserve_context_for_weak_dense_seed(indexed_b0):
     pipeline = _pipeline(index_dir)
     original = pipeline.reranker.rerank
 
-    def weak_scores(question, windows):
-        return [{**row, "reranker_score": -2.0} for row in original(question, windows)]
+    def weak_scores(question, windows, *, source_budget=100):
+        return [
+            {**row, "reranker_score": -2.0}
+            for row in original(question, windows, source_budget=source_budget)
+        ]
 
     pipeline.reranker.rerank = weak_scores
     result = pipeline.retrieve("nội dung câu hỏi chung")
@@ -614,3 +617,25 @@ def test_b0_filter_rejects_unknown_version_ids(indexed_b0):
         _pipeline(index_dir).retrieve(
             "Điều 1", eligible_source_entity_ids={"b0-article-version:khong-co"}
         )
+
+
+def test_b0_candidate_budget_200_keeps_the_default_fusion_prefix(indexed_b0):
+    index_dir, _units, _model = indexed_b0
+    default = _pipeline(index_dir)
+    expanded = B0Pipeline(
+        index_dir,
+        context_token_budget=2000,
+        context_tokenizer=_WhitespaceTokenizer(),
+        candidate_budget=200,
+    )
+    assert default.candidate_budget == 100
+    first = default.retrieve("Điều 10 quy định gì?", legal_as_of="2025-01-01")
+    second = expanded.retrieve("Điều 10 quy định gì?", legal_as_of="2025-01-01")
+    assert second["fused_candidates"][:100] == first["fused_candidates"]
+    assert second["candidate_budget"] == 200
+
+
+@pytest.mark.parametrize("budget", [0, True, 301])
+def test_b0_rejects_invalid_candidate_budget(budget, tmp_path):
+    with pytest.raises(B0PipelineError, match="candidate_budget"):
+        B0Pipeline(tmp_path, context_token_budget=4096, candidate_budget=budget)

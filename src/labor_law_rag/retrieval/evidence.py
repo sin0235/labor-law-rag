@@ -69,6 +69,8 @@ def _unit_node(
         "seed_id": candidate["seed_id"],
         "eligibility_decision": "ACCEPTED",
     }
+    if candidate.get("discovery_only"):
+        node["discovery_only"] = True
     if applicable_segments is not None:
         node["applicable_segments"] = copy.deepcopy(applicable_segments)
     return node
@@ -84,6 +86,7 @@ def build_packet(
     issue_id: str | None = None,
     role_assignments: dict[str, list[str]] | None = None,
     role_assignment_proofs: list[dict] | None = None,
+    validate: bool = True,
 ) -> dict:
     snapshot_id = graph.manifest["graph_snapshot_id"]
     content_mode = graph.manifest.get("graph_role") == "CONTENT_QUERY_SCOPED"
@@ -104,6 +107,7 @@ def build_packet(
         "evidence_nodes": [],
         "candidate_refs": copy.deepcopy(expansion.get("candidates", [])),
         "paths": copy.deepcopy(expansion.get("paths", [])),
+        "discovery_paths": copy.deepcopy(expansion.get("discovery_paths", [])),
         "traversal_seeds": copy.deepcopy(expansion.get("traversal_seeds", [])),
         "diagnostics": copy.deepcopy(expansion.get("decisions", [])),
         "budget": copy.deepcopy(expansion.get("budget", {})),
@@ -224,14 +228,15 @@ def build_packet(
     if graph.manifest["graph_role"] in {"DEMO_ONLY", "AUDIT_ONLY"}:
         base["status"] = "INCOMPLETE"
         base["warnings"].append("GRAPH_NOT_NORMATIVE")
-    validate_packet(
-        base,
-        graph,
-        units,
-        eligibility_context=eligibility_context,
-        role_assignments=role_assignments,
-        role_assignment_proofs=role_assignment_proofs,
-    )
+    if validate:
+        validate_packet(
+            base,
+            graph,
+            units,
+            eligibility_context=eligibility_context,
+            role_assignments=role_assignments,
+            role_assignment_proofs=role_assignment_proofs,
+        )
     return base
 
 
@@ -243,6 +248,7 @@ def validate_packet(
     eligibility_context: QueryEligibilityContext | None = None,
     role_assignments: dict[str, list[str]] | None = None,
     role_assignment_proofs: list[dict] | None = None,
+    replay_expansion: dict | None = None,
 ) -> None:
     if not isinstance(packet, dict) or packet.get("schema_version") != SCHEMA_VERSION:
         raise GraphInputError("INVALID_PACKET_SCHEMA", "schema_version")
@@ -467,6 +473,8 @@ def validate_packet(
             row.get("origin") not in {"SEED", "EXPANSION"}
             or not isinstance(row.get("seed_id"), str)
             or not row["seed_id"]
+            or not isinstance(row.get("discovery_only", False), bool)
+            or (row.get("origin") == "SEED" and row.get("discovery_only"))
         ):
             raise GraphInputError("EVIDENCE_METADATA_MISMATCH", row["evidence_id"])
         candidate = by_candidate.get((row["source_entity_type"], row["source_entity_id"]))
@@ -475,11 +483,20 @@ def validate_packet(
             or row["unit_id"] not in candidate.get("unit_ids", [])
             or row["origin"] != candidate.get("origin")
             or row["seed_id"] != candidate.get("seed_id")
+            or bool(row.get("discovery_only")) != bool(candidate.get("discovery_only"))
             or roles != candidate.get("roles")
         ):
             raise GraphInputError("EVIDENCE_CANDIDATE_MISMATCH", row["evidence_id"])
     path_ids: set[str] = set()
-    for path in packet.get("paths", []):
+    discovery_paths = packet.get("discovery_paths", [])
+    if not isinstance(discovery_paths, list) or any(
+        not isinstance(path, dict) for path in discovery_paths
+    ):
+        raise GraphInputError("INVALID_PACKET_SCHEMA", "discovery_paths")
+    for path, discovery_only in [
+        *((path, False) for path in packet.get("paths", [])),
+        *((path, True) for path in discovery_paths),
+    ]:
         if path.get("path_id") in path_ids:
             raise GraphInputError("DUPLICATE_PATH", str(path.get("path_id")))
         path_ids.add(path["path_id"])
@@ -568,6 +585,7 @@ def validate_packet(
             if active_window is None:
                 raise GraphInputError("NO_COMMON_TEMPORAL_INTERSECTION", path["path_id"])
         semantic_prefix = ()
+        relaxed_edges = 0
         for left, right, step in zip(refs, refs[1:], steps):
             edge = graph.edges.get(step.get("edge_id"))
             if edge is None or step.get("edge_type") != edge["edge_type"]:
@@ -585,6 +603,20 @@ def validate_packet(
                 issue_id=issue_id,
                 history_window=active_window,
             )
+            if (
+                discovery_only
+                and content_mode
+                and not is_interval_query
+                and edge["edge_type"] == "REFERENCES"
+                and reason in {"UNKNOWN_BOUND", "CLOSURE_NOT_VERIFIED"}
+                and step.get("discovery_reason") == reason
+            ):
+                if step.get("eligibility_decision") != "DISCOVERY_ONLY":
+                    raise GraphInputError("PATH_METADATA_MISMATCH", path["path_id"])
+                relaxed_edges += 1
+                reason = None
+            elif step.get("eligibility_decision") != "ACCEPTED" or "discovery_reason" in step:
+                raise GraphInputError("PATH_METADATA_MISMATCH", path["path_id"])
             if reason:
                 raise GraphInputError(reason, path["path_id"])
             if edge["edge_type"] in SEMANTIC_EDGES:
@@ -600,8 +632,6 @@ def validate_packet(
                 )
                 if active_window is None:
                     raise GraphInputError("NO_COMMON_TEMPORAL_INTERSECTION", path["path_id"])
-            if step.get("eligibility_decision") != "ACCEPTED":
-                raise GraphInputError("PATH_METADATA_MISMATCH", path["path_id"])
             for ref in (left, right):
                 if ref["entity_type"] == "PROVISION_VERSION":
                     endpoint_units = [
@@ -650,6 +680,10 @@ def validate_packet(
                 raise GraphInputError("PATH_INTERVAL_MISMATCH", path["path_id"])
         elif "applicable_interval" in path:
             raise GraphInputError("PATH_INTERVAL_MISMATCH", path["path_id"])
+        if discovery_only and not relaxed_edges:
+            raise GraphInputError(
+                "PATH_METADATA_MISMATCH", "discovery path thiếu cạnh discovery-only"
+            )
     for row in packet.get("evidence_nodes", []):
         if row["origin"] == "EXPANSION" and not any(
             (
@@ -658,7 +692,7 @@ def validate_packet(
                 or {"entity_type": row["source_entity_type"], "entity_id": row["source_entity_id"]}
                 in path.get("support_entity_refs", [])
             )
-            for path in packet.get("paths", [])
+            for path in (discovery_paths if row.get("discovery_only") else packet.get("paths", []))
         ):
             raise GraphInputError("MISSING_EVIDENCE_PATH", row["evidence_id"])
     covered = {role for row in packet.get("evidence_nodes", []) for role in row["roles"]}
@@ -687,6 +721,10 @@ def validate_packet(
         type(budget.get(field)) is not int or budget[field] < 0 for field in fields
     ):
         raise GraphInputError("INVALID_PACKET_BUDGET", "budget")
+    if "discovery_path_count" in budget and (
+        type(budget["discovery_path_count"]) is not int or budget["discovery_path_count"] < 0
+    ):
+        raise GraphInputError("INVALID_PACKET_BUDGET", "discovery_path_count")
     if content_mode:
         expansion_fields = ("expansion_candidate_budget", "expansion_node_budget")
         if any(type(budget.get(field)) is not int for field in expansion_fields) or any(
@@ -697,9 +735,10 @@ def validate_packet(
         raise GraphInputError("INVALID_PACKET_BUDGET", "policy_version")
     if budget["max_hops"] not in (1, 2) or not 1 <= budget["candidate_budget"] <= 100:
         raise GraphInputError("INVALID_PACKET_BUDGET", "policy limits")
+    all_paths = (*packet["paths"], *discovery_paths)
     if any(
         step.get("policy_version") != budget["policy_version"]
-        for path in packet["paths"]
+        for path in all_paths
         for step in path["steps"]
     ):
         raise GraphInputError("INVALID_PACKET_BUDGET", "path policy_version")
@@ -711,12 +750,17 @@ def validate_packet(
     over_budget = (
         len(candidates) != budget["candidate_count"]
         or len(packet.get("paths", [])) != budget["path_count"]
+        or (
+            "discovery_path_count" in budget
+            and len(discovery_paths) != budget["discovery_path_count"]
+        )
         or len(packet["paths"]) > budget["max_paths"]
+        or len(discovery_paths) > budget["max_paths"]
         or budget["candidate_count"] > candidate_limit
         or any(
             path["physical_edge_count"] > budget["max_physical_steps"]
             or path["semantic_hop_count"] > budget["max_hops"]
-            for path in packet["paths"]
+            for path in all_paths
         )
     )
     if over_budget:
@@ -746,7 +790,7 @@ def validate_packet(
         )
     elif content_mode:
         raise GraphInputError("INVALID_PACKET_BUDGET", "missing work_budget")
-    if any(path["semantic_hop_count"] == 2 for path in packet["paths"]):
+    if discovery_paths or any(path["semantic_hop_count"] == 2 for path in packet["paths"]):
         # Coverage cuối không cho biết role nào còn thiếu khi mở hop thứ hai.
         # Replay lại policy stateful chung, kể cả seed đã bị loại.
         seeds = packet.get("traversal_seeds")
@@ -756,22 +800,33 @@ def validate_packet(
             or any(not isinstance(seed, dict) for seed in seeds)
         ):
             raise GraphInputError("INVALID_PACKET_SEEDS", "two-hop replay requires traversal_seeds")
-        try:
-            replay = expand_from_seeds(
-                graph,
-                units,
-                query,
-                seeds,
-                budget,
-                eligibility_context=eligibility_context,
-                issue_id=issue_id,
-                role_assignments=assignments if content_mode else None,
-                role_assignment_proofs=proofs if content_mode else None,
-                work_budget=replay_work_budget,
-            )
-        except (KeyError, TypeError, ValueError) as exc:
-            raise GraphInputError("INVALID_PACKET_SEEDS", str(exc)) from exc
-        if replay["paths"] != packet["paths"] or replay["candidates"] != candidates:
+        if replay_expansion is not None:
+            if seeds != replay_expansion.get("traversal_seeds") or budget != replay_expansion.get(
+                "budget"
+            ):
+                raise GraphInputError("PACKET_TRAVERSAL_MISMATCH", "stateful two-hop policy")
+            replay = replay_expansion
+        else:
+            try:
+                replay = expand_from_seeds(
+                    graph,
+                    units,
+                    query,
+                    seeds,
+                    budget,
+                    eligibility_context=eligibility_context,
+                    issue_id=issue_id,
+                    role_assignments=assignments if content_mode else None,
+                    role_assignment_proofs=proofs if content_mode else None,
+                    work_budget=replay_work_budget,
+                )
+            except (KeyError, TypeError, ValueError) as exc:
+                raise GraphInputError("INVALID_PACKET_SEEDS", str(exc)) from exc
+        if (
+            replay["paths"] != packet["paths"]
+            or replay.get("discovery_paths", []) != discovery_paths
+            or replay["candidates"] != candidates
+        ):
             raise GraphInputError("PACKET_TRAVERSAL_MISMATCH", "stateful two-hop policy")
         if work is not None and replay["budget"]["work_budget"] != work:
             raise GraphInputError("PACKET_TRAVERSAL_MISMATCH", "work_budget replay")

@@ -1,9 +1,11 @@
 """Relevance của seed phải đứng trước ID khi hai nhóm cùng hoàn thành yêu cầu."""
 
+from labor_law_rag.retrieval import c1_pipeline
 from labor_law_rag.retrieval.c1_pipeline import C1Pipeline
 
 
-def test_admission_uses_seed_relevance_before_path_id_at_the_candidate_budget():
+def test_admission_uses_seed_relevance_before_path_id_at_the_candidate_budget(monkeypatch):
+    monkeypatch.setattr(c1_pipeline, "_PRE_RERANK_BUDGET", 100)
     issue = "issue-1"
     plan = {
         "issues": [
@@ -57,7 +59,8 @@ def test_admission_uses_seed_relevance_before_path_id_at_the_candidate_budget():
     ] == ids
 
 
-def test_admission_preserves_a_direct_whole_target_before_filling_relevance_slots():
+def test_admission_preserves_a_direct_whole_target_before_filling_relevance_slots(monkeypatch):
+    monkeypatch.setattr(c1_pipeline, "_PRE_RERANK_BUDGET", 100)
     issue = "I1"
     plan = {
         "issues": [
@@ -110,3 +113,91 @@ def test_admission_preserves_a_direct_whole_target_before_filling_relevance_slot
     assert len(selected) == 100
     assert selected[0]["source_entity_id"] == "target"
     assert "seed-99" not in {row["source_entity_id"] for row in selected}
+
+
+def test_admission_budget_is_200_and_skips_contextual_or_non_pool_targets():
+    assert c1_pipeline._PRE_RERANK_BUDGET == 200
+    issue = "I1"
+    plan = {
+        "issues": [
+            {
+                "issue_id": issue,
+                "source_span": {"start": 40, "end": 80, "text": "Ý chính trong span"},
+                "required_evidence_roles": ["SOURCE_CONTENT"],
+                "explicit_provision_refs": [
+                    {
+                        "document_number": "01/TEST",
+                        "path": ["ARTICLE:9"],
+                        "source_span": {"start": 5, "end": 18, "text": "Điều 9 01/TEST"},
+                    },
+                    {
+                        "document_number": "01/TEST",
+                        "path": ["ARTICLE:10"],
+                        "source_span": {"start": 45, "end": 60, "text": "Điều 10 01/TEST"},
+                    },
+                ],
+            }
+        ]
+    }
+    pool = {
+        f"seed-{i:03}": {
+            "source_entity_id": f"seed-{i:03}",
+            "unit_id": f"seed-{i:03}",
+            "fusion_rank": i + 1,
+            "fusion_score": 1 / (61 + i),
+            "issue_roles": {issue: ["SOURCE_CONTENT"]},
+            "graph_rank": {},
+        }
+        for i in range(210)
+    }
+    nodes = [
+        *[
+            {
+                "evidence_id": sid,
+                "unit_id": sid,
+                "source_entity_id": sid,
+                "unit_type": "PROVISION_VERSION",
+            }
+            for sid in pool
+        ],
+        {
+            "evidence_id": "non-pool-target",
+            "unit_id": "non-pool-target",
+            "source_entity_id": "non-pool-target",
+            "unit_type": "PROVISION_VERSION",
+        },
+        {
+            "evidence_id": "contextual-only",
+            "unit_id": "contextual-only",
+            "source_entity_id": "seed-205",
+            "unit_type": "PROVISION_VERSION",
+        },
+    ]
+    packets = [{"issue_id": issue, "evidence_nodes": nodes, "paths": []}]
+    pipeline = C1Pipeline.__new__(C1Pipeline)
+    pipeline.metadata_by_unit_id = {
+        **{
+            sid: {
+                "unit_type": "PROVISION_VERSION",
+                "document": {"number": "01/TEST"},
+                "structure": {"path": ["ARTICLE:1"]},
+            }
+            for sid in pool
+        },
+        "non-pool-target": {
+            "unit_type": "PROVISION_VERSION",
+            "document": {"number": "01/TEST"},
+            "structure": {"path": ["ARTICLE:10"]},
+        },
+        "contextual-only": {
+            "unit_type": "PROVISION_VERSION",
+            "document": {"number": "01/TEST"},
+            "structure": {"path": ["ARTICLE:9"]},
+        },
+    }
+
+    selected = pipeline._admit_full_candidates(plan, packets, pool)
+    selected_ids = {row["source_entity_id"] for row in selected}
+    assert len(selected) == 200
+    assert "seed-205" not in selected_ids
+    assert "non-pool-target" not in selected_ids

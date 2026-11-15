@@ -234,3 +234,13 @@ docs/superpowers/*
 !artifacts/runs/expand/eval_seed_ablation_2026-11-14/*.py
 !artifacts/runs/expand/eval_seed_ablation_2026-11-14/*.sh
 !artifacts/runs/expand/eval_seed_ablation_2026-11-14/kernel-metadata.json
+!artifacts/runs/expand/corpus_primary_rebuild_2026-11-14/
+!artifacts/runs/expand/corpus_primary_rebuild_2026-11-14/*.py
+!artifacts/runs/expand/corpus_primary_rebuild_2026-11-14/EVAL_SCOPE.json
+!artifacts/runs/expand/corpus_primary_rebuild_2026-11-14/TRAINING_PLAN.json
+!artifacts/runs/expand/eval_p1_real_v4_2026-11-15/
+!artifacts/runs/expand/eval_p1_real_v4_2026-11-15/model_publication.json
+!artifacts/runs/expand/eval_p1_real_v4_2026-11-15/P1_REAL_V4_BUNDLE_MANIFEST.json
+!artifacts/runs/expand/eval_p1_real_v4_2026-11-15/kaggle_kernel/
+!artifacts/runs/expand/eval_p1_real_v4_2026-11-15/kaggle_kernel/kernel.py
+!artifacts/runs/expand/eval_p1_real_v4_2026-11-15/kaggle_kernel/kernel-metadata.json
