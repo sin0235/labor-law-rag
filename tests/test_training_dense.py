@@ -906,6 +906,67 @@ def test_expand_article_positives_keeps_gold_caps_and_drops_colliding_negatives(
     assert capped[0].positives == ("a2", "a1")
 
 
+def test_expand_article_positives_drops_alnum_and_vbhn_equiv_negatives():
+    base = (
+        "Người lao động làm việc đủ mười hai tháng cho một người sử dụng lao động "
+        "thì được nghỉ hằng năm hưởng nguyên lương theo hợp đồng."
+    )
+    sibling = (
+        "Người lao động làm việc đủ mười hai tháng tại doanh nghiệp thì được nghỉ "
+        "thêm ngày phép hằng năm theo quy định."
+    )
+    sibling_punct = (
+        "Người lao động làm việc đủ mười hai tháng tại doanh nghiệp; thì được nghỉ "
+        "thêm ngày phép hằng năm theo quy định!"
+    )
+    sibling_vbhn = (
+        "Người lao động làm việc đủ mười hai tháng tại doanh nghiệp thì được nghỉ "
+        "thêm ngày phép hằng năm theo quy"
+    )
+    other = "Thời giờ làm việc bình thường không quá tám giờ trong một ngày và bốn mươi tám giờ."
+
+    def meta(uid, doc, article, title=""):
+        return {
+            "unit_id": uid,
+            "source_entity_id": f"se-{uid}",
+            "document": {"number": doc, "title": title},
+            "structure": {"path": [f"ARTICLE:{article}"]},
+            "unit_type": "PROVISION_VERSION",
+        }
+
+    units = [
+        {"unit_id": "a1", "text_raw": base},
+        {"unit_id": "a2", "text_raw": sibling},
+        {"unit_id": "n_punct", "text_raw": sibling_punct},
+        {"unit_id": "n_vbhn", "text_raw": sibling_vbhn},
+        {"unit_id": "n_other", "text_raw": other},
+    ]
+    metadata = [
+        meta("a1", "45/2019/QH14", 113, "Bộ luật Lao động"),
+        meta("a2", "45/2019/QH14", 113, "Bộ luật Lao động"),
+        meta("n_punct", "145/2020/NĐ-CP", 66, "Nghị định 145"),
+        meta("n_vbhn", "5325/VBHN-BLĐTBXH", 10, "Văn bản hợp nhất"),
+        meta("n_other", "45/2019/QH14", 105, "Bộ luật Lao động"),
+    ]
+    view = dense.build_view(units, metadata, [])
+    q = dense.Query(
+        "q_alnum",
+        "nghỉ phép hằng năm",
+        "train",
+        "EXTERNAL_QA",
+        ("a1",),
+        (
+            {"unit_id": "n_punct", "type": "N_LEX"},
+            {"unit_id": "n_vbhn", "type": "N_LEX"},
+            {"unit_id": "n_other", "type": "N_LEX"},
+        ),
+    )
+    out, stats = dense.expand_article_positives([q], view, cap=4)
+    assert out[0].positives == ("a1", "a2")
+    assert [n["unit_id"] for n in out[0].negatives] == ["n_other"]
+    assert stats["negatives_dropped"] == 2.0
+
+
 def test_expand_article_positives_by_relevance_orders_and_filters_siblings():
     def unit(uid, text):
         return {"unit_id": uid, "text_raw": text}

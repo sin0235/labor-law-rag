@@ -634,6 +634,54 @@ def test_v4_cells_change_only_external_label_fix():
         assert new.model_dump(exclude=ignored) == old.model_dump(exclude=ignored)
 
 
+def test_mix13_v5_cell_changes_only_external_label_fix():
+    """Ô mix13_v5_ance giống hệt mix13_ance, chỉ đổi file pairs sang bản vá nhãn EXTERNAL_QA v5."""
+    root = Path(__file__).resolve().parents[1] / "configs/training/dense"
+    new = load_config(root / "p1_bge_m3_qsplit_mix13_v5_ance.yaml")[0]
+    old = load_config(root / "p1_bge_m3_qsplit_mix13_ance.yaml")[0]
+    assert new.data.pairs_extra == "train_pairs_qsplit_mix13_v5.jsonl"
+    assert (
+        new.data.pairs_extra_sha256
+        == "658df8d4d3894b030ddafffc26f8a59951c538f7e182501b1036a33ca767e196"
+    )
+    assert new.data.pairs_extra_sha256 != old.data.pairs_extra_sha256
+    assert new.output_dir.endswith("p1_bge_m3_qsplit_mix13_v5_ance")
+    ignored = {"data": {"pairs_extra", "pairs_extra_sha256"}, "output_dir": True}
+    assert new.model_dump(exclude=ignored) == old.model_dump(exclude=ignored)
+
+
+def test_real_v5_cell_changes_only_external_label_fix():
+    """Ô real_v5_ance giống hệt real_ance, chỉ đổi file pairs sang bản vá nhãn EXTERNAL_QA v5."""
+    root = Path(__file__).resolve().parents[1] / "configs/training/dense"
+    new = load_config(root / "p1_bge_m3_qsplit_real_v5_ance.yaml")[0]
+    old = load_config(root / "p1_bge_m3_qsplit_real_ance.yaml")[0]
+    assert new.data.pairs_extra == "train_pairs_qsplit_real_v5.jsonl"
+    assert (
+        new.data.pairs_extra_sha256
+        == "a87139c60df6e41c47c6dc48505143cc79b0f3fe7a8af29b8dfb059dfc4af772"
+    )
+    assert new.data.pairs_extra_sha256 != old.data.pairs_extra_sha256
+    assert new.output_dir.endswith("p1_bge_m3_qsplit_real_v5_ance")
+    ignored = {"data": {"pairs_extra", "pairs_extra_sha256"}, "output_dir": True}
+    assert new.model_dump(exclude=ignored) == old.model_dump(exclude=ignored)
+
+
+def test_mix4k3k_v5_cell_changes_only_curated_pairs():
+    """Ô mix4k3k_v5_ance giống hệt mix13_v5_ance, chỉ đổi file pairs sang bản tinh lọc v5 mix4k3k."""
+    root = Path(__file__).resolve().parents[1] / "configs/training/dense"
+    new = load_config(root / "p1_bge_m3_qsplit_mix4k3k_v5_ance.yaml")[0]
+    old = load_config(root / "p1_bge_m3_qsplit_mix13_v5_ance.yaml")[0]
+    assert new.data.pairs_extra == "train_pairs_qsplit_mix4k3k_v5.jsonl"
+    assert (
+        new.data.pairs_extra_sha256
+        == "2262ff2f52e2888710e27674c27870c42748d51499a91b418ccf3196e0d095dd"
+    )
+    assert new.data.pairs_extra_sha256 != old.data.pairs_extra_sha256
+    assert new.output_dir.endswith("p1_bge_m3_qsplit_mix4k3k_v5_ance")
+    ignored = {"data": {"pairs_extra", "pairs_extra_sha256"}, "output_dir": True}
+    assert new.model_dump(exclude=ignored) == old.model_dump(exclude=ignored)
+
+
 def test_off_ance_is_real_ance_with_official_only_pairs():
     """Ô mốc off_ance giống hệt real_ance, chỉ đổi file pairs sang các dòng OFFICIAL_QA của real v3."""
     root = Path(__file__).resolve().parents[1] / "configs/training/dense"
@@ -645,14 +693,14 @@ def test_off_ance_is_real_ance_with_official_only_pairs():
 
 
 def test_mmbert_ance_cells_mirror_bge_m3_cells():
-    """Ba ô mmBERT của lưới tỉ lệ synthetic chỉ khác ô BGE-M3 cùng tên ở backbone và lr.
+    """Các ô mmBERT của lưới tỉ lệ synthetic (v3 và v5) chỉ khác ô BGE-M3 cùng tên ở backbone và lr.
 
     Dữ liệu, khóa chọn pipeline_recall@10, N_DENSE, nhịp eval, warmup và early stopping phải trùng để lưới 2 x 2
     (backbone x tỉ lệ synthetic) so được; backbone và lr lấy đúng như c1_mmbert_proposed.yaml.
     """
     mmbert, _ = load_config(CONFIG_DIR / "c1_mmbert_proposed.yaml")
     ignored = {"model": True, "search": True, "output_dir": True}
-    for cell in ("real", "mix13", "mixall"):
+    for cell in ("real", "mix13", "mixall", "real_v5", "mix13_v5", "mix4k3k_v5"):
         mm, _ = load_config(CONFIG_DIR / f"c1_mmbert_qsplit_{cell}_ance.yaml")
         bge, _ = load_config(CONFIG_DIR / f"p1_bge_m3_qsplit_{cell}_ance.yaml")
         assert mm.model == mmbert.model and mm.search == mmbert.search

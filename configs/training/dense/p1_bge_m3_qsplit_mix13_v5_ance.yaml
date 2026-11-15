@@ -1,0 +1,39 @@
+# p1_bge_m3_qsplit_mix13_v5_ance (15/11/2026): như mix13_ance, chỉ đổi file pairs sang bản vá nhãn EXTERNAL_QA v5.
+# fix_external_labels_v5.py vá 5 lớp lỗi còn lại sau v4 trên EXTERNAL_QA và kiểm lại tập ứng viên negative:
+# mở rộng bảng tương đương VB hợp nhất (shingle overlap >= 0.90) và chuẩn hóa chữ-số, lọc hết câu external
+# có positive trùng văn bản với negative (bỏ thêm 94 câu external so với v4 -> còn 8.888 câu train/EXTERNAL_QA),
+# giữ nguyên 257 train/OFFICIAL_QA, 4.818 train/SYNTHETIC, 77 dev/OFFICIAL_QA và 770 dev/SYNTHETIC (tổng 14.810 dòng).
+# Tỉ lệ synthetic trên tập train mix13 v5: 4.818 / 13.963 = 34,5%. Kết hợp cùng bản vá runtime train_mining.py + dense.py.
+extends: base.yaml
+model:
+  name: BAAI/bge-m3
+  revision: 5617a9f61b028005a4858fdac845db406aefb181
+  pooling: cls
+  max_seq_length: 8192
+data:
+  pairs: train/pairs.jsonl
+  positive_level: article
+  article_sibling_order: relevance
+  article_sibling_min_ratio: 0.5
+  pairs_extra: train_pairs_qsplit_mix13_v5.jsonl
+  pairs_extra_sha256: 658df8d4d3894b030ddafffc26f8a59951c538f7e182501b1036a33ca767e196
+  official_train_repeat: 4
+  extra_dev: dev_source_qa.jsonl
+  extra_dev_sha256: ae709964a868357e008165b2f723d0515b2bc4f131a0352a7a4f4673ac73eca4
+  dev_pipeline: dev_pipeline_official_v1.json
+  dev_pipeline_sha256: eb24e501f8c645e6046307d2d4b86f1a0b91479e7833040ed42b08f827a29387
+  mine_dense_keep: 4
+  mine_dense_top_k: 64
+  mine_dense_ratio: 0.95
+train:
+  warmup_steps: null
+  warmup_epochs: 0.1
+  early_stopping_min_delta: 0.0
+eval:
+  every_steps: null
+  evals_per_epoch: 4
+  select_metric: pipeline_recall@10
+  select_origin: OFFICIAL_QA
+  select_level: article
+  select_k: 10
+output_dir: /kaggle/working/p1_bge_m3_qsplit_mix13_v5_ance
