@@ -153,3 +153,54 @@ def test_dev_protection_closes_multi_article_positive_groups(view):
     assert "lex" not in protected
     assert tm.n_lex({"same_art": 10.0, "sib": 8.0, "lex": 1.0}, protected, 8) == ["lex"]
     assert tm.expand_article_groups(view, groups, set()) == set()
+
+
+def test_mask_and_in_batch_cover_alnum_and_vbhn_equiv(monkeypatch):
+    monkeypatch.setattr(
+        tm,
+        "temporal_validity",
+        lambda *_args, **_kwargs: {"status": "FALSE", "reason_code": "OUTSIDE_EFFECTIVITY"},
+    )
+    base_text = (
+        "Người lao động làm việc đủ mười hai tháng cho một người sử dụng lao động "
+        "thì được nghỉ hằng năm hưởng nguyên lương theo hợp đồng lao động đã giao kết."
+    )
+    # VBHN sai khác 1 từ cuối (>= 90% shingle 6-gram trùng, >= 20 từ)
+    vbhn_text = (
+        "Người lao động làm việc đủ mười hai tháng cho một người sử dụng lao động "
+        "thì được nghỉ hằng năm hưởng nguyên lương theo hợp đồng lao động đã giao"
+    )
+    # Khác dấu câu với bản gốc
+    punct_text = (
+        "Người lao động làm việc đủ mười hai tháng cho một người sử dụng lao động; "
+        "thì được nghỉ hằng năm, hưởng nguyên lương theo hợp đồng lao động đã giao kết!"
+    )
+    diff_text = (
+        "Thời giờ làm việc bình thường không quá tám giờ trong một ngày và không quá "
+        "bốn mươi tám giờ trong một tuần đối với người lao động."
+    )
+    rows = [
+        unit("base", "45/2019/QH14", ["ARTICLE:113"], base_text, "v1"),
+        unit("vbhn", "5325/VBHN-BLĐTBXH", ["ARTICLE:10"], vbhn_text, "v2"),
+        unit("punct", "145/2020/NĐ-CP", ["ARTICLE:66"], punct_text, "v3"),
+        unit("diff", "45/2019/QH14", ["ARTICLE:105"], diff_text, "v4"),
+    ]
+    view = tm.build_view([r[0] for r in rows], [r[1] for r in rows], [])
+    assert tm.same_text(view, "base", "punct")
+    assert tm.same_text(view, "base", "vbhn")
+    assert not tm.same_text(view, "base", "diff")
+    assert {"base", "vbhn", "punct"} <= tm.build_mask(view, ["base"], set(), [])
+    assert tm.protect(view, {"45/2019/QH14::article:113"}) == {"base", "vbhn", "punct"}
+    assert tm.in_batch_masked(view, ["base"], "vbhn")
+    assert tm.in_batch_masked(view, ["base"], "punct")
+    assert not tm.in_batch_masked(view, ["base"], "diff")
+
+
+def test_same_text_backward_compatible_with_minimal_view():
+    minimal = tm.CorpusView(
+        units={"a": {"unit_id": "a"}, "b": {"unit_id": "b"}},
+        meta={"a": {"unit_id": "a"}, "b": {"unit_id": "b"}},
+        text={"a": "cùng văn bản", "b": "cùng văn bản"},
+    )
+    assert tm.same_text(minimal, "a", "b")
+    assert tm._text_peers(minimal, "a") == set()

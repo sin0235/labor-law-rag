@@ -15,8 +15,6 @@ _ROLLED_BACK_C1_POST_V48 = frozenset(
         "tests/integration/test_c1_evidence.py::test_selector_preserves_source_bound_chapeau_in_the_actual_projection",
         "tests/integration/test_claim_dependencies.py::test_bound_context_accepts_the_pinned_frame_but_quotes_only_its_source_body",
         "tests/integration/test_metadata_index.py::test_metadata_preserves_multiword_structure_labels_and_distinct_appendices",
-        "tests/test_c1_admission_priority.py::test_admission_preserves_a_direct_whole_target_before_filling_relevance_slots",
-        "tests/test_c1_admission_priority.py::test_admission_uses_seed_relevance_before_path_id_at_the_candidate_budget",
         "tests/test_c1_content_reranking.py::test_canonical_article_in_attachment_keeps_its_source_scope",
         "tests/test_c1_content_unit_contract.py::test_reranker_cannot_borrow_a_siblings_body_from_its_article",
         "tests/test_c1_focused_context.py::test_form_context_does_not_include_other_forms_appendix_body",

@@ -238,7 +238,7 @@ class _TrackingReranker:
             "device": device or "cpu",
         }
 
-    def rerank(self, question, windows):
+    def rerank(self, question, windows, *, source_budget=100):
         type(self).seen_question = question
         type(self).seen_windows = [dict(row) for row in windows]
         return [
@@ -382,6 +382,7 @@ def test_c1_returns_issue_scoped_unsupported_after_snapshot(
     assert issue_packet["reason_code"] == "AFTER_SNAPSHOT"
     assert issue_packet["evidence_nodes"] == []
     assert issue_packet["paths"] == []
+    assert issue_packet["discovery_paths"] == []
 
 
 def test_c1_clarifies_unresolved_issue_time_before_scoring(tmp_path, monkeypatch):
@@ -873,7 +874,7 @@ def test_c1_rejects_tampered_reranker_output(tmp_path, monkeypatch, tamper, mess
     )
 
     class TamperingReranker(_TrackingReranker):
-        def rerank(self, question, windows):
+        def rerank(self, question, windows, *, source_budget=100):
             return [
                 {
                     **row,

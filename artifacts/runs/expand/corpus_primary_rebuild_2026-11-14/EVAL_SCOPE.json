@@ -1,0 +1,74 @@
+{
+  "namespace": "expand",
+  "status": "NATIVE_FULL_EVAL_IN_PROGRESS",
+  "required_systems": [
+    "B0",
+    "C1",
+    "C1-BM25",
+    "C1-AITeamVN"
+  ],
+  "queries_per_system": 143,
+  "expected_runs": 572,
+  "gold_pairs": 325,
+  "training_allowed": false,
+  "full_inference_resubmit_allowed": false,
+  "old_result_replay_allowed": false,
+  "data_preparation_job_is_training_branch": true,
+  "responsible_person": "Trần Phúc Toàn",
+  "source_config": "configs/evaluation/panel_unified_143_rebuild_2026-11-14.json",
+  "kernels": {
+    "B0/C1": {
+      "kernel_sha256": "d97d72216849c9f935c85a89aa9314b66a19b9fdd19a48a86055e292ae3d6b76",
+      "source_receipt": "artifacts/runs/expand/corpus_primary_rebuild_2026-11-14/eval_kernel_tlcn-rebuild-primary-q1_v1/source_receipt.json"
+    },
+    "C1-BM25": {
+      "kernel_sha256": "f300763472795b4bf7096debfc062616705e3ae11b6d3ca66af5bbd262e66e28",
+      "source_receipt": "artifacts/runs/expand/corpus_primary_rebuild_2026-11-14/eval_kernel_tlcn-rebuild-q2-bm25_v1/source_receipt.json"
+    },
+    "C1-AITeamVN": {
+      "kernel_sha256": "8db2bc04da1c0c9f5624546951881b395276b8cdc5257e90016656c81b780dbb",
+      "source_receipt": "artifacts/runs/expand/corpus_primary_rebuild_2026-11-14/eval_kernel_tlcn-rebuild-q2-aiteamvn_v1/source_receipt.json"
+    }
+  },
+  "preflight_native_evidence_checks": [
+    {
+      "query_id": "official-qa:48bb546c50d0cef3e4ef",
+      "full_trace_fields_present": true,
+      "graph_binding": {
+        "graph_role": "CONTENT_QUERY_SCOPED",
+        "logical_units_sha256": "be6f634c7eb89dd0ee17c165e3fba859cd6a3e8186808d7cc97a6b2b289e39f2",
+        "manifest_sha256": "a230c39d78f5e0cb73a3c236dc08004f7abd159da166551e1e67ab5cea50353f",
+        "config_sha256": "42b3a4b69376f60adc672cef227f57e9c130453d3e878ea759f4afdffa6cadd4"
+      }
+    },
+    {
+      "query_id": "official-qa:4660ebf67f76101f7492",
+      "full_trace_fields_present": true,
+      "graph_binding": {
+        "graph_role": "CONTENT_QUERY_SCOPED",
+        "logical_units_sha256": "be6f634c7eb89dd0ee17c165e3fba859cd6a3e8186808d7cc97a6b2b289e39f2",
+        "manifest_sha256": "a230c39d78f5e0cb73a3c236dc08004f7abd159da166551e1e67ab5cea50353f",
+        "config_sha256": "42b3a4b69376f60adc672cef227f57e9c130453d3e878ea759f4afdffa6cadd4"
+      }
+    },
+    {
+      "query_id": "official-qa:a3e02a0bc3f597407d6b",
+      "full_trace_fields_present": true,
+      "graph_binding": {
+        "graph_role": "CONTENT_QUERY_SCOPED",
+        "logical_units_sha256": "be6f634c7eb89dd0ee17c165e3fba859cd6a3e8186808d7cc97a6b2b289e39f2",
+        "manifest_sha256": "a230c39d78f5e0cb73a3c236dc08004f7abd159da166551e1e67ab5cea50353f",
+        "config_sha256": "42b3a4b69376f60adc672cef227f57e9c130453d3e878ea759f4afdffa6cadd4"
+      }
+    }
+  ],
+  "data_preparation_allowed": true,
+  "data_preparation_policy": "Toàn cho giữ job primary-data hiện tại để dùng cho train sau; lưu output/receipt, không gửi train model mới.",
+  "data_preparation_resubmission": {
+    "authorized_by": "Trần Phúc Toàn: gửi lại đi",
+    "kernel": "phctontrn/tlcn-rebuild-primary-data/5",
+    "submission_receipt": "artifacts/runs/expand/corpus_primary_rebuild_2026-11-14/prepare_kernel_tlcn-rebuild-primary-data_v4/submission_receipt.json",
+    "training_allowed": false,
+    "locked_dev_queries": 62
+  }
+}

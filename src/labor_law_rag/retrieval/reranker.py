@@ -169,8 +169,12 @@ class B0Reranker:
         if self.device.type == "cuda":
             self.model_info["residency_policy"] = "CPU_BETWEEN_RERANKS"
 
-    def rerank(self, question: str, windows: list[dict]) -> list[dict]:
+    def rerank(
+        self, question: str, windows: list[dict], *, source_budget: int = _MAX_SOURCE_CANDIDATES
+    ) -> list[dict]:
         """Trả cửa sổ đã xếp hạng; giữ nguyên text để audit và context."""
+        if type(source_budget) is not int or source_budget < 1:
+            raise B0RerankerError("source_budget phải là số nguyên dương")
         if not isinstance(question, str) or not question.strip():
             raise B0RerankerError("question phải là chuỗi không rỗng")
         if not isinstance(windows, list):
@@ -192,8 +196,8 @@ class B0Reranker:
                 raise B0RerankerError("windows có unit_id trùng")
             unit_ids.add(row["unit_id"])
             source_ids.add(row["source_entity_id"])
-        if len(source_ids) > _MAX_SOURCE_CANDIDATES:
-            raise B0RerankerError("B0 reranker nhận tối đa 100 source_entity_id duy nhất")
+        if len(source_ids) > source_budget:
+            raise B0RerankerError(f"reranker nhận tối đa {source_budget} source_entity_id duy nhất")
 
         query_ids = _encode_ids(self.tokenizer, question, "question")
         special_count = self.tokenizer.num_special_tokens_to_add(pair=True)
@@ -285,10 +289,13 @@ def select_b0_context(
     *,
     token_budget: int,
     priority_source_ids: list[str] | None = None,
+    source_budget: int = _MAX_SOURCE_CANDIDATES,
 ) -> dict:
     """Giữ nguồn truy xuất ưu tiên rồi lấy theo reranker trong cùng budget."""
     if type(token_budget) is not int or token_budget <= 0:
         raise B0RerankerError("token_budget phải là số nguyên dương")
+    if type(source_budget) is not int or source_budget < 1:
+        raise B0RerankerError("source_budget phải là số nguyên dương")
     if not isinstance(ranked_windows, list):
         raise B0RerankerError("ranked_windows phải là list")
     if not callable(getattr(tokenizer, "encode", None)):
@@ -328,8 +335,8 @@ def select_b0_context(
         unit_ids.add(row["unit_id"])
         source_ids.add(row["source_entity_id"])
         rows.append({**row, "reranker_score": _finite_score(row["reranker_score"], "score")})
-    if len(source_ids) > _MAX_SOURCE_CANDIDATES:
-        raise B0RerankerError("B0 context nhận tối đa 100 source_entity_id duy nhất")
+    if len(source_ids) > source_budget:
+        raise B0RerankerError(f"B0 context nhận tối đa {source_budget} source_entity_id duy nhất")
 
     if priority_source_ids is None:
         priority_source_ids = []

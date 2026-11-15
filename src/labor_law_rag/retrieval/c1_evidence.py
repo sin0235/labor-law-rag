@@ -105,6 +105,9 @@ def build_source_role_assignments(
                 or query_plan.get("explicit_provision_refs")
             )
         )
+        contextual_reference = bool(
+            issue.get("explicit_provision_refs")
+        ) and not _has_target_reference(issue, query_plan)
         for entity_id in sorted(eligible):
             source_units = units_by_entity.get(entity_id, [])
             source_proof = source_proof_by_entity.get(entity_id)
@@ -152,7 +155,7 @@ def build_source_role_assignments(
                     (entity_id in seeds or isinstance(resolved_reference, dict))
                     and "DIRECT_RULE" in required
                     and not reference_scope_is_unavailable
-                    and (resolved_reference is not _UNMATCHED_REFERENCE)
+                    and (contextual_reference or resolved_reference is not _UNMATCHED_REFERENCE)
                 ):
                     entity_roles.add("DIRECT_RULE")
                     proofs.append(
@@ -166,7 +169,9 @@ def build_source_role_assignments(
                             "policy_version": _ROLE_CUE_POLICY,
                             "content_hash": unit["content_hash"],
                             "source_span": None,
-                            "resolved_reference": resolved_reference,
+                            "resolved_reference": None
+                            if resolved_reference is _UNMATCHED_REFERENCE
+                            else resolved_reference,
                         }
                     )
                 if not source_text.strip():
@@ -217,6 +222,33 @@ def _reference_key(value: object) -> str | None:
     if not isinstance(value, str) or not value.strip():
         return None
     return " ".join(value.casefold().split())
+
+
+def _target_provision_references(issue: dict, query_plan: dict | None = None) -> list[dict]:
+    """Lọc locator thuộc phạm vi ý hỏi; bỏ viện dẫn kế thừa từ phần dẫn nhập."""
+    references = (
+        issue.get("explicit_provision_refs", query_plan.get("explicit_provision_refs", []))
+        if query_plan is not None
+        else issue.get("explicit_provision_refs", [])
+    )
+    span = issue.get("source_span")
+    if (
+        not isinstance(span, dict)
+        or type(span.get("start")) is not int
+        or type(span.get("end")) is not int
+    ):
+        return list(references)
+    return [
+        reference
+        for reference in references
+        if (reference_span := _reference_span(reference)) is None
+        or span["start"] <= reference_span["start"] < reference_span["end"] <= span["end"]
+    ]
+
+
+def _has_target_reference(issue: dict, query_plan: dict) -> bool:
+    """Locator trong ý hỏi khóa target; viện dẫn kế thừa từ dẫn nhập chỉ là bối cảnh."""
+    return bool(_target_provision_references(issue, query_plan))
 
 
 def _resolved_seed_reference(issue: dict, unit: dict) -> dict | None | object:
@@ -472,7 +504,12 @@ def _validated_packets(
             unsupported[issue_id] = reason
             continue
         evidence_nodes, packet_paths = packet.get("evidence_nodes"), packet.get("paths")
-        if not isinstance(evidence_nodes, list) or not isinstance(packet_paths, list):
+        discovery_paths = packet.get("discovery_paths", [])
+        if (
+            not isinstance(evidence_nodes, list)
+            or not isinstance(packet_paths, list)
+            or not isinstance(discovery_paths, list)
+        ):
             _fail("graph packet thiếu evidence_nodes hoặc paths")
         for row in evidence_nodes:
             evidence_id = row.get("evidence_id") if isinstance(row, dict) else None
@@ -513,7 +550,9 @@ def _validated_packets(
             node_key = (issue_id, evidence_id)
             current = nodes.get(node_key)
             if current is not None and (
-                current["roles"] != roles or current.get("origin") != row.get("origin")
+                current["roles"] != roles
+                or current.get("origin") != row.get("origin")
+                or bool(current.get("discovery_only")) != bool(row.get("discovery_only"))
             ):
                 _fail(f"evidence {evidence_id} có role/origin không nhất quán trong issue")
             nodes[node_key] = {
@@ -524,7 +563,12 @@ def _validated_packets(
                 "base_evidence_id": evidence_id,
                 "issue_id": issue_id,
             }
-        for path in packet_paths:
+        proof_versions = set()
+        discovery_versions = set()
+        for path, is_discovery in [
+            *((path, False) for path in packet_paths),
+            *((path, True) for path in discovery_paths),
+        ]:
             if not isinstance(path, dict):
                 _fail("graph path phải là object")
             path_id, refs, steps = path.get("path_id"), path.get("node_refs"), path.get("steps")
@@ -536,6 +580,18 @@ def _validated_packets(
                 or not steps
             ):
                 _fail("graph path thiếu ID, node_refs hoặc steps")
+            if is_discovery:
+                # Discovery chỉ đưa node đích vào singleton, không yêu cầu mọi provision
+                # trung gian chiếm slot evidence khi quota proof đã hết.
+                target = refs[-1]
+                target_id = target.get("entity_id") if isinstance(target, dict) else None
+                if not any(
+                    key[0] == issue_id and node.get("source_entity_id") == target_id
+                    for key, node in nodes.items()
+                ):
+                    _fail(f"discovery path {path_id} thiếu evidence của node đích")
+                discovery_versions.add(target_id)
+                continue
             version_ids = {
                 ref.get("entity_id")
                 for ref in [*refs, *path.get("support_entity_refs", [])]
@@ -550,6 +606,7 @@ def _validated_packets(
             mapped_versions = {nodes[key]["source_entity_id"] for key in node_keys}
             if not node_keys or version_ids != mapped_versions:
                 _fail(f"path {path_id} thiếu evidence cho một provision endpoint")
+            proof_versions.update(mapped_versions)
             # Self-reference vẫn ở packet audit, không tạo path chỉ có một endpoint nội dung.
             if len(mapped_versions) < 2:
                 continue
@@ -563,6 +620,15 @@ def _validated_packets(
                     "raw": path,
                 }
             )
+        discovery_only_versions = discovery_versions - proof_versions
+        if discovery_only_versions:
+            for key, node in nodes.items():
+                if (
+                    key[0] == issue_id
+                    and node.get("origin") == "EXPANSION"
+                    and node.get("source_entity_id") in discovery_only_versions
+                ):
+                    node["discovery_only"] = True
     if packet_issues != issues:
         _fail("C1 graph packet coverage thiếu một hoặc nhiều issue")
     return nodes, paths, unsupported
@@ -617,12 +683,22 @@ def _projection_entries(node_keys: list[tuple[str, str]], nodes: dict) -> list[d
 
 
 def _reference_requirements(
-    query_plan: dict, metadata: dict, nodes: dict, eligibility_context=None
+    query_plan: dict,
+    metadata: dict,
+    nodes: dict,
+    eligibility_context=None,
+    *,
+    target_only: bool = False,
 ) -> list[dict]:
     """Phủ target bằng unit toàn phạm vi hoặc đủ các nhánh con có trong corpus."""
     requirements = []
     for issue in query_plan["issues"]:
-        for reference in issue.get("explicit_provision_refs", []):
+        references = (
+            _target_provision_references(issue)
+            if target_only
+            else issue.get("explicit_provision_refs", [])
+        )
+        for reference in references:
             number = reference.get("document_number")
             target = reference.get("path")
             if not number or not isinstance(target, list) or not target:
@@ -724,7 +800,7 @@ def select_c1_evidence(
     broad_issue_ids = {
         issue["issue_id"]
         for issue in query_plan["issues"]
-        if not issue.get("explicit_provision_refs", query_plan.get("explicit_provision_refs", []))
+        if not _has_target_reference(issue, query_plan)
     }
     general_issue_ids = {
         issue["issue_id"]
@@ -813,7 +889,7 @@ def select_c1_evidence(
     atoms = []
     atom_keys = set()
     for node_key, node in usable.items():
-        if node.get("origin") == "SEED":
+        if node.get("origin") == "SEED" or node.get("discovery_only"):
             key = (node_key[0], None, (node_key,))
             if key not in atom_keys:
                 atom_keys.add(key)
@@ -840,7 +916,11 @@ def select_c1_evidence(
             )
 
     reference_requirements = _reference_requirements(
-        query_plan, metadata_by_unit_id, usable, eligibility_context
+        query_plan,
+        metadata_by_unit_id,
+        usable,
+        eligibility_context,
+        target_only=True,
     )
     search_reference_requirements = [
         row for row in reference_requirements if row["issue_id"] not in unsupported
@@ -1220,6 +1300,7 @@ def select_c1_evidence(
                 and any(
                     (
                         "DIRECT_RULE" in usable[key]["roles"]
+                        or usable[key].get("discovery_only")
                         or usable[key].get("unit_type") in SUPPORT_TYPES
                     )
                     and not any(
