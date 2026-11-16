@@ -10,6 +10,10 @@ Prompt dùng nguyên `prompt_messages` của repo. Khác Qwen ở hai điểm:
 2. Chỉ gỡ code fence Markdown nếu model bọc JSON trong ```; không sửa nội dung JSON. Parser của QAPipeline vẫn kiểm
    như cũ, sai schema thì pipeline tự abstain hoặc repair.
 
+`answer_mode="grounded_claims"` thay prompt chọn nguồn bằng prompt viết claim (`claim_prompt.py`,
+GROUNDED_CLAIMS_V1); `answer_mode="extract_then_answer"` dùng tầng trả lời trên đoạn trích (`answer_layer.py`,
+EXTRACT_THEN_ANSWER_V1). Mặc định vẫn là `source_selection`, giữ nguyên hành vi đã chạy.
+
 Đếm evidence vẫn bằng tokenizer Qwen đã pin, để ngân sách bằng chứng giống runtime đã chấm.
 API key đọc từ biến môi trường (mặc định `LLM_API_KEY`), không nhận key trực tiếp trong config.
 """
@@ -24,6 +28,20 @@ from collections.abc import Callable
 
 import httpx
 
+from labor_law_rag.generation.answer_layer import (
+    ANSWER_LAYER_FORMAT,
+    ANSWER_LAYER_MODE,
+    ANSWER_LAYER_PROMPT_VERSION,
+    answer_output_schema,
+    answer_prompt_messages,
+)
+from labor_law_rag.generation.claim_prompt import (
+    ANSWER_MODES,
+    CLAIM_OUTPUT_FORMAT,
+    CLAIM_PROMPT_VERSION,
+    claim_output_schema,
+    claim_prompt_messages,
+)
 from labor_law_rag.generation.context import (
     count_evidence_body_tokens,
     generator_output_schema,
@@ -57,8 +75,11 @@ class OpenAICompatGenerator:
         max_new_tokens: int = 2048,
         timeout_seconds: float = 300.0,
         schema_in_prompt: bool = True,
+        answer_mode: str = "source_selection",
         transport: httpx.BaseTransport | None = None,
     ):
+        if answer_mode not in ANSWER_MODES:
+            raise ValueError(f"answer_mode phải là một trong {ANSWER_MODES}")
         if not isinstance(base_url, str) or not base_url.strip():
             raise ValueError("generator.base_url phải là chuỗi không rỗng")
         if not isinstance(model, str) or not model.strip():
@@ -72,6 +93,7 @@ class OpenAICompatGenerator:
         self.model = model
         self.max_new_tokens = max_new_tokens
         self.schema_in_prompt = schema_in_prompt
+        self.answer_mode = answer_mode
         self._client = httpx.Client(
             timeout=timeout_seconds,
             headers={"Authorization": f"Bearer {key}"},
@@ -80,8 +102,17 @@ class OpenAICompatGenerator:
         self._tokenizer = None
         self.last_call: dict | None = None
 
+    def _mode(self, context: dict) -> str:
+        if context.get("task_mode") == "SNAPSHOT_QA":
+            return "source_selection"
+        return self.answer_mode
+
     @property
     def model_info(self) -> dict:
+        output_format, prompt_version = {
+            "grounded_claims": (CLAIM_OUTPUT_FORMAT, CLAIM_PROMPT_VERSION),
+            ANSWER_LAYER_MODE: (ANSWER_LAYER_FORMAT, ANSWER_LAYER_PROMPT_VERSION),
+        }.get(self.answer_mode, ("SOURCE_SELECTION_THEN_CORPUS_QUOTATIONS_V1", None))
         return {
             "name": self.model,
             "backend": "openai_compat",
@@ -89,7 +120,9 @@ class OpenAICompatGenerator:
             "schema_in_prompt": self.schema_in_prompt,
             "structured_decoding": "NONE_SCHEMA_IN_PROMPT_PLUS_RESPONSE_FORMAT",
             "evidence_token_counter": {"name": _QWEN_MODEL, "revision": _QWEN_REVISION},
-            "output_format": "SOURCE_SELECTION_THEN_CORPUS_QUOTATIONS_V1",
+            "output_format": output_format,
+            "answer_mode": self.answer_mode,
+            **({"prompt_version": prompt_version} if prompt_version else {}),
         }
 
     def _load_tokenizer(self):
@@ -115,18 +148,29 @@ class OpenAICompatGenerator:
 
     def messages(self, context: dict, repair_feedback: dict | None = None) -> list[dict]:
         value = validate_generator_context(context)
+        build = {
+            "grounded_claims": claim_prompt_messages,
+            ANSWER_LAYER_MODE: answer_prompt_messages,
+        }.get(self._mode(value), prompt_messages)
         messages = [
             dict(row)
-            for row in prompt_messages(
+            for row in build(
                 value, repair_feedback=repair_feedback, output_token_budget=self.max_new_tokens
             )
         ]
         if self.schema_in_prompt:
-            schema = generator_output_schema(value)
+            schema = self._schema(value)
             messages[0]["content"] += _SCHEMA_INSTRUCTION + json.dumps(
                 schema, ensure_ascii=False, separators=(",", ":")
             )
         return messages
+
+    def _schema(self, context: dict) -> dict:
+        build = {
+            "grounded_claims": claim_output_schema,
+            ANSWER_LAYER_MODE: answer_output_schema,
+        }.get(self._mode(context), generator_output_schema)
+        return build(context)
 
     def generate(
         self,
@@ -136,7 +180,7 @@ class OpenAICompatGenerator:
         on_text: Callable[[str], None] | None = None,
     ) -> str:
         value = validate_generator_context(context)
-        schema = generator_output_schema(value)
+        schema = self._schema(value)
         messages = self.messages(value, repair_feedback)
         _debug_event(
             "MODEL_INPUT",

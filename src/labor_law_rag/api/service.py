@@ -84,7 +84,14 @@ def _corpus_documents(retriever) -> list[dict]:
     return sorted(records.values(), key=lambda row: (row["document_number"], row["source_url"]))
 
 
-_REMOTE_GENERATOR_KEYS = {"backend", "base_url", "model", "api_key_env", "timeout_seconds"}
+_REMOTE_GENERATOR_KEYS = {
+    "backend",
+    "base_url",
+    "model",
+    "api_key_env",
+    "timeout_seconds",
+    "answer_mode",
+}
 
 
 def _remote_generator(value: object, *, max_new_tokens: int):
@@ -96,7 +103,9 @@ def _remote_generator(value: object, *, max_new_tokens: int):
         raise ValueError(f"generator có khóa không hỗ trợ: {sorted(unknown)}")
     from labor_law_rag.generation.openai_compat import OpenAICompatGenerator
 
-    options = {key: value[key] for key in ("api_key_env", "timeout_seconds") if key in value}
+    options = {
+        key: value[key] for key in ("api_key_env", "timeout_seconds", "answer_mode") if key in value
+    }
     return OpenAICompatGenerator(
         base_url=value.get("base_url"),
         model=value.get("model"),
