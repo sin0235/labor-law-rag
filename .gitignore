@@ -247,3 +247,9 @@ docs/superpowers/*
 !artifacts/runs/expand/eval_p1_real_v4_2026-11-15/kaggle_kernel/
 !artifacts/runs/expand/eval_p1_real_v4_2026-11-15/kaggle_kernel/kernel.py
 !artifacts/runs/expand/eval_p1_real_v4_2026-11-15/kaggle_kernel/kernel-metadata.json
+!artifacts/runs/expand/eval_p1_real_v5_2026-11-15/
+!artifacts/runs/expand/eval_p1_real_v5_2026-11-15/model_publication.json
+!artifacts/runs/expand/eval_p1_real_v5_2026-11-15/P1_REAL_V5_BUNDLE_MANIFEST.json
+!artifacts/runs/expand/eval_p1_real_v5_2026-11-15/kaggle_kernel/
+!artifacts/runs/expand/eval_p1_real_v5_2026-11-15/kaggle_kernel/kernel.py
+!artifacts/runs/expand/eval_p1_real_v5_2026-11-15/kaggle_kernel/kernel-metadata.json
