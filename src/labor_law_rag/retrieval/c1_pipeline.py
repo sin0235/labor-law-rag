@@ -79,10 +79,32 @@ _EVENT_FACT_REASONS = {
 _CONTEXT_TOKENIZER_NAME = "Qwen/Qwen3-8B-AWQ"
 _CONTEXT_TOKENIZER_REVISION = "4da05a8edb55c6046cce958586c33b61da07bb79"
 _PRE_RERANK_BUDGET = 200
-_SEED_FUSIONS = {"unit", "article"}
+_SEED_FUSIONS = {"unit", "article", "hybrid"}
 # Số seed đưa vào graph giữ 100 (giới hạn `candidate_budget` của graph và packet).
 _SEED_FUSION_LIMIT = 100
 _MAX_CHANNEL_DEPTH = 5000
+
+
+def _hybrid_extension(
+    seed_sources: list[str],
+    ranked: list[dict],
+    item_of_source: dict[str, str],
+    limit: int,
+    *,
+    start_rank: int,
+) -> list[dict]:
+    """Các Điều của RRF cấp Điều chưa được seed cấp unit phủ, theo thứ tự RRF cấp Điều, đánh hạng tiếp sau seed."""
+    covered = {item_of_source[source_id] for source_id in seed_sources}
+    extension = []
+    for candidate in ranked:
+        item = candidate["article_item"]
+        if item in covered:
+            continue
+        covered.add(item)
+        extension.append({**candidate, "rank": start_rank + len(extension)})
+        if len(extension) == limit:
+            break
+    return extension
 
 
 def _article_items(metadata_rows: list[dict]) -> dict[str, str]:
@@ -246,7 +268,7 @@ class C1Pipeline:
         ):
             raise C1PipelineError(
                 "channel_depth phải là 100 với seed_fusion=unit, "
-                f"hoặc {_SEED_FUSION_LIMIT}..{_MAX_CHANNEL_DEPTH} với seed_fusion=article"
+                f"hoặc {_SEED_FUSION_LIMIT}..{_MAX_CHANNEL_DEPTH} với seed_fusion=article/hybrid"
             )
         if type(dense_enabled) is not bool:
             raise C1PipelineError("dense_enabled phải là bool")
@@ -1580,7 +1602,7 @@ class C1Pipeline:
         query_plan = prep["query_plan"]
         eligibility = prep["eligibility"]
         eligible_row_ids = prep["eligible_row_ids"]
-        article_mode = self.seed_fusion == "article"
+        article_mode = self.seed_fusion in ("article", "hybrid")
         bm25_deep, dense_deep = [], []
         try:
             exact_hits = retrieve_exact_reference_seeds(
@@ -1651,8 +1673,25 @@ class C1Pipeline:
                     (channels["exact_reference"], deep["dense"], deep["bm25"]),
                     self._article_item_by_source,
                 )
-                fused = ranked[:_SEED_FUSION_LIMIT]
-                extension = ranked[_SEED_FUSION_LIMIT:_PRE_RERANK_BUDGET]
+                if self.seed_fusion == "hybrid":
+                    # 100 seed đầu đúng RRF cấp unit của lượt native (top-10 không đổi); phần mở rộng là các Điều
+                    # chưa có trong seed, xếp theo RRF cấp Điều trên kênh sâu.
+                    fused = weighted_rrf(
+                        channels["exact_reference"],
+                        channels["dense"],
+                        channels["bm25"],
+                        limit=_SEED_FUSION_LIMIT,
+                    )
+                    extension = _hybrid_extension(
+                        [c["source_entity_id"] for c in fused],
+                        ranked,
+                        self._article_item_by_source,
+                        _PRE_RERANK_BUDGET - _SEED_FUSION_LIMIT,
+                        start_rank=len(fused) + 1,
+                    )
+                else:
+                    fused = ranked[:_SEED_FUSION_LIMIT]
+                    extension = ranked[_SEED_FUSION_LIMIT:_PRE_RERANK_BUDGET]
             else:
                 fused = weighted_rrf(
                     channels["exact_reference"],
