@@ -43,6 +43,9 @@ data/processed/**
 /docs/plans/**
 /docs/drafts/**
 /docs/ai/**
+# Trạng thái hiện tại và hướng dẫn eval được đưa vào Git theo yêu cầu.
+!/docs/ai/CURRENT_STATE.md
+!/docs/ai/EVAL_PROTOCOL.md
 **/*.draft.md
 **/*_Non_official.md
 **/*_non_official.md
