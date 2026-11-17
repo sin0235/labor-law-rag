@@ -28,6 +28,9 @@ data:
   # Thay file pairs của gói v49 bằng file pairs dựng lại nằm trong gói phụ (đường dẫn dưới extra_dev_root); null = dùng pairs của gói v49.
   pairs_extra: null
   pairs_extra_sha256: null
+  # Điều bị loại khỏi huấn luyện (tách theo Điều với panel đánh giá, dưới extra_dev_root); null = không loại.
+  exclude_articles: null
+  exclude_articles_sha256: null
   # Số lần mỗi câu OFFICIAL_QA train xuất hiện trong một epoch; 1 = không lặp.
   official_train_repeat: 1
   # unit: positive là unit gán nhãn. article: thêm unit cùng Điều (tối đa article_positive_cap positive mỗi câu), loss gộp kiểu multiple-instance.

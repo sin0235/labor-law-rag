@@ -174,6 +174,11 @@ def main() -> None:
         "--extra-dataset", help="owner/slug gói dev phụ; bắt buộc nếu YAML có data.extra_dev"
     )
     parser.add_argument(
+        "--dataset",
+        default=DATASET,
+        help="owner/slug gói dữ liệu chính (FREEZE.json, train/pairs.jsonl, corpus/); mặc định gói v49",
+    )
+    parser.add_argument(
         "--owner", default=OWNER, help="tài khoản Kaggle chủ kernel (mặc định sangphanwpgg)"
     )
     parser.add_argument(
@@ -275,7 +280,7 @@ def main() -> None:
         "enable_gpu": True,
         "enable_tpu": False,
         "enable_internet": True,
-        "dataset_sources": [DATASET, *([args.extra_dataset] if args.extra_dataset else [])],
+        "dataset_sources": list(dict.fromkeys([args.dataset, args.extra_dataset or args.dataset])),
         "kernel_sources": [
             k
             for k in (getattr(args, "resume_kernel", None), getattr(args, "init_kernel", None))

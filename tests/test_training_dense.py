@@ -906,6 +906,30 @@ def test_expand_article_positives_keeps_gold_caps_and_drops_colliding_negatives(
     assert capped[0].positives == ("a2", "a1")
 
 
+def test_apply_article_exclusion_drops_negatives_and_rejects_positives():
+    def meta(uid, article):
+        return {
+            "unit_id": uid,
+            "source_entity_id": f"se-{uid}",
+            "document": {"number": "1/2020"},
+            "structure": {"path": [f"ARTICLE:{article}"]},
+            "unit_type": "PROVISION_VERSION",
+        }
+
+    units = [{"unit_id": u, "text_raw": u} for u in ("a1", "b1", "c1")]
+    view = dense.build_view(units, [meta("a1", 1), meta("b1", 2), meta("c1", 3)], [])
+    excluded = frozenset({"1/2020::article:2"})
+    negatives = ({"unit_id": "b1", "type": "N_LEX"}, {"unit_id": "c1", "type": "N_STRUCT"})
+    train = dense.Query("t", "q", "train", "OFFICIAL_QA", ("a1",), negatives)
+    dev = dense.Query("d", "q", "dev", "OFFICIAL_QA", ("b1",), negatives)
+    out, removed = dense.apply_article_exclusion([train, dev], view, excluded)
+    assert [n["unit_id"] for n in out[0].negatives] == ["c1"] and removed == 1
+    assert out[1] == dev  # dev giữ nguyên dù chạm Điều bị loại
+    bad = dense.Query("x", "q", "train", "OFFICIAL_QA", ("b1",), ())
+    with pytest.raises(dense.DenseTrainingError, match="Điều bị loại"):
+        dense.apply_article_exclusion([bad], view, excluded)
+
+
 def test_expand_article_positives_drops_alnum_and_vbhn_equiv_negatives():
     base = (
         "Người lao động làm việc đủ mười hai tháng cho một người sử dụng lao động "

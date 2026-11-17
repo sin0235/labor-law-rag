@@ -1,0 +1,43 @@
+# c1_mmbert_qsplit_real_v51_adisj_ance (17/11/2026): như real_v5 nhưng huấn luyện trên corpus v51 (units, metadata, graph của rebuild_primary_2026-11-14_v51)
+# và tách theo Điều: file pairs đã loại mọi Điều gold của panel 143 câu (câu train chạm Điều đó bị bỏ, negative chạm Điều đó
+# bị bỏ), N_DENSE không đào các Điều đó. Dev pipeline dựng lại trên v51. Gói dữ liệu: train_article_disjoint_v51_2026-11-17/package.
+extends: base.yaml
+model:
+  name: jhu-clsp/mmBERT-base
+  revision: c5955035435e2bf121cde7f3c8863ef52ff35d82
+  pooling: mean
+  max_seq_length: 8192
+search:
+  # lr cố định theo backbone (Toàn chốt 03/11/2026, PHAN_CONG_TRAIN_DENSE.md mục 3), giữ như c1_mmbert_proposed.yaml.
+  lr: [8.0e-5]
+data:
+  freeze_sha256: 148333ca7469fdbeac2931332b0bdd04d6fdb810184fd2e3b6caa309b3788e56
+  pairs: train/pairs.jsonl
+  units: corpus/logical_retrieval_units.jsonl
+  metadata: corpus/metadata.jsonl
+  graph_edges: corpus/graph_edges.jsonl
+  positive_level: article
+  article_sibling_order: relevance
+  article_sibling_min_ratio: 0.5
+  exclude_articles: exclude_articles_panel143.json
+  exclude_articles_sha256: 6c34a74bd6cfcf98e8c93c6b4eb300742ac60e5e9faa138acc9facc3c6af03b0
+  official_train_repeat: 4
+  extra_dev: dev_source_qa.jsonl
+  extra_dev_sha256: ae709964a868357e008165b2f723d0515b2bc4f131a0352a7a4f4673ac73eca4
+  dev_pipeline: dev_pipeline.json
+  dev_pipeline_sha256: e89030bba925bbd81367aea9454864743d5d15571d75a309234956c2ab78390d
+  mine_dense_keep: 4
+  mine_dense_top_k: 64
+  mine_dense_ratio: 0.95
+train:
+  warmup_steps: null
+  warmup_epochs: 0.1
+  early_stopping_min_delta: 0.0
+eval:
+  every_steps: null
+  evals_per_epoch: 4
+  select_metric: pipeline_recall@10
+  select_origin: OFFICIAL_QA
+  select_level: article
+  select_k: 10
+output_dir: /kaggle/working/c1_mmbert_qsplit_real_v51_adisj_ance

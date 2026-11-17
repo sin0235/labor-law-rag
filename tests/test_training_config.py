@@ -313,8 +313,8 @@ def test_capped_epochs_use_warmup_ratio_only(tmp_path):
         {"eval": {"batch_tokens": 8192}},
         {"search": {"temperature": [0.05]}},
         {"seeds": [1, 2, 3]},
-        {"data": {"units": "corpus/other.jsonl"}},
-        {"data": {"freeze_sha256": "0" * 64}},
+        {"data": {"root": "/kaggle/input/other"}},
+        {"data": {"article_positive_cap": 2}},
     ],
 )
 def test_shared_settings_are_locked_against_cell_override(tmp_path, changes):
@@ -700,7 +700,7 @@ def test_mmbert_ance_cells_mirror_bge_m3_cells():
     """
     mmbert, _ = load_config(CONFIG_DIR / "c1_mmbert_proposed.yaml")
     ignored = {"model": True, "search": True, "output_dir": True}
-    for cell in ("real", "mix13", "mixall", "real_v5", "mix13_v5", "mix4k3k_v5"):
+    for cell in ("real", "mix13", "mixall", "real_v5", "mix13_v5", "mix4k3k_v5", "real_v51_adisj"):
         mm, _ = load_config(CONFIG_DIR / f"c1_mmbert_qsplit_{cell}_ance.yaml")
         bge, _ = load_config(CONFIG_DIR / f"p1_bge_m3_qsplit_{cell}_ance.yaml")
         assert mm.model == mmbert.model and mm.search == mmbert.search

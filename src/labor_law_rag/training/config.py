@@ -42,6 +42,11 @@ CELL_OVERRIDABLE = frozenset(
         "train.warmup_ratio",
         "train.warmup_steps",
         "data.pairs",
+        # Corpus huấn luyện khác v49 (v51): gói riêng có FREEZE.json mới và đường dẫn units, metadata, graph của nó.
+        "data.freeze_sha256",
+        "data.units",
+        "data.metadata",
+        "data.graph_edges",
         "data.drop_negative_types",
         "data.positive_level",
         "data.article_sibling_order",
@@ -51,6 +56,8 @@ CELL_OVERRIDABLE = frozenset(
         "data.extra_dev_sha256",
         "data.pairs_extra",
         "data.pairs_extra_sha256",
+        "data.exclude_articles",
+        "data.exclude_articles_sha256",
         "data.official_train_repeat",
         "eval.select_origin",
         "eval.select_level",
@@ -138,7 +145,12 @@ class DataSpec(_Strict):
     # tương đối dưới `extra_dev_root`, ghim sha256. null = dùng `pairs` của gói v49.
     pairs_extra: str | None = None
     pairs_extra_sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")] | None = None
-    # Số lần mỗi câu OFFICIAL_QA train xuất hiện trong một epoch (câu thật dài cùng văn phong test, số lượng ít).
+    # Điều bị loại khỏi huấn luyện (tách theo Điều với panel đánh giá): json {"article_keys": [...]} dưới
+    # `extra_dev_root`, ghim sha256. Câu train có positive chạm các Điều này bị từ chối (file pairs phải đã lọc),
+    # negative chạm chúng bị bỏ và N_DENSE không đào chúng. null = không loại.
+    exclude_articles: str | None = None
+    exclude_articles_sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")] | None = None
+    # Số lần mỗi câu OFFICIAL_QA trong một epoch (câu thật dài cùng văn phong test, số lượng ít).
     official_train_repeat: PositiveInt = 1
     # Dev pipeline (training/pipeline_dev.py): exact, BM25, tập eligible tại ngày đăng và gold chính thức của câu
     # dev OFFICIAL, tính sẵn bằng runtime C1 v49; nằm dưới `extra_dev_root` (gói phụ), ghim sha256. null = không dùng.
@@ -165,6 +177,7 @@ class DataSpec(_Strict):
         "graph_edges",
         "extra_dev",
         "pairs_extra",
+        "exclude_articles",
         "dev_pipeline",
     )
     @classmethod
@@ -177,6 +190,12 @@ class DataSpec(_Strict):
             raise ValueError("extra_dev và extra_dev_sha256 phải cùng có hoặc cùng null")
         if (self.pairs_extra is None) != (self.pairs_extra_sha256 is None):
             raise ValueError("pairs_extra và pairs_extra_sha256 phải cùng có hoặc cùng null")
+        if (self.exclude_articles is None) != (self.exclude_articles_sha256 is None):
+            raise ValueError(
+                "exclude_articles và exclude_articles_sha256 phải cùng có hoặc cùng null"
+            )
+        if self.exclude_articles is not None and self.extra_dev is None:
+            raise ValueError("exclude_articles cần extra_dev (cùng gói phụ, cùng extra_dev_root)")
         if self.article_sibling_min_ratio > 0 and self.article_sibling_order != "relevance":
             raise ValueError("article_sibling_min_ratio > 0 cần article_sibling_order = relevance")
         if self.pairs_extra is not None and self.extra_dev is None:
