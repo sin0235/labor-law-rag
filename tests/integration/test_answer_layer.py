@@ -338,6 +338,28 @@ def test_c1_answer_is_prose_with_markers_and_nli_uses_only_cited_segments():
     verdict = result["trace"]["verification"]["claims"][0]["evidence_verdicts"][0]
     assert verdict["premise_kind"] == "SEGMENT_EXCERPT"
     assert response["evidence_certification"]["nli_premise"] == "SEGMENT_EXCERPT"
+    # Trace giữ nguyên văn premise đã đưa vào NLI, khớp premise_sha256, để dựng lại cặp khi gán nhãn.
+    verdicts = [
+        row
+        for claim in result["trace"]["verification"]["claims"]
+        for row in claim["evidence_verdicts"]
+    ]
+    assert [row["premise_text"] for row in verdicts] == calls["premises"]
+    for row in verdicts:
+        assert row["premise_sha256"] == hashlib.sha256(row["premise_text"].encode()).hexdigest()
+
+
+def test_premise_text_stays_out_of_repair_feedback():
+    # Premise chỉ ghi vào trace; feedback gửi lại generator ở lượt sửa giữ nguyên các trường cũ.
+    pipeline, calls = _pipeline([_output(), _output()], nli_fail=True)
+    pipeline.run("Câu hỏi fixture")
+    feedback = [call for call in calls["generate"] if call is not None]
+    assert feedback, "lượt sửa phải có feedback để kiểm"
+    allowed = {"evidence_id", "proof_kind", "max_entailment", "max_contradiction"}
+    for call in feedback:
+        for claim in call["failed_claims"]:
+            for evidence in claim["evidence"]:
+                assert set(evidence) <= allowed
 
 
 def test_c1_falls_back_to_verbatim_segments_when_sentences_fail_twice():

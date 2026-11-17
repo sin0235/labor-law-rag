@@ -890,12 +890,15 @@ def verify_claim_support(
                     {
                         "evidence_id": evidence_id,
                         **({"issue_id": issue_id} if issue_id is not None else {}),
+                        # Ghi nguyên văn premise đoạn trích để dựng lại cặp (câu, premise) từ log khi gán
+                        # nhãn; chỉ thêm vào trace, không đổi verdict hay feedback cho lượt sửa.
                         **(
                             {
                                 "premise_kind": "SEGMENT_EXCERPT",
                                 "premise_sha256": hashlib.sha256(
                                     premise.encode("utf-8")
                                 ).hexdigest(),
+                                "premise_text": premise,
                             }
                             if override is not None
                             else {}
