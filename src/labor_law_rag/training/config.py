@@ -41,6 +41,8 @@ CELL_OVERRIDABLE = frozenset(
         "train.max_epochs",
         "train.warmup_ratio",
         "train.warmup_steps",
+        # 17/11/2026: lr hằng sau warmup số bước cố định, giảm một nửa sau hai lần dev không cải thiện, trần epoch.
+        "train.lr_plateau",
         "data.pairs",
         # Corpus huấn luyện khác v49 (v51): gói riêng có FREEZE.json mới và đường dẫn units, metadata, graph của nó.
         "data.freeze_sha256",
@@ -226,6 +228,9 @@ class TrainSpec(_Strict):
     warmup_steps: PositiveInt | None
     # Không trần epoch: warmup tính theo phần epoch của chính dữ liệu ô (ví dụ 0,1), thay cho warmup_steps.
     warmup_epochs: Annotated[float, Field(gt=0, le=1)] | None = None
+    # lr hằng sau warmup số bước cố định, giảm một nửa sau hai lần dev liên tiếp không cải thiện (cùng tín hiệu
+    # với early stopping), max_epochs là trần epoch chứ không phải điểm lr về 0. Chỉ dùng với max_epochs có trần.
+    lr_plateau: bool = False
     weight_decay: Annotated[float, Field(ge=0)]
     max_grad_norm: PositiveFloat
     # null: không đặt trần, train tới khi early stopping dừng (bão hòa); khi đó bắt buộc có
@@ -242,6 +247,18 @@ class TrainSpec(_Strict):
 
     @model_validator(mode="after")
     def check_schedule(self) -> TrainSpec:
+        if self.lr_plateau:
+            if self.max_epochs is None:
+                raise ValueError("lr_plateau cần max_epochs làm trần epoch")
+            if (
+                self.warmup_steps is None
+                or self.warmup_ratio is not None
+                or self.warmup_epochs is not None
+            ):
+                raise ValueError(
+                    "lr_plateau: dùng warmup_steps cố định, đặt warmup_ratio và warmup_epochs null"
+                )
+            return self
         if self.max_epochs is None:
             if self.early_stopping_patience is None:
                 raise ValueError(

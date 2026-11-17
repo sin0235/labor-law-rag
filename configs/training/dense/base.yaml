@@ -77,6 +77,8 @@ train:
   early_stopping_min_delta: 0.005
   # Kaggle dừng phiên ở 12 giờ; chừa 1 giờ để lưu last/ (model + optimizer) và xuất output.
   time_budget_hours: 11.0
+  # lr hằng sau warmup cố định, giảm một nửa sau hai eval không cải thiện; max_epochs là trần epoch. false = lịch cũ.
+  lr_plateau: false
   precision: fp16
 search:
   # Toàn chốt 03/11: mỗi backbone một lr cố định, chỉ tinh chỉnh temperature (cùng số lượt thử, proposal 2.4.5).

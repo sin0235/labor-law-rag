@@ -1275,9 +1275,14 @@ def train(
 
     started = time.monotonic()
     cfg = run.config
+    plateau = cfg.train.lr_plateau
     if (resume_lr is not None or halve_lr_after_two_evals) and resume_from is None:
         raise DenseTrainingError("lịch LR plateau chỉ dùng khi resume từ checkpoint")
-    if (halve_lr_after_two_evals or resume_lr is not None) and cfg.train.max_epochs is not None:
+    if (
+        (halve_lr_after_two_evals or resume_lr is not None)
+        and cfg.train.max_epochs is not None
+        and not plateau
+    ):
         raise DenseTrainingError("lịch LR plateau chỉ áp dụng cho lịch hằng sau warmup")
     out = Path(run.output_dir)
     device = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
@@ -1303,7 +1308,11 @@ def train(
     batch_size = cfg.train.batch_queries
     steps_per_epoch = math.ceil(len(train_rows) / batch_size)
     optimizer = torch.optim.AdamW(_decay_groups(model, cfg.train.weight_decay), lr=run.lr)
-    if (
+    if plateau:  # lr hằng sau warmup cố định, max_epochs chỉ là trần; giảm lr do lr_control
+        total_steps = cfg.train.max_epochs * steps_per_epoch
+        warmup_steps = cfg.train.warmup_steps
+        scheduler = get_constant_schedule_with_warmup(optimizer, warmup_steps)
+    elif (
         cfg.train.max_epochs is None
     ):  # train tới bão hòa: không biết tổng bước nên lr giữ hằng sau warmup
         total_steps = None
@@ -1342,10 +1351,14 @@ def train(
         _set_rng_state(resumed["rng"])
         dev_rows_kept = _truncate_metrics(out / "metrics.jsonl", state["step"])
         state["status"] = "RUNNING"
-    if state.get("lr_control") and cfg.train.max_epochs is not None:
+    if state.get("lr_control") and cfg.train.max_epochs is not None and not plateau:
         raise DenseTrainingError("checkpoint LR plateau không dùng lịch giảm tuyến tính")
     configure_lr_control(
-        state, optimizer, scheduler, enabled=halve_lr_after_two_evals, resume_lr=resume_lr
+        state,
+        optimizer,
+        scheduler,
+        enabled=halve_lr_after_two_evals or plateau,
+        resume_lr=resume_lr,
     )
     if resume_lr is not None:
         state.pop("saved_at_step", None)  # LR optimizer đã đổi, phải lưu lại đầy đủ.

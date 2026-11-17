@@ -30,8 +30,12 @@ data:
   mine_dense_top_k: 64
   mine_dense_ratio: 0.95
 train:
-  warmup_steps: null
-  warmup_epochs: 0.1
+  # 17/11/2026 (Toàn): trần 4 epoch, warmup 16 bước cố định, lr hằng rồi giảm một nửa sau 2 eval không cải thiện.
+  max_epochs: 4
+  warmup_ratio: null
+  warmup_steps: 16
+  warmup_epochs: null
+  lr_plateau: true
   early_stopping_min_delta: 0.0
 eval:
   every_steps: null

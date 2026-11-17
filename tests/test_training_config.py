@@ -706,3 +706,16 @@ def test_mmbert_ance_cells_mirror_bge_m3_cells():
         assert mm.model == mmbert.model and mm.search == mmbert.search
         assert mm.model_dump(exclude=ignored) == bge.model_dump(exclude=ignored)
         assert mm.output_dir.endswith(f"c1_mmbert_qsplit_{cell}_ance")
+
+
+def test_lr_plateau_needs_epoch_cap_and_fixed_warmup(tmp_path):
+    ok = {"max_epochs": 4, "warmup_ratio": None, "warmup_steps": 16, "lr_plateau": True}
+    config, _ = load_config(_setup(tmp_path, base_changes={"train": _CAPPED | ok}))
+    assert config.train.lr_plateau and config.train.max_epochs == 4
+    for changes in (
+        {"max_epochs": None, "early_stopping_patience": 6},
+        {"warmup_ratio": 0.1},
+        {"warmup_steps": None},
+    ):
+        with pytest.raises(TrainingConfigError):
+            load_config(_setup(tmp_path, base_changes={"train": _CAPPED | ok | changes}))
