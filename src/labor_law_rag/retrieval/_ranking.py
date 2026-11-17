@@ -127,6 +127,71 @@ def rank_fusion_candidates(
     return _fuse_ranked_channels(channel_hits, checked_weights)
 
 
+def article_rrf(
+    channel_hits: Sequence[Sequence[dict]],
+    item_of_source: dict[str, str],
+    *,
+    weights: Sequence[float] = (3.0, 2.0, 1.0),
+) -> list[dict]:
+    """RRF cấp Điều: mỗi kênh xếp Điều theo unit tốt nhất của Điều trong kênh đó, rồi gộp có trọng số.
+
+    `channel_hits` theo thứ tự `_RRF_CHANNELS`, mỗi kênh đã xếp hạng liên tục từ 1 và gộp theo source entity (độ
+    sâu không giới hạn 100). `item_of_source` ánh xạ source entity sang khóa gộp: khóa Điều, hoặc khóa riêng của
+    unit không thuộc đúng một Điều để unit đó giữ một vị trí. Mỗi Điều được đại diện bằng unit có điểm RRF cấp unit
+    cao nhất trong Điều (hòa thì source entity nhỏ hơn); `channel_hits` chỉ giữ hit của chính unit đại diện.
+    """
+    if len(channel_hits) != len(_RRF_CHANNELS) or len(weights) != len(_RRF_CHANNELS):
+        raise ValueError("cần đúng một danh sách hit và một trọng số cho mỗi kênh")
+    unit_scores: dict[str, float] = {}
+    hits_by_source: dict[str, dict[str, dict]] = {}
+    item_scores: dict[str, float] = {}
+    item_channel_ranks: dict[str, dict[str, int]] = {}
+    for channel, hits, weight in zip(_RRF_CHANNELS, channel_hits, weights, strict=True):
+        seen_sources: set[str] = set()
+        item_rank: dict[str, int] = {}
+        for expected_rank, hit in enumerate(hits, start=1):
+            source_id = hit.get("source_entity_id")
+            if hit.get("channel") != channel or hit.get("rank") != expected_rank:
+                raise ValueError(f"{channel} hit phải đúng kênh và rank liên tục từ 1")
+            if source_id in seen_sources or source_id not in item_of_source:
+                raise ValueError(f"{channel} hit trùng source hoặc thiếu khóa gộp: {source_id}")
+            seen_sources.add(source_id)
+            hits_by_source.setdefault(source_id, {})[channel] = hit
+            if weight:
+                unit_scores[source_id] = unit_scores.get(source_id, 0.0) + weight / (
+                    _RRF_K + expected_rank
+                )
+            item_rank.setdefault(item_of_source[source_id], len(item_rank) + 1)
+        for item, rank in item_rank.items():
+            item_channel_ranks.setdefault(item, {})[channel] = rank
+            if weight:
+                item_scores[item] = item_scores.get(item, 0.0) + weight / (_RRF_K + rank)
+
+    best_source: dict[str, str] = {}
+    for source_id, score in unit_scores.items():
+        item = item_of_source[source_id]
+        current = best_source.get(item)
+        if current is None or (-score, source_id) < (-unit_scores[current], current):
+            best_source[item] = source_id
+    ordered = sorted(
+        (item for item, score in item_scores.items() if score > 0 and item in best_source),
+        key=lambda item: (-item_scores[item], item),
+    )
+    return [
+        {
+            "source_entity_id": best_source[item],
+            "rank": rank,
+            "score": item_scores[item],
+            "article_item": item,
+            "article_channel_ranks": dict(sorted(item_channel_ranks[item].items())),
+            "channel_hits": {
+                channel: hits_by_source[best_source[item]].get(channel) for channel in _RRF_CHANNELS
+            },
+        }
+        for rank, item in enumerate(ordered, start=1)
+    ]
+
+
 def _fuse_ranked_channels(channel_hits, weights=(3.0, 2.0, 1.0)):
     """Dùng cho hit đã kiểm mapping/rank; C1 giữ thêm phần sau top-k để graph discovery."""
 

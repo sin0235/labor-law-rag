@@ -20,7 +20,8 @@ def configure_lr_control(state, optimizer, scheduler, *, enabled=False, resume_l
         return
     if resume_lr is not None and (not math.isfinite(resume_lr) or resume_lr <= 0):
         raise ValueError("resume_lr phải hữu hạn và dương")
-    if any(
+    # Bước 0 của lượt mới còn trong warmup nên lr chưa bằng base; chỉ kiểm khi resume (đã qua warmup).
+    if state["step"] > 0 and any(
         not math.isclose(group["lr"], base)
         for group, base in zip(optimizer.param_groups, scheduler.base_lrs, strict=True)
     ):

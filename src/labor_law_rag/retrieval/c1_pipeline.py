@@ -19,13 +19,14 @@ from labor_law_rag.indexing.metadata import (
     _parse_header,
     _read_json,
     _sha256,
+    normalize_reference_key,
 )
 from labor_law_rag.indexing.provision import (
     ProvisionIndexError,
     _load_prepared_bundle,
     _validate_dense_artifact,
 )
-from labor_law_rag.retrieval._ranking import weighted_rrf
+from labor_law_rag.retrieval._ranking import article_rrf, rank_channel_hits, weighted_rrf
 from labor_law_rag.retrieval.bm25 import BM25RetrievalError, BM25Retriever
 from labor_law_rag.retrieval.c1_evidence import (
     C1EvidenceError,
@@ -78,6 +79,61 @@ _EVENT_FACT_REASONS = {
 _CONTEXT_TOKENIZER_NAME = "Qwen/Qwen3-8B-AWQ"
 _CONTEXT_TOKENIZER_REVISION = "4da05a8edb55c6046cce958586c33b61da07bb79"
 _PRE_RERANK_BUDGET = 200
+_SEED_FUSIONS = {"unit", "article", "hybrid"}
+# Số seed đưa vào graph giữ 100 (giới hạn `candidate_budget` của graph và packet).
+_SEED_FUSION_LIMIT = 100
+_MAX_CHANNEL_DEPTH = 5000
+
+
+def _hybrid_extension(
+    seed_sources: list[str],
+    ranked: list[dict],
+    item_of_source: dict[str, str],
+    limit: int,
+    *,
+    start_rank: int,
+) -> list[dict]:
+    """Các Điều của RRF cấp Điều chưa được seed cấp unit phủ, theo thứ tự RRF cấp Điều, đánh hạng tiếp sau seed."""
+    covered = {item_of_source[source_id] for source_id in seed_sources}
+    extension = []
+    for candidate in ranked:
+        item = candidate["article_item"]
+        if item in covered:
+            continue
+        covered.add(item)
+        extension.append({**candidate, "rank": start_rank + len(extension)})
+        if len(extension) == limit:
+            break
+    return extension
+
+
+def _article_items(metadata_rows: list[dict]) -> dict[str, str]:
+    """Khóa gộp cấp Điều cho mỗi source entity, cùng luật với scorer (`source_binding._lookup`).
+
+    Provision version thuộc đúng một Điều của văn bản (không trong phụ lục/biểu mẫu) gộp theo `số hiệu::article:n`;
+    unit còn lại (Điều của phụ lục, unit hỗ trợ, unit không xác định Điều) giữ khóa riêng theo source entity.
+    """
+    items = {}
+    for row in metadata_rows:
+        source_id = row["source_entity_id"]
+        path = (row.get("structure") or {}).get("path") or []
+        number = (row.get("document") or {}).get("number")
+        articles = [
+            p.split(":", 1)[1] for p in path if isinstance(p, str) and p.startswith("ARTICLE:")
+        ]
+        if (
+            row.get("unit_type") == "PROVISION_VERSION"
+            and number
+            and len(articles) == 1
+            and not any(isinstance(p, str) and p.startswith("APPENDIX:") for p in path)
+        ):
+            key = normalize_reference_key(number) + "::article:" + articles[0].strip().casefold()
+        else:
+            key = "source:" + source_id
+        if items.get(source_id, key) != key:
+            raise C1PipelineError(f"source entity thuộc nhiều Điều: {source_id}")
+        items[source_id] = key
+    return items
 
 
 class C1PipelineError(ValueError):
@@ -200,7 +256,20 @@ class C1Pipeline:
         dense_enabled: bool = True,
         dense_model: dict | None = None,
         temporal_gate: bool = True,
+        seed_fusion: str = "unit",
+        channel_depth: int = 100,
     ):
+        if seed_fusion not in _SEED_FUSIONS:
+            raise C1PipelineError(f"seed_fusion phải là một trong {sorted(_SEED_FUSIONS)}")
+        if type(channel_depth) is not int or not (
+            channel_depth == 100
+            if seed_fusion == "unit"
+            else _SEED_FUSION_LIMIT <= channel_depth <= _MAX_CHANNEL_DEPTH
+        ):
+            raise C1PipelineError(
+                "channel_depth phải là 100 với seed_fusion=unit, "
+                f"hoặc {_SEED_FUSION_LIMIT}..{_MAX_CHANNEL_DEPTH} với seed_fusion=article/hybrid"
+            )
         if type(dense_enabled) is not bool:
             raise C1PipelineError("dense_enabled phải là bool")
         if type(temporal_gate) is not bool:
@@ -253,6 +322,11 @@ class C1Pipeline:
         self.dense_enabled = dense_enabled
         # False chỉ dành cho ablation N_TEMP (retrieval tầng seed); mặc định giữ hành vi C1.
         self.temporal_gate = temporal_gate
+        # "unit": RRF cấp unit, mỗi kênh 100, seed 100 (hành vi các lượt đã đóng băng). "article": RRF cấp Điều trên
+        # kênh sâu `channel_depth`, 100 Điều đầu làm seed graph, 100 Điều kế tiếp bổ sung pool trước reranker.
+        self.seed_fusion = seed_fusion
+        self.channel_depth = channel_depth
+        self._article_item_by_source: dict[str, str] | None = None
         self.dense_model = dict(dense_model)
         self.dense = None
         self.reranker = None
@@ -568,9 +642,15 @@ class C1Pipeline:
         return result
 
     def _validate_hits(
-        self, channel: str, hits: list[dict], eligible_row_ids: set[int], issue_ids_by_row_id: dict
+        self,
+        channel: str,
+        hits: list[dict],
+        eligible_row_ids: set[int],
+        issue_ids_by_row_id: dict,
+        *,
+        limit: int = 100,
     ) -> list[dict]:
-        if not isinstance(hits, list) or len(hits) > 100:
+        if not isinstance(hits, list) or len(hits) > limit:
             raise C1PipelineError(f"{channel} trả hit list ngoài giới hạn")
         result = []
         for hit in hits:
@@ -1522,6 +1602,8 @@ class C1Pipeline:
         query_plan = prep["query_plan"]
         eligibility = prep["eligibility"]
         eligible_row_ids = prep["eligible_row_ids"]
+        article_mode = self.seed_fusion in ("article", "hybrid")
+        bm25_deep, dense_deep = [], []
         try:
             exact_hits = retrieve_exact_reference_seeds(
                 query_plan,
@@ -1530,16 +1612,35 @@ class C1Pipeline:
                 eligible_row_ids=set(eligible_row_ids),
                 limit=100,
             )
-            bm25_hits = self.bm25.retrieve(
-                question, eligible_row_ids=set(eligible_row_ids), limit=100
-            )
+            if article_mode:
+                # Chấm một lần; 100 hit đầu trùng đúng `retrieve(limit=100)` vì cùng `rank_channel_hits`.
+                bm25_deep = rank_channel_hits(
+                    "bm25",
+                    self.bm25.score_rows(question, eligible_row_ids=set(eligible_row_ids)),
+                    self.bm25.metadata,
+                    self.channel_depth,
+                )
+                bm25_hits = bm25_deep[:100]
+            else:
+                bm25_hits = self.bm25.retrieve(
+                    question, eligible_row_ids=set(eligible_row_ids), limit=100
+                )
             dense_hits = []
             if self.dense_enabled:
                 if self.dense is None:
                     self.dense = DenseRetriever(self.index_dir / "dense", self.metadata_dir)
-                dense_hits = self.dense.retrieve(
-                    question, eligible_row_ids=set(eligible_row_ids), limit=100
-                )
+                if article_mode:
+                    dense_deep = rank_channel_hits(
+                        "dense",
+                        self.dense.score_rows(question, eligible_row_ids=set(eligible_row_ids)),
+                        self.dense.metadata,
+                        self.channel_depth,
+                    )
+                    dense_hits = dense_deep[:100]
+                else:
+                    dense_hits = self.dense.retrieve(
+                        question, eligible_row_ids=set(eligible_row_ids), limit=100
+                    )
         except (BM25RetrievalError, DenseRetrievalError, ExactReferenceError) as error:
             raise C1PipelineError(str(error)) from error
 
@@ -1555,29 +1656,72 @@ class C1Pipeline:
         }
         if mode == "full":
             prep["stages"].append("CHANNELS")
+        extension = []
         try:
-            fused = weighted_rrf(
-                channels["exact_reference"],
-                channels["dense"],
-                channels["bm25"],
-                limit=100,
-            )
+            if article_mode:
+                deep = {
+                    name: self._validate_hits(
+                        name, hits, eligible_row_ids, issue_ids_by_row_id, limit=self.channel_depth
+                    )
+                    for name, hits in (("dense", dense_deep), ("bm25", bm25_deep))
+                }
+                if self._article_item_by_source is None:
+                    self._article_item_by_source = _article_items(
+                        list(self.metadata_by_row_id.values())
+                    )
+                ranked = article_rrf(
+                    (channels["exact_reference"], deep["dense"], deep["bm25"]),
+                    self._article_item_by_source,
+                )
+                if self.seed_fusion == "hybrid":
+                    # 100 seed đầu đúng RRF cấp unit của lượt native (top-10 không đổi); phần mở rộng là các Điều
+                    # chưa có trong seed, xếp theo RRF cấp Điều trên kênh sâu.
+                    fused = weighted_rrf(
+                        channels["exact_reference"],
+                        channels["dense"],
+                        channels["bm25"],
+                        limit=_SEED_FUSION_LIMIT,
+                    )
+                    extension = _hybrid_extension(
+                        [c["source_entity_id"] for c in fused],
+                        ranked,
+                        self._article_item_by_source,
+                        _PRE_RERANK_BUDGET - _SEED_FUSION_LIMIT,
+                        start_rank=len(fused) + 1,
+                    )
+                else:
+                    fused = ranked[:_SEED_FUSION_LIMIT]
+                    extension = ranked[_SEED_FUSION_LIMIT:_PRE_RERANK_BUDGET]
+            else:
+                fused = weighted_rrf(
+                    channels["exact_reference"],
+                    channels["dense"],
+                    channels["bm25"],
+                    limit=100,
+                )
         except (TypeError, ValueError) as error:
             raise C1PipelineError(str(error)) from error
-        fused_by_source = {}
-        for candidate in fused:
-            source_id = candidate["source_entity_id"]
-            resolved = self._eligible_source(source_id, issue_ids_by_row_id)
-            hits = [hit for hit in candidate["channel_hits"].values() if hit is not None]
-            if not hits or any(hit["row_id"] != resolved["row_id"] for hit in hits):
-                raise C1PipelineError("RRF gộp hit không cùng row mapping")
-            candidate.update(
-                row_id=resolved["row_id"],
-                unit_id=resolved["unit"]["unit_id"],
-                eligible_issue_ids=resolved["eligible_issue_ids"],
-                source_provenance=resolved["source_provenance"],
-            )
-            fused_by_source[source_id] = candidate
+
+        def resolve(candidates: list[dict]) -> dict[str, dict]:
+            by_source = {}
+            for candidate in candidates:
+                source_id = candidate["source_entity_id"]
+                resolved = self._eligible_source(source_id, issue_ids_by_row_id)
+                hits = [hit for hit in candidate["channel_hits"].values() if hit is not None]
+                if not hits or any(hit["row_id"] != resolved["row_id"] for hit in hits):
+                    raise C1PipelineError("RRF gộp hit không cùng row mapping")
+                candidate.update(
+                    row_id=resolved["row_id"],
+                    unit_id=resolved["unit"]["unit_id"],
+                    eligible_issue_ids=resolved["eligible_issue_ids"],
+                    source_provenance=resolved["source_provenance"],
+                )
+                by_source[source_id] = candidate
+            return by_source
+
+        fused_by_source = resolve(fused)
+        # Điều hạng 101..200 của RRF cấp Điều: không làm seed graph (giới hạn 100) nhưng vào pool trước reranker.
+        prep["seed_extension"] = resolve(extension)
         return channels, fused, fused_by_source
 
     def _reconstruct_fused_candidates(
@@ -1697,6 +1841,25 @@ class C1Pipeline:
             full_pool = self._full_candidate_pool(
                 issue_packets, fused_by_source, eligibility["issue_ids_by_row_id"]
             )
+            for source_id, candidate in prep.get("seed_extension", {}).items():
+                if source_id in full_pool:
+                    continue
+                # Không có vai trò graph: chỉ vào qua seed_tail theo hạng RRF cấp Điều (sau 100 seed graph).
+                full_pool[source_id] = {
+                    "source_entity_id": source_id,
+                    "row_id": candidate["row_id"],
+                    "unit_id": candidate["unit_id"],
+                    "unit_type": self.units_by_id[candidate["unit_id"]]["unit_type"],
+                    "fusion_rank": candidate["rank"],
+                    "fusion_score": candidate["score"],
+                    "eligible_issue_ids": candidate["eligible_issue_ids"],
+                    "source_provenance": candidate["source_provenance"],
+                    "channel_hits": candidate["channel_hits"],
+                    "issue_roles": {},
+                    "issue_segments": {},
+                    "graph_rank": {},
+                    "graph_issue_order": {},
+                }
             admitted = self._admit_full_candidates(
                 query_plan, issue_packets, full_pool, eligibility_context
             )
@@ -1706,8 +1869,8 @@ class C1Pipeline:
             if len(candidate_pool_by_source) > _PRE_RERANK_BUDGET:
                 raise C1PipelineError(f"C1 full vượt B_pre={_PRE_RERANK_BUDGET} provision version")
         else:
-            admitted = list(fused_by_source.values())
-            candidate_pool_by_source = fused_by_source
+            candidate_pool_by_source = {**fused_by_source, **prep.get("seed_extension", {})}
+            admitted = list(candidate_pool_by_source.values())
 
         windows = [
             {
@@ -1926,6 +2089,9 @@ class C1Pipeline:
         query_time_context: dict | None = None,
     ) -> dict:
         """Khôi phục ngữ cảnh truy vấn và chạy hậu RRF đến trước bước reranker để tách pha CPU/GPU."""
+        if self.seed_fusion != "unit":
+            # `fused_top` chỉ giữ 100 seed; phần Điều 101..200 cần điểm kênh sâu nên phải chạy native.
+            raise C1PipelineError("post-RRF replay chỉ hỗ trợ seed_fusion=unit")
         prep = self._prepare_retrieval_inputs(
             question,
             mode=mode,
@@ -2038,11 +2204,34 @@ class C1Pipeline:
             document_aliases=document_aliases,
             query_time_context=query_time_context,
         )
-        if prep["early_response"] is not None:
-            return prep["early_response"]
-        channels, fused, fused_by_source = self._run_channels_and_fusion(question, prep, mode=mode)
-        post_rrf = self._prepare_post_rrf_stage(prep, channels, fused, fused_by_source, mode=mode)
-        return self._score_and_finalize(question, prep, channels, post_rrf, mode=mode)
+        if prep["early_response"] is None:
+            channels, fused, fused_by_source = self._run_channels_and_fusion(
+                question, prep, mode=mode
+            )
+            post_rrf = self._prepare_post_rrf_stage(
+                prep, channels, fused, fused_by_source, mode=mode
+            )
+            result = self._score_and_finalize(question, prep, channels, post_rrf, mode=mode)
+        else:
+            result = prep["early_response"]
+        if self.seed_fusion != "unit":
+            # Lineage của chế độ gộp; chế độ unit giữ nguyên shape output của các lượt đã đóng băng.
+            result["seed_fusion"] = {
+                "mode": self.seed_fusion,
+                "channel_depth": self.channel_depth,
+                "seed_limit": _SEED_FUSION_LIMIT,
+                "pool_budget": _PRE_RERANK_BUDGET,
+                "rrf_weights": [3.0, 2.0, 1.0],
+                "extension": [
+                    {
+                        "source_entity_id": source_id,
+                        "rank": candidate["rank"],
+                        "article_item": candidate["article_item"],
+                    }
+                    for source_id, candidate in prep.get("seed_extension", {}).items()
+                ],
+            }
+        return result
 
 
 def main(argv: list[str] | None = None) -> None:
