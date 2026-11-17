@@ -1,4 +1,4 @@
-# p1_bge_m3_qsplit_real_v51_adisj_probe_lr5e6_ance (17/11/2026): dò lr cho P1 trên dữ liệu v51 tách theo Điều, 1 epoch, lr 5.0e-6; còn lại như p1_bge_m3_qsplit_real_v51_adisj_ance.
+# p1_bge_m3_qsplit_real_v51_adisj_probe_lr1p5e5_ance (17/11/2026): dò lr 1.5e-5 cho P1 trên dữ liệu v51 tách theo Điều, trần 2 epoch (lượt dò cũ sập quanh 2 epoch), chạy trên Colab; còn lại như p1_bge_m3_qsplit_real_v51_adisj_ance.
 # p1_bge_m3_qsplit_real_v51_adisj_ance (17/11/2026): như real_v5 nhưng huấn luyện trên corpus v51 (units, metadata, graph của rebuild_primary_2026-11-14_v51)
 # và tách theo Điều: file pairs đã loại mọi Điều gold của panel 143 câu (câu train chạm Điều đó bị bỏ, negative chạm Điều đó
 # bị bỏ), N_DENSE không đào các Điều đó. Dev pipeline dựng lại trên v51. Gói dữ liệu: train_article_disjoint_v51_2026-11-17/package.
@@ -9,7 +9,7 @@ model:
   pooling: cls
   max_seq_length: 8192
 search:
-  lr: [5.0e-6]
+  lr: [1.5e-5]
 data:
   freeze_sha256: 148333ca7469fdbeac2931332b0bdd04d6fdb810184fd2e3b6caa309b3788e56
   pairs: train/pairs.jsonl
@@ -31,7 +31,7 @@ data:
   mine_dense_ratio: 0.95
 train:
   # 17/11/2026 (Toàn): trần 4 epoch, warmup 16 bước cố định, lr hằng rồi giảm một nửa sau 2 eval không cải thiện.
-  max_epochs: 1
+  max_epochs: 2
   warmup_ratio: null
   warmup_steps: 16
   warmup_epochs: null
@@ -44,4 +44,4 @@ eval:
   select_origin: OFFICIAL_QA
   select_level: article
   select_k: 10
-output_dir: /kaggle/working/p1_bge_m3_qsplit_real_v51_adisj_probe_lr5e6_ance
+output_dir: /content/run/p1_bge_m3_qsplit_real_v51_adisj_probe_lr1p5e5_ance
