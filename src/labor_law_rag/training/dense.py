@@ -154,6 +154,15 @@ def verified_inputs(run: RunConfig) -> dict[str, Path]:
         if _sha256(pairs_extra) != data.pairs_extra_sha256:
             raise DenseTrainingError(f"lệch sha256 so với YAML: {data.pairs_extra}")
         paths["pairs"] = pairs_extra
+    if data.exclude_articles is not None:
+        if not data.extra_dev_root:
+            raise DenseTrainingError(
+                "data.exclude_articles đặt mà thiếu extra_dev_root (mount gói phụ)"
+            )
+        exclude = Path(data.extra_dev_root) / data.exclude_articles
+        if _sha256(exclude) != data.exclude_articles_sha256:
+            raise DenseTrainingError(f"lệch sha256 so với YAML: {data.exclude_articles}")
+        paths["exclude_articles"] = exclude
     if data.dev_pipeline is not None:
         if not data.extra_dev_root:
             raise DenseTrainingError(
@@ -662,7 +671,19 @@ def pipeline_dev_metrics(model, corpus, encoded, pipeline, dev_rows, lengths, de
 
 
 def mine_dense_negatives(
-    model, corpus, view, encoded, queries, lengths, device, amp, budget, keep, top_k, ratio
+    model,
+    corpus,
+    view,
+    encoded,
+    queries,
+    lengths,
+    device,
+    amp,
+    budget,
+    keep,
+    top_k,
+    ratio,
+    exclude=frozenset(),
 ) -> tuple[dict[str, tuple[dict, ...]], dict[str, float]]:
     """N_DENSE cho từng câu train theo model hiện tại (luật ở `DataSpec.mine_dense_keep`).
 
@@ -692,7 +713,8 @@ def mine_dense_negatives(
             kept = []
             for value, j in zip(vals, idx, strict=True):
                 uid = corpus.unit_ids[j]
-                if uid in pos_set or view.article.get(uid) is None:
+                article = view.article.get(uid)
+                if uid in pos_set or article is None or article in exclude:
                     continue
                 if in_batch_masked(view, positives, uid):
                     continue
@@ -1135,6 +1157,28 @@ class Prepared:
     dropped: set[str]
     dropped_negatives: dict[str, int] = field(default_factory=dict)
     dev_pipeline: DevPipeline | None = None
+    exclude_articles: frozenset[str] = frozenset()
+
+
+def apply_article_exclusion(
+    queries: list[Query], view: CorpusView, excluded: frozenset[str]
+) -> tuple[list[Query], int]:
+    """Tách theo Điều: câu train có positive chạm Điều bị loại là lỗi dữ liệu (file pairs phải đã lọc); negative
+    chạm Điều bị loại bị bỏ. Câu dev giữ nguyên vì không đi vào loss. Trả danh sách mới và số negative bỏ."""
+    out, removed = [], 0
+    for q in queries:
+        if q.split != "train":
+            out.append(q)
+            continue
+        hit = sorted({a for u in q.positives if (a := view.article.get(u)) in excluded})
+        if hit:
+            raise DenseTrainingError(
+                f"câu train {q.query_id} có positive thuộc Điều bị loại: {hit[:3]}"
+            )
+        negatives = tuple(n for n in q.negatives if view.article.get(n["unit_id"]) not in excluded)
+        removed += len(q.negatives) - len(negatives)
+        out.append(replace(q, negatives=negatives))
+    return out, removed
 
 
 def repeat_official(train_rows: list[Query], repeat: int) -> list[Query]:
@@ -1152,6 +1196,16 @@ def prepare_run(run: RunConfig, paths: dict[str, Path], device, model_dir=None) 
         rows += _read_jsonl(paths["extra_dev"])
     queries = parse_queries(rows, set(view.units))
     queries, dropped_negatives = drop_negatives(queries, cfg.data.drop_negative_types)
+    excluded: frozenset[str] = frozenset()
+    if "exclude_articles" in paths:
+        excluded = frozenset(
+            json.loads(paths["exclude_articles"].read_text(encoding="utf-8"))["article_keys"]
+        )
+        queries, removed = apply_article_exclusion(queries, view, excluded)
+        print(
+            f"[data] tách theo Điều: {len(excluded)} Điều bị loại, bỏ {removed} negative",
+            flush=True,
+        )
     if cfg.data.positive_level == "article":
         queries, expansion = expand_article_positives(
             queries,
@@ -1202,6 +1256,7 @@ def prepare_run(run: RunConfig, paths: dict[str, Path], device, model_dir=None) 
         dropped,
         dropped_negatives,
         dev_pipeline,
+        excluded,
     )
 
 
@@ -1220,9 +1275,14 @@ def train(
 
     started = time.monotonic()
     cfg = run.config
+    plateau = cfg.train.lr_plateau
     if (resume_lr is not None or halve_lr_after_two_evals) and resume_from is None:
         raise DenseTrainingError("lịch LR plateau chỉ dùng khi resume từ checkpoint")
-    if (halve_lr_after_two_evals or resume_lr is not None) and cfg.train.max_epochs is not None:
+    if (
+        (halve_lr_after_two_evals or resume_lr is not None)
+        and cfg.train.max_epochs is not None
+        and not plateau
+    ):
         raise DenseTrainingError("lịch LR plateau chỉ áp dụng cho lịch hằng sau warmup")
     out = Path(run.output_dir)
     device = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
@@ -1248,7 +1308,11 @@ def train(
     batch_size = cfg.train.batch_queries
     steps_per_epoch = math.ceil(len(train_rows) / batch_size)
     optimizer = torch.optim.AdamW(_decay_groups(model, cfg.train.weight_decay), lr=run.lr)
-    if (
+    if plateau:  # lr hằng sau warmup cố định, max_epochs chỉ là trần; giảm lr do lr_control
+        total_steps = cfg.train.max_epochs * steps_per_epoch
+        warmup_steps = cfg.train.warmup_steps
+        scheduler = get_constant_schedule_with_warmup(optimizer, warmup_steps)
+    elif (
         cfg.train.max_epochs is None
     ):  # train tới bão hòa: không biết tổng bước nên lr giữ hằng sau warmup
         total_steps = None
@@ -1287,10 +1351,14 @@ def train(
         _set_rng_state(resumed["rng"])
         dev_rows_kept = _truncate_metrics(out / "metrics.jsonl", state["step"])
         state["status"] = "RUNNING"
-    if state.get("lr_control") and cfg.train.max_epochs is not None:
+    if state.get("lr_control") and cfg.train.max_epochs is not None and not plateau:
         raise DenseTrainingError("checkpoint LR plateau không dùng lịch giảm tuyến tính")
     configure_lr_control(
-        state, optimizer, scheduler, enabled=halve_lr_after_two_evals, resume_lr=resume_lr
+        state,
+        optimizer,
+        scheduler,
+        enabled=halve_lr_after_two_evals or plateau,
+        resume_lr=resume_lr,
     )
     if resume_lr is not None:
         state.pop("saved_at_step", None)  # LR optimizer đã đổi, phải lưu lại đầy đủ.
@@ -1431,6 +1499,7 @@ def train(
                 cfg.data.mine_dense_keep,
                 cfg.data.mine_dense_top_k,
                 cfg.data.mine_dense_ratio,
+                prep.exclude_articles,
             )
             train_rows[:] = with_mined(train_rows, base_negatives, mined)
             tmp = out / (MINED_FILE + ".tmp")

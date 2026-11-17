@@ -789,6 +789,37 @@ def test_resume_lr_counter_continues_across_sessions(setup, tmp_path, monkeypatc
     assert state["evals_since_improvement"] == 3
 
 
+def test_lr_plateau_halves_from_first_session_with_epoch_cap(setup, tmp_path, monkeypatch):
+    """lr_plateau: lr hằng sau warmup cố định, giảm một nửa sau hai lần dev không cải thiện, ngay từ lượt đầu."""
+    settings = {
+        "max_epochs": 3,
+        "warmup_ratio": None,
+        "warmup_steps": 1,
+        "lr_plateau": True,
+        "early_stopping_patience": 6,
+    }
+    data = {
+        key: None
+        for key in ("extra_dev", "extra_dev_sha256", "extra_dev_root")
+        if key in DataSpec.model_fields
+    }
+    monkeypatch.setattr(
+        dense,
+        "evaluate_dev",
+        lambda *args, **kwargs: {
+            "OFFICIAL_QA": {"recall@10": 0.4, "mrr": 0.2},
+            "SYNTHETIC": {"recall@10": 0.5},
+        },
+    )
+    run, record = setup("plateau", train=settings, data=data, evaluation={"every_steps": 1})
+    state = dense.train(run, record, device="cpu", max_steps=2)
+    reductions = state["lr_control"]["reductions"]
+    # Eval bước 0 đặt mốc; hai eval kế tiếp (bước 1 và 2) không cải thiện nên lr giảm ở bước 2.
+    assert [r["step"] for r in reductions] == [2]
+    assert reductions[0]["reason"] == "TWO_DEV_EVALS_WITHOUT_IMPROVEMENT"
+    assert state["hyper"]["lr_current"] == reductions[0]["to"] == reductions[0]["from"] / 2
+
+
 # ---------------------------------------------------------------------------------------------
 # Loader: ghim phiên bản dữ liệu và kiểm loại negative lúc nạp
 
@@ -904,6 +935,30 @@ def test_expand_article_positives_keeps_gold_caps_and_drops_colliding_negatives(
     assert stats["mean_positives_before"] == 1.0 and stats["mean_positives_after"] == 3.0
     capped, _ = dense.expand_article_positives([train], view, cap=2)
     assert capped[0].positives == ("a2", "a1")
+
+
+def test_apply_article_exclusion_drops_negatives_and_rejects_positives():
+    def meta(uid, article):
+        return {
+            "unit_id": uid,
+            "source_entity_id": f"se-{uid}",
+            "document": {"number": "1/2020"},
+            "structure": {"path": [f"ARTICLE:{article}"]},
+            "unit_type": "PROVISION_VERSION",
+        }
+
+    units = [{"unit_id": u, "text_raw": u} for u in ("a1", "b1", "c1")]
+    view = dense.build_view(units, [meta("a1", 1), meta("b1", 2), meta("c1", 3)], [])
+    excluded = frozenset({"1/2020::article:2"})
+    negatives = ({"unit_id": "b1", "type": "N_LEX"}, {"unit_id": "c1", "type": "N_STRUCT"})
+    train = dense.Query("t", "q", "train", "OFFICIAL_QA", ("a1",), negatives)
+    dev = dense.Query("d", "q", "dev", "OFFICIAL_QA", ("b1",), negatives)
+    out, removed = dense.apply_article_exclusion([train, dev], view, excluded)
+    assert [n["unit_id"] for n in out[0].negatives] == ["c1"] and removed == 1
+    assert out[1] == dev  # dev giữ nguyên dù chạm Điều bị loại
+    bad = dense.Query("x", "q", "train", "OFFICIAL_QA", ("b1",), ())
+    with pytest.raises(dense.DenseTrainingError, match="Điều bị loại"):
+        dense.apply_article_exclusion([bad], view, excluded)
 
 
 def test_expand_article_positives_drops_alnum_and_vbhn_equiv_negatives():

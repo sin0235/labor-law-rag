@@ -28,6 +28,9 @@ data:
   # Thay file pairs của gói v49 bằng file pairs dựng lại nằm trong gói phụ (đường dẫn dưới extra_dev_root); null = dùng pairs của gói v49.
   pairs_extra: null
   pairs_extra_sha256: null
+  # Điều bị loại khỏi huấn luyện (tách theo Điều với panel đánh giá, dưới extra_dev_root); null = không loại.
+  exclude_articles: null
+  exclude_articles_sha256: null
   # Số lần mỗi câu OFFICIAL_QA train xuất hiện trong một epoch; 1 = không lặp.
   official_train_repeat: 1
   # unit: positive là unit gán nhãn. article: thêm unit cùng Điều (tối đa article_positive_cap positive mỗi câu), loss gộp kiểu multiple-instance.
@@ -74,6 +77,8 @@ train:
   early_stopping_min_delta: 0.005
   # Kaggle dừng phiên ở 12 giờ; chừa 1 giờ để lưu last/ (model + optimizer) và xuất output.
   time_budget_hours: 11.0
+  # lr hằng sau warmup cố định, giảm một nửa sau hai eval không cải thiện; max_epochs là trần epoch. false = lịch cũ.
+  lr_plateau: false
   precision: fp16
 search:
   # Toàn chốt 03/11: mỗi backbone một lr cố định, chỉ tinh chỉnh temperature (cùng số lượt thử, proposal 2.4.5).
