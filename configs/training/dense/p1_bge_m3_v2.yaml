@@ -8,7 +8,8 @@
 # patience 6 lần đánh giá (12 lần đánh giá, 4 mỗi epoch). Dừng sớm thì lr chưa về 0 (kiểm trong receipt); chọn checkpoint theo dev.
 # Ngân sách 11 giờ (Toàn chốt 18/11, trần phiên Kaggle 12 giờ): ước tính theo lượt dò 04/11 (BGE-M3 khoảng 57 giây mỗi bước gồm eval,
 # chưa đo trên corpus r4) 462 bước khoảng 7,3 giờ.
-# BGE-M3: lr giữ 1e-5 (lượt dò 04/11: 1e-5 giữ được, 2e-5 sập), chỉ dò temperature (0,02 là mặc định FlagEmbedding theo base.yaml).
+# BGE-M3: lr 2e-5 (Toàn chốt 18/11 sau khi một lượt 1e-5, temperature 0,02 đã chạy cùng dữ liệu; lượt dò 04/11 trên dữ liệu cũ: 1e-5 giữ được, 2e-5 sập,
+# nên 2e-5 là rủi ro đã biết, đường cong dev theo dõi bằng lượt chạy thật), chỉ dò temperature (0,02 là mặc định FlagEmbedding theo base.yaml).
 # Không tăng trọng số câu chính thức. `data.root` khóa trong base.yaml: đặt bằng `data_root` lúc chạy.
 extends: base.yaml
 model:
@@ -17,7 +18,7 @@ model:
   pooling: cls
   max_seq_length: 8192
 search:
-  lr: [1.0e-5]
+  lr: [2.0e-5]
   temperature: [0.02, 0.05, 0.1]
 data:
   freeze_sha256: b484b70f08e699d4ad671f3bdc85b8f3e6d1efe2763f2785f4cf7f3d384d0d9b
