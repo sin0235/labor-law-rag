@@ -1,0 +1,60 @@
+# p1_bge_m3_v2 (18/11/2026): P1 huấn luyện trên corpus v2 r4 (gói `data/processed/official_v2/2026-11-18_r4/train_package`,
+# dựng bằng scripts/official_v2/rebuild_train_v2.sh). Dữ liệu: câu chính thức, câu ngoài, câu syn lô 1; N_LEX, N_STRUCT (Điều cùng
+# văn bản gold có điểm BM25 cao nhất), N_DENSE đào lại ở mỗi lần eval; unit gần trùng văn bản (corpus/near_duplicates.jsonl)
+# không làm negative. Dev là dev_b (chấm kiểu lọc), tách Điều với train và test.
+# Khóa chọn checkpoint (Toàn chốt 18/11): Recall@10 cấp Điều của riêng dense trên dev_b.
+# Tinh chỉnh theo họ (Toàn chốt 18/11): mỗi họ tự chọn lưới, cùng ngân sách 3 lượt thử, 1 seed (11).
+# Lịch lr (Toàn chốt 18/11): warmup 5% rồi cosine về 0 trong 3 epoch (462 bước ở batch 64 với 9.802 dòng train), có early stopping
+# patience 6 lần đánh giá (12 lần đánh giá, 4 mỗi epoch). Dừng sớm thì lr chưa về 0 (kiểm trong receipt); chọn checkpoint theo dev.
+# Ngân sách 11 giờ (Toàn chốt 18/11, trần phiên Kaggle 12 giờ): ước tính theo lượt dò 04/11 (BGE-M3 khoảng 57 giây mỗi bước gồm eval,
+# chưa đo trên corpus r4) 462 bước khoảng 7,3 giờ.
+# BGE-M3: lr giữ 1e-5 (lượt dò 04/11: 1e-5 giữ được, 2e-5 sập), chỉ dò temperature (0,02 là mặc định FlagEmbedding theo base.yaml).
+# Không tăng trọng số câu chính thức. `data.root` khóa trong base.yaml: đặt bằng `data_root` lúc chạy.
+extends: base.yaml
+model:
+  name: BAAI/bge-m3
+  revision: 5617a9f61b028005a4858fdac845db406aefb181
+  pooling: cls
+  max_seq_length: 8192
+search:
+  lr: [1.0e-5]
+  temperature: [0.02, 0.05, 0.1]
+data:
+  freeze_sha256: b484b70f08e699d4ad671f3bdc85b8f3e6d1efe2763f2785f4cf7f3d384d0d9b
+  pairs: train/pairs.jsonl
+  units: corpus/logical_retrieval_units.jsonl
+  metadata: corpus/metadata.jsonl
+  graph_edges: corpus/graph_edges.jsonl
+  positive_level: article
+  article_sibling_order: relevance
+  article_sibling_min_ratio: 0.5
+  exclude_articles: null
+  exclude_articles_sha256: null
+  extra_dev: null
+  extra_dev_sha256: null
+  official_train_repeat: 1
+  dev_pipeline: null
+  dev_pipeline_sha256: null
+  mine_dense_keep: 4
+  mine_dense_top_k: 64
+  mine_dense_ratio: 0.95
+  near_duplicates: corpus/near_duplicates.jsonl
+train:
+  max_epochs: 3
+  time_budget_hours: 11.0
+  warmup_ratio: 0.05
+  warmup_steps: null
+  warmup_epochs: null
+  lr_plateau: false
+  lr_decay: cosine
+  early_stopping_patience: 6
+  snapshot_steps: []
+  early_stopping_min_delta: 0.0
+eval:
+  every_steps: null
+  evals_per_epoch: 4
+  select_metric: recall@10
+  select_origin: OFFICIAL_QA
+  select_level: article
+  select_k: 10
+output_dir: /kaggle/working/p1_bge_m3_v2

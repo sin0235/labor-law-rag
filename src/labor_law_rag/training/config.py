@@ -29,7 +29,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 MISSING = "???"
 # Khóa mà file ô được ghi đè; mọi khóa còn lại là cấu hình chung của base.yaml, khóa để các ô so sánh
 # công bằng (batch, tối ưu, lịch lr, early stopping, đánh giá, seed, temperature, dữ liệu, mining).
-# lr khác nhau theo backbone nhưng phải cùng số giá trị (proposal 2.4.5: cùng số lượt thử).
+# Mỗi họ tự chọn lưới lr và temperature nhưng số lượt thử phải bằng base (proposal 2.4.5: cùng số lượt thử).
 CELL_OVERRIDABLE = frozenset(
     {
         "model.name",
@@ -43,6 +43,10 @@ CELL_OVERRIDABLE = frozenset(
         "train.warmup_steps",
         # 17/11/2026: lr hằng sau warmup số bước cố định, giảm một nửa sau hai lần dev không cải thiện, trần epoch.
         "train.lr_plateau",
+        # 18/11/2026: dạng giảm lr khi có trần epoch và không dùng plateau: linear (mặc định) hoặc cosine về 0.
+        "train.lr_decay",
+        # 17/11/2026: lưu model tại các bước cố định (checkpoint đăng ký trước, không chọn theo dev).
+        "train.snapshot_steps",
         "data.pairs",
         # Corpus huấn luyện khác v49 (v51): gói riêng có FREEZE.json mới và đường dẫn units, metadata, graph của nó.
         "data.freeze_sha256",
@@ -82,6 +86,18 @@ CELL_OVERRIDABLE = frozenset(
         "data.mine_dense_keep",
         "data.mine_dense_top_k",
         "data.mine_dense_ratio",
+        "data.near_duplicates",
+        # 18/11/2026 (Toàn): mỗi họ mô hình được tinh chỉnh theo đúng họ; so sánh công bằng là cùng dữ liệu, cùng khóa
+        # chọn và cùng ngân sách (số lượt thử, giờ GPU), không phải cùng siêu tham số. test_training_config ghim điều này.
+        "search.temperature",
+        "train.batch_queries",
+        "train.gradcache_mini_batch_tokens",
+        "train.weight_decay",
+        "train.max_grad_norm",
+        "train.early_stopping_patience",
+        "train.time_budget_hours",
+        "train.freeze_layers",
+        "eval.batch_tokens",
         "output_dir",
     }
 )
@@ -165,6 +181,10 @@ class DataSpec(_Strict):
     mine_dense_keep: Annotated[int, Field(ge=0)] = 0
     mine_dense_top_k: PositiveInt = 64
     mine_dense_ratio: Annotated[float, Field(gt=0, le=1)] = 0.95
+    # Nhóm unit gần trùng văn bản (jsonl {unit_id, group}, đường dẫn tương đối trong gói, ghim trong FREEZE.json):
+    # unit cùng nhóm được coi là tương đương như trùng văn bản, nên không làm negative in-batch, không bị đào làm
+    # N_DENSE. Văn bản pháp luật lặp nội dung giữa các văn bản; null = chỉ dùng trùng chuẩn hóa và bản sao VBHN.
+    near_duplicates: str | None = None
 
     @field_validator("drop_negative_types")
     @classmethod
@@ -218,6 +238,9 @@ class DataSpec(_Strict):
 
 class TrainSpec(_Strict):
     batch_queries: PositiveInt
+    # Chống học thuộc (18/11/2026): đóng băng lớp embedding và N lớp transformer dưới cùng của backbone, chỉ train các
+    # lớp trên. 0 = train toàn bộ (luật cũ). Giảm số tham số thay đổi để giữ năng lực tổng quát của mô hình gốc.
+    freeze_layers: Annotated[int, Field(ge=0)] = 0
     # null: tắt GradCache (cả batch vừa VRAM). Số nguyên: tổng token tối đa mỗi mini-batch
     # (như ``mini_batch_num_tokens`` của sentence-transformers), vì độ dài window lệch rất xa.
     gradcache_mini_batch_tokens: PositiveInt | None
@@ -231,6 +254,11 @@ class TrainSpec(_Strict):
     # lr hằng sau warmup số bước cố định, giảm một nửa sau hai lần dev liên tiếp không cải thiện (cùng tín hiệu
     # với early stopping), max_epochs là trần epoch chứ không phải điểm lr về 0. Chỉ dùng với max_epochs có trần.
     lr_plateau: bool = False
+    # Dạng giảm lr về 0 ở bước cuối của trần epoch (chỉ khi max_epochs có trần và lr_plateau false): tuyến tính hoặc cosine,
+    # cùng warmup_ratio. Phải chạy hết trần epoch để lr về 0, nên cần time_budget_hours đủ cho trần epoch.
+    lr_decay: Literal["linear", "cosine"] = "linear"
+    # Bước optimizer cần lưu thêm model vào `step-<bước>/` (không đổi lịch, dev hay chọn best). Rỗng = không lưu.
+    snapshot_steps: list[PositiveInt] = []
     weight_decay: Annotated[float, Field(ge=0)]
     max_grad_norm: PositiveFloat
     # null: không đặt trần, train tới khi early stopping dừng (bão hòa); khi đó bắt buộc có
@@ -247,6 +275,8 @@ class TrainSpec(_Strict):
 
     @model_validator(mode="after")
     def check_schedule(self) -> TrainSpec:
+        if self.lr_decay != "linear" and (self.lr_plateau or self.max_epochs is None):
+            raise ValueError("lr_decay cosine cần max_epochs có trần và lr_plateau false")
         if self.lr_plateau:
             if self.max_epochs is None:
                 raise ValueError("lr_plateau cần max_epochs làm trần epoch")
@@ -453,8 +483,14 @@ def load_config(path: str | Path) -> tuple[DenseTrainConfig, dict[str, str]]:
         if "extends" in base:
             raise TrainingConfigError("base không được extends tiếp")
         data = _merge(base, data)
-        if len(data["search"]["lr"]) != len(base["search"]["lr"]):
-            raise TrainingConfigError("search.lr của ô phải có cùng số giá trị với base.yaml")
+        # Ngân sách tinh chỉnh (18/11/2026): mỗi họ tự chọn lưới lr và temperature, nhưng số lượt thử
+        # len(lr) x len(temperature) phải bằng của base.yaml (cùng công sức tìm, proposal 2.4.5).
+        trials = len(data["search"]["lr"]) * len(data["search"]["temperature"])
+        if trials != len(base["search"]["lr"]) * len(base["search"]["temperature"]):
+            raise TrainingConfigError(
+                "số lượt thử len(search.lr) x len(search.temperature) của ô phải bằng base.yaml "
+                "(cùng số giá trị lượt thử)"
+            )
         files[base_path.name] = _sha256(base_path)
     missing = _missing_keys(data)
     if missing:

@@ -820,6 +820,16 @@ def test_lr_plateau_halves_from_first_session_with_epoch_cap(setup, tmp_path, mo
     assert state["hyper"]["lr_current"] == reductions[0]["to"] == reductions[0]["from"] / 2
 
 
+def test_snapshot_steps_save_model_at_registered_step_only(setup, tmp_path):
+    """snapshot_steps: lưu model vào step-<bước>/ đúng bước đăng ký, không ảnh hưởng lịch hay best."""
+    run, record = setup("snap", train={"snapshot_steps": [2]})
+    dense.train(run, record, device="cpu", max_steps=3)
+    out = tmp_path / "snap"
+    assert (out / "step-2").is_dir()
+    assert not (out / "step-1").exists() and not (out / "step-3").exists()
+    assert not list(out.glob("step-*.tmp"))
+
+
 # ---------------------------------------------------------------------------------------------
 # Loader: ghim phiên bản dữ liệu và kiểm loại negative lúc nạp
 
@@ -1332,3 +1342,71 @@ def test_eval_interval_and_warmup_follow_epoch_of_the_cell(setup):
     assert saved["hyper"]["warmup_steps"] == 1 and saved["hyper"]["steps_per_epoch"] == 2
     steps = [h["step"] for h in state["dev_history"]]
     assert steps == list(range(len(steps)))
+
+
+def test_parse_queries_reads_mask_units_and_rejects_overlap_with_positives():
+    from labor_law_rag.training.dense import DenseTrainingError, parse_queries
+
+    row = {
+        "query_id": "q1",
+        "query": "x",
+        "split": "dev",
+        "origin": "OFFICIAL_QA",
+        "positives": ["u1"],
+        "negatives": [],
+        "mask_units": ["u2"],
+    }
+    (query,) = parse_queries([row], {"u1", "u2"})
+    assert query.mask == ("u2",) and query.positives == ("u1",)
+    with pytest.raises(DenseTrainingError):
+        parse_queries([row | {"mask_units": ["u1"]}], {"u1", "u2"})
+    with pytest.raises(DenseTrainingError):
+        parse_queries([row | {"mask_units": ["u9"]}], {"u1", "u2"})
+
+
+def test_parse_queries_reads_credit_units_and_rejects_bad_mapping():
+    from labor_law_rag.training.dense import DenseTrainingError, parse_queries
+
+    row = {
+        "query_id": "q1",
+        "query": "x",
+        "split": "dev",
+        "origin": "OFFICIAL_QA",
+        "positives": ["u1"],
+        "negatives": [],
+        "credit_units": {"u3": "u1"},
+    }
+    (query,) = parse_queries([row], {"u1", "u3"})
+    assert query.credit == (("u3", "u1"),)
+    with pytest.raises(DenseTrainingError):  # alias không được là positive
+        parse_queries([row | {"credit_units": {"u1": "u1"}}], {"u1", "u3"})
+    with pytest.raises(DenseTrainingError):  # đích phải là positive
+        parse_queries([row | {"credit_units": {"u3": "u3"}}], {"u1", "u3"})
+
+
+def test_freeze_bottom_freezes_embeddings_and_lower_layers_only():
+    from labor_law_rag.training.dense import DenseTrainingError, freeze_bottom
+
+    class Encoder(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.layer = torch.nn.ModuleList([torch.nn.Linear(4, 4) for _ in range(4)])
+
+    class Backbone(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.embeddings = torch.nn.Embedding(10, 4)
+            self.encoder = Encoder()
+
+    model = Backbone()
+    frozen = freeze_bottom(model, 2)
+    assert frozen == 10 * 4 + 2 * (4 * 4 + 4)
+    assert not model.embeddings.weight.requires_grad
+    assert [layer.weight.requires_grad for layer in model.encoder.layer] == [
+        False,
+        False,
+        True,
+        True,
+    ]
+    with pytest.raises(DenseTrainingError):
+        freeze_bottom(Backbone(), 4)
