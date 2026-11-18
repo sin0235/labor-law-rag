@@ -140,6 +140,10 @@ exclude = [
     "artifacts/runs/expand/eval_b0_aligned_2026-11-13/run_b0_aligned.py",
     "artifacts/runs/expand/eval_seed_ablation_2026-11-14/run_seed_ablation.py",
     "artifacts/runs/expand/eval_p1_real_v5_2026-11-15/kaggle_kernel/kernel.py",
+    # Notebook Colab chạy đánh giá (runner nhúng, đã chạy hoặc sẽ chạy nguyên bản); định dạng lại làm lệch cell đã chạy.
+    "notebooks/evaluation/**",
+    # Bản chuyển Markdown của bài báo và model card từ PDF/nguồn ngoài; không định dạng lại.
+    "docs/references/papers/markdown/**",
 ]
 
 [tool.ruff.lint.per-file-ignores]
@@ -149,6 +153,8 @@ exclude = [
 "artifacts/runs/expand/eval_luna_2026-11-09/replay_pub/**" = ["F401", "BLE001", "ISC004", "RUF100"]
 "artifacts/runs/expand/eval_rerank_2026-11-12/c1/**" = ["TRY004"]
 "artifacts/runs/expand/eval_rerank_2026-11-12/aiteamvn/**" = ["TRY004"]
+# Notebook Colab chạy đánh giá: cell vận hành một lần (mount Drive, sao lưu, kiểm checksum), đã chạy hoặc sẽ chạy nguyên bản.
+"notebooks/evaluation/**" = ["I001", "F401", "F811", "BLE001", "PLW1510", "ISC004", "DTZ005", "RUF100"]
 # Template còn placeholder do gen_pack.py điền.
 "artifacts/runs/expand/eval_luna_2026-11-09/q2_pub/run_q2_pub.py" = ["F821"]
 
