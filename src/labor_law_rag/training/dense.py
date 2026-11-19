@@ -179,6 +179,15 @@ def verified_inputs(run: RunConfig) -> dict[str, Path]:
         if _sha256(near) != files[data.near_duplicates]["sha256"]:
             raise DenseTrainingError(f"lệch sha256 so với {data.freeze}: {data.near_duplicates}")
         paths["near_duplicates"] = near
+    if (
+        data.mine_rerank_cache is not None
+    ):  # điểm reranker chấm sẵn, trong gói, kiểm theo FREEZE.json
+        if data.mine_rerank_cache not in files:
+            raise DenseTrainingError(f"{data.mine_rerank_cache} không có trong {data.freeze}")
+        cache = root / data.mine_rerank_cache
+        if _sha256(cache) != files[data.mine_rerank_cache]["sha256"]:
+            raise DenseTrainingError(f"lệch sha256 so với {data.freeze}: {data.mine_rerank_cache}")
+        paths["mine_rerank_cache"] = cache
     if data.dev_pipeline is not None:
         if not data.extra_dev_root:
             raise DenseTrainingError(
@@ -769,12 +778,15 @@ def mine_dense_negatives(
     top_k,
     ratio,
     exclude=frozenset(),
+    pool=None,
 ) -> tuple[dict[str, tuple[dict, ...]], dict[str, float]]:
     """N_DENSE cho từng câu train theo model hiện tại (luật ở `DataSpec.mine_dense_keep`).
 
     Bỏ positive, unit bị mask như in-batch (cùng Điều, trùng văn bản, quan hệ VERIFIED), unit không có Điều
     (phụ lục, biểu mẫu) và unit có điểm >= `ratio` x điểm positive cao nhất (nghi false negative). Trả negative
-    theo query_id và thống kê."""
+    theo query_id và thống kê. `pool` (lọc reranker, `mine_rerank.py`): giữ tới `pool` ứng viên thay vì `keep`,
+    reranker chọn lại `keep` sau; thống kê vẫn tính thiếu theo `keep`."""
+    limit = pool or keep
     mined: dict[str, tuple[dict, ...]] = {}
     dropped_fn = short = 0
     gap = []
@@ -810,7 +822,7 @@ def mine_dense_negatives(
                     continue
                 kept.append({"unit_id": uid, "type": "N_DENSE"})
                 gap.append(best - value)
-                if len(kept) == keep:
+                if len(kept) == limit:
                     break
             short += len(kept) < keep
             mined[q.query_id] = tuple(kept)
@@ -1539,6 +1551,90 @@ def train(
         saved = json.loads((out / MINED_FILE).read_text(encoding="utf-8"))
         train_rows[:] = with_mined(train_rows, base_negatives, saved["negatives"])
         print(f"[mine] dùng lại N_DENSE đào ở bước {saved['step']}", flush=True)
+    reranker, rerank_async, static_done = None, None, None
+    if cfg.data.mine_rerank_model:  # lọc N_DENSE bằng reranker trên GPU riêng (mine_rerank.py)
+        from labor_law_rag.training.mine_rerank import AsyncFilter, MineReranker, yuanbao_scorer
+
+        rr_device = cfg.data.mine_rerank_device
+        if rr_device.startswith("cuda") and (
+            torch.cuda.device_count() <= int(rr_device.partition(":")[2] or 0)
+        ):
+            raise DenseTrainingError(
+                f"lọc reranker cần {rr_device}, máy chỉ có {torch.cuda.device_count()} GPU"
+            )
+        unit_text = {}
+        with paths["units"].open(encoding="utf-8") as handle:
+            for line in handle:
+                unit = json.loads(line)
+                unit_text[unit["unit_id"]] = unit["retrieval_text"]
+        cache = {}
+        if "mine_rerank_cache" in paths:
+            cache = {(r["q"], r["u"]): r["s"] for r in _read_jsonl(paths["mine_rerank_cache"])}
+        reranker = MineReranker(
+            yuanbao_scorer(cfg.data.mine_rerank_model, cfg.data.mine_rerank_revision, rr_device),
+            {q.query_id: q.text for q in mine_rows},
+            unit_text,
+            cfg.data.mine_rerank_threshold,
+            cache,
+        )
+        rerank_async = AsyncFilter(reranker) if cfg.data.mine_rerank_async else None
+        if (
+            cfg.data.mine_rerank_static
+        ):  # lọc negative tĩnh một lần (bỏ điểm >= ngưỡng, unit đó vào mask)
+            static_pools = {qid: list(items) for qid, items in base_negatives.items()}
+            if rerank_async is not None:
+                rerank_async.submit_static(static_pools)
+            else:
+                static_done = reranker.filter(static_pools, None)
+        print(
+            f"[rerank] {cfg.data.mine_rerank_model} trên {rr_device}, cache {len(cache)} cặp, "
+            f"{'nền' if rerank_async else 'đồng bộ'}",
+            flush=True,
+        )
+
+    current_mined: dict = {}
+    if cfg.data.mine_dense_keep and (out / MINED_FILE).exists():  # resume: N_DENSE đang dùng
+        current_mined.update(
+            json.loads((out / MINED_FILE).read_text(encoding="utf-8"))["negatives"]
+        )
+
+    def apply_static(kept: dict, stats: dict, logger) -> None:
+        """Negative tĩnh đã lọc thay negative gốc; unit bị bỏ vào mask của câu (không in-batch, không đào lại)."""
+        dropped = {
+            qid: {x["unit_id"] for x in base_negatives[qid]} - {x["unit_id"] for x in kept[qid]}
+            for qid in kept
+        }
+        base_negatives.update({qid: tuple(items) for qid, items in kept.items()})
+
+        def with_mask(q):
+            extra = dropped.get(q.query_id)
+            return replace(q, mask=tuple(sorted(set(q.mask) | extra))) if extra else q
+
+        mine_rows[:] = [with_mask(q) for q in mine_rows]
+        train_rows[:] = [
+            with_mask(q) for q in with_mined(train_rows, base_negatives, current_mined)
+        ]
+        stats = {f"rerank_static/{k.split('/', 1)[1]}": v for k, v in stats.items()}
+        logger.log(state["step"], "train", stats, epoch=state["step"] / steps_per_epoch)
+        print("[rerank_static] " + json.dumps(stats, ensure_ascii=False), flush=True)
+
+    def apply_mined(mined_step: int, mined: dict, stats: dict, logger) -> None:
+        """Thay N_DENSE của câu train và ghi mined_negatives.json (bước đào, bước áp dụng) để resume."""
+        current_mined.clear()
+        current_mined.update(mined)
+        train_rows[:] = with_mined(train_rows, base_negatives, mined)
+        tmp = out / (MINED_FILE + ".tmp")
+        tmp.write_text(
+            json.dumps(
+                {"step": mined_step, "applied_at": state["step"], "negatives": mined},
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+        tmp.replace(out / MINED_FILE)
+        stats = {**stats, "mine/applied_lag_steps": float(state["step"] - mined_step)}
+        logger.log(state["step"], "train", stats, epoch=state["step"] / steps_per_epoch)
+        print("[mine] " + json.dumps(stats, ensure_ascii=False), flush=True)
 
     def hyper() -> dict:
         return {
@@ -1616,16 +1712,19 @@ def train(
                 cfg.data.mine_dense_top_k,
                 cfg.data.mine_dense_ratio,
                 prep.exclude_articles,
+                pool=cfg.data.mine_rerank_pool if reranker is not None else None,
             )
-            train_rows[:] = with_mined(train_rows, base_negatives, mined)
-            tmp = out / (MINED_FILE + ".tmp")
-            tmp.write_text(
-                json.dumps({"step": step, "negatives": mined}, ensure_ascii=False),
-                encoding="utf-8",
-            )
-            tmp.replace(out / MINED_FILE)
-            logger.log(step, "train", mine_stats, epoch=step / steps_per_epoch)
-            print("[mine] " + json.dumps(mine_stats, ensure_ascii=False), flush=True)
+            if (
+                rerank_async is not None
+            ):  # lọc nền trên GPU riêng; áp dụng ở đầu bước train khi xong
+                rerank_async.submit(step, mined, cfg.data.mine_dense_keep)
+                logger.log(step, "train", mine_stats, epoch=step / steps_per_epoch)
+                print("[mine] ứng viên " + json.dumps(mine_stats, ensure_ascii=False), flush=True)
+            elif reranker is not None:
+                kept, rerank_stats = reranker.filter(mined, cfg.data.mine_dense_keep)
+                apply_mined(step, kept, {**mine_stats, **rerank_stats}, logger)
+            else:
+                apply_mined(step, mined, mine_stats, logger)
         del encoded
         if device.type == "cuda":
             torch.cuda.empty_cache()
@@ -1677,6 +1776,8 @@ def train(
         return patience is not None and state["evals_since_improvement"] >= patience
 
     with MetricsLogger(out) as logger:
+        if static_done is not None:  # lọc negative tĩnh đồng bộ đã xong trước vòng train
+            apply_static(*static_done, logger)
         logger._dev.extend(  # đường cong dev của các phiên trước, để receipt đủ cả lượt
             {k: row[k] for k in ("step", "name", "value", "origin") if k in row}
             for row in dev_rows_kept
@@ -1686,6 +1787,11 @@ def train(
         if state["step"] == 0 and not state["dev_history"] and run_eval(logger):
             state["status"] = "EARLY_STOPPED"
         while state["status"] == "RUNNING":
+            if rerank_async is not None and (static := rerank_async.poll_static()) is not None:
+                apply_static(*static, logger)
+            if rerank_async is not None and (done := rerank_async.poll()) is not None:
+                mined_step, kept, rerank_stats = done  # N_DENSE đã lọc của lần eval ở `mined_step`
+                apply_mined(mined_step, kept, rerank_stats, logger)
             if total_steps is not None and state["step"] >= total_steps:
                 state["status"] = "COMPLETED"
                 break

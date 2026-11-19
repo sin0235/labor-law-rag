@@ -384,6 +384,7 @@ def test_repo_cells_only_override_allowed_keys_and_share_locked_values():
                 "_ance",
                 "bge_m3_v2",  # corpus v2 r4: gói dữ liệu, lịch lr và khóa chọn checkpoint riêng (dev_b, dense thuần)
                 "mmbert_v2",
+                "bge_m3_v2_rr",  # 19/11: ô v2 lọc reranker, 2 epoch, eval 2 lần mỗi epoch
             )
         )
     ]
@@ -771,3 +772,34 @@ def test_v2_family_cells_share_data_selection_and_budget():
     assert bge.train.max_epochs == mmbert.train.max_epochs
     assert bge.train.lr_decay == mmbert.train.lr_decay == "cosine"
     assert bge.model.name != mmbert.model.name
+
+
+_RR = {
+    "mine_dense_keep": 4,
+    "mine_rerank_model": "Yuanbao-Search/Yuanbao-Reranker-0.6B",
+    "mine_rerank_revision": "0101299a7937a016848d8d55b092f6e31cfa312d",
+}
+
+
+def test_mine_rerank_valid_config_loads(tmp_path):
+    config, _ = load_config(_setup(tmp_path, base_changes={"data": _RR}))
+    assert config.data.mine_rerank_pool == 8 and config.data.mine_rerank_async is True
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ({"mine_rerank_revision": None}, "mine_rerank_revision"),
+        ({"mine_rerank_pool": 3}, "mine_rerank_pool"),
+        ({"mine_dense_keep": 0}, "mine_rerank_pool"),
+        ({"mine_rerank_cache": "/abs/scores.jsonl"}, "tương đối"),
+    ],
+)
+def test_mine_rerank_invalid_config_is_rejected(tmp_path, changes, message):
+    with pytest.raises(TrainingConfigError, match=message):
+        load_config(_setup(tmp_path, base_changes={"data": {**_RR, **changes}}))
+
+
+def test_mine_rerank_cache_needs_model(tmp_path):
+    with pytest.raises(TrainingConfigError, match="mine_rerank_cache cần mine_rerank_model"):
+        load_config(_setup(tmp_path, base_changes={"data": {"mine_rerank_cache": "train/s.jsonl"}}))

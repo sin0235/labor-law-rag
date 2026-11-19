@@ -52,6 +52,15 @@ data:
   mine_dense_ratio: 0.95
   # Nhóm unit gần trùng văn bản (gói v2: corpus/near_duplicates.jsonl); null = không dùng (luật cũ).
   near_duplicates: null
+  # Lọc N_DENSE bằng reranker trên GPU thứ hai (training/config.py DataSpec, 19/11/2026). null = tắt.
+  mine_rerank_model: null
+  mine_rerank_revision: null
+  mine_rerank_threshold: 0.95
+  mine_rerank_pool: 8
+  mine_rerank_device: cuda:1
+  mine_rerank_async: true
+  mine_rerank_cache: null
+  mine_rerank_static: false
   graph_edges: corpus/artifacts/runs/expand/fair_eval_2026-10-24_v31/original_278/review_repair_v48/prepared_data_native/graph/graph_edges.jsonl
 train:
   # Batch logic bằng nhau ở cả 4 ô; mốc 64 theo [31], chốt lại sau smoke (plan mục 8.3).

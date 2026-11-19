@@ -45,7 +45,7 @@ LAZY_IMPORTS = ("src/labor_law_rag/temporal/support_evidence.py",)
 _LIST_MODULES = (
     "import sys; from pathlib import Path; sys.path.insert(0, 'src');"
     "import labor_law_rag.training.dense, labor_law_rag.indexing.dense,"
-    " labor_law_rag.training.neg_candidates;"
+    " labor_law_rag.training.neg_candidates, labor_law_rag.training.mine_rerank;"
     "print(chr(10).join(sorted(Path(m.__file__).resolve().relative_to(Path.cwd()).as_posix()"
     " for n, m in list(sys.modules.items())"
     " if n.startswith('labor_law_rag') and getattr(m, '__file__', None))))"

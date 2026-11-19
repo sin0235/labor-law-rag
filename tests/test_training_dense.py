@@ -1410,3 +1410,76 @@ def test_freeze_bottom_freezes_embeddings_and_lower_layers_only():
     ]
     with pytest.raises(DenseTrainingError):
         freeze_bottom(Backbone(), 4)
+
+
+@pytest.mark.parametrize(("is_async", "score"), [(False, 0.99), (True, 0.1)])
+def test_mine_rerank_filters_dense_negatives_end_to_end(
+    setup, tmp_path, monkeypatch, is_async, score
+):
+    """Lọc N_DENSE bằng reranker (19/11/2026): điểm >= ngưỡng thì bỏ; chế độ nền áp dụng ở đầu bước train sau."""
+    from labor_law_rag.training import mine_rerank
+
+    seen = []
+
+    def fake_scorer(name, revision, device):
+        assert (name, device) == ("Yuanbao-Search/Yuanbao-Reranker-0.6B", "cpu")
+
+        def run(pairs):
+            seen.extend(pairs)
+            return [score] * len(pairs)
+
+        return run
+
+    monkeypatch.setattr(mine_rerank, "yuanbao_scorer", fake_scorer)
+    cell = _pipeline_cell(tmp_path, max_epochs=2)
+    cell["data"] |= {
+        "mine_rerank_model": "Yuanbao-Search/Yuanbao-Reranker-0.6B",
+        "mine_rerank_revision": "0101299a7937a016848d8d55b092f6e31cfa312d",
+        "mine_rerank_device": "cpu",
+        "mine_rerank_pool": 4,
+        "mine_rerank_async": is_async,
+    }
+    run, record = setup(**cell)
+    state = dense.train(run, record, device="cpu")
+    assert state["status"] == "COMPLETED"
+    assert seen, "reranker phải được gọi"
+    mined = json.loads((tmp_path / "out" / dense.MINED_FILE).read_text("utf-8"))
+    assert mined["applied_at"] >= mined["step"]
+    sizes = [len(items) for items in mined["negatives"].values()]
+    if score >= 0.95:
+        assert sizes and all(n == 0 for n in sizes)  # mọi ứng viên bị reranker bỏ
+    else:
+        assert all(n <= 2 for n in sizes) and any(sizes)
+    names = {r["name"] for r in _rows(tmp_path / "out") if r["split"] == "train"}
+    assert "rerank/dropped_per_query" in names
+
+
+@pytest.mark.parametrize("is_async", [False, True])
+def test_mine_rerank_static_drops_and_masks_high_scored_negatives(
+    setup, tmp_path, monkeypatch, is_async
+):
+    """Lọc negative tĩnh (19/11/2026): negative điểm >= ngưỡng bị bỏ và vào mask; N_DENSE không đào lại unit đó."""
+    from labor_law_rag.training import mine_rerank
+
+    def fake_scorer(name, revision, device):
+        return lambda pairs: [0.99] * len(pairs)  # mọi cặp bị coi là liên quan
+
+    monkeypatch.setattr(mine_rerank, "yuanbao_scorer", fake_scorer)
+    cell = _pipeline_cell(tmp_path, max_epochs=2)
+    cell["data"] |= {
+        "mine_rerank_model": "Yuanbao-Search/Yuanbao-Reranker-0.6B",
+        "mine_rerank_revision": "0101299a7937a016848d8d55b092f6e31cfa312d",
+        "mine_rerank_device": "cpu",
+        "mine_rerank_pool": 4,
+        "mine_rerank_async": is_async,
+        "mine_rerank_static": True,
+    }
+    run, record = setup(**cell)
+    state = dense.train(run, record, device="cpu")
+    assert state["status"] == "COMPLETED"
+    names = {r["name"] for r in _rows(tmp_path / "out") if r["split"] == "train"}
+    assert "rerank_static/dropped_per_query" in names
+    static_rows = [
+        r for r in _rows(tmp_path / "out") if r["name"] == "rerank_static/kept_per_query"
+    ]
+    assert static_rows and static_rows[0]["value"] == 0.0
