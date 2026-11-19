@@ -44,7 +44,8 @@ SOURCE_LIMIT = 1_000_000
 LAZY_IMPORTS = ("src/labor_law_rag/temporal/support_evidence.py",)
 _LIST_MODULES = (
     "import sys; from pathlib import Path; sys.path.insert(0, 'src');"
-    "import labor_law_rag.training.dense, labor_law_rag.indexing.dense;"
+    "import labor_law_rag.training.dense, labor_law_rag.indexing.dense,"
+    " labor_law_rag.training.neg_candidates;"
     "print(chr(10).join(sorted(Path(m.__file__).resolve().relative_to(Path.cwd()).as_posix()"
     " for n, m in list(sys.modules.items())"
     " if n.startswith('labor_law_rag') and getattr(m, '__file__', None))))"
@@ -157,7 +158,9 @@ def check_train_choice(data: bytes, args) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("mode", choices=("check", "memprobe", "vramdiag", "train"))
+    parser.add_argument("mode", choices=("check", "memprobe", "vramdiag", "train", "mine"))
+    parser.add_argument("--freeze-sha256", help="mine: sha256 FREEZE.json của gói (bắt buộc)")
+    parser.add_argument("--dense-k", type=int, default=40, help="mine: số unit dense mỗi câu")
     parser.add_argument("--ref", default="HEAD")
     parser.add_argument("--config")
     parser.add_argument("--seed", type=int)
@@ -235,6 +238,16 @@ def main() -> None:
             ],
         }
         slug = "tlcn-mmbert-vramdiag"
+    elif args.mode == "mine":
+        if not args.freeze_sha256:
+            parser.error("mine cần --freeze-sha256")
+        run = {
+            "mode": "mine",
+            "freeze_sha256": args.freeze_sha256,
+            "dense_k": args.dense_k,
+            "budget": 16384,
+        }
+        slug = _validated_slug(args.slug or "tlcn-neg-candidates")
     else:
         missing = [k for k in ("config", "seed", "lr", "temperature") if getattr(args, k) is None]
         if missing:

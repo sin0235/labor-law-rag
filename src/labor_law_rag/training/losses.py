@@ -70,33 +70,41 @@ def build_neg_type(
     positives: list[list[str]],
     hard: list[list[dict]],
     masked: Callable[[list[str], str], bool],
+    extra_masks: list[set[str]] | None = None,
 ) -> tuple[torch.Tensor, dict[str, float]]:
     """Dựng `neg_type` cho một batch.
 
     `unit_ids` là pool unit không trùng của batch; `positives[i]` và `hard[i]` (dạng
     `{"unit_id", "type"}` như `train/pairs.jsonl`) là của câu i; `masked(positives_i, unit_id)` là
-    `train_mining.in_batch_masked(view, positives_i, unit_id)`. Trả thêm tỷ lệ in-batch bị mask.
+    `train_mining.in_batch_masked(view, positives_i, unit_id)`. `extra_masks[i]` (nếu có) là các unit
+    không được làm in-batch negative của câu i (`mask_units` của dòng train: nghi false negative).
+    Trả thêm tỷ lệ in-batch bị mask.
     """
     column = {uid: j for j, uid in enumerate(unit_ids)}
     if len(column) != len(unit_ids):
         raise ValueError("unit_ids có phần tử trùng")
     neg_type = torch.zeros(len(positives), len(unit_ids), dtype=torch.long)
+    if extra_masks is not None and len(extra_masks) != len(positives):
+        raise ValueError("extra_masks phải có một tập cho mỗi câu")
     masked_count = allowed_count = 0
     for i, (pos, negatives) in enumerate(zip(positives, hard, strict=True)):
         pos_set = set(pos)
+        extra = extra_masks[i] if extra_masks is not None else set()
         hard_codes = {}
         for item in negatives:
             if item["type"] not in NEG_CODES:
                 raise ValueError(f"Loại negative không hợp lệ: {item['type']}")
             if item["unit_id"] in pos_set:
                 raise ValueError("Hard negative trùng positive của cùng câu")
+            if item["unit_id"] in extra:
+                raise ValueError("Hard negative nằm trong mask_units của cùng câu")
             hard_codes[item["unit_id"]] = NEG_CODES[item["type"]]
         for uid, code in hard_codes.items():
             neg_type[i, column[uid]] = code
         for uid, j in column.items():
             if uid in pos_set or uid in hard_codes:
                 continue
-            if masked(pos, uid):
+            if uid in extra or masked(pos, uid):
                 masked_count += 1
             else:
                 neg_type[i, j] = NEG_INBATCH

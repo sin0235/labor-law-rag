@@ -170,6 +170,23 @@ def test_build_neg_type_applies_mask_hard_and_positive_rules():
         build_neg_type(units, [["a"]], [[{"unit_id": "b", "type": "X"}]], masked)
 
 
+def test_build_neg_type_extra_masks_remove_inbatch_negatives_per_query():
+    units = ["a", "b", "c", "d"]
+    positives = [["a"], ["c"]]
+    hard = [[{"unit_id": "b", "type": "N_LEX"}], []]
+    never = lambda pos, uid: False
+    neg_type, stats = build_neg_type(units, positives, hard, never, [{"d"}, {"a", "b"}])
+    assert neg_type.tolist() == [
+        [0, NEG_LEX, NEG_INBATCH, 0],
+        [0, 0, 0, NEG_INBATCH],
+    ]
+    assert stats["inbatch_masked_frac"] == pytest.approx(3 / 5)
+    with pytest.raises(ValueError, match="mask_units"):
+        build_neg_type(units, positives, hard, never, [{"b"}, set()])
+    with pytest.raises(ValueError, match="mỗi câu"):
+        build_neg_type(units, positives, hard, never, [set()])
+
+
 def test_infonce_lse_pooling_equals_bag_softmax():
     scores = torch.tensor([[0.9, 0.2, 0.5, 0.1]])
     positive = torch.tensor([[True, True, False, False]])
