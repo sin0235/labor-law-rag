@@ -15,6 +15,7 @@ import yaml
 pytest.importorskip("sentence_transformers")
 
 from labor_law_rag.training import dense
+from labor_law_rag.training import mine_rerank as mine_rerank_module
 from labor_law_rag.training.config import DataSpec, resolve_run
 
 DOCS = {"10/2012/QH13": "lao động", "58/2014/QH13": "bảo hiểm xã hội", "45/2019/QH14": "việc làm"}
@@ -1332,3 +1333,44 @@ def test_eval_interval_and_warmup_follow_epoch_of_the_cell(setup):
     assert saved["hyper"]["warmup_steps"] == 1 and saved["hyper"]["steps_per_epoch"] == 2
     steps = [h["step"] for h in state["dev_history"]]
     assert steps == list(range(len(steps)))
+
+
+# Lọc N_DENSE bằng reranker (khôi phục 19/11/2026), end-to-end với hàm chấm giả thay Yuanbao.
+@pytest.mark.parametrize("asynchronous", [False, True])
+def test_rerank_filter_runs_end_to_end(setup, tmp_path, monkeypatch, asynchronous):
+    units, _ = _units()
+    text = {u["unit_id"]: u["retrieval_text"] for u in units}
+    high_units = {u["unit_id"] for u in units[::3]}  # 4 trên 12 unit bị coi là false negative
+    calls = []
+
+    def score(pairs):
+        calls.append(list(pairs))
+        return [0.99 if doc in {text[u] for u in high_units} else 0.01 for _, doc in pairs]
+
+    monkeypatch.setattr(mine_rerank_module, "yuanbao_scorer", lambda name, revision, device: score)
+    cell = _pipeline_cell(tmp_path, max_epochs=2)
+    cell["data"].update(
+        {
+            "mine_dense_top_k": 8,
+            "mine_dense_keep": 2,
+            "mine_rerank_model": "test/reranker",
+            "mine_rerank_revision": "1" * 40,
+            "mine_rerank_threshold": 0.95,
+            "mine_rerank_pool": 6,
+            "mine_rerank_device": "cpu",
+            "mine_rerank_async": asynchronous,
+            "mine_rerank_static": True,
+        }
+    )
+    state = dense.train(*setup(**cell), device="cpu")
+    assert state["status"] == "COMPLETED"
+    assert calls, "hàm chấm phải được gọi"
+    mined = json.loads((tmp_path / "out" / dense.MINED_FILE).read_text("utf-8"))
+    pairs = {r["query_id"]: r for r in _pairs(units)}
+    for qid, items in mined["negatives"].items():
+        assert len(items) <= 2
+        for item in items:
+            assert item["unit_id"] not in high_units
+            assert item["unit_id"] not in pairs[qid]["positives"]
+    names = {r["name"] for r in _rows(tmp_path / "out")}
+    assert any(name.startswith("rerank/") for name in names)

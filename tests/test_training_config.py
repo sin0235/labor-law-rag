@@ -8,6 +8,7 @@ import pytest
 import yaml
 
 from labor_law_rag.training.config import (
+    CELL_OVERRIDABLE,
     TrainingConfigError,
     load_config,
     resolve_run,
@@ -307,11 +308,7 @@ def test_capped_epochs_use_warmup_ratio_only(tmp_path):
 @pytest.mark.parametrize(
     "changes",
     [
-        {"train": {"batch_queries": 32}},
         {"train": {"precision": "bf16"}},
-        {"train": {"early_stopping_patience": 5}},
-        {"eval": {"batch_tokens": 8192}},
-        {"search": {"temperature": [0.05]}},
         {"seeds": [1, 2, 3]},
         {"data": {"root": "/kaggle/input/other"}},
         {"data": {"article_positive_cap": 2}},
@@ -320,6 +317,64 @@ def test_capped_epochs_use_warmup_ratio_only(tmp_path):
 def test_shared_settings_are_locked_against_cell_override(tmp_path, changes):
     with pytest.raises(TrainingConfigError, match="khóa|không có trong"):
         load_config(_setup(tmp_path, cell_changes=changes))
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"train": {"batch_queries": 32}},
+        {"train": {"early_stopping_patience": 5}},
+        {"eval": {"batch_tokens": 8192}},
+    ],
+)
+def test_family_tuning_keys_are_cell_overridable(tmp_path, changes):
+    # 18/11/2026 (Toàn, ghi trong training/config.py CELL_OVERRIDABLE): mỗi họ mô hình tinh chỉnh theo đúng họ;
+    # công bằng là cùng dữ liệu, cùng khóa chọn và cùng ngân sách, không phải cùng siêu tham số.
+    load_config(_setup(tmp_path, cell_changes=changes))
+
+
+_RERANK = {
+    "mine_dense_keep": 4,
+    "mine_dense_top_k": 64,
+    "mine_rerank_model": "Yuanbao-Search/Yuanbao-Reranker-0.6B",
+    "mine_rerank_revision": "0101299a7937a016848d8d55b092f6e31cfa312d",
+    "mine_rerank_pool": 8,
+}
+
+
+def test_rerank_filter_settings_load_with_defaults(tmp_path):
+    config, _ = load_config(_setup(tmp_path, cell_changes={"data": _RERANK}))
+    data = config.data
+    assert (data.mine_rerank_threshold, data.mine_rerank_device) == (0.95, "cuda:1")
+    assert data.mine_rerank_async is True and data.mine_rerank_static is False
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ({"mine_rerank_revision": None}, "cùng có hoặc cùng null"),
+        ({"mine_rerank_pool": 2}, "mine_dense_keep <= mine_rerank_pool"),
+        ({"mine_rerank_pool": 128}, "mine_rerank_pool <= mine_dense_top_k"),
+        ({"mine_rerank_threshold": 1.5}, "less than or equal"),
+    ],
+)
+def test_rerank_filter_settings_are_validated(tmp_path, changes, message):
+    with pytest.raises(TrainingConfigError, match=message):
+        load_config(_setup(tmp_path, cell_changes={"data": _RERANK | changes}))
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [{"mine_rerank_static": True}, {"mine_rerank_cache": "train/rerank_scores.jsonl"}],
+)
+def test_rerank_static_and_cache_need_a_model(tmp_path, changes):
+    with pytest.raises(TrainingConfigError, match="cần mine_rerank_model"):
+        load_config(_setup(tmp_path, cell_changes={"data": changes}))
+
+
+def test_cell_temperature_grid_must_keep_trial_count(tmp_path):
+    with pytest.raises(TrainingConfigError, match="cùng số giá trị"):
+        load_config(_setup(tmp_path, cell_changes={"search": {"temperature": [0.05]}}))
 
 
 def test_cell_may_set_eval_interval(tmp_path):
@@ -372,14 +427,39 @@ def test_repo_cells_only_override_allowed_keys_and_share_locked_values():
     ]
     assert len(cells) >= 5
     loaded = [load_config(path)[0] for path in cells]
+    # Khóa không nằm trong CELL_OVERRIDABLE là cấu hình chung: mọi ô phải giống nhau.
     for config in loaded:
-        assert config.train == loaded[0].train
-        assert (config.eval, config.seeds, config.search.temperature) == (
-            loaded[0].eval,
-            loaded[0].seeds,
-            loaded[0].search.temperature,
-        )
-        assert config.data.freeze_sha256 == loaded[0].data.freeze_sha256
+        assert _locked_view(config) == _locked_view(loaded[0])
+    # Các ô cùng gói dữ liệu (cùng FREEZE) phải cùng khóa chọn checkpoint và cùng ngân sách giờ GPU.
+    by_freeze: dict[str, list] = {}
+    for config in loaded:
+        by_freeze.setdefault(config.data.freeze_sha256, []).append(config)
+    for group in by_freeze.values():
+        for config in group:
+            assert _selection_and_budget(config) == _selection_and_budget(group[0])
+
+
+def _locked_view(config) -> dict:
+    """Các khóa cấu hình chung (không thuộc CELL_OVERRIDABLE), dạng `mục.khóa` như trong CELL_OVERRIDABLE."""
+    view = {}
+    for section, values in config.model_dump().items():
+        if isinstance(values, dict):
+            for key, value in values.items():
+                if f"{section}.{key}" not in CELL_OVERRIDABLE:
+                    view[f"{section}.{key}"] = value
+        elif section not in CELL_OVERRIDABLE:
+            view[section] = values
+    return view
+
+
+def _selection_and_budget(config) -> tuple:
+    return (
+        config.eval.select_metric,
+        config.eval.select_origin,
+        config.eval.select_level,
+        config.eval.select_k,
+        config.train.time_budget_hours,
+    )
 
 
 def test_time_budget_override_is_applied_recorded_and_validated(tmp_path):
