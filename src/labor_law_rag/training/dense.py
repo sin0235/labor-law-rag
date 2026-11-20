@@ -34,6 +34,7 @@ rename thì resume đọc `last.old/` (`checkpoint_dir`). Lượt kết thúc (C
 from __future__ import annotations
 
 import argparse
+import collections
 import gc
 import hashlib
 import json
@@ -75,6 +76,7 @@ from labor_law_rag.training.pipeline_dev import evaluate as evaluate_pipeline
 DEV_ORIGINS = ("OFFICIAL_QA", "SOURCE_QA", "SYNTHETIC")
 # Câu hỏi thật từ bộ dữ liệu công khai ngoài đề tài, gold đã khớp sang unit của corpus; chỉ train, không làm dev.
 TRAIN_ONLY_ORIGINS = ("EXTERNAL_QA",)
+MASK_DEPTH_MARGIN = 128  # lấy thêm xếp hạng để sau khi bỏ unit mask vẫn đủ độ sâu max(ks)
 MRR_CUTOFF = 10  # MRR@10 như bảng eval
 STATE_FORMAT = 2
 # N_DENSE đào ở lần eval gần nhất (`mine_dense_negatives`), để phiên resume dùng lại đúng negative đó.
@@ -98,6 +100,11 @@ class Query:
     origin: str
     positives: tuple[str, ...]
     negatives: tuple[dict, ...]
+    # unit của Điều gold đã thấy (dev_b): bỏ khỏi xếp hạng khi đánh giá dev (chấm kiểu lọc), không phải negative khi train
+    mask: tuple[str, ...] = ()
+    # unit của Điều gần trùng văn bản với Điều gold (alias) -> một unit của Điều gold tương ứng; khi đánh giá dev, truy hồi
+    # được alias thì tính là truy hồi đúng Điều gold (không phải positive khi train)
+    credit: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass
@@ -163,6 +170,15 @@ def verified_inputs(run: RunConfig) -> dict[str, Path]:
         if _sha256(exclude) != data.exclude_articles_sha256:
             raise DenseTrainingError(f"lệch sha256 so với YAML: {data.exclude_articles}")
         paths["exclude_articles"] = exclude
+    if (
+        data.near_duplicates is not None
+    ):  # nằm trong gói, kiểm theo FREEZE.json như các tệp bắt buộc
+        if data.near_duplicates not in files:
+            raise DenseTrainingError(f"{data.near_duplicates} không có trong {data.freeze}")
+        near = root / data.near_duplicates
+        if _sha256(near) != files[data.near_duplicates]["sha256"]:
+            raise DenseTrainingError(f"lệch sha256 so với {data.freeze}: {data.near_duplicates}")
+        paths["near_duplicates"] = near
     if data.dev_pipeline is not None:
         if not data.extra_dev_root:
             raise DenseTrainingError(
@@ -173,6 +189,21 @@ def verified_inputs(run: RunConfig) -> dict[str, Path]:
             raise DenseTrainingError(f"lệch sha256 so với YAML: {data.dev_pipeline}")
         paths["dev_pipeline"] = dev_pipeline
     return paths
+
+
+def add_near_duplicates(view: CorpusView, rows: list[dict]) -> int:
+    """Gộp nhóm gần trùng vào `view.text_equiv` để luật in-batch và bộ đào N_DENSE coi chúng như trùng văn bản."""
+    members = collections.defaultdict(list)
+    for row in rows:
+        if row["unit_id"] in view.units:
+            members[row["group"]].append(row["unit_id"])
+    added = 0
+    for group in members.values():
+        for uid in group:
+            others = set(group) - {uid}
+            added += len(others - view.text_equiv[uid])
+            view.text_equiv[uid] |= others
+    return added
 
 
 def parse_queries(rows: list[dict], unit_ids: set[str]) -> list[Query]:
@@ -196,10 +227,27 @@ def parse_queries(rows: list[dict], unit_ids: set[str]) -> list[Query]:
         bad = [item for item in negatives if item.get("type") not in NEG_CODES]
         if bad:  # lỗi lúc nạp, không để dừng giữa chừng ở batch đầu tiên chứa loại lạ
             raise DenseTrainingError(f"loại negative lạ ở {qid}: {bad[0].get('type')!r}")
-        referenced = set(positives) | {item["unit_id"] for item in negatives}
+        mask = tuple(row.get("mask_units", ()))
+        credit = tuple(sorted(dict(row.get("credit_units") or {}).items()))
+        referenced = (
+            set(positives)
+            | {item["unit_id"] for item in negatives}
+            | set(mask)
+            | set(sum(credit, ()))
+        )
         if not positives or not referenced <= unit_ids:
             raise DenseTrainingError(f"positive rỗng hoặc unit_id lạ: {qid}")
-        queries.append(Query(qid, row["query"], row["split"], row["origin"], positives, negatives))
+        if set(mask) & set(positives):
+            raise DenseTrainingError(f"mask_units trùng positive: {qid}")
+        if any(gold not in set(positives) or alias in set(positives) for alias, gold in credit):
+            raise DenseTrainingError(
+                f"credit_units sai: alias phải ngoài positive, đích phải thuộc positive: {qid}"
+            )
+        queries.append(
+            Query(
+                qid, row["query"], row["split"], row["origin"], positives, negatives, mask, credit
+            )
+        )
     return queries
 
 
@@ -335,6 +383,37 @@ def prepare_model(model, run: RunConfig) -> None:
     model.max_seq_length = spec.max_seq_length
     if train.gradient_checkpointing:
         model.gradient_checkpointing_enable({"use_reentrant": False})
+    if train.freeze_layers:
+        freeze_bottom(model[0].auto_model, train.freeze_layers)
+
+
+def _transformer_layers(backbone) -> torch.nn.ModuleList:
+    """Danh sách lớp transformer của backbone: XLM-R/BERT (`encoder.layer`) hoặc ModernBERT (`layers`)."""
+    for path in ("encoder.layer", "layers"):
+        module = backbone
+        for name in path.split("."):
+            module = getattr(module, name, None)
+            if module is None:
+                break
+        if isinstance(module, torch.nn.ModuleList):
+            return module
+    raise DenseTrainingError(
+        f"không tìm thấy danh sách lớp transformer trong {type(backbone).__name__}"
+    )
+
+
+def freeze_bottom(backbone, n_layers: int) -> int:
+    """Tắt gradient của lớp embedding và `n_layers` lớp dưới cùng; trả số tham số bị đóng băng."""
+    layers = _transformer_layers(backbone)
+    if n_layers >= len(layers):
+        raise DenseTrainingError(f"freeze_layers {n_layers} không nhỏ hơn số lớp {len(layers)}")
+    frozen = 0
+    for module in [backbone.embeddings, *layers[:n_layers]]:
+        for param in module.parameters():
+            if param.requires_grad:
+                param.requires_grad_(False)
+                frozen += param.numel()
+    return frozen
 
 
 def _amp_dtype(precision: str, device: torch.device) -> torch.dtype | None:
@@ -770,12 +849,21 @@ def evaluate_dev(
         queries,
         lengths,
         max_len,
-        max(ks),
+        max(ks) + (MASK_DEPTH_MARGIN if any(q.mask for q in queries) else 0),
         device,
         amp,
         budget,
     )
     model.train(was_training)
+    for q in queries:
+        if (
+            q.mask
+        ):  # chấm kiểu lọc: bỏ unit của Điều gold đã thấy khỏi xếp hạng trước khi tính recall
+            dropped = set(q.mask)
+            ranked[q.query_id] = [u for u in ranked[q.query_id] if u not in dropped]
+        if q.credit:  # ghi nhận bản sao gần trùng của Điều gold: đổi alias thành unit gold, bỏ trùng giữ thứ tự
+            alias = dict(q.credit)
+            ranked[q.query_id] = list(dict.fromkeys(alias.get(u, u) for u in ranked[q.query_id]))
     metrics = {}
     for origin in DEV_ORIGINS:
         rows = [q for q in queries if q.origin == origin]
@@ -1054,6 +1142,15 @@ def save_best(out: Path, model) -> None:
     _replace_dir(tmp, out / "best")
 
 
+def save_snapshot(out: Path, model, step: int) -> None:
+    """Lưu model sau đúng `step` bước optimizer vào `step-<step>/` (ghi đè nếu bước được chạy lại khi resume)."""
+    tmp = out / f"step-{step}.tmp"
+    if tmp.exists():
+        shutil.rmtree(tmp)
+    _save_model(model, tmp)
+    _replace_dir(tmp, out / f"step-{step}")
+
+
 def _truncate_metrics(path: Path, step: int) -> list[dict]:
     """Bỏ các dòng ghi sau lần lưu last/ (bước đó sẽ chạy lại); trả các dòng dev còn giữ."""
     if not path.exists():
@@ -1191,6 +1288,8 @@ def prepare_run(run: RunConfig, paths: dict[str, Path], device, model_dir=None) 
     cfg = run.config
     units = _read_jsonl(paths["units"])
     view = build_view(units, _read_jsonl(paths["metadata"]), _read_jsonl(paths["graph_edges"]))
+    if "near_duplicates" in paths:
+        add_near_duplicates(view, _read_jsonl(paths["near_duplicates"]))
     rows = _read_jsonl(paths["pairs"])
     if "extra_dev" in paths:  # gộp trước khi parse để query_id trùng giữa hai file bị từ chối
         rows += _read_jsonl(paths["extra_dev"])
@@ -1271,7 +1370,11 @@ def train(
     halve_lr_after_two_evals: bool = False,
 ) -> dict:
     """Chạy (hoặc resume) một lượt; trả trạng thái cuối (`status`, `best`, ...)."""
-    from transformers import get_constant_schedule_with_warmup, get_linear_schedule_with_warmup
+    from transformers import (
+        get_constant_schedule_with_warmup,
+        get_cosine_schedule_with_warmup,
+        get_linear_schedule_with_warmup,
+    )
 
     started = time.monotonic()
     cfg = run.config
@@ -1323,7 +1426,12 @@ def train(
     else:
         total_steps = cfg.train.max_epochs * steps_per_epoch
         warmup_steps = math.ceil(cfg.train.warmup_ratio * total_steps)
-        scheduler = get_linear_schedule_with_warmup(optimizer, warmup_steps, total_steps)
+        decay = (
+            get_cosine_schedule_with_warmup
+            if cfg.train.lr_decay == "cosine"
+            else get_linear_schedule_with_warmup
+        )
+        scheduler = decay(optimizer, warmup_steps, total_steps)
     scaler = torch.amp.GradScaler(device.type) if amp == torch.float16 else None
 
     if state is None:
@@ -1609,6 +1717,8 @@ def train(
                 state["epoch"] += 1
                 state["batch_in_epoch"] = 0
             step = state["step"]
+            if step in cfg.train.snapshot_steps:
+                save_snapshot(out, model, step)
             values = {
                 "loss": result.loss.item(),
                 "lr": lr_used,

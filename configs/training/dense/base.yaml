@@ -50,6 +50,8 @@ data:
   mine_dense_keep: 0
   mine_dense_top_k: 64
   mine_dense_ratio: 0.95
+  # Nhóm unit gần trùng văn bản (gói v2: corpus/near_duplicates.jsonl); null = không dùng (luật cũ).
+  near_duplicates: null
   graph_edges: corpus/artifacts/runs/expand/fair_eval_2026-10-24_v31/original_278/review_repair_v48/prepared_data_native/graph/graph_edges.jsonl
 train:
   # Batch logic bằng nhau ở cả 4 ô; mốc 64 theo [31], chốt lại sau smoke (plan mục 8.3).
@@ -79,7 +81,13 @@ train:
   time_budget_hours: 11.0
   # lr hằng sau warmup cố định, giảm một nửa sau hai eval không cải thiện; max_epochs là trần epoch. false = lịch cũ.
   lr_plateau: false
+  # Dạng giảm lr về 0 khi có trần epoch và lr_plateau false: linear hoặc cosine (18/11/2026).
+  lr_decay: linear
+  # Bước optimizer lưu thêm model vào step-<bước>/ (đăng ký trước, không chọn theo dev); rỗng = không lưu.
+  snapshot_steps: []
   precision: fp16
+  # Đóng băng embedding và N lớp transformer dưới cùng (chống học thuộc); 0 = train toàn bộ.
+  freeze_layers: 0
 search:
   # Toàn chốt 03/11: mỗi backbone một lr cố định, chỉ tinh chỉnh temperature (cùng số lượt thử, proposal 2.4.5).
   # BGE-M3: 1e-5. Lượt dò 04/11/2026 (seed 11, temperature 0,02, 230 bước, 1 seed, dev OFFICIAL 41 câu):
