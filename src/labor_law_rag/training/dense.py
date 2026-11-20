@@ -239,6 +239,8 @@ def parse_queries(rows: list[dict], unit_ids: set[str]) -> list[Query]:
             raise DenseTrainingError(f"positive rỗng hoặc unit_id lạ: {qid}")
         if set(mask) & set(positives):
             raise DenseTrainingError(f"mask_units trùng positive: {qid}")
+        if set(mask) & {item["unit_id"] for item in negatives}:
+            raise DenseTrainingError(f"mask_units trùng hard negative: {qid}")
         if any(gold not in set(positives) or alias in set(positives) for alias, gold in credit):
             raise DenseTrainingError(
                 f"credit_units sai: alias phải ngoài positive, đích phải thuộc positive: {qid}"
@@ -501,7 +503,11 @@ def make_batch(
             window_unit.append(j)
     positives = [list(q.positives) for q in queries]
     neg_type, mask_stats = build_neg_type(
-        unit_ids, positives, [list(q.negatives) for q in queries], partial(in_batch_masked, view)
+        unit_ids,
+        positives,
+        [list(q.negatives) for q in queries],
+        partial(in_batch_masked, view),
+        [set(q.mask) for q in queries],
     )
     positive_mask = torch.tensor([[uid in set(pos) for uid in unit_ids] for pos in positives])
     return Batch(
@@ -788,12 +794,14 @@ def mine_dense_negatives(
             q = queries[start + row]
             positives = list(q.positives)
             pos_set = set(positives)
+            # mask_units của dòng train: nghi false negative, không đào lại
+            masked_units = set(q.mask)
             best = max(float(part_cpu[row, corpus.column[u]]) for u in positives)
             kept = []
             for value, j in zip(vals, idx, strict=True):
                 uid = corpus.unit_ids[j]
                 article = view.article.get(uid)
-                if uid in pos_set or article is None or article in exclude:
+                if uid in pos_set or uid in masked_units or article is None or article in exclude:
                     continue
                 if in_batch_masked(view, positives, uid):
                     continue
