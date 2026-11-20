@@ -1,8 +1,14 @@
-"""Reranker dạng LLM chấm "Yes" (zerank-2) với cùng hợp đồng `rerank` như `B0Reranker`.
+"""Reranker dạng LLM chấm token "yes" với cùng hợp đồng `rerank` như `B0Reranker`.
 
-Cách chấm theo model card (ghim revision): prompt chat với câu hỏi ở vai `system`, văn bản ở vai `user`,
-điểm là logit của token "Yes" (id 9454, `1_LogitScore/config.json`) tại vị trí cuối. Văn bản dài chia cửa sổ như
-`B0Reranker` (budget = max_length - phần cố định của prompt, overlap min(64, budget // 4)) và lấy điểm lớn nhất.
+Hai khuôn prompt, mỗi model ghim revision:
+- `zerank` (zerank-2, theo model card): câu hỏi ở vai `system`, văn bản ở vai `user`; điểm là logit của token
+  "Yes" (id 9454, `1_LogitScore/config.json`) tại vị trí cuối.
+- `qwen3_yesno` (Yuanbao-Reranker): khuôn Qwen3-Reranker, đúng như bộ chấm Toàn dùng ngày 19/11/2026
+  (`training/mine_rerank.py` nhánh `sang/recover-toan-2026-11-19`, kernel thi `n2min43/tlcn-reranker-bakeoff*`):
+  system "Judge whether…", user `<Instruct>/<Query>/<Document>`, assistant mở sẵn khối `<think>` rỗng. Điểm là
+  logit("yes") - logit("no"), cùng thứ tự với xác suất softmax trên hai token đó mà bộ chấm của Toàn trả về.
+Văn bản dài chia cửa sổ như `B0Reranker` (budget = max_length - phần cố định của prompt, overlap
+min(64, budget // 4)) và lấy điểm lớn nhất; bộ chấm của Toàn cắt văn bản ở 1024 token thay vì chia cửa sổ.
 Mô hình chạy fp16 nhưng phép chiếu cuối (hidden x hàng lm_head) tính ở fp32 để giảm điểm trùng. Cặp được sắp
 theo độ dài và gom batch theo tổng token, không cố định số cặp.
 """
@@ -16,19 +22,78 @@ from labor_law_rag.retrieval.reranker import B0RerankerError
 ZERANK2 = {
     "name": "zeroentropy/zerank-2-reranker",
     "revision": "5eae30d5ee3c6b2df2ef6d723bde45172d761c4c",
+    "template": "zerank",
+    "yes_token": "Yes",
     "yes_token_id": 9454,
 }
-LLM_RERANKERS = {ZERANK2["name"]: ZERANK2}
+# Revision lấy từ receipt kernel thi reranker của Toàn (19/11/2026).
+YUANBAO_4B = {
+    "name": "Yuanbao-Search/Yuanbao-Reranker-4B",
+    "revision": "da0c4ab64803e04b91feaf5b472019bd2f369907",
+    "template": "qwen3_yesno",
+    "yes_token": "yes",
+    "no_token": "no",
+}
+YUANBAO_0P6B = {
+    "name": "Yuanbao-Search/Yuanbao-Reranker-0.6B",
+    "revision": "0101299a7937a016848d8d55b092f6e31cfa312d",
+    "template": "qwen3_yesno",
+    "yes_token": "yes",
+    "no_token": "no",
+}
+LLM_RERANKERS = {spec["name"]: spec for spec in (ZERANK2, YUANBAO_4B, YUANBAO_0P6B)}
 # Prompt cố định có thể gộp token ở chỗ nối khác với khi tính phần cố định; giữ thêm chỗ dư như bản rà.
 _FIXED_SLACK = 8
 _LENGTH_SLACK = 16
 
+QWEN3_INSTRUCTION = (
+    "Given a Vietnamese legal question, retrieve the legal provision that answers the question"
+)
+_QWEN3_SYSTEM = (
+    "Judge whether the Document meets the requirements based on the Query and the Instruct provided. "
+    'Note that the answer can only be "yes" or "no".'
+)
+_QWEN3_PREFIX = f"<|im_start|>system\n{_QWEN3_SYSTEM}<|im_end|>\n<|im_start|>user\n"
+_QWEN3_SUFFIX = "<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"
+
 
 def _prompt(question: str, passage: str) -> str:
+    """Khuôn zerank-2."""
     return (
         f"<|im_start|>system\n{question}<|im_end|>\n<|im_start|>user\n{passage}<|im_end|>\n"
         "<|im_start|>assistant\n"
     )
+
+
+def _prompt_qwen3_yesno(question: str, passage: str) -> str:
+    """Khuôn Qwen3-Reranker (Yuanbao)."""
+    body = f"<Instruct>: {QWEN3_INSTRUCTION}\n\n<Query>: {question}\n\n<Document>: {passage}"
+    return _QWEN3_PREFIX + body + _QWEN3_SUFFIX
+
+
+PROMPTS = {"zerank": _prompt, "qwen3_yesno": _prompt_qwen3_yesno}
+
+
+def _score_token_ids(tokenizer, spec: dict) -> list[int]:
+    """Id token chấm điểm: [yes] hoặc [yes, no]. Kiểm đúng token, không đoán id."""
+    names = [spec["yes_token"], *([spec["no_token"]] if "no_token" in spec else [])]
+    if "yes_token_id" in spec:
+        ids = [spec["yes_token_id"]]
+    else:
+        ids = [tokenizer.convert_tokens_to_ids(name) for name in names]
+    if any(
+        not isinstance(i, int) or tokenizer.convert_ids_to_tokens(i) != name
+        for i, name in zip(ids, names, strict=True)
+    ):
+        raise B0RerankerError(f"token chấm điểm của reranker không phải {names}")
+    if len(set(ids)) != len(ids):
+        raise B0RerankerError("token yes và no trùng id")
+    return ids
+
+
+def _combine(logits):
+    """logit của [yes] -> logit yes; của [yes, no] -> logit yes - logit no (cùng thứ tự với softmax 2 token)."""
+    return logits[:, 0] if logits.shape[1] == 1 else logits[:, 0] - logits[:, 1]
 
 
 class LlmYesReranker:
@@ -65,8 +130,7 @@ class LlmYesReranker:
         self.tokenizer = AutoTokenizer.from_pretrained(spec["name"], revision=spec["revision"])
         if not getattr(self.tokenizer, "is_fast", False):
             raise B0RerankerError("reranker LLM cần fast tokenizer để chia cửa sổ theo offset")
-        if self.tokenizer.convert_ids_to_tokens(spec["yes_token_id"]) != "Yes":
-            raise B0RerankerError("token chấm điểm của reranker không phải 'Yes'")
+        self.token_ids = _score_token_ids(self.tokenizer, spec)
         self.tokenizer.padding_side = "left"
         if self.tokenizer.pad_token_id is None:
             self.tokenizer.pad_token = self.tokenizer.eos_token
@@ -91,14 +155,17 @@ class LlmYesReranker:
                 f"không khởi tạo được reranker LLM trên {target_device}"
             ) from error
         weight = self.model.get_output_embeddings().weight
-        self.head = weight[[spec["yes_token_id"]]].detach().to(torch.float32).clone()
+        self.head = weight[self.token_ids].detach().to(torch.float32).clone()
         self.model_info = {
             "name": spec["name"],
             "revision": spec["revision"],
+            "template": spec["template"],
             "max_length": max_length,
             "tokens_per_batch": tokens_per_batch,
             "dtype": dtype,
-            "score": "yes_logit_fp32_head",
+            "score": "yes_logit_fp32_head"
+            if len(self.token_ids) == 1
+            else "yes_minus_no_logit_fp32_head",
             "device": str(self.device),
             "residency_policy": "GPU_RESIDENT",
         }
@@ -106,8 +173,11 @@ class LlmYesReranker:
     def _encode(self, text: str) -> list[int]:
         return self.tokenizer(text, add_special_tokens=False)["input_ids"]
 
+    def _prompt(self, question: str, passage: str) -> str:
+        return PROMPTS[self.spec["template"]](question, passage)
+
     def _windows(self, question: str, passage: str) -> list[str]:
-        fixed = len(self._encode(_prompt(question, ""))) + _FIXED_SLACK
+        fixed = len(self._encode(self._prompt(question, ""))) + _FIXED_SLACK
         budget = self.max_length - fixed
         if budget <= 16:
             raise B0RerankerError("question không vừa max_length của reranker")
@@ -135,7 +205,7 @@ class LlmYesReranker:
         )
         with torch.inference_mode():
             hidden = self.model.model(input_ids=input_ids, attention_mask=mask).last_hidden_state
-            logits = (hidden[:, -1].to(torch.float32) @ self.head.to(hidden.device).T)[:, 0]
+            logits = _combine(hidden[:, -1].to(torch.float32) @ self.head.to(hidden.device).T)
         if not bool(torch.isfinite(logits).all().item()):
             raise B0RerankerError("reranker LLM trả score NaN hoặc vô hạn")
         return logits.cpu().tolist()
@@ -168,7 +238,7 @@ class LlmYesReranker:
         items = []
         for owner, row in enumerate(windows):
             for passage in self._windows(question, row["text"]):
-                ids = self._encode(_prompt(question, passage))
+                ids = self._encode(self._prompt(question, passage))
                 if len(ids) > self.max_length + _LENGTH_SLACK:
                     raise B0RerankerError("cặp vượt max_length sau khi chia cửa sổ")
                 items.append((len(ids), owner, ids))
