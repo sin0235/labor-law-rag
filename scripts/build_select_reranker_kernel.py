@@ -66,6 +66,8 @@ PACKAGES = __PACKAGES__
 RERANKERS = __RERANKERS__
 BUDGET_HOURS = __BUDGET__
 SMOKE = 3
+# Token mỗi lô khi encode corpus; lượt 1 dùng 16384 (như kernel đào ứng viên của Toàn) và tràn bộ nhớ GPU.
+POOL_BUDGET = 8192
 OUT = Path("/kaggle/working/out")
 CODE = Path("/kaggle/temp/code")
 START = time.time()
@@ -113,7 +115,14 @@ def prepare():
 
 
 def job(*args, gpu=None, logfile):
-    env = dict(os.environ, PYTHONPATH=str(CODE / "src"), PYTHONUNBUFFERED="1", TOKENIZERS_PARALLELISM="false")
+    env = dict(
+        os.environ,
+        PYTHONPATH=str(CODE / "src"),
+        PYTHONUNBUFFERED="1",
+        TOKENIZERS_PARALLELISM="false",
+        # Gợi ý của chính thông báo OOM ở lượt 1 (bộ nhớ ngoài bộ cấp phát PyTorch chiếm phần lớn GPU 0).
+        PYTORCH_CUDA_ALLOC_CONF="expandable_segments:True",
+    )
     cmd = [sys.executable, str(CODE / "scripts/select_reranker_dev_b.py"), *args]
     sink = open(OUT / logfile, "a", encoding="utf-8")
     return subprocess.Popen(cmd, env=env, stdout=sink, stderr=subprocess.STDOUT), sink
@@ -139,13 +148,17 @@ def main():
     prepare()
     root = find_root()
     log("env", root=str(root), commit=CODE_COMMIT, payload_sha256=PAYLOAD_SHA)
-    import torch
-    log("gpus", count=torch.cuda.device_count(), names=[torch.cuda.get_device_name(i) for i in range(torch.cuda.device_count())])
-    if torch.cuda.device_count() < 2:
+    # Không khởi tạo CUDA ở tiến trình cha (lượt 1 làm vậy và tràn bộ nhớ GPU 0 ở bước pool): đọc GPU bằng nvidia-smi.
+    gpus = subprocess.run(
+        ["nvidia-smi", "--query-gpu=name,memory.total,memory.used", "--format=csv,noheader"],
+        capture_output=True, text=True, check=True,
+    ).stdout.strip().splitlines()
+    log("gpus", count=len(gpus), info=gpus)
+    if len(gpus) < 2:
         raise SystemExit("cần 2 GPU")
     common = ["--data-root", str(root), "--out", str(OUT)]
     STATE["phase"] = "POOL"
-    run("pool", *common, logfile="pool.log")
+    run("pool", *common, "--budget", str(POOL_BUDGET), logfile="pool.log")
     STATE["phase"] = "SMOKE"
     for tag, model, device in RERANKERS:
         run("rerank", *common, "--model", model, "--tag", tag, "--device", device, "--limit", str(SMOKE), logfile=f"rerank_{tag}.log")

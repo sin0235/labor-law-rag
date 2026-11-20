@@ -151,12 +151,30 @@ def dense_rankings(
     )
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     amp = torch.float16 if device.type == "cuda" else None
+
+    def gpu_memory(stage: str) -> None:
+        """Ghi bộ nhớ GPU (lượt 1 tràn bộ nhớ khi encode: 14,5 GB dùng nhưng PyTorch chỉ cấp 3,3 GB)."""
+        if device.type == "cuda":
+            free, total = torch.cuda.mem_get_info()
+            log(
+                stage,
+                free_gb=round(free / 2**30, 2),
+                total_gb=round(total / 2**30, 2),
+                allocated_gb=round(torch.cuda.memory_allocated() / 2**30, 2),
+                reserved_gb=round(torch.cuda.memory_reserved() / 2**30, 2),
+                budget=budget,
+            )
+
+    gpu_memory("gpu_before_model")
     model = _load_model(spec, device.type)
     model.max_seq_length = spec.max_seq_length
     model.eval()
+    gpu_memory("gpu_after_model")
     corpus = build_corpus(units, model.tokenizer, spec.max_seq_length)
     log("dense_corpus", units=len(corpus.unit_ids), windows=len(corpus.window_texts))
+    gpu_memory("gpu_before_encode")
     encoded = encode_corpus(model, corpus, device, amp, budget)
+    gpu_memory("gpu_after_encode")
     log("dense_encoded")
     lengths = [_token_count(model.tokenizer, q) for q in queries]
     out: list[list[str]] = []
