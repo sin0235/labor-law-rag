@@ -66,8 +66,9 @@ PACKAGES = __PACKAGES__
 RERANKERS = __RERANKERS__
 BUDGET_HOURS = __BUDGET__
 SMOKE = 3
-# Token mỗi lô khi encode corpus; lượt 1 dùng 16384 (như kernel đào ứng viên của Toàn) và tràn bộ nhớ GPU.
-POOL_BUDGET = 8192
+# Token mỗi lô khi encode corpus, như kernel đào ứng viên của Toàn (đã encode xong cùng corpus). Lượt 2 thử 8192
+# vẫn tràn bộ nhớ vì nguyên nhân là JAX (xem env ở `job`), không phải kích thước lô.
+POOL_BUDGET = 16384
 OUT = Path("/kaggle/working/out")
 CODE = Path("/kaggle/temp/code")
 START = time.time()
@@ -122,6 +123,11 @@ def job(*args, gpu=None, logfile):
         TOKENIZERS_PARALLELISM="false",
         # Gợi ý của chính thông báo OOM ở lượt 1 (bộ nhớ ngoài bộ cấp phát PyTorch chiếm phần lớn GPU 0).
         PYTORCH_CUDA_ALLOC_CONF="expandable_segments:True",
+        # Nguyên nhân OOM (lượt 2 đo được: còn 3,53/14,56 GB trước khi nạp BGE-M3, PyTorch chưa cấp gì):
+        # bm25s 0.3.11 import jax.lax (bm25s/selection.py), ảnh Kaggle có jax 0.11.1 + plugin CUDA, và JAX mặc
+        # định chiếm sẵn 75% bộ nhớ GPU. Giữ JAX trên CPU.
+        JAX_PLATFORMS="cpu",
+        XLA_PYTHON_CLIENT_PREALLOCATE="false",
     )
     cmd = [sys.executable, str(CODE / "scripts/select_reranker_dev_b.py"), *args]
     sink = open(OUT / logfile, "a", encoding="utf-8")
