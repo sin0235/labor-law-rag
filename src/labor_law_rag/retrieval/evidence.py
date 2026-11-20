@@ -11,6 +11,7 @@ from labor_law_rag.temporal.support_evidence import SUPPORT_TYPES
 
 from .graph import (
     CONTEXT_EDGES,
+    MAX_EXPANSION_BUDGET,
     SCHEMA_VERSION,
     SEMANTIC_EDGES,
     GraphInputError,
@@ -728,7 +729,7 @@ def validate_packet(
     if content_mode:
         expansion_fields = ("expansion_candidate_budget", "expansion_node_budget")
         if any(type(budget.get(field)) is not int for field in expansion_fields) or any(
-            budget[field] < 1 or budget[field] > 200 for field in expansion_fields
+            budget[field] < 1 or budget[field] > MAX_EXPANSION_BUDGET for field in expansion_fields
         ):
             raise GraphInputError("INVALID_PACKET_BUDGET", "graph intermediate limits")
     if not isinstance(budget.get("policy_version"), str) or not budget["policy_version"]:

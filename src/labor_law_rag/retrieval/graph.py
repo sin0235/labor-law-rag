@@ -31,6 +31,9 @@ from labor_law_rag.temporal.support_evidence import SUPPORT_TYPES
 from .snapshot_validation import SnapshotValidationError, validate_graph
 
 SCHEMA_VERSION = "graph-evidence.m1"
+# Trần cứng cho budget ứng viên trung gian của content graph. Config mặc định giữ 200; giá trị lớn hơn
+# chỉ để graph thu nhiều ứng viên rồi để admission chọn theo độ liên quan (`graph_tail_order`).
+MAX_EXPANSION_BUDGET = 2000
 NODE_TYPES = frozenset(
     {"SOURCE_ARTIFACT", "DOCUMENT", "PROVISION_IDENTITY", "PROVISION_VERSION", "LEGISLATIVE_ACTION"}
 )
@@ -2287,8 +2290,8 @@ def expand_from_seeds(
             )
         )
         or candidate_budget > 100
-        or expansion_candidate_budget > 200
-        or expansion_node_budget > 200
+        or expansion_candidate_budget > (MAX_EXPANSION_BUDGET if content_mode else 200)
+        or expansion_node_budget > (MAX_EXPANSION_BUDGET if content_mode else 200)
         or max_hops > 2
     ):
         raise GraphInputError("INVALID_CONFIG", "budgets")

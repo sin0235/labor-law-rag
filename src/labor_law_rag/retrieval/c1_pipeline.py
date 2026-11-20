@@ -49,6 +49,7 @@ from labor_law_rag.retrieval.graph import (
     expand_from_seeds,
     prepare_query_eligibility_context,
 )
+from labor_law_rag.retrieval.llm_reranker import LLM_RERANKERS, LlmYesReranker
 from labor_law_rag.retrieval.query_compiler import (
     QueryCompilationError,
     compile_query,
@@ -248,6 +249,7 @@ class C1Pipeline:
         device: str | None = None,
         reranker_max_length: int = 1024,
         reranker_batch_size: int = 4,
+        reranker_model: str = _RERANKER_NAME,
         graph_dir: str | Path | None = None,
         graph_config: dict | None = None,
         graph_config_path: str | Path | None = None,
@@ -292,6 +294,9 @@ class C1Pipeline:
             raise C1PipelineError("reranker_max_length phải là số nguyên dương")
         if type(reranker_batch_size) is not int or reranker_batch_size <= 0:
             raise C1PipelineError("reranker_batch_size phải là số nguyên dương")
+        # Mặc định giữ bge-reranker-v2-m3 của mọi lượt đã đóng băng; reranker LLM chỉ khi người gọi chọn rõ.
+        if reranker_model != _RERANKER_NAME and reranker_model not in LLM_RERANKERS:
+            raise C1PipelineError(f"reranker_model không được hỗ trợ: {reranker_model}")
         if device is not None and (not isinstance(device, str) or not device.strip()):
             raise C1PipelineError("device phải là chuỗi không rỗng hoặc None")
         if graph_dir is not None and not isinstance(graph_dir, (str, Path)):
@@ -310,6 +315,7 @@ class C1Pipeline:
         self.device = device
         self.reranker_max_length = reranker_max_length
         self.reranker_batch_size = reranker_batch_size
+        self.reranker_model = reranker_model
         self.graph_dir = None if graph_dir is None else Path(graph_dir)
         self.graph_config = copy.deepcopy(graph_config)
         self.graph_config_path = None if graph_config_path is None else Path(graph_config_path)
@@ -558,8 +564,10 @@ class C1Pipeline:
             dict(self.reranker.model_info)
             if self.reranker is not None
             else {
-                "name": _RERANKER_NAME,
-                "revision": _RERANKER_REVISION,
+                "name": self.reranker_model,
+                "revision": LLM_RERANKERS[self.reranker_model]["revision"]
+                if self.reranker_model in LLM_RERANKERS
+                else _RERANKER_REVISION,
                 "max_length": self.reranker_max_length,
                 "batch_size": self.reranker_batch_size,
                 "device": self.device,
@@ -1232,19 +1240,53 @@ class C1Pipeline:
             ),
             key=lambda source_id: (pool[source_id]["fusion_rank"], source_id),
         )
-        graph_tail = sorted(
-            (
-                source_id
-                for source_id, candidate in pool.items()
-                if candidate["fusion_rank"] is None
-            ),
-            key=lambda source_id: (
-                min(candidate_rank for candidate_rank in pool[source_id]["graph_rank"].values())
-                if pool[source_id]["graph_rank"]
-                else 10**9,
-                source_id,
-            ),
+        graph_only = [
+            source_id for source_id, candidate in pool.items() if candidate["fusion_rank"] is None
+        ]
+        tail_order = (getattr(self, "graph_config", None) or {}).get(
+            "graph_tail_order", "graph_rank"
         )
+        if tail_order in {"bm25", "dense", "rrf"}:
+            # Ứng viên chỉ đến từ graph không có hạng fusion; xếp theo độ liên quan với câu hỏi
+            # (BM25, dense hoặc RRF của hai hạng) thay cho thứ tự hash của source_id.
+            row_ids = {pool[source_id]["row_id"] for source_id in graph_only}
+            channel_scores = []
+            if tail_order in {"bm25", "rrf"}:
+                channel_scores.append(
+                    self.bm25.score_rows(query_plan["question"], eligible_row_ids=row_ids)
+                )
+            if tail_order in {"dense", "rrf"}:
+                if self.dense is None:
+                    raise C1PipelineError(f"graph_tail_order={tail_order} cần dense retriever")
+                channel_scores.append(
+                    self.dense.score_rows(query_plan["question"], eligible_row_ids=row_ids)
+                )
+            relevance = {source_id: 0.0 for source_id in graph_only}
+            for scores in channel_scores:
+                ordered = sorted(
+                    graph_only,
+                    key=lambda source_id, scores=scores: (
+                        -scores.get(pool[source_id]["row_id"], -math.inf),
+                        source_id,
+                    ),
+                )
+                for position, source_id in enumerate(ordered, start=1):
+                    relevance[source_id] += 1.0 / (60 + position)
+            graph_tail = sorted(
+                graph_only, key=lambda source_id: (-relevance[source_id], source_id)
+            )
+        elif tail_order == "graph_rank":
+            graph_tail = sorted(
+                graph_only,
+                key=lambda source_id: (
+                    min(candidate_rank for candidate_rank in pool[source_id]["graph_rank"].values())
+                    if pool[source_id]["graph_rank"]
+                    else 10**9,
+                    source_id,
+                ),
+            )
+        else:
+            raise C1PipelineError(f"graph_tail_order không hợp lệ: {tail_order}")
         for source_id in [*seed_tail, *graph_tail]:
             add_group([source_id])
         return [pool[source_id] for source_id in selected]
@@ -1970,22 +2012,31 @@ class C1Pipeline:
             if mode == "full":
                 stage_timings["reranker_seconds"] = perf_counter() - reranker_started
         else:
+            llm_spec = LLM_RERANKERS.get(self.reranker_model)
             if self.reranker is None:
                 try:
-                    self.reranker = B0Reranker(
-                        device=self.device,
-                        max_length=self.reranker_max_length,
-                        batch_size=self.reranker_batch_size,
-                    )
+                    if llm_spec is None:
+                        self.reranker = B0Reranker(
+                            device=self.device,
+                            max_length=self.reranker_max_length,
+                            batch_size=self.reranker_batch_size,
+                        )
+                    else:
+                        self.reranker = LlmYesReranker(
+                            self.reranker_model,
+                            device=self.device,
+                            max_length=self.reranker_max_length,
+                        )
                 except (B0RerankerError, ImportError, OSError, RuntimeError) as error:
                     raise C1PipelineError(str(error)) from error
             model_info = getattr(self.reranker, "model_info", None)
             if (
                 not isinstance(model_info, dict)
-                or model_info.get("name") != _RERANKER_NAME
-                or model_info.get("revision") != _RERANKER_REVISION
+                or model_info.get("name") != self.reranker_model
+                or model_info.get("revision")
+                != (_RERANKER_REVISION if llm_spec is None else llm_spec["revision"])
                 or model_info.get("max_length") != self.reranker_max_length
-                or model_info.get("batch_size") != self.reranker_batch_size
+                or (llm_spec is None and model_info.get("batch_size") != self.reranker_batch_size)
                 or "device" not in model_info
             ):
                 raise C1PipelineError("reranker không khớp model pin hoặc tham số truy vấn")
@@ -2033,13 +2084,60 @@ class C1Pipeline:
             )
         if seen_ids != set(expected_by_id):
             raise C1PipelineError("reranker thiếu hoặc thêm C1 logical unit")
+        graph_config = getattr(self, "graph_config", None) or {}
+        rank_policy = graph_config.get("graph_rank_policy", "score")
+        if rank_policy in {"seed_articles_first", "seed_top_k"}:
+            if self._article_item_by_source is None:
+                self._article_item_by_source = _article_items(
+                    list(self.metadata_by_row_id.values())
+                )
+            items = self._article_item_by_source
+        if rank_policy == "seed_articles_first":
+            # Điều chỉ graph đưa vào (không seed nào thuộc Điều đó) xếp sau mọi Điều của seed: graph mở rộng
+            # đuôi danh sách (recall@100, complete@50) mà không tranh top-k với seed trước reranker.
+            seed_items = {
+                items.get(row["source_entity_id"], "source:" + row["source_entity_id"])
+                for row in ranked
+                if row["fusion_rank"] is not None
+            }
+
+            def graph_new(row: dict) -> bool:
+                item = items.get(row["source_entity_id"], "source:" + row["source_entity_id"])
+                return row["fusion_rank"] is None and item not in seed_items
+
+        elif rank_policy in {"score", "seed_top_k"}:
+
+            def graph_new(row: dict) -> bool:
+                return False
+
+        else:
+            raise C1PipelineError(f"graph_rank_policy không hợp lệ: {rank_policy}")
         ranked.sort(
             key=lambda row: (
+                graph_new(row),
                 -row["reranker_score"],
                 row["source_entity_id"],
                 row["unit_id"],
             )
         )
+        if rank_policy == "seed_top_k":
+            # k Điều đầu lấy riêng từ seed (row có fusion_rank) theo điểm reranker, nên top-k giống hệt khi không
+            # có graph; từ vị trí k+1 seed và ứng viên graph xếp chung theo điểm reranker.
+            top_k = graph_config.get("graph_seed_top_k", 10)
+            if type(top_k) is not int or top_k < 1:
+                raise C1PipelineError("graph_seed_top_k phải là số nguyên dương")
+            head, head_items = [], set()
+            for row in ranked:
+                if row["fusion_rank"] is None:
+                    continue
+                item = items.get(row["source_entity_id"], "source:" + row["source_entity_id"])
+                if item not in head_items:
+                    if len(head_items) == top_k:
+                        break
+                    head_items.add(item)
+                head.append(row)
+            head_ids = {row["unit_id"] for row in head}
+            ranked = head + [row for row in ranked if row["unit_id"] not in head_ids]
         ranked = [dict(rank=index, **row) for index, row in enumerate(ranked, start=1)]
         if mode == "full":
             selection_started = perf_counter()

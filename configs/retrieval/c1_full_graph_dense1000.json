@@ -1,0 +1,14 @@
+{
+  "policy_version": "c1-full-query-scoped-v3",
+  "max_hops": 2,
+  "max_nodes": 100,
+  "candidate_budget": 100,
+  "expansion_node_budget": 1000,
+  "expansion_candidate_budget": 1000,
+  "max_paths": 1000,
+  "max_physical_steps": 16,
+  "max_nodes_examined": 10000,
+  "max_edges_examined": 100000,
+  "graph_tail_order": "dense",
+  "graph_rank_policy": "score"
+}
