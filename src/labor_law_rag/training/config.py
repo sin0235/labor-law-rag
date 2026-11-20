@@ -87,6 +87,14 @@ CELL_OVERRIDABLE = frozenset(
         "data.mine_dense_top_k",
         "data.mine_dense_ratio",
         "data.near_duplicates",
+        "data.mine_rerank_model",
+        "data.mine_rerank_revision",
+        "data.mine_rerank_threshold",
+        "data.mine_rerank_pool",
+        "data.mine_rerank_device",
+        "data.mine_rerank_async",
+        "data.mine_rerank_cache",
+        "data.mine_rerank_static",
         # 18/11/2026 (Toàn): mỗi họ mô hình được tinh chỉnh theo đúng họ; so sánh công bằng là cùng dữ liệu, cùng khóa
         # chọn và cùng ngân sách (số lượt thử, giờ GPU), không phải cùng siêu tham số. test_training_config ghim điều này.
         "search.temperature",
@@ -185,6 +193,22 @@ class DataSpec(_Strict):
     # unit cùng nhóm được coi là tương đương như trùng văn bản, nên không làm negative in-batch, không bị đào làm
     # N_DENSE. Văn bản pháp luật lặp nội dung giữa các văn bản; null = chỉ dùng trùng chuẩn hóa và bản sao VBHN.
     near_duplicates: str | None = None
+    # Lọc N_DENSE bằng reranker (Toàn duyệt 19/11/2026; ở câu ngoài 16% N_DENSE là false negative dù đã lọc theo
+    # `mine_dense_ratio`): mỗi lần eval đào tới `mine_rerank_pool` ứng viên mỗi câu theo luật trên, reranker yes/no
+    # (Yuanbao) trên `mine_rerank_device` bỏ ứng viên có điểm >= `mine_rerank_threshold` rồi giữ `mine_dense_keep`.
+    # `mine_rerank_async`: lọc chạy nền trên GPU đó, train tiếp với N_DENSE cũ tới khi lọc xong (bước áp dụng ghi
+    # trong mined_negatives.json). `mine_rerank_cache`: điểm chấm sẵn (jsonl {q, u, s}, trong gói, ghim FREEZE.json).
+    # mine_rerank_model null = tắt.
+    mine_rerank_model: Annotated[str, Field(pattern=_REPO)] | None = None
+    mine_rerank_revision: Annotated[str, Field(pattern=_SHA)] | None = None
+    mine_rerank_threshold: Annotated[float, Field(gt=0, le=1)] = 0.95
+    mine_rerank_pool: PositiveInt = 8
+    mine_rerank_device: str = "cuda:1"
+    mine_rerank_async: bool = True
+    mine_rerank_cache: str | None = None
+    # Lọc luôn negative tĩnh (N_LEX, N_STRUCT) của câu train một lần lúc bắt đầu (bỏ negative điểm >= ngưỡng, unit đó
+    # vào mask của câu), thay cho bước LLM khi không chạy được ở máy cục bộ (19/11/2026).
+    mine_rerank_static: bool = False
 
     @field_validator("drop_negative_types")
     @classmethod
@@ -201,6 +225,7 @@ class DataSpec(_Strict):
         "pairs_extra",
         "exclude_articles",
         "dev_pipeline",
+        "mine_rerank_cache",
     )
     @classmethod
     def check_relative(cls, value: str | None) -> str | None:
@@ -226,6 +251,20 @@ class DataSpec(_Strict):
             raise ValueError("dev_pipeline và dev_pipeline_sha256 phải cùng có hoặc cùng null")
         if self.mine_dense_keep and self.mine_dense_keep > self.mine_dense_top_k:
             raise ValueError("mine_dense_keep không được lớn hơn mine_dense_top_k")
+        if (self.mine_rerank_model is None) != (self.mine_rerank_revision is None):
+            raise ValueError(
+                "mine_rerank_model và mine_rerank_revision phải cùng có hoặc cùng null"
+            )
+        if self.mine_rerank_model is not None and not (
+            0 < self.mine_dense_keep <= self.mine_rerank_pool <= self.mine_dense_top_k
+        ):
+            raise ValueError(
+                "lọc reranker cần 0 < mine_dense_keep <= mine_rerank_pool <= mine_dense_top_k"
+            )
+        if self.mine_rerank_static and self.mine_rerank_model is None:
+            raise ValueError("mine_rerank_static cần mine_rerank_model")
+        if self.mine_rerank_cache is not None and self.mine_rerank_model is None:
+            raise ValueError("mine_rerank_cache cần mine_rerank_model")
         return self
 
     @field_validator("pairs")

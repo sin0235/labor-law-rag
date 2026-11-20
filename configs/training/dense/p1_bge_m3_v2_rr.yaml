@@ -1,0 +1,60 @@
+# p1_bge_m3_v2_rr (19/11/2026, Toàn duyệt): như p1_bge_m3_v2 (cùng gói v2 r4, FREEZE b484b70f…) nhưng lọc false negative
+# bằng Yuanbao-Reranker-0.6B trên GPU thứ hai: lọc negative tĩnh một lần lúc bắt đầu và lọc N_DENSE ở mỗi lần eval (chạy nền,
+# bỏ ứng viên có điểm >= 0,95; ngưỡng chọn trên 417 cặp nhãn LLM, mọi cặp "dung" >= 0,978). Thay bước LLM (cần proxy cục bộ).
+# Toàn chốt lr 2e-5, temperature 0,05. Lượt 1e-5 trước dùng 6h trên 11,7h cho eval nên chỉ chạy 1,5/3 epoch, cosine bị cắt:
+# lượt này eval 2 lần mỗi epoch, trần 2 epoch (308 bước), ước dừng do ngân sách ở khoảng bước 250-270 khi lr gần 0.
+extends: base.yaml
+model:
+  name: BAAI/bge-m3
+  revision: 5617a9f61b028005a4858fdac845db406aefb181
+  pooling: cls
+  max_seq_length: 8192
+search:
+  lr: [2.0e-5]
+  temperature: [0.02, 0.05, 0.1]
+data:
+  freeze_sha256: b484b70f08e699d4ad671f3bdc85b8f3e6d1efe2763f2785f4cf7f3d384d0d9b
+  pairs: train/pairs.jsonl
+  units: corpus/logical_retrieval_units.jsonl
+  metadata: corpus/metadata.jsonl
+  graph_edges: corpus/graph_edges.jsonl
+  positive_level: article
+  article_sibling_order: relevance
+  article_sibling_min_ratio: 0.5
+  exclude_articles: null
+  exclude_articles_sha256: null
+  extra_dev: null
+  extra_dev_sha256: null
+  official_train_repeat: 1
+  dev_pipeline: null
+  dev_pipeline_sha256: null
+  mine_dense_keep: 4
+  mine_dense_top_k: 64
+  mine_dense_ratio: 0.95
+  near_duplicates: corpus/near_duplicates.jsonl
+  mine_rerank_model: Yuanbao-Search/Yuanbao-Reranker-0.6B
+  mine_rerank_revision: 0101299a7937a016848d8d55b092f6e31cfa312d
+  mine_rerank_threshold: 0.95
+  mine_rerank_pool: 8
+  mine_rerank_device: cuda:1
+  mine_rerank_async: true
+  mine_rerank_static: true
+train:
+  max_epochs: 2
+  time_budget_hours: 11.0
+  warmup_ratio: 0.05
+  warmup_steps: null
+  warmup_epochs: null
+  lr_plateau: false
+  lr_decay: cosine
+  early_stopping_patience: 6
+  snapshot_steps: []
+  early_stopping_min_delta: 0.0
+eval:
+  every_steps: null
+  evals_per_epoch: 2
+  select_metric: recall@10
+  select_origin: OFFICIAL_QA
+  select_level: article
+  select_k: 10
+output_dir: /kaggle/working/p1_bge_m3_v2
