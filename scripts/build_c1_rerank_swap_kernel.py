@@ -244,9 +244,7 @@ def main():
             for stage, _ in PLAN["shards"]:
                 part = OUT / stage.replace("/", "of")
                 lines = [f"{sha(p)}  {p.name}" for p in sorted(part.iterdir()) if p.is_file() and p.name != "SHA256SUMS"]
-                (part / "SHA256SUMS").write_text("
-".join(lines) + "
-")
+                (part / "SHA256SUMS").write_text("\n".join(lines) + "\n")
             STATE["stage"] = "done"
             log(f"hoàn tất (chưa merge) sau {(time.time() - T0) / 3600:.2f} giờ")
             return
@@ -353,6 +351,8 @@ def main() -> None:
             .replace("__GIT_HEAD__", git_head)
             .replace("__PAYLOAD__", base64.b64encode(content).decode())
         )
+        # Kiểm cú pháp kernel sinh ra trước khi ghi, tránh lỗi chỉ lộ ra trên Kaggle.
+        compile(source, f"{slug}/kernel.py", "exec")
         out = Path(args.out) / slug
         out.mkdir(parents=True, exist_ok=True)
         (out / "kernel.py").write_text(source, encoding="utf-8", newline="\n")
