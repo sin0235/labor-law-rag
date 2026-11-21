@@ -1,6 +1,7 @@
 """Dựng thư mục kernel Kaggle cho lượt chính thức đổi reranker (xem `scripts/run_c1_rerank_swap_kaggle.py`).
 
-Mỗi hệ một kernel tự chứa: `kernel.py` mang payload (code `src` của cây làm việc, config graph, runner, file
+Mỗi hệ một kernel tự chứa (hệ gộp `C1-GD1000-ENS` chia hai kernel, mỗi kernel smoke + một shard trên cả
+2 GPU, merge ở máy bằng lệnh `merge` của runner): `kernel.py` mang payload (code `src` của cây làm việc, config graph, runner, file
 parity) dạng base64 kèm sha256; dữ liệu lấy từ gói `phctontrn/tlcn-rebuild-20261114-pkg` (kiểm manifest đã khóa).
 Không đẩy kernel; chỉ ghi thư mục để người chạy tự `kaggle kernels push`.
 
@@ -21,17 +22,40 @@ REPO = Path(__file__).resolve().parents[1]
 MANIFEST_SHA256 = "6db5bd8e8ca7f629ef1fbb630ed944a5731d6a00af355bcf076c34485f21508a"
 PACKAGE = "phctontrn/tlcn-rebuild-20261114-pkg"
 REFS = ("seed200_expected.json", "zerank2_smoke_scores.json", "gd1000_expected_pool.json")
+# Chỉ hệ gộp cần; nhúng khi thư mục --refs có file này.
+OPTIONAL_REFS = ("qwen3_8b_smoke_scores.json",)
+ZERANK2 = ("zeroentropy/zerank-2-reranker", "5eae30d5ee3c6b2df2ef6d723bde45172d761c4c")
+QWEN3_8B = ("Qwen/Qwen3-Reranker-8B", "77d193c791ed757ca307ee72715aa132723da912")
+TWO_SHARDS = {
+    "smoke_gpus": "0",
+    "shards": [["0/2", "0"], ["1/2", "1"]],
+    "merge": True,
+    "models": [ZERANK2],
+}
 REF_SHA256 = {
     "seed200_expected.json": "7de1d59d6e20244f97a7ae99217fd6cc1afdcab344149ae537d80e6638715740"
 }
+# slug -> (hệ, kế hoạch stage). Mỗi stage chạy một tiến trình; GPU là chuỗi CUDA_VISIBLE_DEVICES.
 KERNELS = {
-    "C1-GD1000-ZR2": "tlcn-c1-gd1000-zr2",
-    "C1-SEED200-ZR2": "tlcn-c1-seed200-zr2",
+    "tlcn-c1-gd1000-zr2": ("C1-GD1000-ZR2", TWO_SHARDS),
+    "tlcn-c1-seed200-zr2": ("C1-SEED200-ZR2", TWO_SHARDS),
+    **{
+        f"tlcn-c1-gd1000-ens-{i}of2": (
+            "C1-GD1000-ENS",
+            {
+                "smoke_gpus": "0,1",
+                "shards": [[f"{i}/2", "0,1"]],
+                "merge": False,
+                "models": [ZERANK2, QWEN3_8B],
+            },
+        )
+        for i in range(2)
+    },
 }
 EXTRA = ("configs/retrieval/c1_full_graph_dense1000.json", "configs/retrieval/c1_full.json")
 RUNNER = "scripts/run_c1_rerank_swap_kaggle.py"
 
-KERNEL_TEMPLATE = r'''"""Kernel lượt chính thức __SYSTEM__ (đổi reranker zerank-2): kiểm gói rebuild, phủ src, smoke, 2 shard, merge."""
+KERNEL_TEMPLATE = r'''"""Kernel lượt chính thức __SYSTEM__ (đổi reranker): kiểm gói rebuild, phủ src, smoke, shard theo PLAN, merge nếu đủ shard."""
 
 import base64
 import hashlib
@@ -51,6 +75,7 @@ MANIFEST_SHA256 = "__MANIFEST__"
 PAYLOAD = "__PAYLOAD__"
 PAYLOAD_SHA256 = "__PAYLOAD_SHA__"
 GIT_HEAD = "__GIT_HEAD__"
+PLAN = json.loads('__PLAN__')
 ROOT = Path("/home/sin235/Projects/TLCN")
 WORK = Path("/kaggle/working/rs_payload")
 OUT = Path("/kaggle/working/out")
@@ -148,9 +173,10 @@ def prepare():
     (OUT / "pip_freeze.txt").write_text(freeze.stdout)
     from huggingface_hub import snapshot_download
 
-    snapshot_download("zeroentropy/zerank-2-reranker", revision="5eae30d5ee3c6b2df2ef6d723bde45172d761c4c",
-                      allow_patterns=["*.json", "*.safetensors", "*.txt", "*.model", "*.jinja"])
-    log("zerank-2 đã tải")
+    for name, revision in PLAN["models"]:
+        snapshot_download(name, revision=revision,
+                          allow_patterns=["*.json", "*.safetensors", "*.txt", "*.model", "*.jinja"])
+        log(f"{name} đã tải")
 
 
 def env(stage_dir, gpu):
@@ -204,20 +230,32 @@ def main():
         STATE["stage"] = "prepare"
         prepare()
         STATE["stage"] = "smoke"
-        codes = wait_all([launch("smoke", 0)])
+        codes = wait_all([launch("smoke", PLAN["smoke_gpus"])])
         log(f"smoke exit {codes}")
         if codes != [0]:
             raise RuntimeError("smoke không đạt; xem out/smoke")
         STATE["stage"] = "shards"
-        codes = wait_all([launch("0/2", 0), launch("1/2", 1)])
+        codes = wait_all([launch(stage, gpus) for stage, gpus in PLAN["shards"]])
         log(f"shard exit {codes}")
-        if codes != [0, 0]:
-            raise RuntimeError("shard lỗi hoặc hết giờ; kết quả từng dòng vẫn giữ trong out/0of2, out/1of2")
+        if any(codes):
+            raise RuntimeError("shard lỗi hoặc hết giờ; kết quả từng dòng vẫn giữ trong out/<shard>")
+        if not PLAN["merge"]:
+            # Kernel chỉ chạy một phần; merge ở máy với smoke + mọi shard của các kernel.
+            for stage, _ in PLAN["shards"]:
+                part = OUT / stage.replace("/", "of")
+                lines = [f"{sha(p)}  {p.name}" for p in sorted(part.iterdir()) if p.is_file() and p.name != "SHA256SUMS"]
+                (part / "SHA256SUMS").write_text("
+".join(lines) + "
+")
+            STATE["stage"] = "done"
+            log(f"hoàn tất (chưa merge) sau {(time.time() - T0) / 3600:.2f} giờ")
+            return
         STATE["stage"] = "merge"
         final = OUT / "final"
         subprocess.run(
             [sys.executable, str(WORK / "run_c1_rerank_swap_kaggle.py"), "--system", SYSTEM, "merge",
-             "--parts", str(OUT / "smoke"), str(OUT / "0of2"), str(OUT / "1of2"), "--out", str(final)],
+             "--parts", str(OUT / "smoke"), *[str(OUT / s.replace("/", "of")) for s, _ in PLAN["shards"]],
+             "--out", str(final)],
             check=True, cwd=ROOT, env=env(final, 0),
         )
         lines = [f"{sha(p)}  {p.name}" for p in sorted(final.iterdir()) if p.is_file() and p.name != "SHA256SUMS"]
@@ -259,7 +297,7 @@ def build_payload(refs: Path, base: Path) -> tuple[bytes, str]:
             files[f"tree/{name}"] = data
     print(f"overlay {sum(k.startswith('tree/') for k in files)}/{len(tree)} file")
     files["run_c1_rerank_swap_kaggle.py"] = lf_bytes(REPO / RUNNER)
-    for name in REFS:
+    for name in [*REFS, *(n for n in OPTIONAL_REFS if (refs / n).exists())]:
         files[name] = (refs / name).read_bytes()
         want = REF_SHA256.get(name)
         if want and hashlib.sha256(files[name]).hexdigest() != want:
@@ -290,6 +328,7 @@ def main() -> None:
     parser.add_argument(
         "--base", required=True, help="gói rebuild đã giải nén, để chỉ nhúng file khác"
     )
+    parser.add_argument("--slugs", nargs="*", default=None, help="chỉ dựng các kernel này")
     args = parser.parse_args()
     content, digest = build_payload(Path(args.refs), Path(args.base))
     head = subprocess.run(
@@ -303,9 +342,12 @@ def main() -> None:
         cwd=REPO,
     ).stdout.strip()
     git_head = head.stdout.strip() + ("+dirty" if dirty else "")
-    for system, slug in KERNELS.items():
+    for slug, (system, plan) in KERNELS.items():
+        if args.slugs is not None and slug not in args.slugs:
+            continue
         source = (
             KERNEL_TEMPLATE.replace("__SYSTEM__", system)
+            .replace("__PLAN__", json.dumps(plan))
             .replace("__MANIFEST__", MANIFEST_SHA256)
             .replace("__PAYLOAD_SHA__", digest)
             .replace("__GIT_HEAD__", git_head)
