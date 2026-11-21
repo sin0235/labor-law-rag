@@ -203,10 +203,12 @@ def main():
         "hours": round((time.time() - START) / 3600, 2),
     }
     (OUT / "receipt.json").write_text(json.dumps(receipt, indent=2, ensure_ascii=False))
-    sums = [f"{sha(p)}  {p.relative_to(OUT).as_posix()}" for p in sorted(OUT.rglob("*")) if p.is_file() and p.name not in ("SHA256SUMS", "heartbeat.json")]
-    (OUT / "SHA256SUMS").write_text("\n".join(sums) + "\n")
+    # Ghi dòng "done" vào progress.jsonl trước khi tính SHA256SUMS: lượt v3 (20/11) ghi sau nên
+    # progress.jsonl lệch checksum đúng một dòng cuối.
     STATE["phase"] = "DONE"
     log("done", **receipt)
+    sums = [f"{sha(p)}  {p.relative_to(OUT).as_posix()}" for p in sorted(OUT.rglob("*")) if p.is_file() and p.name not in ("SHA256SUMS", "heartbeat.json")]
+    (OUT / "SHA256SUMS").write_text("\n".join(sums) + "\n")
 
 
 if __name__ == "__main__":
