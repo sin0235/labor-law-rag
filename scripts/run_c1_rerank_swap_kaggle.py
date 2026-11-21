@@ -41,7 +41,8 @@ ENSEMBLE = "ensemble/zerank-2+qwen3-reranker-8b"
 # Trọng số fp16: zerank-2 khoảng 7,5 GiB, Qwen3-8B khoảng 15,3 GiB, BGE-M3 (fp32) khoảng 2,1 GiB ở cuda:0.
 T4X2_PLACEMENT = {
     RERANKER: {"device": "cuda:0"},
-    QWEN3_8B: {"device": "auto", "max_memory": {0: "3GiB", 1: "13GiB"}},
+    # Accelerate giữ chỗ cho lớp lớn nhất trên mỗi GPU, nên tổng giới hạn phải dư hơn 15,3 GiB trọng số.
+    QWEN3_8B: {"device": "auto", "max_memory": {0: "3500MiB", 1: "13500MiB"}},
 }
 GD1000 = "configs/retrieval/c1_full_graph_dense1000.json"
 SYSTEMS = {
@@ -168,6 +169,9 @@ def run_query(engine, system: str, question: str, day: str):
 
 
 def evaluate(system: str, stage: str) -> None:
+    if SYSTEMS[system]["reranker"] == ENSEMBLE:
+        # Ba model cùng nằm trên 2 T4; giảm phân mảnh bộ nhớ (đặt trước khi import torch).
+        os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
     rt = load_runtime()
     out = rt.OUT
     out.mkdir(parents=True, exist_ok=True)
