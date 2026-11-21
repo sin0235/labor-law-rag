@@ -2,7 +2,17 @@
 
 import pytest
 
-from labor_law_rag.retrieval.llm_reranker import LlmYesReranker, _prompt
+from labor_law_rag.retrieval.llm_reranker import (
+    ENSEMBLE_ZR2_QWEN3_8B,
+    QWEN3_PREFIX,
+    QWEN3_RERANKER_8B,
+    QWEN3_SUFFIX,
+    ZERANK2,
+    EnsembleReranker,
+    LlmYesReranker,
+    _prompt,
+    zscore_fuse,
+)
 from labor_law_rag.retrieval.reranker import B0RerankerError
 
 
@@ -16,8 +26,9 @@ class _CharTokenizer:
         return out
 
 
-def _reranker(max_length=200, tokens_per_batch=1000):
+def _reranker(max_length=200, tokens_per_batch=1000, kind="zerank"):
     reranker = object.__new__(LlmYesReranker)
+    reranker.kind = kind
     reranker.max_length = max_length
     reranker.tokens_per_batch = tokens_per_batch
     reranker.tokenizer = _CharTokenizer()
@@ -88,3 +99,74 @@ def test_c1_pipeline_rejects_unknown_reranker(tmp_path):
 
     with pytest.raises(C1PipelineError):
         C1Pipeline(tmp_path, reranker_model="org/khong-co")
+
+
+def test_qwen3_prompt_concatenates_prefix_body_suffix():
+    reranker = _reranker(kind="qwen3")
+    ids = reranker._build("q", "p")
+    text = "".join(chr(token) for token in ids)
+    assert text.startswith(QWEN3_PREFIX) and text.endswith(QWEN3_SUFFIX)
+    assert "<Query>: q\n<Document>: p" in text
+    # Phần cố định của cửa sổ tính theo template Qwen3, dài hơn template zerank-2.
+    assert len(reranker._build("q", "")) > len(_prompt("q", ""))
+
+
+def test_zscore_fuse_equal_weight():
+    fused = zscore_fuse([[1.0, 2.0, 3.0], [30.0, 10.0, 20.0]])
+    assert fused[1] == pytest.approx(0.0 + -1.224744871391589)
+    assert sum(fused) == pytest.approx(0.0)
+    # Thành viên có điểm hằng chỉ bị trừ trung bình, không chia cho 0.
+    assert zscore_fuse([[5.0, 5.0], [1.0, 3.0]]) == pytest.approx([-1.0, 1.0])
+    with pytest.raises(B0RerankerError):
+        zscore_fuse([[1.0], [1.0, 2.0]])
+
+
+class _FakeMember:
+    def __init__(self, name, scores):
+        self.model_info = {"name": name, "device": "cpu"}
+        self.scores = scores
+
+    def rerank(self, question, windows, *, source_budget=100):
+        rows = [{**row, "reranker_score": self.scores[row["unit_id"]]} for row in windows]
+        return sorted(rows, key=lambda row: -row["reranker_score"])
+
+
+def test_ensemble_sums_member_zscores():
+    rows = _rows("a", "b", "c")
+    members = [
+        _FakeMember(ZERANK2["name"], {"u0": 3.0, "u1": 2.0, "u2": 1.0}),
+        _FakeMember(QWEN3_RERANKER_8B["name"], {"u0": -1.0, "u1": 9.0, "u2": 4.0}),
+    ]
+    ensemble = EnsembleReranker(ENSEMBLE_ZR2_QWEN3_8B["name"], members=members)
+    ranked = ensemble.rerank("q", rows)
+    expected = zscore_fuse([[3.0, 2.0, 1.0], [-1.0, 9.0, 4.0]])
+    assert [row["unit_id"] for row in ranked] == ["u1", "u0", "u2"]
+    assert {row["unit_id"]: row["reranker_score"] for row in ranked} == pytest.approx(
+        dict(zip(["u0", "u1", "u2"], expected, strict=True))
+    )
+    assert set(ranked[0]) == {"unit_id", "source_entity_id", "text", "reranker_score"}
+    assert ensemble.last_member_scores[ZERANK2["name"]]["u0"] == 3.0
+    assert ensemble.model_info["revision"] == (
+        ZERANK2["revision"] + "+" + QWEN3_RERANKER_8B["revision"]
+    )
+
+
+def test_ensemble_rejects_wrong_members():
+    with pytest.raises(B0RerankerError):
+        EnsembleReranker(
+            ENSEMBLE_ZR2_QWEN3_8B["name"],
+            members=[_FakeMember(QWEN3_RERANKER_8B["name"], {}), _FakeMember(ZERANK2["name"], {})],
+        )
+    with pytest.raises(B0RerankerError):
+        EnsembleReranker("ensemble/khong-co")
+
+
+def test_c1_pipeline_accepts_ensemble_name(tmp_path):
+    from labor_law_rag.retrieval.c1_pipeline import C1Pipeline, C1PipelineError
+
+    # Tên reranker gộp qua được bước kiểm reranker_model; lỗi sau đó chỉ do thư mục index rỗng.
+    with pytest.raises(C1PipelineError) as error:
+        C1Pipeline(tmp_path, reranker_model=ENSEMBLE_ZR2_QWEN3_8B["name"])
+    assert "reranker" not in str(error.value)
+    with pytest.raises(C1PipelineError, match="reranker_placement"):
+        C1Pipeline(tmp_path, reranker_model=ENSEMBLE_ZR2_QWEN3_8B["name"], reranker_placement=["x"])

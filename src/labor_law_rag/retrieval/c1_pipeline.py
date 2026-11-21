@@ -49,7 +49,7 @@ from labor_law_rag.retrieval.graph import (
     expand_from_seeds,
     prepare_query_eligibility_context,
 )
-from labor_law_rag.retrieval.llm_reranker import LLM_RERANKERS, LlmYesReranker
+from labor_law_rag.retrieval.llm_reranker import RERANKER_SPECS, make_llm_reranker
 from labor_law_rag.retrieval.query_compiler import (
     QueryCompilationError,
     compile_query,
@@ -250,6 +250,7 @@ class C1Pipeline:
         reranker_max_length: int = 1024,
         reranker_batch_size: int = 4,
         reranker_model: str = _RERANKER_NAME,
+        reranker_placement: dict | None = None,
         graph_dir: str | Path | None = None,
         graph_config: dict | None = None,
         graph_config_path: str | Path | None = None,
@@ -295,8 +296,11 @@ class C1Pipeline:
         if type(reranker_batch_size) is not int or reranker_batch_size <= 0:
             raise C1PipelineError("reranker_batch_size phải là số nguyên dương")
         # Mặc định giữ bge-reranker-v2-m3 của mọi lượt đã đóng băng; reranker LLM chỉ khi người gọi chọn rõ.
-        if reranker_model != _RERANKER_NAME and reranker_model not in LLM_RERANKERS:
+        if reranker_model != _RERANKER_NAME and reranker_model not in RERANKER_SPECS:
             raise C1PipelineError(f"reranker_model không được hỗ trợ: {reranker_model}")
+        # Chỗ đặt từng model thành viên của reranker gộp ({tên: {device, max_memory}}), vd chia Qwen3-8B qua 2 GPU.
+        if reranker_placement is not None and not isinstance(reranker_placement, dict):
+            raise C1PipelineError("reranker_placement phải là object hoặc None")
         if device is not None and (not isinstance(device, str) or not device.strip()):
             raise C1PipelineError("device phải là chuỗi không rỗng hoặc None")
         if graph_dir is not None and not isinstance(graph_dir, (str, Path)):
@@ -316,6 +320,7 @@ class C1Pipeline:
         self.reranker_max_length = reranker_max_length
         self.reranker_batch_size = reranker_batch_size
         self.reranker_model = reranker_model
+        self.reranker_placement = copy.deepcopy(reranker_placement)
         self.graph_dir = None if graph_dir is None else Path(graph_dir)
         self.graph_config = copy.deepcopy(graph_config)
         self.graph_config_path = None if graph_config_path is None else Path(graph_config_path)
@@ -565,8 +570,8 @@ class C1Pipeline:
             if self.reranker is not None
             else {
                 "name": self.reranker_model,
-                "revision": LLM_RERANKERS[self.reranker_model]["revision"]
-                if self.reranker_model in LLM_RERANKERS
+                "revision": RERANKER_SPECS[self.reranker_model]["revision"]
+                if self.reranker_model in RERANKER_SPECS
                 else _RERANKER_REVISION,
                 "max_length": self.reranker_max_length,
                 "batch_size": self.reranker_batch_size,
@@ -2012,7 +2017,7 @@ class C1Pipeline:
             if mode == "full":
                 stage_timings["reranker_seconds"] = perf_counter() - reranker_started
         else:
-            llm_spec = LLM_RERANKERS.get(self.reranker_model)
+            llm_spec = RERANKER_SPECS.get(self.reranker_model)
             if self.reranker is None:
                 try:
                     if llm_spec is None:
@@ -2022,10 +2027,11 @@ class C1Pipeline:
                             batch_size=self.reranker_batch_size,
                         )
                     else:
-                        self.reranker = LlmYesReranker(
+                        self.reranker = make_llm_reranker(
                             self.reranker_model,
                             device=self.device,
                             max_length=self.reranker_max_length,
+                            placement=self.reranker_placement,
                         )
                 except (B0RerankerError, ImportError, OSError, RuntimeError) as error:
                     raise C1PipelineError(str(error)) from error
