@@ -389,6 +389,7 @@ def test_repo_cells_only_override_allowed_keys_and_share_locked_values():
                 "_v2_fix_off33",  # 22/11: như _v2_fix, câu chính thức lặp 3,5 lần (33% câu train)
                 "_v2_fixtv_off33",  # 22/11: như _v2_fix_off33, gói lọc hiệu lực và data.validity
                 "_v2_r5_off33",  # 22/11: như _v2_fixtv_off33, corpus r5 (header có tên Điều)
+                "_v2_r6_off33",  # 22/11: như _v2_r5_off33, corpus r6 (chia Điều theo ranh giới), không cache điểm
             )
         )
     ]
