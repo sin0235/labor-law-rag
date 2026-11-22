@@ -2,6 +2,8 @@
 # 20 câu mỗi Điều và bỏ câu có Điều gold bị LLM (cx/gpt-6-luna) chấm "khong"; negative tĩnh lọc bằng Yuanbao-0.6B + LLM,
 # Điều của ứng viên nghi false negative vào mask_units; Điều A_dev + A_test không làm negative; bỏ positive không hiệu lực
 # tại ngày đăng. Trainer lọc thêm N_DENSE bằng Yuanbao-0.6B trên cuda:1 (cache điểm trong gói). P1: lr 1e-5, temperature 0,02.
+# mine_rerank_static false: negative tĩnh đã lọc trước khi đóng gói (Yuanbao + luna); lọc lại sẽ bỏ đúng các negative
+# điểm >= 0,95 mà luna chấm "khong" (negative thật khó nhất). Chỉ lọc N_DENSE mới đào.
 # Chọn checkpoint theo recall@100 cấp Điều trên dev_b (22/11: dense lo đưa Điều đúng vào pool B_pre=100, reranker lo top 10).
 extends: base.yaml
 model:
@@ -38,7 +40,7 @@ data:
   mine_rerank_pool: 8
   mine_rerank_device: cuda:1
   mine_rerank_async: true
-  mine_rerank_static: true
+  mine_rerank_static: false
   mine_rerank_cache: train/rerank_scores.jsonl
   negative_exclude_articles: train/exclude_negative_articles.json
 train:
