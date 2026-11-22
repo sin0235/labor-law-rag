@@ -388,6 +388,7 @@ def test_repo_cells_only_override_allowed_keys_and_share_locked_values():
                 "_v2_fix",  # 22/11: ô P1 và C1-mmBERT trên gói đã sửa (train_package_fix), lọc reranker tĩnh
                 "_v2_fix_off33",  # 22/11: như _v2_fix, câu chính thức lặp 3,5 lần (33% câu train)
                 "_v2_fixtv_off33",  # 22/11: như _v2_fix_off33, gói lọc hiệu lực và data.validity
+                "_v2_r5_off33",  # 22/11: như _v2_fixtv_off33, corpus r5 (header có tên Điều)
             )
         )
     ]
