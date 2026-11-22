@@ -385,6 +385,7 @@ def test_repo_cells_only_override_allowed_keys_and_share_locked_values():
                 "bge_m3_v2",  # corpus v2 r4: gói dữ liệu, lịch lr và khóa chọn checkpoint riêng (dev_b, dense thuần)
                 "mmbert_v2",
                 "bge_m3_v2_rr",  # 19/11: ô v2 lọc reranker, 2 epoch, eval 2 lần mỗi epoch
+                "_v2_fix",  # 22/11: ô P1 và C1-mmBERT trên gói đã sửa (train_package_fix), lọc reranker tĩnh
             )
         )
     ]
