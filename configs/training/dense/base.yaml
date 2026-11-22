@@ -61,6 +61,8 @@ data:
   mine_rerank_async: true
   mine_rerank_cache: null
   mine_rerank_static: false
+  # Điều không được làm negative (A_dev + A_test, file trong gói, ghim FREEZE). null = không loại.
+  negative_exclude_articles: null
   graph_edges: corpus/artifacts/runs/expand/fair_eval_2026-10-24_v31/original_278/review_repair_v48/prepared_data_native/graph/graph_edges.jsonl
 train:
   # Batch logic bằng nhau ở cả 4 ô; mốc 64 theo [31], chốt lại sau smoke (plan mục 8.3).

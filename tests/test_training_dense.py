@@ -1483,3 +1483,30 @@ def test_mine_rerank_static_drops_and_masks_high_scored_negatives(
         r for r in _rows(tmp_path / "out") if r["name"] == "rerank_static/kept_per_query"
     ]
     assert static_rows and static_rows[0]["value"] == 0.0
+
+
+def test_negative_exclude_articles_blocks_static_and_mined_negatives(setup, tmp_path, monkeypatch):
+    """Điều A_dev + A_test (19/11/2026): không làm negative tĩnh, không bị đào làm N_DENSE."""
+    units, metadata = _units()
+    view = dense.build_view(units, metadata, [])
+    pairs = [r for r in _pairs(units) if r["split"] == "train"]
+    positive_articles = {view.article[u] for r in pairs for u in r["positives"]}
+    negative_articles = {view.article[n["unit_id"]] for r in pairs for n in r["negatives"]}
+    held = sorted(negative_articles - positive_articles - {None})[:2]
+    assert held
+    held_path = tmp_path / "held.json"
+    held_path.write_text(json.dumps(held), "utf-8")
+    original = dense.verified_inputs
+
+    def with_held(run):
+        paths = original(run)
+        paths["negative_exclude_articles"] = held_path
+        return paths
+
+    monkeypatch.setattr(dense, "verified_inputs", with_held)
+    run, record = setup(**_pipeline_cell(tmp_path, max_epochs=2))
+    state = dense.train(run, record, device="cpu")
+    assert state["status"] == "COMPLETED"
+    mined = json.loads((tmp_path / "out" / dense.MINED_FILE).read_text("utf-8"))
+    for items in mined["negatives"].values():
+        assert all(view.article[x["unit_id"]] not in held for x in items)

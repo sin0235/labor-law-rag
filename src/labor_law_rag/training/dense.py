@@ -180,6 +180,19 @@ def verified_inputs(run: RunConfig) -> dict[str, Path]:
             raise DenseTrainingError(f"lệch sha256 so với {data.freeze}: {data.near_duplicates}")
         paths["near_duplicates"] = near
     if (
+        data.negative_exclude_articles is not None
+    ):  # Điều cấm làm negative, trong gói, kiểm theo FREEZE.json
+        if data.negative_exclude_articles not in files:
+            raise DenseTrainingError(
+                f"{data.negative_exclude_articles} không có trong {data.freeze}"
+            )
+        held = root / data.negative_exclude_articles
+        if _sha256(held) != files[data.negative_exclude_articles]["sha256"]:
+            raise DenseTrainingError(
+                f"lệch sha256 so với {data.freeze}: {data.negative_exclude_articles}"
+            )
+        paths["negative_exclude_articles"] = held
+    if (
         data.mine_rerank_cache is not None
     ):  # điểm reranker chấm sẵn, trong gói, kiểm theo FREEZE.json
         if data.mine_rerank_cache not in files:
@@ -1325,6 +1338,18 @@ def prepare_run(run: RunConfig, paths: dict[str, Path], device, model_dir=None) 
             f"[data] tách theo Điều: {len(excluded)} Điều bị loại, bỏ {removed} negative",
             flush=True,
         )
+    if (
+        "negative_exclude_articles" in paths
+    ):  # A_dev + A_test: không làm negative tĩnh, không bị đào N_DENSE
+        held = frozenset(json.loads(paths["negative_exclude_articles"].read_text(encoding="utf-8")))
+        unknown = held - set(view.article.values())
+        if unknown:
+            raise DenseTrainingError(
+                f"{len(unknown)} khóa Điều cấm không có trong corpus, vd {sorted(unknown)[:3]}"
+            )
+        excluded = excluded | held
+        queries, removed = apply_article_exclusion(queries, view, held)
+        print(f"[data] Điều cấm làm negative: {len(held)}, bỏ {removed} negative", flush=True)
     if cfg.data.positive_level == "article":
         queries, expansion = expand_article_positives(
             queries,
