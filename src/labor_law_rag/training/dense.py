@@ -105,6 +105,9 @@ class Query:
     # unit của Điều gần trùng văn bản với Điều gold (alias) -> một unit của Điều gold tương ứng; khi đánh giá dev, truy hồi
     # được alias thì tính là truy hồi đúng Điều gold (không phải positive khi train)
     credit: tuple[tuple[str, str], ...] = ()
+    # ngày hỏi (`query_time`); khi gói có `data.validity`, unit không còn hiệu lực tại ngày này bị bỏ khỏi xếp hạng dev
+    # và không được đào làm N_DENSE (như bộ chấm v2 `eval_retrieval.py`); câu không có ngày thì không lọc
+    time: str | None = None
 
 
 @dataclass
@@ -192,6 +195,13 @@ def verified_inputs(run: RunConfig) -> dict[str, Path]:
                 f"lệch sha256 so với {data.freeze}: {data.negative_exclude_articles}"
             )
         paths["negative_exclude_articles"] = held
+    if data.validity is not None:  # hiệu lực theo unit, trong gói, kiểm theo FREEZE.json
+        if data.validity not in files:
+            raise DenseTrainingError(f"{data.validity} không có trong {data.freeze}")
+        valid = root / data.validity
+        if _sha256(valid) != files[data.validity]["sha256"]:
+            raise DenseTrainingError(f"lệch sha256 so với {data.freeze}: {data.validity}")
+        paths["validity"] = valid
     if (
         data.mine_rerank_cache is not None
     ):  # điểm reranker chấm sẵn, trong gói, kiểm theo FREEZE.json
@@ -269,7 +279,15 @@ def parse_queries(rows: list[dict], unit_ids: set[str]) -> list[Query]:
             )
         queries.append(
             Query(
-                qid, row["query"], row["split"], row["origin"], positives, negatives, mask, credit
+                qid,
+                row["query"],
+                row["split"],
+                row["origin"],
+                positives,
+                negatives,
+                mask,
+                credit,
+                row.get("query_time"),
             )
         )
     return queries
@@ -703,8 +721,59 @@ def backward_training_batch(
 # Đánh giá dev
 
 
+@dataclass(frozen=True)
+class UnitValidity:
+    """Hiệu lực theo thứ tự `corpus.unit_ids`: ngày bắt đầu và ngày đầu tiên hết hiệu lực dạng số YYYYMMDD
+    (thiếu ngày bắt đầu = 0, thiếu ngày kết thúc = mở), cùng quy ước `official.validity.in_force`."""
+
+    start: torch.Tensor
+    end: torch.Tensor
+
+
+_OPEN_END = 99_999_999
+
+
+def _day_number(value: str | None, default: int) -> int:
+    return int(value[:10].replace("-", "")) if value else default
+
+
+def load_unit_validity(path: Path, unit_ids: list[str]) -> UnitValidity:
+    rows = {r["unit_id"]: r for r in _read_jsonl(path)}
+    missing = [u for u in unit_ids if u not in rows]
+    if missing:
+        raise DenseTrainingError(f"{len(missing)} unit thiếu hiệu lực, vd {missing[:3]}")
+    return UnitValidity(
+        torch.tensor([_day_number(rows[u]["valid_from"], 0) for u in unit_ids], dtype=torch.int32),
+        torch.tensor(
+            [_day_number(rows[u]["valid_to"], _OPEN_END) for u in unit_ids], dtype=torch.int32
+        ),
+    )
+
+
+def not_live(validity: UnitValidity | None, times: list[str | None], device) -> torch.Tensor | None:
+    """[b, U] True khi unit không còn hiệu lực tại ngày hỏi của câu; None khi không có gì để lọc."""
+    if validity is None or not any(times):
+        return None
+    day = torch.tensor(
+        [_day_number(t, -1) for t in times], dtype=torch.int32, device=device
+    ).unsqueeze(1)
+    dead = (day < validity.start.to(device)) | (day >= validity.end.to(device))
+    return dead & (day >= 0)
+
+
 def _ranked_units(
-    model, corpus, window_emb, window_unit, queries, lengths, max_len, k, device, amp, budget
+    model,
+    corpus,
+    window_emb,
+    window_unit,
+    queries,
+    lengths,
+    max_len,
+    k,
+    device,
+    amp,
+    budget,
+    validity=None,
 ):
     ranked: dict[str, list[str]] = {}
     accepted = [q for q in queries if lengths[q.query_id] <= max_len]
@@ -723,9 +792,14 @@ def _ranked_units(
         unit_scores = aggregate_windows(
             cosine_scores(query_emb, window_emb), window_unit, len(corpus.unit_ids)
         )
-        top = unit_scores.topk(min(k, len(corpus.unit_ids)), dim=1).indices.tolist()
-        for q, row in zip(part, top, strict=True):
-            ranked[q.query_id] = [corpus.unit_ids[j] for j in row]
+        dead = not_live(validity, [q.time for q in part], unit_scores.device)
+        if dead is not None:
+            unit_scores = unit_scores.masked_fill(dead, float("-inf"))
+        values, top = unit_scores.topk(min(k, len(corpus.unit_ids)), dim=1)
+        for q, vals, row in zip(part, values.tolist(), top.tolist(), strict=True):
+            ranked[q.query_id] = [
+                corpus.unit_ids[j] for v, j in zip(vals, row, strict=True) if v != float("-inf")
+            ]
     return ranked
 
 
@@ -792,6 +866,7 @@ def mine_dense_negatives(
     ratio,
     exclude=frozenset(),
     pool=None,
+    validity=None,
 ) -> tuple[dict[str, tuple[dict, ...]], dict[str, float]]:
     """N_DENSE cho từng câu train theo model hiện tại (luật ở `DataSpec.mine_dense_keep`).
 
@@ -813,8 +888,15 @@ def mine_dense_negatives(
         amp,
         budget,
     ):
+        part_cpu = part.float().cpu()  # điểm positive lấy trước khi lọc hiệu lực
+        dead = not_live(
+            validity, [q.time for q in queries[start : start + part.shape[0]]], part.device
+        )
+        if (
+            dead is not None
+        ):  # unit không còn hiệu lực tại ngày hỏi: không đào (như C1 lọc hiệu lực)
+            part = part.masked_fill(dead, float("-inf"))
         values, indices = part.topk(min(top_k, part.shape[1]), dim=1)
-        part_cpu = part.float().cpu()
         for row, (vals, idx) in enumerate(zip(values.tolist(), indices.tolist(), strict=True)):
             q = queries[start + row]
             positives = list(q.positives)
@@ -824,6 +906,8 @@ def mine_dense_negatives(
             best = max(float(part_cpu[row, corpus.column[u]]) for u in positives)
             kept = []
             for value, j in zip(vals, idx, strict=True):
+                if value == float("-inf"):
+                    break
                 uid = corpus.unit_ids[j]
                 article = view.article.get(uid)
                 if uid in pos_set or uid in masked_units or article is None or article in exclude:
@@ -863,7 +947,18 @@ def with_mined(rows: list[Query], base: dict[str, tuple[dict, ...]], mined: dict
 
 
 def evaluate_dev(
-    model, corpus, queries, lengths, ks, max_len, device, amp, budget, article_of=None, encoded=None
+    model,
+    corpus,
+    queries,
+    lengths,
+    ks,
+    max_len,
+    device,
+    amp,
+    budget,
+    article_of=None,
+    encoded=None,
+    validity=None,
 ) -> dict:
     """recall@k, MRR@10 dense trên toàn corpus, theo origin (`evaluation/retrieval_metrics`).
 
@@ -886,6 +981,7 @@ def evaluate_dev(
         device,
         amp,
         budget,
+        validity,
     )
     model.train(was_training)
     for q in queries:
@@ -1288,6 +1384,7 @@ class Prepared:
     dropped_negatives: dict[str, int] = field(default_factory=dict)
     dev_pipeline: DevPipeline | None = None
     exclude_articles: frozenset[str] = frozenset()
+    validity: UnitValidity | None = None
 
 
 def apply_article_exclusion(
@@ -1381,6 +1478,14 @@ def prepare_run(run: RunConfig, paths: dict[str, Path], device, model_dir=None) 
         if budget is not None and budget < max_len:
             raise DenseTrainingError(f"{name} {budget} nhỏ hơn max_seq_length {max_len}")
     corpus = build_corpus(units, model.tokenizer, max_len)
+    validity = None
+    if "validity" in paths:  # lọc hiệu lực theo ngày hỏi khi chấm dev và đào N_DENSE
+        validity = load_unit_validity(paths["validity"], corpus.unit_ids)
+        timed = sum(q.time is not None for q in queries)
+        print(
+            f"[data] hiệu lực theo unit: {len(corpus.unit_ids)} unit, {timed} câu có ngày hỏi",
+            flush=True,
+        )
     lengths = {q.query_id: _token_count(model.tokenizer, q.text) for q in queries}
     # Query dài hơn max_seq_length: runtime từ chối, nên bỏ khỏi train và tính trượt ở dev.
     dropped = {q.query_id for q in queries if q.split == "train" and lengths[q.query_id] > max_len}
@@ -1412,6 +1517,7 @@ def prepare_run(run: RunConfig, paths: dict[str, Path], device, model_dir=None) 
         dropped_negatives,
         dev_pipeline,
         excluded,
+        validity,
     )
 
 
@@ -1719,6 +1825,7 @@ def train(
             cfg.eval.batch_tokens,
             article_of=prep.view.article,
             encoded=encoded,
+            validity=prep.validity,
         )
         if dev_pipeline is not None:
             metrics["OFFICIAL_QA_PIPELINE"] = pipeline_dev_metrics(
@@ -1749,6 +1856,7 @@ def train(
                 cfg.data.mine_dense_ratio,
                 prep.exclude_articles,
                 pool=cfg.data.mine_rerank_pool if reranker is not None else None,
+                validity=prep.validity,
             )
             if (
                 rerank_async is not None

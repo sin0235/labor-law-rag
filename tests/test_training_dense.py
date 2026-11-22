@@ -4,6 +4,7 @@ Dùng ModernBERT tí hon dựng tại chỗ (cùng kiến trúc mmBERT, không t
 FREEZE.json, units, metadata, graph edges, pairs đúng hợp đồng train_pairs.
 """
 
+import dataclasses
 import hashlib
 import json
 from collections import Counter
@@ -1524,3 +1525,87 @@ def test_negative_exclude_articles_blocks_static_and_mined_negatives(setup, tmp_
     mined = json.loads((tmp_path / "out" / dense.MINED_FILE).read_text("utf-8"))
     for items in mined["negatives"].values():
         assert all(view.article[x["unit_id"]] not in held for x in items)
+
+
+def test_not_live_matches_official_in_force():
+    from labor_law_rag.official.validity import in_force
+
+    rows = [
+        {"unit_id": "a", "valid_from": "2020-01-01", "valid_to": "2021-01-01"},
+        {"unit_id": "b", "valid_from": None, "valid_to": "2020-06-01"},
+        {"unit_id": "c", "valid_from": "2020-03-01", "valid_to": None},
+        {"unit_id": "d", "valid_from": None, "valid_to": None},
+    ]
+    path = Path(__file__).parent / "_tmp_validity.jsonl"
+    try:
+        path.write_text("\n".join(json.dumps(r) for r in rows), "utf-8")
+        validity = dense.load_unit_validity(path, ["a", "b", "c", "d"])
+    finally:
+        path.unlink()
+    times = ["2019-12-31", "2020-01-01", "2020-05-31", "2020-06-01", "2021-01-01", None]
+    dead = dense.not_live(validity, times, "cpu")
+    for i, t in enumerate(times):
+        for j, r in enumerate(rows):
+            expected = False if t is None else not in_force(r, t)
+            assert bool(dead[i, j]) == expected, (t, r["unit_id"])
+    assert dense.not_live(validity, [None, None], "cpu") is None
+    assert dense.not_live(None, ["2020-01-01"], "cpu") is None
+
+
+def test_validity_blocks_dead_units_from_mining_and_dev_ranking(setup, tmp_path, monkeypatch):
+    """22/11/2026: unit hết hiệu lực tại ngày hỏi không được đào làm N_DENSE và không vào xếp hạng dev."""
+    units, _ = _units()
+    pairs = _pairs(units)
+    by_query = {r["query_id"]: set(r["positives"]) for r in pairs}
+    ordered = sorted(by_query)
+    dead = set().union(*(by_query[q] for q in ordered[: len(ordered) // 2]))
+    # câu có positive trong `dead` hỏi năm 2018 (lúc đó còn hiệu lực), câu khác hỏi năm 2020 (đã hết)
+    times = {q: ("2018-06-01" if by_query[q] & dead else "2020-01-01") for q in ordered}
+    late = {q for q, t in times.items() if t == "2020-01-01"}
+    assert dead and late
+    valid_path = tmp_path / "validity.jsonl"
+    valid_path.write_text(
+        "\n".join(
+            json.dumps(
+                {
+                    "unit_id": u["unit_id"],
+                    "valid_from": None,
+                    "valid_to": "2019-01-01" if u["unit_id"] in dead else None,
+                }
+            )
+            for u in units
+        ),
+        "utf-8",
+    )
+    original_inputs, original_parse = dense.verified_inputs, dense.parse_queries
+
+    def with_validity(run):
+        paths = original_inputs(run)
+        paths["validity"] = valid_path
+        return paths
+
+    def with_time(rows, unit_ids):
+        return [
+            dataclasses.replace(q, time=times[q.query_id]) for q in original_parse(rows, unit_ids)
+        ]
+
+    ranked_seen = []
+    original_ranked = dense._ranked_units
+
+    def spy(*args, **kwargs):
+        out = original_ranked(*args, **kwargs)
+        ranked_seen.append(out)
+        return out
+
+    monkeypatch.setattr(dense, "verified_inputs", with_validity)
+    monkeypatch.setattr(dense, "parse_queries", with_time)
+    monkeypatch.setattr(dense, "_ranked_units", spy)
+    run, record = setup(**_pipeline_cell(tmp_path, max_epochs=2))
+    state = dense.train(run, record, device="cpu")
+    assert state["status"] == "COMPLETED"
+    mined = json.loads((tmp_path / "out" / dense.MINED_FILE).read_text("utf-8"))
+    late_mined = [items for q, items in mined["negatives"].items() if q in late]
+    assert any(late_mined)
+    assert all(x["unit_id"] not in dead for items in late_mined for x in items)
+    late_ranked = [units_ for out in ranked_seen for q, units_ in out.items() if q in late]
+    assert late_ranked and all(not (set(units_) & dead) for units_ in late_ranked)
