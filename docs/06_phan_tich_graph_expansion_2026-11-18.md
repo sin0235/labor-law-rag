@@ -1052,6 +1052,61 @@ Thông tin đọc từ Hugging Face ngày 22/11/2026, gồm model card và API `
 |---|---|---|---|
 | `zeroentropy/zerank-2-reranker` | `5eae30d5…` | `apache-2.0` | Revision ghim trùng commit `main` hiện tại, có tiêu đề "Relicense model under Apache 2.0 (#10)". Repo có file `LICENSE` là văn bản Apache 2.0 nguyên bản. README ghi "This model is licensed under the Apache License 2.0." và không có điều khoản phi thương mại hay chỉ dùng cho nghiên cứu. |
 | `Qwen/Qwen3-Reranker-8B` | `77d193c7…` | `apache-2.0` | Revision ghim trùng commit `main`. Giấy phép chỉ khai báo trong metadata; repo không có file `LICENSE` và model card không có mục giấy phép. |
+| `Yuanbao-Search/Yuanbao-Reranker-4B` | `da0c4ab6…` | `apache-2.0` | Kiểm ngày 22/11 sau lượt rà mục 18.8. Revision ghim trùng commit `main`. Giấy phép khai báo ở metadata API, front matter của README và badge; repo có file `LICENSE` là văn bản Apache 2.0 chuẩn và một file `NOTICE` (chưa mở). README không có điều khoản phi thương mại hay chỉ dùng cho nghiên cứu. Model gốc là `Qwen/Qwen3-4B`; chưa kiểm giấy phép của model gốc. |
 
-Như vậy revision đang dùng của cả hai model đều khai báo Apache 2.0, cho phép dùng cho nghiên cứu và thương mại, kèm điều kiện giữ thông báo giấy phép. Chưa mở các revision cũ của zerank-2. Theo tiêu đề commit, trước commit `5eae30d` model có thể dùng giấy phép khác; điều này không ảnh hưởng vì receipt của các lượt chính thức (mục 16, 18.5) đều ghi revision `5eae30d`. Chưa kiểm giấy phép của Yuanbao-4B (không dùng trong pipeline của nhánh này).
+Như vậy revision đang dùng của cả hai model đều khai báo Apache 2.0, cho phép dùng cho nghiên cứu và thương mại, kèm điều kiện giữ thông báo giấy phép. Chưa mở các revision cũ của zerank-2. Theo tiêu đề commit, trước commit `5eae30d` model có thể dùng giấy phép khác; điều này không ảnh hưởng vì receipt của các lượt chính thức (mục 16, 18.5) đều ghi revision `5eae30d`. Yuanbao-4B (thêm ngày 22/11) cũng khai báo Apache 2.0; model này chưa có trong pipeline của nhánh.
 
+### 18.8. Yuanbao-4B trên pool của lượt chính thức (22/11/2026, Sáng duyệt)
+
+**Mục đích:** trên dev_b, Yuanbao-4B một mình ngang bản gộp (mục 18.6). Mục này kiểm xem trên panel 143 câu Yuanbao-4B có thay được ENS không, vì nó chỉ cần một model 4B thay vì zerank-2 cộng Qwen3-8B.
+
+**Cách làm:**
+- Kernel rà `locnguyenwpgg/tlcn-rerank-swap-d` (acc2, 2 × T4, fp16) chấm Yuanbao-4B (`Yuanbao-Search/Yuanbao-Reranker-4B`, revision `da0c4ab6…`) trên đúng 36.392 cặp (câu, unit) của pool `C1-GD1000-ZR2` và `C1-SEED200-ZR2`.
+- Khuôn prompt lấy từ source kernel dev_b; tại máy đã kiểm bản 0.6B cùng khuôn: token ids trùng hết, lệch điểm tối đa 0,016.
+- Trước khi chấm, kernel kiểm parity bge-v2-m3 trên 252 cặp smoke (lệch tối đa 1,91e-05) và chạy smoke Yuanbao-4B (252 cặp, điểm từ −9,44 đến 10,37).
+- Receipt `out/receipt_d.json`: status `done`, 36.392 dòng, 36.392 khóa không trùng, exit 0 cả hai shard, cache sha `3c89852a…`, probe sha `0078021d…`.
+- Thời gian: kernel chạy từ 11:21 đến 14:11 (2,8 giờ). Bước chấm mất 2,70 giờ ở shard lớn (20.389 cặp) và 1,65 giờ ở shard nhỏ (16.003 cặp), tức khoảng 1,9–2,7 cặp/giây mỗi T4.
+- Sau đó xếp lại pool đã lưu tại máy, không chạy lại pipeline. Chỉ thử ba biến thể đã nêu trước khi có điểm: Yuanbao-4B một mình, z(zerank-2 + Yuanbao-4B), z(Yuanbao-4B + Qwen3-8B). Cách gộp giống mục 18.2.
+- Chấm bằng gold dựng lại (324 cặp, 143 câu), cấp Điều. CI là bootstrap ghép cặp theo câu, 10.000 lần, seed 7. Số liệu là bản nháp.
+- Output tải về ở `.scratch/kaggle_out/rerank_swap_d/out/`, kết quả ở `.scratch/rerank_swap_d/ens_yb.json`. Script để ở scratchpad, không đưa lên repo.
+
+**Bảng 18.7.** Post-rerank, 143 câu, gold dựng lại 324 cặp, bản nháp. Dòng ENS và ZR2 là lượt chính thức; các dòng khác là xếp lại pool đã lưu:
+
+| Hệ | recall@10 | MRR@10 | recall@100 | complete@50 |
+|---|---|---|---|---|
+| GD1000-ENS (chính thức) | **0,733** | **0,659** | 0,870 | 0,720 |
+| GD1000-ZR2 (chính thức) | 0,700 | 0,609 | 0,870 | 0,720 |
+| GD1000-Yuanbao-4B | 0,715 | 0,632 | 0,870 | 0,713 |
+| GD1000-z(zerank-2 + Yuanbao-4B) | 0,707 | 0,645 | 0,870 | 0,713 |
+| GD1000-z(Yuanbao-4B + Qwen3-8B) | 0,729 | 0,648 | 0,870 | 0,713 |
+| SEED200-ZR2 (chính thức) | 0,669 | 0,593 | 0,809 | 0,657 |
+| SEED200-Yuanbao-4B | 0,705 | 0,629 | 0,809 | 0,657 |
+| SEED200-bge (`C1-SEED200`) | 0,523 | 0,378 | 0,809 | 0,657 |
+
+**Bảng 18.8.** Chênh lệch ghép cặp (khoảng tin cậy 95%, số câu thắng/thua):
+
+| Cặp | recall@10 | MRR@10 | recall@100 | complete@50 |
+|---|---|---|---|---|
+| GD1000: Yuanbao-4B − ZR2 | +0,014 [−0,031; +0,060], 16/14 | +0,023 [−0,015; +0,061], 31/22 | 0 | −0,007 [−0,021; 0,000], 0/1 |
+| GD1000: Yuanbao-4B − ENS | −0,019 [−0,058; +0,019], 7/13 | −0,027 [−0,065; +0,011], 20/27 | 0 | −0,007 [−0,021; 0,000], 0/1 |
+| GD1000: z(ZR2 + YB4B) − ZR2 | +0,006 [−0,012; +0,028], 4/5 | **+0,036 [+0,006; +0,066]**, 26/11 | 0 | −0,007 [−0,021; 0,000], 0/1 |
+| GD1000: z(ZR2 + YB4B) − YB4B | −0,008 [−0,049; +0,033], 9/12 | +0,012 [−0,011; +0,036], 18/12 | 0 | 0 |
+| GD1000: z(YB4B + Q8B) − ENS | −0,005 [−0,031; +0,024], 6/9 | −0,010 [−0,036; +0,013], 17/20 | 0 | −0,007 [−0,021; 0,000], 0/1 |
+| GD1000: z(YB4B + Q8B) − YB4B | +0,014 [−0,010; +0,042], 6/2 | +0,016 [−0,015; +0,047], 23/17 | 0 | 0 |
+| Yuanbao-4B: GD1000 − SEED200 (hiệu ứng graph) | +0,010 [−0,017; +0,038], 7/5 | +0,003 [−0,008; +0,015], 7/6 | **+0,061 [+0,027; +0,099]**, 20/4 | **+0,056 [+0,007; +0,105]**, 11/3 |
+| SEED200: Yuanbao-4B − ZR2 | +0,035 [−0,003; +0,077], 13/7 | +0,036 [−0,002; +0,074], 33/19 | 0 | 0 |
+
+**Nhận xét:**
+- Trên pool GD1000, Yuanbao-4B một mình (0,715 / 0,632) nằm giữa zerank-2 (0,700 / 0,609) và ENS (0,733 / 0,659). Cả hai chênh lệch đều có CI chứa 0, nên chưa phân biệt được Yuanbao-4B với zerank-2 hay với ENS.
+- ENS vẫn có điểm cao nhất ở recall@10 và MRR@10. Không biến thể nào có Yuanbao-4B vượt ENS; z(Yuanbao-4B + Qwen3-8B) gần ENS nhất (−0,005 / −0,010, CI chứa 0).
+- Gộp zerank-2 với Yuanbao-4B tăng MRR@10 so với zerank-2 (+0,036, CI không chứa 0), cùng chiều với dev_b (mục 18.6). recall@10 gần như không đổi (+0,006).
+- Trên pool SEED200, Yuanbao-4B hơn zerank-2 khoảng +0,035 ở cả recall@10 và MRR@10, nhưng cận dưới CI hơi dưới 0 (−0,003 và −0,002).
+- Hiệu ứng của graph giữ nguyên khi đổi reranker: với Yuanbao-4B, GD1000 hơn SEED200 ở recall@100 (+0,061) và complete@50 (+0,056), CI không chứa 0; recall@10 tăng nhẹ (+0,010) với CI chứa 0. Với zerank-2 (mục 16.2), recall@10 tăng +0,031 với CI không chứa 0.
+- Mọi hệ có Yuanbao-4B trên pool GD1000 mất complete@50 ở đúng 1 câu so với ZR2 và ENS.
+- Kết luận tạm: số liệu không đủ để thay ENS bằng Yuanbao-4B mà không mất điểm, cũng không đủ để nói Yuanbao-4B kém ENS. Nếu cần giảm chi phí rerank, Yuanbao-4B là lựa chọn đáng cân nhắc vì chỉ cần một model 4B; nếu ưu tiên điểm thì ENS vẫn là hệ có số cao nhất.
+
+**Giới hạn:**
+- Các dòng có Yuanbao-4B là xếp lại pool đã lưu, không phải lượt chạy chính thức. Với ENS, cách xếp lại này đã tái lập đúng lượt chính thức (mục 18.5). Yuanbao-4B chưa có trong code `src` của nhánh này.
+- Yuanbao-4B được đưa vào thử sau khi đã xem kết quả dev_b; ba biến thể được cố định trước khi có điểm trên 143 câu, nhưng vẫn chấm trên cùng panel đã dùng để chọn ENS.
+- Giấy phép của Yuanbao-4B là Apache 2.0 (mục 18.7); chưa mở file `NOTICE` và chưa kiểm giấy phép của model gốc `Qwen/Qwen3-4B`.
+- Chưa đo thời gian của cả pipeline khi dùng Yuanbao-4B; tốc độ ở trên chỉ là tốc độ chấm cặp trong kernel rà (fp16, cửa sổ 1024 token), không so trực tiếp được với 251 giây mỗi câu của lượt ENS.
