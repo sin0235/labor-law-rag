@@ -44,6 +44,7 @@ import re
 import shutil
 import time
 from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from functools import partial
 from pathlib import Path
@@ -77,6 +78,8 @@ DEV_ORIGINS = ("OFFICIAL_QA", "SOURCE_QA", "SYNTHETIC")
 # Câu hỏi thật từ bộ dữ liệu công khai ngoài đề tài, gold đã khớp sang unit của corpus; chỉ train, không làm dev.
 TRAIN_ONLY_ORIGINS = ("EXTERNAL_QA",)
 MASK_DEPTH_MARGIN = 128  # lấy thêm xếp hạng để sau khi bỏ unit mask vẫn đủ độ sâu max(ks)
+VALIDITY_FILE = "corpus/validity.jsonl"  # hiệu lực theo unit trong gói (make_train_package.py)
+ARTICLE_DEPTH_FACTOR = 8  # hệ số lấy dư unit khi gộp Điều để đủ max(ks) Điều phân biệt
 MRR_CUTOFF = 10  # MRR@10 như bảng eval
 STATE_FORMAT = 2
 # N_DENSE đào ở lần eval gần nhất (`mine_dense_negatives`), để phiên resume dùng lại đúng negative đó.
@@ -195,6 +198,12 @@ def verified_inputs(run: RunConfig) -> dict[str, Path]:
                 f"lệch sha256 so với {data.freeze}: {data.negative_exclude_articles}"
             )
         paths["negative_exclude_articles"] = held
+    if data.validity is None and VALIDITY_FILE in files:
+        # 23/11/2026: pool dense P1 dev_b không lọc hiệu lực có 43,2% slot top-100 là unit hết hiệu lực; gói có hiệu lực
+        # theo unit thì bắt buộc dùng, không để config quên mà chấm dev/đào N_DENSE trên unit hết hiệu lực
+        raise DenseTrainingError(
+            f"gói có {VALIDITY_FILE}: đặt data.validity: {VALIDITY_FILE} (lọc hiệu lực khi chấm dev và đào N_DENSE)"
+        )
     if data.validity is not None:  # hiệu lực theo unit, trong gói, kiểm theo FREEZE.json
         if data.validity not in files:
             raise DenseTrainingError(f"{data.validity} không có trong {data.freeze}")
@@ -968,6 +977,43 @@ def with_mined(rows: list[Query], base: dict[str, tuple[dict, ...]], mined: dict
     return out
 
 
+def _apply_mask_and_credit(units: list[str], query: Query) -> list[str]:
+    """Áp mask (bỏ unit đã thấy) và credit (gộp alias về unit gold giữ thứ tự) cho một câu."""
+    if query.mask:
+        dropped = set(query.mask)
+        units = [u for u in units if u not in dropped]
+    if query.credit:
+        alias = dict(query.credit)
+        units = list(dict.fromkeys(alias.get(u, u) for u in units))
+    return units
+
+
+def _has_more_live_units(
+    corpus: Corpus,
+    validity: UnitValidity | None,
+    query_time: str | None,
+    depth: int,
+) -> bool:
+    """True khi corpus vẫn còn unit còn hiệu lực ngoài `depth` unit đã lấy."""
+    if len(corpus.unit_ids) <= depth:
+        return False
+    if validity is None or not query_time:
+        return True
+    dead = not_live(validity, [query_time], validity.start.device)
+    return dead is None or int((~dead[0]).sum().item()) > depth
+
+
+def _write_jsonl_atomic(path: Path, rows: list[dict]) -> None:
+    """Ghi danh sách dòng JSONL qua file tạm rồi thay nguyên tử."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(
+        "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows),
+        encoding="utf-8",
+    )
+    tmp.replace(path)
+
+
 def evaluate_dev(
     model,
     corpus,
@@ -981,17 +1027,36 @@ def evaluate_dev(
     article_of=None,
     encoded=None,
     validity=None,
+    *,
+    rankings_path: str | Path | None = None,
+    step: int | None = None,
+    ranking_origins: Iterable[str] | None = None,
 ) -> dict:
     """recall@k, MRR@10 dense trên toàn corpus, theo origin (`evaluation/retrieval_metrics`).
 
-    Có `article_of` (unit -> khóa Điều) thì thêm `article_recall@10` và `article_mrr`: gold là các Điều của
-    positive, như cách bộ test chấm (Article Recall@10)."""
+    Có `article_of` (unit -> khóa Điều) thì lấy sâu `max(ks) * ARTICLE_DEPTH_FACTOR + MASK_DEPTH_MARGIN`
+    unit để gộp Điều, thêm `article_recall@k`, `article_mrr` và `article_depth_short` (số câu còn dưới
+    `max(ks)` Điều phân biệt trong khi corpus còn unit sống); chấm cấp unit vẫn giữ đúng độ sâu cũ.
+    Khi truyền `rankings_path` và `step`, ghi top `max(ks)` Điều sau mask, hiệu lực và credit cho các
+    origin trong `ranking_origins` (mặc định `DEV_ORIGINS`)."""
+    if rankings_path is not None:
+        if article_of is None:
+            raise DenseTrainingError("ghi xếp hạng dev cần article_of")
+        if step is None:
+            raise DenseTrainingError("ghi xếp hạng dev cần step")
+    max_k = max(ks)
+    unit_depth = max_k + (MASK_DEPTH_MARGIN if any(q.mask for q in queries) else 0)
+    depth = (
+        max(unit_depth, max_k * ARTICLE_DEPTH_FACTOR + MASK_DEPTH_MARGIN)
+        if article_of is not None
+        else unit_depth
+    )
     was_training = model.training
     model.eval()
     window_emb, window_unit = (
         encoded if encoded is not None else encode_corpus(model, corpus, device, amp, budget)
     )
-    ranked = _ranked_units(
+    raw_ranked = _ranked_units(
         model,
         corpus,
         window_emb,
@@ -999,22 +1064,15 @@ def evaluate_dev(
         queries,
         lengths,
         max_len,
-        max(ks) + (MASK_DEPTH_MARGIN if any(q.mask for q in queries) else 0),
+        depth,
         device,
         amp,
         budget,
         validity,
     )
     model.train(was_training)
-    for q in queries:
-        if (
-            q.mask
-        ):  # chấm kiểu lọc: bỏ unit của Điều gold đã thấy khỏi xếp hạng trước khi tính recall
-            dropped = set(q.mask)
-            ranked[q.query_id] = [u for u in ranked[q.query_id] if u not in dropped]
-        if q.credit:  # ghi nhận bản sao gần trùng của Điều gold: đổi alias thành unit gold, bỏ trùng giữ thứ tự
-            alias = dict(q.credit)
-            ranked[q.query_id] = list(dict.fromkeys(alias.get(u, u) for u in ranked[q.query_id]))
+    target_origins = set(ranking_origins) if ranking_origins is not None else set(DEV_ORIGINS)
+    ranking_rows: list[dict] = []
     metrics = {}
     for origin in DEV_ORIGINS:
         rows = [q for q in queries if q.origin == origin]
@@ -1023,11 +1081,21 @@ def evaluate_dev(
         values = {f"recall@{k}": [] for k in ks} | {"mrr": []}
         if article_of is not None:
             values |= {f"article_recall@{k}": [] for k in ks} | {"article_mrr": []}
+        short_articles = 0
         for q in rows:
             gold = set(q.positives)
+            raw_units = raw_ranked[q.query_id]
+            unit_ranked = _apply_mask_and_credit(raw_units[:unit_depth], q)
             if article_of is not None:
+                article_units = _apply_mask_and_credit(raw_units, q)
                 gold_articles = {a for u in q.positives if (a := article_of.get(u))}
-                ranked_articles = article_ranking(ranked[q.query_id], article_of)
+                ranked_articles = article_ranking(article_units, article_of)
+                if (
+                    len(ranked_articles) < max_k
+                    and len(raw_units) == depth
+                    and _has_more_live_units(corpus, validity, q.time, depth)
+                ):
+                    short_articles += 1
                 if gold_articles:  # positive chỉ ở phụ lục thì không có Điều để chấm
                     for k in ks:
                         values[f"article_recall@{k}"].append(
@@ -1036,12 +1104,26 @@ def evaluate_dev(
                     values["article_mrr"].append(
                         _mrr(ranked_articles, gold_articles, MRR_CUTOFF)["value"]
                     )
+                if rankings_path is not None and origin in target_origins:
+                    ranking_rows.append(
+                        {
+                            "query_id": q.query_id,
+                            "step": int(step),
+                            "origin": origin,
+                            "gold_articles": sorted(gold_articles),
+                            "ranked_articles": ranked_articles[:max_k],
+                        }
+                    )
             for k in ks:
-                values[f"recall@{k}"].append(_recall(ranked[q.query_id], gold, k)["value"])
-            values["mrr"].append(_mrr(ranked[q.query_id], gold, MRR_CUTOFF)["value"])
+                values[f"recall@{k}"].append(_recall(unit_ranked, gold, k)["value"])
+            values["mrr"].append(_mrr(unit_ranked, gold, MRR_CUTOFF)["value"])
         metrics[origin] = {name: float(np.mean(v)) for name, v in values.items() if v}
         metrics[origin]["n"] = float(len(rows))
         metrics[origin]["rejected"] = float(sum(lengths[q.query_id] > max_len for q in rows))
+        if article_of is not None:
+            metrics[origin]["article_depth_short"] = float(short_articles)
+    if rankings_path is not None:
+        _write_jsonl_atomic(Path(rankings_path), ranking_rows)
     return metrics
 
 
@@ -1338,6 +1420,10 @@ def _prepare_resume(resume_from: Path, out: Path, record: dict, inputs_sha: dict
             shutil.copytree(best, out / "best")
         if (resume_from / MINED_FILE).exists():
             shutil.copy2(resume_from / MINED_FILE, out / MINED_FILE)
+        for ranking_file in sorted(resume_from.glob("dev_rankings_step*.jsonl")):
+            step_text = ranking_file.stem.removeprefix("dev_rankings_step")
+            if step_text.isdigit() and int(step_text) <= state["step"]:
+                shutil.copy2(ranking_file, out / ranking_file.name)
     return state
 
 
@@ -1848,6 +1934,9 @@ def train(
             article_of=prep.view.article,
             encoded=encoded,
             validity=prep.validity,
+            rankings_path=out / f"dev_rankings_step{step}.jsonl",
+            step=step,
+            ranking_origins=tuple(cfg.eval.select_origin.split("+")),
         )
         if dev_pipeline is not None:
             metrics["OFFICIAL_QA_PIPELINE"] = pipeline_dev_metrics(

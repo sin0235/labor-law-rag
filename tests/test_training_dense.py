@@ -1621,3 +1621,290 @@ def test_validity_blocks_dead_units_from_mining_and_dev_ranking(setup, tmp_path,
     assert all(x["unit_id"] not in dead for items in late_mined for x in items)
     late_ranked = [units_ for out in ranked_seen for q, units_ in out.items() if q in late]
     assert late_ranked and all(not (set(units_) & dead) for units_ in late_ranked)
+
+
+class _DummyEncoder:
+    def __init__(self):
+        self.training = False
+
+    def eval(self):
+        self.training = False
+
+    def train(self, mode: bool = True):
+        self.training = mode
+
+
+def _angle_corpus(n_units: int) -> tuple[dense.Corpus, dict[str, torch.Tensor]]:
+    """Corpus `n_units` unit có embedding góc tăng đều để cosine giảm ngặt theo thứ tự unit."""
+    unit_ids = [f"u{i}" for i in range(n_units)]
+    window_texts = [f"doc {uid}" for uid in unit_ids]
+    corpus = dense.Corpus(
+        unit_ids=unit_ids,
+        column={uid: i for i, uid in enumerate(unit_ids)},
+        window_texts=window_texts,
+        window_lengths=[1] * n_units,
+        window_unit=list(range(n_units)),
+        unit_windows=[[i] for i in range(n_units)],
+    )
+    vectors = {
+        text: torch.tensor([torch.cos(torch.tensor(i * 0.001)), torch.sin(torch.tensor(i * 0.001))])
+        for i, text in enumerate(window_texts)
+    }
+    vectors["q"] = torch.tensor([1.0, 0.0])
+    last = (n_units - 1) * 0.001
+    vectors["q_rev"] = torch.tensor([torch.cos(torch.tensor(last)), torch.sin(torch.tensor(last))])
+    return corpus, vectors
+
+
+def test_evaluate_dev_article_depth_handles_multi_unit_articles_mask_credit_and_preserves_unit_metrics(
+    monkeypatch,
+    tmp_path,
+):
+    """Độ sâu cấp Điều vượt qua Điều nhiều unit, áp mask/credit trước khi cắt và giữ nguyên cấp unit."""
+    assert dense.ARTICLE_DEPTH_FACTOR == 8
+    n_units = 170
+    corpus, vectors = _angle_corpus(n_units)
+    monkeypatch.setattr(
+        dense,
+        "encode_texts",
+        lambda model, texts, lengths, device, amp, budget: torch.stack([vectors[t] for t in texts]),
+    )
+
+    article_of: dict[str, str | None] = {}
+    for i in range(140):
+        article_of[f"u{i}"] = "A_heavy"
+    for i in range(140, 144):
+        article_of[f"u{i}"] = "A_mask"
+    article_of["u144"] = "A_alias"
+    article_of["u145"] = "A_alias"
+    article_of["u146"] = "A_third"
+    for i in range(147, 160):
+        article_of[f"u{i}"] = f"A_extra_{i}"
+    article_of["u160"] = "A_gold"
+    for i in range(161, n_units):
+        article_of[f"u{i}"] = f"A_tail_{i}"
+
+    queries = [
+        dense.Query(
+            "q_alias",
+            "q",
+            "dev",
+            "OFFICIAL_QA",
+            ("u160",),
+            (),
+            mask=("u140", "u141", "u142", "u143"),
+            credit=(("u144", "u160"), ("u145", "u160")),
+        ),
+        # 140 unit đầu của A_heavy bị mask (> MASK_DEPTH_MARGIN=128): bản cũ độ sâu 131 rỗng ở cấp unit.
+        dense.Query(
+            "q_deep_mask",
+            "q",
+            "dev",
+            "OFFICIAL_QA",
+            ("u140",),
+            (),
+            mask=tuple(f"u{i}" for i in range(140)),
+        ),
+        dense.Query("q_top1", "q", "dev", "OFFICIAL_QA", ("u0",), ()),
+    ]
+    lengths = {q.query_id: 1 for q in queries}
+    seen_ks = []
+    original_ranked = dense._ranked_units
+
+    def spy_ranked(*args, **kwargs):
+        seen_ks.append(args[7])
+        return original_ranked(*args, **kwargs)
+
+    monkeypatch.setattr(dense, "_ranked_units", spy_ranked)
+    model = _DummyEncoder()
+    unit_only = dense.evaluate_dev(
+        model, corpus, queries, lengths, [1, 3], 32, torch.device("cpu"), None, 64
+    )
+    rankings_file = tmp_path / "dev_rankings_step5.jsonl"
+    with_articles = dense.evaluate_dev(
+        model,
+        corpus,
+        queries,
+        lengths,
+        [1, 3],
+        32,
+        torch.device("cpu"),
+        None,
+        64,
+        article_of=article_of,
+        rankings_path=rankings_file,
+        step=5,
+        ranking_origins=("OFFICIAL_QA",),
+    )
+    assert seen_ks == [
+        3 + dense.MASK_DEPTH_MARGIN,
+        3 * dense.ARTICLE_DEPTH_FACTOR + dense.MASK_DEPTH_MARGIN,
+    ]
+    # Chấm cấp unit phải giữ nguyên y hệt trước khi sửa dù đã lấy sâu hơn cho cấp Điều.
+    for key in ("recall@1", "recall@3", "mrr", "n", "rejected"):
+        assert with_articles["OFFICIAL_QA"][key] == unit_only["OFFICIAL_QA"][key]
+    # q_alias (0/1 ở @1/@3: A_gold ở hạng 2), q_deep_mask (A_mask hạng 1), q_top1 (A_heavy hạng 1).
+    assert with_articles["OFFICIAL_QA"]["article_recall@1"] == pytest.approx(2 / 3)
+    assert with_articles["OFFICIAL_QA"]["article_recall@3"] == pytest.approx(1.0)
+    assert with_articles["OFFICIAL_QA"]["article_mrr"] == pytest.approx((0.5 + 1.0 + 1.0) / 3)
+    assert with_articles["OFFICIAL_QA"]["article_depth_short"] == 0.0
+
+    rows = [json.loads(line) for line in rankings_file.read_text("utf-8").splitlines()]
+    assert [r["query_id"] for r in rows] == ["q_alias", "q_deep_mask", "q_top1"]
+    assert rows[0]["ranked_articles"] == ["A_heavy", "A_gold", "A_third"]
+    assert rows[1]["ranked_articles"] == ["A_mask", "A_alias", "A_third"]
+
+
+def test_evaluate_dev_article_depth_short_tracks_underfilled_queries_with_live_units(monkeypatch):
+    """article_depth_short chỉ đếm câu thiếu max(ks) Điều khi corpus còn unit sống chưa xét."""
+    n_units = 170  # với ks=[1, 3], độ sâu là 3 * 8 + 128 = 152 < 170
+    corpus, vectors = _angle_corpus(n_units)
+    monkeypatch.setattr(
+        dense,
+        "encode_texts",
+        lambda model, texts, lengths, device, amp, budget: torch.stack([vectors[t] for t in texts]),
+    )
+    article_of = {f"u{i}": f"A{i % 2}" for i in range(152)}
+    article_of |= {f"u{i}": f"B{i}" for i in range(152, n_units)}
+    queries = [
+        dense.Query("q_short", "q", "dev", "OFFICIAL_QA", ("u0",), (), time="2025-01-01"),
+        dense.Query("q_enough", "q_rev", "dev", "OFFICIAL_QA", ("u169",), (), time="2025-01-01"),
+        dense.Query("q_rejected", "q", "dev", "OFFICIAL_QA", ("u0",), (), time="2025-01-01"),
+    ]
+    lengths = {"q_short": 1, "q_enough": 1, "q_rejected": 100}
+    model = _DummyEncoder()
+
+    metrics = dense.evaluate_dev(
+        model,
+        corpus,
+        queries,
+        lengths,
+        [1, 3],
+        32,
+        torch.device("cpu"),
+        None,
+        64,
+        article_of=article_of,
+    )
+    assert metrics["OFFICIAL_QA"]["article_depth_short"] == 1.0
+    assert metrics["OFFICIAL_QA"]["rejected"] == 1.0
+
+    # Khi validity lọc khiến tổng unit sống <= depth (150 <= 152), không tính là thiếu độ sâu.
+    validity = dense.UnitValidity(
+        torch.zeros(n_units, dtype=torch.int32),
+        torch.tensor(
+            [99_999_999 if i < 150 else 20240101 for i in range(n_units)], dtype=torch.int32
+        ),
+    )
+    exhausted = dense.evaluate_dev(
+        model,
+        corpus,
+        [queries[0]],
+        lengths,
+        [1, 3],
+        32,
+        torch.device("cpu"),
+        None,
+        64,
+        article_of=article_of,
+        validity=validity,
+    )
+    assert exhausted["OFFICIAL_QA"]["article_depth_short"] == 0.0
+
+
+def test_evaluate_dev_writes_rankings_schema_without_hashes_and_filters_origin(
+    monkeypatch, tmp_path
+):
+    """dev_rankings_step ghi đúng schema cho select_origin, không thêm hash và giữ đủ câu kể cả rejected."""
+    corpus, vectors = _angle_corpus(20)
+    monkeypatch.setattr(
+        dense,
+        "encode_texts",
+        lambda model, texts, lengths, device, amp, budget: torch.stack([vectors[t] for t in texts]),
+    )
+    article_of = {f"u{i}": f"Art_{i}" for i in range(20)}
+    queries = [
+        dense.Query("q_off_1", "q", "dev", "OFFICIAL_QA", ("u2", "u0"), ()),
+        dense.Query("q_off_rej", "q", "dev", "OFFICIAL_QA", ("u1",), ()),
+        dense.Query("q_syn", "q", "dev", "SYNTHETIC", ("u3",), ()),
+    ]
+    lengths = {"q_off_1": 1, "q_off_rej": 99, "q_syn": 1}
+    out_file = tmp_path / "dev_rankings_step7.jsonl"
+
+    dense.evaluate_dev(
+        _DummyEncoder(),
+        corpus,
+        queries,
+        lengths,
+        [1, 2],
+        32,
+        torch.device("cpu"),
+        None,
+        64,
+        article_of=article_of,
+        rankings_path=out_file,
+        step=7,
+        ranking_origins=("OFFICIAL_QA",),
+    )
+    assert not list(tmp_path.glob("*.tmp"))
+    rows = [json.loads(line) for line in out_file.read_text("utf-8").splitlines()]
+    assert [r["query_id"] for r in rows] == ["q_off_1", "q_off_rej"]
+    for row in rows:
+        assert set(row) == {"query_id", "step", "origin", "gold_articles", "ranked_articles"}
+        assert row["step"] == 7 and row["origin"] == "OFFICIAL_QA"
+        assert len(row["ranked_articles"]) <= 2
+    assert rows[0]["gold_articles"] == ["Art_0", "Art_2"]
+    assert rows[0]["ranked_articles"] == ["Art_0", "Art_1"]
+    assert rows[1]["ranked_articles"] == []
+
+
+def test_train_writes_dev_rankings_for_select_origin_and_copies_on_resume(setup, tmp_path):
+    """Trainer ghi dev_rankings_step{N}.jsonl vào output_dir ở mỗi eval và giữ đủ khi resume."""
+    part_run, part_record = setup(
+        "part",
+        evaluation={"select_level": "article", "select_k": 10, "every_steps": 2},
+    )
+    part_state = dense.train(part_run, part_record, device="cpu", max_steps=3)
+    assert part_state["status"] == "MAX_STEPS"
+    part_dir = tmp_path / "part"
+    assert (part_dir / "dev_rankings_step0.jsonl").is_file()
+    assert (part_dir / "dev_rankings_step2.jsonl").is_file()
+
+    res_run, res_record = setup(
+        "resumed",
+        evaluation={"select_level": "article", "select_k": 10, "every_steps": 2},
+    )
+    res_state = dense.train(res_run, res_record, device="cpu", resume_from=part_dir)
+    assert res_state["status"] == "COMPLETED"
+    res_dir = tmp_path / "resumed"
+    for step in (0, 2, 4, 6):
+        path = res_dir / f"dev_rankings_step{step}.jsonl"
+        assert path.is_file()
+        rows = [json.loads(line) for line in path.read_text("utf-8").splitlines()]
+        assert len(rows) == 2
+        assert {r["query_id"] for r in rows} == {"q8", "q10"}  # chỉ select_origin=OFFICIAL_QA
+        for row in rows:
+            assert set(row) == {"query_id", "step", "origin", "gold_articles", "ranked_articles"}
+            assert row["step"] == step
+            assert row["origin"] == "OFFICIAL_QA"
+            assert len(row["ranked_articles"]) <= 10
+    assert any(r["name"] == "article_depth_short" for r in _rows(res_dir) if r["split"] == "dev")
+
+
+def test_package_with_validity_requires_config_to_use_it(setup, tmp_path):
+    """23/11/2026: gói có corpus/validity.jsonl mà config để data.validity null thì từ chối (không chấm dev, đào N_DENSE
+    trên unit hết hiệu lực)."""
+    root = tmp_path / "data"
+    _write_jsonl(root / "corpus/validity.jsonl", [])
+    freeze_path = root / "FREEZE.json"
+    freeze = json.loads(freeze_path.read_text("utf-8"))
+    freeze["files"]["corpus/validity.jsonl"] = {
+        "sha256": hashlib.sha256((root / "corpus/validity.jsonl").read_bytes()).hexdigest()
+    }
+    freeze_path.write_text(json.dumps(freeze), "utf-8")
+    sha = hashlib.sha256(freeze_path.read_bytes()).hexdigest()
+    run, _ = setup(data={"freeze_sha256": sha})
+    with pytest.raises(dense.DenseTrainingError, match="data.validity"):
+        dense.verified_inputs(run)
+    run, _ = setup(data={"freeze_sha256": sha, "validity": "corpus/validity.jsonl"})
+    assert dense.verified_inputs(run)["validity"] == root / "corpus/validity.jsonl"
