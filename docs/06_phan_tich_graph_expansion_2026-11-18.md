@@ -18,7 +18,7 @@ Ngày 18/11/2026, cập nhật 21/11/2026. Trạng thái: **nháp phân tích**,
 | 8 | Thay reranker, kernel a (6 model) | Xong 19/11 | Qwen3-Reranker-4B hơn bge-v2-m3 rõ: recall@10 +0,134, MRR@10 +0,218 trên pool SEED200 | 13 |
 | 9 | Thay reranker, kernel b (zerank-2, Qwen3-8B) | Xong 19/11 (Qwen3-8B hết giờ, chấm được 48% số cặp) | Qwen3-8B cao nhất trên SEED200 (recall@10 0,702, +0,179 so với bge); zerank-2 + v3 `dense` + `score` cho recall@10 0,700, cả 4 chỉ số hơn mốc | 13.4 |
 | 10 | Chạy chính thức bằng pipeline thật + `score_panel.py` | `C1-SEED200-ZR2` **xong** 20/11 12:32 (recall@10 0,669 so với bge 0,523, +0,147 CI không chứa 0); `C1-GD1000-ZR2` **xong** 13:21 (0,700 / 0,609 / 0,870 / 0,720; phần của graph so với SEED200-ZR2: cả 4 chỉ số tăng, CI không chứa 0). Lần 1 lỗi code log ở smoke, đẩy lại 10:38. Sáng đã duyệt | 2 kernel: `C1-GD1000-ZR2` và đối chứng `C1-SEED200-ZR2` | 16 |
-| 11 | Gộp điểm zerank-2 + Qwen3-Reranker-8B (z-score) trên pool của lượt chính thức | Xong 21/11 (kernel rà `locnguyenwpgg/tlcn-rerank-swap-c` chấm 8.965 cặp còn thiếu); code gộp đã vào `src`, **chưa có lượt chạy chính thức bằng reranker gộp** | Pool GD1000: recall@10 0,733, MRR@10 0,659; so với zerank-2 một mình +0,033 / +0,050, CI không chứa 0 | 18 |
+| 11 | Gộp điểm zerank-2 + Qwen3-Reranker-8B (z-score) trên pool của lượt chính thức | Mô phỏng xong 21/11 (kernel rà `locnguyenwpgg/tlcn-rerank-swap-c` chấm 8.965 cặp còn thiếu); code gộp đã vào `src`. Lượt chính thức `C1-GD1000-ENS` (2 kernel acc1) **xong** 22/11, đủ 143 câu, 0 lỗi, smoke parity qua | Lượt chính thức pool GD1000: recall@10 0,733, MRR@10 0,659 (trùng số mô phỏng); so với zerank-2 một mình +0,033 / +0,050, CI không chứa 0 | 18 |
 
 ## 0. Trả lời ngắn
 
@@ -899,7 +899,7 @@ Lỗi nhỏ của kernel: `progress.jsonl` lệch `SHA256SUMS` vì dòng `done` 
 
 ### 18.3. Kết quả
 
-**Bảng 17.1.** Sau rerank, 143 câu, gold rebuild 324 cặp, **bản nháp, chưa đóng băng**:
+**Bảng 18.1.** Sau rerank, 143 câu, gold rebuild 324 cặp, **bản nháp, chưa đóng băng**:
 
 | Pool + reranker | recall@10 | MRR@10 | recall@100 | complete@50 |
 |---|---|---|---|---|
@@ -911,7 +911,7 @@ Lỗi nhỏ của kernel: `progress.jsonl` lệch `SHA256SUMS` vì dòng `done` 
 | SEED200 + zerank-2 (lượt chính thức) | 0,669 | 0,593 | 0,809 | 0,657 |
 | SEED200 + bge (mốc `C1-SEED200`) | 0,523 | 0,378 | 0,809 | 0,657 |
 
-**Bảng 17.2.** Chênh lệch ghép cặp:
+**Bảng 18.2.** Chênh lệch ghép cặp:
 
 | Cặp | recall@10 | MRR@10 | recall@100 | complete@50 |
 |---|---|---|---|---|
@@ -932,7 +932,7 @@ Lỗi nhỏ của kernel: `progress.jsonl` lệch `SHA256SUMS` vì dòng `done` 
 - Cách gộp được chọn sau khi xem kết quả trên chính 143 câu (đã thử 5 cách gộp); không có tham số chỉnh nhưng vẫn là so sánh hậu kiểm.
 - Gold rebuild là bản nháp (overlay sửa sau khi xem kết quả, tầng DATE là nhãn yếu); chưa chấm bằng `score_panel.py` chính thức (mục 16.1).
 
-### 18.4. Code trong `src` (nhánh `sang/graph-zerank-c1`, chưa commit)
+### 18.4. Code trong `src` (nhánh `sang/graph-zerank-c1`, đã commit `7025ee7`)
 
 - `llm_reranker.py`:
   - `LlmYesReranker` nhận thêm loại `qwen3` (Qwen3-Reranker-8B, revision `77d193c7…`). Điểm là logit "yes" trừ logit "no", head fp32; prompt và cách ghép prefix / thân / suffix giống bản rà.
@@ -947,5 +947,58 @@ Lỗi nhỏ của kernel: `progress.jsonl` lệch `SHA256SUMS` vì dòng `done` 
 - Theo log kernel b và c, Qwen3-8B chấm khoảng 1,2 đến 2 cặp mỗi giây trên 2 T4. Với pool 200 unit, mỗi câu tốn thêm khoảng 100 đến 160 giây, cộng với khoảng 120 giây của lượt GD1000-ZR2.
 - zerank-2 (khoảng 8 GB fp16) và Qwen3-8B (khoảng 16 GB fp16) cùng nằm trên 2 T4 (2 × 15 GB) chỉ vừa sát. Phải đặt zerank-2 ở GPU 0 và chia Qwen3-8B qua 2 GPU bằng `max_memory`, nên **cần chạy thử smoke** để biết có đủ bộ nhớ hay không.
 - Vì vậy một lượt 143 câu có thể vượt 10 giờ trên một kernel. Phải chia hai kernel (2 phiên GPU của một tài khoản), hoặc chạy theo kiểu replay sau rerank (chấm Qwen3-8B trên pool đã lưu như mục này).
-- Chưa chạy lượt nào; cần hỏi trước.
+- Đã chạy chính thức ngày 21–22/11 sau khi Sáng duyệt, xem mục 18.5.
+
+### 18.5. Lượt chính thức `C1-GD1000-ENS` (21–22/11/2026, xong)
+
+**Cách chạy:**
+- Hai kernel trên acc1: `sangphanwpgg/tlcn-c1-gd1000-ens-0of2` và `-1of2`, đẩy 21/11 18:59, mỗi kernel một phiên 2 T4, mỗi kernel chạy một nửa panel.
+- Cùng gói `phctontrn/tlcn-rebuild-20261114-pkg` (manifest `6db5bd8e…`), config `configs/retrieval/c1_full_graph_dense1000.json` (sha `23f9cb9e…`, trùng lượt GD1000-ZR2), code overlay `8dcc01a8…` tại commit `a9d0d4f`.
+- Reranker là `ensemble/zerank-2+qwen3-reranker-8b`: zerank-2 ở GPU 0; Qwen3-8B chia qua 2 GPU với `max_memory` {0: 3500 MiB, 1: 13500 MiB}. Không có lỗi bộ nhớ.
+
+**Kiểm tra:**
+- Cả hai kernel chạy smoke 3 câu trước shard; smoke cho kết quả giống nhau ở hai kernel.
+- Prefix 100 của `fused_candidates`: 143/143 câu khớp.
+- Pool 200 unit: 143/143 câu khớp pool kỳ vọng của GD1000.
+- Điểm từng thành viên so với điểm tham chiếu trên 1.200 cặp smoke: lệch tối đa 0,031. Lệch trung bình theo câu là 0,005 với zerank-2 và 0,005–0,007 với Qwen3-8B, đều trong ngưỡng (tối đa 0,2, trung bình 0,05).
+- `SHA256SUMS` của từng shard kiểm OK.
+- Merge theo `(panel, system, query_id)` tại máy bằng lệnh `merge` của runner: 143 câu, không trùng, 0 `RUN_FAILURE`.
+
+**Thời gian:**
+- Kernel 0of2 chạy 5,19 giờ, kernel 1of2 chạy 5,51 giờ.
+- Mỗi câu mất trung bình 251 giây (từ 172 đến 422 giây), gồm cả hai reranker.
+
+**Vị trí:**
+- Kết quả: `artifacts/runs/expand/rerank_swap_official_2026-11-20/C1-GD1000-ENS/`, gồm `results.jsonl` (sha `20c5d52e…`), `completion_receipt.json`, `stages/` (receipt smoke và shard, log kernel, pip freeze) và `SHA256SUMS`.
+- Điểm: `.scratch/official_run/score/gd1000_ens.json`.
+
+**Bảng 18.3.** Sau rerank, 143 câu, gold rebuild 324 cặp, **bản nháp, chưa đóng băng**; chấm bằng `score_query` như mục 16:
+
+| Hệ | recall@10 | MRR@10 | recall@100 | complete@50 |
+|---|---|---|---|---|
+| `C1-GD1000-ENS` (lượt chính thức) | **0,733** | **0,659** | 0,870 | 0,720 |
+| `C1-GD1000-ZR2` | 0,700 | 0,609 | 0,870 | 0,720 |
+| `C1-SEED200-ZR2` | 0,669 | 0,593 | 0,809 | 0,657 |
+| `C1-SEED200` (bge) | 0,523 | 0,378 | 0,809 | 0,657 |
+
+Tầng pre_rerank của `C1-GD1000-ENS` giống hệt `C1-GD1000-ZR2` (recall@10 0,481, recall@100 0,762), đúng như mong đợi vì chỉ thay reranker. `temporal_invalid@10` bằng 0 ở mọi hệ.
+
+**Bảng 18.4.** Chênh lệch ghép cặp sau rerank, bootstrap theo câu, 10.000 lần, seed 7:
+
+| Cặp | recall@10 | MRR@10 | recall@100 | complete@50 |
+|---|---|---|---|---|
+| ENS − GD1000-ZR2 | +0,033 [+0,008; +0,061], thắng 11 / thua 3 | +0,050 [+0,016; +0,085], thắng 30 / thua 16 | 0 | 0 |
+| ENS − SEED200-ZR2 | +0,064 [+0,030; +0,103], thắng 15 / thua 1 | +0,066 [+0,029; +0,106], thắng 33 / thua 15 | +0,061 [+0,027; +0,099] | +0,063 [+0,014; +0,119] |
+| ENS − `C1-SEED200` (bge) | +0,210 [+0,148; +0,275], thắng 54 / thua 7 | +0,281 [+0,217; +0,346], thắng 80 / thua 11 | +0,061 [+0,027; +0,099] | +0,063 [+0,014; +0,119] |
+
+**Nhận xét:**
+- Lượt chạy pipeline đầy đủ cho đúng số của mô phỏng ở mục 18.3, gồm cả số câu thắng/thua. Vì vậy kết quả mô phỏng không bị ảnh hưởng bởi việc lấy điểm từ hai nguồn chấm khác nhau.
+- So với zerank-2 một mình trên cùng pool GD1000, reranker gộp tăng recall@10 và MRR@10, CI không chứa 0.
+- So với đối chứng SEED200-ZR2, hệ GD1000 + reranker gộp tăng cả 4 chỉ số, CI không chứa 0. Phần tăng này gồm cả tác động của graph lẫn của reranker; tác động riêng của graph khi dùng reranker gộp ở top 10 vẫn là +0,024 với CI chứa 0 (mục 18.3, tính trên pool SEED200 của mô phỏng).
+
+**Giới hạn (giữ như mục 18.3):**
+- Cách gộp được chọn sau khi xem kết quả trên chính 143 câu, nên lượt chính thức chỉ xác nhận số mô phỏng, chưa phải kiểm độc lập. Cần một tập dev ngoài 143 câu để kiểm lại.
+- Gold rebuild là bản nháp; chưa chấm bằng `score_panel.py` chính thức (thiếu `scoring_inputs/B0.jsonl` và gold_reference v48 tại máy, mục 16.1).
+- Chưa kiểm giấy phép của zerank-2.
+- Chi phí reranker gấp khoảng 2 lần so với GD1000-ZR2 (251 so với khoảng 120 giây mỗi câu).
 
