@@ -2,7 +2,7 @@
 
 Ngày 18/11/2026, cập nhật 20/11/2026. Trạng thái: **nháp phân tích**, chưa được Toàn duyệt.
 - **Mục 0–8 (18/11):** phân tích tĩnh. Không chạy lại pipeline, không train, không dùng GPU, không chấm lại bằng scorer. Mọi số đếm trực tiếp từ output đã có trên máy hoặc đọc từ code; số có gold chỉ lấy từ output notebook của Toàn (số nháp, gold overlay TEXTUAL+DATE, đợt v51).
-- **Mục 9–15 (18–19/11):** thử nghiệm đo chỗ nghẽn, sửa và thay reranker, theo yêu cầu của Sáng: "lấy checkpoint nào đó, đo xem graph nghẽn ở đâu, sửa chỗ đó", và "thử mấy reranker tốt nhất hiện nay". Các lượt này **có dùng GPU trên Kaggle** và tự chấm bằng script rà. Tất cả là **số nháp, thăm dò**, gold dựng lại 324 cặp (mục 9.2). Chưa có lượt chạy chính thức bằng pipeline thật và `score_panel.py`.
+- **Mục 9–15 (18–19/11):** thử nghiệm đo chỗ nghẽn của graph trên một checkpoint, sửa chỗ nghẽn và thử các reranker mạnh hiện có; Sáng duyệt. Các lượt này **có dùng GPU trên Kaggle** và tự chấm bằng script rà. Tất cả là **số nháp, thăm dò**, gold dựng lại 324 cặp (mục 9.2). Chưa có lượt chạy chính thức bằng pipeline thật và `score_panel.py`.
 
 ## Bảng theo dõi tiến độ
 
@@ -17,7 +17,7 @@ Ngày 18/11/2026, cập nhật 20/11/2026. Trạng thái: **nháp phân tích**,
 | 7 | Đưa các tùy chọn vào `src` (mặc định không đổi), test | Xong, **chưa commit** | Ruff sạch; 133 passed, 34 xfailed; `srccheck` 6/6 câu cùng thứ tự với mô phỏng | 12 |
 | 8 | Thay reranker, kernel a (6 model) | Xong 19/11 | Qwen3-Reranker-4B hơn bge-v2-m3 rõ: recall@10 +0,134, MRR@10 +0,218 trên pool SEED200 | 13 |
 | 9 | Thay reranker, kernel b (zerank-2, Qwen3-8B) | Xong 19/11 (Qwen3-8B hết giờ, chấm được 48% số cặp) | Qwen3-8B cao nhất trên SEED200 (recall@10 0,702, +0,179 so với bge); zerank-2 + v3 `dense` + `score` cho recall@10 0,700, cả 4 chỉ số hơn mốc | 13.4 |
-| 10 | Chạy chính thức bằng pipeline thật + `score_panel.py` | `C1-SEED200-ZR2` **xong** 20/11 12:32 (recall@10 0,669 so với bge 0,523, +0,147 CI không chứa 0); `C1-GD1000-ZR2` **xong** 13:21 (0,700 / 0,609 / 0,870 / 0,720; phần của graph so với SEED200-ZR2: cả 4 chỉ số tăng, CI không chứa 0). Lần 1 lỗi code log ở smoke, đẩy lại 10:38. Sáng đã duyệt | 2 kernel: `C1-GD1000-ZR2` và đối chứng `C1-SEED200-ZR2` | 16 |
+| 10 | Chạy chính thức bằng pipeline thật + `score_panel.py` | `C1-SEED200-ZR2` **xong** 20/11 12:32 (recall@10 0,669 so với bge 0,523, +0,147 CI không chứa 0); `C1-GD1000-ZR2` **xong** 13:21 (0,700 / 0,609 / 0,870 / 0,720; phần của graph so với SEED200-ZR2: cả 4 chỉ số tăng, CI không chứa 0). Lần 1 lỗi code log ở smoke, đẩy lại 10:38. Sáng duyệt | 2 kernel: `C1-GD1000-ZR2` và đối chứng `C1-SEED200-ZR2` | 16 |
 
 ## 0. Trả lời ngắn
 
@@ -274,7 +274,7 @@ Các gói `graph_root_cause_2026-11-14/` và `loss_attribution_2026-11-14/` khô
 
 - **Điều do graph thêm có phải gold không:** `[CHƯA CÓ DỮ LIỆU]`. Cần `label_audit.jsonl` và `rebound_labels.jsonl`. Khi có gold, đếm offline được (không cần chấm lại): trong 157 Điều mới vào top 10, bao nhiêu là gold; trong 26 Điều mới mỗi câu ở pool, bao nhiêu là gold.
 - **Nguồn của phần hơn +0,039 sau rerank so với SEED200** (mục 3.7): chưa tách. Cần `results.jsonl` của `C1-SEED200` và của C1 native (`replay_2026-11-15`), cùng với gold.
-- **Quyết định trong từng lượt duyệt** (`decisions`: `BUDGET_EXCEEDED`, `RUNTIME_GATE`, `DISCOVERY_ONLY`…): output không lưu, nên muốn đếm phải chạy lại riêng bước graph (CPU) trên đúng corpus rebuild v51. Hiện máy không có corpus này, và RAM trống khoảng 2 GB. Chưa chạy; cần Sáng/Toàn cho phép và cung cấp gói.
+- **Quyết định trong từng lượt duyệt** (`decisions`: `BUDGET_EXCEEDED`, `RUNTIME_GATE`, `DISCOVERY_ONLY`…): output không lưu, nên muốn đếm phải chạy lại riêng bước graph (CPU) trên đúng corpus rebuild v51. Hiện máy không có corpus này, và RAM trống khoảng 2 GB. Chưa chạy; cần Sáng hoặc Toàn duyệt và cung cấp gói.
 - **Lý do thiết kế** (vì sao seed được ưu tiên trước ứng viên graph, vì sao `pre_rerank` đo ở RRF): `[CẦN BỔ SUNG: lý do thiết kế]`. `EVAL_PROTOCOL.md:54` chỉ ghi "Cột chính Q2 là `pre_rerank`".
 
 ## 8. Hệ quả khi viết báo cáo
@@ -827,7 +827,7 @@ Nguồn hướng của Toàn: lịch sử phiên chat 18-19/11 (máy Toàn hỏn
 2. Đo lại cấu hình graph (budget 1000, đuôi dense, thứ tự `score`) trên r4 sau khi Toàn xác nhận r4 có graph. Đến lúc đó, số ở mục 16 chỉ là kết quả trên v51.
 3. Không ghi đè quyết định reranker của nhau trong `AGENTS.md` khi chưa có bước 1.
 
-### 17.4. Đã làm (20/11/2026, Sáng duyệt "thực hiện hết")
+### 17.4. Đã làm (20/11/2026, Sáng duyệt)
 
 - Nhánh khôi phục `sang/recover-toan-2026-11-19` đã push: 3 commit theo đúng 3 mốc của Toàn (`e4880d9`, `9665f62`, `ee596ba`; cây cuối khớp từng byte payload `ee596ba`) và 1 commit test viết lại (244 pass; 1 fail có sẵn trên nền `6ff1cd8`).
 - `LlmYesReranker` có thêm khuôn `qwen3_yesno` cho Yuanbao-Reranker-4B và 0.6B (commit `7dfda8b`, nay trên `sang/reranker-devb-r4`); điểm Yuanbao = logit(yes) − logit(no), cùng thứ tự với xác suất mà bộ chấm của Toàn dùng. Khuôn prompt kiểm bằng test so nguyên văn với `mine_rerank.py`.
@@ -839,7 +839,7 @@ Nguồn hướng của Toàn: lịch sử phiên chat 18-19/11 (máy Toàn hỏn
   - chấm recall@10 và MRR@10 cấp Điều kiểu lọc, CI bootstrap ghép cặp 10.000 lần seed 7.
   - Chỉ `n2min43` đọc được gói r4 (`sangphanwpgg`, `locnguyenwpgg`, `minh0810` đều 403); quota `n2min43` còn 1,84 giờ lúc đẩy, làm mới 21/11 07:00 giờ VN.
   - version 3 (commit `c77be1d`, payload `b609d9da…`): nguyên nhân OOM của v1 và v2 là `bm25s` 0.3.11 import `jax`; ảnh Kaggle có `jax 0.11.1` kèm `jax-cuda13-plugin`, và JAX mặc định giữ trước 75% bộ nhớ GPU. Sửa bằng `JAX_PLATFORMS=cpu` và `XLA_PYTHON_CLIENT_PREALLOCATE=false` trong môi trường của job con, token mỗi lô 16384. COMPLETE sau 7,02 giờ (`receipt.json`); encode corpus mất 3.175,6 giây, GPU 0 còn trống 12,33 GB trước encode (`pool.log`).
-- Tách nhánh (21/11/2026, theo yêu cầu của Sáng), cả hai đã push: `sang/graph-zerank-c1` = `fc3c001` (graph budget 1000, đuôi dense, zerank-2: phần đã làm tăng kết quả); `sang/reranker-devb-r4` = `c77be1d`, dựng trên nhánh graph (khuôn Yuanbao và job chọn reranker: `7dfda8b`, `2ef25af`, `87639cc`, `1016dc6`, `c77be1d`). `sang/nli-verifier` trả về `f782932` (trạng thái đã push).
+- Tách nhánh (21/11/2026, Sáng duyệt), cả hai đã push: `sang/graph-zerank-c1` = `fc3c001` (graph budget 1000, đuôi dense, zerank-2: phần đã làm tăng kết quả); `sang/reranker-devb-r4` = `c77be1d`, dựng trên nhánh graph (khuôn Yuanbao và job chọn reranker: `7dfda8b`, `2ef25af`, `87639cc`, `1016dc6`, `c77be1d`). `sang/nli-verifier` trả về `f782932` (trạng thái đã push).
 - Bước 2 (đo lại graph trên r4) chờ Toàn xác nhận r4 có graph.
 
 ### 17.5. Kết quả chọn reranker trên dev_b r4 (kernel v3, 20/11/2026)
@@ -867,6 +867,6 @@ Quan sát:
 - Ở MRR@10, Yuanbao-4B hơn zerank-2 và CI không chứa 0. Đây là một lần so trên dev, 4 hệ.
 - Cả hai đều hơn rõ bge-reranker-v2-m3 và RRF, cùng hướng với hai bằng chứng ở 17.2.
 
-Kết quả này khớp với lựa chọn Yuanbao-4B của Toàn ngày 19/11 và không mâu thuẫn với zerank-2 ở mục 13 về top 10. Chưa đổi reranker của C1 trong code. Bước tiếp theo, nếu được duyệt, là chạy C1 với Yuanbao-4B trên r4, cùng lúc với việc đo graph ở bước 2.
+Kết quả này khớp với lựa chọn Yuanbao-4B của Toàn ngày 19/11 và không mâu thuẫn với zerank-2 ở mục 13 về top 10. Chưa đổi reranker của C1 trong code. Bước tiếp theo, nếu Sáng duyệt, là chạy C1 với Yuanbao-4B trên r4, cùng lúc với việc đo graph ở bước 2.
 
 Lỗi nhỏ của kernel: `progress.jsonl` lệch `SHA256SUMS` vì dòng `done` được ghi sau khi tính checksum. Bỏ dòng cuối thì khớp. Đã sửa thứ tự trong `scripts/build_select_reranker_kernel.py`; các file kết quả khác đều khớp checksum.
