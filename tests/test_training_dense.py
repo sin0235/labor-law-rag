@@ -6,6 +6,7 @@ FREEZE.json, units, metadata, graph edges, pairs đúng hợp đồng train_pair
 
 import hashlib
 import json
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -1197,6 +1198,19 @@ def test_repeat_official_only_multiplies_official_train_rows():
     assert dense.repeat_official(rows, 1) == rows
     repeated = dense.repeat_official(rows, 4)
     assert [q.query_id for q in repeated] == ["a", "b", "a", "a", "a"]
+
+
+def test_repeat_official_fractional_adds_hash_chosen_share_once():
+    ids = [f"q{i}" for i in range(400)]
+    rows = dense.parse_queries(
+        [_row(i, "train", "OFFICIAL_QA") for i in ids] + [_row("s", "train", "SYNTHETIC")], {"u1"}
+    )
+    repeated = dense.repeat_official(rows, 3.5)
+    counts = Counter(q.query_id for q in repeated)
+    assert counts["s"] == 1 and {counts[i] for i in ids} == {3, 4}
+    assert 180 <= sum(counts[i] == 4 for i in ids) <= 220  # khoảng một nửa, theo băm
+    assert dense.repeat_official(rows, 3.5) == repeated  # cố định, không phụ thuộc seed
+    assert dense.repeat_official(rows, 1.0) == rows
 
 
 # ---------------------------------------------------------------------------------------------

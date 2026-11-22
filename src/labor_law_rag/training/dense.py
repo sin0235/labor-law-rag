@@ -1311,9 +1311,20 @@ def apply_article_exclusion(
     return out, removed
 
 
-def repeat_official(train_rows: list[Query], repeat: int) -> list[Query]:
-    """Thêm `repeat - 1` bản lặp của mỗi câu OFFICIAL_QA vào cuối danh sách train (thứ tự epoch do seed xáo)."""
-    return train_rows + [q for q in train_rows if q.origin == "OFFICIAL_QA"] * (repeat - 1)
+def repeat_official(train_rows: list[Query], repeat: float) -> list[Query]:
+    """Thêm bản lặp của câu OFFICIAL_QA vào cuối danh sách train (thứ tự epoch do seed xáo).
+
+    Mỗi câu có `floor(repeat) - 1` bản thêm; phần lẻ `repeat - floor(repeat)` là tỉ lệ câu được thêm một bản nữa, chọn
+    cố định theo băm sha256 của query_id (không phụ thuộc seed), nên số bản lặp trung bình đúng `repeat`."""
+    official = [q for q in train_rows if q.origin == "OFFICIAL_QA"]
+    whole = math.floor(repeat)
+    part = repeat - whole
+    extra = [
+        q
+        for q in official
+        if int(hashlib.sha256(q.query_id.encode("utf-8")).hexdigest()[:8], 16) / 2**32 < part
+    ]
+    return train_rows + official * (whole - 1) + extra
 
 
 def prepare_run(run: RunConfig, paths: dict[str, Path], device, model_dir=None) -> Prepared:

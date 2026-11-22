@@ -177,8 +177,9 @@ class DataSpec(_Strict):
     # negative chạm chúng bị bỏ và N_DENSE không đào chúng. null = không loại.
     exclude_articles: str | None = None
     exclude_articles_sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")] | None = None
-    # Số lần mỗi câu OFFICIAL_QA trong một epoch (câu thật dài cùng văn phong test, số lượng ít).
-    official_train_repeat: PositiveInt = 1
+    # Số lần mỗi câu OFFICIAL_QA trong một epoch (câu thật dài cùng văn phong test, số lượng ít). Được lẻ (22/11/2026,
+    # 3,5 để câu chính thức chiếm khoảng 33% câu train): phần lẻ là tỉ lệ câu được thêm một bản, chọn cố định theo băm.
+    official_train_repeat: Annotated[float, Field(ge=1)] = 1
     # Dev pipeline (training/pipeline_dev.py): exact, BM25, tập eligible tại ngày đăng và gold chính thức của câu
     # dev OFFICIAL, tính sẵn bằng runtime C1 v49; nằm dưới `extra_dev_root` (gói phụ), ghim sha256. null = không dùng.
     dev_pipeline: str | None = None

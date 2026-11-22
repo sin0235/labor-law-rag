@@ -386,6 +386,7 @@ def test_repo_cells_only_override_allowed_keys_and_share_locked_values():
                 "mmbert_v2",
                 "bge_m3_v2_rr",  # 19/11: ô v2 lọc reranker, 2 epoch, eval 2 lần mỗi epoch
                 "_v2_fix",  # 22/11: ô P1 và C1-mmBERT trên gói đã sửa (train_package_fix), lọc reranker tĩnh
+                "_v2_fix_off33",  # 22/11: như _v2_fix, câu chính thức lặp 3,5 lần (33% câu train)
             )
         )
     ]
