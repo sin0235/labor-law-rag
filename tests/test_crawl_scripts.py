@@ -94,3 +94,24 @@ def test_vbpl_sitemap_central_only_keeps_string_ids_and_shards_are_disjoint(tmp_
     assert ids == ["179989", "vbpqta_2038"]
     shards = [[i for i in ids if vbpl.shard_of(i, 3) == k] for k in range(3)]
     assert sorted(i for part in shards for i in part) == sorted(ids)
+
+
+def test_qa_listing_retries_transient_errors(tmp_path):
+    calls = {"n": 0}
+    page = (
+        b'<div class="content"><a class="question-title" href="/q-1.htm">Q</a>'
+        b'<div class="question-sapo">s</div></div>'
+    )
+
+    def fetcher(url):
+        if url.endswith("trang-1.htm"):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise TimeoutError("timed out")
+            return page
+        if url.endswith("trang-2.htm"):
+            return b"<html></html>"
+        return b"<html>detail</html>"
+
+    result = qa.crawl(tmp_path, {"1": "slug"}, max_pages=3, workers=1, delay=0, fetcher=fetcher)
+    assert calls["n"] == 2 and result["discovered"] == 1

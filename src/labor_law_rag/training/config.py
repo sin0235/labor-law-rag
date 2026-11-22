@@ -95,6 +95,7 @@ CELL_OVERRIDABLE = frozenset(
         "data.mine_rerank_async",
         "data.mine_rerank_cache",
         "data.mine_rerank_static",
+        "data.negative_exclude_articles",
         # 18/11/2026 (Toàn): mỗi họ mô hình được tinh chỉnh theo đúng họ; so sánh công bằng là cùng dữ liệu, cùng khóa
         # chọn và cùng ngân sách (số lượt thử, giờ GPU), không phải cùng siêu tham số. test_training_config ghim điều này.
         "search.temperature",
@@ -209,6 +210,9 @@ class DataSpec(_Strict):
     # Lọc luôn negative tĩnh (N_LEX, N_STRUCT) của câu train một lần lúc bắt đầu (bỏ negative điểm >= ngưỡng, unit đó
     # vào mask của câu), thay cho bước LLM khi không chạy được ở máy cục bộ (19/11/2026).
     mine_rerank_static: bool = False
+    # Điều không được làm negative (tĩnh và N_DENSE), JSON danh sách khóa Điều dạng CorpusView (`doc::article:nhãn`),
+    # trong gói, ghim FREEZE.json; dùng cho A_dev cộng A_test để Điều của tập giữ ra không lọt vào mining (19/11/2026).
+    negative_exclude_articles: str | None = None
 
     @field_validator("drop_negative_types")
     @classmethod
@@ -226,6 +230,7 @@ class DataSpec(_Strict):
         "exclude_articles",
         "dev_pipeline",
         "mine_rerank_cache",
+        "negative_exclude_articles",
     )
     @classmethod
     def check_relative(cls, value: str | None) -> str | None:
