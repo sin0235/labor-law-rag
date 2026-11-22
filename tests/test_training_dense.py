@@ -412,6 +412,18 @@ def test_article_level_training_runs_end_to_end_and_selects_on_article_metric(se
     assert state["best"]["key"][0] == official["article_recall@10"]
 
 
+def test_article_bag_training_runs_and_groups_positives_by_article(setup):
+    """positive_bag=article (22/11/2026): trainer dùng bag theo từng Điều và train chạy hết."""
+    run, record = setup(
+        data={"positive_level": "article", "article_positive_cap": 4, "positive_bag": "article"},
+        evaluation={"select_level": "article", "select_k": 10},
+        train={"max_epochs": 2},
+    )
+    assert dense.positive_pooling_of(run.config.data) == "article"
+    state = dense.train(run, record, device="cpu")
+    assert state["status"] == "COMPLETED"
+
+
 def _train_losses(out: Path) -> list[tuple[int, float]]:
     return [
         (r["step"], r["value"])

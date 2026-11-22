@@ -525,6 +525,8 @@ class Batch:
     positive_mask: torch.Tensor
     neg_type: torch.Tensor
     mask_stats: dict[str, float]
+    # chỉ số Điều của positive trong câu (0..), -1 ở ô không phải positive; dùng cho positive_pooling=article
+    positive_group: torch.Tensor | None = None
 
 
 def make_batch(
@@ -550,6 +552,13 @@ def make_batch(
         [set(q.mask) for q in queries],
     )
     positive_mask = torch.tensor([[uid in set(pos) for uid in unit_ids] for pos in positives])
+    column = {uid: j for j, uid in enumerate(unit_ids)}
+    positive_group = torch.full(positive_mask.shape, -1, dtype=torch.long)
+    for i, pos in enumerate(positives):
+        order = {}
+        for uid in pos:  # unit không có Điều (phụ lục) là một nhóm riêng
+            key = view.article.get(uid) or uid
+            positive_group[i, column[uid]] = order.setdefault(key, len(order))
     return Batch(
         [q.text for q in queries],
         [query_lengths[q.query_id] for q in queries],
@@ -561,6 +570,7 @@ def make_batch(
         positive_mask,
         neg_type,
         mask_stats,
+        positive_group,
     )
 
 
@@ -585,6 +595,13 @@ def _oom_note(error: Exception, lengths: list[int], idx: list[int], budget) -> N
     )
 
 
+def positive_pooling_of(data) -> str:
+    """Cách gộp positive: unit -> mean; article -> lse (bag chung cả câu, luật cũ) hoặc article (bag theo từng Điều)."""
+    if data.positive_level != "article":
+        return "mean"
+    return "article" if data.positive_bag == "article" else "lse"
+
+
 def backward_batch(
     model, batch: Batch, temperature, device, amp, scaler, budget, positive_pooling="mean"
 ):
@@ -604,7 +621,12 @@ def backward_batch(
             cosine_scores(query_emb, window_emb), window_unit, batch.num_units
         )
         return masked_infonce(
-            unit_scores, positive_mask, neg_type, temperature, positive_pooling=positive_pooling
+            unit_scores,
+            positive_mask,
+            neg_type,
+            temperature,
+            positive_pooling=positive_pooling,
+            positive_group=batch.positive_group,
         )
 
     def scaled(loss):
@@ -1961,7 +1983,7 @@ def train(
                 amp,
                 scaler,
                 cfg.train.gradcache_mini_batch_tokens,
-                "lse" if cfg.data.positive_level == "article" else "mean",
+                positive_pooling_of(cfg.data),
                 optimizer,
             )
             lr_used = scheduler.get_last_lr()[0]

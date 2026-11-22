@@ -128,6 +128,7 @@ def masked_infonce(
     temperature: float,
     sample_weight: torch.Tensor | None = None,
     positive_pooling: str = "mean",
+    positive_group: torch.Tensor | None = None,
 ) -> InfoNCEResult:
     """Positive-averaged InfoNCE: với mỗi positive p của câu i, loss = -log(e^{s_p/t} / (e^{s_p/t} + sum_n e^{s_n/t})).
 
@@ -139,8 +140,12 @@ def masked_infonce(
     logsumexp(s_p/t); loss = softplus(logsumexp(neg) - logsumexp(pos)). Chỉ cần một positive trong bag điểm cao,
     nên nhãn cấp Điều (mọi unit của Điều) không ép các unit khác phải khớp câu hỏi.
     """
-    if positive_pooling not in ("mean", "lse"):
-        raise ValueError("positive_pooling phải là mean hoặc lse")
+    if positive_pooling not in ("mean", "lse", "article"):
+        raise ValueError("positive_pooling phải là mean, lse hoặc article")
+    if positive_pooling == "article" and (
+        positive_group is None or positive_group.shape != positive_mask.shape
+    ):
+        raise ValueError("positive_pooling=article cần positive_group cùng shape với positive_mask")
     if temperature <= 0:
         raise ValueError("temperature phải dương")
     if scores.shape != positive_mask.shape or scores.shape != neg_type.shape:
@@ -158,6 +163,19 @@ def masked_infonce(
     if positive_pooling == "lse":
         bag = torch.logsumexp(logits.masked_fill(~positive_mask, _MASKED), dim=1)
         per_query = F.softplus(lse - bag)
+    elif positive_pooling == "article":
+        # mỗi Điều gold là một bag riêng (logsumexp trên unit của Điều đó), loss trung bình trên các Điều: mọi Điều
+        # được dẫn đều phải xếp trên negative (22/11/2026; bag chung cho cả câu chỉ cần một Điều điểm cao)
+        group = positive_group.to(logits.device)
+        total = torch.zeros_like(lse)
+        count = torch.zeros_like(lse)
+        for g in range(int(group.max().item()) + 1):
+            member = positive_mask & (group == g)
+            has = member.any(dim=1)
+            bag = torch.logsumexp(logits.masked_fill(~member, _MASKED), dim=1)
+            total = total + torch.where(has, F.softplus(lse - bag), torch.zeros_like(lse))
+            count = count + has.float()
+        per_query = total / count.clamp_min(1.0)
     else:
         per_positive = F.softplus(lse.unsqueeze(1) - logits)
         n_pos = positive_mask.sum(dim=1)

@@ -97,6 +97,7 @@ CELL_OVERRIDABLE = frozenset(
         "data.mine_rerank_static",
         "data.negative_exclude_articles",
         "data.validity",
+        "data.positive_bag",
         # 18/11/2026 (Toàn): mỗi họ mô hình được tinh chỉnh theo đúng họ; so sánh công bằng là cùng dữ liệu, cùng khóa
         # chọn và cùng ngân sách (số lượt thử, giờ GPU), không phải cùng siêu tham số. test_training_config ghim điều này.
         "search.temperature",
@@ -164,6 +165,10 @@ class DataSpec(_Strict):
     # unit: positive là unit gán nhãn (luật cũ). article: bổ sung unit cùng Điều (tối đa `article_positive_cap`
     # positive mỗi câu, positive gốc luôn giữ) và loss gộp positive kiểu multiple-instance (logsumexp).
     positive_level: Literal["unit", "article"] = "unit"
+    # Bag positive khi positive_level=article (22/11/2026): query = một bag chung cho mọi unit của mọi Điều gold (luật
+    # cũ, chỉ cần một Điều điểm cao); article = mỗi Điều gold một bag, loss trung bình trên các Điều (khớp metric
+    # recall trên mọi Điều gold, và dev_b/test_b chấm Điều phụ của câu dẫn nhiều Điều).
+    positive_bag: Literal["query", "article"] = "query"
     article_positive_cap: PositiveInt = 4
     # Thứ tự chọn unit cùng Điều làm positive thêm. unit_id: thứ tự băm (luật cũ). relevance: giảm dần theo độ
     # trùng từ vựng có trọng số IDF với câu hỏi; chỉ giữ unit có điểm >= min_ratio x điểm unit gốc.
