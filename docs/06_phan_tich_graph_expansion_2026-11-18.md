@@ -2,7 +2,7 @@
 
 Ngày 18/11/2026, cập nhật 21/11/2026. Trạng thái: **nháp phân tích**, chưa được Toàn duyệt.
 - **Mục 0–8 (18/11):** phân tích tĩnh. Không chạy lại pipeline, không train, không dùng GPU, không chấm lại bằng scorer. Mọi số đếm trực tiếp từ output đã có trên máy hoặc đọc từ code; số có gold chỉ lấy từ output notebook của Toàn (số nháp, gold overlay TEXTUAL+DATE, đợt v51).
-- **Mục 9–15 (18–19/11):** thử nghiệm đo chỗ nghẽn, sửa và thay reranker, theo yêu cầu của Sáng: "lấy checkpoint nào đó, đo xem graph nghẽn ở đâu, sửa chỗ đó", và "thử mấy reranker tốt nhất hiện nay". Các lượt này **có dùng GPU trên Kaggle** và tự chấm bằng script rà. Tất cả là **số nháp, thăm dò**, gold dựng lại 324 cặp (mục 9.2). Chưa có lượt chạy chính thức bằng pipeline thật và `score_panel.py`.
+- **Mục 9–15 (18–19/11):** thử nghiệm đo chỗ nghẽn, sửa và thay reranker, theo yêu cầu của Sáng. Các lượt này **có dùng GPU trên Kaggle** và tự chấm bằng script rà. Tất cả là **số nháp, thăm dò**, gold dựng lại 324 cặp (mục 9.2). Chưa có lượt chạy chính thức bằng pipeline thật và `score_panel.py`.
 
 ## Bảng theo dõi tiến độ
 
@@ -831,7 +831,7 @@ Nguồn hướng của Toàn: lịch sử phiên chat 18-19/11 (máy Toàn hỏn
 2. Đo lại cấu hình graph (budget 1000, đuôi dense, thứ tự `score`) trên r4 sau khi Toàn xác nhận r4 có graph. Đến lúc đó, số ở mục 16 chỉ là kết quả trên v51.
 3. Không ghi đè quyết định reranker của nhau trong `AGENTS.md` khi chưa có bước 1.
 
-### 17.4. Đã làm (20/11/2026, Sáng duyệt "thực hiện hết")
+### 17.4. Đã làm (20/11/2026, Sáng đã duyệt)
 
 - Nhánh khôi phục `sang/recover-toan-2026-11-19` đã push: 3 commit theo đúng 3 mốc của Toàn (`e4880d9`, `9665f62`, `ee596ba`; cây cuối khớp từng byte payload `ee596ba`) và 1 commit test viết lại (244 pass; 1 fail có sẵn trên nền `6ff1cd8`).
 - `LlmYesReranker` có thêm khuôn `qwen3_yesno` cho Yuanbao-Reranker-4B và 0.6B (commit `7dfda8b`, nay trên `sang/reranker-devb-r4`); điểm Yuanbao = logit(yes) − logit(no), cùng thứ tự với xác suất mà bộ chấm của Toàn dùng. Khuôn prompt kiểm bằng test so nguyên văn với `mine_rerank.py`.
@@ -999,6 +999,59 @@ Tầng pre_rerank của `C1-GD1000-ENS` giống hệt `C1-GD1000-ZR2` (recall@10
 **Giới hạn (giữ như mục 18.3):**
 - Cách gộp được chọn sau khi xem kết quả trên chính 143 câu, nên lượt chính thức chỉ xác nhận số mô phỏng, chưa phải kiểm độc lập. Cần một tập dev ngoài 143 câu để kiểm lại.
 - Gold rebuild là bản nháp; chưa chấm bằng `score_panel.py` chính thức (thiếu `scoring_inputs/B0.jsonl` và gold_reference v48 tại máy, mục 16.1).
-- Chưa kiểm giấy phép của zerank-2.
+- Giấy phép của zerank-2 và Qwen3-8B: xem mục 18.7.
 - Chi phí reranker gấp khoảng 2 lần so với GD1000-ZR2 (251 so với khoảng 120 giây mỗi câu).
+
+### 18.6. Kiểm cách gộp z-score trên dev_b r4 (22/11/2026, không dùng GPU)
+
+**Mục đích:** cách gộp z-score được chọn trên chính 143 câu. Mục này kiểm xem cách gộp có còn tăng điểm trên một tập độc lập không.
+
+**Dữ liệu:**
+- Dùng điểm đã lưu của kernel chọn reranker trên dev_b (mục 17.5): `rerank_zerank2.jsonl` và `rerank_yuanbao4b.jsonl`. Mỗi câu có 100 unit, mỗi unit có điểm.
+- Trên dev_b chưa có điểm Qwen3-8B. Vì vậy mục này gộp zerank-2 với **Yuanbao-4B**, không phải đúng cặp của `C1-GD1000-ENS`. Mục này chỉ kiểm cách gộp, không kiểm được hệ ENS.
+- Cách gộp giống mục 18.2: z-score theo từng câu trên pool 100 unit, cộng với trọng số bằng nhau, không có tham số nào được chỉnh.
+
+**Cách chấm:**
+- Gold là `positives` và `credit_units` của 400 câu `split=dev` trong `train/pairs.jsonl` của gói r4. Bản ở máy có FREEZE sha `b484b70f…` và `pairs.jsonl` sha `49b2743a…`, đều khớp FREEZE.
+- Máy không có `corpus/metadata.jsonl` của r4. Vì vậy Điều được lấy từ `unit_id` (dạng `<văn bản>:article:<số>`) thay cho `article_key`. Cách gom này tái lập đúng `score.json` gốc của cả 4 hệ (RRF, bge, zerank-2, Yuanbao-4B), lệch 0,0 ở cả ba chỉ số.
+- CI là bootstrap ghép cặp theo câu, 10.000 lần, seed 7.
+- Script để ở scratchpad, không đưa lên repo. Kết quả ở `.scratch/devb_fuse/ens_zr2_yb4b.json`.
+
+**Bảng 18.5.** Dev_b r4, 400 câu OFFICIAL_QA. Pool là RRF của BM25 và BGE-M3 gốc, độ sâu 100, không có graph, không lọc hiệu lực. Chấm cấp Điều kiểu lọc:
+
+| Hệ | recall@10 | MRR@10 | recall@100 |
+|---|---|---|---|
+| zerank-2 | 0,416 | 0,231 | 0,481 |
+| Yuanbao-4B | 0,421 | 0,261 | 0,481 |
+| gộp z(zerank-2 + Yuanbao-4B) | **0,431** | **0,262** | 0,481 |
+
+**Bảng 18.6.** Chênh lệch ghép cặp:
+
+| Cặp | recall@10 | MRR@10 |
+|---|---|---|
+| gộp − zerank-2 | +0,015 [+0,000; +0,030], thắng 8 / thua 2 | +0,031 [+0,016; +0,047], thắng 67 / thua 25 |
+| gộp − Yuanbao-4B | +0,010 [−0,005; +0,025], thắng 8 / thua 3 | +0,001 [−0,010; +0,012], thắng 37 / thua 31 |
+
+**Nhận xét:**
+- So với zerank-2 một mình, bản gộp tăng MRR@10 với CI không chứa 0. recall@10 tăng +0,015 nhưng cận dưới của CI đúng bằng 0, nên chưa kết luận được.
+- So với Yuanbao-4B một mình, bản gộp không khác biệt rõ ở cả hai chỉ số. Phần tăng MRR@10 so với zerank-2 gần bằng phần tăng của riêng Yuanbao-4B (+0,031, mục 17.5).
+- Hướng tăng so với zerank-2 cùng chiều với 143 câu (mục 18.5), nhưng nhỏ hơn: recall@10 +0,015 so với +0,033.
+- Điều này chưa đủ để nói cách gộp tăng hơn reranker mạnh nhất trong cặp. Trên dev_b, gộp hai reranker chỉ ngang Yuanbao-4B một mình.
+
+**Giới hạn:**
+- Khác cặp thành viên: Yuanbao-4B thay cho Qwen3-8B.
+- Khác pool so với panel 143 câu: không graph, không lọc thời gian, độ sâu 100 thay vì 200.
+- Khác corpus: r4 thay cho v51.
+- Muốn kiểm đúng hệ ENS trên dev_b phải chấm Qwen3-8B trên khoảng 40 nghìn cặp (mục 1b của đề xuất ngày 22/11: ước 6–9 giờ GPU, chỉ chạy được trên `n2min43`, cần duyệt).
+
+### 18.7. Giấy phép của reranker (22/11/2026)
+
+Thông tin đọc từ Hugging Face ngày 22/11/2026, gồm model card và API `api/models/...`:
+
+| Model | Revision đang ghim | Giấy phép khai báo | Ghi chú |
+|---|---|---|---|
+| `zeroentropy/zerank-2-reranker` | `5eae30d5…` | `apache-2.0` | Revision ghim trùng commit `main` hiện tại, có tiêu đề "Relicense model under Apache 2.0 (#10)". Repo có file `LICENSE` là văn bản Apache 2.0 nguyên bản. README ghi "This model is licensed under the Apache License 2.0." và không có điều khoản phi thương mại hay chỉ dùng cho nghiên cứu. |
+| `Qwen/Qwen3-Reranker-8B` | `77d193c7…` | `apache-2.0` | Revision ghim trùng commit `main`. Giấy phép chỉ khai báo trong metadata; repo không có file `LICENSE` và model card không có mục giấy phép. |
+
+Như vậy revision đang dùng của cả hai model đều khai báo Apache 2.0, cho phép dùng cho nghiên cứu và thương mại, kèm điều kiện giữ thông báo giấy phép. Chưa mở các revision cũ của zerank-2. Theo tiêu đề commit, trước commit `5eae30d` model có thể dùng giấy phép khác; điều này không ảnh hưởng vì receipt của các lượt chính thức (mục 16, 18.5) đều ghi revision `5eae30d`. Chưa kiểm giấy phép của Yuanbao-4B (không dùng trong pipeline của nhánh này).
 
