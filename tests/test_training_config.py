@@ -393,7 +393,8 @@ def test_repo_cells_only_override_allowed_keys_and_share_locked_values():
                 "_v2_r7_off33",  # 22/11: như _v2_r6_off33, corpus r7 (bỏ văn bản dịch, VBHN, bản nạp trùng; cụm giữ ra)
                 "_v2_r7ab_off33",  # 22/11: như _v2_r7_off33, positive_bag=article
                 "_v2_r8ab_off40",  # 23/11: như _v2_r7ab_off33, corpus r8, không external, syn nhiều Điều
-                "_v2_r9ab_5ep",  # 23/11: như _v2_r8ab_off40, corpus r9, thêm lô 2b, 5 epoch patience 4
+                "_v2_r9ab_5ep",
+                "_v2_r9ab_10ep",  # 23/11: như _v2_r9ab_5ep, trần 10 epoch  # 23/11: như _v2_r8ab_off40, corpus r9, thêm lô 2b, 5 epoch patience 4
             )
         )
     ]
