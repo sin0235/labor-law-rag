@@ -1,0 +1,67 @@
+# c1_mmbert_v2_r9b_10ep (23/11/2026 23:55, Toàn: "đẩy 1 phiên mmbert lên acc chính với đúng cấu hình của P1 mới"): C1-mmBERT-base trên cùng gói `2026-11-18_r9/train_package_multi3`
+# (FREEZE eff51a21…) và cùng quy trình với p1_bge_m3_v2_r9b_10ep: official_train_repeat 3,56 (40,0:60,0, 152 bước mỗi epoch), warmup 45, plateau lr_halve_patience 1 (cứ một lần dev
+# không cải thiện giảm lr một nửa), trần 10 epoch, early_stopping_patience 4, positive_bag article. Khác P1 ở backbone, lr 8e-5 (chọn khi build kernel), temperature 0,05 và
+# eval.encode_devices rỗng (torch.compile của ModernBERT không an toàn khi mã hóa corpus đa luồng).
+extends: base.yaml
+model:
+  name: jhu-clsp/mmBERT-base
+  revision: c5955035435e2bf121cde7f3c8863ef52ff35d82
+  pooling: mean
+  max_seq_length: 8192
+search:
+  lr: [4.0e-5, 8.0e-5, 1.0e-4]
+  temperature: [0.05]
+data:
+  freeze_sha256: eff51a2192c9046361dcb59681663ee587c6c43224c8fd1a459691c9b445fe0a
+  pairs: train/pairs.jsonl
+  units: corpus/logical_retrieval_units.jsonl
+  metadata: corpus/metadata.jsonl
+  graph_edges: corpus/graph_edges.jsonl
+  positive_level: article
+  positive_bag: article
+  article_sibling_order: relevance
+  article_sibling_min_ratio: 0.5
+  exclude_articles: null
+  exclude_articles_sha256: null
+  extra_dev: null
+  extra_dev_sha256: null
+  official_train_repeat: 3.56
+  dev_pipeline: null
+  dev_pipeline_sha256: null
+  mine_dense_keep: 4
+  mine_dense_top_k: 64
+  mine_dense_ratio: 0.95
+  near_duplicates: corpus/near_duplicates.jsonl
+  mine_rerank_model: Yuanbao-Search/Yuanbao-Reranker-0.6B
+  mine_rerank_revision: 0101299a7937a016848d8d55b092f6e31cfa312d
+  mine_rerank_threshold: 0.95
+  mine_rerank_pool: 8
+  mine_rerank_device: cuda:1
+  mine_rerank_async: true
+  mine_rerank_static: false
+  mine_rerank_cache: null
+  negative_exclude_articles: train/exclude_negative_articles.json
+  validity: corpus/validity.jsonl
+train:
+  max_epochs: 10
+  time_budget_hours: 11.0
+  warmup_ratio: null
+  warmup_steps: 45
+  warmup_epochs: null
+  lr_plateau: true
+  lr_halve_patience: 1
+  lr_decay: linear
+  early_stopping_patience: 4
+  snapshot_steps: []
+  early_stopping_min_delta: 0.0
+eval:
+  every_steps: null
+  encode_devices: []
+  evals_per_epoch: 2
+  select_metric: recall@10
+  select_origin: OFFICIAL_QA
+  select_level: article
+  select_k: 100
+  select_guard_k: 10
+  select_guard_margin: 0.02
+output_dir: /kaggle/working/c1_mmbert_v2
