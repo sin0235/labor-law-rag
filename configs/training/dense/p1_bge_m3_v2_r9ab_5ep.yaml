@@ -5,9 +5,9 @@
 # bằng terra, 1.837 câu lô 2b; 205 câu nhiều Điều), không external; lặp câu chính thức 3,5 nên khoảng 33:67.
 # Lịch lr: plateau thay cosine (lr hằng 1e-5 sau 16 bước khởi động, giảm một nửa sau 2 lần chấm dev không cải thiện), trần 5 epoch,
 # early_stopping_patience 4 (tính theo lần chấm dev, mỗi epoch 2 lần: 4 lần liền không cải thiện thì dừng).
-# Tối ưu: train.parallel_devices cuda:1 (bước GradCache chia cho hai GPU, bản sao cũng mã hóa corpus lúc chấm dev). Kernel kiểm
-# (23/11) đo 60,0 -> 33,1 giây mỗi bước (1,85 lần), parity gradient chưa khớp do dropout attention còn bật trong script kiểm, chưa
-# kiểm lại; Toàn chấp nhận chạy thật và xử lý sau.
+# Tối ưu: eval.encode_devices cuda:1 (bản sao encoder mã hóa corpus lúc chấm dev, đỡ khoảng 9 phút mỗi lần). KHÔNG bật train.parallel_devices:
+# lượt thật 23/11 (kernel version 1, parallel_devices cuda:1) chậm 234 giây mỗi bước khi Yuanbao chấm negative nền trên cùng cuda:1, so với
+# 70 giây khi một GPU; kernel kiểm (60,0 -> 33,1 giây) đo lúc Yuanbao rảnh nên không thấy tranh chấp.
 extends: base.yaml
 model:
   name: BAAI/bge-m3
@@ -59,7 +59,7 @@ train:
   early_stopping_patience: 4
   snapshot_steps: []
   early_stopping_min_delta: 0.0
-  parallel_devices: ["cuda:1"]
+  parallel_devices: []
 eval:
   every_steps: null
   encode_devices: ["cuda:1"]
