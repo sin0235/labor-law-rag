@@ -108,6 +108,7 @@ CELL_OVERRIDABLE = frozenset(
         "train.early_stopping_patience",
         "train.time_budget_hours",
         "train.freeze_layers",
+        "train.parallel_devices",
         "eval.batch_tokens",
         # 23/11/2026 (Toàn "sửa trainer đi"): GPU phụ cùng encode corpus lúc eval; không đổi dữ liệu hay khóa chọn.
         "eval.encode_devices",
@@ -299,6 +300,11 @@ class TrainSpec(_Strict):
     # Chống học thuộc (18/11/2026): đóng băng lớp embedding và N lớp transformer dưới cùng của backbone, chỉ train các
     # lớp trên. 0 = train toàn bộ (luật cũ). Giảm số tham số thay đổi để giữ năng lực tổng quát của mô hình gốc.
     freeze_layers: Annotated[int, Field(ge=0)] = 0
+    # GPU phụ (vd ["cuda:1"]) cùng làm bước GradCache (23/11/2026, Toàn "làm mục 1"): mini-batch chia vòng tròn cho GPU
+    # train và các bản sao, gradient của bản sao cộng về model chính trước bước optimizer. Cùng batch, cùng loss toàn
+    # batch nên gradient như một GPU (khác sai số số học và mặt nạ dropout). Bản sao cũng encode corpus lúc eval.
+    # [] = một GPU như trước.
+    parallel_devices: list[str] = Field(default_factory=list)
     # null: tắt GradCache (cả batch vừa VRAM). Số nguyên: tổng token tối đa mỗi mini-batch
     # (như ``mini_batch_num_tokens`` của sentence-transformers), vì độ dài window lệch rất xa.
     gradcache_mini_batch_tokens: PositiveInt | None

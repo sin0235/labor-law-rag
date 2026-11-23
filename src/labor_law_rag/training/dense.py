@@ -612,7 +612,15 @@ def positive_pooling_of(data) -> str:
 
 
 def backward_batch(
-    model, batch: Batch, temperature, device, amp, scaler, budget, positive_pooling="mean"
+    model,
+    batch: Batch,
+    temperature,
+    device,
+    amp,
+    scaler,
+    budget,
+    positive_pooling="mean",
+    helpers=(),
 ):
     """Tính loss của batch và backward vào tham số; GradCache khi `budget` là số nguyên.
 
@@ -667,28 +675,53 @@ def backward_batch(
         result.stats.update(diag)
         return result
 
-    # GradCache bước 1: encode không gradient, giữ trạng thái RNG của từng mini-batch.
+    # GradCache bước 1: encode không gradient, giữ trạng thái RNG của từng mini-batch. Có `helpers`
+    # (train.parallel_devices) thì mini-batch thứ j của mỗi phía giao cho máy j % số máy (plan đã xếp theo độ dài nên
+    # các máy nhận gần bằng token); mỗi máy chạy trong một thread riêng, embedding gom về `device`.
+    from concurrent.futures import ThreadPoolExecutor
+
     from sentence_transformers.base.losses.gradcache import RandContext
+
+    workers = [(model, device), *helpers]
+    if helpers:
+        sync_helpers(model, helpers)
+
+    def run_workers(job):
+        if len(workers) == 1:
+            return [job(0)]
+        with ThreadPoolExecutor(len(workers)) as pool:
+            futures = [pool.submit(job, w) for w in range(len(workers))]
+            return [f.result() for f in futures]
 
     started = _phase_start(device)
     cached = []
     for (texts, lengths), plan in zip(sides, plans, strict=True):
-        chunks = []
-        rep = None
-        for idx in plan:
-            features = _features(model, [texts[i] for i in idx], device)
-            state = RandContext(*[v for v in features.values() if isinstance(v, torch.Tensor)])
-            try:
-                with torch.no_grad():
-                    emb = _forward(model, features, amp)
-            except torch.OutOfMemoryError as error:
-                _oom_note(error, lengths, idx, budget)
-                raise
-            if rep is None:
-                rep = emb.new_empty((len(texts), emb.shape[1]))
-            rep[idx] = emb
-            chunks.append((idx, features, state))
-        cached.append((rep.detach().requires_grad_(), chunks, lengths))
+
+        def encode_part(w, texts=texts, lengths=lengths, plan=plan):
+            enc, dev = workers[w]
+            out = []
+            for idx in plan[w :: len(workers)]:
+                features = _features(enc, [texts[i] for i in idx], dev)
+                state = RandContext(*[v for v in features.values() if isinstance(v, torch.Tensor)])
+                try:
+                    with torch.no_grad():
+                        emb = _forward(enc, features, amp)
+                except torch.OutOfMemoryError as error:
+                    _oom_note(error, lengths, idx, budget)
+                    raise
+                out.append((idx, features, state, emb))
+            return out
+
+        rep_emb, chunks = None, []
+        for w, part in enumerate(run_workers(encode_part)):
+            for idx, features, state, emb in part:
+                if rep_emb is None:
+                    rep_emb = torch.empty(
+                        (len(texts), emb.shape[1]), dtype=emb.dtype, device=device
+                    )
+                rep_emb[idx] = emb.to(device)
+                chunks.append((w, idx, features, state))
+        cached.append((rep_emb.detach().requires_grad_(), chunks, lengths))
     _phase_end(device, started, "encode", diag)
     # Bước 2: loss trên embedding, lấy gradient theo embedding.
     if device.type == "cuda":
@@ -696,23 +729,33 @@ def backward_batch(
     started = time.monotonic()
     result = loss_of(cached[0][0], cached[1][0])
     scaled(result.loss).backward()
-    # Bước 3: encode lại có gradient từng mini-batch, nối gradient đã cache.
-    for rep, chunks, lengths in cached:
-        for idx, features, state in chunks:
-            try:
-                with state:
-                    emb = _forward(model, features, amp)
-                torch.dot(emb.flatten(), rep.grad[idx].flatten()).backward()
-            except torch.OutOfMemoryError as error:
-                _oom_note(error, lengths, idx, budget)
-                raise
+
+    # Bước 3: encode lại có gradient từng mini-batch, nối gradient đã cache; mỗi máy làm đúng mini-batch của mình.
+    def reencode_part(w):
+        enc, dev = workers[w]
+        for rep_emb, chunks, lengths in cached:
+            for owner, idx, features, state in chunks:
+                if owner != w:
+                    continue
+                try:
+                    with state:
+                        emb = _forward(enc, features, amp)
+                    grad = rep_emb.grad[idx].to(dev)
+                    torch.dot(emb.flatten(), grad.flatten()).backward()
+                except torch.OutOfMemoryError as error:
+                    _oom_note(error, lengths, idx, budget)
+                    raise
+
+    run_workers(reencode_part)
+    if helpers:
+        gather_helper_grads(model, helpers)
     _phase_end(device, started, "reencode", diag)
     result.stats.update(diag)
     return result
 
 
 def backward_training_batch(
-    model, batch, temperature, device, amp, scaler, budget, positive_pooling, optimizer
+    model, batch, temperature, device, amp, scaler, budget, positive_pooling, optimizer, helpers=()
 ):
     """Thử lại cùng batch khi GradCache OOM; xóa gradient dở và khôi phục RNG trước khi chia nhỏ."""
     rng = _rng_state() if budget is not None else None
@@ -720,7 +763,7 @@ def backward_training_batch(
     while True:
         try:
             result = backward_batch(
-                model, batch, temperature, device, amp, scaler, budget, positive_pooling
+                model, batch, temperature, device, amp, scaler, budget, positive_pooling, helpers
             )
             result.stats["gc_oom_retries"] = float(retries)
             if budget is not None:
@@ -736,6 +779,8 @@ def backward_training_batch(
                 raise
         # Ra khỏi except trước khi thu hồi tensor trong traceback của lần backward lỗi.
         optimizer.zero_grad(set_to_none=True)
+        for replica, _ in helpers:
+            replica.zero_grad(set_to_none=True)
         gc.collect()
         if device.type == "cuda":
             torch.cuda.empty_cache()
@@ -872,8 +917,13 @@ def encode_split(model, texts, lengths, device, amp, budget, helpers=()) -> torc
     return out
 
 
-def make_encode_helpers(model, devices) -> list:
-    """Bản sao encoder ở chế độ eval trên từng GPU phụ (`eval.encode_devices`); trọng số đồng bộ bằng `sync_helpers`."""
+def make_encode_helpers(model, devices, trainable: bool = False) -> list:
+    """Bản sao encoder trên từng GPU phụ; trọng số đồng bộ bằng `sync_helpers`.
+
+    `trainable=False` (`eval.encode_devices`): bản sao chỉ encode lúc eval, đóng băng mọi tham số.
+    `trainable=True` (`train.parallel_devices`): bản sao còn làm một phần bước GradCache, giữ nguyên cờ
+    `requires_grad` của model chính (kể cả lớp bị `freeze_layers`).
+    """
     import copy
 
     helpers = []
@@ -881,22 +931,42 @@ def make_encode_helpers(model, devices) -> list:
         dev = torch.device(name)
         if dev.type == "cuda" and torch.cuda.device_count() <= (dev.index or 0):
             raise DenseTrainingError(
-                f"encode_devices cần {name}, máy chỉ có {torch.cuda.device_count()} GPU"
+                f"GPU phụ {name} không có, máy chỉ có {torch.cuda.device_count()} GPU"
             )
         replica = copy.deepcopy(model).to(dev)
-        replica.eval()
-        for param in replica.parameters():
-            param.requires_grad_(False)
+        replica.train(trainable and model.training)
+        if not trainable:
+            for param in replica.parameters():
+                param.requires_grad_(False)
         helpers.append((replica, dev))
     return helpers
 
 
+@torch.no_grad()
 def sync_helpers(model, helpers) -> None:
-    """Chép trọng số hiện tại của model train sang mọi bản sao trước khi encode."""
-    state = model.state_dict()
+    """Chép trọng số của model train sang mọi bản sao (cùng chế độ train/eval), xóa gradient của bản sao."""
     for replica, _ in helpers:
-        replica.load_state_dict(state)
-        replica.eval()
+        for dst, src in zip(replica.parameters(), model.parameters(), strict=True):
+            dst.copy_(src)
+        for dst, src in zip(replica.buffers(), model.buffers(), strict=True):
+            dst.copy_(src)
+        replica.train(model.training)
+        replica.zero_grad(set_to_none=True)
+
+
+@torch.no_grad()
+def gather_helper_grads(model, helpers) -> None:
+    """Cộng gradient của các bản sao vào gradient của model chính (sau GradCache, trước optimizer)."""
+    for replica, _ in helpers:
+        for dst, src in zip(model.parameters(), replica.parameters(), strict=True):
+            if src.grad is None:
+                continue
+            grad = src.grad.to(dst.device)
+            if dst.grad is None:
+                dst.grad = grad
+            else:
+                dst.grad.add_(grad)
+        replica.zero_grad(set_to_none=True)
 
 
 def encode_corpus(
@@ -1904,11 +1974,21 @@ def train(
             flush=True,
         )
 
-    encode_helpers = make_encode_helpers(model, cfg.eval.encode_devices)
-    if encode_helpers:
+    if cfg.train.parallel_devices and cfg.eval.encode_devices not in (
+        [],
+        cfg.train.parallel_devices,
+    ):
+        raise DenseTrainingError("eval.encode_devices phải rỗng hoặc trùng train.parallel_devices")
+    train_helpers = make_encode_helpers(model, cfg.train.parallel_devices, trainable=True)
+    # bản sao train cũng encode corpus lúc eval (không giữ hai bản sao trên cùng GPU)
+    encode_helpers = train_helpers or make_encode_helpers(model, cfg.eval.encode_devices)
+    if train_helpers:
         print(
-            f"[eval] encode corpus song song trên {device} + {cfg.eval.encode_devices}", flush=True
+            f"[train] GradCache song song trên {device} + {cfg.train.parallel_devices}", flush=True
         )
+    if encode_helpers:
+        devices = cfg.train.parallel_devices or cfg.eval.encode_devices
+        print(f"[eval] encode corpus song song trên {device} + {devices}", flush=True)
 
     current_mined: dict = {}
     if cfg.data.mine_dense_keep and (out / MINED_FILE).exists():  # resume: N_DENSE đang dùng
@@ -2144,6 +2224,7 @@ def train(
                 cfg.train.gradcache_mini_batch_tokens,
                 positive_pooling_of(cfg.data),
                 optimizer,
+                train_helpers,
             )
             lr_used = scheduler.get_last_lr()[0]
             grad_norm, skipped = optimizer_step(

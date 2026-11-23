@@ -308,6 +308,27 @@ def test_gradcache_gradients_match_full_batch(setup):
         assert torch.allclose(a, b, atol=1e-5, rtol=1e-4)
 
 
+def test_gradcache_split_over_helper_matches_single_device(setup):
+    """train.parallel_devices: mini-batch chia cho bản sao, gradient cộng về model chính như một máy."""
+    run, _ = setup()
+    model, batch, _ = _model_and_batch(run)
+    model.eval()  # tắt dropout: hai cách phải ra cùng gradient
+    assert len(dense.token_chunks(batch.window_lengths, 40)) > 1
+    single = dense.backward_batch(model, batch, 0.05, torch.device("cpu"), None, None, 40)
+    expected = _grads(model)
+    model.zero_grad(set_to_none=True)
+    helpers = dense.make_encode_helpers(model, ["cpu"], trainable=True)
+    with torch.no_grad():  # bản sao lệch trọng số: sync_helpers phải chép lại trước khi encode
+        next(helpers[0][0].parameters()).add_(1.0)
+    split = dense.backward_batch(
+        model, batch, 0.05, torch.device("cpu"), None, None, 40, "mean", helpers
+    )
+    assert torch.allclose(single.loss, split.loss, atol=1e-6)
+    for a, b in zip(expected, _grads(model), strict=True):
+        assert torch.allclose(a, b, atol=1e-5, rtol=1e-4)
+    assert all(p.grad is None for p in helpers[0][0].parameters())
+
+
 def test_loss_decreases_on_repeated_batch(setup):
     run, _ = setup()
     model, batch, _ = _model_and_batch(run)
@@ -382,6 +403,23 @@ def test_significant_gain_uses_reference_and_threshold():
         [0.45, 0.90, 0.99, -9], ref, 0.0
     )  # recall chính tụt: không hơn
     assert dense.significant_gain([0.5, 0.401, 0.60, -9], ref, 0.0)  # min_delta 0 = mọi tăng
+
+
+def test_full_run_with_parallel_device_completes_and_reuses_replica_for_eval(setup, tmp_path):
+    """Nối dây train.parallel_devices trong vòng train: chạy hết lịch, chấm dev đủ lần, encode eval dùng bản sao."""
+    run, record = setup(train={"parallel_devices": ["cpu"]})
+    state = dense.train(run, record, device="cpu")
+    assert state["status"] == "COMPLETED" and state["step"] == 6
+    assert [h["step"] for h in state["dev_history"]] == [0, 2, 4, 6]
+    with pytest.raises(dense.DenseTrainingError, match="encode_devices"):
+        dense.train(
+            *setup(
+                name="bad",
+                train={"parallel_devices": ["cpu"]},
+                evaluation={"encode_devices": ["cuda:3"]},
+            ),
+            device="cpu",
+        )
 
 
 def test_min_delta_makes_small_gains_count_toward_patience(setup):
