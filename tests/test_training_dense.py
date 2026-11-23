@@ -1577,9 +1577,19 @@ def test_negative_exclude_articles_blocks_static_and_mined_negatives(setup, tmp_
         assert all(view.article[x["unit_id"]] not in held for x in items)
 
 
-def test_not_live_matches_official_in_force():
-    from labor_law_rag.official.validity import in_force
+def _in_force(validity: dict, as_of: str) -> bool:
+    """Quy tắc hiệu lực của corpus v2, chép nguyên từ `labor_law_rag.official.validity.in_force` (module đó chưa được git
+    theo dõi nên CI không import được): [valid_from, valid_to), thiếu cận thì mở."""
+    start, end = validity["valid_from"], validity["valid_to"]
+    if start is not None and as_of < start:
+        return False
+    if end is not None:
+        return as_of < end
+    return True
 
+
+def test_not_live_matches_official_in_force():
+    in_force = _in_force
     rows = [
         {"unit_id": "a", "valid_from": "2020-01-01", "valid_to": "2021-01-01"},
         {"unit_id": "b", "valid_from": None, "valid_to": "2020-06-01"},
