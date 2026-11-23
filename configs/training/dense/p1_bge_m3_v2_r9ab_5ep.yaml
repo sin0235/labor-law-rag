@@ -1,8 +1,8 @@
 # p1_bge_m3_v2_r9ab_5ep (23/11/2026, Toàn: "Sửa nốt đi" sau rà corpus, patience 4, tối đa 5 epoch): như p1_bge_m3_v2_r8ab_off40,
-# trên corpus r9 (`2026-11-18_r9/train_package_multi`, FREEZE 4ff10961…): thêm luật cắt chữ ký và "Nơi nhận" còn sót
+# trên corpus r9 (`2026-11-18_r9/train_package_multi2`, FREEZE 090b0c96…): thêm luật cắt chữ ký và "Nơi nhận" còn sót
 # (1.473 provision), header unit bỏ hậu tố `~n` (3.022 unit), `article_equiv` dựng lại trên văn bản r9. Dữ liệu: 1.092 câu
-# chính thức + 7.635 câu syn (5.798 lô 1 trừ 100 câu thay, 100 câu nhiều Điều chấm bằng terra, 1.837 câu lô 2b; 163 câu nhiều
-# Điều), không external; lặp câu chính thức 3,5 nên khoảng 33:67. max_epochs 5, early_stopping_patience 4 (tính theo lần
+# chính thức + 7.635 câu syn (5.798 lô 1 trừ 142 câu một Điều bị thay, 142 câu nhiều Điều chấm bằng terra, 1.837 câu lô 2b;
+# 205 câu nhiều Điều), không external; lặp câu chính thức 3,5 nên khoảng 33:67. max_epochs 5, early_stopping_patience 4 (tính theo lần
 # chấm dev, mỗi epoch 2 lần: 2 epoch không cải thiện thì dừng); lịch lr cosine theo 5 epoch.
 extends: base.yaml
 model:
@@ -14,7 +14,7 @@ search:
   lr: [1.0e-5]
   temperature: [0.02, 0.05, 0.1]
 data:
-  freeze_sha256: 4ff1096171706dfa48b5a005973cdff75ff69ce840ec548ed4ab8ee6d71865e7
+  freeze_sha256: 090b0c969df5a3e8c31ca37249ce574f17325e88b4522a8dcca33f53297a0cc1
   pairs: train/pairs.jsonl
   units: corpus/logical_retrieval_units.jsonl
   metadata: corpus/metadata.jsonl
