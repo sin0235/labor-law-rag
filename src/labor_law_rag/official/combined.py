@@ -11,6 +11,7 @@ Cách tính điểm giữ nguyên `scripts/official_v2/eval_retrieval.py`: Recal
 
 from __future__ import annotations
 
+import hashlib
 import random
 from collections.abc import Iterable, Mapping, Sequence
 
@@ -36,9 +37,38 @@ def rank_articles(
     article_of: Mapping[str, str],
     validity_of: Mapping[str, dict],
     query_time: str | None,
+    filter_validity: bool = True,
 ) -> list[str]:
-    """Điều theo thứ tự xuất hiện đầu tiên, bỏ unit hết hiệu lực tại `query_time`, KHÔNG mask (mask áp sau, theo tập)."""
-    return live_articles(unit_ids, article_of, validity_of, query_time)
+    """Điều theo thứ tự xuất hiện đầu tiên, bỏ unit hết hiệu lực tại `query_time`, KHÔNG mask (mask áp sau, theo tập).
+
+    `filter_validity=False` dành cho hệ không có bộ lọc thời gian theo định nghĩa (B0); phải truyền tường minh và được ghi
+    vào meta của xếp hạng, vì xếp hạng lọc và không lọc không được trộn trong cùng một bảng.
+    """
+    return live_articles(
+        unit_ids, article_of, validity_of, query_time, filter_validity=filter_validity
+    )
+
+
+def unit_set_sha256(unit_ids: Iterable[str]) -> str:
+    """Dấu vân tay tập unit_id (không phụ thuộc thứ tự): BM25 và dense phải xếp hạng trên cùng một tập unit."""
+    digest = hashlib.sha256()
+    for uid in sorted(unit_ids):
+        digest.update(uid.encode("utf-8") + b"\n")
+    return digest.hexdigest()
+
+
+def fine_tuned_on_full(
+    sets: Iterable[str], dense_tags: Iterable[str], untrained: Iterable[str]
+) -> list[str]:
+    """Các model dense bị chấm trên `eval_full` mà chưa khai là không huấn luyện trên Q&A.
+
+    `eval_full` chứa câu train (trường `in_train`), nên chỉ hệ không huấn luyện trên Q&A (Q1, mốc không train của Q2) được
+    chấm ở đó. Mặc định coi model là đã fine-tune; phải khai `untrained` tường minh để được chấm `eval_full`.
+    """
+    if "eval_full" not in set(sets):
+        return []
+    free = set(untrained)
+    return [t for t in dense_tags if t not in free]
 
 
 def drop_masked(ranked: Sequence[str], mask: Iterable[str]) -> list[str]:

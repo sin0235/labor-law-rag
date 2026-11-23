@@ -10,11 +10,13 @@ import torch
 from labor_law_rag.official.combined import (
     article_key,
     drop_masked,
+    fine_tuned_on_full,
     hybrid,
     paired_diff,
     rank_articles,
     score_ranking,
     summarize,
+    unit_set_sha256,
 )
 from labor_law_rag.official.evaluate import rrf
 from labor_law_rag.official.ranking import live_articles
@@ -251,3 +253,115 @@ def test_rank_dense_matches_brute_force_and_two_device_split(tmp_path):
             )  # unit hết hiệu lực bị loại
     meta = json.loads((one / "meta_tiny.json").read_text("utf-8"))
     assert meta["queries"] == 5 and meta["units"] == 30 and meta["queries_sha256"]
+    assert meta["filter_validity"] is True and meta["unit_set_sha256"] == unit_set_sha256(ids)
+    # B0: tắt lọc hiệu lực tường minh thì unit hết hiệu lực quay lại xếp hạng và meta ghi đúng chế độ
+    three = tmp_path / "three"
+    rank_dense.main([*common, "--devices", "cpu", "--no-validity-filter", "--out", str(three)])
+    unfiltered = _read_gz(three / "dense_rankings_tiny.jsonl.gz")
+    assert json.loads((three / "meta_tiny.json").read_text("utf-8"))["filter_validity"] is False
+    assert any(a.startswith("doc2:") for a in unfiltered["q1"])  # q1 hỏi ngày 2024-05-01
+
+
+# ---------------------------------------------------------------------------------------------
+# chốt chặn của bộ chấm: eval_full chỉ cho hệ không huấn luyện trên Q&A; meta BM25 và dense phải khớp
+
+
+def test_filter_validity_off_keeps_expired_and_defaults_to_on():
+    article_of = {"a#0": "A", "b#0": "B"}
+    validity = {
+        "a#0": {"valid_from": None, "valid_to": None},
+        "b#0": {"valid_from": None, "valid_to": "2020-01-01"},
+    }
+    assert rank_articles(["b#0", "a#0"], article_of, validity, "2024-01-01") == ["A"]
+    assert rank_articles(["b#0", "a#0"], article_of, validity, "2024-01-01", False) == ["B", "A"]
+
+
+def test_unit_set_fingerprint_ignores_order_but_not_content():
+    assert unit_set_sha256(["a", "b", "c"]) == unit_set_sha256(["c", "a", "b"])
+    assert unit_set_sha256(["a", "b"]) != unit_set_sha256(["a", "b", "c"])
+
+
+def test_fine_tuned_models_are_blocked_from_eval_full_unless_declared_untrained():
+    sets = ["dev_b", "test_b", "eval_full"]
+    assert fine_tuned_on_full(sets, ["p1", "base"], ["base"]) == ["p1"]
+    assert fine_tuned_on_full(sets, ["base"], ["base"]) == []
+    assert (
+        fine_tuned_on_full(["dev_b", "test_b"], ["p1"], []) == []
+    )  # không có eval_full thì không chặn
+    assert fine_tuned_on_full(sets, ["p1"], []) == ["p1"]  # mặc định coi là đã fine-tune
+
+
+def _write_rankings(path: Path, rows: dict[str, list[str]]) -> None:
+    with gzip.open(path, "wt", encoding="utf-8") as sink:
+        for qid, articles in rows.items():
+            sink.write(json.dumps({"query_id": qid, "articles": articles}) + "\n")
+
+
+def _scoring_fixture(tmp_path: Path, dense_unit_hash: str | None = None):
+    root = tmp_path / "root"
+    (root / "datasets").mkdir(parents=True)
+    row = {"query_id": "q1", "gold": ["d:1"], "mask": [], "stratum": "single"}
+    for name in ("dev_b", "test_b", "eval_full"):
+        (root / "datasets" / f"{name}.jsonl").write_text(json.dumps(row) + "\n", "utf-8")
+    inputs, out = tmp_path / "in", tmp_path / "out"
+    inputs.mkdir()
+    _write_rankings(inputs / "bm25.jsonl.gz", {"q1": ["d:1", "d:2"]})
+    meta = {"unit_set_sha256": unit_set_sha256(["u1", "u2"]), "filter_validity": True}
+    (inputs / "bm25_meta.json").write_text(json.dumps(meta), "utf-8")
+    for tag in ("base", "p1"):
+        _write_rankings(inputs / f"dense_rankings_{tag}.jsonl.gz", {"q1": ["d:2", "d:1"]})
+        dense_meta = dict(meta, unit_set_sha256=dense_unit_hash or meta["unit_set_sha256"])
+        (inputs / f"meta_{tag}.json").write_text(json.dumps(dense_meta), "utf-8")
+    return root, inputs, out
+
+
+def _argv(root, inputs, out, *extra):
+    return [
+        "--root",
+        str(root),
+        "--bm25",
+        str(inputs / "bm25.jsonl.gz"),
+        "--dense",
+        f"base={inputs / 'dense_rankings_base.jsonl.gz'}",
+        f"p1={inputs / 'dense_rankings_p1.jsonl.gz'}",
+        "--out",
+        str(out),
+        *extra,
+    ]
+
+
+def test_score_rankings_refuses_fine_tuned_model_on_eval_full(tmp_path, monkeypatch):
+    import score_rankings
+
+    root, inputs, out = _scoring_fixture(tmp_path)
+    monkeypatch.setattr(sys, "argv", ["x", *_argv(root, inputs, out, "--untrained", "base")])
+    with pytest.raises(SystemExit, match="in_train"):
+        score_rankings.main()
+    assert not out.exists()  # dừng trước khi ghi bất cứ thứ gì
+    # chỉ chấm dev_b và test_b thì hợp lệ; eval_full hợp lệ khi mọi model khai không huấn luyện
+    monkeypatch.setattr(sys, "argv", ["x", *_argv(root, inputs, out, "--sets", "dev_b", "test_b")])
+    score_rankings.main()
+    ok = tmp_path / "ok"
+    monkeypatch.setattr(sys, "argv", ["x", *_argv(root, inputs, ok, "--untrained", "base", "p1")])
+    score_rankings.main()
+    assert (ok / "results.json").is_file()
+
+
+def test_score_rankings_stops_on_unit_set_or_validity_mode_mismatch(tmp_path, monkeypatch):
+    import score_rankings
+
+    root, inputs, out = _scoring_fixture(tmp_path, dense_unit_hash="0" * 64)
+    monkeypatch.setattr(sys, "argv", ["x", *_argv(root, inputs, out, "--untrained", "base", "p1")])
+    with pytest.raises(SystemExit, match="unit_set_sha256"):
+        score_rankings.main()
+    root, inputs, out = _scoring_fixture(tmp_path / "b")
+    bm25_meta = json.loads((inputs / "bm25_meta.json").read_text("utf-8"))
+    (inputs / "bm25_meta.json").write_text(
+        json.dumps(bm25_meta | {"filter_validity": False}), "utf-8"
+    )  # BM25 không lọc trộn với dense có lọc
+    monkeypatch.setattr(sys, "argv", ["x", *_argv(root, inputs, out, "--untrained", "base", "p1")])
+    with pytest.raises(SystemExit, match="filter_validity"):
+        score_rankings.main()
+    (inputs / "meta_p1.json").unlink()
+    with pytest.raises(SystemExit, match="thiếu meta"):
+        score_rankings.main()

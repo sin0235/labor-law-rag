@@ -6,7 +6,11 @@ từng tập (`datasets/<tập>.jsonl`), tính đúng như `eval_retrieval.py` (
 
   PYTHONPATH=src python scripts/official_v2/score_rankings.py --root data/processed/official_v2/2026-11-18_r9 \
       --bm25 inputs/bm25_rankings.jsonl.gz --dense p1_r8=out/dense_rankings_p1_r8.jsonl.gz base=out/dense_rankings_base.jsonl.gz \
-      --pair p1_r8:base --out results/
+      --untrained base --pair p1_r8:base --out results/
+
+Hai chốt chặn (23/11/2026). (1) Model dense mặc định coi là đã fine-tune trên Q&A: chấm `eval_full` (có câu train, trường
+`in_train`) cần khai `--untrained <tag>` cho từng model không huấn luyện; model khác chỉ chấm `dev_b`/`test_b`. (2) Cạnh mỗi tệp
+xếp hạng phải có meta (`bm25_meta.json`, `meta_<tag>.json`): cùng dấu vân tay tập unit và cùng `filter_validity`, nếu không dừng.
 """
 
 import argparse
@@ -18,6 +22,7 @@ from pathlib import Path
 from labor_law_rag.official.combined import (
     KS,
     drop_masked,
+    fine_tuned_on_full,
     hybrid,
     paired_diff,
     score_ranking,
@@ -28,6 +33,24 @@ from labor_law_rag.official.combined import (
 def read_rankings(path: Path) -> dict[str, list[str]]:
     with gzip.open(path, "rt", encoding="utf-8") as handle:
         return {r["query_id"]: r["articles"] for r in map(json.loads, handle)}
+
+
+def check_meta(bm25_path: Path | None, dense_paths: dict[str, Path]) -> None:
+    """BM25 và mọi dense phải xếp hạng trên cùng tập unit và cùng chế độ lọc hiệu lực; thiếu meta thì dừng."""
+    metas = {}
+    if bm25_path is not None:
+        metas["bm25"] = bm25_path.with_name("bm25_meta.json")
+    for tag, path in dense_paths.items():
+        metas[tag] = path.with_name(f"meta_{tag}.json")
+    loaded = {}
+    for tag, path in metas.items():
+        if not path.is_file():
+            raise SystemExit(f"thiếu meta {path} cho {tag}")
+        loaded[tag] = json.loads(path.read_text(encoding="utf-8"))
+    for key in ("unit_set_sha256", "filter_validity"):
+        values = {tag: m.get(key) for tag, m in loaded.items()}
+        if None in values.values() or len(set(map(str, values.values()))) > 1:
+            raise SystemExit(f"meta không khớp hoặc thiếu {key}: {values}")
 
 
 def read_neighbors(root: Path) -> dict[str, set[str]]:
@@ -73,15 +96,31 @@ def main() -> None:
     parser.add_argument("--bm25", type=Path)
     parser.add_argument("--dense", nargs="*", default=[], help="tag=đường_dẫn dense_rankings")
     parser.add_argument("--sets", nargs="+", default=["dev_b", "test_b", "eval_full"])
+    parser.add_argument(
+        "--untrained",
+        nargs="*",
+        default=[],
+        help="tag không huấn luyện trên Q&A (được chấm eval_full); tag khác bị chặn ở eval_full",
+    )
     parser.add_argument("--pair", nargs="*", default=[], help="A:B so sánh ghép cặp (tên hệ)")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
-    args.out.mkdir(parents=True, exist_ok=True)
-    bm25 = read_rankings(args.bm25) if args.bm25 else None
-    dense = {}
+    dense_paths = {}
     for entry in args.dense:
         tag, _, path = entry.partition("=")
-        dense[tag] = read_rankings(Path(path))
+        dense_paths[tag] = Path(path)
+    unknown = set(args.untrained) - set(dense_paths)
+    if unknown:
+        raise SystemExit(f"--untrained có tag không có trong --dense: {sorted(unknown)}")
+    blocked = fine_tuned_on_full(args.sets, dense_paths, args.untrained)
+    if blocked:
+        raise SystemExit(
+            f"eval_full có câu train (in_train): {blocked} chưa khai --untrained; chấm các model này chỉ trên dev_b/test_b"
+        )
+    check_meta(args.bm25, dense_paths)
+    args.out.mkdir(parents=True, exist_ok=True)
+    bm25 = read_rankings(args.bm25) if args.bm25 else None
+    dense = {tag: read_rankings(path) for tag, path in dense_paths.items()}
     neighbors = read_neighbors(args.root)
     results = {}
     for name in args.sets:
