@@ -1,0 +1,67 @@
+# p1_bge_m3_v2_r8ab_off40 (23/11/2026, /goal của Toàn: sửa xong data và corpus, train r8 trên acc chính, tỉ lệ 4:6): như
+# p1_bge_m3_v2_r7ab_off33 (positive_bag=article, official_train_repeat 3,5), trên corpus r8 (`2026-11-18_r8/train_package_multi`,
+# FREEZE 6793060e…): cắt nơi nhận, chữ ký, phụ lục khỏi Điều cuối (body_end, 33.604 provision), giữ câu dẫn trước khoản 1
+# khi chia Điều dài; bỏ hẳn câu ngoài (external) khỏi train; 36 câu syn nhiều Điều (nhận khi cả cx/gpt-6-sol và cx/gpt-6-luna
+# cùng chấm đạt) thay 36 câu syn một Điều. Không có external nên lặp 3,5 cho 1.092 câu chính thức thành 39,7% lượt train (4:6).
+# Trainer: dev cấp Điều lấy đủ độ sâu (max(ks)*8+128 unit) và bắt buộc data.validity khi gói có validity (commit 6df6d06).
+extends: base.yaml
+model:
+  name: BAAI/bge-m3
+  revision: 5617a9f61b028005a4858fdac845db406aefb181
+  pooling: cls
+  max_seq_length: 8192
+search:
+  lr: [1.0e-5]
+  temperature: [0.02, 0.05, 0.1]
+data:
+  freeze_sha256: 6793060e5e7840277db88c5737bd414da2016775f2fc607532d692f6831ce26e
+  pairs: train/pairs.jsonl
+  units: corpus/logical_retrieval_units.jsonl
+  metadata: corpus/metadata.jsonl
+  graph_edges: corpus/graph_edges.jsonl
+  positive_level: article
+  positive_bag: article
+  article_sibling_order: relevance
+  article_sibling_min_ratio: 0.5
+  exclude_articles: null
+  exclude_articles_sha256: null
+  extra_dev: null
+  extra_dev_sha256: null
+  official_train_repeat: 3.5
+  dev_pipeline: null
+  dev_pipeline_sha256: null
+  mine_dense_keep: 4
+  mine_dense_top_k: 64
+  mine_dense_ratio: 0.95
+  near_duplicates: corpus/near_duplicates.jsonl
+  mine_rerank_model: Yuanbao-Search/Yuanbao-Reranker-0.6B
+  mine_rerank_revision: 0101299a7937a016848d8d55b092f6e31cfa312d
+  mine_rerank_threshold: 0.95
+  mine_rerank_pool: 8
+  mine_rerank_device: cuda:1
+  mine_rerank_async: true
+  mine_rerank_static: false
+  mine_rerank_cache: null
+  negative_exclude_articles: train/exclude_negative_articles.json
+  validity: corpus/validity.jsonl
+train:
+  max_epochs: 2
+  time_budget_hours: 11.0
+  warmup_ratio: 0.05
+  warmup_steps: null
+  warmup_epochs: null
+  lr_plateau: false
+  lr_decay: cosine
+  early_stopping_patience: 6
+  snapshot_steps: []
+  early_stopping_min_delta: 0.0
+eval:
+  every_steps: null
+  evals_per_epoch: 2
+  select_metric: recall@10
+  select_origin: OFFICIAL_QA
+  select_level: article
+  select_k: 100
+  select_guard_k: 10
+  select_guard_margin: 0.02
+output_dir: /kaggle/working/p1_bge_m3_v2

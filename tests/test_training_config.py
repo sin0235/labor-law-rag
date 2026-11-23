@@ -307,11 +307,7 @@ def test_capped_epochs_use_warmup_ratio_only(tmp_path):
 @pytest.mark.parametrize(
     "changes",
     [
-        {"train": {"batch_queries": 32}},
         {"train": {"precision": "bf16"}},
-        {"train": {"early_stopping_patience": 5}},
-        {"eval": {"batch_tokens": 8192}},
-        {"search": {"temperature": [0.05]}},
         {"seeds": [1, 2, 3]},
         {"data": {"root": "/kaggle/input/other"}},
         {"data": {"article_positive_cap": 2}},
@@ -320,6 +316,25 @@ def test_capped_epochs_use_warmup_ratio_only(tmp_path):
 def test_shared_settings_are_locked_against_cell_override(tmp_path, changes):
     with pytest.raises(TrainingConfigError, match="khóa|không có trong"):
         load_config(_setup(tmp_path, cell_changes=changes))
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"train": {"batch_queries": 32}},
+        {"train": {"early_stopping_patience": 5}},
+        {"eval": {"batch_tokens": 8192}},
+        {"search": {"temperature": [0.02, 0.05, 0.1]}},
+    ],
+)
+def test_family_hyperparameters_may_be_set_per_cell(tmp_path, changes):
+    # 18/11/2026: mỗi họ mô hình tinh chỉnh theo đúng họ; công bằng là cùng dữ liệu, khóa chọn và ngân sách.
+    load_config(_setup(tmp_path, cell_changes=changes))
+
+
+def test_cell_grid_must_keep_trial_budget(tmp_path):
+    with pytest.raises(TrainingConfigError, match="lượt thử"):
+        load_config(_setup(tmp_path, cell_changes={"search": {"temperature": [0.05]}}))
 
 
 def test_cell_may_set_eval_interval(tmp_path):
@@ -367,6 +382,18 @@ def test_repo_cells_only_override_allowed_keys_and_share_locked_values():
                 "_qsplit_synoff_v3",
                 "_qsplit_tb_v3",
                 "_ance",
+                "bge_m3_v2",  # corpus v2 r4: gói dữ liệu, lịch lr và khóa chọn checkpoint riêng (dev_b, dense thuần)
+                "mmbert_v2",
+                "bge_m3_v2_rr",  # 19/11: ô v2 lọc reranker, 2 epoch, eval 2 lần mỗi epoch
+                "_v2_fix",  # 22/11: ô P1 và C1-mmBERT trên gói đã sửa (train_package_fix), lọc reranker tĩnh
+                "_v2_fix_off33",  # 22/11: như _v2_fix, câu chính thức lặp 3,5 lần (33% câu train)
+                "_v2_fixtv_off33",  # 22/11: như _v2_fix_off33, gói lọc hiệu lực và data.validity
+                "_v2_r5_off33",  # 22/11: như _v2_fixtv_off33, corpus r5 (header có tên Điều)
+                "_v2_r6_off33",  # 22/11: như _v2_r5_off33, corpus r6 (chia Điều theo ranh giới), không cache điểm
+                "_v2_r7_off33",  # 22/11: như _v2_r6_off33, corpus r7 (bỏ văn bản dịch, VBHN, bản nạp trùng; cụm giữ ra)
+                "_v2_r7ab_off33",  # 22/11: như _v2_r7_off33, positive_bag=article
+                "_v2_r8ab_off40",  # 23/11: như _v2_r7ab_off33, corpus r8, không external, syn nhiều Điều
+                "_v2_r9ab_5ep",  # 23/11: như _v2_r8ab_off40, corpus r9, thêm lô 2b, 5 epoch patience 4
             )
         )
     ]
@@ -699,7 +726,8 @@ def test_mmbert_ance_cells_mirror_bge_m3_cells():
     (backbone x tỉ lệ synthetic) so được; backbone và lr lấy đúng như c1_mmbert_proposed.yaml.
     """
     mmbert, _ = load_config(CONFIG_DIR / "c1_mmbert_proposed.yaml")
-    ignored = {"model": True, "search": True, "output_dir": True}
+    # snapshot_steps chỉ lưu thêm file, không đổi quá trình train nên không thuộc phần phải trùng.
+    ignored = {"model": True, "search": True, "output_dir": True, "train": {"snapshot_steps"}}
     for cell in ("real", "mix13", "mixall", "real_v5", "mix13_v5", "mix4k3k_v5", "real_v51_adisj"):
         mm, _ = load_config(CONFIG_DIR / f"c1_mmbert_qsplit_{cell}_ance.yaml")
         bge, _ = load_config(CONFIG_DIR / f"p1_bge_m3_qsplit_{cell}_ance.yaml")
@@ -719,3 +747,68 @@ def test_lr_plateau_needs_epoch_cap_and_fixed_warmup(tmp_path):
     ):
         with pytest.raises(TrainingConfigError):
             load_config(_setup(tmp_path, base_changes={"train": _CAPPED | ok | changes}))
+
+
+def test_lr_decay_cosine_needs_epoch_cap_and_no_plateau(tmp_path):
+    ok = {"max_epochs": 2, "warmup_ratio": 0.05, "warmup_steps": None, "lr_decay": "cosine"}
+    config, _ = load_config(_setup(tmp_path, base_changes={"train": _CAPPED | ok}))
+    assert config.train.lr_decay == "cosine" and not config.train.lr_plateau
+    for changes in (
+        {"lr_plateau": True, "warmup_ratio": None, "warmup_steps": 16},
+        {
+            "max_epochs": None,
+            "early_stopping_patience": 6,
+            "warmup_ratio": None,
+            "warmup_steps": 16,
+        },
+    ):
+        with pytest.raises(TrainingConfigError):
+            load_config(_setup(tmp_path, base_changes={"train": _CAPPED | ok | changes}))
+
+
+def test_v2_family_cells_share_data_selection_and_budget():
+    """18/11/2026: P1 và C1-mmBERT trên corpus v2 tinh chỉnh theo họ, nhưng cùng dữ liệu, khóa chọn và ngân sách."""
+    root = Path(__file__).resolve().parents[1] / "configs/training/dense"
+    bge, _ = load_config(root / "p1_bge_m3_v2.yaml")
+    mmbert, _ = load_config(root / "c1_mmbert_v2.yaml")
+    assert bge.data == mmbert.data
+    assert bge.data.near_duplicates == "corpus/near_duplicates.jsonl"
+    assert bge.eval == mmbert.eval and bge.eval.select_metric == "recall@10"
+    assert bge.eval.select_level == "article" and bge.data.dev_pipeline is None
+    for config in (bge, mmbert):
+        assert len(config.search.lr) * len(config.search.temperature) == 3
+    assert bge.train.time_budget_hours == mmbert.train.time_budget_hours
+    assert bge.train.max_epochs == mmbert.train.max_epochs
+    assert bge.train.lr_decay == mmbert.train.lr_decay == "cosine"
+    assert bge.model.name != mmbert.model.name
+
+
+_RR = {
+    "mine_dense_keep": 4,
+    "mine_rerank_model": "Yuanbao-Search/Yuanbao-Reranker-0.6B",
+    "mine_rerank_revision": "0101299a7937a016848d8d55b092f6e31cfa312d",
+}
+
+
+def test_mine_rerank_valid_config_loads(tmp_path):
+    config, _ = load_config(_setup(tmp_path, base_changes={"data": _RR}))
+    assert config.data.mine_rerank_pool == 8 and config.data.mine_rerank_async is True
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ({"mine_rerank_revision": None}, "mine_rerank_revision"),
+        ({"mine_rerank_pool": 3}, "mine_rerank_pool"),
+        ({"mine_dense_keep": 0}, "mine_rerank_pool"),
+        ({"mine_rerank_cache": "/abs/scores.jsonl"}, "tương đối"),
+    ],
+)
+def test_mine_rerank_invalid_config_is_rejected(tmp_path, changes, message):
+    with pytest.raises(TrainingConfigError, match=message):
+        load_config(_setup(tmp_path, base_changes={"data": {**_RR, **changes}}))
+
+
+def test_mine_rerank_cache_needs_model(tmp_path):
+    with pytest.raises(TrainingConfigError, match="mine_rerank_cache cần mine_rerank_model"):
+        load_config(_setup(tmp_path, base_changes={"data": {"mine_rerank_cache": "train/s.jsonl"}}))

@@ -29,7 +29,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 MISSING = "???"
 # Khóa mà file ô được ghi đè; mọi khóa còn lại là cấu hình chung của base.yaml, khóa để các ô so sánh
 # công bằng (batch, tối ưu, lịch lr, early stopping, đánh giá, seed, temperature, dữ liệu, mining).
-# lr khác nhau theo backbone nhưng phải cùng số giá trị (proposal 2.4.5: cùng số lượt thử).
+# Mỗi họ tự chọn lưới lr và temperature nhưng số lượt thử phải bằng base (proposal 2.4.5: cùng số lượt thử).
 CELL_OVERRIDABLE = frozenset(
     {
         "model.name",
@@ -43,6 +43,10 @@ CELL_OVERRIDABLE = frozenset(
         "train.warmup_steps",
         # 17/11/2026: lr hằng sau warmup số bước cố định, giảm một nửa sau hai lần dev không cải thiện, trần epoch.
         "train.lr_plateau",
+        # 18/11/2026: dạng giảm lr khi có trần epoch và không dùng plateau: linear (mặc định) hoặc cosine về 0.
+        "train.lr_decay",
+        # 17/11/2026: lưu model tại các bước cố định (checkpoint đăng ký trước, không chọn theo dev).
+        "train.snapshot_steps",
         "data.pairs",
         # Corpus huấn luyện khác v49 (v51): gói riêng có FREEZE.json mới và đường dẫn units, metadata, graph của nó.
         "data.freeze_sha256",
@@ -82,6 +86,32 @@ CELL_OVERRIDABLE = frozenset(
         "data.mine_dense_keep",
         "data.mine_dense_top_k",
         "data.mine_dense_ratio",
+        "data.near_duplicates",
+        "data.mine_rerank_model",
+        "data.mine_rerank_revision",
+        "data.mine_rerank_threshold",
+        "data.mine_rerank_pool",
+        "data.mine_rerank_device",
+        "data.mine_rerank_async",
+        "data.mine_rerank_cache",
+        "data.mine_rerank_static",
+        "data.negative_exclude_articles",
+        "data.validity",
+        "data.positive_bag",
+        # 18/11/2026 (Toàn): mỗi họ mô hình được tinh chỉnh theo đúng họ; so sánh công bằng là cùng dữ liệu, cùng khóa
+        # chọn và cùng ngân sách (số lượt thử, giờ GPU), không phải cùng siêu tham số. test_training_config ghim điều này.
+        "search.temperature",
+        "train.batch_queries",
+        "train.gradcache_mini_batch_tokens",
+        "train.weight_decay",
+        "train.max_grad_norm",
+        "train.early_stopping_patience",
+        "train.time_budget_hours",
+        "train.freeze_layers",
+        "train.parallel_devices",
+        "eval.batch_tokens",
+        # 23/11/2026 (Toàn "sửa trainer đi"): GPU phụ cùng encode corpus lúc eval; không đổi dữ liệu hay khóa chọn.
+        "eval.encode_devices",
         "output_dir",
     }
 )
@@ -138,6 +168,10 @@ class DataSpec(_Strict):
     # unit: positive là unit gán nhãn (luật cũ). article: bổ sung unit cùng Điều (tối đa `article_positive_cap`
     # positive mỗi câu, positive gốc luôn giữ) và loss gộp positive kiểu multiple-instance (logsumexp).
     positive_level: Literal["unit", "article"] = "unit"
+    # Bag positive khi positive_level=article (22/11/2026): query = một bag chung cho mọi unit của mọi Điều gold (luật
+    # cũ, chỉ cần một Điều điểm cao); article = mỗi Điều gold một bag, loss trung bình trên các Điều (khớp metric
+    # recall trên mọi Điều gold, và dev_b/test_b chấm Điều phụ của câu dẫn nhiều Điều).
+    positive_bag: Literal["query", "article"] = "query"
     article_positive_cap: PositiveInt = 4
     # Thứ tự chọn unit cùng Điều làm positive thêm. unit_id: thứ tự băm (luật cũ). relevance: giảm dần theo độ
     # trùng từ vựng có trọng số IDF với câu hỏi; chỉ giữ unit có điểm >= min_ratio x điểm unit gốc.
@@ -152,8 +186,9 @@ class DataSpec(_Strict):
     # negative chạm chúng bị bỏ và N_DENSE không đào chúng. null = không loại.
     exclude_articles: str | None = None
     exclude_articles_sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")] | None = None
-    # Số lần mỗi câu OFFICIAL_QA trong một epoch (câu thật dài cùng văn phong test, số lượng ít).
-    official_train_repeat: PositiveInt = 1
+    # Số lần mỗi câu OFFICIAL_QA trong một epoch (câu thật dài cùng văn phong test, số lượng ít). Được lẻ (22/11/2026,
+    # 3,5 để câu chính thức chiếm khoảng 33% câu train): phần lẻ là tỉ lệ câu được thêm một bản, chọn cố định theo băm.
+    official_train_repeat: Annotated[float, Field(ge=1)] = 1
     # Dev pipeline (training/pipeline_dev.py): exact, BM25, tập eligible tại ngày đăng và gold chính thức của câu
     # dev OFFICIAL, tính sẵn bằng runtime C1 v49; nằm dưới `extra_dev_root` (gói phụ), ghim sha256. null = không dùng.
     dev_pipeline: str | None = None
@@ -165,6 +200,33 @@ class DataSpec(_Strict):
     mine_dense_keep: Annotated[int, Field(ge=0)] = 0
     mine_dense_top_k: PositiveInt = 64
     mine_dense_ratio: Annotated[float, Field(gt=0, le=1)] = 0.95
+    # Nhóm unit gần trùng văn bản (jsonl {unit_id, group}, đường dẫn tương đối trong gói, ghim trong FREEZE.json):
+    # unit cùng nhóm được coi là tương đương như trùng văn bản, nên không làm negative in-batch, không bị đào làm
+    # N_DENSE. Văn bản pháp luật lặp nội dung giữa các văn bản; null = chỉ dùng trùng chuẩn hóa và bản sao VBHN.
+    near_duplicates: str | None = None
+    # Lọc N_DENSE bằng reranker (Toàn duyệt 19/11/2026; ở câu ngoài 16% N_DENSE là false negative dù đã lọc theo
+    # `mine_dense_ratio`): mỗi lần eval đào tới `mine_rerank_pool` ứng viên mỗi câu theo luật trên, reranker yes/no
+    # (Yuanbao) trên `mine_rerank_device` bỏ ứng viên có điểm >= `mine_rerank_threshold` rồi giữ `mine_dense_keep`.
+    # `mine_rerank_async`: lọc chạy nền trên GPU đó, train tiếp với N_DENSE cũ tới khi lọc xong (bước áp dụng ghi
+    # trong mined_negatives.json). `mine_rerank_cache`: điểm chấm sẵn (jsonl {q, u, s}, trong gói, ghim FREEZE.json).
+    # mine_rerank_model null = tắt.
+    mine_rerank_model: Annotated[str, Field(pattern=_REPO)] | None = None
+    mine_rerank_revision: Annotated[str, Field(pattern=_SHA)] | None = None
+    mine_rerank_threshold: Annotated[float, Field(gt=0, le=1)] = 0.95
+    mine_rerank_pool: PositiveInt = 8
+    mine_rerank_device: str = "cuda:1"
+    mine_rerank_async: bool = True
+    mine_rerank_cache: str | None = None
+    # Lọc luôn negative tĩnh (N_LEX, N_STRUCT) của câu train một lần lúc bắt đầu (bỏ negative điểm >= ngưỡng, unit đó
+    # vào mask của câu), thay cho bước LLM khi không chạy được ở máy cục bộ (19/11/2026).
+    mine_rerank_static: bool = False
+    # Điều không được làm negative (tĩnh và N_DENSE), JSON danh sách khóa Điều dạng CorpusView (`doc::article:nhãn`),
+    # trong gói, ghim FREEZE.json; dùng cho A_dev cộng A_test để Điều của tập giữ ra không lọt vào mining (19/11/2026).
+    negative_exclude_articles: str | None = None
+    # Hiệu lực theo unit (jsonl {unit_id, valid_from, valid_to}, trong gói, ghim FREEZE.json; 22/11/2026): unit không
+    # còn hiệu lực tại `query_time` của câu bị bỏ khỏi xếp hạng dev và không được đào làm N_DENSE, cùng quy ước
+    # `official.validity.in_force` và bộ chấm v2 `eval_retrieval.py`. null = không lọc (dev đo kiểu không lọc thời gian).
+    validity: str | None = None
 
     @field_validator("drop_negative_types")
     @classmethod
@@ -181,6 +243,9 @@ class DataSpec(_Strict):
         "pairs_extra",
         "exclude_articles",
         "dev_pipeline",
+        "mine_rerank_cache",
+        "negative_exclude_articles",
+        "validity",
     )
     @classmethod
     def check_relative(cls, value: str | None) -> str | None:
@@ -206,6 +271,20 @@ class DataSpec(_Strict):
             raise ValueError("dev_pipeline và dev_pipeline_sha256 phải cùng có hoặc cùng null")
         if self.mine_dense_keep and self.mine_dense_keep > self.mine_dense_top_k:
             raise ValueError("mine_dense_keep không được lớn hơn mine_dense_top_k")
+        if (self.mine_rerank_model is None) != (self.mine_rerank_revision is None):
+            raise ValueError(
+                "mine_rerank_model và mine_rerank_revision phải cùng có hoặc cùng null"
+            )
+        if self.mine_rerank_model is not None and not (
+            0 < self.mine_dense_keep <= self.mine_rerank_pool <= self.mine_dense_top_k
+        ):
+            raise ValueError(
+                "lọc reranker cần 0 < mine_dense_keep <= mine_rerank_pool <= mine_dense_top_k"
+            )
+        if self.mine_rerank_static and self.mine_rerank_model is None:
+            raise ValueError("mine_rerank_static cần mine_rerank_model")
+        if self.mine_rerank_cache is not None and self.mine_rerank_model is None:
+            raise ValueError("mine_rerank_cache cần mine_rerank_model")
         return self
 
     @field_validator("pairs")
@@ -218,6 +297,14 @@ class DataSpec(_Strict):
 
 class TrainSpec(_Strict):
     batch_queries: PositiveInt
+    # Chống học thuộc (18/11/2026): đóng băng lớp embedding và N lớp transformer dưới cùng của backbone, chỉ train các
+    # lớp trên. 0 = train toàn bộ (luật cũ). Giảm số tham số thay đổi để giữ năng lực tổng quát của mô hình gốc.
+    freeze_layers: Annotated[int, Field(ge=0)] = 0
+    # GPU phụ (vd ["cuda:1"]) cùng làm bước GradCache (23/11/2026, Toàn "làm mục 1"): mini-batch chia vòng tròn cho GPU
+    # train và các bản sao, gradient của bản sao cộng về model chính trước bước optimizer. Cùng batch, cùng loss toàn
+    # batch nên gradient như một GPU (khác sai số số học và mặt nạ dropout). Bản sao cũng encode corpus lúc eval.
+    # [] = một GPU như trước.
+    parallel_devices: list[str] = Field(default_factory=list)
     # null: tắt GradCache (cả batch vừa VRAM). Số nguyên: tổng token tối đa mỗi mini-batch
     # (như ``mini_batch_num_tokens`` của sentence-transformers), vì độ dài window lệch rất xa.
     gradcache_mini_batch_tokens: PositiveInt | None
@@ -231,6 +318,11 @@ class TrainSpec(_Strict):
     # lr hằng sau warmup số bước cố định, giảm một nửa sau hai lần dev liên tiếp không cải thiện (cùng tín hiệu
     # với early stopping), max_epochs là trần epoch chứ không phải điểm lr về 0. Chỉ dùng với max_epochs có trần.
     lr_plateau: bool = False
+    # Dạng giảm lr về 0 ở bước cuối của trần epoch (chỉ khi max_epochs có trần và lr_plateau false): tuyến tính hoặc cosine,
+    # cùng warmup_ratio. Phải chạy hết trần epoch để lr về 0, nên cần time_budget_hours đủ cho trần epoch.
+    lr_decay: Literal["linear", "cosine"] = "linear"
+    # Bước optimizer cần lưu thêm model vào `step-<bước>/` (không đổi lịch, dev hay chọn best). Rỗng = không lưu.
+    snapshot_steps: list[PositiveInt] = []
     weight_decay: Annotated[float, Field(ge=0)]
     max_grad_norm: PositiveFloat
     # null: không đặt trần, train tới khi early stopping dừng (bão hòa); khi đó bắt buộc có
@@ -247,6 +339,8 @@ class TrainSpec(_Strict):
 
     @model_validator(mode="after")
     def check_schedule(self) -> TrainSpec:
+        if self.lr_decay != "linear" and (self.lr_plateau or self.max_epochs is None):
+            raise ValueError("lr_decay cosine cần max_epochs có trần và lr_plateau false")
         if self.lr_plateau:
             if self.max_epochs is None:
                 raise ValueError("lr_plateau cần max_epochs làm trần epoch")
@@ -321,6 +415,10 @@ class EvalSpec(_Strict):
     select_guard_k: Literal[10, 100] | None = None
     select_guard_margin: Annotated[float, Field(ge=0, le=1)] = 0.02
     ks: Annotated[list[PositiveInt], Field(min_length=1)]
+    # GPU phụ (vd ["cuda:1"]) giữ bản sao encoder, đồng bộ trọng số trước mỗi lần eval và encode một phần corpus song
+    # song với GPU train (23/11/2026: mỗi lần eval khoảng 45 phút, gần như toàn bộ là encode corpus trên một GPU).
+    # [] = encode trên GPU train như trước.
+    encode_devices: list[str] = Field(default_factory=list)
 
     @field_validator("ks")
     @classmethod
@@ -453,8 +551,14 @@ def load_config(path: str | Path) -> tuple[DenseTrainConfig, dict[str, str]]:
         if "extends" in base:
             raise TrainingConfigError("base không được extends tiếp")
         data = _merge(base, data)
-        if len(data["search"]["lr"]) != len(base["search"]["lr"]):
-            raise TrainingConfigError("search.lr của ô phải có cùng số giá trị với base.yaml")
+        # Ngân sách tinh chỉnh (18/11/2026): mỗi họ tự chọn lưới lr và temperature, nhưng số lượt thử
+        # len(lr) x len(temperature) phải bằng của base.yaml (cùng công sức tìm, proposal 2.4.5).
+        trials = len(data["search"]["lr"]) * len(data["search"]["temperature"])
+        if trials != len(base["search"]["lr"]) * len(base["search"]["temperature"]):
+            raise TrainingConfigError(
+                "số lượt thử len(search.lr) x len(search.temperature) của ô phải bằng base.yaml "
+                "(cùng số giá trị lượt thử)"
+            )
         files[base_path.name] = _sha256(base_path)
     missing = _missing_keys(data)
     if missing:

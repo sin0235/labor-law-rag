@@ -70,33 +70,41 @@ def build_neg_type(
     positives: list[list[str]],
     hard: list[list[dict]],
     masked: Callable[[list[str], str], bool],
+    extra_masks: list[set[str]] | None = None,
 ) -> tuple[torch.Tensor, dict[str, float]]:
     """Dựng `neg_type` cho một batch.
 
     `unit_ids` là pool unit không trùng của batch; `positives[i]` và `hard[i]` (dạng
     `{"unit_id", "type"}` như `train/pairs.jsonl`) là của câu i; `masked(positives_i, unit_id)` là
-    `train_mining.in_batch_masked(view, positives_i, unit_id)`. Trả thêm tỷ lệ in-batch bị mask.
+    `train_mining.in_batch_masked(view, positives_i, unit_id)`. `extra_masks[i]` (nếu có) là các unit
+    không được làm in-batch negative của câu i (`mask_units` của dòng train: nghi false negative).
+    Trả thêm tỷ lệ in-batch bị mask.
     """
     column = {uid: j for j, uid in enumerate(unit_ids)}
     if len(column) != len(unit_ids):
         raise ValueError("unit_ids có phần tử trùng")
     neg_type = torch.zeros(len(positives), len(unit_ids), dtype=torch.long)
+    if extra_masks is not None and len(extra_masks) != len(positives):
+        raise ValueError("extra_masks phải có một tập cho mỗi câu")
     masked_count = allowed_count = 0
     for i, (pos, negatives) in enumerate(zip(positives, hard, strict=True)):
         pos_set = set(pos)
+        extra = extra_masks[i] if extra_masks is not None else set()
         hard_codes = {}
         for item in negatives:
             if item["type"] not in NEG_CODES:
                 raise ValueError(f"Loại negative không hợp lệ: {item['type']}")
             if item["unit_id"] in pos_set:
                 raise ValueError("Hard negative trùng positive của cùng câu")
+            if item["unit_id"] in extra:
+                raise ValueError("Hard negative nằm trong mask_units của cùng câu")
             hard_codes[item["unit_id"]] = NEG_CODES[item["type"]]
         for uid, code in hard_codes.items():
             neg_type[i, column[uid]] = code
         for uid, j in column.items():
             if uid in pos_set or uid in hard_codes:
                 continue
-            if masked(pos, uid):
+            if uid in extra or masked(pos, uid):
                 masked_count += 1
             else:
                 neg_type[i, j] = NEG_INBATCH
@@ -120,6 +128,7 @@ def masked_infonce(
     temperature: float,
     sample_weight: torch.Tensor | None = None,
     positive_pooling: str = "mean",
+    positive_group: torch.Tensor | None = None,
 ) -> InfoNCEResult:
     """Positive-averaged InfoNCE: với mỗi positive p của câu i, loss = -log(e^{s_p/t} / (e^{s_p/t} + sum_n e^{s_n/t})).
 
@@ -131,8 +140,12 @@ def masked_infonce(
     logsumexp(s_p/t); loss = softplus(logsumexp(neg) - logsumexp(pos)). Chỉ cần một positive trong bag điểm cao,
     nên nhãn cấp Điều (mọi unit của Điều) không ép các unit khác phải khớp câu hỏi.
     """
-    if positive_pooling not in ("mean", "lse"):
-        raise ValueError("positive_pooling phải là mean hoặc lse")
+    if positive_pooling not in ("mean", "lse", "article"):
+        raise ValueError("positive_pooling phải là mean, lse hoặc article")
+    if positive_pooling == "article" and (
+        positive_group is None or positive_group.shape != positive_mask.shape
+    ):
+        raise ValueError("positive_pooling=article cần positive_group cùng shape với positive_mask")
     if temperature <= 0:
         raise ValueError("temperature phải dương")
     if scores.shape != positive_mask.shape or scores.shape != neg_type.shape:
@@ -150,6 +163,19 @@ def masked_infonce(
     if positive_pooling == "lse":
         bag = torch.logsumexp(logits.masked_fill(~positive_mask, _MASKED), dim=1)
         per_query = F.softplus(lse - bag)
+    elif positive_pooling == "article":
+        # mỗi Điều gold là một bag riêng (logsumexp trên unit của Điều đó), loss trung bình trên các Điều: mọi Điều
+        # được dẫn đều phải xếp trên negative (22/11/2026; bag chung cho cả câu chỉ cần một Điều điểm cao)
+        group = positive_group.to(logits.device)
+        total = torch.zeros_like(lse)
+        count = torch.zeros_like(lse)
+        for g in range(int(group.max().item()) + 1):
+            member = positive_mask & (group == g)
+            has = member.any(dim=1)
+            bag = torch.logsumexp(logits.masked_fill(~member, _MASKED), dim=1)
+            total = total + torch.where(has, F.softplus(lse - bag), torch.zeros_like(lse))
+            count = count + has.float()
+        per_query = total / count.clamp_min(1.0)
     else:
         per_positive = F.softplus(lse.unsqueeze(1) - logits)
         n_pos = positive_mask.sum(dim=1)
