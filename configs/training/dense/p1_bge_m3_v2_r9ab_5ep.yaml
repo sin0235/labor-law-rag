@@ -1,9 +1,13 @@
-# p1_bge_m3_v2_r9ab_5ep (23/11/2026, Toàn: "Sửa nốt đi" sau rà corpus, patience 4, tối đa 5 epoch): như p1_bge_m3_v2_r8ab_off40,
-# trên corpus r9 (`2026-11-18_r9/train_package_multi2`, FREEZE 090b0c96…): thêm luật cắt chữ ký và "Nơi nhận" còn sót
-# (1.473 provision), header unit bỏ hậu tố `~n` (3.022 unit), `article_equiv` dựng lại trên văn bản r9. Dữ liệu: 1.092 câu
-# chính thức + 7.635 câu syn (5.798 lô 1 trừ 142 câu một Điều bị thay, 142 câu nhiều Điều chấm bằng terra, 1.837 câu lô 2b;
-# 205 câu nhiều Điều), không external; lặp câu chính thức 3,5 nên khoảng 33:67. max_epochs 5, early_stopping_patience 4 (tính theo lần
-# chấm dev, mỗi epoch 2 lần: 2 epoch không cải thiện thì dừng); lịch lr cosine theo 5 epoch.
+# p1_bge_m3_v2_r9ab_5ep (23/11/2026, Toàn: "Sửa nốt đi" sau rà corpus; "train thật đi, lỗi tính sau, thay cosine bằng plateau, max 5ep,
+# sử dụng các fix và tối ưu hiện có"): như p1_bge_m3_v2_r8ab_off40, trên corpus r9 (`2026-11-18_r9/train_package_multi2`, FREEZE 090b0c96…):
+# thêm luật cắt chữ ký và "Nơi nhận" còn sót (1.473 provision), header unit bỏ hậu tố `~n` (3.022 unit), `article_equiv` dựng lại
+# trên văn bản r9. Dữ liệu: 1.092 câu chính thức + 7.635 câu syn (5.798 lô 1 trừ 142 câu một Điều bị thay, 142 câu nhiều Điều chấm
+# bằng terra, 1.837 câu lô 2b; 205 câu nhiều Điều), không external; lặp câu chính thức 3,5 nên khoảng 33:67.
+# Lịch lr: plateau thay cosine (lr hằng 1e-5 sau 16 bước khởi động, giảm một nửa sau 2 lần chấm dev không cải thiện), trần 5 epoch,
+# early_stopping_patience 4 (tính theo lần chấm dev, mỗi epoch 2 lần: 4 lần liền không cải thiện thì dừng).
+# Tối ưu: train.parallel_devices cuda:1 (bước GradCache chia cho hai GPU, bản sao cũng mã hóa corpus lúc chấm dev). Kernel kiểm
+# (23/11) đo 60,0 -> 33,1 giây mỗi bước (1,85 lần), parity gradient chưa khớp do dropout attention còn bật trong script kiểm, chưa
+# kiểm lại; Toàn chấp nhận chạy thật và xử lý sau.
 extends: base.yaml
 model:
   name: BAAI/bge-m3
@@ -47,14 +51,15 @@ data:
 train:
   max_epochs: 5
   time_budget_hours: 11.0
-  warmup_ratio: 0.05
-  warmup_steps: null
+  warmup_ratio: null
+  warmup_steps: 16
   warmup_epochs: null
-  lr_plateau: false
-  lr_decay: cosine
+  lr_plateau: true
+  lr_decay: linear
   early_stopping_patience: 4
   snapshot_steps: []
   early_stopping_min_delta: 0.0
+  parallel_devices: ["cuda:1"]
 eval:
   every_steps: null
   encode_devices: ["cuda:1"]
