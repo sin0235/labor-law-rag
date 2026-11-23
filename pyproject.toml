@@ -78,6 +78,7 @@ dev = [
 ]
 acquisition = [
   "duckdb>=1.4,<2",
+  "lxml>=5",  # official/structure.py: BeautifulSoup(..., "lxml")
 ]
 ai-review = [
   "anthropic>=0.121,<1",
