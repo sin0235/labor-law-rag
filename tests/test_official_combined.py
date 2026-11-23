@@ -11,6 +11,8 @@ from labor_law_rag.official.combined import (
     article_key,
     drop_masked,
     fine_tuned_on_full,
+    graph_extend,
+    graph_seeds,
     hybrid,
     paired_diff,
     rank_articles,
@@ -362,6 +364,164 @@ def test_score_rankings_stops_on_unit_set_or_validity_mode_mismatch(tmp_path, mo
     monkeypatch.setattr(sys, "argv", ["x", *_argv(root, inputs, out, "--untrained", "base", "p1")])
     with pytest.raises(SystemExit, match="filter_validity"):
         score_rankings.main()
+    (inputs / "bm25_meta.json").write_text(json.dumps(bm25_meta), "utf-8")  # trả lại meta đúng
     (inputs / "meta_p1.json").unlink()
     with pytest.raises(SystemExit, match="thiếu meta"):
+        score_rankings.main()
+
+
+# ---------------------------------------------------------------------------------------------
+# Q1: B0 (không lọc hiệu lực) so C1 rút gọn (lọc hiệu lực, mở rộng văn bản dưới B_pre=100)
+
+
+def test_graph_seeds_decay_by_first_appearance_of_documents():
+    assert graph_seeds(["d1:1", "d1:2", "d2:1", "d1:3"]) == {"d1": 1.0, "d2": 0.5}
+    assert graph_seeds(["d1:1", "d2:1", "d3:1"], seed_k=2) == {"d1": 1.0, "d2": 0.5}
+
+
+def test_graph_extend_replaces_low_seeds_within_budget_and_keeps_top10():
+    ranked = [f"a{i}" for i in range(120)]
+    out = graph_extend(ranked, ["x1", "a5", "x2", "x3"], extras=2)
+    assert out[:98] == ranked[:98] and out[98:100] == [
+        "x1",
+        "x2",
+    ]  # a5 đã có nên bỏ qua, x3 vượt extras
+    assert len(set(out)) == len(out) and set(out) == set(ranked) | {"x1", "x2"}
+    assert out[:10] == ranked[:10]
+    assert graph_extend(ranked, ["x1"], extras=0) == ranked
+    with pytest.raises(ValueError):
+        graph_extend(ranked, ["x1"], extras=101)
+
+
+def _q1_fixture(tmp_path: Path):
+    from labor_law_rag.official import sparse
+
+    root = tmp_path / "root"
+    (root / "datasets").mkdir(parents=True)
+    units = [
+        ("d1:article:1#0", "d1", None, "thuê lao động hợp đồng"),
+        ("d1:article:2#0", "d1", None, "nghỉ phép năm"),
+        ("d2:article:1#0", "d2", None, "hợp đồng lao động trả lương"),
+        ("d3:article:1#0", "d3", "2020-01-01", "tiền lương thôi việc"),  # hết hiệu lực từ 2020
+    ]
+    with (root / "units.jsonl").open("w", encoding="utf-8") as sink:
+        for uid, doc, valid_to, text in units:
+            row = {
+                "unit_id": uid,
+                "doc_id": doc,
+                "provision_id": uid.split("#")[0],
+                "valid_from": None,
+                "valid_to": valid_to,
+                "retrieval_text": text,
+            }
+            sink.write(json.dumps(row, ensure_ascii=False) + "\n")
+    (root / "relations.jsonl").write_text(
+        json.dumps({"source_id": "d1", "target_id": "d2", "type": "LEGAL_BASIS"}) + "\n", "utf-8"
+    )
+    sparse.build(root)
+    ids = [u[0] for u in units]
+    rows = [
+        {
+            "query_id": "q1",
+            "query": "hợp đồng lao động",
+            "query_time": "2024-05-01",
+            "gold": ["d2:1"],
+        },
+        {"query_id": "q2", "query": "tiền lương", "query_time": "2024-05-01", "gold": ["d3:1"]},
+    ]
+    for name in ("dev_b", "test_b", "eval_full"):
+        (root / "datasets" / f"{name}.jsonl").write_text(
+            "".join(
+                json.dumps(r | {"mask": [], "stratum": "single"}, ensure_ascii=False) + "\n"
+                for r in rows
+            ),
+            "utf-8",
+        )
+    inputs = tmp_path / "in"
+    inputs.mkdir()
+    filtered = {"q1": ["d1:1", "d1:2"], "q2": ["d1:1"]}
+    unfiltered = {
+        "q1": ["d1:1", "d1:2"],
+        "q2": ["d3:1", "d1:1"],
+    }  # q2 chỉ thấy d3:1 khi không lọc hiệu lực
+    meta = {"unit_set_sha256": unit_set_sha256(ids)}
+    for name, ranking, flt in (
+        ("bm25", filtered, True),
+        ("bm25_nofilter", unfiltered, False),
+        ("dense_rankings_base", filtered, True),
+        ("dense_rankings_base_nofilter", unfiltered, False),
+    ):
+        _write_rankings(inputs / f"{name}.jsonl.gz", ranking)
+        meta_name = {
+            "bm25": "bm25_meta.json",
+            "bm25_nofilter": "bm25_meta_nofilter.json",
+            "dense_rankings_base": "meta_base.json",
+            "dense_rankings_base_nofilter": "meta_base_nofilter.json",
+        }[name]
+        (inputs / meta_name).write_text(json.dumps(meta | {"filter_validity": flt}), "utf-8")
+    return root, inputs
+
+
+def _q1_argv(root, inputs, out, *extra):
+    return [
+        "--root", str(root),
+        "--bm25", str(inputs / "bm25.jsonl.gz"),
+        "--bm25-nofilter", str(inputs / "bm25_nofilter.jsonl.gz"),
+        "--dense",
+        f"base={inputs / 'dense_rankings_base.jsonl.gz'}",
+        f"base_nofilter={inputs / 'dense_rankings_base_nofilter.jsonl.gz'}",
+        "--untrained", "base",
+        "--b0", "base",
+        "--c1", "base",
+        "--graph-docs", "20",
+        "--graph-extras", "1",
+        "--pair", "c1lite-d20-e1:b0",
+        "--out", str(out),
+        *extra,
+    ]  # fmt: skip
+
+
+def test_score_rankings_q1_b0_keeps_expired_and_c1lite_pulls_neighbour_document(
+    tmp_path, monkeypatch
+):
+    import score_rankings
+
+    root, inputs = _q1_fixture(tmp_path)
+    out = tmp_path / "out"
+    monkeypatch.setattr(sys, "argv", ["x", *_q1_argv(root, inputs, out, "--sets", "eval_full")])
+    score_rankings.main()
+    result = json.loads((out / "results.json").read_text("utf-8"))["eval_full"]
+    mean = {k: v["mean"] for k, v in result["overall"].items()}
+    assert mean["base+bm25 R@100"] == 0.0  # lọc hiệu lực bỏ d3:1, d2:1 không nằm trong xếp hạng
+    assert mean["b0 R@100"] == 0.5  # q2: B0 không lọc nên còn d3:1 (Điều đã hết hiệu lực)
+    assert mean["c1lite-d20-e1 R@100"] == 0.5  # q1: đồ thị kéo d2:1 từ văn bản láng giềng d1
+    assert "c1lite-d20-e1:b0" in result["pairs"]
+    assert "base_nofilter+bm25" not in {
+        k.split(" ")[0] for k in mean
+    }  # không trộn dense không lọc với BM25 có lọc
+
+
+def test_score_rankings_q1_requires_untrained_models_and_matching_filter_meta(
+    tmp_path, monkeypatch
+):
+    import score_rankings
+
+    root, inputs = _q1_fixture(tmp_path)
+    argv = _q1_argv(root, inputs, tmp_path / "out", "--sets", "eval_full")
+    i = argv.index("--untrained")
+    monkeypatch.setattr(sys, "argv", ["x", *argv[:i], *argv[i + 2 :]])  # bỏ "--untrained base"
+    with pytest.raises(SystemExit, match="in_train"):
+        score_rankings.main()
+    monkeypatch.setattr(sys, "argv", ["x", *argv[:i], *argv[i + 2 :], "--sets", "dev_b"])
+    with pytest.raises(
+        SystemExit, match="--untrained"
+    ):  # --b0/--c1 cần khai chưa fine-tune dù không chấm eval_full
+        score_rankings.main()
+    meta_path = inputs / "meta_base_nofilter.json"
+    meta = json.loads(meta_path.read_text("utf-8"))
+    meta_path.write_text(
+        json.dumps(meta | {"filter_validity": True}), "utf-8"
+    )  # bản "nofilter" khai có lọc
+    monkeypatch.setattr(sys, "argv", ["x", *argv])
+    with pytest.raises(SystemExit, match="không khớp tên"):
         score_rankings.main()

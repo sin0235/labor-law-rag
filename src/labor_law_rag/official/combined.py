@@ -23,6 +23,8 @@ UNIT_DEPTH = 2000
 KS = (10, 100, 150)
 BOOTSTRAP_SEED = 7
 PAIRED_BOOTS = 2000
+B_PRE = 100  # tổng ứng viên trước reranker (proposal mục 2.2 và 2.3)
+GRAPH_SEED_K = 20  # số Điều đầu xếp hạng làm hạt giống văn bản cho đồ thị
 
 
 def article_key(unit_id: str) -> str:
@@ -120,3 +122,35 @@ def paired_diff(
     boots = sorted(sum(rng.choices(diff, k=len(diff))) / len(diff) for _ in range(PAIRED_BOOTS))
     lo, hi = boots[int(0.025 * PAIRED_BOOTS)], boots[int(0.975 * PAIRED_BOOTS) - 1]
     return {"diff": sum(diff) / len(diff), "lo": lo, "hi": hi, "n": len(diff)}
+
+
+def graph_seeds(ranked: Sequence[str], seed_k: int = GRAPH_SEED_K) -> dict[str, float]:
+    """Văn bản hạt giống từ `seed_k` Điều đầu: điểm giảm theo thứ tự xuất hiện đầu tiên của văn bản (như `eval_retrieval.py`)."""
+    seeds: dict[str, float] = {}
+    for art in ranked[:seed_k]:
+        doc = art.split(":")[0]
+        seeds[doc] = max(seeds.get(doc, 0.0), 1.0 / (1 + len(seeds)))
+    return seeds
+
+
+def graph_extend(
+    ranked: Sequence[str], candidates: Iterable[str], extras: int, budget: int = B_PRE
+) -> list[str]:
+    """C1 rút gọn dưới ngân sách `budget` Điều: `extras` Điều từ văn bản láng giềng thay các hạt giống điểm thấp.
+
+    `candidates` là Điều của văn bản láng giềng theo thứ tự ưu tiên (đã bỏ mask và unit hết hiệu lực). Đầu ra giữ
+    `budget - extras` Điều đầu của `ranked`, thêm tối đa `extras` ứng viên chưa có trong phần giữ, rồi phần còn lại của `ranked`
+    (không trùng) để Recall@150 vẫn xác định. Top-10 không đổi khi `budget - extras >= 10`.
+    """
+    if not 0 <= extras <= budget:
+        raise ValueError("extras phải nằm trong [0, budget]")
+    kept = list(ranked[: budget - extras])
+    taken = set(kept)
+    added: list[str] = []
+    for art in candidates:
+        if len(added) >= extras:
+            break
+        if art not in taken:
+            added.append(art)
+            taken.add(art)
+    return kept + added + [a for a in ranked[budget - extras :] if a not in taken]
