@@ -77,6 +77,9 @@ train:
   gradcache_mini_batch_tokens: 8192
   # Sáng chốt 02/11: bật. BGE-M3 paper cũng encode sub-batch bằng gradient checkpointing.
   gradient_checkpointing: true
+  # GPU phụ cùng làm bước GradCache (23/11/2026): bản sao encoder trên từng GPU, mini-batch chia vòng tròn, gradient cộng về
+  # model chính. [] = một GPU (luật cũ). Phải chờ kernel kiểm tlcn-smoke-parallel-gc trước khi bật ở ô thật.
+  parallel_devices: []
   # Train tới bão hòa (Toàn chốt 03/11): không đặt trần epoch, early stopping quyết định lúc dừng. Không biết
   # tổng bước nên lr giữ hằng sau warmup; 115 bước = nửa epoch, bằng 10% của kế hoạch 5 epoch cũ.
   warmup_ratio: null
@@ -123,6 +126,8 @@ eval:
   # Encode corpus/dev không gradient khi AdamW đã chiếm bộ nhớ. memprobe v1: pha encode không gradient
   # ở 16384 token đạt tối đa 8,74 GB (BGE-M3); 32768 chưa đo được khi có trạng thái AdamW.
   batch_tokens: 16384
+  # GPU phụ cùng encode corpus lúc eval (23/11/2026): [] = chỉ GPU train. Không đổi dữ liệu hay khóa chọn.
+  encode_devices: []
   select_metric: recall@10
   select_origin: OFFICIAL_QA
   # unit: recall cấp unit (luật 02/11). article: cấp Điều như bộ test. select_k: độ sâu recall chọn checkpoint (10 hoặc 100).
