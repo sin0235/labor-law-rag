@@ -1395,6 +1395,10 @@ def _resume_key(record: dict) -> str:
     resolved = json.loads(json.dumps(record["resolved"]))
     resolved.pop("output_dir")
     resolved["config"]["train"].pop("time_budget_hours")
+    if (
+        resolved["config"]["train"].get("lr_halve_patience") == 2
+    ):  # mặc định: khóa giữ như trước khi có trường này (resume lượt cũ)
+        resolved["config"]["train"].pop("lr_halve_patience")
     resolved["config"]["data"].pop("root")
     resolved["config"]["data"].pop("extra_dev_root")
     canonical = json.dumps(resolved, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
@@ -1869,6 +1873,7 @@ def train(
         scheduler,
         enabled=halve_lr_after_two_evals or plateau,
         resume_lr=resume_lr,
+        patience=cfg.train.lr_halve_patience,
     )
     if resume_lr is not None:
         state.pop("saved_at_step", None)  # LR optimizer đã đổi, phải lưu lại đầy đủ.

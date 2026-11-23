@@ -1,6 +1,7 @@
 # p1_bge_m3_v2_r9b_10ep (23/11/2026 23:40, Toàn: "chuẩn bị 1 P1, loại câu mới ở lô 2b, chỉ giữ phần câu nhiều điều, đưa tỉ lệ về 4:6, train ở llllluuuuu"): P1 trên gói
 # `2026-11-18_r9/train_package_multi3` (FREEZE eff51a21…): syn 5.832 = lô 1 trừ 142 câu một Điều bị thay bằng 142 câu nhiều Điều chấm bằng terra, cộng 34 câu nhiều Điều của lô 2b
 # (33 hai Điều, 1 ba Điều); bỏ 1.803 câu một Điều của lô 2b. official_train_repeat 3,56 (lặp lẻ theo băm) cho 3.887 lượt chính thức + 5.832 syn = 40,0:60,0, 152 bước mỗi epoch.
+# lr_halve_patience 1 (Toàn 23/11 23:50: cứ một lần dev không cải thiện là giảm lr một nửa; patience 4 nên tối đa 4 lần giảm trước khi dừng).
 # Warmup 45 bước, plateau, trần 10 epoch, patience 4, parallel_devices rỗng, encode_devices cuda:1, lr 1e-5.
 # p1_bge_m3_v2_r9ab_10ep (23/11/2026, bản 10 epoch của p1_bge_m3_v2_r9ab_5ep sau khi Toàn dừng lượt 5 epoch: "đẩy bản 10 ep hoặc không giới hạn khi dùng plateau"; plateau
 # bắt buộc có trần epoch nên "không giới hạn" thành trần 10, early_stopping_patience 4 quyết định lúc dừng; khóa resume gắn max_epochs nên không nới trần được sau khi chạy)
@@ -62,6 +63,7 @@ train:
   warmup_steps: 45
   warmup_epochs: null
   lr_plateau: true
+  lr_halve_patience: 1
   lr_decay: linear
   early_stopping_patience: 4
   snapshot_steps: []

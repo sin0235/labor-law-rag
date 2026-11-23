@@ -1994,3 +1994,23 @@ def test_encode_helpers_are_frozen_copies_synced_before_each_eval():
     dense.sync_helpers(model, helpers)
     assert torch.equal(replica.weight, model.weight)
     assert dense.make_encode_helpers(model, []) == []
+
+
+def test_resume_key_ignores_default_lr_halve_patience_but_not_other_values():
+    """Lượt cũ (trước khi có train.lr_halve_patience) vẫn resume được; đổi sang 1 thì khóa đổi."""
+    record = {
+        "resolved": {
+            "output_dir": "x",
+            "config": {
+                "train": {"time_budget_hours": 1, "max_epochs": 5},
+                "data": {"root": "r", "extra_dev_root": None},
+            },
+        }
+    }
+    legacy = dense._resume_key(json.loads(json.dumps(record)))
+    with_default = json.loads(json.dumps(record))
+    with_default["resolved"]["config"]["train"]["lr_halve_patience"] = 2
+    with_one = json.loads(json.dumps(record))
+    with_one["resolved"]["config"]["train"]["lr_halve_patience"] = 1
+    assert dense._resume_key(with_default) == legacy
+    assert dense._resume_key(with_one) != legacy
