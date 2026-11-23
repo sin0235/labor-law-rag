@@ -11,6 +11,7 @@
 # Tối ưu: eval.encode_devices cuda:1 (bản sao encoder mã hóa corpus lúc chấm dev, đỡ khoảng 9 phút mỗi lần). KHÔNG bật train.parallel_devices:
 # lượt thật 23/11 (kernel version 1, parallel_devices cuda:1) chậm 234 giây mỗi bước khi Yuanbao chấm negative nền trên cùng cuda:1, so với
 # 70 giây khi một GPU; kernel kiểm (60,0 -> 33,1 giây) đo lúc Yuanbao rảnh nên không thấy tranh chấp.
+# Warmup 45 bước (23/11 23:20, Toàn: 16 bước quá ít cho lượt dài, "0.05 thôi": 5% kế hoạch 5 epoch), cùng mmBERT off4; P1 repeat 3,5 đang chạy vẫn 16 bước.
 extends: base.yaml
 model:
   name: BAAI/bge-m3
@@ -55,7 +56,7 @@ train:
   max_epochs: 10
   time_budget_hours: 11.0
   warmup_ratio: null
-  warmup_steps: 16
+  warmup_steps: 45
   warmup_epochs: null
   lr_plateau: true
   lr_decay: linear
