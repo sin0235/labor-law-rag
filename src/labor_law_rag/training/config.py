@@ -109,6 +109,8 @@ CELL_OVERRIDABLE = frozenset(
         "train.time_budget_hours",
         "train.freeze_layers",
         "eval.batch_tokens",
+        # 23/11/2026 (Toàn "sửa trainer đi"): GPU phụ cùng encode corpus lúc eval; không đổi dữ liệu hay khóa chọn.
+        "eval.encode_devices",
         "output_dir",
     }
 )
@@ -407,6 +409,10 @@ class EvalSpec(_Strict):
     select_guard_k: Literal[10, 100] | None = None
     select_guard_margin: Annotated[float, Field(ge=0, le=1)] = 0.02
     ks: Annotated[list[PositiveInt], Field(min_length=1)]
+    # GPU phụ (vd ["cuda:1"]) giữ bản sao encoder, đồng bộ trọng số trước mỗi lần eval và encode một phần corpus song
+    # song với GPU train (23/11/2026: mỗi lần eval khoảng 45 phút, gần như toàn bộ là encode corpus trên một GPU).
+    # [] = encode trên GPU train như trước.
+    encode_devices: list[str] = Field(default_factory=list)
 
     @field_validator("ks")
     @classmethod

@@ -839,10 +839,72 @@ def article_ranking(units: list[str], article_of: dict[str, str | None]) -> list
     return list(dict.fromkeys(a for u in units if (a := article_of.get(u))))
 
 
-def encode_corpus(model, corpus, device, amp, budget) -> tuple[torch.Tensor, torch.Tensor]:
+def encode_split(model, texts, lengths, device, amp, budget, helpers=()) -> torch.Tensor:
+    """Như `encode_texts`, nhưng chia văn bản cho `model` và các bản sao `helpers` [(model, device)] chạy song song.
+
+    Văn bản xếp theo độ dài rồi chia vòng tròn, để mỗi GPU nhận phần có tổng token gần bằng nhau; mỗi bản sao encode
+    trong một thread riêng (CUDA nhả GIL), kết quả gom về `device` theo đúng thứ tự gốc.
+    """
+    if not helpers:
+        return encode_texts(model, texts, lengths, device, amp, budget)
+    from concurrent.futures import ThreadPoolExecutor
+
+    workers = [(model, device), *helpers]
+    order = sorted(range(len(texts)), key=lambda i: (lengths[i], i))
+    parts = [order[w :: len(workers)] for w in range(len(workers))]
+
+    def run(w: int) -> torch.Tensor:
+        enc, dev = workers[w]
+        idx = parts[w]
+        return encode_texts(
+            enc, [texts[i] for i in idx], [lengths[i] for i in idx], dev, amp, budget
+        )
+
+    with ThreadPoolExecutor(len(workers)) as pool:
+        results = list(pool.map(run, range(len(workers))))
+    out = None
+    for idx, emb in zip(parts, results, strict=True):
+        if emb is None:  # phần rỗng (ít văn bản hơn số GPU)
+            continue
+        if out is None:
+            out = torch.empty((len(texts), emb.shape[1]), dtype=emb.dtype, device=device)
+        out[torch.tensor(idx, dtype=torch.long, device=device)] = emb.to(device)
+    return out
+
+
+def make_encode_helpers(model, devices) -> list:
+    """Bản sao encoder ở chế độ eval trên từng GPU phụ (`eval.encode_devices`); trọng số đồng bộ bằng `sync_helpers`."""
+    import copy
+
+    helpers = []
+    for name in devices:
+        dev = torch.device(name)
+        if dev.type == "cuda" and torch.cuda.device_count() <= (dev.index or 0):
+            raise DenseTrainingError(
+                f"encode_devices cần {name}, máy chỉ có {torch.cuda.device_count()} GPU"
+            )
+        replica = copy.deepcopy(model).to(dev)
+        replica.eval()
+        for param in replica.parameters():
+            param.requires_grad_(False)
+        helpers.append((replica, dev))
+    return helpers
+
+
+def sync_helpers(model, helpers) -> None:
+    """Chép trọng số hiện tại của model train sang mọi bản sao trước khi encode."""
+    state = model.state_dict()
+    for replica, _ in helpers:
+        replica.load_state_dict(state)
+        replica.eval()
+
+
+def encode_corpus(
+    model, corpus, device, amp, budget, helpers=()
+) -> tuple[torch.Tensor, torch.Tensor]:
     """Embedding mọi window của corpus (không gradient) và cột unit của từng window."""
-    window_emb = encode_texts(
-        model, corpus.window_texts, corpus.window_lengths, device, amp, budget
+    window_emb = encode_split(
+        model, corpus.window_texts, corpus.window_lengths, device, amp, budget, helpers
     )
     window_unit = torch.tensor(corpus.window_unit, dtype=torch.long, device=window_emb.device)
     return window_emb, window_unit
@@ -1842,6 +1904,12 @@ def train(
             flush=True,
         )
 
+    encode_helpers = make_encode_helpers(model, cfg.eval.encode_devices)
+    if encode_helpers:
+        print(
+            f"[eval] encode corpus song song trên {device} + {cfg.eval.encode_devices}", flush=True
+        )
+
     current_mined: dict = {}
     if cfg.data.mine_dense_keep and (out / MINED_FILE).exists():  # resume: N_DENSE đang dùng
         current_mined.update(
@@ -1920,7 +1988,9 @@ def train(
         step = state["step"]
         was_training = model.training
         model.eval()
-        encoded = encode_corpus(model, corpus, device, amp, cfg.eval.batch_tokens)
+        if encode_helpers:
+            sync_helpers(model, encode_helpers)
+        encoded = encode_corpus(model, corpus, device, amp, cfg.eval.batch_tokens, encode_helpers)
         metrics = evaluate_dev(
             model,
             corpus,

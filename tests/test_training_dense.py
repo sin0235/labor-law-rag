@@ -1908,3 +1908,41 @@ def test_package_with_validity_requires_config_to_use_it(setup, tmp_path):
         dense.verified_inputs(run)
     run, _ = setup(data={"freeze_sha256": sha, "validity": "corpus/validity.jsonl"})
     assert dense.verified_inputs(run)["validity"] == root / "corpus/validity.jsonl"
+
+
+def test_encode_split_spreads_texts_over_helpers_and_keeps_original_order(monkeypatch):
+    """Encode corpus song song (eval.encode_devices): mỗi GPU một nửa theo độ dài, kết quả đúng thứ tự gốc."""
+    seen: dict[str, list[str]] = {}
+
+    def fake(model, texts, lengths, device, amp, budget):
+        seen[model] = list(texts)
+        return torch.tensor([[float(t[1:]), 1.0] for t in texts])
+
+    monkeypatch.setattr(dense, "encode_texts", fake)
+    texts = [f"t{i}" for i in range(7)]
+    lengths = [5, 1, 9, 3, 7, 2, 8]
+    single = dense.encode_split("main", texts, lengths, torch.device("cpu"), None, 64)
+    split = dense.encode_split(
+        "main", texts, lengths, torch.device("cpu"), None, 64, [("helper", torch.device("cpu"))]
+    )
+    assert torch.equal(single, split)
+    assert torch.equal(split[:, 0], torch.arange(7, dtype=torch.float32))
+    assert sorted(seen["main"] + seen["helper"]) == sorted(texts)
+    assert abs(len(seen["main"]) - len(seen["helper"])) <= 1
+    # chia vòng tròn theo độ dài: hai phần có tổng độ dài gần nhau
+    total = {k: sum(lengths[int(t[1:])] for t in v) for k, v in seen.items()}
+    assert abs(total["main"] - total["helper"]) <= max(lengths)
+
+
+def test_encode_helpers_are_frozen_copies_synced_before_each_eval():
+    model = torch.nn.Linear(3, 2)
+    helpers = dense.make_encode_helpers(model, ["cpu"])
+    replica, device = helpers[0]
+    assert device == torch.device("cpu") and replica is not model
+    assert not any(p.requires_grad for p in replica.parameters()) and not replica.training
+    with torch.no_grad():
+        model.weight.add_(1.0)
+    assert not torch.equal(replica.weight, model.weight)
+    dense.sync_helpers(model, helpers)
+    assert torch.equal(replica.weight, model.weight)
+    assert dense.make_encode_helpers(model, []) == []
