@@ -23,7 +23,12 @@ from pathlib import Path
 
 import torch
 
-from labor_law_rag.official.combined import UNIT_DEPTH, article_key, rank_articles
+from labor_law_rag.official.combined import (
+    UNIT_DEPTH,
+    article_key,
+    rank_articles,
+    unit_set_sha256,
+)
 from labor_law_rag.training import dense as D
 from labor_law_rag.training.config import ModelSpec
 
@@ -61,6 +66,7 @@ def rank_one_model(
     devices: list[str],
     budget: int,
     out: Path,
+    filter_validity: bool = True,
 ) -> dict:
     started = time.time()
     device = torch.device(devices[0])
@@ -88,7 +94,11 @@ def rank_one_model(
             for j, row in enumerate(top):
                 q = queries[start + j]
                 articles = rank_articles(
-                    (corpus.unit_ids[i] for i in row), article_of, validity_of, q["query_time"]
+                    (corpus.unit_ids[i] for i in row),
+                    article_of,
+                    validity_of,
+                    q["query_time"],
+                    filter_validity,
                 )
                 n_articles += len(articles)
                 sink.write(json.dumps({"query_id": q["query_id"], "articles": articles}) + "\n")
@@ -102,6 +112,8 @@ def rank_one_model(
         "base_revision": spec.revision,
         "devices": devices,
         "units": len(corpus.unit_ids),
+        "unit_set_sha256": unit_set_sha256(corpus.unit_ids),
+        "filter_validity": filter_validity,
         "windows": len(corpus.window_texts),
         "queries": len(queries),
         "mean_articles_per_query": n_articles / max(1, len(queries)),
@@ -131,6 +143,11 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--max-seq-length", type=int, default=8192)
     parser.add_argument("--devices", nargs="+", default=["cuda:0", "cuda:1"])
     parser.add_argument("--budget", type=int, default=16384)
+    parser.add_argument(
+        "--no-validity-filter",
+        action="store_true",
+        help="không bỏ unit hết hiệu lực (B0); ghi vào meta",
+    )
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
     args.out.mkdir(parents=True, exist_ok=True)
@@ -161,6 +178,7 @@ def main(argv: list[str] | None = None) -> None:
             args.devices,
             args.budget,
             args.out,
+            not args.no_validity_filter,
         )
         meta.update(lineage)
         (args.out / f"meta_{tag}.json").write_text(

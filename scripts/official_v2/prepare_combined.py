@@ -3,7 +3,9 @@
 BM25 không phụ thuộc model nên tính một lần cho mỗi corpus. Ghi:
 - `queries.jsonl`: {query_id, query, query_time} của các câu khác nhau trong `--sets` (kernel GPU `rank_dense.py` đọc tệp này);
 - `bm25_rankings.jsonl.gz`: {query_id, articles}: Điều theo thứ tự xuất hiện đầu tiên trong top `UNIT_DEPTH` unit BM25, đã bỏ
-  unit hết hiệu lực tại ngày hỏi, CHƯA bỏ mask (mask khác nhau giữa các tập, áp ở `score_rankings.py`).
+  unit hết hiệu lực tại ngày hỏi, CHƯA bỏ mask (mask khác nhau giữa các tập, áp ở `score_rankings.py`);
+- `bm25_meta.json`: dấu vân tay tập unit của chỉ mục BM25 (`unit_set_sha256`) và `filter_validity`; `score_rankings.py` đối chiếu
+  với meta của dense và dừng khi lệch. `--no-validity-filter` chỉ cho hệ không có bộ lọc thời gian (B0).
 
   PYTHONPATH=src python scripts/official_v2/prepare_combined.py --root data/processed/official_v2/2026-11-18_r9 \
       --out artifacts/runs/expand/eval_combined_2026-11-23/inputs_r9
@@ -14,7 +16,12 @@ import gzip
 import json
 from pathlib import Path
 
-from labor_law_rag.official.combined import UNIT_DEPTH, article_key, rank_articles
+from labor_law_rag.official.combined import (
+    UNIT_DEPTH,
+    article_key,
+    rank_articles,
+    unit_set_sha256,
+)
 from labor_law_rag.official.sparse import load, query_tokens
 
 
@@ -41,7 +48,13 @@ def main() -> None:
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--sets", nargs="+", default=["dev_b", "test_b", "eval_full"])
+    parser.add_argument(
+        "--no-validity-filter",
+        action="store_true",
+        help="không bỏ unit hết hiệu lực (B0); ghi vào bm25_meta.json",
+    )
     args = parser.parse_args()
+    filter_validity = not args.no_validity_filter
     args.out.mkdir(parents=True, exist_ok=True)
     queries = unique_queries(args.root, args.sets)
     with (args.out / "queries.jsonl").open("w", encoding="utf-8") as sink:
@@ -60,12 +73,26 @@ def main() -> None:
                 query_tokens(retriever, [row["query"]]), k=UNIT_DEPTH, show_progress=False
             )
             articles = rank_articles(
-                (ids[int(j)] for j in res[0]), article_of, validity_of, row["query_time"]
+                (ids[int(j)] for j in res[0]),
+                article_of,
+                validity_of,
+                row["query_time"],
+                filter_validity,
             )
             sink.write(json.dumps({"query_id": row["query_id"], "articles": articles}) + "\n")
             if i % 500 == 0:
                 print(f"bm25 {i}/{len(queries)}", flush=True)
-    print(json.dumps({"queries": len(queries), "out": str(args.out)}))
+    meta = {
+        "units": len(ids),
+        "unit_set_sha256": unit_set_sha256(ids),
+        "filter_validity": filter_validity,
+        "unit_depth": UNIT_DEPTH,
+        "queries": len(queries),
+    }
+    (args.out / "bm25_meta.json").write_text(
+        json.dumps(meta, ensure_ascii=False, indent=1), "utf-8"
+    )
+    print(json.dumps({**meta, "out": str(args.out)}))
 
 
 if __name__ == "__main__":
