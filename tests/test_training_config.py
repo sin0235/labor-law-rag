@@ -396,6 +396,7 @@ def test_repo_cells_only_override_allowed_keys_and_share_locked_values():
                 "_v2_r9ab_5ep",
                 "_v2_r9ab_10ep",
                 "_v2_r9ab_10ep_off4",
+                "_v2_r9ab_from360",  # 24/11: tiếp tục từ best/ bước 360 với lr một nửa, lr_halve_patience 1
                 "_v2_r9b_10ep",  # 23/11: P1 trên gói multi3 (không câu một Điều của lô 2b), 4:6  # 23/11: như _v2_r9ab_10ep, official_train_repeat 4  # 23/11: như _v2_r9ab_5ep, trần 10 epoch  # 23/11: như _v2_r8ab_off40, corpus r9, thêm lô 2b, 5 epoch patience 4
             )
         )

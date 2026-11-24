@@ -1774,8 +1774,13 @@ def train(
     device: str | None = None,
     resume_lr: float | None = None,
     halve_lr_after_two_evals: bool = False,
+    init_from: str | Path | None = None,
 ) -> dict:
-    """Chạy (hoặc resume) một lượt; trả trạng thái cuối (`status`, `best`, ...)."""
+    """Chạy (hoặc resume) một lượt; trả trạng thái cuối (`status`, `best`, ...).
+
+    `init_from`: thư mục model (vd `best/` của lượt trước) làm trọng số khởi tạo; optimizer, lịch lr
+    và bộ đếm dev bắt đầu lại từ bước 0, nên không đi cùng `resume_from`.
+    """
     from transformers import (
         get_constant_schedule_with_warmup,
         get_cosine_schedule_with_warmup,
@@ -1793,6 +1798,8 @@ def train(
         and not plateau
     ):
         raise DenseTrainingError("lịch LR plateau chỉ áp dụng cho lịch hằng sau warmup")
+    if init_from is not None and resume_from is not None:
+        raise DenseTrainingError("--init-from và --resume-from loại trừ nhau")
     out = Path(run.output_dir)
     device = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
     amp = _amp_dtype(cfg.train.precision, device)
@@ -1809,6 +1816,15 @@ def train(
 
     _seed_all(run.seed)
     model_dir = str(last_dir / "model") if state else None
+    if init_from is not None:
+        if not (Path(init_from) / "model.safetensors").is_file():
+            raise DenseTrainingError(f"{init_from} không có model.safetensors để khởi tạo")
+        model_dir = str(init_from)
+        print(
+            f"[init] trọng số khởi tạo từ {init_from} "
+            f"(sha256 model.safetensors {_sha256(Path(init_from) / 'model.safetensors')})",
+            flush=True,
+        )
     prep = prepare_run(run, paths, device, model_dir)
     model, corpus, view, lengths = prep.model, prep.corpus, prep.view, prep.lengths
     train_rows, dev_rows, dropped = prep.train_rows, prep.dev_rows, prep.dropped
@@ -2338,6 +2354,10 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--resume-from", help="thư mục output của phiên trước (có last/)")
     parser.add_argument("--resume-lr", type=float, help="giảm LR sau khi nạp optimizer khi resume")
     parser.add_argument(
+        "--init-from",
+        help="thư mục model (vd best/ của lượt trước) làm trọng số khởi tạo; optimizer và lịch lr bắt đầu lại",
+    )
+    parser.add_argument(
         "--halve-lr-after-two-evals",
         action="store_true",
         help="giảm LR một nửa sau hai lượt dev liên tiếp không cải thiện",
@@ -2363,6 +2383,7 @@ def main(argv: list[str] | None = None) -> None:
         resume_from=args.resume_from,
         resume_lr=args.resume_lr,
         halve_lr_after_two_evals=args.halve_lr_after_two_evals,
+        init_from=args.init_from,
     )
     print(
         json.dumps(

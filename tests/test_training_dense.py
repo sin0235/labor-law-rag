@@ -498,6 +498,45 @@ def test_resume_into_new_dir_matches_uninterrupted_run(setup, tmp_path):
     assert [r["step"] for r in receipt["dev_curve"] if r["name"] == "mrr"].count(0) == 2
 
 
+def test_init_from_starts_fresh_run_from_given_weights(setup, tmp_path):
+    run, record = setup("part")
+    part = dense.train(run, record, device="cpu", max_steps=3)
+    assert part["status"] == "MAX_STEPS"
+
+    run, record = setup("scratch")
+    scratch = dense.train(run, record, device="cpu", max_steps=1)
+    run, record = setup("init")
+    init = dense.train(
+        run, record, device="cpu", max_steps=1, init_from=tmp_path / "part/last/model"
+    )
+
+    def step0_mrr(out):
+        receipt = json.loads((out / "receipt.json").read_text("utf-8"))
+        return [r["value"] for r in receipt["dev_curve"] if r["name"] == "mrr" and r["step"] == 0]
+
+    assert scratch["step"] == init["step"] == 1  # bước và optimizer bắt đầu lại từ 0
+    assert step0_mrr(tmp_path / "init") != step0_mrr(
+        tmp_path / "scratch"
+    )  # dev bước 0 đo trọng số nạp
+
+
+def test_init_from_rejects_resume_and_missing_weights(setup, tmp_path):
+    run, record = setup("part")
+    dense.train(run, record, device="cpu", max_steps=3)
+    run, record = setup("a")
+    with pytest.raises(dense.DenseTrainingError, match="loại trừ"):
+        dense.train(
+            run,
+            record,
+            device="cpu",
+            resume_from=tmp_path / "part",
+            init_from=tmp_path / "part/last/model",
+        )
+    run, record = setup("b")
+    with pytest.raises(dense.DenseTrainingError, match="model.safetensors"):
+        dense.train(run, record, device="cpu", init_from=tmp_path / "part/last")
+
+
 def test_time_budget_pauses_then_resumes_in_same_dir(setup, tmp_path):
     run, record = setup("budget", train={"time_budget_hours": 1e-9})
     paused = dense.train(run, record, device="cpu")
