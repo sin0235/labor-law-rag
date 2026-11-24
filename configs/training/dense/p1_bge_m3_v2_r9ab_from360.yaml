@@ -1,8 +1,7 @@
-# p1_bge_m3_v2_r9ab_from360 (24/11/2026, Toàn: "thay config bằng giảm 1 nửa lr ở best checkpoint, sử dụng cơ chế giảm lr khi không tăng 1"):
-# tiếp tục P1 cũ (p1_bge_m3_v2_r9ab_10ep, repeat 3,5, gói multi2) từ best/ của phiên 1 = bước 360 (dev_b cấp Điều R@10 0,597, R@100 0,909;
-# bước 450 giảm còn 0,548 và 0,884). Khác ô gốc: lr 5e-6 (một nửa 1e-5), lr_halve_patience 1 (một lần dev không cải thiện là giảm lr một nửa),
-# warmup 45 bước vì AdamW khởi tạo lại, max_epochs 8 (10 trừ 2 epoch đã chạy tới bước 360). Dữ liệu, seed, temperature, early_stopping_patience giữ nguyên.
-# Nạp trọng số bằng trainer --init-from (best/ của kernel nguồn, kernel_sources), optimizer và bộ đếm dev bắt đầu từ bước 0; bước 0 chấm lại đúng checkpoint 360.
+# p1_bge_m3_v2_r9ab_from360 (24/11/2026, Toàn: "from360 là resume từ cấu hình đúng của 360"; "giảm 1 nửa lr ở best checkpoint, sử dụng cơ chế giảm lr khi không tăng 1"):
+# đúng cấu hình p1_bge_m3_v2_r9ab_10ep (repeat 3,5, gói multi2, warmup 16, max_epochs 10, patience 4, lr 1e-5) để resume từ phiên 1 tua về bước 360 (best/: dev_b cấp Điều R@10 0,597, R@100 0,909;
+# bước 450 giảm còn 0,548 và 0,884). Khác duy nhất: lr_halve_patience 1 (một lần dev không cải thiện là giảm lr một nửa). lr giảm một nửa (5e-6) đặt bằng --resume-lr khi đẩy,
+# tua về best bằng --rewind-to-best: bước, epoch, thứ tự dữ liệu (suy từ seed và epoch) và lịch sử dev về bước 360; optimizer và rng lấy từ last/ bước 479 vì không có optimizer tại 360.
 # p1_bge_m3_v2_r9ab_10ep (23/11/2026, bản 10 epoch của p1_bge_m3_v2_r9ab_5ep sau khi Toàn dừng lượt 5 epoch: "đẩy bản 10 ep hoặc không giới hạn khi dùng plateau"; plateau
 # bắt buộc có trần epoch nên "không giới hạn" thành trần 10, early_stopping_patience 4 quyết định lúc dừng; khóa resume gắn max_epochs nên không nới trần được sau khi chạy)
 # [bản gốc] (23/11/2026, Toàn: "Sửa nốt đi" sau rà corpus; "train thật đi, lỗi tính sau, thay cosine bằng plateau, max 5ep,
@@ -22,7 +21,7 @@ model:
   pooling: cls
   max_seq_length: 8192
 search:
-  lr: [5.0e-6]
+  lr: [1.0e-5]
   temperature: [0.02, 0.05, 0.1]
 data:
   freeze_sha256: 090b0c969df5a3e8c31ca37249ce574f17325e88b4522a8dcca33f53297a0cc1
@@ -56,10 +55,10 @@ data:
   negative_exclude_articles: train/exclude_negative_articles.json
   validity: corpus/validity.jsonl
 train:
-  max_epochs: 8
+  max_epochs: 10
   time_budget_hours: 11.0
   warmup_ratio: null
-  warmup_steps: 45
+  warmup_steps: 16
   warmup_epochs: null
   lr_plateau: true
   lr_halve_patience: 1

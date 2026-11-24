@@ -224,27 +224,3 @@ def test_build_kernels_slug_validation():
     assert bk.resume_slug("tlcn-mmbert-real-v5", "sangphanwpgg/tlcn-mmbert-real-v5") == (
         "tlcn-mmbert-real-v5-r2"
     )
-
-
-def test_find_init_best_requires_exactly_one_best(tmp_path):
-    with pytest.raises(FileNotFoundError):
-        runner.find_init_best(tmp_path)
-    best = tmp_path / "src-kernel/run/best"
-    best.mkdir(parents=True)
-    (best / "model.safetensors").write_bytes(b"x")
-    assert runner.find_init_best(tmp_path) == best
-    other = tmp_path / "other-kernel/run/best"
-    other.mkdir(parents=True)
-    (other / "model.safetensors").write_bytes(b"x")
-    with pytest.raises(FileNotFoundError):
-        runner.find_init_best(tmp_path)
-
-
-def test_init_best_output_is_not_taken_as_previous_session(tmp_path):
-    """Output của kernel nguồn có cả last/ và best/: loại khỏi phiên trước nhờ exclude."""
-    run = _state(tmp_path, "src-kernel/run", "last")
-    (run / "best").mkdir()
-    (run / "best/model.safetensors").write_bytes(b"x")
-    best = runner.find_init_best(tmp_path)
-    assert runner.previous_output(tmp_path) == run
-    assert runner.previous_output(tmp_path, exclude=best.parent) is None

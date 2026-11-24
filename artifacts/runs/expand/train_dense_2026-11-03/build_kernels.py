@@ -129,9 +129,6 @@ def train_run(args) -> dict:
     """Tham số của kernel train. `expect_resume` buộc runner dừng nếu thiếu output phiên trước."""
     return {
         "init_model": init_model(getattr(args, "init_publication", None)),
-        "init_best": (
-            {"kernel": args.init_best_kernel} if getattr(args, "init_best_kernel", None) else None
-        ),
         "mode": "train",
         "config": args.config,
         "seed": args.seed,
@@ -139,6 +136,8 @@ def train_run(args) -> dict:
         "temperature": args.temperature,
         "max_steps": args.max_steps,
         "expect_resume": args.resume_kernel is not None,
+        "resume_lr": getattr(args, "resume_lr", None),
+        "rewind_to_best": bool(getattr(args, "rewind_to_best", False)),
         "time_budget_hours": args.time_budget_hours,
     }
 
@@ -177,6 +176,16 @@ def main() -> None:
         "--resume-kernel", help="owner/slug của kernel phiên trước (gắn output làm input)"
     )
     parser.add_argument(
+        "--resume-lr",
+        type=float,
+        help="giảm lr xuống giá trị này sau khi nạp optimizer (cần --resume-kernel)",
+    )
+    parser.add_argument(
+        "--rewind-to-best",
+        action="store_true",
+        help="resume từ đúng bước của best/ thay vì last/ (cần --resume-kernel)",
+    )
+    parser.add_argument(
         "--extra-dataset", help="owner/slug gói dev phụ; bắt buộc nếu YAML có data.extra_dev"
     )
     parser.add_argument(
@@ -193,11 +202,6 @@ def main() -> None:
     )
     parser.add_argument(
         "--init-publication", type=Path, help="model_publication.json của best/ đó (HF private)"
-    )
-    parser.add_argument(
-        "--init-best-kernel",
-        help="owner/slug kernel train có best/ làm trọng số khởi tạo trực tiếp (không qua HF): "
-        "optimizer, lịch lr và bộ đếm dev chạy lại từ bước 0",
     )
     parser.add_argument(
         "--slug",
@@ -264,8 +268,8 @@ def main() -> None:
             parser.error("--init-kernel và --init-publication phải đi cùng nhau")
         if args.init_kernel and args.resume_kernel:
             parser.error("chưa hỗ trợ resume ô khởi tạo từ kernel khác")
-        if args.init_best_kernel and (args.init_kernel or args.resume_kernel):
-            parser.error("--init-best-kernel chỉ dùng cho phiên đầu, không đi cùng --init-kernel hay --resume-kernel")
+        if (args.resume_lr is not None or args.rewind_to_best) and not args.resume_kernel:
+            parser.error("--resume-lr và --rewind-to-best cần --resume-kernel")
         check_train_choice(data, args)
         run = train_run(args)
         cell = Path(args.config).stem.replace("_", "-")
@@ -306,11 +310,7 @@ def main() -> None:
         "dataset_sources": list(dict.fromkeys([args.dataset, args.extra_dataset or args.dataset])),
         "kernel_sources": [
             k
-            for k in (
-                getattr(args, "resume_kernel", None),
-                getattr(args, "init_kernel", None),
-                getattr(args, "init_best_kernel", None),
-            )
+            for k in (getattr(args, "resume_kernel", None), getattr(args, "init_kernel", None))
             if k
         ],
         "competition_sources": [],

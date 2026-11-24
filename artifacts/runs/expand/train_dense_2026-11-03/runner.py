@@ -844,14 +844,6 @@ def bind_init_model(spec, root="/kaggle/input", cache=None):
     return source.parent
 
 
-def find_init_best(root="/kaggle/input"):
-    """`best/` duy nhất của kernel nguồn (kernel_sources) làm trọng số khởi tạo, không qua HF."""
-    hits = [p.parent for p in Path(root).rglob("best/model.safetensors")]
-    if len(hits) != 1:
-        raise FileNotFoundError(f"cần đúng một best/ của kernel nguồn, thấy {hits}")
-    return hits[0]
-
-
 def sha_file(path):
     digest = hashlib.sha256()
     with Path(path).open("rb") as stream:
@@ -898,19 +890,14 @@ def run_train():
             raise ValueError("model của YAML khác checkpoint khởi tạo")
         init_source = bind_init_model(spec)
         log("init_model", model={k: spec[k] for k in ("name", "revision")}, source=str(init_source))
-    init_best = None
-    if RUN.get("init_best"):
-        if init_source is not None:
-            raise ValueError("init_model và init_best loại trừ nhau")
-        init_best = find_init_best()
-        init_source = init_best.parent
-        log("init_best", kernel=RUN["init_best"]["kernel"], source=str(init_best))
     resume = previous_output(exclude=init_source)
     check_resume(resume, RUN.get("expect_resume", False))
     if resume is not None:
         args += ["--resume-from", str(resume)]
-    elif init_best is not None:
-        args += ["--init-from", str(init_best)]
+        if RUN.get("resume_lr") is not None:
+            args += ["--resume-lr", str(RUN["resume_lr"])]
+        if RUN.get("rewind_to_best"):
+            args += ["--rewind-to-best"]
     log("train_start", args=args, resume_from=str(resume) if resume else None)
     STATE["phase"] = "TRAIN"
     try:
