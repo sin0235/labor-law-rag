@@ -105,6 +105,8 @@ class Q1:
     ] = ()  # khe dense của Q2: tag dense hoặc `bm25` (khe rỗng), cùng khung C1 rút gọn
     q2_fusion: tuple[float, float, float] = (3, 2, 1)
     q2_graph: tuple[int, int] = (10, 10)
+    # độ nhạy (24/11/2026): trọng số fusion riêng cho từng khe dense, hệ `c1xt[<tag>]`; không thay bảng chính dùng chung `q2_fusion`
+    q2_tuned: dict[str, tuple[float, float, float]] = dataclasses.field(default_factory=dict)
 
 
 def split_pair(text: str) -> tuple[str, str]:
@@ -221,6 +223,15 @@ def make_runs(r, bm25, dense, q1: Q1 | None = None) -> dict[str, list[str]]:
                 fused = rrf([exact, runs[tag], runs["bm25"]], weights=(w_exact, w_dense, w_bm25))
             near = q1.graph.candidates(r, fused, q1.q2_graph[0], mask)
             runs[f"c1x[{tag}]"] = graph_extend(fused, near, q1.q2_graph[1])
+        for tag, (w_exact, w_dense, w_bm25) in q1.q2_tuned.items():
+            exact_t = (
+                q1.exact.refs(r["query"], r["query_time"], temporal=True, mask=mask)
+                if w_exact
+                else []
+            )
+            fused = rrf([exact_t, runs[tag], runs["bm25"]], weights=(w_exact, w_dense, w_bm25))
+            near = q1.graph.candidates(r, fused, q1.q2_graph[0], mask)
+            runs[f"c1xt[{tag}]"] = graph_extend(fused, near, q1.q2_graph[1])
     return runs
 
 
@@ -282,6 +293,13 @@ def main() -> None:
     )
     parser.add_argument("--q2-fusion", default="3:2:1", help="trọng số RRF exact:dense:bm25 của Q2")
     parser.add_argument(
+        "--q2-tuned",
+        nargs="*",
+        default=[],
+        metavar="TAG=E:D:B",
+        help="độ nhạy: trọng số fusion riêng cho khe dense TAG (hệ c1xt[TAG]), không thay bảng chính",
+    )
+    parser.add_argument(
         "--q2-graph",
         nargs=2,
         type=int,
@@ -337,6 +355,7 @@ def main() -> None:
             q2=tuple(args.q2),
             q2_fusion=parse_fusion(args.q2_fusion),
             q2_graph=tuple(args.q2_graph),
+            q2_tuned={t: parse_fusion(w) for t, _, w in (e.partition("=") for e in args.q2_tuned)},
         )
     check_meta(args.bm25, dense_paths, args.bm25_nofilter)
     args.out.mkdir(parents=True, exist_ok=True)
