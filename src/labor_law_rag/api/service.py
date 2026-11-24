@@ -94,6 +94,12 @@ _REMOTE_GENERATOR_KEYS = {
 }
 
 
+# Chế độ trả lời mặc định của web khi config không ghi `answer_mode`: viết câu trả lời ngắn trên đoạn
+# trích (bản khóa `extract_then_answer_prompt_v2`) thay cho trích nguyên Điều. Mặc định của
+# `OpenAICompatGenerator` giữ `source_selection` để không đổi file đã khóa sha.
+DEFAULT_WEB_ANSWER_MODE = "extract_then_answer"
+
+
 def _remote_generator(value: object, *, max_new_tokens: int):
     """Dựng generator gọi API OpenAI-compatible từ mục `generator` của config; key lấy từ biến môi trường."""
     if not isinstance(value, dict) or value.get("backend") != "openai_compat":
@@ -106,6 +112,7 @@ def _remote_generator(value: object, *, max_new_tokens: int):
     options = {
         key: value[key] for key in ("api_key_env", "timeout_seconds", "answer_mode") if key in value
     }
+    options.setdefault("answer_mode", DEFAULT_WEB_ANSWER_MODE)
     return OpenAICompatGenerator(
         base_url=value.get("base_url"),
         model=value.get("model"),

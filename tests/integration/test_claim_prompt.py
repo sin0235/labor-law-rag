@@ -194,3 +194,19 @@ def test_service_config_passes_answer_mode(monkeypatch):
         max_new_tokens=128,
     )
     assert generator.answer_mode == "grounded_claims"
+
+
+def test_service_config_defaults_to_extract_then_answer(monkeypatch):
+    from labor_law_rag.api.service import _remote_generator
+
+    monkeypatch.setenv("TEST_LLM_KEY", "secret-test-key")
+    generator = _remote_generator(
+        {
+            "backend": "openai_compat",
+            "base_url": "http://router.test/v1",
+            "model": "cx/gpt-6-luna",
+            "api_key_env": "TEST_LLM_KEY",
+        },
+        max_new_tokens=128,
+    )
+    assert generator.answer_mode == "extract_then_answer"
