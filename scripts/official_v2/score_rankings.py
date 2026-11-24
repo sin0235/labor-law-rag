@@ -161,78 +161,77 @@ class GraphContext:
         )
 
 
+def make_runs(r, bm25, dense, q1: Q1 | None = None) -> dict[str, list[str]]:
+    """Xếp hạng Điều của mọi hệ cho một câu (đã bỏ mask); dùng chung cho chấm và dựng pool reranker."""
+    mask = r.get("mask", ())
+    runs = {}
+    if bm25 is not None:
+        runs["bm25"] = drop_masked(bm25[r["query_id"]], mask)
+    for tag, ranking in dense.items():
+        runs[tag] = drop_masked(ranking[r["query_id"]], mask)
+        if bm25 is not None and not tag.endswith("_nofilter"):
+            runs[f"{tag}+bm25"] = hybrid(runs["bm25"], runs[tag])
+    if q1 and q1.b0:
+        runs["b0"] = hybrid(
+            drop_masked(q1.bm25_nofilter[r["query_id"]], mask), runs[f"{q1.b0}_nofilter"]
+        )
+    if q1 and q1.c1:
+        base = runs[f"{q1.c1}+bm25"]
+        for d in q1.graph_docs:
+            near = q1.graph.candidates(r, base, d, mask)
+            for e in q1.graph_extras:
+                runs[f"c1lite-d{d}-e{e}"] = graph_extend(base, near, e)
+    if q1 and q1.exact is not None:
+        for label, (w_exact, w_dense, w_bm25) in q1.fusions.items():
+            if q1.b0:  # B0: phiên bản mới nhất, không lọc hiệu lực
+                exact = (
+                    q1.exact.refs(r["query"], r["query_time"], temporal=False, mask=mask)
+                    if w_exact
+                    else []
+                )
+                runs[f"b0+x[{label}]"] = rrf(
+                    [
+                        exact,
+                        runs[f"{q1.b0}_nofilter"],
+                        drop_masked(q1.bm25_nofilter[r["query_id"]], mask),
+                    ],
+                    weights=(w_exact, w_dense, w_bm25),
+                )
+            if q1.c1:  # C1 rút gọn: phiên bản theo ngày hỏi, lọc hiệu lực, rồi mở rộng văn bản
+                exact = (
+                    q1.exact.refs(r["query"], r["query_time"], temporal=True, mask=mask)
+                    if w_exact
+                    else []
+                )
+                fused = rrf([exact, runs[q1.c1], runs["bm25"]], weights=(w_exact, w_dense, w_bm25))
+                runs[f"{q1.c1}+bm25+x[{label}]"] = fused
+                for d in q1.graph_docs:
+                    near = q1.graph.candidates(r, fused, d, mask)
+                    for e in q1.graph_extras:
+                        runs[f"c1lite-d{d}-e{e}+x[{label}]"] = graph_extend(fused, near, e)
+    if q1 and q1.q2:  # Q2: cùng exact, lọc hiệu lực, fusion và mở rộng văn bản, chỉ đổi khe dense
+        w_exact, w_dense, w_bm25 = q1.q2_fusion
+        exact = (
+            q1.exact.refs(r["query"], r["query_time"], temporal=True, mask=mask) if w_exact else []
+        )
+        for tag in q1.q2:
+            if tag == "bm25":
+                fused = rrf([exact, runs["bm25"]], weights=(w_exact, w_bm25))
+            else:
+                fused = rrf([exact, runs[tag], runs["bm25"]], weights=(w_exact, w_dense, w_bm25))
+            near = q1.graph.candidates(r, fused, q1.q2_graph[0], mask)
+            runs[f"c1x[{tag}]"] = graph_extend(fused, near, q1.q2_graph[1])
+    return runs
+
+
 def score_set(rows, bm25, dense, neighbors, q1: Q1 | None = None):
     """Giá trị theo câu cho mọi hệ; trả (agg theo khóa, agg theo tầng, danh sách từng câu)."""
     agg = collections.defaultdict(list)
     strata = collections.defaultdict(lambda: collections.defaultdict(list))
     per_query = []
     for r in rows:
-        gold, mask = set(r["gold"]), r.get("mask", ())
-        runs = {}
-        if bm25 is not None:
-            runs["bm25"] = drop_masked(bm25[r["query_id"]], mask)
-        for tag, ranking in dense.items():
-            runs[tag] = drop_masked(ranking[r["query_id"]], mask)
-            if bm25 is not None and not tag.endswith("_nofilter"):
-                runs[f"{tag}+bm25"] = hybrid(runs["bm25"], runs[tag])
-        if q1 and q1.b0:
-            runs["b0"] = hybrid(
-                drop_masked(q1.bm25_nofilter[r["query_id"]], mask), runs[f"{q1.b0}_nofilter"]
-            )
-        if q1 and q1.c1:
-            base = runs[f"{q1.c1}+bm25"]
-            for d in q1.graph_docs:
-                near = q1.graph.candidates(r, base, d, mask)
-                for e in q1.graph_extras:
-                    runs[f"c1lite-d{d}-e{e}"] = graph_extend(base, near, e)
-        if q1 and q1.exact is not None:
-            for label, (w_exact, w_dense, w_bm25) in q1.fusions.items():
-                if q1.b0:  # B0: phiên bản mới nhất, không lọc hiệu lực
-                    exact = (
-                        q1.exact.refs(r["query"], r["query_time"], temporal=False, mask=mask)
-                        if w_exact
-                        else []
-                    )
-                    runs[f"b0+x[{label}]"] = rrf(
-                        [
-                            exact,
-                            runs[f"{q1.b0}_nofilter"],
-                            drop_masked(q1.bm25_nofilter[r["query_id"]], mask),
-                        ],
-                        weights=(w_exact, w_dense, w_bm25),
-                    )
-                if q1.c1:  # C1 rút gọn: phiên bản theo ngày hỏi, lọc hiệu lực, rồi mở rộng văn bản
-                    exact = (
-                        q1.exact.refs(r["query"], r["query_time"], temporal=True, mask=mask)
-                        if w_exact
-                        else []
-                    )
-                    fused = rrf(
-                        [exact, runs[q1.c1], runs["bm25"]], weights=(w_exact, w_dense, w_bm25)
-                    )
-                    runs[f"{q1.c1}+bm25+x[{label}]"] = fused
-                    for d in q1.graph_docs:
-                        near = q1.graph.candidates(r, fused, d, mask)
-                        for e in q1.graph_extras:
-                            runs[f"c1lite-d{d}-e{e}+x[{label}]"] = graph_extend(fused, near, e)
-        if (
-            q1 and q1.q2
-        ):  # Q2: cùng exact, lọc hiệu lực, fusion và mở rộng văn bản, chỉ đổi khe dense
-            w_exact, w_dense, w_bm25 = q1.q2_fusion
-            exact = (
-                q1.exact.refs(r["query"], r["query_time"], temporal=True, mask=mask)
-                if w_exact
-                else []
-            )
-            for tag in q1.q2:
-                if tag == "bm25":
-                    fused = rrf([exact, runs["bm25"]], weights=(w_exact, w_bm25))
-                else:
-                    fused = rrf(
-                        [exact, runs[tag], runs["bm25"]], weights=(w_exact, w_dense, w_bm25)
-                    )
-                near = q1.graph.candidates(r, fused, q1.q2_graph[0], mask)
-                runs[f"c1x[{tag}]"] = graph_extend(fused, near, q1.q2_graph[1])
+        gold = set(r["gold"])
+        runs = make_runs(r, bm25, dense, q1)
         values = {}
         for label, ranked in runs.items():
             for key, v in score_ranking(ranked, gold, neighbors).items():
