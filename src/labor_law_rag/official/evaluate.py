@@ -8,12 +8,15 @@ from collections.abc import Sequence
 KS = (1, 5, 10, 100)
 
 
-def rrf(runs: Sequence[Sequence], k: int = 60) -> list:
-    """Hợp nhất nhiều xếp hạng bằng Reciprocal Rank Fusion."""
+def rrf(runs: Sequence[Sequence], k: int = 60, weights: Sequence[float] | None = None) -> list:
+    """Hợp nhất nhiều xếp hạng bằng Reciprocal Rank Fusion; `weights` (mỗi kênh một số, mặc định 1) cho RRF có trọng số."""
+    if weights is not None and len(weights) != len(runs):
+        raise ValueError("weights phải có một số cho mỗi xếp hạng")
     score: dict = {}
-    for ranking in runs:
+    for i, ranking in enumerate(runs):
+        weight = 1.0 if weights is None else weights[i]
         for rank, item in enumerate(ranking):
-            score[item] = score.get(item, 0.0) + 1.0 / (k + rank + 1)
+            score[item] = score.get(item, 0.0) + weight / (k + rank + 1)
     return sorted(score, key=lambda x: -score[x])
 
 

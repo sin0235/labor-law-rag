@@ -40,6 +40,8 @@ from labor_law_rag.official.combined import (
     score_ranking,
     summarize,
 )
+from labor_law_rag.official.evaluate import rrf
+from labor_law_rag.official.exact_reference import ExactReference
 from labor_law_rag.official.graph import DocGraph
 from labor_law_rag.official.ranking import live_articles
 from labor_law_rag.official.sparse import load, query_tokens
@@ -96,6 +98,34 @@ class Q1:
     graph: GraphContext | None = None
     graph_docs: tuple[int, ...] = (20,)
     graph_extras: tuple[int, ...] = (20,)
+    exact: ExactReference | None = None
+    fusions: dict[str, tuple[float, float, float]] = dataclasses.field(default_factory=dict)
+    q2: tuple[
+        str, ...
+    ] = ()  # khe dense của Q2: tag dense hoặc `bm25` (khe rỗng), cùng khung C1 rút gọn
+    q2_fusion: tuple[float, float, float] = (3, 2, 1)
+    q2_graph: tuple[int, int] = (10, 10)
+
+
+def split_pair(text: str) -> tuple[str, str]:
+    """`A:B` tại dấu `:` đầu tiên nằm ngoài ngoặc vuông (tên hệ có thể chứa `[3:2:1]`)."""
+    depth = 0
+    for i, ch in enumerate(text):
+        depth += (ch == "[") - (ch == "]")
+        if ch == ":" and depth == 0:
+            return text[:i], text[i + 1 :]
+    raise SystemExit(f"--pair cần dạng A:B, nhận {text!r}")
+
+
+def parse_fusion(text: str) -> tuple[float, float, float]:
+    """`exact:dense:bm25` (ví dụ `3:2:1`, trọng số RRF của proposal 2.5 bước 3)."""
+    parts = text.split(":")
+    if len(parts) != 3:
+        raise SystemExit(f"--fusion cần dạng exact:dense:bm25, nhận {text!r}")
+    weights = tuple(float(x) for x in parts)
+    if min(weights) < 0 or weights[1] + weights[2] <= 0:
+        raise SystemExit(f"--fusion {text!r}: trọng số không âm và dense hoặc bm25 phải dương")
+    return weights  # type: ignore[return-value]
 
 
 class GraphContext:
@@ -155,6 +185,54 @@ def score_set(rows, bm25, dense, neighbors, q1: Q1 | None = None):
                 near = q1.graph.candidates(r, base, d, mask)
                 for e in q1.graph_extras:
                     runs[f"c1lite-d{d}-e{e}"] = graph_extend(base, near, e)
+        if q1 and q1.exact is not None:
+            for label, (w_exact, w_dense, w_bm25) in q1.fusions.items():
+                if q1.b0:  # B0: phiên bản mới nhất, không lọc hiệu lực
+                    exact = (
+                        q1.exact.refs(r["query"], r["query_time"], temporal=False, mask=mask)
+                        if w_exact
+                        else []
+                    )
+                    runs[f"b0+x[{label}]"] = rrf(
+                        [
+                            exact,
+                            runs[f"{q1.b0}_nofilter"],
+                            drop_masked(q1.bm25_nofilter[r["query_id"]], mask),
+                        ],
+                        weights=(w_exact, w_dense, w_bm25),
+                    )
+                if q1.c1:  # C1 rút gọn: phiên bản theo ngày hỏi, lọc hiệu lực, rồi mở rộng văn bản
+                    exact = (
+                        q1.exact.refs(r["query"], r["query_time"], temporal=True, mask=mask)
+                        if w_exact
+                        else []
+                    )
+                    fused = rrf(
+                        [exact, runs[q1.c1], runs["bm25"]], weights=(w_exact, w_dense, w_bm25)
+                    )
+                    runs[f"{q1.c1}+bm25+x[{label}]"] = fused
+                    for d in q1.graph_docs:
+                        near = q1.graph.candidates(r, fused, d, mask)
+                        for e in q1.graph_extras:
+                            runs[f"c1lite-d{d}-e{e}+x[{label}]"] = graph_extend(fused, near, e)
+        if (
+            q1 and q1.q2
+        ):  # Q2: cùng exact, lọc hiệu lực, fusion và mở rộng văn bản, chỉ đổi khe dense
+            w_exact, w_dense, w_bm25 = q1.q2_fusion
+            exact = (
+                q1.exact.refs(r["query"], r["query_time"], temporal=True, mask=mask)
+                if w_exact
+                else []
+            )
+            for tag in q1.q2:
+                if tag == "bm25":
+                    fused = rrf([exact, runs["bm25"]], weights=(w_exact, w_bm25))
+                else:
+                    fused = rrf(
+                        [exact, runs[tag], runs["bm25"]], weights=(w_exact, w_dense, w_bm25)
+                    )
+                near = q1.graph.candidates(r, fused, q1.q2_graph[0], mask)
+                runs[f"c1x[{tag}]"] = graph_extend(fused, near, q1.q2_graph[1])
         values = {}
         for label, ranked in runs.items():
             for key, v in score_ranking(ranked, gold, neighbors).items():
@@ -186,6 +264,32 @@ def main() -> None:
     parser.add_argument(
         "--c1", help="tag dense chưa fine-tune cho C1 rút gọn (lọc hiệu lực và mở rộng văn bản)"
     )
+    parser.add_argument(
+        "--exact",
+        action="store_true",
+        help="thêm kênh exact-reference (tham chiếu Điều trong câu hỏi) vào B0 và C1 rút gọn, hệ `...+x[<fusion>]`",
+    )
+    parser.add_argument(
+        "--fusion",
+        nargs="+",
+        default=["3:2:1"],
+        help="trọng số RRF exact:dense:bm25 cho các hệ có exact (0 ở exact = bỏ kênh)",
+    )
+    parser.add_argument(
+        "--q2",
+        nargs="+",
+        default=[],
+        help="khe dense của Q2 trong khung C1 rút gọn (cần --exact, --bm25): tag dense hoặc `bm25`; hệ `c1x[<tag>]`",
+    )
+    parser.add_argument("--q2-fusion", default="3:2:1", help="trọng số RRF exact:dense:bm25 của Q2")
+    parser.add_argument(
+        "--q2-graph",
+        nargs=2,
+        type=int,
+        default=[10, 10],
+        metavar=("D", "E"),
+        help="D văn bản, E Điều",
+    )
     parser.add_argument("--graph-docs", nargs="+", type=int, default=[20])
     parser.add_argument("--graph-extras", nargs="+", type=int, default=[20])
     parser.add_argument("--pair", nargs="*", default=[], help="A:B so sánh ghép cặp (tên hệ)")
@@ -205,7 +309,14 @@ def main() -> None:
             f"eval_full có câu train (in_train): {blocked} chưa khai --untrained; chấm các model này chỉ trên dev_b/test_b"
         )
     q1 = None
-    if args.b0 or args.c1:
+    if args.exact and not (args.b0 or args.c1 or args.q2):
+        raise SystemExit("--exact chỉ dùng cùng --b0, --c1 hoặc --q2")
+    if args.q2 and not (args.exact and args.bm25):
+        raise SystemExit("--q2 cần --exact và --bm25")
+    unknown_q2 = [t for t in args.q2 if t != "bm25" and t not in dense_paths]
+    if unknown_q2:
+        raise SystemExit(f"--q2 có tag không có trong --dense: {unknown_q2}")
+    if args.b0 or args.c1 or args.q2:
         for flag, tag in (("--b0", args.b0), ("--c1", args.c1)):
             if tag and tag not in args.untrained:
                 raise SystemExit(
@@ -219,9 +330,14 @@ def main() -> None:
             b0=args.b0,
             c1=args.c1,
             bm25_nofilter=read_rankings(args.bm25_nofilter) if args.b0 else None,
-            graph=GraphContext(args.root) if args.c1 else None,
+            graph=GraphContext(args.root) if args.c1 or args.q2 else None,
             graph_docs=tuple(args.graph_docs),
             graph_extras=tuple(args.graph_extras),
+            exact=ExactReference(args.root) if args.exact else None,
+            fusions={f: parse_fusion(f) for f in args.fusion} if args.exact else {},
+            q2=tuple(args.q2),
+            q2_fusion=parse_fusion(args.q2_fusion),
+            q2_graph=tuple(args.q2_graph),
         )
     check_meta(args.bm25, dense_paths, args.bm25_nofilter)
     args.out.mkdir(parents=True, exist_ok=True)
@@ -238,7 +354,7 @@ def main() -> None:
         for stratum, items in sorted(strata.items()):
             out["strata"][stratum] = {"n": len(next(iter(items.values()))), **summarize(items)}
         for pair in args.pair:
-            a, _, b = pair.partition(":")
+            a, b = split_pair(pair)
             out["pairs"][pair] = {
                 key: paired_diff(agg[f"{a} {key}"], agg[f"{b} {key}"])
                 for key in (f"R@{k}{s}" for k in KS for s in ("", " credited"))
