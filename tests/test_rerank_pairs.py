@@ -50,3 +50,15 @@ def test_score_pairs_resumes_and_rejects_nan(tmp_path):
         rp.score_pairs(
             _pairs(1, 1), lambda b: [float("nan")] * len(b), queries, units, tmp_path / "n.jsonl", 1
         )
+
+
+def test_score_pairs_keys_by_unit_so_one_article_can_have_several_units(tmp_path):
+    pairs = [
+        {"query_id": "q0", "article": "a", "unit_id": "u1"},
+        {"query_id": "q0", "article": "a", "unit_id": "u2"},
+    ]
+    queries = {"q0": "câu"}
+    units = {"u1": "một", "u2": "hai"}
+    out = tmp_path / "s.jsonl"
+    assert rp.score_pairs(pairs, lambda b: [0.1] * len(b), queries, units, out, chunk=1) == 2
+    assert rp.score_pairs(pairs, lambda b: [0.1] * len(b), queries, units, out, chunk=1) == 0

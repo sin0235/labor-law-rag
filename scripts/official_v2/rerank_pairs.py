@@ -49,7 +49,7 @@ def done_keys(path: Path) -> set[tuple[str, str]]:
     for line in path.read_text(encoding="utf-8").splitlines():
         if line.strip():
             row = json.loads(line)
-            keys.add((row["query_id"], row["article"]))
+            keys.add((row["query_id"], row["unit_id"]))
     return keys
 
 
@@ -64,7 +64,7 @@ def score_pairs(
 ) -> int:
     """Chấm các cặp chưa có trong `out`, ghi nối tiếp từng lô; trả số cặp đã chấm lần này."""
     done = done_keys(out)
-    todo = [p for p in pairs if (p["query_id"], p["article"]) not in done]
+    todo = [p for p in pairs if (p["query_id"], p["unit_id"]) not in done]
     started, written = time.monotonic(), 0
     with out.open("a", encoding="utf-8") as sink:
         for i in range(0, len(todo), chunk):
