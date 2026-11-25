@@ -36,6 +36,8 @@ data:
   # unit: positive là unit gán nhãn. article: thêm unit cùng Điều (tối đa article_positive_cap positive mỗi câu), loss gộp kiểu multiple-instance.
   positive_level: unit
   article_positive_cap: 4
+  # query: một bag chung cho mọi Điều gold của câu (luật cũ). article: mỗi Điều gold một bag (22/11/2026).
+  positive_bag: query
   # Thứ tự chọn positive thêm cùng Điều: unit_id (băm, luật cũ) hoặc relevance (độ trùng từ vựng IDF với câu hỏi);
   # min_ratio: chỉ giữ unit có điểm >= min_ratio x điểm unit gốc (0 = không lọc).
   article_sibling_order: unit_id
@@ -50,6 +52,21 @@ data:
   mine_dense_keep: 0
   mine_dense_top_k: 64
   mine_dense_ratio: 0.95
+  # Nhóm unit gần trùng văn bản (gói v2: corpus/near_duplicates.jsonl); null = không dùng (luật cũ).
+  near_duplicates: null
+  # Lọc N_DENSE bằng reranker trên GPU thứ hai (training/config.py DataSpec, 19/11/2026). null = tắt.
+  mine_rerank_model: null
+  mine_rerank_revision: null
+  mine_rerank_threshold: 0.95
+  mine_rerank_pool: 8
+  mine_rerank_device: cuda:1
+  mine_rerank_async: true
+  mine_rerank_cache: null
+  mine_rerank_static: false
+  # Điều không được làm negative (A_dev + A_test, file trong gói, ghim FREEZE). null = không loại.
+  negative_exclude_articles: null
+  # Hiệu lực theo unit trong gói (22/11/2026): lọc unit hết hiệu lực tại ngày hỏi khi chấm dev và đào N_DENSE.
+  validity: null
   graph_edges: corpus/artifacts/runs/expand/fair_eval_2026-10-24_v31/original_278/review_repair_v48/prepared_data_native/graph/graph_edges.jsonl
 train:
   # Batch logic bằng nhau ở cả 4 ô; mốc 64 theo [31], chốt lại sau smoke (plan mục 8.3).
@@ -60,6 +77,9 @@ train:
   gradcache_mini_batch_tokens: 8192
   # Sáng chốt 02/11: bật. BGE-M3 paper cũng encode sub-batch bằng gradient checkpointing.
   gradient_checkpointing: true
+  # GPU phụ cùng làm bước GradCache (23/11/2026): bản sao encoder trên từng GPU, mini-batch chia vòng tròn, gradient cộng về
+  # model chính. [] = một GPU (luật cũ). Phải chờ kernel kiểm tlcn-smoke-parallel-gc trước khi bật ở ô thật.
+  parallel_devices: []
   # Train tới bão hòa (Toàn chốt 03/11): không đặt trần epoch, early stopping quyết định lúc dừng. Không biết
   # tổng bước nên lr giữ hằng sau warmup; 115 bước = nửa epoch, bằng 10% của kế hoạch 5 epoch cũ.
   warmup_ratio: null
@@ -79,7 +99,13 @@ train:
   time_budget_hours: 11.0
   # lr hằng sau warmup cố định, giảm một nửa sau hai eval không cải thiện; max_epochs là trần epoch. false = lịch cũ.
   lr_plateau: false
+  # Dạng giảm lr về 0 khi có trần epoch và lr_plateau false: linear hoặc cosine (18/11/2026).
+  lr_decay: linear
+  # Bước optimizer lưu thêm model vào step-<bước>/ (đăng ký trước, không chọn theo dev); rỗng = không lưu.
+  snapshot_steps: []
   precision: fp16
+  # Đóng băng embedding và N lớp transformer dưới cùng (chống học thuộc); 0 = train toàn bộ.
+  freeze_layers: 0
 search:
   # Toàn chốt 03/11: mỗi backbone một lr cố định, chỉ tinh chỉnh temperature (cùng số lượt thử, proposal 2.4.5).
   # BGE-M3: 1e-5. Lượt dò 04/11/2026 (seed 11, temperature 0,02, 230 bước, 1 seed, dev OFFICIAL 41 câu):
@@ -100,6 +126,8 @@ eval:
   # Encode corpus/dev không gradient khi AdamW đã chiếm bộ nhớ. memprobe v1: pha encode không gradient
   # ở 16384 token đạt tối đa 8,74 GB (BGE-M3); 32768 chưa đo được khi có trạng thái AdamW.
   batch_tokens: 16384
+  # GPU phụ cùng encode corpus lúc eval (23/11/2026): [] = chỉ GPU train. Không đổi dữ liệu hay khóa chọn.
+  encode_devices: []
   select_metric: recall@10
   select_origin: OFFICIAL_QA
   # unit: recall cấp unit (luật 02/11). article: cấp Điều như bộ test. select_k: độ sâu recall chọn checkpoint (10 hoặc 100).

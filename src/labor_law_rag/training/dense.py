@@ -34,6 +34,7 @@ rename thì resume đọc `last.old/` (`checkpoint_dir`). Lượt kết thúc (C
 from __future__ import annotations
 
 import argparse
+import collections
 import gc
 import hashlib
 import json
@@ -43,6 +44,7 @@ import re
 import shutil
 import time
 from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from functools import partial
 from pathlib import Path
@@ -75,6 +77,9 @@ from labor_law_rag.training.pipeline_dev import evaluate as evaluate_pipeline
 DEV_ORIGINS = ("OFFICIAL_QA", "SOURCE_QA", "SYNTHETIC")
 # Câu hỏi thật từ bộ dữ liệu công khai ngoài đề tài, gold đã khớp sang unit của corpus; chỉ train, không làm dev.
 TRAIN_ONLY_ORIGINS = ("EXTERNAL_QA",)
+MASK_DEPTH_MARGIN = 128  # lấy thêm xếp hạng để sau khi bỏ unit mask vẫn đủ độ sâu max(ks)
+VALIDITY_FILE = "corpus/validity.jsonl"  # hiệu lực theo unit trong gói (make_train_package.py)
+ARTICLE_DEPTH_FACTOR = 8  # hệ số lấy dư unit khi gộp Điều để đủ max(ks) Điều phân biệt
 MRR_CUTOFF = 10  # MRR@10 như bảng eval
 STATE_FORMAT = 2
 # N_DENSE đào ở lần eval gần nhất (`mine_dense_negatives`), để phiên resume dùng lại đúng negative đó.
@@ -98,6 +103,14 @@ class Query:
     origin: str
     positives: tuple[str, ...]
     negatives: tuple[dict, ...]
+    # unit của Điều gold đã thấy (dev_b): bỏ khỏi xếp hạng khi đánh giá dev (chấm kiểu lọc), không phải negative khi train
+    mask: tuple[str, ...] = ()
+    # unit của Điều gần trùng văn bản với Điều gold (alias) -> một unit của Điều gold tương ứng; khi đánh giá dev, truy hồi
+    # được alias thì tính là truy hồi đúng Điều gold (không phải positive khi train)
+    credit: tuple[tuple[str, str], ...] = ()
+    # ngày hỏi (`query_time`); khi gói có `data.validity`, unit không còn hiệu lực tại ngày này bị bỏ khỏi xếp hạng dev
+    # và không được đào làm N_DENSE (như bộ chấm v2 `eval_retrieval.py`); câu không có ngày thì không lọc
+    time: str | None = None
 
 
 @dataclass
@@ -163,6 +176,50 @@ def verified_inputs(run: RunConfig) -> dict[str, Path]:
         if _sha256(exclude) != data.exclude_articles_sha256:
             raise DenseTrainingError(f"lệch sha256 so với YAML: {data.exclude_articles}")
         paths["exclude_articles"] = exclude
+    if (
+        data.near_duplicates is not None
+    ):  # nằm trong gói, kiểm theo FREEZE.json như các tệp bắt buộc
+        if data.near_duplicates not in files:
+            raise DenseTrainingError(f"{data.near_duplicates} không có trong {data.freeze}")
+        near = root / data.near_duplicates
+        if _sha256(near) != files[data.near_duplicates]["sha256"]:
+            raise DenseTrainingError(f"lệch sha256 so với {data.freeze}: {data.near_duplicates}")
+        paths["near_duplicates"] = near
+    if (
+        data.negative_exclude_articles is not None
+    ):  # Điều cấm làm negative, trong gói, kiểm theo FREEZE.json
+        if data.negative_exclude_articles not in files:
+            raise DenseTrainingError(
+                f"{data.negative_exclude_articles} không có trong {data.freeze}"
+            )
+        held = root / data.negative_exclude_articles
+        if _sha256(held) != files[data.negative_exclude_articles]["sha256"]:
+            raise DenseTrainingError(
+                f"lệch sha256 so với {data.freeze}: {data.negative_exclude_articles}"
+            )
+        paths["negative_exclude_articles"] = held
+    if data.validity is None and VALIDITY_FILE in files:
+        # 23/11/2026: pool dense P1 dev_b không lọc hiệu lực có 43,2% slot top-100 là unit hết hiệu lực; gói có hiệu lực
+        # theo unit thì bắt buộc dùng, không để config quên mà chấm dev/đào N_DENSE trên unit hết hiệu lực
+        raise DenseTrainingError(
+            f"gói có {VALIDITY_FILE}: đặt data.validity: {VALIDITY_FILE} (lọc hiệu lực khi chấm dev và đào N_DENSE)"
+        )
+    if data.validity is not None:  # hiệu lực theo unit, trong gói, kiểm theo FREEZE.json
+        if data.validity not in files:
+            raise DenseTrainingError(f"{data.validity} không có trong {data.freeze}")
+        valid = root / data.validity
+        if _sha256(valid) != files[data.validity]["sha256"]:
+            raise DenseTrainingError(f"lệch sha256 so với {data.freeze}: {data.validity}")
+        paths["validity"] = valid
+    if (
+        data.mine_rerank_cache is not None
+    ):  # điểm reranker chấm sẵn, trong gói, kiểm theo FREEZE.json
+        if data.mine_rerank_cache not in files:
+            raise DenseTrainingError(f"{data.mine_rerank_cache} không có trong {data.freeze}")
+        cache = root / data.mine_rerank_cache
+        if _sha256(cache) != files[data.mine_rerank_cache]["sha256"]:
+            raise DenseTrainingError(f"lệch sha256 so với {data.freeze}: {data.mine_rerank_cache}")
+        paths["mine_rerank_cache"] = cache
     if data.dev_pipeline is not None:
         if not data.extra_dev_root:
             raise DenseTrainingError(
@@ -173,6 +230,21 @@ def verified_inputs(run: RunConfig) -> dict[str, Path]:
             raise DenseTrainingError(f"lệch sha256 so với YAML: {data.dev_pipeline}")
         paths["dev_pipeline"] = dev_pipeline
     return paths
+
+
+def add_near_duplicates(view: CorpusView, rows: list[dict]) -> int:
+    """Gộp nhóm gần trùng vào `view.text_equiv` để luật in-batch và bộ đào N_DENSE coi chúng như trùng văn bản."""
+    members = collections.defaultdict(list)
+    for row in rows:
+        if row["unit_id"] in view.units:
+            members[row["group"]].append(row["unit_id"])
+    added = 0
+    for group in members.values():
+        for uid in group:
+            others = set(group) - {uid}
+            added += len(others - view.text_equiv[uid])
+            view.text_equiv[uid] |= others
+    return added
 
 
 def parse_queries(rows: list[dict], unit_ids: set[str]) -> list[Query]:
@@ -196,10 +268,37 @@ def parse_queries(rows: list[dict], unit_ids: set[str]) -> list[Query]:
         bad = [item for item in negatives if item.get("type") not in NEG_CODES]
         if bad:  # lỗi lúc nạp, không để dừng giữa chừng ở batch đầu tiên chứa loại lạ
             raise DenseTrainingError(f"loại negative lạ ở {qid}: {bad[0].get('type')!r}")
-        referenced = set(positives) | {item["unit_id"] for item in negatives}
+        mask = tuple(row.get("mask_units", ()))
+        credit = tuple(sorted(dict(row.get("credit_units") or {}).items()))
+        referenced = (
+            set(positives)
+            | {item["unit_id"] for item in negatives}
+            | set(mask)
+            | set(sum(credit, ()))
+        )
         if not positives or not referenced <= unit_ids:
             raise DenseTrainingError(f"positive rỗng hoặc unit_id lạ: {qid}")
-        queries.append(Query(qid, row["query"], row["split"], row["origin"], positives, negatives))
+        if set(mask) & set(positives):
+            raise DenseTrainingError(f"mask_units trùng positive: {qid}")
+        if set(mask) & {item["unit_id"] for item in negatives}:
+            raise DenseTrainingError(f"mask_units trùng hard negative: {qid}")
+        if any(gold not in set(positives) or alias in set(positives) for alias, gold in credit):
+            raise DenseTrainingError(
+                f"credit_units sai: alias phải ngoài positive, đích phải thuộc positive: {qid}"
+            )
+        queries.append(
+            Query(
+                qid,
+                row["query"],
+                row["split"],
+                row["origin"],
+                positives,
+                negatives,
+                mask,
+                credit,
+                row.get("query_time"),
+            )
+        )
     return queries
 
 
@@ -335,6 +434,37 @@ def prepare_model(model, run: RunConfig) -> None:
     model.max_seq_length = spec.max_seq_length
     if train.gradient_checkpointing:
         model.gradient_checkpointing_enable({"use_reentrant": False})
+    if train.freeze_layers:
+        freeze_bottom(model[0].auto_model, train.freeze_layers)
+
+
+def _transformer_layers(backbone) -> torch.nn.ModuleList:
+    """Danh sách lớp transformer của backbone: XLM-R/BERT (`encoder.layer`) hoặc ModernBERT (`layers`)."""
+    for path in ("encoder.layer", "layers"):
+        module = backbone
+        for name in path.split("."):
+            module = getattr(module, name, None)
+            if module is None:
+                break
+        if isinstance(module, torch.nn.ModuleList):
+            return module
+    raise DenseTrainingError(
+        f"không tìm thấy danh sách lớp transformer trong {type(backbone).__name__}"
+    )
+
+
+def freeze_bottom(backbone, n_layers: int) -> int:
+    """Tắt gradient của lớp embedding và `n_layers` lớp dưới cùng; trả số tham số bị đóng băng."""
+    layers = _transformer_layers(backbone)
+    if n_layers >= len(layers):
+        raise DenseTrainingError(f"freeze_layers {n_layers} không nhỏ hơn số lớp {len(layers)}")
+    frozen = 0
+    for module in [backbone.embeddings, *layers[:n_layers]]:
+        for param in module.parameters():
+            if param.requires_grad:
+                param.requires_grad_(False)
+                frozen += param.numel()
+    return frozen
 
 
 def _amp_dtype(precision: str, device: torch.device) -> torch.dtype | None:
@@ -404,6 +534,8 @@ class Batch:
     positive_mask: torch.Tensor
     neg_type: torch.Tensor
     mask_stats: dict[str, float]
+    # chỉ số Điều của positive trong câu (0..), -1 ở ô không phải positive; dùng cho positive_pooling=article
+    positive_group: torch.Tensor | None = None
 
 
 def make_batch(
@@ -422,9 +554,20 @@ def make_batch(
             window_unit.append(j)
     positives = [list(q.positives) for q in queries]
     neg_type, mask_stats = build_neg_type(
-        unit_ids, positives, [list(q.negatives) for q in queries], partial(in_batch_masked, view)
+        unit_ids,
+        positives,
+        [list(q.negatives) for q in queries],
+        partial(in_batch_masked, view),
+        [set(q.mask) for q in queries],
     )
     positive_mask = torch.tensor([[uid in set(pos) for uid in unit_ids] for pos in positives])
+    column = {uid: j for j, uid in enumerate(unit_ids)}
+    positive_group = torch.full(positive_mask.shape, -1, dtype=torch.long)
+    for i, pos in enumerate(positives):
+        order = {}
+        for uid in pos:  # unit không có Điều (phụ lục) là một nhóm riêng
+            key = view.article.get(uid) or uid
+            positive_group[i, column[uid]] = order.setdefault(key, len(order))
     return Batch(
         [q.text for q in queries],
         [query_lengths[q.query_id] for q in queries],
@@ -436,6 +579,7 @@ def make_batch(
         positive_mask,
         neg_type,
         mask_stats,
+        positive_group,
     )
 
 
@@ -460,8 +604,23 @@ def _oom_note(error: Exception, lengths: list[int], idx: list[int], budget) -> N
     )
 
 
+def positive_pooling_of(data) -> str:
+    """Cách gộp positive: unit -> mean; article -> lse (bag chung cả câu, luật cũ) hoặc article (bag theo từng Điều)."""
+    if data.positive_level != "article":
+        return "mean"
+    return "article" if data.positive_bag == "article" else "lse"
+
+
 def backward_batch(
-    model, batch: Batch, temperature, device, amp, scaler, budget, positive_pooling="mean"
+    model,
+    batch: Batch,
+    temperature,
+    device,
+    amp,
+    scaler,
+    budget,
+    positive_pooling="mean",
+    helpers=(),
 ):
     """Tính loss của batch và backward vào tham số; GradCache khi `budget` là số nguyên.
 
@@ -479,7 +638,12 @@ def backward_batch(
             cosine_scores(query_emb, window_emb), window_unit, batch.num_units
         )
         return masked_infonce(
-            unit_scores, positive_mask, neg_type, temperature, positive_pooling=positive_pooling
+            unit_scores,
+            positive_mask,
+            neg_type,
+            temperature,
+            positive_pooling=positive_pooling,
+            positive_group=batch.positive_group,
         )
 
     def scaled(loss):
@@ -511,28 +675,53 @@ def backward_batch(
         result.stats.update(diag)
         return result
 
-    # GradCache bước 1: encode không gradient, giữ trạng thái RNG của từng mini-batch.
+    # GradCache bước 1: encode không gradient, giữ trạng thái RNG của từng mini-batch. Có `helpers`
+    # (train.parallel_devices) thì mini-batch thứ j của mỗi phía giao cho máy j % số máy (plan đã xếp theo độ dài nên
+    # các máy nhận gần bằng token); mỗi máy chạy trong một thread riêng, embedding gom về `device`.
+    from concurrent.futures import ThreadPoolExecutor
+
     from sentence_transformers.base.losses.gradcache import RandContext
+
+    workers = [(model, device), *helpers]
+    if helpers:
+        sync_helpers(model, helpers)
+
+    def run_workers(job):
+        if len(workers) == 1:
+            return [job(0)]
+        with ThreadPoolExecutor(len(workers)) as pool:
+            futures = [pool.submit(job, w) for w in range(len(workers))]
+            return [f.result() for f in futures]
 
     started = _phase_start(device)
     cached = []
     for (texts, lengths), plan in zip(sides, plans, strict=True):
-        chunks = []
-        rep = None
-        for idx in plan:
-            features = _features(model, [texts[i] for i in idx], device)
-            state = RandContext(*[v for v in features.values() if isinstance(v, torch.Tensor)])
-            try:
-                with torch.no_grad():
-                    emb = _forward(model, features, amp)
-            except torch.OutOfMemoryError as error:
-                _oom_note(error, lengths, idx, budget)
-                raise
-            if rep is None:
-                rep = emb.new_empty((len(texts), emb.shape[1]))
-            rep[idx] = emb
-            chunks.append((idx, features, state))
-        cached.append((rep.detach().requires_grad_(), chunks, lengths))
+
+        def encode_part(w, texts=texts, lengths=lengths, plan=plan):
+            enc, dev = workers[w]
+            out = []
+            for idx in plan[w :: len(workers)]:
+                features = _features(enc, [texts[i] for i in idx], dev)
+                state = RandContext(*[v for v in features.values() if isinstance(v, torch.Tensor)])
+                try:
+                    with torch.no_grad():
+                        emb = _forward(enc, features, amp)
+                except torch.OutOfMemoryError as error:
+                    _oom_note(error, lengths, idx, budget)
+                    raise
+                out.append((idx, features, state, emb))
+            return out
+
+        rep_emb, chunks = None, []
+        for w, part in enumerate(run_workers(encode_part)):
+            for idx, features, state, emb in part:
+                if rep_emb is None:
+                    rep_emb = torch.empty(
+                        (len(texts), emb.shape[1]), dtype=emb.dtype, device=device
+                    )
+                rep_emb[idx] = emb.to(device)
+                chunks.append((w, idx, features, state))
+        cached.append((rep_emb.detach().requires_grad_(), chunks, lengths))
     _phase_end(device, started, "encode", diag)
     # Bước 2: loss trên embedding, lấy gradient theo embedding.
     if device.type == "cuda":
@@ -540,23 +729,33 @@ def backward_batch(
     started = time.monotonic()
     result = loss_of(cached[0][0], cached[1][0])
     scaled(result.loss).backward()
-    # Bước 3: encode lại có gradient từng mini-batch, nối gradient đã cache.
-    for rep, chunks, lengths in cached:
-        for idx, features, state in chunks:
-            try:
-                with state:
-                    emb = _forward(model, features, amp)
-                torch.dot(emb.flatten(), rep.grad[idx].flatten()).backward()
-            except torch.OutOfMemoryError as error:
-                _oom_note(error, lengths, idx, budget)
-                raise
+
+    # Bước 3: encode lại có gradient từng mini-batch, nối gradient đã cache; mỗi máy làm đúng mini-batch của mình.
+    def reencode_part(w):
+        enc, dev = workers[w]
+        for rep_emb, chunks, lengths in cached:
+            for owner, idx, features, state in chunks:
+                if owner != w:
+                    continue
+                try:
+                    with state:
+                        emb = _forward(enc, features, amp)
+                    grad = rep_emb.grad[idx].to(dev)
+                    torch.dot(emb.flatten(), grad.flatten()).backward()
+                except torch.OutOfMemoryError as error:
+                    _oom_note(error, lengths, idx, budget)
+                    raise
+
+    run_workers(reencode_part)
+    if helpers:
+        gather_helper_grads(model, helpers)
     _phase_end(device, started, "reencode", diag)
     result.stats.update(diag)
     return result
 
 
 def backward_training_batch(
-    model, batch, temperature, device, amp, scaler, budget, positive_pooling, optimizer
+    model, batch, temperature, device, amp, scaler, budget, positive_pooling, optimizer, helpers=()
 ):
     """Thử lại cùng batch khi GradCache OOM; xóa gradient dở và khôi phục RNG trước khi chia nhỏ."""
     rng = _rng_state() if budget is not None else None
@@ -564,7 +763,7 @@ def backward_training_batch(
     while True:
         try:
             result = backward_batch(
-                model, batch, temperature, device, amp, scaler, budget, positive_pooling
+                model, batch, temperature, device, amp, scaler, budget, positive_pooling, helpers
             )
             result.stats["gc_oom_retries"] = float(retries)
             if budget is not None:
@@ -580,6 +779,8 @@ def backward_training_batch(
                 raise
         # Ra khỏi except trước khi thu hồi tensor trong traceback của lần backward lỗi.
         optimizer.zero_grad(set_to_none=True)
+        for replica, _ in helpers:
+            replica.zero_grad(set_to_none=True)
         gc.collect()
         if device.type == "cuda":
             torch.cuda.empty_cache()
@@ -596,8 +797,59 @@ def backward_training_batch(
 # Đánh giá dev
 
 
+@dataclass(frozen=True)
+class UnitValidity:
+    """Hiệu lực theo thứ tự `corpus.unit_ids`: ngày bắt đầu và ngày đầu tiên hết hiệu lực dạng số YYYYMMDD
+    (thiếu ngày bắt đầu = 0, thiếu ngày kết thúc = mở), cùng quy ước `official.validity.in_force`."""
+
+    start: torch.Tensor
+    end: torch.Tensor
+
+
+_OPEN_END = 99_999_999
+
+
+def _day_number(value: str | None, default: int) -> int:
+    return int(value[:10].replace("-", "")) if value else default
+
+
+def load_unit_validity(path: Path, unit_ids: list[str]) -> UnitValidity:
+    rows = {r["unit_id"]: r for r in _read_jsonl(path)}
+    missing = [u for u in unit_ids if u not in rows]
+    if missing:
+        raise DenseTrainingError(f"{len(missing)} unit thiếu hiệu lực, vd {missing[:3]}")
+    return UnitValidity(
+        torch.tensor([_day_number(rows[u]["valid_from"], 0) for u in unit_ids], dtype=torch.int32),
+        torch.tensor(
+            [_day_number(rows[u]["valid_to"], _OPEN_END) for u in unit_ids], dtype=torch.int32
+        ),
+    )
+
+
+def not_live(validity: UnitValidity | None, times: list[str | None], device) -> torch.Tensor | None:
+    """[b, U] True khi unit không còn hiệu lực tại ngày hỏi của câu; None khi không có gì để lọc."""
+    if validity is None or not any(times):
+        return None
+    day = torch.tensor(
+        [_day_number(t, -1) for t in times], dtype=torch.int32, device=device
+    ).unsqueeze(1)
+    dead = (day < validity.start.to(device)) | (day >= validity.end.to(device))
+    return dead & (day >= 0)
+
+
 def _ranked_units(
-    model, corpus, window_emb, window_unit, queries, lengths, max_len, k, device, amp, budget
+    model,
+    corpus,
+    window_emb,
+    window_unit,
+    queries,
+    lengths,
+    max_len,
+    k,
+    device,
+    amp,
+    budget,
+    validity=None,
 ):
     ranked: dict[str, list[str]] = {}
     accepted = [q for q in queries if lengths[q.query_id] <= max_len]
@@ -616,9 +868,14 @@ def _ranked_units(
         unit_scores = aggregate_windows(
             cosine_scores(query_emb, window_emb), window_unit, len(corpus.unit_ids)
         )
-        top = unit_scores.topk(min(k, len(corpus.unit_ids)), dim=1).indices.tolist()
-        for q, row in zip(part, top, strict=True):
-            ranked[q.query_id] = [corpus.unit_ids[j] for j in row]
+        dead = not_live(validity, [q.time for q in part], unit_scores.device)
+        if dead is not None:
+            unit_scores = unit_scores.masked_fill(dead, float("-inf"))
+        values, top = unit_scores.topk(min(k, len(corpus.unit_ids)), dim=1)
+        for q, vals, row in zip(part, values.tolist(), top.tolist(), strict=True):
+            ranked[q.query_id] = [
+                corpus.unit_ids[j] for v, j in zip(vals, row, strict=True) if v != float("-inf")
+            ]
     return ranked
 
 
@@ -627,10 +884,97 @@ def article_ranking(units: list[str], article_of: dict[str, str | None]) -> list
     return list(dict.fromkeys(a for u in units if (a := article_of.get(u))))
 
 
-def encode_corpus(model, corpus, device, amp, budget) -> tuple[torch.Tensor, torch.Tensor]:
+def encode_split(model, texts, lengths, device, amp, budget, helpers=()) -> torch.Tensor:
+    """Như `encode_texts`, nhưng chia văn bản cho `model` và các bản sao `helpers` [(model, device)] chạy song song.
+
+    Văn bản xếp theo độ dài rồi chia vòng tròn, để mỗi GPU nhận phần có tổng token gần bằng nhau; mỗi bản sao encode
+    trong một thread riêng (CUDA nhả GIL), kết quả gom về `device` theo đúng thứ tự gốc.
+    """
+    if not helpers:
+        return encode_texts(model, texts, lengths, device, amp, budget)
+    from concurrent.futures import ThreadPoolExecutor
+
+    workers = [(model, device), *helpers]
+    order = sorted(range(len(texts)), key=lambda i: (lengths[i], i))
+    parts = [order[w :: len(workers)] for w in range(len(workers))]
+
+    def run(w: int) -> torch.Tensor:
+        enc, dev = workers[w]
+        idx = parts[w]
+        return encode_texts(
+            enc, [texts[i] for i in idx], [lengths[i] for i in idx], dev, amp, budget
+        )
+
+    with ThreadPoolExecutor(len(workers)) as pool:
+        results = list(pool.map(run, range(len(workers))))
+    out = None
+    for idx, emb in zip(parts, results, strict=True):
+        if emb is None:  # phần rỗng (ít văn bản hơn số GPU)
+            continue
+        if out is None:
+            out = torch.empty((len(texts), emb.shape[1]), dtype=emb.dtype, device=device)
+        out[torch.tensor(idx, dtype=torch.long, device=device)] = emb.to(device)
+    return out
+
+
+def make_encode_helpers(model, devices, trainable: bool = False) -> list:
+    """Bản sao encoder trên từng GPU phụ; trọng số đồng bộ bằng `sync_helpers`.
+
+    `trainable=False` (`eval.encode_devices`): bản sao chỉ encode lúc eval, đóng băng mọi tham số.
+    `trainable=True` (`train.parallel_devices`): bản sao còn làm một phần bước GradCache, giữ nguyên cờ
+    `requires_grad` của model chính (kể cả lớp bị `freeze_layers`).
+    """
+    import copy
+
+    helpers = []
+    for name in devices:
+        dev = torch.device(name)
+        if dev.type == "cuda" and torch.cuda.device_count() <= (dev.index or 0):
+            raise DenseTrainingError(
+                f"GPU phụ {name} không có, máy chỉ có {torch.cuda.device_count()} GPU"
+            )
+        replica = copy.deepcopy(model).to(dev)
+        replica.train(trainable and model.training)
+        if not trainable:
+            for param in replica.parameters():
+                param.requires_grad_(False)
+        helpers.append((replica, dev))
+    return helpers
+
+
+@torch.no_grad()
+def sync_helpers(model, helpers) -> None:
+    """Chép trọng số của model train sang mọi bản sao (cùng chế độ train/eval), xóa gradient của bản sao."""
+    for replica, _ in helpers:
+        for dst, src in zip(replica.parameters(), model.parameters(), strict=True):
+            dst.copy_(src)
+        for dst, src in zip(replica.buffers(), model.buffers(), strict=True):
+            dst.copy_(src)
+        replica.train(model.training)
+        replica.zero_grad(set_to_none=True)
+
+
+@torch.no_grad()
+def gather_helper_grads(model, helpers) -> None:
+    """Cộng gradient của các bản sao vào gradient của model chính (sau GradCache, trước optimizer)."""
+    for replica, _ in helpers:
+        for dst, src in zip(model.parameters(), replica.parameters(), strict=True):
+            if src.grad is None:
+                continue
+            grad = src.grad.to(dst.device)
+            if dst.grad is None:
+                dst.grad = grad
+            else:
+                dst.grad.add_(grad)
+        replica.zero_grad(set_to_none=True)
+
+
+def encode_corpus(
+    model, corpus, device, amp, budget, helpers=()
+) -> tuple[torch.Tensor, torch.Tensor]:
     """Embedding mọi window của corpus (không gradient) và cột unit của từng window."""
-    window_emb = encode_texts(
-        model, corpus.window_texts, corpus.window_lengths, device, amp, budget
+    window_emb = encode_split(
+        model, corpus.window_texts, corpus.window_lengths, device, amp, budget, helpers
     )
     window_unit = torch.tensor(corpus.window_unit, dtype=torch.long, device=window_emb.device)
     return window_emb, window_unit
@@ -684,12 +1028,16 @@ def mine_dense_negatives(
     top_k,
     ratio,
     exclude=frozenset(),
+    pool=None,
+    validity=None,
 ) -> tuple[dict[str, tuple[dict, ...]], dict[str, float]]:
     """N_DENSE cho từng câu train theo model hiện tại (luật ở `DataSpec.mine_dense_keep`).
 
     Bỏ positive, unit bị mask như in-batch (cùng Điều, trùng văn bản, quan hệ VERIFIED), unit không có Điều
     (phụ lục, biểu mẫu) và unit có điểm >= `ratio` x điểm positive cao nhất (nghi false negative). Trả negative
-    theo query_id và thống kê."""
+    theo query_id và thống kê. `pool` (lọc reranker, `mine_rerank.py`): giữ tới `pool` ứng viên thay vì `keep`,
+    reranker chọn lại `keep` sau; thống kê vẫn tính thiếu theo `keep`."""
+    limit = pool or keep
     mined: dict[str, tuple[dict, ...]] = {}
     dropped_fn = short = 0
     gap = []
@@ -703,18 +1051,29 @@ def mine_dense_negatives(
         amp,
         budget,
     ):
+        part_cpu = part.float().cpu()  # điểm positive lấy trước khi lọc hiệu lực
+        dead = not_live(
+            validity, [q.time for q in queries[start : start + part.shape[0]]], part.device
+        )
+        if (
+            dead is not None
+        ):  # unit không còn hiệu lực tại ngày hỏi: không đào (như C1 lọc hiệu lực)
+            part = part.masked_fill(dead, float("-inf"))
         values, indices = part.topk(min(top_k, part.shape[1]), dim=1)
-        part_cpu = part.float().cpu()
         for row, (vals, idx) in enumerate(zip(values.tolist(), indices.tolist(), strict=True)):
             q = queries[start + row]
             positives = list(q.positives)
             pos_set = set(positives)
+            # mask_units của dòng train: nghi false negative, không đào lại
+            masked_units = set(q.mask)
             best = max(float(part_cpu[row, corpus.column[u]]) for u in positives)
             kept = []
             for value, j in zip(vals, idx, strict=True):
+                if value == float("-inf"):
+                    break
                 uid = corpus.unit_ids[j]
                 article = view.article.get(uid)
-                if uid in pos_set or article is None or article in exclude:
+                if uid in pos_set or uid in masked_units or article is None or article in exclude:
                     continue
                 if in_batch_masked(view, positives, uid):
                     continue
@@ -723,7 +1082,7 @@ def mine_dense_negatives(
                     continue
                 kept.append({"unit_id": uid, "type": "N_DENSE"})
                 gap.append(best - value)
-                if len(kept) == keep:
+                if len(kept) == limit:
                     break
             short += len(kept) < keep
             mined[q.query_id] = tuple(kept)
@@ -750,19 +1109,86 @@ def with_mined(rows: list[Query], base: dict[str, tuple[dict, ...]], mined: dict
     return out
 
 
+def _apply_mask_and_credit(units: list[str], query: Query) -> list[str]:
+    """Áp mask (bỏ unit đã thấy) và credit (gộp alias về unit gold giữ thứ tự) cho một câu."""
+    if query.mask:
+        dropped = set(query.mask)
+        units = [u for u in units if u not in dropped]
+    if query.credit:
+        alias = dict(query.credit)
+        units = list(dict.fromkeys(alias.get(u, u) for u in units))
+    return units
+
+
+def _has_more_live_units(
+    corpus: Corpus,
+    validity: UnitValidity | None,
+    query_time: str | None,
+    depth: int,
+) -> bool:
+    """True khi corpus vẫn còn unit còn hiệu lực ngoài `depth` unit đã lấy."""
+    if len(corpus.unit_ids) <= depth:
+        return False
+    if validity is None or not query_time:
+        return True
+    dead = not_live(validity, [query_time], validity.start.device)
+    return dead is None or int((~dead[0]).sum().item()) > depth
+
+
+def _write_jsonl_atomic(path: Path, rows: list[dict]) -> None:
+    """Ghi danh sách dòng JSONL qua file tạm rồi thay nguyên tử."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(
+        "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows),
+        encoding="utf-8",
+    )
+    tmp.replace(path)
+
+
 def evaluate_dev(
-    model, corpus, queries, lengths, ks, max_len, device, amp, budget, article_of=None, encoded=None
+    model,
+    corpus,
+    queries,
+    lengths,
+    ks,
+    max_len,
+    device,
+    amp,
+    budget,
+    article_of=None,
+    encoded=None,
+    validity=None,
+    *,
+    rankings_path: str | Path | None = None,
+    step: int | None = None,
+    ranking_origins: Iterable[str] | None = None,
 ) -> dict:
     """recall@k, MRR@10 dense trên toàn corpus, theo origin (`evaluation/retrieval_metrics`).
 
-    Có `article_of` (unit -> khóa Điều) thì thêm `article_recall@10` và `article_mrr`: gold là các Điều của
-    positive, như cách bộ test chấm (Article Recall@10)."""
+    Có `article_of` (unit -> khóa Điều) thì lấy sâu `max(ks) * ARTICLE_DEPTH_FACTOR + MASK_DEPTH_MARGIN`
+    unit để gộp Điều, thêm `article_recall@k`, `article_mrr` và `article_depth_short` (số câu còn dưới
+    `max(ks)` Điều phân biệt trong khi corpus còn unit sống); chấm cấp unit vẫn giữ đúng độ sâu cũ.
+    Khi truyền `rankings_path` và `step`, ghi top `max(ks)` Điều sau mask, hiệu lực và credit cho các
+    origin trong `ranking_origins` (mặc định `DEV_ORIGINS`)."""
+    if rankings_path is not None:
+        if article_of is None:
+            raise DenseTrainingError("ghi xếp hạng dev cần article_of")
+        if step is None:
+            raise DenseTrainingError("ghi xếp hạng dev cần step")
+    max_k = max(ks)
+    unit_depth = max_k + (MASK_DEPTH_MARGIN if any(q.mask for q in queries) else 0)
+    depth = (
+        max(unit_depth, max_k * ARTICLE_DEPTH_FACTOR + MASK_DEPTH_MARGIN)
+        if article_of is not None
+        else unit_depth
+    )
     was_training = model.training
     model.eval()
     window_emb, window_unit = (
         encoded if encoded is not None else encode_corpus(model, corpus, device, amp, budget)
     )
-    ranked = _ranked_units(
+    raw_ranked = _ranked_units(
         model,
         corpus,
         window_emb,
@@ -770,12 +1196,15 @@ def evaluate_dev(
         queries,
         lengths,
         max_len,
-        max(ks),
+        depth,
         device,
         amp,
         budget,
+        validity,
     )
     model.train(was_training)
+    target_origins = set(ranking_origins) if ranking_origins is not None else set(DEV_ORIGINS)
+    ranking_rows: list[dict] = []
     metrics = {}
     for origin in DEV_ORIGINS:
         rows = [q for q in queries if q.origin == origin]
@@ -784,11 +1213,21 @@ def evaluate_dev(
         values = {f"recall@{k}": [] for k in ks} | {"mrr": []}
         if article_of is not None:
             values |= {f"article_recall@{k}": [] for k in ks} | {"article_mrr": []}
+        short_articles = 0
         for q in rows:
             gold = set(q.positives)
+            raw_units = raw_ranked[q.query_id]
+            unit_ranked = _apply_mask_and_credit(raw_units[:unit_depth], q)
             if article_of is not None:
+                article_units = _apply_mask_and_credit(raw_units, q)
                 gold_articles = {a for u in q.positives if (a := article_of.get(u))}
-                ranked_articles = article_ranking(ranked[q.query_id], article_of)
+                ranked_articles = article_ranking(article_units, article_of)
+                if (
+                    len(ranked_articles) < max_k
+                    and len(raw_units) == depth
+                    and _has_more_live_units(corpus, validity, q.time, depth)
+                ):
+                    short_articles += 1
                 if gold_articles:  # positive chỉ ở phụ lục thì không có Điều để chấm
                     for k in ks:
                         values[f"article_recall@{k}"].append(
@@ -797,12 +1236,26 @@ def evaluate_dev(
                     values["article_mrr"].append(
                         _mrr(ranked_articles, gold_articles, MRR_CUTOFF)["value"]
                     )
+                if rankings_path is not None and origin in target_origins:
+                    ranking_rows.append(
+                        {
+                            "query_id": q.query_id,
+                            "step": int(step),
+                            "origin": origin,
+                            "gold_articles": sorted(gold_articles),
+                            "ranked_articles": ranked_articles[:max_k],
+                        }
+                    )
             for k in ks:
-                values[f"recall@{k}"].append(_recall(ranked[q.query_id], gold, k)["value"])
-            values["mrr"].append(_mrr(ranked[q.query_id], gold, MRR_CUTOFF)["value"])
+                values[f"recall@{k}"].append(_recall(unit_ranked, gold, k)["value"])
+            values["mrr"].append(_mrr(unit_ranked, gold, MRR_CUTOFF)["value"])
         metrics[origin] = {name: float(np.mean(v)) for name, v in values.items() if v}
         metrics[origin]["n"] = float(len(rows))
         metrics[origin]["rejected"] = float(sum(lengths[q.query_id] > max_len for q in rows))
+        if article_of is not None:
+            metrics[origin]["article_depth_short"] = float(short_articles)
+    if rankings_path is not None:
+        _write_jsonl_atomic(Path(rankings_path), ranking_rows)
     return metrics
 
 
@@ -1054,6 +1507,15 @@ def save_best(out: Path, model) -> None:
     _replace_dir(tmp, out / "best")
 
 
+def save_snapshot(out: Path, model, step: int) -> None:
+    """Lưu model sau đúng `step` bước optimizer vào `step-<step>/` (ghi đè nếu bước được chạy lại khi resume)."""
+    tmp = out / f"step-{step}.tmp"
+    if tmp.exists():
+        shutil.rmtree(tmp)
+    _save_model(model, tmp)
+    _replace_dir(tmp, out / f"step-{step}")
+
+
 def _truncate_metrics(path: Path, step: int) -> list[dict]:
     """Bỏ các dòng ghi sau lần lưu last/ (bước đó sẽ chạy lại); trả các dòng dev còn giữ."""
     if not path.exists():
@@ -1090,6 +1552,10 @@ def _prepare_resume(resume_from: Path, out: Path, record: dict, inputs_sha: dict
             shutil.copytree(best, out / "best")
         if (resume_from / MINED_FILE).exists():
             shutil.copy2(resume_from / MINED_FILE, out / MINED_FILE)
+        for ranking_file in sorted(resume_from.glob("dev_rankings_step*.jsonl")):
+            step_text = ranking_file.stem.removeprefix("dev_rankings_step")
+            if step_text.isdigit() and int(step_text) <= state["step"]:
+                shutil.copy2(ranking_file, out / ranking_file.name)
     return state
 
 
@@ -1158,6 +1624,7 @@ class Prepared:
     dropped_negatives: dict[str, int] = field(default_factory=dict)
     dev_pipeline: DevPipeline | None = None
     exclude_articles: frozenset[str] = frozenset()
+    validity: UnitValidity | None = None
 
 
 def apply_article_exclusion(
@@ -1181,9 +1648,20 @@ def apply_article_exclusion(
     return out, removed
 
 
-def repeat_official(train_rows: list[Query], repeat: int) -> list[Query]:
-    """Thêm `repeat - 1` bản lặp của mỗi câu OFFICIAL_QA vào cuối danh sách train (thứ tự epoch do seed xáo)."""
-    return train_rows + [q for q in train_rows if q.origin == "OFFICIAL_QA"] * (repeat - 1)
+def repeat_official(train_rows: list[Query], repeat: float) -> list[Query]:
+    """Thêm bản lặp của câu OFFICIAL_QA vào cuối danh sách train (thứ tự epoch do seed xáo).
+
+    Mỗi câu có `floor(repeat) - 1` bản thêm; phần lẻ `repeat - floor(repeat)` là tỉ lệ câu được thêm một bản nữa, chọn
+    cố định theo băm sha256 của query_id (không phụ thuộc seed), nên số bản lặp trung bình đúng `repeat`."""
+    official = [q for q in train_rows if q.origin == "OFFICIAL_QA"]
+    whole = math.floor(repeat)
+    part = repeat - whole
+    extra = [
+        q
+        for q in official
+        if int(hashlib.sha256(q.query_id.encode("utf-8")).hexdigest()[:8], 16) / 2**32 < part
+    ]
+    return train_rows + official * (whole - 1) + extra
 
 
 def prepare_run(run: RunConfig, paths: dict[str, Path], device, model_dir=None) -> Prepared:
@@ -1191,6 +1669,8 @@ def prepare_run(run: RunConfig, paths: dict[str, Path], device, model_dir=None) 
     cfg = run.config
     units = _read_jsonl(paths["units"])
     view = build_view(units, _read_jsonl(paths["metadata"]), _read_jsonl(paths["graph_edges"]))
+    if "near_duplicates" in paths:
+        add_near_duplicates(view, _read_jsonl(paths["near_duplicates"]))
     rows = _read_jsonl(paths["pairs"])
     if "extra_dev" in paths:  # gộp trước khi parse để query_id trùng giữa hai file bị từ chối
         rows += _read_jsonl(paths["extra_dev"])
@@ -1206,6 +1686,18 @@ def prepare_run(run: RunConfig, paths: dict[str, Path], device, model_dir=None) 
             f"[data] tách theo Điều: {len(excluded)} Điều bị loại, bỏ {removed} negative",
             flush=True,
         )
+    if (
+        "negative_exclude_articles" in paths
+    ):  # A_dev + A_test: không làm negative tĩnh, không bị đào N_DENSE
+        held = frozenset(json.loads(paths["negative_exclude_articles"].read_text(encoding="utf-8")))
+        unknown = held - set(view.article.values())
+        if unknown:
+            raise DenseTrainingError(
+                f"{len(unknown)} khóa Điều cấm không có trong corpus, vd {sorted(unknown)[:3]}"
+            )
+        excluded = excluded | held
+        queries, removed = apply_article_exclusion(queries, view, held)
+        print(f"[data] Điều cấm làm negative: {len(held)}, bỏ {removed} negative", flush=True)
     if cfg.data.positive_level == "article":
         queries, expansion = expand_article_positives(
             queries,
@@ -1226,6 +1718,14 @@ def prepare_run(run: RunConfig, paths: dict[str, Path], device, model_dir=None) 
         if budget is not None and budget < max_len:
             raise DenseTrainingError(f"{name} {budget} nhỏ hơn max_seq_length {max_len}")
     corpus = build_corpus(units, model.tokenizer, max_len)
+    validity = None
+    if "validity" in paths:  # lọc hiệu lực theo ngày hỏi khi chấm dev và đào N_DENSE
+        validity = load_unit_validity(paths["validity"], corpus.unit_ids)
+        timed = sum(q.time is not None for q in queries)
+        print(
+            f"[data] hiệu lực theo unit: {len(corpus.unit_ids)} unit, {timed} câu có ngày hỏi",
+            flush=True,
+        )
     lengths = {q.query_id: _token_count(model.tokenizer, q.text) for q in queries}
     # Query dài hơn max_seq_length: runtime từ chối, nên bỏ khỏi train và tính trượt ở dev.
     dropped = {q.query_id for q in queries if q.split == "train" and lengths[q.query_id] > max_len}
@@ -1257,6 +1757,7 @@ def prepare_run(run: RunConfig, paths: dict[str, Path], device, model_dir=None) 
         dropped_negatives,
         dev_pipeline,
         excluded,
+        validity,
     )
 
 
@@ -1271,7 +1772,11 @@ def train(
     halve_lr_after_two_evals: bool = False,
 ) -> dict:
     """Chạy (hoặc resume) một lượt; trả trạng thái cuối (`status`, `best`, ...)."""
-    from transformers import get_constant_schedule_with_warmup, get_linear_schedule_with_warmup
+    from transformers import (
+        get_constant_schedule_with_warmup,
+        get_cosine_schedule_with_warmup,
+        get_linear_schedule_with_warmup,
+    )
 
     started = time.monotonic()
     cfg = run.config
@@ -1323,7 +1828,12 @@ def train(
     else:
         total_steps = cfg.train.max_epochs * steps_per_epoch
         warmup_steps = math.ceil(cfg.train.warmup_ratio * total_steps)
-        scheduler = get_linear_schedule_with_warmup(optimizer, warmup_steps, total_steps)
+        decay = (
+            get_cosine_schedule_with_warmup
+            if cfg.train.lr_decay == "cosine"
+            else get_linear_schedule_with_warmup
+        )
+        scheduler = decay(optimizer, warmup_steps, total_steps)
     scaler = torch.amp.GradScaler(device.type) if amp == torch.float16 else None
 
     if state is None:
@@ -1423,6 +1933,106 @@ def train(
         saved = json.loads((out / MINED_FILE).read_text(encoding="utf-8"))
         train_rows[:] = with_mined(train_rows, base_negatives, saved["negatives"])
         print(f"[mine] dùng lại N_DENSE đào ở bước {saved['step']}", flush=True)
+    reranker, rerank_async, static_done = None, None, None
+    if cfg.data.mine_rerank_model:  # lọc N_DENSE bằng reranker trên GPU riêng (mine_rerank.py)
+        from labor_law_rag.training.mine_rerank import AsyncFilter, MineReranker, yuanbao_scorer
+
+        rr_device = cfg.data.mine_rerank_device
+        if rr_device.startswith("cuda") and (
+            torch.cuda.device_count() <= int(rr_device.partition(":")[2] or 0)
+        ):
+            raise DenseTrainingError(
+                f"lọc reranker cần {rr_device}, máy chỉ có {torch.cuda.device_count()} GPU"
+            )
+        unit_text = {}
+        with paths["units"].open(encoding="utf-8") as handle:
+            for line in handle:
+                unit = json.loads(line)
+                unit_text[unit["unit_id"]] = unit["retrieval_text"]
+        cache = {}
+        if "mine_rerank_cache" in paths:
+            cache = {(r["q"], r["u"]): r["s"] for r in _read_jsonl(paths["mine_rerank_cache"])}
+        reranker = MineReranker(
+            yuanbao_scorer(cfg.data.mine_rerank_model, cfg.data.mine_rerank_revision, rr_device),
+            {q.query_id: q.text for q in mine_rows},
+            unit_text,
+            cfg.data.mine_rerank_threshold,
+            cache,
+        )
+        rerank_async = AsyncFilter(reranker) if cfg.data.mine_rerank_async else None
+        if (
+            cfg.data.mine_rerank_static
+        ):  # lọc negative tĩnh một lần (bỏ điểm >= ngưỡng, unit đó vào mask)
+            static_pools = {qid: list(items) for qid, items in base_negatives.items()}
+            if rerank_async is not None:
+                rerank_async.submit_static(static_pools)
+            else:
+                static_done = reranker.filter(static_pools, None)
+        print(
+            f"[rerank] {cfg.data.mine_rerank_model} trên {rr_device}, cache {len(cache)} cặp, "
+            f"{'nền' if rerank_async else 'đồng bộ'}",
+            flush=True,
+        )
+
+    if cfg.train.parallel_devices and cfg.eval.encode_devices not in (
+        [],
+        cfg.train.parallel_devices,
+    ):
+        raise DenseTrainingError("eval.encode_devices phải rỗng hoặc trùng train.parallel_devices")
+    train_helpers = make_encode_helpers(model, cfg.train.parallel_devices, trainable=True)
+    # bản sao train cũng encode corpus lúc eval (không giữ hai bản sao trên cùng GPU)
+    encode_helpers = train_helpers or make_encode_helpers(model, cfg.eval.encode_devices)
+    if train_helpers:
+        print(
+            f"[train] GradCache song song trên {device} + {cfg.train.parallel_devices}", flush=True
+        )
+    if encode_helpers:
+        devices = cfg.train.parallel_devices or cfg.eval.encode_devices
+        print(f"[eval] encode corpus song song trên {device} + {devices}", flush=True)
+
+    current_mined: dict = {}
+    if cfg.data.mine_dense_keep and (out / MINED_FILE).exists():  # resume: N_DENSE đang dùng
+        current_mined.update(
+            json.loads((out / MINED_FILE).read_text(encoding="utf-8"))["negatives"]
+        )
+
+    def apply_static(kept: dict, stats: dict, logger) -> None:
+        """Negative tĩnh đã lọc thay negative gốc; unit bị bỏ vào mask của câu (không in-batch, không đào lại)."""
+        dropped = {
+            qid: {x["unit_id"] for x in base_negatives[qid]} - {x["unit_id"] for x in kept[qid]}
+            for qid in kept
+        }
+        base_negatives.update({qid: tuple(items) for qid, items in kept.items()})
+
+        def with_mask(q):
+            extra = dropped.get(q.query_id)
+            return replace(q, mask=tuple(sorted(set(q.mask) | extra))) if extra else q
+
+        mine_rows[:] = [with_mask(q) for q in mine_rows]
+        train_rows[:] = [
+            with_mask(q) for q in with_mined(train_rows, base_negatives, current_mined)
+        ]
+        stats = {f"rerank_static/{k.split('/', 1)[1]}": v for k, v in stats.items()}
+        logger.log(state["step"], "train", stats, epoch=state["step"] / steps_per_epoch)
+        print("[rerank_static] " + json.dumps(stats, ensure_ascii=False), flush=True)
+
+    def apply_mined(mined_step: int, mined: dict, stats: dict, logger) -> None:
+        """Thay N_DENSE của câu train và ghi mined_negatives.json (bước đào, bước áp dụng) để resume."""
+        current_mined.clear()
+        current_mined.update(mined)
+        train_rows[:] = with_mined(train_rows, base_negatives, mined)
+        tmp = out / (MINED_FILE + ".tmp")
+        tmp.write_text(
+            json.dumps(
+                {"step": mined_step, "applied_at": state["step"], "negatives": mined},
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+        tmp.replace(out / MINED_FILE)
+        stats = {**stats, "mine/applied_lag_steps": float(state["step"] - mined_step)}
+        logger.log(state["step"], "train", stats, epoch=state["step"] / steps_per_epoch)
+        print("[mine] " + json.dumps(stats, ensure_ascii=False), flush=True)
 
     def hyper() -> dict:
         return {
@@ -1458,7 +2068,9 @@ def train(
         step = state["step"]
         was_training = model.training
         model.eval()
-        encoded = encode_corpus(model, corpus, device, amp, cfg.eval.batch_tokens)
+        if encode_helpers:
+            sync_helpers(model, encode_helpers)
+        encoded = encode_corpus(model, corpus, device, amp, cfg.eval.batch_tokens, encode_helpers)
         metrics = evaluate_dev(
             model,
             corpus,
@@ -1471,6 +2083,10 @@ def train(
             cfg.eval.batch_tokens,
             article_of=prep.view.article,
             encoded=encoded,
+            validity=prep.validity,
+            rankings_path=out / f"dev_rankings_step{step}.jsonl",
+            step=step,
+            ranking_origins=tuple(cfg.eval.select_origin.split("+")),
         )
         if dev_pipeline is not None:
             metrics["OFFICIAL_QA_PIPELINE"] = pipeline_dev_metrics(
@@ -1500,16 +2116,20 @@ def train(
                 cfg.data.mine_dense_top_k,
                 cfg.data.mine_dense_ratio,
                 prep.exclude_articles,
+                pool=cfg.data.mine_rerank_pool if reranker is not None else None,
+                validity=prep.validity,
             )
-            train_rows[:] = with_mined(train_rows, base_negatives, mined)
-            tmp = out / (MINED_FILE + ".tmp")
-            tmp.write_text(
-                json.dumps({"step": step, "negatives": mined}, ensure_ascii=False),
-                encoding="utf-8",
-            )
-            tmp.replace(out / MINED_FILE)
-            logger.log(step, "train", mine_stats, epoch=step / steps_per_epoch)
-            print("[mine] " + json.dumps(mine_stats, ensure_ascii=False), flush=True)
+            if (
+                rerank_async is not None
+            ):  # lọc nền trên GPU riêng; áp dụng ở đầu bước train khi xong
+                rerank_async.submit(step, mined, cfg.data.mine_dense_keep)
+                logger.log(step, "train", mine_stats, epoch=step / steps_per_epoch)
+                print("[mine] ứng viên " + json.dumps(mine_stats, ensure_ascii=False), flush=True)
+            elif reranker is not None:
+                kept, rerank_stats = reranker.filter(mined, cfg.data.mine_dense_keep)
+                apply_mined(step, kept, {**mine_stats, **rerank_stats}, logger)
+            else:
+                apply_mined(step, mined, mine_stats, logger)
         del encoded
         if device.type == "cuda":
             torch.cuda.empty_cache()
@@ -1561,6 +2181,8 @@ def train(
         return patience is not None and state["evals_since_improvement"] >= patience
 
     with MetricsLogger(out) as logger:
+        if static_done is not None:  # lọc negative tĩnh đồng bộ đã xong trước vòng train
+            apply_static(*static_done, logger)
         logger._dev.extend(  # đường cong dev của các phiên trước, để receipt đủ cả lượt
             {k: row[k] for k in ("step", "name", "value", "origin") if k in row}
             for row in dev_rows_kept
@@ -1570,6 +2192,11 @@ def train(
         if state["step"] == 0 and not state["dev_history"] and run_eval(logger):
             state["status"] = "EARLY_STOPPED"
         while state["status"] == "RUNNING":
+            if rerank_async is not None and (static := rerank_async.poll_static()) is not None:
+                apply_static(*static, logger)
+            if rerank_async is not None and (done := rerank_async.poll()) is not None:
+                mined_step, kept, rerank_stats = done  # N_DENSE đã lọc của lần eval ở `mined_step`
+                apply_mined(mined_step, kept, rerank_stats, logger)
             if total_steps is not None and state["step"] >= total_steps:
                 state["status"] = "COMPLETED"
                 break
@@ -1595,8 +2222,9 @@ def train(
                 amp,
                 scaler,
                 cfg.train.gradcache_mini_batch_tokens,
-                "lse" if cfg.data.positive_level == "article" else "mean",
+                positive_pooling_of(cfg.data),
                 optimizer,
+                train_helpers,
             )
             lr_used = scheduler.get_last_lr()[0]
             grad_norm, skipped = optimizer_step(
@@ -1609,6 +2237,8 @@ def train(
                 state["epoch"] += 1
                 state["batch_in_epoch"] = 0
             step = state["step"]
+            if step in cfg.train.snapshot_steps:
+                save_snapshot(out, model, step)
             values = {
                 "loss": result.loss.item(),
                 "lr": lr_used,

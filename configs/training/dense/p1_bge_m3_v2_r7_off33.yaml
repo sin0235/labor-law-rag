@@ -1,0 +1,83 @@
+# p1_bge_m3_v2_r7_off33 (22/11/2026, Toàn duyệt): như p1_bge_m3_v2_r6_off33, trên corpus r7 (`2026-11-18_r7/train_package`, FREEZE 8c137655…):
+# loại 455 văn bản dịch tiếng Anh và 15 văn bản hợp nhất; gộp 35 nhóm văn bản nạp trùng (>= 90% unit gần trùng),
+# lệch hiệu lực lấy ngày bảo thủ (ghi CONFLICT trong corpus_fixes.json); Điều gần trùng (article_equiv) của Điều
+# A_dev/A_test vào cụm giữ ra (865 Điều): không làm positive hay negative của câu train.
+# p1_bge_m3_v2_r6_off33 (22/11/2026, Toàn "sửa rủi ro đi"): như p1_bge_m3_v2_r5_off33, trên corpus r6 (`2026-11-18_r6/train_package`,
+# FREEZE 2dcd6ded…): tên Điều luôn đi cùng khối đầu, khối dài cắt ở ranh giới điểm hoặc câu (phần chỉ có tên Điều
+# 3.646 -> 407, phần bắt đầu giữa câu 19.360 -> 1.060); dữ liệu ánh xạ sang unit mới bằng scripts/official_v2/remap_units.py;
+# bỏ cache điểm Yuanbao chấm trên văn bản cũ (mine_rerank_cache null): trainer chấm N_DENSE trực tiếp trên văn bản mới.
+# p1_bge_m3_v2_r5_off33 (22/11/2026, Toàn "sửa đi"): như p1_bge_m3_v2_fixtv_off33, trên corpus r5 (`2026-11-18_r5/train_package_fixtv`,
+# FREEZE 74b1fa6d…): retrieval_text của mọi unit Điều thêm dòng `[ARTICLE] Điều n. tên Điều` (trước đây phần #1 trở đi
+# không có tên Điều); id unit, text_raw, câu train, negative, hiệu lực và cache điểm reranker giữ nguyên như gói d0764231.
+# p1_bge_m3_v2_fixtv_off33 (22/11/2026): như p1_bge_m3_v2_fix_off33, trên gói `train_package_fix_tv` (FREEZE d0764231…): bỏ positive và
+# negative hết hiệu lực tại ngày hỏi ở mọi câu có query_time (syn: 10.721 negative, 8 positive), gói có
+# corpus/validity.jsonl; trainer lọc unit hết hiệu lực tại ngày hỏi khi chấm dev và đào N_DENSE (data.validity),
+# khớp bộ chấm v2 eval_retrieval.py.
+# p1_bge_m3_v2_fix_off33 (22/11/2026, Toàn: tăng trọng số câu chính thức để chiếm 33% câu train): giống p1_bge_m3_v2_fix, chỉ đổi
+# official_train_repeat 1 -> 3,5 (1.097 câu chính thức thành khoảng 3.840 lượt trên tổng khoảng 11.630, tức 33%).
+# p1_bge_m3_v2_fix (lặp 1 lần) là đối chứng cùng dữ liệu. P1.
+# p1_bge_m3_v2_fix (22/11/2026, Toàn duyệt): train trên gói v2 r4 đã sửa (`train_package_fix`, FREEZE 9ceecf2b…): câu ngoài tối đa
+# 20 câu mỗi Điều và bỏ câu có Điều gold bị LLM (cx/gpt-6-luna) chấm "khong"; negative tĩnh lọc bằng Yuanbao-0.6B + LLM,
+# Điều của ứng viên nghi false negative vào mask_units; Điều A_dev + A_test không làm negative; bỏ positive không hiệu lực
+# tại ngày đăng. Trainer lọc thêm N_DENSE bằng Yuanbao-0.6B trên cuda:1 (cache điểm trong gói). P1: lr 1e-5, temperature 0,02.
+# Chọn checkpoint theo recall@100 cấp Điều trên dev_b (22/11: dense lo đưa Điều đúng vào pool B_pre=100, reranker lo top 10).
+extends: base.yaml
+model:
+  name: BAAI/bge-m3
+  revision: 5617a9f61b028005a4858fdac845db406aefb181
+  pooling: cls
+  max_seq_length: 8192
+search:
+  lr: [1.0e-5]
+  temperature: [0.02, 0.05, 0.1]
+data:
+  freeze_sha256: 8c13765554abff2ed19b365db3c1444c0a1e36c98956d9cbdd558ea3f10193c5
+  pairs: train/pairs.jsonl
+  units: corpus/logical_retrieval_units.jsonl
+  metadata: corpus/metadata.jsonl
+  graph_edges: corpus/graph_edges.jsonl
+  positive_level: article
+  article_sibling_order: relevance
+  article_sibling_min_ratio: 0.5
+  exclude_articles: null
+  exclude_articles_sha256: null
+  extra_dev: null
+  extra_dev_sha256: null
+  official_train_repeat: 3.5
+  dev_pipeline: null
+  dev_pipeline_sha256: null
+  mine_dense_keep: 4
+  mine_dense_top_k: 64
+  mine_dense_ratio: 0.95
+  near_duplicates: corpus/near_duplicates.jsonl
+  mine_rerank_model: Yuanbao-Search/Yuanbao-Reranker-0.6B
+  mine_rerank_revision: 0101299a7937a016848d8d55b092f6e31cfa312d
+  mine_rerank_threshold: 0.95
+  mine_rerank_pool: 8
+  mine_rerank_device: cuda:1
+  mine_rerank_async: true
+  mine_rerank_static: false
+  mine_rerank_cache: null
+  negative_exclude_articles: train/exclude_negative_articles.json
+  validity: corpus/validity.jsonl
+train:
+  max_epochs: 2
+  time_budget_hours: 11.0
+  warmup_ratio: 0.05
+  warmup_steps: null
+  warmup_epochs: null
+  lr_plateau: false
+  lr_decay: cosine
+  early_stopping_patience: 6
+  snapshot_steps: []
+  early_stopping_min_delta: 0.0
+eval:
+  every_steps: null
+  evals_per_epoch: 2
+  select_metric: recall@10
+  select_origin: OFFICIAL_QA
+  select_level: article
+  select_k: 100
+  select_guard_k: 10
+  select_guard_margin: 0.02
+output_dir: /kaggle/working/p1_bge_m3_v2

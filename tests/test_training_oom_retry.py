@@ -17,7 +17,7 @@ def test_retry_clears_partial_gradients_and_restores_rng(monkeypatch):
     calls, draws = [], []
     before = {k: v.clone() for k, v in model.state_dict().items()}
 
-    def backward(_model, observed, _temperature, _device, _amp, _scaler, budget, _pooling):
+    def backward(_model, observed, _temperature, _device, _amp, _scaler, budget, _pooling, *_):
         assert observed is batch
         calls.append(budget)
         draws.append(torch.rand(1))

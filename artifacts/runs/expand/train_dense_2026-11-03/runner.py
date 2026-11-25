@@ -903,6 +903,43 @@ def run_train():
     log("train_end")
 
 
+# ---------------------------------------------------------------------------------------------
+# MODE=mine (19/11/2026): ứng viên negative cho LLM rà false negative (`training/neg_candidates.py`)
+
+
+def run_mine():
+    import torch
+
+    from labor_law_rag.training.dense import _sha256
+    from labor_law_rag.training.neg_candidates import mine
+
+    if not torch.cuda.is_available():
+        raise RuntimeError("MODE=mine cần GPU")
+    STATE["phase"] = "MINE"
+    info = environment()
+    log("env", **info)
+    freeze_sha = _sha256(DATA_ROOT / "FREEZE.json")
+    if freeze_sha != RUN["freeze_sha256"]:
+        raise ValueError(f"FREEZE.json lệch: {freeze_sha} khác {RUN['freeze_sha256']}")
+    freeze = json.loads((DATA_ROOT / "FREEZE.json").read_text(encoding="utf-8"))["files"]
+    for rel in ("train/pairs.jsonl", "corpus/logical_retrieval_units.jsonl"):
+        if _sha256(DATA_ROOT / rel) != freeze[rel]["sha256"]:
+            raise ValueError(f"lệch sha256 so với FREEZE.json: {rel}")
+    result = mine(DATA_ROOT, Path("/kaggle/working/mine"), RUN["dense_k"], RUN["budget"], log)
+    write_json(
+        "mine_receipt.json",
+        {
+            "status": "COMPLETED",
+            "run": RUN,
+            "freeze_sha256": freeze_sha,
+            "code_commit": CODE_COMMIT,
+            "payload_sha256": PAYLOAD_SHA,
+            "environment": info,
+            **result,
+        },
+    )
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     stop = threading.Event()
@@ -921,6 +958,7 @@ def main():
             "memprobe": run_memprobe,
             "vramdiag": run_vramdiag,
             "train": run_train,
+            "mine": run_mine,
         }[RUN["mode"]]()
         STATE["phase"] = "FINISHED"
         log("finished")

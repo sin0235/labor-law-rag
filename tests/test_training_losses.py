@@ -170,6 +170,23 @@ def test_build_neg_type_applies_mask_hard_and_positive_rules():
         build_neg_type(units, [["a"]], [[{"unit_id": "b", "type": "X"}]], masked)
 
 
+def test_build_neg_type_extra_masks_remove_inbatch_negatives_per_query():
+    units = ["a", "b", "c", "d"]
+    positives = [["a"], ["c"]]
+    hard = [[{"unit_id": "b", "type": "N_LEX"}], []]
+    never = lambda pos, uid: False
+    neg_type, stats = build_neg_type(units, positives, hard, never, [{"d"}, {"a", "b"}])
+    assert neg_type.tolist() == [
+        [0, NEG_LEX, NEG_INBATCH, 0],
+        [0, 0, 0, NEG_INBATCH],
+    ]
+    assert stats["inbatch_masked_frac"] == pytest.approx(3 / 5)
+    with pytest.raises(ValueError, match="mask_units"):
+        build_neg_type(units, positives, hard, never, [{"b"}, set()])
+    with pytest.raises(ValueError, match="mỗi câu"):
+        build_neg_type(units, positives, hard, never, [set()])
+
+
 def test_infonce_lse_pooling_equals_bag_softmax():
     scores = torch.tensor([[0.9, 0.2, 0.5, 0.1]])
     positive = torch.tensor([[True, True, False, False]])
@@ -211,3 +228,37 @@ def test_dense_negative_counts_as_hard_and_is_reported_by_type():
     stats = masked_infonce(scores, positive, neg_type, TAU).stats
     assert stats["neg_count/N_DENSE"] == 0.5
     assert stats["frac_zero_hard"] == 0.5
+
+
+def test_infonce_article_pooling_requires_every_gold_article():
+    """22/11/2026: bag theo từng Điều; bag chung cả câu (lse) thỏa mãn khi chỉ một Điều điểm cao."""
+    t = 0.05
+    # cột: Điều A (2 unit), Điều B (1 unit), 2 negative
+    positive = torch.tensor([[True, True, True, False, False]])
+    group = torch.tensor([[0, 0, 1, -1, -1]])
+    neg_type = torch.tensor([[0, 0, 0, 1, 1]])
+    one_high = torch.tensor([[0.9, 0.1, 0.1, 0.5, 0.4]])  # chỉ Điều A cao, Điều B thua negative
+    both_high = torch.tensor([[0.9, 0.1, 0.9, 0.5, 0.4]])
+    lse_one = float(masked_infonce(one_high, positive, neg_type, t, positive_pooling="lse").loss)
+    art_one = float(
+        masked_infonce(
+            one_high, positive, neg_type, t, positive_pooling="article", positive_group=group
+        ).loss
+    )
+    art_both = float(
+        masked_infonce(
+            both_high, positive, neg_type, t, positive_pooling="article", positive_group=group
+        ).loss
+    )
+    assert lse_one < 0.01 and art_one > 1.0 and art_both < 0.01
+    # một Điều: article trùng lse
+    single_pos = torch.tensor([[True, True, False, False, False]])
+    single_neg = torch.tensor([[0, 0, 1, 1, 1]])
+    g1 = torch.tensor([[0, 0, -1, -1, -1]])
+    a = masked_infonce(
+        one_high, single_pos, single_neg, t, positive_pooling="article", positive_group=g1
+    )
+    b = masked_infonce(one_high, single_pos, single_neg, t, positive_pooling="lse")
+    assert float(a.loss) == pytest.approx(float(b.loss), rel=1e-5)
+    with pytest.raises(ValueError, match="positive_group"):
+        masked_infonce(one_high, positive, neg_type, t, positive_pooling="article")

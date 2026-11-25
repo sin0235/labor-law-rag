@@ -1,0 +1,75 @@
+# p1_bge_m3_v2_r9ab_10ep (23/11/2026, bản 10 epoch của p1_bge_m3_v2_r9ab_5ep sau khi Toàn dừng lượt 5 epoch: "đẩy bản 10 ep hoặc không giới hạn khi dùng plateau"; plateau
+# bắt buộc có trần epoch nên "không giới hạn" thành trần 10, early_stopping_patience 4 quyết định lúc dừng; khóa resume gắn max_epochs nên không nới trần được sau khi chạy)
+# [bản gốc] (23/11/2026, Toàn: "Sửa nốt đi" sau rà corpus; "train thật đi, lỗi tính sau, thay cosine bằng plateau, max 5ep,
+# sử dụng các fix và tối ưu hiện có"): như p1_bge_m3_v2_r8ab_off40, trên corpus r9 (`2026-11-18_r9/train_package_multi2`, FREEZE 090b0c96…):
+# thêm luật cắt chữ ký và "Nơi nhận" còn sót (1.473 provision), header unit bỏ hậu tố `~n` (3.022 unit), `article_equiv` dựng lại
+# trên văn bản r9. Dữ liệu: 1.092 câu chính thức + 7.635 câu syn (5.798 lô 1 trừ 142 câu một Điều bị thay, 142 câu nhiều Điều chấm
+# bằng terra, 1.837 câu lô 2b; 205 câu nhiều Điều), không external; lặp câu chính thức 3,5 nên khoảng 33:67.
+# Lịch lr: plateau thay cosine (lr hằng 1e-5 sau 16 bước khởi động, giảm một nửa sau 2 lần chấm dev không cải thiện), trần 5 epoch,
+# early_stopping_patience 4 (tính theo lần chấm dev, mỗi epoch 2 lần: 4 lần liền không cải thiện thì dừng).
+# Tối ưu: eval.encode_devices cuda:1 (bản sao encoder mã hóa corpus lúc chấm dev, đỡ khoảng 9 phút mỗi lần). KHÔNG bật train.parallel_devices:
+# lượt thật 23/11 (kernel version 1, parallel_devices cuda:1) chậm 234 giây mỗi bước khi Yuanbao chấm negative nền trên cùng cuda:1, so với
+# 70 giây khi một GPU; kernel kiểm (60,0 -> 33,1 giây) đo lúc Yuanbao rảnh nên không thấy tranh chấp.
+extends: base.yaml
+model:
+  name: BAAI/bge-m3
+  revision: 5617a9f61b028005a4858fdac845db406aefb181
+  pooling: cls
+  max_seq_length: 8192
+search:
+  lr: [1.0e-5]
+  temperature: [0.02, 0.05, 0.1]
+data:
+  freeze_sha256: 090b0c969df5a3e8c31ca37249ce574f17325e88b4522a8dcca33f53297a0cc1
+  pairs: train/pairs.jsonl
+  units: corpus/logical_retrieval_units.jsonl
+  metadata: corpus/metadata.jsonl
+  graph_edges: corpus/graph_edges.jsonl
+  positive_level: article
+  positive_bag: article
+  article_sibling_order: relevance
+  article_sibling_min_ratio: 0.5
+  exclude_articles: null
+  exclude_articles_sha256: null
+  extra_dev: null
+  extra_dev_sha256: null
+  official_train_repeat: 3.5
+  dev_pipeline: null
+  dev_pipeline_sha256: null
+  mine_dense_keep: 4
+  mine_dense_top_k: 64
+  mine_dense_ratio: 0.95
+  near_duplicates: corpus/near_duplicates.jsonl
+  mine_rerank_model: Yuanbao-Search/Yuanbao-Reranker-0.6B
+  mine_rerank_revision: 0101299a7937a016848d8d55b092f6e31cfa312d
+  mine_rerank_threshold: 0.95
+  mine_rerank_pool: 8
+  mine_rerank_device: cuda:1
+  mine_rerank_async: true
+  mine_rerank_static: false
+  mine_rerank_cache: null
+  negative_exclude_articles: train/exclude_negative_articles.json
+  validity: corpus/validity.jsonl
+train:
+  max_epochs: 10
+  time_budget_hours: 11.0
+  warmup_ratio: null
+  warmup_steps: 16
+  warmup_epochs: null
+  lr_plateau: true
+  lr_decay: linear
+  early_stopping_patience: 4
+  snapshot_steps: []
+  early_stopping_min_delta: 0.0
+  parallel_devices: []
+eval:
+  every_steps: null
+  encode_devices: ["cuda:1"]
+  evals_per_epoch: 2
+  select_metric: recall@10
+  select_origin: OFFICIAL_QA
+  select_level: article
+  select_k: 100
+  select_guard_k: 10
+  select_guard_margin: 0.02
+output_dir: /kaggle/working/p1_bge_m3_v2
