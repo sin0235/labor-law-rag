@@ -17,6 +17,28 @@ def test_root_defaults_to_script_checkout():
     assert server.ROOT == Path(server.__file__).resolve().parents[1]
 
 
+def test_overlays_cover_generation_modules_imported_by_overlaid_code():
+    # Gói web QA chép OVERLAYS đè lên snapshot cũ: module generation mới mà thiếu trong danh sách thì
+    # import lỗi trên Kaggle. citations.py đã có từ trước và lấy theo snapshot.
+    from_snapshot = {"src/labor_law_rag/generation/citations.py"}
+    pending = list(server.OVERLAYS)
+    seen = set(pending)
+    while pending:
+        tree = ast.parse((server.ROOT / pending.pop()).read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.ImportFrom) or not node.module:
+                continue
+            if not node.module.startswith("labor_law_rag.generation"):
+                continue
+            for module in [node.module, *(f"{node.module}.{alias.name}" for alias in node.names)]:
+                path = f"src/{module.replace('.', '/')}.py"
+                if path not in seen and (server.ROOT / path).is_file():
+                    seen.add(path)
+                    pending.append(path)
+    generation = {path for path in seen if path.startswith("src/labor_law_rag/generation/")}
+    assert generation - set(server.OVERLAYS) - from_snapshot == set()
+
+
 def _offline_bundle_fixture(tmp_path, monkeypatch):
     root = tmp_path / "current-checkout"
     root.mkdir()

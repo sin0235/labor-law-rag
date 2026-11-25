@@ -84,6 +84,43 @@ def _corpus_documents(retriever) -> list[dict]:
     return sorted(records.values(), key=lambda row: (row["document_number"], row["source_url"]))
 
 
+_REMOTE_GENERATOR_KEYS = {
+    "backend",
+    "base_url",
+    "model",
+    "api_key_env",
+    "timeout_seconds",
+    "answer_mode",
+}
+
+
+# Chế độ trả lời mặc định của web khi config không ghi `answer_mode`: viết câu trả lời ngắn trên đoạn
+# trích (bản khóa `extract_then_answer_prompt_v2`) thay cho trích nguyên Điều. Mặc định của
+# `OpenAICompatGenerator` giữ `source_selection` để không đổi file đã khóa sha.
+DEFAULT_WEB_ANSWER_MODE = "extract_then_answer"
+
+
+def _remote_generator(value: object, *, max_new_tokens: int):
+    """Dựng generator gọi API OpenAI-compatible từ mục `generator` của config; key lấy từ biến môi trường."""
+    if not isinstance(value, dict) or value.get("backend") != "openai_compat":
+        raise ValueError("generator phải là object có backend 'openai_compat'")
+    unknown = set(value) - _REMOTE_GENERATOR_KEYS
+    if unknown:
+        raise ValueError(f"generator có khóa không hỗ trợ: {sorted(unknown)}")
+    from labor_law_rag.generation.openai_compat import OpenAICompatGenerator
+
+    options = {
+        key: value[key] for key in ("api_key_env", "timeout_seconds", "answer_mode") if key in value
+    }
+    options.setdefault("answer_mode", DEFAULT_WEB_ANSWER_MODE)
+    return OpenAICompatGenerator(
+        base_url=value.get("base_url"),
+        model=value.get("model"),
+        max_new_tokens=max_new_tokens,
+        **options,
+    )
+
+
 class QAService:
     """Giữ các pipeline đã cấu hình và generator/verifier dùng chung khi hỏi đáp."""
 
@@ -156,10 +193,14 @@ class QAService:
         if any(type(value) is not int or value <= 0 for value in (budget, tokens)):
             raise ValueError("token budget phải là số nguyên dương")
         device = config.get("device")
-        generator = Qwen3AWQGenerator(
-            max_new_tokens=tokens,
-            device_map="auto",
-        )
+        generator_config = config.get("generator")
+        if generator_config is None:
+            generator = Qwen3AWQGenerator(
+                max_new_tokens=tokens,
+                device_map="auto",
+            )
+        else:
+            generator = _remote_generator(generator_config, max_new_tokens=tokens)
         verifier = TransformersNLI(
             device=config.get("verifier_device", "cpu"),
             calibration_path=(

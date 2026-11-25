@@ -226,7 +226,9 @@ def main() -> None:
         "calibration": calibration,
     }
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(artifact, ensure_ascii=False, indent=2) + "\n")
+    args.output.write_text(
+        json.dumps(artifact, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
     print(
         "NLI_CALIBRATION="
         + json.dumps(

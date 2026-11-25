@@ -1,0 +1,59 @@
+{
+  "generator_version": "a3_template_candidates_v1",
+  "seed": 20261115,
+  "quotas_per_granularity": {
+    "EXCEPTION": 10,
+    "CUE": 5,
+    "PLAIN": 15
+  },
+  "multi_window_tokens": [
+    512,
+    1231
+  ],
+  "single_window_max_tokens_exclusive": 509,
+  "tokenizer": {
+    "name": "MoritzLaurer/mDeBERTa-v3-base-mnli-xnli",
+    "revision": "8adb042d524ecd5c26d3e3ba0e3fbcf7e2d0864c"
+  },
+  "inputs": {
+    "metadata": {
+      "path": ".scratch/qa_probe/v49/runtime/c1_index/metadata/metadata.jsonl",
+      "sha256": "8d561bb1a29bbb1b2a5e92f97b84123501c35ea4b4ef42f42e97ee2be9762b1b"
+    },
+    "units": {
+      "path": ".scratch/qa_probe/v49/corpus/data/processed/expand/2026-09-04/fair_eval_v48_data_repair/logical_units/logical_retrieval_units.jsonl",
+      "sha256": "03e73f258fbc2f534cf4f402f0d0c092935ad87cddc5f763ae4550a34571bbed"
+    },
+    "catalog": {
+      "path": ".scratch/qa_probe/v49/corpus/data/processed/expand/2026-09-04/fair_eval_v48_data_repair/catalog/expanded.json",
+      "sha256": "6e572cef05f3795f7ba05b1dd91413285f3939647cae55e0bf3ac08159b4b49c"
+    }
+  },
+  "eligible_core_units_after_dedup": 11858,
+  "units_picked": 60,
+  "units_picked_by_granularity_kind": {
+    "ARTICLE_MULTI_WINDOW/EXCEPTION": 10,
+    "ARTICLE_MULTI_WINDOW/CUE": 5,
+    "ARTICLE_MULTI_WINDOW/PLAIN": 15,
+    "CLAUSE/EXCEPTION": 10,
+    "CLAUSE/CUE": 5,
+    "CLAUSE/PLAIN": 15
+  },
+  "candidates": 207,
+  "candidates_by_granularity_type": {
+    "ARTICLE_MULTI_WINDOW/ACTOR_SWAP": 19,
+    "ARTICLE_MULTI_WINDOW/NEGATION": 14,
+    "ARTICLE_MULTI_WINDOW/NOT_MENTIONED": 30,
+    "ARTICLE_MULTI_WINDOW/NUMBER_CHANGE": 10,
+    "ARTICLE_MULTI_WINDOW/OMIT_EXCEPTION": 10,
+    "ARTICLE_MULTI_WINDOW/PARAPHRASE_SAME": 30,
+    "CLAUSE/ACTOR_SWAP": 10,
+    "CLAUSE/NEGATION": 13,
+    "CLAUSE/NOT_MENTIONED": 30,
+    "CLAUSE/NUMBER_CHANGE": 1,
+    "CLAUSE/OMIT_EXCEPTION": 10,
+    "CLAUSE/PARAPHRASE_SAME": 30
+  },
+  "output_sha256": "2950012a7721d391fb261d5fe743f70b17c7059f9c62218440241b1f964b2c81",
+  "sheet_sha256": "95bbe16938b314f85e69a6040aea069b9b865427aa8312d90f0db9f8ae4764f9"
+}

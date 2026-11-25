@@ -1,0 +1,21 @@
+{
+  "status": "FROZEN_FOR_HANDOFF",
+  "files": {
+    "HANDOFF_vi.md": {
+      "sha256": "496a9dc20b8ebb37aa4a2cad8d1c98f8e4327fb7ff422b24342f0fd132e61b7b",
+      "bytes": 1494
+    },
+    "dense_pre_post_143.json": {
+      "sha256": "1e3b19f0dac66af1eb90f2838e7a527c5cf940f19407b5b70be1059b35cd903c",
+      "bytes": 59390
+    },
+    "source_manifest.json": {
+      "sha256": "2d44d3368c94716f1813798a2d73eeec50978fd14bffd1cc45530b8ef723ed46",
+      "bytes": 8188
+    },
+    "summary.json": {
+      "sha256": "c27d26be0ba5f77d7f0d400ce7fdc3265558cb6ef880799207229376649c430d",
+      "bytes": 153408
+    }
+  }
+}
