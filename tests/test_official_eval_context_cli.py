@@ -157,8 +157,8 @@ def test_set_name_cannot_bypass_test_guard(tmp_path, name):
 def test_test_split_scores_only_baseline_and_official(tmp_path):
     _run([*_fixture(tmp_path, "test_b"), "--allow-test"])
     results = json.loads((tmp_path / "out" / "results.json").read_text("utf-8"))
-    assert set(results["overall"]) == {"prefix", "official"}
-    assert set(_selected(tmp_path)) == {"prefix", "official"}
+    assert set(results["overall"]) == {"prefix", "official", "answering"}
+    assert set(_selected(tmp_path)) == {"prefix", "official", "answering"}
 
 
 def test_ignore_mask_keeps_masked_article_for_answering(tmp_path):
@@ -166,3 +166,21 @@ def test_ignore_mask_keeps_masked_article_for_answering(tmp_path):
     assert _selected(tmp_path)["official"]["articles"][0] == "d:9"
     results = json.loads((tmp_path / "out" / "results.json").read_text("utf-8"))
     assert results["config"]["ignore_mask"] is True
+
+
+def test_full_articles_beyond_reference_depth_are_loaded(tmp_path):
+    argv = _fixture(tmp_path)
+    arts = [f"d{i}:1" for i in range(60)]
+    units = [{**_unit(a, "x"), "unit_id": f"{a}#{p}", "part": p} for a in arts for p in (0, 1)]
+    _jsonl(tmp_path / "corpus" / "units.jsonl", units)
+    (tmp_path / "pools.json").write_text(json.dumps({"q1": {"s": arts}}), "utf-8")
+    _jsonl(
+        tmp_path / "scores.jsonl",
+        [
+            {"query_id": "q1", "article": a, "unit_id": f"{a}#0", "score": 100 - i}
+            for i, a in enumerate(arts)
+        ],
+    )
+    argv[argv.index("--budget") + 1] = "1000"
+    _run(argv)
+    assert len(_selected(tmp_path)["official_full100"]["unit_ids"]) == 120

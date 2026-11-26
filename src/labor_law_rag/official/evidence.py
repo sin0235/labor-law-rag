@@ -24,12 +24,17 @@ class SelectorConfig:
 
 
 OFFICIAL = SelectorConfig(budget=4096, reference_anchors=15, dedupe=True)
+# Context để sinh câu trả lời: chọn trên dev_b theo điểm chấm câu trả lời (80 câu, 26/11/2026), không dùng cho bảng
+# truy xuất. Ngân sách đếm bằng cùng tokenizer với OFFICIAL.
+ANSWERING = SelectorConfig(budget=16384, reference_anchors=15, dedupe=True, full_articles=10)
 
 
 def _full_article(
     cand: Candidate, index: ArticleIndex, tokens_of: Mapping[str, int], query_time: str | None
 ) -> Candidate:
     """Mọi unit còn hiệu lực của Điều theo thứ tự phần; vượt ngân sách thì lùi về unit đã rerank."""
+    if cand.article not in index.units_of:
+        raise ValueError(f"Điều {cand.article} chưa có trong chỉ mục, không biết đủ các phần")
     units = tuple(index.live_units(cand.article, query_time))
     if len(units) <= 1:
         return cand

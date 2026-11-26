@@ -4,7 +4,7 @@
 của `assemble_rerank_scores.py`. Số token đếm trên `retrieval_text` của unit đại diện. Policy: `prefix` (baseline),
 `greedy`, `greedy_dedupe`, `official_full<N>` (N Điều đầu đưa mọi phần) (bỏ Điều tương đương theo `article_equiv.jsonl`), `greedy_dedupe_ref<N>` (thêm Điều cùng
 văn bản được N Điều đầu viện dẫn) và `official` (cấu hình khóa trong `official/evidence.py`). Chạy trên tập test phải có `--allow-test` và chỉ chấm
-`prefix` cùng `official`.
+`prefix`, `official` và `answering`.
 Chỉ số đo việc đưa căn cứ vào context, không đo chất lượng câu trả lời.
 """
 
@@ -25,7 +25,12 @@ import score_rankings as sr
 
 from labor_law_rag.official.context_eval import evaluate_contexts, score_context
 from labor_law_rag.official.context_expand import ArticleIndex
-from labor_law_rag.official.evidence import OFFICIAL, SelectorConfig, select_evidence
+from labor_law_rag.official.evidence import (
+    ANSWERING,
+    OFFICIAL,
+    SelectorConfig,
+    select_evidence,
+)
 from labor_law_rag.official.selection import (
     equivalence_map,
     pack_greedy,
@@ -36,7 +41,7 @@ from labor_law_rag.official.selection import (
 BASELINE = "prefix"
 REFERENCE_ANCHORS = (1, 3, 5, 10, 15, 20, 30, 50)
 # số Điều đầu được đưa mọi phần, thử trên nền cấu hình chính thức
-FULL_ARTICLES = (1, 2, 3, 5)  # số Điều đầu xếp hạng được lấy viện dẫn
+FULL_ARTICLES = (1, 2, 3, 5, 10, 20, 100)  # số Điều đầu xếp hạng được lấy viện dẫn
 
 
 def _rows(path: Path):
@@ -115,10 +120,15 @@ def main(argv: list[str] | None = None, count_tokens: Callable[[str], int] | Non
         for q in questions
     }
     # Điều đầu theo điểm rerank, để chỉ nạp văn bản cần cho viện dẫn
+    depth = max(
+        *REFERENCE_ANCHORS,
+        *FULL_ARTICLES,
+        OFFICIAL.reference_anchors,
+        ANSWERING.reference_anchors,
+        ANSWERING.full_articles,
+    )
     anchors = {
-        qid: sorted(pool, key=lambda a: -scores[qid].get(a, float("-inf")))[
-            : max(REFERENCE_ANCHORS)
-        ]
+        qid: sorted(pool, key=lambda a: -scores[qid].get(a, float("-inf")))[:depth]
         for qid, pool in rankings.items()
     }
     index = ArticleIndex.from_units(
@@ -136,7 +146,7 @@ def main(argv: list[str] | None = None, count_tokens: Callable[[str], int] | Non
     needed |= {
         unit
         for q in questions
-        for anchor in anchors[q["query_id"]][: max(FULL_ARTICLES)]
+        for anchor in anchors[q["query_id"]][: max(*FULL_ARTICLES, ANSWERING.full_articles)]
         for unit in index.live_units(anchor, q.get("query_time"))
     }
     texts = {
@@ -173,6 +183,7 @@ def main(argv: list[str] | None = None, count_tokens: Callable[[str], int] | Non
         policies = {
             "prefix": pack_prefix(candidates, budget, args.max_articles),
             "official": select(config=replace(OFFICIAL, budget=budget)),
+            "answering": select(config=ANSWERING),  # ngân sách cố định theo cấu hình khóa
         }
         # các biến thể chỉ để chọn cấu hình trên tập phát triển
         if not args.set.startswith("test"):

@@ -1,7 +1,9 @@
 """Selected evidence chính thức của corpus v2 (`official/evidence.py`)."""
 
+import pytest
+
 from labor_law_rag.official.context_expand import ArticleIndex
-from labor_law_rag.official.evidence import OFFICIAL, SelectorConfig, select_evidence
+from labor_law_rag.official.evidence import ANSWERING, OFFICIAL, SelectorConfig, select_evidence
 from labor_law_rag.official.selection import Candidate
 
 
@@ -106,3 +108,13 @@ def test_full_article_fallback_counts_remaining_budget():
     )
     assert [c.units for c in out.items] == [("d:2#0",), ("d:1#1",)]
     assert out.token_count == 3
+
+
+def test_answering_config_is_locked():
+    assert ANSWERING == SelectorConfig(16384, 15, True, 10)
+
+
+def test_full_article_missing_from_index_raises():
+    ranked = [Candidate("z:1", "z:1#0", 0.9, 1)]
+    with pytest.raises(ValueError, match="chỉ mục"):
+        select_evidence(ranked, INDEX, TOKENS, {}, None, (), SelectorConfig(10, 0, True, 1))
