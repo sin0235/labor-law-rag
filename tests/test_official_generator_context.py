@@ -1,7 +1,10 @@
 """Chuyển selected evidence của corpus v2 sang GeneratorContext (`official/generator_context.py`)."""
 
+import json
+
 import pytest
 
+from labor_law_rag.generation.answer_layer import answer_output_schema
 from labor_law_rag.generation.context import validate_generator_context
 from labor_law_rag.official.generator_context import build_generator_context, source_url
 
@@ -53,3 +56,11 @@ def test_partial_article_is_marked_in_locator_and_non_article_label():
 def test_missing_document_raises():
     with pytest.raises(ValueError, match="139264"):
         build_generator_context("Q?", None, [_unit()], {})
+
+
+def test_case_facts_from_question_enables_application_claims():
+    context = build_generator_context(
+        "Tôi làm 5 năm, được gì?", None, [_unit()], {"139264": DOC}, question_as_fact=True
+    )
+    assert context["case_facts"] == [{"fact_id": "F1", "text": "Tôi làm 5 năm, được gì?"}]
+    assert "APPLICATION" in json.dumps(answer_output_schema(context))

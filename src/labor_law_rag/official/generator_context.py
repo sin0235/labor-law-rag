@@ -35,8 +35,12 @@ def build_generator_context(
     query_time: str | None,
     units: Sequence[Mapping],
     documents: Mapping[str, Mapping],
+    question_as_fact: bool = False,
 ) -> dict:
-    """`units` theo đúng thứ tự selector chọn; thiếu metadata văn bản thì dừng."""
+    """`units` theo đúng thứ tự selector chọn; thiếu metadata văn bản thì dừng.
+
+    `question_as_fact` đưa nguyên câu hỏi làm tình tiết, để tầng trả lời được phép viết câu `APPLICATION`.
+    """
     evidence = []
     for number, unit in enumerate(units, 1):
         document = documents.get(unit["doc_id"])
@@ -59,7 +63,7 @@ def build_generator_context(
         "schema_version": 1,
         "system": "C1",
         "question": question,
-        "case_facts": [],
+        "case_facts": [{"fact_id": "F1", "text": question}] if question_as_fact else [],
         "issues": [],
         "evidence": evidence,
         "evidence_path": [],
