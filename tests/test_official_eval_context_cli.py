@@ -159,3 +159,10 @@ def test_test_split_scores_only_baseline_and_official(tmp_path):
     results = json.loads((tmp_path / "out" / "results.json").read_text("utf-8"))
     assert set(results["overall"]) == {"prefix", "official"}
     assert set(_selected(tmp_path)) == {"prefix", "official"}
+
+
+def test_ignore_mask_keeps_masked_article_for_answering(tmp_path):
+    _run([*_fixture(tmp_path), "--ignore-mask"])
+    assert _selected(tmp_path)["official"]["articles"][0] == "d:9"
+    results = json.loads((tmp_path / "out" / "results.json").read_text("utf-8"))
+    assert results["config"]["ignore_mask"] is True

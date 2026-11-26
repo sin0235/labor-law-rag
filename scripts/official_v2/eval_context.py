@@ -69,6 +69,8 @@ def main(argv: list[str] | None = None, count_tokens: Callable[[str], int] | Non
     parser.add_argument("--max-articles", type=int)
     parser.add_argument("--tokenizer", default="BAAI/bge-m3")
     parser.add_argument("--allow-test", action="store_true")
+    # mask chỉ phục vụ chấm điểm; context dùng để trả lời phải giữ các Điều đó
+    parser.add_argument("--ignore-mask", action="store_true")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
     if not re.fullmatch(r"[a-z0-9_]+", args.set):
@@ -87,6 +89,8 @@ def main(argv: list[str] | None = None, count_tokens: Callable[[str], int] | Non
         "article_equiv": args.root / "article_equiv.jsonl",
     }
     questions = list(_rows(inputs["dataset"]))
+    if args.ignore_mask:
+        questions = [{**q, "mask": []} for q in questions]
     pools = json.loads(args.pools.read_text("utf-8"))
     for q in questions:
         if args.system not in pools.get(q["query_id"], {}):
@@ -196,6 +200,7 @@ def main(argv: list[str] | None = None, count_tokens: Callable[[str], int] | Non
         "system": args.system,
         "budget": budget,
         "max_articles": args.max_articles,
+        "ignore_mask": args.ignore_mask,
         "tokenizer": args.tokenizer if count_tokens is None else "injected",
         "paths": {name: str(path) for name, path in inputs.items()},
         "sha256": {name: _sha256(path) for name, path in inputs.items()},
