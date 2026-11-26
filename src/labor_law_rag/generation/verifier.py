@@ -742,8 +742,14 @@ def verify_claim_support(
     nli: TransformersNLI,
     *,
     original_claim_texts: dict[str, str] | None = None,
+    premise_overrides: dict[str, dict[str, str]] | None = None,
 ) -> dict:
-    """Kiểm tra claim theo policy chung đã bind vào phiên NLI hiện hành."""
+    """Kiểm tra claim theo policy chung đã bind vào phiên NLI hiện hành.
+
+    `premise_overrides[claim_id][evidence_id]` thay premise NLI bằng đúng đoạn trích claim đó trỏ (tầng
+    extract_then_answer); đoạn trích phải là nguyên văn lấy từ chính evidence, do chương trình ghép.
+    """
+    premise_overrides = premise_overrides or {}
     evidence_by_id = {row["evidence_id"]: row for row in context["evidence"]}
     fact_by_id = {row["fact_id"]: row["text"] for row in context["case_facts"]}
     policy = getattr(nli, "threshold_policy", _THRESHOLD_POLICY)
@@ -869,6 +875,11 @@ def verify_claim_support(
                     )
                     proof_method_counts["SOURCE_TEXT_IDENTITY"] += 1
                     continue
+                override = premise_overrides.get(claim["claim_id"], {}).get(evidence_id)
+                if override is not None:
+                    if not isinstance(override, str) or not override.strip():
+                        raise VerificationError(f"premise trích của {claim['claim_id']} rỗng")
+                    premise = override
                 verdict = nli.score(
                     premise, claim["text"], context="\n\n".join(current_nli_context)
                 )
@@ -879,6 +890,19 @@ def verify_claim_support(
                     {
                         "evidence_id": evidence_id,
                         **({"issue_id": issue_id} if issue_id is not None else {}),
+                        # Ghi nguyên văn premise đoạn trích để dựng lại cặp (câu, premise) từ log khi gán
+                        # nhãn; chỉ thêm vào trace, không đổi verdict hay feedback cho lượt sửa.
+                        **(
+                            {
+                                "premise_kind": "SEGMENT_EXCERPT",
+                                "premise_sha256": hashlib.sha256(
+                                    premise.encode("utf-8")
+                                ).hexdigest(),
+                                "premise_text": premise,
+                            }
+                            if override is not None
+                            else {}
+                        ),
                         "label": verdict.label,
                         "scores": verdict.scores,
                         "coverage": verdict.coverage,

@@ -44,7 +44,7 @@ class Element {
   focus() { this.focused = true; }
   dispatchEvent(event) { this.listeners[event.type]?.(event); }
   removeAttribute(name) { delete this.attributes[name]; }
-  classList = { toggle() {} };
+  classList = { toggle() {}, add() {}, remove() {} };
 }
 
 const ids = ['#documentSearch', '#searchInput', '#emptyState', '#chatPanel', '#chatBody',
@@ -83,7 +83,7 @@ let response = {
 const requests = [];
 let terminalMode = 'result';
 const storage = new Map();
-const window = { addEventListener() {}, prompt: () => "Tên mới", confirm: () => true };
+const window = { addEventListener() {}, prompt: () => "Tên mới", confirm: () => true, setInterval, clearInterval };
 const sandbox = {
   window, Event, crypto: require("node:crypto").webcrypto,
   localStorage: { getItem: (key) => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) },
@@ -111,7 +111,10 @@ const sandbox = {
         read: async () => {
           const pending = elements['#chatBody'].children.at(-1);
           const text = (node) => [node.textContent || '', ...node.children.map(text)].join(' ');
-          if (reads === 2) assert.match(text(pending), /Đang tra cứu/);
+          if (reads === 2) {
+            assert.match(text(pending), /Đang tra cứu/);
+            assert.match(text(pending), /Tra cứu .*Chuẩn bị căn cứ .*Soạn trả lời .*Đối chiếu/);
+          }
           if (reads === 4) {
             assert.match(text(pending), /Bản nháp <script>Tiếng Việt<\/script>/);
             assert.match(text(pending), /chưa kiểm chứng/);

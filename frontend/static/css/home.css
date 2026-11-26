@@ -672,6 +672,7 @@ button { cursor: pointer; }
 .evidence-entry + .evidence-entry { padding-top: 8px; border-top: 1px solid #eee; }
 .evidence-entry p { margin: 4px 0; white-space: pre-wrap; }
 .evidence-entry small { color: #777; }
+.evidence-entry .evidence-note { color: #777; font-style: italic; }
 .citation-links { margin: 5px 0 0; padding-left: 18px; }
 .citation-links a { color: #174f84; text-underline-offset: 2px; }
 .response-details pre {
@@ -704,6 +705,98 @@ button { cursor: pointer; }
   content: "▍";
   margin-left: 2px;
   color: #777;
+  animation: thinking-caret 1s steps(1) infinite;
+}
+
+/* Trạng thái chờ: ba chấm nhấp nhô, dòng giai đoạn có vệt sáng chạy qua, lời nhắn phụ và thanh bước. */
+.thinking-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 5px;
+  border-bottom: 1px solid #eee;
+}
+.thinking-row .thinking-label {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: linear-gradient(90deg, #666 0%, #666 40%, #c4c4c4 50%, #666 60%, #666 100%);
+  background-size: 250% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: thinking-shimmer 2.4s linear infinite;
+}
+.thinking-dots { display: inline-flex; gap: 3px; flex: none; }
+.thinking-dots i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #285a78;
+  animation: thinking-bounce 1.2s ease-in-out infinite;
+}
+.thinking-dots i:nth-child(2) { animation-delay: .15s; }
+.thinking-dots i:nth-child(3) { animation-delay: .3s; }
+.thinking-time {
+  flex: none;
+  color: #999;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.pending-message .thinking-hint {
+  margin: 6px 0 0;
+  color: #777;
+  font-size: 11px;
+  font-style: italic;
+}
+.thinking-hint-in { animation: thinking-fade-in .4s ease-out; }
+.thinking-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  color: #aaa;
+  font-size: 10px;
+}
+.thinking-steps li { display: inline-flex; align-items: center; gap: 4px; }
+.thinking-steps li::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  border: 1px solid currentColor;
+  box-sizing: border-box;
+}
+.thinking-steps li.is-done { color: #285a78; }
+.thinking-steps li.is-done::before { background: currentColor; }
+.thinking-steps li.is-active { color: #20272d; font-weight: 600; }
+.thinking-steps li.is-active::before {
+  border-color: #285a78;
+  background: #285a78;
+  animation: thinking-pulse 1.4s ease-in-out infinite;
+}
+@keyframes thinking-bounce {
+  0%, 60%, 100% { transform: translateY(0); opacity: .45; }
+  30% { transform: translateY(-4px); opacity: 1; }
+}
+@keyframes thinking-shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: -150% 0; }
+}
+@keyframes thinking-fade-in {
+  from { opacity: 0; transform: translateY(2px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes thinking-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgb(40 90 120 / 35%); }
+  50% { box-shadow: 0 0 0 4px rgb(40 90 120 / 0%); }
+}
+@keyframes thinking-caret {
+  50% { opacity: 0; }
 }
 .suggestions {
   display: grid;
@@ -812,6 +905,11 @@ button { cursor: pointer; }
   .portal-hero::after,
   .portal-search { animation: none; }
   .chat-panel:not([hidden]) { animation: none; }
+  .thinking-dots i,
+  .thinking-steps li.is-active::before,
+  .thinking-hint-in,
+  .streaming-answer:not([hidden])::after { animation: none; }
+  .thinking-row .thinking-label { animation: none; background: none; color: #666; }
 }
 
 @keyframes chat-panel-in {

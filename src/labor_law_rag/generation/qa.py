@@ -12,6 +12,16 @@ from pathlib import Path
 from time import perf_counter
 from uuid import uuid4
 
+from labor_law_rag.generation.answer_layer import (
+    ANSWER_LAYER_FORMAT,
+    claim_premises,
+    excerpt_evidence,
+    fallback_segments,
+    order_layer_evidence,
+    parse_answer_output,
+    render_answer,
+    render_excerpt_answer,
+)
 from labor_law_rag.generation.citations import CitationError, build_b0_context, render_citations
 from labor_law_rag.generation.context import (
     GeneratorContextError,
@@ -550,6 +560,12 @@ class QAPipeline:
         failure_reason = "UNSUPPORTED_CLAIM"
         trace["generation_attempts"] = []
         claims = []
+        model_info = trace["generator_model"]
+        answer_layer = (
+            isinstance(model_info, dict) and model_info.get("output_format") == ANSWER_LAYER_FORMAT
+        )
+        segment_selection = None
+        fallback_segment_ids = None
         for attempt in range(1 if self.system == "B0" else 2):
             emit({"stage": "REPAIR" if attempt else "GENERATION"})
             draft_output, previous_draft = "", ""
@@ -626,6 +642,11 @@ class QAPipeline:
                 )
                 reported_coverage = parsed_output.get("coverage")
                 claims = parsed_output["claims"]
+                segment_selection = parsed_output.get("segments")
+                if segment_selection and segment_selection["relevant"]:
+                    fallback_segment_ids = list(
+                        segment_selection.get("fallback_order") or segment_selection["relevant"]
+                    )
                 if not claims:
                     trace["generation_attempts"].append(
                         {
@@ -674,17 +695,27 @@ class QAPipeline:
                     else "INVALID_GENERATOR_CLAIMS"
                 )
                 feedback = {"validation_error": str(error), "previous_output": raw_output}
+                partial_segment_ids = getattr(error, "relevant_segment_ids", None)
+                if answer_layer and partial_segment_ids:
+                    fallback_segment_ids = list(partial_segment_ids)
                 trace["generation_attempts"].append(
                     {
                         "reason_code": failure_reason,
                         "claim_validation_error": str(error),
                         "raw_output": raw_output,
                         "coverage": reported_coverage,
+                        **(
+                            {"partial_segment_ids": list(partial_segment_ids)}
+                            if answer_layer and partial_segment_ids
+                            else {}
+                        ),
                     }
                 )
                 _debug_event("CLAIM_VALIDATION", attempt=attempt + 1, error=str(error))
                 continue
             attempt_record = {"claims": claims, "coverage": reported_coverage}
+            if answer_layer:
+                attempt_record["segments"] = segment_selection
             trace["generation_attempts"].append(attempt_record)
             if self.system == "B0":
                 break
@@ -694,6 +725,9 @@ class QAPipeline:
                     context,
                     self.semantic_verifier,
                     original_claim_texts=original_claim_texts,
+                    premise_overrides=(
+                        claim_premises(claims, segment_selection, context) if answer_layer else None
+                    ),
                 )
             except NLIUnavailable:
                 response = _empty_response(
@@ -715,6 +749,7 @@ class QAPipeline:
                 break
             failure_reason = "UNSUPPORTED_CLAIM"
             feedback = {
+                **({"previous_output": raw_output} if answer_layer else {}),
                 "previous_claims": claims,
                 "unsupported_claim_ids": [
                     row["claim_id"]
@@ -739,6 +774,10 @@ class QAPipeline:
             self.system != "B0"
             and (trace["verification"] is None or trace["verification"]["verdict"] != "PASS")
         ):
+            if answer_layer and fallback_segment_ids:
+                return self._excerpt_fallback(
+                    fallback_segment_ids, context, query_plan, trace, failure_reason
+                )
             response = _empty_response("INSUFFICIENT_EVIDENCE", legal_as_of, failure_reason)
             return {"response": response, "trace": trace}
 
@@ -766,6 +805,29 @@ class QAPipeline:
         ]
         evidence_by_id = {row["evidence_id"]: row for row in context["evidence"]}
         quoted_answer = all(claim["claim_type"] == "QUOTE" for claim in claims)
+        layer_excerpts = (
+            {
+                row["evidence_id"]: row["text"]
+                for row in excerpt_evidence(
+                    list(
+                        dict.fromkeys(
+                            item
+                            for claim in claims
+                            for item in segment_selection["by_claim"][claim["claim_id"]]
+                        )
+                    ),
+                    context,
+                )
+            }
+            if answer_layer
+            else {}
+        )
+        # Tầng trả lời (v2.3, C1 th-09 của replay v2.2): evidence chỉ được thêm qua evidence_path, không câu nào
+        # trỏ, từng hiện nguyên văn cả Điều (8.334 ký tự). Nay xếp nó sau các evidence được trỏ (web đánh số "Căn cứ
+        # n" theo thứ tự này, `[n]` trong câu trả lời cũng vậy) và chỉ hiện nhãn văn bản, vị trí qua citation.
+        citation_only: set[str] = set()
+        if answer_layer:
+            used_evidence, citation_only = order_layer_evidence(used_evidence, set(layer_excerpts))
         case_application_excerpts = (
             self.system in {"C1", "P1"}
             and quoted_answer
@@ -775,24 +837,32 @@ class QAPipeline:
             )
         )
         response_coverage = "PARTIAL" if case_application_excerpts else reported_coverage
+        if answer_layer:
+            answer_text = render_answer(claims, used_evidence)
+        elif quoted_answer:
+            answer_text = render_quote_answer(claims, context)
+        else:
+            answer_text = "\n\n".join(dict.fromkeys(claim["text"] for claim in claims))
         response = {
-            "answer": (
-                render_quote_answer(claims, context)
-                if quoted_answer
-                else "\n\n".join(dict.fromkeys(claim["text"] for claim in claims))
-            ),
+            "answer": answer_text,
             **({"answer_kind": "SOURCE_EXCERPTS"} if quoted_answer else {}),
+            **({"answer_kind": "GROUNDED_ANSWER"} if answer_layer else {}),
             "evidence": [
                 {
                     "evidence_id": item,
                     "text": (
-                        source_quote_text(evidence_by_id[item], context["system"])
+                        ""
+                        if item in citation_only
+                        else layer_excerpts[item]
+                        if item in layer_excerpts
+                        else source_quote_text(evidence_by_id[item], context["system"])
                         if quoted_answer
                         else evidence_by_id[item]["text"]
                     ),
+                    **({"display": "CITATION_ONLY"} if item in citation_only else {}),
                     **(
                         {"source_window": evidence_by_id[item]["source_window"]}
-                        if "source_window" in evidence_by_id[item]
+                        if "source_window" in evidence_by_id[item] and item not in citation_only
                         else {}
                     ),
                     **(
@@ -828,10 +898,77 @@ class QAPipeline:
                 "verification_policy": verification["policy"],
                 "nli_pair_count": verification["nli_pair_count"],
                 "proof_method_counts": dict(verification["proof_method_counts"]),
+                **({"nli_premise": "SEGMENT_EXCERPT"} if answer_layer else {}),
             }
             trace["evidence_certification"] = certification
             response["evidence_certification"] = certification
             _debug_event("EVIDENCE_CERTIFICATION", **certification)
+        return {"response": response, "trace": trace}
+
+    def _excerpt_fallback(
+        self,
+        segment_ids: list[str],
+        context: dict,
+        query_plan: dict | None,
+        trace: dict,
+        failure_reason: str,
+    ) -> dict:
+        """Câu tự viết không qua kiểm: chỉ trả các đoạn model đã chọn, nguyên văn, trạng thái PARTIAL.
+
+        Đoạn được câu trỏ đứng trước; phần trích dừng ở ngân sách ký tự (`fallback_segments`), đoạn bị bỏ được ghi
+        trong trace.
+        """
+        segment_ids, omitted = fallback_segments(segment_ids, context)
+        excerpts = excerpt_evidence(segment_ids, context)
+        evidence_by_id = {row["evidence_id"]: row for row in context["evidence"]}
+        used_evidence = [row["evidence_id"] for row in excerpts]
+        used_issue_ids = {
+            issue_id
+            for item in used_evidence
+            for issue_id in evidence_by_id[item].get("issue_ids", [])
+        }
+        trace["answer_fallback"] = {
+            "kind": "SEGMENT_EXCERPTS",
+            "reason_code": failure_reason,
+            "segment_ids": [item for row in excerpts for item in row["segment_ids"]],
+            **({"omitted_segment_ids": omitted} if omitted else {}),
+        }
+        _debug_event("ANSWER_FALLBACK", **trace["answer_fallback"])
+        evidence = []
+        for row in excerpts:
+            source = evidence_by_id[row["evidence_id"]]
+            evidence.append(
+                {
+                    "evidence_id": row["evidence_id"],
+                    "text": row["text"],
+                    **(
+                        {"source_window": source["source_window"]}
+                        if "source_window" in source
+                        else {}
+                    ),
+                    **(
+                        {"applicable_segments": source["applicable_segments"]}
+                        if "applicable_segments" in source
+                        else {}
+                    ),
+                }
+            )
+        response = {
+            "answer": render_excerpt_answer(excerpts, context),
+            "answer_kind": "SOURCE_EXCERPTS",
+            "evidence": evidence,
+            "citations": render_citations(context, used_evidence),
+            "evidence_path": [
+                path
+                for path in context["evidence_path"]
+                if set(path["issue_ids"]) & used_issue_ids
+                and set(path["evidence_ids"]) <= set(used_evidence)
+            ],
+            **_public_time(_output_legal_as_of(context, query_plan)),
+            "status": "PARTIAL",
+            "coverage": "PARTIAL",
+            "reason_code": "ANSWER_NOT_VERIFIED_EXCERPTS_ONLY",
+        }
         return {"response": response, "trace": trace}
 
     def _retrieve(self, question: str, options: dict) -> dict:
@@ -856,8 +993,13 @@ class QAPipeline:
         return result
 
 
-def _decode_generator_json(raw_output: str) -> object:
-    """Bỏ dấu đóng/một dấu nháy thừa sau JSON hoàn chỉnh, không vá nội dung."""
+def _decode_generator_json(raw_output: str, *, allow_trailing_brackets: bool = False) -> object:
+    """Bỏ dấu đóng/một dấu nháy thừa sau JSON hoàn chỉnh, không vá nội dung.
+
+    `allow_trailing_brackets` chỉ bật cho tầng extract_then_answer: replay v2 (`so_sanh_extract_then_answer_v2.md`,
+    lỗi 2), Luna trả object hoàn chỉnh kèm `]}` ở cả hai lượt sinh của C1 th-01. Các chế độ khác vẫn từ chối `]`
+    như test `test_complete_claim_json_accepts_only_redundant_closing_suffix`.
+    """
 
     def unique_object(pairs):
         value = {}
@@ -878,7 +1020,7 @@ def _decode_generator_json(raw_output: str) -> object:
     except json.JSONDecodeError as error:
         raise InvalidGeneratorJSON("generator trả JSON không hợp lệ") from error
     suffix = stripped[end:].strip().removesuffix('"')
-    if set(suffix) - set("} \t\r\n"):
+    if set(suffix) - set("} \t\r\n" + ("]" if allow_trailing_brackets else "")):
         raise InvalidGeneratorJSON("generator trả nội dung ngoài JSON")
     return parsed
 
@@ -889,7 +1031,21 @@ def _parse_generator_output(
     """Kiểm envelope và phạm vi nguồn; vẫn đọc được artifact cũ chưa có coverage."""
     if not isinstance(raw_output, str):
         raise VerificationError("generator không trả chuỗi JSON")
-    parsed = _decode_generator_json(raw_output)
+    parsed = _decode_generator_json(
+        raw_output, allow_trailing_brackets=expected_format == ANSWER_LAYER_FORMAT
+    )
+    segments = None
+    if expected_format == ANSWER_LAYER_FORMAT:
+        if context is None:
+            raise VerificationError("tầng trả lời cần context để đọc ID đoạn")
+        try:
+            parsed = parse_answer_output(parsed, context)
+        except (TypeError, ValueError, KeyError) as error:
+            failure = VerificationError(f"đầu ra tầng trả lời không hợp lệ: {error}")
+            # Đầu ra hỏng một phần: giữ các đoạn đã chọn hợp lệ để pipeline lùi về đoạn trích nguyên văn.
+            failure.relevant_segment_ids = getattr(error, "relevant_segment_ids", None)
+            raise failure from error
+        segments = parsed.pop("segments")
     if expected_format == "SOURCE_SELECTION_THEN_CORPUS_QUOTATIONS_V1" and (
         not isinstance(parsed, dict) or "sources" not in parsed
     ):
@@ -921,6 +1077,8 @@ def _parse_generator_output(
             raise VerificationError("generator trả coverage không hợp lệ")
         if (coverage == "INSUFFICIENT") != (not claims):
             raise VerificationError("coverage mâu thuẫn claims/abstention")
+    if segments is not None:
+        parsed["segments"] = segments
     return parsed
 
 

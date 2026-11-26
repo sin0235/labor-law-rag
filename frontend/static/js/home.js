@@ -400,6 +400,122 @@ function setPending(pending) {
   chatBody.setAttribute("aria-busy", String(pending));
 }
 
+// Lời nhắn phụ khi một giai đoạn kéo dài: [giây chờ trong giai đoạn, câu hiển thị]. Mốc giây và câu
+// chữ là lựa chọn của nhóm, không dựa trên đo thời gian thực tế. Chỉ giai đoạn (`stage`) do server gửi
+// mới đổi dòng chính; lời nhắn phụ chỉ báo là hệ thống vẫn đang chạy, không nói thêm điều gì về kết quả.
+const THINKING_HINTS = {
+  START: [
+    [4, "Đang kết nối tới hệ thống hỏi đáp…"],
+    [12, "Kết nối hơi lâu, thêm chút nữa…"],
+  ],
+  RETRIEVAL: [
+    [4, "Đang rà các văn bản và phiên bản quy định liên quan…"],
+    [10, "Vẫn đang tra cứu, thêm chút nữa…"],
+    [22, "Câu hỏi cần đối chiếu nhiều văn bản, sắp xong…"],
+  ],
+  CONTEXT: [
+    [4, "Đang sắp xếp các đoạn trích làm căn cứ…"],
+  ],
+  GENERATION: [
+    [3, "Đang suy nghĩ…"],
+    [8, "Đang chọn những đoạn luật trả lời đúng câu hỏi…"],
+    [16, "Thêm chút nữa…"],
+    [28, "Câu trả lời cần ghép nhiều căn cứ, vui lòng chờ thêm…"],
+    [50, "Vẫn đang soạn, lần này mất nhiều thời gian hơn…"],
+  ],
+  VERIFICATION: [
+    [4, "Đang đối chiếu với các đoạn trích được dẫn…"],
+    [12, "Thêm chút nữa…"],
+  ],
+  REPAIR: [
+    [4, "Đang viết lại phần chưa qua kiểm chứng…"],
+    [16, "Thêm chút nữa…"],
+  ],
+};
+const THINKING_STEPS = [
+  ["RETRIEVAL", "Tra cứu"],
+  ["CONTEXT", "Chuẩn bị căn cứ"],
+  ["GENERATION", "Soạn trả lời"],
+  ["VERIFICATION", "Đối chiếu"],
+];
+
+function createThinkingIndicator(message, label) {
+  const row = document.createElement("div");
+  row.className = "thinking-row";
+  const dots = document.createElement("span");
+  dots.className = "thinking-dots";
+  dots.setAttribute("aria-hidden", "true");
+  dots.append(document.createElement("i"), document.createElement("i"), document.createElement("i"));
+  const clock = document.createElement("span");
+  clock.className = "thinking-time";
+  clock.setAttribute("aria-hidden", "true");
+  message.insertBefore(row, label);
+  label.remove();
+  row.append(dots, label, clock);
+
+  // Lời nhắn phụ và thanh bước không đọc qua trình đọc màn hình: dòng chính đã có role="status".
+  const hint = document.createElement("p");
+  hint.className = "thinking-hint";
+  hint.setAttribute("aria-hidden", "true");
+  hint.hidden = true;
+  const steps = document.createElement("ol");
+  steps.className = "thinking-steps";
+  steps.setAttribute("aria-hidden", "true");
+  const stepItems = THINKING_STEPS.map(([stage, text]) => {
+    const item = document.createElement("li");
+    item.dataset.stage = stage;
+    item.textContent = text;
+    steps.append(item);
+    return item;
+  });
+  message.append(hint, steps);
+
+  const startedAt = Date.now();
+  let stage = "START";
+  let stageStartedAt = startedAt;
+  let shownHint = "";
+
+  function tick() {
+    const now = Date.now();
+    const total = Math.floor((now - startedAt) / 1000);
+    clock.textContent = total >= 2 ? `${total} giây` : "";
+    const inStage = (now - stageStartedAt) / 1000;
+    let text = "";
+    for (const [after, value] of THINKING_HINTS[stage] || []) {
+      if (inStage >= after) text = value;
+    }
+    if (text !== shownHint) {
+      shownHint = text;
+      hint.hidden = !text;
+      hint.textContent = text;
+      // Chạy lại hiệu ứng hiện dần mỗi lần đổi câu.
+      hint.classList.remove("thinking-hint-in");
+      void hint.offsetWidth;
+      if (text) hint.classList.add("thinking-hint-in");
+    }
+  }
+
+  const timer = window.setInterval(tick, 1000);
+  tick();
+  return {
+    setStage(next) {
+      if (next === stage) return;
+      stage = next;
+      stageStartedAt = Date.now();
+      const active = next === "REPAIR" ? "GENERATION" : next;
+      const activeIndex = THINKING_STEPS.findIndex(([value]) => value === active);
+      stepItems.forEach((item, index) => {
+        item.classList.toggle("is-done", activeIndex >= 0 && index < activeIndex);
+        item.classList.toggle("is-active", index === activeIndex);
+      });
+      tick();
+    },
+    stop() {
+      window.clearInterval(timer);
+    },
+  };
+}
+
 function isAskResponse(value) {
   return Boolean(
     value
@@ -548,7 +664,14 @@ function appendAskResponse(result) {
         id.textContent += " · một đoạn của Điều";
       }
       const text = document.createElement("p");
-      text.textContent = evidence.text;
+      // Căn cứ chỉ có qua evidence_path không được câu nào trỏ tới: server gửi text rỗng kèm
+      // display CITATION_ONLY, nên hiện ghi chú thay cho một đoạn trống.
+      if (evidence.display === "CITATION_ONLY" || !evidence.text) {
+        text.className = "evidence-note";
+        text.textContent = "Căn cứ liên quan, không trích nguyên văn.";
+      } else {
+        text.textContent = evidence.text;
+      }
       entry.append(id, text);
 
       const citations = citationsByEvidence.get(evidence.evidence_id) || [];
@@ -647,8 +770,9 @@ async function submitChat(question) {
   const pendingMessage = appendMessage("assistant", "Đang gửi câu hỏi…", "pending-message");
   pendingMessage.removeAttribute("role");
   const progress = pendingMessage.querySelector("p");
-  progress.className = "response-meta";
+  progress.className = "response-meta thinking-label";
   progress.setAttribute("role", "status");
+  const thinking = createThinkingIndicator(pendingMessage, progress);
   const draftLabel = document.createElement("small");
   draftLabel.className = "response-meta";
   draftLabel.textContent = "Bản nháp đang sinh · chưa kiểm chứng";
@@ -672,6 +796,7 @@ async function submitChat(question) {
       const follow = chatBody.scrollHeight - chatBody.scrollTop - chatBody.clientHeight < 80;
       if (Object.hasOwn(stageLabels, event.stage)) {
         progress.textContent = stageLabels[event.stage];
+        thinking.setStage(event.stage);
         if (["GENERATION", "REPAIR"].includes(event.stage)) {
           draft.textContent = "";
           draft.hidden = true;
@@ -693,6 +818,7 @@ async function submitChat(question) {
     appendMessage("assistant", error.message, "service-message");
     activeConversation.messages.push({ role: "assistant", text: error.message });
   } finally {
+    thinking.stop();
     saveConversations();
     setPending(false);
   }
