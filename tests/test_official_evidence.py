@@ -68,3 +68,41 @@ def test_dedupe_can_be_turned_off():
     )
     assert [c.article for c in on.items] == ["d:1"]
     assert [c.article for c in off.items] == ["d:1", "d:2"]
+
+
+def _long_index():
+    parts = [{**_unit("d:1"), "unit_id": f"d:1#{i}", "part": i} for i in range(3)]
+    return ArticleIndex.from_units([*parts, _unit("d:2")], docs={"d"})
+
+
+def _full(budget, full_articles):
+    ranked = [Candidate("d:1", "d:1#1", 0.9, 2), Candidate("d:2", "d:2#0", 0.8, 1)]
+    tokens = {"d:1#0": 3, "d:1#1": 2, "d:1#2": 4, "d:2#0": 1}
+    config = SelectorConfig(budget, 0, True, full_articles)
+    return select_evidence(ranked, _long_index(), tokens, {}, None, (), config)
+
+
+def test_official_config_keeps_single_unit():
+    assert OFFICIAL.full_articles == 0
+
+
+def test_full_articles_takes_every_live_part_in_order():
+    first, second = _full(10, 1).items
+    assert first.units == ("d:1#0", "d:1#1", "d:1#2")
+    assert first.tokens == 9 and first.unit_id == "d:1#1"
+    assert second.units == ("d:2#0",)
+
+
+def test_full_article_over_budget_falls_back_to_reranked_unit():
+    first, _ = _full(5, 1).items
+    assert first.units == ("d:1#1",) and first.tokens == 2
+
+
+def test_full_article_fallback_counts_remaining_budget():
+    ranked = [Candidate("d:2", "d:2#0", 0.9, 1), Candidate("d:1", "d:1#1", 0.8, 2)]
+    tokens = {"d:1#0": 3, "d:1#1": 2, "d:1#2": 4, "d:2#0": 1}
+    out = select_evidence(
+        ranked, _long_index(), tokens, {}, None, (), SelectorConfig(9, 0, True, 2)
+    )
+    assert [c.units for c in out.items] == [("d:2#0",), ("d:1#1",)]
+    assert out.token_count == 3

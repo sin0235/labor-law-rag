@@ -20,6 +20,12 @@ class Candidate:
     score: float | None  # None: Điều bổ sung không có điểm rerank
     tokens: int
     source: str = "rerank"
+    parts: tuple[str, ...] = ()  # rỗng: chỉ đưa `unit_id`
+    fallback: Candidate | None = None  # bản gọn hơn, thử khi bản này vượt ngân sách
+
+    @property
+    def units(self) -> tuple[str, ...]:
+        return self.parts or (self.unit_id,)
 
 
 @dataclass(frozen=True)
@@ -118,6 +124,8 @@ def pack_greedy(
         nonlocal total
         if cand.article in chosen or cand.article in rejected or full():
             return
+        if budget is not None and cand.fallback is not None and total + cand.tokens > budget:
+            cand = cand.fallback
         if equivalents and equivalents.get(cand.article, set()) & chosen:
             reason = EQUIVALENT
         elif budget is not None and total + cand.tokens > budget:

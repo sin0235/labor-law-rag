@@ -2,7 +2,7 @@
 
 Đầu vào: `pools_covered.json` ({query_id: {hệ: [Điều...]}}) và `scores.jsonl` ({query_id, article, unit_id, score})
 của `assemble_rerank_scores.py`. Số token đếm trên `retrieval_text` của unit đại diện. Policy: `prefix` (baseline),
-`greedy`, `greedy_dedupe` (bỏ Điều tương đương theo `article_equiv.jsonl`), `greedy_dedupe_ref<N>` (thêm Điều cùng
+`greedy`, `greedy_dedupe`, `official_full<N>` (N Điều đầu đưa mọi phần) (bỏ Điều tương đương theo `article_equiv.jsonl`), `greedy_dedupe_ref<N>` (thêm Điều cùng
 văn bản được N Điều đầu viện dẫn) và `official` (cấu hình khóa trong `official/evidence.py`). Chạy trên tập test phải có `--allow-test` và chỉ chấm
 `prefix` cùng `official`.
 Chỉ số đo việc đưa căn cứ vào context, không đo chất lượng câu trả lời.
@@ -34,7 +34,9 @@ from labor_law_rag.official.selection import (
 )
 
 BASELINE = "prefix"
-REFERENCE_ANCHORS = (1, 3, 5, 10, 15, 20, 30, 50)  # số Điều đầu xếp hạng được lấy viện dẫn
+REFERENCE_ANCHORS = (1, 3, 5, 10, 15, 20, 30, 50)
+# số Điều đầu được đưa mọi phần, thử trên nền cấu hình chính thức
+FULL_ARTICLES = (1, 2, 3, 5)  # số Điều đầu xếp hạng được lấy viện dẫn
 
 
 def _rows(path: Path):
@@ -131,6 +133,12 @@ def main(argv: list[str] | None = None, count_tokens: Callable[[str], int] | Non
     }
     needed = {unit_of[qid][a] for qid, pool in rankings.items() for a in pool if a in unit_of[qid]}
     needed |= {unit for refs in references.values() for items in refs.values() for _, unit in items}
+    needed |= {
+        unit
+        for q in questions
+        for anchor in anchors[q["query_id"]][: max(FULL_ARTICLES)]
+        for unit in index.live_units(anchor, q.get("query_time"))
+    }
     texts = {
         u["unit_id"]: u["retrieval_text"] for u in _rows(inputs["units"]) if u["unit_id"] in needed
     }
@@ -174,6 +182,10 @@ def main(argv: list[str] | None = None, count_tokens: Callable[[str], int] | Non
             )
             for n in REFERENCE_ANCHORS:
                 policies[f"greedy_dedupe_ref{n}"] = select(config=SelectorConfig(budget, n))
+            for n in FULL_ARTICLES:
+                policies[f"official_full{n}"] = select(
+                    config=replace(OFFICIAL, budget=budget, full_articles=n)
+                )
         metrics = {}
         for name, selection in policies.items():
             articles = [c.article for c in selection.items]
@@ -186,7 +198,7 @@ def main(argv: list[str] | None = None, count_tokens: Callable[[str], int] | Non
                     "query_id": qid,
                     "policy": name,
                     "articles": articles,
-                    "unit_ids": [c.unit_id for c in selection.items],
+                    "unit_ids": [u for c in selection.items for u in c.units],
                     "token_count": selection.token_count,
                     "referenced": [c.article for c in selection.items if c.source == "reference"],
                     "skipped": [list(item) for item in selection.skipped],

@@ -146,3 +146,15 @@ def test_anchor_pulled_in_early_still_expands():
 def test_rejected_article_is_recorded_once():
     selection = pack_greedy(_cands(3, 3), budget=4, expansions={"a": [_ref("b", 3)]})
     assert selection.skipped == (("b", "OVER_BUDGET"),)
+
+
+def test_candidate_units_default_to_scored_unit():
+    assert Candidate("a", "u", 1.0, 1).units == ("u",)
+
+
+def test_greedy_uses_fallback_when_candidate_too_large():
+    small = Candidate("a", "u1", 1.0, 2)
+    big = Candidate("a", "u1", 1.0, 9, parts=("u0", "u1"), fallback=small)
+    selection = pack_greedy([big], budget=4)
+    assert selection.items == (small,) and selection.token_count == 2
+    assert selection.skipped == ()

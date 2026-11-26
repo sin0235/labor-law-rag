@@ -138,12 +138,18 @@ class ArticleIndex:
             units_of,
         )
 
+    def live_units(self, article: str, query_time: str | None) -> list[str]:
+        """Unit còn hiệu lực tại ngày hỏi theo thứ tự phần (không có ngày thì mọi unit)."""
+        return [
+            u["unit_id"]
+            for u in self.units_of.get(article, ())
+            if not query_time or in_force(u, query_time)
+        ]
+
     def live_unit(self, article: str, query_time: str | None) -> str | None:
-        """Unit đầu tiên còn hiệu lực tại ngày hỏi (không có ngày thì unit đầu tiên); không có thì None."""
-        for u in self.units_of.get(article, ()):
-            if not query_time or in_force(u, query_time):
-                return u["unit_id"]
-        return None
+        """Unit đầu tiên còn hiệu lực tại ngày hỏi; không có thì None."""
+        units = self.live_units(article, query_time)
+        return units[0] if units else None
 
     def live_references(
         self, anchor: str, query_time: str | None, mask: Iterable[str] = ()

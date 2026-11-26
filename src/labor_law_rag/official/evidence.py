@@ -9,7 +9,7 @@ Cấu hình `OFFICIAL` chọn trên dev_b của hệ `c1x[base]`; không dùng g
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from .context_expand import ArticleIndex
 from .selection import Candidate, Selection, pack_greedy
@@ -20,9 +20,24 @@ class SelectorConfig:
     budget: int | None
     reference_anchors: int
     dedupe: bool = True
+    full_articles: int = 0  # số Điều đầu được đưa mọi phần còn hiệu lực; 0: chỉ unit đã rerank
 
 
 OFFICIAL = SelectorConfig(budget=4096, reference_anchors=15, dedupe=True)
+
+
+def _full_article(
+    cand: Candidate, index: ArticleIndex, tokens_of: Mapping[str, int], query_time: str | None
+) -> Candidate:
+    """Mọi unit còn hiệu lực của Điều theo thứ tự phần; vượt ngân sách thì lùi về unit đã rerank."""
+    units = tuple(index.live_units(cand.article, query_time))
+    if len(units) <= 1:
+        return cand
+    missing = [u for u in units if u not in tokens_of]
+    if missing:
+        raise ValueError(f"thiếu số token cho unit {missing[0]}")
+    total = sum(tokens_of[u] for u in units)
+    return replace(cand, tokens=total, parts=units, fallback=cand)
 
 
 def select_evidence(
@@ -52,8 +67,12 @@ def select_evidence(
             else:
                 raise ValueError(f"thiếu số token cho unit {unit}")
         expansions[anchor.article] = extras
+    packed = [
+        _full_article(c, index, tokens_of, query_time) if rank < config.full_articles else c
+        for rank, c in enumerate(candidates)
+    ]
     return pack_greedy(
-        candidates,
+        packed,
         config.budget,
         max_articles,
         equivalents if config.dedupe else None,
