@@ -375,7 +375,7 @@
     const defs = svgElement("defs");
     const marker = svgElement("marker", { id: "graphArrow", viewBox: "0 0 10 10", refX: 9, refY: 5,
       markerWidth: 6, markerHeight: 6, orient: "auto-start-reverse" });
-    marker.append(svgElement("path", { d: "M 0 0 L 10 5 L 0 10 z", fill: "#525f69" }));
+    marker.append(svgElement("path", { class: "edge-arrow", d: "M 0 0 L 10 5 L 0 10 z" }));
     defs.append(marker); svg.append(defs);
     const selection = make("section", "graph-selection");
     selection.tabIndex = -1;
@@ -432,7 +432,7 @@
         "aria-label": `Xem căn cứ ${relationType(edge)} ${index + 1}` });
       group.append(svgElement("path", { class: `edge${uncertain ? " is-candidate" : ""}`,
         d: `M 330 ${y + 39} L 710 ${y + 39}`, "marker-end": "url(#graphArrow)" }));
-      group.append(svgElement("rect", { x: 377, y: y + 12, width: 290, height: 54, fill: "#fff" }));
+      group.append(svgElement("rect", { class: "edge-label-bg", x: 377, y: y + 12, width: 290, height: 54 }));
       const edgeLabel = relationType(edge);
       group.append(svgElement("text", { class: "edge-label", x: 522, y: y + 34, "text-anchor": "middle" }, edgeLabel.length > 38 ? edgeLabel.slice(0, 36) + "…" : edgeLabel));
       group.append(svgElement("text", { class: "edge-status", x: 522, y: y + 53, "text-anchor": "middle" }, status(edge.verification_status).slice(0, 42)));

@@ -121,6 +121,23 @@ const statusLabels = {
   NEED_CASE_FACT_CLARIFICATION: "Cần làm rõ dữ kiện tình huống",
 };
 
+// Nhãn trạng thái hiện thành huy hiệu có chữ; màu chỉ để nhận nhanh, không thay cho chữ.
+const statusTones = {
+  ANSWERED: "ok",
+  PARTIAL: "part",
+  INSUFFICIENT_EVIDENCE: "stop",
+  NEED_TIME_CLARIFICATION: "info",
+  NEED_CASE_FACT_CLARIFICATION: "info",
+  RUN_FAILURE: "stop",
+};
+
+// Vị trí trong citation lấy nguyên từ corpus (ví dụ "CHAPTER:III > SECTION:1 > ARTICLE:25"); chỉ đổi
+// cách hiển thị sang tiếng Việt, không đổi nội dung nhãn.
+const locatorNames = {
+  PART: "Phần", CHAPTER: "Chương", SECTION: "Mục", SUBSECTION: "Tiểu mục",
+  ARTICLE: "Điều", CLAUSE: "Khoản", POINT: "Điểm",
+};
+
 function showPage() {
   quickChatOpen = false;
   setChatSettingsOpen(false);
@@ -331,10 +348,17 @@ for (const button of openChatButtons) {
 
 document.addEventListener("lexi:ask", (event) => {
   if (typeof event.detail?.question !== "string") return;
+  // Câu hỏi mới từ trang chủ hoặc trang văn bản không chen vào giữa cuộc trò chuyện đang dở.
+  if (!chatPending && activeConversation?.messages.length) {
+    selectConversation(null);
+    ensureConversation();
+  }
   chatInput.value = event.detail.question;
   chatInput.dispatchEvent(new Event("input", { bubbles: true }));
   lastChatOpener = document.querySelector(".chat-fab");
   setChatOpen(true);
+  // Ô "Hỏi Lexi" ở trang chủ gửi luôn; thẻ chủ đề và liên kết từ văn bản chỉ điền sẵn câu hỏi.
+  if (event.detail.submit === true) submitChat(chatInput.value);
 });
 
 closeChatButton.addEventListener("click", () => setChatOpen(false));
@@ -614,28 +638,128 @@ function safeHttpUrl(value) {
 
 loadDocuments();
 
+function humanizeCitationLabel(label) {
+  return label
+    .replace(/\b(PART|CHAPTER|SECTION|SUBSECTION|ARTICLE|CLAUSE|POINT):([^\s>·]+)/g,
+      (_match, kind, value) => `${locatorNames[kind]} ${value}`)
+    .replace(/\s*>\s*/g, " › ");
+}
+
+// Chuỗi vị trí liền nhau như "CHAPTER:III > SECTION:3 > ARTICLE:35" trong câu trả lời.
+// Biểu thức đặt trong hàm vì hàm có thể chạy (khôi phục lịch sử) trước khi tới dòng khai báo hằng.
+function humanizeLocators(text) {
+  const locatorChain = /\b(?:PART|CHAPTER|SECTION|SUBSECTION|ARTICLE|CLAUSE|POINT):[^\s>·,;:]+(?:\s*>\s*(?:PART|CHAPTER|SECTION|SUBSECTION|ARTICLE|CLAUSE|POINT):[^\s>·,;:]+)*/g;
+  return text.replace(locatorChain, (chain) => humanizeCitationLabel(chain));
+}
+
+// Chỉ thêm xuống dòng để dễ đọc, không đổi chữ: trước khoản "1. Người…" (không tách sau "Điều 35.",
+// "khoản 4") và trước điểm "a) …" khi đứng sau dấu ":" hoặc ";".
+function breakLegalClauses(text) {
+  return text
+    .replace(/(?<!(?:Điều|điều|Khoản|khoản|Mục|mục|Chương|chương|Phần|phần|số))\s+(?=\d{1,2}\.\s+\p{Lu})/gu, "\n")
+    .replace(/(?<=[:;])\s+(?=[a-zđ]\)\s)/gu, "\n");
+}
+
+// Câu trả lời dạng trích nguồn do server ghép: "Trích <nhãn>:\n“<đoạn nguyên văn>”".
+function matchExcerpt(block) {
+  return /^Trích ([\s\S]+?):\n“([\s\S]*)”\s*$/.exec(block);
+}
+function renderExcerpt(match) {
+  const wrap = document.createElement("div");
+  wrap.className = "answer-excerpt";
+  const source = document.createElement("p");
+  source.className = "excerpt-source";
+  source.textContent = `Trích ${humanizeLocators(match[1])}`;
+  const quote = document.createElement("blockquote");
+  quote.className = "excerpt-quote";
+  quote.textContent = breakLegalClauses(match[2]);
+  wrap.append(source, quote);
+  return wrap;
+}
+
+function makeBadge(text, tone) {
+  const badge = document.createElement("span");
+  badge.className = `badge badge-${tone}`;
+  badge.textContent = text;
+  return badge;
+}
+
+function makeMetaNote(text) {
+  const note = document.createElement("span");
+  note.className = "meta-note";
+  note.textContent = text;
+  return note;
+}
+
+// Câu trả lời chia đoạn theo dòng trống; số [n] khớp thứ tự "Căn cứ n" thành nút nhảy tới căn cứ đó.
+function renderAnswerProse(text, evidenceCount, citeButtons) {
+  const prose = document.createElement("div");
+  prose.className = "answer-prose";
+  for (const block of text.split(/\n{2,}/)) {
+    if (!block.trim()) continue;
+    const excerpt = matchExcerpt(block);
+    if (excerpt) {
+      prose.append(renderExcerpt(excerpt));
+      continue;
+    }
+    const paragraph = document.createElement("p");
+    for (const part of block.split(/(\[\d{1,3}\])/)) {
+      if (!part) continue;
+      const number = /^\[(\d{1,3})\]$/.exec(part);
+      const index = number ? Number(number[1]) : 0;
+      if (index >= 1 && index <= evidenceCount) {
+        const cite = document.createElement("button");
+        cite.type = "button";
+        cite.className = "cite";
+        cite.textContent = String(index);
+        cite.setAttribute("aria-label", `Xem căn cứ ${index}`);
+        citeButtons.push([cite, index]);
+        paragraph.append(cite);
+      } else {
+        const span = document.createElement("span");
+        span.textContent = humanizeLocators(part);
+        paragraph.append(span);
+      }
+    }
+    prose.append(paragraph);
+  }
+  return prose;
+}
+
 function appendAskResponse(result) {
-  const message = appendMessage("assistant", result.answer);
-  const answer = message.querySelector("p");
+  const message = appendMessage("assistant", "");
+  message.classList.add("answer-message");
+  message.querySelector("p").remove();
+  const citeButtons = [];
+  const answer = renderAnswerProse(result.answer, result.evidence.length, citeButtons);
   if (!result.answer) answer.hidden = true;
 
-  const meta = document.createElement("p");
+  const meta = document.createElement("div");
   meta.className = "response-meta";
   const sourceExcerpt = result.answer_kind === "SOURCE_EXCERPTS";
-  const metaParts = [sourceExcerpt
-    ? (result.coverage === "PARTIAL" ? "Trích nguồn một phần" : "Trích nguồn theo câu hỏi")
-    : statusLabels[result.status] || "Đang xử lý"];
   if (sourceExcerpt) {
-    metaParts.push("Trích nguyên văn nguồn, chưa kết luận áp dụng cho vụ việc");
-    metaParts.push("Phạm vi nguồn do mô hình tự đánh giá");
+    const partial = result.coverage === "PARTIAL";
+    meta.append(makeBadge(partial ? "Trích nguồn một phần" : "Trích nguồn theo câu hỏi", partial ? "part" : "info"));
+  } else {
+    meta.append(makeBadge(statusLabels[result.status] || "Đang xử lý", statusTones[result.status] || "info"));
   }
-  if (result.system === "B0") metaParts.push("Chưa xác minh hiệu lực tại thời điểm tra cứu");
   const legalAsOf = result.legal_interval
     ? `${result.legal_interval.start} – ${result.legal_interval.end}`
     : formatLegalAsOf(result.issue_times || result.legal_as_of);
-  if (legalAsOf) metaParts.push(`Thời điểm tra cứu: ${legalAsOf}`);
-  meta.textContent = metaParts.join(" · ");
-  message.insertBefore(meta, answer);
+  if (legalAsOf) {
+    const chip = document.createElement("span");
+    chip.className = "meta-chip";
+    chip.textContent = `Thời điểm tra cứu: ${legalAsOf}`;
+    meta.append(chip);
+  }
+  if (sourceExcerpt) {
+    meta.append(makeMetaNote("Trích nguyên văn nguồn, chưa kết luận áp dụng cho vụ việc"));
+    meta.append(makeMetaNote("Phạm vi nguồn do mô hình tự đánh giá"));
+  }
+  if (result.system === "B0") meta.append(makeMetaNote("Chưa xác minh hiệu lực tại thời điểm tra cứu"));
+  message.append(meta, answer);
+  // Đưa đầu câu trả lời vào khung nhìn thay vì cuộn xuống cuối danh sách căn cứ.
+  if (typeof message.offsetTop === "number") chatBody.scrollTop = Math.max(0, message.offsetTop - 16);
 
   const citationsByEvidence = new Map();
   for (const citation of result.citations) {
@@ -647,14 +771,21 @@ function appendAskResponse(result) {
 
   if (result.evidence.length) {
     const details = document.createElement("details");
-    details.className = "response-details";
+    details.className = "response-details evidence-list";
+    // Câu trả lời có dẫn [n] thì mở sẵn căn cứ; bản trích nguyên văn đã hiện nguồn trong câu trả lời.
+    details.open = result.answer_kind === "GROUNDED_ANSWER";
     const summary = document.createElement("summary");
     summary.textContent = `Căn cứ (${result.evidence.length})`;
     details.append(summary);
+    const entries = [];
 
     for (const evidence of result.evidence) {
       const entry = document.createElement("article");
       entry.className = "evidence-entry";
+      const number = document.createElement("span");
+      number.className = "evidence-number";
+      number.setAttribute("aria-hidden", "true");
+      number.textContent = String(result.evidence.indexOf(evidence) + 1);
       const id = document.createElement("small");
       id.textContent = `Căn cứ ${result.evidence.indexOf(evidence) + 1}`;
       const window = evidence.source_window;
@@ -672,7 +803,12 @@ function appendAskResponse(result) {
       } else {
         text.textContent = evidence.text;
       }
-      entry.append(id, text);
+      const head = document.createElement("div");
+      head.className = "evidence-head";
+      head.append(number, id);
+      text.classList.add("evidence-text");
+      entry.append(head, text);
+      entries.push(entry);
 
       const citations = citationsByEvidence.get(evidence.evidence_id) || [];
       if (citations.length) {
@@ -681,7 +817,7 @@ function appendAskResponse(result) {
         for (const citation of citations) {
           const item = document.createElement("li");
           const label = typeof citation.label === "string" && citation.label
-            ? citation.label
+            ? humanizeCitationLabel(citation.label)
             : "Văn bản nguồn";
           const url = safeHttpUrl(citation.source_url);
           if (url) {
@@ -701,6 +837,17 @@ function appendAskResponse(result) {
       details.append(entry);
     }
     message.append(details);
+    for (const [cite, index] of citeButtons) {
+      cite.addEventListener("click", () => {
+        const entry = entries[index - 1];
+        details.open = true;
+        entry.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+        entry.classList.remove("is-flash");
+        void entry.offsetWidth;
+        entry.classList.add("is-flash");
+        window.setTimeout(() => entry.classList.remove("is-flash"), 1600);
+      });
+    }
   }
 
   if (result.evidence_path.length) {

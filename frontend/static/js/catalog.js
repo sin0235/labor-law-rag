@@ -163,6 +163,13 @@
     const request = ++catalogRequest;
     status.textContent = "Đang tải danh mục…";
     list.replaceChildren();
+    // Khung xám giữ chỗ trong lúc chờ, để danh mục không nhảy bố cục khi dữ liệu về.
+    for (let index = 0; index < 3; index += 1) {
+      const placeholder = make("div", "catalog-skeleton");
+      placeholder.setAttribute("aria-hidden", "true");
+      placeholder.append(make("span", ""), make("span", ""), make("span", ""));
+      list.append(placeholder);
+    }
     fallback.hidden = true;
     try {
       const result = await getJson(`/api/catalog?${parameters()}`);
@@ -172,6 +179,7 @@
       return true;
     } catch {
       if (request !== catalogRequest) return false;
+      list.replaceChildren();
       status.textContent = "Danh mục mở rộng chưa khả dụng.";
       fallback.hidden = false;
       legacy.hidden = false;
@@ -461,7 +469,21 @@
     }
   }
 
-  form.addEventListener("submit", (event) => { event.preventDefault(); state.page = 1; loadCatalog(); });
+  // Chế độ "Hỏi Lexi" của ô tìm kiếm do home-ui.js xử lý; ở đây chỉ tra danh mục.
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (form.dataset.mode === "ask") return;
+    state.page = 1;
+    // Kết quả nằm dưới phần đầu trang; cuộn tới danh mục để người dùng thấy ngay.
+    document.querySelector("#documents")?.scrollIntoView?.({ block: "start" });
+    loadCatalog().then((loaded) => {
+      // Danh mục mở rộng lỗi: lọc bảng văn bản dự phòng bằng cùng từ khóa (home.js nghe sự kiện input).
+      const legacyInput = document.querySelector("#searchInput");
+      if (loaded || legacy.hidden || !legacyInput) return;
+      legacyInput.value = query.value.trim();
+      legacyInput.dispatchEvent(new Event("input"));
+    });
+  });
   filterForm.addEventListener("change", () => { state.page = 1; loadCatalog(); });
   filterForm.addEventListener("reset", () => setTimeout(() => { state.page = 1; loadCatalog(); }, 0));
   $("#previousPage").addEventListener("click", () => { if (state.page > 1) { state.page -= 1; loadCatalog(); } });
@@ -477,7 +499,8 @@
   });
   document.addEventListener("keydown", (event) => { if (event.key === "Escape" && dialog.open) closeReader(); });
   document.addEventListener("lexi:ask", (event) => {
-    if (typeof event.detail?.question !== "string") return;
+    // Câu hỏi gửi ngay từ ô "Hỏi Lexi" đã được home.js đưa vào chat và xóa khỏi ô nhập.
+    if (typeof event.detail?.question !== "string" || event.detail.submit === true) return;
     const input = $("#chatInput");
     input.value = event.detail.question;
     input.dispatchEvent(new Event("input", { bubbles: true }));
