@@ -214,7 +214,7 @@ def append_log(
         raise SystemExit("nội dung nhật ký rỗng")
     stamp = dt.datetime.fromisoformat(ts) if ts else dt.datetime.now(TZ).replace(microsecond=0)
     entry = {
-        "id": f"{stamp:%Y%m%dT%H%M%S}-{secrets.token_hex(2)}",
+        "id": f"{stamp:%Y%m%dT%H%M%S}-{secrets.token_hex(4)}",
         "ts": stamp.isoformat(),
         "by": by or os.environ.get("STATE_BY", "main"),
         "kind": kind,
