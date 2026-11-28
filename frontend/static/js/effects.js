@@ -467,15 +467,14 @@
       }
     };
 
-    const isActive = () => (
+    const isPageVisible = () => (
       !document.hidden
       && !(mainTop && mainTop.hidden)
       && mascotTrack.offsetParent !== null
-      && isHeroInView()
     );
 
     const ensurePlay = () => {
-      if (!isActive()) return;
+      if (!isPageVisible()) return;
       mascotVideo.muted = true;
       mascotVideo.playbackRate = hovered ? 0.72 : 1;
       if (mascotVideo.paused) {
@@ -486,7 +485,7 @@
 
     const step = (ts) => {
       rafId = 0;
-      if (!isActive()) {
+      if (!isPageVisible()) {
         lastTs = 0;
         if (!mascotVideo.paused) mascotVideo.pause();
         return;
@@ -509,39 +508,42 @@
         markReady();
       }
 
-      if (pauseLeft > 0) {
-        pauseLeft -= dt;
-      } else if (!mascotVideo.paused && mascotVideo.readyState >= 2) {
-        const rate = mascotVideo.playbackRate || 1;
-        const phase = (mascotVideo.currentTime / STRIDE_PERIOD) * Math.PI * 2;
-        // Nhịp đẩy chân nhẹ giúp bước chân có đà thật thay vì trượt đều vô hồn
-        const cadenceFactor = 1 + Math.sin(phase * 2) * 0.08;
-        posX += dir * baseSpeed * rate * cadenceFactor * dt;
+      // Chỉ cập nhật bước chân khi Panel 1 trong khung nhìn; giữ video luôn chạy nhẹ để lướt lên/xuống hiện tức thì 0ms
+      if (isHeroInView()) {
+        if (pauseLeft > 0) {
+          pauseLeft -= dt;
+        } else if (!mascotVideo.paused && mascotVideo.readyState >= 2) {
+          const rate = mascotVideo.playbackRate || 1;
+          const phase = (mascotVideo.currentTime / STRIDE_PERIOD) * Math.PI * 2;
+          // Nhịp đẩy chân nhẹ giúp bước chân có đà thật thay vì trượt đều vô hồn
+          const cadenceFactor = 1 + Math.sin(phase * 2) * 0.08;
+          posX += dir * baseSpeed * rate * cadenceFactor * dt;
 
-        if (dir === 1 && posX > trackW + EDGE_MARGIN) {
-          dir = -1;
-          posX = trackW + EDGE_MARGIN;
-          pauseLeft = TURN_PAUSE_MIN + Math.random() * (TURN_PAUSE_MAX - TURN_PAUSE_MIN);
-        } else if (dir === -1 && posX < -actorW - EDGE_MARGIN) {
-          dir = 1;
-          posX = -actorW - EDGE_MARGIN;
-          pauseLeft = TURN_PAUSE_MIN + Math.random() * (TURN_PAUSE_MAX - TURN_PAUSE_MIN);
+          if (dir === 1 && posX > trackW + EDGE_MARGIN) {
+            dir = -1;
+            posX = trackW + EDGE_MARGIN;
+            pauseLeft = TURN_PAUSE_MIN + Math.random() * (TURN_PAUSE_MAX - TURN_PAUSE_MIN);
+          } else if (dir === -1 && posX < -actorW - EDGE_MARGIN) {
+            dir = 1;
+            posX = -actorW - EDGE_MARGIN;
+            pauseLeft = TURN_PAUSE_MIN + Math.random() * (TURN_PAUSE_MAX - TURN_PAUSE_MIN);
+          }
+          applyTransform(posX, dir, mascotVideo.currentTime);
         }
-        applyTransform(posX, dir, mascotVideo.currentTime);
       }
 
       rafId = window.requestAnimationFrame(step);
     };
 
     const startLoop = () => {
-      if (!rafId && isActive()) {
+      if (!rafId && isPageVisible()) {
         lastTs = 0;
         rafId = window.requestAnimationFrame(step);
       }
     };
 
     const wakeMascot = () => {
-      if (isActive()) {
+      if (isPageVisible()) {
         ensurePlay();
         startLoop();
       } else if (!mascotVideo.paused) {
