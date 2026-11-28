@@ -21,13 +21,54 @@ from pathlib import Path
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
-DATA = ROOT / "data/processed/official_v2/external_alqac_2026-11-18"
-EVAL = ROOT / "artifacts/runs/expand/external_alqac_eval_2026-11-18"
-WORK = ROOT / "artifacts/runs/expand/alqac_cpu_shards_2026-11-18"
-OWNERS = ["luphuc", "phctontrn", "llllluuuuu", "mefixbugswith", "minh0810"]  # access_token1..5
+# Hai bộ ngoài dùng chung kernel: `--dataset alqac` (mặc định) hoặc `--dataset vmteb` (25/11/2026, corpus 62.643 Điều, một tập câu hỏi)
+PROFILES = {
+    "alqac": {
+        "data": ROOT / "data/processed/official_v2/external_alqac_2026-11-18",
+        "eval": ROOT / "artifacts/runs/expand/external_alqac_eval_2026-11-18",
+        "work": ROOT / "artifacts/runs/expand/alqac_cpu_shards_2026-11-18",
+        "corpus": {y: f"corpus_ALQAC_{y}.jsonl" for y in ("2023", "2024", "2025")},
+        "sets": (
+            "alqac2023_public",
+            "alqac2023_private",
+            "alqac2024_public",
+            "alqac2024_private",
+            "alqac2025_private",
+            "alqac2025_train",
+        ),
+        "slug": "tlcn-alqac",
+    },
+    "vmteb": {
+        "data": ROOT / "data/processed/official_v2/external_vmteb_2026-11-25",
+        "eval": ROOT / "artifacts/runs/expand/external_vmteb_eval_2026-11-25",
+        "work": ROOT / "artifacts/runs/expand/vmteb_cpu_shards_2026-11-25",
+        "corpus": {"all": "corpus_VMTEB_all.jsonl"},
+        "sets": ("vmteb",),
+        "slug": "tlcn-vmteb",
+    },
+}
+DATA = EVAL = WORK = None  # gán theo --dataset trong main()
+CORPUS_FILES: dict = {}
+SLUG_PREFIX = ""
+OWNERS = [
+    "luphuc",
+    "phctontrn",
+    "llllluuuuu",
+    "mefixbugswith",
+    "minh0810",
+    "n2min43",
+]  # access_token1..6
 LIMIT = 5  # phiên CPU đồng thời tối đa mỗi tài khoản (Kaggle)
 INSTRUCT = "Instruct: Given a Vietnamese legal question, retrieve the legal articles that answer it\nQuery: "
 MODELS = {  # tên -> (id, revision đã xác minh, tiền tố tài liệu, tiền tố câu hỏi)
+    # revision lấy từ results.json của lượt ALQAC (cùng revision để hai bộ ngoài so được với nhau)
+    "bge-m3": ("BAAI/bge-m3", "5617a9f61b028005a4858fdac845db406aefb181", "", ""),
+    "aiteamvn": (
+        "AITeamVN/Vietnamese_Embedding",
+        "dea33aa1ab339f38d66ae0a40e6c40e0a9249568",
+        "",
+        "",
+    ),
     "qwen3-0.6b": (
         "Qwen/Qwen3-Embedding-0.6B",
         "97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3",
@@ -41,20 +82,49 @@ MODELS = {  # tên -> (id, revision đã xác minh, tiền tố tài liệu, ti�
         INSTRUCT,
     ),
 }
-SETS = (
-    "alqac2023_public",
-    "alqac2023_private",
-    "alqac2024_public",
-    "alqac2024_private",
-    "alqac2025_private",
-    "alqac2025_train",
+# Model fine-tune lưu ở output của một kernel (không có trên HF): kernel_sources gắn output vào /kaggle/input, `KERNEL_BEST` tìm đúng một best/.
+KERNEL_MODELS = {
+    "p1_r9_step360": {
+        "source": "phctontrn/tlcn-p1-v2r9ab-10ep-s11-lr1e5-t0p02",  # best/ = bước 360 (khóa bằng best.step khi chấm test_b)
+        # 25/11/2026: kiểm lại cả sáu tài khoản đều đọc được kernel nguồn
+        "owners": ["luphuc", "phctontrn", "llllluuuuu", "mefixbugswith", "minh0810", "n2min43"],
+    }
+}
+# sha256 theo meta xếp hạng dense của bước 360
+MODELS["p1_r9_step360"] = (
+    "KERNEL_BEST",
+    "17b9dfefdd9206d77bd5cee950dc60bf017fac161a351eb200d26bc8fdecd0e8",
+    "",
+    "",
 )
+# C1-mmBERT bước 450 đã chuyển sang dataset private (25/11/2026); với KERNEL_BEST, trường revision là sha256 của model.safetensors cần khớp
+KERNEL_MODELS["mmbert_r9_step450"] = {
+    "dataset": "phctontrn/tlcn-mmbert-r9-step450",
+    "owners": ["luphuc", "phctontrn", "llllluuuuu", "mefixbugswith", "minh0810", "n2min43"],
+}
+MODELS["mmbert_r9_step450"] = (
+    "KERNEL_BEST",
+    "5f49f53887b6f3f99d0f4745b50882f268069341a6afdcdb4c4fd811e7006e41",
+    "",
+    "",
+)
+SETS: tuple = ()
 KERNEL = """import base64, gzip, json, os, time
 import numpy as np
 import torch
 torch.set_num_threads(os.cpu_count())
 from sentence_transformers import SentenceTransformer
 rows = json.loads(gzip.decompress(base64.b64decode(DATA)).decode("utf-8"))
+if MODEL_ID == "KERNEL_BEST":
+    from pathlib import Path
+    hits = list(Path("/kaggle/input").rglob("best/model.safetensors"))
+    assert len(hits) == 1, hits
+    if REVISION:
+        import hashlib
+        got = hashlib.sha256(hits[0].read_bytes()).hexdigest()
+        assert got == REVISION, ("sha256 model không khớp", got)
+        print("[model] sha256 khớp", got[:16], flush=True)
+    MODEL_ID, REVISION = str(hits[0].parent), None
 model = SentenceTransformer(MODEL_ID, revision=REVISION, device="cpu")
 model.max_seq_length = 512
 texts = [r[2] for r in rows]
@@ -91,11 +161,8 @@ def kaggle(owner: str, *args: str, timeout: int = 300) -> str:
 def corpus_rows() -> tuple[list, dict]:
     """Văn bản đã khử trùng (2023 và 2024 cùng nội dung) và kích thước từng corpus, theo dạng (năm, chỉ số, văn bản)."""
     corpora = {
-        y: [
-            json.loads(x)
-            for x in (DATA / f"corpus_ALQAC_{y}.jsonl").read_text("utf-8").splitlines()
-        ]
-        for y in ("2023", "2024", "2025")
+        y: [json.loads(x) for x in (DATA / name).read_text("utf-8").splitlines()]
+        for y, name in CORPUS_FILES.items()
     }
     signature = {y: tuple((u["key"], u["text"]) for u in c) for y, c in corpora.items()}
     keep = [y for y in corpora if all(signature[y] != signature[z] for z in corpora if z < y)]
@@ -109,7 +176,7 @@ def make(args: argparse.Namespace) -> None:
     docs, _ = corpus_rows()
     jobs = {}
     for i in range(args.doc_shards):
-        jobs[f"tlcn-alqac-{args.model}-d{i:02d}".replace(".", "")] = [
+        jobs[f"{SLUG_PREFIX}-{args.model}-d{i:02d}".replace(".", "").replace("_", "-")] = [
             (y, n, dprefix + t) for y, n, t in docs[i :: args.doc_shards]
         ]
     queries = []
@@ -119,8 +186,12 @@ def make(args: argparse.Namespace) -> None:
         ]
         queries += [(f"q:{name}", i, qprefix + q["query"]) for i, q in enumerate(qs)]
     for i in range(args.query_shards):
-        jobs[f"tlcn-alqac-{args.model}-q{i:02d}".replace(".", "")] = queries[i :: args.query_shards]
+        jobs[f"{SLUG_PREFIX}-{args.model}-q{i:02d}".replace(".", "").replace("_", "-")] = queries[
+            i :: args.query_shards
+        ]
     folder_root = WORK / args.model / "kernels"
+    spec = KERNEL_MODELS.get(args.model, {})
+    owners = spec.get("owners", OWNERS)
     for k, (slug, rows) in enumerate(jobs.items()):
         blob = base64.b64encode(
             gzip.compress(json.dumps(rows, ensure_ascii=False).encode("utf-8"))
@@ -131,7 +202,7 @@ def make(args: argparse.Namespace) -> None:
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "kernel.py").write_text(code, encoding="utf-8")
         meta = {
-            "id": f"{OWNERS[k % len(OWNERS)]}/{slug}",
+            "id": f"{owners[k % len(owners)]}/{slug}",
             "title": slug,
             "code_file": "kernel.py",
             "language": "python",
@@ -139,8 +210,8 @@ def make(args: argparse.Namespace) -> None:
             "is_private": True,
             "enable_gpu": False,
             "enable_internet": True,
-            "dataset_sources": [],
-            "kernel_sources": [],
+            "dataset_sources": [spec["dataset"]] if "dataset" in spec else [],
+            "kernel_sources": [spec["source"]] if "source" in spec else [],
             "competition_sources": [],
         }
         (folder / "kernel-metadata.json").write_text(
@@ -171,7 +242,8 @@ def drive(args: argparse.Namespace) -> None:
                 (outs / slug).mkdir(exist_ok=True)
                 kaggle(owner, "kernels", "output", f"{owner}/{slug}", "-p", str(outs / slug))
                 state[slug] = "downloaded" if list((outs / slug).rglob("emb.npy")) else "no_output"
-            elif "ERROR" in text or "CANCEL" in text:
+            elif "KernelWorkerStatus.ERROR" in text or "KernelWorkerStatus.CANCEL" in text:
+                # chỉ nhận trạng thái do Kaggle trả; lỗi mạng hoặc API (chuỗi có "ERROR") không phải kernel lỗi (25/11/2026)
                 state[slug] = "error"
             else:
                 active[owner] += 1
@@ -228,11 +300,17 @@ def main() -> None:
     for name, fn in (("make", make), ("drive", drive), ("merge", merge)):
         p = sub.add_parser(name)
         p.add_argument("--model", choices=list(MODELS), required=True)
+        p.add_argument("--dataset", choices=list(PROFILES), default="alqac")
         if name == "make":
             p.add_argument("--doc-shards", type=int, default=50)
             p.add_argument("--query-shards", type=int, default=10)
         p.set_defaults(fn=fn)
     args = parser.parse_args()
+    global DATA, EVAL, WORK, SETS, CORPUS_FILES, SLUG_PREFIX
+    profile = PROFILES[args.dataset]
+    DATA, EVAL, WORK = profile["data"], profile["eval"], profile["work"]
+    SETS, CORPUS_FILES, SLUG_PREFIX = profile["sets"], profile["corpus"], profile["slug"]
+    EVAL.mkdir(parents=True, exist_ok=True)
     args.fn(args)
 
 

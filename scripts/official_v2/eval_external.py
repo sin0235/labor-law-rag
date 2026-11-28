@@ -30,6 +30,9 @@ MODELS = {
     "mE5-large": ("intfloat/multilingual-e5-large", "query: ", "passage: "),
     "qwen3-0.6b": ("Qwen/Qwen3-Embedding-0.6B", INSTRUCT, ""),
     "harrier-0.6b": ("microsoft/harrier-oss-v1-0.6b", INSTRUCT, ""),
+    # model fine-tune: embedding tính trước bằng kaggle_cpu_shards.py (cache emb_/qemb_), không nạp lại ở đây
+    "p1_r9_step360": ("local:p1_r9_step360", "", ""),
+    "mmbert_r9_step450": ("local:mmbert_r9_step450", "", ""),
 }
 SETS = {
     "alqac2023_public": "2023",
@@ -52,20 +55,27 @@ def revision(model_id: str) -> str:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--data", type=Path, required=True, help="thư mục external_alqac_*")
+    parser.add_argument(
+        "--data", type=Path, required=True, help="thư mục external_alqac_* hoặc external_vmteb_*"
+    )
+    parser.add_argument("--dataset", choices=["alqac", "vmteb"], default="alqac")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--models", nargs="+", default=list(MODELS))
     parser.add_argument("--max-len", type=int, default=512)
     parser.add_argument("--device", default="cpu")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
-    corpus = {
-        y: load_jsonl(args.data / f"corpus_ALQAC_{y}.jsonl") for y in ("2023", "2024", "2025")
-    }
+    if (
+        args.dataset == "vmteb"
+    ):  # 25/11/2026: corpus 62.643 Điều, một tập câu hỏi (có cờ dup_alqac theo câu)
+        sets, files = {"vmteb": "all"}, {"all": "corpus_VMTEB_all.jsonl"}
+    else:
+        sets, files = SETS, {y: f"corpus_ALQAC_{y}.jsonl" for y in ("2023", "2024", "2025")}
+    corpus = {y: load_jsonl(args.data / name) for y, name in files.items()}
     # corpus có cùng (khóa, văn bản) dùng chung chỉ mục và embedding (2023 và 2024 có thể trùng nội dung)
     signature = {y: tuple((u["key"], u["text"]) for u in units) for y, units in corpus.items()}
     canon = {y: next(c for c in corpus if signature[c] == signature[y]) for y in corpus}
-    queries = {name: load_jsonl(args.data / f"queries_{name}.jsonl") for name in SETS}
+    queries = {name: load_jsonl(args.data / f"queries_{name}.jsonl") for name in sets}
     rng = random.Random(7)
     bm25_cache = {}
     for year, units in corpus.items():
@@ -75,7 +85,7 @@ def main() -> None:
         retriever = bm25s.BM25(method="lucene")
         retriever.index(tokens, show_progress=False)
         bm25_cache[year] = retriever
-    results = {}
+    results, per_query = {}, {}
 
     def bm25_rank(year, text):
         qt = bm25s.tokenize([text], show_progress=False, return_ids=False, **TOKENIZER)
@@ -91,7 +101,7 @@ def main() -> None:
             from sentence_transformers import SentenceTransformer  # chỉ import khi cần
 
             model_id, qprefix, dprefix = plan
-            sha = revision(model_id)
+            sha = "local" if model_id.startswith("local:") else revision(model_id)
             info = {"model": model_id, "revision": sha, "max_len": args.max_len}
             model = None  # nạp khi thật sự cần mã hóa (đã có cache thì không nạp)
 
@@ -116,7 +126,7 @@ def main() -> None:
                     np.save(cache, matrix.astype(np.float32))
                 dense[year] = matrix
         for set_name, qs in queries.items():
-            year = SETS[set_name]
+            year = sets[set_name]
             keys = [u["key"] for u in corpus[year]]
             gold = [set(q["gold"]) for q in qs]
             if plan:
@@ -130,6 +140,7 @@ def main() -> None:
                     qv = model.encode(
                         [qprefix + q["query"] for q in qs], batch_size=32, normalize_embeddings=True
                     )
+                    np.save(qcache, qv.astype(np.float32))
                 order = [list(np.argsort(-(dense[canon[year]] @ v))[:100]) for v in qv]
                 runs = {name: order}
                 runs[name + "+bm25"] = [
@@ -139,6 +150,13 @@ def main() -> None:
                 runs = {"bm25": [bm25_rank(year, q["query"]) for q in qs]}
             for run_name, ranks in runs.items():
                 m = metrics([[keys[int(i)] for i in r] for r in ranks], gold)
+                per_query.setdefault(set_name, {})[
+                    run_name
+                ] = {  # giá trị theo câu, để tính hiệu ghép cặp
+                    "query_id": [q["query_id"] for q in qs],
+                    "dup_alqac": [bool(q.get("dup_alqac")) for q in qs],
+                    **{k: [round(x, 6) for x in v] for k, v in m.items()},
+                }
                 results.setdefault(set_name, {})[run_name] = (
                     {
                         k: dict(
@@ -152,6 +170,7 @@ def main() -> None:
         (args.out / "results.json").write_text(
             json.dumps(results, ensure_ascii=False, indent=1), encoding="utf-8"
         )
+        (args.out / "per_query.json").write_text(json.dumps(per_query), encoding="utf-8")
         print("xong", name, flush=True)
 
 

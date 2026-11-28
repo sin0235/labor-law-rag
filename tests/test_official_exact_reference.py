@@ -87,3 +87,16 @@ def test_split_pair_ignores_colon_inside_brackets():
         "b0+x[3:2:1]",
     )
     assert score_rankings.split_pair("p1_r8:base") == ("p1_r8", "base")
+
+
+def test_extend_budget_keeps_head_then_groups_in_order():
+    from labor_law_rag.official.combined import amend_candidates, extend_budget
+
+    ranked = [f"a{i}" for i in range(10)]
+    out = extend_budget(ranked, [(["x", "a1", "y"], 2), (["z"], 1)], budget=6)
+    assert out[:3] == ["a0", "a1", "a2"] and out[3:6] == ["x", "y", "z"]
+    assert out[6:] == ["a3", "a4", "a5", "a6", "a7", "a8", "a9"]
+    with pytest.raises(ValueError):
+        extend_budget(ranked, [([], 7)], budget=6)
+    links = {"a0": {"m", "a1"}, "a1": {"n"}}
+    assert amend_candidates(ranked, links, seed_k=2) == ["m", "n"]

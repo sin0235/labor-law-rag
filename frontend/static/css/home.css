@@ -61,7 +61,7 @@ button { cursor: pointer; }
   align-items: stretch;
   justify-content: space-between;
   gap: 0;
-  overflow-x: auto;
+  overflow: visible;
 }
 .portal-nav-right {
   display: flex;

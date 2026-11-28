@@ -60,7 +60,7 @@ MAX_FALLBACK_CHARS = 1500
 # hiệu chỉnh; chỉ biết ca C1 th-10 (replay v2.2: câu dẫn 932 ký tự kéo theo khoảng 10 Điểm, phần căn cứ 3.664 ký tự)
 # là quá dài.
 MAX_LEAD_IN_POINTS_CHARS = 1000
-MAX_SENTENCES = 8
+MAX_SENTENCES = 12
 _MIN_SEGMENT_WORDS = 6
 
 # Ranh giới đoạn: sau dấu . ; : (hoặc ! ?) là khoảng trắng, rồi tới số Khoản "1.", Điểm "a)" hoặc chữ hoa đầu câu.
@@ -506,8 +506,14 @@ def excerpt_evidence(segment_ids: list[str], context: dict) -> list[dict]:
     return result
 
 
-def render_answer(claims: list[dict], evidence_order: list[str]) -> str:
-    """Ghép câu thành đoạn văn: câu trả lời thẳng trước, quy tắc và lưu ý sau; `[n]` là số thứ tự căn cứ."""
+def render_answer(
+    claims: list[dict],
+    evidence_order: list[str],
+    *,
+    question: str = "",
+    issue_order: list[str] | tuple[str, ...] = (),
+) -> str:
+    """Ghép các câu đã kiểm chứng thành đoạn theo từng ý hỏi."""
     number = {evidence_id: index for index, evidence_id in enumerate(evidence_order, 1)}
 
     def sentence(claim: dict) -> str:
@@ -519,9 +525,25 @@ def render_answer(claims: list[dict], evidence_order: list[str]) -> str:
             return f"{text[:-1]} {marks}{text[-1]}"
         return f"{text} {marks}."
 
-    lead = [sentence(claim) for claim in claims if claim["claim_type"] == "CONCLUSION"]
-    rest = [sentence(claim) for claim in claims if claim["claim_type"] != "CONCLUSION"]
-    return "\n\n".join(" ".join(part) for part in (lead, rest) if part)
+    grouped = {iid: [] for iid in issue_order}
+    for claim in claims:
+        iid = next((iid for iid in issue_order if iid in claim.get("issue_ids", [])), "")
+        grouped.setdefault(iid, []).append(claim)
+    use_list = bool(
+        re.search(r"\b(?:liệt kê|danh sách|checklist|theo từng bước)\b", question, re.IGNORECASE)
+    )
+    use_list &= not bool(re.search(r"\b(?:đoạn văn|viết thành đoạn)\b", question, re.IGNORECASE))
+    blocks: list[str] = []
+    for own_claims in grouped.values():
+        lead = [sentence(claim) for claim in own_claims if claim["claim_type"] == "CONCLUSION"]
+        details = [sentence(claim) for claim in own_claims if claim["claim_type"] != "CONCLUSION"]
+        if use_list and len(details) > 1:
+            if lead:
+                blocks.append(" ".join(lead))
+            blocks.append("\n".join(f"- {item}" for item in details))
+        elif lead or details:
+            blocks.append(" ".join([*lead, *details]))
+    return "\n\n".join(blocks)
 
 
 def fallback_segments(
@@ -603,15 +625,16 @@ _SYSTEM = (
     "cho vụ việc, không tự điền tình tiết người hỏi chưa nêu. Không tự so sánh hay tính con số của người hỏi "
     'với mức trong nguồn (không viết "3 tháng vượt mức 60 ngày"); nêu mức của nguồn theo từng điều kiện để '
     "người hỏi tự đối chiếu. Không suy ra rằng một trường hợp nằm ngoài danh sách của nguồn.\n"
-    "2. Các câu sau: RULE nêu quy tắc liên quan, LIMITATION nêu điều kiện, ngoại lệ, thời hạn hoặc giới hạn làm "
-    "thay đổi câu trả lời. Khi được hỏi nên làm gì, chỉ nêu quyền, nghĩa vụ, thủ tục, thời hạn, cơ quan có trong "
-    "đoạn được chọn; không thêm lời khuyên ngoài nguồn. Chỉ nêu quy tắc trực tiếp trả lời điều được hỏi: không "
-    "thêm quy tắc chỉ cùng chủ đề hoặc cùng Điều (ví dụ các trường hợp khác mà người hỏi không hỏi tới). Câu hỏi "
-    "chỉ có một ý thì trả lời trong khoảng 2-4 câu.\n"
-    "3. Mỗi câu một ý, không quá khoảng 40 từ, người chỉ đọc các đoạn câu đó trỏ (kèm đoạn dẫn) phải xác nhận "
-    "được câu đó. Giữ đúng số liệu, thời hạn, chủ thể, phạm vi và điều kiện; dùng lại cụm từ của nguồn cho các "
-    "phần này, chỉ lược bỏ phần không liên quan tới câu hỏi. Không khái quát rộng hơn nguồn. Khi nguồn liệt kê "
-    "nhiều trường hợp hoặc nhiều mức, mỗi câu nêu một trường hợp hoặc một mức, chọn các mục khớp câu hỏi nhất.\n"
+    "2. Với mỗi ý, trả lời trực tiếp cùng điều kiện và bước tiếp theo khi người hỏi yêu cầu. "
+    "Sắp các câu theo đúng thứ tự ý hỏi, gom những câu cùng một ý thành một cụm để chương trình ghép đoạn. "
+    "RULE nêu quy tắc, mức thời hạn/quyền lợi hoặc thủ tục liên quan trực tiếp; "
+    "LIMITATION nêu điều kiện, ngoại lệ hoặc giới hạn có thể làm thay đổi kết quả áp dụng. Giải thích tự nhiên, "
+    "dễ hiểu và thân thiện cho người không chuyên luật, tránh giọng văn khô cứng hoặc quá cộc lốc, nhưng chỉ "
+    "nêu quyền, nghĩa vụ, thủ tục, thời hạn, cơ quan có trong đoạn được chọn và không thêm lời khuyên ngoài nguồn.\n"
+    "3. Mỗi câu tập trung vào một ý rõ ràng, mạch lạc (thường 20–65 từ), để người chỉ đọc các đoạn câu đó trỏ "
+    "(kèm đoạn dẫn) vẫn xác nhận được hoàn toàn câu đó. Giữ đúng số liệu, thời hạn, chủ thể, phạm vi và điều kiện "
+    "của nguồn; diễn đạt lại trôi chảy, gần gũi nhưng không khái quát rộng hơn nguồn. Khi nguồn liệt kê nhiều "
+    "trường hợp hoặc nhiều mức, tách thành từng câu riêng để người đọc dễ đối chiếu tình huống của mình.\n"
     "4. Mỗi câu tự đứng được: không mở đầu bằng từ nối, không dùng từ trỏ về câu trước "
     '("việc này", "trường hợp đó"), vì mỗi câu được kiểm riêng; chương trình tự ghép các câu thành đoạn văn và '
     "gắn số căn cứ. Không ghi số hiệu văn bản, Điều, Khoản, Điểm trong text, kể cả dẫn chiếu nội bộ như "
@@ -638,7 +661,8 @@ _SYSTEM = (
 
 _C1_RULES = (
     "\nRàng buộc của hệ thống {system}:\n"
-    "- Mỗi issue trong issues phải có ít nhất một câu ghi issue_id đó trong issue_ids.\n"
+    "- Với SUFFICIENT, mỗi issue trong issues phải có ít nhất một câu ghi issue_id đó trong issue_ids. "
+    "Nếu có ý thiếu căn cứ, chỉ trả lời các ý có căn cứ và ghi PARTIAL.\n"
     "- Câu chỉ trỏ đoạn của evidence có issue_ids chứa issue của câu (xem evidence_roles).\n"
     "- Các câu của một issue, gộp lại, phải trỏ đoạn thuộc đủ evidence mang mọi vai trò trong "
     "required_evidence_roles của issue đó.\n"
@@ -647,6 +671,8 @@ _C1_RULES = (
     "người hỏi, không phải dữ kiện đã được chứng minh.\n"
     "- Nếu issue có legal_interval, các câu phải trỏ evidence có applicable_segments phủ hết khoảng đó; "
     "applicable_segments là khoảng nửa mở.\n"
+    "- Với NOTICE_DATE_SCENARIO, chỉ áp dụng quy định có điều kiện theo thời điểm chấm dứt thực tế. "
+    "Không suy ngày hợp đồng chấm dứt từ ngày công ty thông báo.\n"
 )
 _B0_RULES = "\nHệ thống B0: issue_ids của mọi câu luôn là [] (B0 không có cấu trúc issue).\n"
 _APPLICATION = (

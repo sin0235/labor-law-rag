@@ -38,8 +38,20 @@ def main() -> None:
     parser.add_argument(
         "--systems", nargs="+", required=True, help="tên hệ lấy pool, ví dụ b0+x[3:2:1] c1x[base]"
     )
+    parser.add_argument(
+        "--q2-tuned",
+        nargs="*",
+        default=[],
+        metavar="TAG=E:D:B",
+        help="độ nhạy: trọng số fusion riêng cho khe dense TAG (hệ c1xt[TAG]), như score_rankings.py",
+    )
     parser.add_argument("--set", default="test_b")
     parser.add_argument("--depth", type=int, default=100)
+    parser.add_argument(
+        "--all-units",
+        action="store_true",
+        help="ghi mọi unit còn hiệu lực của mỗi Điều (max-pool như proposal) thay vì một unit đại diện",
+    )
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
 
@@ -52,6 +64,7 @@ def main() -> None:
         exact=ExactReference(args.root),
         fusions={"3:2:1": (3, 2, 1)},
         q2=tuple(args.q2),
+        q2_tuned={t: sr.parse_fusion(w) for t, _, w in (e.partition("=") for e in args.q2_tuned)},
     )
     bm25 = sr.read_rankings(args.bm25)
     graph, exact = q1.graph, q1.exact
@@ -82,16 +95,17 @@ def main() -> None:
                     u for u in units if in_force(exact.validity_of[u], r["query_time"])
                 ] or units
                 best = max(live, key=lambda u: scores[index_of[u]])
-                stats["pairs"] += 1
                 stats["multi_unit_articles"] += len(units) > 1
                 stats["not_first_unit"] += best != units[0]
-                sink.write(
-                    json.dumps(
-                        {"query_id": r["query_id"], "article": art, "unit_id": best},
-                        ensure_ascii=False,
+                for unit in live if args.all_units else [best]:
+                    stats["pairs"] += 1
+                    sink.write(
+                        json.dumps(
+                            {"query_id": r["query_id"], "article": art, "unit_id": unit},
+                            ensure_ascii=False,
+                        )
+                        + "\n"
                     )
-                    + "\n"
-                )
             stats["queries"] += 1
     (args.out / "pools.json").write_text(json.dumps(pools, ensure_ascii=False), "utf-8")
     summary = {"set": args.set, "depth": args.depth, "systems": args.systems, **stats}

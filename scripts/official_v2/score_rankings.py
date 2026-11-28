@@ -31,7 +31,9 @@ from pathlib import Path
 from labor_law_rag.official.combined import (
     GRAPH_SEED_K,
     KS,
+    amend_candidates,
     drop_masked,
+    extend_budget,
     fine_tuned_on_full,
     graph_extend,
     graph_seeds,
@@ -77,6 +79,21 @@ def check_meta(
         raise SystemExit(f"meta không khớp hoặc thiếu unit_set_sha256: {values}")
 
 
+def read_amend_links(root: Path) -> dict[str, set[str]]:
+    """Cạnh cấp Điều từ văn bản sửa đổi (`article_edges.jsonl`: AMEND, INSERT, REPLACE, REPEAL), hai chiều, khóa `doc_id:label`."""
+    links: dict[str, set[str]] = collections.defaultdict(set)
+    for line in (root / "article_edges.jsonl").open(encoding="utf-8"):
+        e = json.loads(line)
+        a, b = (
+            f"{e['source_doc_id']}:{e['source_label']}",
+            f"{e['target_doc_id']}:{e['target_label']}",
+        )
+        if a != b:
+            links[a].add(b)
+            links[b].add(a)
+    return links
+
+
 def read_neighbors(root: Path) -> dict[str, set[str]]:
     neighbors: dict[str, set[str]] = collections.defaultdict(set)
     path = root / "article_equiv.jsonl"
@@ -107,6 +124,10 @@ class Q1:
     q2_graph: tuple[int, int] = (10, 10)
     # độ nhạy (24/11/2026): trọng số fusion riêng cho từng khe dense, hệ `c1xt[<tag>]`; không thay bảng chính dùng chung `q2_fusion`
     q2_tuned: dict[str, tuple[float, float, float]] = dataclasses.field(default_factory=dict)
+    # C1 mở rộng theo cạnh sửa đổi (25/11/2026): `amend_extras` chỗ trong B_pre cho Điều nối với hạt giống qua article_edges
+    amend_links: dict[str, set[str]] | None = None
+    amend_extras: tuple[int, ...] = ()
+    amend_seed_k: int = GRAPH_SEED_K
 
 
 def split_pair(text: str) -> tuple[str, str]:
@@ -223,6 +244,16 @@ def make_runs(r, bm25, dense, q1: Q1 | None = None) -> dict[str, list[str]]:
                 fused = rrf([exact, runs[tag], runs["bm25"]], weights=(w_exact, w_dense, w_bm25))
             near = q1.graph.candidates(r, fused, q1.q2_graph[0], mask)
             runs[f"c1x[{tag}]"] = graph_extend(fused, near, q1.q2_graph[1])
+            if q1.amend_links is not None and q1.amend_extras:
+                linked = amend_candidates(fused, q1.amend_links, q1.amend_seed_k)
+                units = [u for a in linked for u in q1.exact.units_of.get(a, ())]
+                live = live_articles(
+                    units, q1.exact.article_of, q1.exact.validity_of, r["query_time"], mask
+                )
+                for extra in q1.amend_extras:
+                    runs[f"c1xa{extra}[{tag}]"] = extend_budget(
+                        fused, [(live, extra), (near, q1.q2_graph[1])]
+                    )
         for tag, (w_exact, w_dense, w_bm25) in q1.q2_tuned.items():
             exact_t = (
                 q1.exact.refs(r["query"], r["query_time"], temporal=True, mask=mask)
@@ -307,6 +338,14 @@ def main() -> None:
         metavar=("D", "E"),
         help="D văn bản, E Điều",
     )
+    parser.add_argument(
+        "--amend-extras",
+        nargs="*",
+        type=int,
+        default=[],
+        help="số chỗ trong B_pre cho Điều nối qua cạnh sửa đổi (article_edges.jsonl), hệ c1xa<E>[tag]",
+    )
+    parser.add_argument("--amend-seeds", type=int, default=GRAPH_SEED_K)
     parser.add_argument("--graph-docs", nargs="+", type=int, default=[20])
     parser.add_argument("--graph-extras", nargs="+", type=int, default=[20])
     parser.add_argument("--pair", nargs="*", default=[], help="A:B so sánh ghép cặp (tên hệ)")
@@ -356,6 +395,9 @@ def main() -> None:
             q2_fusion=parse_fusion(args.q2_fusion),
             q2_graph=tuple(args.q2_graph),
             q2_tuned={t: parse_fusion(w) for t, _, w in (e.partition("=") for e in args.q2_tuned)},
+            amend_links=read_amend_links(args.root) if args.amend_extras else None,
+            amend_extras=tuple(args.amend_extras),
+            amend_seed_k=args.amend_seeds,
         )
     check_meta(args.bm25, dense_paths, args.bm25_nofilter)
     args.out.mkdir(parents=True, exist_ok=True)

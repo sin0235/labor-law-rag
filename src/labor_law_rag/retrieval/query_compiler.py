@@ -8,9 +8,41 @@ import math
 import re
 import unicodedata
 from calendar import monthrange
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import date, timedelta
 
 from labor_law_rag.indexing.metadata import normalize_reference_key
+
+_PROGRESS_EMITTER: ContextVar[Callable[[dict], None] | None] = ContextVar(
+    "qa_progress_emitter", default=None
+)
+
+
+@contextmanager
+def progress_scope(callback: Callable[[dict], None] | None) -> Iterator[None]:
+    """Gắn callback phát tiến trình theo ngữ cảnh gọi; không làm đổi chữ ký hay đầu ra retrieval."""
+    if callback is None:
+        yield
+        return
+    token = _PROGRESS_EMITTER.set(callback)
+    try:
+        yield
+    finally:
+        _PROGRESS_EMITTER.reset(token)
+
+
+def emit_progress(event: dict) -> None:
+    """Phát sự kiện tiến trình nếu phiên hiện tại có đăng ký callback."""
+    emitter = _PROGRESS_EMITTER.get()
+    if emitter is None:
+        return
+    try:
+        emitter(event)
+    except (OSError, RuntimeError, TypeError, ValueError):
+        return
+
 
 _DATE = (
     r"(?:\d{4}-\d{2}-\d{2}|\d{1,2}[/-]\d{1,2}[/-]\d{4}|"
@@ -74,6 +106,13 @@ _EVENT_ACTIONS = (
     (
         "CONTRACT_SIGNED",
         r"ký\s+(?:hợp\s+đồng(?:\s+lao\s+động|\s+HĐLĐ)?|HĐLĐ)",
+    ),
+    (
+        "EMPLOYER_TERMINATION_NOTICE",
+        (
+            r"thông\s+báo\s+(?:cho\s+(?:tôi|người\s+lao\s+động)\s+)?"
+            r"(?:thôi\s+việc|nghỉ\s+việc|chấm\s+dứt\s+hợp\s+đồng)"
+        ),
     ),
     (
         "EMPLOYMENT_TERMINATED",
@@ -392,6 +431,15 @@ def _can_split_asks(left: str, right: str, right_ends_with_question: bool) -> bo
         return False
     if _ASSERTION_CONTEXT_RE.search(left) or _ASSERTION_CONTEXT_RE.search(right):
         return False
+    benefit_topics = (r"\bchế\s+độ\s+thai\s+sản\b", r"\btrợ\s+cấp\s+thất\s+nghiệp\b")
+    left_benefits = {
+        pattern for pattern in benefit_topics if re.search(pattern, left, re.IGNORECASE)
+    }
+    right_benefits = {
+        pattern for pattern in benefit_topics if re.search(pattern, right, re.IGNORECASE)
+    }
+    if left_benefits and right_benefits and left_benefits.isdisjoint(right_benefits):
+        return right_ends_with_question or bool(_QUESTION_FORM_RE.search(left))
     condition_procedure = re.compile(r"\b(?:thủ\s+tục|hồ\s+sơ)\b", re.IGNORECASE)
     if _ISSUE_TOPIC_PATTERNS["CONDITION_EXCEPTION"].search(left) and condition_procedure.search(
         right

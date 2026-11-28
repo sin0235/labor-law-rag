@@ -53,7 +53,7 @@ const ids = ['#documentSearch', '#searchInput', '#emptyState', '#chatPanel', '#c
   '#closeChat', '#suggestions', '#documents', '#documentList', '#caseFactType',
   '#caseFactDate', '#caseFactList', '#addCaseFact', '#chatHistory', '#chatSearch',
   '#historyStatus', '#newChat', '#chatTitle', '#toggleChatSettings', '#top', '#about', '#aboutTitle',
-  '#chatWelcome', '#toggleHistory', '#hideHistory', '#historyBackdrop', '#expandChat'];
+  '#chatWelcome', '#toggleHistory', '#hideHistory', '#historyBackdrop', '#expandChat', '#modelSwitcher'];
 const elements = Object.fromEntries(ids.map((id) => [id, new Element()]));
 for (const id of ['#legalAsOf', '#legalIntervalStart', '#legalIntervalEnd']) elements[id].parentElement = new Element('label');
 const sendButton = new Element('button');
@@ -71,22 +71,27 @@ const document = {
   addEventListener(name, handler) { documentListeners[name] = handler; },
 };
 let response = {
-  answer: '<img src=x onerror=alert(1)>', status: 'PARTIAL',
-  reason_code: 'PARTIAL_EVIDENCE', coverage: 'PARTIAL', answer_kind: 'SOURCE_EXCERPTS', system: 'B0',
+  answer: 'Trích Điều 1:\n“<img src=x onerror=alert(1)>”', status: 'PARTIAL',
+  reason_code: 'ANSWER_NOT_VERIFIED_EXCERPTS_ONLY', coverage: 'PARTIAL', answer_kind: 'SOURCE_EXCERPTS', system: 'B0',
   legal_as_of: [{ issue_id: 'issue-1', legal_as_of: '2024-01-01', legal_interval: null },
     { issue_id: 'issue-2', legal_as_of: null, legal_interval: { start: '2024-02-01', end: '2024-03-01' } }],
   evidence: [{ evidence_id: 'e-1', text: '<script>alert(1)</script>', source_window: { word_start: 12, word_end: 13, total_words: 28 } }],
   citations: [{ evidence_id: 'e-1', label: 'Nguồn', source_url: 'https://vbpl.example/doc' },
-    { evidence_id: 'e-1', label: 'Không an toàn', source_url: 'javascript:alert(1)' }],
+    { evidence_id: 'e-1', label: 'Không an toàn', source_url: 'javascript:alert(1)', document_url: 'https://evil.example/doc' }],
   evidence_path: [{ path_id: 'path-1', issue_ids: ['issue-1'], evidence_ids: ['e-1', 'e-2'], edge_ids: ['edge-1'], relation_types: ['REFERENCES'] }],
 };
 const requests = [];
 let terminalMode = 'result';
+let sawNarrationDuringStream = false;
 const storage = new Map();
 const window = { addEventListener() {}, prompt: () => "Tên mới", confirm: () => true, setInterval, clearInterval };
 const sandbox = {
   window, Event, crypto: require("node:crypto").webcrypto,
-  localStorage: { getItem: (key) => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) },
+  localStorage: {
+    getItem: (key) => storage.get(key) ?? null,
+    setItem: (key, value) => storage.set(key, value),
+    removeItem: (key) => storage.delete(key),
+  },
   document, URL, URLSearchParams, JSON, Array, String, TextDecoder,
   location: { search: '?ask=' + encodeURIComponent('Giải thích Điều 1'), pathname: '/', _hash: '#chat', get hash() { return this._hash; }, set hash(value) { this._hash = value.startsWith('#') ? value : '#' + value; } },
   history: { replaceState(_state, _title, path) { assert.equal(path, '/#chat'); } },
@@ -94,9 +99,38 @@ const sandbox = {
     if (url === '/api/documents') return { ok: true, json: async () => ({ documents: [
       { document_number: '45/2019/QH14', title: 'Bộ luật Lao động', source_url: 'https://vbpl.example/source' },
     ] }) };
+    if (url === '/api/auth/me') return { ok: true, json: async () => ({
+      auth_enabled: false, google_enabled: false, auth_required: false,
+      authenticated: false, user: null, csrf_token: null,
+    }) };
+    assert.equal(url, '/api/ask');
     assert.equal(elements['#systemSelect'].disabled, true);
     requests.push({ url, init });
     const encode = (event) => new TextEncoder().encode(JSON.stringify(event) + '\n');
+    if (terminalMode === 'narration_cached') {
+      const nChunks = [
+        encode({ narration: { id: 'n1', phase: 'INTRO', text: 'Bạn đang hỏi về thử việc, mình sẽ tra cứu ngay.', done: true } }),
+        encode({ stage: 'RETRIEVAL', substage: 'CACHE_HIT', detail: 'Đã nhận diện trong bộ nhớ đệm' }),
+        encode({ narration: { id: 'n2', phase: 'POST_RETRIEVAL', text: 'Mình đã tìm được 2 căn cứ từ Điều 25.', done: true } }),
+        encode({ result: { ...response, status: 'ANSWERED', answer_kind: 'GROUNDED_ANSWER', cached: true } }),
+      ];
+      return {
+        ok: true, status: 200,
+        headers: { get: () => 'application/x-ndjson' },
+        body: { getReader: () => ({
+          read: async () => {
+            const pending = elements['#chatBody'].children.at(-1);
+            const text = (node) => [node.textContent || '', ...node.children.map(text)].join(' ');
+            const pendingText = text(pending);
+            if (/Bạn đang hỏi về thử việc/.test(pendingText) && /2 căn cứ từ Điều 25/.test(pendingText)) {
+              sawNarrationDuringStream = true;
+            }
+            return nChunks.length ? { value: nChunks.shift(), done: false } : { done: true };
+          },
+          cancel: async () => {},
+        }) },
+      };
+    }
     const draft = encode({ draft: 'Bản nháp <script>Tiếng Việt</script>' });
     const chunks = [encode({ status: 'PROCESSING' }), encode({ stage: 'RETRIEVAL' }),
       draft.slice(0, 25), draft.slice(25), encode({ stage: 'VERIFICATION' }),
@@ -185,6 +219,7 @@ assert.equal(sandbox.location.hash, '#chat');
 assert.equal(elements['#chatPanel'].dataset.mode, 'page');
 
 (async () => {
+  await new Promise(setImmediate);
   const submit = () => elements['#chatForm'].listeners.submit({ preventDefault() {} });
   elements['#chatInput'].value = 'Câu hỏi B0';
   elements['#systemSelect'].value = 'b0';
@@ -216,19 +251,110 @@ assert.equal(elements['#chatPanel'].dataset.mode, 'page');
   assert.doesNotMatch(rendered, /Bản sửa đang sinh|Bản nháp <script>/);
   assert.match(rendered, /2024-01-01/);
   assert.match(rendered, /2024-02-01 – 2024-03-01/);
-  assert.match(rendered, /<img src=x onerror=alert\(1\)>/);
-  assert.match(rendered, /Trích nguồn một phần/);
-  assert.match(rendered, /Phạm vi nguồn do mô hình tự đánh giá/);
-  assert.match(rendered, /Chưa xác minh hiệu lực tại thời điểm tra cứu/);
-  assert.match(rendered, /Trích nguyên văn nguồn, chưa kết luận áp dụng cho vụ việc/);
+  const partialNode = elements['#chatBody'].children.at(-1);
+  const excerpt = partialNode.querySelector('blockquote');
+  assert.ok(excerpt);
+  assert.equal(excerpt.querySelector('strong').textContent, 'Trích Điều 1:');
+  assert.equal(excerpt.querySelector('p').textContent, '“<img src=x onerror=alert(1)>”');
+  assert.equal(excerpt.querySelector('img'), null);
   assert.match(rendered, /một đoạn của Điều/);
   assert.doesNotMatch(rendered, /Đã trả lời/);
   const sufficientExcerpt = { ...response, status: 'ANSWERED', coverage: 'SUFFICIENT',
     evidence: [], citations: [], evidence_path: [] };
-  sandbox.appendAskResponse(sufficientExcerpt);
-  assert.match(flatten(elements['#chatBody']), /Trích nguồn theo câu hỏi/);
-  assert.doesNotMatch(flatten(elements['#chatBody']), /Đã trả lời/);
+  const sufficientNode = sandbox.appendAskResponse(sufficientExcerpt);
+  assert.ok(sufficientNode.querySelector('blockquote'));
+  assert.doesNotMatch(flatten(sufficientNode), /Đã trả lời/);
+  sufficientNode.remove();
+  const groundedWithCite = {
+    answer: 'Kết luận ngắn gọn [1].\n\n- Quy tắc 1 [1].\n- Quy tắc 2 [1].\n- Quy tắc 3 [1].',
+    status: 'ANSWERED',
+    answer_kind: 'GROUNDED_ANSWER',
+    system: 'C1',
+    legal_as_of: '2026-09-04',
+    evidence: [{ evidence_id: 'e-1', text: 'Nội dung Điều 35' }],
+    citations: [{ evidence_id: 'e-1', label: 'Điều 35 · 45/2019/QH14', source_url: 'https://vbpl.example/35' }],
+    evidence_path: [],
+  };
+  const groundedNode = sandbox.appendAskResponse(groundedWithCite);
+  const pills = [];
+  const collectPills = (node) => {
+    if (node.className === 'cite-pill') pills.push(node);
+    node.children.forEach(collectPills);
+  };
+  collectPills(groundedNode);
+  assert.equal(pills.length, 4);
+  assert.equal(pills[0].dataset.evidenceIndex, '1');
+  const drawer = groundedNode.children.find((node) => node.tagName === 'details');
+  assert.notEqual(drawer.open, true);
+  pills[0].listeners.click();
+  assert.equal(drawer.open, true);
+  groundedNode.remove();
+
+  // Kiểm hiển thị nhãn bộ nhớ đệm khi câu hỏi trùng ngữ cảnh trong phiên.
+  const cachedNode = sandbox.appendAskResponse({ ...groundedWithCite, cached: true });
+  assert.match(flatten(cachedNode), /Bộ nhớ đệm · nhất quán/);
+  cachedNode.remove();
+
+  // Kiểm bấm vào trích dẫn [1] mở trang văn bản kèm quote highlight và danh sách căn cứ có link Xem & tô sáng.
+  const openedUrls = [];
+  window.open = (url, target, features) => openedUrls.push({ url, target, features });
+  const citeDocNode = sandbox.appendAskResponse({
+    ...groundedWithCite,
+    evidence: [{ evidence_id: 'e-1', text: 'Không quá 30 ngày đối với công việc có chức danh nghề nghiệp cần trình độ chuyên môn.' }],
+    citations: [{
+      evidence_id: 'e-1',
+      label: 'Điều 25 · 45/2019/QH14',
+      source_url: 'https://vbpl.example/25',
+      document_url: '/documents/doc-45?provision=prov-25&version=ver-25-v1',
+    }],
+  });
+  const docPills = [];
+  const findDocPills = (node) => {
+    if (node.className === 'cite-pill') docPills.push(node);
+    node.children.forEach(findDocPills);
+  };
+  findDocPills(citeDocNode);
+  assert.ok(docPills.length >= 1);
+  docPills[0].listeners.click();
+  assert.equal(openedUrls.length, 1);
+  assert.match(openedUrls[0].url, /^\/documents\/doc-45\?provision=prov-25&version=ver-25-v1&quote=/);
+  assert.equal(openedUrls[0].target, '_blank');
+  assert.equal(openedUrls[0].features, 'noopener,noreferrer');
+  assert.match(flatten(citeDocNode), /Mở văn bản nguồn/);
+  delete window.open;
+  citeDocNode.remove();
+
+  // Pro tạm khóa, Balance được chọn mặc định và Flash vẫn có thể chọn.
+  documentListeners['lexi:models']({
+    detail: {
+      defaultProfile: 'pro',
+      profiles: [
+        { id: 'flash', label: 'Flash', description: 'Phản hồi nhanh, gọn nhẹ', default: false },
+        { id: 'balance', label: 'Balance', description: 'Cân bằng tốc độ và độ sâu', default: false },
+        { id: 'pro', label: 'Pro', description: 'Phân tích sâu, ưu tiên chất lượng', default: true },
+      ],
+    },
+  });
+  assert.equal(elements['#modelSwitcher'].hidden, false);
+  const [modeTrigger, modeMenu] = elements['#modelSwitcher'].children;
+  assert.equal(modeTrigger.className, 'model-trigger');
+  assert.equal(modeMenu.hidden, true);
+  const [proOption, balanceOption, flashOption] = modeMenu.children;
+  assert.deepEqual(modeMenu.children.map((option) => flatten(option).trim().split(/\s+/)[0]), ['Pro', 'Balance', 'Flash']);
+  assert.equal(proOption.disabled, true);
+  assert.equal(proOption.attributes['aria-disabled'], 'true');
+  assert.equal(proOption.attributes['aria-checked'], 'false');
+  assert.equal(balanceOption.attributes['aria-checked'], 'true');
+  assert.equal(flashOption.attributes['aria-checked'], 'false');
+  assert.doesNotMatch(flatten(elements['#modelSwitcher']), /cx\/gpt|luna|terra|sol/i);
+  modeTrigger.listeners.click({});
+  assert.equal(modeMenu.hidden, false);
+  flashOption.listeners.click({});
+  assert.equal(elements['#modelSwitcher'].children[1].hidden, true);
+  assert.match(flatten(elements['#modelSwitcher'].children[0]), /Flash/);
   assert.match(rendered, /<script>alert\(1\)<\/script>/);
+  assert.match(rendered, /Không an toàn/);
+  assert.equal(partialNode.querySelector('script'), null);
   assert.match(rendered, /Căn cứ 1 —\[dẫn chiếu\]→ Căn cứ liên quan/);
   assert.match(rendered, /Mối liên hệ giữa các căn cứ/);
   assert.doesNotMatch(rendered, /edge-1|path-1|issue-1|REFERENCES/);
@@ -246,9 +372,12 @@ assert.equal(elements['#chatPanel'].dataset.mode, 'page');
   await submit();
   assert.deepEqual(JSON.parse(requests[1].init.body), {
     question: 'Câu hỏi C1', system: 'c1', legal_as_of: '2024-03-01', legal_interval: null, case_facts: [],
+    model_profile: 'flash',
   });
+  documentListeners['lexi:models']({ detail: { profiles: [{ id: 'balance', label: 'Balance' }] } });
+  assert.equal(elements['#modelSwitcher'].hidden, true);
   rendered = flatten(elements['#chatBody']);
-  assert.match(rendered, /Thời điểm tra cứu: 2024-03-01/);
+  assert.match(rendered, /Mốc tra cứu: 2024-03-01/);
   elements['#legalTimeMode'].value = 'interval';
   elements['#legalTimeMode'].listeners.change();
   assert.equal(elements['#legalAsOf'].parentElement.hidden, true);
@@ -281,7 +410,8 @@ assert.equal(elements['#chatPanel'].dataset.mode, 'page');
   const saved = JSON.parse(storage.get('lexi.conversations.v1'));
   assert.equal(saved.length, 1);
   assert.equal(saved[0].messages.length, 8);
-  assert.equal(saved[0].messages[1].result.answer, '<img src=x onerror=alert(1)>');
+  assert.equal(saved[0].messages[1].result.answer, 'Trích Điều 1:\n“<img src=x onerror=alert(1)>”');
+  assert.doesNotMatch(storage.get('lexi.conversations.v1'), /Bản sửa đang sinh|Bản nháp <script>/);
   assert.deepEqual(saved[0].messages[1].result.evidence[0].source_window, { word_start: 12, word_end: 13, total_words: 28 });
   assert.equal(elements['#top'].hidden, true);
   sandbox.location.hash = '#about';
@@ -300,12 +430,14 @@ assert.equal(elements['#chatPanel'].dataset.mode, 'page');
   assert.match(flatten(elements['#chatBody']), /<img src=x onerror=alert\(1\)>/);
   elements['#chatInput'].value = 'Bản nháp';
   elements['#chatInput'].listeners.input();
-  elements['#chatHistory'].children[1].children[1].listeners.click();
+  const historyAction = (row, label) => elements['#chatHistory'].children[row].children
+    .find((button) => button.attributes['aria-label']?.startsWith(label)).listeners.click();
+  historyAction(1, 'Đổi tên ');
   assert.equal(JSON.parse(storage.get('lexi.conversations.v1'))[1].title, 'Tên mới');
   elements['#chatHistory'].children[0].children[0].listeners.click();
   elements['#chatHistory'].children[1].children[0].listeners.click();
   assert.equal(elements['#chatInput'].value, 'Bản nháp');
-  elements['#chatHistory'].children[0].children[2].listeners.click();
+  historyAction(0, 'Xóa ');
   assert.equal(JSON.parse(storage.get('lexi.conversations.v1')).length, 1);
   elements['#chatSearch'].value = 'không có';
   elements['#chatSearch'].listeners.input();
@@ -344,6 +476,26 @@ assert.equal(elements['#chatPanel'].dataset.mode, 'page');
     assert.equal(elements['#systemSelect'].disabled, false);
   }
 
+  // Kiểm luồng tường thuật đan xen (n1 mở đầu + n2 sau tra cứu) và thu gọn sau khi hoàn tất.
+  terminalMode = 'narration_cached';
+  elements['#chatInput'].value = 'Hỏi thử việc lần 2';
+  await submit();
+  assert.equal(sawNarrationDuringStream, true);
+  const lastAssistantText = flatten(elements['#chatBody'].children.at(-1));
+  assert.match(lastAssistantText, /Đã đối chiếu từ bộ nhớ đệm phiên/);
+  assert.match(lastAssistantText, /Bộ nhớ đệm · nhất quán/);
+  // Kiểm khôi phục khối Thinking sau khi tải lại trang / chuyển cuộc trò chuyện từ lịch sử.
+  const restoredCard = sandbox.createReasoningCardFromSnapshot({
+    summary: 'Đã tra cứu 2 văn bản trong 4 giây',
+    docs: ['Điều 25 · 45/2019/QH14'],
+    narrations: ['Mình sẽ kiểm tra quy định về thử việc cho bạn.'],
+    steps: [{ stageKey: 'RETRIEVAL', title: 'Tra cứu', duration: '1,8s', substeps: ['Phân tích yêu cầu'] }],
+  });
+  assert.ok(restoredCard);
+  assert.match(flatten(restoredCard), /Đã tra cứu 2 văn bản trong 4 giây/);
+  assert.match(flatten(restoredCard), /Điều 25 · 45\/2019\/QH14/);
+  assert.match(flatten(restoredCard), /Phân tích yêu cầu/);
+
 })().catch((error) => { console.error(error); process.exitCode = 1; });
 """
 
@@ -376,6 +528,12 @@ def test_frontend_home_posts_selected_system_and_renders_safe_api_response() -> 
     assert '["http:", "https:"]' in javascript
     assert 'link.rel = "noopener noreferrer"' in javascript
     assert "setPending(true)" in javascript
+    assert 'id="stopChat"' in html
+    assert 'id="activeContextBar"' in html
+    assert 'id="scrollToBottom"' in html
+    assert "createSmoothStreamer" in javascript
+    assert "renderFormattedAnswer" in javascript
+    assert "cite-pill" in javascript
 
 
 def test_frontend_javascript_request_and_response_contract() -> None:
@@ -383,9 +541,10 @@ def test_frontend_javascript_request_and_response_contract() -> None:
     if node is None:
         pytest.skip("Node.js không có sẵn để chạy kiểm tra hành vi frontend")
 
-    subprocess.run(
+    result = subprocess.run(
         [node, "-e", NODE_CONTRACT_CHECK, str(HOME_JS)],
-        check=True,
         capture_output=True,
         text=True,
+        check=False,
     )
+    assert result.returncode == 0, result.stderr

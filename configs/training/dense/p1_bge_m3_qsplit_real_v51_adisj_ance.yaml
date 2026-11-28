@@ -33,6 +33,9 @@ train:
   warmup_steps: 16
   warmup_epochs: null
   lr_plateau: true
+  # Đăng ký trước 17/11: checkpoint so sánh với P1 real_v5 bước 390 (cùng lr 1e-5, batch 64, warmup khoảng 16 bước, cùng số bước
+  # optimizer); không chọn theo dev vì dev nhiễm bởi Điều đã loại. Best theo dev giữ làm độ nhạy.
+  snapshot_steps: [390]
   early_stopping_min_delta: 0.0
 eval:
   every_steps: null

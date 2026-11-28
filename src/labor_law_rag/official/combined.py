@@ -154,3 +154,39 @@ def graph_extend(
             added.append(art)
             taken.add(art)
     return kept + added + [a for a in ranked[budget - extras :] if a not in taken]
+
+
+def extend_budget(
+    ranked: Sequence[str], groups: Sequence[tuple[Iterable[str], int]], budget: int = B_PRE
+) -> list[str]:
+    """Như `graph_extend` nhưng nhiều nhóm ứng viên: giữ `budget - tổng extras` Điều đầu của `ranked`, thêm lần lượt tối đa `extras`
+    ứng viên chưa có của từng nhóm (theo thứ tự nhóm), rồi phần còn lại của `ranked` (không trùng)."""
+    total = sum(extras for _, extras in groups)
+    if any(extras < 0 for _, extras in groups) or total > budget:
+        raise ValueError("extras phải không âm và tổng không vượt budget")
+    out = list(ranked[: budget - total])
+    taken = set(out)
+    for candidates, extras in groups:
+        added = 0
+        for art in candidates:
+            if added >= extras:
+                break
+            if art not in taken:
+                out.append(art)
+                taken.add(art)
+                added += 1
+    return out + [a for a in ranked[budget - total :] if a not in taken]
+
+
+def amend_candidates(
+    ranked: Sequence[str], links: Mapping[str, set[str]], seed_k: int = GRAPH_SEED_K
+) -> list[str]:
+    """Điều nối với `seed_k` Điều đầu qua cạnh sửa đổi (hai chiều), theo thứ tự hạng của hạt giống; chưa lọc hiệu lực và mask."""
+    seen: set[str] = set(ranked[:seed_k])
+    out: list[str] = []
+    for art in ranked[:seed_k]:
+        for other in sorted(links.get(art, ())):
+            if other not in seen:
+                seen.add(other)
+                out.append(other)
+    return out

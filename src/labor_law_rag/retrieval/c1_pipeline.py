@@ -53,6 +53,7 @@ from labor_law_rag.retrieval.query_compiler import (
     QueryCompilationError,
     compile_query,
     document_aliases_sha256,
+    emit_progress,
 )
 from labor_law_rag.retrieval.reranker import B0Reranker, B0RerankerError
 from labor_law_rag.temporal.applicability import produce_applicability
@@ -1382,6 +1383,13 @@ class C1Pipeline:
         stages = []
         aliases = self.document_aliases if document_aliases is None else document_aliases
         aliases_hash = document_aliases_sha256(aliases)
+        emit_progress(
+            {
+                "stage": "RETRIEVAL",
+                "substage": "QUERY_ANALYSIS",
+                "detail": "Đang phân tích câu hỏi và xác định yêu cầu pháp lý…",
+            }
+        )
         query_plan = compile_query(
             question,
             legal_as_of=legal_as_of,
@@ -1458,6 +1466,18 @@ class C1Pipeline:
             graph = self._load_content_graph()
             stage_timings["graph_load_seconds"] = perf_counter() - graph_load_started
 
+        issues = query_plan.get("issues") or []
+        emit_progress(
+            {
+                "stage": "RETRIEVAL",
+                "substage": "TEMPORAL_FILTER",
+                "detail": "Đang kiểm tra hiệu lực văn bản tại thời điểm tra cứu…",
+                "meta": {
+                    "issue_count": len(issues),
+                    "legal_as_of": query_plan.get("legal_as_of"),
+                },
+            }
+        )
         if applicability_decisions is None:
             produced = produce_applicability(
                 query_plan,
@@ -1604,6 +1624,13 @@ class C1Pipeline:
         eligible_row_ids = prep["eligible_row_ids"]
         article_mode = self.seed_fusion in ("article", "hybrid")
         bm25_deep, dense_deep = [], []
+        emit_progress(
+            {
+                "stage": "RETRIEVAL",
+                "substage": "SEARCH",
+                "detail": "Đang tìm kiếm điều khoản phù hợp bằng từ khóa và ngữ nghĩa…",
+            }
+        )
         try:
             exact_hits = retrieve_exact_reference_seeds(
                 query_plan,
@@ -1818,6 +1845,14 @@ class C1Pipeline:
         eligibility_context = None
         if mode == "full":
             stages.append("RRF")
+            emit_progress(
+                {
+                    "stage": "RETRIEVAL",
+                    "substage": "GRAPH_EXPANSION",
+                    "detail": "Đang đối chiếu quan hệ dẫn chiếu, sửa đổi giữa các điều khoản…",
+                    "meta": {"candidate_count": len(fused)},
+                }
+            )
             graph_started = perf_counter()
             try:
                 eligibility_context, issue_packets, _, _ = self._build_issue_packets(
@@ -1950,6 +1985,14 @@ class C1Pipeline:
                 query_compiler_hash=aliases_hash,
             )
 
+        emit_progress(
+            {
+                "stage": "RETRIEVAL",
+                "substage": "RERANKING",
+                "detail": "Đang xếp hạng và chọn lọc các điều khoản sát câu hỏi nhất…",
+                "meta": {"window_count": len(windows)},
+            }
+        )
         if reranked_scores_by_unit_id is not None:
             if not isinstance(reranked_scores_by_unit_id, Mapping):
                 raise C1PipelineError("reranked_scores_by_unit_id phải là mapping")
