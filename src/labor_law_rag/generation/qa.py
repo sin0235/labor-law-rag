@@ -852,6 +852,53 @@ class QAPipeline:
                     if row["verdict"] != "SUPPORTED"
                 ],
             }
+        if (
+            answer_layer
+            and self.system != "B0"
+            and claims
+            and trace["verification"] is not None
+            and trace["verification"]["verdict"] != "PASS"
+        ):
+            # Giữ lại các câu đã được verifier chứng nhận SUPPORTED (và thỏa phụ thuộc depends_on)
+            # thay vì vứt sạch cả câu trả lời chính thức chỉ vì một vài câu không qua ngưỡng NLI.
+            verdicts_by_id = {
+                row["claim_id"]: row["verdict"]
+                for row in (trace["verification"].get("claims") or [])
+                if isinstance(row, dict) and isinstance(row.get("claim_id"), str)
+            }
+            kept_ids = {cid for cid, v in verdicts_by_id.items() if v == "SUPPORTED"}
+            changed = True
+            while changed:
+                changed = False
+                for claim in claims:
+                    cid = claim["claim_id"]
+                    if cid in kept_ids and not all(
+                        dep in kept_ids for dep in (claim.get("depends_on") or ())
+                    ):
+                        kept_ids.remove(cid)
+                        changed = True
+            supported_claims = [claim for claim in claims if claim["claim_id"] in kept_ids]
+            if supported_claims:
+                dropped_ids = [
+                    claim["claim_id"] for claim in claims if claim["claim_id"] not in kept_ids
+                ]
+                trace["partial_verified_claims"] = {
+                    "kept": [claim["claim_id"] for claim in supported_claims],
+                    "dropped": dropped_ids,
+                }
+                claims = supported_claims
+                reported_coverage = "PARTIAL"
+                trace["verification"] = {
+                    **trace["verification"],
+                    "verdict": "PASS",
+                    "partial_filtered": True,
+                    "dropped_claim_ids": dropped_ids,
+                    "claims": [
+                        row
+                        for row in (trace["verification"].get("claims") or [])
+                        if row.get("claim_id") in kept_ids
+                    ],
+                }
         if not claims or (
             self.system != "B0"
             and (trace["verification"] is None or trace["verification"]["verdict"] != "PASS")

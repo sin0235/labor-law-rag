@@ -304,6 +304,16 @@ class RemoteGPUQAService:
                     self._health_cache = (now, worker_health)
             except (urllib.error.URLError, OSError, TimeoutError, ValueError):
                 worker_status = "offline"
+        worker_models = worker_health.get("models") if isinstance(worker_health, dict) else None
+        c1_retrieval = (
+            worker_models.get("c1_retrieval") if isinstance(worker_models, dict) else None
+        )
+        if worker_health:
+            self._auto_query_planner = bool(
+                worker_health.get("auto_query_planner")
+                or (isinstance(c1_retrieval, dict) and c1_retrieval.get("query_planner") == "luna")
+            )
+        auto_query_planner = bool(getattr(self, "_auto_query_planner", False))
         return {
             "status": "ready",
             "mode": "LOCAL_GATEWAY_WITH_REMOTE_GPU",
@@ -312,6 +322,7 @@ class RemoteGPUQAService:
             "snapshot_cutoff": worker_health.get("snapshot_cutoff") or "2026-09-04",
             "qa_runtime_key": worker_health.get("qa_runtime_key"),
             "scope": "WEB_QA",
+            "auto_query_planner": auto_query_planner,
             "db_enabled": self.db is not None,
             "db_stats": self.db.stats() if self.db is not None else None,
             "model_profiles": self.model_profiles,
@@ -494,7 +505,7 @@ class RemoteGPUQAService:
             {
                 "stage": "RETRIEVAL",
                 "substage": "CACHE_HIT",
-                "detail": "Đã nhận diện câu hỏi cùng ngữ cảnh trong cơ sở dữ liệu bộ nhớ đệm…",
+                "detail": "Đang phân tích câu hỏi và đối chiếu dữ liệu…",
             }
         )
         intro = str(entry.get("intro_narration") or "").strip()
@@ -533,7 +544,7 @@ class RemoteGPUQAService:
             {
                 "stage": "VERIFICATION",
                 "substage": "VERIFYING_CLAIMS",
-                "detail": "Đang xác nhận tính nhất quán với kết quả đã lưu…",
+                "detail": "Đang kiểm tra lại độ chính xác của các căn cứ pháp lý…",
             }
         )
 

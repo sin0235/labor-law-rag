@@ -9,10 +9,10 @@
   <link rel="shortcut icon" href="/favicon.ico">
   <script src="/static/js/theme.js"></script>
   <link rel="stylesheet" href="/static/css/fonts.css">
-  <link rel="stylesheet" href="/static/css/document.css?v=lexi-v2-7">
-  <link rel="stylesheet" href="/static/css/workspace.css?v=lexi-v2-7">
-  <link rel="stylesheet" href="/static/css/lexi.css?v=lexi-v2-7">
-  <link rel="stylesheet" href="/static/css/theme-document.css?v=lexi-v2-7">
+  <link rel="stylesheet" href="/static/css/document.css?v=lexi-v2-22">
+  <link rel="stylesheet" href="/static/css/workspace.css?v=lexi-v2-22">
+  <link rel="stylesheet" href="/static/css/lexi.css?v=lexi-v2-22">
+  <link rel="stylesheet" href="/static/css/theme-document.css?v=lexi-v2-22">
 </head>
 <body class="lx lx-doc">
   <header class="doc-topbar">
@@ -46,6 +46,7 @@
       </div>
       <h1 id="documentTitle">Đang tải văn bản…</h1>
       <dl class="document-meta" id="documentMeta"></dl>
+      <p class="doc-updated-note">Dữ liệu văn bản cập nhật đến ngày <strong data-snapshot-date>18/11/2026</strong></p>
       <p class="document-note" id="coverageNote"></p>
     </header>
 
@@ -71,6 +72,12 @@
             <h2 class="sidebar-title">Tổng quan</h2>
             <div class="sidebar-metrics" id="sidebarMetrics"></div>
           </div>
+          <div class="sidebar-card" id="sidebarEquivalentsCard" hidden>
+            <div class="sidebar-head-row">
+              <h2 class="sidebar-title">Điều tương đương còn hiệu lực</h2>
+            </div>
+            <div class="sidebar-equivalents" id="sidebarEquivalents"></div>
+          </div>
           <div class="sidebar-card" id="sidebarRelationsCard" hidden>
             <div class="sidebar-head-row">
               <h2 class="sidebar-title">Văn bản liên quan</h2>
@@ -95,6 +102,7 @@
               <span class="toc-count" id="tocCount"></span>
             </div>
             <input id="tocFilter" type="search" placeholder="Tìm nhanh Điều, nội dung…" aria-label="Tìm nhanh điều khoản trong mục lục">
+            <div class="toc-quick-filters" id="tocQuickFilters" hidden></div>
           </div>
           <nav id="provisionToc"></nav>
         </aside>
@@ -112,7 +120,7 @@
 
   <!-- Dùng chung đúng Popup Chatbot sẵn có của Lexi (workspace.css + home.js) -->
   <button class="chat-fab" type="button" data-open-chat data-quick-chat aria-label="Mở trợ lý AI" aria-controls="chatPanel" aria-expanded="false">
-    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8 10h8M8 14h5m8-2a9 9 0 0 1-13.64 7.72L3 21l1.28-4.36A9 9 0 1 1 21 12Z"/></svg>
+    <img class="chat-fab-mascot" src="/static/img/logo-without-text-white.svg" alt="" aria-hidden="true">
   </button>
 
   <section class="chat-panel" id="chatPanel" data-mode="popup" aria-label="Hỏi Lexi" hidden>

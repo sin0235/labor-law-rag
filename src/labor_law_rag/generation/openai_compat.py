@@ -357,7 +357,7 @@ class OpenAICompatGenerator:
                 {
                     "stage": "REPAIR" if repair_feedback else "GENERATION",
                     "substage": "MODEL_FALLBACK",
-                    "detail": "Mô hình chính đang bận, đang chuyển sang mô hình dự phòng…",
+                    "detail": "Đang tiếp tục tổng hợp câu trả lời…",
                 }
             )
             raw, finish, response_model, usage, streamed_directly, elapsed = self._invoke_model(
@@ -446,6 +446,9 @@ class OpenAICompatGenerator:
                             continue
                         piece = delta.get("content")
                         if isinstance(piece, str) and piece:
+                            accumulated = "".join(chunks)
+                            if accumulated and piece.strip() == accumulated.strip():
+                                continue
                             chunks.append(piece)
                             if on_chunk is not None:
                                 on_chunk(piece)

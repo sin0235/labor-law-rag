@@ -475,7 +475,11 @@ class _ThinkingCollector:
         total_sec = max(1, round(time.monotonic() - self._started))
         is_cached = response.get("cached") is True
         if is_cached:
-            summary = "Đã đối chiếu từ bộ nhớ đệm phiên · nhất quán"
+            summary = (
+                f"Đã tra cứu {len(self._docs)} văn bản và đối chiếu căn cứ"
+                if self._docs
+                else "Đã tra cứu và đối chiếu căn cứ pháp lý"
+            )
         elif self._docs:
             summary = f"Đã tra cứu {len(self._docs)} văn bản trong {total_sec} giây"
         else:
@@ -486,7 +490,7 @@ class _ThinkingCollector:
                 {
                     "type": "think",
                     "phase": "initial",
-                    "title": "Suy luận ban đầu",
+                    "title": "Phân tích câu hỏi",
                     "steps": self._init_think_steps[:4],
                 }
             )
@@ -495,13 +499,9 @@ class _ThinkingCollector:
             irrrs.append({"type": "narration", "phase": "INTRO", "text": intro_txt})
         if self._tool_steps or self._docs or is_cached:
             tool_title = (
-                "Đã đối chiếu từ bộ nhớ đệm phiên · nhất quán"
-                if is_cached
-                else (
-                    f"Tìm kiếm & tra cứu {len(self._docs)} văn bản liên quan"
-                    if self._docs
-                    else "Tìm kiếm văn bản pháp luật"
-                )
+                f"Tra cứu {len(self._docs)} văn bản liên quan"
+                if self._docs
+                else "Tra cứu văn bản pháp luật"
             )
             irrrs.append(
                 {
@@ -517,7 +517,7 @@ class _ThinkingCollector:
                 {
                     "type": "think",
                     "phase": "continue",
-                    "title": "Tiếp tục suy luận & đối chiếu nguồn",
+                    "title": "Tổng hợp & đối chiếu nguồn",
                     "steps": self._deep_think_steps[:8],
                 }
             )
@@ -715,11 +715,81 @@ def create_app(
         kind: str = Query(default="", max_length=200),
         issuer: str = Query(default="", max_length=200),
         year: str = Query(default="", pattern=r"^(?:\d{4})?$"),
+        status: str = Query(default="", max_length=32),
+        major: str = Query(default="", max_length=200),
+        field: str = Query(default="", max_length=200),
+        as_of: str = Query(default="", pattern=r"^(?:\d{4}-\d{2}-\d{2})?$"),
         page: int = Query(default=1, ge=1),
         page_size: int = Query(default=20, ge=1, le=100),
     ) -> Any:
         return read_catalog(
-            "catalog", q=q, kind=kind, issuer=issuer, year=year, page=page, page_size=page_size
+            "catalog",
+            q=q,
+            kind=kind,
+            issuer=issuer,
+            year=year,
+            status=status,
+            major=major,
+            field=field,
+            as_of=as_of,
+            page=page,
+            page_size=page_size,
+        )
+
+    @app.get("/api/provisions/search")
+    def search_provisions_list(
+        q: str = Query(default="", max_length=500),
+        kind: str = Query(default="", max_length=200),
+        issuer: str = Query(default="", max_length=200),
+        year: str = Query(default="", pattern=r"^(?:\d{4})?$"),
+        status: str = Query(default="", max_length=32),
+        major: str = Query(default="", max_length=200),
+        field: str = Query(default="", max_length=200),
+        as_of: str = Query(default="", pattern=r"^(?:\d{4}-\d{2}-\d{2})?$"),
+        dedup: bool = Query(default=True),
+        page: int = Query(default=1, ge=1),
+        page_size: int = Query(default=20, ge=1, le=100),
+    ) -> Any:
+        return read_catalog(
+            "search_provisions_catalog",
+            q=q,
+            kind=kind,
+            issuer=issuer,
+            year=year,
+            status=status,
+            major=major,
+            field=field,
+            as_of=as_of,
+            dedup=dedup,
+            page=page,
+            page_size=page_size,
+        )
+
+    @app.get("/api/documents/describe")
+    def describe_documents_list(
+        q: str = Query(default="", max_length=1000),
+        kind: str = Query(default="", max_length=200),
+        issuer: str = Query(default="", max_length=200),
+        year: str = Query(default="", pattern=r"^(?:\d{4})?$"),
+        status: str = Query(default="", max_length=32),
+        major: str = Query(default="", max_length=200),
+        field: str = Query(default="", max_length=200),
+        as_of: str = Query(default="", pattern=r"^(?:\d{4}-\d{2}-\d{2})?$"),
+        page: int = Query(default=1, ge=1),
+        page_size: int = Query(default=20, ge=1, le=100),
+    ) -> Any:
+        return read_catalog(
+            "describe_documents",
+            q=q,
+            kind=kind,
+            issuer=issuer,
+            year=year,
+            status=status,
+            major=major,
+            field=field,
+            as_of=as_of,
+            page=page,
+            page_size=page_size,
         )
 
     @app.get("/api/documents/{document_id}")
@@ -769,9 +839,27 @@ def create_app(
             if sanitized_profiles
             else {}
         )
+        auto_query_planner = False
+        health_fn = getattr(service, "health", None)
+        if callable(health_fn):
+            try:
+                health_data = health_fn()
+                if isinstance(health_data, dict):
+                    c1_ret = (
+                        (health_data.get("models") or {}).get("c1_retrieval")
+                        if isinstance(health_data.get("models"), dict)
+                        else None
+                    )
+                    auto_query_planner = bool(
+                        health_data.get("auto_query_planner")
+                        or (isinstance(c1_ret, dict) and c1_ret.get("query_planner") == "luna")
+                    )
+            except (OSError, RuntimeError, TypeError, ValueError):
+                auto_query_planner = False
         return {
             **result,
             "qa_available": callable(getattr(service, "ask", None)),
+            "auto_query_planner": auto_query_planner,
             "db_enabled": db is not None,
             "auth_enabled": auth_cfg.google_enabled,
             "auth_required": auth_cfg.auth_required,

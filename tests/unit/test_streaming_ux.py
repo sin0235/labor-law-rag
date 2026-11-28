@@ -655,3 +655,174 @@ def test_citation_target_and_service_attaches_internal_document_url():
     assert cite["document_id"] == "doc-45"
     assert cite["provision_id"] == "prov-25"
     assert cite["source_url"] == "https://vbpl.example/45"
+
+
+def test_grounded_answer_polish_validation_and_narration_dedup():
+    """Kiểm hậu kiểm lớp biên tập câu trả lời, fallback model, khử lặp narration và trích đoạn."""
+    from labor_law_rag.api.service import (
+        QAService,
+        _clean_narration_text,
+        _polish_grounded_answer,
+        _validate_polished_answer,
+    )
+    from labor_law_rag.generation.answer_layer import render_excerpt_answer
+
+    original = (
+        "Nếu bạn đơn phương chấm dứt hợp đồng lao động, bạn phải báo trước ít nhất 45 ngày nếu "
+        "hợp đồng không xác định thời hạn, hoặc ít nhất 30 ngày nếu hợp đồng xác định thời hạn từ "
+        "12 đến 36 tháng [2]. Trong thời hạn 14 ngày làm việc kể từ ngày chấm dứt, hai bên thanh "
+        "toán đầy đủ các khoản quyền lợi [1]."
+    )
+    good_polish = (
+        "Khi chủ động nghỉ việc, bạn cần lưu ý hai phần chính về báo trước và thanh toán quyền lợi:\n\n"
+        "**1. Thời hạn báo trước**\n"
+        "- Hợp đồng không xác định thời hạn: báo trước ít nhất 45 ngày [2].\n"
+        "- Hợp đồng xác định thời hạn từ 12 đến 36 tháng: báo trước ít nhất 30 ngày [2].\n\n"
+        "**2. Thời hạn thanh toán quyền lợi**\n"
+        "- Trong vòng 14 ngày làm việc kể từ ngày chấm dứt hợp đồng, hai bên phải thanh toán đầy đủ "
+        "các khoản liên quan theo Điều 48 [1]."
+    )
+    citations = [
+        {"label": "Điều 48 · 45/2019/QH14 · Bộ Luật lao động số 45/2019/QH14"},
+        {"label": "Điều 35 · 45/2019/QH14 · Bộ Luật lao động số 45/2019/QH14"},
+    ]
+
+    assert (
+        _validate_polished_answer(
+            original,
+            good_polish,
+            question="Tôi muốn nghỉ việc cần làm thủ tục gì?",
+            max_citation_index=2,
+            citation_texts=[c["label"] for c in citations],
+        )
+        == good_polish
+    )
+    # Xóa mất trích dẫn [2] -> bắt buộc từ chối.
+    assert (
+        _validate_polished_answer(
+            original,
+            good_polish.replace("[2]", ""),
+            question="Tôi muốn nghỉ việc?",
+            max_citation_index=2,
+            citation_texts=[c["label"] for c in citations],
+        )
+        is None
+    )
+    # Bịa thêm trích dẫn [3] -> từ chối.
+    assert (
+        _validate_polished_answer(
+            original,
+            good_polish + " [3]",
+            question="Tôi muốn nghỉ việc?",
+            max_citation_index=2,
+            citation_texts=[c["label"] for c in citations],
+        )
+        is None
+    )
+    # Bịa thêm con số 90 ngày không có trong nguồn/câu hỏi/citation -> từ chối.
+    assert (
+        _validate_polished_answer(
+            original,
+            good_polish + "\n- Thời hạn khiếu nại bổ sung là 90 ngày [1].",
+            question="Tôi muốn nghỉ việc?",
+            max_citation_index=2,
+            citation_texts=[c["label"] for c in citations],
+        )
+        is None
+    )
+
+    # Ưu tiên model chính, tự fallback sang fallback_model khi model chính trả rỗng.
+    tried_models: list[str | None] = []
+
+    class FallbackEditor:
+        model = "cx/gpt-6.1-terra"
+        fallback_model = "cx/gpt-6-luna"
+
+        def stream_narration(self, _messages, *, model=None, **_kwargs):
+            tried_models.append(model)
+            if model == self.model:
+                return ""
+            return good_polish
+
+    polished = _polish_grounded_answer(
+        FallbackEditor(),
+        question="Tôi muốn nghỉ việc?",
+        verified_answer=original,
+        citations=citations,
+    )
+    assert polished == good_polish
+    assert tried_models == ["cx/gpt-6.1-terra", "cx/gpt-6-luna"]
+
+    # QAService.ask phải chạy polish cho GROUNDED_ANSWER cả khi không stream (on_event=None) và emit POLISHING khi stream.
+    class GroundedPipeline:
+        def run(self, _question, **_options):
+            return {
+                "response": {
+                    "status": "ANSWERED",
+                    "answer_kind": "GROUNDED_ANSWER",
+                    "answer": original,
+                    "evidence": [
+                        {"evidence_id": "E1", "text": "A"},
+                        {"evidence_id": "E2", "text": "B"},
+                    ],
+                    "citations": [
+                        {
+                            "evidence_id": "E1",
+                            "document_number": "45/2019/QH14",
+                            "locator": "Điều 48",
+                            "title": "Bộ Luật lao động số 45/2019/QH14",
+                            "url": "https://vbpl.example/45",
+                        },
+                        {
+                            "evidence_id": "E2",
+                            "document_number": "45/2019/QH14",
+                            "locator": "Điều 35",
+                            "title": "Bộ Luật lao động số 45/2019/QH14",
+                            "url": "https://vbpl.example/45",
+                        },
+                    ],
+                    "evidence_path": [],
+                    "legal_as_of": "2026-11-18",
+                },
+                "trace": {},
+            }
+
+    service = QAService(
+        {"c1": GroundedPipeline()},
+        enable_narration=True,
+        narration_generator=FallbackEditor(),
+    )
+    non_stream_res = service.ask("Tôi muốn nghỉ việc cần làm thủ tục gì?")
+    assert non_stream_res["answer"] == good_polish
+
+    stream_events: list[dict] = []
+    stream_res = service.ask(
+        "Thủ tục nghỉ việc công ty gồm những gì?", on_event=stream_events.append
+    )
+    assert stream_res["answer"] == good_polish
+    assert any(ev.get("substage") == "POLISHING" for ev in stream_events)
+
+    # Khử lặp câu dính liền trong narration.
+    doubled = (
+        "Mình sẽ kiểm tra quy định nghỉ việc cho bạn.Mình sẽ kiểm tra quy định nghỉ việc cho bạn."
+    )
+    assert _clean_narration_text(doubled) == "Mình sẽ kiểm tra quy định nghỉ việc cho bạn."
+
+    # render_excerpt_answer không lặp lại số hiệu văn bản khi tiêu đề đã chứa số hiệu đó.
+    rendered_excerpt = render_excerpt_answer(
+        [{"evidence_id": "E1", "text": "Nội dung điều luật."}],
+        {
+            "evidence": [
+                {
+                    "evidence_id": "E1",
+                    "citation": {
+                        "title": "Bộ Luật lao động số 45/2019/QH14",
+                        "document_number": "45/2019/QH14",
+                        "locator": "Điều 42",
+                    },
+                }
+            ]
+        },
+    )
+    assert rendered_excerpt.startswith("Trích Bộ Luật lao động số 45/2019/QH14 — Điều 42:\n")
+    assert "45/2019/QH14 — 45/2019/QH14" not in rendered_excerpt

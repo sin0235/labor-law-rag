@@ -110,7 +110,165 @@ _REMOTE_GENERATOR_KEYS = {
 _TRAILING_PUNCT_RE = re.compile(r"[\s?!.,;:…]+$")
 _MULTI_SPACE_RE = re.compile(r"\s+")
 _CACHEABLE_STATUSES = {"ANSWERED"}
-_QA_CACHE_VERSION = "qa-luna-issue-plan-v3"
+_QA_CACHE_VERSION = "qa-luna-issue-plan-v4"
+
+_ANSWER_POLISH_SYSTEM = (
+    "Bạn là Lexi, chuyên gia tư vấn pháp luật lao động Việt Nam. "
+    "Hệ thống vừa kiểm chứng xong các ý pháp lý chính xác kèm mã trích dẫn [1], [2], ... cho câu hỏi của người dùng, "
+    "nhưng các câu đang bị ghép rời rạc, lặp cấu trúc và thiếu bố cục. Nhiệm vụ của bạn là BIÊN TẬP LẠI thành một "
+    "câu trả lời liền mạch, ấm áp, tự nhiên, dễ hiểu như luật sư đang giải thích trực tiếp cho người lao động.\n"
+    "Quy tắc trình bày:\n"
+    "- Mở đầu bằng 1–2 câu kết luận trực diện vào trọng tâm câu hỏi (được/không được, cần làm những bước nào, "
+    "mức nào áp dụng), không rào đón máy móc.\n"
+    "- Nếu câu trả lời có từ 2 khía cạnh hoặc nhiều bước/trường hợp, hãy tổ chức thành các mục ngắn gọn bằng tiêu đề "
+    "in đậm đứng riêng một dòng (ví dụ: **1. Thời hạn báo trước khi nghỉ việc**), theo sau là gạch đầu dòng (- ...) "
+    "cho từng trường hợp, điều kiện, mức bồi thường hoặc thủ tục.\n"
+    "- Gộp các câu lặp cấu trúc (ví dụ nhiều câu bắt đầu giống hệt nhau cho cùng một quy định) thành một ý dẫn kèm "
+    "gạch đầu dòng gọn gàng, vẫn giữ đầy đủ từng trường hợp cụ thể.\n"
+    "- Lược bỏ việc nhai lại bối cảnh người hỏi kiểu robot ở đầu từng đoạn; nếu có lưu ý về điều kiện áp dụng "
+    "(như phân biệt ngày thông báo với ngày chấm dứt thực tế), lồng gọn một lần ở vị trí tự nhiên nhất.\n"
+    "- Thống nhất giọng tư vấn tận tâm, xưng hô 'bạn', chỉ dùng định dạng in đậm **...** và gạch đầu dòng - ... "
+    "(không dùng tiêu đề # hay bảng markdown).\n"
+    "QUY TẮC BẮT BUỘC VỀ ĐỘ CHÍNH XÁC (TUYỆT ĐỐI KHÔNG VI PHẠM):\n"
+    "1. CHỈ sử dụng đúng các quy định, điều kiện, ngoại lệ, thời hạn, tỷ lệ và con số có trong <verified_answer>. "
+    "KHÔNG thêm bất kỳ quy định, con số, tỷ lệ, mức tiền, mốc thời gian hay lời khuyên nào ngoài <verified_answer>.\n"
+    "2. GIỮ NGUYÊN TẤT CẢ các ký hiệu trích dẫn [1], [2], ... ở đúng các ý tương ứng; không xóa bớt bất kỳ chỉ số "
+    "trích dẫn nào có trong <verified_answer> và không tự tạo chỉ số mới.\n"
+    "3. Không nhắc tới 'bản nháp', 'dữ liệu đã kiểm chứng', 'nguồn cung cấp', hay bất kỳ tên hệ thống/mô hình nào."
+)
+
+_CITE_INDEX_RE = re.compile(r"\[(\d+)\]")
+_LIST_ENUM_PREFIX_RE = re.compile(
+    r"(?m)^\s*(?:\*\*)?(?:(?:bước|phần|mục|ý)\s+)?\d+[.)]?\s*[:.-]?\s*",
+    re.IGNORECASE,
+)
+_INLINE_STEP_NUM_RE = re.compile(r"\b(?:bước|phần|mục)\s+\d+\b", re.IGNORECASE)
+_NUMBER_TOKEN_RE = re.compile(r"\b\d+(?:[.,]\d+)?\b")
+
+
+def _extract_cite_indices(text: str) -> set[int]:
+    return {int(m) for m in _CITE_INDEX_RE.findall(text or "")}
+
+
+def _extract_substantive_numbers(text: str) -> set[str]:
+    cleaned = _CITE_INDEX_RE.sub(" ", text or "")
+    cleaned = _LIST_ENUM_PREFIX_RE.sub(" ", cleaned)
+    cleaned = _INLINE_STEP_NUM_RE.sub(" ", cleaned)
+    return {token.lstrip("0") or "0" for token in _NUMBER_TOKEN_RE.findall(cleaned)}
+
+
+def _validate_polished_answer(
+    original: str,
+    polished: str,
+    *,
+    question: str,
+    max_citation_index: int,
+    citation_texts: list[str] | None = None,
+) -> str | None:
+    """Hậu kiểm nghiêm ngặt bản biên tập: bảo toàn 100% trích dẫn [n] và không bịa thêm số liệu."""
+    candidate = (polished or "").strip()
+    if not candidate or len(candidate) < 30:
+        return None
+    orig_len = max(1, len(original.strip()))
+    if len(candidate) > max(int(orig_len * 2.1), orig_len + 600):
+        return None
+    if len(candidate) < int(orig_len * 0.4):
+        return None
+
+    orig_cites = _extract_cite_indices(original)
+    new_cites = _extract_cite_indices(candidate)
+    if orig_cites:
+        if not orig_cites <= new_cites:
+            return None
+        if any(idx < 1 or idx > max(max_citation_index, max(orig_cites)) for idx in new_cites):
+            return None
+    elif new_cites:
+        return None
+
+    allowed_nums = _extract_substantive_numbers(original) | _extract_substantive_numbers(question)
+    for cite_text in citation_texts or ():
+        allowed_nums |= _extract_substantive_numbers(cite_text)
+    new_nums = _extract_substantive_numbers(candidate)
+    if not new_nums <= allowed_nums:
+        return None
+
+    return candidate
+
+
+def _polish_grounded_answer(
+    editor: object,
+    *,
+    question: str,
+    verified_answer: str,
+    citations: list[dict],
+) -> str | None:
+    """Biên tập câu trả lời đã qua NLI cho liền mạch, rõ bố cục mà vẫn giữ 100% tính grounded."""
+    if not verified_answer or len(verified_answer.strip()) < 90:
+        return None
+    stream_fn = getattr(editor, "stream_narration", None)
+    if not callable(stream_fn):
+        return None
+    from labor_law_rag.api.guardrails import wrap_untrusted_block
+
+    cite_lines = [
+        f"[{idx}] {row.get('label') or row.get('locator') or ''}"
+        for idx, row in enumerate(citations, start=1)
+    ]
+    user_payload = (
+        f"{wrap_untrusted_block('user_question', question)}\n\n"
+        f"<verified_answer>\n{verified_answer.strip()}\n</verified_answer>"
+        + (
+            "\n\n<citation_labels>\n" + "\n".join(cite_lines) + "\n</citation_labels>"
+            if cite_lines
+            else ""
+        )
+    )
+    messages = [
+        {"role": "system", "content": _ANSWER_POLISH_SYSTEM},
+        {"role": "user", "content": user_payload},
+    ]
+    primary_model = getattr(editor, "model", None)
+    fallback_model = getattr(editor, "fallback_model", None)
+    models_to_try: list[str | None] = []
+    if isinstance(primary_model, str) and primary_model.strip():
+        models_to_try.append(primary_model.strip())
+    if (
+        isinstance(fallback_model, str)
+        and fallback_model.strip()
+        and fallback_model.strip() not in models_to_try
+    ):
+        models_to_try.append(fallback_model.strip())
+    if not models_to_try:
+        models_to_try.append(None)
+
+    polished = ""
+    for target_model in models_to_try:
+        try:
+            call_kwargs: dict[str, object] = {"max_tokens": 1300, "temperature": 0.25}
+            if target_model is not None:
+                call_kwargs["model"] = target_model
+            try:
+                candidate = stream_fn(messages, **call_kwargs)
+            except TypeError:
+                candidate = stream_fn(messages, max_tokens=1300)
+        except Exception:
+            logging.getLogger(__name__).debug(
+                "Bỏ qua model biên tập %s do lỗi runtime", target_model, exc_info=True
+            )
+            continue
+        if isinstance(candidate, str) and candidate.strip():
+            polished = candidate
+            break
+    if not polished:
+        return None
+    return _validate_polished_answer(
+        verified_answer,
+        polished,
+        question=question,
+        max_citation_index=len(citations),
+        citation_texts=cite_lines,
+    )
+
 
 _INTRO_NARRATION_SYSTEM = (
     "Bạn là Lexi, trợ lý pháp luật lao động Việt Nam đang trò chuyện trực tiếp với người dùng. "
@@ -139,8 +297,8 @@ _POST_RETRIEVAL_NARRATION_SYSTEM = (
 _REPAIR_NARRATION_SYSTEM = (
     "Bạn là Lexi, trợ lý pháp luật lao động Việt Nam. Hệ thống kiểm chứng vừa yêu cầu rà lại một "
     "chi tiết để khớp sát nguyên văn quy định. Hãy viết DUY NHẤT 1 câu ngắn, tự nhiên (12 đến 24 từ) "
-    "để báo cho người dùng rằng bạn đang soát lại cho thật chính xác trước khi gửi. Không dùng "
-    "markdown, không xuống dòng."
+    "để báo cho người dùng rằng mình đang soát lại cho thật chính xác trước khi gửi. Luôn thống nhất "
+    "xưng 'mình' – 'bạn' (hoặc lược chủ ngữ tự nhiên), không dùng 'tôi'; không markdown, không xuống dòng."
 )
 
 _POST_FALLBACK_SINGLE = (
@@ -212,8 +370,20 @@ def _compose_post_retrieval_narration(evidence_count: int, documents: list[str])
     return random.choice(_POST_FALLBACK_GENERIC).format(count=count)
 
 
+_GLUED_SENTENCE_RE = re.compile(r"([.!?…])([A-ZÀ-Ỹ])")
+
+
 def _clean_narration_text(text: str) -> str:
     cleaned = _MULTI_SPACE_RE.sub(" ", text or "").strip().strip("\"'“”")
+    if not cleaned:
+        return ""
+    # Chống lặp nguyên câu dính liền do stream gửi đúp hoặc model viết lặp 2 câu không khoảng trắng (A.A / A.B).
+    glued = _GLUED_SENTENCE_RE.search(cleaned)
+    if glued and glued.start() >= 20:
+        cleaned = cleaned[: glued.start() + 1].strip()
+    half = len(cleaned) // 2
+    if half >= 20 and cleaned[:half].strip() == cleaned[half:].strip():
+        cleaned = cleaned[:half].strip()
     if len(cleaned) > 280:
         cleaned = cleaned[:277].rstrip() + "…"
     return cleaned
@@ -706,11 +876,18 @@ class QAService:
         retriever = next(
             (getattr(pipeline, "retriever", None) for pipeline in self.pipelines.values()), None
         )
+        c1_retrieval = (
+            self.model_info.get("c1_retrieval") if isinstance(self.model_info, dict) else None
+        )
+        auto_query_planner = bool(
+            isinstance(c1_retrieval, dict) and c1_retrieval.get("query_planner") == "luna"
+        )
         payload = {
             "status": "ready",
             "systems": list(self.pipelines),
             "snapshot_cutoff": getattr(retriever, "snapshot_cutoff", None),
             "scope": "WEB_QA",
+            "auto_query_planner": auto_query_planner,
             "models": self.model_info,
             "qa_runtime_key": hashlib.sha256(
                 json.dumps([_QA_CACHE_VERSION, self.model_info], sort_keys=True).encode()
@@ -1126,6 +1303,33 @@ class QAService:
                         citation["provision_id"] = target["provision_id"]
             citations.append(citation)
         response.update(system=system.upper(), citations=citations)
+        editor = (
+            active_generator
+            if callable(getattr(active_generator, "stream_narration", None))
+            else narrator
+        )
+        if (
+            status in {"ANSWERED", "PARTIAL"}
+            and response.get("answer_kind") == "GROUNDED_ANSWER"
+            and isinstance(response.get("answer"), str)
+            and self.enable_narration
+            and callable(getattr(editor, "stream_narration", None))
+        ):
+            safe_emit(
+                {
+                    "stage": "VERIFICATION",
+                    "substage": "POLISHING",
+                    "detail": "Đang hoàn thiện và trình bày câu trả lời…",
+                }
+            )
+            polished = _polish_grounded_answer(
+                editor,
+                question=question,
+                verified_answer=response["answer"],
+                citations=citations,
+            )
+            if polished:
+                response["answer"] = polished
         if isinstance(response.get("answer"), str):
             from labor_law_rag.api.guardrails import guard_output_text
 
@@ -1174,7 +1378,7 @@ class QAService:
             {
                 "stage": "RETRIEVAL",
                 "substage": "CACHE_HIT",
-                "detail": "Đã nhận diện câu hỏi cùng ngữ cảnh trong bộ nhớ đệm phiên…",
+                "detail": "Đang phân tích câu hỏi và đối chiếu dữ liệu…",
             }
         )
         intro = str(entry.get("intro_narration") or "").strip()
@@ -1220,6 +1424,6 @@ class QAService:
             {
                 "stage": "VERIFICATION",
                 "substage": "VERIFYING_CLAIMS",
-                "detail": "Đang xác nhận tính nhất quán với kết quả đã kiểm chứng…",
+                "detail": "Đang kiểm tra lại độ chính xác của các căn cứ pháp lý…",
             }
         )

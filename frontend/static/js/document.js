@@ -36,9 +36,13 @@
     relationCounts: {},
     relationsTotal: 0,
     comparableCount: 0,
+    expiredProvisionCount: 0,
+    activeEquivalents: [],
+    activeReplacementDocs: [],
     provisionId: "",
     fullHtml: "",
     tocQuery: "",
+    tocFilterMode: "ALL",
     compareQuery: "",
     compareOnlyLinked: true,
     graphTypeFilter: "ALL",
@@ -168,9 +172,15 @@
         statusPill.hidden = true;
       }
     }
+    const majorsText = Array.isArray(data.majors) && data.majors.length ? data.majors.join(", ") : "";
+    const fieldsList = Array.isArray(data.fields)
+      ? data.fields.filter((f) => typeof f === "string" && f.trim() && f.trim().toLocaleLowerCase("vi") !== "chưa phân loại")
+      : [];
+    const fieldsText = fieldsList.length ? fieldsList.join(", ") : "";
     for (const [label, value] of [
       ["Loại văn bản", data.kind], ["Cơ quan ban hành", data.issuer], ["Ngày ban hành", data.issue_date],
       ["Ngày hiệu lực", data.effective_from], ["Hết hiệu lực", data.effective_to],
+      ["Ngành", majorsText], ["Lĩnh vực", fieldsText],
       ["Tình trạng", data.source_status],
     ]) {
       if (value == null || value === "") continue;
@@ -258,6 +268,65 @@
       relTile.append(make("strong", "", String(state.relationsTotal)), make("span", "", "Liên hệ"));
       relTile.addEventListener("click", () => activateTab($("#tabGraph")));
       metricsHost.append(artTile, cmpTile, relTile);
+      if (state.expiredProvisionCount > 0) {
+        const expTile = make("button", "metric-tile is-warning");
+        expTile.type = "button";
+        expTile.title = "Lọc các Điều có cảnh báo hiệu lực trong mục lục";
+        expTile.append(make("strong", "", String(state.expiredProvisionCount)), make("span", "", "Cảnh báo"));
+        expTile.addEventListener("click", () => {
+          state.tocFilterMode = state.tocFilterMode === "EXPIRY" ? "ALL" : "EXPIRY";
+          renderToc();
+          $("#provisionToc")?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+        });
+        metricsHost.append(expTile);
+      }
+    }
+
+    const eqCard = $("#sidebarEquivalentsCard");
+    const eqHost = $("#sidebarEquivalents");
+    if (eqCard && eqHost) {
+      eqHost.replaceChildren();
+      const repDocs = Array.isArray(state.activeReplacementDocs) ? state.activeReplacementDocs : [];
+      const eqItems = Array.isArray(state.activeEquivalents) ? state.activeEquivalents : [];
+      if (repDocs.length || eqItems.length) {
+        eqCard.hidden = false;
+        if (repDocs.length) {
+          const docList = make("ul", "sidebar-equiv-list");
+          for (const docItem of repDocs.slice(0, 4)) {
+            const li = make("li", "sidebar-equiv-item");
+            const link = make("a", "sidebar-rel-link", text(docItem.document_number, docItem.title));
+            link.href = docItem.document_url || `/documents/${encodeURIComponent(docItem.document_id)}`;
+            const badge = make("span", "sidebar-equiv-count", `${docItem.matched_articles} Điều`);
+            const headLine = make("div", "sidebar-equiv-head");
+            headLine.append(link, badge);
+            li.append(headLine);
+            if (docItem.title && docItem.title !== docItem.document_number) {
+              li.append(make("span", "sidebar-rel-title", docItem.title));
+            }
+            docList.append(li);
+          }
+          eqHost.append(docList);
+        }
+        if (eqItems.length) {
+          const provTitle = make("p", "sidebar-rel-group-label", "Nhảy nhanh sang Điều còn hiệu lực");
+          const provList = make("ul", "sidebar-equiv-articles");
+          for (const eq of eqItems.slice(0, 5)) {
+            const li = make("li", "sidebar-equiv-article-item");
+            const a = make(
+              "a",
+              "sidebar-equiv-article-link",
+              `${eq.source_label} → ${eq.target_label} (${eq.target_document_number})`
+            );
+            a.href = eq.target_url || `/documents/${encodeURIComponent(eq.target_document_id)}?provision=${encodeURIComponent(eq.target_provision_id)}`;
+            a.title = `${eq.target_heading || eq.target_label} — ${eq.target_source_status || "Còn hiệu lực"}`;
+            li.append(a);
+            provList.append(li);
+          }
+          eqHost.append(provTitle, provList);
+        }
+      } else {
+        eqCard.hidden = true;
+      }
     }
 
     if (relCard && relHost) {
@@ -362,14 +431,33 @@
     return "";
   }
 
+  function isDocNonActive() {
+    const code = String(state.document?.eff_status || "").toUpperCase();
+    if (code && code !== "CHL") return true;
+    const st = String(state.document?.source_status || "").toLocaleLowerCase("vi");
+    return Boolean(st && !st.includes("còn hiệu lực") && (st.includes("hết hiệu lực") || st.includes("tạm ngưng")));
+  }
+
+  function expiryShortLabel(row) {
+    if (!row?.expiry_state) return "";
+    return String(row.expiry_state).toUpperCase().startsWith("TNHL") ? "Tạm ngưng" : "Hiệu lực 1 phần";
+  }
+
   function buildTocButton(row, onSelectToc) {
     const label = tocText(row);
-    const button = make("button", "toc-item");
+    const button = make("button", `toc-item${row.expiry_state ? " has-expiry" : ""}`);
     button.type = "button";
-    button.title = label;
+    button.title = row.expiry_label
+      ? `${label} — ${row.expiry_label}${row.expiry_note ? ` (${row.expiry_note})` : ""}`
+      : label;
     button.setAttribute("aria-label", label);
     button.setAttribute("aria-current", String(row.provision_id === state.provisionId));
     button.append(make("span", "toc-item-label", label));
+    if (row.expiry_state) {
+      const expTag = make("span", "toc-item-expiry", expiryShortLabel(row));
+      expTag.title = row.expiry_label || "Điều có thay đổi hiệu lực";
+      button.append(expTag);
+    }
     if ((Number(row.version_count) || 0) >= 2) {
       const dot = make("span", "toc-item-dot", `${row.version_count}`);
       dot.title = `${row.version_count} phiên bản đối chiếu`;
@@ -379,14 +467,49 @@
     return button;
   }
 
+  function renderTocQuickFilters() {
+    const host = $("#tocQuickFilters");
+    if (!host) return;
+    const expCount = state.provisions.filter((r) => Boolean(r.expiry_state)).length;
+    const cmpCount = state.provisions.filter((r) => (Number(r.version_count) || 0) >= 2).length;
+    if (!expCount && !cmpCount) {
+      host.hidden = true;
+      host.replaceChildren();
+      return;
+    }
+    host.hidden = false;
+    host.replaceChildren();
+    const modes = [
+      ["ALL", `Tất cả (${state.provisions.length})`],
+      ...(expCount ? [["EXPIRY", `Cảnh báo (${expCount})`]] : []),
+      ...(cmpCount ? [["COMPARABLE", `Đối chiếu (${cmpCount})`]] : []),
+    ];
+    for (const [mode, label] of modes) {
+      const btn = make("button", `toc-quick-pill${state.tocFilterMode === mode ? " is-active" : ""}${mode === "EXPIRY" ? " is-warning" : ""}`, label);
+      btn.type = "button";
+      btn.addEventListener("click", () => {
+        state.tocFilterMode = mode;
+        renderToc();
+      });
+      host.append(btn);
+    }
+  }
+
   function renderToc() {
     const host = $("#provisionToc");
     host.replaceChildren();
+    renderTocQuickFilters();
     if (!state.provisions.length) { host.append(make("p", "quiet-state", "Mục lục văn bản chưa có dữ liệu.")); return; }
     const filterTerm = normalizeForMatch(state.tocQuery || "");
-    const visibleProvisions = filterTerm
-      ? state.provisions.filter((row) => normalizeForMatch(tocText(row)).includes(filterTerm))
-      : state.provisions;
+    let visibleProvisions = state.provisions;
+    if (state.tocFilterMode === "EXPIRY") {
+      visibleProvisions = visibleProvisions.filter((row) => Boolean(row.expiry_state));
+    } else if (state.tocFilterMode === "COMPARABLE") {
+      visibleProvisions = visibleProvisions.filter((row) => (Number(row.version_count) || 0) >= 2);
+    }
+    if (filterTerm) {
+      visibleProvisions = visibleProvisions.filter((row) => normalizeForMatch(tocText(row)).includes(filterTerm));
+    }
     if (!visibleProvisions.length) {
       host.append(make("p", "quiet-state", "Không tìm thấy điều khoản phù hợp."));
       return;
@@ -688,9 +811,67 @@
     return firstMark;
   }
 
+  function buildReplacementBanner() {
+    if (!isDocNonActive()) return null;
+    const repDocs = Array.isArray(state.activeReplacementDocs) ? state.activeReplacementDocs : [];
+    if (!repDocs.length) return null;
+    const banner = make("div", "doc-replacement-banner");
+    banner.setAttribute("role", "note");
+    const copy = make("div", "doc-replacement-copy");
+    copy.append(
+      make("strong", "", `Văn bản này có trạng thái: ${text(state.document?.source_status, "không còn hiệu lực toàn phần")}`),
+      make("span", "", "Có văn bản tương đương đang còn hiệu lực để đối chiếu hoặc tra cứu bản mới hơn:")
+    );
+    const links = make("div", "doc-replacement-links");
+    for (const item of repDocs.slice(0, 3)) {
+      const a = make(
+        "a",
+        "doc-replacement-link",
+        `${text(item.document_number, item.title)} (${item.matched_articles} Điều liên kết) →`
+      );
+      a.href = item.document_url || `/documents/${encodeURIComponent(item.document_id)}`;
+      a.title = item.title || item.document_number || "";
+      links.append(a);
+    }
+    banner.append(copy, links);
+    return banner;
+  }
+
+  function decoratePaperProvisions(paper) {
+    if (!paper || !state.provisions.length || typeof paper.querySelector !== "function") return;
+    const showEquivOnAll = isDocNonActive();
+    for (const prov of state.provisions) {
+      const hasExpiry = Boolean(prov.expiry_state);
+      const eq = prov.active_equivalent;
+      const showEq = Boolean(eq && (showEquivOnAll || hasExpiry));
+      if (!hasExpiry && !showEq) continue;
+      const el = findPaperArticleElement(paper, prov.provision_id);
+      if (!el) continue;
+      const bar = make("span", "article-inline-meta");
+      if (hasExpiry) {
+        const badge = make("span", "article-expiry-badge", prov.expiry_label || "Hết hiệu lực một phần");
+        if (prov.expiry_note) badge.title = prov.expiry_note;
+        bar.append(badge);
+      }
+      if (showEq) {
+        const chip = make(
+          "a",
+          "article-equiv-chip",
+          `Bản còn hiệu lực: ${eq.target_label} · ${eq.target_document_number} →`
+        );
+        chip.href = eq.target_url || `/documents/${encodeURIComponent(eq.target_document_id)}?provision=${encodeURIComponent(eq.target_provision_id)}`;
+        chip.title = `${eq.target_heading || eq.target_label} (${eq.target_source_status || "Còn hiệu lực"})`;
+        bar.append(chip);
+      }
+      el.append(bar);
+    }
+  }
+
   function renderFullDocumentPaper() {
     const host = $("#readingContent");
     host.replaceChildren();
+    const repBanner = buildReplacementBanner();
+    if (repBanner) host.append(repBanner);
     const hasHighlight = Boolean(state.highlight.active && (state.highlight.provisionId || state.highlight.quote));
     if (hasHighlight) {
       const banner = make("div", "citation-focus-banner");
@@ -715,6 +896,7 @@
     const paper = make("article", "vbpl-paper");
     paper.id = "vbplPaper";
     paper.innerHTML = state.fullHtml;
+    decoratePaperProvisions(paper);
     host.append(paper);
 
     const focusProvId = state.highlight.provisionId || state.provisionId;
@@ -916,6 +1098,25 @@
       host.append(banner);
     }
     host.append(make("h2", "", tocText(provision)));
+    if (provision.expiry_state || provision.active_equivalent) {
+      const metaRow = make("div", "provision-status-row");
+      if (provision.expiry_state) {
+        const badge = make("span", "article-expiry-badge", provision.expiry_label || "Hết hiệu lực một phần");
+        if (provision.expiry_note) badge.title = provision.expiry_note;
+        metaRow.append(badge);
+      }
+      if (provision.active_equivalent) {
+        const eq = provision.active_equivalent;
+        const chip = make(
+          "a",
+          "article-equiv-chip",
+          `Bản còn hiệu lực: ${eq.target_label} · ${eq.target_document_number} →`
+        );
+        chip.href = eq.target_url || `/documents/${encodeURIComponent(eq.target_document_id)}?provision=${encodeURIComponent(eq.target_provision_id)}`;
+        metaRow.append(chip);
+      }
+      host.append(metaRow);
+    }
     const ask = make("a", "ask-provision", "Hỏi Lexi về quy định này");
     const question = `Văn bản ${state.document.document_number}; ${tocText(provision)}. Hãy giải thích quy định tại vị trí này và nêu căn cứ.`;
     ask.href = `/?${new URLSearchParams({ ask: question.slice(0, 1000), new: "1" })}#chat`;
@@ -1660,6 +1861,13 @@
       if (request !== state.documentRequest) return;
       if (!result.document || !Array.isArray(result.provisions) || result.document.document_id !== documentId)
         throw new Error("Dữ liệu văn bản không hợp lệ.");
+      if (typeof result.snapshot_cutoff === "string" && /^\d{4}-\d{2}-\d{2}$/.test(result.snapshot_cutoff)) {
+        const [yy, mm, dd] = result.snapshot_cutoff.split("-");
+        const formatted = `${dd}/${mm}/${yy}`;
+        for (const el of document.querySelectorAll?.("[data-snapshot-date]") || []) {
+          el.textContent = formatted;
+        }
+      }
       state.document = result.document;
       state.provisions = result.provisions;
       state.relations = Array.isArray(result.relations) ? result.relations : [];
@@ -1667,6 +1875,10 @@
       state.relationsTotal = Number(result.relations_total) || state.relations.length;
       state.comparableCount = Number(result.comparable_count)
         || state.provisions.filter((r) => (Number(r.version_count) || 0) >= 2).length;
+      state.expiredProvisionCount = Number(result.expired_provision_count)
+        || state.provisions.filter((r) => Boolean(r.expiry_state)).length;
+      state.activeEquivalents = Array.isArray(result.active_equivalents) ? result.active_equivalents : [];
+      state.activeReplacementDocs = Array.isArray(result.active_replacement_docs) ? result.active_replacement_docs : [];
       state.fullHtml = typeof result.full_html === "string" && result.full_html.trim() ? result.full_html : "";
       $("#documentNumber").textContent = text(result.document.document_number, "");
       $("#documentTitle").textContent = text(result.document.title);
@@ -1746,7 +1958,7 @@
 
     // Nạp dùng chung đúng script popup sẵn có (/static/js/home.js) trên trình duyệt thật
     const homeScript = document.createElement("script");
-    homeScript.src = "/static/js/home.js";
+    homeScript.src = "/static/js/home.js?v=lexi-v2-9";
     homeScript.addEventListener("load", () => {
       homeLoaded = true;
       while (pendingDispatches.length) {

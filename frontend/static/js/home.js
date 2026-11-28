@@ -330,7 +330,19 @@ document.addEventListener("click", (event) => {
   setModelMenuOpen(false);
 });
 
+function setAutoQueryPlanner(enabled) {
+  const hide = Boolean(enabled);
+  const toggleBtn = document.querySelector("#toggleChatSettings");
+  if (toggleBtn) toggleBtn.hidden = hide;
+  if (hide) {
+    setChatSettingsOpen(false);
+  }
+}
+
 document.addEventListener("lexi:models", (event) => {
+  if (typeof event.detail?.autoQueryPlanner === "boolean") {
+    setAutoQueryPlanner(event.detail.autoQueryPlanner);
+  }
   const incoming = Array.isArray(event.detail?.profiles) ? event.detail.profiles : [];
   const valid = incoming.filter((item) => item && typeof item.id === "string" && item.id.trim());
   if (!valid.length) return;
@@ -1554,13 +1566,23 @@ function appendMessage(role, text, className = "", contextAttachments = null) {
   const author = document.createElement("span");
   author.className = "message-author";
   if (role === "assistant") {
+    const avatarWrap = document.createElement("span");
+    avatarWrap.className = "author-avatar-wrap";
     const avatar = document.createElement("img");
     avatar.className = "author-avatar";
     avatar.src = "/static/img/logo-without-text.svg";
     avatar.alt = "";
+    avatarWrap.append(avatar);
     const name = document.createElement("span");
     name.textContent = "Lexi";
-    author.append(avatar, name);
+    author.append(avatarWrap, name);
+    if (className === "pending-message") {
+      const liveDots = document.createElement("span");
+      liveDots.className = "author-live-indicator";
+      liveDots.setAttribute("aria-hidden", "true");
+      liveDots.append(document.createElement("i"), document.createElement("i"), document.createElement("i"));
+      author.append(liveDots);
+    }
   } else {
     author.textContent = "Bạn";
   }
@@ -1642,18 +1664,52 @@ const THINKING_STEPS = [
 ];
 
 const SUBSTAGE_LABELS = {
-  CACHE_HIT: "Nhận diện câu hỏi khớp ngữ cảnh trong bộ nhớ đệm",
+  CACHE_HIT: "Kiểm tra thông tin câu hỏi",
   QUERY_ANALYSIS: "Phân tích yêu cầu & mốc thời gian",
+  QUERY_PLAN: "Phân tích các ý cần tra cứu",
   TEMPORAL_FILTER: "Kiểm tra hiệu lực văn bản",
-  SEARCH: "Tìm kiếm đa kênh (từ khóa & ngữ nghĩa)",
-  GRAPH_EXPANSION: "Mở rộng liên kết dẫn chiếu & sửa đổi",
-  RERANKING: "Xếp hạng các điều khoản sát nhất",
+  SEARCH: "Tìm kiếm các điều khoản pháp luật liên quan",
+  MULTI_CHANNEL_SEARCH: "Tìm kiếm các điều khoản pháp luật liên quan",
+  GRAPH_EXPANSION: "Đối chiếu điều khoản sửa đổi, bổ sung & dẫn chiếu",
+  RERANKING: "Chọn lọc các điều khoản sát câu hỏi nhất",
   EVIDENCE_SELECTED: "Đã chọn tập căn cứ pháp lý",
   SELECTING_SEGMENTS: "Chọn lọc đoạn quy định trọng tâm",
-  THINKING: "Lập luận từ các căn cứ đã chọn",
-  MODEL_FALLBACK: "Chuyển sang mô hình dự phòng",
+  THINKING: "Tổng hợp từ các căn cứ đã chọn",
+  MODEL_FALLBACK: "Đang tiếp tục xử lý câu trả lời",
   VERIFYING_CLAIMS: "Đối chiếu từng nhận định với nguồn",
 };
+
+function sanitizePublicStepText(raw, fallback = "") {
+  if (typeof raw !== "string") return fallback;
+  let text = raw.trim();
+  if (!text) return fallback;
+  if (/bóc tách|tách các ý hỏi.*luna|\bluna\b/i.test(text)) {
+    return "Đang phân tích các ý cần tra cứu…";
+  }
+  if (/truy xuất đa kênh|bm25|dense|\bp1\b|bước\s*360|exact\s*\+|\brrf\b/i.test(text)) {
+    return "Đang tìm kiếm các điều khoản pháp luật liên quan…";
+  }
+  if (/đồ thị|\br9\b|graph/i.test(text)) {
+    return "Đang đối chiếu các điều khoản sửa đổi, bổ sung và hướng dẫn liên quan…";
+  }
+  if (/xếp hạng lại|ứng viên|issue-\d+|yuanbao|rerank/i.test(text)) {
+    return "Đang chọn lọc các quy định sát với tình huống nhất…";
+  }
+  if (/bộ nhớ đệm|nhất quán|kết quả đã lưu/i.test(text)) {
+    return "Đã đối chiếu văn bản pháp luật liên quan";
+  }
+  if (/mô hình dự phòng|mô hình chính đang bận/i.test(text)) {
+    return "Đang tiếp tục xử lý câu trả lời…";
+  }
+  if (/gpu|worker|9router|kaggle|mdeberta|qwen|terra|sol/i.test(text)) {
+    return fallback || "Đang xử lý thông tin pháp lý…";
+  }
+  text = text
+    .replace(/^Suy luận ban đầu(…|\.\.\.)?$/i, "Phân tích câu hỏi")
+    .replace(/^Tiếp tục suy luận & đối chiếu( nguồn)?(…|\.\.\.)?$/i, "Tổng hợp & đối chiếu nguồn")
+    .replace(/^Đang tiếp tục suy luận(…|\.\.\.)?$/i, "Đang tổng hợp & đối chiếu nguồn…");
+  return text;
+}
 
 const STAGE_PROGRESS = {
   START: 8,
@@ -1675,6 +1731,7 @@ const SUBSTAGE_PROGRESS = {
   SELECTING_SEGMENTS: 66,
   THINKING: 72,
   VERIFYING_CLAIMS: 94,
+  POLISHING: 97,
 };
 
 function createThinkingIndicator(message, label) {
@@ -2156,9 +2213,13 @@ function buildIrrrsSectionCard({
     caption.className = "reasoning-docs-label";
     caption.textContent = "Đã đọc căn cứ:";
     docsWrap.append(caption);
-    for (const docLabel of cleaned) {
+    for (let idx = 0; idx < cleaned.length; idx += 1) {
+      const docLabel = cleaned[idx];
       const chip = document.createElement("span");
       chip.className = "reasoning-doc-chip";
+      if (typeof chip.style?.setProperty === "function") {
+        chip.style.setProperty("--chip-i", String(idx));
+      }
       const txt = document.createElement("span");
       txt.textContent = docLabel;
       chip.append(createIcon("doc", "doc-chip-icon"), txt);
@@ -2179,6 +2240,17 @@ function buildIrrrsSectionCard({
   }
   toggle.addEventListener("click", () => setCollapsed(!isCollapsed));
 
+  function setLabel(nextText) {
+    const clean = typeof nextText === "string" ? nextText.trim() : "";
+    if (!clean || label.textContent === clean) return;
+    label.textContent = clean;
+    label.classList.remove("is-label-swap");
+    if (typeof label.offsetWidth === "number") {
+      void label.offsetWidth;
+    }
+    label.classList.add("is-label-swap");
+  }
+
   return {
     card,
     label,
@@ -2186,6 +2258,7 @@ function buildIrrrsSectionCard({
     progressBar,
     addStep,
     setDocs,
+    setLabel,
     setCollapsed,
     getSteps: () => Array.from(stepNodes.values()).map((li) => li.children?.[1]?.textContent || "").filter(Boolean),
     getDocs: () => renderedDocs.slice(),
@@ -2231,10 +2304,10 @@ function createInterleavedFlow(message, progressLabel) {
   };
 
   progressLabel.remove();
-  progressLabel.textContent = "Suy luận ban đầu…";
+  progressLabel.textContent = "Đang phân tích câu hỏi…";
   const initCard = buildIrrrsSectionCard({
     kind: "think",
-    titleText: "Suy luận ban đầu",
+    titleText: "Phân tích câu hỏi",
     iconName: "sparkle",
     running: true,
     collapsed: false,
@@ -2262,7 +2335,7 @@ function createInterleavedFlow(message, progressLabel) {
 
   const deepCard = buildIrrrsSectionCard({
     kind: "think",
-    titleText: "Tiếp tục suy luận & đối chiếu…",
+    titleText: "Tổng hợp & đối chiếu nguồn…",
     iconName: "sparkle",
     running: true,
     collapsed: false,
@@ -2278,13 +2351,27 @@ function createInterleavedFlow(message, progressLabel) {
   transitionEl.className = "narration-text";
   transitionWrap.append(transitionEl);
 
-  timeline.append(initCard.card, introWrap, toolCard.card, deepCard.card, transitionWrap);
+  // Ba thanh shimmer siêu mảnh kiểu Claude hiển thị trong lúc chờ câu chữ đầu tiên.
+  const skeletonWrap = document.createElement("div");
+  skeletonWrap.className = "thinking-skeleton";
+  skeletonWrap.setAttribute("aria-hidden", "true");
+  for (let i = 0; i < 3; i += 1) {
+    const line = document.createElement("span");
+    line.className = `thinking-skeleton-line thinking-skeleton-line--${i + 1}`;
+    skeletonWrap.append(line);
+  }
+
+  timeline.append(initCard.card, introWrap, toolCard.card, deepCard.card, transitionWrap, skeletonWrap);
   message.append(timeline);
+
+  function hideSkeleton() {
+    skeletonWrap.hidden = true;
+  }
 
   function finishInit() {
     if (initDone) return;
     initDone = true;
-    initCard.complete("Suy luận ban đầu", formatDur(Date.now() - initStartedAt));
+    initCard.complete("Phân tích câu hỏi", formatDur(Date.now() - initStartedAt));
   }
 
   function ensureTool() {
@@ -2293,6 +2380,7 @@ function createInterleavedFlow(message, progressLabel) {
       toolVisible = true;
       toolStartedAt = Date.now();
       toolCard.card.hidden = false;
+      toolCard.card.classList.add("is-entering");
     }
   }
 
@@ -2314,6 +2402,7 @@ function createInterleavedFlow(message, progressLabel) {
       deepVisible = true;
       deepStartedAt = Date.now();
       deepCard.card.hidden = false;
+      deepCard.card.classList.add("is-entering");
     }
   }
 
@@ -2334,9 +2423,11 @@ function createInterleavedFlow(message, progressLabel) {
     introEl,
     transitionWrap,
     transitionEl,
+    hideSkeleton,
     onNarration(phase, text, done) {
       const clean = (text || "").trim();
       if (!clean) return;
+      hideSkeleton();
       if (phase === "INTRO") {
         introText = clean;
         finishInit();
@@ -2353,11 +2444,11 @@ function createInterleavedFlow(message, progressLabel) {
     setStage(stage, event = null) {
       currentStage = stage || currentStage;
       const sub = event && typeof event === "object" ? event.substage : null;
-      const detail = event && typeof event === "object" && typeof event.detail === "string"
+      const rawDetail = event && typeof event === "object" && typeof event.detail === "string"
         ? event.detail.trim()
         : "";
       const fallbackSub = sub && Object.hasOwn(SUBSTAGE_LABELS, sub) ? SUBSTAGE_LABELS[sub] : "";
-      const stepLabel = detail || fallbackSub;
+      const stepLabel = sanitizePublicStepText(rawDetail, fallbackSub) || fallbackSub;
 
       if (event?.meta && Array.isArray(event.meta.documents)) {
         const cleaned = event.meta.documents.filter((d) => typeof d === "string" && d.trim()).slice(0, 4);
@@ -2368,10 +2459,10 @@ function createInterleavedFlow(message, progressLabel) {
         }
       }
 
-      if (stage === "RETRIEVAL" && sub === "QUERY_ANALYSIS") {
+      if (stage === "RETRIEVAL" && (sub === "QUERY_ANALYSIS" || sub === "QUERY_PLAN")) {
         if (!initDone) {
-          initCard.label.textContent = stepLabel || "Suy luận ban đầu…";
-          initCard.addStep("QUERY_ANALYSIS", stepLabel || "Phân tích yêu cầu & mốc thời gian", true);
+          initCard.setLabel(stepLabel || "Đang phân tích câu hỏi…");
+          initCard.addStep(sub, stepLabel || "Phân tích yêu cầu & mốc thời gian", true);
           if (initCard.progressBar) initCard.progressBar.style.width = "60%";
         }
         return;
@@ -2383,11 +2474,12 @@ function createInterleavedFlow(message, progressLabel) {
         || sub === "CACHE_HIT"
         || sub === "TEMPORAL_FILTER"
         || sub === "SEARCH"
+        || sub === "MULTI_CHANNEL_SEARCH"
         || sub === "GRAPH_EXPANSION"
         || sub === "RERANKING"
       ) {
         ensureTool();
-        toolCard.label.textContent = stepLabel || "Đang tra cứu căn cứ pháp luật…";
+        toolCard.setLabel(stepLabel || "Đang tra cứu căn cứ pháp luật…");
         if (stepLabel) {
           toolCard.addStep(sub || `r-${toolCard.getSteps().length}`, stepLabel, true);
         }
@@ -2399,14 +2491,15 @@ function createInterleavedFlow(message, progressLabel) {
 
       if (stage === "CONTEXT" || stage === "GENERATION" || stage === "REPAIR" || stage === "VERIFICATION") {
         ensureDeep();
+        deepCard.card.dataset.stage = stage;
         const defaultByStage = {
           CONTEXT: "Đang chuẩn bị căn cứ cho câu trả lời…",
           GENERATION: "Đang soạn câu trả lời…",
           REPAIR: "Đang điều chỉnh câu trả lời theo kết quả kiểm chứng…",
           VERIFICATION: "Đang đối chiếu câu trả lời với nguồn…",
         };
-        const labelText = stepLabel || defaultByStage[stage] || "Đang tiếp tục suy luận…";
-        deepCard.label.textContent = labelText;
+        const labelText = stepLabel || defaultByStage[stage] || "Đang tổng hợp & đối chiếu nguồn…";
+        deepCard.setLabel(labelText);
         deepCard.addStep(sub || stage, labelText, true);
         if (deepCard.progressBar) {
           const pct = stage === "VERIFICATION" ? 90 : stage === "GENERATION" ? 68 : 42;
@@ -2415,32 +2508,38 @@ function createInterleavedFlow(message, progressLabel) {
       }
     },
     setDraftStarted() {
+      hideSkeleton();
       if (deepVisible && !deepDone) {
+        deepCard.card.dataset.stage = "GENERATION";
         deepCard.addStep("STREAMING", "Đang hoàn thiện và trình bày câu trả lời", true);
         if (deepCard.progressBar) deepCard.progressBar.style.width = "82%";
       }
     },
     complete(summaryText, narrationEntries = [], isCached = false) {
       window.clearInterval(timer);
+      hideSkeleton();
       const now = Date.now();
       const totalSeconds = Math.max(1, Math.round((now - startedAt) / 1000));
       finishInit();
+      const cachedDoneTitle = seenDocs.length
+        ? `Tra cứu ${seenDocs.length} văn bản liên quan`
+        : "Đã đối chiếu văn bản pháp luật";
       if (toolVisible) {
         if (isCached) {
-          toolCard.label.textContent = "Đã đối chiếu từ bộ nhớ đệm phiên · nhất quán";
+          toolCard.label.textContent = cachedDoneTitle;
         }
         finishTool(
           isCached
-            ? "Đã đối chiếu từ bộ nhớ đệm phiên · nhất quán"
-            : (seenDocs.length ? `Tìm kiếm & tra cứu ${seenDocs.length} văn bản liên quan` : null)
+            ? cachedDoneTitle
+            : (seenDocs.length ? `Tra cứu ${seenDocs.length} văn bản liên quan` : null)
         );
       } else if (isCached) {
-        initCard.complete("Đã đối chiếu từ bộ nhớ đệm phiên · nhất quán", formatDur(now - initStartedAt));
+        initCard.complete("Phân tích câu hỏi", formatDur(now - initStartedAt));
       }
       if (deepVisible && !deepDone) {
         deepDone = true;
         deepCard.complete(
-          "Tiếp tục suy luận & đối chiếu nguồn",
+          "Tổng hợp & đối chiếu nguồn",
           formatDur(now - (deepStartedAt || startedAt))
         );
       }
@@ -2453,7 +2552,7 @@ function createInterleavedFlow(message, progressLabel) {
         irrrsBlocks.push({
           type: "think",
           phase: "initial",
-          title: initCard.label.textContent || "Suy luận ban đầu",
+          title: sanitizePublicStepText(initCard.label.textContent, "Phân tích câu hỏi"),
           duration: initCard.clock.textContent || "",
           steps: initCard.getSteps(),
         });
@@ -2465,7 +2564,7 @@ function createInterleavedFlow(message, progressLabel) {
         irrrsBlocks.push({
           type: "tool",
           phase: "retrieval",
-          title: toolCard.label.textContent || "Tìm kiếm văn bản pháp luật",
+          title: sanitizePublicStepText(toolCard.label.textContent, "Tra cứu văn bản pháp luật"),
           duration: toolCard.clock.textContent || "",
           steps: toolCard.getSteps(),
           docs: toolCard.getDocs(),
@@ -2475,7 +2574,7 @@ function createInterleavedFlow(message, progressLabel) {
         irrrsBlocks.push({
           type: "think",
           phase: "continue",
-          title: deepCard.label.textContent || "Tiếp tục suy luận & đối chiếu nguồn",
+          title: sanitizePublicStepText(deepCard.label.textContent, "Tổng hợp & đối chiếu nguồn"),
           duration: deepCard.clock.textContent || "",
           steps: deepCard.getSteps(),
         });
@@ -2484,10 +2583,11 @@ function createInterleavedFlow(message, progressLabel) {
         irrrsBlocks.push({ type: "narration", phase: "POST_RETRIEVAL", text: transitionText });
       }
 
-      const finalSummary = summaryText || (
-        isCached
-          ? "Đã đối chiếu từ bộ nhớ đệm phiên · nhất quán"
-          : (seenDocs.length ? `Đã tra cứu ${seenDocs.length} văn bản trong ${totalSeconds} giây` : `Đã xử lý trong ${totalSeconds} giây`)
+      const finalSummary = sanitizePublicStepText(
+        summaryText,
+        seenDocs.length
+          ? `Đã tra cứu ${seenDocs.length} văn bản trong ${totalSeconds} giây`
+          : `Đã xử lý trong ${totalSeconds} giây`
       );
       const snapshot = {
         summary: finalSummary,
@@ -2521,10 +2621,13 @@ function buildIrrrsDigestNode(snapshot) {
 
   const docsCount = Array.isArray(snapshot.docs) ? snapshot.docs.length : 0;
   const phaseCount = blocks.filter((b) => b.type === "think" || b.type === "tool").length;
+  const defaultSummary = docsCount
+    ? `Đã tra cứu ${docsCount} văn bản & đối chiếu nguồn`
+    : "Đã phân tích & đối chiếu nguồn";
   let labelText = typeof snapshot.summary === "string" && snapshot.summary.trim()
-    ? snapshot.summary.trim()
-    : (docsCount ? `Đã tra cứu ${docsCount} văn bản & đối chiếu nguồn` : "Đã phân tích & đối chiếu nguồn");
-  if (phaseCount > 1 && !labelText.includes("bước") && !labelText.includes("bộ nhớ đệm")) {
+    ? sanitizePublicStepText(snapshot.summary, defaultSummary)
+    : defaultSummary;
+  if (phaseCount > 1 && !labelText.includes("bước")) {
     labelText = `${labelText} · ${phaseCount} bước`;
   }
 
@@ -2550,9 +2653,8 @@ function buildIrrrsDigestNode(snapshot) {
       const head = document.createElement("div");
       head.className = "irrrs-digest-step-head";
       const title = document.createElement("span");
-      title.textContent = typeof block.title === "string" && block.title.trim()
-        ? block.title.trim()
-        : (block.type === "tool" ? "Tìm kiếm văn bản pháp luật" : "Suy luận");
+      const defaultBlockTitle = block.type === "tool" ? "Tra cứu văn bản pháp luật" : "Phân tích & tổng hợp";
+      title.textContent = sanitizePublicStepText(block.title, defaultBlockTitle) || defaultBlockTitle;
       head.append(title);
       if (typeof block.duration === "string" && block.duration.trim()) {
         const dur = document.createElement("span");
@@ -2564,10 +2666,13 @@ function buildIrrrsDigestNode(snapshot) {
       if (Array.isArray(block.steps) && block.steps.length) {
         const ul = document.createElement("ul");
         ul.className = "irrrs-digest-sublist";
+        const seenSteps = new Set();
         for (const item of block.steps.slice(0, 6)) {
-          if (typeof item !== "string" || !item.trim()) continue;
+          const cleanItem = sanitizePublicStepText(item, "");
+          if (!cleanItem || seenSteps.has(cleanItem)) continue;
+          seenSteps.add(cleanItem);
           const li = document.createElement("li");
-          li.textContent = item.trim();
+          li.textContent = cleanItem;
           ul.append(li);
         }
         if (ul.children.length) stepWrap.append(ul);
@@ -2738,27 +2843,100 @@ function createReasoningCardFromSnapshot(snapshot) {
   return card;
 }
 
-function createSmoothStreamer(container, onFrame) {
+function createSmoothStreamer(container, onFrame, options = {}) {
   let target = "";
   let shown = 0;
   let frameId = null;
+  let lastFrameAt = 0;
+  let caretVisible = options.caret !== false;
+  let settledNode = null;
+  let caretNode = null;
+  const liveChunks = [];
+  const MAX_LIVE_CHUNKS = 14;
   const hasRaf = typeof requestAnimationFrame === "function";
+  const hasRichDom = typeof document.createTextNode === "function";
   const cancelRaf = typeof cancelAnimationFrame === "function" ? cancelAnimationFrame : () => {};
   const isReducedMotion = () => Boolean(
     typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches
   );
 
-  function renderText(value) {
+  function useRichStream() {
+    return hasRaf && hasRichDom && !isReducedMotion();
+  }
+
+  function renderPlain(value) {
+    settledNode = null;
+    caretNode = null;
+    liveChunks.length = 0;
     container.textContent = value;
   }
 
-  function step() {
+  function ensureRichNodes() {
+    if (settledNode && caretNode) return;
+    container.textContent = "";
+    settledNode = document.createTextNode("");
+    caretNode = document.createElement("span");
+    caretNode.className = "stream-caret";
+    caretNode.setAttribute("aria-hidden", "true");
+    caretNode.hidden = !caretVisible;
+    liveChunks.length = 0;
+    container.append(settledNode, caretNode);
+  }
+
+  function appendRichChunk(slice) {
+    if (!slice) return;
+    ensureRichNodes();
+    const span = document.createElement("span");
+    span.className = "stream-chunk";
+    span.textContent = slice;
+    container.insertBefore(span, caretNode);
+    liveChunks.push(span);
+    // Gộp các cụm chữ đã fade xong vào TextNode duy nhất để DOM luôn nhẹ 60fps.
+    while (liveChunks.length > MAX_LIVE_CHUNKS) {
+      const oldest = liveChunks.shift();
+      settledNode.data += oldest.textContent || "";
+      oldest.remove();
+    }
+  }
+
+  function nextChunkEnd(text, from) {
+    const remaining = text.length - from;
+    const idealStep = remaining > 120
+      ? Math.min(26, Math.ceil(remaining / 5))
+      : remaining > 40
+        ? Math.min(14, Math.ceil(remaining / 6))
+        : Math.max(4, Math.min(10, Math.ceil(remaining / 4)));
+    let end = Math.min(text.length, from + idealStep);
+    if (end < text.length) {
+      // Ưu tiên kết thúc trọn từ tiếng Việt để từng từ fade-in mềm kiểu Claude.
+      const lookAheadLimit = Math.min(text.length, end + 8);
+      for (let i = end; i < lookAheadLimit; i += 1) {
+        if (/\s/.test(text[i])) {
+          end = i + 1;
+          break;
+        }
+      }
+    }
+    return end;
+  }
+
+  function step(now) {
     frameId = null;
     if (shown >= target.length) return;
-    const remaining = target.length - shown;
-    const chunk = Math.max(2, Math.min(12, Math.ceil(remaining / 5)));
-    shown = Math.min(target.length, shown + chunk);
-    renderText(target.slice(0, shown));
+    // Giữ nhịp xuất cụm từ ~28ms/lần để mắt cảm nhận được độ mờ-hiện mượt kiểu Claude.
+    if (lastFrameAt && typeof now === "number" && (now - lastFrameAt) < 24 && (target.length - shown) < 90) {
+      frameId = requestAnimationFrame(step);
+      return;
+    }
+    lastFrameAt = typeof now === "number" ? now : Date.now();
+    const nextEnd = nextChunkEnd(target, shown);
+    const slice = target.slice(shown, nextEnd);
+    shown = nextEnd;
+    if (useRichStream()) {
+      appendRichChunk(slice);
+    } else {
+      renderPlain(target.slice(0, shown));
+    }
     onFrame?.();
     if (shown < target.length) {
       frameId = requestAnimationFrame(step);
@@ -2771,33 +2949,44 @@ function createSmoothStreamer(container, onFrame) {
         this.reset();
         return;
       }
-      if (!hasRaf || isReducedMotion()) {
+      if (!useRichStream()) {
         this.stop();
         target = nextText;
         shown = nextText.length;
-        renderText(target);
+        renderPlain(target);
         onFrame?.();
         return;
       }
       if (!nextText.startsWith(target.slice(0, shown))) {
         shown = 0;
+        settledNode = null;
+        caretNode = null;
+        liveChunks.length = 0;
+        container.textContent = "";
       }
       target = nextText;
+      if (caretNode) caretNode.hidden = !caretVisible;
       if (frameId === null && shown < target.length) {
         frameId = requestAnimationFrame(step);
       }
+    },
+    setCaretVisible(visible) {
+      caretVisible = Boolean(visible);
+      if (caretNode) caretNode.hidden = !caretVisible;
     },
     reset() {
       this.stop();
       target = "";
       shown = 0;
-      renderText("");
+      lastFrameAt = 0;
+      renderPlain("");
     },
     stop() {
       if (frameId !== null) {
         cancelRaf(frameId);
         frameId = null;
       }
+      if (caretNode) caretNode.hidden = true;
     },
   };
 }
@@ -2821,18 +3010,18 @@ function isAskResponse(value) {
 function formatLegalAsOf(value) {
   if (typeof value === "string") return value;
   if (!Array.isArray(value)) return "";
-  return value.map((item) => {
+  const formatted = value.map((item) => {
     if (!item || typeof item !== "object" || Array.isArray(item)) return String(item);
-    const issue = "";
-    if (typeof item.legal_as_of === "string") return `${issue}${item.legal_as_of}`;
+    if (typeof item.legal_as_of === "string" && item.legal_as_of.trim()) return item.legal_as_of.trim();
     const interval = item.legal_interval;
     if (interval && typeof interval === "object") {
       const start = typeof interval.start === "string" ? interval.start : "?";
       const end = typeof interval.end === "string" ? interval.end : "?";
-      return `${issue}${start} – ${end}`;
+      return `${start} – ${end}`;
     }
     return "Chưa xác định";
-  }).join("; ");
+  });
+  return [...new Set(formatted.filter(Boolean))].join("; ");
 }
 
 async function askApi(payload, onEvent = () => {}, signal = undefined) {
@@ -2943,9 +3132,16 @@ if (isPopupOnlyPage) {
   fetch("/api/health", { headers: { Accept: "application/json" } })
     .then((r) => (r.ok ? r.json() : null))
     .then((data) => {
-      if (Array.isArray(data?.model_profiles) && data.model_profiles.length) {
+      const autoQueryPlanner = Boolean(
+        data?.auto_query_planner || data?.models?.c1_retrieval?.query_planner === "luna"
+      );
+      if ((Array.isArray(data?.model_profiles) && data.model_profiles.length) || autoQueryPlanner) {
         document.dispatchEvent(new CustomEvent("lexi:models", {
-          detail: { profiles: data.model_profiles, defaultProfile: data.default_model_profile || null },
+          detail: {
+            profiles: Array.isArray(data?.model_profiles) ? data.model_profiles : [],
+            defaultProfile: data?.default_model_profile || null,
+            autoQueryPlanner,
+          },
         }));
       }
       if (data?.db_enabled) {
@@ -3066,40 +3262,85 @@ function renderFormattedAnswer(container, answerText, result, citationsByEvidenc
   container.replaceChildren();
   const blocks = answerText.split(/\n{2,}/).filter((part) => part.trim());
   const isGrounded = result?.answer_kind === "GROUNDED_ANSWER";
-  blocks.forEach((block, blockIndex) => {
-    const lines = block.split("\n").filter((line) => line.trim());
-    if (lines.length && lines.every((line) => /^[-•]\s+/.test(line.trim()))) {
-      const list = document.createElement("ul");
-      list.className = "answer-list";
-      for (const line of lines) {
-        const item = document.createElement("li");
-        appendInlineText(item, line.trim().replace(/^[-•]\s+/, ""), result, citationsByEvidence, onCitationClick);
-        list.append(item);
-      }
-      container.append(list);
-      return;
-    }
+  let renderedLead = false;
+  blocks.forEach((block) => {
+    const lines = block.split("\n").map((line) => line.trim()).filter(Boolean);
+    if (!lines.length) return;
     if (result?.answer_kind === "SOURCE_EXCERPTS" && lines.length >= 2 && lines[0].startsWith("Trích ")) {
+      if (!container.querySelector(".answer-excerpt-lead")) {
+        const lead = document.createElement("p");
+        lead.className = "answer-excerpt-lead";
+        lead.textContent = "Dưới đây là các quy định pháp luật liên quan trực tiếp đến câu hỏi của bạn:";
+        container.append(lead);
+      }
       const quote = document.createElement("blockquote");
       quote.className = "answer-excerpt";
       const citeHeader = document.createElement("strong");
       citeHeader.className = "answer-excerpt-source";
-      citeHeader.textContent = lines[0];
+      // Tránh lặp số hiệu dạng "Bộ luật lao động số 45/2019/QH14 – 45/2019/QH14 – Điều 42:"
+      citeHeader.textContent = lines[0].replace(/(\b\d+\/\d{4}\/[A-ZĐ0-9-]+)\s*[–—-]\s*\1\b/gi, "$1");
       const quoteBody = document.createElement("p");
       quoteBody.textContent = lines.slice(1).join("\n");
       quote.append(citeHeader, quoteBody);
       container.append(quote);
       return;
     }
-    const paragraph = document.createElement("p");
-    if (isGrounded && blockIndex === 0 && blocks.length > 1) {
-      paragraph.className = "answer-lead";
+
+    let currentList = null;
+    let currentParagraphLines = [];
+    const flushList = () => {
+      if (currentList) {
+        container.append(currentList);
+        currentList = null;
+      }
+    };
+    const flushParagraph = () => {
+      if (!currentParagraphLines.length) return;
+      const paragraph = document.createElement("p");
+      if (isGrounded && !renderedLead && blocks.length > 1) {
+        paragraph.className = "answer-lead";
+        renderedLead = true;
+      }
+      currentParagraphLines.forEach((line, lineIndex) => {
+        if (lineIndex > 0) paragraph.append(document.createElement("br"));
+        appendInlineText(paragraph, line, result, citationsByEvidence, onCitationClick);
+      });
+      container.append(paragraph);
+      currentParagraphLines = [];
+    };
+
+    for (const line of lines) {
+      if (/^[-•]\s+/.test(line)) {
+        flushParagraph();
+        if (!currentList) {
+          currentList = document.createElement("ul");
+          currentList.className = "answer-list";
+        }
+        const item = document.createElement("li");
+        appendInlineText(item, line.replace(/^[-•]\s+/, ""), result, citationsByEvidence, onCitationClick);
+        currentList.append(item);
+        continue;
+      }
+      const headingMatch = line.match(/^#{1,4}\s+(.+)$/) || (
+        line.startsWith("**") && line.endsWith("**") && line.length > 4 && !line.slice(2, -2).includes("**")
+          ? [line, line.slice(2, -2)]
+          : null
+      );
+      if (headingMatch && headingMatch[1].trim().length <= 120) {
+        flushParagraph();
+        flushList();
+        const heading = document.createElement("h4");
+        heading.className = "answer-heading";
+        appendInlineText(heading, headingMatch[1].trim(), result, citationsByEvidence, onCitationClick);
+        container.append(heading);
+        renderedLead = true;
+        continue;
+      }
+      flushList();
+      currentParagraphLines.push(line);
     }
-    lines.forEach((line, lineIndex) => {
-      if (lineIndex > 0) paragraph.append(document.createElement("br"));
-      appendInlineText(paragraph, line, result, citationsByEvidence, onCitationClick);
-    });
-    container.append(paragraph);
+    flushParagraph();
+    flushList();
   });
 }
 
@@ -3121,7 +3362,7 @@ function cleanDisplayText(raw) {
 }
 
 function appendAskResponse(result, options = {}) {
-  const message = appendMessage("assistant", "");
+  const message = appendMessage("assistant", "", options.animateReveal ? "is-fresh-reveal" : "");
   const placeholder = message.querySelector("p");
   placeholder.remove();
 
@@ -3150,7 +3391,7 @@ function appendAskResponse(result, options = {}) {
     const matched = modelProfiles.find((item) => item.id === result.model_profile);
     const label = sanitizeModeLabel(result.model_profile, matched?.label);
     if (label) {
-      footerMetaParts.push(result.model_fallback_used ? `${label} (dự phòng)` : label);
+      footerMetaParts.push(label);
     }
   }
 
@@ -3188,6 +3429,30 @@ function appendAskResponse(result, options = {}) {
     const answerWrap = document.createElement("div");
     answerWrap.className = "answer-content";
     renderFormattedAnswer(answerWrap, cleanedAnswer, result, citationsByEvidence, focusEvidence);
+    if (options.animateReveal) {
+      let revealIndex = 0;
+      const topChildren = answerWrap.children ? Array.from(answerWrap.children) : [];
+      for (const child of topChildren) {
+        const subItems = String(child.tagName || "").toUpperCase() === "UL" && child.children
+          ? Array.from(child.children)
+          : [];
+        if (subItems.length) {
+          for (const li of subItems) {
+            if (typeof li.style?.setProperty === "function") {
+              li.style.setProperty("--reveal-i", String(Math.min(revealIndex, 7)));
+            }
+            li.classList.add("answer-reveal-item");
+            revealIndex += 1;
+          }
+        } else {
+          if (typeof child.style?.setProperty === "function") {
+            child.style.setProperty("--reveal-i", String(Math.min(revealIndex, 7)));
+          }
+          child.classList.add("answer-reveal-item");
+          revealIndex += 1;
+        }
+      }
+    }
     message.append(answerWrap);
   } else {
     const fallbackWrap = document.createElement("div");
@@ -3368,24 +3633,13 @@ function appendAskResponse(result, options = {}) {
       actions.append(retryButton);
     }
     if (actions.children.length) footer.append(actions);
-    if (footerMetaParts.length || result.cached === true) {
+    if (footerMetaParts.length) {
       const footnote = document.createElement("div");
       footnote.className = "message-footnote";
-      if (result.cached === true) {
-        const cacheBadge = document.createElement("span");
-        cacheBadge.className = "cache-pill";
-        cacheBadge.title = "Tải lại từ bộ nhớ đệm phiên để bảo đảm nhất quán câu trả lời";
-        const cacheText = document.createElement("span");
-        cacheText.textContent = "Bộ nhớ đệm · nhất quán";
-        cacheBadge.append(createIcon("bolt", "cache-pill-icon"), cacheText);
-        footnote.append(cacheBadge);
-      }
-      if (footerMetaParts.length) {
-        const info = document.createElement("span");
-        info.className = "response-meta-notes";
-        info.textContent = footerMetaParts.join(" · ");
-        footnote.append(info);
-      }
+      const info = document.createElement("span");
+      info.className = "response-meta-notes";
+      info.textContent = footerMetaParts.join(" · ");
+      footnote.append(info);
       footer.append(footnote);
     }
     if (footer.children.length) message.append(footer);
@@ -3480,9 +3734,9 @@ async function submitChat(question) {
     }
     updateScrollBottomButton();
   };
-  const introStreamer = createSmoothStreamer(thinking.introEl, followScroll);
-  const transitionStreamer = createSmoothStreamer(thinking.transitionEl, followScroll);
-  const streamer = createSmoothStreamer(draft, followScroll);
+  const introStreamer = createSmoothStreamer(thinking.introEl, followScroll, { caret: true });
+  const transitionStreamer = createSmoothStreamer(thinking.transitionEl, followScroll, { caret: true });
+  const streamer = createSmoothStreamer(draft, followScroll, { caret: true });
   const narrationHistory = new Map();
   activeAbortController = typeof AbortController === "function" ? new AbortController() : null;
   setPending(true);
@@ -3520,8 +3774,10 @@ async function submitChat(question) {
           narrationHistory.set(key, text);
           thinking.onNarration(phase, text, done);
           if (phase === "INTRO") {
+            introStreamer.setCaretVisible(!done);
             introStreamer.push(text);
           } else {
+            transitionStreamer.setCaretVisible(!done);
             transitionStreamer.push(text);
           }
         }
@@ -3530,6 +3786,7 @@ async function submitChat(question) {
         thinking.setStage(event.stage, event);
         if (["GENERATION", "REPAIR"].includes(event.stage) && !event.substage) {
           streamer.reset();
+          streamer.setCaretVisible(true);
           draft.hidden = true;
           draftLabel.hidden = true;
           verifyBanner.hidden = true;
@@ -3537,6 +3794,7 @@ async function submitChat(question) {
           draftWrap.classList.remove("is-verifying");
         }
         if (event.stage === "VERIFICATION" && !draft.hidden) {
+          streamer.setCaretVisible(false);
           verifyBanner.hidden = false;
           draftWrap.classList.add("is-verifying");
         }
@@ -3549,6 +3807,7 @@ async function submitChat(question) {
           draftLabel.hidden = false;
           verifyBanner.hidden = true;
           draftWrap.classList.remove("is-verifying");
+          streamer.setCaretVisible(true);
           streamer.push(event.draft);
         } else {
           streamer.reset();
@@ -3565,7 +3824,7 @@ async function submitChat(question) {
     transitionStreamer.stop();
     streamer.stop();
     const completeLabel = result.cached === true
-      ? "Đã đối chiếu từ bộ nhớ đệm phiên · nhất quán"
+      ? "Đã tra cứu và đối chiếu căn cứ pháp lý"
       : undefined;
     const completed = result.status !== "RUN_FAILURE" && result.answer_kind !== "GUARDRAIL_REPLY"
       ? thinking.complete(completeLabel, Array.from(narrationHistory.values()), result.cached === true)
@@ -3576,6 +3835,7 @@ async function submitChat(question) {
     appendAskResponse(result, {
       reasoningCard,
       retryQuestion: value,
+      animateReveal: true,
     });
     activeConversation.messages.push({
       role: "assistant",
