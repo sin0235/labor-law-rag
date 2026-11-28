@@ -471,6 +471,15 @@ class B0Pipeline:
     ) -> dict:
         if not isinstance(question, str) or not question.strip():
             raise B0PipelineError("question phải là chuỗi không rỗng")
+        from labor_law_rag.retrieval.query_compiler import emit_progress
+
+        emit_progress(
+            {
+                "stage": "RETRIEVAL",
+                "substage": "QUERY_ANALYSIS",
+                "detail": "Đang phân tích câu hỏi và xác định yêu cầu tra cứu…",
+            }
+        )
         query_plan = compile_query(
             question,
             legal_as_of=legal_as_of,
@@ -493,6 +502,13 @@ class B0Pipeline:
             }
             if not mask["eligible_row_ids"]:
                 return self._no_eligible_result(query_plan)
+        emit_progress(
+            {
+                "stage": "RETRIEVAL",
+                "substage": "SEARCH",
+                "detail": "Đang tìm kiếm điều khoản phù hợp trên kho văn bản…",
+            }
+        )
         exact_hits = retrieve_exact_reference_seeds(
             query_plan, self.exact_index_dir, namespace="expand", limit=100, **mask
         )
@@ -515,6 +531,14 @@ class B0Pipeline:
             for row in self.metadata_rows
             if row["source_entity_id"] in source_ids
         ]
+        emit_progress(
+            {
+                "stage": "RETRIEVAL",
+                "substage": "RERANKING",
+                "detail": "Đang xếp hạng lại các điều khoản sát câu hỏi nhất…",
+                "meta": {"window_count": len(windows)},
+            }
+        )
         reranked = self.reranker.rerank(question, windows, source_budget=self.candidate_budget)
         if len(reranked) != len(windows):
             raise B0PipelineError("reranker không trả score cho mọi B0 window")

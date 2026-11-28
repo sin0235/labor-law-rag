@@ -72,6 +72,9 @@ class OpenAICompatGenerator:
         base_url: str,
         model: str,
         api_key_env: str = "LLM_API_KEY",
+        fallback_api_key_envs: tuple[str, ...] = (),
+        fallback_model: str | None = None,
+        prompt_cache_key: str | None = None,
         max_new_tokens: int = 2048,
         timeout_seconds: float = 300.0,
         schema_in_prompt: bool = True,
@@ -84,13 +87,32 @@ class OpenAICompatGenerator:
             raise ValueError("generator.base_url phải là chuỗi không rỗng")
         if not isinstance(model, str) or not model.strip():
             raise ValueError("generator.model phải là chuỗi không rỗng")
+        if fallback_model is not None and (
+            not isinstance(fallback_model, str) or not fallback_model.strip()
+        ):
+            raise ValueError("generator.fallback_model phải là chuỗi không rỗng")
+        if prompt_cache_key is not None and (
+            not isinstance(prompt_cache_key, str) or not prompt_cache_key.strip()
+        ):
+            raise ValueError("generator.prompt_cache_key phải là chuỗi không rỗng")
         if type(max_new_tokens) is not int or max_new_tokens <= 0:
             raise ValueError("max_new_tokens phải là số nguyên dương")
-        key = os.environ.get(api_key_env, "")
+        key = ""
+        for env_name in (api_key_env, *fallback_api_key_envs):
+            candidate = os.environ.get(env_name, "").strip()
+            if candidate:
+                key = candidate
+                break
         if not key:
             raise GenerationError(f"thiếu API key trong biến môi trường {api_key_env}")
         self.base_url = base_url.rstrip("/")
         self.model = model
+        self.fallback_model = (
+            fallback_model.strip()
+            if isinstance(fallback_model, str) and fallback_model.strip() != model.strip()
+            else None
+        )
+        self.prompt_cache_key = prompt_cache_key.strip() if prompt_cache_key else None
         self.max_new_tokens = max_new_tokens
         self.schema_in_prompt = schema_in_prompt
         self.answer_mode = answer_mode
@@ -172,6 +194,133 @@ class OpenAICompatGenerator:
         }.get(self._mode(context), generator_output_schema)
         return build(context)
 
+    def plan_query(self, question: str) -> str:
+        from labor_law_rag.retrieval.luna_query_planner import (
+            LUNA_PLAN_INSTRUCTIONS,
+            LUNA_PLAN_SCHEMA,
+        )
+
+        try:
+            response = self._client.post(
+                f"{self.base_url}/chat/completions",
+                json={
+                    "model": self.model,
+                    "messages": [
+                        {
+                            "role": "system",
+                            "content": LUNA_PLAN_INSTRUCTIONS
+                            + " Trả đúng một object JSON theo schema sau: "
+                            + json.dumps(LUNA_PLAN_SCHEMA, ensure_ascii=False),
+                        },
+                        {
+                            "role": "user",
+                            "content": json.dumps({"question": question}, ensure_ascii=False),
+                        },
+                    ],
+                    "max_tokens": 1200,
+                    "response_format": {"type": "json_object"},
+                },
+                timeout=18.0,
+            )
+            raw, finish, _, _ = self._parse_json_response(response)
+        except (httpx.HTTPError, GenerationError) as error:
+            raise ValueError("Luna không trả được kế hoạch tra cứu") from error
+        if finish == "length" or not raw.strip():
+            raise ValueError("Kế hoạch tra cứu Luna chưa đầy đủ")
+        fence = _FENCE.match(raw)
+        return fence.group(1) if fence else raw.strip()
+
+    def _invoke_model(
+        self,
+        model_name: str,
+        messages: list[dict],
+        schema: dict,
+        *,
+        repair_feedback: dict | None,
+        on_text: Callable[[str], None] | None,
+    ) -> tuple[str, str | None, str | None, object, bool, float]:
+        from labor_law_rag.retrieval.query_compiler import emit_progress
+
+        stream_requested = on_text is not None
+        body = {
+            "model": model_name,
+            "messages": messages,
+            "max_tokens": self.max_new_tokens,
+            "response_format": {
+                "type": "json_schema",
+                "json_schema": {"name": "generator_output", "schema": schema},
+            },
+            **({"prompt_cache_key": self.prompt_cache_key} if self.prompt_cache_key else {}),
+            **({"stream": True} if stream_requested else {}),
+        }
+        started = time.perf_counter()
+        raw = ""
+        finish = None
+        response_model = None
+        usage = None
+        streamed_directly = False
+        try:
+            if stream_requested:
+                with self._client.stream(
+                    "POST", f"{self.base_url}/chat/completions", json=body
+                ) as response:
+                    content_type = response.headers.get("content-type", "").casefold()
+                    if response.status_code == 200 and "text/event-stream" in content_type:
+                        streamed_directly = True
+                        chunks: list[str] = []
+                        thinking_notified = False
+                        for line in response.iter_lines():
+                            stripped = line.strip()
+                            if not stripped or not stripped.startswith("data:"):
+                                continue
+                            data_text = stripped[5:].strip()
+                            if data_text == "[DONE]":
+                                break
+                            try:
+                                chunk = json.loads(data_text)
+                            except ValueError:
+                                continue
+                            if not isinstance(chunk, dict):
+                                continue
+                            if chunk.get("model"):
+                                response_model = chunk.get("model")
+                            if chunk.get("usage"):
+                                usage = chunk.get("usage")
+                            chunk_choices = chunk.get("choices")
+                            if not isinstance(chunk_choices, list) or not chunk_choices:
+                                continue
+                            first = chunk_choices[0] if isinstance(chunk_choices[0], dict) else {}
+                            if first.get("finish_reason"):
+                                finish = first.get("finish_reason")
+                            delta = first.get("delta")
+                            if not isinstance(delta, dict):
+                                continue
+                            reasoning = delta.get("reasoning_content") or delta.get("reasoning")
+                            if isinstance(reasoning, str) and reasoning and not thinking_notified:
+                                thinking_notified = True
+                                emit_progress(
+                                    {
+                                        "stage": "REPAIR" if repair_feedback else "GENERATION",
+                                        "substage": "THINKING",
+                                        "detail": "Đang tổng hợp căn cứ và lập luận câu trả lời…",
+                                    }
+                                )
+                            piece = delta.get("content")
+                            if isinstance(piece, str) and piece:
+                                chunks.append(piece)
+                                on_text(piece)
+                        raw = "".join(chunks)
+                    else:
+                        response.read()
+                        raw, finish, response_model, usage = self._parse_json_response(response)
+            else:
+                response = self._client.post(f"{self.base_url}/chat/completions", json=body)
+                raw, finish, response_model, usage = self._parse_json_response(response)
+        except httpx.HTTPError as error:
+            raise GenerationError(f"không gọi được generator: {type(error).__name__}") from error
+        elapsed = time.perf_counter() - started
+        return raw, finish, response_model, usage, streamed_directly, elapsed
+
     def generate(
         self,
         context: dict,
@@ -179,6 +328,8 @@ class OpenAICompatGenerator:
         repair_feedback: dict | None = None,
         on_text: Callable[[str], None] | None = None,
     ) -> str:
+        from labor_law_rag.retrieval.query_compiler import emit_progress
+
         value = validate_generator_context(context)
         schema = self._schema(value)
         messages = self.messages(value, repair_feedback)
@@ -189,21 +340,129 @@ class OpenAICompatGenerator:
             repair=repair_feedback is not None,
             generator=self.model,
         )
-        body = {
-            "model": self.model,
-            "messages": messages,
-            "max_tokens": self.max_new_tokens,
-            "response_format": {
-                "type": "json_schema",
-                "json_schema": {"name": "generator_output", "schema": schema},
-            },
-        }
-        started = time.perf_counter()
+        fallback_used = False
         try:
-            response = self._client.post(f"{self.base_url}/chat/completions", json=body)
-        except httpx.HTTPError as error:
-            raise GenerationError(f"không gọi được generator: {type(error).__name__}") from error
-        elapsed = time.perf_counter() - started
+            raw, finish, response_model, usage, streamed_directly, elapsed = self._invoke_model(
+                self.model,
+                messages,
+                schema,
+                repair_feedback=repair_feedback,
+                on_text=on_text,
+            )
+        except GenerationError:
+            if not self.fallback_model:
+                raise
+            fallback_used = True
+            emit_progress(
+                {
+                    "stage": "REPAIR" if repair_feedback else "GENERATION",
+                    "substage": "MODEL_FALLBACK",
+                    "detail": "Mô hình chính đang bận, đang chuyển sang mô hình dự phòng…",
+                }
+            )
+            raw, finish, response_model, usage, streamed_directly, elapsed = self._invoke_model(
+                self.fallback_model,
+                messages,
+                schema,
+                repair_feedback=repair_feedback,
+                on_text=on_text,
+            )
+        match = _FENCE.match(raw)
+        output = match.group(1) if match else raw.strip()
+        cached_tokens = None
+        if isinstance(usage, dict):
+            details = usage.get("prompt_tokens_details")
+            if isinstance(details, dict) and isinstance(details.get("cached_tokens"), int):
+                cached_tokens = details["cached_tokens"]
+        self.last_call = {
+            "model": response_model or (self.fallback_model if fallback_used else self.model),
+            "finish_reason": finish,
+            "usage": usage,
+            "elapsed_seconds": round(elapsed, 2),
+            "repair": repair_feedback is not None,
+            "fence_stripped": bool(match),
+            **({"streamed": True} if streamed_directly else {}),
+            **({"fallback_used": True} if fallback_used else {}),
+            **({"cached_tokens": cached_tokens} if cached_tokens is not None else {}),
+        }
+        if on_text is not None and not streamed_directly and output:
+            on_text(output)
+        _debug_event("GENERATION_FINISH", finish_reason=finish, usage=usage)
+        if finish == "length":
+            raise OutputTruncatedError(output)
+        return output
+
+    def stream_narration(
+        self,
+        messages: list[dict],
+        *,
+        model: str | None = None,
+        max_tokens: int = 96,
+        temperature: float = 0.72,
+        on_chunk: Callable[[str], None] | None = None,
+        stop_event=None,
+    ) -> str:
+        """Stream đoạn tường thuật ngắn (không kết luận pháp lý); luôn trả chuỗi rỗng nếu lỗi mạng."""
+        target_model = (model or self.fallback_model or self.model).strip()
+        body: dict = {
+            "model": target_model,
+            "messages": messages,
+            "max_tokens": max_tokens,
+            "temperature": temperature,
+            "stream": True,
+        }
+        if self.prompt_cache_key:
+            body["prompt_cache_key"] = f"{self.prompt_cache_key}:narration"
+        chunks: list[str] = []
+        try:
+            with self._client.stream(
+                "POST", f"{self.base_url}/chat/completions", json=body
+            ) as response:
+                content_type = response.headers.get("content-type", "").casefold()
+                if response.status_code != 200:
+                    return ""
+                if "text/event-stream" in content_type:
+                    for line in response.iter_lines():
+                        if stop_event is not None and stop_event.is_set():
+                            break
+                        stripped = line.strip()
+                        if not stripped or not stripped.startswith("data:"):
+                            continue
+                        data_text = stripped[5:].strip()
+                        if data_text == "[DONE]":
+                            break
+                        try:
+                            chunk = json.loads(data_text)
+                        except ValueError:
+                            continue
+                        if not isinstance(chunk, dict):
+                            continue
+                        chunk_choices = chunk.get("choices")
+                        if not isinstance(chunk_choices, list) or not chunk_choices:
+                            continue
+                        first = chunk_choices[0] if isinstance(chunk_choices[0], dict) else {}
+                        delta = first.get("delta")
+                        if not isinstance(delta, dict):
+                            continue
+                        piece = delta.get("content")
+                        if isinstance(piece, str) and piece:
+                            chunks.append(piece)
+                            if on_chunk is not None:
+                                on_chunk(piece)
+                else:
+                    response.read()
+                    raw, _finish, _rm, _usage = self._parse_json_response(response)
+                    if raw.strip():
+                        chunks.append(raw.strip())
+                        if on_chunk is not None:
+                            on_chunk(raw.strip())
+        except (httpx.HTTPError, GenerationError, OSError, RuntimeError, TypeError, ValueError):
+            return ""
+        return "".join(chunks).strip()
+
+    def _parse_json_response(
+        self, response: httpx.Response
+    ) -> tuple[str, str | None, str | None, object]:
         try:
             payload = response.json()
         except ValueError as error:
@@ -218,20 +477,4 @@ class OpenAICompatGenerator:
         raw = message.get("content") or ""
         if not isinstance(raw, str):
             raise GenerationError("generator trả content không phải chuỗi")
-        match = _FENCE.match(raw)
-        output = match.group(1) if match else raw.strip()
-        finish = choice.get("finish_reason")
-        self.last_call = {
-            "model": payload.get("model"),
-            "finish_reason": finish,
-            "usage": payload.get("usage"),
-            "elapsed_seconds": round(elapsed, 2),
-            "repair": repair_feedback is not None,
-            "fence_stripped": bool(match),
-        }
-        if on_text is not None and output:
-            on_text(output)
-        _debug_event("GENERATION_FINISH", finish_reason=finish, usage=payload.get("usage"))
-        if finish == "length":
-            raise OutputTruncatedError(output)
-        return output
+        return raw, choice.get("finish_reason"), payload.get("model"), payload.get("usage")

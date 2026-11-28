@@ -21,6 +21,7 @@ GRAPH_CONFIG = ROOT / "configs/retrieval/c1_full.json"
 CONTENT_POINTER = ROOT / "data/manifests/expand/content_indexes_current.json"
 RUNTIME_POINTER = ROOT / "data/manifests/expand/runtime_current.json"
 OVERLAYS = (
+    "src/labor_law_rag/api/auth.py",
     "src/labor_law_rag/api/source_document.py",
     "src/labor_law_rag/api/catalog.py",
     "src/labor_law_rag/api/server.py",
@@ -508,15 +509,79 @@ def _validate_b0_citations(index_dir: Path) -> dict:
     }
 
 
+def load_public_demo_env(env_path: Path) -> dict[str, str]:
+    """Chỉ đọc các khóa cấu hình công khai từ file .env; tuyệt đối bỏ qua mọi API key/token."""
+    if not env_path.is_file():
+        raise PackageError(f"Không tìm thấy file env cấu hình demo: {env_path}")
+    allowed = {"9ROUTER_BASE_URL", "MODEL_DEMO", "MODEL_BALANCE", "MODEL_TEST", "DOMAIN_TUNEL"}
+    values: dict[str, str] = {}
+    for line in env_path.read_text(encoding="utf-8").splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#") or "=" not in stripped:
+            continue
+        key, raw = stripped.split("=", 1)
+        key = key.strip()
+        if key not in allowed:
+            continue
+        val = raw.strip().strip('"').strip("'")
+        if val:
+            values[key] = val
+    for required in ("9ROUTER_BASE_URL", "MODEL_DEMO", "MODEL_TEST"):
+        if required not in values:
+            raise PackageError(f"File env thiếu khóa bắt buộc cho luồng 9router: {required}")
+    return values
+
+
+def build_9router_generator_config(public_env: dict[str, str]) -> dict:
+    """Dựng mục `generator` 3 chế độ (Flash / Balance / Pro) cho web_qa_config.json; không chứa secret."""
+    model_flash = public_env["MODEL_TEST"]
+    model_balance = public_env.get("MODEL_BALANCE") or "cx/gpt-6.1-terra"
+    model_pro = public_env["MODEL_DEMO"]
+    return {
+        "backend": "openai_compat",
+        "base_url": public_env["9ROUTER_BASE_URL"],
+        "base_url_env": "9ROUTER_BASE_URL",
+        "api_key_env": "9ROUTER_API_KEY",
+        "answer_mode": "extract_then_answer",
+        "default_profile": "pro",
+        "fallback_profile": "flash",
+        "profiles": {
+            "flash": {
+                "model": model_flash,
+                "model_env": "MODEL_TEST",
+                "label": "Flash",
+                "description": "Phản hồi nhanh, gọn nhẹ",
+            },
+            "balance": {
+                "model": model_balance,
+                "model_env": "MODEL_BALANCE",
+                "label": "Balance",
+                "description": "Cân bằng tốc độ và độ sâu",
+            },
+            "pro": {
+                "model": model_pro,
+                "model_env": "MODEL_DEMO",
+                "label": "Pro",
+                "description": "Phân tích sâu, ưu tiên chất lượng",
+            },
+        },
+    }
+
+
 def collect_bundle(
-    b0_index_dir: Path | None = None, *, c1_only: bool = False
+    b0_index_dir: Path | None = None,
+    *,
+    c1_only: bool = False,
+    remote_generator: dict | None = None,
+    public_domain: str | None = None,
+    serve_seconds: int | None = None,
 ) -> tuple[dict[str, dict], dict]:
     files: dict[str, dict] = {}
     content_pointer, selected = _verify_content_pointer(files)
     pointer, snapshot_manifest, snapshot_dir = _verify_runtime_snapshot(files)
     c1_only = c1_only or (pointer is not None and pointer.get("systems") == ["c1"])
     runtime_selected = pointer is not None and pointer.get("runtime_activated") is True
-    if runtime_selected and c1_only:
+    if runtime_selected and c1_only and remote_generator is None:
         _verify_active_runtime_files(snapshot_manifest)
     b0_relative = b0_dir = None
     if not c1_only:
@@ -587,6 +652,18 @@ def collect_bundle(
         config.update(systems=["c1"], device="cuda:1", max_new_tokens=896)
     else:
         config["b0_index_dir"] = b0_relative_text
+    if remote_generator is not None:
+        config["generator"] = remote_generator
+        config["max_new_tokens"] = 2048
+        if c1_only:
+            # Không nạp Qwen3-32B-AWQ local nên cuda:0 luôn sẵn dùng cho Dense + Reranker.
+            config["device"] = "cuda:0"
+    if isinstance(public_domain, str) and public_domain.strip():
+        config["public_domain"] = public_domain.strip()
+    if serve_seconds is not None:
+        if type(serve_seconds) is not int or serve_seconds <= 0:
+            raise PackageError("serve_seconds phải là số nguyên dương")
+        config["serve_seconds"] = serve_seconds
     if pointer is not None and pointer.get("verifier_policy_path"):
         policy = _pointer_path(
             pointer,
@@ -604,7 +681,7 @@ def collect_bundle(
             expected_sha256=digest,
         )
         config["verifier_policy_path"] = policy.as_posix()
-    if runtime_selected and c1_only:
+    if runtime_selected and c1_only and remote_generator is None:
         receipt_path = _pointer_path(
             pointer,
             "verification_receipt_path",
@@ -947,7 +1024,33 @@ def run_pip(*arguments):
     )
 
 
-def install_dependencies():
+def load_runtime_env():
+    # Nạp biến môi trường từ file riêng tư demo.env/runtime.env mà không in giá trị secret.
+    candidates = []
+    for base in (Path("/kaggle/working"), Path("/kaggle/input")):
+        if not base.is_dir():
+            continue
+        for name in ("demo.env", "runtime.env"):
+            candidates.extend(sorted(base.rglob(name)))
+    loaded_keys = []
+    for env_file in candidates:
+        if not env_file.is_file():
+            continue
+        for line in env_file.read_text(encoding="utf-8", errors="ignore").splitlines():
+            stripped = line.strip()
+            if not stripped or stripped.startswith("#") or "=" not in stripped:
+                continue
+            key, raw = stripped.split("=", 1)
+            key = key.strip()
+            value = raw.strip().strip('"').strip("'")
+            if key and value and not os.environ.get(key):
+                os.environ[key] = value
+                loaded_keys.append(key)
+    if loaded_keys:
+        report("Đã nạp biến môi trường từ file cấu hình riêng tư", keys=sorted(set(loaded_keys)))
+
+
+def install_dependencies(remote_generator=False):
     global phase
     phase = "install"
     report("Đang tạo môi trường Python riêng cho runtime QA")
@@ -976,6 +1079,11 @@ def install_dependencies():
         "setuptools": "75.8.0",
         "wheel": "0.45.1",
     }
+    if remote_generator:
+        # Dùng remote generator (9router) cần httpx và không nạp Qwen3-AWQ local, bỏ gói CUDA nặng.
+        expected_versions["httpx"] = "0.28.1"
+        expected_versions.pop("autoawq", None)
+        expected_versions.pop("llguidance", None)
     run_pip("install", "--no-cache-dir", "setuptools==75.8.0", "wheel==0.45.1")
     run_pip(
         "install", "--no-cache-dir", "--index-url",
@@ -1075,7 +1183,8 @@ def ask_local(system, question):
             status == "PARTIAL"
             and (
                 result.get("coverage") != "PARTIAL"
-                or result.get("reason_code") != "PARTIAL_EVIDENCE"
+                or result.get("reason_code")
+                not in {"PARTIAL_EVIDENCE", "ANSWER_NOT_VERIFIED_EXCERPTS_ONLY"}
             )
         )
     ):
@@ -1138,7 +1247,7 @@ def wait_for_api(process, systems):
     raise TimeoutError("API không ready trong 1800 giây")
 
 
-def start_tunnel():
+def start_tunnel(runtime_config=None):
     global phase, public_url, tunnel_process
     phase = "cloudflare"
     report("API ready; đang tải cloudflared")
@@ -1149,43 +1258,102 @@ def start_tunnel():
     if sha256_file(binary) != CLOUDFLARED_SHA256:
         raise RuntimeError("cloudflared SHA-256 không khớp bản pin")
     binary.chmod(0o755)
-    tunnel_process = subprocess.Popen(
-        [
-            str(binary),
-            "tunnel",
-            "--url",
-            "http://127.0.0.1:8000",
-            "--no-autoupdate",
-            "--protocol",
-            "http2",
-        ],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        bufsize=1,
+    runtime_config = runtime_config if isinstance(runtime_config, dict) else {}
+    tunnel_token = os.environ.get("CLOUDFLARE_TUNNEL_TOKEN", "").strip()
+    custom_domain = (
+        os.environ.get("DOMAIN_TUNEL", "").strip()
+        or str(runtime_config.get("public_domain") or "").strip()
     )
-    lines = queue.Queue()
+    if tunnel_token and custom_domain:
+        report("Khởi chạy Cloudflare Named Tunnel cho domain riêng", domain=custom_domain)
+        tunnel_env = os.environ.copy()
+        tunnel_env["TUNNEL_TOKEN"] = tunnel_token
+        tunnel_process = subprocess.Popen(
+            [
+                str(binary),
+                "tunnel",
+                "--no-autoupdate",
+                "--protocol",
+                "http2",
+                "run",
+            ],
+            env=tunnel_env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            bufsize=1,
+        )
+        lines = queue.Queue()
 
-    def read_output():
-        for line in tunnel_process.stdout:
-            lines.put(line.rstrip())
+        def read_named_output():
+            for line in tunnel_process.stdout:
+                lines.put(line.rstrip())
 
-    threading.Thread(target=read_output, daemon=True).start()
-    deadline = time.monotonic() + 180
-    pattern = re.compile(r"https://[a-zA-Z0-9-]+\.trycloudflare\.com")
-    while time.monotonic() < deadline:
-        if tunnel_process.poll() is not None:
-            raise RuntimeError("cloudflared dừng trước khi tạo URL")
-        try:
-            line = lines.get(timeout=1)
-            match = pattern.search(line)
-            if match:
-                public_url = match.group(0)
-                break
-        except queue.Empty:
-            pass
-    if public_url is None:
-        raise TimeoutError("Không nhận được URL Cloudflare trong 180 giây")
+        threading.Thread(target=read_named_output, daemon=True).start()
+        deadline = time.monotonic() + 120
+        registered = False
+        while time.monotonic() < deadline:
+            if tunnel_process.poll() is not None:
+                raise RuntimeError("cloudflared Named Tunnel dừng trước khi kết nối")
+            try:
+                line = lines.get(timeout=1)
+                if "Registered tunnel connection" in line:
+                    registered = True
+                    break
+            except queue.Empty:
+                pass
+        if not registered:
+            raise TimeoutError("cloudflared Named Tunnel chưa kết nối được sau 120 giây")
+        public_url = (
+            custom_domain
+            if custom_domain.startswith(("https://", "http://"))
+            else f"https://{custom_domain}"
+        ).rstrip("/")
+        receipt["tunnel_mode"] = "named"
+    else:
+        if custom_domain and not tunnel_token:
+            report(
+                "Thiếu CLOUDFLARE_TUNNEL_TOKEN cho domain riêng; chuyển sang Quick Tunnel",
+                domain=custom_domain,
+            )
+        tunnel_process = subprocess.Popen(
+            [
+                str(binary),
+                "tunnel",
+                "--url",
+                "http://127.0.0.1:8000",
+                "--no-autoupdate",
+                "--protocol",
+                "http2",
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            bufsize=1,
+        )
+        lines = queue.Queue()
+
+        def read_output():
+            for line in tunnel_process.stdout:
+                lines.put(line.rstrip())
+
+        threading.Thread(target=read_output, daemon=True).start()
+        deadline = time.monotonic() + 180
+        pattern = re.compile(r"https://[a-zA-Z0-9-]+\.trycloudflare\.com")
+        while time.monotonic() < deadline:
+            if tunnel_process.poll() is not None:
+                raise RuntimeError("cloudflared dừng trước khi tạo URL")
+            try:
+                line = lines.get(timeout=1)
+                match = pattern.search(line)
+                if match:
+                    public_url = match.group(0)
+                    break
+            except queue.Empty:
+                pass
+        if public_url is None:
+            raise TimeoutError("Không nhận được URL Cloudflare trong 180 giây")
+        receipt["tunnel_mode"] = "quick"
     receipt["public_url"] = public_url
     receipt["public_url_at"] = datetime.now(timezone.utc).isoformat()
     print("PUBLIC_WEB_URL=" + public_url, flush=True)
@@ -1246,7 +1414,17 @@ try:
     receipt["file_count"] = len(expected_files)
     phase = "install"
     report("Bundle đã xác minh và materialize", files=len(expected_files), source_mode=source_mode)
-    install_dependencies()
+    load_runtime_env()
+    runtime_config = manifest.get("runtime_config") or {}
+    generator_cfg = runtime_config.get("generator") if isinstance(runtime_config, dict) else None
+    is_remote_generator = isinstance(generator_cfg, dict) and generator_cfg.get("backend") == "openai_compat"
+    if is_remote_generator:
+        key_env = generator_cfg.get("api_key_env") or "LLM_API_KEY"
+        if not (os.environ.get(key_env) or os.environ.get("LLM_API_KEY")):
+            raise RuntimeError(
+                f"Thiếu biến môi trường {key_env} (hoặc LLM_API_KEY); hãy gắn dataset private chứa demo.env"
+            )
+    install_dependencies(remote_generator=is_remote_generator)
     os.environ["PYTHONPATH"] = str(PROJECT_ROOT / "src")
     os.environ["HF_HOME"] = "/kaggle/temp/web_qa_models"
     os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
@@ -1276,7 +1454,7 @@ try:
     report("API đã khởi chạy; chờ health ready tối đa 1800 giây")
     print("QA_DEBUG_LOG=" + str(DEBUG_LOG), flush=True)
     wait_for_api(api_process, runtime_systems)
-    public_started = start_tunnel()
+    public_started = start_tunnel(runtime_config)
     verify_public_site(runtime_systems)
     receipt["public_check"] = "HEALTH_AND_FRONTEND_OK"
     phase = "smoke"
@@ -1302,8 +1480,9 @@ try:
     receipt["model_info"] = receipt.get("health", {}).get("models", {})
     phase = "serving"
     save_receipt("SERVING")
-    report("WEB_QA đang phục vụ trong 3600 giây")
-    deadline = public_started + 3600
+    serve_seconds = int(runtime_config.get("serve_seconds", 3600))
+    report(f"WEB_QA đang phục vụ trong {serve_seconds} giây")
+    deadline = public_started + serve_seconds
     last_report = 0
     while time.monotonic() < deadline:
         if api_process.poll() is not None or tunnel_process.poll() is not None:
@@ -1412,7 +1591,12 @@ def _build_dataset_metadata(dataset_id: str = DATASET_ID) -> dict:
     }
 
 
-def _build_kernel_metadata(dataset_id: str = DATASET_ID, kernel_id: str = KERNEL_ID) -> dict:
+def _build_kernel_metadata(
+    dataset_id: str = DATASET_ID,
+    kernel_id: str = KERNEL_ID,
+    extra_datasets: list[str] | None = None,
+) -> dict:
+    sources = [dataset_id, *(item for item in (extra_datasets or []) if item != dataset_id)]
     return {
         "id": kernel_id,
         "title": "TLCN WEB_QA B0 C1",
@@ -1424,7 +1608,7 @@ def _build_kernel_metadata(dataset_id: str = DATASET_ID, kernel_id: str = KERNEL
         "enable_tpu": False,
         "enable_internet": True,
         "machine_shape": "",
-        "dataset_sources": [dataset_id],
+        "dataset_sources": sources,
         "competition_sources": [],
         "kernel_sources": [],
         "model_sources": [],
@@ -1444,10 +1628,28 @@ def _package_output_path(output_dir: Path | None) -> Path:
 
 
 def build_package(
-    b0_index_dir: Path | None, output_dir: Path | None = None, *, c1_only: bool = False
+    b0_index_dir: Path | None,
+    output_dir: Path | None = None,
+    *,
+    c1_only: bool = False,
+    remote_generator: dict | None = None,
+    public_domain: str | None = None,
+    serve_seconds: int | None = None,
+    secrets_dataset: str | None = None,
 ) -> Path:
+    bundle_options = {
+        key: value
+        for key, value in (
+            ("remote_generator", remote_generator),
+            ("public_domain", public_domain),
+            ("serve_seconds", serve_seconds),
+        )
+        if value is not None
+    }
     files, lineage = (
-        collect_bundle(b0_index_dir, c1_only=True) if c1_only else collect_bundle(b0_index_dir)
+        collect_bundle(b0_index_dir, c1_only=True, **bundle_options)
+        if c1_only
+        else collect_bundle(b0_index_dir, **bundle_options)
     )
     output = _package_output_path(output_dir)
     if output.exists():
@@ -1512,7 +1714,10 @@ def build_package(
         dataset_id = "phctontrn/tlcn-c1-runtime-20261016-input" if c1_only else DATASET_ID
         kernel_id = "phctontrn/tlcn-c1-runtime-20261016" if c1_only else KERNEL_ID
         dataset_metadata = _build_dataset_metadata(dataset_id)
-        kernel_metadata = _build_kernel_metadata(dataset_id, kernel_id)
+        extra_datasets = [secrets_dataset] if secrets_dataset else None
+        kernel_metadata = _build_kernel_metadata(
+            dataset_id, kernel_id, extra_datasets=extra_datasets
+        )
         if c1_only:
             dataset_metadata["title"] = "TLCN C1 runtime private input"
             kernel_metadata["title"] = "TLCN C1 runtime"
@@ -1558,6 +1763,26 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Đóng gói runtime WEB_QA B0/C1 cho Kaggle")
     parser.add_argument("--c1-only", action="store_true", help="Chỉ đóng gói runtime C1")
     parser.add_argument(
+        "--remote-9router",
+        action="store_true",
+        help="Dùng generator 9router 2 model (Demo/Test) từ --env-file và tối ưu tốc độ khởi động Kaggle",
+    )
+    parser.add_argument(
+        "--env-file",
+        type=Path,
+        default=ROOT / ".env",
+        help="File .env cục bộ để đọc 9ROUTER_BASE_URL, MODEL_DEMO, MODEL_TEST, DOMAIN_TUNEL (không đọc/ghi key)",
+    )
+    parser.add_argument(
+        "--secrets-dataset",
+        help="Slug dataset private trên Kaggle chứa demo.env (ví dụ phctontrn/tlcn-web-demo-env)",
+    )
+    parser.add_argument(
+        "--serve-seconds",
+        type=int,
+        help="Thời gian phục vụ web trên Kaggle (mặc định 41400 giây = 11,5 giờ khi bật --remote-9router)",
+    )
+    parser.add_argument(
         "--b0-index-dir",
         type=Path,
         default=DEFAULT_B0,
@@ -1575,7 +1800,24 @@ def main() -> None:
     try:
         if args.c1_only and args.b0_index_dir is not None:
             parser.error("--c1-only không nhận --b0-index-dir")
-        output = build_package(args.b0_index_dir, args.output_dir, c1_only=args.c1_only)
+        remote_generator = None
+        public_domain = None
+        serve_seconds = args.serve_seconds
+        if args.remote_9router:
+            public_env = load_public_demo_env(args.env_file)
+            remote_generator = build_9router_generator_config(public_env)
+            public_domain = public_env.get("DOMAIN_TUNEL")
+            if serve_seconds is None:
+                serve_seconds = 41400
+        output = build_package(
+            args.b0_index_dir,
+            args.output_dir,
+            c1_only=args.c1_only,
+            remote_generator=remote_generator,
+            public_domain=public_domain,
+            serve_seconds=serve_seconds,
+            secrets_dataset=args.secrets_dataset,
+        )
     except PackageError as error:
         parser.error(str(error))
     print(output)

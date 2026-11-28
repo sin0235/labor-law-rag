@@ -11,11 +11,14 @@ requires-python = ">=3.11"
 dependencies = [
     "bm25s>=0.3.11,<0.4",
     "bs4>=0.0.2",
+    "confusable-homoglyphs>=3.3.1",
     "fastapi>=0.142.2",
+    "ftfy>=6.3.1",
     "matplotlib>=3.11.2",
     "numpy>=2.4.6",
     "openpyxl>=3.1.5",
     "pandas>=3.0.6",
+    "pyarrow>=25.0.1",
     "pytest>=9.1.1",
     "ruff>=0.16.2",
     "scikit-learn>=1.9.1",
@@ -23,6 +26,7 @@ dependencies = [
 
 [project.scripts]
 labor-law-serve = "labor_law_rag.api.server:main"
+labor-law-launch = "labor_law_rag.api.launcher:main"
 labor-law-export-corpus = "labor_law_rag.corpus.export:main"
 labor-law-acquire = "labor_law_rag.ingestion.acquire:main"
 labor-law-build-catalog = "labor_law_rag.ingestion.catalog:main"

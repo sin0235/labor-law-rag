@@ -74,3 +74,32 @@ def test_refuses_override_during_warmup():
     scheduler.step()
     with pytest.raises(ValueError, match="warmup"):
         configure_lr_control({"step": 1}, optimizer, scheduler, resume_lr=5e-7)
+
+
+def test_patience_one_halves_after_every_bad_eval_and_resets_counter():
+    """train.lr_halve_patience = 1: cứ một lần dev không cải thiện là giảm lr một nửa; cải thiện thì không giảm."""
+    _, optimizer, scheduler = _optimizers()
+    state = {"step": 100}
+    configure_lr_control(state, optimizer, scheduler, enabled=True, patience=1)
+    assert step_lr_control(state, optimizer, scheduler, improved=True) is None
+    assert optimizer.param_groups[0]["lr"] == 1e-5
+    first = step_lr_control(state, optimizer, scheduler, improved=False)
+    assert (
+        first["from"] == 1e-5
+        and first["to"] == 5e-6
+        and first["reason"] == "ONE_DEV_EVAL_WITHOUT_IMPROVEMENT"
+    )
+    second = step_lr_control(state, optimizer, scheduler, improved=False)
+    assert second["to"] == 2.5e-6 and optimizer.param_groups[0]["lr"] == 2.5e-6
+    assert step_lr_control(state, optimizer, scheduler, improved=True) is None
+    assert [e["to"] for e in state["lr_control"]["reductions"]] == [5e-6, 2.5e-6]
+
+
+def test_resume_refuses_a_checkpoint_saved_with_another_patience():
+    _, optimizer, scheduler = _optimizers()
+    state = {"step": 0}
+    configure_lr_control(state, optimizer, scheduler, enabled=True, patience=2)
+    with pytest.raises(ValueError, match="chính sách"):
+        configure_lr_control(state, optimizer, scheduler, enabled=True, patience=1)
+    with pytest.raises(ValueError, match=">= 1"):
+        configure_lr_control({"step": 0}, optimizer, scheduler, enabled=True, patience=0)

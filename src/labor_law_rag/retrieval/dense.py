@@ -364,3 +364,99 @@ class DenseRetriever:
             if np.isfinite(value):
                 scores_by_row[row_id] = max(scores_by_row.get(row_id, -np.inf), value)
         return scores_by_row
+
+
+class LocalDenseRetriever:
+    """Nạp dense index đã mã hóa bằng checkpoint fine-tune cục bộ (P1 BGE-M3)."""
+
+    def __init__(
+        self,
+        index_dir: str | Path,
+        metadata_dir: str | Path,
+        checkpoint_dir: str | Path,
+        *,
+        device: str | None = None,
+        namespace: str = "expand",
+    ):
+        from sentence_transformers import SentenceTransformer
+
+        index_dir = Path(index_dir)
+        metadata_dir = Path(metadata_dir)
+        checkpoint_dir = Path(checkpoint_dir)
+        manifest = _read_json(index_dir / "p1_manifest.json", "P1 dense manifest")
+        mapping = _read_json(index_dir / "row_id_to_unit_id.json", "P1 row mapping")
+        metadata_manifest = _read_json(
+            metadata_dir / "index_manifest.json", "metadata index manifest"
+        )
+        units_input = (metadata_manifest.get("inputs") or {}).get("logical_retrieval_units.jsonl")
+        if not isinstance(units_input, dict) or not isinstance(units_input.get("sha256"), str):
+            raise DenseRetrievalError("metadata manifest thiếu logical_retrieval_units lineage")
+        if manifest.get("units_sha256") != units_input["sha256"]:
+            raise DenseRetrievalError("P1 dense index khác logical_retrieval_units của metadata")
+        _, self.metadata = _load_index_metadata(
+            Path(str(units_input["path"])),
+            metadata_dir,
+            namespace,
+            mapping["unit_ids"],
+            units_input["sha256"],
+        )
+        if mapping.get("unit_ids") != [row["unit_id"] for row in self.metadata]:
+            raise DenseRetrievalError("P1 unit_ids không khớp metadata")
+        self.vector_row_ids = np.asarray(mapping["vector_row_ids"], dtype=np.int64)
+        self.embeddings = np.load(index_dir / "embeddings.npy", mmap_mode="r", allow_pickle=False)
+        if self.embeddings.ndim != 2 or self.embeddings.shape[0] != len(self.vector_row_ids):
+            raise DenseRetrievalError("P1 embeddings.npy không khớp số vector")
+        self.model = SentenceTransformer(str(checkpoint_dir), device=device)
+        self.model_name = str(manifest.get("model_name") or "P1-BGE-M3-finetuned")
+        self.encoding = {
+            "dimension": int(self.embeddings.shape[1]),
+            "max_seq_length": int(getattr(self.model, "max_seq_length", 8192) or 8192),
+            "normalize_embeddings": True,
+        }
+        self.p1_info = dict(manifest)
+
+    def retrieve(
+        self,
+        query: str,
+        *,
+        eligible_row_ids: set[int] | None = None,
+        limit: int = 100,
+    ) -> list[dict]:
+        validate_limit(limit, DenseRetrievalError)
+        return rank_channel_hits(
+            "dense", self.score_rows(query, eligible_row_ids=eligible_row_ids), self.metadata, limit
+        )
+
+    def score_rows(
+        self, query: str, *, eligible_row_ids: set[int] | None = None
+    ) -> dict[int, float]:
+        if not isinstance(query, str):
+            raise DenseRetrievalError("query phải là chuỗi")
+        allowed = eligible_rows(eligible_row_ids, len(self.metadata), DenseRetrievalError)
+        if not allowed or not query.strip():
+            return {}
+        query_vector = np.asarray(
+            self.model.encode(
+                [query],
+                show_progress_bar=False,
+                convert_to_numpy=True,
+                normalize_embeddings=True,
+            ),
+            dtype=np.float32,
+        )
+        norm = float(np.linalg.norm(query_vector[0]))
+        if not np.isfinite(norm) or norm == 0.0:
+            raise DenseRetrievalError("P1 encoder trả vector 0")
+        query_vector[0] /= norm
+        allowed_vector_mask = np.isin(self.vector_row_ids, np.fromiter(allowed, dtype=np.int64))
+        vector_indices = np.flatnonzero(allowed_vector_mask)
+        if not len(vector_indices):
+            return {}
+        window_scores = self.embeddings[vector_indices] @ query_vector[0]
+        scores_by_row: dict[int, float] = {}
+        for vector_index, score in zip(vector_indices, window_scores, strict=True):
+            row_id = int(self.vector_row_ids[vector_index])
+            value = float(score)
+            if np.isfinite(value):
+                scores_by_row[row_id] = max(scores_by_row.get(row_id, -np.inf), value)
+        return scores_by_row

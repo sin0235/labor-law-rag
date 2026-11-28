@@ -256,6 +256,11 @@ docs/superpowers/*
 
 # Thư mục làm việc tạm của agent/phiên (kernel dựng, log, backup); không phải mã nguồn.
 /.scratch/
+/.playwright-mcp/
+/artifacts/runtime/
+/frontend/admin/
+/admin_dashboard/.agents/
+/admin_dashboard/.claude/
 
 # Notebook Colab nhúng payload khoảng 3 MB trong một cell (sinh bởi make_notebooks.py); giữ trên đĩa, không đưa vào Git.
 /notebooks/evaluation/c1_article_dense_*/run_p1_*_colab.ipynb

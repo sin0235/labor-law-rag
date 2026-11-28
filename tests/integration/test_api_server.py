@@ -7,7 +7,7 @@ from threading import Event
 import pytest
 from fastapi.testclient import TestClient
 
-from labor_law_rag.api.server import configure_debug_log, create_app
+from labor_law_rag.api.server import MAX_REQUEST_BYTES, configure_debug_log, create_app
 
 
 class StubService:
@@ -173,9 +173,9 @@ def test_invalid_ask_payloads_are_rejected(tmp_path: Path, payload: dict[str, ob
     assert service.calls == []
 
 
-def test_request_body_over_16_kib_is_rejected(tmp_path: Path) -> None:
+def test_request_body_over_configured_limit_is_rejected(tmp_path: Path) -> None:
     with make_client(tmp_path, StubService()) as client:
-        response = client.post("/api/ask", json={"question": "x" * (16 * 1024)})
+        response = client.post("/api/ask", json={"question": "x" * MAX_REQUEST_BYTES})
     assert response.status_code == 413
 
 

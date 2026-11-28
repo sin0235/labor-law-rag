@@ -17,4 +17,17 @@
     const host = document.getElementById(id);
     if (host) observer.observe(host, { childList: true, attributes: true, attributeFilter: ["hidden"] });
   }
+  const chatBody = document.getElementById("chatBody");
+  if (chatBody) {
+    const chatObserver = new MutationObserver((changes) => {
+      if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+      for (const change of changes) {
+        for (const node of change.addedNodes) {
+          if (node.nodeType !== 1 || !node.classList?.contains("message")) continue;
+          animate(node, { opacity: [0, 1], y: [10, 0] }, { duration: .26, ease: [.22, 1, .36, 1] });
+        }
+      }
+    });
+    chatObserver.observe(chatBody, { childList: true });
+  }
 })();

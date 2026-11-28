@@ -208,7 +208,10 @@ def test_catalog_markup_is_unique_and_loads_after_legacy_chat() -> None:
     inventory.feed(HTML.read_text(encoding="utf-8"))
 
     assert len(inventory.ids) == len(set(inventory.ids))
-    assert inventory.scripts[-2:] == ["./static/js/home.js", "./static/js/catalog.js"]
+    assert [src.partition("?")[0] for src in inventory.scripts[-2:]] == [
+        "./static/js/home.js",
+        "./static/js/catalog.js",
+    ]
     assert {
         "catalogSearch",
         "catalogFilters",

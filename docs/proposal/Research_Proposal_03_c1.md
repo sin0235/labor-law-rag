@@ -99,7 +99,7 @@ Expansion giữ seed làm điểm nối cho từng issue và ghép các căn c�
 
 `B_pre` đếm các entity bằng chứng phân biệt thực sự chuyển sang reranker: provision unit hoặc unit Action/relation có text nguồn riêng. Các node tổ chức graph không có text bằng chứng không chiếm một entity; span chứng minh relation được đưa vào context phải có evidence ID và được tính vào pool/token budget. Ancestor/chapeau ghép trong unit chỉ tính token, không thêm entity trừ khi được chọn làm căn cứ độc lập. Mỗi bằng chứng và path giữ ánh xạ issue–vai trò; version đủ điều kiện cho một issue không được dùng cho issue khác chưa thỏa gate.
 
-**Bước 5 — Xếp hạng và chọn tập bằng chứng.** Reranker cố định xếp hạng ứng viên. Selector chọn bằng chứng theo điểm liên quan, nội dung bổ sung, vai trò còn thiếu, khả năng hoàn thành path và mức trùng lặp. Các vai trò gồm quy định trực tiếp, định nghĩa/phạm vi, điều kiện/ngoại lệ, chuyển tiếp, hướng dẫn và thủ tục/quyền lợi.
+**Bước 5 — Xếp hạng và chọn tập bằng chứng.** Bước này mô tả selector theo issue của luồng normative. Thực nghiệm trên corpus v2 dùng selector cấp Điều ở mục 2.3.6. Reranker cố định xếp hạng ứng viên. Selector chọn bằng chứng theo điểm liên quan, nội dung bổ sung, vai trò còn thiếu, khả năng hoàn thành path và mức trùng lặp. Các vai trò gồm quy định trực tiếp, định nghĩa/phạm vi, điều kiện/ngoại lệ, chuyển tiếp, hướng dẫn và thủ tục/quyền lợi.
 
 Role phải tương thích với chế độ được hỏi: khi query và nguồn đều nêu rõ loại trợ cấp nhưng hai tập loại không giao nhau, nguồn không nhận role định tuyến cho issue đó. Ví dụ trợ cấp thôi việc hoặc mất việc làm không thay thế trợ cấp thất nghiệp. Quy tắc này không tự loại đoạn con chỉ vì nó không lặp tên chế độ, và không ép nhiều chế độ được hỏi cùng xuất hiện trong một unit.
 
@@ -246,3 +246,40 @@ Kiểm graph tách **toàn vẹn cơ chế** khỏi **hiệu quả retrieval**. 
 
 Nếu chỉ dựng được cây cấu trúc thì không tuyên bố hiệu quả liên văn bản. Nếu các references đạt điều kiện đều nội văn bản, báo đúng phạm vi đó. Nhãn Điều có thể không ghi target phụ nên recall theo qrels không đánh giá đầy đủ lợi ích dependency; phải đọc cùng QA và chi phí, giữ giới hạn về power của tập đánh giá nhỏ. Thiết kế normative được kiểm bằng invariant/case có nguồn khi dữ liệu cho phép, không suy chất lượng temporal graph từ điểm Snapshot.
 
+
+### 2.3.6. Chọn bằng chứng cấp Điều trên corpus v2
+
+Mục này là thiết kế chính thức của bước chọn bằng chứng cho thực nghiệm trên corpus v2, chốt ngày 26/11/2026 theo quyết định của Trần Phúc Toàn. Pipeline v2 không tạo issue, vai trò bằng chứng hay đường dẫn đã xác minh, nên selector theo issue ở bước 5 mục 2.3.3 không được dùng và các kết quả dưới đây không đánh giá selector đó.
+
+#### a. Quy trình
+
+Đầu vào là pool tối đa 100 Điều đã xếp lại theo reranker, mỗi Điều mang đúng unit đại diện đã được chấm. Điều bị mask khi chấm được bỏ trước khi chọn. Selector duyệt các Điều theo điểm giảm dần và đưa vào context nếu tổng số token chưa vượt ngân sách 4.096. Một Điều vượt ngân sách được bỏ qua và selector xét tiếp Điều sau. Điều tương đương với một Điều đã chọn theo bảng `article_equiv.jsonl` cũng được bỏ qua.
+
+Với 15 Điều đầu của xếp hạng, khi một Điều trong số đó có mặt trong context, selector thử thêm ngay các Điều cùng văn bản được nó viện dẫn. Viện dẫn chỉ được nhận khi câu chữ nói rõ văn bản hiện tại bằng cụm tên loại văn bản kèm chữ "này" trên cùng dòng, và nằm ngoài ngoặc kép để tránh lấy nhầm số Điều của văn bản bị sửa đổi hoặc văn bản được trích. Điều được viện dẫn phải còn unit hiệu lực tại ngày hỏi và không bị mask. Nếu Điều đó đã có trong pool thì giữ unit đã được rerank chấm, nếu không thì lấy unit đầu tiên còn hiệu lực. Việc mở rộng không bắc cầu sang viện dẫn của Điều được bổ sung nằm ngoài 15 Điều đầu.
+
+Selector không đọc nhãn gold và không tự xác lập hiệu lực. Mã nguồn nằm ở `src/labor_law_rag/official/evidence.py`, `selection.py` và `context_expand.py`, cấu hình khóa là hằng `OFFICIAL`.
+
+#### b. Chỉ số
+
+Chỉ số phụ của bước này gồm tỷ lệ câu có đủ mọi Điều gold trong context và recall cấp Điều của context, đo ở cùng ngân sách token. Số Điều trong context thay đổi theo câu nên hai chỉ số này không thay cho Recall@k của bảng chính. Chỉ số được thêm sau khi nhóm đã xem các bảng truy xuất và rerank. Baseline là lấy theo thứ hạng và dừng ở Điều đầu tiên làm vượt ngân sách. Token đếm bằng tokenizer `BAAI/bge-m3` trên `retrieval_text` của unit, chưa tính phần định dạng của prompt và chưa dùng tokenizer của generator. Chỉ số đo việc đưa căn cứ vào context, không đo chất lượng câu trả lời.
+
+#### c. Chọn cấu hình
+
+Cấu hình được chọn trên `dev_b` (400 câu) của hệ C1 dùng dense chưa fine-tune. Các biến thể đã thử gồm bỏ qua Điều quá ngân sách, khử tương đương và mở rộng viện dẫn với 1, 3, 5, 10, 15, 20, 30, 50 Điều đầu. Tỷ lệ đủ gold tăng từ 0,5375 ở baseline lên 0,5600 và không tăng thêm từ 10 Điều đầu. Mốc 15 được lấy vì là mốc nhỏ nhất đạt recall cao nhất, 0,5742. Hai nguồn bổ sung khác là Điều giải thích từ ngữ và điều khoản chuyển tiếp không được dùng, vì khi lấy 5 Điều đầu làm điểm nối, mỗi nguồn chỉ chứa thêm 1 trong 209 cặp gold còn thiếu ở top-10, so với 12 của viện dẫn.
+
+#### d. Kết quả trên test
+
+`test_b` (1.155 câu) được chấm một lượt sau khi khóa cấu hình, chỉ với baseline và selector chính thức, cùng một selector cho mọi hệ. Hiệu là selector trừ baseline, khoảng tin cậy 95% bootstrap ghép cặp theo câu.
+
+| Hệ | Đủ gold, baseline | Đủ gold, selector | Hiệu [CI 95%] |
+|---|---|---|---|
+| B0 | 0,4026 | 0,4303 | +0,0277 [+0,0156; +0,0407] |
+| C1-BM25 | 0,4156 | 0,4381 | +0,0225 [+0,0095; +0,0346] |
+| C1 | 0,4987 | 0,5307 | +0,0320 [+0,0182; +0,0459] |
+| C1-AITeamVN | 0,5195 | 0,5411 | +0,0216 [+0,0087; +0,0355] |
+| C1-mmBERT | 0,5541 | 0,5584 | +0,0043 [-0,0095; +0,0190] |
+| P1 | 0,5567 | 0,5714 | +0,0147 [+0,0000; +0,0294] |
+
+Selector tăng rõ tỷ lệ đủ gold ở B0, C1-BM25, C1 và C1-AITeamVN. Ở P1 cận dưới đúng bằng 0, ở C1-mmBERT khoảng tin cậy chứa 0, nên không kết luận selector hơn baseline ở hai hệ này. Với cùng selector, C1 hơn B0 0,1004 [+0,0831; +0,1169], P1 hơn C1 0,0407 [+0,0260; +0,0571], còn C1-mmBERT trừ P1 là -0,0130 [-0,0277; +0,0017] nên chưa phân biệt được hai mốc này.
+
+Giới hạn cần nêu khi dẫn các số trên gồm một lượt huấn luyện cho mỗi mốc fine-tune, một reranker, unit đại diện cho mỗi Điều và gold chỉ gồm Điều được câu trả lời chính thức trích dẫn. Trích viện dẫn dựa trên mẫu chữ; một mẫu 40 Điều đã được đọc đối chiếu ở phiên bản luật trước khi thêm điều kiện ngoặc kép và cùng dòng, phiên bản cuối chưa được đọc lại. Selector chưa được nối vào generator. Đầu ra và checksum ở `artifacts/runs/expand/selected_evidence_2026-11-26/r9/`.

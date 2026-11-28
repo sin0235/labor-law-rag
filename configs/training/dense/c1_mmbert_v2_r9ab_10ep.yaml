@@ -1,4 +1,8 @@
 # c1_mmbert_v2_r9ab_10ep (23/11/2026, bản 10 epoch của c1_mmbert_v2_r9ab_5ep, cùng trần với p1_bge_m3_v2_r9ab_10ep; plateau bắt buộc có trần nên "không giới hạn" thành trần 10)
+# Sửa 23/11 22:30: eval.encode_devices rỗng. Lượt đầu (kernel version 1) lỗi ở lần chấm dev bước 0: encode_split chạy hai luồng, ModernBERT biên dịch
+# MLP bằng torch.compile mà torch.compile không an toàn khi hai luồng cùng biên dịch ("FX to symbolically trace a dynamo-optimized function"); XLM-R của P1 không có phần biên dịch.
+# Warmup 45 bước (23/11 22:55, Toàn "0.05 thôi": 5% của kế hoạch 5 epoch ≈ 895 bước; 16 bước quá ít cho lượt dài): mmBERT lr 8e-5 gấp 8 lần P1 nên rủi ro warmup ngắn cao hơn. P1 giữ
+# 16 bước (lượt đang chạy, không thấy bất ổn ở lr 1e-5), nên hai lượt Q2 khác warmup và báo cáo phải nêu. Nếu ý là 5% của trần 10 epoch (1.790 bước) thì là 90 bước.
 # [bản gốc] (23/11/2026, Toàn "đẩy luôn lượt train mmbert đi"): ô C1-mmBERT cùng dữ liệu và cùng lịch với p1_bge_m3_v2_r9ab_5ep, để Q2 so backbone
 # trên cùng gói `2026-11-18_r9/train_package_multi2` (FREEZE 090b0c96…): lịch lr plateau (warmup 16 bước, lr hằng, giảm một nửa sau 2 lần chấm dev không
 # cải thiện), trần 5 epoch, early_stopping_patience 4, positive_bag article, lặp câu chính thức 3,5. mmBERT-base: lr 8e-5 (chọn bằng --lr khi build kernel),
@@ -47,7 +51,7 @@ train:
   max_epochs: 10
   time_budget_hours: 11.0
   warmup_ratio: null
-  warmup_steps: 16
+  warmup_steps: 45
   warmup_epochs: null
   lr_plateau: true
   lr_decay: linear
@@ -56,7 +60,7 @@ train:
   early_stopping_min_delta: 0.0
 eval:
   every_steps: null
-  encode_devices: ["cuda:1"]
+  encode_devices: []
   evals_per_epoch: 2
   select_metric: recall@10
   select_origin: OFFICIAL_QA

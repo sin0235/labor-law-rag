@@ -136,6 +136,8 @@ def train_run(args) -> dict:
         "temperature": args.temperature,
         "max_steps": args.max_steps,
         "expect_resume": args.resume_kernel is not None,
+        "resume_lr": getattr(args, "resume_lr", None),
+        "rewind_to_best": bool(getattr(args, "rewind_to_best", False)),
         "time_budget_hours": args.time_budget_hours,
     }
 
@@ -172,6 +174,16 @@ def main() -> None:
     )
     parser.add_argument(
         "--resume-kernel", help="owner/slug của kernel phiên trước (gắn output làm input)"
+    )
+    parser.add_argument(
+        "--resume-lr",
+        type=float,
+        help="giảm lr xuống giá trị này sau khi nạp optimizer (cần --resume-kernel)",
+    )
+    parser.add_argument(
+        "--rewind-to-best",
+        action="store_true",
+        help="resume từ đúng bước của best/ thay vì last/ (cần --resume-kernel)",
     )
     parser.add_argument(
         "--extra-dataset", help="owner/slug gói dev phụ; bắt buộc nếu YAML có data.extra_dev"
@@ -256,6 +268,8 @@ def main() -> None:
             parser.error("--init-kernel và --init-publication phải đi cùng nhau")
         if args.init_kernel and args.resume_kernel:
             parser.error("chưa hỗ trợ resume ô khởi tạo từ kernel khác")
+        if (args.resume_lr is not None or args.rewind_to_best) and not args.resume_kernel:
+            parser.error("--resume-lr và --rewind-to-best cần --resume-kernel")
         check_train_choice(data, args)
         run = train_run(args)
         cell = Path(args.config).stem.replace("_", "-")

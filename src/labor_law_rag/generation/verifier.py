@@ -413,9 +413,18 @@ def validate_bound_context(context: dict, audit_packet: dict) -> None:
                 for issue_id in row.get("issue_ids", [])
             ):
                 raise VerificationError(f"evidence {row['evidence_id']} không qua eligibility")
+        missing_issues = audit_packet.get("missing_issue_ids")
+        if missing_issues is not None:
+            covered_issues = set().union(*node_issues_by_evidence.values())
+            if (
+                not isinstance(missing_issues, list)
+                or any(not isinstance(iid, str) for iid in missing_issues)
+                or set(missing_issues) != set(issue_by_id) - covered_issues
+            ):
+                raise VerificationError("missing_issue_ids không khớp evidence đã chọn")
         for issue in context["issues"]:
             interval = issue.get("legal_interval")
-            if not isinstance(interval, dict):
+            if not isinstance(interval, dict) or issue["issue_id"] in (missing_issues or ()):
                 continue
             issue_id = issue["issue_id"]
             try:
@@ -683,6 +692,8 @@ def validate_claims(
             issue_id = issue["issue_id"]
             issue_claims = [claim for claim in cleaned if issue_id in claim["issue_ids"]]
             if not issue_claims:
+                if coverage == "PARTIAL":
+                    continue
                 raise VerificationError(f"claim plan bỏ sót issue {issue_id}")
             required_facts = set(issue["case_fact_ids"])
             used_facts = {item for claim in issue_claims for item in claim["case_fact_ids"]}

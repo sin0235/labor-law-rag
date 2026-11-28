@@ -12,6 +12,7 @@ BM25 không phụ thuộc model nên tính một lần cho mỗi corpus. Ghi:
 """
 
 import argparse
+import contextlib
 import gzip
 import json
 from pathlib import Path
@@ -53,6 +54,11 @@ def main() -> None:
         action="store_true",
         help="không bỏ unit hết hiệu lực (B0); ghi vào bm25_meta.json",
     )
+    parser.add_argument(
+        "--emit-unfiltered",
+        action="store_true",
+        help="ghi thêm bm25_rankings_nofilter.jsonl.gz (không lọc hiệu lực) cho B0 của Q1",
+    )
     args = parser.parse_args()
     filter_validity = not args.no_validity_filter
     args.out.mkdir(parents=True, exist_ok=True)
@@ -67,19 +73,29 @@ def main() -> None:
             u = json.loads(line)
             article_of[u["unit_id"]] = article_key(u["unit_id"])
             validity_of[u["unit_id"]] = {k: u[k] for k in ("valid_from", "valid_to")}
-    with gzip.open(args.out / "bm25_rankings.jsonl.gz", "wt", encoding="utf-8") as sink:
+    with contextlib.ExitStack() as stack:
+        sink = stack.enter_context(
+            gzip.open(args.out / "bm25_rankings.jsonl.gz", "wt", encoding="utf-8")
+        )
+        plain = (
+            stack.enter_context(
+                gzip.open(args.out / "bm25_rankings_nofilter.jsonl.gz", "wt", encoding="utf-8")
+            )
+            if args.emit_unfiltered
+            else None
+        )
         for i, row in enumerate(queries, 1):
             res, _ = retriever.retrieve(
                 query_tokens(retriever, [row["query"]]), k=UNIT_DEPTH, show_progress=False
             )
+            unit_ids = [ids[int(j)] for j in res[0]]
             articles = rank_articles(
-                (ids[int(j)] for j in res[0]),
-                article_of,
-                validity_of,
-                row["query_time"],
-                filter_validity,
+                unit_ids, article_of, validity_of, row["query_time"], filter_validity
             )
             sink.write(json.dumps({"query_id": row["query_id"], "articles": articles}) + "\n")
+            if plain:
+                every = rank_articles(unit_ids, article_of, validity_of, row["query_time"], False)
+                plain.write(json.dumps({"query_id": row["query_id"], "articles": every}) + "\n")
             if i % 500 == 0:
                 print(f"bm25 {i}/{len(queries)}", flush=True)
     meta = {
@@ -92,6 +108,10 @@ def main() -> None:
     (args.out / "bm25_meta.json").write_text(
         json.dumps(meta, ensure_ascii=False, indent=1), "utf-8"
     )
+    if args.emit_unfiltered:
+        (args.out / "bm25_meta_nofilter.json").write_text(
+            json.dumps(meta | {"filter_validity": False}, ensure_ascii=False, indent=1), "utf-8"
+        )
     print(json.dumps({**meta, "out": str(args.out)}))
 
 

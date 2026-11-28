@@ -15,7 +15,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 
 from labor_law_rag.evaluation.source_acquisition import _download, listing_candidates
 
@@ -47,6 +47,20 @@ def _ledger_urls(ledger: Path) -> set[str]:
     }
 
 
+def _fetch_with_retry(fetcher, url: str, delay: float, attempts: int = 5):
+    """Thử lại có lùi với lỗi tạm thời (timeout, 5xx); 404 và lỗi khác trả ra ngay."""
+    for attempt in range(attempts):
+        try:
+            return fetcher(url)
+        except HTTPError as error:
+            if error.code < 500 or attempt == attempts - 1:
+                raise
+        except (URLError, TimeoutError):
+            if attempt == attempts - 1:
+                raise
+        time.sleep(max(delay, 1.0) * 2**attempt)
+
+
 def list_field(out: Path, field_id: str, slug: str, max_pages: int, delay: float, fetcher):
     """Duyệt trang listing tới khi trang không còn câu hỏi; trả ứng viên và dòng ledger."""
     candidates, rows = [], []
@@ -54,7 +68,7 @@ def list_field(out: Path, field_id: str, slug: str, max_pages: int, delay: float
         url = listing_url(slug, field_id, page)
         checked_at = datetime.now(UTC).isoformat()
         try:
-            raw = fetcher(url)
+            raw = _fetch_with_retry(fetcher, url, delay)
         except HTTPError as error:
             if error.code == 404:
                 break

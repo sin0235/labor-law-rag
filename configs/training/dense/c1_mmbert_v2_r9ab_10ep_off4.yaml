@@ -1,0 +1,72 @@
+# c1_mmbert_v2_r9ab_10ep_off4 (23/11/2026 23:00, Toàn "tăng off x4 cố định"): như c1_mmbert_v2_r9ab_10ep nhưng official_train_repeat 4 (số nguyên, mỗi câu chính thức đúng 4 lần mỗi epoch; trước 3,5 lặp lẻ theo băm): 4.368 lượt chính thức + 7.635 syn = 36,4:63,6, 188 bước mỗi epoch (trước 33,4:66,6 và 179).
+# c1_mmbert_v2_r9ab_10ep (23/11/2026, bản 10 epoch của c1_mmbert_v2_r9ab_5ep, cùng trần với p1_bge_m3_v2_r9ab_10ep; plateau bắt buộc có trần nên "không giới hạn" thành trần 10)
+# Sửa 23/11 22:30: eval.encode_devices rỗng. Lượt đầu (kernel version 1) lỗi ở lần chấm dev bước 0: encode_split chạy hai luồng, ModernBERT biên dịch
+# MLP bằng torch.compile mà torch.compile không an toàn khi hai luồng cùng biên dịch ("FX to symbolically trace a dynamo-optimized function"); XLM-R của P1 không có phần biên dịch.
+# Warmup 45 bước (23/11 22:55, Toàn "0.05 thôi": 5% của kế hoạch 5 epoch ≈ 895 bước; 16 bước quá ít cho lượt dài): mmBERT lr 8e-5 gấp 8 lần P1 nên rủi ro warmup ngắn cao hơn. P1 giữ
+# 16 bước (lượt đang chạy, không thấy bất ổn ở lr 1e-5), nên hai lượt Q2 khác warmup và báo cáo phải nêu. Nếu ý là 5% của trần 10 epoch (1.790 bước) thì là 90 bước.
+# [bản gốc] (23/11/2026, Toàn "đẩy luôn lượt train mmbert đi"): ô C1-mmBERT cùng dữ liệu và cùng lịch với p1_bge_m3_v2_r9ab_5ep, để Q2 so backbone
+# trên cùng gói `2026-11-18_r9/train_package_multi2` (FREEZE 090b0c96…): lịch lr plateau (warmup 16 bước, lr hằng, giảm một nửa sau 2 lần chấm dev không
+# cải thiện), trần 5 epoch, early_stopping_patience 4, positive_bag article, lặp câu chính thức 3,5. mmBERT-base: lr 8e-5 (chọn bằng --lr khi build kernel),
+# temperature 0,05. Không bật train.parallel_devices (Yuanbao nền tranh chấp cuda:1, xem p1_bge_m3_v2_r9ab_5ep); eval.encode_devices cuda:1 giữ cho chấm dev.
+extends: base.yaml
+model:
+  name: jhu-clsp/mmBERT-base
+  revision: c5955035435e2bf121cde7f3c8863ef52ff35d82
+  pooling: mean
+  max_seq_length: 8192
+search:
+  lr: [4.0e-5, 8.0e-5, 1.0e-4]
+  temperature: [0.05]
+data:
+  freeze_sha256: 090b0c969df5a3e8c31ca37249ce574f17325e88b4522a8dcca33f53297a0cc1
+  pairs: train/pairs.jsonl
+  units: corpus/logical_retrieval_units.jsonl
+  metadata: corpus/metadata.jsonl
+  graph_edges: corpus/graph_edges.jsonl
+  positive_level: article
+  positive_bag: article
+  article_sibling_order: relevance
+  article_sibling_min_ratio: 0.5
+  exclude_articles: null
+  exclude_articles_sha256: null
+  extra_dev: null
+  extra_dev_sha256: null
+  official_train_repeat: 4
+  dev_pipeline: null
+  dev_pipeline_sha256: null
+  mine_dense_keep: 4
+  mine_dense_top_k: 64
+  mine_dense_ratio: 0.95
+  near_duplicates: corpus/near_duplicates.jsonl
+  mine_rerank_model: Yuanbao-Search/Yuanbao-Reranker-0.6B
+  mine_rerank_revision: 0101299a7937a016848d8d55b092f6e31cfa312d
+  mine_rerank_threshold: 0.95
+  mine_rerank_pool: 8
+  mine_rerank_device: cuda:1
+  mine_rerank_async: true
+  mine_rerank_static: false
+  mine_rerank_cache: null
+  negative_exclude_articles: train/exclude_negative_articles.json
+  validity: corpus/validity.jsonl
+train:
+  max_epochs: 10
+  time_budget_hours: 11.0
+  warmup_ratio: null
+  warmup_steps: 45
+  warmup_epochs: null
+  lr_plateau: true
+  lr_decay: linear
+  early_stopping_patience: 4
+  snapshot_steps: []
+  early_stopping_min_delta: 0.0
+eval:
+  every_steps: null
+  encode_devices: []
+  evals_per_epoch: 2
+  select_metric: recall@10
+  select_origin: OFFICIAL_QA
+  select_level: article
+  select_k: 100
+  select_guard_k: 10
+  select_guard_margin: 0.02
+output_dir: /kaggle/working/c1_mmbert_v2

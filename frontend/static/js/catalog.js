@@ -80,15 +80,45 @@
     select.value = current;
   }
 
+  let emittedDbReady = false;
   function setStats(summary) {
     $("#qaStatus").hidden = summary.qa_available !== false;
+    if (Array.isArray(summary.model_profiles) && summary.model_profiles.length) {
+      document.dispatchEvent(new CustomEvent("lexi:models", {
+        detail: {
+          profiles: summary.model_profiles,
+          defaultProfile: summary.default_model_profile || null,
+        },
+      }));
+    }
+    if (summary.db_enabled === true && !emittedDbReady) {
+      emittedDbReady = true;
+      document.dispatchEvent(new CustomEvent("lexi:db-ready"));
+    }
   }
 
   async function loadStats() {
+    let emittedModels = false;
     try {
       const summary = await getJson("/api/corpus-summary");
-      if (summary && typeof summary === "object") setStats(summary);
+      if (summary && typeof summary === "object") {
+        setStats(summary);
+        emittedModels = Boolean(Array.isArray(summary.model_profiles) && summary.model_profiles.length);
+      }
     } catch {}
+    if (!emittedModels) {
+      try {
+        const health = await getJson("/api/health");
+        if (health && Array.isArray(health.model_profiles) && health.model_profiles.length) {
+          document.dispatchEvent(new CustomEvent("lexi:models", {
+            detail: {
+              profiles: health.model_profiles,
+              defaultProfile: health.default_model_profile || null,
+            },
+          }));
+        }
+      } catch {}
+    }
   }
 
   function documentRow(item) {
@@ -163,13 +193,6 @@
     const request = ++catalogRequest;
     status.textContent = "Đang tải danh mục…";
     list.replaceChildren();
-    // Khung xám giữ chỗ trong lúc chờ, để danh mục không nhảy bố cục khi dữ liệu về.
-    for (let index = 0; index < 3; index += 1) {
-      const placeholder = make("div", "catalog-skeleton");
-      placeholder.setAttribute("aria-hidden", "true");
-      placeholder.append(make("span", ""), make("span", ""), make("span", ""));
-      list.append(placeholder);
-    }
     fallback.hidden = true;
     try {
       const result = await getJson(`/api/catalog?${parameters()}`);
@@ -179,7 +202,6 @@
       return true;
     } catch {
       if (request !== catalogRequest) return false;
-      list.replaceChildren();
       status.textContent = "Danh mục mở rộng chưa khả dụng.";
       fallback.hidden = false;
       legacy.hidden = false;
@@ -469,21 +491,7 @@
     }
   }
 
-  // Chế độ "Hỏi Lexi" của ô tìm kiếm do home-ui.js xử lý; ở đây chỉ tra danh mục.
-  form.addEventListener("submit", (event) => {
-    event.preventDefault();
-    if (form.dataset.mode === "ask") return;
-    state.page = 1;
-    // Kết quả nằm dưới phần đầu trang; cuộn tới danh mục để người dùng thấy ngay.
-    document.querySelector("#documents")?.scrollIntoView?.({ block: "start" });
-    loadCatalog().then((loaded) => {
-      // Danh mục mở rộng lỗi: lọc bảng văn bản dự phòng bằng cùng từ khóa (home.js nghe sự kiện input).
-      const legacyInput = document.querySelector("#searchInput");
-      if (loaded || legacy.hidden || !legacyInput) return;
-      legacyInput.value = query.value.trim();
-      legacyInput.dispatchEvent(new Event("input"));
-    });
-  });
+  form.addEventListener("submit", (event) => { event.preventDefault(); state.page = 1; loadCatalog(); });
   filterForm.addEventListener("change", () => { state.page = 1; loadCatalog(); });
   filterForm.addEventListener("reset", () => setTimeout(() => { state.page = 1; loadCatalog(); }, 0));
   $("#previousPage").addEventListener("click", () => { if (state.page > 1) { state.page -= 1; loadCatalog(); } });
@@ -499,8 +507,7 @@
   });
   document.addEventListener("keydown", (event) => { if (event.key === "Escape" && dialog.open) closeReader(); });
   document.addEventListener("lexi:ask", (event) => {
-    // Câu hỏi gửi ngay từ ô "Hỏi Lexi" đã được home.js đưa vào chat và xóa khỏi ô nhập.
-    if (typeof event.detail?.question !== "string" || event.detail.submit === true) return;
+    if (typeof event.detail?.question !== "string") return;
     const input = $("#chatInput");
     input.value = event.detail.question;
     input.dispatchEvent(new Event("input", { bubbles: true }));

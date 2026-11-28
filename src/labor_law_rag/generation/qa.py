@@ -72,6 +72,39 @@ _DEBUG_LOGGER = logging.getLogger("labor_law_rag.qa_debug")
 _DEBUG_REQUEST = ContextVar("qa_debug_request", default=None)
 
 
+_SEGMENT_ID_IN_RELEVANT_RE = re.compile(r'"E\d+\.\d+"')
+
+
+def _count_selected_segments(output: str) -> int:
+    """Đếm số ID đoạn đã chọn trong relevant_segment_ids trước khi phần answer bắt đầu sinh."""
+    marker = output.find('"relevant_segment_ids"')
+    if marker < 0:
+        return 0
+    section = output[marker:]
+    answer_pos = section.find('"answer"')
+    if answer_pos >= 0:
+        section = section[:answer_pos]
+    return len(_SEGMENT_ID_IN_RELEVANT_RE.findall(section))
+
+
+def _context_document_labels(context: dict) -> list[str]:
+    """Rút gọn danh sách văn bản công khai từ evidence để hiển thị tiến trình tra cứu."""
+    labels: list[str] = []
+    seen: set[str] = set()
+    for row in context.get("evidence", []):
+        citation = row.get("citation") if isinstance(row, dict) else None
+        if not isinstance(citation, dict):
+            continue
+        number = str(citation.get("document_number") or "").strip()
+        locator = str(citation.get("locator") or "").strip()
+        title = str(citation.get("title") or "").strip()
+        label = " · ".join(part for part in (locator, number) if part) or number or title[:60]
+        if label and label not in seen:
+            seen.add(label)
+            labels.append(label)
+    return labels
+
+
 def _draft_answer(output: str) -> str:
     """Chiếu riêng text của claim từ JSON đang sinh, chưa dùng làm kết luận QA."""
     texts = []
@@ -429,10 +462,13 @@ class QAPipeline:
             _DEBUG_REQUEST.reset(token)
 
     def _run(self, question: str, query_options: dict, on_event=None) -> dict:
+        from labor_law_rag.retrieval.query_compiler import progress_scope
+
         emit = on_event or (lambda _event: None)
         emit({"stage": "RETRIEVAL"})
         _debug_event("RETRIEVAL_START")
-        retrieval_result = self._retrieve(question, query_options)
+        with progress_scope(on_event):
+            retrieval_result = self._retrieve(question, query_options)
         _debug_event(
             "RETRIEVAL_FINISHED",
             status=retrieval_result.get("status"),
@@ -442,6 +478,7 @@ class QAPipeline:
             timings=retrieval_result.get("stage_timings_seconds"),
             models=retrieval_result.get("models"),
             index_input_hashes=retrieval_result.get("index_input_hashes"),
+            diagnostics=retrieval_result.get("diagnostics"),
         )
         _debug_event("QUERY_PLAN", query_plan=retrieval_result.get("query_plan"))
         if self.system == "B0":
@@ -555,6 +592,25 @@ class QAPipeline:
             )
             return {"response": response, "trace": trace}
 
+        if on_event is not None:
+            doc_labels = _context_document_labels(context)
+            evidence_count = len(context.get("evidence", []))
+            emit(
+                {
+                    "stage": "CONTEXT",
+                    "substage": "EVIDENCE_SELECTED",
+                    "detail": (
+                        f"Đã tìm thấy {evidence_count} căn cứ liên quan"
+                        if not doc_labels
+                        else f"Đã chọn {evidence_count} căn cứ pháp luật liên quan"
+                    ),
+                    "meta": {
+                        "evidence_count": evidence_count,
+                        "documents": doc_labels[:4],
+                    },
+                }
+            )
+
         feedback = None
         previous_output = None
         failure_reason = "UNSUPPORTED_CLAIM"
@@ -567,16 +623,30 @@ class QAPipeline:
         segment_selection = None
         fallback_segment_ids = None
         for attempt in range(1 if self.system == "B0" else 2):
-            emit({"stage": "REPAIR" if attempt else "GENERATION"})
+            stage_name = "REPAIR" if attempt else "GENERATION"
+            emit({"stage": stage_name})
             draft_output, previous_draft = "", ""
+            last_selected_segments = 0
 
-            def stream_text(text):
-                nonlocal draft_output, previous_draft
+            def stream_text(text, *, _stage=stage_name):
+                nonlocal draft_output, previous_draft, last_selected_segments
                 draft_output += text
                 draft = _draft_answer(draft_output)
                 if draft != previous_draft:
                     emit({"draft": draft})
                     previous_draft = draft
+                elif answer_layer and not previous_draft:
+                    selected = _count_selected_segments(draft_output)
+                    if selected > last_selected_segments:
+                        last_selected_segments = selected
+                        emit(
+                            {
+                                "stage": _stage,
+                                "substage": "SELECTING_SEGMENTS",
+                                "detail": f"Đang chọn lọc {selected} đoạn quy định trọng tâm…",
+                                "meta": {"selected_segments": selected},
+                            }
+                        )
 
             _debug_event("GENERATION_START", attempt=attempt + 1, repair_feedback=feedback)
             if attempt:
@@ -589,7 +659,8 @@ class QAPipeline:
                     generation_options["repair_feedback"] = feedback
                 if on_event is not None:
                     generation_options["on_text"] = stream_text
-                raw_output = self.generator.generate(context, **generation_options)
+                with progress_scope(on_event):
+                    raw_output = self.generator.generate(context, **generation_options)
             except PromptBudgetError:
                 response = _empty_response(
                     "INSUFFICIENT_EVIDENCE", legal_as_of, "PROMPT_BUDGET_EXCEEDED"
@@ -642,6 +713,8 @@ class QAPipeline:
                 )
                 reported_coverage = parsed_output.get("coverage")
                 claims = parsed_output["claims"]
+                if claims and audit_packet.get("missing_issue_ids"):
+                    reported_coverage = "PARTIAL"
                 segment_selection = parsed_output.get("segments")
                 if segment_selection and segment_selection["relevant"]:
                     fallback_segment_ids = list(
@@ -719,6 +792,15 @@ class QAPipeline:
             trace["generation_attempts"].append(attempt_record)
             if self.system == "B0":
                 break
+            if on_event is not None:
+                emit(
+                    {
+                        "stage": "VERIFICATION",
+                        "substage": "VERIFYING_CLAIMS",
+                        "detail": f"Đang đối chiếu {len(claims)} nội dung với từng đoạn trích nguồn…",
+                        "meta": {"claim_count": len(claims)},
+                    }
+                )
             try:
                 verification = verify_claim_support(
                     claims,
@@ -838,7 +920,12 @@ class QAPipeline:
         )
         response_coverage = "PARTIAL" if case_application_excerpts else reported_coverage
         if answer_layer:
-            answer_text = render_answer(claims, used_evidence)
+            answer_text = render_answer(
+                claims,
+                used_evidence,
+                question=context["question"],
+                issue_order=[issue["issue_id"] for issue in context["issues"]],
+            )
         elif quoted_answer:
             answer_text = render_quote_answer(claims, context)
         else:

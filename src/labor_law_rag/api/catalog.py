@@ -345,6 +345,40 @@ class CorpusBrowser:
             raise KeyError("Văn bản chưa có bản nguồn để đọc")
         return document, read_source(self._root, sources[selected])
 
+    def citation_target(
+        self,
+        version_id: str | None = None,
+        *,
+        document_number: str | None = None,
+    ) -> dict | None:
+        """Ánh xạ version_id (hoặc số hiệu) sang đường dẫn trang văn bản nội bộ /documents/{id}."""
+        if isinstance(version_id, str) and version_id in self._versions:
+            version = self._versions[version_id]
+            provision_id = version["provision_id"]
+            provision = self._provisions.get(provision_id)
+            if provision and provision["document_id"] in self._documents:
+                document_id = provision["document_id"]
+                params = (
+                    f"provision={quote(provision_id, safe='')}&version={quote(version_id, safe='')}"
+                )
+                return {
+                    "document_id": document_id,
+                    "provision_id": provision_id,
+                    "version_id": version_id,
+                    "document_url": f"/documents/{quote(document_id, safe='')}?{params}",
+                }
+        if isinstance(document_number, str) and document_number.strip():
+            target = _fold(document_number.strip())
+            for document_id, doc in self._documents.items():
+                if _fold(doc.get("document_number") or "") == target:
+                    return {
+                        "document_id": document_id,
+                        "provision_id": None,
+                        "version_id": None,
+                        "document_url": f"/documents/{quote(document_id, safe='')}",
+                    }
+        return None
+
     def catalog(self, q="", kind="", issuer="", year="", page=1, page_size=20) -> dict:
         if page < 1 or not 1 <= page_size <= 100:
             raise ValueError("Phân trang không hợp lệ")
