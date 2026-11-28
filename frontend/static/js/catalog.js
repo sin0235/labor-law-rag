@@ -491,7 +491,56 @@
     }
   }
 
-  form.addEventListener("submit", (event) => { event.preventDefault(); state.page = 1; loadCatalog(); });
+  // Ô tìm kiếm ở hero có hai chế độ: tra danh mục hoặc chuyển câu hỏi sang Lexi.
+  const heroAsOf = $("#heroAsOf");
+  const submitLabel = $("#catalogSearch .search-submit-label");
+  const setSearchMode = (mode) => {
+    form.dataset.mode = mode;
+    for (const button of form.querySelectorAll("[data-search-mode]")) {
+      button.setAttribute("aria-pressed", String(button.dataset.searchMode === mode));
+    }
+    if (heroAsOf) heroAsOf.parentElement.hidden = mode !== "ask";
+    if (submitLabel) submitLabel.textContent = mode === "ask" ? "Hỏi Lexi" : "Tìm kiếm";
+    query.placeholder = mode === "ask"
+      ? "Nhập câu hỏi, ví dụ: nghỉ việc cần báo trước bao lâu?"
+      : "Số hiệu, tên văn bản hoặc nội dung điều khoản";
+  };
+  const askLexi = (question) => {
+    document.dispatchEvent(new CustomEvent("lexi:ask", { detail: { question } }));
+    const legalAsOf = $("#legalAsOf");
+    if (legalAsOf && heroAsOf?.value) {
+      legalAsOf.value = heroAsOf.value;
+      legalAsOf.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+  };
+  const searchCatalog = (value) => {
+    setSearchMode("search");
+    query.value = value;
+    state.page = 1;
+    loadCatalog();
+    $("#documents")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+  for (const button of form.querySelectorAll("[data-search-mode]")) {
+    button.addEventListener("click", () => { setSearchMode(button.dataset.searchMode); query.focus(); });
+  }
+  document.addEventListener("click", (event) => {
+    const trigger = event.target.closest?.("[data-catalog-query], [data-ask-question]");
+    if (!trigger) return;
+    if (trigger.dataset.askQuestion) askLexi(trigger.dataset.askQuestion);
+    else searchCatalog(trigger.dataset.catalogQuery);
+  });
+
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (form.dataset.mode === "ask") {
+      const question = query.value.trim();
+      if (question) askLexi(question);
+      else query.focus();
+      return;
+    }
+    state.page = 1;
+    loadCatalog();
+  });
   filterForm.addEventListener("change", () => { state.page = 1; loadCatalog(); });
   filterForm.addEventListener("reset", () => setTimeout(() => { state.page = 1; loadCatalog(); }, 0));
   $("#previousPage").addEventListener("click", () => { if (state.page > 1) { state.page -= 1; loadCatalog(); } });

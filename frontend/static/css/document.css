@@ -10,9 +10,9 @@
   --line: #e6e8ec;
   --line-strong: #cfd4dc;
   --accent: #27303d;
-  --link: #1456b8;
-  --link-hover: #0c3f8c;
-  --link-wash: #eff5ff;
+  --link: #0d0d0e;
+  --link-hover: #000000;
+  --link-wash: #f4f4f5;
   --serif: "Noto Serif", Georgia, "Times New Roman", serif;
   --sans: "Be Vietnam Pro", system-ui, -apple-system, sans-serif;
   --paper-scale: 1;
@@ -302,7 +302,7 @@ button.metric-tile:hover { background: var(--surface); }
   color: var(--link);
   font-weight: 550;
   text-decoration: underline;
-  text-decoration-color: rgb(20 86 184 / 36%);
+  text-decoration-color: rgb(13 13 14 / 36%);
   text-underline-offset: 3px;
   border-radius: 3px;
   padding: 0 2px;
@@ -790,5 +790,5 @@ button.metric-tile:hover { background: var(--surface); }
   white-space: nowrap;
 }
 .selection-action-btn:hover { background: rgb(255 255 255 / 14%); }
-.selection-action-btn.is-primary { background: #1456b8; color: #ffffff; }
-.selection-action-btn.is-primary:hover { background: #1d66d1; }
+.selection-action-btn.is-primary { background: #0d0d0e; color: #ffffff; }
+.selection-action-btn.is-primary:hover { background: #0d0d0e; }
