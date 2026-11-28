@@ -101,15 +101,24 @@
       );
     }
     if (heroShowcase) {
+      const tiltDesktop = window.innerWidth > 960;
+      const targetScale = window.innerWidth <= 1120 ? 0.86 : window.innerWidth <= 1360 ? 0.93 : 1;
       heroIntroTl.fromTo(
         heroShowcase,
-        { opacity: 0, y: 26, scale: 0.965, clipPath: "inset(7% 0% 0% 0% round 14px)" },
+        {
+          opacity: 0,
+          y: 28,
+          scale: tiltDesktop ? targetScale * 0.95 : 0.965,
+          rotation: tiltDesktop ? 16 : 0,
+          clipPath: "inset(7% 0% 0% 0% round 16px)",
+        },
         {
           opacity: 1,
           y: 0,
-          scale: 1,
-          clipPath: "inset(0% 0% 0% 0% round 14px)",
-          duration: 0.84,
+          scale: tiltDesktop ? targetScale : 1,
+          rotation: tiltDesktop ? 12.5 : 0,
+          clipPath: "inset(0% 0% 0% 0% round 16px)",
+          duration: 0.88,
           clearProps: "transform,clipPath",
         },
         0.16
