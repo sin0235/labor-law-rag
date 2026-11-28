@@ -784,6 +784,10 @@
 }
 
 /* ---------- Giao diện tối: phần viết tay (màu còn lại sinh ở theme-dark-*.css) ---------- */
+/* Chế độ sáng: các vùng vốn nền đen (thanh điều hướng, hero, sidebar, footer) được
+   scripts/build_theme.py đổi sang nền sáng, nên logo trắng phải chuyển sang đen. */
+:root:not([data-theme="dark"]) .lx img.brand-mark { filter: invert(1); }
+:root:not([data-theme="dark"]) .lx .footer-logo { filter: none; }
 :root[data-theme="dark"] { color-scheme: dark; background: #0e0e0e; }
 :root[data-theme="dark"] .lx img[src*="logo-without-text.svg"],
 :root[data-theme="dark"] .lx .chat-workspace img[src*="logo-without-text.svg"] {
