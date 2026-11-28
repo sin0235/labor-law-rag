@@ -199,6 +199,15 @@ elements['#toggleChatSettings'].listeners.click();
 elements['#toggleChatSettings'].listeners.click();
 assert.equal(elements['#chatSettings'].hidden, true);
 
+// Khi bật LLM bóc tách query (autoQueryPlanner=true), ẩn nút "Tùy chọn" và đóng panel cài đặt.
+elements['#toggleChatSettings'].listeners.click();
+assert.equal(elements['#chatSettings'].hidden, false);
+documentListeners['lexi:models']({ detail: { profiles: [], autoQueryPlanner: true } });
+assert.equal(elements['#toggleChatSettings'].hidden, true);
+assert.equal(elements['#chatSettings'].hidden, true);
+documentListeners['lexi:models']({ detail: { profiles: [], autoQueryPlanner: false } });
+assert.equal(elements['#toggleChatSettings'].hidden, false);
+
 assert.equal(elements['#top'].hidden, false);
 assert.equal(elements['#expandChat'].hidden, false);
 assert.equal(bubble.attributes['aria-expanded'], 'true');
@@ -290,9 +299,9 @@ assert.equal(elements['#chatPanel'].dataset.mode, 'page');
   assert.equal(drawer.open, true);
   groundedNode.remove();
 
-  // Kiểm hiển thị nhãn bộ nhớ đệm khi câu hỏi trùng ngữ cảnh trong phiên.
+  // Kiểm không để lộ nhãn kỹ thuật nội bộ (Bộ nhớ đệm, Luna, BM25...) khi câu hỏi lặp lại.
   const cachedNode = sandbox.appendAskResponse({ ...groundedWithCite, cached: true });
-  assert.match(flatten(cachedNode), /Bộ nhớ đệm · nhất quán/);
+  assert.doesNotMatch(flatten(cachedNode), /Bộ nhớ đệm|Luna|BM25|Suy luận ban đầu/i);
   cachedNode.remove();
 
   // Kiểm bấm vào trích dẫn [1] mở trang văn bản kèm quote highlight và danh sách căn cứ có link Xem & tô sáng.
@@ -482,8 +491,8 @@ assert.equal(elements['#chatPanel'].dataset.mode, 'page');
   await submit();
   assert.equal(sawNarrationDuringStream, true);
   const lastAssistantText = flatten(elements['#chatBody'].children.at(-1));
-  assert.match(lastAssistantText, /Đã đối chiếu từ bộ nhớ đệm phiên/);
-  assert.match(lastAssistantText, /Bộ nhớ đệm · nhất quán/);
+  assert.match(lastAssistantText, /Đã tra cứu và đối chiếu căn cứ pháp lý/);
+  assert.doesNotMatch(lastAssistantText, /Bộ nhớ đệm|Luna|BM25|Suy luận ban đầu/i);
   // Kiểm khôi phục khối Thinking sau khi tải lại trang / chuyển cuộc trò chuyện từ lịch sử.
   const restoredCard = sandbox.createReasoningCardFromSnapshot({
     summary: 'Đã tra cứu 2 văn bản trong 4 giây',

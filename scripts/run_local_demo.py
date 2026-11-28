@@ -1140,10 +1140,20 @@ def _run_stdlib_http(service, catalog, db: LexiDatabase, host: str, port: int) -
                         profiles if isinstance(profiles, list) else None,
                         getattr(service, "default_model_profile", None),
                     )
+                    auto_query_planner = False
+                    health_fn = getattr(service, "health", None)
+                    if callable(health_fn):
+                        try:
+                            health_data = health_fn()
+                            if isinstance(health_data, dict):
+                                auto_query_planner = bool(health_data.get("auto_query_planner"))
+                        except (OSError, RuntimeError, TypeError, ValueError):
+                            auto_query_planner = False
                     return self._send_json(
                         {
                             **base,
                             "qa_available": True,
+                            "auto_query_planner": auto_query_planner,
                             "db_enabled": True,
                             "auth_enabled": auth_cfg.google_enabled,
                             "auth_required": auth_cfg.auth_required,

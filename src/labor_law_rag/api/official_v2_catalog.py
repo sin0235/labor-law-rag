@@ -31,6 +31,17 @@ EFF_STATUS_LABELS: dict[str, str] = {
     "KCPH": "Không còn phù hợp",
 }
 
+EFF_STATUS_ORDER: tuple[str, ...] = ("CHL", "HHL1P", "CCHL", "TNHL", "HHL", "KCPH")
+
+PROVISION_EXPIRY_LABELS: dict[str, str] = {
+    "HHL1P": "Hết hiệu lực một phần",
+    "HHL1P1": "Hết hiệu lực một phần",
+    "HHL1P2": "Hết hiệu lực một phần",
+    "HHL1P3": "Hết hiệu lực một phần",
+    "HHL1P4": "Hết hiệu lực một phần",
+    "TNHL1P": "Tạm ngưng hiệu lực một phần",
+}
+
 _ARTICLE_NUM_RE = re.compile(r"điều\s+(\d+[a-z]?)", re.IGNORECASE)
 _FTS_TOKEN_RE = re.compile(r"[^\w]+", re.UNICODE)
 _DOC_REF_RE = re.compile(
@@ -40,7 +51,8 @@ _DOC_REF_RE = re.compile(
     r"|Hiến\s+pháp\s+năm\s+\d{4}"
     r")(?![/\w])"
 )
-_SCHEMA_VERSION = "r9_s3_fts5_v4"
+_ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_SCHEMA_VERSION = "r9_s3_fts5_v5"
 
 # Chuẩn hóa đầy đủ mọi mã quan hệ VBPL (theo `official/relations.py` và `relations_official.jsonl`)
 _NORMALIZE_REL_TYPE: dict[str, str] = {
@@ -79,6 +91,14 @@ def _fold(value: str | None) -> str:
     return " ".join(text.casefold().split())
 
 
+def _fts_phrase_query(raw: str) -> str:
+    tokens = [tok for tok in _FTS_TOKEN_RE.split((raw or "").strip()) if len(tok) >= 2]
+    if not 2 <= len(tokens) <= 6:
+        return ""
+    phrase = " ".join(tokens)
+    return f'"{phrase}"'
+
+
 def _fts_query(raw: str) -> str:
     tokens = [tok for tok in _FTS_TOKEN_RE.split((raw or "").strip()) if len(tok) >= 2]
     if not tokens:
@@ -94,6 +114,133 @@ def _fts_query(raw: str) -> str:
         if len(unique) >= 10:
             break
     return " AND ".join(f'"{tok}"*' for tok in unique)
+
+
+_DESCRIBE_STOPWORDS: frozenset[str] = frozenset(
+    {
+        "của",
+        "các",
+        "những",
+        "theo",
+        "trong",
+        "được",
+        "không",
+        "phải",
+        "như",
+        "nào",
+        "bao",
+        "nhiêu",
+        "khi",
+        "cho",
+        "với",
+        "tại",
+        "đối",
+        "quy",
+        "định",
+        "luật",
+        "hỏi",
+        "tôi",
+        "bạn",
+        "mình",
+        "nếu",
+        "thì",
+        "sao",
+        "đúng",
+        "hay",
+        "một",
+        "có",
+        "về",
+        "tìm",
+        "văn",
+        "bản",
+        "muốn",
+        "cần",
+        "xem",
+        "đâu",
+        "thế",
+        "là",
+        "gì",
+        "đang",
+        "bị",
+        "hoặc",
+        "nhưng",
+        "này",
+        "kia",
+        "để",
+        "đến",
+        "từ",
+        "vào",
+        "ra",
+        "lại",
+        "nhé",
+        "vậy",
+        "mới",
+        "nhất",
+        "hiện",
+        "hành",
+        "áp",
+        "dụng",
+        "liên",
+        "quan",
+        "trường",
+        "hợp",
+        "nội",
+        "dung",
+    }
+)
+
+
+def _describe_signals(raw: str) -> tuple[list[str], list[str], list[str], bool]:
+    """Tách từ khóa nội dung, cụm 2-gram, năm được nhắc và ý định ưu tiên văn bản hiện hành."""
+    cleaned = (raw or "").strip()
+    folded_full = _fold(cleaned)
+    prefer_latest = any(
+        kw in folded_full for kw in ("moi nhat", "hien hanh", "dang co hieu luc", "con hieu luc")
+    )
+    years = re.findall(r"\b(?:19|20)\d{2}\b", cleaned)
+    raw_tokens = [tok for tok in _FTS_TOKEN_RE.split(cleaned) if len(tok) >= 2]
+    content_tokens: list[str] = []
+    seen_tok: set[str] = set()
+    for tok in raw_tokens:
+        low = tok.casefold()
+        if low in _DESCRIBE_STOPWORDS or re.fullmatch(r"\d+", low):
+            continue
+        if low not in seen_tok:
+            seen_tok.add(low)
+            content_tokens.append(tok)
+    if not content_tokens:
+        for tok in raw_tokens:
+            low = tok.casefold()
+            if low not in seen_tok:
+                seen_tok.add(low)
+                content_tokens.append(tok)
+    # Dựng các cụm 2 từ liên tiếp; giữ ưu tiên các cụm đặc trưng (lấy cả cuối câu, tối đa 10 cụm)
+    phrases: list[str] = []
+    seen_ph: set[str] = set()
+    for i in range(len(raw_tokens) - 1):
+        t1, t2 = raw_tokens[i], raw_tokens[i + 1]
+        if t1.casefold() in _DESCRIBE_STOPWORDS or t2.casefold() in _DESCRIBE_STOPWORDS:
+            continue
+        if re.fullmatch(r"\d+", t1) or re.fullmatch(r"\d+", t2):
+            continue
+        ph = f"{t1} {t2}"
+        ph_key = _fold(ph)
+        if ph_key not in seen_ph:
+            seen_ph.add(ph_key)
+            phrases.append(ph)
+        if len(phrases) >= 12:
+            break
+    return content_tokens[:12], phrases, years[:2], prefer_latest
+
+
+def _fts_describe_expr(tokens: list[str], phrases: list[str]) -> str:
+    # Ưu tiên cụm 2 từ để tránh quét hàng chục nghìn Điều chứa từ đơn chung chung như "điều", "kiện", "lao".
+    if len(phrases) >= 2:
+        return " OR ".join(f'"{ph}"' for ph in phrases[:10])
+    clauses: list[str] = [f'"{ph}"' for ph in phrases]
+    for tok in tokens[:8]:
+        clauses.append(f'"{tok}"')
+    return " OR ".join(clauses)
 
 
 def _fts_or_query(raw: str) -> str:
@@ -288,9 +435,87 @@ def _render_structured_paper_html(doc: dict, prov_rows: list[sqlite3.Row]) -> st
     return "\n".join(parts)
 
 
+def _clean_public_label(raw_label: str, *, fallback_order: int = 0) -> str:
+    """Loại bỏ hậu tố/tiền tố kỹ thuật nội bộ (~n, article-, whole-doc, section-) khỏi nhãn hiển thị."""
+    val = re.sub(r"~\d+$", "", (raw_label or "").strip()).strip()
+    if not val:
+        return f"Mục {fallback_order}" if fallback_order else "Nội dung văn bản"
+    m_art = re.fullmatch(r"article[-_:](\d+[a-z]?)", val, re.IGNORECASE)
+    if m_art:
+        return f"Điều {m_art.group(1)}"
+    if re.fullmatch(r"whole[-_:]?doc", val, re.IGNORECASE):
+        return "Toàn văn"
+    m_sec = re.fullmatch(r"(?:section|chapter|clause)[-_:](\w+)", val, re.IGNORECASE)
+    if m_sec:
+        return f"Mục {m_sec.group(1)}"
+    return val
+
+
+def _clean_public_heading(raw_heading: str, clean_label: str) -> str:
+    val = re.sub(r"^(Điều\s+\d+[a-z]?)~\d+", r"\1", (raw_heading or "").strip()).strip()
+    val = re.sub(
+        r"^Điều\s+(?:article|section|chapter|clause|whole)[-_]\S+\.?\s*",
+        "",
+        val,
+        flags=re.IGNORECASE,
+    ).strip()
+    return val or clean_label
+
+
+def _clean_doc_number_label(raw_num: str | None, fallback_title: str = "") -> str:
+    num = (raw_num or "").strip()
+    if (
+        not num
+        or num.casefold() == "không số"
+        or re.match(r"^(?:vbpqta_|[0-9a-f]{8}-[0-9a-f]{4}-)", num, re.IGNORECASE)
+    ):
+        return fallback_title or "Văn bản pháp luật"
+    return num
+
+
+def _clean_tag_list(raw: object) -> list[str]:
+    if not isinstance(raw, list):
+        return []
+    out: list[str] = []
+    seen: set[str] = set()
+    for item in raw:
+        if not isinstance(item, str):
+            continue
+        cleaned = " ".join(item.split()).strip()
+        if not cleaned:
+            continue
+        key = cleaned.casefold()
+        if key not in seen:
+            seen.add(key)
+            out.append(cleaned)
+    return out
+
+
+def _validate_iso_date(value: str | None) -> str:
+    raw = (value or "").strip()
+    if not raw:
+        return ""
+    if not _ISO_DATE_RE.fullmatch(raw):
+        raise ValueError("Ngày tra cứu phải theo định dạng YYYY-MM-DD")
+    from datetime import date
+
+    date.fromisoformat(raw)
+    return raw
+
+
 def _corpus_fingerprint(corpus_dir: Path, scope: str) -> str:
     parts = [_SCHEMA_VERSION, scope, str(corpus_dir.resolve())]
-    for name in ("scope_s3.json", "documents.jsonl", "provisions.jsonl", "relations.jsonl"):
+    for name in (
+        "scope_s3.json",
+        "documents.jsonl",
+        "provisions.jsonl",
+        "relations.jsonl",
+        "relations_official.jsonl",
+        "provision_expiry_flags.jsonl",
+        "article_equiv.jsonl",
+        "article_edges.jsonl",
+        "near_duplicates.jsonl",
+    ):
         path = corpus_dir / name
         if path.exists():
             st = path.stat()
@@ -344,7 +569,21 @@ def _build_sqlite_catalog(
                 tier TEXT,
                 has_content INTEGER NOT NULL DEFAULT 0,
                 provision_count INTEGER NOT NULL DEFAULT 0,
-                source_url TEXT
+                source_url TEXT,
+                majors_json TEXT NOT NULL DEFAULT '[]',
+                fields_json TEXT NOT NULL DEFAULT '[]'
+            );
+
+            CREATE TABLE document_majors (
+                document_id TEXT NOT NULL,
+                major TEXT NOT NULL,
+                PRIMARY KEY (document_id, major)
+            );
+
+            CREATE TABLE document_fields (
+                document_id TEXT NOT NULL,
+                field TEXT NOT NULL,
+                PRIMARY KEY (document_id, field)
             );
 
             CREATE TABLE provisions (
@@ -356,7 +595,10 @@ def _build_sqlite_catalog(
                 heading_text TEXT NOT NULL,
                 path_json TEXT NOT NULL,
                 text TEXT NOT NULL,
-                expiry_state TEXT
+                expiry_state TEXT,
+                expiry_note TEXT,
+                expiry_source_doc_id TEXT,
+                near_dup_group INTEGER
             );
 
             CREATE TABLE relations (
@@ -409,7 +651,7 @@ def _build_sqlite_catalog(
         )
 
         # 1. Nạp cờ hết hiệu lực theo từng Điều (nếu có)
-        expiry_map: dict[tuple[str, str], str] = {}
+        expiry_map: dict[tuple[str, str], tuple[str, str | None, str | None]] = {}
         expiry_path = corpus_dir / "provision_expiry_flags.jsonl"
         if expiry_path.is_file():
             with expiry_path.open("r", encoding="utf-8") as fh:
@@ -422,8 +664,27 @@ def _build_sqlite_catalog(
                         continue
                     art = str(row.get("article_label") or "").strip().casefold()
                     state = str(row.get("state_code") or "").strip()
+                    note = str(row.get("text") or "").strip() or None
+                    src_doc = str(row.get("source_document") or "").strip() or None
                     if doc_id and art and state:
-                        expiry_map[(doc_id, art)] = state
+                        expiry_map[(doc_id, art)] = (state, note, src_doc)
+
+        # 1b. Nạp nhóm gần trùng (near_duplicates.jsonl) theo provision_id để hỗ trợ khử trùng lặp khi tìm Điều
+        near_dup_map: dict[str, int] = {}
+        near_dup_path = corpus_dir / "near_duplicates.jsonl"
+        if near_dup_path.is_file():
+            with near_dup_path.open("r", encoding="utf-8") as fh:
+                for line in fh:
+                    if not line.strip():
+                        continue
+                    row = json.loads(line)
+                    uid = str(row.get("unit_id") or "")
+                    grp = row.get("group")
+                    if not uid or grp is None:
+                        continue
+                    pid = uid.split("#", 1)[0]
+                    if pid not in near_dup_map:
+                        near_dup_map[pid] = int(grp)
 
         # 2. Nạp documents thuộc phạm vi đã chọn (đồng thời giữ nhãn cho văn bản liên kết ngoài S3
         # và lập chỉ mục số hiệu toàn bộ 57.634 văn bản để tự động bôi xanh link trong nội dung)
@@ -451,6 +712,8 @@ def _build_sqlite_catalog(
 
         doc_batch: list[tuple] = []
         doc_fts_batch: list[tuple] = []
+        major_batch: list[tuple[str, str]] = []
+        field_batch: list[tuple[str, str]] = []
         with (corpus_dir / "documents.jsonl").open("r", encoding="utf-8") as fh:
             for line in fh:
                 if not line.strip():
@@ -500,9 +763,15 @@ def _build_sqlite_catalog(
                 issuer = str(d.get("agency") or "").strip() or None
                 valid_from = str(d.get("valid_from") or "").strip() or None
                 valid_to = str(d.get("valid_to") or "").strip() or None
-                source_status = EFF_STATUS_LABELS.get(eff_code or "", eff_code or "Chưa xác định")
+                source_status = EFF_STATUS_LABELS.get(eff_code or "", "Chưa xác định")
                 tier = str(tiers.get(doc_id) or "")
                 has_content = 1 if d.get("has_content") else 0
+                majors = _clean_tag_list(d.get("majors"))
+                fields = _clean_tag_list(d.get("fields"))
+                for major in majors:
+                    major_batch.append((doc_id, major))
+                for field_item in fields:
+                    field_batch.append((doc_id, field_item))
                 doc_batch.append(
                     (
                         doc_id,
@@ -520,13 +789,15 @@ def _build_sqlite_catalog(
                         has_content,
                         0,
                         source_url,
+                        json.dumps(majors, ensure_ascii=False),
+                        json.dumps(fields, ensure_ascii=False),
                     )
                 )
                 doc_fts_batch.append((doc_id, number, title, issuer or "", kind or ""))
                 if len(doc_batch) >= 2000:
                     conn.executemany(
                         """
-                        INSERT OR REPLACE INTO documents VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                        INSERT OR REPLACE INTO documents VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                         """,
                         doc_batch,
                     )
@@ -534,14 +805,28 @@ def _build_sqlite_catalog(
                         "INSERT INTO documents_fts VALUES (?,?,?,?,?)",
                         doc_fts_batch,
                     )
+                    if major_batch:
+                        conn.executemany(
+                            "INSERT OR IGNORE INTO document_majors VALUES (?,?)", major_batch
+                        )
+                        major_batch.clear()
+                    if field_batch:
+                        conn.executemany(
+                            "INSERT OR IGNORE INTO document_fields VALUES (?,?)", field_batch
+                        )
+                        field_batch.clear()
                     doc_batch.clear()
                     doc_fts_batch.clear()
         if doc_batch:
             conn.executemany(
-                "INSERT OR REPLACE INTO documents VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "INSERT OR REPLACE INTO documents VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 doc_batch,
             )
             conn.executemany("INSERT INTO documents_fts VALUES (?,?,?,?,?)", doc_fts_batch)
+        if major_batch:
+            conn.executemany("INSERT OR IGNORE INTO document_majors VALUES (?,?)", major_batch)
+        if field_batch:
+            conn.executemany("INSERT OR IGNORE INTO document_fields VALUES (?,?)", field_batch)
 
         # 3. Nạp provisions thuộc kept_doc_ids
         prov_counts: dict[str, int] = {}
@@ -584,7 +869,11 @@ def _build_sqlite_catalog(
                         path_parts.append(f"Mục {s_lbl}: {s_tit}".strip(": ") if s_lbl else s_tit)
                 path_parts.append(label_display)
                 text = str(p.get("text") or "").strip()
-                expiry = expiry_map.get((doc_id, label_norm))
+                exp_info = expiry_map.get((doc_id, label_norm))
+                expiry = exp_info[0] if exp_info else None
+                expiry_note = exp_info[1] if exp_info else None
+                expiry_src = exp_info[2] if exp_info else None
+                near_dup_grp = near_dup_map.get(prov_id)
                 prov_batch.append(
                     (
                         prov_id,
@@ -596,13 +885,16 @@ def _build_sqlite_catalog(
                         json.dumps(path_parts, ensure_ascii=False),
                         text,
                         expiry,
+                        expiry_note,
+                        expiry_src,
+                        near_dup_grp,
                     )
                 )
                 prov_fts_batch.append((prov_id, doc_id, heading_text, text))
                 total_provs += 1
                 if len(prov_batch) >= 2000:
                     conn.executemany(
-                        "INSERT OR REPLACE INTO provisions VALUES (?,?,?,?,?,?,?,?,?)",
+                        "INSERT OR REPLACE INTO provisions VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                         prov_batch,
                     )
                     conn.executemany(
@@ -613,7 +905,7 @@ def _build_sqlite_catalog(
                     prov_fts_batch.clear()
         if prov_batch:
             conn.executemany(
-                "INSERT OR REPLACE INTO provisions VALUES (?,?,?,?,?,?,?,?,?)",
+                "INSERT OR REPLACE INTO provisions VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                 prov_batch,
             )
             conn.executemany("INSERT INTO provisions_fts VALUES (?,?,?,?)", prov_fts_batch)
@@ -741,6 +1033,11 @@ def _build_sqlite_catalog(
             CREATE INDEX idx_docs_issue_date ON documents(issue_date DESC, document_number DESC);
             CREATE INDEX idx_docs_kind ON documents(kind);
             CREATE INDEX idx_docs_issuer ON documents(issuer);
+            CREATE INDEX idx_docs_eff_status ON documents(eff_status);
+            CREATE INDEX idx_docs_effective_dates ON documents(effective_from, effective_to);
+            CREATE INDEX idx_docs_tier ON documents(tier);
+            CREATE INDEX idx_doc_majors_major ON document_majors(major, document_id);
+            CREATE INDEX idx_doc_fields_field ON document_fields(field, document_id);
             CREATE INDEX idx_provs_doc_order ON provisions(document_id, display_order);
             CREATE INDEX idx_provs_doc_label ON provisions(document_id, label_norm);
             CREATE INDEX idx_rels_source ON relations(source_doc_id);
@@ -1000,7 +1297,24 @@ class OfficialV2Catalog:
         return str(soup) if changed else html
 
     def _row_to_doc(self, row: sqlite3.Row) -> dict:
+        keys = set(row.keys())
         source_url = _source_url_for_doc(row["document_id"], row["title"]) or row["source_url"]
+        majors: list[str] = []
+        fields: list[str] = []
+        if "majors_json" in keys and row["majors_json"]:
+            try:
+                parsed = json.loads(row["majors_json"])
+                if isinstance(parsed, list):
+                    majors = [str(x) for x in parsed if isinstance(x, str) and x.strip()]
+            except ValueError:
+                majors = []
+        if "fields_json" in keys and row["fields_json"]:
+            try:
+                parsed = json.loads(row["fields_json"])
+                if isinstance(parsed, list):
+                    fields = [str(x) for x in parsed if isinstance(x, str) and x.strip()]
+            except ValueError:
+                fields = []
         return {
             "document_id": row["document_id"],
             "document_number": row["document_number"],
@@ -1010,21 +1324,28 @@ class OfficialV2Catalog:
             "issue_date": row["issue_date"],
             "effective_from": row["effective_from"],
             "effective_to": row["effective_to"],
+            "eff_status": row["eff_status"] if "eff_status" in keys else None,
             "source_status": row["source_status"],
+            "tier": row["tier"] if "tier" in keys else "",
+            "majors": majors,
+            "fields": fields,
             "identity_status": "UNIQUE_NUMBER",
             "source_urls": [source_url] if source_url else [],
             "provision_count": int(row["provision_count"] or 0),
         }
 
     def _row_to_provision(self, row: sqlite3.Row) -> dict:
+        keys = set(row.keys())
         try:
             path_raw = json.loads(row["path_json"])
         except ValueError:
             path_raw = [row["label_raw"]]
         raw_lbl = str(row["label_raw"] or "")
-        # Làm sạch nhãn nội bộ kiểu "Điều 24~2" -> "Điều 24", bỏ mã kỹ thuật
-        clean_lbl = re.sub(r"~\d+$", "", raw_lbl).strip()
-        heading = re.sub(r"^(Điều\s+\d+[a-z]?)~\d+", r"\1", str(row["heading_text"] or "")).strip()
+        clean_lbl = _clean_public_label(raw_lbl, fallback_order=int(row["display_order"] or 0))
+        heading = _clean_public_heading(str(row["heading_text"] or ""), clean_lbl)
+        expiry_state = row["expiry_state"] if "expiry_state" in keys else None
+        expiry_label = PROVISION_EXPIRY_LABELS.get(str(expiry_state or ""), None)
+        expiry_note = row["expiry_note"] if "expiry_note" in keys else None
         return {
             "provision_id": row["provision_id"],
             "document_id": row["document_id"],
@@ -1037,6 +1358,9 @@ class OfficialV2Catalog:
             "identity_status": "RESOLVED",
             "version_count": 1,
             "latest_version_id": row["provision_id"],
+            "expiry_state": expiry_state,
+            "expiry_label": expiry_label,
+            "expiry_note": expiry_note,
         }
 
     def _facets(self) -> dict:
@@ -1063,8 +1387,112 @@ class OfficialV2Catalog:
                     "WHERE issue_date IS NOT NULL AND length(issue_date) >= 4 ORDER BY y DESC"
                 )
             ]
-        self._facets_cache = {"kinds": kinds, "issuers": issuers, "years": years}
+            raw_statuses = {
+                str(r[0]): int(r[1])
+                for r in self._conn.execute(
+                    "SELECT eff_status, COUNT(*) FROM documents "
+                    "WHERE eff_status IS NOT NULL AND eff_status != '' GROUP BY eff_status"
+                )
+            }
+            statuses = [
+                {
+                    "value": code,
+                    "label": EFF_STATUS_LABELS.get(code, code),
+                    "count": raw_statuses[code],
+                }
+                for code in EFF_STATUS_ORDER
+                if code in raw_statuses
+            ]
+            for code, cnt in sorted(raw_statuses.items()):
+                if code not in EFF_STATUS_ORDER:
+                    statuses.append(
+                        {"value": code, "label": EFF_STATUS_LABELS.get(code, code), "count": cnt}
+                    )
+            majors: list[str] = []
+            fields: list[str] = []
+            try:
+                majors = [
+                    r[0]
+                    for r in self._conn.execute(
+                        "SELECT major FROM document_majors "
+                        "WHERE major != '' GROUP BY major ORDER BY COUNT(*) DESC, major ASC LIMIT 50"
+                    )
+                ]
+                fields = [
+                    r[0]
+                    for r in self._conn.execute(
+                        "SELECT field FROM document_fields "
+                        "WHERE field != '' AND lower(field) != 'chưa phân loại' "
+                        "GROUP BY field ORDER BY COUNT(*) DESC, field ASC LIMIT 60"
+                    )
+                ]
+            except sqlite3.OperationalError:
+                pass
+        self._facets_cache = {
+            "kinds": kinds,
+            "issuers": issuers,
+            "years": years,
+            "statuses": statuses,
+            "majors": majors,
+            "fields": fields,
+        }
         return self._facets_cache
+
+    def _doc_filter_clauses(
+        self,
+        *,
+        kind: str = "",
+        issuer: str = "",
+        year: str = "",
+        status: str = "",
+        major: str = "",
+        field: str = "",
+        as_of: str = "",
+    ) -> tuple[list[str], list[object]]:
+        where: list[str] = []
+        params: list[object] = []
+        if kind:
+            where.append("d.kind = ?")
+            params.append(kind)
+        if issuer:
+            where.append("d.issuer = ?")
+            params.append(issuer)
+        if year:
+            where.append("d.issue_date LIKE ?")
+            params.append(f"{year}-%")
+        status_clean = (status or "").strip().upper()
+        if status_clean:
+            if status_clean == "ACTIVE":
+                where.append("d.eff_status IN ('CHL', 'HHL1P')")
+            else:
+                where.append("d.eff_status = ?")
+                params.append(status_clean)
+        major_clean = (major or "").strip()
+        if major_clean:
+            where.append(
+                "EXISTS (SELECT 1 FROM document_majors dm WHERE dm.document_id = d.document_id AND dm.major = ?)"
+            )
+            params.append(major_clean)
+        field_clean = (field or "").strip()
+        if field_clean:
+            where.append(
+                "EXISTS (SELECT 1 FROM document_fields df WHERE df.document_id = d.document_id AND df.field = ?)"
+            )
+            params.append(field_clean)
+        as_of_clean = _validate_iso_date(as_of)
+        if as_of_clean:
+            # Không suy văn bản hết hiệu lực (HHL/TNHL/KCPH) thiếu ngày kết thúc là đang có hiệu lực
+            where.append(
+                "((d.effective_from IS NOT NULL AND d.effective_from != '' AND d.effective_from <= ?) "
+                "OR ((d.effective_from IS NULL OR d.effective_from = '') AND d.issue_date IS NOT NULL AND d.issue_date <= ?))"
+            )
+            params.extend([as_of_clean, as_of_clean])
+            where.append(
+                "((d.effective_to IS NOT NULL AND d.effective_to != '' AND d.effective_to >= ?) "
+                "OR ((d.effective_to IS NULL OR d.effective_to = '') AND d.eff_status IN ('CHL', 'HHL1P')))"
+            )
+            params.append(as_of_clean)
+        return where, params
 
     def summary(self) -> dict:
         return {
@@ -1104,11 +1532,30 @@ class OfficialV2Catalog:
             ],
         }
 
-    def catalog(self, q="", kind="", issuer="", year="", page=1, page_size=20) -> dict:
+    def catalog(
+        self,
+        q="",
+        kind="",
+        issuer="",
+        year="",
+        status="",
+        major="",
+        field="",
+        as_of="",
+        page=1,
+        page_size=20,
+    ) -> dict:
         if page < 1 or not 1 <= page_size <= 100:
             raise ValueError("Phân trang không hợp lệ")
-        where: list[str] = []
-        params: list[object] = []
+        where, params = self._doc_filter_clauses(
+            kind=kind,
+            issuer=issuer,
+            year=year,
+            status=status,
+            major=major,
+            field=field,
+            as_of=as_of,
+        )
         q_clean = (q or "").strip()
         q_fold = _fold(q_clean)
         join_fts = ""
@@ -1122,21 +1569,13 @@ class OfficialV2Catalog:
                 params.append(fts_expr)
                 order_by = (
                     "(d.number_norm = ?) DESC, "
+                    "(d.eff_status IN ('CHL', 'HHL1P')) DESC, "
                     "(d.tier = 'cited') DESC, "
                     "bm25(documents_fts), d.issue_date DESC"
                 )
             else:
                 where.append("(d.number_norm LIKE ? OR d.title LIKE ?)")
                 params.extend([f"%{q_fold}%", f"%{q_clean}%"])
-        if kind:
-            where.append("d.kind = ?")
-            params.append(kind)
-        if issuer:
-            where.append("d.issuer = ?")
-            params.append(issuer)
-        if year:
-            where.append("d.issue_date LIKE ?")
-            params.append(f"{year}-%")
 
         where_sql = f"WHERE {' AND '.join(where)}" if where else ""
         offset = (page - 1) * page_size
@@ -1204,19 +1643,13 @@ class OfficialV2Catalog:
         out: list[dict] = []
         for r in rows:
             direction = "OUTGOING" if r["source_doc_id"] == document_id else "INCOMING"
-            src_label = (
-                r["src_num"]
-                or r["src_title"]
-                or r["esrc_label"]
-                or r["esrc_title"]
-                or r["source_doc_id"]
+            src_label = _clean_doc_number_label(
+                r["src_num"] or r["esrc_label"],
+                r["src_title"] or r["esrc_title"] or "Văn bản liên quan",
             )
-            tgt_label = (
-                r["tgt_num"]
-                or r["tgt_title"]
-                or r["etgt_label"]
-                or r["etgt_title"]
-                or r["target_doc_id"]
+            tgt_label = _clean_doc_number_label(
+                r["tgt_num"] or r["etgt_label"],
+                r["tgt_title"] or r["etgt_title"] or "Văn bản liên quan",
             )
             out.append(
                 {
@@ -1271,8 +1704,11 @@ class OfficialV2Catalog:
                 (document_id,),
             ).fetchall()
         doc_dict = self._row_to_doc(doc_row)
-        # Đếm số phiên bản đối chiếu (từ article_links) cho từng Điều của văn bản
+        # Đếm số phiên bản đối chiếu (từ article_links) và gợi ý Điều tương đương còn hiệu lực
         link_counts: dict[str, int] = {}
+        active_equiv_by_prov: dict[str, dict] = {}
+        active_equivalents: list[dict] = []
+        replacement_doc_counts: dict[str, dict] = {}
         try:
             with self._lock:
                 for src_pid, cnt in self._conn.execute(
@@ -1286,8 +1722,87 @@ class OfficialV2Catalog:
                     (document_id,),
                 ):
                     link_counts[src_pid] = int(cnt)
+
+                eq_rows = self._conn.execute(
+                    """
+                    SELECT l.source_prov_id, l.target_prov_id, l.link_type,
+                           ps.label_raw AS src_label, ps.heading_text AS src_heading,
+                           pt.label_raw AS tgt_label, pt.heading_text AS tgt_heading,
+                           dt.document_id AS tgt_doc_id, dt.document_number AS tgt_doc_number,
+                           dt.title AS tgt_doc_title, dt.eff_status AS tgt_eff_status,
+                           dt.source_status AS tgt_source_status, dt.effective_from AS tgt_eff_from,
+                           dt.issue_date AS tgt_issue_date
+                    FROM article_links l
+                    JOIN provisions ps ON ps.provision_id = l.source_prov_id
+                    JOIN provisions pt ON pt.provision_id = l.target_prov_id
+                    JOIN documents dt ON dt.document_id = pt.document_id
+                    WHERE ps.document_id = ?
+                      AND pt.document_id != ?
+                      AND dt.eff_status IN ('CHL', 'HHL1P')
+                      AND l.link_type IN ('EQUIVALENT', 'REPLACE', 'AMEND')
+                    ORDER BY (dt.eff_status = 'CHL') DESC,
+                             (l.link_type = 'EQUIVALENT') DESC,
+                             dt.issue_date DESC,
+                             ps.display_order ASC
+                    """,
+                    (document_id, document_id),
+                ).fetchall()
+                for er in eq_rows:
+                    src_pid = str(er["source_prov_id"])
+                    tgt_pid = str(er["target_prov_id"])
+                    tgt_did = str(er["tgt_doc_id"])
+                    clean_src_lbl = re.sub(r"~\d+$", "", str(er["src_label"] or "")).strip()
+                    clean_tgt_lbl = re.sub(r"~\d+$", "", str(er["tgt_label"] or "")).strip()
+                    clean_tgt_head = re.sub(
+                        r"^(Điều\s+\d+[a-z]?)~\d+", r"\1", str(er["tgt_heading"] or "")
+                    ).strip()
+                    target_url = (
+                        f"/documents/{quote(tgt_did, safe='')}?provision={quote(tgt_pid, safe='')}"
+                    )
+                    entry = {
+                        "source_provision_id": src_pid,
+                        "source_label": clean_src_lbl,
+                        "target_provision_id": tgt_pid,
+                        "target_document_id": tgt_did,
+                        "target_document_number": er["tgt_doc_number"],
+                        "target_document_title": er["tgt_doc_title"],
+                        "target_label": clean_tgt_lbl,
+                        "target_heading": clean_tgt_head or clean_tgt_lbl,
+                        "target_eff_status": er["tgt_eff_status"],
+                        "target_source_status": er["tgt_source_status"],
+                        "target_effective_from": er["tgt_eff_from"],
+                        "link_type": er["link_type"],
+                        "target_url": target_url,
+                    }
+                    if src_pid not in active_equiv_by_prov:
+                        active_equiv_by_prov[src_pid] = entry
+                        if len(active_equivalents) < 30:
+                            active_equivalents.append(entry)
+                    doc_bucket = replacement_doc_counts.get(tgt_did)
+                    if doc_bucket is None:
+                        replacement_doc_counts[tgt_did] = {
+                            "document_id": tgt_did,
+                            "document_number": er["tgt_doc_number"],
+                            "title": er["tgt_doc_title"],
+                            "eff_status": er["tgt_eff_status"],
+                            "source_status": er["tgt_source_status"],
+                            "effective_from": er["tgt_eff_from"],
+                            "matched_articles": 1,
+                            "document_url": f"/documents/{quote(tgt_did, safe='')}",
+                        }
+                    else:
+                        doc_bucket["matched_articles"] += 1
         except sqlite3.OperationalError:
             pass
+        active_replacement_docs = sorted(
+            replacement_doc_counts.values(),
+            key=lambda x: (
+                1 if x["eff_status"] == "CHL" else 0,
+                int(x["matched_articles"]),
+                str(x.get("effective_from") or ""),
+            ),
+            reverse=True,
+        )[:6]
         # Bỏ các mục phụ lục/ký tên nội bộ (như `:appendix:article-4`, `whole-doc`, `section-*`) khỏi Mục lục
         clean_prov_rows = [
             r
@@ -1303,7 +1818,11 @@ class OfficialV2Catalog:
         for r in clean_prov_rows or prov_rows:
             item = self._row_to_provision(r)
             item["version_count"] = 1 + link_counts.get(item["provision_id"], 0)
+            eq_match = active_equiv_by_prov.get(item["provision_id"])
+            if eq_match is not None:
+                item["active_equivalent"] = eq_match
             provisions.append(item)
+        expired_provision_count = sum(1 for item in provisions if item.get("expiry_state"))
         relations = self._document_relations(document_id, limit=80)
         relation_counts = self._document_relation_counts(document_id)
         relations_total = sum(relation_counts.values())
@@ -1326,6 +1845,9 @@ class OfficialV2Catalog:
             "relations_total": relations_total,
             "relation_counts": relation_counts,
             "comparable_count": comparable_count,
+            "expired_provision_count": expired_provision_count,
+            "active_equivalents": active_equivalents,
+            "active_replacement_docs": active_replacement_docs,
             "version_count": len(provisions),
         }
 
@@ -1365,6 +1887,8 @@ class OfficialV2Catalog:
             "document_id": doc_row["document_id"],
             "document_number": doc["document_number"],
             "document_title": doc["title"],
+            "eff_status": doc.get("eff_status"),
+            "source_status": doc.get("source_status"),
             "link_type": link_type,
             "version_kind": version_kind,
             "verification_status": "VERIFIED",
@@ -1655,6 +2179,509 @@ class OfficialV2Catalog:
                         "document_url": f"/documents/{quote(doc_id, safe='')}",
                     }
         return None
+
+    def describe_documents(
+        self,
+        *,
+        q: str = "",
+        kind: str = "",
+        issuer: str = "",
+        year: str = "",
+        status: str = "",
+        major: str = "",
+        field: str = "",
+        as_of: str = "",
+        page: int = 1,
+        page_size: int = 20,
+    ) -> dict:
+        """Tìm văn bản phù hợp nhất theo câu mô tả tự nhiên bằng cách tổng hợp khớp ở tiêu đề và nội dung Điều luật."""
+        import math
+
+        if page < 1 or not 1 <= page_size <= 100:
+            raise ValueError("Phân trang không hợp lệ")
+        q_clean = (q or "").strip()
+        base_where, base_params = self._doc_filter_clauses(
+            kind=kind,
+            issuer=issuer,
+            year=year,
+            status=status,
+            major=major,
+            field=field,
+            as_of=as_of,
+        )
+        if not q_clean:
+            return {
+                "snapshot_cutoff": self.snapshot_cutoff,
+                "query": "",
+                "extracted_keywords": [],
+                "total": 0,
+                "page": page,
+                "page_size": page_size,
+                "documents": [],
+                "facets": self._facets(),
+            }
+
+        tokens, phrases, years, prefer_latest = _describe_signals(q_clean)
+        fts_expr = _fts_describe_expr(tokens, phrases)
+        if not fts_expr:
+            return {
+                "snapshot_cutoff": self.snapshot_cutoff,
+                "query": q_clean,
+                "extracted_keywords": [],
+                "total": 0,
+                "page": page,
+                "page_size": page_size,
+                "documents": [],
+                "facets": self._facets(),
+            }
+
+        folded_tokens = [_fold(t) for t in tokens if _fold(t)]
+        folded_phrases = [_fold(p) for p in phrases if _fold(p)]
+        explicit_validity_filter = bool((status or "").strip() or (as_of or "").strip())
+
+        def _coverage_score(text_value: str) -> float:
+            hay = _fold(text_value)
+            if not hay:
+                return 0.0
+            tok_hits = sum(1 for t in folded_tokens if t in hay)
+            ph_hits = sum(1 for p in folded_phrases if p in hay)
+            tok_cov = tok_hits / max(1, len(folded_tokens))
+            ph_cov = (ph_hits / len(folded_phrases)) if folded_phrases else 0.0
+            # Thưởng phi tuyến mạnh khi phủ gần đủ các từ khóa quan trọng của câu mô tả
+            return (tok_cov**1.4) * 14.0 + ph_cov * 10.0 + ph_hits * 1.5
+
+        doc_where_sql = f"WHERE {' AND '.join(['f.documents_fts MATCH ?', *base_where])}"
+        prov_where_sql = (
+            f"WHERE {' AND '.join(['provisions_fts MATCH ?', 'length(p.text) >= 20', *base_where])}"
+        )
+
+        # doc_id -> thông tin gom điểm
+        agg: dict[str, dict] = {}
+        with self._lock:
+            doc_hits = self._conn.execute(
+                f"""
+                SELECT d.*, bm25(documents_fts) AS doc_bm25
+                FROM documents_fts f
+                JOIN documents d ON d.document_id = f.document_id
+                {doc_where_sql}
+                ORDER BY bm25(documents_fts) ASC, d.issue_date DESC
+                LIMIT 120
+                """,
+                [fts_expr, *base_params],
+            ).fetchall()
+
+            for row in doc_hits:
+                did = str(row["document_id"])
+                title_cov = _coverage_score(f"{row['document_number']} {row['title']}")
+                bm25_pos = max(0.0, -float(row["doc_bm25"] or 0.0))
+                agg[did] = {
+                    "doc_row": row,
+                    "title_score": title_cov * 1.15 + min(bm25_pos, 12.0) * 0.45,
+                    "provisions": [],
+                    "best_prov_score": 0.0,
+                }
+
+            prov_hits = self._conn.execute(
+                f"""
+                SELECT p.provision_id, p.document_id, p.label_raw, p.heading_text,
+                       p.text, p.expiry_state, p.expiry_note,
+                       bm25(provisions_fts, 6.0, 1.0) AS prov_bm25
+                FROM provisions_fts f
+                JOIN provisions p ON p.provision_id = f.provision_id
+                JOIN documents d ON d.document_id = p.document_id
+                {prov_where_sql}
+                ORDER BY bm25(provisions_fts, 6.0, 1.0) ASC
+                LIMIT 320
+                """,
+                [fts_expr, *base_params],
+            ).fetchall()
+
+            missing_doc_ids = {
+                str(r["document_id"]) for r in prov_hits if str(r["document_id"]) not in agg
+            }
+            if missing_doc_ids:
+                id_list = list(missing_doc_ids)
+                for i in range(0, len(id_list), 200):
+                    chunk = id_list[i : i + 200]
+                    placeholders = ",".join("?" for _ in chunk)
+                    for drow in self._conn.execute(
+                        f"SELECT * FROM documents WHERE document_id IN ({placeholders})",
+                        chunk,
+                    ).fetchall():
+                        agg[str(drow["document_id"])] = {
+                            "doc_row": drow,
+                            "title_score": _coverage_score(
+                                f"{drow['document_number']} {drow['title']}"
+                            )
+                            * 0.9,
+                            "provisions": [],
+                            "best_prov_score": 0.0,
+                        }
+
+            for prow in prov_hits:
+                did = str(prow["document_id"])
+                bucket = agg.get(did)
+                if bucket is None:
+                    continue
+                head_cov = _coverage_score(str(prow["heading_text"] or ""))
+                body_cov = _coverage_score(str(prow["text"] or "")[:1200])
+                bm25_pos = max(0.0, -float(prow["prov_bm25"] or 0.0))
+                pscore = head_cov * 1.45 + body_cov * 1.0 + min(bm25_pos, 16.0) * 0.45
+                bucket["provisions"].append((pscore, prow))
+                bucket["best_prov_score"] = max(bucket["best_prov_score"], pscore)
+
+            scored_docs: list[tuple[float, str, dict]] = []
+            for did, bucket in agg.items():
+                drow = bucket["doc_row"]
+                provs = sorted(bucket["provisions"], key=lambda x: x[0], reverse=True)
+                bucket["provisions"] = provs
+                n_provs = len(provs)
+                top_prov = bucket["best_prov_score"]
+                second_prov = provs[1][0] * 0.25 if n_provs >= 2 else 0.0
+                multi_bonus = min(math.log1p(n_provs) * 1.35, 4.2) if n_provs else 0.0
+
+                eff = str(drow["eff_status"] or "").upper()
+                validity_bonus = 0.0
+                if not explicit_validity_filter:
+                    if eff in {"CHL", "HHL1P"}:
+                        validity_bonus = 7.0 if prefer_latest else 5.2
+                    elif eff == "CCHL":
+                        validity_bonus = 1.2
+                    elif eff in {"HHL", "KCPH"}:
+                        validity_bonus = -3.0
+
+                kind_val = str(drow["kind"] or "")
+                authority_bonus = (
+                    2.6
+                    if kind_val in {"Bộ luật", "Luật"}
+                    else (
+                        1.7 if kind_val == "Nghị định" else (0.7 if "Thông tư" in kind_val else 0.0)
+                    )
+                )
+                if str(drow["tier"] or "") == "cited":
+                    authority_bonus += 1.2
+                issue_dt = str(drow["issue_date"] or "")
+                year_bonus = 2.5 if any(y and issue_dt.startswith(f"{y}-") for y in years) else 0.0
+
+                total_score = (
+                    bucket["title_score"]
+                    + top_prov
+                    + second_prov
+                    + multi_bonus
+                    + validity_bonus
+                    + authority_bonus
+                    + year_bonus
+                )
+                scored_docs.append((total_score, issue_dt, {"did": did, "bucket": bucket}))
+
+            scored_docs.sort(key=lambda item: (item[0], item[1]), reverse=True)
+            # Khử trùng theo số hiệu văn bản chuẩn hóa (tránh lặp 2 bản ghi cùng số hiệu)
+            deduped_docs: list[tuple[float, str, dict]] = []
+            seen_numbers: set[str] = set()
+            for item in scored_docs:
+                num_key = str(item[2]["bucket"]["doc_row"]["number_norm"] or "").strip()
+                if num_key and num_key != "khong so":
+                    if num_key in seen_numbers:
+                        continue
+                    seen_numbers.add(num_key)
+                deduped_docs.append(item)
+            total = len(deduped_docs)
+            start = (page - 1) * page_size
+            page_slice = deduped_docs[start : start + page_size]
+
+            # Lấy snippet chỉ cho tối đa 2 Điều tiêu biểu của các văn bản trên trang hiện tại (< 5ms)
+            top_prov_ids: list[str] = []
+            for _sc, _dt, info in page_slice:
+                for _ps, prow in info["bucket"]["provisions"][:2]:
+                    top_prov_ids.append(str(prow["provision_id"]))
+            snippet_by_pid: dict[str, str] = {}
+            if top_prov_ids:
+                placeholders = ",".join("?" for _ in top_prov_ids)
+                for sr in self._conn.execute(
+                    f"""
+                    SELECT p.provision_id,
+                           snippet(provisions_fts, 3, '[[H]]', '[[/H]]', '…', 26) AS snip
+                    FROM provisions_fts f
+                    JOIN provisions p ON p.provision_id = f.provision_id
+                    WHERE provisions_fts MATCH ?
+                      AND p.provision_id IN ({placeholders})
+                    """,
+                    [fts_expr, *top_prov_ids],
+                ).fetchall():
+                    snippet_by_pid[str(sr["provision_id"])] = str(sr["snip"] or "").strip()
+
+        documents_out: list[dict] = []
+        for score_val, _dt, info in page_slice:
+            did = info["did"]
+            bucket = info["bucket"]
+            doc_dict = self._row_to_doc(bucket["doc_row"])
+            matched_provs: list[dict] = []
+            for _ps, prow in bucket["provisions"][:2]:
+                pid = str(prow["provision_id"])
+                clean_lbl = _clean_public_label(str(prow["label_raw"] or ""))
+                clean_head = _clean_public_heading(str(prow["heading_text"] or ""), clean_lbl)
+                snip = snippet_by_pid.get(pid) or ""
+                if not snip:
+                    raw_txt = " ".join(str(prow["text"] or "").split())
+                    snip = raw_txt[:220] + ("…" if len(raw_txt) > 220 else "")
+                exp_state = prow["expiry_state"]
+                matched_provs.append(
+                    {
+                        "provision_id": pid,
+                        "label_raw": clean_lbl,
+                        "heading_text": clean_head or clean_lbl,
+                        "snippet": snip,
+                        "expiry_state": exp_state,
+                        "expiry_label": PROVISION_EXPIRY_LABELS.get(str(exp_state or ""), None),
+                        "document_url": (
+                            f"/documents/{quote(did, safe='')}?provision={quote(pid, safe='')}"
+                        ),
+                    }
+                )
+            doc_dict["matched_provision_count"] = len(bucket["provisions"])
+            doc_dict["matched_provisions"] = matched_provs
+            doc_dict["match_score"] = round(float(score_val), 2)
+            documents_out.append(doc_dict)
+
+        return {
+            "snapshot_cutoff": self.snapshot_cutoff,
+            "query": q_clean,
+            "extracted_keywords": phrases[:4] or tokens[:6],
+            "total": total,
+            "page": page,
+            "page_size": page_size,
+            "documents": documents_out,
+            "facets": self._facets(),
+        }
+
+    def search_provisions_catalog(
+        self,
+        *,
+        q: str = "",
+        kind: str = "",
+        issuer: str = "",
+        year: str = "",
+        status: str = "",
+        major: str = "",
+        field: str = "",
+        as_of: str = "",
+        dedup: bool = True,
+        page: int = 1,
+        page_size: int = 20,
+    ) -> dict:
+        """Tìm kiếm phân trang cấp Điều luật bằng FTS5 kèm lọc hiệu lực, ngành/lĩnh vực và khử trùng lặp."""
+        if page < 1 or not 1 <= page_size <= 100:
+            raise ValueError("Phân trang không hợp lệ")
+        q_clean = (q or "").strip()
+        base_where, base_params = self._doc_filter_clauses(
+            kind=kind,
+            issuer=issuer,
+            year=year,
+            status=status,
+            major=major,
+            field=field,
+            as_of=as_of,
+        )
+        if not q_clean:
+            return {
+                "snapshot_cutoff": self.snapshot_cutoff,
+                "query": "",
+                "total": 0,
+                "page": page,
+                "page_size": page_size,
+                "items": [],
+                "facets": self._facets(),
+            }
+
+        fts_expr = _fts_query(q_clean)
+        if not fts_expr:
+            return {
+                "snapshot_cutoff": self.snapshot_cutoff,
+                "query": q_clean,
+                "total": 0,
+                "page": page,
+                "page_size": page_size,
+                "items": [],
+                "facets": self._facets(),
+            }
+
+        offset = (page - 1) * page_size
+        # Boost điểm BM25 (càng âm càng tốt trong SQLite FTS5) cho văn bản đang có hiệu lực (CHL/HHL1P),
+        # văn bản cốt lõi (cited) và văn bản cấp cao (Bộ luật, Luật, Nghị định) mà không đẩy HHL1P xuống dưới CHL.
+        rank_score_sql = (
+            "bm25(provisions_fts, 5.0, 1.0) "
+            "- (CASE WHEN d.eff_status IN ('CHL', 'HHL1P') THEN 4.0 ELSE 0.0 END) "
+            "- (CASE WHEN d.tier = 'cited' THEN 1.5 ELSE 0.0 END) "
+            "- (CASE WHEN d.kind IN ('Bộ luật', 'Luật', 'Nghị định') THEN 1.0 ELSE 0.0 END)"
+        )
+
+        def _run_search(expr: str) -> tuple[int, list[sqlite3.Row]]:
+            where = ["provisions_fts MATCH ?", "length(p.text) >= 20", *base_where]
+            params: list[object] = [expr, *base_params]
+            where_sql = f"WHERE {' AND '.join(where)}"
+            with self._lock:
+                if dedup:
+                    total_row = self._conn.execute(
+                        f"""
+                        SELECT COUNT(DISTINCT COALESCE(CAST(p.near_dup_group AS TEXT), p.provision_id))
+                        FROM provisions_fts f
+                        JOIN provisions p ON p.provision_id = f.provision_id
+                        JOIN documents d ON d.document_id = p.document_id
+                        {where_sql}
+                        """,
+                        params,
+                    ).fetchone()
+                    total_hits = int(total_row[0]) if total_row else 0
+                    if total_hits == 0:
+                        return 0, []
+                    # Chỉ giữ đủ ứng viên top rồi mới gọi snippet() để đảm bảo tốc độ < 50ms.
+                    cand_limit = min(max((offset + page_size) * 4 + 60, 200), 2000)
+                    cand_rows = self._conn.execute(
+                        f"""
+                        SELECT p.provision_id, p.near_dup_group, ({rank_score_sql}) AS rscore,
+                               d.issue_date
+                        FROM provisions_fts f
+                        JOIN provisions p ON p.provision_id = f.provision_id
+                        JOIN documents d ON d.document_id = p.document_id
+                        {where_sql}
+                        ORDER BY rscore ASC, d.issue_date DESC
+                        LIMIT ?
+                        """,
+                        [*params, cand_limit],
+                    ).fetchall()
+                    picked_ids: list[str] = []
+                    seen_groups: set[object] = set()
+                    for cr in cand_rows:
+                        grp = cr["near_dup_group"]
+                        key = ("g", grp) if grp is not None else ("p", cr["provision_id"])
+                        if key in seen_groups:
+                            continue
+                        seen_groups.add(key)
+                        picked_ids.append(str(cr["provision_id"]))
+                        if len(picked_ids) >= offset + page_size:
+                            break
+                    page_ids = picked_ids[offset : offset + page_size]
+                    if not page_ids:
+                        return total_hits, []
+                    placeholders = ",".join("?" for _ in page_ids)
+                    row_by_id = {
+                        str(r["provision_id"]): r
+                        for r in self._conn.execute(
+                            f"""
+                            SELECT p.provision_id, p.document_id, p.label_raw, p.heading_text,
+                                   p.path_json, p.text, p.expiry_state, p.expiry_note,
+                                   d.document_number, d.title AS doc_title, d.kind, d.issuer,
+                                   d.issue_date, d.effective_from, d.effective_to,
+                                   d.eff_status, d.source_status, d.source_url,
+                                   snippet(provisions_fts, 3, '[[H]]', '[[/H]]', '…', 28) AS snip
+                            FROM provisions_fts f
+                            JOIN provisions p ON p.provision_id = f.provision_id
+                            JOIN documents d ON d.document_id = p.document_id
+                            WHERE provisions_fts MATCH ?
+                              AND p.provision_id IN ({placeholders})
+                            """,
+                            [expr, *page_ids],
+                        ).fetchall()
+                    }
+                    rows = [row_by_id[pid] for pid in page_ids if pid in row_by_id]
+                    return total_hits, rows
+
+                total_row = self._conn.execute(
+                    f"""
+                    SELECT COUNT(*)
+                    FROM provisions_fts f
+                    JOIN provisions p ON p.provision_id = f.provision_id
+                    JOIN documents d ON d.document_id = p.document_id
+                    {where_sql}
+                    """,
+                    params,
+                ).fetchone()
+                total_hits = int(total_row[0]) if total_row else 0
+                if total_hits == 0:
+                    return 0, []
+                rows = self._conn.execute(
+                    f"""
+                    SELECT p.provision_id, p.document_id, p.label_raw, p.heading_text,
+                           p.path_json, p.text, p.expiry_state, p.expiry_note,
+                           d.document_number, d.title AS doc_title, d.kind, d.issuer,
+                           d.issue_date, d.effective_from, d.effective_to,
+                           d.eff_status, d.source_status, d.source_url,
+                           snippet(provisions_fts, 3, '[[H]]', '[[/H]]', '…', 28) AS snip,
+                           ({rank_score_sql}) AS rscore
+                    FROM provisions_fts f
+                    JOIN provisions p ON p.provision_id = f.provision_id
+                    JOIN documents d ON d.document_id = p.document_id
+                    {where_sql}
+                    ORDER BY rscore ASC, d.issue_date DESC
+                    LIMIT ? OFFSET ?
+                    """,
+                    [*params, page_size, offset],
+                ).fetchall()
+                return total_hits, rows
+
+        total = 0
+        rows: list[sqlite3.Row] = []
+        phrase_expr = _fts_phrase_query(q_clean)
+        if phrase_expr:
+            total, rows = _run_search(phrase_expr)
+        if total == 0:
+            total, rows = _run_search(fts_expr)
+        if total == 0:
+            or_expr = _fts_or_query(q_clean)
+            if or_expr and or_expr != fts_expr:
+                total, rows = _run_search(or_expr)
+
+        items: list[dict] = []
+        for r in rows:
+            try:
+                path_raw = json.loads(r["path_json"])
+            except ValueError:
+                path_raw = [r["label_raw"]]
+            clean_lbl = _clean_public_label(str(r["label_raw"] or ""))
+            clean_head = _clean_public_heading(str(r["heading_text"] or ""), clean_lbl)
+            raw_snip = str(r["snip"] or "").strip()
+            if not raw_snip:
+                body_txt = " ".join(str(r["text"] or "").split())
+                raw_snip = body_txt[:260] + ("…" if len(body_txt) > 260 else "")
+            exp_state = r["expiry_state"]
+            doc_id = str(r["document_id"])
+            prov_id = str(r["provision_id"])
+            items.append(
+                {
+                    "provision_id": prov_id,
+                    "document_id": doc_id,
+                    "document_number": r["document_number"],
+                    "doc_title": r["doc_title"],
+                    "kind": r["kind"],
+                    "issuer": r["issuer"],
+                    "issue_date": r["issue_date"],
+                    "effective_from": r["effective_from"],
+                    "effective_to": r["effective_to"],
+                    "eff_status": r["eff_status"],
+                    "source_status": r["source_status"],
+                    "label_raw": clean_lbl,
+                    "heading_text": clean_head or clean_lbl,
+                    "path_raw": path_raw,
+                    "expiry_state": exp_state,
+                    "expiry_label": PROVISION_EXPIRY_LABELS.get(str(exp_state or ""), None),
+                    "expiry_note": r["expiry_note"],
+                    "snippet": raw_snip,
+                    "document_url": (
+                        f"/documents/{quote(doc_id, safe='')}?provision={quote(prov_id, safe='')}"
+                    ),
+                    "source_url": _source_url_for_doc(doc_id, r["doc_title"] or "")
+                    or r["source_url"],
+                }
+            )
+        return {
+            "snapshot_cutoff": self.snapshot_cutoff,
+            "query": q_clean,
+            "total": total,
+            "page": page,
+            "page_size": page_size,
+            "items": items,
+            "facets": self._facets(),
+        }
 
     def search_provisions(self, question: str, *, limit: int = 3) -> list[dict]:
         """Tìm nhanh các Điều luật sát nhất bằng FTS5 trên toàn bộ 9.674 văn bản r9 S3."""

@@ -12,7 +12,7 @@
   const pageNav = $("#pagination");
   const dialog = $("#readerDialog");
   const pageSize = 20;
-  const state = { page: 1, total: 0, lastHash: "" };
+  const state = { page: 1, total: 0, lastHash: "", scope: "documents" };
   let catalogRequest = 0;
   let documentRequest = 0;
   let provisionRequest = 0;
@@ -70,6 +70,7 @@
   }
 
   function selectOptions(select, values, placeholder) {
+    if (!select) return;
     const current = select.value;
     select.replaceChildren(new Option(placeholder, ""));
     for (const item of values || []) {
@@ -80,14 +81,68 @@
     select.value = current;
   }
 
+  function statusToneClass(effStatus, sourceStatus = "") {
+    const code = String(effStatus || "").toUpperCase();
+    if (code === "CHL") return "is-active";
+    if (code === "HHL1P" || code === "TNHL") return "is-partial";
+    if (code === "CCHL") return "is-upcoming";
+    if (code === "HHL" || code === "KCPH") return "is-expired";
+    const lower = String(sourceStatus || "").toLocaleLowerCase("vi");
+    if (lower.includes("chưa có hiệu lực")) return "is-upcoming";
+    if (lower.includes("một phần") || lower.includes("tạm ngưng")) return "is-partial";
+    if (lower.includes("còn hiệu lực")) return "is-active";
+    if (lower.includes("hết hiệu lực")) return "is-expired";
+    return "";
+  }
+
+  function makeStatusPill(effStatus, sourceStatus) {
+    if (!sourceStatus) return null;
+    const tone = statusToneClass(effStatus, sourceStatus);
+    return make("span", `catalog-status-pill${tone ? ` ${tone}` : ""}`, String(sourceStatus));
+  }
+
+  function appendHighlightedSnippet(container, rawSnippet) {
+    const snippet = String(rawSnippet || "").trim();
+    if (!snippet) return;
+    const parts = snippet.split(/(\[\[H\]\][\s\S]*?\[\[\/H\]\])/g);
+    for (const part of parts) {
+      if (!part) continue;
+      if (part.startsWith("[[H]]") && part.endsWith("[[/H]]")) {
+        const inner = part.slice(5, -6);
+        if (inner) container.append(make("mark", "search-hit", inner));
+      } else {
+        container.append(make("span", "", part));
+      }
+    }
+  }
+
   let emittedDbReady = false;
+  let autoQueryPlannerEnabled = false;
+  function applyHeroAsOfVisibility() {
+    const heroAsOfEl = $("#heroAsOf");
+    if (!heroAsOfEl?.parentElement) return;
+    heroAsOfEl.parentElement.hidden = form.dataset.mode !== "ask" || autoQueryPlannerEnabled;
+  }
   function setStats(summary) {
     $("#qaStatus").hidden = summary.qa_available !== false;
-    if (Array.isArray(summary.model_profiles) && summary.model_profiles.length) {
+    if (typeof summary.snapshot_cutoff === "string" && /^\d{4}-\d{2}-\d{2}$/.test(summary.snapshot_cutoff)) {
+      const [yy, mm, dd] = summary.snapshot_cutoff.split("-");
+      const formatted = `${dd}/${mm}/${yy}`;
+      for (const el of document.querySelectorAll?.("[data-snapshot-date]") || []) {
+        el.textContent = formatted;
+      }
+    }
+    const autoQueryPlanner = Boolean(
+      summary.auto_query_planner || summary.models?.c1_retrieval?.query_planner === "luna"
+    );
+    autoQueryPlannerEnabled = autoQueryPlanner;
+    applyHeroAsOfVisibility();
+    if ((Array.isArray(summary.model_profiles) && summary.model_profiles.length) || autoQueryPlanner) {
       document.dispatchEvent(new CustomEvent("lexi:models", {
         detail: {
-          profiles: summary.model_profiles,
+          profiles: Array.isArray(summary.model_profiles) ? summary.model_profiles : [],
           defaultProfile: summary.default_model_profile || null,
+          autoQueryPlanner,
         },
       }));
     }
@@ -109,11 +164,17 @@
     if (!emittedModels) {
       try {
         const health = await getJson("/api/health");
-        if (health && Array.isArray(health.model_profiles) && health.model_profiles.length) {
+        const autoQueryPlanner = Boolean(
+          health?.auto_query_planner || health?.models?.c1_retrieval?.query_planner === "luna"
+        );
+        autoQueryPlannerEnabled = autoQueryPlanner;
+        applyHeroAsOfVisibility();
+        if (health && ((Array.isArray(health.model_profiles) && health.model_profiles.length) || autoQueryPlanner)) {
           document.dispatchEvent(new CustomEvent("lexi:models", {
             detail: {
-              profiles: health.model_profiles,
+              profiles: Array.isArray(health.model_profiles) ? health.model_profiles : [],
               defaultProfile: health.default_model_profile || null,
+              autoQueryPlanner,
             },
           }));
         }
@@ -123,16 +184,50 @@
 
   function documentRow(item) {
     const row = make("article", "catalog-row");
-    row.append(make("div", "catalog-number", text(item.document_number)));
+    const numCol = make("div", "catalog-number");
+    numCol.append(make("span", "catalog-number-text", text(item.document_number)));
+    const stPill = makeStatusPill(item.eff_status, item.source_status);
+    if (stPill) numCol.append(stPill);
+    row.append(numCol);
     const content = make("div", "catalog-title-wrap");
     const open = make("a", "catalog-title", text(item.title));
     open.href = `/documents/${encodeURIComponent(item.document_id)}`;
     content.append(open);
     const detail = make("p", "catalog-details");
-    for (const value of [item.kind, item.issuer, item.issue_date]) {
+    const metaValues = [item.kind, item.issuer, item.issue_date];
+    if (Array.isArray(item.majors) && item.majors.length) metaValues.push(item.majors[0]);
+    for (const value of metaValues) {
       detail.append(make("span", "", text(value)));
     }
     content.append(detail);
+    if (Array.isArray(item.matched_provisions) && item.matched_provisions.length) {
+      const box = make("div", "describe-provisions");
+      for (const mp of item.matched_provisions) {
+        const card = make("div", "describe-prov-item");
+        const provLink = make("a", "describe-prov-link", text(mp.heading_text || mp.label_raw));
+        provLink.href = typeof mp.document_url === "string" && mp.document_url.startsWith("/documents/")
+          ? mp.document_url
+          : `/documents/${encodeURIComponent(item.document_id)}?provision=${encodeURIComponent(mp.provision_id)}`;
+        card.append(provLink);
+        if (mp.expiry_label) {
+          card.append(make("span", "catalog-expiry-pill", mp.expiry_label));
+        }
+        if (mp.snippet) {
+          const snip = make("p", "describe-prov-snippet");
+          appendHighlightedSnippet(snip, mp.snippet);
+          card.append(snip);
+        }
+        box.append(card);
+      }
+      if ((Number(item.matched_provision_count) || 0) > item.matched_provisions.length) {
+        box.append(make(
+          "p",
+          "describe-prov-more",
+          `+${Number(item.matched_provision_count) - item.matched_provisions.length} Điều khoản khác trong văn bản này khớp mô tả`
+        ));
+      }
+      content.append(box);
+    }
     row.append(content);
     const source = make("div", "catalog-source");
     const urls = sourceUrls(item);
@@ -154,10 +249,93 @@
     return row;
   }
 
+  function provisionHitRow(item) {
+    const row = make("article", "catalog-row is-provision-hit");
+    const numCol = make("div", "catalog-number");
+    numCol.append(make("span", "catalog-number-text", text(item.document_number)));
+    const stPill = makeStatusPill(item.eff_status, item.source_status);
+    if (stPill) numCol.append(stPill);
+    row.append(numCol);
+
+    const content = make("div", "catalog-title-wrap");
+    const headRow = make("div", "provision-hit-head");
+    const open = make("a", "catalog-title", text(item.heading_text || item.label_raw));
+    open.href = typeof item.document_url === "string" && item.document_url.startsWith("/documents/")
+      ? item.document_url
+      : `/documents/${encodeURIComponent(item.document_id)}?provision=${encodeURIComponent(item.provision_id)}`;
+    headRow.append(open);
+    if (item.expiry_label) {
+      const exp = make("span", "catalog-expiry-pill", item.expiry_label);
+      if (item.expiry_note) exp.title = item.expiry_note;
+      headRow.append(exp);
+    }
+    content.append(headRow);
+
+    const pathBits = [item.doc_title];
+    if (Array.isArray(item.path_raw) && item.path_raw.length > 1) {
+      pathBits.push(item.path_raw.slice(0, -1).join(" · "));
+    }
+    if (item.effective_from) pathBits.push(`Hiệu lực từ ${item.effective_from}`);
+    const pathEl = make("p", "provision-hit-path", pathBits.filter(Boolean).join(" — "));
+    content.append(pathEl);
+
+    if (item.snippet) {
+      const snipEl = make("p", "provision-hit-snippet");
+      appendHighlightedSnippet(snipEl, item.snippet);
+      content.append(snipEl);
+    }
+    row.append(content);
+
+    const source = make("div", "catalog-source");
+    const link = make("a", "", "Xem Điều →");
+    link.href = open.href;
+    source.append(link);
+    row.append(source);
+    return row;
+  }
+
+  function syncFacets(facets) {
+    if (!facets || typeof facets !== "object") return;
+    selectOptions($("#filterKind"), facets.kinds, "Tất cả loại");
+    selectOptions($("#filterIssuer"), facets.issuers, "Tất cả cơ quan");
+    selectOptions($("#filterYear"), facets.years, "Tất cả năm");
+    if (Array.isArray(facets.statuses)) {
+      const statusItems = facets.statuses.map((s) => (
+        typeof s === "object" && s !== null
+          ? { value: s.value, label: s.count ? `${s.label} (${count(s.count)})` : s.label }
+          : s
+      ));
+      selectOptions($("#filterStatus"), statusItems, "Tất cả tình trạng");
+    }
+    if (Array.isArray(facets.majors)) selectOptions($("#filterMajor"), facets.majors, "Tất cả ngành");
+    if (Array.isArray(facets.fields)) selectOptions($("#filterField"), facets.fields, "Tất cả lĩnh vực");
+  }
+
+  function updateCatalogHeader() {
+    const head = $("#catalogHead");
+    if (!head) return;
+    const isProv = state.scope === "provisions";
+    const isDesc = state.scope === "describe";
+    head.replaceChildren(
+      make("span", "", "Số hiệu"),
+      make("span", "", isProv ? "Điều khoản và đoạn trích khớp" : (isDesc ? "Văn bản phù hợp nhất theo mô tả" : "Tên văn bản")),
+      make("span", "", isProv ? "Chi tiết" : "Nguồn"),
+    );
+  }
+
   function renderRows(result) {
     if (!Array.isArray(result.documents)) throw new Error("Danh mục trả về sai định dạng.");
+    updateCatalogHeader();
     list.replaceChildren();
-    if (!result.documents.length) {
+    const isDesc = state.scope === "describe";
+    const hasQuery = Boolean(query.value.trim());
+    if (isDesc && !hasQuery) {
+      list.append(make(
+        "p",
+        "catalog-empty",
+        "Mô tả tình huống hoặc nội dung bạn cần tra cứu (ví dụ: quy định bảo vệ lao động nữ mang thai khi bị sa thải, nghỉ việc không báo trước…) để hệ thống chọn ra các văn bản phù hợp nhất."
+      ));
+    } else if (!result.documents.length) {
       list.append(make("p", "catalog-empty", "Không tìm thấy văn bản phù hợp."));
     } else {
       for (const item of result.documents) list.append(documentRow(item));
@@ -172,17 +350,42 @@
     $("#previousPage").disabled = page <= 1;
     $("#nextPage").disabled = page * size >= state.total;
     status.textContent = "";
-    if (result.facets && typeof result.facets === "object") {
-      selectOptions($("#filterKind"), result.facets.kinds, "Tất cả loại");
-      selectOptions($("#filterIssuer"), result.facets.issuers, "Tất cả cơ quan");
-      selectOptions($("#filterYear"), result.facets.years, "Tất cả năm");
+    syncFacets(result.facets);
+  }
+
+  function renderProvisionRows(result) {
+    if (!Array.isArray(result.items)) throw new Error("Kết quả tìm Điều luật sai định dạng.");
+    updateCatalogHeader();
+    list.replaceChildren();
+    const hasQuery = Boolean(query.value.trim());
+    if (!hasQuery) {
+      list.append(make(
+        "p",
+        "catalog-empty",
+        "Nhập từ khóa vào ô tìm kiếm (ví dụ: nghỉ phép năm, trợ cấp thôi việc, thử việc…) để tìm trực tiếp trong nội dung Điều luật."
+      ));
+    } else if (!result.items.length) {
+      list.append(make("p", "catalog-empty", "Không tìm thấy Điều luật phù hợp với từ khóa và bộ lọc hiện tại."));
+    } else {
+      for (const item of result.items) list.append(provisionHitRow(item));
     }
+    state.total = Number(result.total) || 0;
+    const page = Number(result.page) || state.page;
+    const size = Number(result.page_size) || pageSize;
+    state.page = page;
+    $("#resultCount").textContent = hasQuery ? `${count(state.total)} Điều luật` : "Tìm nội dung Điều luật";
+    pageNav.hidden = state.total <= size;
+    $("#pageLabel").textContent = `Trang ${page} / ${Math.max(1, Math.ceil(state.total / size))}`;
+    $("#previousPage").disabled = page <= 1;
+    $("#nextPage").disabled = page * size >= state.total;
+    status.textContent = "";
+    syncFacets(result.facets);
   }
 
   function parameters() {
     const values = new URLSearchParams({ page: String(state.page), page_size: String(pageSize) });
     if (query.value.trim()) values.set("q", query.value.trim());
-    for (const key of ["kind", "issuer", "year"]) {
+    for (const key of ["kind", "issuer", "year", "status", "major", "field", "as_of"]) {
       const value = filterForm.elements.namedItem(key)?.value;
       if (value) values.set(key, value);
     }
@@ -191,13 +394,21 @@
 
   async function loadCatalog() {
     const request = ++catalogRequest;
-    status.textContent = "Đang tải danh mục…";
+    const isProv = state.scope === "provisions";
+    const isDesc = state.scope === "describe";
+    status.textContent = isProv
+      ? "Đang tìm trong nội dung Điều luật…"
+      : (isDesc ? "Đang tìm văn bản phù hợp nhất theo mô tả…" : "Đang tải danh mục…");
     list.replaceChildren();
     fallback.hidden = true;
     try {
-      const result = await getJson(`/api/catalog?${parameters()}`);
+      const endpoint = isProv
+        ? "/api/provisions/search?"
+        : (isDesc ? "/api/documents/describe?" : "/api/catalog?");
+      const result = await getJson(`${endpoint}${parameters()}`);
       if (request !== catalogRequest) return false;
-      renderRows(result);
+      if (isProv) renderProvisionRows(result);
+      else renderRows(result);
       legacy.hidden = true;
       return true;
     } catch {
@@ -491,19 +702,51 @@
     }
   }
 
-  // Ô tìm kiếm ở hero có hai chế độ: tra danh mục hoặc chuyển câu hỏi sang Lexi.
+  // Ô tìm kiếm ở hero có ba chế độ: tra văn bản, tìm nội dung Điều luật, hoặc tìm văn bản phù hợp theo mô tả.
   const heroAsOf = $("#heroAsOf");
   const submitLabel = $("#catalogSearch .search-submit-label");
-  const setSearchMode = (mode) => {
+  const scopeSwitch = $("#catalogScopeSwitch");
+  const syncScopeButtons = () => {
+    if (!scopeSwitch) return;
+    for (const btn of scopeSwitch.querySelectorAll("[data-catalog-scope]")) {
+      const active = btn.dataset.catalogScope === state.scope;
+      btn.setAttribute("aria-pressed", String(active));
+      btn.classList?.toggle("is-active", active);
+    }
+  };
+  const setCatalogScope = (scope, { reload = true } = {}) => {
+    const next = scope === "provisions" || scope === "describe" ? scope : "documents";
+    state.scope = next;
+    syncScopeButtons();
+    const mappedMode = next === "documents" ? "search" : next;
+    setSearchMode(mappedMode, { syncScope: false });
+    if (reload) {
+      state.page = 1;
+      loadCatalog();
+    }
+  };
+  const setSearchMode = (mode, { syncScope = true } = {}) => {
     form.dataset.mode = mode;
     for (const button of form.querySelectorAll("[data-search-mode]")) {
       button.setAttribute("aria-pressed", String(button.dataset.searchMode === mode));
     }
-    if (heroAsOf) heroAsOf.parentElement.hidden = mode !== "ask";
-    if (submitLabel) submitLabel.textContent = mode === "ask" ? "Hỏi Lexi" : "Tìm kiếm";
+    if (heroAsOf) heroAsOf.parentElement.hidden = mode !== "ask" || autoQueryPlannerEnabled;
+    if (submitLabel) {
+      submitLabel.textContent = mode === "ask"
+        ? "Hỏi Lexi"
+        : (mode === "provisions" ? "Tìm Điều" : (mode === "describe" ? "Tìm văn bản" : "Tìm kiếm"));
+    }
     query.placeholder = mode === "ask"
       ? "Nhập câu hỏi, ví dụ: nghỉ việc cần báo trước bao lâu?"
-      : "Số hiệu, tên văn bản hoặc nội dung điều khoản";
+      : (mode === "provisions"
+        ? "Tìm cụm từ trong nội dung Điều luật, ví dụ: trợ cấp thôi việc, thử việc…"
+        : (mode === "describe"
+          ? "Mô tả tình huống hoặc nội dung cần tìm, ví dụ: quy định bảo vệ lao động nữ mang thai khi bị sa thải…"
+          : "Số hiệu, tên văn bản hoặc nội dung điều khoản"));
+    if (syncScope && (mode === "search" || mode === "provisions" || mode === "describe")) {
+      state.scope = mode === "search" ? "documents" : mode;
+      syncScopeButtons();
+    }
   };
   const askLexi = (question) => {
     document.dispatchEvent(new CustomEvent("lexi:ask", { detail: { question } }));
@@ -523,6 +766,16 @@
   for (const button of form.querySelectorAll("[data-search-mode]")) {
     button.addEventListener("click", () => { setSearchMode(button.dataset.searchMode); query.focus(); });
   }
+  if (scopeSwitch) {
+    for (const button of scopeSwitch.querySelectorAll("[data-catalog-scope]")) {
+      button.addEventListener("click", () => {
+        setCatalogScope(button.dataset.catalogScope);
+        if ((button.dataset.catalogScope === "provisions" || button.dataset.catalogScope === "describe") && !query.value.trim()) {
+          query.focus();
+        }
+      });
+    }
+  }
   document.addEventListener("click", (event) => {
     const trigger = event.target.closest?.("[data-catalog-query], [data-ask-question]");
     if (!trigger) return;
@@ -538,8 +791,15 @@
       else query.focus();
       return;
     }
+    if (form.dataset.mode === "provisions" || form.dataset.mode === "describe") {
+      state.scope = form.dataset.mode;
+      syncScopeButtons();
+    }
     state.page = 1;
     loadCatalog();
+    if (form.dataset.mode === "provisions" || form.dataset.mode === "describe") {
+      $("#documents")?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+    }
   });
   filterForm.addEventListener("change", () => { state.page = 1; loadCatalog(); });
   filterForm.addEventListener("reset", () => setTimeout(() => { state.page = 1; loadCatalog(); }, 0));
@@ -566,6 +826,29 @@
     const documentId = params.get("document");
     if (documentId && location.hash !== state.lastHash) openLegacyDocument(documentId, params.get("provision") || "");
   });
+
+  const lifecycleVideoFrame = $("#lifecycleVideoFrame");
+  const lifecycleVideo = $("#lifecycleVideo");
+  if (lifecycleVideoFrame && lifecycleVideo) {
+    const setVideoState = (next) => { lifecycleVideoFrame.dataset.videoState = next; };
+    lifecycleVideo.addEventListener("loadedmetadata", () => setVideoState("ready"));
+    lifecycleVideo.addEventListener("loadeddata", () => setVideoState("ready"));
+    lifecycleVideo.addEventListener("canplay", () => setVideoState("ready"));
+    lifecycleVideo.addEventListener("error", () => setVideoState("empty"));
+    if (lifecycleVideo.readyState >= 1) setVideoState("ready");
+    if (typeof IntersectionObserver === "function") {
+      const vidObserver = new IntersectionObserver(
+        (entries) => {
+          for (const entry of entries) {
+            if (entry.isIntersecting) lifecycleVideo.play?.().catch?.(() => {});
+            else lifecycleVideo.pause?.();
+          }
+        },
+        { threshold: 0.3 }
+      );
+      vidObserver.observe(lifecycleVideoFrame);
+    }
+  }
 
   loadStats();
   loadCatalog().then(() => {

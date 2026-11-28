@@ -9,13 +9,14 @@
   <link rel="shortcut icon" href="/favicon.ico">
   <script src="/static/js/theme.js"></script>
   <link rel="stylesheet" href="/static/css/fonts.css">
-  <link rel="stylesheet" href="./static/css/home.css?v=lexi-v2-7">
-  <link rel="stylesheet" href="/static/css/workspace.css?v=lexi-v2-7">
-  <link rel="stylesheet" href="/static/css/lexi.css?v=lexi-v2-7">
-  <link rel="stylesheet" href="/static/css/theme-home.css?v=lexi-v2-7">
+  <link rel="stylesheet" href="./static/css/home.css?v=lexi-v2-20">
+  <link rel="stylesheet" href="/static/css/workspace.css?v=lexi-v2-20">
+  <link rel="stylesheet" href="/static/css/lexi.css?v=lexi-v2-20">
+  <link rel="stylesheet" href="/static/css/theme-home.css?v=lexi-v2-20">
 </head>
 <body class="lx">
   <nav class="portal-nav on-dark" aria-label="Điều hướng chính">
+    <div class="scroll-progress-bar" id="scrollProgressBar" aria-hidden="true"></div>
     <div class="portal-shell portal-nav-inner">
       <a class="nav-logo brand-lockup" href="#top" aria-label="Lexi — Trang chủ">
         <img class="brand-mark" src="/static/img/logo-without-text-white.svg" alt="">
@@ -32,17 +33,19 @@
   </nav>
 
   <main id="top">
-    <section class="portal-hero on-dark" aria-labelledby="heroTitle">
+    <section class="portal-hero on-dark" id="heroPanel" aria-labelledby="heroTitle">
+      <div class="hero-stage">
       <div class="portal-shell hero-inner">
         <div class="hero-copy">
           <p class="hero-kicker"><span aria-hidden="true"></span>Thư viện pháp luật lao động Việt Nam</p>
           <h1 id="heroTitle">Đúng điều luật.<br><em>Đúng thời điểm.</em></h1>
-          <p class="hero-intro">Tra cứu văn bản pháp luật lao động đến từng Điều, Khoản, Điểm, đối chiếu với văn bản gốc và hỏi Lexi khi cần giải thích.</p>
+          <p class="hero-intro">Tra cứu văn bản pháp luật lao động nhanh chóng, đối chiếu với văn bản gốc và hỏi Lexi khi cần giải thích.</p>
           <form class="portal-search" id="catalogSearch" role="search" data-mode="search">
             <div class="search-head">
               <div class="seg" role="group" aria-label="Chế độ tìm kiếm">
                 <button type="button" data-search-mode="search" aria-pressed="true">Tra văn bản</button>
-                <button type="button" data-search-mode="ask" aria-pressed="false">Hỏi Lexi</button>
+                <button type="button" data-search-mode="provisions" aria-pressed="false">Tìm Điều luật</button>
+                <button type="button" data-search-mode="describe" aria-pressed="false">Tìm theo mô tả</button>
               </div>
               <label class="search-date" for="heroAsOf" hidden>Áp dụng tại<input id="heroAsOf" type="date"></label>
             </div>
@@ -59,57 +62,140 @@
             <button class="chip" type="button" data-catalog-query="Trợ cấp thôi việc">Trợ cấp thôi việc</button>
             <button class="chip" type="button" data-catalog-query="Bảo hiểm thất nghiệp">Bảo hiểm thất nghiệp</button>
           </div>
+          <div class="hero-quick-docs" aria-label="Mở nhanh văn bản cốt lõi">
+            <span class="hero-quick-label">Văn bản cốt lõi</span>
+            <a class="hero-quick-link" href="/documents/139264"><strong>45/2019/QH14</strong><span>Bộ luật Lao động</span></a>
+            <a class="hero-quick-link" href="/documents/152668"><strong>145/2020/NĐ-CP</strong><span>Hướng dẫn BLLĐ</span></a>
+            <a class="hero-quick-link" href="/documents/175027"><strong>41/2024/QH15</strong><span>Luật BHXH 2024</span></a>
+            <a class="hero-quick-link" href="/documents/179273"><strong>74/2025/QH15</strong><span>Luật Việc làm 2025</span></a>
+          </div>
           <span id="snapshotLabel" hidden></span>
         </div>
-        <div class="hero-paper" aria-hidden="true">
-          <div class="paper-sheet">
-            <div class="paper-head"><span>Văn bản gốc</span><span>Điều · Khoản · Điểm</span></div>
-            <span class="paper-title"></span>
-            <span class="paper-line"></span>
-            <span class="paper-line is-short"></span>
-            <div class="paper-cited">
-              <span class="paper-cited-label">Khoản được dẫn</span>
-              <span class="paper-line"></span>
-              <span class="paper-line is-mid"></span>
+        <aside class="hero-showcase" id="heroShowcase" aria-label="Mô phỏng quy trình tra cứu và hỏi đáp của Lexi">
+          <div class="hs-chrome">
+            <div class="hs-chrome-left">
+              <span class="hs-live-dot" aria-hidden="true"></span>
+              <span class="hs-chrome-title">Lexi · Mô phỏng trực tiếp</span>
             </div>
-            <span class="paper-line"></span>
-            <span class="paper-line is-mid"></span>
-            <div class="paper-foot"><span class="paper-status">Có hiệu lực tại ngày tra cứu</span><span class="paper-link">Đối chiếu văn bản gốc ↗</span></div>
+            <div class="hs-tabs" role="tablist" aria-label="Tình huống minh họa">
+              <button class="hs-tab is-active" type="button" role="tab" aria-selected="true" data-hs-tab="0">01 Thử việc</button>
+              <button class="hs-tab" type="button" role="tab" aria-selected="false" data-hs-tab="1">02 Báo trước</button>
+              <button class="hs-tab" type="button" role="tab" aria-selected="false" data-hs-tab="2">03 Trợ cấp</button>
+            </div>
+            <span class="hs-progress" data-hs-progress aria-hidden="true"></span>
           </div>
+
+          <div class="hs-body">
+            <div class="hs-query-bar">
+              <span class="hs-query-badge">Câu hỏi</span>
+              <p class="hs-query-line"><span data-hs-query>Công việc yêu cầu trình độ đại học được thử việc tối đa bao lâu?</span><span class="hs-query-caret" data-hs-query-caret aria-hidden="true"></span></p>
+              <span class="hs-asof" title="Mốc thời gian áp dụng pháp luật">Mốc: <strong data-hs-asof>28/11/2026</strong></span>
+            </div>
+
+            <ol class="hs-pipeline" aria-label="Các bước xử lý">
+              <li class="hs-step is-done" data-hs-step="0">
+                <span class="hs-step-dot" aria-hidden="true"></span>
+                <span>Tra cứu điều khoản</span>
+              </li>
+              <li class="hs-step is-done" data-hs-step="1">
+                <span class="hs-step-dot" aria-hidden="true"></span>
+                <span>Lọc hiệu lực</span>
+              </li>
+              <li class="hs-step is-done" data-hs-step="2">
+                <span class="hs-step-dot" aria-hidden="true"></span>
+                <span>Đối chiếu nguồn</span>
+              </li>
+            </ol>
+
+            <section class="hs-source-card is-visible" data-hs-source-card aria-label="Đoạn văn bản gốc được trích dẫn">
+              <div class="hs-source-head">
+                <span class="hs-doc-code" data-hs-doc-code>45/2019/QH14 · Điều 25</span>
+                <span class="hs-rel-tag" data-hs-rel-tag data-kind="valid">Còn hiệu lực</span>
+              </div>
+              <p class="hs-source-quote" data-hs-source-quote>Thời gian thử việc do hai bên thỏa thuận nhưng chỉ được thử việc một lần và bảo đảm: <mark class="hs-mark is-lit">không quá 60 ngày</mark> đối với công việc cần trình độ chuyên môn, kỹ thuật từ cao đẳng trở lên.</p>
+            </section>
+
+            <section class="hs-answer-card is-verified" data-hs-answer-card aria-label="Câu trả lời đã kiểm chứng của Lexi">
+              <div class="hs-answer-head">
+                <span class="hs-lexi-badge">
+                  <img class="hs-lexi-avatar" src="/static/img/logo-without-text.svg" alt="" aria-hidden="true">
+                  <strong>Lexi</strong>
+                </span>
+                <span class="hs-status" data-hs-status>Đã kiểm chứng với nguồn</span>
+              </div>
+              <p class="hs-answer-text" data-hs-answer>Chỉ được thử việc một lần và <strong>tối đa 60 ngày</strong> đối với công việc cần trình độ chuyên môn từ cao đẳng, đại học trở lên. <span class="hs-cite">1</span></p>
+            </section>
+          </div>
+
+          <div class="hs-footer">
+            <span class="hs-source-footer" data-hs-source-footer>Điều 25 · Bộ luật Lao động 2019</span>
+            <button class="hs-try-btn" type="button" data-hs-try data-ask-question="Công việc yêu cầu trình độ đại học được thử việc tối đa bao lâu?">Hỏi thử câu này <span aria-hidden="true">→</span></button>
+          </div>
+        </aside>
+      </div>
+      </div>
+      <div class="hero-foot-strip">
+        <div class="portal-shell hero-foot-inner">
+          <div class="hero-foot-metrics">
+            <div class="hero-metric"><strong>9.674 văn bản</strong><span>Kho pháp luật lao động &amp; BHXH chính thức</span></div>
+            <div class="hero-metric"><strong>122.941 Điều luật</strong><span>Tìm sâu nội dung &amp; lọc hiệu lực theo ngày</span></div>
+            <div class="hero-metric"><strong>158.885 liên kết</strong><span>Đồ thị sửa đổi, thay thế và hướng dẫn</span></div>
+            <div class="hero-metric"><strong>Cập nhật <span data-snapshot-date>18/11/2026</span></strong><span>Đối chiếu nguyên văn &amp; cảnh báo hiệu lực</span></div>
+          </div>
+          <a class="hero-scroll-cue" href="#stagesSection"><span>Vòng đời hợp đồng</span><span aria-hidden="true">↓</span></a>
         </div>
       </div>
     </section>
 
-    <section class="pillars-band" aria-labelledby="pillarsTitle">
-      <div class="portal-shell pillars">
-        <h2 class="sr-only" id="pillarsTitle">Cách Lexi tra cứu</h2>
-        <div>
-          <p class="pillar-kicker">Cấu trúc</p>
-          <h3>Đến đúng Điều, Khoản, Điểm</h3>
-          <p>Văn bản được tách theo cấu trúc quy phạm, nên bạn đọc thẳng đơn vị cần tìm thay vì cả văn bản dài.</p>
-        </div>
-        <div>
-          <p class="pillar-kicker">Hiệu lực</p>
-          <h3>Theo mốc thời gian bạn chọn</h3>
-          <p>Mỗi quy định được theo dõi qua các phiên bản. Câu hỏi được tra theo phiên bản áp dụng tại ngày bạn nêu.</p>
-        </div>
-        <div>
-          <p class="pillar-kicker">Liên văn bản</p>
-          <h3>Nối luật với văn bản hướng dẫn</h3>
-          <p>Quan hệ giữa luật, nghị định và thông tư được ghi lại, để câu trả lời kèm căn cứ bạn có thể kiểm chứng.</p>
-        </div>
-      </div>
-    </section>
+    <nav class="panel-rail" id="panelRail" aria-label="Điều hướng các phần trang chủ">
+      <button type="button" class="panel-rail-dot is-active" data-panel-target="heroPanel" aria-label="Giới thiệu và tra cứu nhanh" aria-current="true"><span class="panel-rail-tip">Giới thiệu</span></button>
+      <button type="button" class="panel-rail-dot" data-panel-target="stagesSection" aria-label="Vòng đời hợp đồng lao động"><span class="panel-rail-tip">Vòng đời</span></button>
+      <button type="button" class="panel-rail-dot" data-panel-target="catalogPanel" aria-label="Danh mục văn bản"><span class="panel-rail-tip">Danh mục</span></button>
+    </nav>
 
-    <section class="stages-band" aria-labelledby="stagesTitle">
-      <div class="portal-shell">
-        <div class="band-head">
-          <div>
+    <section class="stages-band" id="stagesSection" aria-labelledby="stagesTitle">
+      <div class="portal-shell stages-shell">
+        <div class="stages-top">
+          <div class="stages-intro-col">
             <p class="section-eyebrow">Phạm vi tra cứu</p>
             <h2 id="stagesTitle">Theo vòng đời hợp đồng lao động</h2>
+            <p class="stages-lead">Từ lúc giao kết, thử việc, thực hiện công việc hằng ngày cho đến khi chấm dứt hợp đồng và hưởng chế độ bảo hiểm — mọi giai đoạn đều được ánh xạ trực tiếp tới Điều luật đang có hiệu lực.</p>
+            <div class="stages-intro-actions">
+              <a class="btn btn-primary" href="#documents">Xem danh mục văn bản <span class="arr" aria-hidden="true">→</span></a>
+              <button class="btn btn-ghost" type="button" data-open-chat>Hỏi Lexi theo tình huống</button>
+            </div>
+            <div class="stages-highlights" aria-label="Văn bản khung theo vòng đời">
+              <span>BLLĐ 2019 · Điều 13–62</span>
+              <span>NĐ 145/2020/NĐ-CP</span>
+              <span>Luật Việc làm 2025</span>
+              <span>Luật BHXH 2024</span>
+            </div>
           </div>
-          <a class="btn btn-ghost" href="#documents">Xem danh mục văn bản <span class="arr" aria-hidden="true">→</span></a>
+
+          <figure class="stages-video-frame" id="lifecycleVideoFrame" data-video-state="ready">
+            <div class="stages-video-viewport">
+              <video
+                id="lifecycleVideo"
+                class="stages-video"
+                src="/static/media/labor-lifecycle.mp4?v=1"
+                autoplay
+                muted
+                loop
+                playsinline
+                controls
+                preload="metadata"
+              ></video>
+              <div class="stages-video-placeholder" id="lifecycleVideoPlaceholder">
+                <div class="stages-video-play" aria-hidden="true">
+                  <svg viewBox="0 0 24 24"><path d="M8 6.5v11l9-5.5-9-5.5Z"/></svg>
+                </div>
+                <strong>Video minh họa vòng đời hợp đồng lao động</strong>
+                <p>Hoạt họa trực quan 5 chặng từ lúc giao kết, thực hiện hợp đồng đến bảo hiểm thất nghiệp và bảo hiểm xã hội sẽ sớm được cập nhật tại đây.</p>
+              </div>
+            </div>
+          </figure>
         </div>
+
         <ol class="stages">
           <li class="stage">
             <span class="stage-num" aria-hidden="true">I</span>
@@ -167,24 +253,35 @@
       </div>
     </details>
 
-    <div class="portal-main portal-shell">
+    <div class="portal-main portal-shell" id="catalogPanel">
       <section class="portal-section catalog-section" id="documents" aria-labelledby="documentsTitle">
         <div class="section-title-row">
           <div>
             <p class="section-eyebrow">Danh mục</p>
             <h2 id="documentsTitle">Văn bản trong cơ sở dữ liệu</h2>
-            <p id="resultCount" class="result-count" aria-live="polite"></p>
+            <div class="catalog-meta-bar">
+              <div class="catalog-scope-switch" id="catalogScopeSwitch" role="group" aria-label="Phạm vi tra cứu danh mục">
+                <button type="button" class="catalog-scope-btn is-active" data-catalog-scope="documents" aria-pressed="true">Văn bản</button>
+                <button type="button" class="catalog-scope-btn" data-catalog-scope="provisions" aria-pressed="false">Nội dung Điều luật</button>
+                <button type="button" class="catalog-scope-btn" data-catalog-scope="describe" aria-pressed="false">Theo mô tả</button>
+              </div>
+              <p id="resultCount" class="result-count" hidden aria-live="polite"></p>
+            </div>
           </div>
           <form class="catalog-filters" id="catalogFilters" aria-label="Lọc văn bản">
+            <label>Tình trạng hiệu lực<select id="filterStatus" name="status"><option value="">Tất cả tình trạng</option></select></label>
             <label>Loại văn bản<select id="filterKind" name="kind"><option value="">Tất cả loại</option></select></label>
+            <label>Ngành<select id="filterMajor" name="major"><option value="">Tất cả ngành</option></select></label>
+            <label>Lĩnh vực<select id="filterField" name="field"><option value="">Tất cả lĩnh vực</option></select></label>
             <label>Cơ quan ban hành<select id="filterIssuer" name="issuer"><option value="">Tất cả cơ quan</option></select></label>
             <label>Năm ban hành<select id="filterYear" name="year"><option value="">Tất cả năm</option></select></label>
+            <label>Hiệu lực tại ngày<input id="filterAsOf" name="as_of" type="date" aria-label="Lọc văn bản có hiệu lực tại ngày"></label>
             <button class="clear-filters btn-quiet" type="reset">Xóa bộ lọc</button>
           </form>
         </div>
         <p class="catalog-status" id="catalogStatus" role="status" aria-live="polite">Đang tải danh mục…</p>
         <div class="catalog-box">
-          <div class="catalog-head" aria-hidden="true"><span>Số hiệu</span><span>Tên văn bản</span><span>Nguồn</span></div>
+          <div class="catalog-head" id="catalogHead" aria-hidden="true"><span>Số hiệu</span><span>Tên văn bản</span><span>Nguồn</span></div>
           <div class="catalog-list" id="catalogList" aria-live="polite"></div>
         </div>
         <nav class="pagination" id="pagination" aria-label="Phân trang danh mục" hidden>
@@ -229,7 +326,7 @@
       <footer class="site-footer">
         <div class="portal-shell site-footer-inner">
           <img class="footer-logo" src="./static/img/logo.svg" alt="Pháp luật Lao động Việt Nam">
-          <p>Thông tin trên Lexi chỉ dùng để tham khảo. Trước khi áp dụng, hãy đối chiếu văn bản gốc tại <a class="link-u" href="https://vbpl.vn/" target="_blank" rel="noopener noreferrer">Cơ sở dữ liệu quốc gia về pháp luật</a>.</p>
+          <p>Dữ liệu văn bản pháp luật cập nhật đến ngày <strong data-snapshot-date>18/11/2026</strong>. Thông tin trên Lexi chỉ dùng để tham khảo; trước khi áp dụng, hãy đối chiếu văn bản gốc tại <a class="link-u" href="https://vbpl.vn/" target="_blank" rel="noopener noreferrer">Cơ sở dữ liệu quốc gia về pháp luật</a>.</p>
         </div>
       </footer>
     </section>
@@ -253,7 +350,7 @@
       <section><h2>Tìm và đọc văn bản</h2><p>Tìm văn bản bằng số hiệu, tên hoặc từ khóa. Bạn có thể lọc theo loại văn bản, cơ quan ban hành và năm ban hành, rồi chọn văn bản để đọc nội dung và xem các phiên bản.</p></section>
       <section><h2>Đặt câu hỏi cho Lexi</h2><p>Gửi câu hỏi kèm thời điểm bạn cần tra cứu. Nếu có ngày ký hợp đồng, ngày nghỉ việc hoặc ngày nộp hồ sơ, bạn có thể bổ sung để hỏi cụ thể hơn.</p><button class="about-action" type="button" data-open-chat>Hỏi Lexi</button></section>
       <section><h2>Kiểm tra lại văn bản gốc</h2><p>Thông tin trên Lexi chỉ dùng để tham khảo. Trước khi áp dụng, bạn cần kiểm tra quy định có phù hợp với thời điểm và tình huống của mình hay không. Bạn có thể đối chiếu văn bản gốc tại <a href="https://vbpl.vn/" target="_blank" rel="noopener noreferrer">Cơ sở dữ liệu quốc gia về pháp luật (VBPL)</a>.</p></section>
-      <section><h2>Lưu lại cuộc trò chuyện</h2><p>Lịch sử trò chuyện được lưu trong trình duyệt bạn đang dùng, chưa đồng bộ sang thiết bị khác. Bạn có thể đổi tên hoặc xóa từng cuộc trò chuyện. Nếu xóa dữ liệu trình duyệt, lịch sử cũng sẽ bị xóa.</p></section>
+      <section><h2>Đối chiếu thay đổi và hỏi ngay khi đọc</h2><p>Khi đang đọc văn bản, bạn có thể bôi đen đoạn điều khoản bất kỳ để đính kèm ngữ cảnh và hỏi Lexi giải thích ngay tại chỗ, hoặc chuyển sang mục đối chiếu phiên bản và lược đồ liên hệ để theo dõi các văn bản sửa đổi, bổ sung và thay thế.</p></section>
     </div>
   </main>
 
@@ -273,7 +370,7 @@
   </dialog>
 
   <button class="chat-fab" type="button" data-open-chat data-quick-chat aria-label="Mở trợ lý AI" aria-controls="chatPanel" aria-expanded="false">
-    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8 10h8M8 14h5m8-2a9 9 0 0 1-13.64 7.72L3 21l1.28-4.36A9 9 0 1 1 21 12Z"/></svg>
+    <img class="chat-fab-mascot" src="/static/img/logo-without-text-white.svg" alt="" aria-hidden="true">
   </button>
 
   <main class="chat-panel" id="chatPanel" aria-label="Hỏi Lexi" hidden>
@@ -379,8 +476,12 @@
   </dialog>
 
   <script src="/static/vendor/motion/motion-11.11.13.js"></script>
-  <script src="/static/js/effects.js"></script>
-  <script src="./static/js/home.js?v=lexi-v2-7"></script>
-  <script src="./static/js/catalog.js?v=lexi-v2-7"></script>
+  <script src="/static/vendor/gsap/gsap.min.js"></script>
+  <script src="/static/vendor/gsap/ScrollTrigger.min.js"></script>
+  <script src="/static/vendor/gsap/ScrollToPlugin.min.js"></script>
+  <script src="/static/js/effects.js?v=lexi-v2-20"></script>
+  <script src="/static/js/hero-showcase.js?v=lexi-v2-11"></script>
+  <script src="./static/js/home.js?v=lexi-v2-11"></script>
+  <script src="./static/js/catalog.js?v=lexi-v2-11"></script>
 </body>
 </html>

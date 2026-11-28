@@ -379,10 +379,26 @@ class CorpusBrowser:
                     }
         return None
 
-    def catalog(self, q="", kind="", issuer="", year="", page=1, page_size=20) -> dict:
+    def catalog(
+        self,
+        q="",
+        kind="",
+        issuer="",
+        year="",
+        status="",
+        major="",
+        field="",
+        as_of="",
+        page=1,
+        page_size=20,
+    ) -> dict:
         if page < 1 or not 1 <= page_size <= 100:
             raise ValueError("Phân trang không hợp lệ")
         terms = _fold(q).split()
+        status_clean = (status or "").strip().casefold()
+        major_clean = (major or "").strip().casefold()
+        field_clean = (field or "").strip().casefold()
+        as_of_clean = (as_of or "").strip()
         documents = sorted(
             self._documents.values(),
             key=lambda row: (
@@ -393,6 +409,33 @@ class CorpusBrowser:
             ),
             reverse=True,
         )
+
+        def _matches_extra(doc: dict) -> bool:
+            if status_clean:
+                doc_eff = str(doc.get("eff_status") or "").strip().casefold()
+                doc_st = str(doc.get("source_status") or "").strip().casefold()
+                if status_clean == "active":
+                    if doc_eff not in {"chl", "hhl1p"} and "còn hiệu lực" not in doc_st:
+                        return False
+                elif doc_eff != status_clean and doc_st != status_clean:
+                    return False
+            if major_clean and major_clean not in [
+                str(x).casefold() for x in (doc.get("majors") or [])
+            ]:
+                return False
+            if field_clean and field_clean not in [
+                str(x).casefold() for x in (doc.get("fields") or [])
+            ]:
+                return False
+            if as_of_clean:
+                eff_from = doc.get("effective_from") or doc.get("issue_date") or ""
+                eff_to = doc.get("effective_to") or ""
+                if eff_from and eff_from > as_of_clean:
+                    return False
+                if eff_to and eff_to < as_of_clean:
+                    return False
+            return True
+
         selected = [
             doc
             for doc in documents
@@ -400,6 +443,7 @@ class CorpusBrowser:
             and (not kind or doc["kind"] == kind)
             and (not issuer or doc["issuer"] == issuer)
             and (not year or (doc["issue_date"] or "").startswith(year + "-"))
+            and _matches_extra(doc)
         ]
         return {
             "snapshot_cutoff": self.snapshot_cutoff,
@@ -416,7 +460,194 @@ class CorpusBrowser:
                 "years": sorted(
                     {doc["issue_date"][:4] for doc in documents if doc["issue_date"]}, reverse=True
                 ),
+                "statuses": [],
+                "majors": [],
+                "fields": [],
             },
+        }
+
+    def search_provisions_catalog(
+        self,
+        *,
+        q: str = "",
+        kind: str = "",
+        issuer: str = "",
+        year: str = "",
+        status: str = "",
+        major: str = "",
+        field: str = "",
+        as_of: str = "",
+        dedup: bool = True,
+        page: int = 1,
+        page_size: int = 20,
+    ) -> dict:
+        if page < 1 or not 1 <= page_size <= 100:
+            raise ValueError("Phân trang không hợp lệ")
+        terms = _fold(q).split()
+        if not terms:
+            return {
+                "snapshot_cutoff": self.snapshot_cutoff,
+                "query": "",
+                "total": 0,
+                "page": page,
+                "page_size": page_size,
+                "items": [],
+                "facets": self.catalog(page=1, page_size=1)["facets"],
+            }
+        allowed_docs = {
+            doc["document_id"]: doc
+            for doc in self.catalog(
+                kind=kind,
+                issuer=issuer,
+                year=year,
+                status=status,
+                major=major,
+                field=field,
+                as_of=as_of,
+                page=1,
+                page_size=100,
+            )["documents"]
+        }
+        hits: list[dict] = []
+        for doc_id, doc in allowed_docs.items():
+            for prov in self._document_provisions.get(doc_id, []):
+                pid = prov["provision_id"]
+                vers = self._provision_versions.get(pid, [])
+                body = vers[0].get("text", "") if vers else ""
+                hay = _fold(f"{prov.get('heading_text', '')} {body}")
+                if not all(term in hay for term in terms):
+                    continue
+                snip = " ".join(body.split())[:240]
+                hits.append(
+                    {
+                        "provision_id": pid,
+                        "document_id": doc_id,
+                        "document_number": doc["document_number"],
+                        "doc_title": doc["title"],
+                        "kind": doc.get("kind"),
+                        "issuer": doc.get("issuer"),
+                        "issue_date": doc.get("issue_date"),
+                        "effective_from": doc.get("effective_from"),
+                        "effective_to": doc.get("effective_to"),
+                        "eff_status": doc.get("eff_status"),
+                        "source_status": doc.get("source_status"),
+                        "label_raw": prov.get("label_raw"),
+                        "heading_text": prov.get("heading_text"),
+                        "path_raw": prov.get("path_raw") or [],
+                        "expiry_state": prov.get("expiry_state"),
+                        "expiry_label": prov.get("expiry_label"),
+                        "expiry_note": prov.get("expiry_note"),
+                        "snippet": snip,
+                        "document_url": (
+                            f"/documents/{quote(doc_id, safe='')}?provision={quote(pid, safe='')}"
+                        ),
+                        "source_url": (doc.get("source_urls") or [None])[0],
+                    }
+                )
+        start, end = (page - 1) * page_size, page * page_size
+        return {
+            "snapshot_cutoff": self.snapshot_cutoff,
+            "query": (q or "").strip(),
+            "total": len(hits),
+            "page": page,
+            "page_size": page_size,
+            "items": hits[start:end],
+            "facets": self.catalog(page=1, page_size=1)["facets"],
+        }
+
+    def describe_documents(
+        self,
+        *,
+        q: str = "",
+        kind: str = "",
+        issuer: str = "",
+        year: str = "",
+        status: str = "",
+        major: str = "",
+        field: str = "",
+        as_of: str = "",
+        page: int = 1,
+        page_size: int = 20,
+    ) -> dict:
+        if page < 1 or not 1 <= page_size <= 100:
+            raise ValueError("Phân trang không hợp lệ")
+        terms = [t for t in _fold(q).split() if len(t) >= 2]
+        if not terms:
+            return {
+                "snapshot_cutoff": self.snapshot_cutoff,
+                "query": "",
+                "extracted_keywords": [],
+                "total": 0,
+                "page": page,
+                "page_size": page_size,
+                "documents": [],
+                "facets": self.catalog(page=1, page_size=1)["facets"],
+            }
+        pool = self.catalog(
+            kind=kind,
+            issuer=issuer,
+            year=year,
+            status=status,
+            major=major,
+            field=field,
+            as_of=as_of,
+            page=1,
+            page_size=100,
+        )["documents"]
+        ranked: list[tuple[int, dict]] = []
+        for doc in pool:
+            did = doc["document_id"]
+            title_hits = sum(1 for t in terms if t in self._search.get(did, ""))
+            matched_provs: list[dict] = []
+            for prov in self._document_provisions.get(did, []):
+                pid = prov["provision_id"]
+                vers = self._provision_versions.get(pid, [])
+                body = vers[0].get("text", "") if vers else ""
+                hay = _fold(f"{prov.get('heading_text', '')} {body}")
+                phits = sum(1 for t in terms if t in hay)
+                if phits > 0:
+                    matched_provs.append(
+                        {
+                            "provision_id": pid,
+                            "label_raw": prov.get("label_raw"),
+                            "heading_text": prov.get("heading_text"),
+                            "snippet": " ".join(body.split())[:220],
+                            "expiry_state": prov.get("expiry_state"),
+                            "expiry_label": prov.get("expiry_label"),
+                            "document_url": (
+                                f"/documents/{quote(did, safe='')}?provision={quote(pid, safe='')}"
+                            ),
+                            "_score": phits,
+                        }
+                    )
+            matched_provs.sort(key=lambda x: x["_score"], reverse=True)
+            total_sc = title_hits * 2 + (matched_provs[0]["_score"] if matched_provs else 0)
+            if total_sc > 0:
+                clean_provs = [
+                    {k: v for k, v in p.items() if k != "_score"} for p in matched_provs[:2]
+                ]
+                ranked.append(
+                    (
+                        total_sc,
+                        {
+                            **doc,
+                            "matched_provision_count": len(matched_provs),
+                            "matched_provisions": clean_provs,
+                            "match_score": float(total_sc),
+                        },
+                    )
+                )
+        ranked.sort(key=lambda x: x[0], reverse=True)
+        start, end = (page - 1) * page_size, page * page_size
+        return {
+            "snapshot_cutoff": self.snapshot_cutoff,
+            "query": (q or "").strip(),
+            "extracted_keywords": terms[:6],
+            "total": len(ranked),
+            "page": page,
+            "page_size": page_size,
+            "documents": [item for _, item in ranked[start:end]],
+            "facets": self.catalog(page=1, page_size=1)["facets"],
         }
 
     def document(self, document_id: str) -> dict:

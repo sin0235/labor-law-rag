@@ -712,7 +712,7 @@ class R9RetrievalPipeline:
             {
                 "stage": "RETRIEVAL",
                 "substage": "MULTI_CHANNEL_SEARCH",
-                "detail": "Đang truy xuất đa kênh (Exact + BM25 r9 + Dense P1 bước 360)…",
+                "detail": "Đang tìm kiếm các điều khoản pháp luật liên quan…",
             }
         )
         exact_raw = self._exact_reference_search(exact_query if exact_query is not None else query)
@@ -781,7 +781,7 @@ class R9RetrievalPipeline:
             {
                 "stage": "RETRIEVAL",
                 "substage": "GRAPH_EXPANSION",
-                "detail": "Đang mở rộng các điều khoản sửa đổi, hướng dẫn và liên quan trên đồ thị r9…",
+                "detail": "Đang đối chiếu các điều khoản sửa đổi, bổ sung và hướng dẫn liên quan…",
             }
         )
         graph_extra, graph_edges = self._expand_graph(
@@ -812,7 +812,7 @@ class R9RetrievalPipeline:
             {
                 "stage": "RETRIEVAL",
                 "substage": "RERANKING",
-                "detail": f"Đang xếp hạng lại {len(cand_pool)} ứng viên cho {issue['issue_id']}…",
+                "detail": "Đang chọn lọc các quy định sát với tình huống nhất…",
             }
         )
         self._ensure_reranker()
@@ -976,7 +976,7 @@ class R9RetrievalPipeline:
                 {
                     "stage": "RETRIEVAL",
                     "substage": "QUERY_PLAN",
-                    "detail": "Đang tách các ý hỏi bằng Luna…",
+                    "detail": "Đang phân tích các ý cần tra cứu…",
                 }
             )
             try:
