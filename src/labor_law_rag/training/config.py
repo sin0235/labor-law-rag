@@ -43,6 +43,8 @@ CELL_OVERRIDABLE = frozenset(
         "train.warmup_steps",
         # 17/11/2026: lr hằng sau warmup số bước cố định, giảm một nửa sau hai lần dev không cải thiện, trần epoch.
         "train.lr_plateau",
+        # 23/11/2026: số lần dev không cải thiện thì giảm lr một nửa khi lr_plateau (mặc định 2; 1 = mỗi lần không cải thiện).
+        "train.lr_halve_patience",
         # 18/11/2026: dạng giảm lr khi có trần epoch và không dùng plateau: linear (mặc định) hoặc cosine về 0.
         "train.lr_decay",
         # 17/11/2026: lưu model tại các bước cố định (checkpoint đăng ký trước, không chọn theo dev).
@@ -318,6 +320,8 @@ class TrainSpec(_Strict):
     # lr hằng sau warmup số bước cố định, giảm một nửa sau hai lần dev liên tiếp không cải thiện (cùng tín hiệu
     # với early stopping), max_epochs là trần epoch chứ không phải điểm lr về 0. Chỉ dùng với max_epochs có trần.
     lr_plateau: bool = False
+    # Số lần dev liên tiếp không cải thiện thì giảm lr một nửa (chỉ khi lr_plateau; 23/11/2026, Toàn: "cứ không cải thiện giảm 1 nửa lr").
+    lr_halve_patience: PositiveInt = 2
     # Dạng giảm lr về 0 ở bước cuối của trần epoch (chỉ khi max_epochs có trần và lr_plateau false): tuyến tính hoặc cosine,
     # cùng warmup_ratio. Phải chạy hết trần epoch để lr về 0, nên cần time_budget_hours đủ cho trần epoch.
     lr_decay: Literal["linear", "cosine"] = "linear"

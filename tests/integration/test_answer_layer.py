@@ -471,6 +471,67 @@ def test_path_only_evidence_goes_last_and_shows_citation_only():
     )
 
 
+def test_render_answer_formats_multiple_rules_and_limitations_clearly():
+    rendered = render_answer(
+        [
+            {
+                "claim_type": "CONCLUSION",
+                "text": "Có quyền đơn phương chấm dứt.",
+                "evidence_ids": ["E1"],
+            },
+            {"claim_type": "RULE", "text": "Báo trước ít nhất 45 ngày.", "evidence_ids": ["E1"]},
+            {"claim_type": "RULE", "text": "Báo trước ít nhất 30 ngày.", "evidence_ids": ["E1"]},
+            {
+                "claim_type": "RULE",
+                "text": "Báo trước ít nhất 03 ngày làm việc.",
+                "evidence_ids": ["E1"],
+            },
+            {
+                "claim_type": "LIMITATION",
+                "text": "Một số trường hợp không cần báo trước.",
+                "evidence_ids": ["E2"],
+            },
+        ],
+        ["E1", "E2"],
+    )
+    assert rendered == (
+        "Có quyền đơn phương chấm dứt [1]. "
+        "Báo trước ít nhất 45 ngày [1]. "
+        "Báo trước ít nhất 30 ngày [1]. "
+        "Báo trước ít nhất 03 ngày làm việc [1]. "
+        "Một số trường hợp không cần báo trước [2]."
+    )
+
+
+def test_render_answer_groups_by_issue_and_only_lists_when_requested():
+    claims = [
+        {
+            "claim_type": "RULE",
+            "text": "Điều kiện thứ hai.",
+            "evidence_ids": ["E2"],
+            "issue_ids": ["I2"],
+        },
+        {
+            "claim_type": "CONCLUSION",
+            "text": "Trả lời ý đầu.",
+            "evidence_ids": ["E1"],
+            "issue_ids": ["I1"],
+        },
+        {
+            "claim_type": "RULE",
+            "text": "Điều kiện thứ nhất.",
+            "evidence_ids": ["E2"],
+            "issue_ids": ["I2"],
+        },
+    ]
+    assert render_answer(claims, ["E1", "E2"], issue_order=["I1", "I2"]) == (
+        "Trả lời ý đầu [1].\n\nĐiều kiện thứ hai [2]. Điều kiện thứ nhất [2]."
+    )
+    assert "\n- Điều kiện thứ nhất [2]." in render_answer(
+        claims, ["E1", "E2"], issue_order=["I1", "I2"], question="Liệt kê các điều kiện."
+    )
+
+
 def test_json_decoder_ignores_trailing_closing_brackets_only():
     # C1 th-01 lượt 2 của replay v2: object hoàn chỉnh kèm `]}` thừa ở cả hai lượt sinh. Chỉ nới cho tầng
     # extract_then_answer; mặc định vẫn từ chối `]` như test_complete_claim_json_accepts_only_redundant_closing_suffix.

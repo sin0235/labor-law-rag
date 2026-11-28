@@ -13,8 +13,13 @@ def _set_lr(optimizer, scheduler, value):
     scheduler._last_lr = [value] * len(optimizer.param_groups)
 
 
-def configure_lr_control(state, optimizer, scheduler, *, enabled=False, resume_lr=None):
-    """Được gọi sau khi nạp optimizer/scheduler; không nới resume_key hoặc hash dữ liệu."""
+def configure_lr_control(state, optimizer, scheduler, *, enabled=False, resume_lr=None, patience=2):
+    """Được gọi sau khi nạp optimizer/scheduler; không nới resume_key hoặc hash dữ liệu.
+
+    `patience` (23/11/2026, `train.lr_halve_patience`): số lần dev liên tiếp không cải thiện thì giảm lr một nửa; mặc định 2
+    như chính sách cũ, đặt 1 để cứ một lần không cải thiện là giảm."""
+    if patience < 1:
+        raise ValueError("patience của lịch LR phải >= 1")
     control = state.get("lr_control")
     if not enabled and control is None and resume_lr is None:
         return
@@ -29,11 +34,11 @@ def configure_lr_control(state, optimizer, scheduler, *, enabled=False, resume_l
     if control is None:
         control = state["lr_control"] = {
             "factor": 0.5,
-            "patience": 2,
+            "patience": patience,
             "bad_evals": 0,
             "reductions": [],
         }
-    if control["factor"] != 0.5 or control["patience"] != 2:
+    if control["factor"] != 0.5 or control["patience"] != patience:
         raise ValueError("lịch LR trong checkpoint không khớp chính sách đã khóa")
     if resume_lr is not None:
         previous = optimizer.param_groups[0]["lr"]
@@ -53,7 +58,7 @@ def step_lr_control(state, optimizer, scheduler, *, improved):
     if control is None:
         return None
     control["bad_evals"] = 0 if improved else control["bad_evals"] + 1
-    if control["bad_evals"] < 2:
+    if control["bad_evals"] < control["patience"]:
         return None
     previous = optimizer.param_groups[0]["lr"]
     value = previous * 0.5
@@ -62,7 +67,10 @@ def step_lr_control(state, optimizer, scheduler, *, improved):
         "step": state["step"],
         "from": previous,
         "to": value,
-        "reason": "TWO_DEV_EVALS_WITHOUT_IMPROVEMENT",
+        "reason": {
+            1: "ONE_DEV_EVAL_WITHOUT_IMPROVEMENT",
+            2: "TWO_DEV_EVALS_WITHOUT_IMPROVEMENT",
+        }.get(control["patience"], f"{control['patience']}_DEV_EVALS_WITHOUT_IMPROVEMENT"),
     }
     control["bad_evals"] = 0
     control["lr_current"] = value

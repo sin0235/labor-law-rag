@@ -1395,6 +1395,9 @@ def _resume_key(record: dict) -> str:
     resolved = json.loads(json.dumps(record["resolved"]))
     resolved.pop("output_dir")
     resolved["config"]["train"].pop("time_budget_hours")
+    # lr_halve_patience chỉ quyết định lần giảm lr kế tiếp, không đổi quỹ đạo đã chạy: khóa bỏ trường này
+    # để resume được với patience khác (bản cũ chỉ bỏ khi bằng 2, mặc định); resume tua về best đổi patience có chủ đích.
+    resolved["config"]["train"].pop("lr_halve_patience", None)
     resolved["config"]["data"].pop("root")
     resolved["config"]["data"].pop("extra_dev_root")
     canonical = json.dumps(resolved, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
@@ -1528,7 +1531,49 @@ def _truncate_metrics(path: Path, step: int) -> list[dict]:
     return [row for row in kept if row["split"] == "dev"]
 
 
-def _prepare_resume(resume_from: Path, out: Path, record: dict, inputs_sha: dict) -> dict:
+def _rewind_state_to_best(state: dict) -> dict:
+    """Đưa trạng thái trainer về đúng bước của `best/`: bước, epoch, vị trí trong epoch, lịch sử dev, bộ đếm.
+
+    Thứ tự dữ liệu của mỗi epoch suy từ (seed, epoch) nên tua lại là tái dựng đúng. Optimizer, scheduler và rng
+    vẫn lấy từ `last/` (bước sau best): không có bản optimizer tại best vì `last/` bị ghi đè mỗi lần lưu.
+    """
+    best = state["best"]
+    if best is None:
+        raise DenseTrainingError("chưa có best để tua về")
+    step = best["step"]
+    if step > state["step"]:
+        raise DenseTrainingError(f"best ở bước {step} sau bước {state['step']} của last/")
+    if step == state["step"]:
+        return state
+    if state["plateau_ref"] != best["key"][:3]:
+        raise DenseTrainingError(
+            "plateau_ref khác khóa của best: không dựng lại được bộ đếm tại best"
+        )
+    control = state.get("lr_control")
+    if control and control["reductions"] and control["reductions"][-1]["step"] > step:
+        raise DenseTrainingError("lr đã giảm sau bước của best: không tua về best được")
+    if state["epoch"] > 0:
+        per_epoch, rest = divmod(state["step"] - state["batch_in_epoch"], state["epoch"])
+        if rest:
+            raise DenseTrainingError(
+                "epoch và batch_in_epoch không khớp bước: không suy ra bước mỗi epoch"
+            )
+        state["epoch"], state["batch_in_epoch"] = divmod(step, per_epoch)
+    else:
+        state["batch_in_epoch"] = step
+    state["rewound_from_step"] = state["step"]
+    state["step"] = step
+    state["dev_history"] = [h for h in state["dev_history"] if h["step"] <= step]
+    state["evals_since_improvement"] = 0
+    if control:
+        control["bad_evals"] = 0
+    state.pop("saved_at_step", None)
+    return state
+
+
+def _prepare_resume(
+    resume_from: Path, out: Path, record: dict, inputs_sha: dict, rewind_to_best: bool = False
+) -> dict:
     last = checkpoint_dir(resume_from, "last")
     if last is None:
         raise DenseTrainingError(f"{resume_from} không có last/ để resume")
@@ -1542,6 +1587,8 @@ def _prepare_resume(resume_from: Path, out: Path, record: dict, inputs_sha: dict
     # RUNNING: phiên trước bị ngắt (ví dụ Kaggle dừng ở 12 giờ) sau lần lưu last/ gần nhất.
     if state["status"] not in ("RUNNING", "PAUSED", "MAX_STEPS"):
         raise DenseTrainingError(f"lượt trước đã kết thúc ({state['status']}), không resume")
+    if rewind_to_best:
+        state = _rewind_state_to_best(state)
     if resume_from.resolve() != out.resolve():
         out.mkdir(parents=True, exist_ok=True)
         if any(out.iterdir()):
@@ -1770,8 +1817,12 @@ def train(
     device: str | None = None,
     resume_lr: float | None = None,
     halve_lr_after_two_evals: bool = False,
+    rewind_to_best: bool = False,
 ) -> dict:
-    """Chạy (hoặc resume) một lượt; trả trạng thái cuối (`status`, `best`, ...)."""
+    """Chạy (hoặc resume) một lượt; trả trạng thái cuối (`status`, `best`, ...).
+
+    `rewind_to_best` (khi resume): tiếp tục từ đúng bước của `best/` (trọng số, bước, epoch, lịch sử dev) thay vì từ
+    `last/`; optimizer và rng vẫn lấy từ `last/`."""
     from transformers import (
         get_constant_schedule_with_warmup,
         get_cosine_schedule_with_warmup,
@@ -1789,6 +1840,8 @@ def train(
         and not plateau
     ):
         raise DenseTrainingError("lịch LR plateau chỉ áp dụng cho lịch hằng sau warmup")
+    if rewind_to_best and resume_from is None:
+        raise DenseTrainingError("--rewind-to-best chỉ dùng khi resume")
     out = Path(run.output_dir)
     device = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
     amp = _amp_dtype(cfg.train.precision, device)
@@ -1798,13 +1851,22 @@ def train(
     resume_from = Path(resume_from) if resume_from is not None else None
     if resume_from is None and out.exists() and any(out.iterdir()):
         raise DenseTrainingError(f"{out} đã có dữ liệu; dùng --resume-from hoặc thư mục mới")
-    state = _prepare_resume(resume_from, out, record, inputs_sha) if resume_from else None
+    state = (
+        _prepare_resume(resume_from, out, record, inputs_sha, rewind_to_best)
+        if resume_from
+        else None
+    )
     last_dir = checkpoint_dir(resume_from, "last") if state else None
     if state:
         sweep_leftovers(out)
 
     _seed_all(run.seed)
     model_dir = str(last_dir / "model") if state else None
+    if state and rewind_to_best:
+        best_dir = checkpoint_dir(resume_from, "best")
+        if best_dir is None:
+            raise DenseTrainingError(f"{resume_from} không có best/ để tua về")
+        model_dir = str(best_dir)
     prep = prepare_run(run, paths, device, model_dir)
     model, corpus, view, lengths = prep.model, prep.corpus, prep.view, prep.lengths
     train_rows, dev_rows, dropped = prep.train_rows, prep.dev_rows, prep.dropped
@@ -1859,6 +1921,15 @@ def train(
         if scaler is not None:
             scaler.load_state_dict(resumed["scaler"])
         _set_rng_state(resumed["rng"])
+        if state["epoch"] * steps_per_epoch + state["batch_in_epoch"] != state["step"]:
+            raise DenseTrainingError(
+                "bước, epoch và vị trí trong epoch không khớp số bước mỗi epoch"
+            )
+        if rewind_to_best:
+            scheduler.last_epoch = state["step"]
+            control = state.get("lr_control")
+            if control:  # chính sách giảm lr kế tiếp theo YAML (khóa resume không gắn trường này)
+                control["patience"] = cfg.train.lr_halve_patience
         dev_rows_kept = _truncate_metrics(out / "metrics.jsonl", state["step"])
         state["status"] = "RUNNING"
     if state.get("lr_control") and cfg.train.max_epochs is not None and not plateau:
@@ -1869,6 +1940,7 @@ def train(
         scheduler,
         enabled=halve_lr_after_two_evals or plateau,
         resume_lr=resume_lr,
+        patience=cfg.train.lr_halve_patience,
     )
     if resume_lr is not None:
         state.pop("saved_at_step", None)  # LR optimizer đã đổi, phải lưu lại đầy đủ.
@@ -1895,6 +1967,11 @@ def train(
         "started_step": state["step"],
         "max_steps": max_steps,
         "resumed": resume_from is not None,
+        **(
+            {"rewound_from_step": state["rewound_from_step"]}
+            if rewind_to_best and "rewound_from_step" in state
+            else {}
+        ),
     }
     state["sessions"].append(session)
 
@@ -2333,6 +2410,11 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--resume-from", help="thư mục output của phiên trước (có last/)")
     parser.add_argument("--resume-lr", type=float, help="giảm LR sau khi nạp optimizer khi resume")
     parser.add_argument(
+        "--rewind-to-best",
+        action="store_true",
+        help="resume từ đúng bước của best/ (trọng số, bước, epoch, lịch sử dev); optimizer và rng lấy từ last/",
+    )
+    parser.add_argument(
         "--halve-lr-after-two-evals",
         action="store_true",
         help="giảm LR một nửa sau hai lượt dev liên tiếp không cải thiện",
@@ -2358,6 +2440,7 @@ def main(argv: list[str] | None = None) -> None:
         resume_from=args.resume_from,
         resume_lr=args.resume_lr,
         halve_lr_after_two_evals=args.halve_lr_after_two_evals,
+        rewind_to_best=args.rewind_to_best,
     )
     print(
         json.dumps(

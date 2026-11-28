@@ -64,6 +64,19 @@ của panel là `configs/evaluation/panel_unified_143_2026-11-13.json`; scorer l
   quả, panel chọn bằng cổng của C1, 20/30 câu CURRENT_VERIFIED là DEVELOPMENT_EXPOSED, mmBERT chạy với bước kiểm checksum bị
   bỏ qua theo quyết định của Toàn.
 
+## 4b. Luật mặc định khi dựng pool và xếp hạng trên corpus v2 (23/11/2026, Toàn: "set eval mặc định để không nhầm nữa")
+- Đo trên pool dense P1 top-100 unit của dev_b (corpus r4): 43,2% slot là unit hết hiệu lực tại ngày hỏi, 6,6% là unit
+  thêm của Điều đã có, 5% là phần corpus đã cắt/loại ở r7/r8. Pool không lọc như vậy làm sai cả @10 lẫn @100.
+- Mọi bộ dựng pool, scorer và runner mới dùng `labor_law_rag.official.ranking` (`live_units`, `live_articles`): bỏ unit
+  hết hiệu lực tại `query_time`, bỏ Điều bị `mask`, `k` đếm theo Điều phân biệt (pool "100" là đủ 100 Điều, giữ mọi unit
+  của các Điều đó). Lấy dư unit trước khi lọc (`eval_retrieval.py` và `prepare_reranker_pools.py` dùng 2.000 unit).
+- Tắt lọc hiệu lực chỉ khi hệ thống không có bộ lọc thời gian theo định nghĩa (B0), bằng `filter_validity=False` tường
+  minh và ghi trong receipt.
+- Trainer: gói có `corpus/validity.jsonl` thì `data.validity` bắt buộc (trainer từ chối nếu để null); dev cấp Điều lấy
+  `max(ks)*8 + 128` unit trước khi gộp Điều và ghi `dev_rankings_step{N}.jsonl`.
+- Không dùng corpus trước r8 cho lượt mới: r7 trở về trước còn phần nơi nhận, chữ ký, phụ lục dồn vào Điều cuối và mất câu
+  dẫn của Điều dài khi chia unit.
+
 ## 5. Đối chiếu scorer mới với bảng chính thức
 `score_panel.py score --legacy-gold-article-ci` trên đúng input của `eval_unified_2026-11-11/multi_textual_date.json`
 tái lập mọi số trung bình (đủ hệ thống, ba stage, tám metric, ba panel) và mọi mục so cặp; không dùng cờ này thì kiểu cụm

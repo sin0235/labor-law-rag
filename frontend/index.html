@@ -5,9 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Tra cứu văn bản và hỏi Lexi về pháp luật lao động Việt Nam.">
   <title>Lexi — Trợ lý pháp luật lao động</title>
+  <link rel="icon" type="image/svg+xml" href="/static/img/logo-without-text.svg">
+  <link rel="shortcut icon" href="/favicon.ico">
   <link rel="stylesheet" href="/static/css/fonts.css">
-  <link rel="stylesheet" href="./static/css/home.css?v=thinking-indicator">
-  <link rel="stylesheet" href="/static/css/workspace.css">
+  <link rel="stylesheet" href="./static/css/home.css?v=claude-ux-v18">
+  <link rel="stylesheet" href="/static/css/workspace.css?v=claude-ux-v18">
 </head>
 <body>
   <nav class="portal-nav" aria-label="Điều hướng chính">
@@ -19,6 +21,7 @@
         <a class="active" href="#documents" data-page="home"><span>Tra cứu</span></a>
         <button type="button" data-open-chat data-page="chat"><span>Hỏi Lexi</span></button>
         <a href="#about" data-page="about"><span>Giới thiệu</span></a>
+        <div class="nav-auth" id="navAuth" hidden></div>
       </div>
     </div>
   </nav>
@@ -165,13 +168,20 @@
 
   <main class="chat-panel" id="chatPanel" aria-label="Hỏi Lexi" hidden>
     <aside class="chat-sidebar" id="chatSidebar" aria-label="Lịch sử trò chuyện">
-      <div class="sidebar-brand"><img src="/static/img/logo-without-text.svg" alt=""><span>Lexi</span><button id="hideHistory" type="button" aria-label="Đóng lịch sử"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg></button></div>
+      <div class="sidebar-brand"><a class="sidebar-logo-link" href="#documents" aria-label="Pháp luật Lao động Việt Nam — Về trang tra cứu"><img src="./static/img/logo.svg" alt="Pháp luật Lao động Việt Nam"></a><button id="hideHistory" type="button" aria-label="Đóng lịch sử"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg></button></div>
       <button class="new-chat" id="newChat" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Trò chuyện mới</button>
       <label class="sr-only" for="chatSearch">Tìm cuộc trò chuyện</label>
       <div class="history-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg><input id="chatSearch" type="search" placeholder="Tìm cuộc trò chuyện…"></div>
-      <h2>Lịch sử trò chuyện</h2>
+      <div class="history-head-row">
+        <h2>Lịch sử trò chuyện <span class="history-count" id="historyCount"></span></h2>
+        <div class="history-filters" id="historyFilters" role="group" aria-label="Lọc lịch sử">
+          <button type="button" class="is-active" data-history-filter="all">Tất cả</button>
+          <button type="button" data-history-filter="pinned">Đã ghim</button>
+        </div>
+      </div>
       <div id="chatHistory" class="chat-history"></div>
-      <p class="history-note" id="historyStatus" role="status">Lịch sử được lưu trong trình duyệt này.</p>
+      <p class="history-note" id="historyStatus" role="status"></p>
+      <div class="sidebar-auth" id="sidebarAuth" hidden></div>
       <a href="#documents">← Về trang tra cứu</a>
     </aside>
     <button class="history-backdrop" id="historyBackdrop" type="button" aria-label="Đóng danh sách trò chuyện" tabindex="-1"></button>
@@ -179,9 +189,9 @@
     <header class="chat-header">
       <button id="toggleHistory" type="button" aria-label="Mở lịch sử trò chuyện" aria-controls="chatSidebar" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="3"/><path d="M10 5v14"/></svg></button>
       <div class="chat-header-title"><img class="chat-avatar" src="./static/img/logo-without-text.svg" alt=""><div><h2 id="chatTitle">Lexi</h2><p>Chỉ mang tính chất tham khảo.</p></div></div>
-      <div class="chat-actions"><button id="toggleChatSettings" type="button" aria-label="Tùy chọn câu hỏi" aria-expanded="false" aria-controls="chatSettings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2.5"/><circle cx="15" cy="17" r="2.5"/></svg><span>Tùy chọn</span></button>
+      <div class="chat-actions"><button id="popupNewChat" type="button" aria-label="Cuộc trò chuyện mới" title="Trò chuyện mới" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><button id="toggleChatSettings" type="button" aria-label="Tùy chọn câu hỏi" aria-expanded="false" aria-controls="chatSettings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2.5"/><circle cx="15" cy="17" r="2.5"/></svg><span>Tùy chọn</span></button>
       <button id="expandChat" type="button" aria-label="Mở chat toàn trang" title="Mở toàn trang" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-8 8M10 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-5"/></svg></button>
-      <button id="closeChat" type="button" aria-label="Về trang tra cứu"><svg class="close-arrow" aria-hidden="true" viewBox="0 0 24 24"><path d="m14 6-6 6 6 6"/></svg><svg class="close-cross" aria-hidden="true" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></svg></button></div>
+      <button id="closeChat" type="button" aria-label="Về trang tra cứu" title="Về trang tra cứu"><svg class="close-arrow" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12h16M10 6l-6 6 6 6"/></svg><span class="close-arrow-label">Tra cứu</span><svg class="close-cross" aria-hidden="true" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></svg></button></div>
     </header>
     <section class="chat-settings" id="chatSettings" aria-label="Tùy chọn câu hỏi" hidden>
       <details class="research-option" hidden><summary>Tùy chọn nghiên cứu</summary><label class="chat-setting" for="systemSelect"><span>Hệ thống</span><select id="systemSelect" name="system"><option value="c1" selected>C1</option><option value="b0">B0</option></select></label></details>
@@ -196,6 +206,19 @@
       </details>
     </section>
     <div class="chat-body" id="chatBody" aria-live="polite">
+      <div class="auth-gate-banner" id="authGateBanner" hidden>
+        <div class="auth-gate-icon" aria-hidden="true">
+          <img src="/static/img/logo-without-text.svg" alt="">
+        </div>
+        <div class="auth-gate-copy">
+          <strong>Đăng nhập để sử dụng trợ lý Lexi</strong>
+          <p>Tính năng hỏi đáp AI và lưu lịch sử hội thoại yêu cầu đăng nhập. Bạn vẫn có thể tra cứu và đọc toàn bộ văn bản pháp luật miễn phí không cần tài khoản.</p>
+        </div>
+        <div class="auth-gate-actions">
+          <a class="auth-primary-btn" id="authGateLoginBtn" href="/login?next=%2F%23chat">Đăng nhập ngay</a>
+          <a class="auth-secondary-btn" href="#documents">Tiếp tục đọc tài liệu</a>
+        </div>
+      </div>
       <div class="chat-welcome" id="chatWelcome">
         <div class="welcome-mark"><img src="/static/img/logo-without-text.svg" alt=""></div>
         <p class="welcome-greeting">Chào bạn, mình là Lexi</p>
@@ -208,19 +231,47 @@
         <button type="button" data-question="Cần điều kiện gì để hưởng bảo hiểm xã hội?"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M5 21v-3a7 7 0 0 1 14 0v3M8 21h8"/></svg><span>Bảo hiểm xã hội<small>Cần điều kiện gì để được hưởng?</small></span><span aria-hidden="true">↗</span></button>
       </div>
     </div>
-    <form class="chat-form" id="chatForm">
-      <label class="sr-only" for="chatInput">Nhập câu hỏi</label>
-      <textarea id="chatInput" rows="1" autocomplete="off" maxlength="1000" placeholder="Nhập câu hỏi của bạn…"></textarea>
-      <button type="submit" aria-label="Gửi câu hỏi"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button>
-    </form>
-    <div class="composer-note"><p class="qa-unavailable" id="qaStatus" role="status" hidden>Tính năng hỏi đáp chưa hoạt động.</p><p>Enter để gửi · Shift + Enter để xuống dòng</p></div>
+    <button type="button" class="scroll-bottom-btn" id="scrollToBottom" aria-label="Cuộn xuống tin nhắn mới nhất" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14m-6-6 6 6 6-6"/></svg>
+    </button>
+    <div class="composer-stack">
+      <div class="active-context-bar" id="activeContextBar" aria-label="Bối cảnh đang áp dụng" hidden></div>
+      <form class="chat-form" id="chatForm">
+        <label class="sr-only" for="chatInput">Nhập câu hỏi</label>
+        <textarea id="chatInput" rows="1" autocomplete="off" maxlength="1000" placeholder="Hỏi Lexi về hợp đồng, tiền lương, bảo hiểm…"></textarea>
+        <div class="composer-toolbar">
+          <div class="composer-tools-left"></div>
+          <div class="composer-submit-group">
+            <div class="model-switcher" id="modelSwitcher" hidden></div>
+            <button type="button" class="stop-chat-btn" id="stopChat" aria-label="Dừng trả lời" title="Dừng trả lời" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2.5" fill="currentColor" stroke="none"/></svg></button>
+            <button type="submit" aria-label="Gửi câu hỏi"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button>
+          </div>
+        </div>
+      </form>
+    </div>
+    <div class="composer-note"><p class="qa-unavailable" id="qaStatus" role="status" hidden>Tính năng hỏi đáp chưa hoạt động.</p><p>Câu trả lời chỉ mang tính chất tham khảo, cần kiểm chứng văn bản gốc và tham khảo ý kiến chuyên gia pháp lý.</p></div>
     </section>
   </main>
+
+  <dialog class="account-dialog" id="accountDialog" aria-labelledby="accountDialogTitle">
+    <div class="account-dialog-shell">
+      <header class="account-dialog-header">
+        <div>
+          <p class="section-eyebrow">TÀI KHOẢN &amp; BẢO MẬT</p>
+          <h2 id="accountDialogTitle">Quản lý tài khoản và đoạn chat</h2>
+        </div>
+        <button class="icon-button" id="closeAccountDialog" type="button" aria-label="Đóng">×</button>
+      </header>
+      <div class="account-dialog-body" id="accountDialogBody">
+        <p class="quiet-state">Đang tải thông tin tài khoản…</p>
+      </div>
+    </div>
+  </dialog>
 
   <script src="/static/vendor/motion/motion-11.11.13.js"></script>
   <script src="/static/js/effects.js"></script>
   <script src="/static/js/ribbons.js"></script>
-  <script src="./static/js/home.js"></script>
+  <script src="./static/js/home.js?v=claude-ux-v18"></script>
   <script src="./static/js/catalog.js"></script>
 </body>
 </html>

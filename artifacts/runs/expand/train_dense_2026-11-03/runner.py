@@ -894,6 +894,10 @@ def run_train():
     check_resume(resume, RUN.get("expect_resume", False))
     if resume is not None:
         args += ["--resume-from", str(resume)]
+        if RUN.get("resume_lr") is not None:
+            args += ["--resume-lr", str(RUN["resume_lr"])]
+        if RUN.get("rewind_to_best"):
+            args += ["--rewind-to-best"]
     log("train_start", args=args, resume_from=str(resume) if resume else None)
     STATE["phase"] = "TRAIN"
     try:

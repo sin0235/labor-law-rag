@@ -184,7 +184,14 @@ def main() -> None:
     parser.add_argument("--limit", type=int, help="chỉ tải N id đầu (chạy thử)")
     parser.add_argument("--ids-only", action="store_true", help="chỉ tải sitemap và ghi ids.json")
     parser.add_argument("--ids-file", type=Path, help="đọc id từ JSON thay vì tải sitemap")
+    parser.add_argument(
+        "--suffix",
+        default="",
+        help="đoạn đường dẫn sau id, ví dụ /diagram hoặc /history (dữ liệu quan hệ và lịch sử hiệu lực); mặc định tải bản ghi văn bản",
+    )
     args = parser.parse_args()
+    global URL
+    URL = f"https://{HOST}/api/qtdc/public/doc/{{}}{args.suffix}"
     index, shards = (int(x) for x in args.shard.split("/"))
     if not 0 <= index < shards:
         parser.error("--shard phải dạng i/N với 0 <= i < N")

@@ -14,6 +14,7 @@ Ghi vào `--out`: `dense_rankings_<tag>.jsonl.gz` ({query_id, articles}) và `me
 """
 
 import argparse
+import contextlib
 import gc
 import gzip
 import hashlib
@@ -67,6 +68,7 @@ def rank_one_model(
     budget: int,
     out: Path,
     filter_validity: bool = True,
+    emit_unfiltered: bool = False,
 ) -> dict:
     started = time.time()
     device = torch.device(devices[0])
@@ -86,22 +88,33 @@ def rank_one_model(
         raise SystemExit(f"{too_long} câu dài hơn max_seq_length {spec.max_seq_length}")
     t0 = time.time()
     n_articles = 0
-    with gzip.open(out / f"dense_rankings_{tag}.jsonl.gz", "wt", encoding="utf-8") as sink:
+    # `emit_unfiltered`: cùng top unit, thêm bản không lọc hiệu lực (`<tag>_nofilter`) cho B0, không mã hóa lại
+    with contextlib.ExitStack() as stack:
+        sink = stack.enter_context(
+            gzip.open(out / f"dense_rankings_{tag}.jsonl.gz", "wt", encoding="utf-8")
+        )
+        plain = (
+            stack.enter_context(
+                gzip.open(out / f"dense_rankings_{tag}_nofilter.jsonl.gz", "wt", encoding="utf-8")
+            )
+            if emit_unfiltered
+            else None
+        )
         for start, scores in D.unit_score_chunks(
             model, corpus, encoded, texts, lengths, device, amp, budget
         ):
             top = scores.topk(min(UNIT_DEPTH, scores.shape[1]), dim=1).indices.cpu().tolist()
             for j, row in enumerate(top):
                 q = queries[start + j]
+                unit_ids = [corpus.unit_ids[i] for i in row]
                 articles = rank_articles(
-                    (corpus.unit_ids[i] for i in row),
-                    article_of,
-                    validity_of,
-                    q["query_time"],
-                    filter_validity,
+                    unit_ids, article_of, validity_of, q["query_time"], filter_validity
                 )
                 n_articles += len(articles)
                 sink.write(json.dumps({"query_id": q["query_id"], "articles": articles}) + "\n")
+                if plain:
+                    every = rank_articles(unit_ids, article_of, validity_of, q["query_time"], False)
+                    plain.write(json.dumps({"query_id": q["query_id"], "articles": every}) + "\n")
     rank_s = time.time() - t0
     weights = Path(model_path) / "model.safetensors" if model_path else None
     meta = {
@@ -148,6 +161,11 @@ def main(argv: list[str] | None = None) -> None:
         action="store_true",
         help="không bỏ unit hết hiệu lực (B0); ghi vào meta",
     )
+    parser.add_argument(
+        "--emit-unfiltered",
+        action="store_true",
+        help="ghi thêm dense_rankings_<tag>_nofilter (không lọc hiệu lực) cho B0 của Q1",
+    )
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
     args.out.mkdir(parents=True, exist_ok=True)
@@ -179,11 +197,17 @@ def main(argv: list[str] | None = None) -> None:
             args.budget,
             args.out,
             not args.no_validity_filter,
+            args.emit_unfiltered,
         )
         meta.update(lineage)
         (args.out / f"meta_{tag}.json").write_text(
             json.dumps(meta, ensure_ascii=False, indent=1), "utf-8"
         )
+        if args.emit_unfiltered:
+            plain_meta = meta | {"tag": f"{tag}_nofilter", "filter_validity": False}
+            (args.out / f"meta_{tag}_nofilter.json").write_text(
+                json.dumps(plain_meta, ensure_ascii=False, indent=1), "utf-8"
+            )
         print(json.dumps({"stage": "model_done", **meta["seconds"], "tag": tag}), flush=True)
 
 

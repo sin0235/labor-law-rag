@@ -827,3 +827,13 @@ nghĩa vụ review corpus. Chỉ thêm `--legacy-review-audit` khi muốn đọc
 Các hướng dẫn tạo master/A/B và seal bằng review bên trên thuộc workflow lịch sử,
 không phải các bước bắt buộc của pipeline corpus hiện hành.
 Xem [chính sách corpus không review thủ công](docs/architecture/2026-10-03-corpus-without-manual-review.md).
+
+## Web QA Lexi r9
+
+Dựng gói code và notebook GPU worker bằng `rtk .venv/bin/python -m scripts.build_r9_web_demo`.
+Gói cần manifest của r9 web assets hiện có. Notebook ghim SHA-256 của gói code sinh ra.
+Cấu hình triển khai mặc định dùng Luna để tách ý hỏi.
+
+Để chạy giao diện quản trị cục bộ, cài dependency bằng `rtk pnpm --dir admin_dashboard install --frozen-lockfile`
+và chạy `rtk pnpm --dir admin_dashboard build`. Gateway phục vụ thư mục export `admin_dashboard/out`
+ở `/admin/` khi chưa có bản sao ở `frontend/admin`.

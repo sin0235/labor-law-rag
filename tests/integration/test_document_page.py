@@ -155,3 +155,91 @@ def test_document_page_renders_compare_single_version_and_graph_safely() -> None
         [node, "-e", NODE_DOCUMENT_CHECK, str(SCRIPT)], capture_output=True, text=True, check=False
     )
     assert result.returncode == 0, result.stderr
+
+
+NODE_HIGHLIGHT_CHECK = r"""
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+
+class Element {
+  constructor(tag = 'div') { Object.assign(this, { tagName: tag, children: [], attributes: {}, listeners: {}, dataset: {}, value: '', hidden: false, disabled: false, className: '', scrolled: false }); }
+  set textContent(value) { this._text = String(value); this.children = []; }
+  get textContent() { return `${this._text || ''}${this.children.map((child) => child.textContent || '').join('')}`; }
+  append(...nodes) { for (const node of nodes) { node.parent = this; this.children.push(node); } }
+  replaceChildren(...nodes) { this.children = []; this._text = ''; this.append(...nodes); }
+  addEventListener(name, handler) { (this.listeners[name] ||= []).push(handler); }
+  emit(name, event = {}) { for (const handler of this.listeners[name] || []) handler({ preventDefault() {}, ...event }); }
+  click() { this.emit('click'); }
+  setAttribute(name, value) { this.attributes[name] = String(value); this[name] = String(value); }
+  getAttribute(name) { return this.attributes[name] || null; }
+  scrollIntoView() { this.scrolled = true; }
+  getBoundingClientRect() { return { top: 640, height: 28 }; }
+  querySelectorAll() { return []; }
+}
+const ids = ['documentPage', 'documentMeta', 'documentNumber', 'documentTitle', 'crumbTitle', 'coverageNote',
+  'provisionToc', 'readingContent', 'comparePanel', 'graphPanel', 'tabContent', 'tabCompare', 'tabGraph',
+  'panelContent', 'panelCompare', 'panelGraph'];
+const elements = Object.fromEntries(ids.map((id) => { const el = new Element(id.startsWith('tab') ? 'button' : 'div'); el.id = id; return [`#${id}`, el]; }));
+for (const [tab, panel] of [['#tabContent', '#panelContent'], ['#tabCompare', '#panelCompare'], ['#tabGraph', '#panelGraph']]) {
+  elements[tab].setAttribute('role', 'tab');
+  elements[tab].setAttribute('aria-controls', panel.slice(1));
+}
+const document = {
+  title: '', querySelector: (selector) => elements[selector] || null,
+  querySelectorAll: (selector) => selector === '[role="tab"]' ? ['#tabContent', '#tabCompare', '#tabGraph'].map((id) => elements[id]) : [],
+  createElement: (tag) => new Element(tag), createElementNS: (_ns, tag) => new Element(tag),
+  createTextNode: (text) => ({ textContent: String(text), tagName: '#text', children: [] }),
+};
+const query = '?provision=p1&version=vB&quote=' + encodeURIComponent('người lao động được nghỉ hằng năm hưởng nguyên lương') + '&cite=' + encodeURIComponent('Căn cứ 1 · Điều 113');
+const location = { pathname: '/documents/doc-a', search: query, origin: 'http://localhost', href: 'http://localhost/documents/doc-a' + query, assign() {} };
+const history = { replaceState(_s, _t, url) { location.href = String(url); location.search = new URL(location.href).search; } };
+const fetch = async (url) => {
+  if (url === '/api/documents/doc-a') return { ok: true, json: async () => ({
+    document: { document_id: 'doc-a', document_number: '45/2019/QH14', title: 'Bộ luật Lao động' },
+    provisions: [{ provision_id: 'p1', node_type: 'ARTICLE', heading_text: 'Điều 113. Nghỉ hằng năm', display_order: 1, parent_id: null, version_count: 2 }],
+  }) };
+  if (url.startsWith('/api/provisions/p1?')) return { ok: true, json: async () => ({
+    document: { document_id: 'doc-a' },
+    provision: { provision_id: 'p1', heading_text: 'Điều 113. Nghỉ hằng năm' },
+    total: 2, page: 1, page_size: 100,
+    versions: [
+      { version_id: 'vA', text: 'Bản cũ không khớp.', verification_status: 'VERIFIED', intervals: [] },
+      { version_id: 'vB', text: '1. Người lao động làm việc đủ 12 tháng thì người lao động được nghỉ hằng năm hưởng nguyên lương theo hợp đồng.', verification_status: 'VERIFIED', intervals: [] },
+    ],
+  }) };
+  throw new Error('Unexpected ' + url);
+};
+const scrolledWindow = [];
+const window = { innerHeight: 800, scrollY: 0, addEventListener() {}, scrollTo(opts) { scrolledWindow.push(opts); } };
+vm.runInNewContext(fs.readFileSync(process.argv[1], 'utf8'), { window, document, location, history, URL, URLSearchParams, Intl, Map, Set, Array, String, Number, Promise, fetch, console });
+const wait = () => new Promise((r) => setTimeout(r, 0));
+const all = (root, pred) => [ ...(pred(root) ? [root] : []), ...(root.children || []).flatMap((c) => all(c, pred)) ];
+const flatten = (node) => `${node.textContent || ''}${(node.children || []).map(flatten).join('')}`;
+
+(async () => {
+  await wait(); await wait();
+  const marks = all(elements['#readingContent'], (n) => n.tagName === 'mark');
+  assert.equal(marks.length, 1);
+  assert.equal(marks[0].textContent, 'người lao động được nghỉ hằng năm hưởng nguyên lương');
+  assert.equal(marks[0].scrolled, true);
+  assert.ok(scrolledWindow.length >= 1 && scrolledWindow[0].top > 0);
+  assert.match(flatten(elements['#readingContent']), /Đang tô sáng phần căn cứ được trích dẫn/);
+  assert.match(flatten(elements['#readingContent']), /Căn cứ 1 · Điều 113/);
+  const dismissBtn = all(elements['#readingContent'], (n) => n.className === 'citation-focus-dismiss')[0];
+  assert.ok(dismissBtn);
+  dismissBtn.click();
+  assert.equal(all(elements['#readingContent'], (n) => n.tagName === 'mark').length, 0);
+  assert.doesNotMatch(location.search, /quote=/);
+})().catch((error) => { console.error(error); process.exitCode = 1; });
+"""
+
+
+def test_document_page_highlights_and_scrolls_to_cited_evidence() -> None:
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node.js không có sẵn để chạy kiểm tra highlight trang văn bản")
+    result = subprocess.run(
+        [node, "-e", NODE_HIGHLIGHT_CHECK, str(SCRIPT)], capture_output=True, text=True, check=False
+    )
+    assert result.returncode == 0, result.stderr

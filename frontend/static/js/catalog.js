@@ -80,15 +80,45 @@
     select.value = current;
   }
 
+  let emittedDbReady = false;
   function setStats(summary) {
     $("#qaStatus").hidden = summary.qa_available !== false;
+    if (Array.isArray(summary.model_profiles) && summary.model_profiles.length) {
+      document.dispatchEvent(new CustomEvent("lexi:models", {
+        detail: {
+          profiles: summary.model_profiles,
+          defaultProfile: summary.default_model_profile || null,
+        },
+      }));
+    }
+    if (summary.db_enabled === true && !emittedDbReady) {
+      emittedDbReady = true;
+      document.dispatchEvent(new CustomEvent("lexi:db-ready"));
+    }
   }
 
   async function loadStats() {
+    let emittedModels = false;
     try {
       const summary = await getJson("/api/corpus-summary");
-      if (summary && typeof summary === "object") setStats(summary);
+      if (summary && typeof summary === "object") {
+        setStats(summary);
+        emittedModels = Boolean(Array.isArray(summary.model_profiles) && summary.model_profiles.length);
+      }
     } catch {}
+    if (!emittedModels) {
+      try {
+        const health = await getJson("/api/health");
+        if (health && Array.isArray(health.model_profiles) && health.model_profiles.length) {
+          document.dispatchEvent(new CustomEvent("lexi:models", {
+            detail: {
+              profiles: health.model_profiles,
+              defaultProfile: health.default_model_profile || null,
+            },
+          }));
+        }
+      } catch {}
+    }
   }
 
   function documentRow(item) {

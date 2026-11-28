@@ -315,12 +315,19 @@ def test_repair_uses_the_same_evidence_once_and_preserves_abstention(failure, ca
     with caplog.at_level(logging.WARNING, logger="labor_law_rag.qa_debug"):
         streamed = pipeline.run("Câu hỏi fixture", on_event=stream_events.append)
     assert streamed == baseline
-    assert stream_events[0] == {"stage": "RETRIEVAL"}
-    assert all(set(event) in ({"stage"}, {"draft"}) for event in stream_events)
-    if len(generation_calls) == 2:
-        assert {"stage": "REPAIR"} in stream_events
+    assert stream_events[0].get("stage") == "RETRIEVAL"
+    assert all(
+        isinstance(event.get("stage"), str) or isinstance(event.get("draft"), str)
+        for event in stream_events
+    )
+    stages = [
+        event["stage"] for event in stream_events if "stage" in event and "substage" not in event
+    ]
+    assert stages[:2] == ["RETRIEVAL", "CONTEXT"]
+    attempt_stages = [stage for stage in stages if stage in {"GENERATION", "REPAIR"}]
+    assert attempt_stages == ["GENERATION", "REPAIR"][: len(generation_calls)]
     if failure is None:
-        assert stream_events[-1] == {"stage": "VERIFICATION"}
+        assert stream_events[-1].get("stage") == "VERIFICATION"
         assert [event["draft"] for event in stream_events if "draft" in event][-1] == text
     generation_calls.clear()
     nli_calls.clear()

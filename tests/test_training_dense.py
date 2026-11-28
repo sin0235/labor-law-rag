@@ -1994,3 +1994,99 @@ def test_encode_helpers_are_frozen_copies_synced_before_each_eval():
     dense.sync_helpers(model, helpers)
     assert torch.equal(replica.weight, model.weight)
     assert dense.make_encode_helpers(model, []) == []
+
+
+def test_resume_key_ignores_lr_halve_patience():
+    """lr_halve_patience chỉ quyết định lần giảm lr kế tiếp: lượt cũ và đổi sang giá trị khác đều giữ nguyên khóa resume."""
+    record = {
+        "resolved": {
+            "output_dir": "x",
+            "config": {
+                "train": {"time_budget_hours": 1, "max_epochs": 5},
+                "data": {"root": "r", "extra_dev_root": None},
+            },
+        }
+    }
+    legacy = dense._resume_key(json.loads(json.dumps(record)))
+    with_default = json.loads(json.dumps(record))
+    with_default["resolved"]["config"]["train"]["lr_halve_patience"] = 2
+    with_one = json.loads(json.dumps(record))
+    with_one["resolved"]["config"]["train"]["lr_halve_patience"] = 1
+    assert dense._resume_key(with_default) == legacy
+    assert dense._resume_key(with_one) == legacy
+
+
+def test_rewind_to_best_resumes_from_best_step_with_halved_lr(setup, tmp_path, monkeypatch):
+    """Tua về best: trọng số, bước, epoch và lịch sử dev về bước của best/; optimizer lấy từ last/; lr giảm bằng resume_lr."""
+    settings = {
+        "max_epochs": 3,
+        "warmup_ratio": None,
+        "warmup_steps": 1,
+        "lr_plateau": True,
+        "lr_halve_patience": 5,
+        "early_stopping_patience": 8,
+    }
+    data = {
+        key: None
+        for key in ("extra_dev", "extra_dev_sha256", "extra_dev_root")
+        if key in DataSpec.model_fields
+    }
+    recalls = iter([0.30, 0.50, 0.40, 0.35, 0.60, 0.60])  # best ở bước 1, sau đó giảm
+    monkeypatch.setattr(
+        dense,
+        "evaluate_dev",
+        lambda *args, **kwargs: {
+            "OFFICIAL_QA": {"recall@10": next(recalls), "mrr": 0.2},
+            "SYNTHETIC": {"recall@10": 0.5},
+        },
+    )
+
+    def prepare(name, **extra):
+        return setup(name, train=settings | extra, data=data, evaluation={"every_steps": 1})
+
+    run, record = prepare("rw_first")
+    first = dense.train(run, record, device="cpu", max_steps=3)
+    assert first["best"]["step"] == 1 and first["step"] == 3
+
+    loaded = []
+    original = dense._load_model
+    monkeypatch.setattr(
+        dense,
+        "_load_model",
+        lambda spec, device, path=None: (loaded.append(path), original(spec, device, path))[1],
+    )
+    run, record = prepare("rw_second", lr_halve_patience=1)
+    state = dense.train(
+        run,
+        record,
+        device="cpu",
+        max_steps=2,
+        resume_from=tmp_path / "rw_first",
+        resume_lr=5e-4,
+        rewind_to_best=True,
+    )
+    assert loaded[-1] == str(
+        tmp_path / "rw_first" / "best"
+    )  # trọng số lấy từ best/, không phải last/model
+    session = state["sessions"][-1]
+    assert session["started_step"] == 1 and session["rewound_from_step"] == 3
+    assert state["step"] == 2
+    assert [h["step"] for h in state["dev_history"]] == [
+        0,
+        1,
+        2,
+    ]  # bước 2 và 3 của lượt cũ bị bỏ, bước 2 chạy lại
+    control = state["lr_control"]
+    assert control["patience"] == 1
+    assert control["reductions"][0] == {
+        "step": 1,
+        "from": 1e-3,
+        "to": 5e-4,
+        "reason": "EXPLICIT_RESUME",
+    }
+
+
+def test_rewind_to_best_requires_resume(setup):
+    run, record = setup("rw_alone")
+    with pytest.raises(dense.DenseTrainingError, match="chỉ dùng khi resume"):
+        dense.train(run, record, device="cpu", rewind_to_best=True)
