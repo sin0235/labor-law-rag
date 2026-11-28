@@ -125,12 +125,8 @@
       );
     }
     if (heroFoot) {
-      heroIntroTl.fromTo(
-        heroFoot,
-        { opacity: 0, y: 14 },
-        { opacity: 1, y: 0, duration: 0.55, clearProps: "transform" },
-        0.34
-      );
+      // Giữ lối đi mascot luôn hiển thị ổn định, tránh xung đột opacity giữa intro và ScrollTrigger
+      gsap.set(heroFoot, { clearProps: "opacity,transform" });
     }
 
     const heroStage = heroPanel.querySelector(".hero-stage");
@@ -144,19 +140,6 @@
           trigger: heroPanel,
           start: "top top",
           end: "bottom top",
-          scrub: true,
-        },
-      });
-    }
-    if (heroFoot) {
-      gsap.to(heroFoot, {
-        opacity: 0,
-        y: -14,
-        ease: "none",
-        scrollTrigger: {
-          trigger: heroPanel,
-          start: "top top",
-          end: "45% top",
           scrub: true,
         },
       });
@@ -436,13 +419,19 @@
     const STRIDE_PERIOD = 0.54;
 
     let dir = 1; // +1: trái -> phải (hướng gốc video), -1: phải -> trái (lật ngang)
-    let posX = -160;
+    let posX = -96;
     let initialized = false;
     let pauseLeft = 0;
     let lastTs = 0;
     let rafId = 0;
-    let heroVisible = true;
     let hovered = false;
+    let retryCount = 0;
+
+    // Bảo đảm thuộc tính muted/playsinline ở cấp property để trình duyệt luôn cho autoplay
+    mascotVideo.muted = true;
+    mascotVideo.defaultMuted = true;
+    mascotVideo.playsInline = true;
+    mascotVideo.loop = true;
 
     const getMetrics = () => {
       const trackW = mascotTrack.clientWidth || window.innerWidth;
@@ -450,6 +439,16 @@
       // Tốc độ khớp tỉ lệ sải chân của linh vật để bước đi tự nhiên, không bị trượt
       const baseSpeed = Math.max(54, Math.min(84, actorW * 0.64));
       return { trackW, actorW, baseSpeed };
+    };
+
+    const isHeroInView = () => {
+      if (!heroSection) return true;
+      const rect = heroSection.getBoundingClientRect();
+      return rect.bottom > 40 && rect.top < window.innerHeight - 20;
+    };
+
+    const markReady = () => {
+      mascotActor.classList.add("is-ready");
     };
 
     const applyTransform = (x, facing, videoTime) => {
@@ -469,14 +468,15 @@
     };
 
     const isActive = () => (
-      heroVisible
-      && !document.hidden
+      !document.hidden
       && !(mainTop && mainTop.hidden)
       && mascotTrack.offsetParent !== null
+      && isHeroInView()
     );
 
     const ensurePlay = () => {
       if (!isActive()) return;
+      mascotVideo.muted = true;
       mascotVideo.playbackRate = hovered ? 0.72 : 1;
       if (mascotVideo.paused) {
         const p = mascotVideo.play();
@@ -494,7 +494,8 @@
 
       const { trackW, actorW, baseSpeed } = getMetrics();
       if (!initialized) {
-        posX = -actorW - EDGE_MARGIN;
+        // Bắt đầu sát mép trái để linh vật bước vào ngay khi trang vừa hiển thị
+        posX = -actorW * 0.65;
         initialized = true;
         applyTransform(posX, dir, 0);
       }
@@ -503,6 +504,10 @@
       lastTs = ts;
 
       ensurePlay();
+
+      if (mascotVideo.readyState >= 2 || mascotVideo.currentTime > 0) {
+        markReady();
+      }
 
       if (pauseLeft > 0) {
         pauseLeft -= dt;
@@ -535,12 +540,32 @@
       }
     };
 
-    mascotVideo.addEventListener("loadeddata", () => {
-      mascotActor.classList.add("is-ready");
-      startLoop();
+    const wakeMascot = () => {
+      if (isActive()) {
+        ensurePlay();
+        startLoop();
+      } else if (!mascotVideo.paused) {
+        mascotVideo.pause();
+      }
+    };
+
+    for (const ev of ["loadedmetadata", "loadeddata", "canplay", "playing"]) {
+      mascotVideo.addEventListener(ev, () => {
+        markReady();
+        wakeMascot();
+      });
+    }
+    mascotVideo.addEventListener("error", () => {
+      if (retryCount < 2) {
+        retryCount += 1;
+        setTimeout(() => {
+          mascotVideo.load();
+          wakeMascot();
+        }, 600 * retryCount);
+      }
     });
-    if (mascotVideo.readyState >= 2) {
-      mascotActor.classList.add("is-ready");
+    if (mascotVideo.readyState >= 1) {
+      markReady();
     }
 
     mascotActor.addEventListener("mouseenter", () => {
@@ -557,35 +582,19 @@
     });
 
     if (heroSection && "IntersectionObserver" in window) {
-      const heroObs = new IntersectionObserver(
-        (entries) => {
-          heroVisible = entries.some((e) => e.isIntersecting);
-          if (heroVisible) {
-            startLoop();
-          } else if (!mascotVideo.paused) {
-            mascotVideo.pause();
-          }
-        },
-        { threshold: 0.05 }
-      );
+      const heroObs = new IntersectionObserver(() => wakeMascot(), { threshold: [0, 0.05, 0.2] });
       heroObs.observe(heroSection);
     }
 
-    document.addEventListener("visibilitychange", () => {
-      if (document.hidden) {
-        if (!mascotVideo.paused) mascotVideo.pause();
-      } else {
-        startLoop();
-      }
-    });
+    window.addEventListener("scroll", wakeMascot, { passive: true });
+    window.addEventListener("hashchange", () => setTimeout(wakeMascot, 80));
+    window.addEventListener("pageshow", wakeMascot);
+    window.addEventListener("focus", wakeMascot);
+    document.addEventListener("visibilitychange", wakeMascot);
 
     if (mainTop) {
       const mascotTopObs = new MutationObserver(() => {
-        if (mainTop.hidden) {
-          if (!mascotVideo.paused) mascotVideo.pause();
-        } else {
-          startLoop();
-        }
+        requestAnimationFrame(wakeMascot);
       });
       mascotTopObs.observe(mainTop, { attributes: true, attributeFilter: ["hidden"] });
     }
@@ -594,9 +603,10 @@
       const { trackW, actorW } = getMetrics();
       if (posX > trackW + EDGE_MARGIN) posX = trackW + EDGE_MARGIN;
       if (posX < -actorW - EDGE_MARGIN) posX = -actorW - EDGE_MARGIN;
+      wakeMascot();
     });
 
-    startLoop();
+    wakeMascot();
   }
 
   // =========================================================================
