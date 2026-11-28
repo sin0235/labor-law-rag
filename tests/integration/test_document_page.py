@@ -139,6 +139,7 @@ def test_document_page_has_linked_keyboard_tabs_and_local_assets() -> None:
     assert len(markup.ids) == len(set(markup.ids))
     assert markup.tabs == ["panelContent", "panelCompare", "panelGraph"]
     assert markup.scripts == [
+        "/static/js/theme.js",
         "/static/vendor/motion/motion-11.11.13.js",
         "/static/js/effects.js",
         "/static/js/document.js",
