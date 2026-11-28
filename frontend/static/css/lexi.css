@@ -211,33 +211,85 @@
 .lx .portal-hero h1 em { font-style: italic; font-weight: 400; color: #d4d4d8; }
 .lx .hero-intro { max-width: 640px; margin: 22px 0 32px; color: var(--lx-on-dark-body); font-size: 18px; line-height: 1.6; }
 .lx .portal-search {
-  display: block; width: 100%; max-width: 740px; min-height: 0; margin: 0; padding: 10px;
-  border: 0; border-radius: 16px; background: #fff; color: var(--lx-ink); animation: none;
-  box-shadow: 0 30px 60px -30px rgb(0 0 0 / 80%), 0 0 0 1px rgb(255 255 255 / 6%);
+  display: block; width: 100%; max-width: 720px; min-height: 0; margin: 0; padding: 0;
+  border: 1px solid rgb(18 18 18 / 11%); border-radius: 18px; background: #fff; color: var(--lx-ink);
+  overflow: hidden; animation: none;
+  box-shadow: 0 1px 2px rgb(15 23 42 / 5%), 0 20px 44px -24px rgb(15 23 42 / 22%);
+  transition: border-color .22s ease, box-shadow .25s ease;
+}
+.lx .portal-search:focus-within {
+  border-color: var(--lx-black);
+  box-shadow: 0 0 0 4px rgb(18 18 18 / 6%), 0 24px 48px -24px rgb(15 23 42 / 26%);
 }
 .lx .search-head {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
-  padding: 4px 6px 10px;
+  padding: 7px 12px 7px 8px;
+  background: var(--lx-paper);
+  border-bottom: 1px solid var(--lx-line-soft);
+}
+.lx .portal-search .seg {
+  display: inline-flex; align-items: center; gap: 3px; padding: 0;
+  border-radius: 0; background: transparent;
+}
+.lx .portal-search .seg button {
+  min-height: 32px; padding: 0 13px; border: 1px solid transparent; border-radius: 9px;
+  background: transparent; color: var(--lx-muted); font: 550 13px/1 var(--lx-sans);
+  white-space: nowrap; cursor: pointer;
+  transition: background-color .2s ease, color .2s ease, border-color .2s ease, box-shadow .2s ease;
+}
+.lx .portal-search .seg button:hover { color: var(--lx-black); background: rgb(18 18 18 / 4%); }
+.lx .portal-search .seg button[aria-pressed="true"] {
+  background: #fff; border-color: var(--lx-line); color: var(--lx-black); font-weight: 650;
+  box-shadow: 0 1px 3px rgb(15 23 42 / 7%);
+}
+.lx .search-kbd-hint {
+  display: inline-flex; align-items: center; padding: 3px 7px;
+  border: 1px solid var(--lx-line); border-radius: 6px; background: #fff;
+  color: var(--lx-subtle); font: 550 11px/1.1 var(--lx-sans); letter-spacing: .02em;
+  user-select: none;
 }
 .lx .search-date {
-  display: flex; align-items: center; gap: 8px; padding-right: 8px; color: var(--lx-body); font-size: 13px;
+  display: flex; align-items: center; gap: 8px; padding-right: 4px; color: var(--lx-body); font-size: 12.5px;
 }
 .lx .search-date input {
-  height: 36px; padding: 0 10px; border: 1px solid var(--lx-line); border-radius: 7px;
-  background: #fff; color: var(--lx-black); font: inherit; font-size: 13px;
+  height: 32px; padding: 0 9px; border: 1px solid var(--lx-line); border-radius: 7px;
+  background: #fff; color: var(--lx-black); font: inherit; font-size: 12.5px;
 }
-.lx .search-row { display: flex; align-items: center; gap: 10px; padding-top: 10px; border-top: 1px solid var(--lx-line-soft); }
+.lx .search-row {
+  display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 16px;
+}
 .lx .search-row > svg {
-  flex: none; width: 21px; height: 21px; margin-left: 14px;
-  fill: none; stroke: var(--lx-muted); stroke-width: 1.7;
+  flex: none; width: 19px; height: 19px; margin-left: 0;
+  fill: none; stroke: var(--lx-subtle); stroke-width: 1.85;
+  transition: stroke .2s ease;
 }
+.lx .portal-search:focus-within .search-row > svg { stroke: var(--lx-black); }
 .lx .portal-search input[type="search"] {
-  flex: 1; min-width: 0; height: 56px; padding: 0 8px; border: 0; outline: none;
-  background: transparent; color: var(--lx-black); font: inherit; font-size: 16.5px;
+  flex: 1; min-width: 0; height: 46px; padding: 0 4px; border: 0; outline: none;
+  background: transparent; color: var(--lx-black); font: inherit; font-size: 15.5px;
 }
 .lx .portal-search input[type="search"]::placeholder { color: var(--lx-subtle); }
-.lx .portal-search .btn { height: auto; min-height: 50px; padding: 0 26px; border-radius: 10px; font-size: 15.5px; }
-.lx .portal-search .btn span { padding-left: 0; font-size: inherit; }
+.lx .portal-search .search-submit-btn {
+  flex: none; display: inline-flex; align-items: center; justify-content: center;
+  width: 42px; height: 42px; min-height: 42px; padding: 0;
+  border: 0; border-radius: 10px; background: transparent; color: var(--lx-muted);
+  box-shadow: none; cursor: pointer;
+  transition: color .2s ease, transform .25s var(--lx-ease);
+}
+.lx .portal-search .search-submit-btn .arr {
+  display: inline-flex; align-items: center; justify-content: center;
+  transition: transform .28s var(--lx-ease);
+}
+.lx .portal-search .search-submit-btn svg {
+  width: 20px; height: 20px; fill: none; stroke: currentColor;
+  stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round;
+}
+.lx .portal-search:focus-within .search-submit-btn,
+.lx .portal-search .search-submit-btn:hover {
+  background: transparent; border: 0; color: var(--lx-black);
+}
+.lx .portal-search .search-submit-btn:hover .arr { transform: translateX(3px); }
+.lx .portal-search .search-submit-btn:active { transform: scale(.94); }
 .lx .hero-chips { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 20px; }
 .lx .hero-chips .chip { min-height: 38px; padding: 0 16px; font-size: 13.5px; }
 .lx .hero-quick-docs {
@@ -261,32 +313,62 @@
 .lx .hero-quick-link:hover span { color: var(--lx-body); }
 
 .lx .hero-foot-strip {
-  position: relative; z-index: 1;
+  position: relative; z-index: 2;
+  height: clamp(98px, 11.8vh, 130px);
   border-top: 1px solid rgb(255 255 255 / 10%);
   background: rgb(255 255 255 / 3%);
-  backdrop-filter: blur(8px);
 }
-.lx .hero-foot-inner {
-  display: flex; align-items: center; justify-content: space-between; gap: 24px;
-  width: min(calc(100% - 48px), 1440px); padding: 18px 0;
+
+/* ---------- Linh vật Lexi bước đi sát cạnh dưới Panel 1 ---------- */
+.lx .hero-mascot-track {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
 }
-.lx .hero-foot-metrics {
-  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; flex: 1; min-width: 0;
+.lx .hero-mascot-actor {
+  position: absolute;
+  left: 0;
+  bottom: 2px;
+  height: clamp(88px, 10.8vh, 118px);
+  aspect-ratio: 360 / 332;
+  pointer-events: auto;
+  cursor: pointer;
+  will-change: transform;
+  transform: translate3d(-160px, 0, 0);
+  opacity: 0;
+  transition: opacity .45s ease;
 }
-.lx .hero-metric {
-  display: flex; flex-direction: column; gap: 3px; padding: 2px 22px;
-  border-left: 1px solid rgb(255 255 255 / 12%);
+.lx .hero-mascot-actor.is-ready {
+  opacity: 1;
 }
-.lx .hero-metric:first-child { padding-left: 0; border-left: 0; }
-.lx .hero-metric strong { color: #f4f4f5; font: 600 15.5px/1.25 var(--lx-sans); font-variant-numeric: tabular-nums; }
-.lx .hero-metric span { color: var(--lx-on-dark-muted); font-size: 13px; line-height: 1.35; }
-.lx .hero-scroll-cue {
-  flex: none; display: inline-flex; align-items: center; gap: 8px;
-  padding: 10px 16px; border: 1px solid rgb(255 255 255 / 22%); border-radius: 999px;
-  color: #f4f4f5; font: 600 13px/1 var(--lx-sans); text-decoration: none; white-space: nowrap;
-  transition: background-color .2s, border-color .2s, color .2s;
+.lx .hero-mascot-video {
+  position: relative;
+  z-index: 2;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  transform-origin: center bottom;
+  will-change: transform;
+  filter: drop-shadow(0 6px 8px rgb(0 0 0 / 18%));
 }
-.lx .hero-scroll-cue:hover { background: #fff; border-color: #fff; color: var(--lx-black); }
+.lx .mascot-ground-shadow {
+  position: absolute;
+  left: 20%;
+  right: 20%;
+  bottom: 2px;
+  height: 7px;
+  z-index: 1;
+  border-radius: 50%;
+  background: transparent;
+  box-shadow: 0 3px 10px 3px rgb(0 0 0 / 26%);
+  transform-origin: center center;
+  will-change: transform, opacity;
+  pointer-events: none;
+}
 
 /* ---------- Mini Live Showcase trên Hero (quy ước DARK_REGION: gốc nền tối, build_theme.py tự đảo sang sáng) ---------- */
 .lx .hero-showcase {
@@ -317,20 +399,20 @@
   min-width: 0;
   max-width: 640px;
   justify-self: center;
-  margin-block: 30px;
+  margin-block: 14px;
   border: 1px solid var(--hs-border);
   border-radius: 16px;
   background: var(--hs-bg);
   color: var(--hs-ink);
   box-shadow: var(--hs-shadow);
   overflow: hidden;
-  transform: rotate(12.5deg);
+  transform: rotate(6deg);
   transform-origin: center center;
   will-change: transform;
   transition: transform .4s var(--lx-ease), box-shadow .4s ease;
 }
 .lx .hero-showcase:hover {
-  transform: rotate(12.5deg) translateY(-4px) scale(1.015);
+  transform: rotate(6deg) translateY(-4px) scale(1.015);
 }
 .lx .hs-chrome {
   position: relative;
@@ -1245,6 +1327,48 @@ html.lx-gsap-panels {
 .lx .welcome-greeting { color: var(--lx-muted); font-size: 12px; font-weight: 600; letter-spacing: .16em; text-transform: uppercase; }
 .lx .chat-welcome > p:last-child { color: var(--lx-body); }
 .lx .welcome-mark { border: 1px solid var(--lx-line); border-radius: 50%; background: #fff; box-shadow: 0 18px 36px -24px rgb(0 0 0 / 40%); }
+.lx .welcome-mark.welcome-mark-mascot {
+  width: 136px; height: 152px; margin: 0 auto 12px;
+  border: 0; border-radius: 0; background: transparent; box-shadow: none; overflow: visible;
+}
+.lx .chat-panel[data-mode="popup"] .welcome-mark.welcome-mark-mascot {
+  display: grid; width: 92px; height: 104px; margin: 0 auto 8px;
+}
+.lx .chat-mascot-unit {
+  position: relative; width: 100%; height: 100%;
+  display: flex; align-items: flex-end; justify-content: center;
+  transform-origin: center bottom; will-change: transform;
+}
+.lx .chat-mascot-video {
+  position: relative; z-index: 2; display: block; width: 100%; height: 100%;
+  object-fit: contain;
+  filter: drop-shadow(0 8px 14px rgb(0 0 0 / 16%));
+}
+.lx .chat-mascot-shadow {
+  left: 18%; right: 18%; bottom: 3px; height: 8px;
+}
+.lx .chat-workspace .composer-stack { position: relative; }
+.lx .composer-mascot-dock {
+  position: absolute;
+  right: 18px;
+  bottom: calc(100% - 7px);
+  width: 78px;
+  height: 88px;
+  z-index: 6;
+  pointer-events: none;
+  user-select: none;
+  overflow: visible;
+}
+.lx .chat-panel[data-mode="popup"] .composer-mascot-dock {
+  right: 12px;
+  bottom: calc(100% - 6px);
+  width: 58px;
+  height: 66px;
+}
+@media (max-width: 760px) {
+  .lx .welcome-mark.welcome-mark-mascot { width: 108px; height: 122px; margin-bottom: 10px; }
+  .lx .composer-mascot-dock { width: 58px; height: 66px; right: 12px; bottom: calc(100% - 6px); }
+}
 .lx .chat-workspace .suggestions button {
   border: 1px solid var(--lx-line); border-radius: 12px; background: #fff; color: var(--lx-body);
   transition: border-color .3s, transform .3s var(--lx-ease), box-shadow .3s ease;
@@ -1525,8 +1649,8 @@ html.lx-gsap-panels {
 
 /* ---------- Đáp ứng ---------- */
 @media (max-width: 1360px) {
-  .lx .hero-showcase { transform: rotate(12.5deg) scale(.93); }
-  .lx .hero-showcase:hover { transform: rotate(12.5deg) translateY(-4px) scale(.945); }
+  .lx .hero-showcase { transform: rotate(6deg) scale(.95); }
+  .lx .hero-showcase:hover { transform: rotate(6deg) translateY(-4px) scale(.965); }
 }
 @media (max-width: 1120px) {
   .lx .stages { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -1534,8 +1658,8 @@ html.lx-gsap-panels {
   .lx .stage h3 { margin: 14px 0 6px; font-size: 17px; }
   .lx .stage p { margin: 0 0 14px; font-size: 13.5px; }
   .lx .hero-paper { max-width: none; }
-  .lx .hero-showcase { transform: rotate(12.5deg) scale(.86); }
-  .lx .hero-showcase:hover { transform: rotate(12.5deg) translateY(-3px) scale(.875); }
+  .lx .hero-showcase { transform: rotate(6deg) scale(.9); }
+  .lx .hero-showcase:hover { transform: rotate(6deg) translateY(-3px) scale(.915); }
   .lx .catalog-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 960px) {
@@ -1548,13 +1672,11 @@ html.lx-gsap-panels {
   .lx .hero-quick-docs { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); max-width: none; }
   .lx .hero-showcase { max-width: none; justify-self: stretch; margin-block: 0; transform: none; }
   .lx .hero-showcase:hover { transform: translateY(-2px); }
-  .lx .hero-foot-inner { flex-direction: column; align-items: stretch; gap: 14px; }
-  .lx .hero-foot-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }
-  .lx .hero-metric { padding: 0; border-left: 0; }
-  .lx .hero-scroll-cue { align-self: flex-start; }
   .lx .stages { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 760px) {
+  .lx .hero-foot-strip { height: 78px; }
+  .lx .hero-mascot-actor { height: 70px; }
   .lx .portal-shell,
   .lx .portal-main.portal-shell { width: calc(100% - 32px); }
   .lx .portal-nav .portal-nav-inner { width: 100%; padding-inline: 14px; }
@@ -1563,9 +1685,9 @@ html.lx-gsap-panels {
   .lx .hero-copy,
   .lx .hero-paper { flex-basis: 100%; }
   .lx .hero-intro { font-size: 16px; margin-bottom: 28px; }
-  .lx .search-row { flex-wrap: wrap; }
-  .lx .search-row .btn { flex: 1 1 100%; }
-  .lx .search-row > svg { margin-left: 8px; }
+  .lx .search-kbd-hint { display: none; }
+  .lx .search-row { padding: 6px 6px 6px 12px; gap: 8px; }
+  .lx .portal-search .search-submit-btn { width: 38px; height: 38px; min-height: 38px; }
   .lx .pillars { grid-template-columns: minmax(0, 1fr); gap: 28px; padding-block: 48px; }
   .lx .pillars > div { padding: 0; border-left: 0; }
   .lx .stages { grid-template-columns: minmax(0, 1fr); }
@@ -1602,6 +1724,7 @@ html.lx-gsap-panels {
   .lx .doc-nav a[href*="#about"] { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
+  .lx .hero-mascot-track { display: none; }
   .lx .btn,
   .lx .btn::before,
   .lx .btn::after,
@@ -1653,3 +1776,7 @@ html.lx-gsap-panels {
   filter: invert(1); background-color: transparent; border-color: transparent; box-shadow: none;
 }
 :root[data-theme="dark"] .lx .portal-hero .portal-search { border: 1px solid rgb(255 255 255 / 12%); background: #141416; }
+:root[data-theme="dark"] .lx .portal-hero .portal-search:focus-within {
+  border-color: rgb(255 255 255 / 42%);
+  box-shadow: 0 0 0 4px rgb(255 255 255 / 8%), 0 24px 48px -24px rgb(0 0 0 / 72%);
+}

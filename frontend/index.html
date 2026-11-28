@@ -9,10 +9,10 @@
   <link rel="shortcut icon" href="/favicon.ico">
   <script src="/static/js/theme.js"></script>
   <link rel="stylesheet" href="/static/css/fonts.css">
-  <link rel="stylesheet" href="./static/css/home.css?v=lexi-v2-22">
-  <link rel="stylesheet" href="/static/css/workspace.css?v=lexi-v2-22">
-  <link rel="stylesheet" href="/static/css/lexi.css?v=lexi-v2-22">
-  <link rel="stylesheet" href="/static/css/theme-home.css?v=lexi-v2-22">
+  <link rel="stylesheet" href="./static/css/home.css?v=lexi-v2-28">
+  <link rel="stylesheet" href="/static/css/workspace.css?v=lexi-v2-28">
+  <link rel="stylesheet" href="/static/css/lexi.css?v=lexi-v2-28">
+  <link rel="stylesheet" href="/static/css/theme-home.css?v=lexi-v2-28">
 </head>
 <body class="lx">
   <nav class="portal-nav on-dark" aria-label="Điều hướng chính">
@@ -48,12 +48,13 @@
                 <button type="button" data-search-mode="describe" aria-pressed="false">Tìm theo mô tả</button>
               </div>
               <label class="search-date" for="heroAsOf" hidden>Áp dụng tại<input id="heroAsOf" type="date"></label>
+              <span class="search-kbd-hint" aria-hidden="true">Enter ↵</span>
             </div>
             <div class="search-row">
               <label class="sr-only" for="catalogQuery">Từ khóa tìm kiếm</label>
               <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m16 16 5 5"/></svg>
               <input id="catalogQuery" name="q" type="search" autocomplete="off" placeholder="Số hiệu, tên văn bản hoặc nội dung điều khoản">
-              <button class="btn btn-primary" type="submit"><span class="search-submit-label">Tìm kiếm</span><span class="arr" aria-hidden="true">→</span></button>
+              <button class="search-submit-btn" type="submit" aria-label="Tìm kiếm" title="Tìm kiếm"><span class="search-submit-label sr-only">Tìm kiếm</span><span class="arr" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg></span></button>
             </div>
           </form>
           <div class="hero-chips" aria-label="Gợi ý tìm kiếm">
@@ -134,15 +135,21 @@
         </aside>
       </div>
       </div>
-      <div class="hero-foot-strip">
-        <div class="portal-shell hero-foot-inner">
-          <div class="hero-foot-metrics">
-            <div class="hero-metric"><strong>9.674 văn bản</strong><span>Kho pháp luật lao động &amp; BHXH chính thức</span></div>
-            <div class="hero-metric"><strong>122.941 Điều luật</strong><span>Tìm sâu nội dung &amp; lọc hiệu lực theo ngày</span></div>
-            <div class="hero-metric"><strong>158.885 liên kết</strong><span>Đồ thị sửa đổi, thay thế và hướng dẫn</span></div>
-            <div class="hero-metric"><strong>Cập nhật <span data-snapshot-date>18/11/2026</span></strong><span>Đối chiếu nguyên văn &amp; cảnh báo hiệu lực</span></div>
+      <div class="hero-foot-strip hero-mascot-strip" aria-hidden="true">
+        <div class="hero-mascot-track" id="heroMascotTrack">
+          <div class="hero-mascot-actor" id="heroMascotActor" title="Hỏi Lexi">
+            <span class="mascot-ground-shadow" id="heroMascotShadow"></span>
+            <video
+              id="heroMascotVideo"
+              class="hero-mascot-video"
+              src="/static/media/lexi-mascot-walk.webm?v=1"
+              autoplay
+              muted
+              loop
+              playsinline
+              preload="auto"
+            ></video>
           </div>
-          <a class="hero-scroll-cue" href="#stagesSection"><span>Vòng đời hợp đồng</span><span aria-hidden="true">↓</span></a>
         </div>
       </div>
     </section>
@@ -427,7 +434,21 @@
         </div>
       </div>
       <div class="chat-welcome" id="chatWelcome">
-        <div class="welcome-mark"><img src="/static/img/logo-without-text.svg" alt=""></div>
+        <div class="welcome-mark welcome-mark-mascot" id="welcomeMascotSlot" aria-hidden="true">
+          <div class="chat-mascot-unit" id="chatMascotUnit">
+            <span class="mascot-ground-shadow chat-mascot-shadow" aria-hidden="true"></span>
+            <video
+              id="chatMascotVideo"
+              class="chat-mascot-video"
+              src="/static/media/lexi-mascot-sit.webm?v=1"
+              autoplay
+              muted
+              loop
+              playsinline
+              preload="auto"
+            ></video>
+          </div>
+        </div>
         <p class="welcome-greeting">Chào bạn, mình là Lexi</p>
         <h1>Bạn muốn hỏi gì<br>về luật lao động?</h1>
         <p>Bạn có thể hỏi về hợp đồng,<br class="mobile-break"> tiền lương hoặc bảo hiểm.</p>
@@ -455,6 +476,7 @@
           </div>
         </div>
       </form>
+      <div class="composer-mascot-dock" id="composerMascotSlot" aria-hidden="true"></div>
     </div>
     <div class="composer-note"><p class="qa-unavailable" id="qaStatus" role="status" hidden>Tính năng hỏi đáp chưa hoạt động.</p><p>Câu trả lời chỉ mang tính chất tham khảo, cần kiểm chứng văn bản gốc và tham khảo ý kiến chuyên gia pháp lý.</p></div>
     </section>
@@ -479,7 +501,7 @@
   <script src="/static/vendor/gsap/gsap.min.js"></script>
   <script src="/static/vendor/gsap/ScrollTrigger.min.js"></script>
   <script src="/static/vendor/gsap/ScrollToPlugin.min.js"></script>
-  <script src="/static/js/effects.js?v=lexi-v2-22"></script>
+  <script src="/static/js/effects.js?v=lexi-v2-27"></script>
   <script src="/static/js/hero-showcase.js?v=lexi-v2-11"></script>
   <script src="./static/js/home.js?v=lexi-v2-11"></script>
   <script src="./static/js/catalog.js?v=lexi-v2-11"></script>
