@@ -102,21 +102,21 @@
     }
     if (heroShowcase) {
       const tiltDesktop = window.innerWidth > 960;
-      const targetScale = window.innerWidth <= 1120 ? 0.86 : window.innerWidth <= 1360 ? 0.93 : 1;
+      const targetScale = window.innerWidth <= 1120 ? 0.9 : window.innerWidth <= 1360 ? 0.95 : 1;
       heroIntroTl.fromTo(
         heroShowcase,
         {
           opacity: 0,
           y: 28,
           scale: tiltDesktop ? targetScale * 0.95 : 0.965,
-          rotation: tiltDesktop ? 16 : 0,
+          rotation: tiltDesktop ? 9.5 : 0,
           clipPath: "inset(7% 0% 0% 0% round 16px)",
         },
         {
           opacity: 1,
           y: 0,
           scale: tiltDesktop ? targetScale : 1,
-          rotation: tiltDesktop ? 12.5 : 0,
+          rotation: tiltDesktop ? 6 : 0,
           clipPath: "inset(0% 0% 0% 0% round 16px)",
           duration: 0.88,
           clearProps: "transform,clipPath",
@@ -125,12 +125,8 @@
       );
     }
     if (heroFoot) {
-      heroIntroTl.fromTo(
-        heroFoot,
-        { opacity: 0, y: 14 },
-        { opacity: 1, y: 0, duration: 0.55, clearProps: "transform" },
-        0.34
-      );
+      // Giữ lối đi mascot luôn hiển thị ổn định, tránh xung đột opacity giữa intro và ScrollTrigger
+      gsap.set(heroFoot, { clearProps: "opacity,transform" });
     }
 
     const heroStage = heroPanel.querySelector(".hero-stage");
@@ -144,19 +140,6 @@
           trigger: heroPanel,
           start: "top top",
           end: "bottom top",
-          scrub: true,
-        },
-      });
-    }
-    if (heroFoot) {
-      gsap.to(heroFoot, {
-        opacity: 0,
-        y: -14,
-        ease: "none",
-        scrollTrigger: {
-          trigger: heroPanel,
-          start: "top top",
-          end: "45% top",
           scrub: true,
         },
       });
@@ -418,6 +401,455 @@
         });
       }
     }
+  }
+
+  // =========================================================================
+  // LINH VẬT LEXI BƯỚC ĐI QUA LẠI SÁT CẠNH DƯỚI PANEL 1 (LẬT HƯỚNG MƯỢT)
+  // =========================================================================
+  const mascotTrack = document.getElementById("heroMascotTrack");
+  const mascotActor = document.getElementById("heroMascotActor");
+  const mascotVideo = document.getElementById("heroMascotVideo");
+  const mascotShadow = document.getElementById("heroMascotShadow");
+  const heroSection = document.getElementById("heroPanel");
+
+  if (mascotTrack && mascotActor && mascotVideo && !reducedMotion()) {
+    const EDGE_MARGIN = 22;
+    const TURN_PAUSE_MIN = 0.75;
+    const TURN_PAUSE_MAX = 1.35;
+    const STRIDE_PERIOD = 0.54;
+
+    let dir = 1; // +1: trái -> phải (hướng gốc video), -1: phải -> trái (lật ngang)
+    let posX = -96;
+    let initialized = false;
+    let pauseLeft = 0;
+    let lastTs = 0;
+    let rafId = 0;
+    let hovered = false;
+    let retryCount = 0;
+
+    // Bảo đảm thuộc tính muted/playsinline ở cấp property để trình duyệt luôn cho autoplay
+    mascotVideo.muted = true;
+    mascotVideo.defaultMuted = true;
+    mascotVideo.playsInline = true;
+    mascotVideo.loop = true;
+
+    const getMetrics = () => {
+      const trackW = mascotTrack.clientWidth || window.innerWidth;
+      const actorW = mascotActor.offsetWidth || 118;
+      // Tốc độ khớp tỉ lệ sải chân của linh vật để bước đi tự nhiên, không bị trượt
+      const baseSpeed = Math.max(54, Math.min(84, actorW * 0.64));
+      return { trackW, actorW, baseSpeed };
+    };
+
+    const isHeroInView = () => {
+      if (!heroSection) return true;
+      const rect = heroSection.getBoundingClientRect();
+      return rect.bottom > 40 && rect.top < window.innerHeight - 20;
+    };
+
+    const markReady = () => {
+      mascotActor.classList.add("is-ready");
+    };
+
+    const applyTransform = (x, facing, videoTime) => {
+      const phase = (videoTime / STRIDE_PERIOD) * Math.PI * 2;
+      // Nhún dọc vi mô & lực đạp nhịp bước chân
+      const bobY = -Math.abs(Math.sin(phase)) * 1.6;
+      const strideTilt = Math.sin(phase) * 0.75 * facing;
+      mascotActor.style.transform = `translate3d(${x.toFixed(2)}px, ${bobY.toFixed(2)}px, 0)`;
+      mascotVideo.style.transform = `scaleX(${facing}) rotate(${strideTilt.toFixed(2)}deg)`;
+      if (mascotShadow) {
+        const lift = Math.abs(Math.sin(phase));
+        const sx = 1 - lift * 0.1;
+        const op = 0.92 - lift * 0.24;
+        mascotShadow.style.transform = `scaleX(${sx.toFixed(3)})`;
+        mascotShadow.style.opacity = op.toFixed(3);
+      }
+    };
+
+    const isPageVisible = () => (
+      !document.hidden
+      && !(mainTop && mainTop.hidden)
+      && mascotTrack.offsetParent !== null
+    );
+
+    const ensurePlay = () => {
+      if (!isPageVisible()) return;
+      mascotVideo.muted = true;
+      mascotVideo.playbackRate = hovered ? 0.72 : 1;
+      if (mascotVideo.paused) {
+        const p = mascotVideo.play();
+        if (p && typeof p.catch === "function") p.catch(() => {});
+      }
+    };
+
+    const step = (ts) => {
+      rafId = 0;
+      if (!isPageVisible()) {
+        lastTs = 0;
+        if (!mascotVideo.paused) mascotVideo.pause();
+        return;
+      }
+
+      const { trackW, actorW, baseSpeed } = getMetrics();
+      if (!initialized) {
+        // Bắt đầu sát mép trái để linh vật bước vào ngay khi trang vừa hiển thị
+        posX = -actorW * 0.65;
+        initialized = true;
+        applyTransform(posX, dir, 0);
+      }
+
+      const dt = lastTs ? Math.min(0.05, (ts - lastTs) / 1000) : 0;
+      lastTs = ts;
+
+      ensurePlay();
+
+      if (mascotVideo.readyState >= 2 || mascotVideo.currentTime > 0) {
+        markReady();
+      }
+
+      // Chỉ cập nhật bước chân khi Panel 1 trong khung nhìn; giữ video luôn chạy nhẹ để lướt lên/xuống hiện tức thì 0ms
+      if (isHeroInView()) {
+        if (pauseLeft > 0) {
+          pauseLeft -= dt;
+        } else if (!mascotVideo.paused && mascotVideo.readyState >= 2) {
+          const rate = mascotVideo.playbackRate || 1;
+          const phase = (mascotVideo.currentTime / STRIDE_PERIOD) * Math.PI * 2;
+          // Nhịp đẩy chân nhẹ giúp bước chân có đà thật thay vì trượt đều vô hồn
+          const cadenceFactor = 1 + Math.sin(phase * 2) * 0.08;
+          posX += dir * baseSpeed * rate * cadenceFactor * dt;
+
+          if (dir === 1 && posX > trackW + EDGE_MARGIN) {
+            dir = -1;
+            posX = trackW + EDGE_MARGIN;
+            pauseLeft = TURN_PAUSE_MIN + Math.random() * (TURN_PAUSE_MAX - TURN_PAUSE_MIN);
+          } else if (dir === -1 && posX < -actorW - EDGE_MARGIN) {
+            dir = 1;
+            posX = -actorW - EDGE_MARGIN;
+            pauseLeft = TURN_PAUSE_MIN + Math.random() * (TURN_PAUSE_MAX - TURN_PAUSE_MIN);
+          }
+          applyTransform(posX, dir, mascotVideo.currentTime);
+        }
+      }
+
+      rafId = window.requestAnimationFrame(step);
+    };
+
+    const startLoop = () => {
+      if (!rafId && isPageVisible()) {
+        lastTs = 0;
+        rafId = window.requestAnimationFrame(step);
+      }
+    };
+
+    const wakeMascot = () => {
+      if (isPageVisible()) {
+        ensurePlay();
+        startLoop();
+      } else if (!mascotVideo.paused) {
+        mascotVideo.pause();
+      }
+    };
+
+    for (const ev of ["loadedmetadata", "loadeddata", "canplay", "playing"]) {
+      mascotVideo.addEventListener(ev, () => {
+        markReady();
+        wakeMascot();
+      });
+    }
+    mascotVideo.addEventListener("error", () => {
+      if (retryCount < 2) {
+        retryCount += 1;
+        setTimeout(() => {
+          mascotVideo.load();
+          wakeMascot();
+        }, 600 * retryCount);
+      }
+    });
+    if (mascotVideo.readyState >= 1) {
+      markReady();
+    }
+
+    mascotActor.addEventListener("mouseenter", () => {
+      hovered = true;
+      mascotVideo.playbackRate = 0.72;
+    });
+    mascotActor.addEventListener("mouseleave", () => {
+      hovered = false;
+      mascotVideo.playbackRate = 1;
+    });
+    mascotActor.addEventListener("click", () => {
+      const openBtn = document.querySelector("[data-open-chat]");
+      if (openBtn) openBtn.click();
+    });
+
+    if (heroSection && "IntersectionObserver" in window) {
+      const heroObs = new IntersectionObserver(() => wakeMascot(), { threshold: [0, 0.05, 0.2] });
+      heroObs.observe(heroSection);
+    }
+
+    window.addEventListener("scroll", wakeMascot, { passive: true });
+    window.addEventListener("hashchange", () => setTimeout(wakeMascot, 80));
+    window.addEventListener("pageshow", wakeMascot);
+    window.addEventListener("focus", wakeMascot);
+    document.addEventListener("visibilitychange", wakeMascot);
+
+    if (mainTop) {
+      const mascotTopObs = new MutationObserver(() => {
+        requestAnimationFrame(wakeMascot);
+      });
+      mascotTopObs.observe(mainTop, { attributes: true, attributeFilter: ["hidden"] });
+    }
+
+    window.addEventListener("resize", () => {
+      const { trackW, actorW } = getMetrics();
+      if (posX > trackW + EDGE_MARGIN) posX = trackW + EDGE_MARGIN;
+      if (posX < -actorW - EDGE_MARGIN) posX = -actorW - EDGE_MARGIN;
+      wakeMascot();
+    });
+
+    wakeMascot();
+  }
+
+  // =========================================================================
+  // LINH VẬT LEXI TRONG HỎI LEXI: NGỒI CHÀO MỪNG -> NHẢY PARABOL XUỐNG BÊN PHẢI KHUNG NHẬP LIỆU
+  // =========================================================================
+  const chatPanelEl = document.getElementById("chatPanel");
+  const chatBodyEl = document.getElementById("chatBody");
+  const chatFormEl = document.getElementById("chatForm");
+  const chatInputEl = document.getElementById("chatInput");
+  const suggestionsEl = document.getElementById("suggestions");
+  const welcomeMascotSlot = document.getElementById("welcomeMascotSlot");
+  const composerMascotSlot = document.getElementById("composerMascotSlot");
+  const chatMascotUnit = document.getElementById("chatMascotUnit");
+  const chatMascotVideo = document.getElementById("chatMascotVideo");
+
+  if (chatPanelEl && welcomeMascotSlot && composerMascotSlot && chatMascotUnit && chatMascotVideo) {
+    let currentDock = "welcome";
+    let lastWelcomeRect = null;
+    let jumpAnim = null;
+
+    const snapshotWelcomeRect = () => {
+      if (currentDock !== "welcome") return;
+      if (chatPanelEl.hidden) return;
+      const rect = chatMascotUnit.getBoundingClientRect();
+      if (rect.width > 10 && rect.height > 10) {
+        lastWelcomeRect = {
+          left: rect.left,
+          top: rect.top,
+          width: rect.width,
+          height: rect.height,
+        };
+      }
+    };
+
+    const syncChatMascotPlayback = () => {
+      const shouldPlay = !chatPanelEl.hidden && !document.hidden && !reducedMotion();
+      if (shouldPlay) {
+        if (chatMascotVideo.paused) {
+          const p = chatMascotVideo.play();
+          if (p && typeof p.catch === "function") p.catch(() => {});
+        }
+      } else if (!chatMascotVideo.paused) {
+        chatMascotVideo.pause();
+      }
+    };
+
+    const runParabolicJump = (fromRect, toRect, toComposer) => {
+      if (!fromRect || !toRect || toRect.width < 10 || fromRect.width < 10) return;
+      if (reducedMotion()) return;
+      if (jumpAnim) {
+        if (typeof jumpAnim.kill === "function") jumpAnim.kill();
+        else if (typeof jumpAnim.cancel === "function") jumpAnim.cancel();
+        jumpAnim = null;
+      }
+
+      const fromCx = fromRect.left + fromRect.width / 2;
+      const fromCy = fromRect.top + fromRect.height / 2;
+      const toCx = toRect.left + toRect.width / 2;
+      const toCy = toRect.top + toRect.height / 2;
+      const dx = fromCx - toCx;
+      const dy = fromCy - toCy;
+      const startScale = fromRect.width / toRect.width;
+      const peakY = Math.min(dy, 0) - (toComposer ? 96 : 72);
+      const midX = dx * 0.45;
+      const midScale = (startScale + 1) * 0.52;
+      const tiltDir = dx < 0 ? 1 : -1;
+
+      if (gsap) {
+        const tl = gsap.timeline({
+          onComplete: () => {
+            gsap.set(chatMascotUnit, { clearProps: "transform" });
+            jumpAnim = null;
+          },
+        });
+        tl.set(chatMascotUnit, { x: dx, y: dy, scaleX: startScale, scaleY: startScale, rotation: 0 });
+        // 1. Nhún lấy đà
+        tl.to(chatMascotUnit, {
+          scaleX: startScale * 1.12,
+          scaleY: startScale * 0.84,
+          y: dy + 6,
+          duration: 0.11,
+          ease: "power2.in",
+        });
+        // 2. Bật nhảy vòng cung parabol
+        tl.to(
+          chatMascotUnit,
+          {
+            x: 0,
+            duration: 0.56,
+            ease: "power1.inOut",
+          },
+          "hop"
+        );
+        tl.to(
+          chatMascotUnit,
+          {
+            y: peakY,
+            scaleX: midScale * 0.94,
+            scaleY: midScale * 1.08,
+            rotation: 10 * tiltDir,
+            duration: 0.27,
+            ease: "power2.out",
+          },
+          "hop"
+        );
+        tl.to(
+          chatMascotUnit,
+          {
+            y: 0,
+            scaleX: 0.96,
+            scaleY: 1.06,
+            rotation: -5 * tiltDir,
+            duration: 0.29,
+            ease: "power2.in",
+          },
+          "hop+=0.27"
+        );
+        // 3. Tiếp đất đàn hồi nhẹ nhàng
+        tl.to(chatMascotUnit, {
+          scaleX: 1.15,
+          scaleY: 0.83,
+          rotation: 0,
+          duration: 0.09,
+          ease: "power2.out",
+        });
+        tl.to(chatMascotUnit, {
+          scaleX: 1,
+          scaleY: 1,
+          duration: 0.24,
+          ease: "back.out(2.4)",
+        });
+        jumpAnim = tl;
+      } else if (typeof chatMascotUnit.animate === "function") {
+        jumpAnim = chatMascotUnit.animate(
+          [
+            {
+              transform: `translate3d(${dx}px, ${dy}px, 0) scale(${startScale}, ${startScale}) rotate(0deg)`,
+              offset: 0,
+            },
+            {
+              transform: `translate3d(${dx}px, ${dy + 6}px, 0) scale(${startScale * 1.12}, ${startScale * 0.84}) rotate(0deg)`,
+              offset: 0.13,
+            },
+            {
+              transform: `translate3d(${midX}px, ${peakY}px, 0) scale(${midScale * 0.94}, ${midScale * 1.08}) rotate(${10 * tiltDir}deg)`,
+              offset: 0.48,
+            },
+            {
+              transform: `translate3d(0px, 0px, 0) scale(0.96, 1.06) rotate(${-5 * tiltDir}deg)`,
+              offset: 0.78,
+            },
+            {
+              transform: "translate3d(0px, 2px, 0) scale(1.14, 0.84) rotate(0deg)",
+              offset: 0.88,
+            },
+            {
+              transform: "translate3d(0px, 0px, 0) scale(1, 1) rotate(0deg)",
+              offset: 1,
+            },
+          ],
+          { duration: 860, easing: "cubic-bezier(.22, 1, .36, 1)" }
+        );
+      }
+    };
+
+    const syncChatMascotDock = (animateJump = true) => {
+      const hasMessages = Boolean(chatBodyEl && chatBodyEl.querySelector(".message"));
+      const isEmpty = chatPanelEl.dataset.empty !== "false" && !hasMessages;
+      const targetDock = isEmpty ? "welcome" : "composer";
+
+      if (targetDock === currentDock) {
+        if (targetDock === "welcome" && chatMascotUnit.parentElement !== welcomeMascotSlot) {
+          welcomeMascotSlot.append(chatMascotUnit);
+        } else if (targetDock === "composer" && chatMascotUnit.parentElement !== composerMascotSlot) {
+          composerMascotSlot.append(chatMascotUnit);
+        }
+        syncChatMascotPlayback();
+        if (targetDock === "welcome") requestAnimationFrame(snapshotWelcomeRect);
+        return;
+      }
+
+      let fromRect = null;
+      if (animateJump && !chatPanelEl.hidden) {
+        const liveRect = chatMascotUnit.getBoundingClientRect();
+        if (liveRect.width > 10 && liveRect.height > 10) {
+          fromRect = liveRect;
+        } else if (currentDock === "welcome" && lastWelcomeRect) {
+          fromRect = lastWelcomeRect;
+        }
+      }
+
+      currentDock = targetDock;
+      if (targetDock === "composer") {
+        composerMascotSlot.append(chatMascotUnit);
+      } else {
+        welcomeMascotSlot.append(chatMascotUnit);
+      }
+
+      syncChatMascotPlayback();
+
+      if (animateJump && fromRect && !chatPanelEl.hidden) {
+        const toRect = chatMascotUnit.getBoundingClientRect();
+        runParabolicJump(fromRect, toRect, targetDock === "composer");
+      }
+
+      if (targetDock === "welcome") {
+        requestAnimationFrame(snapshotWelcomeRect);
+      } else {
+        lastWelcomeRect = null;
+      }
+    };
+
+    // Chụp tọa độ trước khi home.js xóa #chatWelcome lúc người dùng gửi câu hỏi đầu tiên
+    if (chatFormEl) {
+      chatFormEl.addEventListener("submit", snapshotWelcomeRect, { capture: true });
+    }
+    if (chatInputEl) {
+      chatInputEl.addEventListener(
+        "keydown",
+        (event) => {
+          if (event.key === "Enter" && !event.shiftKey) snapshotWelcomeRect();
+        },
+        { capture: true }
+      );
+    }
+    if (suggestionsEl) {
+      suggestionsEl.addEventListener("click", snapshotWelcomeRect, { capture: true });
+    }
+
+    const chatPanelObs = new MutationObserver(() => {
+      syncChatMascotDock(true);
+    });
+    chatPanelObs.observe(chatPanelEl, {
+      attributes: true,
+      attributeFilter: ["data-empty", "hidden", "data-mode"],
+    });
+
+    document.addEventListener("visibilitychange", syncChatMascotPlayback);
+    window.addEventListener("resize", snapshotWelcomeRect);
+
+    syncChatMascotDock(false);
   }
 
   // Hiệu ứng mượt cho danh sách động & tin nhắn chat (giữ Motion nhẹ cho cả trang đọc văn bản)

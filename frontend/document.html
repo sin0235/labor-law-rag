@@ -9,10 +9,10 @@
   <link rel="shortcut icon" href="/favicon.ico">
   <script src="/static/js/theme.js"></script>
   <link rel="stylesheet" href="/static/css/fonts.css">
-  <link rel="stylesheet" href="/static/css/document.css?v=lexi-v2-22">
-  <link rel="stylesheet" href="/static/css/workspace.css?v=lexi-v2-22">
-  <link rel="stylesheet" href="/static/css/lexi.css?v=lexi-v2-22">
-  <link rel="stylesheet" href="/static/css/theme-document.css?v=lexi-v2-22">
+  <link rel="stylesheet" href="/static/css/document.css?v=lexi-v2-28">
+  <link rel="stylesheet" href="/static/css/workspace.css?v=lexi-v2-28">
+  <link rel="stylesheet" href="/static/css/lexi.css?v=lexi-v2-28">
+  <link rel="stylesheet" href="/static/css/theme-document.css?v=lexi-v2-28">
 </head>
 <body class="lx lx-doc">
   <header class="doc-topbar">
@@ -172,7 +172,21 @@
           </div>
         </div>
         <div class="chat-welcome" id="chatWelcome">
-          <div class="welcome-mark"><img src="/static/img/logo-without-text.svg" alt=""></div>
+          <div class="welcome-mark welcome-mark-mascot" id="welcomeMascotSlot" aria-hidden="true">
+            <div class="chat-mascot-unit" id="chatMascotUnit">
+              <span class="mascot-ground-shadow chat-mascot-shadow" aria-hidden="true"></span>
+              <video
+                id="chatMascotVideo"
+                class="chat-mascot-video"
+                src="/static/media/lexi-mascot-sit.webm?v=2"
+                autoplay
+                muted
+                loop
+                playsinline
+                preload="auto"
+              ></video>
+            </div>
+          </div>
           <p class="welcome-greeting">Chào bạn, mình là Lexi</p>
           <h1>Hỏi Lexi trực tiếp<br>trên văn bản này</h1>
           <p>Bôi đen bất kỳ đoạn nào để tự đính kèm cấu trúc Chương → Điều vào câu hỏi.</p>
@@ -199,6 +213,7 @@
             </div>
           </div>
         </form>
+        <div class="composer-mascot-dock" id="composerMascotSlot" aria-hidden="true"></div>
       </div>
       <div class="composer-note"><p class="qa-unavailable" id="qaStatus" role="status" hidden>Tính năng hỏi đáp chưa hoạt động.</p><p>Câu trả lời chỉ mang tính chất tham khảo, cần kiểm chứng văn bản gốc và tham khảo ý kiến chuyên gia pháp lý.</p></div>
     </section>
