@@ -57,10 +57,76 @@ from labor_law_rag.generation.qa import (
 )
 
 _FENCE = re.compile(r"^\s*```(?:json)?\s*(.*?)\s*```\s*$", re.DOTALL)
+_INTERNAL_THINKING_TERMS_RE = re.compile(
+    r"(?:`[^`]*`|\b(?:relevant_segment_ids|segment_ids|claim_id|claim_type|case_fact_ids|"
+    r"issue_ids|depends_on|abstain_reason_code|out_of_scope_parts|related_queries|"
+    r"search_query|EXTRACT_THEN_ANSWER_V1|GROUNDED_CLAIMS_V1|NORMATIVE_RULE|"
+    r"SNAPSHOT_QA|NOTICE_DATE_SCENARIO|json_schema|response_format)\b|"
+    r"\[?E\d+(?:\.\d+)?\]?|\bc\d+\b)",
+    re.IGNORECASE,
+)
+_THINKING_MULTI_SPACE_RE = re.compile(r"[ \t]{2,}")
+_THINKING_MULTI_NL_RE = re.compile(r"\n{3,}")
+_MAX_REASONING_DISPLAY_CHARS = 1800
+
+
+def sanitize_reasoning_text(text: str) -> str:
+    """Làm sạch mạch suy luận thật của model để hiển thị gọn gàng, không lộ ký hiệu kỹ thuật hay bí mật."""
+    if not isinstance(text, str) or not text.strip():
+        return ""
+    cleaned = _INTERNAL_THINKING_TERMS_RE.sub("", text)
+    cleaned = re.sub(r"```[\s\S]*?```", "", cleaned)
+    cleaned = re.sub(r"\{[^{}]{0,220}\}", "", cleaned)
+    cleaned = _THINKING_MULTI_SPACE_RE.sub(" ", cleaned)
+    cleaned = _THINKING_MULTI_NL_RE.sub("\n\n", cleaned)
+    cleaned = re.sub(r"\s+([,.;:?!])", r"\1", cleaned).strip()
+    if not cleaned:
+        return ""
+    try:
+        from labor_law_rag.api.guardrails import guard_output_text
+    except ImportError:
+        guard_output_text = None
+    if guard_output_text is not None:
+        cleaned = guard_output_text(cleaned)
+    if len(cleaned) > _MAX_REASONING_DISPLAY_CHARS:
+        cleaned = cleaned[: _MAX_REASONING_DISPLAY_CHARS - 1].rstrip() + "…"
+    return cleaned
+
+
 _SCHEMA_INSTRUCTION = (
     "\n\nĐịnh dạng đầu ra bắt buộc: một object JSON duy nhất, không kèm chữ nào khác, "
     "khớp JSON Schema sau:\n"
 )
+_SEGMENT_ID_RE = re.compile(r"^E\d+\.\d+$")
+_TRANSIENT_HTTP_RE = re.compile(r"\bHTTP\s+(?:429|500|502|503|504|520|522|524)\b")
+
+
+def _compact_prompt_schema(node: object) -> object:
+    """Rút gọn danh sách enum segment_id quá dài khi nhúng schema vào system prompt để giảm độ trễ."""
+    if isinstance(node, list):
+        return [_compact_prompt_schema(item) for item in node]
+    if not isinstance(node, dict):
+        return node
+    enum_vals = node.get("enum")
+    if (
+        node.get("type") == "string"
+        and isinstance(enum_vals, list)
+        and len(enum_vals) > 16
+        and all(isinstance(v, str) and _SEGMENT_ID_RE.match(v) for v in enum_vals)
+    ):
+        compacted = {k: _compact_prompt_schema(v) for k, v in node.items() if k != "enum"}
+        compacted["pattern"] = r"^E[0-9]+\.[0-9]+$"
+        compacted["description"] = "ID đoạn trích có thật trong danh sách segments của user message"
+        return compacted
+    return {k: _compact_prompt_schema(v) for k, v in node.items()}
+
+
+def _is_transient_generation_error(error: Exception) -> bool:
+    """Nhận diện lỗi mạng hoặc HTTP tạm thời (429/5xx) đáng thử lại một lần."""
+    if isinstance(error, httpx.HTTPError) or isinstance(error.__cause__, httpx.HTTPError):
+        return True
+    msg = str(error)
+    return bool(_TRANSIENT_HTTP_RE.search(msg) or "không gọi được generator" in msg)
 
 
 class OpenAICompatGenerator:
@@ -79,6 +145,8 @@ class OpenAICompatGenerator:
         timeout_seconds: float = 300.0,
         schema_in_prompt: bool = True,
         answer_mode: str = "source_selection",
+        stream_reasoning: bool = False,
+        retry_delay_seconds: float = 1.2,
         transport: httpx.BaseTransport | None = None,
     ):
         if answer_mode not in ANSWER_MODES:
@@ -116,6 +184,8 @@ class OpenAICompatGenerator:
         self.max_new_tokens = max_new_tokens
         self.schema_in_prompt = schema_in_prompt
         self.answer_mode = answer_mode
+        self.stream_reasoning = bool(stream_reasoning)
+        self.retry_delay_seconds = max(0.0, float(retry_delay_seconds))
         self._client = httpx.Client(
             timeout=timeout_seconds,
             headers={"Authorization": f"Bearer {key}"},
@@ -181,7 +251,7 @@ class OpenAICompatGenerator:
             )
         ]
         if self.schema_in_prompt:
-            schema = self._schema(value)
+            schema = _compact_prompt_schema(self._schema(value))
             messages[0]["content"] += _SCHEMA_INSTRUCTION + json.dumps(
                 schema, ensure_ascii=False, separators=(",", ":")
             )
@@ -199,36 +269,119 @@ class OpenAICompatGenerator:
             LUNA_PLAN_INSTRUCTIONS,
             LUNA_PLAN_SCHEMA,
         )
+        from labor_law_rag.retrieval.query_compiler import emit_progress
 
-        try:
-            response = self._client.post(
-                f"{self.base_url}/chat/completions",
-                json={
-                    "model": self.model,
-                    "messages": [
-                        {
-                            "role": "system",
-                            "content": LUNA_PLAN_INSTRUCTIONS
-                            + " Trả đúng một object JSON theo schema sau: "
-                            + json.dumps(LUNA_PLAN_SCHEMA, ensure_ascii=False),
-                        },
-                        {
-                            "role": "user",
-                            "content": json.dumps({"question": question}, ensure_ascii=False),
-                        },
-                    ],
-                    "max_tokens": 1200,
-                    "response_format": {"type": "json_object"},
-                },
-                timeout=18.0,
-            )
+        models_to_try = [self.model]
+        if self.fallback_model and self.fallback_model not in models_to_try:
+            models_to_try.append(self.fallback_model)
+        last_error: Exception | None = None
+        for target_model in models_to_try:
+            body = {
+                "model": target_model,
+                "messages": [
+                    {
+                        "role": "system",
+                        "content": LUNA_PLAN_INSTRUCTIONS
+                        + " Trả đúng một object JSON theo schema sau: "
+                        + json.dumps(LUNA_PLAN_SCHEMA, ensure_ascii=False),
+                    },
+                    {
+                        "role": "user",
+                        "content": json.dumps({"question": question}, ensure_ascii=False),
+                    },
+                ],
+                "max_tokens": 1600,
+                "response_format": {"type": "json_object"},
+            }
+            try:
+                if self.stream_reasoning and callable(getattr(self._client, "stream", None)):
+                    raw, finish = self._stream_plan_with_reasoning(body, emit_progress)
+                else:
+                    response = self._client.post(
+                        f"{self.base_url}/chat/completions",
+                        json=body,
+                        timeout=45.0,
+                    )
+                    raw, finish, _, _ = self._parse_json_response(response)
+            except (httpx.HTTPError, GenerationError) as error:
+                last_error = error
+                continue
+            if finish == "length" or not raw.strip():
+                last_error = ValueError("Kế hoạch tra cứu Luna chưa đầy đủ")
+                continue
+            fence = _FENCE.match(raw)
+            return fence.group(1) if fence else raw.strip()
+        raise ValueError("Luna không trả được kế hoạch tra cứu") from last_error
+
+    def _stream_plan_with_reasoning(
+        self, body: dict, emit_progress: Callable[[dict], None]
+    ) -> tuple[str, str | None]:
+        """Stream kế hoạch tra cứu để chiếu trực tiếp mạch suy luận thật của Luna ở pha Phân tích."""
+        stream_body = {**body, "stream": True}
+        chunks: list[str] = []
+        reasoning_chunks: list[str] = []
+        last_emitted_len = 0
+        reasoning_closed = False
+        finish: str | None = None
+        with self._client.stream(
+            "POST", f"{self.base_url}/chat/completions", json=stream_body, timeout=45.0
+        ) as response:
+            content_type = response.headers.get("content-type", "").casefold()
+            if response.status_code == 200 and "text/event-stream" in content_type:
+                for line in response.iter_lines():
+                    stripped = line.strip()
+                    if not stripped or not stripped.startswith("data:"):
+                        continue
+                    data_text = stripped[5:].strip()
+                    if data_text == "[DONE]":
+                        break
+                    try:
+                        chunk = json.loads(data_text)
+                    except ValueError:
+                        continue
+                    if not isinstance(chunk, dict):
+                        continue
+                    chunk_choices = chunk.get("choices")
+                    if not isinstance(chunk_choices, list) or not chunk_choices:
+                        continue
+                    first = chunk_choices[0] if isinstance(chunk_choices[0], dict) else {}
+                    if first.get("finish_reason"):
+                        finish = first.get("finish_reason")
+                    delta = first.get("delta")
+                    if not isinstance(delta, dict):
+                        continue
+                    reasoning = delta.get("reasoning_content") or delta.get("reasoning")
+                    if isinstance(reasoning, str) and reasoning:
+                        reasoning_chunks.append(reasoning)
+                        cleaned = sanitize_reasoning_text("".join(reasoning_chunks))
+                        if cleaned and (
+                            len(cleaned) - last_emitted_len >= 28
+                            or reasoning.endswith(("\n", ".", "!", "?"))
+                        ):
+                            last_emitted_len = len(cleaned)
+                            emit_progress(
+                                {"thinking": {"phase": "PLAN", "text": cleaned, "done": False}}
+                            )
+                    piece = delta.get("content")
+                    if isinstance(piece, str) and piece:
+                        if reasoning_chunks and not reasoning_closed:
+                            reasoning_closed = True
+                            cleaned = sanitize_reasoning_text("".join(reasoning_chunks))
+                            if cleaned:
+                                emit_progress(
+                                    {"thinking": {"phase": "PLAN", "text": cleaned, "done": True}}
+                                )
+                        chunks.append(piece)
+                if reasoning_chunks and not reasoning_closed:
+                    cleaned = sanitize_reasoning_text("".join(reasoning_chunks))
+                    if cleaned:
+                        emit_progress(
+                            {"thinking": {"phase": "PLAN", "text": cleaned, "done": True}}
+                        )
+                return "".join(chunks), finish
+            response.read()
             raw, finish, _, _ = self._parse_json_response(response)
-        except (httpx.HTTPError, GenerationError) as error:
-            raise ValueError("Luna không trả được kế hoạch tra cứu") from error
-        if finish == "length" or not raw.strip():
-            raise ValueError("Kế hoạch tra cứu Luna chưa đầy đủ")
-        fence = _FENCE.match(raw)
-        return fence.group(1) if fence else raw.strip()
+            return raw, finish
 
     def _invoke_model(
         self,
@@ -268,7 +421,11 @@ class OpenAICompatGenerator:
                     if response.status_code == 200 and "text/event-stream" in content_type:
                         streamed_directly = True
                         chunks: list[str] = []
+                        reasoning_chunks: list[str] = []
+                        last_reasoning_len = 0
+                        reasoning_closed = False
                         thinking_notified = False
+                        thinking_phase = "REPAIR" if repair_feedback else "GENERATION"
                         for line in response.iter_lines():
                             stripped = line.strip()
                             if not stripped or not stripped.startswith("data:"):
@@ -296,19 +453,66 @@ class OpenAICompatGenerator:
                             if not isinstance(delta, dict):
                                 continue
                             reasoning = delta.get("reasoning_content") or delta.get("reasoning")
-                            if isinstance(reasoning, str) and reasoning and not thinking_notified:
-                                thinking_notified = True
-                                emit_progress(
-                                    {
-                                        "stage": "REPAIR" if repair_feedback else "GENERATION",
-                                        "substage": "THINKING",
-                                        "detail": "Đang tổng hợp căn cứ và lập luận câu trả lời…",
-                                    }
-                                )
+                            if isinstance(reasoning, str) and reasoning:
+                                if not thinking_notified:
+                                    thinking_notified = True
+                                    emit_progress(
+                                        {
+                                            "stage": thinking_phase,
+                                            "substage": "THINKING",
+                                            "detail": "Đang tổng hợp căn cứ và lập luận câu trả lời…",
+                                        }
+                                    )
+                                if self.stream_reasoning:
+                                    reasoning_chunks.append(reasoning)
+                                    cleaned_r = sanitize_reasoning_text("".join(reasoning_chunks))
+                                    if cleaned_r and (
+                                        len(cleaned_r) - last_reasoning_len >= 28
+                                        or reasoning.endswith(("\n", ".", "!", "?"))
+                                    ):
+                                        last_reasoning_len = len(cleaned_r)
+                                        emit_progress(
+                                            {
+                                                "thinking": {
+                                                    "phase": thinking_phase,
+                                                    "text": cleaned_r,
+                                                    "done": False,
+                                                }
+                                            }
+                                        )
                             piece = delta.get("content")
                             if isinstance(piece, str) and piece:
+                                if (
+                                    self.stream_reasoning
+                                    and reasoning_chunks
+                                    and not reasoning_closed
+                                ):
+                                    reasoning_closed = True
+                                    cleaned_r = sanitize_reasoning_text("".join(reasoning_chunks))
+                                    if cleaned_r:
+                                        emit_progress(
+                                            {
+                                                "thinking": {
+                                                    "phase": thinking_phase,
+                                                    "text": cleaned_r,
+                                                    "done": True,
+                                                }
+                                            }
+                                        )
                                 chunks.append(piece)
                                 on_text(piece)
+                        if self.stream_reasoning and reasoning_chunks and not reasoning_closed:
+                            cleaned_r = sanitize_reasoning_text("".join(reasoning_chunks))
+                            if cleaned_r:
+                                emit_progress(
+                                    {
+                                        "thinking": {
+                                            "phase": thinking_phase,
+                                            "text": cleaned_r,
+                                            "done": True,
+                                        }
+                                    }
+                                )
                         raw = "".join(chunks)
                     else:
                         response.read()
@@ -349,24 +553,52 @@ class OpenAICompatGenerator:
                 repair_feedback=repair_feedback,
                 on_text=on_text,
             )
-        except GenerationError:
+        except GenerationError as primary_error:
             if not self.fallback_model:
-                raise
-            fallback_used = True
-            emit_progress(
-                {
-                    "stage": "REPAIR" if repair_feedback else "GENERATION",
-                    "substage": "MODEL_FALLBACK",
-                    "detail": "Đang tiếp tục tổng hợp câu trả lời…",
-                }
-            )
-            raw, finish, response_model, usage, streamed_directly, elapsed = self._invoke_model(
-                self.fallback_model,
-                messages,
-                schema,
-                repair_feedback=repair_feedback,
-                on_text=on_text,
-            )
+                if not _is_transient_generation_error(primary_error):
+                    raise
+                if self.retry_delay_seconds > 0:
+                    time.sleep(self.retry_delay_seconds)
+                raw, finish, response_model, usage, streamed_directly, elapsed = self._invoke_model(
+                    self.model,
+                    messages,
+                    schema,
+                    repair_feedback=repair_feedback,
+                    on_text=on_text,
+                )
+            else:
+                fallback_used = True
+                emit_progress(
+                    {
+                        "stage": "REPAIR" if repair_feedback else "GENERATION",
+                        "substage": "MODEL_FALLBACK",
+                        "detail": "Đang tiếp tục tổng hợp câu trả lời…",
+                    }
+                )
+                try:
+                    raw, finish, response_model, usage, streamed_directly, elapsed = (
+                        self._invoke_model(
+                            self.fallback_model,
+                            messages,
+                            schema,
+                            repair_feedback=repair_feedback,
+                            on_text=on_text,
+                        )
+                    )
+                except GenerationError as fb_error:
+                    if not _is_transient_generation_error(fb_error):
+                        raise
+                    if self.retry_delay_seconds > 0:
+                        time.sleep(self.retry_delay_seconds)
+                    raw, finish, response_model, usage, streamed_directly, elapsed = (
+                        self._invoke_model(
+                            self.fallback_model,
+                            messages,
+                            schema,
+                            repair_feedback=repair_feedback,
+                            on_text=on_text,
+                        )
+                    )
         match = _FENCE.match(raw)
         output = match.group(1) if match else raw.strip()
         cached_tokens = None

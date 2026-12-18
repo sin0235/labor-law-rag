@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import json
-import sys
 from contextlib import contextmanager
 from types import ModuleType, SimpleNamespace
 
+from labor_law_rag.generation import openai_compat
 from labor_law_rag.generation.answer_layer import ANSWER_LAYER_FORMAT
 from labor_law_rag.generation.qa import (
     QAPipeline,
@@ -154,8 +154,7 @@ def test_openai_compat_sse_streams_tokens_and_reasoning_events(monkeypatch):
     fake_httpx.Client = FakeClient
     fake_httpx.BaseTransport = object
     fake_httpx.Response = FakeResponse
-    monkeypatch.setitem(sys.modules, "httpx", fake_httpx)
-    sys.modules.pop("labor_law_rag.generation.openai_compat", None)
+    monkeypatch.setattr(openai_compat, "httpx", fake_httpx)
 
     from labor_law_rag.generation.openai_compat import OpenAICompatGenerator
 
@@ -282,8 +281,7 @@ def test_9router_two_models_and_auto_fallback_without_leaking_secrets(monkeypatc
     fake_httpx.Client = FakeClient
     fake_httpx.BaseTransport = object
     fake_httpx.Response = FakeResponse
-    monkeypatch.setitem(sys.modules, "httpx", fake_httpx)
-    sys.modules.pop("labor_law_rag.generation.openai_compat", None)
+    monkeypatch.setattr(openai_compat, "httpx", fake_httpx)
     monkeypatch.setenv("9ROUTER_API_KEY", "super-secret-do-not-leak")
 
     from labor_law_rag.api.service import QAService, _remote_generators
@@ -562,8 +560,7 @@ def test_openai_compat_prompt_cache_key_and_narration_stream(monkeypatch):
     fake_httpx.Client = FakeClient
     fake_httpx.BaseTransport = object
     fake_httpx.Response = FakeResponse
-    monkeypatch.setitem(sys.modules, "httpx", fake_httpx)
-    sys.modules.pop("labor_law_rag.generation.openai_compat", None)
+    monkeypatch.setattr(openai_compat, "httpx", fake_httpx)
     monkeypatch.setenv("TEST_CACHE_KEY", "k")
 
     from labor_law_rag.generation.openai_compat import OpenAICompatGenerator
@@ -826,3 +823,594 @@ def test_grounded_answer_polish_validation_and_narration_dedup():
     )
     assert rendered_excerpt.startswith("Trích Bộ Luật lao động số 45/2019/QH14 — Điều 42:\n")
     assert "45/2019/QH14 — 45/2019/QH14" not in rendered_excerpt
+
+
+def test_web_service_hides_unverified_draft_and_streams_verified_answer():
+    """Chế độ web ẩn bản nháp chưa kiểm chứng, thay bằng substage và stream trực tiếp câu trả lời đã kiểm chứng ở chặng POLISHING."""
+    from labor_law_rag.api.service import QAService
+
+    original = (
+        "Người lao động đơn phương chấm dứt hợp đồng không xác định thời hạn phải báo trước ít nhất 45 ngày [1]. "
+        "Người lao động hợp đồng xác định thời hạn từ 12 đến 36 tháng phải báo trước ít nhất 30 ngày [1]."
+    )
+    polished_pieces = [
+        "Bạn cần báo trước theo loại hợp đồng:\n\n",
+        "- Không xác định thời hạn: ít nhất 45 ngày [1].\n",
+        "- Xác định thời hạn 12–36 tháng: ít nhất 30 ngày [1].",
+    ]
+    polished_full = "".join(polished_pieces)
+
+    class DraftThenVerifiedPipeline:
+        def run(self, _question, *, on_event=None, **_options):
+            emit = on_event or (lambda _e: None)
+            emit({"stage": "GENERATION"})
+            emit({"draft": "Bản nháp thô chưa kiểm chứng có thể bị xóa"})
+            emit({"stage": "VERIFICATION"})
+            return {
+                "response": {
+                    "status": "ANSWERED",
+                    "answer_kind": "GROUNDED_ANSWER",
+                    "answer": original,
+                    "evidence": [{"evidence_id": "E1", "text": "Điều 35"}],
+                    "citations": [
+                        {
+                            "evidence_id": "E1",
+                            "document_number": "45/2019/QH14",
+                            "locator": "Điều 35",
+                            "title": "Bộ Luật lao động số 45/2019/QH14",
+                            "url": "https://vbpl.example/45",
+                        }
+                    ],
+                    "evidence_path": [],
+                    "legal_as_of": "2026-11-18",
+                },
+                "trace": {},
+            }
+
+    class StreamingPolisher:
+        model = "cx/gpt-6-luna"
+        fallback_model = None
+
+        def stream_narration(self, messages, *, on_chunk=None, **_kwargs):
+            if "BIÊN TẬP LẠI" in messages[0]["content"]:
+                for p in polished_pieces:
+                    if on_chunk is not None:
+                        on_chunk(p)
+                return polished_full
+            if on_chunk is not None:
+                on_chunk("M")  # Mô phỏng narration bị cắt cụt giữa chữ đầu -> không được chốt "M"
+            return "M"
+
+    service = QAService(
+        {"c1": DraftThenVerifiedPipeline()},
+        enable_narration=True,
+        narration_generator=StreamingPolisher(),
+    )
+    events: list[dict] = []
+    res = service.ask("Báo trước khi nghỉ việc bao nhiêu ngày?", on_event=events.append)
+    assert res["answer"] == polished_full
+    # Không phát raw unverified draft; thay bằng substage DRAFTING_ANSWER
+    assert not any("draft" in ev for ev in events)
+    assert any(ev.get("substage") == "DRAFTING_ANSWER" for ev in events)
+    # Stream thật sự câu trả lời đã kiểm chứng trong chặng POLISHING
+    streamed_answers = [ev["answer_stream"] for ev in events if "answer_stream" in ev]
+    assert len(streamed_answers) == 3
+    assert streamed_answers[-1] == polished_full
+    # Không chốt narration cụt 1 chữ "M"
+    done_narrations = [
+        ev["narration"]["text"]
+        for ev in events
+        if isinstance(ev.get("narration"), dict) and ev["narration"].get("done")
+    ]
+    assert all(text != "M" for text in done_narrations)
+
+
+def test_real_model_thinking_streams_sanitized_and_collector_dedups_segments(monkeypatch):
+    """Kiểm stream thinking thật từ reasoning_content (lọc ký hiệu JSON nội bộ) và _ThinkingCollector chống spam SELECTING_SEGMENTS."""
+    from labor_law_rag.api.server import _ThinkingCollector
+
+    fake_httpx = ModuleType("httpx")
+
+    class FakeHTTPError(Exception):
+        pass
+
+    class FakeResponse:
+        def __init__(self, lines):
+            self.status_code = 200
+            self.headers = {"content-type": "text/event-stream; charset=utf-8"}
+            self._lines = lines
+
+        def iter_lines(self):
+            yield from self._lines
+
+    sse_lines = [
+        'data: {"model":"cx/gpt-6-luna","choices":[{"delta":{"reasoning_content":"Cần phân biệt rõ trợ cấp tai nạn lao động một lần và BHXH một lần khi nghỉ việc. "}}]}',
+        'data: {"choices":[{"delta":{"reasoning_content":"Chọn relevant_segment_ids E1.2 cho c1 dựa vào Điều 48."}}]}',
+        'data: {"choices":[{"delta":{"content":"{\\"sources\\":{\\"E1\\":true},\\"coverage\\":\\"SUFFICIENT\\"}"}}]}',
+        'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}',
+        "data: [DONE]",
+    ]
+
+    class FakeClient:
+        def __init__(self, **_kwargs):
+            pass
+
+        @contextmanager
+        def stream(self, _method, _url, json=None, **_kwargs):
+            yield FakeResponse(sse_lines)
+
+    fake_httpx.HTTPError = FakeHTTPError
+    fake_httpx.Client = FakeClient
+    fake_httpx.BaseTransport = object
+    fake_httpx.Response = FakeResponse
+    monkeypatch.setattr(openai_compat, "httpx", fake_httpx)
+    monkeypatch.setenv("TEST_THINK_KEY", "k")
+
+    from labor_law_rag.generation.openai_compat import OpenAICompatGenerator
+
+    gen = OpenAICompatGenerator(
+        base_url="http://router.test/v1",
+        model="cx/gpt-6-luna",
+        api_key_env="TEST_THINK_KEY",
+        stream_reasoning=True,
+    )
+    context = {
+        "schema_version": 1,
+        "system": "B0",
+        "question": "Nghỉ việc có rút bảo hiểm tai nạn một lần không?",
+        "case_facts": [],
+        "issues": [],
+        "evidence_path": [],
+        "evidence": [
+            {
+                "evidence_id": "E1",
+                "text": "nguồn fixture",
+                "citation": {
+                    "document_number": "84/2015/QH13",
+                    "title": "Luật ATVSLĐ",
+                    "locator": "Điều 48",
+                    "version_id": "v1",
+                    "url": "https://vbpl.example.test/1",
+                },
+            }
+        ],
+    }
+    progress_events: list[dict] = []
+    with progress_scope(progress_events.append):
+        gen.generate(context, on_text=lambda _s: None)
+
+    thinking_events = [ev["thinking"] for ev in progress_events if "thinking" in ev]
+    assert thinking_events
+    assert thinking_events[-1]["done"] is True
+    final_thought = thinking_events[-1]["text"]
+    assert "trợ cấp tai nạn lao động" in final_thought
+    # Không rò rỉ khóa nội bộ JSON / mã segment
+    assert "relevant_segment_ids" not in final_thought
+    assert "E1.2" not in final_thought
+
+    # _ThinkingCollector: đưa QUERY_PLAN vào pha initial, cập nhật tại chỗ SELECTING_SEGMENTS và lưu thought
+    collector = _ThinkingCollector()
+    collector.observe(
+        {
+            "stage": "RETRIEVAL",
+            "substage": "QUERY_PLAN",
+            "detail": "Đang phân tích các ý cần tra cứu…",
+        }
+    )
+    collector.observe(
+        {
+            "stage": "RETRIEVAL",
+            "substage": "QUERY_PLAN_READY",
+            "detail": "Đã tách 2 ý cần tra cứu · 1 phần ngoài phạm vi",
+        }
+    )
+    for n in range(1, 15):
+        collector.observe(
+            {
+                "stage": "GENERATION",
+                "substage": "SELECTING_SEGMENTS",
+                "detail": f"Đang chọn lọc {n} đoạn quy định trọng tâm…",
+            }
+        )
+    collector.observe(
+        {
+            "stage": "VERIFICATION",
+            "substage": "VERIFYING_CLAIMS",
+            "detail": "Đang đối chiếu 3 nội dung với từng đoạn trích nguồn…",
+        }
+    )
+    collector.observe({"thinking": {"phase": "GENERATION", "text": final_thought, "done": True}})
+    snap = collector.snapshot({"status": "ANSWERED"})
+
+    gen_step = next(s for s in snap["steps"] if s["stageKey"] == "GENERATION")
+    assert gen_step["substeps"] == ["Đang chọn lọc 14 đoạn quy định trọng tâm…"]
+    init_block = next(b for b in snap["irrrs"] if b.get("phase") == "initial")
+    assert any("Đã tách 2 ý" in s for s in init_block["steps"])
+    deep_block = next(b for b in snap["irrrs"] if b.get("phase") == "continue")
+    assert deep_block["thought"] == final_thought
+    assert any("Đang đối chiếu 3 nội dung" in s for s in deep_block["steps"])
+
+
+def test_clean_narration_strips_special_tokens_cyrillic_and_prompt_leaks() -> None:
+    from labor_law_rag.api.service import _clean_narration_text
+
+    leaked = (
+        "Mình đang đối chiếu quy định cho quý khách khi công ty muốn thay người. "
+        "</commentary> </|im_end|> гылара We need must only one sentence 14-28 Vietnamese words. "
+        "We have sentence count?"
+    )
+    cleaned = _clean_narration_text(leaked)
+    assert "</commentary>" not in cleaned
+    assert "im_end" not in cleaned
+    assert "гылара" not in cleaned
+    assert "We need" not in cleaned
+    assert "Vietnamese words" not in cleaned
+    assert "quý khách" not in cleaned.casefold()
+    assert "cho bạn khi công ty muốn thay người." in cleaned
+
+
+def test_merge_duplicate_article_citations_remaps_markers_and_evidence() -> None:
+    from labor_law_rag.api.service import _merge_duplicate_article_citations
+
+    response = {
+        "status": "ANSWERED",
+        "answer_kind": "GROUNDED_ANSWER",
+        "answer": (
+            "Người lao động cần báo trước ít nhất 45 ngày [1]. "
+            "Công ty phải thanh toán đủ lương trong 14 ngày làm việc [2]. "
+            "Một số trường hợp được nghỉ không cần báo trước [3][1]."
+        ),
+        "citations": [
+            {
+                "evidence_id": "E1",
+                "document_number": "45/2019/QH14",
+                "locator": "Điều 35",
+                "label": "Điều 35 · 45/2019/QH14",
+            },
+            {
+                "evidence_id": "E2",
+                "document_number": "45/2019/QH14",
+                "locator": "Điều 48",
+                "label": "Điều 48 · 45/2019/QH14",
+            },
+            {
+                "evidence_id": "E3",
+                "document_number": "45/2019/QH14",
+                "locator": "Điều 35",
+                "label": "Điều 35 · 45/2019/QH14",
+            },
+        ],
+        "evidence": [
+            {"evidence_id": "E1", "text": "Khoản 1 Điều 35: báo trước 45 ngày."},
+            {"evidence_id": "E2", "text": "Khoản 1 Điều 48: thanh toán trong 14 ngày làm việc."},
+            {"evidence_id": "E3", "text": "Khoản 2 Điều 35: các trường hợp không cần báo trước."},
+        ],
+        "evidence_path": ["E1", "E2", "E3"],
+    }
+    _merge_duplicate_article_citations(response)
+    assert len(response["citations"]) == 2
+    assert [c["locator"] for c in response["citations"]] == ["Điều 35", "Điều 48"]
+    assert len(response["evidence"]) == 2
+    assert "Khoản 1 Điều 35" in response["evidence"][0]["text"]
+    assert "Khoản 2 Điều 35" in response["evidence"][0]["text"]
+    assert "[3]" not in response["answer"]
+    assert "[1][1]" not in response["answer"]
+    assert "không cần báo trước [1]." in response["answer"]
+    assert response["evidence_path"] == ["E1", "E2"]
+
+
+def test_source_excerpts_is_never_cached() -> None:
+    from labor_law_rag.api.service import QAService
+
+    calls = 0
+
+    class _ExcerptsPipeline:
+        def run(self, question, **_kwargs):
+            nonlocal calls
+            calls += 1
+            return {
+                "response": {
+                    "status": "ANSWERED",
+                    "answer_kind": "SOURCE_EXCERPTS",
+                    "question": question,
+                    "answer": "Trích dẫn nguyên văn nguồn.",
+                    "citations": [],
+                    "evidence": [],
+                }
+            }
+
+    svc = QAService({"c1": _ExcerptsPipeline()}, documents=[], enable_narration=False)
+    svc.ask("Nghỉ phép năm được mấy ngày?", system="c1")
+    svc.ask("Nghỉ phép năm được mấy ngày?", system="c1")
+    # SOURCE_EXCERPTS không bao giờ được lưu vào cache -> phải chạy lại lần 2
+    assert calls == 2
+
+
+def test_compact_prompt_schema_and_flash_transient_retry(monkeypatch) -> None:
+    fake_httpx = ModuleType("httpx")
+
+    class FakeHTTPError(Exception):
+        pass
+
+    attempts = {"count": 0}
+
+    class FakeResponse:
+        def __init__(self, status, payload):
+            self.status_code = status
+            self.headers = {"content-type": "application/json"}
+            self._payload = payload
+
+        def json(self):
+            return self._payload
+
+    class FakeClient:
+        def __init__(self, **_kwargs):
+            pass
+
+        def post(self, _url, json=None):
+            attempts["count"] += 1
+            if attempts["count"] == 1:
+                return FakeResponse(503, {"error": {"message": "service_unavailable"}})
+            return FakeResponse(
+                200,
+                {
+                    "model": json["model"],
+                    "choices": [
+                        {
+                            "message": {
+                                "content": '{"sources":{"E1":true},"coverage":"SUFFICIENT"}'
+                            },
+                            "finish_reason": "stop",
+                        }
+                    ],
+                },
+            )
+
+    fake_httpx.HTTPError = FakeHTTPError
+    fake_httpx.Client = FakeClient
+    fake_httpx.BaseTransport = object
+    fake_httpx.Response = FakeResponse
+    monkeypatch.setattr(openai_compat, "httpx", fake_httpx)
+    monkeypatch.setenv("LLM_API_KEY", "test-key")
+
+    from labor_law_rag.generation.openai_compat import (
+        OpenAICompatGenerator,
+        _compact_prompt_schema,
+    )
+
+    big_enum = [f"E1.{i}" for i in range(1, 35)]
+    schema = {
+        "type": "object",
+        "properties": {
+            "relevant_segment_ids": {
+                "type": "array",
+                "items": {"type": "string", "enum": big_enum},
+            }
+        },
+    }
+    compacted = _compact_prompt_schema(schema)
+    assert "enum" not in compacted["properties"]["relevant_segment_ids"]["items"]
+    assert (
+        compacted["properties"]["relevant_segment_ids"]["items"]["pattern"] == r"^E[0-9]+\.[0-9]+$"
+    )
+    # Schema gốc dùng cho response_format phải còn nguyên vẹn
+    assert schema["properties"]["relevant_segment_ids"]["items"]["enum"] == big_enum
+
+    gen = OpenAICompatGenerator(
+        base_url="http://127.0.0.1:20128/v1",
+        model="cx/gpt-6-luna",
+        fallback_model=None,
+        retry_delay_seconds=0.0,
+    )
+    context = {
+        "schema_version": 1,
+        "system": "B0",
+        "question": "Nguồn nói gì?",
+        "case_facts": [],
+        "issues": [],
+        "evidence_path": [],
+        "evidence": [
+            {
+                "evidence_id": "E1",
+                "text": "nguồn fixture",
+                "citation": {
+                    "document_number": "01/TEST",
+                    "title": "Nguồn fixture",
+                    "locator": "Điều 1",
+                    "version_id": "v1",
+                    "url": "https://vbpl.example.test/1",
+                },
+            }
+        ],
+    }
+    out = gen.generate(context)
+    assert attempts["count"] == 2
+    assert '"coverage":"SUFFICIENT"' in out
+
+
+def test_duplicate_orphan_user_and_empty_assistant_guards() -> None:
+    from labor_law_rag.api.server import (
+        _is_duplicate_orphan_user,
+        _is_persistable_assistant_response,
+    )
+
+    # Tin cuối là user trùng nội dung (chưa có assistant) -> tránh nhân bản user mồ côi
+    assert _is_duplicate_orphan_user(
+        [{"role": "user", "text": "Nghỉ việc cần báo trước bao lâu?"}],
+        "  Nghỉ việc cần báo trước bao lâu? ",
+    )
+    # Tin cuối là assistant -> người dùng hỏi lại câu cũ vẫn phải lưu
+    assert not _is_duplicate_orphan_user(
+        [
+            {"role": "user", "text": "Nghỉ việc cần báo trước bao lâu?"},
+            {"role": "assistant", "text": "Theo Điều 35..."},
+        ],
+        "Nghỉ việc cần báo trước bao lâu?",
+    )
+    # Dòng assistant rỗng / status=None -> không được ghi vào SQLite
+    assert not _is_persistable_assistant_response({"status": None, "answer": ""})
+    assert not _is_persistable_assistant_response({"status": "ANSWERED", "answer": "   "})
+    assert _is_persistable_assistant_response({"status": "ANSWERED", "answer": "Theo Điều 35..."})
+
+
+def test_finalize_narration_text_never_emits_cut_mid_sentence() -> None:
+    from labor_law_rag.api.service import _finalize_narration_text
+
+    fb = "Mình đang tra cứu quy định lao động liên quan cho bạn nhé."
+    # Đoạn bị cắt cụt giữa chừng không có câu hoàn chỉnh trước đó -> phải thay bằng fallback hoặc rỗng
+    assert _finalize_narration_text("Bạn đang hưởng", fallback_text=fb) == fb
+    assert _finalize_narration_text("Bạn đang nghỉ", fallback_text="") == ""
+    # Có câu hoàn chỉnh >= 24 ký tự phía trước + mẩu cụt phía sau -> cắt gọn về dấu câu hoàn chỉnh
+    mixed = "Mình đang rà soát chế độ thai sản cho trường hợp này. Đồng thời kiểm tra thêm mức"
+    assert (
+        _finalize_narration_text(mixed, fallback_text=fb)
+        == "Mình đang rà soát chế độ thai sản cho trường hợp này."
+    )
+    # Đoạn quá dài > 260 ký tự phải cắt về dấu kết câu hoàn chỉnh, không chặt ngang giữa chữ rồi gắn dấu '…'
+    long_text = (
+        "Mình đang rà soát quy định bảo vệ lao động nữ mang thai khi doanh nghiệp thay đổi cơ cấu tổ chức. "
+        + "Đồng thời kiểm tra chi tiết chế độ thai sản và trợ cấp thất nghiệp liên quan cho bạn "
+        * 5
+    )
+    final_long = _finalize_narration_text(long_text, fallback_text=fb)
+    assert final_long.endswith(".")
+    assert "…" not in final_long
+    assert len(final_long) <= 260
+
+
+def test_qa_service_guidance_reply_preserves_flags_and_blocks_fabricated_citations() -> None:
+    from labor_law_rag.api.service import QAService, _has_ungrounded_law_ref
+
+    assert _has_ungrounded_law_ref("Theo Điều 99 Bộ luật Lao động...", question="Hỏi nghỉ phép")
+    assert _has_ungrounded_law_ref("Căn cứ 12/2020/NĐ-CP thì...", question="Hỏi nghỉ phép")
+    assert _has_ungrounded_law_ref("Bạn được hưởng trợ cấp [1].", question="Hỏi trợ cấp")
+    # Nếu chính câu hỏi đã nêu Điều 35 thì nhắc lại trong lời hướng dẫn vẫn hợp lệ
+    assert not _has_ungrounded_law_ref(
+        "Mình chưa tìm thấy văn bản bổ sung cho tình huống gắn với Điều 35 bạn hỏi.",
+        question="Cho mình hỏi Điều 35 áp dụng thế nào?",
+    )
+
+    class _InsufficientPipeline:
+        def run(self, question: str, **_kwargs):
+            return {
+                "response": {
+                    "status": "INSUFFICIENT_EVIDENCE",
+                    "reason_code": "NO_SUPPORTING_EVIDENCE",
+                    "question": question,
+                    "answer": None,
+                    "citations": [],
+                    "evidence": [],
+                }
+            }
+
+    class _GoodEditor:
+        def stream_narration(self, messages, **_kwargs):
+            return (
+                "Mình đã rà soát kho văn bản pháp luật lao động hiện có nhưng chưa tìm thấy "
+                "căn cứ trực tiếp cho thủ tục đặc thù bạn hỏi. Bạn có thể bổ sung thêm loại "
+                "hợp đồng và thời điểm phát sinh sự việc, hoặc liên hệ cơ quan BHXH địa phương nhé."
+            )
+
+    class _HallucinatingEditor:
+        def stream_narration(self, messages, **_kwargs):
+            return (
+                "Theo Điều 99 và Nghị định 12/2020/NĐ-CP [1], bạn chắc chắn được nhận 5 triệu đồng "
+                "trong vòng 3 ngày làm việc sau khi nộp hồ sơ."
+            )
+
+    events: list[dict] = []
+    svc_good = QAService(
+        {"c1": _InsufficientPipeline()},
+        documents=[],
+        narration_generator=_GoodEditor(),
+        enable_cache=False,
+        enable_narration=True,
+    )
+    resp_good = svc_good.ask(
+        "Thủ tục xác nhận thời gian công tác đặc thù ở tỉnh?",
+        system="c1",
+        on_event=events.append,
+    )
+    assert resp_good["status"] == "INSUFFICIENT_EVIDENCE"
+    assert resp_good["reason_code"] == "NO_SUPPORTING_EVIDENCE"
+    assert resp_good["citations"] == []
+    assert resp_good["answer_kind"] == "GUIDANCE_REPLY"
+    assert "BHXH địa phương" in resp_good["answer"]
+    assert any("answer_stream" in ev for ev in events)
+
+    # Nếu editor tự bịa Điều 99 / [1] -> chặn và rơi về câu hướng dẫn tĩnh an toàn
+    svc_bad = QAService(
+        {"c1": _InsufficientPipeline()},
+        documents=[],
+        narration_generator=_HallucinatingEditor(),
+        enable_cache=False,
+        enable_narration=True,
+    )
+    resp_bad = svc_bad.ask("Thủ tục xác nhận đặc thù ở tỉnh?", system="c1")
+    assert resp_bad["status"] == "INSUFFICIENT_EVIDENCE"
+    assert resp_bad["citations"] == []
+    assert resp_bad["answer_kind"] == "GUIDANCE_REPLY"
+    assert "Điều 99" not in resp_bad["answer"]
+    assert "[1]" not in resp_bad["answer"]
+    assert "chưa tìm thấy điều khoản trực tiếp" in resp_bad["answer"]
+
+    # Chế độ eval/API (enable_narration=False) giữ nguyên thông điệp hợp đồng cũ
+    svc_plain = QAService(
+        {"c1": _InsufficientPipeline()},
+        documents=[],
+        enable_cache=False,
+        enable_narration=False,
+    )
+    resp_plain = svc_plain.ask("Thủ tục xác nhận đặc thù ở tỉnh?", system="c1")
+    assert resp_plain["status"] == "INSUFFICIENT_EVIDENCE"
+    assert resp_plain.get("answer_kind") is None
+    assert "Các nguồn truy xuất chưa đủ" in resp_plain["answer"]
+
+
+def test_flash_skips_redundant_repair_but_keeps_repair_on_contradiction_or_missing_issue() -> None:
+    from labor_law_rag.generation.qa import _should_skip_redundant_repair
+
+    claims = [
+        {"claim_id": "c1", "issue_ids": ["i1"], "depends_on": []},
+        {"claim_id": "c2", "issue_ids": ["i1"], "depends_on": []},
+        {"claim_id": "c3", "issue_ids": ["i2"], "depends_on": []},
+        {"claim_id": "c4", "issue_ids": ["i2"], "depends_on": []},
+    ]
+    # 3/4 (75%) SUPPORTED, 0 CONTRADICTED, đủ cả i1 và i2 -> bỏ REPAIR thừa ở Flash
+    v_ok = {
+        "claims": [
+            {"claim_id": "c1", "verdict": "SUPPORTED", "evidence_verdicts": []},
+            {"claim_id": "c2", "verdict": "SUPPORTED", "evidence_verdicts": []},
+            {"claim_id": "c3", "verdict": "SUPPORTED", "evidence_verdicts": []},
+            {
+                "claim_id": "c4",
+                "verdict": "UNSUPPORTED",
+                "evidence_verdicts": [{"label": "neutral"}],
+            },
+        ]
+    }
+    assert _should_skip_redundant_repair(claims, v_ok) is True
+
+    # Có 1 claim CONTRADICTED -> BẮT BUỘC chạy REPAIR
+    v_contra = {
+        "claims": [
+            {"claim_id": "c1", "verdict": "SUPPORTED", "evidence_verdicts": []},
+            {"claim_id": "c2", "verdict": "SUPPORTED", "evidence_verdicts": []},
+            {"claim_id": "c3", "verdict": "SUPPORTED", "evidence_verdicts": []},
+            {
+                "claim_id": "c4",
+                "verdict": "CONTRADICTED",
+                "evidence_verdicts": [{"label": "contradiction"}],
+            },
+        ]
+    }
+    assert _should_skip_redundant_repair(claims, v_contra) is False
+
+    # Thiếu hẳn 1 issue (i2 không còn claim SUPPORTED nào) -> BẮT BUỘC chạy REPAIR
+    claims_miss = [
+        {"claim_id": "c1", "issue_ids": ["i1"], "depends_on": []},
+        {"claim_id": "c2", "issue_ids": ["i1"], "depends_on": []},
+        {"claim_id": "c3", "issue_ids": ["i1"], "depends_on": []},
+        {"claim_id": "c4", "issue_ids": ["i2"], "depends_on": []},
+    ]
+    assert _should_skip_redundant_repair(claims_miss, v_ok) is False
