@@ -65,3 +65,37 @@ def test_async_filter_returns_latest_job_and_propagates_errors():
     bad.submit(1, {"q1": _pool("a")}, keep=1)
     with pytest.raises(RuntimeError, match="reranker lỗi"):
         bad.wait()
+
+
+def test_static_and_dense_filters_serialize_scoring_and_keep_separate_results():
+    static_scoring = threading.Event()
+    release_static = threading.Event()
+    dense_scoring = threading.Event()
+
+    def score(pairs):
+        if pairs[0][0] == "Q1":
+            static_scoring.set()
+            assert release_static.wait(5)
+        else:
+            dense_scoring.set()
+        return [0.99 if unit == "a" else 0.1 for _, unit in pairs]
+
+    rr = MineReranker(
+        score, {"q1": "Q1", "q2": "Q2"}, {unit: unit for unit in ("a", "b", "c")}, threshold=0.95
+    )
+    job = AsyncFilter(rr)
+    static = [{"unit_id": unit, "type": "N_LEX"} for unit in ("a", "b", "c")]
+    job.submit_static({"q1": static})
+    try:
+        assert static_scoring.wait(5)
+        job.submit(10, {"q2": _pool("b", "c")}, keep=1)
+        assert not dense_scoring.wait(0.1)
+    finally:
+        release_static.set()
+        job._static_thread.join(5)
+
+    kept_static, _ = job.poll_static()
+    step, kept_dense, _ = job.wait()
+    assert [row["unit_id"] for row in kept_static["q1"]] == ["b", "c"]
+    assert step == 10 and [row["unit_id"] for row in kept_dense["q2"]] == ["b"]
+    assert job.poll_static() is None
