@@ -33,6 +33,7 @@ OVERLAYS = (
     "src/labor_law_rag/generation/excerpts.py",
     "src/labor_law_rag/generation/answer_layer.py",
     "src/labor_law_rag/generation/claim_prompt.py",
+    "src/labor_law_rag/generation/local_helper.py",
     "src/labor_law_rag/generation/openai_compat.py",
     "src/labor_law_rag/retrieval/c1_evidence.py",
     "src/labor_law_rag/retrieval/c1_pipeline.py",
