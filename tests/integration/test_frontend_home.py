@@ -135,6 +135,9 @@ const sandbox = {
     const chunks = [encode({ status: 'PROCESSING' }), encode({ stage: 'RETRIEVAL' }),
       draft.slice(0, 25), draft.slice(25), encode({ stage: 'VERIFICATION' }),
       encode({ stage: 'REPAIR' }), encode({ draft: 'Bản sửa đang sinh' }),
+      encode({ thinking: { phase: 'GENERATION', text: 'Đang đối chiếu điều kiện hưởng trợ cấp một lần theo quy định.', done: true } }),
+      encode({ stage: 'VERIFICATION', substage: 'POLISHING' }),
+      encode({ answer_stream: 'Câu trả lời đã kiểm chứng đang stream' }),
       ...(terminalMode === 'truncated' ? [] : [encode(terminalMode === 'error'
         ? { error: { detail: 'Lỗi xử lý streaming.' } } : { result: response })])];
     let reads = 0;
@@ -158,6 +161,13 @@ const sandbox = {
           if (reads === 6) {
             assert.match(text(pending), /Đang điều chỉnh/);
             assert.doesNotMatch(text(pending), /Bản nháp <script>/);
+          }
+          if (reads === 8) {
+            assert.match(text(pending), /Đang đối chiếu điều kiện hưởng trợ cấp một lần/);
+          }
+          if (reads === 10) {
+            assert.match(text(pending), /Câu trả lời đã kiểm chứng đang stream/);
+            assert.match(text(pending), /đã kiểm chứng/);
           }
           reads++;
           return chunks.length ? { value: chunks.shift(), done: false } : { done: true };

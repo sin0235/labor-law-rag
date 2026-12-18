@@ -2200,6 +2200,23 @@ function buildIrrrsSectionCard({
   docsWrap.hidden = true;
   bodyInner.append(docsWrap);
 
+  const thoughtWrap = document.createElement("div");
+  thoughtWrap.className = "irrrs-thought-stream";
+  thoughtWrap.hidden = true;
+  const thoughtEl = document.createElement("p");
+  thoughtEl.className = "irrrs-thought-text";
+  thoughtWrap.append(thoughtEl);
+  bodyInner.append(thoughtWrap);
+
+  let latestThought = "";
+  function setThoughtState(text, typing = false) {
+    const clean = typeof text === "string" ? text.trim() : "";
+    if (!clean) return;
+    latestThought = clean;
+    thoughtWrap.hidden = false;
+    thoughtWrap.classList.toggle("is-typing", Boolean(typing));
+  }
+
   let renderedDocs = [];
   function setDocs(list) {
     const cleaned = Array.isArray(list)
@@ -2256,10 +2273,13 @@ function buildIrrrsSectionCard({
     label,
     clock,
     progressBar,
+    thoughtEl,
     addStep,
     setDocs,
     setLabel,
     setCollapsed,
+    setThoughtState,
+    getThought: () => latestThought,
     getSteps: () => Array.from(stepNodes.values()).map((li) => li.children?.[1]?.textContent || "").filter(Boolean),
     getDocs: () => renderedDocs.slice(),
     finishSteps() {
@@ -2267,6 +2287,7 @@ function buildIrrrsSectionCard({
         node.classList.remove("is-live");
         node.classList.add("is-done");
       }
+      thoughtWrap.classList.remove("is-typing");
     },
     complete(finalTitle, finalDur = "") {
       this.finishSteps();
@@ -2361,7 +2382,7 @@ function createInterleavedFlow(message, progressLabel) {
     skeletonWrap.append(line);
   }
 
-  timeline.append(initCard.card, introWrap, toolCard.card, deepCard.card, transitionWrap, skeletonWrap);
+  timeline.append(initCard.card, introWrap, toolCard.card, transitionWrap, deepCard.card, skeletonWrap);
   message.append(timeline);
 
   function hideSkeleton() {
@@ -2423,7 +2444,28 @@ function createInterleavedFlow(message, progressLabel) {
     introEl,
     transitionWrap,
     transitionEl,
+    initThoughtEl: initCard.thoughtEl,
+    deepThoughtEl: deepCard.thoughtEl,
     hideSkeleton,
+    onThinking(phase, text, done) {
+      const clean = (text || "").trim();
+      if (!clean) return;
+      hideSkeleton();
+      const normPhase = String(phase || "GENERATION").toUpperCase();
+      if (normPhase === "PLAN") {
+        initCard.setThoughtState(clean, !done);
+        if (!initDone) {
+          initCard.setLabel("Đang suy luận & phân tích các ý cần tra cứu…");
+        }
+      } else {
+        ensureDeep();
+        deepCard.card.dataset.stage = normPhase === "REPAIR" ? "REPAIR" : "GENERATION";
+        deepCard.setThoughtState(clean, !done);
+        if (!deepDone) {
+          deepCard.setLabel("Đang suy luận & tổng hợp căn cứ pháp lý…");
+        }
+      }
+    },
     onNarration(phase, text, done) {
       const clean = (text || "").trim();
       if (!clean) return;
@@ -2459,11 +2501,23 @@ function createInterleavedFlow(message, progressLabel) {
         }
       }
 
-      if (stage === "RETRIEVAL" && (sub === "QUERY_ANALYSIS" || sub === "QUERY_PLAN")) {
+      if (
+        stage === "RETRIEVAL"
+        && (sub === "QUERY_ANALYSIS" || sub === "QUERY_PLAN" || sub === "QUERY_PLAN_READY" || sub === "SCOPE_SPLIT")
+      ) {
         if (!initDone) {
           initCard.setLabel(stepLabel || "Đang phân tích câu hỏi…");
-          initCard.addStep(sub, stepLabel || "Phân tích yêu cầu & mốc thời gian", true);
-          if (initCard.progressBar) initCard.progressBar.style.width = "60%";
+          initCard.addStep(sub, stepLabel || "Phân tích yêu cầu & mốc thời gian", sub !== "QUERY_PLAN_READY");
+          if (sub === "QUERY_PLAN_READY" && Array.isArray(event?.meta?.issues)) {
+            event.meta.issues.slice(0, 4).forEach((issueTxt, idx) => {
+              if (typeof issueTxt === "string" && issueTxt.trim()) {
+                initCard.addStep(`PLAN_ISSUE_${idx}`, `Ý ${idx + 1}: ${issueTxt.trim()}`, false);
+              }
+            });
+          }
+          if (initCard.progressBar) {
+            initCard.progressBar.style.width = sub === "QUERY_PLAN_READY" ? "92%" : "60%";
+          }
         }
         return;
       }
@@ -2515,6 +2569,18 @@ function createInterleavedFlow(message, progressLabel) {
         if (deepCard.progressBar) deepCard.progressBar.style.width = "82%";
       }
     },
+    setAnswerStreamStarted() {
+      hideSkeleton();
+      finishInit();
+      finishTool();
+      if (deepVisible && !deepDone) {
+        deepDone = true;
+        deepCard.complete(
+          "Tổng hợp & đối chiếu nguồn",
+          formatDur(Date.now() - (deepStartedAt || startedAt))
+        );
+      }
+    },
     complete(summaryText, narrationEntries = [], isCached = false) {
       window.clearInterval(timer);
       hideSkeleton();
@@ -2548,13 +2614,15 @@ function createInterleavedFlow(message, progressLabel) {
       progressLabel.removeAttribute("role");
 
       const irrrsBlocks = [];
-      if (initCard.getSteps().length) {
+      const initThought = initCard.getThought();
+      if (initCard.getSteps().length || initThought) {
         irrrsBlocks.push({
           type: "think",
           phase: "initial",
           title: sanitizePublicStepText(initCard.label.textContent, "Phân tích câu hỏi"),
           duration: initCard.clock.textContent || "",
           steps: initCard.getSteps(),
+          ...(initThought ? { thought: initThought } : {}),
         });
       }
       if (introText) {
@@ -2570,17 +2638,19 @@ function createInterleavedFlow(message, progressLabel) {
           docs: toolCard.getDocs(),
         });
       }
-      if (deepVisible) {
+      if (transitionText) {
+        irrrsBlocks.push({ type: "narration", phase: "POST_RETRIEVAL", text: transitionText });
+      }
+      const deepThought = deepCard.getThought();
+      if (deepVisible || deepThought) {
         irrrsBlocks.push({
           type: "think",
           phase: "continue",
           title: sanitizePublicStepText(deepCard.label.textContent, "Tổng hợp & đối chiếu nguồn"),
           duration: deepCard.clock.textContent || "",
           steps: deepCard.getSteps(),
+          ...(deepThought ? { thought: deepThought } : {}),
         });
-      }
-      if (transitionText) {
-        irrrsBlocks.push({ type: "narration", phase: "POST_RETRIEVAL", text: transitionText });
       }
 
       const finalSummary = sanitizePublicStepText(
@@ -2688,6 +2758,12 @@ function buildIrrrsDigestNode(snapshot) {
           docWrap.append(chip);
         }
         if (docWrap.children.length) stepWrap.append(docWrap);
+      }
+      if (typeof block.thought === "string" && block.thought.trim()) {
+        const thoughtP = document.createElement("p");
+        thoughtP.className = "irrrs-digest-thought";
+        thoughtP.textContent = block.thought.trim();
+        stepWrap.append(thoughtP);
       }
       body.append(stepWrap);
     }
@@ -2959,6 +3035,7 @@ function createSmoothStreamer(container, onFrame, options = {}) {
       }
       if (!nextText.startsWith(target.slice(0, shown))) {
         shown = 0;
+        lastFrameAt = 0;
         settledNode = null;
         caretNode = null;
         liveChunks.length = 0;
@@ -3043,6 +3120,7 @@ async function askApi(payload, onEvent = () => {}, signal = undefined) {
     if (response.status === 401) {
       authState = { ...authState, authenticated: false, user: null, csrfToken: null, authRequired: true };
       renderAuthControls();
+      throw new Error("Phiên đăng nhập đã hết hạn hoặc bạn chưa đăng nhập. Vui lòng bấm Đăng nhập tài khoản để tiếp tục.");
     }
   } catch (error) {
     if (error?.name === "AbortError") throw error;
@@ -3650,9 +3728,11 @@ function appendAskResponse(result, options = {}) {
   return message;
 }
 
-async function submitChat(question) {
+async function submitChat(question, submitOptions = {}) {
   const value = question.trim();
   if (!value || chatPending) return;
+  const isRetry = Boolean(submitOptions?.isRetry);
+  const replaceErrorNode = submitOptions?.replaceErrorNode || null;
   if (legalTimeMode.value === "interval"
     && (!legalIntervalStart.value || !legalIntervalEnd.value
       || legalIntervalStart.value > legalIntervalEnd.value)) {
@@ -3678,7 +3758,23 @@ async function submitChat(question) {
   if (dbSyncEnabled && activeConversation?.id) {
     payload.conversation_id = activeConversation.id;
   }
-  activeConversation.messages.push({ role: "user", text: value, payload });
+  // Khi bấm "Thử lại" sau lỗi, gỡ bong bóng lỗi cũ và tránh nhân đôi bong bóng câu hỏi của người dùng.
+  let reuseExistingUserMessage = false;
+  if (isRetry) {
+    if (replaceErrorNode && replaceErrorNode.parentNode) {
+      replaceErrorNode.remove();
+    }
+    const msgs = activeConversation.messages;
+    if (msgs.length && msgs[msgs.length - 1]?.role === "assistant" && !msgs[msgs.length - 1]?.result) {
+      msgs.pop();
+    }
+    if (msgs.length && msgs[msgs.length - 1]?.role === "user" && (msgs[msgs.length - 1]?.text || "").trim() === value) {
+      reuseExistingUserMessage = true;
+    }
+  }
+  if (!reuseExistingUserMessage) {
+    activeConversation.messages.push({ role: "user", text: value, payload });
+  }
   activeConversation.draft = "";
   if (activeConversation.messages.length === 1) activeConversation.title = value.slice(0, 70);
   // Đưa cuộc trò chuyện vừa hỏi lên đầu danh sách sidebar.
@@ -3688,7 +3784,9 @@ async function submitChat(question) {
     conversations.unshift(activeConversation);
   }
   saveConversations();
-  appendMessage("user", value, "", currentAttachments);
+  if (!reuseExistingUserMessage) {
+    appendMessage("user", value, "", currentAttachments);
+  }
   // Dọn các span bôi đen đã dùng cho lượt hỏi này, giữ lại chip văn bản nếu người dùng chưa gỡ
   attachedContexts = attachedContexts.filter((ctx) => ctx.kind === "document");
   renderActiveContextBar();
@@ -3736,6 +3834,8 @@ async function submitChat(question) {
   };
   const introStreamer = createSmoothStreamer(thinking.introEl, followScroll, { caret: true });
   const transitionStreamer = createSmoothStreamer(thinking.transitionEl, followScroll, { caret: true });
+  const initThoughtStreamer = createSmoothStreamer(thinking.initThoughtEl, followScroll, { caret: true });
+  const deepThoughtStreamer = createSmoothStreamer(thinking.deepThoughtEl, followScroll, { caret: true });
   const streamer = createSmoothStreamer(draft, followScroll, { caret: true });
   const narrationHistory = new Map();
   activeAbortController = typeof AbortController === "function" ? new AbortController() : null;
@@ -3763,6 +3863,21 @@ async function submitChat(question) {
           targetConv.title = nextTitle;
           targetConv.title_source = "llm";
           saveConversations();
+        }
+      }
+      if (event.thinking && typeof event.thinking === "object" && typeof event.thinking.text === "string") {
+        const tText = event.thinking.text.trim();
+        const tPhase = String(event.thinking.phase || "GENERATION").toUpperCase();
+        const tDone = Boolean(event.thinking.done);
+        if (tText) {
+          thinking.onThinking(tPhase, tText, tDone);
+          if (tPhase === "PLAN") {
+            initThoughtStreamer.setCaretVisible(!tDone);
+            initThoughtStreamer.push(tText);
+          } else {
+            deepThoughtStreamer.setCaretVisible(!tDone);
+            deepThoughtStreamer.push(tText);
+          }
         }
       }
       if (event.narration && typeof event.narration === "object" && typeof event.narration.text === "string") {
@@ -3793,15 +3908,34 @@ async function submitChat(question) {
           draftWrap.hidden = true;
           draftWrap.classList.remove("is-verifying");
         }
-        if (event.stage === "VERIFICATION" && !draft.hidden) {
-          streamer.setCaretVisible(false);
-          verifyBanner.hidden = false;
-          draftWrap.classList.add("is-verifying");
+        if (event.stage === "VERIFICATION") {
+          if (event.substage === "POLISHING") {
+            verifyText.textContent = "Đang hoàn thiện và trình bày câu trả lời…";
+          } else {
+            verifyText.textContent = "Đang đối chiếu từng câu với văn bản nguồn…";
+          }
+          if (!draft.hidden) {
+            streamer.setCaretVisible(false);
+            verifyBanner.hidden = false;
+            draftWrap.classList.add("is-verifying");
+          }
         }
+      }
+      if (typeof event.answer_stream === "string" && event.answer_stream) {
+        thinking.setAnswerStreamStarted();
+        draftLabelText.textContent = "Đang trình bày câu trả lời đã kiểm chứng";
+        draftWrap.hidden = false;
+        draft.hidden = false;
+        draftLabel.hidden = false;
+        verifyBanner.hidden = true;
+        draftWrap.classList.remove("is-verifying");
+        streamer.setCaretVisible(true);
+        streamer.push(event.answer_stream);
       }
       if (typeof event.draft === "string") {
         if (event.draft) {
           thinking.setDraftStarted();
+          draftLabelText.textContent = "Bản nháp đang sinh · chưa kiểm chứng";
           draftWrap.hidden = false;
           draft.hidden = false;
           draftLabel.hidden = false;
@@ -3822,6 +3956,8 @@ async function submitChat(question) {
     }, activeAbortController?.signal);
     introStreamer.stop();
     transitionStreamer.stop();
+    initThoughtStreamer.stop();
+    deepThoughtStreamer.stop();
     streamer.stop();
     const completeLabel = result.cached === true
       ? "Đã tra cứu và đối chiếu căn cứ pháp lý"
@@ -3845,6 +3981,8 @@ async function submitChat(question) {
   } catch (error) {
     introStreamer.stop();
     transitionStreamer.stop();
+    initThoughtStreamer.stop();
+    deepThoughtStreamer.stop();
     streamer.stop();
     pendingMessage.remove();
     if (error?.name === "AbortError") {
@@ -3861,7 +3999,7 @@ async function submitChat(question) {
       retryText.textContent = "Thử lại";
       retryButton.append(createIcon("retry", "action-icon"), retryText);
       retryButton.addEventListener("click", () => {
-        if (!chatPending) submitChat(value);
+        if (!chatPending) submitChat(value, { isRetry: true, replaceErrorNode: errorMsg });
       });
       retryWrap.append(retryButton);
       errorMsg.append(retryWrap);
