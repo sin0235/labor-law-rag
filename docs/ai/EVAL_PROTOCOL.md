@@ -1,5 +1,7 @@
 # Quy trình eval panel Q1/Q2 (soạn 14/11/2026, chưa được Trần Phúc Toàn duyệt)
 
+Quy trình dưới đây dành cho panel 143 câu lịch sử. Báo cáo hiện hành dùng [các lượt corpus v2](../final/README.md#nguồn-thực-nghiệm-của-báo-cáo). Khi tái lập panel cũ, lấy mã và tệp cấu hình theo đường dẫn gốc trong `thu-nghiem-v49-v51.tar.zst` hoặc `kernel-phu-va-script-ban-nhap.tar.zst`. [Kho thử nghiệm cũ](https://drive.google.com/drive/folders/1fXjd3onZPT2JCKm7PU2Y4fY6S9qnaLi-)
+
 Mục tiêu: mọi lượt eval mới chạy đủ câu, đúng lineage, chấm đủ metric và đúng cách, không lặp các lỗi đã gặp. Nguồn chuẩn
 của panel là `configs/evaluation/panel_unified_143_2026-11-13.json`; scorer là `scripts/score_panel.py` (module
 `src/labor_law_rag/evaluation/panel_scoring.py`, test `tests/test_panel_scoring.py`).

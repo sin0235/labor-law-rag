@@ -149,6 +149,7 @@ exclude = [
     "notebooks/evaluation/**",
     # Bản nguồn của worker và smoke Lexi. Giữ nguyên mã cell để đối chiếu với gói đã chạy.
     "notebooks/runtime/lexi/**/*.ipynb",
+    "web/lexi/*.ipynb",
     "notebooks/testing/lexi/lexi_v20_smoke.ipynb",
     # Bản chuyển Markdown của bài báo và model card từ PDF/nguồn ngoài; không định dạng lại.
     "docs/references/papers/markdown/**",
@@ -165,6 +166,7 @@ exclude = [
 "notebooks/evaluation/**" = ["I001", "F401", "F811", "BLE001", "PLW1510", "ISC004", "DTZ005", "RUF100"]
 # Các cell Lexi giữ cú pháp và cơ chế thử lại của notebook gốc.
 "notebooks/runtime/lexi/**/*.ipynb" = ["BLE001", "F401", "S110", "S112", "SIM117", "SIM118", "UP017"]
+"web/lexi/*.ipynb" = ["BLE001", "S110", "SIM117", "SIM118", "UP017"]
 "notebooks/testing/lexi/lexi_v20_smoke.ipynb" = ["BLE001", "F401", "S110", "S112", "UP017"]
 # Template còn placeholder do gen_pack.py / build_and_push_kernels.py điền.
 "artifacts/runs/expand/eval_luna_2026-11-09/q2_pub/run_q2_pub.py" = ["F821"]
