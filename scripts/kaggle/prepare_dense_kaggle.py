@@ -131,7 +131,7 @@ def _prepare_kernel(args: argparse.Namespace) -> None:
     output = Path(args.output_dir)
     if output.exists():
         raise SystemExit(f"thư mục output đã tồn tại: {output}")
-    notebook_path = Path(__file__).resolve().parents[2] / "notebooks/kaggle/dense_index.ipynb"
+    notebook_path = Path(__file__).resolve().parents[2] / "notebooks/data/dense_index.ipynb"
     if not notebook_path.is_file():
         raise SystemExit(f"không tìm thấy notebook trong repo: {notebook_path}")
     output.mkdir(parents=True)
