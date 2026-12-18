@@ -19,8 +19,10 @@ from labor_law_rag.generation.answer_layer import (
     fallback_segments,
     order_layer_evidence,
     parse_answer_output,
+    recover_truncated_answer_json,
     render_answer,
     render_excerpt_answer,
+    salvage_answer_output,
 )
 from labor_law_rag.generation.citations import CitationError, build_b0_context, render_citations
 from labor_law_rag.generation.context import (
@@ -411,6 +413,51 @@ class Qwen3AWQGenerator:
             raise GenerationError("không tạo được ràng buộc JSON cho Qwen") from error
 
 
+def _should_skip_redundant_repair(
+    claims: list[dict],
+    verification: dict,
+    *,
+    min_supported_ratio: float = 0.75,
+) -> bool:
+    """Chính sách chế độ Flash: bỏ vòng REPAIR tốn ~20s nếu lượt 1 đã sạch (0 CONTRADICTED, >=75% SUPPORTED, đủ mọi ý)."""
+    if not claims or not isinstance(verification, dict):
+        return False
+    rows = verification.get("claims")
+    if not isinstance(rows, list) or not rows:
+        return False
+    verdicts_by_id: dict[str, str] = {}
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        verdict = str(row.get("verdict") or "")
+        if verdict == "CONTRADICTED":
+            return False
+        for ev in row.get("evidence_verdicts") or []:
+            if isinstance(ev, dict) and str(ev.get("label") or "").casefold() == "contradiction":
+                return False
+        cid = row.get("claim_id")
+        if isinstance(cid, str):
+            verdicts_by_id[cid] = verdict
+
+    kept: list[dict] = []
+    kept_ids: set[str] = set()
+    for claim in claims:
+        cid = claim.get("claim_id")
+        if verdicts_by_id.get(cid) != "SUPPORTED":
+            continue
+        deps = claim.get("depends_on") or []
+        if all(dep in kept_ids for dep in deps):
+            kept.append(claim)
+            if isinstance(cid, str):
+                kept_ids.add(cid)
+
+    if not kept or (len(kept) / len(claims)) < min_supported_ratio:
+        return False
+    all_issues = {iid for claim in claims for iid in (claim.get("issue_ids") or [])}
+    kept_issues = {iid for claim in kept for iid in (claim.get("issue_ids") or [])}
+    return kept_issues >= all_issues
+
+
 class QAPipeline:
     """Dùng chung generator; chỉ C1/P1 kiểm nội dung và repair."""
 
@@ -438,16 +485,34 @@ class QAPipeline:
         return self.run(question, **query_options)["response"]
 
     def run(
-        self, question: str, *, on_event: Callable[[dict], None] | None = None, **query_options
+        self,
+        question: str,
+        *,
+        on_event: Callable[[dict], None] | None = None,
+        generator_override=None,
+        skip_repair_if_mostly_supported: bool = False,
+        **query_options,
     ) -> dict:
         """Gắn ID cho trace backend; giữ nguyên response khi bật hoặc tắt debug."""
         if not _DEBUG_LOGGER.isEnabledFor(logging.DEBUG):
-            return self._run(question, query_options, on_event)
+            return self._run(
+                question,
+                query_options,
+                on_event,
+                generator_override,
+                skip_repair_if_mostly_supported=skip_repair_if_mostly_supported,
+            )
         token = _DEBUG_REQUEST.set({"request_id": uuid4().hex, "system": self.system})
         started = perf_counter()
         _debug_event("REQUEST", question=question, query_options=query_options)
         try:
-            result = self._run(question, query_options, on_event)
+            result = self._run(
+                question,
+                query_options,
+                on_event,
+                generator_override,
+                skip_repair_if_mostly_supported=skip_repair_if_mostly_supported,
+            )
             _debug_event(
                 "RESPONSE",
                 response=result["response"],
@@ -461,8 +526,18 @@ class QAPipeline:
         finally:
             _DEBUG_REQUEST.reset(token)
 
-    def _run(self, question: str, query_options: dict, on_event=None) -> dict:
+    def _run(
+        self,
+        question: str,
+        query_options: dict,
+        on_event=None,
+        generator_override=None,
+        *,
+        skip_repair_if_mostly_supported: bool = False,
+    ) -> dict:
         from labor_law_rag.retrieval.query_compiler import progress_scope
+
+        active_generator = generator_override or self.generator
 
         emit = on_event or (lambda _event: None)
         emit({"stage": "RETRIEVAL"})
@@ -518,7 +593,7 @@ class QAPipeline:
             "contract": "proposal-output-v2",
             "system": self.system,
             "retrieval_status": retrieval_result.get("status"),
-            "generator_model": getattr(self.generator, "model_info", None),
+            "generator_model": getattr(active_generator, "model_info", None),
             "generator_output_received": False,
             "verification": None,
         }
@@ -529,6 +604,8 @@ class QAPipeline:
             }
         retrieval_status = retrieval_result.get("status")
         query_plan = retrieval_result.get("query_plan")
+        if isinstance(query_plan, dict) and query_plan.get("out_of_scope_parts"):
+            trace["out_of_scope_parts"] = list(query_plan["out_of_scope_parts"])
         legal_as_of = _output_legal_as_of(None, query_plan)
         if retrieval_status in _TERMINAL_STATUSES:
             response = _empty_response(
@@ -574,7 +651,7 @@ class QAPipeline:
             return {"response": response, "trace": trace}
         _debug_event("GENERATOR_CONTEXT", context=context, evidence_packet=audit_packet)
         try:
-            body_tokens = self.generator.count_evidence_tokens(context)
+            body_tokens = active_generator.count_evidence_tokens(context)
         except (AttributeError, GenerationError, GeneratorContextError, TypeError, ValueError):
             response = _empty_response(
                 "INSUFFICIENT_EVIDENCE", legal_as_of, "TOKENIZER_UNAVAILABLE"
@@ -660,7 +737,7 @@ class QAPipeline:
                 if on_event is not None:
                     generation_options["on_text"] = stream_text
                 with progress_scope(on_event):
-                    raw_output = self.generator.generate(context, **generation_options)
+                    raw_output = active_generator.generate(context, **generation_options)
             except PromptBudgetError:
                 response = _empty_response(
                     "INSUFFICIENT_EVIDENCE", legal_as_of, "PROMPT_BUDGET_EXCEEDED"
@@ -668,14 +745,22 @@ class QAPipeline:
                 return {"response": response, "trace": trace}
             except OutputTruncatedError as error:
                 trace["generator_output_received"] = True
-                trace["generation_attempts"].append(
-                    {"reason_code": "GENERATOR_OUTPUT_TRUNCATED", "raw_output": error.output}
-                )
                 _debug_event("MODEL_OUTPUT", attempt=attempt + 1, raw_output=error.output)
-                feedback = {"validation_error": str(error), "previous_output": error.output}
-                previous_output = error.output
-                failure_reason = "GENERATOR_OUTPUT_TRUNCATED"
-                continue
+                recovered = (
+                    recover_truncated_answer_json(error.output)
+                    if answer_layer and self.system != "B0"
+                    else None
+                )
+                if recovered is not None:
+                    raw_output = json.dumps(recovered, ensure_ascii=False)
+                else:
+                    trace["generation_attempts"].append(
+                        {"reason_code": "GENERATOR_OUTPUT_TRUNCATED", "raw_output": error.output}
+                    )
+                    feedback = {"validation_error": str(error), "previous_output": error.output}
+                    previous_output = error.output
+                    failure_reason = "GENERATOR_OUTPUT_TRUNCATED"
+                    continue
             except GenerationError as error:
                 _debug_event(
                     "GENERATION_ERROR",
@@ -761,31 +846,100 @@ class QAPipeline:
                         quoted_characters=sum(len(claim["text"]) for claim in claims),
                     )
             except VerificationError as error:
-                claims = []
-                failure_reason = (
-                    "INVALID_GENERATOR_JSON"
-                    if isinstance(error, InvalidGeneratorJSON)
-                    else "INVALID_GENERATOR_CLAIMS"
+                salvaged_ok = False
+                salvaged_error_note = str(error)
+                if answer_layer and self.system != "B0":
+                    raw_parsed = None
+                    try:
+                        raw_parsed = _decode_generator_json(
+                            raw_output, allow_trailing_brackets=True
+                        )
+                    except InvalidGeneratorJSON:
+                        raw_parsed = recover_truncated_answer_json(raw_output)
+                    salvaged = (
+                        salvage_answer_output(raw_parsed, context)
+                        if isinstance(raw_parsed, dict)
+                        else None
+                    )
+                    if salvaged is not None:
+                        evidence_nodes = audit_packet.get(
+                            "evidence_nodes", audit_packet.get("selected_evidence")
+                        )
+                        cand_claims = list(salvaged["claims"])
+                        cand_coverage = salvaged["coverage"]
+                        if cand_claims and audit_packet.get("missing_issue_ids"):
+                            cand_coverage = "PARTIAL"
+                        # Thử kiểm lại; nếu riêng 1 issue trượt coverage/HISTORY thì bỏ riêng issue đó, giữ các issue hợp lệ.
+                        for _ in range(max(1, len(context.get("issues") or []))):
+                            if not cand_claims:
+                                break
+                            try:
+                                cand_claims = validate_claims(
+                                    cand_claims,
+                                    context,
+                                    coverage=cand_coverage,
+                                    evidence_nodes=evidence_nodes,
+                                )
+                                salvaged_ok = True
+                                break
+                            except VerificationError as sub_err:
+                                err_text = str(sub_err)
+                                bad_issue = next(
+                                    (
+                                        issue["issue_id"]
+                                        for issue in context.get("issues") or []
+                                        if issue["issue_id"] in err_text
+                                    ),
+                                    None,
+                                )
+                                if bad_issue is None:
+                                    break
+                                cand_claims = [
+                                    c for c in cand_claims if bad_issue not in c["issue_ids"]
+                                ]
+                                cand_coverage = "PARTIAL"
+                        if salvaged_ok:
+                            claims = cand_claims
+                            reported_coverage = cand_coverage
+                            segment_selection = salvaged["segments"]
+                            if segment_selection and segment_selection["relevant"]:
+                                fallback_segment_ids = list(
+                                    segment_selection.get("fallback_order")
+                                    or segment_selection["relevant"]
+                                )
+                            original_claim_texts = {row["claim_id"]: row["text"] for row in claims}
+                if not salvaged_ok:
+                    claims = []
+                    failure_reason = (
+                        "INVALID_GENERATOR_JSON"
+                        if isinstance(error, InvalidGeneratorJSON)
+                        else "INVALID_GENERATOR_CLAIMS"
+                    )
+                    feedback = {"validation_error": str(error), "previous_output": raw_output}
+                    partial_segment_ids = getattr(error, "relevant_segment_ids", None)
+                    if answer_layer and partial_segment_ids:
+                        fallback_segment_ids = list(partial_segment_ids)
+                    trace["generation_attempts"].append(
+                        {
+                            "reason_code": failure_reason,
+                            "claim_validation_error": str(error),
+                            "raw_output": raw_output,
+                            "coverage": reported_coverage,
+                            **(
+                                {"partial_segment_ids": list(partial_segment_ids)}
+                                if answer_layer and partial_segment_ids
+                                else {}
+                            ),
+                        }
+                    )
+                    _debug_event("CLAIM_VALIDATION", attempt=attempt + 1, error=str(error))
+                    continue
+                _debug_event(
+                    "CLAIM_SALVAGED",
+                    attempt=attempt + 1,
+                    original_error=salvaged_error_note,
+                    kept_claims=len(claims),
                 )
-                feedback = {"validation_error": str(error), "previous_output": raw_output}
-                partial_segment_ids = getattr(error, "relevant_segment_ids", None)
-                if answer_layer and partial_segment_ids:
-                    fallback_segment_ids = list(partial_segment_ids)
-                trace["generation_attempts"].append(
-                    {
-                        "reason_code": failure_reason,
-                        "claim_validation_error": str(error),
-                        "raw_output": raw_output,
-                        "coverage": reported_coverage,
-                        **(
-                            {"partial_segment_ids": list(partial_segment_ids)}
-                            if answer_layer and partial_segment_ids
-                            else {}
-                        ),
-                    }
-                )
-                _debug_event("CLAIM_VALIDATION", attempt=attempt + 1, error=str(error))
-                continue
             attempt_record = {"claims": claims, "coverage": reported_coverage}
             if answer_layer:
                 attempt_record["segments"] = segment_selection
@@ -828,6 +982,20 @@ class QAPipeline:
                 "VERIFICATION", attempt=attempt + 1, claims=claims, verification=verification
             )
             if verification["verdict"] == "PASS":
+                break
+            if (
+                attempt == 0
+                and skip_repair_if_mostly_supported
+                and answer_layer
+                and _should_skip_redundant_repair(claims, verification)
+            ):
+                _debug_event(
+                    "REPAIR_SKIPPED_MOSTLY_SUPPORTED",
+                    supported=sum(
+                        1 for row in verification["claims"] if row.get("verdict") == "SUPPORTED"
+                    ),
+                    total=len(verification["claims"]),
+                )
                 break
             failure_reason = "UNSUPPORTED_CLAIM"
             feedback = {

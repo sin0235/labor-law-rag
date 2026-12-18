@@ -11,6 +11,7 @@ import queue
 import re
 import threading
 import time
+import unicodedata
 from collections import deque
 from collections.abc import Callable
 from datetime import date
@@ -141,7 +142,7 @@ def configure_debug_log(path: str | Path) -> logging.FileHandler:
 
 
 class AskRequest(BaseModel):
-    question: str = Field(min_length=1, max_length=1000)
+    question: str = Field(min_length=1, max_length=4000)
     system: Literal["b0", "c1"] = "c1"
     legal_as_of: StrictStr | None = None
     legal_interval: dict[str, StrictStr] | None = None
@@ -153,7 +154,7 @@ class AskRequest(BaseModel):
     @field_validator("question", mode="before")
     @classmethod
     def strip_question(cls, value: Any) -> Any:
-        return value.strip() if isinstance(value, str) else value
+        return unicodedata.normalize("NFC", value).strip() if isinstance(value, str) else value
 
     @field_validator("legal_as_of")
     @classmethod
@@ -317,6 +318,30 @@ def _sanitize_model_profiles_for_client(
     return sanitized, resolved_default
 
 
+def _is_duplicate_orphan_user(existing_msgs: list[dict[str, Any]], question: str) -> bool:
+    """Trả True nếu tin nhắn cuối cùng trong hội thoại đang là user mồ côi trùng nguyên văn câu hỏi."""
+    if not existing_msgs:
+        return False
+    last_msg = existing_msgs[-1]
+    if not isinstance(last_msg, dict) or last_msg.get("role") != "user":
+        return False
+    return str(last_msg.get("text") or "").strip() == str(question or "").strip()
+
+
+def _is_persistable_assistant_response(response: object) -> bool:
+    """Chặn lưu dòng assistant rỗng (status=None hoặc answer trắng) do lỗi stream/gateway."""
+    if not isinstance(response, dict):
+        return False
+    status = response.get("status")
+    answer = response.get("answer")
+    return (
+        isinstance(status, str)
+        and bool(status.strip())
+        and isinstance(answer, str)
+        and bool(answer.strip())
+    )
+
+
 def _public_health(value: Any) -> Any:
     if isinstance(value, dict):
         return {
@@ -327,6 +352,14 @@ def _public_health(value: Any) -> Any:
     if isinstance(value, list):
         return [_public_health(item) for item in value]
     return value
+
+
+class HelperRequest(BaseModel):
+    task: StrictStr = Field(default="generic", max_length=64)
+    system_prompt: StrictStr = Field(min_length=1, max_length=8000)
+    user_content: StrictStr = Field(min_length=1, max_length=8000)
+    max_tokens: int = Field(default=160, ge=1, le=512)
+    temperature: float = Field(default=0.15, ge=0.0, le=1.5)
 
 
 class ConversationCreateRequest(BaseModel):
@@ -397,6 +430,9 @@ class _ThinkingCollector:
         self._init_think_steps: list[str] = []
         self._tool_steps: list[str] = []
         self._deep_think_steps: list[str] = []
+        self._selecting_substep_idx: int | None = None
+        self._selecting_deep_idx: int | None = None
+        self._thoughts_by_phase: dict[str, str] = {}
 
     def observe(self, event: dict[str, Any]) -> None:
         stage = event.get("stage")
@@ -425,16 +461,29 @@ class _ThinkingCollector:
             )
             if clean_detail:
                 entry["sub"] = clean_detail
-                if clean_detail not in entry["substeps"]:
+                if substage == "SELECTING_SEGMENTS":
+                    # Cập nhật tại chỗ số đoạn đang chọn thay vì spam 12–22 dòng giống nhau.
+                    if self._selecting_substep_idx is None:
+                        self._selecting_substep_idx = len(entry["substeps"])
+                        entry["substeps"].append(clean_detail)
+                    else:
+                        entry["substeps"][self._selecting_substep_idx] = clean_detail
+                elif clean_detail not in entry["substeps"]:
                     entry["substeps"].append(clean_detail)
-            # Phân loại chi tiết vào đúng pha IRRRS: Suy luận ban đầu / Tìm kiếm / Tiếp tục suy luận
-            if stage == "RETRIEVAL" and substage == "QUERY_ANALYSIS":
+            # Phân loại chi tiết vào đúng pha IRRRS: Phân tích / Tra cứu / Tổng hợp & đối chiếu
+            if stage == "RETRIEVAL" and substage in {
+                "QUERY_ANALYSIS",
+                "QUERY_PLAN",
+                "QUERY_PLAN_READY",
+                "SCOPE_SPLIT",
+            }:
                 step_txt = clean_detail or "Phân tích yêu cầu và mốc thời gian"
                 if step_txt not in self._init_think_steps:
                     self._init_think_steps.append(step_txt)
             elif stage == "RETRIEVAL" or substage in {
                 "TEMPORAL_FILTER",
                 "SEARCH",
+                "MULTI_CHANNEL_SEARCH",
                 "GRAPH_EXPANSION",
                 "RERANKING",
                 "EVIDENCE_SELECTED",
@@ -443,8 +492,21 @@ class _ThinkingCollector:
                 if clean_detail and clean_detail not in self._tool_steps:
                     self._tool_steps.append(clean_detail)
             elif stage in {"CONTEXT", "GENERATION", "REPAIR", "VERIFICATION"}:
-                if clean_detail and clean_detail not in self._deep_think_steps:
-                    self._deep_think_steps.append(clean_detail)
+                if clean_detail:
+                    if substage == "SELECTING_SEGMENTS":
+                        if self._selecting_deep_idx is None:
+                            self._selecting_deep_idx = len(self._deep_think_steps)
+                            self._deep_think_steps.append(clean_detail)
+                        else:
+                            self._deep_think_steps[self._selecting_deep_idx] = clean_detail
+                    elif clean_detail not in self._deep_think_steps:
+                        self._deep_think_steps.append(clean_detail)
+        thinking = event.get("thinking")
+        if isinstance(thinking, dict):
+            t_phase = str(thinking.get("phase") or "GENERATION").strip().upper()
+            t_text = str(thinking.get("text") or "").strip()
+            if t_text:
+                self._thoughts_by_phase[t_phase] = t_text[:1800]
         meta = event.get("meta")
         if isinstance(meta, dict) and isinstance(meta.get("documents"), list):
             cleaned = [
@@ -485,13 +547,15 @@ class _ThinkingCollector:
         else:
             summary = f"Đã xử lý trong {total_sec} giây"
         irrrs: list[dict[str, Any]] = []
-        if self._init_think_steps:
+        plan_thought = self._thoughts_by_phase.get("PLAN", "").strip()
+        if self._init_think_steps or plan_thought:
             irrrs.append(
                 {
                     "type": "think",
                     "phase": "initial",
                     "title": "Phân tích câu hỏi",
-                    "steps": self._init_think_steps[:4],
+                    "steps": self._init_think_steps[:6],
+                    **({"thought": plan_thought} if plan_thought else {}),
                 }
             )
         intro_txt = self._narrations_by_phase.get("INTRO", "").strip()
@@ -512,19 +576,25 @@ class _ThinkingCollector:
                     "docs": self._docs[:4],
                 }
             )
-        if self._deep_think_steps:
+        post_txt = self._narrations_by_phase.get("POST_RETRIEVAL", "").strip()
+        if post_txt:
+            irrrs.append({"type": "narration", "phase": "POST_RETRIEVAL", "text": post_txt})
+        deep_thought = (
+            self._thoughts_by_phase.get("REPAIR") or self._thoughts_by_phase.get("GENERATION") or ""
+        ).strip()
+        if self._deep_think_steps or deep_thought:
             irrrs.append(
                 {
                     "type": "think",
                     "phase": "continue",
                     "title": "Tổng hợp & đối chiếu nguồn",
                     "steps": self._deep_think_steps[:8],
+                    **({"thought": deep_thought} if deep_thought else {}),
                 }
             )
-        for phase_key in ("POST_RETRIEVAL", "REPAIR"):
-            trans_txt = self._narrations_by_phase.get(phase_key, "").strip()
-            if trans_txt:
-                irrrs.append({"type": "narration", "phase": phase_key, "text": trans_txt})
+        repair_txt = self._narrations_by_phase.get("REPAIR", "").strip()
+        if repair_txt:
+            irrrs.append({"type": "narration", "phase": "REPAIR", "text": repair_txt})
         return {
             "summary": summary,
             "docs": self._docs[:4],
@@ -605,17 +675,26 @@ def create_app(
     app = FastAPI()
     app.add_middleware(_SecurityHeadersMiddleware)
     app.add_middleware(_RequestBodyLimit, max_bytes=MAX_REQUEST_BYTES)
-    # ponytail: một request GPU mỗi lúc; thêm hàng đợi khi cần phục vụ nhiều người đồng thời.
-    ask_lock = threading.Lock()
+    # Cho phép tối đa 8 lượt hỏi đồng thời (đoạn GPU tự tuần tự hóa ngắn ~2s qua _gpu_lock).
+    max_concurrent_asks = max(1, int(os.environ.get("LEXI_MAX_CONCURRENT_ASKS", "8") or 8))
+    ask_lock = threading.Semaphore(max_concurrent_asks)
     resolved_rpm = (
         rate_limit_per_minute
         if rate_limit_per_minute is not None
         else int(os.environ.get("LEXI_RATE_LIMIT_PER_MIN", "60") or 60)
     )
     rate_limiter = _ClientRateLimiter(max_requests_per_minute=resolved_rpm)
-    expected_worker_token = (
-        worker_token or os.environ.get("GPU_WORKER_TOKEN") or ""
-    ).strip() or None
+    # Trên Web Gateway (RemoteGPUService) biến môi trường GPU_WORKER_TOKEN dùng làm mã gọi ra GPU worker,
+    # KHÔNG dùng để bắt trình duyệt người dùng gửi X-Worker-Token vào POST /api/ask.
+    is_remote_gateway = bool(
+        getattr(service, "gpu_url", None) or type(service).__name__ == "RemoteGPUService"
+    )
+    if worker_token is not None:
+        expected_worker_token = worker_token.strip() or None
+    elif is_remote_gateway:
+        expected_worker_token = None
+    else:
+        expected_worker_token = (os.environ.get("GPU_WORKER_TOKEN") or "").strip() or None
     auth_cfg = auth_config or AuthConfig.from_env()
     exchange_fn = oauth_exchange or exchange_google_code
     email_auth = EmailPasswordAuthService(auth_cfg, email_sender=email_sender)
@@ -1371,7 +1450,12 @@ def create_app(
             return res
         except (QueryCompilationError, ValueError):
             raise HTTPException(status_code=422, detail="Dữ liệu yêu cầu không hợp lệ.") from None
-        except Exception:
+        except Exception as exc:
+            from labor_law_rag.api.remote_gpu import GPUWorkerUnavailableError
+
+            if isinstance(exc, GPUWorkerUnavailableError):
+                logger.warning("GPU worker unavailable: %s", exc)
+                raise HTTPException(status_code=503, detail=str(exc)) from None
             logger.exception("QA execution failed")
             raise HTTPException(status_code=500, detail="Không thể xử lý yêu cầu.") from None
 
@@ -1458,25 +1542,30 @@ def create_app(
                     resolved_base, request.context_attachments
                 )
 
-            db.append_message(
-                conv_id,
-                role="user",
-                text=request.question,
-                user_id=user_id,
-                payload={
-                    "question": request.question,
-                    "system": request.system,
-                    "legal_as_of": request.legal_as_of,
-                    "legal_interval": request.legal_interval,
-                    "case_facts": request.case_facts,
-                    **(
-                        {"context_attachments": request.context_attachments}
-                        if request.context_attachments
-                        else {}
-                    ),
-                    **({"model_profile": request.model_profile} if request.model_profile else {}),
-                },
-            )
+            if not _is_duplicate_orphan_user(existing_msgs, request.question):
+                db.append_message(
+                    conv_id,
+                    role="user",
+                    text=request.question,
+                    user_id=user_id,
+                    payload={
+                        "question": request.question,
+                        "system": request.system,
+                        "legal_as_of": request.legal_as_of,
+                        "legal_interval": request.legal_interval,
+                        "case_facts": request.case_facts,
+                        **(
+                            {"context_attachments": request.context_attachments}
+                            if request.context_attachments
+                            else {}
+                        ),
+                        **(
+                            {"model_profile": request.model_profile}
+                            if request.model_profile
+                            else {}
+                        ),
+                    },
+                )
 
         collector = _ThinkingCollector() if (db is not None and conv_id) else None
         emit_lock = threading.Lock()
@@ -1546,7 +1635,7 @@ def create_app(
             title_thread.start()
         if title_thread is not None:
             title_thread.join(timeout=1.0)
-        if db is not None and conv_id and isinstance(response, dict):
+        if db is not None and conv_id and _is_persistable_assistant_response(response):
             thinking_snap = (
                 collector.snapshot(response)
                 if collector is not None
@@ -1588,6 +1677,27 @@ def create_app(
         if forwarded:
             return forwarded
         return (http_request.client.host if http_request.client else "") or "unknown"
+
+    @app.post("/api/helper")
+    def helper_complete(
+        request: HelperRequest,
+        x_worker_token: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        require_worker_token(x_worker_token)
+        helper = getattr(service, "local_helper", None)
+        if helper is None or not getattr(helper, "ready", False):
+            raise HTTPException(
+                status_code=503, detail="LocalHelperLLM chưa được kích hoạt trên GPU worker."
+            )
+        text = helper.complete(
+            [
+                {"role": "system", "content": request.system_prompt},
+                {"role": "user", "content": request.user_content},
+            ],
+            max_tokens=request.max_tokens,
+            temperature=request.temperature,
+        )
+        return {"task": request.task, "text": text, "model": helper.model_info.get("name")}
 
     @app.post("/api/ask")
     def ask(

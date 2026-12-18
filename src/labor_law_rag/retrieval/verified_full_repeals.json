@@ -1,0 +1,1108 @@
+{
+  "schema_version": 1,
+  "source_catalog": "official_v2_r9_s3_catalog.sqlite3",
+  "note": "Các văn bản bị bãi bỏ/thay thế toàn bộ có bằng chứng nguyên văn ở Điều hiệu lực thi hành nhưng metadata gốc VBPL để effective_to=null. Chỉ dùng đóng hiệu lực cho Web Demo runtime (không sửa validity.jsonl đóng băng của benchmark).",
+  "count": 110,
+  "by_doc_id": {
+    "101872": {
+      "doc_id": "101872",
+      "document_number": "103/2016/QH13",
+      "replaced_on": "2026-07-01",
+      "replaced_by_doc_id": "185899",
+      "replaced_by_number": "126/2025/QH15",
+      "source_provision_id": "185899:article:50",
+      "source_locator": "Điều 50",
+      "source_span": "4. Luật Báo chí số 103/2016/QH13 đã được sửa đổi, bổ sung một số điều theo Luật số 35/2018/QH14 và Luật số 93/2025/QH15 hết hiệu lực kể từ ngày Luật này có hiệu l"
+    },
+    "110298": {
+      "doc_id": "110298",
+      "document_number": "12-TTLB",
+      "replaced_on": "2013-11-15",
+      "replaced_by_doc_id": "32752",
+      "replaced_by_number": "28/2013/TTLT-BYT-BLĐTBXH",
+      "source_provision_id": "32752:article:5",
+      "source_locator": "Điều 5",
+      "source_span": "2. Thông tư liên bộ số 12-TTLB ngày 26 tháng 7 năm 1995 của liên Bộ Y tế - Bộ Lao động - Thương binh và Xã hội qui định về tiêu chuẩn thương tật và tiêu chuẩn b"
+    },
+    "110975": {
+      "doc_id": "110975",
+      "document_number": "52/2016/TT-BTC",
+      "replaced_on": "2023-11-02",
+      "replaced_by_doc_id": "163439",
+      "replaced_by_number": "67/2023/TT-BTC",
+      "source_provision_id": "163439:article:62",
+      "source_locator": "Điều 62",
+      "source_span": "hưu trí và quỹ hưu trí tự nguyện; h) Thông tư số 52/2016/TT-BTC ngày 21 tháng 3 năm 2016 của Bộ Tài chính hướng dẫn triển khai sản phẩm bảo hiểm liên kết chung trừ Phụ lục I. Phụ lục I ban hành"
+    },
+    "112025": {
+      "doc_id": "112025",
+      "document_number": "73/2016/NĐ-CP",
+      "replaced_on": "2023-07-01",
+      "replaced_by_doc_id": "163441",
+      "replaced_by_number": "46/2023/NĐ-CP",
+      "source_provision_id": "163441:article:122",
+      "source_locator": "Điều 122",
+      "source_span": "ịnh này thay thế các văn bản sau: a) Nghị định số 73/2016/NĐ-CP ngày 01 tháng 7 năm 2016 của Chính phủ quy định chi tiết thi hành Luật Kinh doanh bảo hiểm và Luật sửa đổi, bổ sung một số điều c"
+    },
+    "113407": {
+      "doc_id": "113407",
+      "document_number": "136/2016/NĐ-CP",
+      "replaced_on": "2021-12-21",
+      "replaced_by_doc_id": "155947",
+      "replaced_by_number": "116/2021/NĐ-CP",
+      "source_provision_id": "155947:article:86",
+      "source_locator": "Điều 86",
+      "source_span": "đưa vào cơ sở cai nghiện bắt buộc. - Nghị định số 136/2016/NĐ-CP ngày 09 tháng 9 năm 2016 của Chính phủ sửa đổi, bổ sung một số điều của Nghị định số 221/2013/NĐ-CP ngày 30 tháng 12 năm 2013 của"
+    },
+    "117381": {
+      "doc_id": "117381",
+      "document_number": "50/2016/QĐ-TTg",
+      "replaced_on": "2020-12-31",
+      "replaced_by_doc_id": "147305",
+      "replaced_by_number": "33/2020/QĐ-TTg",
+      "source_provision_id": "147305:article:11",
+      "source_locator": "Điều 11",
+      "source_span": "ngày 31 tháng 12 năm 2020; thay thế Quyết định số 50/2016/QĐ-TTg ngày 03 tháng 11 năm 2016 của Thủ tướng Chính phủ về Tiêu chí xác định thôn đặc biệt khó khăn, xã thuộc vùng dân tộc thiểu số và"
+    },
+    "118396": {
+      "doc_id": "118396",
+      "document_number": "184/2016/TT-BTC",
+      "replaced_on": "2020-11-06",
+      "replaced_by_doc_id": "146141",
+      "replaced_by_number": "82/2020/TT-BTC",
+      "source_provision_id": "146141:article:7",
+      "source_locator": "Điều 7",
+      "source_span": "ngày 6 tháng 11 năm 2020 và thay thế Thông tư số 184/2016/TT-BTC ngày 08 tháng 11 năm 2016 của Bộ trưởng Bộ Tài chính quy định mức thu, chế độ thu, nộp, quản lý và sử dụng phí thẩm định điều kiệ"
+    },
+    "118604": {
+      "doc_id": "118604",
+      "document_number": "47/2016/TT-BLĐTBXH",
+      "replaced_on": "2021-12-15",
+      "replaced_by_doc_id": "150872",
+      "replaced_by_number": "14/2021/TT-BLĐTBXH",
+      "source_provision_id": "150872:article:59",
+      "source_locator": "Điều 59",
+      "source_span": "2. Thông tư số 47/2016/TT-BLĐTBXH ngày 28 tháng 12 năm 2016 của Bộ trưởng Bộ Lao động - Thương binh và Xã hội quy định về Điều lệ trường trung cấp hết hiệu lực kể"
+    },
+    "119519": {
+      "doc_id": "119519",
+      "document_number": "08/2017/TT-BLĐTBXH",
+      "replaced_on": "2024-06-25",
+      "replaced_by_doc_id": "167623",
+      "replaced_by_number": "05/2024/TT-BLĐTBXH",
+      "source_provision_id": "167623:article:24",
+      "source_locator": "Điều 24",
+      "source_span": "2. Thông tư số 08/2017/TT-BLĐTBXH ngày 10 tháng 3 năm 2017 của Bộ trưởng Bộ Lao động - Thương binh và Xã hội quy định chuẩn về chuyên môn, nghiệp vụ của nhà giáo g"
+    },
+    "119529": {
+      "doc_id": "119529",
+      "document_number": "53/2016/TT-BLĐTBXH",
+      "replaced_on": "2020-03-01",
+      "replaced_by_doc_id": "156017",
+      "replaced_by_number": "36/2019/TT-BLĐTBXH",
+      "source_provision_id": "156017:article:3",
+      "source_locator": "Điều 3",
+      "source_span": "2. Thông tư số 53/2016/TT-BLĐTBXH ngày 28 tháng 12 năm 2016 của Bộ Lao động - Thương binh và Xã hội về việc ban hành Danh mục các loại máy, thiết bị, vật tư, chất"
+    },
+    "12008": {
+      "doc_id": "12008",
+      "document_number": "08/2009/TT-BLĐTBXH",
+      "replaced_on": "2013-07-01",
+      "replaced_by_doc_id": "40180",
+      "replaced_by_number": "05/2013/TT-BLĐTBXH",
+      "source_provision_id": "40180:article:54",
+      "source_locator": "Điều 54",
+      "source_span": "TT-BLĐTBXH ngày 15 tháng 11 năm 2007, Thông tư số 08/2009/TT-BLĐTBXH ngày 07 tháng 4 năm 2009 của Bộ Lao động - Thương binh và Xã hội."
+    },
+    "120907": {
+      "doc_id": "120907",
+      "document_number": "09/2017/TT-BLĐTBXH",
+      "replaced_on": "2022-05-15",
+      "replaced_by_doc_id": "153460",
+      "replaced_by_number": "04/2022/TT-BLĐTBXH",
+      "source_provision_id": "153460:article:39",
+      "source_locator": "Điều 39",
+      "source_span": "u lực kể từ ngày 15 tháng 5 năm 2022. Thông tư số 09/2017/TT-BLĐTBXH ngày 13 tháng 3 năm 2017 của Bộ trưởng Bộ Lao động - Thương binh và Xã hội Quy định việc tổ chức thực hiện chương trình đào tạo t"
+    },
+    "122601": {
+      "doc_id": "122601",
+      "document_number": "50/2017/TT-BTC",
+      "replaced_on": "2023-11-02",
+      "replaced_by_doc_id": "163439",
+      "replaced_by_number": "67/2023/TT-BTC",
+      "source_provision_id": "163439:article:62",
+      "source_locator": "Điều 62",
+      "source_span": "này thay thế các thông tư sau đây: a) Thông tư số 50/2017/TT-BTC ngày 15 tháng 5 năm 2017 của Bộ Tài chính hướng dẫn thi hành Nghị định số 73/2016/NĐ-CP ngày 01 tháng 7 năm 2016 của Chính phủ qu"
+    },
+    "123039": {
+      "doc_id": "123039",
+      "document_number": "18/2007/QĐ-BLĐTBXH",
+      "replaced_on": "2022-02-01",
+      "replaced_by_doc_id": "162453",
+      "replaced_by_number": "21/2021/TT-BLĐTBXH",
+      "source_provision_id": "162453:article:16",
+      "source_locator": "Điều 16",
+      "source_span": "o động đi làm việc ở nước ngoài; d) Quyết định số 18/2007/QĐ-BLĐTBXH ngày 18 tháng 7 năm 2007 của Bộ trưởng Bộ Lao động- Thương binh và Xã hội ban hành chương trình bồi dưỡng kiến thức cần thiết cho"
+    },
+    "123041": {
+      "doc_id": "123041",
+      "document_number": "20/2007/QĐ-BLĐTBXH",
+      "replaced_on": "2022-02-01",
+      "replaced_by_doc_id": "162453",
+      "replaced_by_number": "21/2021/TT-BLĐTBXH",
+      "source_provision_id": "162453:article:16",
+      "source_locator": "Điều 16",
+      "source_span": "ớc khi đi làm việc ở nước ngoài; đ) Quyết định số 20/2007/QĐ-BLĐTBXH ngày 02 tháng 8 năm 2007 của Bộ trưởng Bộ Lao động- Thương binh và Xã hội ban hành chứng chỉ bồi dưỡng kiến thức cần thiết cho ng"
+    },
+    "123104": {
+      "doc_id": "123104",
+      "document_number": "1614/2003/QĐ-BLĐTBXH",
+      "replaced_on": "2023-02-15",
+      "replaced_by_doc_id": "169618",
+      "replaced_by_number": "29/2022/TT-BLĐTBXH",
+      "source_provision_id": "169618:article:29",
+      "source_locator": "Điều 29",
+      "source_span": "ông tư này có hiệu lực thi hành: a) Quyết định số 1614/2003/QĐ-BLĐTBXH ngày 08 tháng 12 năm 2003 của Bộ Lao động - Thương binh và Xã hội ban hành tiêu chuẩn một số chức danh chuyên môn và áp dụng tiêu"
+    },
+    "126319": {
+      "doc_id": "126319",
+      "document_number": "141/2017/NĐ-CP",
+      "replaced_on": "2019-01-01",
+      "replaced_by_doc_id": "132862",
+      "replaced_by_number": "157/2018/NĐ-CP",
+      "source_provision_id": "132862:article:6",
+      "source_locator": "Điều 6",
+      "source_span": "i hành từ ngày 01 tháng 01 năm 2019. Nghị định số 141/2017/NĐ-CP ngày 07 tháng 12 năm 2017 của chính phủ quy định mức lương tối thiểu vùng đối với người lao động làm việc theo hợp đồng lao động"
+    },
+    "126360": {
+      "doc_id": "126360",
+      "document_number": "29/2017/TT-BLĐTBXH",
+      "replaced_on": "2022-05-20",
+      "replaced_by_doc_id": "153461",
+      "replaced_by_number": "05/2022/TT-BLĐTBXH",
+      "source_provision_id": "153461:article:11",
+      "source_locator": "Điều 11",
+      "source_span": "u lực kể từ ngày 20 tháng 5 năm 2022. Thông tư số 29/2017/TT-BLĐTBXH ngày 15 tháng 12 năm 2017 của Bộ trưởng Bộ Lao động - Thương binh và Xã hội quy định về liên kết tổ chức thực hiện chương trình đ"
+    },
+    "12683": {
+      "doc_id": "12683",
+      "document_number": "63/2008/QĐ-BLĐTBXH",
+      "replaced_on": "2015-10-23",
+      "replaced_by_doc_id": "80449",
+      "replaced_by_number": "18/2015/TTLT-BGDĐT-BLĐTBXH",
+      "source_provision_id": "80449:article:14",
+      "source_locator": "Điều 14",
+      "source_span": "học Giáo dục quốc phòng - an ninh; Quyết định số 63/2008/QĐ-BLĐTBXH ngày 25 tháng 11 năm 2008 của Bộ Lao động - Thương binh và Xã hội ban hành Quy chế tổ chức dạy, học và đánh giá kết quả học tập m"
+    },
+    "12693": {
+      "doc_id": "12693",
+      "document_number": "06/2008/PL-UBTVQH12",
+      "replaced_on": "2024-07-01",
+      "replaced_by_doc_id": "168904",
+      "replaced_by_number": "30/2023/QH15",
+      "source_provision_id": "168904:article:33",
+      "source_locator": "Điều 33",
+      "source_span": "2. Pháp lệnh Công an xã số 06/2008/PL-UBTVQH12 hết hiệu lực kể từ ngày Luật này có hiệu lực thi hành."
+    },
+    "127177": {
+      "doc_id": "127177",
+      "document_number": "35/2017/TT-BLĐTBXH",
+      "replaced_on": "2022-02-01",
+      "replaced_by_doc_id": "162452",
+      "replaced_by_number": "20/2021/TT-BLĐTBXH",
+      "source_provision_id": "162452:article:18",
+      "source_locator": "Điều 18",
+      "source_span": "2. Thông tư số 35/2017/TT-BLĐTBXH ngày 29/12/2017 hết hiệu lực thi hành kể từ ngày Thông tư này có hiệu lực thi hành."
+    },
+    "127320": {
+      "doc_id": "127320",
+      "document_number": "36/2017/TT-BLĐTBXH",
+      "replaced_on": "2023-07-30",
+      "replaced_by_doc_id": "161041",
+      "replaced_by_number": "05/2023/TT-BLĐTBXH",
+      "source_provision_id": "161041:article:2",
+      "source_locator": "Điều 2",
+      "source_span": "u lực thi hành. Thông tư này thay thế Thông tư số 36/2017/TT-BLĐTBXH ngày 29 tháng 12 năm 2017 của Bộ trưởng Bộ Lao động - Thương binh và Xã hội ban hành Danh mục ngành, nghề học nặng nhọc, độc hại,"
+    },
+    "127406": {
+      "doc_id": "127406",
+      "document_number": "38/2017/TT-BLĐTBXH",
+      "replaced_on": "2022-06-01",
+      "replaced_by_doc_id": "153814",
+      "replaced_by_number": "06/2022/TT-BLĐTBXH",
+      "source_provision_id": "153814:article:17",
+      "source_locator": "Điều 17",
+      "source_span": "2. Thông tư số 38/2017/TT-BLĐTBXH ngày 29 tháng 12 năm 2017 của Bộ trưởng Bộ Lao động - Thương binh và Xã hội quy định chương trình bồi dưỡng nghiệp vụ sư phạm cho"
+    },
+    "127555": {
+      "doc_id": "127555",
+      "document_number": "26/2017/TT-BLĐTBXH",
+      "replaced_on": "2022-03-01",
+      "replaced_by_doc_id": "155991",
+      "replaced_by_number": "28/2021/TT-BLĐTBXH",
+      "source_provision_id": "155991:article:18",
+      "source_locator": "Điều 18",
+      "source_span": "tai nạn lao động, bệnh nghề nghiệp và Thông tư số 26/2017/TT-BLĐTBXH ngày 20 tháng 9 năm 2017 của Bộ trưởng Bộ Lao động - Thương binh và Xã hội quy định và hướng dẫn thực hiện chế độ Bảo hiểm tai nạ"
+    },
+    "12807": {
+      "doc_id": "12807",
+      "document_number": "14/2008/QH12",
+      "replaced_on": "2025-10-01",
+      "replaced_by_doc_id": "179941",
+      "replaced_by_number": "67/2025/QH15",
+      "source_provision_id": "179941:article:19",
+      "source_locator": "Điều 19",
+      "source_span": "2. Luật Thuế thu nhập doanh nghiệp số 14/2008/QH12 đã được sửa đổi, bổ sung một số điều theo Luật số 32/2013/QH13, Luật số 71/2014/QH13, Luật số 61/2020/QH14, Luật số 12/2022/QH15"
+    },
+    "13131": {
+      "doc_id": "13131",
+      "document_number": "25/2007/TT-BLĐTBXH",
+      "replaced_on": "2013-07-01",
+      "replaced_by_doc_id": "40180",
+      "replaced_by_number": "05/2013/TT-BLĐTBXH",
+      "source_provision_id": "40180:article:54",
+      "source_locator": "Điều 54",
+      "source_span": "TT-BLĐTBXH ngày 16 tháng 01 năm 2007, Thông tư số 25/2007/TT-BLĐTBXH ngày 15 tháng 11 năm 2007, Thông tư số 08/2009/TT-BLĐTBXH ngày 07 tháng 4 năm 2009 của Bộ Lao động - Thương binh và Xã hội."
+    },
+    "131334": {
+      "doc_id": "131334",
+      "document_number": "54/2018/NĐ-CP",
+      "replaced_on": "2025-12-16",
+      "replaced_by_doc_id": "185166",
+      "replaced_by_number": "321/2025/NĐ-CP",
+      "source_provision_id": "185166:article:9",
+      "source_locator": "Điều 9",
+      "source_span": "hị định này có hiệu lực thi hành: a) Nghị định số 54/2018/NĐ-CP ngày 16 tháng 4 năm 2018 của Chính phủ hướng dẫn việc lấy ý kiến cử tri về thành lập, giải thể, nhập, chia, điều chỉnh địa giới đ"
+    },
+    "131643": {
+      "doc_id": "131643",
+      "document_number": "148/2018/NĐ-CP",
+      "replaced_on": "2021-02-01",
+      "replaced_by_doc_id": "152668",
+      "replaced_by_number": "145/2020/NĐ-CP",
+      "source_provision_id": "152668:article:114",
+      "source_locator": "Điều 114",
+      "source_span": "ột số nội dung của Bộ luật Lao động; Nghị định số 148/2018/NĐ-CP ngày 24 tháng 10 năm 2018 của Chính phủ sửa đổi, bổ sung một số điều của Nghị định số 05/2015/NĐ-CP ngày 12 tháng 01 năm 2015 của"
+    },
+    "132028": {
+      "doc_id": "132028",
+      "document_number": "149/2018/NĐ-CP",
+      "replaced_on": "2021-02-01",
+      "replaced_by_doc_id": "152668",
+      "replaced_by_number": "145/2020/NĐ-CP",
+      "source_provision_id": "152668:article:114",
+      "source_locator": "Điều 114",
+      "source_span": "thực hiện cho thuê lại lao động; d) Nghị định số 149/2018/NĐ-CP ngày 07 tháng 11 năm 2018 của Chính phủ quy định chi tiết khoản 3 Điều 63 của Bộ luật Lao động về thực hiện quy chế dân chủ ở cơ"
+    },
+    "132621": {
+      "doc_id": "132621",
+      "document_number": "23/2018/TT-BLĐTBXH",
+      "replaced_on": "2026-11-10",
+      "replaced_by_doc_id": "46043660-bd5f-11f1-a969-51b14c5ba8dd",
+      "replaced_by_number": "79/2026/TT-BGDĐT",
+      "source_provision_id": "46043660-bd5f-11f1-a969-51b14c5ba8dd:article:2",
+      "source_locator": "Điều 2",
+      "source_span": "c đào tạo từ xa, tự học có hướng dẫn; Thông tư số 23/2018/TT-BLĐTBXH ngày 06 tháng 12 năm 2018 của Bộ trưởng Bộ Lao động - Thương binh và Xã hội quy định về hồ sơ, sổ sách trong đào tạo trình độ tru"
+    },
+    "132862": {
+      "doc_id": "132862",
+      "document_number": "157/2018/NĐ-CP",
+      "replaced_on": "2020-01-01",
+      "replaced_by_doc_id": "139094",
+      "replaced_by_number": "90/2019/NĐ-CP",
+      "source_provision_id": "139094:article:6",
+      "source_locator": "Điều 6",
+      "source_span": "i hành từ ngày 01 tháng 01 năm 2020. Nghị định số 157/2018/NĐ-CP ngày 16 tháng 11 năm 2018 của Chính phủ quy định mức lương tối thiểu vùng đối với người lao động làm việc theo họp đồng lao động"
+    },
+    "132957": {
+      "doc_id": "132957",
+      "document_number": "24/2018/QH14",
+      "replaced_on": "2026-07-01",
+      "replaced_by_doc_id": "187039",
+      "replaced_by_number": "116/2025/QH15",
+      "source_provision_id": "187039:article:44",
+      "source_locator": "Điều 44",
+      "source_span": "u theo Luật số 35/2018/QH14; Luật An ninh mạng số 24/2018/QH14 hết hiệu lực kể từ ngày Luật này có hiệu lực thi hành."
+    },
+    "134611": {
+      "doc_id": "134611",
+      "document_number": "29/2019/NĐ-CP",
+      "replaced_on": "2021-02-01",
+      "replaced_by_doc_id": "152668",
+      "replaced_by_number": "145/2020/NĐ-CP",
+      "source_provision_id": "152668:article:114",
+      "source_locator": "Điều 114",
+      "source_span": "số nội dung của Bộ luật Lao động; c) Nghị định số 29/2019/NĐ-CP ngày 20 tháng 3 năm 2019 của Chính phủ quy định chi tiết thi hành khoản 3 Điều 54 của Bộ luật Lao động về việc cấp phép hoạt động"
+    },
+    "135972": {
+      "doc_id": "135972",
+      "document_number": "33/2018/TT-BLĐTBXH",
+      "replaced_on": "2026-11-10",
+      "replaced_by_doc_id": "46043660-bd5f-11f1-a969-51b14c5ba8dd",
+      "replaced_by_number": "79/2026/TT-BGDĐT",
+      "source_provision_id": "46043660-bd5f-11f1-a969-51b14c5ba8dd:article:2",
+      "source_locator": "Điều 2",
+      "source_span": "hội quy định về đào tạo thường xuyên; Thông tư số 33/2018/TT-BLĐTBXH ngày 26 tháng 12 năm 2018 của Bộ trưởng Bộ Lao động - Thương binh và Xã hội quy định về đào tạo trình độ cao đẳng, trung cấp, sơ"
+    },
+    "135975": {
+      "doc_id": "135975",
+      "document_number": "28/2018/TT-BLĐTBXH",
+      "replaced_on": "2022-06-01",
+      "replaced_by_doc_id": "153814",
+      "replaced_by_number": "06/2022/TT-BLĐTBXH",
+      "source_provision_id": "153814:article:17",
+      "source_locator": "Điều 17",
+      "source_span": "ghiệp vụ sư phạm dạy trình độ sơ cấp; Thông tư số 28/2018/TT-BLĐTBXH ngày 25 tháng 12 năm 2018 của Bộ trưởng Bộ Lao động - Thương binh và Xã hội quy định chương trình bồi dưỡng nghiệp vụ sư phạm cho"
+    },
+    "135978": {
+      "doc_id": "135978",
+      "document_number": "25/2018/TT-BLĐTBXH",
+      "replaced_on": "2023-02-15",
+      "replaced_by_doc_id": "169618",
+      "replaced_by_number": "29/2022/TT-BLĐTBXH",
+      "source_provision_id": "169618:article:29",
+      "source_locator": "Điều 29",
+      "source_span": "iện của cơ sở cai nghiện bắt buộc; c) Thông tư số 25/2018/TT-BLĐTBXH ngày 10 tháng 12 năm 2018 của Bộ Lao động - Thương binh và Xã hội hướng dẫn chức năng, nhiệm vụ, cơ cấu tổ chức, vị trí việc làm"
+    },
+    "141147": {
+      "doc_id": "141147",
+      "document_number": "28/2020/NĐ-CP",
+      "replaced_on": "2022-01-17",
+      "replaced_by_doc_id": "153913",
+      "replaced_by_number": "12/2022/NĐ-CP",
+      "source_provision_id": "153913:article:62",
+      "source_locator": "Điều 62",
+      "source_span": "2. Nghị định số 28/2020/NĐ-CP ngày 01 tháng 3 năm 2020 của Chính phủ quy định xử phạt vi phạm hành chính trong lĩnh vực lao động, bảo hiểm xã hội, đưa người la"
+    },
+    "14220": {
+      "doc_id": "14220",
+      "document_number": "02/2007/TT-BLĐTBXH",
+      "replaced_on": "2013-07-01",
+      "replaced_by_doc_id": "40180",
+      "replaced_by_number": "05/2013/TT-BLĐTBXH",
+      "source_provision_id": "40180:article:54",
+      "source_locator": "Điều 54",
+      "source_span": "/TT-BLĐTBXH ngày 26 tháng 7 năm 2006, Thông tư số 02/2007/TT-BLĐTBXH ngày 16 tháng 01 năm 2007, Thông tư số 25/2007/TT-BLĐTBXH ngày 15 tháng 11 năm 2007, Thông tư số 08/2009/TT-BLĐTBXH ngày 07 tháng"
+    },
+    "143893": {
+      "doc_id": "143893",
+      "document_number": "94/2020/NĐ-CP",
+      "replaced_on": "2025-05-05",
+      "replaced_by_doc_id": "177779",
+      "replaced_by_number": "97/2025/NĐ-CP",
+      "source_provision_id": "177779:article:15",
+      "source_locator": "Điều 15",
+      "source_span": "hị định này có hiệu lực thi hành: a) Nghị định số 94/2020/NĐ-CP ngày 21 tháng 8 năm 2020 của Chính phủ quy định cơ chế, chính sách ưu đãi đối với Trung tâm Đổi mới sáng tạo Quốc gia; b) Điều 11"
+    },
+    "14688": {
+      "doc_id": "14688",
+      "document_number": "109/2006/TTLT/BTC-BLĐTBXH",
+      "replaced_on": "2012-07-06",
+      "replaced_by_doc_id": "27590",
+      "replaced_by_number": "79/2012/TTLT-BTC-BLĐTBXH",
+      "source_provision_id": "27590:article:5",
+      "source_locator": "Điều 5",
+      "source_span": "ừ ngày 5 tháng 7 năm 2012 và thay thế Thông tư số 109/2006/TTLT/BTC-BLĐTBXH ngày 22/11/2006 của Bộ Tài chính và Bộ Lao động - Thương binh và Xã hội về hướng dẫn nội dung chi, mức chi, quản lý kinh phí Hội"
+    },
+    "14832": {
+      "doc_id": "14832",
+      "document_number": "78/2006/QH11",
+      "replaced_on": "2019-07-01",
+      "replaced_by_doc_id": "136036",
+      "replaced_by_number": "38/2019/QH14",
+      "source_provision_id": "136036:article:151",
+      "source_locator": "Điều 151",
+      "source_span": "3. Luật Quản lý thuế số 78/2006/QH11 đã được sửa đổi, bổ sung một số điều theo Luật số 21/2012/QH13, Luật số 71/2014/QH13 và Luật số 106/2016/QH13 hết hiệu lực kể từ"
+    },
+    "148950": {
+      "doc_id": "148950",
+      "document_number": "05/2021/TT-BLĐTBXH",
+      "replaced_on": "2026-11-03",
+      "replaced_by_doc_id": "05aa94a0-c58a-11f1-8281-85f03d759f4a",
+      "replaced_by_number": "76/2026/TT-BGDĐT",
+      "source_provision_id": "05aa94a0-c58a-11f1-8281-85f03d759f4a:article:2",
+      "source_locator": "Điều 2",
+      "source_span": "ng 11 năm 2026. Thông tư này thay thế Thông tư số 05/2021/TT-BLĐTBXH ngày 07 tháng 7 năm 2021 của Bộ trưởng Bộ Lao động - Thương binh và Xã hội quy định quy chế tuyển sinh và xác định chỉ tiêu tuyển"
+    },
+    "149242": {
+      "doc_id": "149242",
+      "document_number": "01/2018/TT-VPCP",
+      "replaced_on": "2025-09-15",
+      "replaced_by_doc_id": "184515",
+      "replaced_by_number": "03/2025/TT-VPCP",
+      "source_provision_id": "184515:article:17",
+      "source_locator": "Điều 17",
+      "source_span": "2. Thông tư số 01/2018/TT-VPCP ngày 23 tháng 11 năm 2018 của Bộ trưởng, Chủ nhiệm Văn phòng Chính phủ hướng dẫn thi hành một số quy định của Nghị định số 61/201"
+    },
+    "152735": {
+      "doc_id": "152735",
+      "document_number": "19/2021/TT-BLĐTBXH",
+      "replaced_on": "2026-01-01",
+      "replaced_by_doc_id": "185557",
+      "replaced_by_number": "26/2025/TT-BNV",
+      "source_provision_id": "185557:article:4",
+      "source_locator": "Điều 4",
+      "source_span": "2. Thông tư số 19/2021/TT-BLĐTBXH ngày 15 tháng 12 năm 2021 của Bộ trưởng Bộ Lao động - Thương binh và Xã hội ban hành Danh mục vùng có điều kiện kinh tế - xã hội"
+    },
+    "153460": {
+      "doc_id": "153460",
+      "document_number": "04/2022/TT-BLĐTBXH",
+      "replaced_on": "2026-11-10",
+      "replaced_by_doc_id": "46043660-bd5f-11f1-a969-51b14c5ba8dd",
+      "replaced_by_number": "79/2026/TT-BGDĐT",
+      "source_provision_id": "46043660-bd5f-11f1-a969-51b14c5ba8dd:article:2",
+      "source_locator": "Điều 2",
+      "source_span": "rình độ trung cấp, trình độ cao đẳng; Thông tư số 04/2022/TT-BLĐTBXH ngày 30 tháng 3 năm 2022 của Bộ trưởng Bộ Lao động - Thương binh và Xã hội quy định việc tổ chức đào tạo trình độ trung cấp, trìn"
+    },
+    "15357": {
+      "doc_id": "15357",
+      "document_number": "07/2006/TT-BLĐTBXH",
+      "replaced_on": "2013-07-01",
+      "replaced_by_doc_id": "40180",
+      "replaced_by_number": "05/2013/TT-BLĐTBXH",
+      "source_provision_id": "40180:article:54",
+      "source_locator": "Điều 54",
+      "source_span": "từ ngày 01 tháng 7 năm 2013 và thay thế Thông tư 07/2006/TT-BLĐTBXH ngày 26 tháng 7 năm 2006, Thông tư số 02/2007/TT-BLĐTBXH ngày 16 tháng 01 năm 2007, Thông tư số 25/2007/TT-BLĐTBXH ngày 15 tháng"
+    },
+    "155936": {
+      "doc_id": "155936",
+      "document_number": "12/2022/TT-BNNPTNT",
+      "replaced_on": "2024-12-11",
+      "replaced_by_doc_id": "173184",
+      "replaced_by_number": "22/2024/TT-BNNPTNT",
+      "source_provision_id": "173184:article:33",
+      "source_locator": "Điều 33",
+      "source_span": "2. Thông tư số 12/2022/TT-BNNPTNT ngày 20 tháng 9 năm 2022 của Bộ trưởng Bộ Nông nghiệp và Phát triển nông thôn hướng dẫn một số hoạt động về lâm nghiệp thực hiện"
+    },
+    "16201": {
+      "doc_id": "16201",
+      "document_number": "45/2006/NĐ-CP",
+      "replaced_on": "2022-02-15",
+      "replaced_by_doc_id": "153459",
+      "replaced_by_number": "131/2021/NĐ-CP",
+      "source_provision_id": "153459:article:185",
+      "source_locator": "Điều 185",
+      "source_span": "Ưu đãi người có công với cách mạng; Nghị định số 45/2006/NĐ-CP ngày 28 tháng 4 năm 2006 của Chính phủ ban hành Điều lệ quản lý và sử dụng Quỹ đền ơn đáp nghĩa hết hiệu lực thi hành kể từ ngày"
+    },
+    "187172": {
+      "doc_id": "187172",
+      "document_number": "07/2026/TT-BGDĐT",
+      "replaced_on": "2026-10-01",
+      "replaced_by_doc_id": "0cf06390-bb29-11f1-ab95-5f5c42e26763",
+      "replaced_by_number": "67/2026/TT-BGDĐT",
+      "source_provision_id": "0cf06390-bb29-11f1-ab95-5f5c42e26763:article:26",
+      "source_locator": "Điều 26",
+      "source_span": "ngày 01 tháng 10 năm 2026 và thay thế Thông tư số 07/2026/TT-BGDĐT ngày 15 tháng 02 năm 2026 của Bộ trưởng Bộ Giáo dục và Đào tạo quy định chi tiết thi hành một số điều của Luật Thi đua, khen thưở"
+    },
+    "19676": {
+      "doc_id": "19676",
+      "document_number": "135/2004/NĐ-CP",
+      "replaced_on": "2021-12-21",
+      "replaced_by_doc_id": "155947",
+      "replaced_by_number": "116/2021/NĐ-CP",
+      "source_provision_id": "155947:article:86",
+      "source_locator": "Điều 86",
+      "source_span": "cơ sở cai nghiện ma túy tự nguyện. - Nghị định số 135/2004/NĐ-CP ngày 10 tháng 6 năm 2004 của Chính phủ quy định chế độ áp dụng biện pháp đưa vào cơ sở chữa bệnh, tổ chức hoạt động của cơ sở chữ"
+    },
+    "20860": {
+      "doc_id": "20860",
+      "document_number": "147/2003/NĐ-CP",
+      "replaced_on": "2021-12-21",
+      "replaced_by_doc_id": "155947",
+      "replaced_by_number": "116/2021/NĐ-CP",
+      "source_provision_id": "155947:article:86",
+      "source_locator": "Điều 86",
+      "source_span": "ghị định này có hiệu lực thi hành: - Nghị định số 147/2003/NĐ-CP ngày 02 tháng 12 năm 2003 của Chính phủ quy định về điều kiện, thủ tục cấp giấy phép và quản lý hoạt động của cơ sở cai nghiện ma"
+    },
+    "23709": {
+      "doc_id": "23709",
+      "document_number": "94/2009/NĐ-CP",
+      "replaced_on": "2021-12-21",
+      "replaced_by_doc_id": "155947",
+      "replaced_by_number": "116/2021/NĐ-CP",
+      "source_provision_id": "155947:article:86",
+      "source_locator": "Điều 86",
+      "source_span": "ười tự nguyện vào cơ sở chữa bệnh. - Nghị định số 94/2009/NĐ-CP ngày 26 tháng 10 năm 2009 của Chính phủ quy định chi tiết thi hành Luật sửa đổi, bổ sung một số điều của Luật Phòng, chống ma túy"
+    },
+    "23992": {
+      "doc_id": "23992",
+      "document_number": "61/2008/QĐ-BLĐTBXH",
+      "replaced_on": "2022-02-01",
+      "replaced_by_doc_id": "162453",
+      "replaced_by_number": "21/2021/TT-BLĐTBXH",
+      "source_provision_id": "162453:article:16",
+      "source_locator": "Điều 16",
+      "source_span": "ớc khi đi làm việc ở nước ngoài; e) Quyết định số 61/2008/QĐ-BLĐTBXH ngày 12 tháng 8 năm 2008 của Bộ trưởng Bộ Lao động- Thương binh và Xã hội về mức tiền môi giới người lao động hoàn trả cho doanh"
+    },
+    "24047": {
+      "doc_id": "24047",
+      "document_number": "60/2008/QĐ-BLĐTBXH",
+      "replaced_on": "2023-02-15",
+      "replaced_by_doc_id": "169618",
+      "replaced_by_number": "29/2022/TT-BLĐTBXH",
+      "source_provision_id": "169618:article:29",
+      "source_locator": "Điều 29",
+      "source_span": "a cơ sở cai nghiện ma túy công lập; d) Quyết định 60/2008/QĐ-BLĐTBXH ngày 25 tháng 07 năm 2008 của Bộ Lao động - Thương binh và Xã hội ban hành các Quy chế mẫu về quản lý học viên tại Trung tâm Chữa"
+    },
+    "26056": {
+      "doc_id": "26056",
+      "document_number": "21/2007/TT-BLĐTBXH",
+      "replaced_on": "2022-02-01",
+      "replaced_by_doc_id": "162453",
+      "replaced_by_number": "21/2021/TT-BLĐTBXH",
+      "source_provision_id": "162453:article:16",
+      "source_locator": "Điều 16",
+      "source_span": "bản sau đây hết hiệu lực thi hành: a) Thông tư số 21/2007/TT-BLĐTBXH ngày 08 tháng 10 năm 2007 của Bộ Lao động - Thương binh và Xã hội hướng dẫn chi tiết một số điều của Luật Người lao động Việt Nam"
+    },
+    "26172": {
+      "doc_id": "26172",
+      "document_number": "21/2011/TT-BTC",
+      "replaced_on": "2019-01-01",
+      "replaced_by_doc_id": "136144",
+      "replaced_by_number": "96/2018/TT-BTC",
+      "source_provision_id": "136144:article:6",
+      "source_locator": "Điều 6",
+      "source_span": "ngày 01 tháng 01 năm 2019 và thay thế Thông tư số 21/2011/TT-BTC ngày 28 tháng 02 năm 2011 của Bộ Tài chính quy định việc quản lý và sử dụng kinh phí chăm sóc sức khỏe ban đầu cho người cao tuổi"
+    },
+    "26355": {
+      "doc_id": "26355",
+      "document_number": "58/2010/QH12",
+      "replaced_on": "2026-07-01",
+      "replaced_by_doc_id": "185448",
+      "replaced_by_number": "129/2025/QH15",
+      "source_provision_id": "185448:article:43",
+      "source_locator": "Điều 43",
+      "source_span": "2. Luật Viên chức số 58/2010/QH12 đã được sửa đổi, bổ sung một số điều theo Luật số 52/2019/QH14 hết hiệu lực kể từ ngày Luật này có hiệu lực thi hành."
+    },
+    "26857": {
+      "doc_id": "26857",
+      "document_number": "138/2011/TT-BTC",
+      "replaced_on": "2017-01-01",
+      "replaced_by_doc_id": "113560",
+      "replaced_by_number": "133/2016/TT-BTC",
+      "source_provision_id": "113560:article:93",
+      "source_locator": "Điều 93",
+      "source_span": "/9/2006 của Bộ trưởng Bộ Tài chính và Thông tư số 138/2011/TT-BTC ngày 4/10/2011 của Bộ Tài chính."
+    },
+    "26900": {
+      "doc_id": "26900",
+      "document_number": "94/2011/NĐ-CP",
+      "replaced_on": "2021-12-21",
+      "replaced_by_doc_id": "155947",
+      "replaced_by_number": "116/2021/NĐ-CP",
+      "source_provision_id": "155947:article:86",
+      "source_locator": "Điều 86",
+      "source_span": ", cai nghiện ma túy tại cộng đồng. - Nghị định số 94/2011/NĐ-CP ngày 18 tháng 10 năm 2011 của Chính phủ sửa đổi, bổ sung một số điều của Nghị định số 147/2003/NĐ-CP ngày 02 tháng 12 năm 2003 củ"
+    },
+    "27960": {
+      "doc_id": "27960",
+      "document_number": "135/2012/TT-BTC",
+      "replaced_on": "2023-11-02",
+      "replaced_by_doc_id": "163439",
+      "replaced_by_number": "67/2023/TT-BTC",
+      "source_provision_id": "163439:article:62",
+      "source_locator": "Điều 62",
+      "source_span": "h nhiệm dân sự của chủ xe cơ giới; đ) Thông tư số 135/2012/TT-BTC ngày 15 tháng 8 năm 2012 của Bộ Tài chính hướng dẫn triển khai sản phẩm bảo hiểm liên kết đơn vị trừ Phụ lục II. Phụ lục II ban h"
+    },
+    "30416": {
+      "doc_id": "30416",
+      "document_number": "21/2012/TT-BLĐTBXH",
+      "replaced_on": "2016-08-15",
+      "replaced_by_doc_id": "117818",
+      "replaced_by_number": "17/2016/TT-BLĐTBXH",
+      "source_provision_id": "117818:article:11",
+      "source_locator": "Điều 11",
+      "source_span": "2. Thông tư số 21/2012/TT-BLĐTBXH ngày 5/9/2012 của Bộ Lao động - Thương binh và Xã hội hướng dẫn quy trình rà soát hộ nghèo, hộ cận nghèo hàng năm và Thông tư số"
+    },
+    "30425": {
+      "doc_id": "30425",
+      "document_number": "31/2013/NĐ-CP",
+      "replaced_on": "2022-02-15",
+      "replaced_by_doc_id": "153459",
+      "replaced_by_number": "131/2021/NĐ-CP",
+      "source_provision_id": "153459:article:185",
+      "source_locator": "Điều 185",
+      "source_span": "3. Nghị định số 31/2013/NĐ-CP ngày 09 tháng 4 năm 2013 của Chính phủ quy định chi tiết, hướng dẫn thi hành một số điều của Pháp lệnh Ưu đãi người có công với c"
+    },
+    "30460": {
+      "doc_id": "30460",
+      "document_number": "45/2013/NĐ-CP",
+      "replaced_on": "2021-02-01",
+      "replaced_by_doc_id": "152668",
+      "replaced_by_number": "145/2020/NĐ-CP",
+      "source_provision_id": "152668:article:114",
+      "source_locator": "Điều 114",
+      "source_span": "a Bộ luật Lao động về tiền lương; e) Nghị định số 45/2013/NĐ-CP ngày 10 tháng 5 năm 2013 của Chính phủ quy định chi tiết một số điều của Bộ luật Lao động về thời giờ làm việc, thời giờ nghỉ ngơ"
+    },
+    "30466": {
+      "doc_id": "30466",
+      "document_number": "49/2013/NĐ-CP",
+      "replaced_on": "2021-02-01",
+      "replaced_by_doc_id": "152668",
+      "replaced_by_number": "145/2020/NĐ-CP",
+      "source_provision_id": "152668:article:114",
+      "source_locator": "Điều 114",
+      "source_span": "dân chủ ở cơ sở tại nơi làm việc; đ) Nghị định số 49/2013/NĐ-CP ngày 14 tháng 5 năm 2013 của Chính phủ quy định chi tiết thi hành một số điều của Bộ luật Lao động về tiền lương; Nghị định số 12"
+    },
+    "30467": {
+      "doc_id": "30467",
+      "document_number": "46/2013/NĐ-CP",
+      "replaced_on": "2021-02-01",
+      "replaced_by_doc_id": "152668",
+      "replaced_by_number": "145/2020/NĐ-CP",
+      "source_provision_id": "152668:article:114",
+      "source_locator": "Điều 114",
+      "source_span": "động là người giúp việc gia đình; i) Nghị định số 46/2013/NĐ-CP ngày 10 tháng 5 năm 2013 của Chính phủ quy định chi tiết thi hành một số điều của Bộ luật Lao động về tranh chấp lao động; k) Ngh"
+    },
+    "30468": {
+      "doc_id": "30468",
+      "document_number": "50/2013/NĐ-CP",
+      "replaced_on": "2016-08-01",
+      "replaced_by_doc_id": "105816",
+      "replaced_by_number": "51/2016/NĐ-CP",
+      "source_provision_id": "105816:article:10",
+      "source_locator": "Điều 10",
+      "source_span": "2. Nghị định này thay thế Nghị định số 50/2013/NĐ-CP ngày 14 tháng 5 năm 2013 của Chính phủ quy định quản lý lao động, tiền lương và tiền thưởng đối với người lao động làm việc trong"
+    },
+    "30472": {
+      "doc_id": "30472",
+      "document_number": "41/2013/NĐ-CP",
+      "replaced_on": "2021-02-01",
+      "replaced_by_doc_id": "152668",
+      "replaced_by_number": "145/2020/NĐ-CP",
+      "source_provision_id": "152668:article:114",
+      "source_locator": "Điều 114",
+      "source_span": "Lao động về tranh chấp lao động; k) Nghị định số 41/2013/NĐ-CP ngày 08 tháng 05 năm 2013 của Chính phủ quy định chi tiết thi hành Điều 220 của Bộ luật Lao động về danh mục đơn vị sử dụng lao đ"
+    },
+    "31851": {
+      "doc_id": "31851",
+      "document_number": "95/2013/NĐ-CP",
+      "replaced_on": "2020-04-15",
+      "replaced_by_doc_id": "141147",
+      "replaced_by_number": "28/2020/NĐ-CP",
+      "source_provision_id": "141147:article:56",
+      "source_locator": "Điều 56",
+      "source_span": "hành từ ngày 15 tháng 4 năm 2020. 2: Nghị định số 95/2013/NĐ-CP ngày 22 tháng 8 năm 2013 của Chính phủ quy định xử phạt vi phạm hành chính trong lĩnh vực lao động, bảo hiểm xã hội, đưa người la"
+    },
+    "32526": {
+      "doc_id": "32526",
+      "document_number": "44/2013/NĐ-CP",
+      "replaced_on": "2021-02-01",
+      "replaced_by_doc_id": "152668",
+      "replaced_by_number": "145/2020/NĐ-CP",
+      "source_provision_id": "152668:article:114",
+      "source_locator": "Điều 114",
+      "source_span": "của Bộ luật Lao động về việc làm; b) Nghị định số 44/2013/NĐ-CP ngày 09 tháng 5 năm 2013 của Chính phủ quy định chi tiết thi hành một số điều của Bộ luật Lao động về hợp đồng lao động; Nghị địn"
+    },
+    "32529": {
+      "doc_id": "32529",
+      "document_number": "136/2013/NĐ-CP",
+      "replaced_on": "2021-07-01",
+      "replaced_by_doc_id": "148955",
+      "replaced_by_number": "20/2021/NĐ-CP",
+      "source_provision_id": "148955:article:38",
+      "source_locator": "Điều 38",
+      "source_span": "2. Nghị định số 136/2013/NĐ-CP ngày 21 tháng 10 năm 2013 của Chính phủ về chính sách trợ giúp xã hội đối với đối tượng bảo trợ xã hội; Điều 17 Nghị định số 140/"
+    },
+    "32541": {
+      "doc_id": "32541",
+      "document_number": "144/2013/NĐ-CP",
+      "replaced_on": "2022-01-01",
+      "replaced_by_doc_id": "155948",
+      "replaced_by_number": "130/2021/NĐ-CP",
+      "source_provision_id": "155948:article:46",
+      "source_locator": "Điều 46",
+      "source_span": "2. Nghị định số 144/2013/NĐ-CP ngày 29 tháng 10 năm 2013 của Chính phủ quy định xử phạt vi phạm hành chính về bảo trợ, cứu trợ xã hội và bảo vệ, chăm sóc trẻ em"
+    },
+    "32779": {
+      "doc_id": "32779",
+      "document_number": "176/2013/NĐ-CP",
+      "replaced_on": "2020-11-15",
+      "replaced_by_doc_id": "144229",
+      "replaced_by_number": "117/2020/NĐ-CP",
+      "source_provision_id": "144229:article:115",
+      "source_locator": "Điều 115",
+      "source_span": "3. Nghị định số 176/2013/NĐ-CP ngày 14 tháng 11 năm 2013 của Chính phủ quy định xử phạt vi phạm hành chính trong lĩnh vực y tế hết hiệu lực toàn bộ kể từ ngày t"
+    },
+    "32938": {
+      "doc_id": "32938",
+      "document_number": "221/2013/NĐ-CP",
+      "replaced_on": "2021-12-21",
+      "replaced_by_doc_id": "155947",
+      "replaced_by_number": "116/2021/NĐ-CP",
+      "source_provision_id": "155947:article:86",
+      "source_locator": "Điều 86",
+      "source_span": "cơ sở cai nghiện ma túy tự nguyện. - Nghị định số 221/2013/NĐ-CP ngày 30 tháng 12 năm 2013 của Chính phủ quy định chế độ áp dụng biện pháp xử lý hành chính đưa vào cơ sở cai nghiện bắt buộc. - N"
+    },
+    "33381": {
+      "doc_id": "33381",
+      "document_number": "03/2014/NĐ-CP",
+      "replaced_on": "2021-02-01",
+      "replaced_by_doc_id": "152668",
+      "replaced_by_number": "145/2020/NĐ-CP",
+      "source_provision_id": "152668:article:114",
+      "source_locator": "Điều 114",
+      "source_span": "nh sau đây hết hiệu lực thi hành: a) Nghị định số 03/2014/NĐ-CP ngày 16 tháng 01 năm 2014 của Chính phủ quy định chi tiết thi hành một số điều của Bộ luật Lao động về việc làm; b) Nghị định số"
+    },
+    "34095": {
+      "doc_id": "34095",
+      "document_number": "27/2014/NĐ-CP",
+      "replaced_on": "2021-02-01",
+      "replaced_by_doc_id": "152668",
+      "replaced_by_number": "145/2020/NĐ-CP",
+      "source_provision_id": "152668:article:114",
+      "source_locator": "Điều 114",
+      "source_span": "ề chính sách đối với lao động nữ; h) Nghị định số 27/2014/NĐ-CP ngày 07 tháng 4 năm 2014 của Chính phủ quy định chi tiết thi hành một số điều của Bộ luật Lao động về lao động là người giúp việc"
+    },
+    "35326": {
+      "doc_id": "35326",
+      "document_number": "03/2014/TT-BLĐTBXH",
+      "replaced_on": "2016-12-12",
+      "replaced_by_doc_id": "117554",
+      "replaced_by_number": "40/2016/TT-BLĐTBXH",
+      "source_provision_id": "117554:article:18",
+      "source_locator": "Điều 18",
+      "source_span": "ngày 12 tháng 12 năm 2016 và thay thế Thông tư số 03/2014/TT-BLĐTBXH ngày 20 tháng 01 năm 2014 của Bộ Lao động - Thương binh và Xã hội hướng dẫn thi hành một số điều của Nghị định số 102/2013/NĐ-CP"
+    },
+    "36838": {
+      "doc_id": "36838",
+      "document_number": "12/2014/NĐ-CP",
+      "replaced_on": "2018-01-03",
+      "replaced_by_doc_id": "130201",
+      "replaced_by_number": "01/2018/NĐ-CP",
+      "source_provision_id": "130201:article:2",
+      "source_locator": "Điều 2",
+      "source_span": "hi hành từ ngày ban hành và thay thế Nghị định số 12/2014/NĐ-CP ngày 25 tháng 02 năm 2014 của Chính phủ về Điều lệ tổ chức và hoạt động của Tổng công ty Lương thực miền Bắc."
+    },
+    "36843": {
+      "doc_id": "36843",
+      "document_number": "73/2014/NĐ-CP",
+      "replaced_on": "2019-05-05",
+      "replaced_by_doc_id": "134611",
+      "replaced_by_number": "29/2019/NĐ-CP",
+      "source_provision_id": "134611:article:28",
+      "source_locator": "Điều 28",
+      "source_span": "ược thực hiện cho thuê lại lao động; Nghị định số 73/2014/NĐ-CP ngày 23 tháng 7 năm 2014 của Chính phủ sửa đổi, bổ sung Điều 29 Nghị định số 55/2013/NĐ-CP ngày 22 tháng 5 năm 2013 của Chính phủ"
+    },
+    "36866": {
+      "doc_id": "36866",
+      "document_number": "14/2014/TT-BLĐTBXH",
+      "replaced_on": "2023-02-15",
+      "replaced_by_doc_id": "169618",
+      "replaced_by_number": "29/2022/TT-BLĐTBXH",
+      "source_provision_id": "169618:article:29",
+      "source_locator": "Điều 29",
+      "source_span": "háp lệnh Xử lý vi phạm hành chính; b) Thông tư số 14/2014/TT-BLĐTBXH ngày 12 tháng 6 năm 2014 của Bộ Lao động - Thương binh và Xã hội ban hành biểu mẫu về lập hồ sơ đề nghị, thi hành quyết định áp d"
+    },
+    "36998": {
+      "doc_id": "36998",
+      "document_number": "202/2013/TT-BQP",
+      "replaced_on": "2022-09-15",
+      "replaced_by_doc_id": "155282",
+      "replaced_by_number": "55/2022/TT-BQP",
+      "source_provision_id": "155282:article:29",
+      "source_locator": "Điều 29",
+      "source_span": "ch mạng đang công tác trong Quân đội; Thông tư số 202/2013/TT-BQP ngày 07 tháng 11 năm 2013 của Bộ trưởng Bộ Quốc phòng hướng dẫn về trình tự, thủ tục xác nhận; tổ chức thực hiện chế độ ưu đãi ng"
+    },
+    "37063": {
+      "doc_id": "37063",
+      "document_number": "10/2013/TT-BXD",
+      "replaced_on": "2016-12-15",
+      "replaced_by_doc_id": "115589",
+      "replaced_by_number": "26/2016/TT-BXD",
+      "source_provision_id": "115589:article:26",
+      "source_locator": "Điều 26",
+      "source_span": "à công trình hạ tầng kỹ thuật đô thị; Thông tư số 10/2013/TT-BXD ngày 25 tháng 7 năm 2013 của Bộ trưởng Bộ Xây dựng Quy định chi tiết một số nội dung về quản lý chất lượng công trình xây dựng; T"
+    },
+    "37083": {
+      "doc_id": "37083",
+      "document_number": "09/2014/TT-BXD",
+      "replaced_on": "2016-12-15",
+      "replaced_by_doc_id": "115589",
+      "replaced_by_number": "26/2016/TT-BXD",
+      "source_provision_id": "115589:article:26",
+      "source_locator": "Điều 26",
+      "source_span": "ản lý chất lượng công trình xây dựng; Thông tư số 09/2014/TT-BXD ngày 10 tháng 7 năm 2014 của Bộ trưởng Bộ Xây dựng về sửa đổi, bổ sung một số điều tại các Thông tư hướng dẫn Nghị định số 15/201"
+    },
+    "37475": {
+      "doc_id": "37475",
+      "document_number": "04/2014/TT-BLĐTBXH",
+      "replaced_on": "2023-04-01",
+      "replaced_by_doc_id": "159197",
+      "replaced_by_number": "25/2022/TT-BLĐTBXH",
+      "source_provision_id": "159197:article:10",
+      "source_locator": "Điều 10",
+      "source_span": "2. Thông tư số 04/2014/TT-BLĐTBXH ngày 12 tháng 02 năm 2014 của Bộ trưởng Bộ Lao động - Thương binh và Xã hội hướng dẫn thực hiện chế độ trang bị phương tiện bảo v"
+    },
+    "37502": {
+      "doc_id": "37502",
+      "document_number": "01/2014/TT-BLĐTBXH",
+      "replaced_on": "2019-05-05",
+      "replaced_by_doc_id": "134611",
+      "replaced_by_number": "29/2019/NĐ-CP",
+      "source_provision_id": "134611:article:28",
+      "source_locator": "Điều 28",
+      "source_span": "được thực hiện cho thuê lại lao động; Thông tư số 01/2014/TT-BLĐTBXH ngày 08 tháng 01 năm 2014 của Bộ trưởng Bộ Lao động - Thương binh và Xã hội quy định chi tiết và hướng dẫn thực hiện một số điều"
+    },
+    "43640": {
+      "doc_id": "43640",
+      "document_number": "25/2013/TT-BLĐTBXH",
+      "replaced_on": "2023-03-01",
+      "replaced_by_doc_id": "159196",
+      "replaced_by_number": "24/2022/TT-BLĐTBXH",
+      "source_provision_id": "159196:article:8",
+      "source_locator": "Điều 8",
+      "source_span": "2. Thông tư số 25/2013/TT-BLĐTBXH ngày 18 tháng 10 năm 2013 của Bộ trưởng Bộ Lao động - Thưong binh và Xã hội hướng dẫn thực hiện chế độ bồi dưỡng bằng hiện vật đố"
+    },
+    "43644": {
+      "doc_id": "43644",
+      "document_number": "22/2013/TT-BLĐTBXH",
+      "replaced_on": "2022-02-01",
+      "replaced_by_doc_id": "162453",
+      "replaced_by_number": "21/2021/TT-BLĐTBXH",
+      "source_provision_id": "162453:article:16",
+      "source_locator": "Điều 16",
+      "source_span": "a thuận ký quỹ với người lao động; c) Thông tư số 22/2013/TT-BLĐTBXH ngày 15 tháng 10 năm 2013 của Bộ Lao động - Thương binh và Xã hội quy định mẫu và nội dung của hợp đồng cung ứng lao động và hợp"
+    },
+    "43819": {
+      "doc_id": "43819",
+      "document_number": "11/2013/TT-BLĐTBXH",
+      "replaced_on": "2021-03-15",
+      "replaced_by_doc_id": "152670",
+      "replaced_by_number": "09/2020/TT-BLĐTBXH",
+      "source_provision_id": "152670:article:13",
+      "source_locator": "Điều 13",
+      "source_span": "lao động là người chưa thành niên; b) Thông tư số 11/2013/TT-BLĐTBXH ngày 11 tháng 6 năm 2013 của Bộ trưởng Bộ Lao động - Thương binh và Xã hội ban hành Danh mục công việc nhẹ được sử dụng người dướ"
+    },
+    "43821": {
+      "doc_id": "43821",
+      "document_number": "10/2013/TT-BLĐTBXH",
+      "replaced_on": "2021-03-15",
+      "replaced_by_doc_id": "152670",
+      "replaced_by_number": "09/2020/TT-BLĐTBXH",
+      "source_provision_id": "152670:article:13",
+      "source_locator": "Điều 13",
+      "source_span": "hông tư sau hết hiệu lực thi hành: a) Thông tư số 10/2013/TT-BLĐTBXH ngày 10 tháng 6 năm 2013 của Bộ trưởng Bộ Lao động - Thương binh và Xã hội ban hành Danh mục các công việc và nơi làm việc cấm sử"
+    },
+    "46242": {
+      "doc_id": "46242",
+      "document_number": "115/2013/TT-BTC",
+      "replaced_on": "2023-11-02",
+      "replaced_by_doc_id": "163439",
+      "replaced_by_number": "67/2023/TT-BTC",
+      "source_provision_id": "163439:article:62",
+      "source_locator": "Điều 62",
+      "source_span": "đến hết ngày 30 tháng 6 năm 2024; e) Thông tư số 115/2013/TT-BTC ngày 20 tháng 8 năm 2013 của Bộ Tài chính hướng dẫn bảo hiểm hưu trí và quỹ hưu trí tự nguyện trừ Phụ lục IV. Phụ lục IV ban hành"
+    },
+    "46822": {
+      "doc_id": "46822",
+      "document_number": "74/2014/QH13",
+      "replaced_on": "2026-01-01",
+      "replaced_by_doc_id": "187742",
+      "replaced_by_number": "124/2025/QH15",
+      "source_provision_id": "187742:article:44",
+      "source_locator": "Điều 44",
+      "source_span": "1 tháng 01 năm 2026. Luật Giáo dục nghề nghiệp số 74/2014/QH13 đã được sửa đổi, bổ sung một số điều theo Luật số 97/2015/QH13, Luật số 21/2017/QH14, Luật số 43/2019/QH14 và Luật số 84/2025/QH1"
+    },
+    "48298": {
+      "doc_id": "48298",
+      "document_number": "05/2015/NĐ-CP",
+      "replaced_on": "2021-02-01",
+      "replaced_by_doc_id": "152668",
+      "replaced_by_number": "145/2020/NĐ-CP",
+      "source_provision_id": "152668:article:114",
+      "source_locator": "Điều 114",
+      "source_span": "luật Lao động về hợp đồng lao động; Nghị định số 05/2015/NĐ-CP ngày 12 tháng 01 năm 2015 của Chính phủ quy định chi tiết và hướng dẫn thi hành một số nội dung của Bộ luật Lao động; Nghị định s"
+    },
+    "49500": {
+      "doc_id": "49500",
+      "document_number": "29/2014/TTLT-BLĐTBXH-BTC",
+      "replaced_on": "2021-07-01",
+      "replaced_by_doc_id": "156598",
+      "replaced_by_number": "02/2021/TT-BLĐTBXH",
+      "source_provision_id": "156598:article:7",
+      "source_locator": "Điều 7",
+      "source_span": "2. Thông tư liên tịch số 29/2014/TTLT-BLĐTBXH-BTC ngày 24 tháng 10 năm 2014 của Bộ Lao động - Thương binh và Xã hội và Bộ Tài chính hướng dẫn thực hiện một số điều của Nghị định s"
+    },
+    "5748": {
+      "doc_id": "5748",
+      "document_number": "24/2000/QH10",
+      "replaced_on": "2023-01-01",
+      "replaced_by_doc_id": "163515",
+      "replaced_by_number": "08/2022/QH15",
+      "source_provision_id": "163515:article:156",
+      "source_locator": "Điều 156",
+      "source_span": "3. Luật Kinh doanh bảo hiểm số 24/2000/QH10 đã được sửa đổi, bổ sung một số điều theo Luật số 61/2010/QH12 và Luật số 42/2019/QH14 hết hiệu lực kể từ ngày Luật này có hiệu l"
+    },
+    "60295": {
+      "doc_id": "60295",
+      "document_number": "04/2015/TT-BLĐTBXH",
+      "replaced_on": "2022-03-01",
+      "replaced_by_doc_id": "155991",
+      "replaced_by_number": "28/2021/TT-BLĐTBXH",
+      "source_provision_id": "155991:article:18",
+      "source_locator": "Điều 18",
+      "source_span": "u lực kể từ ngày 01 tháng 3 năm 2022. Thông tư số 04/2015/TT-BLĐTBXH ngày 02 tháng 02 năm 2015 của Bộ trưởng Bộ Lao động - Thương binh và Xã hội hướng dẫn thực hiện chế độ bồi thường, trợ cấp và chi"
+    },
+    "67016": {
+      "doc_id": "67016",
+      "document_number": "48/2015/NĐ-CP",
+      "replaced_on": "2019-03-20",
+      "replaced_by_doc_id": "134195",
+      "replaced_by_number": "15/2019/NĐ-CP",
+      "source_provision_id": "134195:article:46",
+      "source_locator": "Điều 46",
+      "source_span": "Nghị định này có hiệu lực thi hành, Nghị định số 48/2015/NĐ-CP ngày 15 tháng 5 năm 2015 của Chính phủ quy định chi tiết thi hành một số điều của Luật giáo dục nghề nghiệp hết hiệu lực thi hành"
+    },
+    "68073": {
+      "doc_id": "68073",
+      "document_number": "10/2015/TTLT-BYT-BNV",
+      "replaced_on": "2025-12-18",
+      "replaced_by_doc_id": "183370",
+      "replaced_by_number": "41/2025/TT-BYT",
+      "source_provision_id": "183370:article:11",
+      "source_locator": "Điều 11",
+      "source_span": "2. Thông tư liên tịch số 10/2015/TTLT-BYT-BNV ngày 27 tháng 5 năm 2015 của Bộ trưởng Bộ Y tế và Bộ trưởng Bộ Nội vụ quy định mã số, tiêu chuẩn chức danh nghề nghiệp bác sĩ, bá"
+    },
+    "72046": {
+      "doc_id": "72046",
+      "document_number": "63/2015/NĐ-CP",
+      "replaced_on": "2023-01-15",
+      "replaced_by_doc_id": "169619",
+      "replaced_by_number": "97/2022/NĐ-CP",
+      "source_provision_id": "169619:article:14",
+      "source_locator": "Điều 14",
+      "source_span": "2. Nghị định số 63/2015/NĐ-CP ngày 22 tháng 7 năm 2015 của Chính phủ quy định chính sách đối với người lao động dôi dư khi sắp xếp lại công ty trách nhiệm hữu"
+    },
+    "74703": {
+      "doc_id": "74703",
+      "document_number": "27/2015/TT-BLĐTBXH",
+      "replaced_on": "2022-03-10",
+      "replaced_by_doc_id": "153821",
+      "replaced_by_number": "01/2022/TT-BLĐTBXH",
+      "source_provision_id": "153821:article:24",
+      "source_locator": "Điều 24",
+      "source_span": "2. Thông tư số 27/2015/TT-BLĐTBXH ngày 24/7/2015 của Bộ trưởng Bộ Lao động - Thương binh và Xã hội hướng dẫn thu thập, lưu trữ, tổng hợp thông tin thị trường lao đ"
+    },
+    "81024": {
+      "doc_id": "81024",
+      "document_number": "79/2015/NĐ-CP",
+      "replaced_on": "2022-12-12",
+      "replaced_by_doc_id": "169627",
+      "replaced_by_number": "88/2022/NĐ-CP",
+      "source_provision_id": "169627:article:43",
+      "source_locator": "Điều 43",
+      "source_span": "2. Nghị định số 79/2015/NĐ-CP ngày 14 tháng 9 năm 2015 của Chính phủ quy định xử phạt vi phạm hành chính trong lĩnh vực giáo dục nghề nghiệp hết hiệu lực thi h"
+    },
+    "84922": {
+      "doc_id": "84922",
+      "document_number": "85/2015/NĐ-CP",
+      "replaced_on": "2021-02-01",
+      "replaced_by_doc_id": "152668",
+      "replaced_by_number": "145/2020/NĐ-CP",
+      "source_provision_id": "152668:article:114",
+      "source_locator": "Điều 114",
+      "source_span": "toàn lao động, vệ sinh lao động; g) Nghị định số 85/2015/NĐ-CP ngày 01 tháng 10 năm 2015 của Chính phủ quy định chi tiết một số điều của Bộ luật Lao động về chính sách đối với lao động nữ; h)"
+    },
+    "86136": {
+      "doc_id": "86136",
+      "document_number": "35/2015/TTLT-BLĐTBXH-BNV",
+      "replaced_on": "2023-02-13",
+      "replaced_by_doc_id": "159200",
+      "replaced_by_number": "30/2022/TT-BLĐTBXH",
+      "source_provision_id": "159200:article:12",
+      "source_locator": "Điều 12",
+      "source_span": "2. Thông tư này thay thế Thông tư liên tịch số 35/2015/TTLT-BLĐTBXH-BNV ngày 16 tháng 9 năm 2015 của Bộ trưởng Bộ Lao động - Thương binh và Xã hội và Bộ trưởng Bộ Nội vụ quy định mã số và tiêu chuẩn ch"
+    },
+    "91233": {
+      "doc_id": "91233",
+      "document_number": "155/2015/TT-BTC",
+      "replaced_on": "2021-01-01",
+      "replaced_by_doc_id": "146048",
+      "replaced_by_number": "96/2020/TT-BTC",
+      "source_provision_id": "146048:article:40",
+      "source_locator": "Điều 40",
+      "source_span": "ngày 01 tháng 01 năm 2021 và thay thế Thông tư số 155/2015/TT-BTC ngày 06 tháng 10 năm 2015 của Bộ trưởng Bộ Tài chính hướng dẫn công bố thông tin trên thị trường chứng khoán."
+    },
+    "92904": {
+      "doc_id": "92904",
+      "document_number": "103/2015/NĐ-CP",
+      "replaced_on": "2019-07-25",
+      "replaced_by_doc_id": "135512",
+      "replaced_by_number": "49/2019/NĐ-CP",
+      "source_provision_id": "135512:article:16",
+      "source_locator": "Điều 16",
+      "source_span": "ừ ngày 25 tháng 7 năm 2019, thay thế Nghị định số 103/2015/NĐ-CP ngày 20 tháng 10 năm 2015 của Chính phủ quy định chi tiết và biện pháp thi hành một số điều của Luật Công an nhân dân."
+    },
+    "94012": {
+      "doc_id": "94012",
+      "document_number": "63/2015/QĐ-TTg",
+      "replaced_on": "2024-08-01",
+      "replaced_by_doc_id": "175026",
+      "replaced_by_number": "12/2024/QĐ-TTg",
+      "source_provision_id": "175026:article:10",
+      "source_locator": "Điều 10",
+      "source_span": "gày 01 tháng 8 năm 2024 và thay thế Quyết định số 63/2015/QĐ-TTg ngày 10 tháng 12 năm 2015 của"
+    },
+    "94406": {
+      "doc_id": "94406",
+      "document_number": "52/2015/TTLT-BLĐTBXH-BCA-BTC",
+      "replaced_on": "2021-08-15",
+      "replaced_by_doc_id": "149231",
+      "replaced_by_number": "04/2021/TT-BLĐTBXH",
+      "source_provision_id": "149231:article:11",
+      "source_locator": "Điều 11",
+      "source_span": "ừ ngày 15 tháng 8 năm 2021. Thông tư liên tịch số 52/2015/TTLT-BLĐTBXH-BCA-BTC ngày 10 tháng 12 năm 2015 của Bộ Lao động - Thương binh và Xã hội, Bộ Công an, Bộ Tài chính hướng dẫn chế độ đối với người được đ"
+    },
+    "95908": {
+      "doc_id": "95908",
+      "document_number": "86/2015/QH13",
+      "replaced_on": "2026-07-01",
+      "replaced_by_doc_id": "187039",
+      "replaced_by_number": "116/2025/QH15",
+      "source_provision_id": "187039:article:44",
+      "source_locator": "Điều 44",
+      "source_span": "2. Luật An toàn thông tin mạng số 86/2015/QH13 đã được sửa đổi, bổ sung một số điều theo Luật số 35/2018/QH14; Luật An ninh mạng số 24/2018/QH14 hết hiệu lực kể từ ngày Luật nà"
+    },
+    "96229": {
+      "doc_id": "96229",
+      "document_number": "42/2015/TT-BLĐTBXH",
+      "replaced_on": "2026-11-10",
+      "replaced_by_doc_id": "46043660-bd5f-11f1-a969-51b14c5ba8dd",
+      "replaced_by_number": "79/2026/TT-BGDĐT",
+      "source_provision_id": "46043660-bd5f-11f1-a969-51b14c5ba8dd:article:2",
+      "source_locator": "Điều 2",
+      "source_span": "2. Thông tư này thay thế Thông tư số 42/2015/TT-BLĐTBXH ngày 20 tháng 10 năm 2015 của Bộ trưởng Bộ Lao động - Thương binh và Xã hội quy định về đào tạo trình độ sơ cấp; Thông tư số 43/2"
+    },
+    "96294": {
+      "doc_id": "96294",
+      "document_number": "43/2015/TT-BLĐTBXH",
+      "replaced_on": "2026-11-10",
+      "replaced_by_doc_id": "46043660-bd5f-11f1-a969-51b14c5ba8dd",
+      "replaced_by_number": "79/2026/TT-BGDĐT",
+      "source_provision_id": "46043660-bd5f-11f1-a969-51b14c5ba8dd:article:2",
+      "source_locator": "Điều 2",
+      "source_span": "quy định về đào tạo trình độ sơ cấp; Thông tư số 43/2015/TT-BLĐTBXH ngày 20 tháng 10 năm 2015 của Bộ trưởng Bộ Lao động - Thương binh và Xã hội quy định về đào tạo thường xuyên; Thông tư số 33/2018"
+    },
+    "96723": {
+      "doc_id": "96723",
+      "document_number": "44/2015/TT-BLĐTBXH",
+      "replaced_on": "2023-01-15",
+      "replaced_by_doc_id": "169619",
+      "replaced_by_number": "97/2022/NĐ-CP",
+      "source_provision_id": "169619:article:14",
+      "source_locator": "Điều 14",
+      "source_span": "hành viên do Nhà nước làm chủ sở hữu; Thông tư số 44/2015/TT-BLĐTBXH ngày 22 tháng 10 năm 2015 của Bộ Lao động - Thương binh và Xã hội hướng dẫn thực hiện một số điều của Nghị định số 63/2015/NĐ-CP"
+    },
+    "97142": {
+      "doc_id": "97142",
+      "document_number": "11/2016/NĐ-CP",
+      "replaced_on": "2021-02-15",
+      "replaced_by_doc_id": "152669",
+      "replaced_by_number": "152/2020/NĐ-CP",
+      "source_provision_id": "152669:article:29",
+      "source_locator": "Điều 29",
+      "source_span": "2. Nghị định số 11/2016/NĐ-CP ngày 03 tháng 02 năm 2016 của Chính phủ quy định chi tiết thi hành một số điều của Bộ luật Lao động về lao động nước ngoài làm vi"
+    }
+  }
+}

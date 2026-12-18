@@ -1958,7 +1958,7 @@
 
     // Nạp dùng chung đúng script popup sẵn có (/static/js/home.js) trên trình duyệt thật
     const homeScript = document.createElement("script");
-    homeScript.src = "/static/js/home.js?v=lexi-v2-9";
+    homeScript.src = "/static/js/home.js?v=lexi-v2-12";
     homeScript.addEventListener("load", () => {
       homeLoaded = true;
       while (pendingDispatches.length) {

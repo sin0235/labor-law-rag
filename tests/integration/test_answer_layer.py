@@ -547,3 +547,46 @@ def test_json_decoder_ignores_trailing_closing_brackets_only():
         json.dumps(_output(issue_ids=())) + "]}"
     )
     assert pipeline.run("Câu hỏi fixture")["response"]["status"] == "ANSWERED"
+
+
+def test_c1_salvages_validation_quirks_and_truncated_json_before_falling_back_to_excerpts():
+    """C1 cứu các câu hợp lệ khi 1 câu vượt giới hạn segment hoặc JSON bị cắt ngang token thay vì bung SOURCE_EXCERPTS."""
+    from labor_law_rag.generation.qa import OutputTruncatedError
+
+    # 1. Một câu trỏ 4 đoạn nội dung (>3) nhưng các đoạn đều có thật trong context -> C1 cắt mềm về 3 đoạn, vẫn chạy NLI.
+    over_seg = _output()
+    over_seg["answer"][1]["segment_ids"] = ["E1.2", "E1.3", "E1.4", "E1.5"]
+    pipeline, calls = _pipeline([over_seg], nli_fail=False, system="C1")
+    result = pipeline.run("Câu hỏi fixture")
+    assert len(calls["generate"]) == 1
+    assert len(calls["premises"]) == 2
+    assert result["response"]["answer_kind"] == "GROUNDED_ANSWER"
+    assert result["response"]["status"] == "PARTIAL"
+    assert "Nếu là công việc cần trình độ trung cấp" in result["response"]["answer"]
+
+    # 2. JSON bị cắt ngang (OutputTruncatedError) sau khi đã sinh xong 1 câu hoàn chỉnh -> cứu câu đó, vẫn chạy NLI.
+    truncated_raw = (
+        '{"relevant_segment_ids":["E1.3","E1.4"],"coverage":"SUFFICIENT","answer":['
+        + json.dumps(
+            _sentence(
+                "c1",
+                "CONCLUSION",
+                "Nếu là công việc cần trình độ trung cấp thì thử việc không quá 30 ngày.",
+                ["E1.4"],
+            ),
+            ensure_ascii=False,
+        )
+        + ',{"claim_id":"c2","claim_type":"RULE","text":"Đang viết dở bị cắt'
+    )
+    pipeline_trunc, calls_trunc = _pipeline([_output()], nli_fail=False, system="C1")
+
+    def truncated_generate(_context, *, repair_feedback=None):
+        calls_trunc["generate"].append(repair_feedback)
+        raise OutputTruncatedError(truncated_raw)
+
+    pipeline_trunc.generator.generate = truncated_generate
+    res_trunc = pipeline_trunc.run("Câu hỏi fixture")
+    assert res_trunc["response"]["answer_kind"] == "GROUNDED_ANSWER"
+    assert res_trunc["response"]["status"] == "PARTIAL"
+    assert len(calls_trunc["premises"]) == 1
+    assert "30 ngày [1]." in res_trunc["response"]["answer"]

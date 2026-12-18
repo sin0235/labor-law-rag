@@ -538,6 +538,43 @@ body.chat-page-open .portal-nav { display: none; }
   font-size: 11.2px;
   font-weight: 550;
 }
+.irrrs-digest-thought {
+  margin: 4px 0 0;
+  padding: 6px 10px;
+  border-left: 2px solid #d7d4ea;
+  border-radius: 0 6px 6px 0;
+  background: rgb(125 115 180 / 5%);
+  color: #525d6b;
+  font-size: 12px;
+  line-height: 1.56;
+  white-space: pre-wrap;
+}
+.irrrs-thought-stream {
+  margin: 8px 0 2px 26px;
+  padding: 7px 11px;
+  border-left: 2px solid #d0cce6;
+  border-radius: 0 8px 8px 0;
+  background: rgb(118 108 176 / 5%);
+  max-height: 180px;
+  overflow-y: auto;
+  animation: substep-in .22s ease-out;
+}
+.irrrs-thought-text {
+  margin: 0;
+  color: #4f5966;
+  font-size: 12.6px;
+  line-height: 1.62;
+  white-space: pre-wrap;
+}
+:root[data-theme="dark"] .irrrs-digest-thought,
+:root[data-theme="dark"] .irrrs-thought-stream {
+  border-left-color: #4b4768;
+  background: rgb(165 158 215 / 8%);
+}
+:root[data-theme="dark"] .irrrs-digest-thought,
+:root[data-theme="dark"] .irrrs-thought-text {
+  color: #aeb6c2;
+}
 
 /* Các đoạn tường thuật đan xen & mạch IRRRS khi đang chạy live. */
 .irrrs-timeline { display: flex; flex-direction: column; gap: 6px; margin: 0 0 12px; }

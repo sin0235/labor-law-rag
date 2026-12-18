@@ -32,12 +32,22 @@ def yuanbao_scorer(name: str, revision: str, device: str, token_budget: int = 32
     tok = AutoTokenizer.from_pretrained(name, revision=revision, padding_side="left")
     if tok.pad_token is None:
         tok.pad_token = tok.eos_token
-    dtype = torch.float16 if device.startswith("cuda") else torch.float32
-    model = (
-        AutoModelForCausalLM.from_pretrained(name, revision=revision, torch_dtype=dtype)
-        .to(device)
-        .eval()
-    )
+    use_cuda = device.startswith("cuda") and torch.cuda.is_available()
+    if use_cuda:
+        major, _ = torch.cuda.get_device_capability(device)
+        if major >= 8:
+            torch.set_float32_matmul_precision("high")
+        dtype = torch.bfloat16 if major >= 8 and torch.cuda.is_bf16_supported() else torch.float16
+    else:
+        dtype = torch.float32
+    load_kwargs: dict[str, object] = {"revision": revision, "torch_dtype": dtype}
+    if use_cuda:
+        load_kwargs["attn_implementation"] = "sdpa"
+    try:
+        model = AutoModelForCausalLM.from_pretrained(name, **load_kwargs).to(device).eval()
+    except (TypeError, ValueError):
+        load_kwargs.pop("attn_implementation", None)
+        model = AutoModelForCausalLM.from_pretrained(name, **load_kwargs).to(device).eval()
     yes, no = tok.convert_tokens_to_ids("yes"), tok.convert_tokens_to_ids("no")
     suffix = tok(SUFFIX, add_special_tokens=False)["input_ids"]
 

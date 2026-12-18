@@ -142,7 +142,7 @@ def test_ask_forwards_b0_date_and_case_facts(tmp_path: Path) -> None:
     "payload",
     [
         {"question": "   "},
-        {"question": "x" * 1001},
+        {"question": "x" * 4001},
         {"question": "Câu hỏi", "system": "p1"},
         {"question": "Câu hỏi", "legal_as_of": "2025-02-30"},
         {"question": "Câu hỏi", "legal_as_of": "20250101"},
@@ -211,7 +211,8 @@ def test_query_compilation_errors_are_client_errors(tmp_path: Path) -> None:
     assert "private parser detail" not in response.text
 
 
-def test_concurrent_ask_returns_retry_after(tmp_path: Path) -> None:
+def test_concurrent_ask_returns_retry_after(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("LEXI_MAX_CONCURRENT_ASKS", "1")
     service = StubService()
     entered = Event()
     release = Event()
@@ -234,7 +235,8 @@ def test_concurrent_ask_returns_retry_after(tmp_path: Path) -> None:
     assert second.headers["retry-after"] == "1"
 
 
-def test_streaming_ask_preserves_result_errors_and_gpu_lock(tmp_path: Path) -> None:
+def test_streaming_ask_preserves_result_errors_and_gpu_lock(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("LEXI_MAX_CONCURRENT_ASKS", "1")
     service = StubService()
     entered, release = Event(), Event()
 

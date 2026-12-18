@@ -61,11 +61,11 @@ def _load_dotenv(env_path: pathlib.Path) -> None:
 def _try_load_local_catalog():
     """Tự nạp kho văn bản pháp luật thật từ đĩa local: ưu tiên official_v2 r9 S3 (9.674 văn bản, chốt 18/11)."""
     r9_dir = ROOT / "data/processed/official_v2/2026-11-18_r9"
+    db_cache = ROOT / "artifacts/runtime/official_v2_r9_s3_catalog.sqlite3"
     if (r9_dir / "documents.jsonl").is_file() and (r9_dir / "scope_s3.json").is_file():
         try:
             from labor_law_rag.api.official_v2_catalog import OfficialV2Catalog
 
-            db_cache = ROOT / "artifacts/runtime/official_v2_r9_s3_catalog.sqlite3"
             print(
                 f"LOCAL_CORPUS_LOADING official_v2_r9_s3 sqlite={db_cache}",
                 flush=True,
@@ -85,6 +85,38 @@ def _try_load_local_catalog():
             return browser
         except Exception as err:  # noqa: BLE001
             print(f"LOCAL_CORPUS_R9_SKIP reason={err}", flush=True)
+
+    # Nếu không có documents.jsonl thô nhưng đã có bản SQLite FTS5 dựng sẵn thì nạp trực tiếp.
+    prebuilt_candidates: list[pathlib.Path] = []
+    env_catalog = (os.environ.get("LEXI_CATALOG_DB") or "").strip()
+    if env_catalog:
+        prebuilt_candidates.append(pathlib.Path(env_catalog))
+    prebuilt_candidates.append(db_cache)
+    prebuilt_candidates.extend(
+        sorted(
+            (ROOT / "artifacts/runs/expand").glob(
+                "web_demo_*/drive_release/official_v2_r9_s3_catalog.sqlite3"
+            ),
+            key=lambda p: p.stat().st_mtime,
+            reverse=True,
+        )
+    )
+    for prebuilt in prebuilt_candidates:
+        if prebuilt.is_file():
+            try:
+                from labor_law_rag.api.official_v2_catalog import OfficialV2Catalog
+
+                browser = OfficialV2Catalog(prebuilt)
+                summary = browser.summary()
+                print(
+                    f"LOCAL_CORPUS_LOADED source=prebuilt_sqlite path={prebuilt} "
+                    f"documents={summary.get('documents')} provisions={summary.get('provisions')} "
+                    f"relations={summary.get('relations')}",
+                    flush=True,
+                )
+                return browser
+            except Exception as err:  # noqa: BLE001
+                print(f"LOCAL_CORPUS_PREBUILT_SKIP path={prebuilt} reason={err}", flush=True)
 
     from labor_law_rag.api.catalog import CorpusBrowser
 
@@ -697,7 +729,9 @@ def _run_stdlib_http(service, catalog, db: LexiDatabase, host: str, port: int) -
         verify_signed_token,
     )
 
-    ask_lock = threading.Lock()
+    ask_lock = threading.Semaphore(
+        max(1, int(os.environ.get("LEXI_MAX_CONCURRENT_ASKS", "8") or 8))
+    )
     auth_cfg = AuthConfig.from_env()
     email_auth = EmailPasswordAuthService(auth_cfg)
 
@@ -1790,6 +1824,16 @@ def main() -> None:
         help="Chạy với dữ liệu văn bản mẫu khi chưa bật Kaggle GPU",
     )
     parser.add_argument(
+        "--qa-config",
+        type=pathlib.Path,
+        help="Nạp pipeline r9 trên BE và gọi các phép tính qua GPU worker",
+    )
+    parser.add_argument(
+        "--catalog-db",
+        type=pathlib.Path,
+        help="Mở bản SQLite danh mục đã dựng sẵn",
+    )
+    parser.add_argument(
         "--tunnel",
         action="store_true",
         help="Tự mở Cloudflare Named Tunnel (đọc CLOUDFLARE_TUNNEL_TOKEN từ .env)",
@@ -1798,7 +1842,14 @@ def main() -> None:
 
     _load_dotenv(ROOT / ".env")
     db = LexiDatabase(args.db)
-    local_catalog = _try_load_local_catalog()
+    if args.catalog_db:
+        from labor_law_rag.api.official_v2_catalog import OfficialV2Catalog
+
+        if not args.catalog_db.is_file():
+            raise SystemExit(f"Không tìm thấy SQLite danh mục: {args.catalog_db}")
+        local_catalog = OfficialV2Catalog(args.catalog_db)
+    else:
+        local_catalog = _try_load_local_catalog()
     gpu_url = (
         (args.gpu_url or os.environ.get("GPU_WORKER_URL") or os.environ.get("KAGGLE_GPU_URL") or "")
         .strip()
@@ -1806,7 +1857,14 @@ def main() -> None:
     )
     worker_token = (os.environ.get("GPU_WORKER_TOKEN") or "").strip() or None
 
-    if gpu_url and not args.preview_mock:
+    if args.qa_config:
+        from labor_law_rag.api.service import QAService
+
+        catalog = local_catalog
+        documents = catalog.documents().get("documents") if catalog is not None else None
+        service = QAService.from_config(args.qa_config, documents=documents)
+        print("MODE=LOCAL_GATEWAY_WITH_GPU_COMPUTE", flush=True)
+    elif gpu_url and not args.preview_mock:
         catalog = local_catalog or RemoteCatalogProxy(gpu_url, worker_token=worker_token)
         service = RemoteGPUQAService(
             gpu_url,
@@ -1839,7 +1897,7 @@ def main() -> None:
 
             from labor_law_rag.api.server import create_app
 
-            app = create_app(service, FRONTEND, catalog=catalog, db=db)
+            app = create_app(service, FRONTEND, catalog=catalog, db=db, worker_token="")
             uvicorn.run(app, host=args.host, port=args.port)
         except ImportError:
             _run_stdlib_http(service, catalog, db, args.host, args.port)

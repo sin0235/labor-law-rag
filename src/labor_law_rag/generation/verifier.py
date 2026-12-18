@@ -5,6 +5,8 @@ from __future__ import annotations
 import hashlib
 import math
 import re
+import threading
+import unicodedata
 from dataclasses import dataclass
 from datetime import date, timedelta
 from itertools import pairwise
@@ -58,6 +60,7 @@ class TransformersNLI:
         self._model = None
         self._label_ids = None
         self._max_length = None
+        self._lock = threading.Lock()
 
     @property
     def model_info(self) -> dict:
@@ -128,18 +131,65 @@ class TransformersNLI:
             raise NLIUnavailable("NLI nhận premise và hypothesis dạng chuỗi không rỗng")
         if not isinstance(context, str):
             raise NLIUnavailable("NLI context phải là chuỗi")
+        with self._lock:
+            return self._score_locked(premise, hypothesis, context=context)
+
+    def _score_locked(self, premise: str, hypothesis: str, *, context: str = "") -> NLIVerdict:
         self._load()
+        # Chuẩn hóa Unicode NFC để tránh chữ tiếng Việt tổ hợp NFD (copy từ PDF/Word) làm gãy offset SentencePiece.
+        premise = unicodedata.normalize("NFC", premise)
+        hypothesis = unicodedata.normalize("NFC", hypothesis)
+        context = unicodedata.normalize("NFC", context) if context else ""
         try:
             hypothesis_ids = self._tokenizer.encode(
                 hypothesis, add_special_tokens=False, truncation=False, verbose=False
+            )
+            context_header = "\n\nTình tiết caller:\n" if context else ""
+            context_header_ids = (
+                self._tokenizer.encode(
+                    context_header, add_special_tokens=False, truncation=False, verbose=False
+                )
+                if context_header
+                else []
             )
             context_ids = self._tokenizer.encode(
                 context, add_special_tokens=False, truncation=False, verbose=False
             )
             special_count = self._tokenizer.num_special_tokens_to_add(pair=True)
             evidence_budget = (
-                self._max_length - len(hypothesis_ids) - len(context_ids) - special_count
+                self._max_length
+                - len(hypothesis_ids)
+                - len(context_header_ids)
+                - len(context_ids)
+                - special_count
             )
+            # Nếu tình tiết caller quá dài làm ngân sách đọc đoạn trích < 64 token thì rút gọn phần context an toàn.
+            if context and evidence_budget < 64:
+                max_ctx_tokens = (
+                    self._max_length
+                    - len(hypothesis_ids)
+                    - len(context_header_ids)
+                    - special_count
+                    - 64
+                )
+                if max_ctx_tokens > 16:
+                    context = self._tokenizer.decode(
+                        context_ids[:max_ctx_tokens], skip_special_tokens=True
+                    ).strip()
+                    context_ids = self._tokenizer.encode(
+                        context, add_special_tokens=False, truncation=False, verbose=False
+                    )
+                else:
+                    context = ""
+                    context_header_ids = []
+                    context_ids = []
+                evidence_budget = (
+                    self._max_length
+                    - len(hypothesis_ids)
+                    - len(context_header_ids)
+                    - len(context_ids)
+                    - special_count
+                )
             if evidence_budget <= 0:
                 raise NLIUnavailable("facts/hypothesis tự vượt giới hạn token NLI")
             tokenized_premise = self._tokenizer(
@@ -161,9 +211,10 @@ class TransformersNLI:
                     or len(offset) != 2
                     or type(offset[0]) is not int
                     or type(offset[1]) is not int
-                    or not 0 <= offset[0] < offset[1] <= len(premise)
+                    or not 0 <= offset[0] <= offset[1] <= len(premise)
                     for offset in premise_offsets
                 )
+                or not any(offset[0] < offset[1] for offset in premise_offsets)
             ):
                 raise NLIUnavailable("tokenizer không trả offset để phủ toàn evidence")
             overlap = min(64, max(1, evidence_budget // 4))
