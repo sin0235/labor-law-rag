@@ -253,6 +253,8 @@ docs/superpowers/*
 !artifacts/runs/expand/eval_p1_real_v5_2026-11-15/kaggle_kernel/
 !artifacts/runs/expand/eval_p1_real_v5_2026-11-15/kaggle_kernel/kernel.py
 !artifacts/runs/expand/eval_p1_real_v5_2026-11-15/kaggle_kernel/kernel-metadata.json
+!artifacts/runs/expand/rrf_large_grid_2026-12-01/
+!artifacts/runs/expand/rrf_large_grid_2026-12-01/*.py
 
 # Thư mục làm việc tạm của agent/phiên (kernel dựng, log, backup); không phải mã nguồn.
 /.scratch/
