@@ -476,12 +476,20 @@ def main(output_dir: Path = OUT_DIR / "luna_release_candidate") -> None:
         "r9_context_token_budget": 6144,
         "query_planner": "luna",
         "bm25_weight": 1,
-        "max_new_tokens": 2048,
+        "max_new_tokens": 3072,
         "dense_device": "cuda:0",
         "reranker_device": "cuda:1",
         "reranker_model": "Yuanbao-Search/Yuanbao-Reranker-4B",
         "reranker_revision": "da0c4ab64803e04b91feaf5b472019bd2f369907",
         "verifier_device": "cpu",
+        "local_helper": {
+            "enabled": "auto",
+            "model": "Qwen/Qwen3-4B",
+            "revision": "1cfa9a7208912126459214e8b04321603b3df60c",
+            "fallback_bf16_model": "Qwen/Qwen3-1.7B",
+            "fallback_bf16_revision": "70d244cc86ccca08cf5af4e1e306ecf908b1ad5e",
+            "load_in_4bit": False,
+        },
         "debug_log_path": "/kaggle/working/web_qa_debug.jsonl",
         "db_path": "/kaggle/working/lexi_demo.sqlite3",
         "public_domain": public_env.get("GPU_DOMAIN_TUNEL", "")
@@ -502,6 +510,9 @@ def main(output_dir: Path = OUT_DIR / "luna_release_candidate") -> None:
     for path in sorted((ROOT / "src/labor_law_rag").rglob("*.py")):
         if "__pycache__" not in path.parts and path.is_file() and not path.is_symlink():
             files_to_pack.append(path)
+    repeals_json = ROOT / "src/labor_law_rag/retrieval/verified_full_repeals.json"
+    if repeals_json.is_file():
+        files_to_pack.append(repeals_json)
     for path in sorted((ROOT / "frontend").rglob("*")):
         relative_parts = path.relative_to(ROOT / "frontend").parts
         if (

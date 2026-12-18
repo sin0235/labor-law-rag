@@ -263,6 +263,7 @@ docs/superpowers/*
 /frontend/admin/
 /admin_dashboard/.agents/
 /admin_dashboard/.claude/
+/admin_dashboard/skills-lock.json
 
 # Notebook Colab nhúng payload khoảng 3 MB trong một cell (sinh bởi make_notebooks.py); giữ trên đĩa, không đưa vào Git.
 /notebooks/evaluation/c1_article_dense_*/run_p1_*_colab.ipynb

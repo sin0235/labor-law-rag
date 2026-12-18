@@ -16,6 +16,8 @@ import hashlib
 import json
 import math
 import re
+import threading
+import unicodedata
 from collections import defaultdict
 from collections.abc import Callable
 from datetime import date, timedelta
@@ -60,7 +62,72 @@ _TERMINATION_ISSUE = re.compile(
 )
 _MATERNITY_ISSUE = re.compile(r"\bthai\s+sản\b", re.IGNORECASE)
 _NORMATIVE_ROLE = "NORMATIVE_RULE"
-_CORE_LAW_PREFIXES = ("bộ luật lao động", "luật bảo hiểm xã hội", "luật việc làm")
+_CORE_LAW_PREFIXES = (
+    "bộ luật lao động",
+    "luật bảo hiểm xã hội",
+    "luật việc làm",
+    "luật an toàn, vệ sinh lao động",
+)
+# Mã trạng thái hết/tạm ngưng/chưa có hiệu lực toàn bộ của VBPL (giữ lại HHL1P — hết hiệu lực một phần).
+_CLOSED_EFF_STATUS_CODES = frozenset({"HHL", "TNHL", "KCPH", "CCHL"})
+# Văn bản cổ trước Bộ luật Lao động 1994 không có valid_to (như 2-ND 1945) bị loại khi tra cứu hiện hành.
+_MIN_CURRENT_VALID_FROM = "1995-01-01"
+_EMPLOYEE_RESIGN_RE = re.compile(
+    r"(?:"
+    r"\b(?:tôi|em|mình|người\s+lao\s+động)\s+(?:muốn|định|cần|xin|tự\s+ý|chủ\s+động)\s+(?:nghỉ\s+việc|thôi\s+việc|nghỉ\s+ngang)"
+    r"|\bxin\s+nghỉ\s+việc\b"
+    r"|\bnghỉ\s+ngang\b"
+    r"|\bngười\s+lao\s+động\s+đơn\s+phương\s+chấm\s+dứt\b"
+    r"|\bđơn\s+phương\s+chấm\s+dứt\b.{0,40}\bcủa\s+người\s+lao\s+động\b"
+    r")",
+    re.IGNORECASE,
+)
+_EMPLOYER_TERMINATE_RE = re.compile(
+    r"(?:"
+    r"\b(?:công\s+ty|doanh\s+nghiệp|sếp|người\s+sử\s+dụng\s+lao\s+động)\s+(?:cho\s+(?:tôi|em|mình|người\s+lao\s+động)?\s*nghỉ\s+việc|đuổi\s+việc|sa\s+thải|đơn\s+phương\s+chấm\s+dứt)"
+    r"|\bbị\s+(?:công\s+ty\s+)?(?:cho\s+nghỉ\s+việc|đuổi\s+việc|sa\s+thải)\b"
+    r"|\bthay\s+đổi\s+cơ\s+cấu\b"
+    r")",
+    re.IGNORECASE,
+)
+_ABRUPT_RESIGN_RE = re.compile(
+    r"\b(?:nghỉ\s+ngang|không\s+báo\s+trước|đột\s+xuất|bỏ\s+việc|trái\s+pháp\s+luật|trái\s+luật)\b",
+    re.IGNORECASE,
+)
+
+
+def _is_closed_eff_status(status: object) -> bool:
+    """Nhận diện trạng thái văn bản không còn/chưa có hiệu lực toàn bộ (không loại HHL1P)."""
+    if not isinstance(status, str):
+        return False
+    raw = status.strip()
+    if not raw:
+        return False
+    if raw.upper() in _CLOSED_EFF_STATUS_CODES:
+        return True
+    low = raw.casefold()
+    if "một phần" in low:
+        return False
+    return (
+        low.startswith("hết hiệu lực")
+        or "không còn phù hợp" in low
+        or "tạm ngưng hiệu lực" in low
+        or "chưa có hiệu lực" in low
+    )
+
+
+def _disambiguation_queries(issue_text: str, full_question: str) -> list[str]:
+    """Bổ sung truy vấn đối chiếu khi người hỏi dùng thuật ngữ dễ nhầm giữa hai chế độ lao động."""
+    combined = f"{issue_text} {full_question}".casefold()
+    extras: list[str] = []
+    # Bẫy thuật ngữ: hỏi "nghỉ việc rút bảo hiểm tai nạn một lần" (nhầm giữa trợ cấp TNLĐ một lần và BHXH một lần).
+    if (
+        "bảo hiểm tai nạn" in combined
+        and ("một lần" in combined or "1 lần" in combined or "rút" in combined)
+        and re.search(r"\b(?:nghỉ|thôi\s+việc|chấm\s+dứt)\b", combined)
+    ):
+        extras.append("Điều kiện hưởng bảo hiểm xã hội một lần khi nghỉ việc")
+    return extras
 
 
 def _scope_headings(issue_text: str, query: str) -> tuple[str, tuple[str, ...]] | None:
@@ -69,6 +136,15 @@ def _scope_headings(issue_text: str, query: str) -> tuple[str, tuple[str, ...]] 
     background = query.casefold()
     if _DOC_NUMBER_RE.search(subject):
         return None
+    if "bảo hiểm xã hội một lần" in background:
+        return "luật bảo hiểm xã hội", ("hưởng bảo hiểm xã hội một lần",)
+    if "bảo hiểm tai nạn" in f"{subject} {background}" and (
+        "một lần" in f"{subject} {background}" or "1 lần" in f"{subject} {background}"
+    ):
+        return "luật an toàn, vệ sinh lao động", (
+            "điều kiện hưởng chế độ tai nạn lao động",
+            "trợ cấp một lần",
+        )
     if "thai sản" in subject and re.search(r"điều kiện|được hưởng|nghỉ việc", subject):
         return "luật bảo hiểm xã hội", (
             "điều kiện hưởng chế độ thai sản",
@@ -79,6 +155,13 @@ def _scope_headings(issue_text: str, query: str) -> tuple[str, tuple[str, ...]] 
             return "luật việc làm", ("mức hưởng", "điều kiện hưởng")
         return "luật việc làm", ("điều kiện hưởng", "hưởng trợ cấp thất nghiệp")
     if "bồi thường" in subject and ("chấm dứt" in subject or "nghỉ việc" in background):
+        if _EMPLOYEE_RESIGN_RE.search(
+            f"{subject} {background}"
+        ) and not _EMPLOYER_TERMINATE_RE.search(f"{subject} {background}"):
+            return "bộ luật lao động", (
+                "nghĩa vụ của người lao động khi đơn phương chấm dứt hợp đồng lao động trái pháp luật",
+                "trách nhiệm khi chấm dứt hợp đồng lao động",
+            )
         return "bộ luật lao động", (
             "nghĩa vụ của người sử dụng lao động khi đơn phương chấm dứt hợp đồng lao động trái pháp luật",
         )
@@ -95,6 +178,32 @@ def _scope_headings(issue_text: str, query: str) -> tuple[str, tuple[str, ...]] 
         return "bộ luật lao động", (
             "không được thực hiện quyền đơn phương",
             "trường hợp thay đổi cơ cấu",
+            "trách nhiệm khi chấm dứt hợp đồng lao động",
+        )
+    # Cắt giảm nhân sự / tái cơ cấu / lý do kinh tế / thời hạn thanh toán trợ cấp -> neo đủ Điều 42, 44, 47, 48.
+    merged_text = f"{subject} {background}"
+    if re.search(
+        r"\b(?:thay\s+đổi\s+cơ\s+cấu|lý\s+do\s+kinh\s+tế|cắt\s+giảm\s+nhân\s+sự|tái\s+cơ\s+cấu|"
+        r"trợ\s+cấp\s+mất\s+việc|thời\s+hạn\s+thanh\s+toán\s+trợ\s+cấp)\b",
+        merged_text,
+    ):
+        return "bộ luật lao động", (
+            "nghĩa vụ của người sử dụng lao động trong trường hợp thay đổi cơ cấu, công nghệ hoặc vì lý do kinh tế",
+            "phương án sử dụng lao động",
+            "trợ cấp mất việc làm",
+            "trách nhiệm khi chấm dứt hợp đồng lao động",
+        )
+    # Phân biệt rạch ròi NLĐ chủ động xin nghỉ việc (Điều 35, 40, 48) với NSDLĐ cho nghỉ (Điều 36, 41, 42).
+    if _EMPLOYEE_RESIGN_RE.search(merged_text) and not _EMPLOYER_TERMINATE_RE.search(merged_text):
+        if _ABRUPT_RESIGN_RE.search(merged_text):
+            return "bộ luật lao động", (
+                "quyền đơn phương chấm dứt hợp đồng lao động của người lao động",
+                "nghĩa vụ của người lao động khi đơn phương chấm dứt hợp đồng lao động trái pháp luật",
+                "trách nhiệm khi chấm dứt hợp đồng lao động",
+            )
+        return "bộ luật lao động", (
+            "quyền đơn phương chấm dứt hợp đồng lao động của người lao động",
+            "trách nhiệm khi chấm dứt hợp đồng lao động",
         )
     return None
 
@@ -138,14 +247,91 @@ def _estimate_tokens(text: str) -> int:
     return max(1, int(len(text.split()) * 1.9) + 16)
 
 
+_CURRENT_TIME_CUE_RE = re.compile(
+    r"\b(?:hiện\s+nay|hiện\s+tại|đến\s+nay|tới\s+nay|bây\s+giờ|nay)\b", re.IGNORECASE
+)
+_FROM_PAST_UNTIL_NOW_RE = re.compile(
+    r"\btừ\s+(?:ngày\s+\d{1,2}[/-](?P<d_month>\d{1,2})[/-](?P<d_year>\d{4})"
+    r"|tháng\s+(?P<m_month>\d{1,2})[/-](?P<m_year>\d{4})"
+    r"|(?:năm\s+)?(?P<y_year>(?:19|20)\d{2}))"
+    r"\s+(?:cho\s+)?(?:đến|tới)\s+(?:nay|hiện\s+nay|hiện\s+tại|bây\s+giờ)\b",
+    re.IGNORECASE,
+)
+_ISO_DATE_PREFIX_RE = re.compile(r"^\d{4}-\d{2}-\d{2}")
+
+
+def _interval_matches_from_until_now_start(question: str, interval: dict | None) -> bool:
+    """Kiểm tra `legal_interval` quá khứ có bị khóa nhầm vào mốc bắt đầu của cụm 'từ <mốc> đến nay' không."""
+    if not isinstance(interval, dict):
+        return False
+    source = str(interval.get("source") or "")
+    if source not in {"question_event_period", "question_period"}:
+        return False
+    start = str(interval.get("start") or "")
+    end = str(interval.get("end") or "")
+    if not (_ISO_DATE_PREFIX_RE.match(start) and _ISO_DATE_PREFIX_RE.match(end)):
+        return False
+    for match in _FROM_PAST_UNTIL_NOW_RE.finditer(question or ""):
+        year = match.group("d_year") or match.group("m_year") or match.group("y_year")
+        month = match.group("d_month") or match.group("m_month")
+        if not year:
+            continue
+        if month:
+            ym = f"{int(year):04d}-{int(month):02d}"
+            if start.startswith(ym) and end.startswith(ym):
+                return True
+        elif start.startswith(f"{year}-") and end.startswith(f"{year}-"):
+            return True
+    return False
+
+
+def _latest_question_time_fact(issue_facts: list[dict]) -> dict | None:
+    """Chọn mốc thời gian gần nhất có giá trị ngày/khoảng ngày hợp lệ từ các tình tiết trong câu hỏi."""
+    best: tuple[str, dict] | None = None
+    for fact in issue_facts:
+        if not isinstance(fact, dict):
+            continue
+        interval = fact.get("date_interval")
+        if (
+            isinstance(interval, dict)
+            and isinstance(interval.get("end"), str)
+            and _ISO_DATE_PREFIX_RE.match(interval["end"])
+        ):
+            key = interval["end"]
+        elif isinstance(fact.get("value"), str) and _ISO_DATE_PREFIX_RE.match(fact["value"]):
+            key = fact["value"]
+        else:
+            continue
+        if best is None or key > best[0]:
+            best = (key, fact)
+    return best[1] if best is not None else None
+
+
 def _resolve_lookup_times(plan: dict, snapshot_cutoff: str) -> None:
     """Dùng mốc tra cứu riêng cho từng ý, giữ ngày thông báo tách khỏi ngày chấm dứt."""
     facts = {fact["case_fact_id"]: fact for fact in plan["case_facts"]}
+    full_question = str(plan.get("question") or "")
+    has_current_cue_global = bool(_CURRENT_TIME_CUE_RE.search(full_question))
     resolved = set()
     for issue in plan["issues"]:
         iid = issue["issue_id"]
         source_text = issue.get("source_question_fragment", issue["text"])
         if issue.get("legal_as_of") or issue.get("legal_interval"):
+            # Sửa trường hợp câu 'từ năm/tháng YYYY đến nay' (như R2-267, R2-006) bị compile_query
+            # đóng khung vào riêng năm/tháng bắt đầu thay vì mốc áp dụng hiện hành.
+            iv = issue.get("legal_interval")
+            if (
+                not issue.get("legal_as_of")
+                and isinstance(iv, dict)
+                and str(iv.get("end") or "") < snapshot_cutoff
+                and _interval_matches_from_until_now_start(full_question, iv)
+            ):
+                issue.update(
+                    legal_as_of=snapshot_cutoff,
+                    legal_interval=None,
+                    time_basis="SNAPSHOT_LOOKUP (mốc tra cứu hiện hành; câu hỏi nêu khoảng 'từ ... đến nay')",
+                    time_basis_source="snapshot_cutoff",
+                )
             continue
         reasons = {
             field["reason"]
@@ -197,6 +383,34 @@ def _resolve_lookup_times(plan: dict, snapshot_cutoff: str) -> None:
                 time_basis="SNAPSHOT_LOOKUP (mốc tra cứu, không phải ngày sự kiện)",
                 time_basis_source="snapshot_cutoff",
             )
+        elif reasons == {"UNRESOLVED_LEGAL_TIME_BASIS"}:
+            # Câu hỏi có nhiều mốc lịch sử bối cảnh (không có xung đột >=2 mốc chấm dứt):
+            # nếu nhắc hiện tại ("nay", "hiện nay", "đến nay") -> dùng snapshot_cutoff;
+            # ngược lại dùng mốc sự kiện gần nhất trong câu hỏi (kèm nhãn rõ).
+            if has_current_cue_global or _CURRENT_TIME_CUE_RE.search(source_text):
+                issue.update(
+                    legal_as_of=snapshot_cutoff,
+                    time_basis="SNAPSHOT_LOOKUP (mốc tra cứu hiện hành; câu hỏi có mốc bối cảnh quá khứ)",
+                    time_basis_source="snapshot_cutoff",
+                )
+            else:
+                latest_fact = _latest_question_time_fact(issue_facts)
+                if latest_fact is not None:
+                    issue.update(
+                        legal_as_of=None
+                        if latest_fact.get("date_interval")
+                        else latest_fact["value"],
+                        legal_interval=latest_fact.get("date_interval"),
+                        time_basis="LATEST_QUESTION_EVENT_SCENARIO (mốc sự kiện gần nhất trong câu hỏi)",
+                        time_basis_source="question_latest_event",
+                        time_basis_fact_ids=[latest_fact["case_fact_id"]],
+                    )
+                else:
+                    issue.update(
+                        legal_as_of=snapshot_cutoff,
+                        time_basis="SNAPSHOT_LOOKUP (mốc tra cứu, không phải ngày sự kiện)",
+                        time_basis_source="snapshot_cutoff",
+                    )
         else:
             continue
         resolved.add(iid)
@@ -228,6 +442,43 @@ def _resolve_lookup_times(plan: dict, snapshot_cutoff: str) -> None:
     )
 
 
+_VERIFIED_FULL_REPEALS_PATH = Path(__file__).with_name("verified_full_repeals.json")
+
+
+def _load_verified_full_repeals() -> dict[str, str]:
+    """Nạp bảng văn bản bị bãi bỏ toàn bộ có bằng chứng nguyên văn ở Điều hiệu lực thi hành."""
+    if not _VERIFIED_FULL_REPEALS_PATH.is_file():
+        return {}
+    try:
+        payload = json.loads(_VERIFIED_FULL_REPEALS_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    by_doc = payload.get("by_doc_id") if isinstance(payload, dict) else None
+    if not isinstance(by_doc, dict):
+        return {}
+    out: dict[str, str] = {}
+    for doc_id, row in by_doc.items():
+        if isinstance(row, dict) and isinstance(row.get("replaced_on"), str):
+            out[str(doc_id)] = row["replaced_on"]
+    return out
+
+
+_VERIFIED_FULL_REPEALS_BY_DOC_ID: dict[str, str] = _load_verified_full_repeals()
+
+
+def _effective_validity(unit_id: str, val: dict | None) -> dict | None:
+    """Đóng mốc valid_to theo bảng bãi bỏ toàn văn bản đã xác minh (giữ nguyên cho tra cứu lịch sử trước mốc)."""
+    if val is None:
+        return None
+    replaced_on = _VERIFIED_FULL_REPEALS_BY_DOC_ID.get(_doc_id_from_unit(unit_id))
+    if not replaced_on:
+        return val
+    cur_to = val.get("valid_to")
+    if cur_to is None or (isinstance(cur_to, str) and replaced_on < cur_to):
+        return {**val, "valid_to": replaced_on}
+    return val
+
+
 def _unit_overlaps_interval(validity: dict, start_iso: str, end_iso: str) -> bool:
     """Kiểm tra khoảng hiệu lực [valid_from, valid_to) có giao với [start_iso, end_iso]."""
     v_from = validity.get("valid_from")
@@ -247,6 +498,94 @@ def _build_applicable_segments(
     if seg_start >= seg_end:
         return []
     return [{"start_inclusive": seg_start, "end_exclusive": seg_end}]
+
+
+def load_p1_query_encoder(checkpoint_dir: Path, device: str):
+    """Nạp encoder truy hồi P1 đã khóa từ checkpoint."""
+    from labor_law_rag.training import dense as D
+    from labor_law_rag.training.config import ModelSpec
+
+    spec = ModelSpec(
+        name=BGE_M3_BASE,
+        revision=BGE_M3_REVISION,
+        pooling="cls",
+        max_seq_length=8192,
+        attn_implementation="sdpa",
+    )
+    model = D._load_model(spec, device, path=str(checkpoint_dir))
+    model.max_seq_length = spec.max_seq_length
+    return model.eval()
+
+
+def encode_p1_query(model, text: str, device: str) -> np.ndarray:
+    """Mã hóa câu hỏi và chuẩn hóa vector P1."""
+    import torch
+
+    from labor_law_rag.training import dense as D
+
+    target = torch.device(device)
+    amp = torch.float16 if target.type == "cuda" else None
+    length = D._token_count(model.tokenizer, text)
+    embedding = D.encode_texts(model, [text], [length], target, amp, 16384)
+    vector = embedding[0].detach().to(device="cpu", dtype=torch.float32).numpy()
+    return vector / max(float(np.linalg.norm(vector)), 1e-12)
+
+
+def rank_p1_dense(
+    q_vec: np.ndarray,
+    embeddings: np.ndarray,
+    window_unit_ids: np.ndarray,
+    unit_ids: list[str],
+    *,
+    device: str,
+    depth: int,
+    gpu_embeddings: Any = None,
+) -> list[str]:
+    """Xếp hạng unit bằng chính chỉ mục P1 và phép gộp điểm theo unit."""
+    if depth <= 0 or not unit_ids:
+        return []
+    n_windows = embeddings.shape[0]
+    n_units = len(unit_ids)
+    unit_scores = np.full(n_units, -1e9, dtype=np.float32)
+
+    # Nhân ma trận theo từng lát 65.536 vector trên GPU (nếu có) hoặc CPU -> ~0.08s cho 191k unit
+    chunk_size = 65536
+    use_cuda = False
+    try:
+        import torch
+
+        use_cuda = device.startswith("cuda") and torch.cuda.is_available()
+    except ImportError:
+        torch = None  # type: ignore[assignment]
+
+    if use_cuda and torch is not None:
+        dev = torch.device(device)
+        q_t = torch.from_numpy(q_vec).to(device=dev, dtype=torch.float16)
+        with torch.inference_mode():
+            if gpu_embeddings is not None:
+                scores = torch.mv(gpu_embeddings, q_t).float().cpu().numpy()
+                np.maximum.at(unit_scores, window_unit_ids, scores)
+            else:
+                for start in range(0, n_windows, chunk_size):
+                    end = min(start + chunk_size, n_windows)
+                    mat = torch.from_numpy(np.array(embeddings[start:end], copy=False)).to(
+                        device=dev, dtype=torch.float16
+                    )
+                    scores = torch.mv(mat, q_t).float().cpu().numpy()
+                    w_uids = window_unit_ids[start:end]
+                    np.maximum.at(unit_scores, w_uids, scores)
+    else:
+        for start in range(0, n_windows, chunk_size):
+            end = min(start + chunk_size, n_windows)
+            mat = np.asarray(embeddings[start:end], dtype=np.float32)
+            scores = mat @ q_vec
+            w_uids = window_unit_ids[start:end]
+            np.maximum.at(unit_scores, w_uids, scores)
+
+    k = min(depth, n_units)
+    top_idx = np.argpartition(-unit_scores, k - 1)[:k]
+    top_idx = top_idx[np.argsort(-unit_scores[top_idx])]
+    return [unit_ids[int(i)] for i in top_idx if unit_scores[int(i)] > -1e8]
 
 
 class R9RetrievalPipeline:
@@ -269,6 +608,7 @@ class R9RetrievalPipeline:
         max_evidence_items: int = 14,
         rerank_candidates: int = 28,
         query_encoder: Callable[[str], np.ndarray] | None = None,
+        dense_search: Callable[[str, int], list[str]] | None = None,
         rerank_scorer: Callable[[list[tuple[str, str]]], list[float]] | None = None,
         query_planner: Callable[[str], str] | None = None,
         bm25_weight: float = 1.0,
@@ -289,6 +629,7 @@ class R9RetrievalPipeline:
         if not math.isfinite(self.bm25_weight) or self.bm25_weight < 0:
             raise ValueError("bm25_weight phải là số hữu hạn không âm")
         self._custom_query_encoder = query_encoder
+        self._custom_dense_search = dense_search
         self._custom_rerank_scorer = rerank_scorer
 
         self.units_path = self.corpus_root / "corpus" / "logical_retrieval_units.jsonl"
@@ -371,10 +712,12 @@ class R9RetrievalPipeline:
         self.p1_manifest: dict[str, Any] = {}
         self._load_dense_index()
 
-        # 7. Lazy-load P1 query encoder (cuda:0) và Yuanbao-Reranker-4B (cuda:1)
+        # 7. Lazy-load P1 query encoder, dense GPU cache (L4/A100 >=20GB) và Yuanbao-Reranker-4B
         self._query_model = None
         self._query_tokenizer = None
+        self._dense_embeddings_gpu = None
         self._rerank_fn = self._custom_rerank_scorer
+        self._gpu_lock = threading.Lock()
 
     def _resolve_units_sha256(self) -> str:
         freeze = self.corpus_root / "FREEZE.json"
@@ -480,30 +823,56 @@ class R9RetrievalPipeline:
         self.dense_unit_ids = json.loads(uids_path.read_text(encoding="utf-8"))
 
     def warm_up(self) -> None:
-        """Nạp sẵn P1 encoder (cuda:0) và Yuanbao-Reranker-4B (cuda:1) lúc khởi động server."""
+        """Nạp sẵn P1 encoder, dense cache (trên GPU >=20GB như L4) và Yuanbao-Reranker-4B lúc khởi động."""
+        try:
+            import torch
+
+            if torch.cuda.is_available():
+                if torch.cuda.get_device_capability(0)[0] >= 8:
+                    torch.set_float32_matmul_precision("high")
+                # Trên GPU >=20GB (L4/A100) tự nâng độ sâu rerank để tăng recall câu đa ý mà chỉ thêm ~0,3s.
+                if (
+                    self.rerank_candidates == 28
+                    and self.reranker_device.startswith("cuda")
+                    and torch.cuda.get_device_properties(self.reranker_device).total_memory
+                    >= 20 * (1024**3)
+                ):
+                    self.rerank_candidates = 44
+        except (ImportError, RuntimeError):
+            pass
         self._ensure_query_encoder()
+        self._ensure_dense_gpu_cache()
         self._ensure_reranker()
+
+    def _ensure_dense_gpu_cache(self) -> None:
+        """Ghim thẳng ma trận dense fp16 (~400 MB) lên VRAM trên GPU >=20GB (L4/A100) để bỏ copy PCIe mỗi truy vấn."""
+        if self._dense_embeddings_gpu is not None or self.dense_embeddings is None:
+            return
+        if not self.dense_device.startswith("cuda"):
+            return
+        try:
+            import torch
+
+            if not torch.cuda.is_available():
+                return
+            dev = torch.device(self.dense_device)
+            if torch.cuda.get_device_properties(dev).total_memory < 20 * (1024**3):
+                return
+            if self.dense_embeddings.nbytes > 2 * (1024**3):
+                return
+            self._dense_embeddings_gpu = torch.from_numpy(
+                np.array(self.dense_embeddings, copy=True)
+            ).to(device=dev, dtype=torch.float16)
+        except (ImportError, RuntimeError):
+            self._dense_embeddings_gpu = None
 
     def _ensure_query_encoder(self) -> None:
         if self._custom_query_encoder is not None or self._query_model is not None:
             return
         if self.p1_checkpoint_dir is None:
             return
-        from labor_law_rag.training import dense as D
-        from labor_law_rag.training.config import ModelSpec
-
-        spec = ModelSpec(
-            name=BGE_M3_BASE,
-            revision=BGE_M3_REVISION,
-            pooling="cls",
-            max_seq_length=8192,
-            attn_implementation="sdpa",
-        )
-        model = D._load_model(spec, self.dense_device, path=str(self.p1_checkpoint_dir))
-        model.max_seq_length = spec.max_seq_length
-        model.eval()
-        self._query_model = model
-        self._query_tokenizer = model.tokenizer
+        self._query_model = load_p1_query_encoder(self.p1_checkpoint_dir, self.dense_device)
+        self._query_tokenizer = self._query_model.tokenizer
 
     def _ensure_reranker(self) -> None:
         if self._rerank_fn is not None:
@@ -512,11 +881,23 @@ class R9RetrievalPipeline:
             return
         from labor_law_rag.training.mine_rerank import yuanbao_scorer
 
+        token_budget = 16384
+        if self.reranker_device.startswith("cuda"):
+            try:
+                import torch
+
+                if torch.cuda.is_available() and torch.cuda.get_device_properties(
+                    self.reranker_device
+                ).total_memory >= 20 * (1024**3):
+                    token_budget = 49152
+            except (ImportError, RuntimeError):
+                pass
+
         self._rerank_fn = yuanbao_scorer(
             self.reranker_model,
             self.reranker_revision,
             self.reranker_device,
-            token_budget=16384,
+            token_budget=token_budget,
         )
 
     def _encode_query(self, text: str) -> np.ndarray | None:
@@ -527,61 +908,27 @@ class R9RetrievalPipeline:
         if self.p1_checkpoint_dir is None or self.dense_embeddings is None:
             return None
         self._ensure_query_encoder()
-        import torch
-
-        from labor_law_rag.training import dense as D
-
-        device = torch.device(self.dense_device)
-        amp = torch.float16 if device.type == "cuda" else None
-        length = D._token_count(self._query_tokenizer, text)
-        emb = D.encode_texts(self._query_model, [text], [length], device, amp, 16384)
-        vec = emb[0].detach().to(device="cpu", dtype=torch.float32).numpy()
-        norm = float(np.linalg.norm(vec))
-        return vec / max(norm, 1e-12)
+        return encode_p1_query(self._query_model, text, self.dense_device)
 
     def _dense_search(self, query: str, depth: int = 400) -> list[str]:
+        if self._custom_dense_search is not None:
+            return self._custom_dense_search(query, depth)
         if self.dense_embeddings is None or self.dense_window_unit_ids is None:
             return []
-        q_vec = self._encode_query(query)
-        if q_vec is None:
-            return []
-        n_windows = self.dense_embeddings.shape[0]
-        n_units = len(self.dense_unit_ids)
-        unit_scores = np.full(n_units, -1e9, dtype=np.float32)
-
-        # Nhân ma trận theo từng lát 65.536 vector trên GPU (nếu có) hoặc CPU -> ~0.08s cho 191k unit
-        chunk_size = 65536
-        use_cuda = False
-        try:
-            import torch
-
-            use_cuda = self.dense_device.startswith("cuda") and torch.cuda.is_available()
-        except ImportError:
-            torch = None  # type: ignore[assignment]
-
-        if use_cuda and torch is not None:
-            dev = torch.device(self.dense_device)
-            q_t = torch.from_numpy(q_vec).to(device=dev, dtype=torch.float16)
-            for start in range(0, n_windows, chunk_size):
-                end = min(start + chunk_size, n_windows)
-                mat = torch.from_numpy(np.array(self.dense_embeddings[start:end], copy=False)).to(
-                    device=dev, dtype=torch.float16
-                )
-                scores = torch.mv(mat, q_t).float().cpu().numpy()
-                w_uids = self.dense_window_unit_ids[start:end]
-                np.maximum.at(unit_scores, w_uids, scores)
-        else:
-            for start in range(0, n_windows, chunk_size):
-                end = min(start + chunk_size, n_windows)
-                mat = np.asarray(self.dense_embeddings[start:end], dtype=np.float32)
-                scores = mat @ q_vec
-                w_uids = self.dense_window_unit_ids[start:end]
-                np.maximum.at(unit_scores, w_uids, scores)
-
-        k = min(depth, n_units)
-        top_idx = np.argpartition(-unit_scores, k - 1)[:k]
-        top_idx = top_idx[np.argsort(-unit_scores[top_idx])]
-        return [self.dense_unit_ids[int(i)] for i in top_idx if unit_scores[int(i)] > -1e8]
+        with self._gpu_lock:
+            q_vec = self._encode_query(query)
+            if q_vec is None:
+                return []
+            self._ensure_dense_gpu_cache()
+            return rank_p1_dense(
+                q_vec,
+                self.dense_embeddings,
+                self.dense_window_unit_ids,
+                self.dense_unit_ids,
+                device=self.dense_device,
+                depth=depth,
+                gpu_embeddings=self._dense_embeddings_gpu,
+            )
 
     def _bm25_search(self, query: str, depth: int = 400) -> list[str]:
         if self.bm25_retriever is None or not self.bm25_unit_ids:
@@ -627,14 +974,31 @@ class R9RetrievalPipeline:
         *,
         as_of: str | None,
         legal_interval: dict | None,
+        allow_legacy_pre_1995: bool = False,
     ) -> bool:
-        val = self.validity_of.get(unit_id)
+        val = _effective_validity(unit_id, self.validity_of.get(unit_id))
         if val is None:
             return False
         if legal_interval is not None:
             return _unit_overlaps_interval(val, legal_interval["start"], legal_interval["end"])
         if as_of is not None:
-            return in_force(val, as_of)
+            if not in_force(val, as_of):
+                return False
+            # Ở truy xuất hiện hành, loại văn bản đã gắn trạng thái đóng (HHL/TNHL/KCPH/CCHL)
+            # và văn bản cổ trước 1995 bị thiếu valid_to trên VBPL (như 2-ND 1945).
+            if as_of == self.snapshot_cutoff:
+                doc = self.docs_by_id.get(_doc_id_from_unit(unit_id)) or {}
+                if _is_closed_eff_status(doc.get("eff_status")):
+                    return False
+                v_from = val.get("valid_from")
+                if (
+                    not allow_legacy_pre_1995
+                    and val.get("valid_to") is None
+                    and isinstance(v_from, str)
+                    and v_from < _MIN_CURRENT_VALID_FROM
+                ):
+                    return False
+            return True
         return True
 
     def _expand_graph(
@@ -681,7 +1045,9 @@ class R9RetrievalPipeline:
             "rrf": {"k": 60, "exact": 3, "dense": 8, "bm25": self.bm25_weight},
             "dense": {
                 "name": self.p1_manifest.get("model_name", "P1-BGE-M3-finetuned-r9-step360"),
-                "mode": "P1_FINETUNED" if self.dense_embeddings is not None else "DISABLED",
+                "mode": "P1_FINETUNED"
+                if self.dense_embeddings is not None or self._custom_dense_search is not None
+                else "DISABLED",
                 "base_model": BGE_M3_BASE,
                 "best_step": self.p1_manifest.get("best_step", 360),
                 "vectors": self.p1_manifest.get("vectors"),
@@ -694,7 +1060,7 @@ class R9RetrievalPipeline:
             },
         }
 
-    def _rank_issue(
+    def _prepare_issue_candidates(
         self,
         issue: dict,
         query: str,
@@ -702,7 +1068,7 @@ class R9RetrievalPipeline:
         pre_rerank_budget: int,
         candidate_limit: int,
         exact_query: str | None = None,
-    ) -> tuple[list[str], dict[str, dict], list[dict]]:
+    ) -> dict[str, Any]:
         as_of = issue["legal_as_of"]
         interval_obj = issue["legal_interval"]
         anchors, siblings = self._scope_candidates(issue, exact_query or query)
@@ -735,8 +1101,21 @@ class R9RetrievalPipeline:
                 if self._is_eligible(u, as_of=None, legal_interval=interval_obj)
             ][:pre_rerank_budget]
         else:
+            exact_candidates = [
+                u
+                for u in exact_raw
+                if self._is_eligible(
+                    u, as_of=as_of, legal_interval=None, allow_legacy_pre_1995=True
+                )
+            ]
+            bm25_candidates = [
+                u for u in bm25_raw if self._is_eligible(u, as_of=as_of, legal_interval=None)
+            ]
+            dense_candidates = [
+                u for u in dense_raw if self._is_eligible(u, as_of=as_of, legal_interval=None)
+            ]
             exact_live = live_units(
-                exact_raw,
+                exact_candidates,
                 self.article_of,
                 self.validity_of,
                 as_of,
@@ -744,7 +1123,7 @@ class R9RetrievalPipeline:
                 filter_validity=True,
             )
             bm25_live = live_units(
-                bm25_raw,
+                bm25_candidates,
                 self.article_of,
                 self.validity_of,
                 as_of,
@@ -752,7 +1131,7 @@ class R9RetrievalPipeline:
                 filter_validity=True,
             )
             dense_live = live_units(
-                dense_raw,
+                dense_candidates,
                 self.article_of,
                 self.validity_of,
                 as_of,
@@ -774,7 +1153,16 @@ class R9RetrievalPipeline:
             dict.fromkeys([*anchors, *sorted(rrf_scores, key=lambda u: (-rrf_scores[u], u))])
         )
         if not fused:
-            return [], {}, []
+            return {
+                "query": query,
+                "cand_pool": [],
+                "loaded_units": {},
+                "graph_edges": [],
+                "rrf_scores": rrf_scores,
+                "exact_live": exact_live,
+                "anchors": anchors,
+                "siblings": siblings,
+            }
 
         # Mở rộng liên kết liên Điều từ article_edges & article_equiv
         emit_progress(
@@ -804,27 +1192,30 @@ class R9RetrievalPipeline:
             if u and isinstance(u.get("text_raw"), str) and u["text_raw"].strip():
                 loaded_units[uid] = u
         cand_pool = [uid for uid in cand_pool if uid in loaded_units]
+        return {
+            "query": query,
+            "cand_pool": cand_pool,
+            "loaded_units": loaded_units,
+            "graph_edges": graph_edges,
+            "rrf_scores": rrf_scores,
+            "exact_live": exact_live,
+            "anchors": anchors,
+            "siblings": siblings,
+        }
+
+    def _finalize_issue_ranking(
+        self, prep: dict[str, Any], rerank_scores: list[float] | None
+    ) -> tuple[list[str], dict[str, dict], list[dict]]:
+        cand_pool = prep["cand_pool"]
+        loaded_units = prep["loaded_units"]
+        graph_edges = prep["graph_edges"]
         if not cand_pool:
             return [], {}, []
-
-        # Xếp hạng lại bằng Yuanbao-Reranker-4B (cuda:1)
-        emit_progress(
-            {
-                "stage": "RETRIEVAL",
-                "substage": "RERANKING",
-                "detail": "Đang chọn lọc các quy định sát với tình huống nhất…",
-            }
-        )
-        self._ensure_reranker()
-        if self._rerank_fn is not None:
-            pairs = [
-                (
-                    query,
-                    str(loaded_units[uid].get("retrieval_text") or loaded_units[uid]["text_raw"]),
-                )
-                for uid in cand_pool
-            ]
-            rerank_scores = self._rerank_fn(pairs)
+        rrf_scores = prep["rrf_scores"]
+        exact_live = prep["exact_live"]
+        anchors = prep["anchors"]
+        siblings = prep["siblings"]
+        if rerank_scores is not None:
             scored = sorted(
                 zip(cand_pool, rerank_scores, strict=True),
                 key=lambda item: (-float(item[1]), -rrf_scores.get(item[0], 0.0), item[0]),
@@ -852,6 +1243,52 @@ class R9RetrievalPipeline:
         )
         return ranked_units, loaded_units, graph_edges
 
+    def _rank_issue(
+        self,
+        issue: dict,
+        query: str,
+        *,
+        pre_rerank_budget: int,
+        candidate_limit: int,
+        exact_query: str | None = None,
+    ) -> tuple[list[str], dict[str, dict], list[dict]]:
+        prep = self._prepare_issue_candidates(
+            issue,
+            query,
+            pre_rerank_budget=pre_rerank_budget,
+            candidate_limit=candidate_limit,
+            exact_query=exact_query,
+        )
+        cand_pool = prep["cand_pool"]
+        if not cand_pool:
+            return [], {}, []
+        loaded_units = prep["loaded_units"]
+
+        # Xếp hạng lại bằng Yuanbao-Reranker-4B
+        emit_progress(
+            {
+                "stage": "RETRIEVAL",
+                "substage": "RERANKING",
+                "detail": "Đang chọn lọc các quy định sát với tình huống nhất…",
+            }
+        )
+        with self._gpu_lock:
+            self._ensure_reranker()
+            if self._rerank_fn is not None:
+                pairs = [
+                    (
+                        query,
+                        str(
+                            loaded_units[uid].get("retrieval_text") or loaded_units[uid]["text_raw"]
+                        ),
+                    )
+                    for uid in cand_pool
+                ]
+                rerank_scores = self._rerank_fn(pairs)
+            else:
+                rerank_scores = None
+        return self._finalize_issue_ranking(prep, rerank_scores)
+
     def _scope_candidates(self, issue: dict, query: str) -> tuple[list[str], list[str]]:
         hints = _scope_headings(issue["text"], query)
         if hints is None:
@@ -859,9 +1296,18 @@ class R9RetrievalPipeline:
         family, headings = hints
         rule = "trợ cấp thất nghiệp" if family == "luật việc làm" else ""
         matches: dict[str, tuple[str, list[str]]] = {}
-        for doc_id in sorted(
-            self.core_law_docs[family], key=lambda item: (not item.isdecimal(), item)
-        ):
+
+        def _core_doc_sort_key(doc_id: str) -> tuple[str, int, str]:
+            # Ưu tiên phiên bản luật gốc mới hơn (valid_from mới nhất trước) khi cùng còn hiệu lực.
+            v_from = ""
+            for uid in self.doc_units.get(doc_id, ())[:3]:
+                cand = (self.validity_of.get(uid) or {}).get("valid_from")
+                if isinstance(cand, str) and cand > v_from:
+                    v_from = cand
+            num_id = int(doc_id) if doc_id.isdecimal() else -1
+            return (v_from, num_id, doc_id)
+
+        for doc_id in sorted(self.core_law_docs[family], key=_core_doc_sort_key, reverse=True):
             for uid in self.doc_units[doc_id]:
                 if not uid.endswith("#0") or not self._is_eligible(
                     uid, as_of=issue["legal_as_of"], legal_interval=issue["legal_interval"]
@@ -953,7 +1399,7 @@ class R9RetrievalPipeline:
         **_extra: Any,
     ) -> dict:
         """Truy xuất theo từng ý, chọn căn cứ trong một ngân sách chung."""
-        clean_q = question.strip()
+        clean_q = unicodedata.normalize("NFC", question).strip()
         try:
             plan = compile_query(
                 clean_q,
@@ -995,8 +1441,11 @@ class R9RetrievalPipeline:
             }
 
         if not plan["issues"]:
-            # Câu tra chủ đề ngắn vẫn có đường tìm kiếm như bản r9 trước.
-            if any(u["reason"] != "MISSING_LEGAL_TIME" for u in plan["unresolved_fields"]):
+            # Câu tra chủ đề ngắn hoặc có mốc bối cảnh quá khứ (không xung đột cứng) vẫn đưa qua _resolve_lookup_times.
+            if any(
+                u["reason"] not in {"MISSING_LEGAL_TIME", "UNRESOLVED_LEGAL_TIME_BASIS"}
+                for u in plan["unresolved_fields"]
+            ):
                 return terminal("UNRESOLVED_LEGAL_TIME_BASIS")
             plan["issues"] = [
                 {
@@ -1008,6 +1457,9 @@ class R9RetrievalPipeline:
                     "case_fact_ids": [f["case_fact_id"] for f in plan["case_facts"]],
                 }
             ]
+            for field in plan["unresolved_fields"]:
+                if not field.get("issue_id"):
+                    field["issue_id"] = "issue-1"
         _resolve_lookup_times(plan, self.snapshot_cutoff)
         for issue in plan["issues"]:
             # r9 chỉ dùng provision làm căn cứ, chưa có nguồn gán role chi tiết như C1 v1.
@@ -1037,11 +1489,60 @@ class R9RetrievalPipeline:
         if len(issues) > self.max_evidence_items:
             return terminal("EVIDENCE_CONTEXT_BUDGET_EXCEEDED")
 
+        # Phát kết quả bóc tách ý thật để hộp Thinking hiển thị minh bạch các ý tra cứu và phần ngoài phạm vi.
+        issue_summaries = [
+            " ".join(str(item.get("text") or "").split())[:120]
+            for item in issues
+            if str(item.get("text") or "").strip()
+        ]
+        oos_summaries = [
+            " ".join(str(item.get("quote") or "").split())[:120]
+            for item in (plan.get("out_of_scope_parts") or [])
+            if isinstance(item, dict) and str(item.get("quote") or "").strip()
+        ]
+        if issue_summaries or oos_summaries:
+            detail_parts = [f"Đã tách {len(issue_summaries)} ý cần tra cứu"]
+            if oos_summaries:
+                detail_parts.append(f"{len(oos_summaries)} phần ngoài phạm vi")
+            emit_progress(
+                {
+                    "stage": "RETRIEVAL",
+                    "substage": "QUERY_PLAN_READY",
+                    "detail": " · ".join(detail_parts),
+                    "meta": {
+                        "issues": issue_summaries[:6],
+                        **({"out_of_scope_parts": oos_summaries[:4]} if oos_summaries else {}),
+                    },
+                }
+            )
+
         facts = {fact["case_fact_id"]: fact for fact in plan["case_facts"]}
         issue_pools = {}
         issue_references = {}
         loaded_units: dict[str, dict] = {}
         issue_edges = {}
+
+        # Pha A: Thu gom ứng viên cho toàn bộ các ý và truy vấn đối chiếu (related_queries) trước,
+        # sau đó chạy Yuanbao-Reranker-4B đúng 1 lần duy nhất (giữ 100% cùng cặp & điểm số, giảm mạnh overhead GPU).
+        prepared_entries: list[tuple[dict, dict[str, Any], list[dict[str, Any]]]] = []
+        batched_pairs: list[tuple[str, str]] = []
+        pair_slices: list[tuple[int, int]] = []
+
+        def _register_for_rerank(prep: dict[str, Any]) -> int:
+            idx = len(pair_slices)
+            start = len(batched_pairs)
+            q_str = prep["query"]
+            units_map = prep["loaded_units"]
+            for uid in prep["cand_pool"]:
+                batched_pairs.append(
+                    (
+                        q_str,
+                        str(units_map[uid].get("retrieval_text") or units_map[uid]["text_raw"]),
+                    )
+                )
+            pair_slices.append((start, len(batched_pairs)))
+            return idx
+
         for issue in issues:
             iid = issue["issue_id"]
             if not (issue["legal_as_of"] or issue["legal_interval"]):
@@ -1061,19 +1562,81 @@ class R9RetrievalPipeline:
                     query = "\n".join([query, *context])
                     if "bảo vệ quyền lợi" in query.casefold():
                         query += "\nThủ tục giải quyết tranh chấp lao động, thời hiệu khởi kiện."
-            ranked, units, edges = self._rank_issue(
+            main_prep = self._prepare_issue_candidates(
                 {**issue, "text": source_fragment},
                 issue_plan.get("search_query") or query,
                 pre_rerank_budget=pre_rerank_budget,
                 candidate_limit=max(6, self.rerank_candidates // len(issues)),
                 exact_query=query,
             )
+            main_prep["_slice_idx"] = _register_for_rerank(main_prep)
+
+            # Khi Luna hoặc luật đối chiếu phát hiện thuật ngữ dễ nhầm lẫn (ví dụ bảo hiểm tai nạn vs BHXH một lần),
+            # truy xuất thêm truy vấn đối chiếu và gộp ứng viên đứng đầu vào pool của ý đó.
+            extra_queries = list(issue_plan.get("related_queries") or [])
+            for auto_q in _disambiguation_queries(source_fragment, clean_q):
+                if auto_q not in extra_queries:
+                    extra_queries.append(auto_q)
+            sub_preps: list[dict[str, Any]] = []
+            for extra_q in extra_queries[:2]:
+                sub_prep = self._prepare_issue_candidates(
+                    {**issue, "text": extra_q},
+                    extra_q,
+                    pre_rerank_budget=pre_rerank_budget,
+                    candidate_limit=max(4, self.rerank_candidates // max(2, len(issues) + 1)),
+                    exact_query=extra_q,
+                )
+                sub_prep["_slice_idx"] = _register_for_rerank(sub_prep)
+                sub_preps.append(sub_prep)
+            prepared_entries.append((issue, main_prep, sub_preps))
+
+        # Pha B: Chạy Yuanbao-Reranker-4B một lượt batch chung cho toàn bộ các ý + truy vấn đối chiếu
+        batched_scores: list[float] | None = None
+        if batched_pairs:
+            emit_progress(
+                {
+                    "stage": "RETRIEVAL",
+                    "substage": "RERANKING",
+                    "detail": "Đang chọn lọc các quy định sát với tình huống nhất…",
+                }
+            )
+            with self._gpu_lock:
+                self._ensure_reranker()
+                if self._rerank_fn is not None:
+                    batched_scores = self._rerank_fn(batched_pairs)
+
+        # Pha C: Giải gói điểm số về đúng từng ý và gộp kết quả y hệt thứ tự ưu tiên cũ
+        for issue, main_prep, sub_preps in prepared_entries:
+            iid = issue["issue_id"]
+            s0, s1 = pair_slices[main_prep["_slice_idx"]]
+            main_scores = batched_scores[s0:s1] if batched_scores is not None else None
+            ranked, units, edges = self._finalize_issue_ranking(main_prep, main_scores)
             loaded_units.update(units)
             issue_edges[iid] = edges
+            if sub_preps:
+                merged_ranked = list(ranked)
+                seen_ranked = set(merged_ranked)
+                for sub_prep in sub_preps:
+                    e0, e1 = pair_slices[sub_prep["_slice_idx"]]
+                    sub_scores = batched_scores[e0:e1] if batched_scores is not None else None
+                    sub_ranked, sub_units, sub_edges = self._finalize_issue_ranking(
+                        sub_prep, sub_scores
+                    )
+                    loaded_units.update(sub_units)
+                    issue_edges[iid].extend(sub_edges)
+                    # Chèn xen kẽ ứng viên đầu của chế độ đối chiếu để nằm trong ngân sách bằng chứng.
+                    insert_pos = min(2, len(merged_ranked))
+                    for uid in sub_ranked[:3]:
+                        if uid not in seen_ranked:
+                            seen_ranked.add(uid)
+                            merged_ranked.insert(insert_pos, uid)
+                            insert_pos += 1
+                ranked = merged_ranked
             supporting = [
                 target
                 for uid in ranked[:2]
-                for target in self._same_document_targets(uid, units[uid]["text_raw"], issue)
+                if uid in loaded_units
+                for target in self._same_document_targets(uid, loaded_units[uid]["text_raw"], issue)
             ]
             for target in dict.fromkeys(supporting):
                 if target not in loaded_units:
@@ -1139,7 +1702,9 @@ class R9RetrievalPipeline:
             segments = (
                 {
                     uid: _build_applicable_segments(
-                        self.validity_of[uid], interval["start"], interval["end"]
+                        _effective_validity(uid, self.validity_of[uid]) or self.validity_of[uid],
+                        interval["start"],
+                        interval["end"],
                     )
                     for uid in uids
                 }
@@ -1321,5 +1886,10 @@ class R9RetrievalPipeline:
                 "query_planner": plan["planner"],
                 "selected": {iid: ids for iid, ids in selected.items() if iid not in missing},
                 "missing_issue_ids": missing,
+                **(
+                    {"out_of_scope_parts": plan["out_of_scope_parts"]}
+                    if plan.get("out_of_scope_parts")
+                    else {}
+                ),
             },
         }

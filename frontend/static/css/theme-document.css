@@ -400,6 +400,9 @@
 :root:not([data-theme="dark"]) .irrrs-digest-sublist { color: #5b6572; }
 :root:not([data-theme="dark"]) .irrrs-digest-narration { color: #4f5a67; }
 :root:not([data-theme="dark"]) .irrrs-digest-doc { border: 1px solid #dfe5ed; border-radius: 4px; background: #fff; color: #2b3b4e; }
+:root:not([data-theme="dark"]) .irrrs-digest-thought { border-left: 2px solid #d7d4ea; border-radius: 0 6px 6px 0; background: rgb(125 115 180 / 5%); color: #525d6b; }
+:root:not([data-theme="dark"]) .irrrs-thought-stream { border-left: 2px solid #d0cce6; border-radius: 0 8px 8px 0; background: rgb(118 108 176 / 5%); }
+:root:not([data-theme="dark"]) .irrrs-thought-text { color: #4f5966; }
 :root:not([data-theme="dark"]) .irrrs-card--think { border-color: #e6e3f5; background: #fbfafe; }
 :root:not([data-theme="dark"]) .irrrs-card--think.is-running { border-color: #d4d4d8; box-shadow: 0 2px 12px rgb(13 13 14 / 7%); }
 :root:not([data-theme="dark"]) .irrrs-card--think .reasoning-orb { background: rgb(13 13 14 / 11%); color: #0d0d0e; }
@@ -1373,6 +1376,9 @@
 :root[data-theme="dark"] .irrrs-digest-sublist { color: #8c96a3; }
 :root[data-theme="dark"] .irrrs-digest-narration { color: #95a1ae; }
 :root[data-theme="dark"] .irrrs-digest-doc { border: 1px solid #1a232f; border-radius: 4px; background: #0e0e0e; color: #aabbd0; }
+:root[data-theme="dark"] .irrrs-digest-thought { border-left: 2px solid #201c3a; border-radius: 0 6px 6px 0; background: rgb(88 77 144 / 5%); color: #929dab; }
+:root[data-theme="dark"] .irrrs-thought-stream { border-left: 2px solid #252041; border-radius: 0 8px 8px 0; background: rgb(91 81 151 / 5%); }
+:root[data-theme="dark"] .irrrs-thought-text { color: #96a1ae; }
 :root[data-theme="dark"] .irrrs-card--think { border-color: #15102e; background: #0b061c; }
 :root[data-theme="dark"] .irrrs-card--think.is-running { border-color: #303035; box-shadow: 0 2px 12px rgb(13 13 14 / 7%); }
 :root[data-theme="dark"] .irrrs-card--think .reasoning-orb { background: rgb(230 230 232 / 11%); color: #e6e6e8; }
