@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 _SCRIPT = Path(__file__).parents[2] / "scripts/kaggle/prepare_dense_kaggle.py"
-_NOTEBOOK = Path(__file__).parents[2] / "notebooks/kaggle/dense_index.ipynb"
+_NOTEBOOK = Path(__file__).parents[2] / "notebooks/data/dense_index.ipynb"
 _GIT_SHA = "a" * 40
 
 
