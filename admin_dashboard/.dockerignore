@@ -23,12 +23,11 @@ __mocks__/
 .vscode/
 .idea/
 
-# Environment variables
+# Cấu hình môi trường
 .env
-.env*.local
-.env.development
-.env.test
-.env.production.local
+.env.*
+.env-hf
+gh.env
 
 # Docker files
 Dockerfile*
@@ -68,10 +67,11 @@ husky/
 .DS_Store
 Thumbs.db
 
-# AI tool configs
+# Cấu hình công cụ cục bộ
 .cursor/
-.claude
+.claude/
+.agents/
+.codex/
+.cursorrules
+skills-lock.json
 AGENTS.md
-
-# Cleanup guide
-__CLEANUP__/

@@ -1,6 +1,2 @@
-# File bị Git ignore nhưng cần trong Codex-managed local worktree.
+# Hướng dẫn làm việc cục bộ cho checkout mới
 AGENTS.md
-data/manifests/expand/augmented/official_sources_2026-09-04.json
-data/interim/expand/catalog/2026-09-04/augmented/expanded.json
-data/interim/expand/b0_articles/2026-09-04/
-artifacts/indexes/expand/2026-09-04/b0/

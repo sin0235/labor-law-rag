@@ -8,12 +8,14 @@ __pycache__/
 .coverage
 htmlcov/
 
-# Môi trường ảo và bí mật
+# Môi trường ảo và thông tin xác thực
 .venv/
 venv/
 .env
+.env.*
+!.env.example
 .env-hf
-/gh.env
+gh.env
 
 # IDE / hệ điều hành
 .idea/
@@ -21,7 +23,7 @@ venv/
 .DS_Store
 Thumbs.db
 
-# Dữ liệu cục bộ (giữ lại README/.gitkeep của thư mục)
+# Dữ liệu cục bộ
 data/raw/**
 !data/raw/.gitkeep
 data/external/**
@@ -45,9 +47,13 @@ data/processed/**
 /docs/ai/**
 # Hướng dẫn eval được quản lý trong Git. Trạng thái sinh tự động nằm ngoài Git.
 !/docs/ai/EVAL_PROTOCOL.md
-**/*.draft.md
-**/*_Non_official.md
-**/*_non_official.md
+!/docs/reports/expand/
+!/docs/reports/expand/evaluation_protocol.md
+!/docs/reports/expand/temporal_evidence_gold_protocol_2026-10-17.md
+*.draft.md
+*_[Nn]on_official.md
+
+# Danh sách rà nguồn cục bộ
 /danh_sach_470_van_ban_can_nguon_doi_chung.csv
 /danh_sach_60_van_ban_can_nguon_doi_chung.csv
 /danh_sach_60_van_ban_can_nguon_doi_chung.xlsx
@@ -62,69 +68,55 @@ artifacts/reports/**
 !artifacts/reports/.gitkeep
 artifacts/runs/**
 !artifacts/runs/.gitkeep
-# Code tạo dữ liệu train (pool, split, câu tổng hợp, mining, lọc false negative); output vẫn bị ignore.
-!artifacts/runs/expand/
-!artifacts/runs/expand/synthetic_qa_2026-11-01/
-!artifacts/runs/expand/synthetic_qa_2026-11-01/*.py
-!artifacts/runs/expand/synthetic_qa_2026-11-01/fnfilter/
-!artifacts/runs/expand/synthetic_qa_2026-11-01/fnfilter/*.py
-!artifacts/runs/expand/synthetic_qa_2026-11-01/fnfilter/kernel-metadata.json
-!artifacts/runs/expand/synthetic_qa_2026-11-01/kernel/
-!artifacts/runs/expand/synthetic_qa_2026-11-01/kernel/*.py
-!artifacts/runs/expand/synthetic_qa_2026-11-01/kernel/kernel-metadata.json
-!artifacts/runs/expand/synthetic_qa_2026-11-01/kernel_full/
-!artifacts/runs/expand/synthetic_qa_2026-11-01/kernel_full/*.py
-!artifacts/runs/expand/synthetic_qa_2026-11-01/kernel_full/kernel-metadata.json
-!artifacts/runs/expand/synthetic_qa_2026-11-01/kernel_ntemp/
-!artifacts/runs/expand/synthetic_qa_2026-11-01/kernel_ntemp/*.py
-!artifacts/runs/expand/synthetic_qa_2026-11-01/kernel_ntemp/kernel-metadata.json
-# Code eval Luna (runner, controller, scorer, replay) và gói hỗ trợ nhỏ; output, trace, index và tar.bin vẫn bị ignore.
-!artifacts/runs/expand/eval_luna_2026-11-07/
-!artifacts/runs/expand/eval_luna_2026-11-07/v3/
-!artifacts/runs/expand/eval_luna_2026-11-07/v3/best812_full/
-!artifacts/runs/expand/eval_luna_2026-11-07/v3/best812_full/*.py
-!artifacts/runs/expand/eval_luna_2026-11-07/v3/best812_full/kernel-metadata.json
-!artifacts/runs/expand/eval_luna_2026-11-07/v3/best812_full/support/
-!artifacts/runs/expand/eval_luna_2026-11-07/v3/best812_full/support/*.py
-!artifacts/runs/expand/eval_luna_2026-11-07/v3/best812_full/support/*.json
-!artifacts/runs/expand/eval_luna_2026-11-09/
-!artifacts/runs/expand/eval_luna_2026-11-09/replay_pub/
-!artifacts/runs/expand/eval_luna_2026-11-09/replay_pub/*.py
-!artifacts/runs/expand/eval_luna_2026-11-09/replay_pub/kernel-metadata.json
-!artifacts/runs/expand/eval_luna_2026-11-09/replay_pub/support/
-!artifacts/runs/expand/eval_luna_2026-11-09/replay_pub/support/*.py
-!artifacts/runs/expand/eval_luna_2026-11-09/replay_pub/support/*.json
-# Shard A29 và replay Q2 ngày đăng (BM25, AITeamVN); output, trace và tar.bin vẫn bị ignore.
-!artifacts/runs/expand/eval_luna_2026-11-09/replay_a29/
-!artifacts/runs/expand/eval_luna_2026-11-09/replay_a29/*.py
-!artifacts/runs/expand/eval_luna_2026-11-09/replay_a29/kernel-metadata.json
-!artifacts/runs/expand/eval_luna_2026-11-09/replay_a29/support/
-!artifacts/runs/expand/eval_luna_2026-11-09/replay_a29/support/*.py
-!artifacts/runs/expand/eval_luna_2026-11-09/replay_a29/support/*.json
-!artifacts/runs/expand/eval_luna_2026-11-09/q2_pub/
-!artifacts/runs/expand/eval_luna_2026-11-09/q2_pub/*.py
-!artifacts/runs/expand/eval_luna_2026-11-09/q2_pub/support_*/
-!artifacts/runs/expand/eval_luna_2026-11-09/q2_pub/support_*/*.py
-!artifacts/runs/expand/eval_luna_2026-11-09/q2_pub/support_*/*.json
-!artifacts/runs/expand/eval_luna_2026-11-09/q2_pub/bm25/
-!artifacts/runs/expand/eval_luna_2026-11-09/q2_pub/bm25/*.py
-!artifacts/runs/expand/eval_luna_2026-11-09/q2_pub/bm25/kernel-metadata.json
-!artifacts/runs/expand/eval_luna_2026-11-09/q2_pub/aiteamvn/
-!artifacts/runs/expand/eval_luna_2026-11-09/q2_pub/aiteamvn/*.py
-!artifacts/runs/expand/eval_luna_2026-11-09/q2_pub/aiteamvn/kernel-metadata.json
+
+# Mã và manifest đã đóng băng theo lượt chạy. Mã dùng lại đặt trong scripts/.
+!/artifacts/runs/expand/
+!/artifacts/runs/expand/c1_v51_repeal_clause_closure_2026-11-12/
+!/artifacts/runs/expand/c1_v51_repeal_clause_closure_2026-11-12/kernel/
+!/artifacts/runs/expand/c1_v51_repeal_clause_closure_2026-11-12/kernel/kernel-metadata.json
+!/artifacts/runs/expand/c1_v51_repeal_clause_closure_2026-11-12/kernel/run_v51.py
+!/artifacts/runs/expand/corpus_primary_rebuild_2026-11-14/
+!/artifacts/runs/expand/corpus_primary_rebuild_2026-11-14/EVAL_SCOPE.json
+!/artifacts/runs/expand/corpus_primary_rebuild_2026-11-14/TRAINING_PLAN.json
+!/artifacts/runs/expand/corpus_primary_rebuild_2026-11-14/activate_runtime.py
+!/artifacts/runs/expand/corpus_primary_rebuild_2026-11-14/b0_budget200_runner.py
+!/artifacts/runs/expand/corpus_primary_rebuild_2026-11-14/bootstrap.py
+!/artifacts/runs/expand/corpus_primary_rebuild_2026-11-14/build_b0_budget200_kernel.py
+!/artifacts/runs/expand/corpus_primary_rebuild_2026-11-14/build_kernel.py
+!/artifacts/runs/expand/corpus_primary_rebuild_2026-11-14/build_package.py
+!/artifacts/runs/expand/corpus_primary_rebuild_2026-11-14/build_tier2_kernel.py
+!/artifacts/runs/expand/corpus_primary_rebuild_2026-11-14/evaluate_models.py
+!/artifacts/runs/expand/corpus_primary_rebuild_2026-11-14/prepare_data.py
+!/artifacts/runs/expand/corpus_primary_rebuild_2026-11-14/prepare_release.py
+!/artifacts/runs/expand/corpus_primary_rebuild_2026-11-14/prepare_seeds.py
+!/artifacts/runs/expand/corpus_primary_rebuild_2026-11-14/replay_post_rrf_local.py
+!/artifacts/runs/expand/corpus_primary_rebuild_2026-11-14/runtime.py
+!/artifacts/runs/expand/corpus_primary_rebuild_2026-11-14/tier2_rerank_runner.py
+!/artifacts/runs/expand/external_real_qa_2026-11-12/
+!/artifacts/runs/expand/external_real_qa_2026-11-12/build_curated_v5_subset.py
+!/artifacts/runs/expand/external_real_qa_2026-11-12/fix_external_labels_v5.py
+!/artifacts/runs/expand/rrf_large_grid_2026-12-01/
+!/artifacts/runs/expand/rrf_large_grid_2026-12-01/build_and_push_kernels.py
+!/artifacts/runs/expand/rrf_large_grid_2026-12-01/build_pack.py
+!/artifacts/runs/expand/rrf_large_grid_2026-12-01/eval_k60_n240.py
+!/artifacts/runs/expand/rrf_large_grid_2026-12-01/merge_and_eval_testb.py
+!/artifacts/runs/expand/rrf_large_grid_2026-12-01/patch_tlcn_report.py
+!/artifacts/runs/expand/rrf_large_grid_2026-12-01/worker_template.py
+!/artifacts/runs/expand/synthetic_qa_2026-11-01/
+!/artifacts/runs/expand/synthetic_qa_2026-11-01/build_candidates.py
+!/artifacts/runs/expand/synthetic_qa_2026-11-01/build_seeds.py
+!/artifacts/runs/expand/synthetic_qa_2026-11-01/build_seeds_ntemp.py
+!/artifacts/runs/expand/synthetic_qa_2026-11-01/filter_synthetic.py
 
 # Điểm kiểm tra Notebook
 .ipynb_checkpoints/
 
-
-# Quy tắc agent
+# Cấu hình công cụ cục bộ
 AGENTS.md
 CLAUDE.md
 .chatgpt/
 .claude/
-
-# Trạng thái agent cục bộ
-.worktreeinclude
+.agents/
 .codex/
 .tokensave/
 .serena/
@@ -150,89 +142,12 @@ data/manifests/expand/*/
 docs/superpowers/*
 /.superpowers/
 
-# Hai protocol đầu vào evaluation được Trần Phúc Toàn duyệt đưa vào Git.
-!/docs/reports/
-!/docs/reports/expand/
-!/docs/reports/expand/evaluation_protocol.md
-!/docs/reports/expand/temporal_evidence_gold_protocol_2026-10-17.md
-# Code ngày 12/11 (thử khe reranker, câu hỏi thật ngoài, lọc false negative qsplit, điều tra tầng mất); output vẫn bị ignore.
-!artifacts/runs/expand/eval_rerank_2026-11-12/
-!artifacts/runs/expand/eval_rerank_2026-11-12/*.py
-!artifacts/runs/expand/eval_rerank_2026-11-12/c1/
-!artifacts/runs/expand/eval_rerank_2026-11-12/c1/*.py
-!artifacts/runs/expand/eval_rerank_2026-11-12/c1/kernel-metadata.json
-!artifacts/runs/expand/eval_rerank_2026-11-12/aiteamvn/
-!artifacts/runs/expand/eval_rerank_2026-11-12/aiteamvn/*.py
-!artifacts/runs/expand/eval_rerank_2026-11-12/aiteamvn/kernel-metadata.json
-!artifacts/runs/expand/external_real_qa_2026-11-12/
-!artifacts/runs/expand/external_real_qa_2026-11-12/*.py
-!artifacts/runs/expand/external_real_qa_2026-11-12/fnfilter_kernel/
-!artifacts/runs/expand/external_real_qa_2026-11-12/fnfilter_kernel/*.py
-!artifacts/runs/expand/external_real_qa_2026-11-12/fnfilter_kernel/kernel-metadata.json
-!artifacts/runs/expand/external_real_qa_2026-11-12/fnfilter_kernel_qsplit/
-!artifacts/runs/expand/external_real_qa_2026-11-12/fnfilter_kernel_qsplit/*.py
-!artifacts/runs/expand/external_real_qa_2026-11-12/fnfilter_kernel_qsplit/kernel-metadata.json
-!artifacts/runs/expand/eval_diagnosis_2026-11-12/
-!artifacts/runs/expand/eval_diagnosis_2026-11-12/*.py
-!artifacts/runs/expand/c1_v51_repeal_clause_closure_2026-11-12/
-!artifacts/runs/expand/c1_v51_repeal_clause_closure_2026-11-12/kernel/
-!artifacts/runs/expand/c1_v51_repeal_clause_closure_2026-11-12/kernel/*.py
-!artifacts/runs/expand/c1_v51_repeal_clause_closure_2026-11-12/kernel/kernel-metadata.json
-!artifacts/runs/expand/external_real_qa_2026-11-12/fnfilter_kernel_qsplit_v3/
-!artifacts/runs/expand/external_real_qa_2026-11-12/fnfilter_kernel_qsplit_v3/*.py
-!artifacts/runs/expand/external_real_qa_2026-11-12/fnfilter_kernel_qsplit_v3/kernel-metadata.json
-!artifacts/runs/expand/external_real_qa_2026-11-12/fnfilter_kernel_qsplit_mix13_v3/
-!artifacts/runs/expand/external_real_qa_2026-11-12/fnfilter_kernel_qsplit_mix13_v3/*.py
-!artifacts/runs/expand/external_real_qa_2026-11-12/fnfilter_kernel_qsplit_mix13_v3/kernel-metadata.json
-!artifacts/runs/expand/eval_p1_qsplit_2026-11-13/
-!artifacts/runs/expand/eval_p1_qsplit_2026-11-13/*.py
-!artifacts/runs/expand/eval_p1_qsplit_2026-11-13/kernel/
-!artifacts/runs/expand/eval_p1_qsplit_2026-11-13/kernel/*.py
-!artifacts/runs/expand/eval_p1_qsplit_2026-11-13/kernel/kernel-metadata.json
-!artifacts/runs/expand/external_real_qa_2026-11-12/fnfilter_kernel_qsplit_synall_v3/
-!artifacts/runs/expand/external_real_qa_2026-11-12/fnfilter_kernel_qsplit_synall_v3/run.py
-!artifacts/runs/expand/external_real_qa_2026-11-12/fnfilter_kernel_qsplit_synall_v3/kernel-metadata.json
-!artifacts/runs/expand/dev_pipeline_2026-11-13/
-!artifacts/runs/expand/dev_pipeline_2026-11-13/kernel/
-!artifacts/runs/expand/dev_pipeline_2026-11-13/kernel/kernel.py
-!artifacts/runs/expand/dev_pipeline_2026-11-13/kernel/kernel-metadata.json
-!artifacts/runs/expand/dev_pipeline_2026-11-13/validate_existing/
-!artifacts/runs/expand/dev_pipeline_2026-11-13/validate_existing/validate.py
-!artifacts/runs/expand/eval_b0_aligned_2026-11-13/
-!artifacts/runs/expand/eval_b0_aligned_2026-11-13/*.py
-!artifacts/runs/expand/eval_b0_aligned_2026-11-13/*.sh
-!artifacts/runs/expand/eval_b0_aligned_2026-11-13/kernel-metadata.json
-!artifacts/runs/expand/eval_seed_ablation_2026-11-14/
-!artifacts/runs/expand/eval_seed_ablation_2026-11-14/*.py
-!artifacts/runs/expand/eval_seed_ablation_2026-11-14/*.sh
-!artifacts/runs/expand/eval_seed_ablation_2026-11-14/kernel-metadata.json
-!artifacts/runs/expand/corpus_primary_rebuild_2026-11-14/
-!artifacts/runs/expand/corpus_primary_rebuild_2026-11-14/*.py
-!artifacts/runs/expand/corpus_primary_rebuild_2026-11-14/EVAL_SCOPE.json
-!artifacts/runs/expand/corpus_primary_rebuild_2026-11-14/TRAINING_PLAN.json
-!artifacts/runs/expand/eval_p1_real_v4_2026-11-15/
-!artifacts/runs/expand/eval_p1_real_v4_2026-11-15/model_publication.json
-!artifacts/runs/expand/eval_p1_real_v4_2026-11-15/P1_REAL_V4_BUNDLE_MANIFEST.json
-!artifacts/runs/expand/eval_p1_real_v4_2026-11-15/kaggle_kernel/
-!artifacts/runs/expand/eval_p1_real_v4_2026-11-15/kaggle_kernel/kernel.py
-!artifacts/runs/expand/eval_p1_real_v4_2026-11-15/kaggle_kernel/kernel-metadata.json
-!artifacts/runs/expand/eval_p1_real_v5_2026-11-15/
-!artifacts/runs/expand/eval_p1_real_v5_2026-11-15/model_publication.json
-!artifacts/runs/expand/eval_p1_real_v5_2026-11-15/P1_REAL_V5_BUNDLE_MANIFEST.json
-!artifacts/runs/expand/eval_p1_real_v5_2026-11-15/kaggle_kernel/
-!artifacts/runs/expand/eval_p1_real_v5_2026-11-15/kaggle_kernel/kernel.py
-!artifacts/runs/expand/eval_p1_real_v5_2026-11-15/kaggle_kernel/kernel-metadata.json
-!artifacts/runs/expand/rrf_large_grid_2026-12-01/
-!artifacts/runs/expand/rrf_large_grid_2026-12-01/*.py
-
-# Thư mục làm việc tạm của agent/phiên (kernel dựng, log, backup); không phải mã nguồn.
+# Dữ liệu làm việc và kết quả tạm
 /.scratch/
 /.playwright-mcp/
 /artifacts/runtime/
 /frontend/admin/
-/admin_dashboard/.agents/
-/admin_dashboard/.claude/
 /admin_dashboard/skills-lock.json
 
-# Notebook Colab nhúng payload khoảng 3 MB trong một cell (sinh bởi make_notebooks.py); giữ trên đĩa, không đưa vào Git.
+# Notebook sinh cho lượt đối chứng cũ
 /notebooks/evaluation/c1_article_dense_*/run_p1_*_colab.ipynb

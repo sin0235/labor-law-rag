@@ -7,8 +7,7 @@ fail-closed.
 
 ## Điều chỉnh QC từ 01/10/2026
 
-Áp dụng [chính sách QC có giới hạn](QC_BOUNDED_REVIEW_POLICY.md) và
-[ADR tương ứng](architecture/2026-10-01-bounded-qc-review.md) theo chỉ đạo mới
+Áp dụng [chính sách QC có giới hạn](QC_BOUNDED_REVIEW_POLICY.md) theo chỉ đạo mới
 của Trần Phúc Toàn. Điều chỉnh này thay câu yêu cầu tự động review 100% stratum
 trong `REVIEW_PROTOCOL.md` của packet đã khóa. Phải đọc và ghi revision chính
 sách trong ledger; không sửa packet cũ để thay lịch sử provenance.
@@ -20,8 +19,8 @@ toàn bộ stratum hoặc giao lại record đã có receipt hợp lệ. Thiếu
 source review để tạo timestamp. Trần công việc không miễn điều kiện căn cứ,
 fail-closed, double review hoặc reconciliation.
 
-Phân luồng trước khi giao record theo Mục 3.4 của
-[proposal](proposal/Research_Proposal.md#34-tầng-dữ-liệu-và-normative-closure):
+Phân luồng trước khi giao record theo
+[Mục 3.4 của đề cương tại thời điểm chốt quy trình](https://github.com/sin0235/labor-law-rag/blob/9fb8cf97bd4aad77672af85336ff57a0dbc612e2/docs/proposal/Research_Proposal.md#34-tầng-dữ-liệu-và-normative-closure).
 chỉ review bắt buộc ca có phụ thuộc cần thiết tới danh mục sử dụng hoặc mẫu QC
 có mục tiêu. Dữ liệu đã có căn cứ loại trừ/gap không phụ thuộc giữ audit hoặc
 deferred, không giao lại chỉ để làm sạch master. Tiêu chí này không cho phép
