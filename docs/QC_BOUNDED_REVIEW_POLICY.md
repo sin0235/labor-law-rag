@@ -1,7 +1,8 @@
 # Chính sách QC có giới hạn — expand
 
 Hiệu lực vận hành từ 01/10/2026 theo chỉ đạo của Trần Phúc Toàn. Quyết định
-và lý do được lưu tại [ADR](architecture/2026-10-01-bounded-qc-review.md).
+và lý do nằm ở `docs/architecture/2026-10-01-bounded-qc-review.md` trong
+[gói tài liệu lịch sử](https://drive.google.com/file/d/1qhUIZbrGUuf935dwIRnqjt-5UvMcwhay/view).
 Chính sách này thay yêu cầu **tự động review 100% stratum sau mỗi lỗi** trong
 protocol packet `expand/2026-09-04`. Packet đã khóa vẫn được giữ nguyên để
 truy vết; ledger phải ghi rõ phiên bản chính sách đang áp dụng.
@@ -21,7 +22,7 @@ provenance tại producer được ghi thành finding riêng theo bằng chứng
 ## Xử lý theo nguyên nhân
 
 Trước khi thêm assignment, áp dụng phân luồng và tiêu chí loại trừ tại
-[Mục 3.4 proposal](proposal/Research_Proposal.md#34-tầng-dữ-liệu-và-normative-closure).
+[Mục 3.4 của đề cương tại thời điểm chốt quy trình](https://github.com/sin0235/labor-law-rag/blob/9fb8cf97bd4aad77672af85336ff57a0dbc612e2/docs/proposal/Research_Proposal.md#34-tầng-dữ-liệu-và-normative-closure).
 Kho thu thập/master không phải danh mục bắt buộc review. Dữ liệu ngoài phạm vi
 có căn cứ, candidate bị bác, trùng đã chứng minh và gap chưa có phụ thuộc cần
 thiết được đưa khỏi tập sử dụng hoặc giữ deferred bằng lineage/ledger; không
