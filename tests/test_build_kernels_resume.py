@@ -7,10 +7,7 @@ from pathlib import Path
 
 import pytest
 
-_PATH = (
-    Path(__file__).resolve().parents[1]
-    / "artifacts/runs/expand/train_dense_2026-11-03/build_kernels.py"
-)
+_PATH = Path(__file__).resolve().parents[1] / "scripts/kaggle/dense_training/build_kernels.py"
 _spec = importlib.util.spec_from_file_location("build_kernels", _PATH)
 build_kernels = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(build_kernels)

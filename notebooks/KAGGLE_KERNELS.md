@@ -6,16 +6,7 @@ Các liên kết dẫn đến mã gốc bên cạnh `kernel-metadata.json`. Các
 
 Mục có chữ **cục bộ** cần mở trong checkout TLCN có thư mục lượt chạy. Trạng thái trong bảng lấy từ lượt mới nhất Kaggle trả về tại ngày rà.
 
-## Điểm vào cho quy trình đang dùng
-
-| Công đoạn | Mã và mốc tra cứu |
-| --- | --- |
-| Xử lý dữ liệu | [Dựng corpus v2](../scripts/official_v2/build.sh), [đóng gói dữ liệu train](../scripts/official_v2/make_train_package.py) và [FREEZE của gói r9 multi2](../data/processed/official_v2/2026-11-18_r9/train_package_multi2/FREEZE.json) (cục bộ). |
-| Train | [Dựng kernel dense](../artifacts/runs/expand/train_dense_2026-11-03/build_kernels.py) ở chế độ `train`, với cấu hình [P1 r9ab](../configs/training/dense/p1_bge_m3_v2_r9ab_10ep.yaml) hoặc [C1-mmBERT r9ab](../configs/training/dense/c1_mmbert_v2_r9ab_10ep.yaml). [Kernel P1 r9 gốc](https://www.kaggle.com/code/phctontrn/tlcn-p1-v2r9ab-10ep-s11-lr1e5-t0p02) báo `COMPLETE`. |
-| Eval | [Đánh giá truy xuất corpus v2](../scripts/official_v2/eval_retrieval.py) và bộ [chuẩn bị](../scripts/official_v2/prepare_combined.py), [xếp hạng dense](../scripts/official_v2/rank_dense.py), [chấm xếp hạng](../scripts/official_v2/score_rankings.py). [Kernel xếp hạng Q2 r9](https://www.kaggle.com/code/luphuc/tlcn-eval-q2-r9) báo `COMPLETE` cho lượt Kaggle. Kết quả benchmark cần đối chiếu đầu ra scorer và tập câu đã chấm. |
-| Test | [Trình dựng kernel dense](../artifacts/runs/expand/train_dense_2026-11-03/build_kernels.py) có chế độ `check`, `memprobe` và `vramdiag`. Hai probe hàng đợi tháng 12 tra ở mục Test. |
-
-Các điểm vào trên dùng corpus v2 và quy ước chấm `dev_b`, `test_b`, `eval_full` theo thiết kế thực nghiệm của repo. Các gói v49/v51 và panel 143 câu bên dưới phục vụ tra cứu và tái lập kết quả lịch sử.
+Điểm vào để xử lý dữ liệu, train và chấm lại báo cáo nằm trong [quy trình thực nghiệm](README.md). Các bộ v49/v51 và panel 143 câu trong danh mục dùng để đối chiếu lượt chạy lịch sử.
 
 ## Xử lý dữ liệu (11)
 

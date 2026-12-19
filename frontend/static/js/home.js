@@ -104,7 +104,7 @@ let modelProfiles = [];
 let activeModelProfile = null;
 const modelProfileStorageKey = "lexi.modelProfile.v1";
 
-// Bộ icon SVG mảnh (Lucide/Claude style) dựng thuần DOM; tự lùi về span rỗng trong môi trường test không có SVG NS.
+// Dùng span rỗng trong môi trường kiểm thử thiếu API tạo SVG.
 const SVG_NS = "http://www.w3.org/2000/svg";
 const ICONS = {
   sparkle: [
@@ -2372,7 +2372,7 @@ function createInterleavedFlow(message, progressLabel) {
   transitionEl.className = "narration-text";
   transitionWrap.append(transitionEl);
 
-  // Ba thanh shimmer siêu mảnh kiểu Claude hiển thị trong lúc chờ câu chữ đầu tiên.
+  // Hiện ba vạch tải trong lúc chờ phần trả lời đầu tiên.
   const skeletonWrap = document.createElement("div");
   skeletonWrap.className = "thinking-skeleton";
   skeletonWrap.setAttribute("aria-hidden", "true");
@@ -2984,7 +2984,7 @@ function createSmoothStreamer(container, onFrame, options = {}) {
         : Math.max(4, Math.min(10, Math.ceil(remaining / 4)));
     let end = Math.min(text.length, from + idealStep);
     if (end < text.length) {
-      // Ưu tiên kết thúc trọn từ tiếng Việt để từng từ fade-in mềm kiểu Claude.
+      // Kết thúc cụm ở ranh giới từ để hiệu ứng xuất hiện đều.
       const lookAheadLimit = Math.min(text.length, end + 8);
       for (let i = end; i < lookAheadLimit; i += 1) {
         if (/\s/.test(text[i])) {
@@ -2999,7 +2999,7 @@ function createSmoothStreamer(container, onFrame, options = {}) {
   function step(now) {
     frameId = null;
     if (shown >= target.length) return;
-    // Giữ nhịp xuất cụm từ ~28ms/lần để mắt cảm nhận được độ mờ-hiện mượt kiểu Claude.
+    // Hiển thị mỗi cụm theo nhịp khoảng 28 ms.
     if (lastFrameAt && typeof now === "number" && (now - lastFrameAt) < 24 && (target.length - shown) < 90) {
       frameId = requestAnimationFrame(step);
       return;

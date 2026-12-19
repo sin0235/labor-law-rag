@@ -10,4 +10,4 @@ Lexi là phần demo chính của TLCN. Từ checkout này, chọn notebook tư�
 - [Frontend](../../frontend/) phục vụ giao diện hỏi đáp. [Trang quản trị](../../admin_dashboard/) có README và lệnh dựng riêng.
 - [Khởi động backend](../../scripts/run_local_demo.py) đọc `--qa-config`. [Trình đóng gói demo r9](../../scripts/build_r9_web_demo.py) chuẩn bị đầu vào cho runtime.
 - Các bản phát hành, receipt và công cụ publish worker đã có trên đĩa TLCN nằm ở `artifacts/runs/expand/web_demo_2026-12-14/`. Hướng dẫn cấu hình backend tách GPU nằm trong `drive_release/README.md` của lượt này.
-- Bản [Colab v20–v25](../../notebooks/runtime/lexi/archive/colab/), [kernel Kaggle cũ](../../notebooks/runtime/lexi/archive/kaggle/) và [smoke v20](../../notebooks/testing/lexi/lexi_v20_smoke.ipynb) dùng để đối chiếu các lần phát hành.
+- Các notebook Colab v20–v25, Kaggle v19–v26 và smoke v20 được lưu theo đường dẫn gốc trong [gói notebook lịch sử](https://drive.google.com/file/d/19oGNyBR2bNdKdBxAWSVOJILflVKTjPLb/view).

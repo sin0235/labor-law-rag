@@ -4,7 +4,7 @@ File này là mẫu; `build_kernels.py` thay `__RUN__`, `__PAYLOAD__`, `__PAYLOA
 sinh file kernel. Payload là `git archive` của `src/labor_law_rag` và `configs/training` tại commit
 ghi trong `CODE_COMMIT`, nên kernel chạy đúng code đã commit, không cần clone hay dataset code.
 
-Chỉ đọc `corpus/`, `train/`, `FREEZE.json` của gói `phctontrn/vn-labor-law-rag-c1-v49`; không mở `eval/`.
+Đọc `corpus/`, `train/` và `FREEZE.json` của gói dữ liệu gắn vào kernel.
 Log giai đoạn, heartbeat và receipt nằm trong /kaggle/working/out; lỗi ghi failure_receipt rồi raise.
 
 MODE=check (NHIEM_VU_TIEP_THEO.md mục 1): với từng backbone (mmBERT, BGE-M3)

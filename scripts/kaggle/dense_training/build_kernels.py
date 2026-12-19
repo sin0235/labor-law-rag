@@ -5,10 +5,9 @@ import (chỉ code đã commit), nhúng base64 kèm sha256 và commit vào kerne
 kernel từ 1 MB trở lên, nên không đóng gói cả package. Không push: đẩy lên Kaggle là bước riêng, chỉ làm khi được yêu cầu.
 
 Ví dụ:
-  python build_kernels.py check
-  python build_kernels.py memprobe
-  python build_kernels.py vramdiag
-  python build_kernels.py train --config c1_mmbert_dpr.yaml --seed 11 --lr 1e-4 --temperature 0.05
+  python build_kernels.py check --dataset owner/dataset
+  python build_kernels.py memprobe --dataset owner/dataset
+  python build_kernels.py train --dataset owner/dataset --config c1_mmbert_v2_r9ab_10ep.yaml --seed 11 --lr 8e-5 --temperature 0.05
   python build_kernels.py train ... --resume-kernel sangphanwpgg/<slug phiên trước>  # ra <slug>-r2, -r3, ...
   python build_kernels.py train ... --owner phctontrn  # kernel của tài khoản khác; resume dùng cùng --owner
 
@@ -33,9 +32,8 @@ from pathlib import Path
 import yaml
 
 HERE = Path(__file__).resolve().parent
-REPO = HERE.parents[3]
+REPO = HERE.parents[2]
 OWNER = "sangphanwpgg"
-DATASET = "phctontrn/vn-labor-law-rag-c1-v49"
 CHECK_CELLS = ["c1_mmbert_dpr.yaml", "p1_bge_m3_dpr.yaml"]
 CHECK_LENGTHS = [512, 1024, 2048, 4096, 8192]
 # API SaveKernel trả 400 "The kernel source must be less than 1 megabytes in size." (03/11/2026).
@@ -190,8 +188,8 @@ def main() -> None:
     )
     parser.add_argument(
         "--dataset",
-        default=DATASET,
-        help="owner/slug gói dữ liệu chính (FREEZE.json, train/pairs.jsonl, corpus/); mặc định gói v49",
+        required=True,
+        help="owner/slug của gói dữ liệu chính, có FREEZE.json, train/pairs.jsonl và corpus/",
     )
     parser.add_argument(
         "--owner", default=OWNER, help="tài khoản Kaggle chủ kernel (mặc định sangphanwpgg)"
@@ -207,7 +205,9 @@ def main() -> None:
         "--slug",
         help="slug Kaggle tùy chọn (<= 50 ký tự; bắt buộc khi tên config dài làm slug mặc định > 50)",
     )
-    parser.add_argument("--out", type=Path, default=REPO / ".scratch" / "kaggle_kernels")
+    parser.add_argument(
+        "--out", type=Path, default=REPO / "artifacts/runs/expand/kaggle_dense_kernels"
+    )
     args = parser.parse_args()
 
     data, commit = payload(args.ref)

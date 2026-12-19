@@ -302,7 +302,7 @@
         const markEl = sourceQuoteEl?.querySelector(".hs-mark");
         if (markEl) markEl.classList.add("is-lit");
 
-        // Pha 3: Stream câu trả lời kiểu Claude
+        // Hiển thị dần câu trả lời.
         root.dataset.phase = "streaming";
         if (statusEl) statusEl.textContent = "Đang tổng hợp câu trả lời…";
         streamAnswerWords(sc, token, () => {

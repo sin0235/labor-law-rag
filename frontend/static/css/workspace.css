@@ -1,4 +1,3 @@
-/* Không gian hội thoại tối giản, sạch và thoáng theo ngôn ngữ thẩm mỹ Claude / ChatGPT / Gemini. */
 .portal-nav { background: rgb(255 255 255 / 92%); backdrop-filter: blur(12px); border-bottom-color: #eceff2; }
 .portal-nav .portal-nav-inner { width: 100%; max-width: none; margin: 0; padding-inline: 24px; }
 .portal-nav .nav-logo { place-items: center start; }
@@ -21,7 +20,7 @@ body.chat-page-open .portal-nav { display: none; }
 .chat-panel:not([hidden]) { display: grid; grid-template: minmax(0, 1fr) / 312px minmax(0, 1fr); animation: none; }
 .chat-panel svg { width: 19px; height: 19px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; }
 
-/* Sidebar phẳng thanh lịch kiểu ChatGPT / Claude (tách bằng đường hairline siêu mảnh thay vì khung hộp). */
+/* Thanh bên dùng một đường phân cách dọc. */
 .chat-sidebar { display: flex; flex-direction: column; min-height: 0; padding: 16px 14px 14px; gap: 10px; background: #f9fafb; border-right: 1px solid #eceff2; }
 .chat-sidebar button, .chat-sidebar input { font: inherit; font-size: 13px; }
 .sidebar-brand { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 4px 10px; }
@@ -291,7 +290,7 @@ body.chat-page-open .portal-nav { display: none; }
 .chat-workspace .pending-message .author-avatar { animation: reasoning-breathe 1.8s ease-in-out infinite; }
 .chat-workspace .service-message { padding: 12px 15px; border: 1px solid #ecd9a8; border-left: 3px solid #c98f12; border-radius: 6px; background: #fffdf4; color: #694908; }
 
-/* Ô nhập nổi kiểu Claude / ChatGPT với dropdown chọn chế độ (Pro/Balance/Flash) siêu gọn. */
+/* Ô nhập và bộ chọn chế độ trả lời. */
 .chat-workspace .composer-stack {
   position: relative; z-index: 6; grid-row: 4; width: min(740px, calc(100% - 48px));
   max-width: 100%; min-width: 0; margin: 0 auto; padding-top: 8px; display: flex; flex-direction: column; gap: 8px;
@@ -319,7 +318,6 @@ body.chat-page-open .portal-nav { display: none; }
 .composer-tools-left { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .composer-submit-group { display: flex; align-items: center; gap: 8px; margin-left: auto; }
 
-/* Dropdown chọn chế độ kiểu ChatGPT (High ⌄) & Claude (Sonnet ⌄). */
 .model-switcher { position: relative; display: inline-flex; align-items: center; }
 .chat-workspace .chat-form .model-trigger {
   display: inline-flex; align-items: center; gap: 5px; width: auto; height: 32px; flex: none;
@@ -371,7 +369,7 @@ body.chat-page-open .portal-nav { display: none; }
 .scroll-bottom-btn:hover { transform: translateX(-50%) translateY(-2px); box-shadow: 0 6px 18px rgb(15 23 42 / 14%); color: #111; }
 .scroll-bottom-btn svg { width: 15px; height: 15px; }
 
-/* Khối suy nghĩ & tiến trình kiểu Claude: thanh mảnh khi xong, mượt mà khi đang chạy. */
+/* Trạng thái xử lý của câu hỏi. */
 .reasoning-card { position: relative; margin: 2px 0 12px; border: 1px solid #e7ecef; border-radius: 14px; background: #f9fbfc; overflow: hidden; transition: border-color .22s ease, background .22s ease, box-shadow .22s ease; }
 .reasoning-card.is-running { border-color: #d4d4d8; box-shadow: 0 2px 14px rgb(13 13 14 / 6%); }
 .reasoning-card.is-running[data-stage="GENERATION"],
@@ -612,7 +610,6 @@ body.chat-page-open .portal-nav { display: none; }
 .verify-scan-banner { display: inline-flex; align-items: center; gap: 7px; margin-top: 10px; padding: 5px 12px; border: 1px solid #cde5d9; border-radius: 999px; background: linear-gradient(90deg, #f1faf6 0%, #e4f5ec 50%, #f1faf6 100%); background-size: 220% 100%; color: #196b47; font-size: 12px; font-weight: 550; animation: progress-flow 2s linear infinite, thinking-fade-in .22s ease-out; }
 .verify-scan-icon { width: 14px; height: 14px; stroke-width: 2; }
 
-/* Header trạng thái tinh gọn, không kẻ đường cắt ngang thô; nội dung câu trả lời thoáng như Claude/ChatGPT. */
 .response-header { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 0; margin: 0 0 10px; border: 0; }
 .status-pill { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 600; line-height: 1.35; }
 .status-pill::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
@@ -666,7 +663,6 @@ body.chat-page-open .portal-nav { display: none; }
 .citation-ext-link { color: #7a8692; font-size: 11.5px; text-decoration: none; }
 .citation-ext-link:hover { color: #0d0d0e; text-decoration: underline; text-underline-offset: 2px; }
 
-/* Chân tin nhắn sạch kiểu ChatGPT / Claude: hành động bên trái, ghi chú rất dịu bên phải. */
 .message-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; margin-top: 12px; }
 .message-actions { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; }
 .message-footnote { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-left: auto; }
@@ -678,7 +674,7 @@ body.chat-page-open .portal-nav { display: none; }
 @keyframes msg-enter { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
 
 @keyframes sparkle-orbit { to { transform: rotate(360deg); } }
-@keyframes claude-spark-spin {
+@keyframes activity-spark-spin {
   0% { transform: rotate(0deg) scale(.92); }
   35% { transform: rotate(165deg) scale(1.08); }
   70% { transform: rotate(290deg) scale(.95); }
@@ -689,7 +685,7 @@ body.chat-page-open .portal-nav { display: none; }
   70% { transform: scale(1.55); opacity: 0; }
   100% { transform: scale(1.55); opacity: 0; }
 }
-@keyframes claude-avatar-halo {
+@keyframes activity-avatar-halo {
   0%, 100% { box-shadow: 0 0 0 0 var(--anim-halo-strong), 0 0 0 0 var(--anim-halo-soft); transform: scale(1); }
   50% { box-shadow: 0 0 0 4px var(--anim-halo-strong), 0 0 0 8px var(--anim-halo-soft); transform: scale(1.03); }
 }
@@ -697,7 +693,7 @@ body.chat-page-open .portal-nav { display: none; }
   0%, 80%, 100% { transform: translateY(0) scale(.82); opacity: .34; }
   40% { transform: translateY(-2.5px) scale(1.08); opacity: 1; }
 }
-@keyframes claude-card-breathe {
+@keyframes activity-card-breathe {
   0%, 100% { box-shadow: 0 2px 12px var(--anim-card-shadow-a); }
   50% { box-shadow: 0 4px 20px var(--anim-card-shadow-b); }
 }
@@ -723,12 +719,12 @@ body.chat-page-open .portal-nav { display: none; }
   0% { background-position: 200% 0; }
   100% { background-position: -200% 0; }
 }
-@keyframes claude-word-in {
+@keyframes answer-word-in {
   0% { opacity: 0; filter: blur(1.8px); transform: translateY(2.5px); }
   65% { opacity: .94; filter: blur(.25px); transform: translateY(0); }
   100% { opacity: 1; filter: blur(0); transform: translateY(0); }
 }
-@keyframes claude-caret-breathe {
+@keyframes answer-caret-breathe {
   0%, 100% { opacity: .28; transform: scaleY(.82); }
   45% { opacity: 1; transform: scaleY(1.06); }
 }
@@ -769,7 +765,7 @@ body.chat-page-open .portal-nav { display: none; }
 @keyframes reasoning-breathe { 0%, 100% { transform: scale(.86); opacity: .65; } 50% { transform: scale(1.06); opacity: 1; } }
 @keyframes chip-pop { from { opacity: 0; transform: translateY(4px) scale(.95); } to { opacity: 1; transform: translateY(0) scale(1); } }
 
-/* Bộ biến hoạt ảnh kiểu Claude cho cả giao diện Sáng và Tối. */
+/* Màu hoạt ảnh theo chế độ sáng và tối. */
 :root {
   --anim-halo-strong: rgb(15 23 42 / 14%);
   --anim-halo-soft: rgb(15 23 42 / 5%);
@@ -807,7 +803,7 @@ body.chat-page-open .portal-nav { display: none; }
   border-radius: 50%;
 }
 .pending-message .author-avatar-wrap {
-  animation: claude-avatar-halo 2.2s ease-in-out infinite;
+  animation: activity-avatar-halo 2.2s ease-in-out infinite;
 }
 .author-live-indicator {
   display: inline-flex;
@@ -826,12 +822,12 @@ body.chat-page-open .portal-nav { display: none; }
 .author-live-indicator i:nth-child(2) { animation-delay: .16s; }
 .author-live-indicator i:nth-child(3) { animation-delay: .32s; }
 
-/* Nâng cấp thẻ suy luận IRRRS kiểu Claude: ánh sáng quét nhẹ, hoa thị xoay hữu cơ, ripple substep. */
+/* Hoạt ảnh của thẻ tiến trình IRRRS. */
 .reasoning-card.is-entering {
   animation: irrrs-card-enter .32s cubic-bezier(.22, 1, .36, 1) both;
 }
 .reasoning-card.is-running {
-  animation: claude-card-breathe 2.6s ease-in-out infinite;
+  animation: activity-card-breathe 2.6s ease-in-out infinite;
 }
 .reasoning-card.is-running::after {
   content: "";
@@ -852,7 +848,7 @@ body.chat-page-open .portal-nav { display: none; }
   animation: orb-halo-ring 2.1s cubic-bezier(.22, 1, .36, 1) infinite;
 }
 .reasoning-card.is-running .reasoning-orb .orb-sparkle {
-  animation: claude-spark-spin 4.4s cubic-bezier(.45, .05, .55, .95) infinite;
+  animation: activity-spark-spin 4.4s cubic-bezier(.45, .05, .55, .95) infinite;
 }
 .reasoning-progress-bar {
   position: relative;
@@ -917,7 +913,7 @@ body.chat-page-open .portal-nav { display: none; }
 .thinking-skeleton-line--2 { width: 72%; animation-delay: .14s; }
 .thinking-skeleton-line--3 { width: 46%; animation-delay: .28s; }
 
-/* Streaming chữ kiểu Claude: từng cụm từ mờ-rõ mượt mà + con trỏ thở mềm (bỏ ▍ cứng cũ). */
+/* Hiệu ứng xuất hiện theo cụm từ và con trỏ khi đang trả lời. */
 .streaming-answer:not([hidden])::after,
 .narration-block.is-typing .narration-text::after {
   content: none !important;
@@ -925,7 +921,7 @@ body.chat-page-open .portal-nav { display: none; }
 }
 .stream-chunk {
   display: inline;
-  animation: claude-word-in .28s cubic-bezier(.22, 1, .36, 1) both;
+  animation: answer-word-in .28s cubic-bezier(.22, 1, .36, 1) both;
 }
 .stream-caret {
   display: inline-block;
@@ -936,7 +932,7 @@ body.chat-page-open .portal-nav { display: none; }
   border-radius: 999px;
   background: var(--anim-caret);
   transform-origin: center;
-  animation: claude-caret-breathe 1.05s ease-in-out infinite;
+  animation: answer-caret-breathe 1.05s ease-in-out infinite;
 }
 .stream-caret[hidden] { display: none; }
 
@@ -1013,7 +1009,7 @@ body.chat-page-open .portal-nav { display: none; }
 .composer-note p { margin: 0; }
 .composer-note .qa-unavailable { padding: 0 0 4px; color: #737373; font-size: 11px; }
 
-/* Màn hình chào trống thoáng đãng kiểu Claude / Gemini. */
+/* Màn hình chào khi chưa có câu hỏi. */
 .chat-panel[data-empty="true"] .chat-workspace { grid-template-rows: auto auto 1fr auto auto 1fr; overflow-y: auto; overscroll-behavior: contain; }
 .chat-panel[data-empty="true"] .chat-body { display: contents; }
 .chat-welcome { grid-row: 3; align-self: end; padding: 24px 20px 26px; text-align: center; }
