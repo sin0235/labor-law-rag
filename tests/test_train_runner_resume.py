@@ -7,9 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-_PATH = (
-    Path(__file__).resolve().parents[1] / "artifacts/runs/expand/train_dense_2026-11-03/runner.py"
-)
+_PATH = Path(__file__).resolve().parents[1] / "scripts/kaggle/dense_training/runner.py"
 # runner.py là mẫu: build_kernels.py thay bốn chỗ giữ chỗ trước khi đẩy lên Kaggle.
 _SOURCE = (
     _PATH.read_text(encoding="utf-8")

@@ -1,19 +1,6 @@
 # Bộ Markdown song ngữ cho nghiên cứu Legal RAG
 
-## Thành phần
-
-- `EN/`: 26 file Markdown tiếng Anh, trích xuất toàn văn theo hướng bảo toàn nội dung từ PDF.
-- `VI/`: 26 file Markdown tiếng Việt, chuyển ngữ học thuật có cấu trúc.
-- `ALL_PAPERS_EN.md`: một file tổng hợp toàn bộ bản tiếng Anh.
-- `ALL_PAPERS_VI.md`: một file tổng hợp toàn bộ bản tiếng Việt.
-- `conversion_manifest.csv`: ánh xạ file, số trang, số từ xấp xỉ và SHA-256.
-
-## Quy mô
-
-- Số tài liệu: 26
-- Tổng số trang nguồn: 509
-- Bản tiếng Anh: khoảng 261,554 từ
-- Bản tiếng Việt: khoảng 36,475 từ
+[Danh mục chuyển đổi](conversion_manifest.csv) ghi đường dẫn từng bản trích xuất và chuyển ngữ. [Bản ALCE đang được chú thích trong mã](EN/28_ALCE.md) có các locator dùng trong thiết kế prompt. Các bản còn lại giữ đường dẫn gốc trong [gói tài liệu lịch sử](https://drive.google.com/file/d/1qhUIZbrGUuf935dwIRnqjt-5UvMcwhay/view). Hai bản tổng hợp nằm trong [gói lưu notebook và quy trình](https://drive.google.com/file/d/19oGNyBR2bNdKdBxAWSVOJILflVKTjPLb/view).
 
 ## Lưu ý chất lượng
 

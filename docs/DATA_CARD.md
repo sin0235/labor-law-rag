@@ -27,6 +27,8 @@ configs:
 
 # VN Labor Law RAG: corpus C1 v49, train và eval
 
+Thẻ này mô tả gói v49 đã đóng băng. Các script dựng pool và dense v49 được giữ theo đường dẫn gốc trong [gói mã lịch sử](https://drive.google.com/file/d/1qhUIZbrGUuf935dwIRnqjt-5UvMcwhay/view).
+
 Dữ liệu của tiểu luận chuyên ngành "Nghiên cứu và xây dựng hệ thống hỏi đáp pháp luật lao động Việt Nam dựa trên RAG hỗ trợ phân tích cấu trúc, liên văn bản và hiệu lực thời gian". Tác giả: Trần Phúc Toàn (23110344), Phan Đình Sáng (23110303). Giảng viên hướng dẫn: ThS. Đoàn Minh Trí. Người chịu trách nhiệm dữ liệu: Trần Phúc Toàn. Trạng thái: chốt (freeze) ngày 01/11/2026, đang để private, chưa quyết định giấy phép công bố.
 
 English summary: a frozen snapshot (cutoff 2026-09-04) of 26,103 retrieval units built from Vietnamese labor-law documents, plus 15,732 weakly supervised query-to-unit training pairs (official Q&A and LLM-generated questions) with BM25-lexical, structural and temporal hard negatives, in two negative recipes for a 2 x 2 comparison of bi-encoder backbones and data recipes, plus a frozen evaluation set (487 questions in three sets, with gold Articles and temporal panels). The package contains evaluation gold, so it is private; drop `eval/` before any public release.
