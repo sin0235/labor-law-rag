@@ -1,6 +1,6 @@
 # Bộ Markdown song ngữ cho nghiên cứu Legal RAG
 
-Tra theo từng bài trong [bản tiếng Anh](EN/) hoặc [bản tiếng Việt](VI/). [Danh mục chuyển đổi](conversion_manifest.csv) ghi ánh xạ PDF, số trang và số từ ước tính. Hai tệp tổng hợp cũ `ALL_PAPERS_EN.md` và `ALL_PAPERS_VI.md` nằm trong [gói lưu](https://drive.google.com/file/d/19oGNyBR2bNdKdBxAWSVOJILflVKTjPLb/view).
+[Danh mục chuyển đổi](conversion_manifest.csv) ghi đường dẫn từng bản trích xuất và chuyển ngữ. [Bản ALCE đang được chú thích trong mã](EN/28_ALCE.md) có các locator dùng trong thiết kế prompt. Các bản còn lại giữ đường dẫn gốc trong [gói tài liệu lịch sử](https://drive.google.com/file/d/1qhUIZbrGUuf935dwIRnqjt-5UvMcwhay/view). Hai bản tổng hợp nằm trong [gói lưu notebook và quy trình](https://drive.google.com/file/d/19oGNyBR2bNdKdBxAWSVOJILflVKTjPLb/view).
 
 ## Lưu ý chất lượng
 

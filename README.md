@@ -22,4 +22,4 @@ Các test train và dense dùng thêm PyTorch bản CPU, `sentence-transformers`
 
 Mã pipeline nằm trong [`src/labor_law_rag/`](src/labor_law_rag/), CLI ở [`scripts/`](scripts/) và tham số ở [`configs/`](configs/). Tra corpus, đầu vào và phiên bản theo [manifest `expand`](data/manifests/expand/) cùng receipt của lượt chạy.
 
-Các lệnh cũ về crawl, dựng corpus v49/v51 và các nhật ký smoke test nằm trong [gói lịch sử ngày 19/12](https://drive.google.com/file/d/19oGNyBR2bNdKdBxAWSVOJILflVKTjPLb/view).
+Kiến trúc đời đầu, cấu hình trước r9 và mã thử nghiệm cũ có trong [gói lưu tài liệu và mã](https://drive.google.com/file/d/1qhUIZbrGUuf935dwIRnqjt-5UvMcwhay/view). Các notebook Lexi đời trước, hướng dẫn dựng v49/v51 và log smoke train có trong [gói lưu notebook và quy trình](https://drive.google.com/file/d/19oGNyBR2bNdKdBxAWSVOJILflVKTjPLb/view).

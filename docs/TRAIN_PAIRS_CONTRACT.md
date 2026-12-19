@@ -6,7 +6,7 @@ Hợp đồng giữa người làm dữ liệu (Trần Phúc Toàn) và người
 
 - Một dataset duy nhất cho người làm model: Kaggle private `phctontrn/vn-labor-law-rag-c1-v49` và bản giống hệt trên Hugging Face private `sin0235/vn-labor-law-rag-c1-v49`. Corpus (units, sparse, graph của snapshot C1 v49) nằm ở `corpus/`; `FREEZE.json` ghi sha256 từng file; thẻ dữ liệu: `docs/DATA_CARD.md`.
 - `train/pairs.jsonl`, `train/pairs_dpr.jsonl` và `train/receipt.json` (tên cũ: `train_pairs.jsonl`, `train_pairs_dpr.jsonl`): cùng dataset trên; bộ đánh giá nằm ở `eval/` của cùng gói. sha256 từng file nằm trong `FREEZE.json`. Không đưa vào repo.
-- Code tạo dữ liệu (nằm trong Git): `artifacts/runs/expand/official_qa_pool_2026-11-01/` (pool, split, `build_train_inputs.py`), `artifacts/runs/expand/synthetic_qa_2026-11-01/` (`build_seeds.py`, `kernel_full/gen.py`, `filter_synthetic.py`, `build_candidates.py`, `fnfilter/`), `src/labor_law_rag/evaluation/train_mining.py` (mask, `protect`, `in_batch_masked`, ba loại negative).
+- Mã dựng pool và split v49 tại `artifacts/runs/expand/official_qa_pool_2026-11-01/` nằm trong [gói mã lịch sử](https://drive.google.com/file/d/1qhUIZbrGUuf935dwIRnqjt-5UvMcwhay/view). Mã sinh câu và lọc mẫu âm nằm dưới `artifacts/runs/expand/synthetic_qa_2026-11-01/` và trong `src/labor_law_rag/evaluation/train_mining.py`.
 
 ## Hợp đồng
 

@@ -2,7 +2,7 @@
 
 Rà ngày 18/12/2026 trên 29 thư mục có `kernel-metadata.json` dạng `script` trong `artifacts/runs/expand/`. Mỗi kernel xếp theo đầu ra chính. Lượt dựng index rồi chạy panel nằm ở Eval. Lượt train dữ liệu giả để dò cấp GPU nằm ở Test.
 
-Các liên kết dẫn đến mã gốc bên cạnh `kernel-metadata.json`. Các mục **kho lưu** giữ đường dẫn gốc trong `thu-nghiem-v49-v51.tar.zst` hoặc `kernel-phu-va-script-ban-nhap.tar.zst`. [Kho Drive và hướng dẫn khôi phục](https://drive.google.com/drive/folders/1fXjd3onZPT2JCKm7PU2Y4fY6S9qnaLi-)
+Các mục **kho lưu** giữ mã và metadata ở đường dẫn gốc. Hai kernel dựng dense v49 nằm trong `tai-lieu-va-ma-lich-su-truoc-r9-2026-12-19.tar.zst`. Các kernel đã lưu trước đó nằm trong `thu-nghiem-v49-v51.tar.zst` hoặc `kernel-phu-va-script-ban-nhap.tar.zst`. [Kho Drive và hướng dẫn khôi phục](https://drive.google.com/drive/folders/1fXjd3onZPT2JCKm7PU2Y4fY6S9qnaLi-)
 
 Mục có chữ **cục bộ** cần mở trong checkout TLCN có thư mục lượt chạy. Trạng thái trong bảng lấy từ lượt mới nhất Kaggle trả về tại ngày rà.
 
@@ -13,8 +13,8 @@ Mục có chữ **cục bộ** cần mở trong checkout TLCN có thư mục lư
 | Kernel | Mã gốc | Công việc |
 | --- | --- | --- |
 | `phctontrn/tlcn-dev-pipeline-precompute-v1` | `artifacts/runs/expand/dev_pipeline_2026-11-13/kernel/kernel.py` · **kho lưu** | Tiền tính exact, BM25, dense và RRF cho 77 câu dev chính thức trên C1 v49. |
-| `phctontrn/tlcn-c1-dense-build` | [`build.py`](../artifacts/runs/expand/eval_runtime_2026-11-01/build_c1_dense/build.py) | Dựng dense BGE-M3 cho index C1 v49. |
-| `phctontrn/tlcn-c1-dense-aiteamvn` | [`build.py`](../artifacts/runs/expand/eval_runtime_2026-11-01/build_c1_dense_aiteamvn/build.py) | Dựng index C1 v49 với embedding AITeamVN. |
+| `phctontrn/tlcn-c1-dense-build` | `artifacts/runs/expand/eval_runtime_2026-11-01/build_c1_dense/build.py` · **kho lưu** | Dựng dense BGE-M3 cho index C1 v49. |
+| `phctontrn/tlcn-c1-dense-aiteamvn` | `artifacts/runs/expand/eval_runtime_2026-11-01/build_c1_dense_aiteamvn/build.py` · **kho lưu** | Dựng index C1 v49 với embedding AITeamVN. |
 | `luphuc/tlcn-real-mix-fnfilter` | `artifacts/runs/expand/external_real_qa_2026-11-12/fnfilter_kernel/run.py` · **kho lưu** | Lọc false negative của `real_mix_v1`. |
 | `mefixbugswith/tlcn-qsplit-fnfilter` | `artifacts/runs/expand/external_real_qa_2026-11-12/fnfilter_kernel_qsplit/run.py` · **kho lưu** | Lọc false negative của `qsplit_v1`. |
 | `mefixbugswith/tlcn-qsplit-mix13-v3-fnfilter` | `artifacts/runs/expand/external_real_qa_2026-11-12/fnfilter_kernel_qsplit_mix13_v3/run.py` · **kho lưu** | Lọc false negative của `qsplit_mix13_v3`. |

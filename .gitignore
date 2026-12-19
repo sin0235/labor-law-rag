@@ -65,8 +65,6 @@ artifacts/runs/**
 !artifacts/runs/.gitkeep
 # Code tạo dữ liệu train (pool, split, câu tổng hợp, mining, lọc false negative); output vẫn bị ignore.
 !artifacts/runs/expand/
-!artifacts/runs/expand/official_qa_pool_2026-11-01/
-!artifacts/runs/expand/official_qa_pool_2026-11-01/*.py
 !artifacts/runs/expand/synthetic_qa_2026-11-01/
 !artifacts/runs/expand/synthetic_qa_2026-11-01/*.py
 !artifacts/runs/expand/synthetic_qa_2026-11-01/fnfilter/
@@ -81,19 +79,6 @@ artifacts/runs/**
 !artifacts/runs/expand/synthetic_qa_2026-11-01/kernel_ntemp/
 !artifacts/runs/expand/synthetic_qa_2026-11-01/kernel_ntemp/*.py
 !artifacts/runs/expand/synthetic_qa_2026-11-01/kernel_ntemp/kernel-metadata.json
-!artifacts/runs/expand/eval_runtime_2026-11-01/
-!artifacts/runs/expand/eval_runtime_2026-11-01/build_c1_dense/
-!artifacts/runs/expand/eval_runtime_2026-11-01/build_c1_dense/*.py
-!artifacts/runs/expand/eval_runtime_2026-11-01/build_c1_dense/kernel-metadata.json
-!artifacts/runs/expand/eval_runtime_2026-11-01/eval_full/
-!artifacts/runs/expand/eval_runtime_2026-11-01/eval_full/*.py
-!artifacts/runs/expand/eval_runtime_2026-11-01/eval_full/kernel-metadata.json
-!artifacts/runs/expand/eval_runtime_2026-11-01/build_c1_dense_aiteamvn/
-!artifacts/runs/expand/eval_runtime_2026-11-01/build_c1_dense_aiteamvn/*.py
-!artifacts/runs/expand/eval_runtime_2026-11-01/build_c1_dense_aiteamvn/kernel-metadata.json
-!artifacts/runs/expand/eval_runtime_2026-11-01/eval_q2_notrain/
-!artifacts/runs/expand/eval_runtime_2026-11-01/eval_q2_notrain/*.py
-!artifacts/runs/expand/eval_runtime_2026-11-01/eval_q2_notrain/kernel-metadata.json
 # Code eval Luna (runner, controller, scorer, replay) và gói hỗ trợ nhỏ; output, trace, index và tar.bin vẫn bị ignore.
 !artifacts/runs/expand/eval_luna_2026-11-07/
 !artifacts/runs/expand/eval_luna_2026-11-07/v3/
