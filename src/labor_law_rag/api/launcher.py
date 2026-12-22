@@ -120,7 +120,7 @@ def push_kaggle_kernel_if_needed(
 
 
 def _load_local_demo_module() -> Any:
-    demo_path = ROOT / "scripts/run_local_demo.py"
+    demo_path = ROOT / "scripts/serving/run_local_demo.py"
     spec = importlib.util.spec_from_file_location("labor_law_local_demo", demo_path)
     if spec is None or spec.loader is None:
         raise RuntimeError(f"Không nạp được module từ {demo_path}")

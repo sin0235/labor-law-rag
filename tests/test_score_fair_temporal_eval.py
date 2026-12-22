@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from scripts.score_fair_temporal_eval import checked_outputs, retrieval_events
+from scripts.evaluation.score_fair_temporal_eval import checked_outputs, retrieval_events
 
 
 def test_retrieval_projection_preserves_native_values_and_missing_receipts():
@@ -19,7 +19,7 @@ def test_retrieval_projection_preserves_native_values_and_missing_receipts():
 def test_checked_outputs_rejects_changed_and_escaping_output(tmp_path):
     path = tmp_path / "receipt.json"
     path.write_text(json.dumps({"status": "COMPLETED"}))
-    from scripts.score_fair_native_eval import sha
+    from scripts.evaluation.score_fair_native_eval import sha
 
     checked_outputs(tmp_path, {path.name: sha(path)})
     with pytest.raises(ValueError):

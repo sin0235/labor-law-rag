@@ -4,8 +4,8 @@ import gzip
 import json
 from urllib.error import HTTPError
 
-from scripts import crawl_chinhphu_qa as qa
-from scripts import crawl_vbpl_gateway as vbpl
+from scripts.acquisition import crawl_chinhphu_qa as qa
+from scripts.acquisition import crawl_vbpl_gateway as vbpl
 
 
 def _doc(doc_id):

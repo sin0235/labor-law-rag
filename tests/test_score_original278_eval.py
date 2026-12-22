@@ -5,8 +5,8 @@ import json
 
 import pytest
 
-from scripts.score_fair_native_eval import sha
-from scripts.score_original278_eval import (
+from scripts.evaluation.score_fair_native_eval import sha
+from scripts.evaluation.score_original278_eval import (
     _COMMITMENT,
     load_colab_sample,
     load_shard,
@@ -140,7 +140,7 @@ def test_three_execution_shards_preserve_the_same_question_set(corruption):
 
 @pytest.mark.parametrize("corruption", [None, "wrong_provider", "changed_worker", "changed_gpu"])
 def test_colab_retrieval_gate_binds_same_runtime_without_claiming_generation(tmp_path, corruption):
-    import scripts.score_original278_eval as scorer
+    import scripts.evaluation.score_original278_eval as scorer
 
     commitment = _write_retrieval_run(tmp_path, None, "sample_ir", "q1")
     receipt_path = tmp_path / "completion_receipt.json"
@@ -193,7 +193,7 @@ def test_full_colab_shard_must_match_the_frozen_execution_provider(tmp_path, pro
     [None, "worker", "runtime", "generation", "instruction", "stage3", "alignment", "scorer"],
 )
 def test_direct_full_uses_locked_inputs_without_fabricating_a_sample(tmp_path, corruption):
-    import scripts.score_original278_eval as scorer
+    import scripts.evaluation.score_original278_eval as scorer
 
     release = tmp_path / "release"
     release.mkdir()

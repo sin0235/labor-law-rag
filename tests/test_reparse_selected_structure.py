@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts import reparse_selected_structure as reparse
+from scripts.corpus_tools import reparse_selected_structure as reparse
 from tests.integration.catalog_fixture import catalog_v2
 
 _CORE_OUTPUTS = ("document_parse_status.jsonl", "structure_candidates.jsonl")

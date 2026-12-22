@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from scripts import convert_office_companions as conversion
+from scripts.acquisition import convert_office_companions as conversion
 
 
 def _fixture(tmp_path, monkeypatch):

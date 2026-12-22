@@ -8,7 +8,7 @@ FRONTEND = ROOT / "frontend"
 
 def _builder():
     spec = importlib.util.spec_from_file_location(
-        "build_theme", ROOT / "scripts" / "build_theme.py"
+        "build_theme", ROOT / "scripts" / "frontend" / "build_theme.py"
     )
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -19,7 +19,9 @@ def test_generated_theme_matches_source_stylesheets() -> None:
     builder = _builder()
     for target, sources in builder.BUNDLES.items():
         generated = (builder.CSS_DIR / target).read_text(encoding="utf-8")
-        assert generated == builder.build(sources), f"{target} cũ, chạy lại scripts/build_theme.py"
+        assert generated == builder.build(sources), (
+            f"{target} cũ, chạy lại scripts/frontend/build_theme.py"
+        )
 
 
 def test_theme_inverts_each_region_per_mode() -> None:

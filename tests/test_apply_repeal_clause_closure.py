@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from scripts.apply_repeal_clause_closure import (
+from scripts.corpus_tools.apply_repeal_clause_closure import (
     apply,
     in_scope,
     patch_unit,

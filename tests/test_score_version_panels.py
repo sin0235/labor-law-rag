@@ -2,7 +2,7 @@
 
 import pytest
 
-from scripts.score_version_panels import (
+from scripts.evaluation.score_version_panels import (
     article_ends,
     article_status,
     check_gold_in_corpus,
@@ -137,7 +137,7 @@ def test_document_ends_only_full_repeal_counts():
 
 
 def test_lookup_date_prefers_the_date_c1_filtered_on():
-    from scripts.score_version_panels import lookup_date
+    from scripts.evaluation.score_version_panels import lookup_date
 
     plan = {"legal_as_of": "2022-03-01", "query_time_context": {"lookup_date": "2026-09-04"}}
     assert lookup_date({"result": {"query_plan": plan}}, "2000-01-01") == "2022-03-01"

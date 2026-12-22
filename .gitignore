@@ -39,14 +39,13 @@ data/processed/**
 /reviewer_A.csv
 /reviewer_B.csv
 
-# Tài liệu chờ duyệt. Bản đã duyệt nằm ở docs/final/.
+# Tài liệu chờ duyệt và kết quả local. Mục lục bản đối chiếu nằm ở result/.
 /docs/architecture/**
 /docs/reports/**
 /docs/plans/**
 /docs/drafts/**
 /docs/ai/**
 # Hướng dẫn eval được quản lý trong Git. Trạng thái sinh tự động nằm ngoài Git.
-!/docs/ai/EVAL_PROTOCOL.md
 !/docs/reports/expand/
 !/docs/reports/expand/evaluation_protocol.md
 !/docs/reports/expand/temporal_evidence_gold_protocol_2026-10-17.md
@@ -151,3 +150,9 @@ docs/superpowers/*
 
 # Notebook sinh cho lượt đối chứng cũ
 /notebooks/evaluation/c1_article_dense_*/run_p1_*_colab.ipynb
+
+# File bàn giao, báo cáo Word và output scorer giữ ở workspace/Drive.
+/result/bao_cao/
+/result/ket_qua/
+/result/checkpoint/p1-step360/
+/result/checkpoint/mmbert-step450/

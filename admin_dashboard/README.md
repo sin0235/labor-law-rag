@@ -9,7 +9,7 @@ Chạy từ thư mục gốc của dự án.
 ```bash
 rtk pnpm --dir admin_dashboard install --frozen-lockfile
 rtk pnpm --dir admin_dashboard build
-rtk .venv/bin/python scripts/run_local_demo.py --host localhost
+rtk .venv/bin/python scripts/serving/run_local_demo.py --host localhost
 ```
 
 Mở `http://localhost:8000/admin/` và đăng nhập bằng tài khoản có quyền quản trị. Gateway ưu tiên `frontend/admin` nếu có bản đã đóng gói, sau đó tìm bản build trong `admin_dashboard/out`. Giao diện gọi các API của Lexi trên cùng tên miền và cổng với gateway.

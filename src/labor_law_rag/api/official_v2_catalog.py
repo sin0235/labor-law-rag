@@ -1092,7 +1092,7 @@ class OfficialV2Catalog:
                 (p for p in self.db_path.parents if (p / "pyproject.toml").is_file()),
                 self.db_path.parent,
             )
-            self._raw_archive_dir = root / "data/raw/vbpl_r9_s3/archive"
+            self._raw_archive_dir = root / "data/raw/vbpl/r9_archive/archive"
         self._raw_write_lock = threading.Lock()
 
     @classmethod
@@ -1131,7 +1131,7 @@ class OfficialV2Catalog:
             self._conn.close()
 
     def _get_or_fetch_vbpl_html(self, document_id: str) -> str | None:
-        """Đọc trực tiếp bản raw `.json.gz` trong `data/raw/vbpl_r9_s3/archive/`; thiếu thì tải về đúng đó."""
+        """Đọc trực tiếp bản raw `.json.gz` trong `data/raw/vbpl/r9_archive/archive/`; thiếu thì tải về đúng đó."""
         raw_bytes: bytes | None = None
         raw_file = self._raw_archive_dir / f"{document_id}.json.gz"
         if raw_file.is_file():

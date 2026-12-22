@@ -4,7 +4,7 @@ import threading
 
 import pytest
 
-from scripts import project_state as ps
+from scripts.workspace import project_state as ps
 
 
 def run(tmp_path, *argv):

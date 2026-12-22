@@ -1,6 +1,12 @@
-"""Kiểm hàm trạng thái theo ngày và khung đánh giá v3 của scripts/audit_eval_labels.py."""
+"""Kiểm hàm trạng thái theo ngày và khung đánh giá v3 của scripts/evaluation/audit_eval_labels.py."""
 
-from scripts.audit_eval_labels import audit, frame, publication_day, status_on, versions_by_article
+from scripts.evaluation.audit_eval_labels import (
+    audit,
+    frame,
+    publication_day,
+    status_on,
+    versions_by_article,
+)
 
 
 def test_status_on_boundaries():

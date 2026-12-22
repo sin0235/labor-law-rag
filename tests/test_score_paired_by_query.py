@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from scripts.score_paired_by_query import main, paired_bootstrap
+from scripts.evaluation.score_paired_by_query import main, paired_bootstrap
 
 
 def test_constant_difference_has_degenerate_interval_and_is_reproducible():

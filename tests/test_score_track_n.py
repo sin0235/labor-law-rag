@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from scripts import score_track_n
+from scripts.evaluation import score_track_n
 
 META = [
     {

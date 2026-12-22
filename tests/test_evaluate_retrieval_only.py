@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from scripts.evaluate_retrieval_only import run_queries, score_checkpoints
+from scripts.evaluation.evaluate_retrieval_only import run_queries, score_checkpoints
 
 
 def test_recall_deduplicates_articles_and_keeps_failure():

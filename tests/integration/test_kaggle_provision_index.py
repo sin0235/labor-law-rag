@@ -10,7 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from scripts import kaggle_provision_index as helper
+from scripts.kaggle import kaggle_provision_index as helper
 from tests.integration.test_provision_index import _provision_fixture
 
 

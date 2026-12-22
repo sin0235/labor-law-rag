@@ -1,6 +1,6 @@
 """Luật gắn lại văn bản cho lần nhắc Điều bị nhãn gốc bỏ sót."""
 
-from scripts.rebind_source_labels import rebind, resolve_by_date
+from scripts.evaluation.rebind_source_labels import rebind, resolve_by_date
 
 DOCUMENTS = [
     {"title": "Luật Bảo hiểm xã hội số 58/2014/QH13", "number_normalized": "58/2014/QH13"},

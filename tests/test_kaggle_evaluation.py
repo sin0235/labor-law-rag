@@ -9,8 +9,8 @@ import zipfile
 
 import pytest
 
-from scripts import kaggle_evaluation
-from scripts.kaggle_evaluation import (
+from scripts.kaggle import kaggle_evaluation
+from scripts.kaggle.kaggle_evaluation import (
     prepare_cohort_job,
     prepare_dataset_job,
     prepare_family_audit_job,

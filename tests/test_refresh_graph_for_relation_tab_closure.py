@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from scripts.refresh_graph_for_relation_tab_closure import refresh
+from scripts.corpus_tools.refresh_graph_for_relation_tab_closure import refresh
 
 
 def _sha(path):
