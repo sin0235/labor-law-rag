@@ -20,5 +20,6 @@ Chạy các lệnh dưới đây từ gốc repo. Với công cụ Python import
 - [`synthetic/`](synthetic/) chứa producer sinh câu một và nhiều Điều. [`serving/`](serving/) chứa backend Lexi local. [`kaggle/`](kaggle/) chứa công cụ đóng gói và nhập index/eval.
 - Hai file thực giữ tại gốc là `score_panel.py` và `kaggle_qa_server.py` vì đường dẫn được ghim trong cấu hình panel và snapshot runtime. Chúng hiện cùng nhóm tại [cổng chấm panel](evaluation/score_panel.py) và [trình đóng gói QA Kaggle](kaggle/kaggle_qa_server.py).
 - Bốn symlink ở gốc dành cho import của scorer lịch sử: `audit_eval_labels.py`, `score_version_panels.py`, `score_fair_native_eval.py` và `score_fair_temporal_eval.py`. Giữ chúng để các runner cũ tiếp tục import mà không đổi byte của scorer đã ghi checksum. Các lệnh vận hành hiện tại sử dụng đường dẫn theo nhóm.
+- Runner rebuild corpus đã lưu còn import `derive_b0_from_c1_units.py` qua đường dẫn gốc. Symlink giữ đường dẫn đó và trỏ về `corpus_tools/`.
 
 Các script tạo gói v49, dựng train tách Điều v51, chuyển review sang catalog cũ và phát hành Lexi trên Kaggle đời trước nằm trong [gói script lịch sử trên Drive](https://drive.google.com/file/d/12X5B5YKw9ItgeN9H-DomcOI9gyjOi860/view). [Manifest khôi phục](https://drive.google.com/file/d/1owGZZvbw-rmeD5pOnk0fQ0buId57fp4g/view) ghi đường dẫn gốc và SHA-256 từng file.
