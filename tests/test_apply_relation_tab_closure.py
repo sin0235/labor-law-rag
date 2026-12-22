@@ -4,7 +4,7 @@ import hashlib
 
 import pytest
 
-from scripts.apply_relation_tab_closure import BASIS, certified_documents, patch_unit
+from scripts.corpus_tools.apply_relation_tab_closure import BASIS, certified_documents, patch_unit
 
 CUTOFF = "2026-09-04"
 HEADER = (

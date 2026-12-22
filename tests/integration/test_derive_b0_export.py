@@ -4,7 +4,7 @@ import hashlib
 import json
 
 from labor_law_rag.corpus.export import export_corpus
-from scripts.derive_b0_from_c1_units import derive_b0_from_c1_units
+from scripts.corpus_tools.derive_b0_from_c1_units import derive_b0_from_c1_units
 from tests.integration.test_corpus_export import SNAPSHOT, _hash, _source
 
 

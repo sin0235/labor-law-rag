@@ -156,7 +156,7 @@ def cmd_build(args) -> None:
 def cmd_judge(args) -> None:
     scripts = Path(__file__).resolve().parents[1]
     prompt = _module("dn", scripts / "official_v2" / "denoise_negatives.py").PROMPT
-    sq = _module("sq", scripts / "synthetic_queries_v2.py")
+    sq = _module("sq", scripts / "synthetic" / "synthetic_queries_v2.py")
     tasks = list(rows(args.out / "judge_tasks.jsonl"))
     res = args.out / "judged.jsonl"
     done = (

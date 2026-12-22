@@ -1,6 +1,6 @@
 """Kiểm kê phải thấy hidden/ignored nhưng không theo symlink ra ngoài root."""
 
-from scripts.inventory_workspace import inventory
+from scripts.workspace.inventory_workspace import inventory
 
 
 def test_inventory_sees_hidden_and_ignored_files(tmp_path):

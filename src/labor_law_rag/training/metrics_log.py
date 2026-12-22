@@ -1,7 +1,7 @@
 """Ghi số liệu huấn luyện dạng dài (JSONL) để vẽ biểu đồ sau này, kèm config và receipt.
 
 Mỗi dòng của `metrics.jsonl`: `{"step", "split", "name", "value", "origin"?, "epoch"?, "time_s"}`.
-Tên chỉ số thống nhất (khớp `losses.py` và `scripts/plot_training_curves.py`):
+Tên chỉ số thống nhất (khớp `losses.py` và `scripts/reporting/plot_training_curves.py`):
 - `split="train"`: `loss`, `loss` kèm `origin`, `lr`, `temperature`, `grad_norm`, `step_time_s`, `pos_cos`,
   `neg_cos/<loại>`, `neg_mass/<loại>`, `neg_count/<loại>`, `margin`, `top1_acc`, `frac_zero_hard`,
   `inbatch_masked_frac`, `windows_per_unit`, `split_unit_frac`.

@@ -132,7 +132,7 @@ def cmd_run(args) -> None:
         flush=True,
     )
     spec = importlib.util.spec_from_file_location(
-        "sq", Path(__file__).resolve().parents[1] / "synthetic_queries_v2.py"
+        "sq", Path(__file__).resolve().parents[1] / "synthetic" / "synthetic_queries_v2.py"
     )
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

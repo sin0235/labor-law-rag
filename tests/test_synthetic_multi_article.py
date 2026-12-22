@@ -16,7 +16,7 @@ import json
 from pathlib import Path
 
 from labor_law_rag.official.sparse import build as build_bm25
-from scripts import synthetic_multi_article as sma
+from scripts.synthetic import synthetic_multi_article as sma
 
 CUTOFF = "2026-11-18"
 UUID_LOWER = "04105210-9083-11f1-9bf5-878f1f38071a"

@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from scripts.audit_gold_eligibility import audit, main
+from scripts.diagnostics.audit_gold_eligibility import audit, main
 
 
 def _unit(number, article, eligible, reason="R"):

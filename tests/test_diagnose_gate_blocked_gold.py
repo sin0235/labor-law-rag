@@ -1,4 +1,4 @@
-from scripts.diagnose_gate_blocked_gold import _interval_relation, diagnose
+from scripts.diagnostics.diagnose_gate_blocked_gold import _interval_relation, diagnose
 
 
 def test_interval_relation_against_as_of():

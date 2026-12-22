@@ -48,7 +48,7 @@ def _word(tmp_path, *, extra=""):
 
 
 def test_docx_freeze_author_and_transport_preserve_attachment_identity(tmp_path, monkeypatch):
-    from scripts import kaggle_evaluation
+    from scripts.kaggle import kaggle_evaluation
 
     dataset, pack_path, pack = _fixture(tmp_path)
     spec = _word(tmp_path)

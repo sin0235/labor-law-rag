@@ -1,0 +1,16 @@
+{
+  "p1-step360": {
+    "step": 360,
+    "source": "https://drive.google.com/file/d/1Vj9QhR0kG09E83uRxnrEIzFM8-DeFYyG/view",
+    "archive_member": "p1_checkpoint",
+    "model_sha256": "17b9dfefdd9206d77bd5cee950dc60bf017fac161a351eb200d26bc8fdecd0e8",
+    "bytes": 2293236251
+  },
+  "mmbert-step450": {
+    "step": 450,
+    "source": "https://www.kaggle.com/code/minh0810/tlcn-c1-mmbert-v2-r9ab-10ep-s11-lr8e-05-t0p05-r2/output",
+    "kernel_output": "run/best",
+    "model_sha256": "5f49f53887b6f3f99d0f4745b50882f268069341a6afdcdb4c4fd811e7006e41",
+    "bytes": 1262189855
+  }
+}

@@ -1,0 +1,7 @@
+# Vận hành web Lexi
+
+[Mở notebook GPU worker](lexi-colab-gpu-worker.ipynb). Notebook mặc định chọn A100 (nếu Colab cấp L4, đặt `EXPECTED_GPU = "L4"`). Mặc định `DATA_SOURCE = "hf"` tải thẳng checkpoint P1 bước 360, dense index r9 và `worker_code/current.json` từ Hugging Face private dataset `sin0235/tlcn-lexi-r9-runtime` bằng `HF_TOKEN` (không dùng Kaggle, không cần mount Drive). Bản sao dự phòng nằm tại [kho gói Lexi trên Drive](https://drive.google.com/drive/folders/1veIKL70RinbhTzTMO0x25dm2IXv8Fvws) (`DATA_SOURCE = "drive"`). Chế độ mặc định kiểm dense P1, Yuanbao và NLI rồi dừng.
+
+Khi thử với backend, bật `OPEN_GPU_TUNNEL = True` trong notebook (cấp `HF_TOKEN`, `GPU_WORKER_TOKEN`, `CLOUDFLARE_GPU_TUNNEL_TOKEN`) và dùng `lexi_backend_config.json` cho `--qa-config`. Backend xử lý hiệu lực, chọn căn cứ, gọi 9router và giữ SQLite. Xem [hướng dẫn nối worker và cấu hình backend](../../artifacts/runs/expand/web_demo_2026-12-14/drive_release/README.md). [Lệnh chạy backend](../../scripts/serving/run_local_demo.py) · [Frontend](../../frontend/) · [Admin](../../admin_dashboard/)
+
+Colab v26 khởi động server ngay trong phiên Colab và lấy gói r9 qua Kaggle (đã ngừng dùng). Khi cần tra cứu đúng bản lịch sử đó, lấy `web/lexi/lexi_v26_colab_l4_tunnel.ipynb` trong gói lưu. [Hai notebook gốc](https://drive.google.com/file/d/17wf8qmz6FeXnAdvlrYNSN6nxQB8kgcwc/view) · [Các bản phát hành trước](https://drive.google.com/file/d/19oGNyBR2bNdKdBxAWSVOJILflVKTjPLb/view)

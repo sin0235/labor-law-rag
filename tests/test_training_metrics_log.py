@@ -72,7 +72,7 @@ def test_receipt_records_input_hash_seed_dev_curve_and_metrics_hash(tmp_path):
 
 def test_load_runs_and_trailing_smooth(tmp_path):
     pytest.importorskip("seaborn")
-    from scripts.plot_training_curves import load_runs, smooth
+    from scripts.reporting.plot_training_curves import load_runs, smooth
 
     write_run(tmp_path / "run")
     data = load_runs([f"A={tmp_path / 'run'}"])
@@ -87,7 +87,7 @@ def test_plot_script_writes_all_figures(tmp_path):
     pytest.importorskip("seaborn")
     import sys
 
-    from scripts.plot_training_curves import main
+    from scripts.reporting.plot_training_curves import main
 
     write_run(tmp_path / "run")
     sys.argv = [

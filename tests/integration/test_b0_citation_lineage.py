@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from labor_law_rag.chunking.b0_units import B0ArticleError, _article_citation_provenance
-from scripts.repair_b0_citation_lineage import _rewrite_units
+from scripts.corpus_tools.repair_b0_citation_lineage import _rewrite_units
 
 
 def _write_jsonl(path: Path, rows: list[dict]) -> None:

@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from scripts import synthetic_queries_v2 as sq
+from scripts.synthetic import synthetic_queries_v2 as sq
 
 CUTOFF = "2026-09-04"
 

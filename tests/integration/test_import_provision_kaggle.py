@@ -13,7 +13,7 @@ from labor_law_rag.indexing.provision import (
     prepare_provision_indexes,
 )
 from labor_law_rag.retrieval import dense as dense_retrieval
-from scripts.import_provision_kaggle import (
+from scripts.kaggle.import_provision_kaggle import (
     ImportBundleError,
     import_provision_bundle,
 )

@@ -117,6 +117,6 @@ Cả 11 nguồn trong catalog ghi `license: not_declared`; chưa có đánh giá
 
 ## Tái lập
 
-Mã dựng gói: `scripts/build_training_release.py`; mã đóng băng eval: `scripts/freeze_eval_set.py`, `scripts/mde_proxy.py`. Mã tạo dữ liệu nằm trong repo mã nguồn của đề tài (nhánh `chore/on-dinh-2026-11-01`, commit ghi trong `FREEZE.json`): `artifacts/runs/expand/official_qa_pool_2026-11-01/`, `artifacts/runs/expand/synthetic_qa_2026-11-01/`, `src/labor_law_rag/evaluation/train_mining.py`.
+Mã dựng gói v49: `scripts/build_training_release.py`, `scripts/freeze_eval_set.py` và `scripts/mde_proxy.py` trong [gói script lịch sử](https://drive.google.com/file/d/12X5B5YKw9ItgeN9H-DomcOI9gyjOi860/view). Mã tạo dữ liệu nằm trong repo mã nguồn của đề tài (nhánh `chore/on-dinh-2026-11-01`, commit ghi trong `FREEZE.json`): `artifacts/runs/expand/official_qa_pool_2026-11-01/`, `artifacts/runs/expand/synthetic_qa_2026-11-01/`, `src/labor_law_rag/evaluation/train_mining.py`.
 
 - Lineage graph C1: `graph/manifest.json` khai 67 file đầu vào stage3; gói chỉ giữ 6 file (units, run, c1_derivation_receipt và ba file mapping version). Ba file mapping bắt buộc phải có vì binding của edge `HAS_VERSION` đối chiếu sha của chúng; thiếu thì cả 25.648 edge bị loại và C1 mất bước mở rộng identity sang version mà không báo lỗi (đã kiểm: 25.648/25.648 edge qua proof khi có đủ ba file). Runner thu hẹp `input_hashes` về file có mặt và dừng nếu thiếu một trong ba file này.

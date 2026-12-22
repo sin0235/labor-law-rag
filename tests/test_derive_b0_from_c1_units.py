@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from scripts.derive_b0_from_c1_units import DeriveB0Error, derive_b0_from_c1_units
+from scripts.corpus_tools.derive_b0_from_c1_units import DeriveB0Error, derive_b0_from_c1_units
 
 _SNAPSHOT = "2026-09-04"
 

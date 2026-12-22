@@ -2,7 +2,7 @@
 
 import pytest
 
-from scripts.score_fair_native_eval import score_rows
+from scripts.evaluation.score_fair_native_eval import score_rows
 
 
 def test_scores_deduplicate_articles_and_keep_failures():

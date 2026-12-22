@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from scripts import run_fair_snapshot_eval as worker
+from scripts.evaluation import run_fair_snapshot_eval as worker
 
 
 @pytest.mark.parametrize("selection_name", ["a", "sample"])

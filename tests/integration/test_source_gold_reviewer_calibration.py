@@ -8,7 +8,7 @@ import pytest
 
 from labor_law_rag.evaluation.cohort_sources import canonical
 from labor_law_rag.evaluation.source_gold_reviewer_calibration import score_controls
-from scripts.kaggle_evaluation import _prepare_job
+from scripts.kaggle.kaggle_evaluation import _prepare_job
 
 
 def test_control_scoring_retains_failures_and_detects_false_missing_confirmation():

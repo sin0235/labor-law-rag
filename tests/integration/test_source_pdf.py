@@ -269,7 +269,7 @@ def _appendix_range_fixture(root, *, attached=False):
 
 
 def test_appendix_page_range_keeps_full_pdf_offsets_and_gold_roundtrip(tmp_path, monkeypatch):
-    from scripts import kaggle_evaluation
+    from scripts.kaggle import kaggle_evaluation
 
     dataset, pack_path, pack = _fixture(tmp_path)
     spec = _appendix_range_fixture(tmp_path)
@@ -462,7 +462,7 @@ def test_attached_articles_range_requires_grounded_parent_and_unique_body_articl
 def test_native_pdf_uses_its_own_extractor_receipt_and_same_image_contract(
     tmp_path, monkeypatch, invalid
 ):
-    from scripts import kaggle_evaluation
+    from scripts.kaggle import kaggle_evaluation
 
     dataset, pack_path, pack = _fixture(tmp_path)
     spec = _appendix_fixture(tmp_path)
@@ -519,7 +519,7 @@ def test_native_pdf_uses_its_own_extractor_receipt_and_same_image_contract(
 
 
 def test_appendix_gold_binding_author_and_transport_keep_parent_identity(tmp_path, monkeypatch):
-    from scripts import kaggle_evaluation
+    from scripts.kaggle import kaggle_evaluation
 
     dataset, pack_path, pack = _fixture(tmp_path)
     spec = _appendix_fixture(tmp_path)
@@ -703,7 +703,7 @@ def test_pdf_rejects_unbound_transcription(tmp_path, change):
 
 
 def test_pdf_transport_keeps_raw_ocr_transcription_and_image_witnesses(tmp_path, monkeypatch):
-    from scripts import kaggle_evaluation
+    from scripts.kaggle import kaggle_evaluation
 
     spec = _pdf_fixture(tmp_path)
     monkeypatch.setattr(kaggle_evaluation, "ROOT", tmp_path)
