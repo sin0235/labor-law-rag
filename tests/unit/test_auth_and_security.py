@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import subprocess
 import urllib.parse
 from http.cookies import SimpleCookie
 from pathlib import Path
@@ -246,8 +247,10 @@ def test_optional_auth_keeps_signed_in_history_private(tmp_path: Path) -> None:
             )[0]
             == 403
         )
-        assert db.get_conversation(private["id"], user_id=user["id"])["title"] == "Lịch sử riêng"
-        assert db.get_conversation(private["id"], admin=True)["messages"][0]["text"] == "Tin riêng"
+        conv_user = db.get_conversation(private["id"], user_id=user["id"])
+        assert conv_user is not None and conv_user["title"] == "Lịch sử riêng"
+        conv_admin = db.get_conversation(private["id"], admin=True)
+        assert conv_admin is not None and conv_admin["messages"][0]["text"] == "Tin riêng"
         assert db.delete_conversation(private["id"], admin=True)
         assert client.request("GET", f"/api/conversations/{guest['id']}")[0] == 200
     finally:
@@ -309,10 +312,12 @@ def test_reserved_admin_requires_verified_google_link(tmp_path: Path) -> None:
         assert google_user["id"] == old_user["id"]
         assert google_user["role"] == "admin"
         assert google_user["auth_provider"] == "google"
-        assert not db.get_user_by_identifier(email)["password_hash"]
+        refreshed_user = db.get_user_by_identifier(email)
+        assert refreshed_user is not None and not refreshed_user["password_hash"]
         assert db.get_session(old_session["session_id"]) is None
         new_session = db.create_session(google_user["id"], ttl_seconds=600)
-        assert db.get_session(new_session["session_id"])["user"]["role"] == "admin"
+        loaded_session = db.get_session(new_session["session_id"])
+        assert loaded_session is not None and loaded_session["user"]["role"] == "admin"
     finally:
         db.close()
 
@@ -530,8 +535,6 @@ def test_pro_model_locked_and_user_session_management(tmp_path: Path) -> None:
 
 
 def test_localhost_base_url_and_launcher_kaggle_push(tmp_path: Path, monkeypatch: Any) -> None:
-    from types import SimpleNamespace
-
     from labor_law_rag.api.auth import resolve_base_url, resolve_google_redirect_uri
     from labor_law_rag.api.launcher import push_kaggle_kernel_if_needed, resolve_kernel_dir
 
@@ -555,10 +558,12 @@ def test_localhost_base_url_and_launcher_kaggle_push(tmp_path: Path, monkeypatch
 
     calls: list[list[str]] = []
 
-    def fake_runner_running(cmd: list[str], **kwargs: Any) -> SimpleNamespace:
+    def fake_runner_running(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
         calls.append(cmd)
         assert kwargs["env"]["KAGGLE_API_TOKEN"] == "dummy-kaggle-token"
-        return SimpleNamespace(returncode=0, stdout="KernelWorkerStatus.RUNNING", stderr="")
+        return subprocess.CompletedProcess(
+            args=cmd, returncode=0, stdout="KernelWorkerStatus.RUNNING", stderr=""
+        )
 
     res_skip = push_kaggle_kernel_if_needed(kdir, token_file=tok, runner=fake_runner_running)
     assert res_skip["action"] == "skipped_active"
@@ -566,12 +571,14 @@ def test_localhost_base_url_and_launcher_kaggle_push(tmp_path: Path, monkeypatch
 
     calls.clear()
 
-    def fake_runner_push(cmd: list[str], **kwargs: Any) -> SimpleNamespace:
+    def fake_runner_push(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
         calls.append(cmd)
         if "status" in cmd:
-            return SimpleNamespace(returncode=0, stdout="KernelWorkerStatus.COMPLETE", stderr="")
-        return SimpleNamespace(
-            returncode=0, stdout="Kernel version 12 successfully pushed.", stderr=""
+            return subprocess.CompletedProcess(
+                args=cmd, returncode=0, stdout="KernelWorkerStatus.COMPLETE", stderr=""
+            )
+        return subprocess.CompletedProcess(
+            args=cmd, returncode=0, stdout="Kernel version 12 successfully pushed.", stderr=""
         )
 
     res_push = push_kaggle_kernel_if_needed(kdir, token_file=tok, runner=fake_runner_push)

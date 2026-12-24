@@ -128,6 +128,8 @@ def cmd_run(args) -> None:
     spec = importlib.util.spec_from_file_location(
         "sq", Path(__file__).resolve().parents[2] / "synthetic" / "synthetic_queries_v2.py"
     )
+    if spec is None or spec.loader is None:
+        raise RuntimeError("Không thể nạp module synthetic_queries_v2")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     call = module.make_call(
@@ -170,6 +172,7 @@ def cmd_summarize(args) -> None:
             gold_v[v[g]] += 1
     for s in next(iter(rows))["tops"]:
         c = collections.Counter()
+        recall_strict = 0.0
         for r in rows:
             v = {a: x["verdict"] for a, x in zip(r["arts"], r["verdicts"], strict=True)}
             top, gold = r["tops"][s], set(r["gold"])
@@ -181,13 +184,13 @@ def cmd_summarize(args) -> None:
             lenient = strict or any(v[a] == "can_cu" for a in non)
             c["success_strict"] += strict
             c["success_lenient"] += lenient
-            c["recall_strict"] += sum(g in top for g in gold) / len(gold)
+            recall_strict += sum(g in top for g in gold) / len(gold)
             c["can_cu_in_top10"] += sum(v[a] == "can_cu" for a in top)
         n = len(rows)
         out["systems"][s] = {
             "success@10 strict": c["success_strict"] / n,
             "success@10 tính cả căn cứ LLM": c["success_lenient"] / n,
-            "R@10 strict": c["recall_strict"] / n,
+            "R@10 strict": recall_strict / n,
             "Điều can_cu trong top-10 mỗi câu": c["can_cu_in_top10"] / n,
             "Điều không gold trong top-10": {
                 k.removeprefix("non_gold_"): c[k] for k in c if k.startswith("non_gold")

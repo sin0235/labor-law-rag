@@ -43,9 +43,9 @@ if str(_REPO_ROOT) not in sys.path:
 if str(_REPO_ROOT / "src") not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT / "src"))
 
-from labor_law_rag.official.sparse import load as load_bm25
-from labor_law_rag.official.sparse import query_tokens
-from labor_law_rag.official.validity import in_force
+from labor_law_rag.official.corpus.validity import in_force
+from labor_law_rag.official.retrieval.sparse import load as load_bm25
+from labor_law_rag.official.retrieval.sparse import query_tokens
 from scripts.synthetic import synthetic_queries_v2 as sq2
 
 WEIGHTS: dict[int, int] = {2: 260, 3: 77, 4: 17, 5: 8, 6: 2}
@@ -1413,8 +1413,8 @@ def _secondary_bm25_metrics(
         best_ak = min(arts, key=lambda a: (ranks[a] if ranks[a] is not None else 10**9, a))
         secs_be = [a for a in arts if a != best_ak]
         be_total += len(secs_be)
-        be_t10 = [ranks[a] is not None and ranks[a] <= 10 for a in secs_be]
-        be_t100 = [ranks[a] is not None and ranks[a] <= 100 for a in secs_be]
+        be_t10 = [(rk := ranks[a]) is not None and rk <= 10 for a in secs_be]
+        be_t100 = [(rk := ranks[a]) is not None and rk <= 100 for a in secs_be]
         be_top10 += sum(be_t10)
         be_top100 += sum(be_t100)
         if any(be_t10):
@@ -1423,15 +1423,15 @@ def _secondary_bm25_metrics(
         if "secondary_articles" in item:
             secs_as = item["secondary_articles"]
             as_total += len(secs_as)
-            as_t10 = [ranks.get(a) is not None and ranks[a] <= 10 for a in secs_as]
-            as_t100 = [ranks.get(a) is not None and ranks[a] <= 100 for a in secs_as]
+            as_t10 = [(rk := ranks.get(a)) is not None and rk <= 10 for a in secs_as]
+            as_t100 = [(rk := ranks.get(a)) is not None and rk <= 100 for a in secs_as]
             as_top10 += sum(as_t10)
             as_top100 += sum(as_t100)
             if any(as_t10):
                 as_q_any10 += 1
 
-        t10 = sum(ranks[a] is not None and ranks[a] <= 10 for a in arts)
-        t100 = sum(ranks[a] is not None and ranks[a] <= 100 for a in arts)
+        t10 = sum((rk := ranks[a]) is not None and rk <= 10 for a in arts)
+        t100 = sum((rk := ranks[a]) is not None and rk <= 100 for a in arts)
         all_total += len(arts)
         all_top10 += t10
         all_top100 += t100
@@ -2200,7 +2200,7 @@ def filter_candidates(
     accepted_ranks: list[dict[str, int | None]] = []
     for item, ranks in zip(pre_bm25_candidates, pre_gate_ranks, strict=True):
         if any(
-            ranks.get(sec) is not None and ranks[sec] <= SECONDARY_BM25_MAX_RANK_DROP
+            (rk := ranks.get(sec)) is not None and rk <= SECONDARY_BM25_MAX_RANK_DROP
             for sec in item["secondary_articles"]
         ):
             reasons["dieu_phu_de"] += 1
@@ -2315,7 +2315,7 @@ def filter_candidates(
 
     deg_caps_map = degree_caps or FULL_DEGREE_CAPS
     by_degree_summary: dict[str, dict] = {}
-    for deg in sorted(set(tried_by_deg) | set(accepted_by_deg)):
+    for deg in sorted(d for d in (set(tried_by_deg) | set(accepted_by_deg)) if d is not None):
         t = tried_by_deg.get(deg, 0)
         acc = accepted_by_deg.get(deg, 0)
         deg_entry = {
@@ -2424,7 +2424,7 @@ def filter_candidates(
         "protected_queries_count": len(protected_norm_unique),
         "responsible_person": "Trần Phúc Toàn",
     }
-    if final_items is not None and cap_meta is not None:
+    if final_items is not None and cap_meta is not None and final_filename is not None:
         report["final_accepted_file"] = str(run / final_filename)
         report["final_accepted_count"] = len(final_items)
         report["distinct_seeds_final"] = len({x["seed_id"] for x in final_items})
@@ -2573,7 +2573,7 @@ def _cmd_filter(args: argparse.Namespace) -> None:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     p_seeds = sub.add_parser("seeds", help="Lập bộ seed nhiều Điều và pilot queue từ r7")

@@ -472,22 +472,23 @@ def _build_local_preview_service(db: LexiDatabase, local_catalog=None):
             search_fn = getattr(browser, "search_provisions", None)
             if callable(search_fn) and len(ev) < 3:
                 hits = search_fn(question, limit=3)
-                for hit in hits:
-                    if len(ev) >= 3 or hit["provision_id"] in seen_prov_ids:
-                        continue
-                    seen_prov_ids.add(hit["provision_id"])
-                    eid = f"E{len(ev) + 1}"
-                    ev.append({"evidence_id": eid, "text": hit["text"][:2600]})
-                    cites.append(
-                        {
-                            "evidence_id": eid,
-                            "document_number": hit["document_number"],
-                            "locator": hit["locator"],
-                            "title": hit["doc_title"],
-                            "version_id": hit["provision_id"],
-                            "url": hit.get("source_url") or "",
-                        }
-                    )
+                if isinstance(hits, list):
+                    for hit in hits:
+                        if len(ev) >= 3 or hit["provision_id"] in seen_prov_ids:
+                            continue
+                        seen_prov_ids.add(hit["provision_id"])
+                        eid = f"E{len(ev) + 1}"
+                        ev.append({"evidence_id": eid, "text": hit["text"][:2600]})
+                        cites.append(
+                            {
+                                "evidence_id": eid,
+                                "document_number": hit["document_number"],
+                                "locator": hit["locator"],
+                                "title": hit["doc_title"],
+                                "version_id": hit["provision_id"],
+                                "url": hit.get("source_url") or "",
+                            }
+                        )
             if not ev:
                 q = question.casefold()
                 if "thử việc" in q:
@@ -866,106 +867,431 @@ def _run_stdlib_http(service, catalog, db: LexiDatabase, host: str, port: int) -
             self.end_headers()
             self.wfile.write(data)
 
+        def _handle_get_static(self, path: str) -> bool:
+            """Xử lý các đường dẫn trang tĩnh và giao diện admin."""
+            if path == "/":
+                self._send_file(FRONTEND / "index.html")
+                return True
+            if path == "/favicon.ico":
+                self._send_file(FRONTEND / "static" / "img" / "logo-without-text.svg")
+                return True
+            if path in {"/login", "/login/"}:
+                self._send_file(FRONTEND / "login.html")
+                return True
+            if path.startswith("/static/"):
+                target = (FRONTEND / "static" / path[len("/static/") :]).resolve()
+                if not target.is_relative_to((FRONTEND / "static").resolve()):
+                    self.send_error(403)
+                    return True
+                self._send_file(target)
+                return True
+            if path == "/admin" or path.startswith("/admin/"):
+                admin_root = (FRONTEND / "admin").resolve()
+                if not (admin_root / "index.html").is_file():
+                    admin_root = (ROOT / "admin_dashboard" / "out").resolve()
+                rel_path = path[len("/admin") :].lstrip("/")
+                if not rel_path:
+                    rel_path = "index.html"
+                target = (admin_root / rel_path).resolve()
+                if not target.is_relative_to(admin_root):
+                    self.send_error(403)
+                    return True
+                if target.is_dir():
+                    target = target / "index.html"
+                if not target.is_file() and (admin_root / rel_path / "index.html").is_file():
+                    target = (admin_root / rel_path / "index.html").resolve()
+                if not target.is_file():
+                    fallback = admin_root / "dashboard" / "overview" / "index.html"
+                    if fallback.is_file() and not rel_path.startswith("_next/"):
+                        target = fallback
+                target = target.resolve()
+                if not target.is_relative_to(admin_root):
+                    self.send_error(403)
+                    return True
+                self._send_file(target)
+                return True
+            return False
+
+        def _handle_get_admin_api(self, path: str, qs: dict[str, list[str]]) -> bool:
+            """Xử lý các endpoint GET dành cho quản trị viên."""
+            if path == "/api/admin/overview":
+                ok, _session = self._require_admin()
+                if not ok:
+                    return True
+                from labor_law_rag.api.conversation_context import (
+                    DEFAULT_COMPACT_TRIGGER_TOKENS,
+                    DEFAULT_RECENT_WINDOW_TURNS,
+                    MODEL_MAX_CONTEXT_TOKENS,
+                )
+
+                overview = db.admin_overview()
+                health = service.health()
+                overview["system"] = {
+                    "mode": health.get("mode", "LOCAL_GATEWAY_WITH_REMOTE_GPU"),
+                    "gpu_worker_status": health.get("gpu_worker_status", "unknown"),
+                    "snapshot_cutoff": health.get("snapshot_cutoff"),
+                    "corpus_documents": len(service.documents().get("documents") or []),
+                    "guardrails_mode": "Hybrid (Tầng 1A kỹ thuật + LLM Luna Tầng 2B)",
+                    "auto_compact_trigger_tokens": DEFAULT_COMPACT_TRIGGER_TOKENS,
+                    "model_max_context_tokens": MODEL_MAX_CONTEXT_TOKENS,
+                    "recent_window_turns": DEFAULT_RECENT_WINDOW_TURNS,
+                    "default_admin_emails": sorted(auth_cfg.admin_emails),
+                }
+                overview["recent_conversations"] = db.list_all_conversations_admin(limit=8)
+                self._send_json(overview)
+                return True
+            if path == "/api/admin/users":
+                ok, _session = self._require_admin()
+                if not ok:
+                    return True
+                q = (qs.get("q") or [""])[0]
+                self._send_json(
+                    {
+                        "users": db.list_users(q=q),
+                        "default_admin_emails": sorted(auth_cfg.admin_emails),
+                    }
+                )
+                return True
+            if path == "/api/admin/conversations":
+                ok, _session = self._require_admin()
+                if not ok:
+                    return True
+                q = (qs.get("q") or [""])[0]
+                status_filter = (qs.get("status") or [""])[0]
+                limit = int((qs.get("limit") or ["100"])[0])
+                self._send_json(
+                    {
+                        "conversations": db.list_all_conversations_admin(
+                            q=q, status_filter=status_filter, limit=limit
+                        )
+                    }
+                )
+                return True
+            if path.startswith("/api/admin/conversations/"):
+                ok, _session = self._require_admin()
+                if not ok:
+                    return True
+                conv_id = unquote(path[len("/api/admin/conversations/") :])
+                conv = db.get_conversation(conv_id, admin=True)
+                if conv is None:
+                    self._send_json({"detail": "Không tìm thấy cuộc trò chuyện."}, 404)
+                    return True
+                self._send_json({"conversation": conv})
+                return True
+            return False
+
+        def _handle_get_auth_api(self, path: str, qs: dict[str, list[str]]) -> bool:
+            """Xử lý các endpoint GET liên quan tới xác thực và phiên đăng nhập."""
+            if path == "/api/auth/me":
+                session = self._current_session()
+                self._send_json(
+                    {
+                        "auth_enabled": True,
+                        "google_enabled": auth_cfg.google_enabled,
+                        "password_auth_enabled": True,
+                        "resend_enabled": auth_cfg.resend_enabled,
+                        "email_verification_required": auth_cfg.email_verification_required
+                        or auth_cfg.resend_enabled,
+                        "auth_required": auth_cfg.auth_required,
+                        "authenticated": session is not None,
+                        "user": session["user"] if session is not None else None,
+                        "csrf_token": session["csrf_token"] if session is not None else None,
+                    }
+                )
+                return True
+            if path == "/api/auth/verify-email":
+                token = (qs.get("token") or [""])[0]
+                hdrs = self._headers_dict()
+                try:
+                    _payload, session = email_auth.verify_email_by_token(
+                        db,
+                        token=token,
+                        user_agent=self.headers.get("User-Agent") or "",
+                        ip_address=(self.client_address[0] if self.client_address else ""),
+                    )
+                except AuthFlowError:
+                    self._send_redirect("/login?auth_error=verify_invalid")
+                    return True
+                self._send_redirect(
+                    "/#chat",
+                    extra_headers=[
+                        (
+                            "Set-Cookie",
+                            build_cookie_header(
+                                SESSION_COOKIE_NAME,
+                                sign_token(session["session_id"], auth_cfg.effective_secret),
+                                max_age=auth_cfg.session_ttl_seconds,
+                                secure=is_https_request(hdrs),
+                            ),
+                        )
+                    ],
+                )
+                return True
+            if path == "/api/auth/google/login":
+                if not auth_cfg.google_enabled:
+                    self._send_json({"detail": "Đăng nhập Google chưa được cấu hình."}, 503)
+                    return True
+                state = _secrets.token_urlsafe(32)
+                nonce = _secrets.token_urlsafe(24)
+                code_verifier, code_challenge = generate_pkce_pair()
+                safe_next = sanitize_next_path((qs.get("next") or ["/#chat"])[0])
+                db.create_oauth_state(
+                    state=state,
+                    code_verifier=code_verifier,
+                    nonce=nonce,
+                    next_path=safe_next,
+                    ttl_seconds=DEFAULT_OAUTH_STATE_TTL_SECONDS,
+                )
+                hdrs = self._headers_dict()
+                redirect_uri = resolve_google_redirect_uri(hdrs, config=auth_cfg)
+                authorize_url = build_google_authorize_url(
+                    client_id=auth_cfg.google_client_id,
+                    redirect_uri=redirect_uri,
+                    state=state,
+                    nonce=nonce,
+                    code_challenge=code_challenge,
+                )
+                self._send_redirect(
+                    authorize_url,
+                    extra_headers=[
+                        (
+                            "Set-Cookie",
+                            build_cookie_header(
+                                OAUTH_STATE_COOKIE_NAME,
+                                sign_token(state, auth_cfg.effective_secret),
+                                max_age=DEFAULT_OAUTH_STATE_TTL_SECONDS,
+                                secure=is_https_request(hdrs),
+                            ),
+                        )
+                    ],
+                )
+                return True
+            if path == "/api/auth/google/callback":
+                if not auth_cfg.google_enabled:
+                    self._send_json({"detail": "Đăng nhập Google chưa được cấu hình."}, 503)
+                    return True
+                hdrs = self._headers_dict()
+                secure_cookie = is_https_request(hdrs)
+                clear_state = (
+                    "Set-Cookie",
+                    build_cookie_header(
+                        OAUTH_STATE_COOKIE_NAME, "", max_age=0, secure=secure_cookie
+                    ),
+                )
+                if (qs.get("error") or [""])[0]:
+                    self._send_redirect(
+                        "/?auth_error=access_denied#chat", extra_headers=[clear_state]
+                    )
+                    return True
+                code = (qs.get("code") or [""])[0]
+                state = (qs.get("state") or [""])[0]
+                cookies = parse_cookies(self.headers.get("Cookie"))
+                cookie_state = verify_signed_token(
+                    cookies.get(OAUTH_STATE_COOKIE_NAME), auth_cfg.effective_secret
+                )
+                if (
+                    not code
+                    or not state
+                    or not cookie_state
+                    or not _hmac.compare_digest(state, cookie_state)
+                ):
+                    self._send_json({"detail": "Trạng thái xác thực Google không hợp lệ."}, 400)
+                    return True
+                oauth_row = db.consume_oauth_state(state)
+                if oauth_row is None:
+                    self._send_json({"detail": "Phiên đăng nhập Google đã hết hạn."}, 400)
+                    return True
+                redirect_uri = resolve_google_redirect_uri(hdrs, config=auth_cfg)
+                try:
+                    raw_profile = exchange_google_code(
+                        code=code,
+                        client_id=auth_cfg.google_client_id,
+                        client_secret=auth_cfg.google_client_secret,
+                        redirect_uri=redirect_uri,
+                        code_verifier=oauth_row["code_verifier"],
+                    )
+                    profile = validate_google_profile(raw_profile, config=auth_cfg)
+                except PermissionError:
+                    self._send_redirect("/?auth_error=forbidden#chat", extra_headers=[clear_state])
+                    return True
+                except Exception:  # noqa: BLE001
+                    self._send_json({"detail": "Không thể xác thực tài khoản Google."}, 401)
+                    return True
+                user = db.upsert_google_user(
+                    google_sub=profile["google_sub"],
+                    email=profile["email"],
+                    email_verified=profile["email_verified"],
+                    name=profile["name"],
+                    avatar_url=profile["avatar_url"],
+                    admin_emails=auth_cfg.admin_emails,
+                )
+                session = db.create_session(
+                    user["id"],
+                    ttl_seconds=auth_cfg.session_ttl_seconds,
+                    user_agent=self.headers.get("User-Agent") or "",
+                    ip_address=(self.client_address[0] if self.client_address else ""),
+                )
+                self._send_redirect(
+                    sanitize_next_path(oauth_row.get("next_path")),
+                    extra_headers=[
+                        clear_state,
+                        (
+                            "Set-Cookie",
+                            build_cookie_header(
+                                SESSION_COOKIE_NAME,
+                                sign_token(session["session_id"], auth_cfg.effective_secret),
+                                max_age=auth_cfg.session_ttl_seconds,
+                                secure=secure_cookie,
+                            ),
+                        ),
+                    ],
+                )
+                return True
+            if path == "/api/auth/sessions":
+                session = self._current_session()
+                if session is None:
+                    self._send_json({"detail": "Chưa đăng nhập."}, 401)
+                    return True
+                uid = session["user_id"]
+                self._send_json(
+                    {
+                        "user": session["user"],
+                        "stats": db.get_user_stats(uid),
+                        "sessions": db.list_user_sessions(
+                            uid, current_session_id=session["session_id"]
+                        ),
+                    }
+                )
+                return True
+            return False
+
+        def _handle_get_catalog_or_docs(self, path: str, qs: dict[str, list[str]]) -> bool:
+            """Xử lý các endpoint GET cho danh mục văn bản, điều khoản và trang văn bản."""
+            if path == "/api/catalog" and catalog is not None:
+                self._send_json(
+                    catalog.catalog(
+                        q=(qs.get("q") or [""])[0],
+                        kind=(qs.get("kind") or [""])[0],
+                        issuer=(qs.get("issuer") or [""])[0],
+                        year=(qs.get("year") or [""])[0],
+                        page=int((qs.get("page") or ["1"])[0]),
+                        page_size=int((qs.get("page_size") or ["20"])[0]),
+                    )
+                )
+                return True
+            if (
+                path.startswith("/api/documents/")
+                and path.endswith("/graph")
+                and catalog is not None
+            ):
+                doc_id = unquote(path[len("/api/documents/") : -len("/graph")])
+                self._send_json(
+                    catalog.graph(
+                        doc_id,
+                        provision_id=(qs.get("provision_id") or [""])[0],
+                        page=int((qs.get("page") or ["1"])[0]),
+                        page_size=int((qs.get("page_size") or ["40"])[0]),
+                    )
+                )
+                return True
+            if path.startswith("/api/documents/") and catalog is not None:
+                doc_id = unquote(path[len("/api/documents/") :])
+                self._send_json(catalog.document(doc_id))
+                return True
+            if (
+                path.startswith("/api/provisions/")
+                and path.endswith("/compare")
+                and catalog is not None
+            ):
+                prov_id = unquote(path[len("/api/provisions/") : -len("/compare")])
+                self._send_json(
+                    catalog.compare(
+                        prov_id,
+                        (qs.get("left_version") or [""])[0],
+                        (qs.get("right_version") or [""])[0],
+                    )
+                )
+                return True
+            if path.startswith("/api/provisions/") and catalog is not None:
+                prov_id = unquote(path[len("/api/provisions/") :])
+                self._send_json(
+                    catalog.provision(
+                        prov_id,
+                        page=int((qs.get("page") or ["1"])[0]),
+                        page_size=int((qs.get("page_size") or ["100"])[0]),
+                    )
+                )
+                return True
+            if path.startswith("/documents/") and path.endswith("/source") and catalog is not None:
+                doc_id = unquote(path[len("/documents/") : -len("/source")])
+                artifact = (qs.get("artifact") or [""])[0]
+                if callable(getattr(catalog, "source_html", None)):
+                    self._send_html(catalog.source_html(doc_id, artifact))
+                    return True
+                from labor_law_rag.api.source_document import source_page
+
+                doc, content = catalog.source_document(doc_id, artifact)
+                self._send_html(source_page(doc, content))
+                return True
+            if path.startswith("/documents/"):
+                doc_id = unquote(path[len("/documents/") :])
+                if catalog is not None:
+                    try:
+                        catalog.document(doc_id)
+                    except KeyError:
+                        # Chuyển hướng tự động link cũ (doc-45-2019-qh14, doc-145-2020-ndcp...) sang ID thật của r9
+                        import re
+                        from urllib.parse import urlencode
+
+                        slug_map = {
+                            "doc-45-2019-qh14": "45/2019/QH14",
+                            "doc-145-2020-ndcp": "145/2020/NĐ-CP",
+                        }
+                        doc_num = slug_map.get(doc_id.casefold())
+                        if not doc_num:
+                            m = re.match(r"^doc-(\d+)-(\d{4})-([a-z0-9]+)$", doc_id, re.IGNORECASE)
+                            if m:
+                                suffix = m.group(3).upper()
+                                if suffix == "NDCP":
+                                    suffix = "NĐ-CP"
+                                doc_num = f"{m.group(1)}/{m.group(2)}/{suffix}"
+                        prov_param = (qs.get("provision") or [""])[0]
+                        art_match = re.search(r"(\d+[a-z]?)$", prov_param, re.IGNORECASE)
+                        locator = f"Điều {art_match.group(1)}" if art_match else None
+                        resolve_fn = getattr(catalog, "citation_target", None)
+                        mapped = (
+                            resolve_fn(None, document_number=doc_num, locator=locator)
+                            if doc_num and callable(resolve_fn)
+                            else None
+                        )
+                        if isinstance(mapped, dict) and mapped.get("document_url"):
+                            target_url = mapped["document_url"]
+                            extra: dict[str, str] = {}
+                            for key in ("quote", "cite"):
+                                val = (qs.get(key) or [""])[0]
+                                if val:
+                                    extra[key] = val
+                            if extra:
+                                sep = "&" if "?" in target_url else "?"
+                                target_url = f"{target_url}{sep}{urlencode(extra)}"
+                            self.send_response(302)
+                            self.send_header("Location", target_url)
+                            self.end_headers()
+                            return True
+                        raise
+                self._send_file(FRONTEND / "document.html")
+                return True
+            return False
+
         def do_GET(self) -> None:
             parsed = urlsplit(self.path)
             path = parsed.path
             qs = parse_qs(parsed.query)
             try:
-                if path == "/":
-                    return self._send_file(FRONTEND / "index.html")
-                if path == "/favicon.ico":
-                    return self._send_file(FRONTEND / "static" / "img" / "logo-without-text.svg")
-                if path in {"/login", "/login/"}:
-                    return self._send_file(FRONTEND / "login.html")
-                if path.startswith("/static/"):
-                    target = (FRONTEND / "static" / path[len("/static/") :]).resolve()
-                    if not target.is_relative_to((FRONTEND / "static").resolve()):
-                        self.send_error(403)
-                        return
-                    return self._send_file(target)
-                if path == "/admin" or path.startswith("/admin/"):
-                    admin_root = (FRONTEND / "admin").resolve()
-                    if not (admin_root / "index.html").is_file():
-                        admin_root = (ROOT / "admin_dashboard" / "out").resolve()
-                    rel_path = path[len("/admin") :].lstrip("/")
-                    if not rel_path:
-                        rel_path = "index.html"
-                    target = (admin_root / rel_path).resolve()
-                    if not target.is_relative_to(admin_root):
-                        self.send_error(403)
-                        return
-                    if target.is_dir():
-                        target = target / "index.html"
-                    if not target.is_file() and (admin_root / rel_path / "index.html").is_file():
-                        target = (admin_root / rel_path / "index.html").resolve()
-                    if not target.is_file():
-                        fallback = admin_root / "dashboard" / "overview" / "index.html"
-                        if fallback.is_file() and not rel_path.startswith("_next/"):
-                            target = fallback
-                    target = target.resolve()
-                    if not target.is_relative_to(admin_root):
-                        self.send_error(403)
-                        return
-                    return self._send_file(target)
-                if path == "/api/admin/overview":
-                    ok, _session = self._require_admin()
-                    if not ok:
-                        return
-                    from labor_law_rag.api.conversation_context import (
-                        DEFAULT_COMPACT_TRIGGER_TOKENS,
-                        DEFAULT_RECENT_WINDOW_TURNS,
-                        MODEL_MAX_CONTEXT_TOKENS,
-                    )
-
-                    overview = db.admin_overview()
-                    health = service.health()
-                    overview["system"] = {
-                        "mode": health.get("mode", "LOCAL_GATEWAY_WITH_REMOTE_GPU"),
-                        "gpu_worker_status": health.get("gpu_worker_status", "unknown"),
-                        "snapshot_cutoff": health.get("snapshot_cutoff"),
-                        "corpus_documents": len(service.documents().get("documents") or []),
-                        "guardrails_mode": "Hybrid (Tầng 1A kỹ thuật + LLM Luna Tầng 2B)",
-                        "auto_compact_trigger_tokens": DEFAULT_COMPACT_TRIGGER_TOKENS,
-                        "model_max_context_tokens": MODEL_MAX_CONTEXT_TOKENS,
-                        "recent_window_turns": DEFAULT_RECENT_WINDOW_TURNS,
-                        "default_admin_emails": sorted(auth_cfg.admin_emails),
-                    }
-                    overview["recent_conversations"] = db.list_all_conversations_admin(limit=8)
-                    return self._send_json(overview)
-                if path == "/api/admin/users":
-                    ok, _session = self._require_admin()
-                    if not ok:
-                        return
-                    q = (qs.get("q") or [""])[0]
-                    return self._send_json(
-                        {
-                            "users": db.list_users(q=q),
-                            "default_admin_emails": sorted(auth_cfg.admin_emails),
-                        }
-                    )
-                if path == "/api/admin/conversations":
-                    ok, _session = self._require_admin()
-                    if not ok:
-                        return
-                    q = (qs.get("q") or [""])[0]
-                    status_filter = (qs.get("status") or [""])[0]
-                    limit = int((qs.get("limit") or ["100"])[0])
-                    return self._send_json(
-                        {
-                            "conversations": db.list_all_conversations_admin(
-                                q=q, status_filter=status_filter, limit=limit
-                            )
-                        }
-                    )
-                if path.startswith("/api/admin/conversations/"):
-                    ok, _session = self._require_admin()
-                    if not ok:
-                        return
-                    conv_id = unquote(path[len("/api/admin/conversations/") :])
-                    conv = db.get_conversation(conv_id, admin=True)
-                    if conv is None:
-                        return self._send_json({"detail": "Không tìm thấy cuộc trò chuyện."}, 404)
-                    return self._send_json({"conversation": conv})
+                if self._handle_get_static(path):
+                    return
+                if self._handle_get_admin_api(path, qs):
+                    return
                 if path == "/api/health":
                     from labor_law_rag.api.server import _sanitize_model_profiles_for_client
 
@@ -982,185 +1308,8 @@ def _run_stdlib_http(service, catalog, db: LexiDatabase, host: str, port: int) -
                     return self._send_json(health)
                 if path == "/api/documents":
                     return self._send_json(service.documents())
-                if path == "/api/auth/me":
-                    session = self._current_session()
-                    return self._send_json(
-                        {
-                            "auth_enabled": True,
-                            "google_enabled": auth_cfg.google_enabled,
-                            "password_auth_enabled": True,
-                            "resend_enabled": auth_cfg.resend_enabled,
-                            "email_verification_required": auth_cfg.email_verification_required
-                            or auth_cfg.resend_enabled,
-                            "auth_required": auth_cfg.auth_required,
-                            "authenticated": session is not None,
-                            "user": session["user"] if session is not None else None,
-                            "csrf_token": session["csrf_token"] if session is not None else None,
-                        }
-                    )
-                if path == "/api/auth/verify-email":
-                    token = (qs.get("token") or [""])[0]
-                    hdrs = self._headers_dict()
-                    try:
-                        _payload, session = email_auth.verify_email_by_token(
-                            db,
-                            token=token,
-                            user_agent=self.headers.get("User-Agent") or "",
-                            ip_address=(self.client_address[0] if self.client_address else ""),
-                        )
-                    except AuthFlowError:
-                        return self._send_redirect("/login?auth_error=verify_invalid")
-                    return self._send_redirect(
-                        "/#chat",
-                        extra_headers=[
-                            (
-                                "Set-Cookie",
-                                build_cookie_header(
-                                    SESSION_COOKIE_NAME,
-                                    sign_token(session["session_id"], auth_cfg.effective_secret),
-                                    max_age=auth_cfg.session_ttl_seconds,
-                                    secure=is_https_request(hdrs),
-                                ),
-                            )
-                        ],
-                    )
-                if path == "/api/auth/google/login":
-                    if not auth_cfg.google_enabled:
-                        return self._send_json(
-                            {"detail": "Đăng nhập Google chưa được cấu hình."}, 503
-                        )
-                    state = _secrets.token_urlsafe(32)
-                    nonce = _secrets.token_urlsafe(24)
-                    code_verifier, code_challenge = generate_pkce_pair()
-                    safe_next = sanitize_next_path((qs.get("next") or ["/#chat"])[0])
-                    db.create_oauth_state(
-                        state=state,
-                        code_verifier=code_verifier,
-                        nonce=nonce,
-                        next_path=safe_next,
-                        ttl_seconds=DEFAULT_OAUTH_STATE_TTL_SECONDS,
-                    )
-                    hdrs = self._headers_dict()
-                    redirect_uri = resolve_google_redirect_uri(hdrs, config=auth_cfg)
-                    authorize_url = build_google_authorize_url(
-                        client_id=auth_cfg.google_client_id,
-                        redirect_uri=redirect_uri,
-                        state=state,
-                        nonce=nonce,
-                        code_challenge=code_challenge,
-                    )
-                    return self._send_redirect(
-                        authorize_url,
-                        extra_headers=[
-                            (
-                                "Set-Cookie",
-                                build_cookie_header(
-                                    OAUTH_STATE_COOKIE_NAME,
-                                    sign_token(state, auth_cfg.effective_secret),
-                                    max_age=DEFAULT_OAUTH_STATE_TTL_SECONDS,
-                                    secure=is_https_request(hdrs),
-                                ),
-                            )
-                        ],
-                    )
-                if path == "/api/auth/google/callback":
-                    if not auth_cfg.google_enabled:
-                        return self._send_json(
-                            {"detail": "Đăng nhập Google chưa được cấu hình."}, 503
-                        )
-                    hdrs = self._headers_dict()
-                    secure_cookie = is_https_request(hdrs)
-                    clear_state = (
-                        "Set-Cookie",
-                        build_cookie_header(
-                            OAUTH_STATE_COOKIE_NAME, "", max_age=0, secure=secure_cookie
-                        ),
-                    )
-                    if (qs.get("error") or [""])[0]:
-                        return self._send_redirect(
-                            "/?auth_error=access_denied#chat", extra_headers=[clear_state]
-                        )
-                    code = (qs.get("code") or [""])[0]
-                    state = (qs.get("state") or [""])[0]
-                    cookies = parse_cookies(self.headers.get("Cookie"))
-                    cookie_state = verify_signed_token(
-                        cookies.get(OAUTH_STATE_COOKIE_NAME), auth_cfg.effective_secret
-                    )
-                    if (
-                        not code
-                        or not state
-                        or not cookie_state
-                        or not _hmac.compare_digest(state, cookie_state)
-                    ):
-                        return self._send_json(
-                            {"detail": "Trạng thái xác thực Google không hợp lệ."}, 400
-                        )
-                    oauth_row = db.consume_oauth_state(state)
-                    if oauth_row is None:
-                        return self._send_json(
-                            {"detail": "Phiên đăng nhập Google đã hết hạn."}, 400
-                        )
-                    redirect_uri = resolve_google_redirect_uri(hdrs, config=auth_cfg)
-                    try:
-                        raw_profile = exchange_google_code(
-                            code=code,
-                            client_id=auth_cfg.google_client_id,
-                            client_secret=auth_cfg.google_client_secret,
-                            redirect_uri=redirect_uri,
-                            code_verifier=oauth_row["code_verifier"],
-                        )
-                        profile = validate_google_profile(raw_profile, config=auth_cfg)
-                    except PermissionError:
-                        return self._send_redirect(
-                            "/?auth_error=forbidden#chat", extra_headers=[clear_state]
-                        )
-                    except Exception:  # noqa: BLE001
-                        return self._send_json(
-                            {"detail": "Không thể xác thực tài khoản Google."}, 401
-                        )
-                    user = db.upsert_google_user(
-                        google_sub=profile["google_sub"],
-                        email=profile["email"],
-                        email_verified=profile["email_verified"],
-                        name=profile["name"],
-                        avatar_url=profile["avatar_url"],
-                        admin_emails=auth_cfg.admin_emails,
-                    )
-                    session = db.create_session(
-                        user["id"],
-                        ttl_seconds=auth_cfg.session_ttl_seconds,
-                        user_agent=self.headers.get("User-Agent") or "",
-                        ip_address=(self.client_address[0] if self.client_address else ""),
-                    )
-                    return self._send_redirect(
-                        sanitize_next_path(oauth_row.get("next_path")),
-                        extra_headers=[
-                            clear_state,
-                            (
-                                "Set-Cookie",
-                                build_cookie_header(
-                                    SESSION_COOKIE_NAME,
-                                    sign_token(session["session_id"], auth_cfg.effective_secret),
-                                    max_age=auth_cfg.session_ttl_seconds,
-                                    secure=secure_cookie,
-                                ),
-                            ),
-                        ],
-                    )
-                if path == "/api/auth/sessions":
-                    session = self._current_session()
-                    if session is None:
-                        return self._send_json({"detail": "Chưa đăng nhập."}, 401)
-                    uid = session["user_id"]
-                    return self._send_json(
-                        {
-                            "user": session["user"],
-                            "stats": db.get_user_stats(uid),
-                            "sessions": db.list_user_sessions(
-                                uid, current_session_id=session["session_id"]
-                            ),
-                        }
-                    )
+                if self._handle_get_auth_api(path, qs):
+                    return
                 if path == "/api/corpus-summary":
                     from labor_law_rag.api.server import _sanitize_model_profiles_for_client
 
@@ -1238,118 +1387,8 @@ def _run_stdlib_http(service, catalog, db: LexiDatabase, host: str, port: int) -
                     if conv is None:
                         return self._send_json({"detail": "Không tìm thấy cuộc trò chuyện."}, 404)
                     return self._send_json({"conversation": conv})
-                if path == "/api/catalog" and catalog is not None:
-                    return self._send_json(
-                        catalog.catalog(
-                            q=(qs.get("q") or [""])[0],
-                            kind=(qs.get("kind") or [""])[0],
-                            issuer=(qs.get("issuer") or [""])[0],
-                            year=(qs.get("year") or [""])[0],
-                            page=int((qs.get("page") or ["1"])[0]),
-                            page_size=int((qs.get("page_size") or ["20"])[0]),
-                        )
-                    )
-                if (
-                    path.startswith("/api/documents/")
-                    and path.endswith("/graph")
-                    and catalog is not None
-                ):
-                    doc_id = unquote(path[len("/api/documents/") : -len("/graph")])
-                    return self._send_json(
-                        catalog.graph(
-                            doc_id,
-                            provision_id=(qs.get("provision_id") or [""])[0],
-                            page=int((qs.get("page") or ["1"])[0]),
-                            page_size=int((qs.get("page_size") or ["40"])[0]),
-                        )
-                    )
-                if path.startswith("/api/documents/") and catalog is not None:
-                    doc_id = unquote(path[len("/api/documents/") :])
-                    return self._send_json(catalog.document(doc_id))
-                if (
-                    path.startswith("/api/provisions/")
-                    and path.endswith("/compare")
-                    and catalog is not None
-                ):
-                    prov_id = unquote(path[len("/api/provisions/") : -len("/compare")])
-                    return self._send_json(
-                        catalog.compare(
-                            prov_id,
-                            (qs.get("left_version") or [""])[0],
-                            (qs.get("right_version") or [""])[0],
-                        )
-                    )
-                if path.startswith("/api/provisions/") and catalog is not None:
-                    prov_id = unquote(path[len("/api/provisions/") :])
-                    return self._send_json(
-                        catalog.provision(
-                            prov_id,
-                            page=int((qs.get("page") or ["1"])[0]),
-                            page_size=int((qs.get("page_size") or ["100"])[0]),
-                        )
-                    )
-                if (
-                    path.startswith("/documents/")
-                    and path.endswith("/source")
-                    and catalog is not None
-                ):
-                    doc_id = unquote(path[len("/documents/") : -len("/source")])
-                    artifact = (qs.get("artifact") or [""])[0]
-                    if callable(getattr(catalog, "source_html", None)):
-                        return self._send_html(catalog.source_html(doc_id, artifact))
-                    from labor_law_rag.api.source_document import source_page
-
-                    doc, content = catalog.source_document(doc_id, artifact)
-                    return self._send_html(source_page(doc, content))
-                if path.startswith("/documents/"):
-                    doc_id = unquote(path[len("/documents/") :])
-                    if catalog is not None:
-                        try:
-                            catalog.document(doc_id)
-                        except KeyError:
-                            # Chuyển hướng tự động link cũ (doc-45-2019-qh14, doc-145-2020-ndcp...) sang ID thật của r9
-                            import re
-                            from urllib.parse import urlencode
-
-                            slug_map = {
-                                "doc-45-2019-qh14": "45/2019/QH14",
-                                "doc-145-2020-ndcp": "145/2020/NĐ-CP",
-                            }
-                            doc_num = slug_map.get(doc_id.casefold())
-                            if not doc_num:
-                                m = re.match(
-                                    r"^doc-(\d+)-(\d{4})-([a-z0-9]+)$", doc_id, re.IGNORECASE
-                                )
-                                if m:
-                                    suffix = m.group(3).upper()
-                                    if suffix == "NDCP":
-                                        suffix = "NĐ-CP"
-                                    doc_num = f"{m.group(1)}/{m.group(2)}/{suffix}"
-                            prov_param = (qs.get("provision") or [""])[0]
-                            art_match = re.search(r"(\d+[a-z]?)$", prov_param, re.IGNORECASE)
-                            locator = f"Điều {art_match.group(1)}" if art_match else None
-                            resolve_fn = getattr(catalog, "citation_target", None)
-                            mapped = (
-                                resolve_fn(None, document_number=doc_num, locator=locator)
-                                if doc_num and callable(resolve_fn)
-                                else None
-                            )
-                            if isinstance(mapped, dict) and mapped.get("document_url"):
-                                target_url = mapped["document_url"]
-                                extra: dict[str, str] = {}
-                                for key in ("quote", "cite"):
-                                    val = (qs.get(key) or [""])[0]
-                                    if val:
-                                        extra[key] = val
-                                if extra:
-                                    sep = "&" if "?" in target_url else "?"
-                                    target_url = f"{target_url}{sep}{urlencode(extra)}"
-                                self.send_response(302)
-                                self.send_header("Location", target_url)
-                                self.end_headers()
-                                return
-                            raise
-                    return self._send_file(FRONTEND / "document.html")
+                if self._handle_get_catalog_or_docs(path, qs):
+                    return
                 self.send_error(404)
             except KeyError:
                 self._send_json({"detail": "Không tìm thấy dữ liệu."}, 404)
@@ -1600,6 +1639,7 @@ def _run_stdlib_http(service, catalog, db: LexiDatabase, host: str, port: int) -
                             emit_fn(ev)
 
                 if should_autotitle and conv_id:
+                    target_conv_id = str(conv_id)
                     title_seed = question
                     if attachments and isinstance(attachments[0], dict):
                         doc_num = str(attachments[0].get("document_number") or "").strip()
@@ -1611,7 +1651,7 @@ def _run_stdlib_http(service, catalog, db: LexiDatabase, host: str, port: int) -
                         if not title:
                             return
                         updated = db.update_conversation(
-                            conv_id,
+                            target_conv_id,
                             title=title,
                             title_source="llm",
                             only_if_initial_title=True,
@@ -1623,7 +1663,7 @@ def _run_stdlib_http(service, catalog, db: LexiDatabase, host: str, port: int) -
                                 emit_fn(
                                     {
                                         "conversation_title": {
-                                            "conversation_id": conv_id,
+                                            "conversation_id": target_conv_id,
                                             "title": updated["title"],
                                         }
                                     }

@@ -3,6 +3,7 @@ bộ chấm khác generator, lọc tất định. Không gọi API thật."""
 
 import datetime as dt
 import json
+from email.message import Message
 
 import pytest
 
@@ -333,7 +334,7 @@ def test_make_call_does_not_retry_permanent_400_but_retries_transient_errors(mon
     def permanent(req, timeout):
         calls.append(1)
         raise urllib.error.HTTPError(
-            "u", 503, "x", {}, io.BytesIO(b'{"error":"[codex/m] [400]: not supported"}')
+            "u", 503, "x", Message(), io.BytesIO(b'{"error":"[codex/m] [400]: not supported"}')
         )
 
     monkeypatch.setattr(sq.urllib.request, "urlopen", permanent)
@@ -347,7 +348,11 @@ def test_make_call_does_not_retry_permanent_400_but_retries_transient_errors(mon
     def transient(req, timeout):
         calls.append(1)
         raise urllib.error.HTTPError(
-            "u", 503, "x", {}, io.BytesIO(b'{"error":"[antigravity/m] [404]: reset after 2m"}')
+            "u",
+            503,
+            "x",
+            Message(),
+            io.BytesIO(b'{"error":"[antigravity/m] [404]: reset after 2m"}'),
         )
 
     monkeypatch.setattr(sq.urllib.request, "urlopen", transient)
@@ -376,7 +381,7 @@ def test_make_call_waits_for_proxy_unlock_on_429_and_halves_concurrency(monkeypa
     def flaky(req, timeout):
         calls.append(clock[0])
         if len(calls) < 3:
-            raise urllib.error.HTTPError("u", 503, "x", {}, io.BytesIO(locked))
+            raise urllib.error.HTTPError("u", 503, "x", Message(), io.BytesIO(locked))
         return io.BytesIO(json.dumps({"choices": [{"message": {"content": " ok "}}]}).encode())
 
     monkeypatch.setattr(sq.urllib.request, "urlopen", flaky)
@@ -399,7 +404,7 @@ def test_make_call_fails_fast_on_long_quota_lock(monkeypatch):
             "u",
             503,
             "x",
-            {},
+            Message(),
             io.BytesIO(b'{"error":"[codex/m] [429]: quota (reset after 2h 0m 0s)"}'),
         )
 

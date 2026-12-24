@@ -335,9 +335,9 @@ def build_action_coverage(
             for document_id in sorted(documents):
                 document = documents[document_id]
                 evidence = []
-                affected_version_ids = set()
-                verified_action_ids = set()
-                unresolved_action_candidate_ids = set(
+                affected_version_ids: set[str] = set()
+                verified_action_ids: set[str] = set()
+                unresolved_action_candidate_ids: set[str] = set(
                     processing_scope["pending_by_document"].get(document_id, ())
                     if processing_scope
                     else ()
@@ -367,9 +367,8 @@ def build_action_coverage(
                         scoped_versions = {
                             version_id
                             for provision_id in row.get("candidate_provision_ids") or []
-                            for version_id in versions_by_scope.get(
-                                provision_scopes.get(provision_id, (None, ())), []
-                            )
+                            if (scope := provision_scopes.get(provision_id)) is not None
+                            for version_id in versions_by_scope.get(scope, [])
                         }
                         if scoped_versions:
                             affected_version_ids.update(scoped_versions)

@@ -1557,7 +1557,7 @@ def test_negative_exclude_articles_blocks_static_and_mined_negatives(setup, tmp_
     pairs = [r for r in _pairs(units) if r["split"] == "train"]
     positive_articles = {view.article[u] for r in pairs for u in r["positives"]}
     negative_articles = {view.article[n["unit_id"]] for r in pairs for n in r["negatives"]}
-    held = sorted(negative_articles - positive_articles - {None})[:2]
+    held = sorted(a for a in (negative_articles - positive_articles) if a is not None)[:2]
     assert held
     held_path = tmp_path / "held.json"
     held_path.write_text(json.dumps(held), "utf-8")
@@ -1604,6 +1604,7 @@ def test_not_live_matches_official_in_force():
         path.unlink()
     times = ["2019-12-31", "2020-01-01", "2020-05-31", "2020-06-01", "2021-01-01", None]
     dead = dense.not_live(validity, times, "cpu")
+    assert dead is not None
     for i, t in enumerate(times):
         for j, r in enumerate(rows):
             expected = False if t is None else not in_force(r, t)

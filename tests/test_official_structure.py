@@ -1,4 +1,4 @@
-from labor_law_rag.official.structure import parse_articles, parse_provisions
+from labor_law_rag.official.corpus.structure import parse_articles, parse_provisions
 
 HTML = (
     "<div><p>Chương I</p><p>NHỮNG QUY ĐỊNH CHUNG</p>"

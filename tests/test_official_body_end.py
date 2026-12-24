@@ -1,12 +1,12 @@
 import json
 
-from labor_law_rag.official.body_end import (
+from labor_law_rag.official.corpus.body_end import (
     retrim_doc_rows,
     trim_doc_rows,
     trim_provisions,
     trim_row,
 )
-from labor_law_rag.official.structure import article_text
+from labor_law_rag.official.corpus.structure import article_text
 
 
 def _row(doc, label, intro=(), clauses=(), kind="article", heading="Tiêu đề"):

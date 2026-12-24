@@ -157,7 +157,7 @@ def check_train_choice(data: bytes, args) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("mode", choices=("check", "memprobe", "vramdiag", "train", "mine"))
     parser.add_argument("--freeze-sha256", help="mine: sha256 FREEZE.json của gói (bắt buộc)")
     parser.add_argument("--dense-k", type=int, default=40, help="mine: số unit dense mỗi câu")

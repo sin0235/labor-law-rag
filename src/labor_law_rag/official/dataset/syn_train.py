@@ -13,8 +13,8 @@ import collections
 import json
 from pathlib import Path
 
-from .sparse import load, query_tokens, rank_by_query
-from .validity import in_force
+from labor_law_rag.official.corpus.validity import in_force
+from labor_law_rag.official.retrieval.sparse import load, query_tokens, rank_by_query
 
 
 def build(root: Path, inputs: list[Path]) -> dict:
@@ -38,10 +38,11 @@ def build(root: Path, inputs: list[Path]) -> dict:
             for line in path.read_text(encoding="utf-8").splitlines():
                 r = json.loads(line)
                 stats["in"] += 1
-                arts = {unit_art.get(u) for u in r["positives"]}
-                if None in arts or not arts:
+                raw_arts = {unit_art.get(u) for u in r["positives"]}
+                if None in raw_arts or not raw_arts:
                     stats["out_of_scope"] += 1
                     continue
+                arts = {a for a in raw_arts if a is not None}
                 if arts & blocked:
                     stats["touches_dev_test_articles"] += 1
                     continue

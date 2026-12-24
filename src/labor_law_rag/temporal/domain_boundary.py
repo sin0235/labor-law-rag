@@ -12,6 +12,7 @@ import uuid
 from collections import Counter, defaultdict
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import TypeVar
 
 from labor_law_rag.cross_document.domain_relations import (
     _DOCUMENT_NUMBER,
@@ -87,14 +88,17 @@ def _canonical_document_index(rows: list[dict], label: str) -> dict[str, dict]:
     return result
 
 
-def _require_exact(actual: set[str], expected: set[str], label: str) -> None:
+_KeyT = TypeVar("_KeyT", str, tuple[str, str, str])
+
+
+def _require_exact(actual: set[_KeyT], expected: set[_KeyT], label: str) -> None:
     if actual != expected:
         missing = sorted(expected - actual)[:3]
         extra = sorted(actual - expected)[:3]
         raise ValueError(f"{label} is not closed; missing={missing}, extra={extra}")
 
 
-def _require_disjoint(left: set[str], right: set[str], label: str) -> None:
+def _require_disjoint(left: set[_KeyT], right: set[_KeyT], label: str) -> None:
     overlap = sorted(left & right)
     if overlap:
         raise ValueError(f"{label} overlaps the baseline: {overlap[:3]}")
@@ -481,9 +485,12 @@ def _raw_document_cessation(
     records: dict[str, dict],
 ) -> dict:
     """Kiểm lệnh hết hiệu lực toàn văn bản ngay trên raw đã khóa, kể cả danh sách có câu dẫn."""
-    source = documents.get(decision.get("source_document_id"))
-    target = documents.get(decision.get("target_document_id"))
-    record = records.get(decision.get("source_artifact_id"))
+    source_doc_id = decision.get("source_document_id")
+    target_doc_id = decision.get("target_document_id")
+    source_artifact_id = decision.get("source_artifact_id")
+    source = documents.get(source_doc_id) if isinstance(source_doc_id, str) else None
+    target = documents.get(target_doc_id) if isinstance(target_doc_id, str) else None
+    record = records.get(source_artifact_id) if isinstance(source_artifact_id, str) else None
     creating = [row for row in actions if row.get("creates_version_id") == version["version_id"]]
     if (
         source is None
@@ -609,7 +616,10 @@ def _reviewed_end_bound(
         or node.get("direct_content_sha256") != decision["source_direct_content_sha256"]
         or (
             not scoped_end
-            and target.get("number_normalized") not in (node.get("direct_content") or "")
+            and (
+                not isinstance(target.get("number_normalized"), str)
+                or target["number_normalized"] not in (node.get("direct_content") or "")
+            )
         )
         or assertion is None
         or assertion.get("subject_id") != source.get("document_candidate_id")
@@ -1079,11 +1089,25 @@ def materialize_domain_boundary(
     for action in all_actions:
         if action.get("action_type") != "ADD":
             continue
-        version = all_version_by_id.get(action.get("creates_version_id"), {})
+        creates_version_id = action.get("creates_version_id")
+        version = (
+            all_version_by_id.get(creates_version_id, {})
+            if isinstance(creates_version_id, str)
+            else {}
+        )
         provision_id = version.get("provision_id")
-        if provision_id not in provision_ids or provision_id in provision_by_id:
+        if (
+            not isinstance(provision_id, str)
+            or provision_id not in provision_ids
+            or provision_id in provision_by_id
+        ):
             continue
-        source = provision_by_id.get(action.get("asserted_by_provision_id"))
+        asserted_provision_id = action.get("asserted_by_provision_id")
+        source = (
+            provision_by_id.get(asserted_provision_id)
+            if isinstance(asserted_provision_id, str)
+            else None
+        )
         path = version.get("structure_key")
         if (
             not source
@@ -1231,8 +1255,10 @@ def materialize_domain_boundary(
     _require_exact(set(document_by_id), document_ids, "boundary documents")
     for version_id, review in unresolved_temporal_reviews.items():
         version = all_version_by_id.get(version_id)
-        provision = provision_by_id.get((version or {}).get("provision_id"))
-        document = document_by_id.get((provision or {}).get("document_id"))
+        prov_id = (version or {}).get("provision_id")
+        provision = provision_by_id.get(prov_id) if isinstance(prov_id, str) else None
+        doc_id = (provision or {}).get("document_id")
+        document = document_by_id.get(doc_id) if isinstance(doc_id, str) else None
         if (
             version is None
             or document is None
@@ -1243,9 +1269,10 @@ def materialize_domain_boundary(
             or review["official_source_url"] != _official_source_url(catalog, document)
         ):
             raise ValueError(f"stale unresolved temporal end-bound review: {version_id}")
-    boundary_artifact_ids = {document.get("artifact_id") for document in document_by_id.values()}
-    if None in boundary_artifact_ids:
+    raw_artifact_ids = {document.get("artifact_id") for document in document_by_id.values()}
+    if None in raw_artifact_ids or any(not isinstance(aid, str) for aid in raw_artifact_ids):
         raise ValueError("boundary document lacks artifact provenance")
+    boundary_artifact_ids: set[str] = {aid for aid in raw_artifact_ids if isinstance(aid, str)}
     # PDF companion đã được structure xác minh có artifact khác record định danh VBPL.
     boundary_artifact_ids.update(
         node["artifact_id"] for node in companion_nodes if node["document_id"] in document_by_id
@@ -1291,6 +1318,8 @@ def materialize_domain_boundary(
         }
         inputs["temporal_source_manifest.json"] = _sha256(Path(source_manifest_path))
     if temporal_decisions:
+        if structure_dir is None:
+            raise ValueError("temporal end-bound requires structure_dir")
         node_ids = {
             decision["source_node_candidate_id"]
             for decision in temporal_decisions.values()
@@ -1411,9 +1440,11 @@ def materialize_domain_boundary(
             raise ValueError(f"unknown-end version lacks one creating action: {version_id}")
         else:
             creating_action_by_version[version_id] = {}
-        provision = provision_by_id.get(all_version_by_id[version_id].get("provision_id"))
-        document = document_by_id.get((provision or {}).get("document_id"))
-        if document is None:
+        prov_id = all_version_by_id[version_id].get("provision_id")
+        provision = provision_by_id.get(prov_id) if isinstance(prov_id, str) else None
+        doc_id = provision.get("document_id") if provision is not None else None
+        document = document_by_id.get(doc_id) if isinstance(doc_id, str) else None
+        if provision is None or document is None:
             temporal_review_reason[version_id] = "DOCUMENT_EFFECTIVITY_STATUS_ASSERTION_UNRESOLVED"
             continue
         if any(action.get("ends_version_id") == version_id for action in all_actions):

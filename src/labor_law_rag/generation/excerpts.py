@@ -151,6 +151,8 @@ def _merge_window_text(entries: list[tuple[int, dict, dict]]) -> str | None:
     words_by_position = {}
     for _index, claim, row in entries:
         window = _source_window(row)
+        if window is None:
+            return None
         words = claim["text"].split(" ")
         for offset, word in enumerate(words):
             position = window["word_start"] + offset
@@ -177,7 +179,10 @@ def _merge_window_text(entries: list[tuple[int, dict, dict]]) -> str | None:
     excerpt = " … ".join(segments)
     if positions[0] > 0:
         excerpt = "… " + excerpt
-    total_words = _source_window(entries[0][2])["total_words"]
+    first_window = _source_window(entries[0][2])
+    if first_window is None:
+        return None
+    total_words = first_window["total_words"]
     if positions[-1] + 1 < total_words:
         excerpt += " …"
     return excerpt

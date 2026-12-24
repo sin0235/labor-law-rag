@@ -13,7 +13,8 @@ from pathlib import Path
 
 import bm25s
 
-from .sparse import TOKENIZER
+from labor_law_rag.official.retrieval.sparse import TOKENIZER
+
 from .split import NEAR_DUP, shingles
 
 SETS = {

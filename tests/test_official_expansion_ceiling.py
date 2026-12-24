@@ -14,6 +14,7 @@ SCRIPT = (
     / "expansion_ceiling.py"
 )
 spec = importlib.util.spec_from_file_location("expansion_ceiling", SCRIPT)
+assert spec is not None and spec.loader is not None
 ceiling = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ceiling)
 

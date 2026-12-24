@@ -2,6 +2,7 @@
 
 import hashlib
 from copy import deepcopy
+from typing import Any
 
 import pytest
 
@@ -60,7 +61,7 @@ def _fixture(text="Theo khoản 4 Điều 97 của Bộ luật này."):
             "artifact_id": "artifact:1",
         }
     }
-    nodes = {
+    nodes: dict[tuple[str, str], dict[str, Any]] = {
         ("SOURCE_ARTIFACT", "artifact:1"): {
             "entity_type": "SOURCE_ARTIFACT",
             "entity_id": "artifact:1",

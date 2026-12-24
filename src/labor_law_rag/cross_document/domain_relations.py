@@ -1470,6 +1470,8 @@ def review_domain_relations(
     def version_source_numbers(version: dict) -> dict[str, list[tuple[int, str]]]:
         """Ánh xạ số hiệu trong version về đúng phần tử raw đã kiểm checksum."""
         artifact_id = version.get("artifact_id")
+        if not isinstance(artifact_id, str):
+            return {}
         record = source_records.get(artifact_id)
         if record is None or not str(record.get("storage_path", "")).endswith(".json"):
             return {}
@@ -1511,9 +1513,11 @@ def review_domain_relations(
             ordinal_by_number: Counter[str] = Counter()
             for match in matches:
                 number = _normalized_number(match.group())
+                if not number:
+                    continue
                 ordinal = ordinal_by_number[number]
                 ordinal_by_number[number] += 1
-                candidate_ids = candidates_by_source_number[source_id].get(number or "")
+                candidate_ids = candidates_by_source_number[source_id].get(number)
                 if not candidate_ids:
                     continue
                 context_type, context = _relation_context_kind(text, match.start(), match.end())

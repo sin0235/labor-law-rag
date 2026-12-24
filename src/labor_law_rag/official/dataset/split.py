@@ -17,7 +17,7 @@ import re
 import unicodedata
 from pathlib import Path
 
-from .validity import in_force
+from labor_law_rag.official.corpus.validity import in_force
 
 SEED = 20261118
 FRACTION = 0.12  # tỉ lệ Điều cho A_dev trong từng tầng độ phổ biến

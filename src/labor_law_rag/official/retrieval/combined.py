@@ -15,7 +15,8 @@ import hashlib
 import random
 from collections.abc import Iterable, Mapping, Sequence
 
-from .evaluate import bootstrap_ci, rrf
+from labor_law_rag.official.evaluation.evaluate import bootstrap_ci, rrf
+
 from .ranking import live_articles
 
 # độ sâu unit lấy trước khi lọc hiệu lực và gộp Điều; phải bằng UNIT_DEPTH của scripts/official_v2/retrieval/eval_retrieval.py

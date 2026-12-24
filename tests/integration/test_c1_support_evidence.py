@@ -2,6 +2,7 @@
 
 import hashlib
 from copy import deepcopy
+from typing import Any, cast
 
 import pytest
 
@@ -58,7 +59,7 @@ def support_pipeline(tmp_path, monkeypatch):
         return rewrite(path, rows)
 
     monkeypatch.setattr(fixtures, "_rewrite_units", with_support)
-    pipeline, graph, _units_path, _rows, versions = full.full_pipeline.__wrapped__(
+    pipeline, graph, _units_path, _rows, versions = cast(Any, full.full_pipeline).__wrapped__(
         tmp_path, monkeypatch
     )
     source, target = versions[:2]

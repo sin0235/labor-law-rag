@@ -1,6 +1,7 @@
 """Kiểm bối cảnh theo từng ý, không dùng compiler hoặc suy ngày sự kiện."""
 
 from copy import deepcopy
+from typing import Any, cast
 
 import pytest
 
@@ -389,6 +390,9 @@ def test_real_pension_question_crosses_graph_time_contract(context):
         {},
     )
     for issue in plan["issues"]:
-        scoped, selected = _content_query_scope(plan, graph, receipt, issue["issue_id"])
+        # Fixture nhẹ thay GraphStore chỉ cung cấp manifest cho kiểm thử scope.
+        scope = _content_query_scope(plan, cast(Any, graph), receipt, issue["issue_id"])
+        assert scope is not None
+        scoped, selected = scope
         assert scoped["legal_as_of"] == "2017-12-26"
         assert selected["legal_interval"] is None

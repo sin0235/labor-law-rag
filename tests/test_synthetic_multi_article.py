@@ -15,7 +15,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from labor_law_rag.official.sparse import build as build_bm25
+from labor_law_rag.official.retrieval.sparse import build as build_bm25
 from scripts.synthetic import synthetic_multi_article as sma
 
 CUTOFF = "2026-11-18"

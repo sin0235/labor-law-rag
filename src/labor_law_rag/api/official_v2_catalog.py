@@ -331,11 +331,17 @@ def _annotate_vbpl_html_anchors(sanitized_html: str) -> str:
     if first_table is not None:
         header_text = _fold(first_table.get_text(" ", strip=True))
         if "cong hoa xa hoi chu nghia viet nam" in header_text or "doc lap" in header_text:
-            existing = [c for c in (first_table.get("class") or []) if c != "vbpl-data-table"]
+            raw_classes = first_table.get("class")
+            class_list = (
+                [str(c) for c in raw_classes]
+                if isinstance(raw_classes, list)
+                else ([raw_classes] if isinstance(raw_classes, str) and raw_classes else [])
+            )
+            existing = [c for c in class_list if c != "vbpl-data-table"]
             for cls in ("vbpl-layout-table", "vbpl-header-table"):
                 if cls not in existing:
                     existing.append(cls)
-            first_table["class"] = existing
+            first_table["class"] = " ".join(existing)
             if first_table.parent and "vbpl-table-scroll" in (
                 first_table.parent.get("class") or []
             ):
@@ -356,9 +362,18 @@ def _annotate_vbpl_html_anchors(sanitized_html: str) -> str:
                 seen_articles.add(art_key)
                 block["data-article-label"] = art_key
                 block["id"] = f"article-{art_key}"
-                existing = list(block.get("class") or [])
+                raw_block_classes = block.get("class")
+                existing = (
+                    [str(c) for c in raw_block_classes]
+                    if isinstance(raw_block_classes, list)
+                    else (
+                        [raw_block_classes]
+                        if isinstance(raw_block_classes, str) and raw_block_classes
+                        else []
+                    )
+                )
                 if "vbpl-article-head" not in existing:
-                    block["class"] = [*existing, "vbpl-article-head"]
+                    block["class"] = " ".join([*existing, "vbpl-article-head"])
     return str(soup)
 
 
@@ -1151,9 +1166,13 @@ class OfficialV2Catalog:
                 with urllib.request.urlopen(req, timeout=12) as resp:
                     if resp.status != 200:
                         return None
-                    raw_bytes = resp.read()
+                    fetched_bytes = resp.read()
             except (urllib.error.URLError, OSError, TimeoutError):
                 return None
+
+            if not isinstance(fetched_bytes, bytes):
+                return None
+            raw_bytes = fetched_bytes
 
             # Lưu nguyên bản raw `.json.gz` vào đúng kho data/raw (không ghi đè nếu crawler vừa ghi)
             try:
@@ -1161,7 +1180,7 @@ class OfficialV2Catalog:
                     if not raw_file.is_file():
                         self._raw_archive_dir.mkdir(parents=True, exist_ok=True)
                         tmp = self._raw_archive_dir / f".{document_id}.tmp.gz"
-                        tmp.write_bytes(gzip.compress(raw_bytes))
+                        tmp.write_bytes(gzip.compress(fetched_bytes))
                         tmp.replace(raw_file)
             except OSError:
                 pass
@@ -1189,7 +1208,8 @@ class OfficialV2Catalog:
         """Tự động nhận diện số hiệu văn bản pháp luật khác trong toàn văn và gắn link xanh chuyển trang."""
         if not html:
             return html
-        from bs4 import BeautifulSoup, NavigableString
+        from bs4 import BeautifulSoup
+        from bs4.element import NavigableString, PageElement
 
         soup = BeautifulSoup(html, "html.parser")
         current_norm = _fold(current_number)
@@ -1247,7 +1267,7 @@ class OfficialV2Catalog:
         for node in text_nodes:
             raw_txt = str(node)
             last_end = 0
-            parts: list[object] = []
+            parts: list[PageElement] = []
             node_changed = False
             for m in _DOC_REF_RE.finditer(raw_txt):
                 norm = _fold(m.group(1))

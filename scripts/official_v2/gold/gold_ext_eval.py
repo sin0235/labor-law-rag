@@ -18,7 +18,7 @@ sys.path.append(str(Path(__file__).resolve().parents[1] / "rerank"))
 import gold_ext_llm as ge
 import score_rerank as rr
 
-from labor_law_rag.official.combined import paired_diff, summarize
+from labor_law_rag.official.retrieval.combined import paired_diff, summarize
 
 
 def main() -> None:

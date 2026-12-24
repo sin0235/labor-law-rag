@@ -11,6 +11,7 @@ import uuid
 from collections import Counter, defaultdict
 from datetime import UTC, date, datetime
 from pathlib import Path
+from typing import Any
 
 from labor_law_rag.ingestion.acquire import load_catalog
 from labor_law_rag.parsing.vbpl import _sha256
@@ -456,7 +457,7 @@ def _verified_reconstruction(
     directory: Path, catalog_sha256: str, upstream_checksums: dict[str, str]
 ) -> tuple[dict, dict[str, str]]:
     run = _run(directory, "reconstruction")
-    expected_inputs = dict(upstream_checksums)
+    expected_inputs: dict[str, Any] = dict(upstream_checksums)
     metadata_binding = run.get("inputs", {}).get("official_metadata_manifest")
     if metadata_binding is not None:
         if (
@@ -516,19 +517,19 @@ def _verified_provision_targets(
         or _sha256(output_path) != expected
     ):
         raise ReconciliationGateError("provision targets are not verified against current inputs")
+    from labor_law_rag.cross_document.provision_targets import (
+        _attached_instrument_matches,
+        _attached_target_title,
+        _matches_ancestors,
+        _node_key,
+    )
+    from labor_law_rag.temporal.reconstruct import _provision_id
+
     statuses = Counter()
     normative_eligible = 0
     source_items = {}
     attached_nodes = defaultdict(list)
     if structure_dir is not None and adjudication_dir is not None:
-        from labor_law_rag.cross_document.provision_targets import (
-            _attached_instrument_matches,
-            _attached_target_title,
-            _matches_ancestors,
-            _node_key,
-        )
-        from labor_law_rag.temporal.reconstruct import _provision_id
-
         source_items = {
             row["subject_id"]: row
             for row in _jsonl_rows(adjudication_dir / "priority_review_queue.jsonl")
@@ -569,12 +570,17 @@ def _verified_provision_targets(
                     selected, proof = _attached_instrument_matches(
                         nodes, title, document_nodes, target["number"]
                     )
+                    selected_provision_ids = [
+                        pid
+                        for n in selected
+                        if (pid := _provision_id(n["node_candidate_id"])) is not None
+                    ]
                     if (
                         reference.get("instrument_scope_evidence") != proof
                         or reference["source_node_candidate_ids"]
                         != sorted(n["node_candidate_id"] for n in selected)
-                        or reference["candidate_provision_ids"]
-                        != sorted(_provision_id(n["node_candidate_id"]) for n in selected)
+                        or len(selected_provision_ids) != len(selected)
+                        or reference["candidate_provision_ids"] != sorted(selected_provision_ids)
                     ):
                         raise ReconciliationGateError("Target Điều lệ không khớp scope/span nguồn")
     expected_counts = run.get("counts", {})
@@ -998,6 +1004,7 @@ def _verified_domain_scope(
     reconstruction_dir: Path | None = None,
 ) -> tuple[dict, dict[str, str]]:
     run = _run(directory, "domain scope")
+    expected_inputs: dict[str, Any] = dict(upstream_checksums)
     if "provision_scope_run_sha256" in upstream_checksums:
         from labor_law_rag.cross_document.domain_scope import load_provision_domain_scope
 
@@ -1010,9 +1017,7 @@ def _verified_domain_scope(
                     or _sha256(Path(binding["path"])) != binding["sha256"]
                 ):
                     raise ValueError("provision scope producer code binding mismatch")
-                upstream_checksums = dict(upstream_checksums) | {
-                    "provision_scope_producer_code": binding
-                }
+                expected_inputs["provision_scope_producer_code"] = binding
             load_provision_domain_scope(
                 scope_dir, catalog_sha256, producer_code_path=binding["path"] if binding else None
             )
@@ -1023,7 +1028,7 @@ def _verified_domain_scope(
     if (
         run.get("status") != "SUCCEEDED"
         or run.get("catalog_sha256") != catalog_sha256
-        or run.get("inputs") != upstream_checksums
+        or run.get("inputs") != expected_inputs
     ):
         raise ReconciliationGateError("domain scope does not match current inputs")
 
@@ -1342,15 +1347,19 @@ def _verified_domain_relations(
                         ] += 1
                 elif name == "source_verified_domain_relations.jsonl":
                     if "processing_scope_evidence" in item:
-                        expected = (
-                            _relation_processing_scope_proof(
-                                item["source_entity_id"],
-                                item["target_entity_id"],
-                                item,
-                                processing_context,
+                        if processing_context is None:
+                            raise ReconciliationGateError(
+                                "relation processing scope proof không khớp"
                             )
-                            if processing_context is not None
-                            else None
+                        from labor_law_rag.cross_document.domain_relations import (
+                            _relation_processing_scope_proof,
+                        )
+
+                        expected = _relation_processing_scope_proof(
+                            item["source_entity_id"],
+                            item["target_entity_id"],
+                            item,
+                            processing_context,
                         )
                         if expected is None or item["processing_scope_evidence"] != expected:
                             raise ReconciliationGateError(
@@ -1528,12 +1537,17 @@ def _verified_domain_boundary(
         coverage_targets = []
         coverage_provisions = {}
         if scoped:
-            for path, key in (
-                (provision_targets_path, "action_provision_targets.jsonl"),
-                (provision_identities_path, "reconstruction_provision_identities.jsonl"),
+            if (
+                provision_targets_path is None
+                or not provision_targets_path.is_file()
+                or _sha256(provision_targets_path)
+                != upstream_checksums["action_provision_targets.jsonl"]
+                or provision_identities_path is None
+                or not provision_identities_path.is_file()
+                or _sha256(provision_identities_path)
+                != upstream_checksums["reconstruction_provision_identities.jsonl"]
             ):
-                if path is None or not path.is_file() or _sha256(path) != upstream_checksums[key]:
-                    raise ReconciliationGateError("scoped coverage input checksum không khớp")
+                raise ReconciliationGateError("scoped coverage input checksum không khớp")
             coverage_targets = [
                 json.loads(line) for line in provision_targets_path.open(encoding="utf-8")
             ]
@@ -1598,15 +1612,12 @@ def _verified_domain_boundary(
         from labor_law_rag.temporal.domain_boundary import _raw_document_cessation
         from labor_law_rag.temporal.relation_intervals import _manifest_records
 
-        if any(
-            path is None
-            for path in (
-                source_manifest_path,
-                catalog_path,
-                identity_documents_path,
-                temporal_decisions_path,
-                domain_scope_versions_path,
-            )
+        if (
+            source_manifest_path is None
+            or catalog_path is None
+            or identity_documents_path is None
+            or temporal_decisions_path is None
+            or domain_scope_versions_path is None
         ):
             raise ReconciliationGateError("document cessation thiếu input nguồn để kiểm lại")
         catalog, digest = load_catalog(catalog_path)
@@ -1642,7 +1653,9 @@ def _verified_domain_boundary(
         version_lookup = {row["version_id"]: row for row in domain_versions}
         for interval in raw_intervals:
             decision = decisions.get(interval["version_id"])
-            if decision != interval.get("end_bound_source_review"):
+            if not isinstance(decision, dict) or decision != interval.get(
+                "end_bound_source_review"
+            ):
                 raise ReconciliationGateError("document cessation review không khớp input")
             try:
                 verified_bound = _raw_document_cessation(
@@ -1671,16 +1684,34 @@ def _verified_domain_boundary(
             if provision_identities_path is not None
             else None
         )
-        for path, key in (
-            (source_actions_path, "reconstruction_source_actions.jsonl"),
-            (provision_targets_path, "action_provision_targets.jsonl"),
-            (identity_documents_path, "identity_documents.jsonl"),
-            (structure_candidates_path, "structure_candidates.jsonl"),
-            (source_assertions_path, "vbpl_source_assertions.jsonl"),
-            (temporal_decisions_path, "temporal_end_bound_decisions.json"),
+        if (
+            source_actions_path is None
+            or not source_actions_path.is_file()
+            or _sha256(source_actions_path)
+            != upstream_checksums.get("reconstruction_source_actions.jsonl")
+            or provision_targets_path is None
+            or not provision_targets_path.is_file()
+            or _sha256(provision_targets_path)
+            != upstream_checksums.get("action_provision_targets.jsonl")
+            or identity_documents_path is None
+            or not identity_documents_path.is_file()
+            or _sha256(identity_documents_path)
+            != upstream_checksums.get("identity_documents.jsonl")
+            or structure_candidates_path is None
+            or not structure_candidates_path.is_file()
+            or _sha256(structure_candidates_path)
+            != upstream_checksums.get("structure_candidates.jsonl")
+            or source_assertions_path is None
+            or not source_assertions_path.is_file()
+            or _sha256(source_assertions_path)
+            != upstream_checksums.get("vbpl_source_assertions.jsonl")
+            or temporal_decisions_path is None
+            or not temporal_decisions_path.is_file()
+            or _sha256(temporal_decisions_path)
+            != upstream_checksums.get("temporal_end_bound_decisions.json")
+            or domain_scope_versions_path is None
         ):
-            if path is None or not path.is_file() or _sha256(path) != upstream_checksums.get(key):
-                raise ReconciliationGateError("scoped provision end input không khớp")
+            raise ReconciliationGateError("scoped provision end input không khớp")
         source_actions = [json.loads(line) for line in source_actions_path.open(encoding="utf-8")]
         scope_actions_path = (
             domain_scope_versions_path.parent / "domain_normative_legislative_actions.jsonl"
@@ -1716,7 +1747,9 @@ def _verified_domain_boundary(
         scoped_version_lookup = {row["version_id"]: row for row in domain_versions}
         for interval in scoped_ends:
             decision = decisions.get(interval["version_id"])
-            if decision != interval.get("end_bound_source_review"):
+            if not isinstance(decision, dict) or decision != interval.get(
+                "end_bound_source_review"
+            ):
                 raise ReconciliationGateError("scoped provision review không khớp input")
             try:
                 expected = _reviewed_end_bound(
@@ -1735,10 +1768,15 @@ def _verified_domain_boundary(
                 raise ReconciliationGateError("scoped provision end proof không khớp")
 
     def unique_ids(items: list[dict], key: str, label: str) -> set[str]:
-        values = [item.get(key) for item in items]
-        if any(not isinstance(value, str) for value in values) or len(values) != len(set(values)):
-            raise ReconciliationGateError(f"domain boundary {label} IDs are missing or duplicated")
-        return set(values)
+        result: set[str] = set()
+        for item in items:
+            value = item.get(key)
+            if not isinstance(value, str) or value in result:
+                raise ReconciliationGateError(
+                    f"domain boundary {label} IDs are missing or duplicated"
+                )
+            result.add(value)
+        return result
 
     transition_ids = unique_ids(transitions, "action_id", "transition")
     action_ids = unique_ids(actions, "action_id", "action")
@@ -2386,10 +2424,13 @@ def _verified_relation_intervals(
             rows[name] = [json.loads(line) for line in file]
 
     def relation_ids(items: list[dict], label: str) -> set[str]:
-        values = [item.get("relation_id") for item in items]
-        if any(not isinstance(value, str) for value in values) or len(values) != len(set(values)):
-            raise ReconciliationGateError(f"{label} relation IDs are missing or duplicated")
-        return set(values)
+        result: set[str] = set()
+        for item in items:
+            value = item.get("relation_id")
+            if not isinstance(value, str) or value in result:
+                raise ReconciliationGateError(f"{label} relation IDs are missing or duplicated")
+            result.add(value)
+        return result
 
     with source_relations_path.open(encoding="utf-8") as file:
         source_rows = [json.loads(line) for line in file]
@@ -3005,7 +3046,7 @@ def reconciliation_gate(
         "action_targets": Path(action_targets_dir),
     }
     runs = {label: _run(directory, label) for label, directory in directories.items()}
-    checksums = {
+    checksums: dict[str, Any] = {
         "identity_documents": _verified_output(
             runs["identity"],
             directories["identity"],
@@ -3080,8 +3121,9 @@ def reconciliation_gate(
             "VBPL source assertions",
         )
     adjudication_counts = None
+    adjudication_checksums: dict[str, str] | None = None
+    scope_producer: str | None = None
     if adjudication_dir is not None:
-        scope_producer = None
         if domain_scope_dir is not None:
             binding = (
                 _run(Path(domain_scope_dir), "domain scope")
@@ -3108,7 +3150,7 @@ def reconciliation_gate(
     provision_targets_run = None
     provision_targets_checksum = None
     if provision_targets_dir is not None:
-        if adjudication_counts is None:
+        if adjudication_counts is None or adjudication_dir is None:
             raise ReconciliationGateError("provision targets require current adjudication input")
         provision_targets_run, provision_targets_checksum = _verified_provision_targets(
             Path(provision_targets_dir),
@@ -3118,6 +3160,7 @@ def reconciliation_gate(
             Path(adjudication_dir),
         )
     reconstruction_run = None
+    reconstruction_checksums: dict[str, str] | None = None
     if reconstruction_dir is not None:
         if adjudication_counts is None:
             raise ReconciliationGateError("reconstruction requires current adjudication input")
@@ -3141,9 +3184,14 @@ def reconciliation_gate(
     if provision_targets_checksum is not None:
         checksums["action_provision_targets"] = provision_targets_checksum
     transitions_run = None
-    transition_checksums = None
+    transition_checksums: dict[str, str] | None = None
     if transitions_dir is not None:
-        if reconstruction_run is None or provision_targets_run is None:
+        if (
+            reconstruction_run is None
+            or provision_targets_run is None
+            or provision_targets_dir is None
+            or reconstruction_dir is None
+        ):
             raise ReconciliationGateError(
                 "transition candidates require reconstruction and provision targets"
             )
@@ -3159,8 +3207,14 @@ def reconciliation_gate(
             {f"transition_{name}": checksum for name, checksum in transition_checksums.items()}
         )
     promotion_run = None
+    promotion_checksums: dict[str, str] | None = None
     if promotion_dir is not None:
-        if transitions_run is None:
+        if (
+            transitions_run is None
+            or transition_checksums is None
+            or adjudication_checksums is None
+            or reconstruction_checksums is None
+        ):
             raise ReconciliationGateError("transition promotion requires transition candidates")
         promotion_inputs = {
             "adjudication_queue": adjudication_checksums["queue"],
@@ -3188,8 +3242,16 @@ def reconciliation_gate(
             {f"promotion_{name}": checksum for name, checksum in promotion_checksums.items()}
         )
     domain_scope_run = None
+    domain_scope_checksums: dict[str, str] | None = None
     if domain_scope_dir is not None:
-        if promotion_run is None:
+        if (
+            promotion_run is None
+            or promotion_checksums is None
+            or adjudication_checksums is None
+            or reconstruction_run is None
+            or reconstruction_checksums is None
+            or reconstruction_dir is None
+        ):
             raise ReconciliationGateError("domain scope requires transition promotion")
         domain_inputs = {
             "identity_documents": checksums["identity_documents"],
@@ -3238,8 +3300,16 @@ def reconciliation_gate(
             {f"domain_{name}": checksum for name, checksum in domain_scope_checksums.items()}
         )
     domain_relation_run = None
+    domain_relation_checksums: dict[str, str] | None = None
     if domain_relation_review_dir is not None:
-        if domain_scope_run is None or promotion_run is None or reconstruction_run is None:
+        if (
+            domain_scope_run is None
+            or domain_scope_checksums is None
+            or promotion_run is None
+            or promotion_checksums is None
+            or reconstruction_run is None
+            or reconstruction_checksums is None
+        ):
             raise ReconciliationGateError(
                 "domain relation review requires reconstruction, promotion and domain scope"
             )
@@ -3330,12 +3400,19 @@ def reconciliation_gate(
             }
         )
     domain_boundary_run = None
+    domain_boundary_checksums: dict[str, str] | None = None
     if domain_boundary_dir is not None:
         if (
             domain_relation_run is None
+            or domain_relation_checksums is None
             or domain_scope_run is None
+            or domain_scope_checksums is None
             or promotion_run is None
+            or promotion_checksums is None
             or reconstruction_run is None
+            or reconstruction_checksums is None
+            or domain_scope_dir is None
+            or reconstruction_dir is None
         ):
             raise ReconciliationGateError(
                 "domain boundary promotion requires reconstruction, promotion, domain scope "
@@ -3409,7 +3486,7 @@ def reconciliation_gate(
             domain_boundary_inputs["reconstruction_action_coverage.jsonl"] = (
                 reconstruction_checksums["action_coverage.jsonl"]
             )
-        if transitions_run is not None:
+        if transitions_run is not None and transition_checksums is not None:
             domain_boundary_inputs["transition_provision_transition_candidates.jsonl"] = (
                 transition_checksums["provision_transition_candidates.jsonl"]
             )
@@ -3450,10 +3527,20 @@ def reconciliation_gate(
     if relation_intervals_dir is not None:
         if (
             domain_boundary_run is None
+            or domain_boundary_checksums is None
             or domain_relation_run is None
+            or domain_relation_checksums is None
             or domain_scope_run is None
+            or domain_scope_checksums is None
             or promotion_run is None
+            or promotion_checksums is None
             or reconstruction_run is None
+            or reconstruction_checksums is None
+            or domain_relation_review_dir is None
+            or domain_scope_dir is None
+            or domain_boundary_dir is None
+            or reconstruction_dir is None
+            or promotion_dir is None
         ):
             raise ReconciliationGateError(
                 "relation intervals require reconstruction, promotion, domain scope, "
@@ -3495,8 +3582,10 @@ def reconciliation_gate(
                 Path(relation_temporal_reviews_path)
             )
             relation_interval_inputs["source_manifest.json"] = _sha256(Path(source_manifest_path))
-        if "transition_provision_transition_candidates.jsonl" in domain_boundary_run.get(
-            "inputs", {}
+        if (
+            "transition_provision_transition_candidates.jsonl"
+            in domain_boundary_run.get("inputs", {})
+            and transition_checksums is not None
         ):
             relation_interval_inputs["transition_candidates"] = transition_checksums[
                 "provision_transition_candidates.jsonl"
@@ -3557,7 +3646,7 @@ def reconciliation_gate(
         "path": (directories["relations"] / "document_relation_candidates.jsonl").as_posix(),
         "sha256": checksums["relations"],
     }
-    if domain_relation_review_dir is not None:
+    if domain_relation_review_dir is not None and domain_relation_checksums is not None:
         domain_relation_output_path = (
             Path(domain_relation_review_dir) / "domain_relation_decisions.jsonl"
         )
@@ -3686,7 +3775,7 @@ def reconciliation_gate(
             ]
         )
     scoped_effectivity_end_unknown = None
-    if reconstruction_run is not None:
+    if reconstruction_run is not None and reconstruction_dir is not None:
         reconstruction_counts = reconstruction_run["counts"]
         effectivity_end_unknown = reconstruction_counts.get(
             "effectivity_intervals:PARTIAL_START_VERIFIED_END_UNKNOWN", 0
@@ -3711,7 +3800,7 @@ def reconciliation_gate(
                 },
             ]
         )
-    if provision_targets_run is not None:
+    if provision_targets_run is not None and provision_targets_dir is not None:
         blockers.append(
             {
                 "code": "ACTION_PROVISION_TARGETS_UNRESOLVED",
@@ -3788,7 +3877,7 @@ def reconciliation_gate(
         "domain_effectivity_intervals": 0,
         "domain_graph_edges": 0,
     }
-    if domain_scope_run is not None:
+    if domain_scope_run is not None and promotion_run is not None:
         blockers = [
             item
             for item in blockers
@@ -4060,6 +4149,7 @@ def reconciliation_gate(
                 }
             )
     review_resolution_sha256 = None
+    resolution_run: dict[str, Any] | None = None
     if review_resolution_path is not None:
         review_resolution_path = Path(review_resolution_path)
         resolution_run = _run(review_resolution_path.parent, "review resolution")
@@ -4150,47 +4240,47 @@ def reconciliation_gate(
                 "adjudication_queue_run_id"
             ),
         }
-    if reconstruction_dir is not None:
+    if reconstruction_dir is not None and reconstruction_run is not None:
         report["inputs"]["reconstruction"] = {
             "path": Path(reconstruction_dir).as_posix(),
             "run_id": reconstruction_run.get("reconstruction_run_id"),
         }
-    if provision_targets_dir is not None:
+    if provision_targets_dir is not None and provision_targets_run is not None:
         report["inputs"]["provision_targets"] = {
             "path": Path(provision_targets_dir).as_posix(),
             "run_id": provision_targets_run.get("provision_targets_run_id"),
         }
-    if transitions_dir is not None:
+    if transitions_dir is not None and transitions_run is not None:
         report["inputs"]["transitions"] = {
             "path": Path(transitions_dir).as_posix(),
             "run_id": transitions_run.get("transition_candidates_run_id"),
         }
-    if promotion_dir is not None:
+    if promotion_dir is not None and promotion_run is not None:
         report["inputs"]["promotion"] = {
             "path": Path(promotion_dir).as_posix(),
             "run_id": promotion_run.get("transition_promotion_run_id"),
         }
-    if domain_scope_dir is not None:
+    if domain_scope_dir is not None and domain_scope_run is not None:
         report["inputs"]["domain_scope"] = {
             "path": Path(domain_scope_dir).as_posix(),
             "run_id": domain_scope_run.get("domain_scope_run_id"),
         }
-    if domain_relation_review_dir is not None:
+    if domain_relation_review_dir is not None and domain_relation_run is not None:
         report["inputs"]["domain_relations"] = {
             "path": Path(domain_relation_review_dir).as_posix(),
             "run_id": domain_relation_run.get("domain_relation_review_run_id"),
         }
-    if domain_boundary_dir is not None:
+    if domain_boundary_dir is not None and domain_boundary_run is not None:
         report["inputs"]["domain_boundary"] = {
             "path": Path(domain_boundary_dir).as_posix(),
             "run_id": domain_boundary_run.get("domain_boundary_promotion_run_id"),
         }
-    if relation_intervals_dir is not None:
+    if relation_intervals_dir is not None and relation_interval_run is not None:
         report["inputs"]["relation_intervals"] = {
             "path": Path(relation_intervals_dir).as_posix(),
             "run_id": relation_interval_run.get("relation_interval_run_id"),
         }
-    if vbpl_dir is not None:
+    if vbpl_dir is not None and vbpl_run is not None:
         report["inputs"]["vbpl"] = {
             "path": Path(vbpl_dir).as_posix(),
             "run_id": vbpl_run.get("extraction_run_id"),
@@ -4229,7 +4319,7 @@ def reconciliation_gate(
             "path": str(adjudication_producer_code_path),
             "sha256": _sha256(Path(adjudication_producer_code_path)),
         }
-    if review_resolution_path is not None:
+    if review_resolution_path is not None and resolution_run is not None:
         report["inputs"]["review_resolution"] = {
             "path": review_resolution_path.as_posix(),
             "sha256": review_resolution_sha256,

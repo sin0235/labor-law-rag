@@ -10,8 +10,9 @@ import bisect
 import re
 import unicodedata
 
+from labor_law_rag.official.corpus.validity import in_force
+
 from .text_relations import NUMBER, norm_number
-from .validity import in_force
 
 ARTICLE_REF = re.compile(
     r"điều\s+(\d+[a-zđ]?)((?:\s*(?:,|;|và|hoặc)\s*\d+[a-zđ]?"
@@ -197,6 +198,7 @@ class CitationIndex:
                     unresolved.append(item)
                 continue
             _, doc, via, _ = pick
+            assert doc is not None
             for label in labels:
                 key = (doc["id"], label)
                 if key in seen:

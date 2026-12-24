@@ -3,6 +3,7 @@
 import hashlib
 import json
 
+import pandas as pd
 import pytest
 
 from labor_law_rag.training.metrics_log import MetricsLogger
@@ -78,6 +79,7 @@ def test_load_runs_and_trailing_smooth(tmp_path):
     data = load_runs([f"A={tmp_path / 'run'}"])
     assert set(data["run"]) == {"A"} and "all" in set(data["origin"])
     loss = data[(data["name"] == "loss") & (data["origin"] == "all")]
+    assert isinstance(loss, pd.DataFrame)
     assert smooth(loss, 2)["value"].tolist()[:2] == [1.0, 0.75]
     with pytest.raises(ValueError, match="NHÃN=THƯ_MỤC"):
         load_runs(["thiếu-dấu-bằng"])

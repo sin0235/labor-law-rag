@@ -822,6 +822,7 @@ def test_relation_identity_cannot_reuse_same_number_from_another_year():
 
     text = "Thay thế Nghị định số 58/CP ngày 03 tháng 10 năm 1996 về cấp giấy phép lao động."
     match = _DOCUMENT_NUMBER.search(text)
+    assert match is not None
     target = {
         "number_normalized": "58/CP",
         "issue_date": "1997-05-31",

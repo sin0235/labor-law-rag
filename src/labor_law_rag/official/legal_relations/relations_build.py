@@ -16,6 +16,7 @@ _INDEX: Index | None = None
 
 def _work(doc: dict) -> tuple[list[dict], str | None]:
     try:
+        assert _INDEX is not None
         data = json.loads(gzip.decompress(Path(doc["archive"]).read_bytes()))["data"]
         content = (data.get("documentContent") or {}).get("content") or ""
         return text_relations(doc, content, _INDEX), None

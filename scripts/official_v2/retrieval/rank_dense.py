@@ -24,7 +24,7 @@ from pathlib import Path
 
 import torch
 
-from labor_law_rag.official.combined import (
+from labor_law_rag.official.retrieval.combined import (
     UNIT_DEPTH,
     article_key,
     rank_articles,

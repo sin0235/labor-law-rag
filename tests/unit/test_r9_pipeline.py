@@ -10,7 +10,7 @@ import pytest
 
 from labor_law_rag.generation.context import validate_generator_context
 from labor_law_rag.generation.verifier import validate_bound_context
-from labor_law_rag.official.sparse import build as build_bm25_r9
+from labor_law_rag.official.retrieval.sparse import build as build_bm25_r9
 from labor_law_rag.retrieval.r9_pipeline import R9RetrievalPipeline
 
 

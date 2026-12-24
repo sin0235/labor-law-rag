@@ -13,7 +13,7 @@ import pickle
 from pathlib import Path
 
 from labor_law_rag.evaluation.train_mining import build_view, in_batch_masked
-from labor_law_rag.official.split import shingles
+from labor_law_rag.official.dataset.split import shingles
 from labor_law_rag.training.dense import add_near_duplicates
 
 NAMES = ("train", "train_external", "train_syn")

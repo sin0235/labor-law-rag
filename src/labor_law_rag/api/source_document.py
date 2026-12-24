@@ -6,6 +6,7 @@ import hashlib
 import json
 from html import escape
 from pathlib import Path
+from typing import Any
 from urllib.parse import quote
 
 from bs4 import BeautifulSoup, Comment
@@ -261,7 +262,7 @@ def sanitize_vbpl_raw_html(content: str) -> str:
             ):
                 kept_styles.append(f"width: {width_attr}")
 
-        attrs: dict[str, str] = {}
+        attrs: dict[str, Any] = {}
         if classes:
             attrs["class"] = " ".join(classes)
         if kept_styles:

@@ -2,7 +2,7 @@
 
 import pytest
 
-from labor_law_rag.official.selection import (
+from labor_law_rag.official.evidence_selection.selection import (
     Candidate,
     equivalence_map,
     pack_greedy,

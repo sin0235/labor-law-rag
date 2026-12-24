@@ -27,8 +27,8 @@ import shutil
 import threading
 from pathlib import Path
 
-from labor_law_rag.official.sparse import load, query_tokens, rank_by_query
-from labor_law_rag.official.validity import in_force
+from labor_law_rag.official.corpus.validity import in_force
+from labor_law_rag.official.retrieval.sparse import load, query_tokens, rank_by_query
 
 UNIT_CHARS, GOLD_CHARS = 1800, 3600
 
@@ -52,6 +52,8 @@ def held_key(art: str) -> str:
 
 def _module(name: str, path: Path):
     spec = importlib.util.spec_from_file_location(name, path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"Không thể nạp module {name} từ {path}")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -212,7 +214,10 @@ def cmd_judge(args) -> None:
                 ],
                 2000,
             )
-            x = json.loads(re.search(r"\{.*\}", reply, re.DOTALL).group(0))
+            match = re.search(r"\{.*\}", reply, re.DOTALL)
+            if match is None:
+                raise ValueError("không tìm thấy JSON trong phản hồi")
+            x = json.loads(match.group(0))
             if x.get("verdict") not in {"dung", "mot_phan", "khong"}:
                 raise ValueError(f"verdict lạ: {x.get('verdict')!r}")
             out = {**t, "status": "OK", "verdict": x["verdict"], "reason": x.get("reason", "")}
@@ -299,7 +304,7 @@ def cmd_apply(args) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     sub = parser.add_subparsers(dest="cmd", required=True)
     for name in ("build", "judge", "apply"):
         p = sub.add_parser(name)

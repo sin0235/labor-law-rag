@@ -129,6 +129,8 @@ def _load_call():
     spec = importlib.util.spec_from_file_location(
         "sq", Path(__file__).resolve().parents[2] / "synthetic" / "synthetic_queries_v2.py"
     )
+    if spec is None or spec.loader is None:
+        raise RuntimeError("Không thể nạp module synthetic_queries_v2")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module.make_call
@@ -185,7 +187,10 @@ def cmd_judge(args) -> None:
             if args.group <= 1:
                 prompt = PROMPT.format(**context(group[0]), cand=text[group[0]["negative"]])
                 reply = call(args.model, [{"role": "user", "content": prompt}], 2000)
-                items = [json.loads(re.search(r"\{.*\}", reply, re.DOTALL).group(0))]
+                match = re.search(r"\{.*\}", reply, re.DOTALL)
+                if match is None:
+                    raise ValueError("không tìm thấy JSON trong phản hồi")
+                items = [json.loads(match.group(0))]
             else:
                 cands = "\n".join(
                     f'[ỨNG VIÊN {i}]\n"""{text[t["negative"]]}"""' for i, t in enumerate(group, 1)
@@ -194,7 +199,10 @@ def cmd_judge(args) -> None:
                 reply = call(
                     args.model, [{"role": "user", "content": prompt}], 1500 + 600 * len(group)
                 )
-                items = json.loads(re.search(r"\{.*\}", reply, re.DOTALL).group(0))["items"]
+                match = re.search(r"\{.*\}", reply, re.DOTALL)
+                if match is None:
+                    raise ValueError("không tìm thấy JSON trong phản hồi")
+                items = json.loads(match.group(0))["items"]
                 if [int(x.get("id", 0)) for x in items] != list(range(1, len(group) + 1)):
                     raise ValueError(f"id lệch: {[x.get('id') for x in items]}")
             for x in items:
@@ -323,7 +331,7 @@ def cmd_apply(args) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     sub = parser.add_subparsers(dest="cmd", required=True)
     for name, func in (("select", cmd_select), ("judge", cmd_judge), ("apply", cmd_apply)):
         p = sub.add_parser(name)

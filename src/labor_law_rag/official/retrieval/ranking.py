@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 
-from .validity import in_force
+from labor_law_rag.official.corpus.validity import in_force
 
 
 def live_units(

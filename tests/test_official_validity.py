@@ -1,4 +1,4 @@
-from labor_law_rag.official.validity import document_validity, in_force
+from labor_law_rag.official.corpus.validity import document_validity, in_force
 
 
 def _doc(code, eff_from="2003-01-01T00:00:00", eff_to=None):

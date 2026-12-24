@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 
 import bm25s
+from bm25s.tokenization import Tokenized
 
 TOKENIZER = {"lower": True, "token_pattern": r"(?u)\b\w+\b", "stopwords": None}
 
@@ -21,6 +22,7 @@ def build(root: Path) -> dict:
             texts.append(unit["retrieval_text"])
             ids.append(unit["unit_id"])
     tokens = bm25s.tokenize(texts, show_progress=False, **TOKENIZER)
+    assert isinstance(tokens, Tokenized)
     retriever = bm25s.BM25(method="lucene")
     retriever.index(tokens, show_progress=False)
     retriever.save(out, show_progress=False)

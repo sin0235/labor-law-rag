@@ -111,7 +111,7 @@ def _article_groups(engine, units):
     return groups
 
 
-def _context_channel_hits(channels, groups, *, limit=100):
+def _context_channel_hits(channels, groups, *, limit: int | None = 100):
     """Lấy hit mạnh nhất mỗi ngữ cảnh trước cutoff, giữ riêng ID provision đại diện."""
     result = {}
     for name, hits in channels.items():
@@ -128,7 +128,7 @@ def _context_channel_hits(channels, groups, *, limit=100):
     return result
 
 
-def _fuse_context_candidates(channels, groups, *, limit=100):
+def _fuse_context_candidates(channels, groups, *, limit: int | None = 100):
     """Cộng hỗ trợ trong cùng ngữ cảnh; limit=None giữ toàn bảng hỗ trợ cho graph."""
     weights = (3.0, 2.0, 1.0)
     names = ("exact_reference", "dense", "bm25")

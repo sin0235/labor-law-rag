@@ -2,7 +2,8 @@
 
 import hashlib
 import json
-from types import SimpleNamespace
+from argparse import Namespace
+from typing import Any, cast
 
 import pytest
 
@@ -11,7 +12,9 @@ from scripts import score_panel as scorer
 
 def test_incomplete_gold_reference_binding_is_rejected():
     with pytest.raises(scorer.PanelScoringError, match="cả metadata và units"):
-        scorer.gold_validity({"gold_reference_units": None}, "2026-09-04", lambda _: set())
+        scorer.gold_validity(
+            cast(Any, {"gold_reference_units": None}), "2026-09-04", lambda _: set()
+        )
 
 
 def test_missing_runtime_article_remains_in_frozen_gold(tmp_path, monkeypatch):
@@ -88,7 +91,7 @@ def test_missing_runtime_article_remains_in_frozen_gold(tmp_path, monkeypatch):
     )
     monkeypatch.setattr(scorer, "versions_by_article", lambda _: {})
     monkeypatch.setattr(scorer, "_article_key", lambda r: r["key"])
-    args = SimpleNamespace(
+    args = Namespace(
         data_root=tmp_path,
         config=tmp_path / "config.json",
         results=[tmp_path / "c1.jsonl"],

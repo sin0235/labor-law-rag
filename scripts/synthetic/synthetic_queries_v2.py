@@ -333,7 +333,7 @@ def pick_batch(root, cited, core, salt="batch1"):
     """Chọn lô seed từ `syn_seeds_generator.jsonl`: `cited` seed thuộc văn bản được Q&A trích, `core` seed thuộc văn bản
     ngành lao động, bảo hiểm, nội vụ (không trích); không lấy văn bản láng giềng. Thứ tự theo băm cố định nên tái lập được.
     Lý do: Điều gold của câu thật train gần như hoàn toàn nằm ở văn bản được trích (đo 18/11: 5.150 trong 5.266)."""
-    from labor_law_rag.official.units import LABOR_AGENCY_WORDS, LABOR_MAJORS
+    from labor_law_rag.official.corpus.units import LABOR_AGENCY_WORDS, LABOR_MAJORS
 
     root = Path(root)
     docs = {d["id"]: d for d in rows(root / "documents.jsonl")}
@@ -861,9 +861,9 @@ def cmd_filter(args):
     )  # dòng cuối mỗi seed
     protected = parse_protected(args.protected)
     exclude = load_exclude(args.exclude_articles)
-    blocked_text = blocked_articles(args.root)[1] if args.root else frozenset()
+    blocked_text = frozenset(blocked_articles(args.root)[1]) if args.root else frozenset()
     if args.root and not exclude:
-        exclude = blocked_articles(args.root)[0]
+        exclude = frozenset(blocked_articles(args.root)[0])
     units = None
     if args.root and (args.root / "units.jsonl").exists():
         units = {u["unit_id"] for u in rows(args.root / "units.jsonl")}
@@ -968,7 +968,7 @@ def style_auc(synthetic, real, rr, reps=5):
         y = np.array([1] * size + [0] * size)
         x = TfidfVectorizer(ngram_range=(1, 2), min_df=2, sublinear_tf=True).fit_transform(texts)
         clf = LogisticRegression(max_iter=2000, C=4)
-        p = cross_val_predict(clf, x, y, cv=5, method="predict_proba")[:, 1]
+        p = np.asarray(cross_val_predict(clf, x, y, cv=5, method="predict_proba"))[:, 1]
         aucs.append(roc_auc_score(y, p))
     return round(sum(aucs) / len(aucs), 3)
 
@@ -1053,7 +1053,7 @@ def cmd_seeds(args):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n")[0])
     sub = parser.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("seeds", help="dựng seed theo Điều từ corpus đích")
     p.add_argument("--units", type=Path, required=True, help="logical_retrieval_units.jsonl")

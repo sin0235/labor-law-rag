@@ -12,6 +12,7 @@ import gzip
 import hashlib
 import json
 import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
@@ -47,8 +48,12 @@ def _ledger_urls(ledger: Path) -> set[str]:
     }
 
 
-def _fetch_with_retry(fetcher, url: str, delay: float, attempts: int = 5):
+def _fetch_with_retry(
+    fetcher: Callable[[str], bytes], url: str, delay: float, attempts: int = 5
+) -> bytes:
     """Thử lại có lùi với lỗi tạm thời (timeout, 5xx); 404 và lỗi khác trả ra ngay."""
+    if attempts < 1:
+        raise ValueError("attempts phải lớn hơn hoặc bằng 1")
     for attempt in range(attempts):
         try:
             return fetcher(url)
@@ -59,6 +64,7 @@ def _fetch_with_retry(fetcher, url: str, delay: float, attempts: int = 5):
             if attempt == attempts - 1:
                 raise
         time.sleep(max(delay, 1.0) * 2**attempt)
+    raise RuntimeError(f"Không thể tải {url} sau {attempts} lần thử")
 
 
 def list_field(out: Path, field_id: str, slug: str, max_pages: int, delay: float, fetcher):

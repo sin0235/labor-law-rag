@@ -4,7 +4,7 @@ import json
 import subprocess
 import sys
 from types import SimpleNamespace
-from typing import ClassVar
+from typing import Any, ClassVar
 
 import pytest
 
@@ -23,7 +23,7 @@ def _scores(entailment, contradiction):
 def _verdict(windows):
     mean = {k: sum(w[k] for w in windows) / len(windows) for k in windows[0]}
     return NLIVerdict(
-        label=max(mean, key=mean.get),
+        label=max(mean, key=mean.__getitem__),
         scores=mean,
         windows=[
             {"token_start": i * 2, "token_end": i * 2 + 3, "scores": scores}
@@ -40,16 +40,21 @@ def _verdict(windows):
 class FakeNLI:
     """Trả điểm theo hypothesis; ghi lại context runtime đã nối vào premise."""
 
-    threshold_policy: ClassVar[dict] = {
+    _DEFAULT_THRESHOLD_POLICY: ClassVar[dict[str, Any]] = {
         "policy_id": "MDEBERTA_XNLI_DIAGNOSTIC_V1",
         "entailment_min": 0.7,
         "contradiction_max": 0.2,
     }
-    model_info: ClassVar[dict] = {"name": "fake", "revision": "0", "policy": threshold_policy}
+    model_info: ClassVar[dict] = {
+        "name": "fake",
+        "revision": "0",
+        "policy": _DEFAULT_THRESHOLD_POLICY,
+    }
 
     def __init__(self, table):
         self.table = table
         self.calls = []
+        self.threshold_policy: dict[str, Any] = dict(self._DEFAULT_THRESHOLD_POLICY)
 
     def score(self, premise, hypothesis, *, context=""):
         self.calls.append({"premise": premise, "hypothesis": hypothesis, "context": context})
@@ -104,7 +109,7 @@ def test_nli_error_is_recorded_not_raised():
 
 def test_bench_refuses_temperature_scaled_nli():
     nli = FakeNLI({})
-    nli.threshold_policy = {**FakeNLI.threshold_policy, "temperature": 1.3}
+    nli.threshold_policy = {**nli.threshold_policy, "temperature": 1.3}
     with pytest.raises(nli_bench.NLIBenchError, match="temperature 1"):
         nli_bench.run(
             [_pair("p1", "đúng", "entailment")], nli, layouts=("runtime",), metadata=(True,)

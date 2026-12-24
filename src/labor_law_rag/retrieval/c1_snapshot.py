@@ -229,7 +229,8 @@ def expand_snapshot_candidates(engine, graph, units, query_plan, fused, complete
         [r["source_entity_id"] for r in fused],
         discovery_support,
         groups,
-        discovery_only=True,
+        # Giữ nguyên lời gọi hậu rollback C1 v49 để không thay đổi hành vi runtime.
+        discovery_only=True,  # type: ignore[call-arg]
     )
     paths = validated_source_paths(graph, units, expansion["paths"])
     packets = _source_packets(

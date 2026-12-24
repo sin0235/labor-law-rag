@@ -2,8 +2,8 @@ import json
 
 import pytest
 
-from labor_law_rag.official.evaluate import rrf
-from labor_law_rag.official.exact_reference import ExactReference
+from labor_law_rag.official.evaluation.evaluate import rrf
+from labor_law_rag.official.retrieval.exact_reference import ExactReference
 
 
 def _doc(i, valid_from, valid_to):
@@ -90,7 +90,7 @@ def test_split_pair_ignores_colon_inside_brackets():
 
 
 def test_extend_budget_keeps_head_then_groups_in_order():
-    from labor_law_rag.official.combined import amend_candidates, extend_budget
+    from labor_law_rag.official.retrieval.combined import amend_candidates, extend_budget
 
     ranked = [f"a{i}" for i in range(10)]
     out = extend_budget(ranked, [(["x", "a1", "y"], 2), (["z"], 1)], budget=6)

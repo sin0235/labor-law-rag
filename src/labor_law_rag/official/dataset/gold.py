@@ -12,7 +12,7 @@ import collections
 import json
 from pathlib import Path
 
-from .citations import CitationIndex
+from labor_law_rag.official.legal_relations.citations import CitationIndex
 
 
 def build(root: Path) -> dict:

@@ -2,6 +2,7 @@
 
 import copy
 from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 
@@ -16,7 +17,7 @@ def test_content_reads_source_without_date_but_normative_still_clarifies(tmp_pat
     graph = SimpleNamespace(nodes={}, edges={}, outgoing={})
     monkeypatch.setattr(engine, "_load_content_graph", lambda: graph)
     engine.graph_config = {}
-    engine.reranker = _TrackingReranker()
+    monkeypatch.setattr(engine, "reranker", _TrackingReranker())
     result = c1_content.retrieve_content(engine, "cobalt hợp đồng lao động là gì?")
     assert result["status"] == "RETRIEVAL_COMPLETE"
     assert result["reranked_candidates"]
@@ -50,12 +51,12 @@ def test_content_rejects_corrupted_reranker_result(tmp_path, monkeypatch, tamper
     engine.graph_config = {}
 
     class Corrupt(_TrackingReranker):
-        def rerank(self, question, windows):
-            result = super().rerank(question, windows)
+        def rerank(self, question, windows, *, source_budget=100):
+            result = super().rerank(question, windows, source_budget=source_budget)
             result[0][tamper] = float("nan") if tamper == "reranker_score" else "changed"
             return result
 
-    engine.reranker = Corrupt()
+    monkeypatch.setattr(engine, "reranker", Corrupt())
     with pytest.raises(ValueError, match="mapping/text"):
         c1_content.retrieve_content(engine, "cobalt là gì?")
 
@@ -425,7 +426,7 @@ def test_unit_fusion_does_not_assign_one_provisions_support_to_another():
         "dense": [hit("dense", 1, "dense-clause"), hit("dense", 2, "other")],
         "bm25": [hit("bm25", 1, "bm25-clause"), hit("bm25", 2, "other")],
     }
-    fused = c1_content.weighted_rrf(
+    fused = cast(Any, c1_content).weighted_rrf(
         *(channels[name] for name in ("exact_reference", "dense", "bm25"))
     )
     assert len(fused) == 3
@@ -463,7 +464,7 @@ def test_graph_query_support_keeps_each_provisions_channel_support(monkeypatch):
         {row["source_entity_id"]: row["source_entity_id"] for row in metadata},
     )
     support = {row["source_entity_id"]: row["score"] for row in complete}
-    fused = c1_content.weighted_rrf(
+    fused = cast(Any, c1_content).weighted_rrf(
         *(channels[name] for name in ("exact_reference", "dense", "bm25"))
     )
     assert len(complete) == 3
@@ -499,7 +500,7 @@ def test_unit_channels_keep_budget_without_collapsing_source_namespaces(monkeypa
         set(range(200)),
         {row["source_entity_id"]: row["source_entity_id"] for row in metadata},
     )
-    fused = c1_content.weighted_rrf(
+    fused = cast(Any, c1_content).weighted_rrf(
         *(channels[name] for name in ("exact_reference", "dense", "bm25"))
     )
     assert len(fused) == len({row["source_entity_id"] for row in fused}) == 100

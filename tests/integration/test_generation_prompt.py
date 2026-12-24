@@ -378,9 +378,9 @@ def test_generator_records_stop_reason_and_detects_truncated_json(
     input_ids.to = lambda _device: input_ids
     generated = np.array([[10, 11, 12, 13, 14, 0 if ended else 15]])
     generator = Qwen3AWQGenerator(max_new_tokens=4)
-    generator._encode_prompt = lambda *_args: {"input_ids": input_ids}
+    monkeypatch.setattr(generator, "_encode_prompt", lambda *_args: {"input_ids": input_ids})
     prefix_function = lambda _batch_id, _ids: [0, 12, 13, 14, 15]
-    generator._structured_prefix = lambda _context: prefix_function
+    monkeypatch.setattr(generator, "_structured_prefix", lambda _context: prefix_function)
     generator._load_model = lambda: None
     generator._tokenizer = SimpleNamespace(
         pad_token_id=0, eos_token_id=0, decode=lambda *_args, **_kwargs: output

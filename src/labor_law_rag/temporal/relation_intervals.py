@@ -333,7 +333,7 @@ def _load_reviews(
                 raise ValueError(
                     f"interval review cho quan hệ causal cần binding Action: {relation_id}"
                 )
-            if unbound_source_version:
+            if unbound_source_version or version is None or not isinstance(version_id, str):
                 raise ValueError(f"positive interval thiếu source version: {relation_id}")
             if review.get("end_bound_evidence_kind") == "OFFICIAL_DOCUMENT_CESSATION":
                 if review.get("ending_artifact_key") not in checked_keys:
@@ -637,7 +637,10 @@ def build_relation_intervals(
             ):
                 raise ValueError(f"source version binding không khớp: {relation['relation_id']}")
         interval_entry = intervals.get(version_id) if isinstance(version_id, str) else None
-        source_domain = source_domains.get(relation.get("legal_basis_provision_id"))
+        basis_provision_id = relation.get("legal_basis_provision_id")
+        source_domain = (
+            source_domains.get(basis_provision_id) if isinstance(basis_provision_id, str) else None
+        )
         decision = _classify(relation, interval_entry, source_domain)
         source_decision = decision
         source_intervals = interval_entry[0] if interval_entry is not None else []
@@ -655,8 +658,16 @@ def build_relation_intervals(
                 or interval.get("end_bound_state") != "UNKNOWN"
             ):
                 raise ValueError("cessation review không khớp biên bắt đầu đã xác minh")
+            source_provision_id = (
+                versions.get(version_id, {}).get("provision_id")
+                if isinstance(version_id, str)
+                else None
+            )
             if unresolved_transition_ids(
-                review, transition_events.get(versions.get(version_id, {}).get("provision_id"), [])
+                review,
+                transition_events.get(source_provision_id, [])
+                if isinstance(source_provision_id, str)
+                else [],
             ):
                 raise ValueError(
                     f"review không đóng được chuỗi transition chưa phân giải: {relation['relation_id']}"
@@ -700,7 +711,7 @@ def build_relation_intervals(
             "valid_to": interval.get("valid_to") if eligible and interval else None,
             "start_bound_state": "KNOWN" if eligible else "UNKNOWN",
             "end_bound_state": (
-                interval.get("end_bound_state", "UNKNOWN") if eligible else "UNKNOWN"
+                interval.get("end_bound_state", "UNKNOWN") if eligible and interval else "UNKNOWN"
             ),
             "source_interval_start_bound_state": (
                 interval.get("start_bound_state") if interval else "UNKNOWN"

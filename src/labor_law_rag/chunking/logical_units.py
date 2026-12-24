@@ -261,7 +261,10 @@ def _documents(rows: list[dict]) -> dict[str, dict]:
 
 
 def _provision_label(provision: dict, documents: dict[str, dict]) -> str:
-    document_label = _document_label(documents.get(provision.get("document_id")))
+    document_id = provision.get("document_id")
+    document_label = _document_label(
+        documents.get(document_id) if isinstance(document_id, str) else None
+    )
     path = " > ".join(provision.get("path_raw") or [])
     return f"{document_label} — {path}" if path else document_label
 
@@ -279,7 +282,8 @@ def _entity_label(
         return _provision_label(provision, documents)
     version = versions.get(entity_id)
     if version is not None:
-        provision = provisions.get(version.get("provision_id"))
+        provision_id = version.get("provision_id")
+        provision = provisions.get(provision_id) if isinstance(provision_id, str) else None
         if provision is not None:
             return f"{_provision_label(provision, documents)} [version:{entity_id}]"
     raise ValueError(f"không tìm thấy endpoint cho retrieval unit: {entity_id}")
@@ -703,6 +707,7 @@ def build_logical_units(
         raise ValueError("version và interval nội miền không khép kín")
     # Base versions tạo thành corpus nội dung độc lập với đường transition.
     # Temporal eligibility vẫn được lưu riêng và chỉ C1/P1 dùng làm hard filter.
+    base_intervals: dict[str, dict] = {}
     if "provision_versions.jsonl" in reconstruction_rows:
         base_intervals = _unique(
             reconstruction_rows["effectivity_intervals.jsonl"], "version_id", "base interval"
@@ -879,6 +884,8 @@ def build_logical_units(
         artifact_id = version.get("artifact_id")
         if artifact_id is None and version.get("evidence"):
             artifact_id = version["evidence"][0].get("artifact_id")
+        if not isinstance(artifact_id, str) or not artifact_id:
+            raise ValueError(f"version đủ điều kiện nhưng thiếu artifact_id: {version_id}")
         text_raw = version.get("text_raw")
         content_origin = "RAW"
         if not isinstance(text_raw, str) or not text_raw.strip():
@@ -948,7 +955,7 @@ def build_logical_units(
                         else None,
                     },
                     snapshot_cutoff=snapshot,
-                    verification_status=version.get("verification_status") or "UNKNOWN",
+                    verification_status=str(version.get("verification_status") or "UNKNOWN"),
                     normative_retrieval_eligible=temporal_eligible,
                     source_content_verification=_source_content_verification(
                         version,
@@ -1175,7 +1182,7 @@ def build_logical_units(
         "started_at": started_at,
         "finished_at": _utc_now(),
     }
-    if snapshot_checksums:
+    if snapshot_checksums and snapshot_article_units_path is not None:
         run["snapshot_content_scope"] = {
             "basis": "LOCKED_SOURCE_ARTICLE_INVENTORY",
             "article_units_path": str(Path(snapshot_article_units_path).resolve()),

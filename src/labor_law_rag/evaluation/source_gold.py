@@ -144,7 +144,9 @@ def _time_anchor(check, question):
             month, year = map(int, match.groups())
             start, end = date(year, month, 1), date(year + (month == 12), month % 12 + 1, 1)
         elif year_match or years_match:
-            years = list(map(int, (year_match or years_match).groups()))
+            matched_years = year_match or years_match
+            assert matched_years is not None
+            years = list(map(int, matched_years.groups()))
             if years[-1] < years[0]:
                 raise ValueError("Khoảng năm đảo chiều")
             start, end = date(years[0], 1, 1), date(years[-1] + 1, 1, 1)

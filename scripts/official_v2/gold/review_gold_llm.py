@@ -45,6 +45,8 @@ def _load_call():
     spec = importlib.util.spec_from_file_location(
         "sq", Path(__file__).resolve().parents[2] / "synthetic" / "synthetic_queries_v2.py"
     )
+    if spec is None or spec.loader is None:
+        raise RuntimeError("Không thể nạp module synthetic_queries_v2")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module.make_call
@@ -176,7 +178,7 @@ def cmd_summarize(args) -> None:
     names = list(runs)
     exclude, exclude_eval = {}, {}
     for qid, row in sorted(first.items()):
-        why = {names[0]: _flags(row)}
+        why: dict[str, list[str] | None] = {names[0]: _flags(row)}
         for name, rows in zip(names[1:], rest, strict=True):
             why[name] = _flags(rows[qid]) if qid in rows else None
         if not why[names[0]]:
@@ -202,7 +204,7 @@ def cmd_summarize(args) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     sub = parser.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("run")
     p.add_argument("--root", type=Path, required=True)

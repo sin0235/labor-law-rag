@@ -13,6 +13,7 @@ from collections import Counter, defaultdict
 from datetime import UTC, datetime
 from itertools import groupby, pairwise
 from pathlib import Path
+from typing import Any
 
 from labor_law_rag.cross_document.provision_targets import (
     resolved_repeal_provision_scope,
@@ -301,7 +302,7 @@ def _action_local_content(text: str, item: dict) -> str:
     while match := quote.match(text, position):
         end = match.end()
         separator = re.match(r"[\s;,.]*", text[end:])
-        position = end + separator.end()
+        position = end + (separator.end() if separator is not None else 0)
     if end is None:
         return text
     if position < len(text) and not re.match(
@@ -482,12 +483,12 @@ def _assembled_direct_content(
     """
     text = node.get("direct_content")
     if not isinstance(text, str):
-        return text, 0
+        return "", 0
     if _FULL_REPLACEMENT.search(text):
         return text, 0
     node_id = node.get("node_candidate_id")
     children = sorted(
-        children_by_parent.get(node_id, []),
+        children_by_parent.get(node_id, []) if isinstance(node_id, str) else [],
         key=lambda child: child.get("node_order", 0),
     )
     used = 0
@@ -495,7 +496,12 @@ def _assembled_direct_content(
         child_content = child.get("direct_content")
         if not isinstance(child_content, str):
             break
-        label_pattern = {"POINT": _POINT_LABEL, "CLAUSE": _CLAUSE_LABEL}.get(child.get("node_type"))
+        child_node_type = child.get("node_type")
+        label_pattern = (
+            {"POINT": _POINT_LABEL, "CLAUSE": _CLAUSE_LABEL}.get(child_node_type)
+            if isinstance(child_node_type, str)
+            else None
+        )
         label = (
             label_pattern.match(child_content) if label_pattern and child.get("label_raw") else None
         )
@@ -677,7 +683,9 @@ def build_transition_candidates(
         if review_resolution_path is not None
         else None
     )
-    target_rows = _load_jsonl(Path(provision_targets_dir) / "action_provision_targets.jsonl")
+    target_rows: list[dict[str, Any]] = _load_jsonl(
+        Path(provision_targets_dir) / "action_provision_targets.jsonl"
+    )
     processing_binding = input_gate["output_sha256"].get("temporal_processing_scope")
     processing_scope = (
         load_processing_scope(
@@ -689,15 +697,16 @@ def build_transition_candidates(
     original_target_count = len(target_rows)
     if processing_scope is not None:
         selected_provisions = {
-            _provision_id(node_id)
+            pid
             for node_id in processing_scope["node_ids"] - processing_scope["context_only_node_ids"]
+            if (pid := _provision_id(node_id)) is not None
         }
         target_rows = [
-            row
-            | {
+            {
+                **row,
                 "candidate_provision_ids": [
                     pid for pid in row["candidate_provision_ids"] if pid in selected_provisions
-                ]
+                ],
             }
             for row in target_rows
             if (row["source_action_candidate_id"], row["target_document_id"])
@@ -789,7 +798,8 @@ def build_transition_candidates(
             counts["aggregate_context_incomplete"] += not target_scope_resolved(row)
             continue
         if row.get("target_scope_kind") == "DOCUMENT":
-            row = row | {
+            row = {
+                **row,
                 "parsed_references": [
                     {
                         "structure_key": scoped_target_nodes[nid]["structure_path"],
@@ -798,7 +808,7 @@ def build_transition_candidates(
                     for nid in row.get("scope_node_candidate_ids", [])
                     if nid in scoped_target_nodes
                     and _provision_id(nid) in row["candidate_provision_ids"]
-                ]
+                ],
             }
         action_key = (row["source_action_candidate_id"], row["target_document_id"])
         action = reconstructed_actions.get(action_key)
@@ -892,7 +902,7 @@ def build_transition_candidates(
             node_ids = provision_nodes[provision_id]
             composed_base = _has_composed_base_version(base_versions, provision_id)
             allow_article = composed_base or not (node_ids & target_nodes_with_children)
-            content = {"status": "TARGET_NOT_EXACT"}
+            content: dict[str, Any] = {"status": "TARGET_NOT_EXACT"}
             document_end = (
                 row.get("target_scope_kind") == "DOCUMENT"
                 and row.get("document_scope_operation") in {"REPEAL", "REPLACE"}
@@ -961,12 +971,16 @@ def build_transition_candidates(
                 if child_match:
                     evidence_source, content = child_match
             text_instruction = None
-            if content["status"] == "NO_FULL_REPLACEMENT_QUOTE" and len(keys) == 1:
+            if (
+                content["status"] == "NO_FULL_REPLACEMENT_QUOTE"
+                and len(keys) == 1
+                and source_node is not None
+            ):
                 text_instruction = _text_replacement_instruction(source_node["direct_content"])
                 if text_instruction is not None:
                     content = {"status": "TEXT_REPLACEMENT_INSTRUCTION"}
             successor_id = None
-            if content["status"] == "FULL_REPLACEMENT_EXTRACTED":
+            if content["status"] == "FULL_REPLACEMENT_EXTRACTED" and evidence_source is not None:
                 successor_id = _stable_id(
                     "provision-version", provision_id, content["content_hash"]
                 )
@@ -1048,7 +1062,7 @@ def build_transition_candidates(
                     source_target_resolution_status=row["resolution_status"],
                     source_reference_scope_complete=row.get("reference_scope_complete"),
                 )
-            if text_instruction is not None:
+            if text_instruction is not None and source_node is not None:
                 event["text_replacement_instruction"] = text_instruction
                 event["text_replacement_evidence"] = {
                     "source_action_candidate_id": row["source_action_candidate_id"],

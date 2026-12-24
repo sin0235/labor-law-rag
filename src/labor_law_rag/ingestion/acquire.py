@@ -598,6 +598,7 @@ def _download_once(
             _validate_url(resolved_url, allowed_hosts)
             media_type = response.headers.get_content_type()
             content_length = response.headers.get("Content-Length")
+            declared_size: int | None = None
             if content_length is not None:
                 try:
                     declared_size = int(content_length)
@@ -624,7 +625,7 @@ def _download_once(
                 raise AcquisitionValidationError(
                     f"response has {byte_size} bytes; expected at least {min_bytes}"
                 )
-            if content_length is not None and byte_size != declared_size:
+            if declared_size is not None and byte_size != declared_size:
                 raise AcquisitionValidationError(
                     f"Content-Length mismatch: expected {declared_size}, received {byte_size}"
                 )
@@ -1039,7 +1040,7 @@ def _valid_source_record(
 def _already_acquired(
     existing: dict | None, artifact: dict, policy: dict, default_max_bytes: int
 ) -> bool:
-    if not _valid_source_record(existing, artifact, policy, default_max_bytes):
+    if existing is None or not _valid_source_record(existing, artifact, policy, default_max_bytes):
         return False
 
     # Đồng bộ metadata danh mục khi artifact được thăng cấp (ví dụ SEED -> EXPANDED).

@@ -94,7 +94,7 @@ def _verified_output(directory: Path, name: str, run_name: str = "run.json") -> 
 
 
 def _artifact_fields(artifacts: dict[str, dict], artifact_id: str | None) -> dict:
-    artifact = artifacts.get(artifact_id)
+    artifact = artifacts.get(artifact_id) if artifact_id is not None else None
     if artifact is None:
         raise ValueError(f"artifact không thuộc manifest: {artifact_id}")
     return {
@@ -157,8 +157,12 @@ def _append_generic_case(
         reason_code=reason_code,
         workflow_action=workflow_action,
     )
-    row |= _document_fields("source", documents.get(source_document_id))
-    row |= _document_fields("target", documents.get(target_document_id))
+    row |= _document_fields(
+        "source", documents.get(source_document_id) if source_document_id is not None else None
+    )
+    row |= _document_fields(
+        "target", documents.get(target_document_id) if target_document_id is not None else None
+    )
     row |= {
         "subject_id": subject_id,
         "legal_object_type": legal_object_type,
@@ -183,10 +187,10 @@ def _base(
     case_id: str,
     case_type: str,
     requires_user_decision: bool,
-    review_status: str,
+    review_status: str | None,
     priority: str,
-    reason_code: str,
-    workflow_action: str,
+    reason_code: str | None,
+    workflow_action: str | None,
 ) -> dict:
     return {field: "" for field in _FIELDS} | {
         "snapshot_cutoff": snapshot_cutoff,
@@ -263,19 +267,6 @@ def build_manual_review_master(
         "domain_scope",
     }
     extra_stages_available = extra_stage_keys <= inputs.keys()
-    reconstruction_dir = (
-        _resolve(root, inputs["reconstruction"]["path"]) if extra_stages_available else None
-    )
-    provision_targets_dir = (
-        _resolve(root, inputs["provision_targets"]["path"]) if extra_stages_available else None
-    )
-    transitions_dir = (
-        _resolve(root, inputs["transitions"]["path"]) if extra_stages_available else None
-    )
-    promotion_dir = _resolve(root, inputs["promotion"]["path"]) if extra_stages_available else None
-    domain_scope_dir = (
-        _resolve(root, inputs["domain_scope"]["path"]) if extra_stages_available else None
-    )
     manifest_path = _resolve(root, inputs["source_manifest"]["path"])
     if _sha256(manifest_path) != inputs["source_manifest"]["sha256"]:
         raise ValueError("source manifest không khớp reconciliation report")
@@ -302,6 +293,11 @@ def build_manual_review_master(
         relation_intervals_dir, "relation_temporal_review_queue.jsonl"
     )
     if extra_stages_available:
+        reconstruction_dir = _resolve(root, inputs["reconstruction"]["path"])
+        provision_targets_dir = _resolve(root, inputs["provision_targets"]["path"])
+        transitions_dir = _resolve(root, inputs["transitions"]["path"])
+        promotion_dir = _resolve(root, inputs["promotion"]["path"])
+        domain_scope_dir = _resolve(root, inputs["domain_scope"]["path"])
         reconstruction_path, reconstruction_sha = _verified_output(
             reconstruction_dir, "effectivity_intervals.jsonl"
         )
@@ -961,11 +957,12 @@ def build_post_review_master(
         raise ValueError("master review nằm ngoài project root")
     rows = _post_review_rows(master_path)
     resolution_rows = _load_jsonl(resolution_path)
-    resolution_by_id = {row.get("review_case_id"): row for row in resolution_rows}
-    if len(resolution_by_id) != len(resolution_rows) or any(
-        not isinstance(case_id, str) for case_id in resolution_by_id
-    ):
-        raise ValueError("review resolution có case ID thiếu hoặc trùng")
+    resolution_by_id: dict[str, dict] = {}
+    for row in resolution_rows:
+        case_id = row.get("review_case_id")
+        if not isinstance(case_id, str) or case_id in resolution_by_id:
+            raise ValueError("review resolution có case ID thiếu hoặc trùng")
+        resolution_by_id[case_id] = row
     applied_cases = application.get("cases")
     if not isinstance(applied_cases, list):
         raise TypeError("post-review gate thiếu application cases")

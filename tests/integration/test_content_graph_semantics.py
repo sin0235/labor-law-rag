@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+from typing import Any, cast
 
 import pytest
 
@@ -53,7 +54,7 @@ def test_snapshot_accepts_verified_span_but_rejects_normative_flag_in_content_gr
         )
 
 
-def _version(text="Sửa đổi Điều 1."):
+def _version(text: str = "Sửa đổi Điều 1.") -> dict[str, Any]:
     digest = hashlib.sha256(text.encode()).hexdigest()
     proof = {
         "status": "SOURCE_CONTENT_VERIFIED",
@@ -94,7 +95,7 @@ def _unit(version):
     }
 
 
-def _nodes():
+def _nodes() -> dict[tuple[str, str], dict[str, Any]]:
     return {
         (kind, ident): {
             "entity_type": kind,
@@ -114,8 +115,10 @@ def _nodes():
 
 
 def _traversal_store(edge_types, *, star=False):
-    seed = ("DOCUMENT", "document:seed")
-    nodes = {seed: {"entity_type": seed[0], "entity_id": seed[1]}}
+    seed: tuple[str, str] = ("DOCUMENT", "document:seed")
+    nodes: dict[tuple[str, str], dict[str, Any]] = {
+        seed: {"entity_type": seed[0], "entity_id": seed[1]}
+    }
     edges, outgoing, incoming = {}, {}, {}
     current = seed
     for index, edge_type in enumerate(edge_types):
@@ -634,7 +637,9 @@ def test_added_identity_requires_verified_creator_and_exact_anchor(change):
         assert identity["normative_graph_eligible"] is False
         assert "source_node_candidate_id" not in identity
         combined = action_edges + new_edges
-        store = SimpleNamespace(nodes=nodes, edges={e["edge_id"]: e for e in combined})
+        store = cast(
+            GraphStore, SimpleNamespace(nodes=nodes, edges={e["edge_id"]: e for e in combined})
+        )
         assert _content_structural_proof_ok(new_edges[0], store)
         validate_endpoint_links(list(nodes.values()), combined, graph_role="CONTENT_QUERY_SCOPED")
         graph.validate_graph(
@@ -813,7 +818,9 @@ def test_added_identity_supports_verified_parent_anchor(
     assert identity["parent_id"] == anchor_id
     assert identity["normative_graph_eligible"] is False
     combined = action_edges + new_edges
-    store = SimpleNamespace(nodes=nodes, edges={edge["edge_id"]: edge for edge in combined})
+    store = cast(
+        GraphStore, SimpleNamespace(nodes=nodes, edges={edge["edge_id"]: edge for edge in combined})
+    )
     assert all(_content_structural_proof_ok(edge, store) for edge in new_edges)
     validate_endpoint_links(list(nodes.values()), combined, graph_role="CONTENT_QUERY_SCOPED")
     graph.validate_graph(
@@ -1176,7 +1183,7 @@ def test_content_materializer_builds_action_path_from_bound_stages(tmp_path, rec
     )
     catalog = tmp_path / "catalog.json"
     catalog.write_text("{}")
-    identities = [
+    identities: list[dict[str, Any]] = [
         {
             "provision_id": "provision:" + kind,
             "document_id": "document:target",
@@ -2330,6 +2337,7 @@ def test_text_replacement_assertion_requires_both_base_and_source_instruction(ta
     source_text = 'Sửa đổi khoản 3 Điều 14 như sau: Thay thế cụm từ "cũ" bằng cụm từ "mới".'
     source = _version(source_text)
     instruction = _text_replacement_instruction(source_text)
+    assert instruction is not None
     previous_text = "Nội dung cũ được giữ lại."
     target_text = "Nội dung mới được giữ lại."
     if tamper == "duplicate_old":
@@ -2409,11 +2417,12 @@ def test_text_replacement_assertion_requires_both_base_and_source_instruction(ta
     versions = {target_id: target, source["version_id"]: source, previous["version_id"]: previous}
     actions = [action]
     source_nodes = {"provision:source": structure, "node:1": structure}
+    final_id: str | None = None
     if tamper == "two_actions":
         source2_text = (
             'Sửa đổi khoản 3 Điều 14 như sau: Thay thế cụm từ "mới" bằng cụm từ "mới nhất".'
         )
-        source2 = _version(source2_text) | {
+        source2: dict[str, Any] = _version(source2_text) | {
             "version_id": "source:2",
             "provision_id": "provision:source2",
         }
@@ -2421,6 +2430,7 @@ def test_text_replacement_assertion_requires_both_base_and_source_instruction(ta
         source2["artifact_locator"] = locator2
         source2["source_content_verification"]["source_locator"] = locator2
         instruction2 = _text_replacement_instruction(source2_text)
+        assert instruction2 is not None
         final_text = "Nội dung mới nhất được giữ lại."
         final_hash = hashlib.sha256(final_text.encode()).hexdigest()
         final_id = _stable_id("provision-version", "provision:target", final_hash)
@@ -2516,6 +2526,7 @@ def test_text_replacement_assertion_requires_both_base_and_source_instruction(ta
     )
     assert bool(assertions) == (tamper in {None, "two_actions"})
     if tamper == "two_actions":
+        assert final_id is not None
         assert {row["source_entity_id"] for row in assertions} == {target_id, final_id}
     if assertions:
         assert all(

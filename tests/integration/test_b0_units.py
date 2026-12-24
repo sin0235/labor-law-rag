@@ -2,6 +2,7 @@ import hashlib
 import json
 from itertools import pairwise
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -52,7 +53,9 @@ def _write_stage(
     return checksums
 
 
-def _b0_fixture(tmp_path: Path) -> tuple[tuple[Path, ...], Path]:
+def _b0_fixture(
+    tmp_path: Path,
+) -> tuple[tuple[Path, Path, Path, Path, Path, Path, Path], Path]:
     catalog_path = tmp_path / "data/processed/expand/2026-09-04/offline/catalog/expanded.json"
     catalog = catalog_v2(
         {
@@ -1151,6 +1154,7 @@ def test_b0_resolves_verified_addition_through_source_anchor_identity(tmp_path):
     }
 
     article, article_path, reason = _article_reference(version, identities, paths)
+    assert article is not None
     assert article == identities["article-4"]
     assert article_path == ["CHAPTER:II", "ARTICLE:4"]
     assert reason is None
@@ -1207,7 +1211,9 @@ def test_b0_synthetic_article_identity_is_bound_to_its_verified_add_version(tmp_
         "article_add_version_id": "article-add-v1",
     }
     identities = {article["provision_id"]: article}
-    paths = {("document-1", ("ARTICLE:99",)): article}
+    paths: dict[tuple[str, tuple[str, ...]], dict[str, Any] | None] = {
+        ("document-1", ("ARTICLE:99",)): article
+    }
     unverified_version, _, reason = _article_reference(
         {
             "version_id": "unverified-other",
@@ -1581,7 +1587,9 @@ def test_b0_point_addition_uses_only_following_clauses_as_fallback():
     }
     provisions.append(point)
     identities = {row["provision_id"]: row for row in provisions}
-    paths = {(row["document_id"], tuple(row["path_raw"])): row for row in provisions}
+    paths: dict[tuple[str, tuple[str, ...]], dict[str, Any] | None] = {
+        (row["document_id"], tuple(row["path_raw"])): row for row in provisions
+    }
     successor = {
         "structure_key": ["ARTICLE:1", "CLAUSE:2", "POINT:b"],
         "addition_anchor": {

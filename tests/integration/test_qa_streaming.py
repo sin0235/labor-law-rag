@@ -39,7 +39,8 @@ def test_draft_only_contains_claim_text_at_every_json_boundary():
 def test_pipeline_progress_is_not_forwarded_as_retrieval_options():
     options_seen, events = [], []
 
-    def retrieve(_question, options):
+    def retrieve(question, options):
+        _ = question
         options_seen.append(options)
         assert events == [{"stage": "RETRIEVAL"}]
         return {"status": "NEED_TIME_CLARIFICATION"}

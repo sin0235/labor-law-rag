@@ -15,7 +15,11 @@ import re
 import statistics
 from pathlib import Path
 
-from labor_law_rag.official.context_expand import SOURCES, ArticleIndex, expansion_candidates
+from labor_law_rag.official.evidence_selection.context_expand import (
+    SOURCES,
+    ArticleIndex,
+    expansion_candidates,
+)
 
 
 def _rows(path: Path):

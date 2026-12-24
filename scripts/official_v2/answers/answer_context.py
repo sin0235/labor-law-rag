@@ -33,12 +33,12 @@ from labor_law_rag.generation.qa import (
     VerificationError,
     _parse_generator_output,
 )
-from labor_law_rag.official.direct_answer import (
+from labor_law_rag.official.evidence_selection.direct_answer import (
     PROMPT_VERSION,
     direct_messages,
     parse_direct_answer,
 )
-from labor_law_rag.official.generator_context import build_generator_context
+from labor_law_rag.official.evidence_selection.generator_context import build_generator_context
 
 last_context: dict | None = None  # cho kiểm thử đọc context vừa dựng
 

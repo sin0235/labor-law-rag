@@ -7,6 +7,7 @@ import tempfile
 from pathlib import Path
 
 import bm25s
+from bm25s.tokenization import Tokenized
 
 from labor_law_rag.indexing.metadata import (
     MetadataIndexError,
@@ -95,6 +96,7 @@ def build_sparse_index(
             stopwords=_TOKENIZER["stopwords"],
             show_progress=False,
         )
+        assert isinstance(tokenized, Tokenized)
         retriever = bm25s.BM25(**_BM25)
         retriever.index(tokenized, show_progress=False)
         retriever.save(native_dir, show_progress=False)

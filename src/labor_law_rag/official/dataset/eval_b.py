@@ -15,9 +15,10 @@ import collections
 import json
 from pathlib import Path
 
+from labor_law_rag.official.corpus.validity import in_force
+
 from .gold_review import excluded
 from .split import NEAR_DUP, shingles
-from .validity import in_force
 
 
 def classify(gold: set[str], live: set[str], a_dev: set[str], a_test: set[str]) -> dict[str, dict]:

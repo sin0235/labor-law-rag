@@ -110,6 +110,7 @@ def _unit_windows(
     start = 0
     while start < len(body_ids):
         end = min(start + capacity, len(body_ids))
+        window = ""
         while end > start:
             body = tokenizer.decode(
                 body_ids[start:end], skip_special_tokens=True, clean_up_tokenization_spaces=False

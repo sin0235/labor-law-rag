@@ -359,7 +359,7 @@ def test_cli_writes_json_report_after_dataset_verification(
         encoding="utf-8",
     )
     verifier = types.ModuleType("labor_law_rag.evaluation.dataset")
-    verifier.verify_dataset = lambda path: None
+    monkeypatch.setattr(verifier, "verify_dataset", lambda path: None, raising=False)
     monkeypatch.setitem(__import__("sys").modules, verifier.__name__, verifier)
 
     output_dir = tmp_path / "report"

@@ -15,7 +15,8 @@ import json
 from collections.abc import Iterable
 from pathlib import Path
 
-from .citations import CitationIndex
+from labor_law_rag.official.legal_relations.citations import CitationIndex
+
 from .ranking import live_articles
 
 

@@ -17,13 +17,13 @@ import gzip
 import json
 from pathlib import Path
 
-from labor_law_rag.official.combined import (
+from labor_law_rag.official.retrieval.combined import (
     UNIT_DEPTH,
     article_key,
     rank_articles,
     unit_set_sha256,
 )
-from labor_law_rag.official.sparse import load, query_tokens
+from labor_law_rag.official.retrieval.sparse import load, query_tokens
 
 
 def unique_queries(root: Path, sets: list[str]) -> list[dict]:

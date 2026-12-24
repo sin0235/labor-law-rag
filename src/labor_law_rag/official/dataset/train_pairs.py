@@ -13,9 +13,10 @@ import collections
 import json
 from pathlib import Path
 
+from labor_law_rag.official.corpus.validity import in_force
+from labor_law_rag.official.retrieval.sparse import load, query_tokens, rank_by_query
+
 from .gold_review import excluded
-from .sparse import load, query_tokens, rank_by_query
-from .validity import in_force
 
 N_LEX = 8
 N_STRUCT = 4

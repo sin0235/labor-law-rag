@@ -5,6 +5,7 @@ from __future__ import annotations
 import inspect
 import json
 from pathlib import Path, PurePosixPath
+from typing import Any, cast
 
 import bm25s
 import numpy as np
@@ -124,7 +125,11 @@ class BM25Retriever:
             "nnoc_name",
             "corpus_name",
         )
-        load_params = {"mmap": True, "load_corpus": False, "show_progress": False}
+        load_params: dict[str, Any] = {
+            "mmap": True,
+            "load_corpus": False,
+            "show_progress": False,
+        }
         for parameter_name in native_filename_params:
             parameter = load_signature.get(parameter_name)
             if parameter is None or not isinstance(parameter.default, str):
@@ -260,7 +265,7 @@ class BM25Retriever:
             show_progress=False,
             return_ids=False,
         )
-        terms = tokenized[0]
+        terms = cast(list[str], tokenized[0])
         if not terms:
             return {}
         weight_mask = np.zeros(len(self.metadata), dtype=np.float32)

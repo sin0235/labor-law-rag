@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import colorsys
+import io
 import re
 import sys
 from pathlib import Path
@@ -312,11 +313,12 @@ def build(sources: list[str]) -> str:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("--check", action="store_true", help="chỉ kiểm tra file đã sinh còn khớp")
     args = parser.parse_args()
-    if hasattr(sys.stdout, "reconfigure"):
+    if isinstance(sys.stdout, io.TextIOWrapper):
         sys.stdout.reconfigure(encoding="utf-8")
+    if isinstance(sys.stderr, io.TextIOWrapper):
         sys.stderr.reconfigure(encoding="utf-8")
     stale = []
     for target, sources in BUNDLES.items():

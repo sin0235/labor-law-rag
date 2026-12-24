@@ -108,7 +108,9 @@ def indexed_b0(tmp_path, monkeypatch):
             row["text_normalized"] += " " + "filler " * 600 + "TAIL_SENTINEL"
     _write_rows(versions_path, versions)
     _refresh_b0_fixture_lineage(inputs)
-    run = build_b0_articles(*inputs, output_dir)
+    run = build_b0_articles(
+        inputs[0], inputs[1], inputs[2], inputs[3], inputs[4], inputs[5], inputs[6], output_dir
+    )
     assert run["status"] == "SUCCEEDED"
 
     units_path = output_dir / "logical_retrieval_units.jsonl"
@@ -270,6 +272,7 @@ def test_b0_pipeline_runs_exact_bm25_dense_rrf_and_scores_every_window(indexed_b
 
     units = [json.loads(line) for line in units_path.read_text(encoding="utf-8").splitlines()]
     assert len(units) >= 4
+    assert isinstance(pipeline.reranker, _FakeReranker)
     assert len(pipeline.reranker.seen) == len(units)
     assert {row["unit_id"] for row in pipeline.reranker.seen} == {row["unit_id"] for row in units}
     assert len(result["channels"]["exact_reference"]) == 2
@@ -318,7 +321,9 @@ def test_b0_pipeline_preserves_hashlocked_header_when_metadata_number_is_lossy(
 ):
     inputs, output_dir = _b0_fixture(tmp_path)
     _set_identity_number(inputs, document_number)
-    run = build_b0_articles(*inputs, output_dir)
+    run = build_b0_articles(
+        inputs[0], inputs[1], inputs[2], inputs[3], inputs[4], inputs[5], inputs[6], output_dir
+    )
     assert run["status"] == "SUCCEEDED"
 
     units_path = output_dir / "logical_retrieval_units.jsonl"
@@ -429,7 +434,9 @@ def test_b0_pipeline_rejects_units_without_window_coordinates(indexed_b0):
 def test_b0_pipeline_rejects_missing_declared_corpus_before_loading_models(tmp_path, monkeypatch):
     inputs, canonical_dir = _b0_fixture(tmp_path)
     staging_dir = canonical_dir / "remediation_2026-09-26_full"
-    run = build_b0_articles(*inputs, staging_dir)
+    run = build_b0_articles(
+        inputs[0], inputs[1], inputs[2], inputs[3], inputs[4], inputs[5], inputs[6], staging_dir
+    )
     assert run["status"] == "SUCCEEDED"
     canonical_dir.mkdir(parents=True, exist_ok=True)
     for name in (
@@ -594,6 +601,7 @@ def test_b0_filter_masks_all_three_channels_and_reranker_input(indexed_b0, monke
     )
     for channel in result["channels"].values():
         assert {hit["source_entity_id"] for hit in channel} <= allowed
+    assert isinstance(pipeline.reranker, _FakeReranker)
     assert {row["source_entity_id"] for row in pipeline.reranker.seen} <= allowed
     assert result["status"] == "RETRIEVAL_COMPLETE"
 
@@ -608,6 +616,7 @@ def test_b0_filter_with_no_eligible_version_returns_insufficient_evidence(indexe
     assert result["reason_code"] == "NO_ELIGIBLE_CANDIDATES"
     assert result["reranked_candidates"] == [] and result["fused_candidates"] == []
     assert result["context"]["generator_context"]["evidence"] == []
+    assert isinstance(pipeline.reranker, _FakeReranker)
     assert pipeline.reranker.seen == []
 
 

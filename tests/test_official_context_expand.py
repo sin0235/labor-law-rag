@@ -4,7 +4,7 @@ import time
 
 import pytest
 
-from labor_law_rag.official.context_expand import (
+from labor_law_rag.official.evidence_selection.context_expand import (
     ArticleIndex,
     expansion_candidates,
     is_definition_article,

@@ -19,7 +19,7 @@ from pathlib import Path
 
 import httpx
 
-from labor_law_rag.official.combined import paired_diff, summarize
+from labor_law_rag.official.retrieval.combined import paired_diff, summarize
 
 SCORE = {"DUNG": 1.0, "MOT_PHAN": 0.5, "SAI": 0.0, "KHONG_TRA_LOI": 0.0}
 SYSTEM = """Bạn chấm câu trả lời pháp luật so với ĐÁP ÁN CHÍNH THỨC của cơ quan nhà nước cho cùng câu hỏi.

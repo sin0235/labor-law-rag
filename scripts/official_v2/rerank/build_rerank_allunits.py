@@ -18,8 +18,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import score_rerank as rr
 
-from labor_law_rag.official.exact_reference import ExactReference
-from labor_law_rag.official.validity import in_force
+from labor_law_rag.official.corpus.validity import in_force
+from labor_law_rag.official.retrieval.exact_reference import ExactReference
 
 
 def main() -> None:

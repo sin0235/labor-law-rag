@@ -24,6 +24,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
+from typing import Any, Literal, overload
 
 from labor_law_rag.api.database import LexiDatabase
 from labor_law_rag.api.service import _CACHEABLE_STATUSES, _qa_cache_key
@@ -451,7 +452,8 @@ class RemoteGPUQAService:
         def handle_worker_event(event: dict) -> None:
             nonlocal seen_docs, seen_ev_count
             if event.get("substage") == "EVIDENCE_SELECTED":
-                meta = event.get("meta") if isinstance(event.get("meta"), dict) else {}
+                raw_meta = event.get("meta")
+                meta = raw_meta if isinstance(raw_meta, dict) else {}
                 docs = [
                     str(item).strip()
                     for item in (meta.get("documents") or [])
@@ -619,9 +621,15 @@ class RemoteCatalogProxy:
         self.worker_token = (worker_token or "").strip() or None
         self.cache_ttl_seconds = float(cache_ttl_seconds)
         self._lock = threading.Lock()
-        self._cache: dict[str, tuple[float, object]] = {}
+        self._cache: dict[str, tuple[float, Any]] = {}
 
-    def _get(self, path: str, *, as_text: bool = False):
+    @overload
+    def _get(self, path: str, *, as_text: Literal[False] = False) -> dict: ...
+
+    @overload
+    def _get(self, path: str, *, as_text: Literal[True]) -> str: ...
+
+    def _get(self, path: str, *, as_text: bool = False) -> Any:
         now = time.monotonic()
         with self._lock:
             hit = self._cache.get(path)

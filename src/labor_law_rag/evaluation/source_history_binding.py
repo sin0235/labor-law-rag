@@ -68,6 +68,7 @@ def _project(text, unit_text, article_heading=None, block_projection=None):
 
 def _source_text(clause, project_root):
     pdf = None
+    html: str | None = None
     if clause["source"].get("source_format") in PDF_SOURCE_FORMATS:
         pdf = load_pdf_source(clause["source"], project_root)
         text, content_hash = pdf["text"], pdf["source_content_sha256"]
@@ -94,7 +95,7 @@ def _source_text(clause, project_root):
     article_heading = None
     block_projection = None
     fragment = text[span["start"] : span["end"]]
-    if pdf is None:
+    if pdf is None and html is not None:
         parser = _HtmlElements()
         parser.feed(html)
         parser.close()

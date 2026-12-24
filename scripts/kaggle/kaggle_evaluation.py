@@ -1054,23 +1054,17 @@ def _prepare_job(
         "benchmark_executed": False,
         "responsible_person": "Trần Phúc Toàn",
     }
-    if (
-        cohort_config is not None
-        or source_evidence_config is not None
-        or source_gold_assertions_config is not None
-        or temporal_alignment_config is not None
-        or family_audit_config is not None
-        or gold_author_config is not None
-    ):
+    selected_config = (
+        cohort_config
+        or source_evidence_config
+        or source_gold_assertions_config
+        or temporal_alignment_config
+        or family_audit_config
+        or gold_author_config
+    )
+    if selected_config is not None:
         result["original_config_sha256"] = original_config_sha256
-        result["transport_config_sha256"] = input_hashes[
-            cohort_config
-            or source_evidence_config
-            or source_gold_assertions_config
-            or temporal_alignment_config
-            or family_audit_config
-            or gold_author_config
-        ]
+        result["transport_config_sha256"] = input_hashes[selected_config]
         result["input_dataset"] = dataset_id
     output_dir.mkdir(parents=True)
     (output_dir / "run_dataset.py").write_text(code, encoding="utf-8")

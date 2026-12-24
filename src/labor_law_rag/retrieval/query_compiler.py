@@ -1125,7 +1125,7 @@ def _question_facts(question: str) -> tuple[list[dict], set[tuple[int, int]], li
                 )
             ):
                 action = candidate
-        if action is not None:
+        if action is not None and action.lastgroup is not None:
             kind = _EVENT_ACTIONS[int(action.lastgroup[1:])][0]
             candidates.append(
                 (kind, min(action.start(), ds["start"]), max(action.end(), ds["end"]), date_match)
@@ -1537,8 +1537,10 @@ def _implicit_issue_time(
             )
             or any(
                 fact.get("type") == "USER_CONTEXT"
-                and fact["source_span"]["start"] <= m["source_span"]["start"]
-                and m["source_span"]["end"] <= fact["source_span"]["end"]
+                and (fact_span := fact.get("source_span")) is not None
+                and (m_span := m.get("source_span")) is not None
+                and fact_span["start"] <= m_span["start"]
+                and m_span["end"] <= fact_span["end"]
                 for fact in facts
             )
         )
@@ -1554,12 +1556,20 @@ def _implicit_issue_time(
             and m not in background_periods
         ]
         if (
-            len({(m["calendar_interval"]["start"], m["calendar_interval"]["end"]) for m in periods})
+            len(
+                {
+                    (ci["start"], ci["end"])
+                    for m in periods
+                    if (ci := m["calendar_interval"]) is not None
+                }
+            )
             != 1
         ):
             periods = []
     if periods:
-        unique = {(m["calendar_interval"]["start"], m["calendar_interval"]["end"]) for m in periods}
+        unique = {
+            (ci["start"], ci["end"]) for m in periods if (ci := m["calendar_interval"]) is not None
+        }
         if len(unique) == 1:
             mention = periods[0]
             interval = mention["calendar_interval"]

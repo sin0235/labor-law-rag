@@ -3,6 +3,7 @@ import inspect
 import json
 from copy import deepcopy
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -19,7 +20,7 @@ def test_promotion_stage_accepts_review_resolution_path():
 
 
 def _fixture():
-    transition = {
+    transition: dict[str, Any] = {
         "transition_candidate_id": "transition-1",
         "provision_id": "provision-1",
         "source_action_candidate_id": "action-candidate-1",

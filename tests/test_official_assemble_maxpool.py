@@ -14,6 +14,7 @@ SCRIPT = (
     / "assemble_maxpool_scores.py"
 )
 spec = importlib.util.spec_from_file_location("assemble_maxpool", SCRIPT)
+assert spec is not None and spec.loader is not None
 maxpool = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(maxpool)
 

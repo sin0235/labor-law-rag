@@ -23,7 +23,7 @@ import re
 import threading
 from pathlib import Path
 
-from labor_law_rag.official.validity import in_force
+from labor_law_rag.official.corpus.validity import in_force
 
 NAMES = ("train", "train_external", "train_syn")
 ARTICLE_CHARS = 3000
@@ -87,6 +87,8 @@ def _load_call():
     spec = importlib.util.spec_from_file_location(
         "sq", Path(__file__).resolve().parents[2] / "synthetic" / "synthetic_queries_v2.py"
     )
+    if spec is None or spec.loader is None:
+        raise RuntimeError("Không thể nạp module synthetic_queries_v2")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module.make_call
@@ -136,7 +138,10 @@ def cmd_review(args) -> None:
         )
         try:
             reply = call(args.model, [{"role": "user", "content": prompt}], 2000)
-            v = json.loads(re.search(r"\{.*\}", reply, re.DOTALL).group(0))
+            match = re.search(r"\{.*\}", reply, re.DOTALL)
+            if match is None:
+                raise ValueError("không tìm thấy JSON trong phản hồi")
+            v = json.loads(match.group(0))
             if v.get("verdict") not in {"dung", "mot_phan", "khong"}:
                 raise ValueError(f"verdict lạ: {v.get('verdict')!r}")
             out = {
@@ -240,7 +245,7 @@ def cmd_apply(args) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     sub = parser.add_subparsers(dest="cmd", required=True)
     for name, func in (("cap", cmd_cap), ("review", cmd_review), ("apply", cmd_apply)):
         p = sub.add_parser(name)

@@ -44,10 +44,11 @@ import re
 import shutil
 import time
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from functools import partial
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import torch
@@ -163,6 +164,8 @@ def verified_inputs(run: RunConfig) -> dict[str, Path]:
             raise DenseTrainingError(f"lệch sha256 so với YAML: {data.extra_dev}")
         paths["extra_dev"] = extra
     if data.pairs_extra is not None:
+        if not data.extra_dev_root:
+            raise DenseTrainingError("data.pairs_extra đặt mà thiếu extra_dev_root (mount gói phụ)")
         pairs_extra = Path(data.extra_dev_root) / data.pairs_extra
         if _sha256(pairs_extra) != data.pairs_extra_sha256:
             raise DenseTrainingError(f"lệch sha256 so với YAML: {data.pairs_extra}")
@@ -302,7 +305,9 @@ def parse_queries(rows: list[dict], unit_ids: set[str]) -> list[Query]:
     return queries
 
 
-def drop_negatives(queries: list[Query], types: list[str]) -> tuple[list[Query], dict[str, int]]:
+def drop_negatives(
+    queries: list[Query], types: Sequence[str]
+) -> tuple[list[Query], dict[str, int]]:
     """Bỏ các negative có `type` trong `types`; trả câu đã lọc và số negative bị bỏ theo loại.
 
     Câu hỏi không còn hard negative vẫn train bằng in-batch negative (`build_neg_type`).
@@ -721,6 +726,7 @@ def backward_batch(
                     )
                 rep_emb[idx] = emb.to(device)
                 chunks.append((w, idx, features, state))
+        assert rep_emb is not None
         cached.append((rep_emb.detach().requires_grad_(), chunks, lengths))
     _phase_end(device, started, "encode", diag)
     # Bước 2: loss trên embedding, lấy gradient theo embedding.
@@ -784,7 +790,8 @@ def backward_training_batch(
         gc.collect()
         if device.type == "cuda":
             torch.cuda.empty_cache()
-        _set_rng_state(rng)
+        if rng is not None:
+            _set_rng_state(rng)
         budget = max(1, budget // 2)
         retries += 1
         print(
@@ -1237,6 +1244,7 @@ def evaluate_dev(
                         _mrr(ranked_articles, gold_articles, MRR_CUTOFF)["value"]
                     )
                 if rankings_path is not None and origin in target_origins:
+                    assert step is not None
                     ranking_rows.append(
                         {
                             "query_id": q.query_id,
@@ -1661,7 +1669,7 @@ def optimizer_step(parameters, optimizer, scheduler, scaler, max_grad_norm) -> t
 
 @dataclass
 class Prepared:
-    model: object
+    model: Any
     corpus: Corpus
     view: CorpusView
     lengths: dict[str, int]
@@ -1843,31 +1851,35 @@ def train(
     if rewind_to_best and resume_from is None:
         raise DenseTrainingError("--rewind-to-best chỉ dùng khi resume")
     out = Path(run.output_dir)
-    device = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
-    amp = _amp_dtype(cfg.train.precision, device)
+    torch_device = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
+    amp = _amp_dtype(cfg.train.precision, torch_device)
     paths = verified_inputs(run)
     inputs_sha = {key: _sha256(path) for key, path in sorted(paths.items())}
 
-    resume_from = Path(resume_from) if resume_from is not None else None
-    if resume_from is None and out.exists() and any(out.iterdir()):
+    resume_path = Path(resume_from) if resume_from is not None else None
+    if resume_path is None and out.exists() and any(out.iterdir()):
         raise DenseTrainingError(f"{out} đã có dữ liệu; dùng --resume-from hoặc thư mục mới")
     state = (
-        _prepare_resume(resume_from, out, record, inputs_sha, rewind_to_best)
-        if resume_from
+        _prepare_resume(resume_path, out, record, inputs_sha, rewind_to_best)
+        if resume_path is not None
         else None
     )
-    last_dir = checkpoint_dir(resume_from, "last") if state else None
-    if state:
+    last_dir = (
+        checkpoint_dir(resume_path, "last")
+        if state is not None and resume_path is not None
+        else None
+    )
+    if state is not None:
         sweep_leftovers(out)
 
     _seed_all(run.seed)
-    model_dir = str(last_dir / "model") if state else None
-    if state and rewind_to_best:
-        best_dir = checkpoint_dir(resume_from, "best")
+    model_dir = str(last_dir / "model") if last_dir is not None else None
+    if state is not None and rewind_to_best and resume_path is not None:
+        best_dir = checkpoint_dir(resume_path, "best")
         if best_dir is None:
-            raise DenseTrainingError(f"{resume_from} không có best/ để tua về")
+            raise DenseTrainingError(f"{resume_path} không có best/ để tua về")
         model_dir = str(best_dir)
-    prep = prepare_run(run, paths, device, model_dir)
+    prep = prepare_run(run, paths, torch_device, model_dir)
     model, corpus, view, lengths = prep.model, prep.corpus, prep.view, prep.lengths
     train_rows, dev_rows, dropped = prep.train_rows, prep.dev_rows, prep.dropped
     max_len = cfg.model.max_seq_length
@@ -1876,6 +1888,7 @@ def train(
     steps_per_epoch = math.ceil(len(train_rows) / batch_size)
     optimizer = torch.optim.AdamW(_decay_groups(model, cfg.train.weight_decay), lr=run.lr)
     if plateau:  # lr hằng sau warmup cố định, max_epochs chỉ là trần; giảm lr do lr_control
+        assert cfg.train.max_epochs is not None and cfg.train.warmup_steps is not None
         total_steps = cfg.train.max_epochs * steps_per_epoch
         warmup_steps = cfg.train.warmup_steps
         scheduler = get_constant_schedule_with_warmup(optimizer, warmup_steps)
@@ -1883,11 +1896,14 @@ def train(
         cfg.train.max_epochs is None
     ):  # train tới bão hòa: không biết tổng bước nên lr giữ hằng sau warmup
         total_steps = None
-        warmup_steps = cfg.train.warmup_steps or math.ceil(
-            cfg.train.warmup_epochs * steps_per_epoch
-        )
+        if cfg.train.warmup_steps is not None:
+            warmup_steps = cfg.train.warmup_steps
+        else:
+            assert cfg.train.warmup_epochs is not None
+            warmup_steps = math.ceil(cfg.train.warmup_epochs * steps_per_epoch)
         scheduler = get_constant_schedule_with_warmup(optimizer, warmup_steps)
     else:
+        assert cfg.train.warmup_ratio is not None
         total_steps = cfg.train.max_epochs * steps_per_epoch
         warmup_steps = math.ceil(cfg.train.warmup_ratio * total_steps)
         decay = (
@@ -1896,7 +1912,7 @@ def train(
             else get_linear_schedule_with_warmup
         )
         scheduler = decay(optimizer, warmup_steps, total_steps)
-    scaler = torch.amp.GradScaler(device.type) if amp == torch.float16 else None
+    scaler = torch.amp.GradScaler(torch_device.type) if amp == torch.float16 else None
 
     if state is None:
         state = {
@@ -1915,7 +1931,10 @@ def train(
         }
         dev_rows_kept: list[dict] = []
     else:
-        resumed = torch.load(last_dir / "optimizer.pt", map_location=device, weights_only=False)
+        assert last_dir is not None
+        resumed = torch.load(
+            last_dir / "optimizer.pt", map_location=torch_device, weights_only=False
+        )
         optimizer.load_state_dict(resumed["optimizer"])
         scheduler.load_state_dict(resumed["scheduler"])
         if scaler is not None:
@@ -1966,7 +1985,7 @@ def train(
     session = {
         "started_step": state["step"],
         "max_steps": max_steps,
-        "resumed": resume_from is not None,
+        "resumed": resume_path is not None,
         **(
             {"rewound_from_step": state["rewound_from_step"]}
             if rewind_to_best and "rewound_from_step" in state
@@ -1988,10 +2007,14 @@ def train(
             "total_steps": total_steps,
             "warmup_steps": warmup_steps,
         },
-        "device": _device_info(device),
+        "device": _device_info(torch_device),
     }
     budget_s = cfg.train.time_budget_hours * 3600 if cfg.train.time_budget_hours else None
-    every = cfg.eval.every_steps or math.ceil(steps_per_epoch / cfg.eval.evals_per_epoch)
+    if cfg.eval.every_steps is not None:
+        every = cfg.eval.every_steps
+    else:
+        assert cfg.eval.evals_per_epoch is not None
+        every = math.ceil(steps_per_epoch / cfg.eval.evals_per_epoch)
     record_extra["schedule"]["eval_every_steps"] = every
     dev_pipeline = prep.dev_pipeline
     if dev_pipeline is not None:
@@ -2029,6 +2052,7 @@ def train(
         cache = {}
         if "mine_rerank_cache" in paths:
             cache = {(r["q"], r["u"]): r["s"] for r in _read_jsonl(paths["mine_rerank_cache"])}
+        assert cfg.data.mine_rerank_revision is not None
         reranker = MineReranker(
             yuanbao_scorer(cfg.data.mine_rerank_model, cfg.data.mine_rerank_revision, rr_device),
             {q.query_id: q.text for q in mine_rows},
@@ -2061,11 +2085,12 @@ def train(
     encode_helpers = train_helpers or make_encode_helpers(model, cfg.eval.encode_devices)
     if train_helpers:
         print(
-            f"[train] GradCache song song trên {device} + {cfg.train.parallel_devices}", flush=True
+            f"[train] GradCache song song trên {torch_device} + {cfg.train.parallel_devices}",
+            flush=True,
         )
     if encode_helpers:
         devices = cfg.train.parallel_devices or cfg.eval.encode_devices
-        print(f"[eval] encode corpus song song trên {device} + {devices}", flush=True)
+        print(f"[eval] encode corpus song song trên {torch_device} + {devices}", flush=True)
 
     current_mined: dict = {}
     if cfg.data.mine_dense_keep and (out / MINED_FILE).exists():  # resume: N_DENSE đang dùng
@@ -2147,7 +2172,9 @@ def train(
         model.eval()
         if encode_helpers:
             sync_helpers(model, encode_helpers)
-        encoded = encode_corpus(model, corpus, device, amp, cfg.eval.batch_tokens, encode_helpers)
+        encoded = encode_corpus(
+            model, corpus, torch_device, amp, cfg.eval.batch_tokens, encode_helpers
+        )
         metrics = evaluate_dev(
             model,
             corpus,
@@ -2155,7 +2182,7 @@ def train(
             lengths,
             cfg.eval.ks,
             max_len,
-            device,
+            torch_device,
             amp,
             cfg.eval.batch_tokens,
             article_of=prep.view.article,
@@ -2173,11 +2200,11 @@ def train(
                 dev_pipeline,
                 dev_rows,
                 lengths,
-                device,
+                torch_device,
                 amp,
                 cfg.eval.batch_tokens,
             )
-            check_pipeline_parity(metrics["OFFICIAL_QA_PIPELINE"], step, resume_from, cfg.model)
+            check_pipeline_parity(metrics["OFFICIAL_QA_PIPELINE"], step, resume_path, cfg.model)
         if cfg.data.mine_dense_keep:
             mined, mine_stats = mine_dense_negatives(
                 model,
@@ -2186,7 +2213,7 @@ def train(
                 encoded,
                 mine_rows,
                 lengths,
-                device,
+                torch_device,
                 amp,
                 cfg.eval.batch_tokens,
                 cfg.data.mine_dense_keep,
@@ -2208,7 +2235,7 @@ def train(
             else:
                 apply_mined(step, mined, mine_stats, logger)
         del encoded
-        if device.type == "cuda":
+        if torch_device.type == "cuda":
             torch.cuda.empty_cache()
         model.train(was_training)
         epoch = step / steps_per_epoch
@@ -2295,7 +2322,7 @@ def train(
                 model,
                 batch,
                 run.temperature,
-                device,
+                torch_device,
                 amp,
                 scaler,
                 cfg.train.gradcache_mini_batch_tokens,
@@ -2328,11 +2355,11 @@ def train(
             }
             if math.isfinite(grad_norm):
                 values["grad_norm"] = grad_norm
-            if device.type == "cuda":
+            if torch_device.type == "cuda":
                 # Đỉnh của bước: pha encode (bộ đếm riêng) và pha encode lại + bước optimizer.
                 values["cuda_max_mem_gb"] = max(
                     result.stats.get("mem_peak_encode_gb", 0.0),
-                    torch.cuda.max_memory_allocated(device) / 2**30,
+                    torch.cuda.max_memory_allocated(torch_device) / 2**30,
                 )
             epoch = step / steps_per_epoch
             logger.log(step, "train", values, epoch=epoch)

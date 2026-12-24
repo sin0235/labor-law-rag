@@ -17,6 +17,7 @@ _SOURCE = (
     .replace("__COMMIT__", "")
 )
 _spec = importlib.util.spec_from_loader("train_runner", loader=None)
+assert _spec is not None
 runner = importlib.util.module_from_spec(_spec)
 exec(compile(_SOURCE, str(_PATH), "exec"), runner.__dict__)  # noqa: S102 - mẫu của repo
 
@@ -212,8 +213,8 @@ def test_build_kernels_slug_validation():
     """build_kernels phải kiểm tra slug <= 50 ký tự và xử lý resume theo --slug."""
     bk_path = _PATH.with_name("build_kernels.py")
     spec = importlib.util.spec_from_file_location("build_kernels", bk_path)
+    assert spec is not None and spec.loader is not None
     bk = importlib.util.module_from_spec(spec)
-    assert spec.loader is not None
     spec.loader.exec_module(bk)
 
     assert bk._validated_slug("tlcn-mmbert-mix4k3k-v5-s11") == "tlcn-mmbert-mix4k3k-v5-s11"

@@ -1,6 +1,6 @@
 """Tách Điều dài thành unit (official/units.split_text), sửa 22/11/2026."""
 
-from labor_law_rag.official import units
+from labor_law_rag.official.corpus import units
 
 
 def _row(head, clauses, text=None):
@@ -65,7 +65,7 @@ def test_intro_before_first_clause_is_kept_when_split():
 
 def test_header_drops_repeated_label_suffix():
     """Nhãn lặp `1~2` là khóa nội bộ, không được vào văn bản mã hóa (rà r8, 23/11/2026)."""
-    from labor_law_rag.official.units import header
+    from labor_law_rag.official.corpus.units import header
 
     doc = {"number": "SO", "title": "Tên"}
     row = {

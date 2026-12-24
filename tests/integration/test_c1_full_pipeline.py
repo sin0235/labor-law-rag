@@ -126,7 +126,7 @@ def full_pipeline(tmp_path, monkeypatch):
     seed_hits = [hit for hit in hits if hit["source_entity_id"] == source["source_entity_id"]]
     assert seed_hits
     monkeypatch.setattr(pipeline.bm25, "retrieve", lambda *_args, **_options: seed_hits)
-    pipeline.dense = SimpleNamespace(retrieve=lambda *_args, **_options: [])
+    monkeypatch.setattr(pipeline, "dense", SimpleNamespace(retrieve=lambda *_args, **_options: []))
     monkeypatch.setattr(c1_pipeline, "retrieve_exact_reference_seeds", lambda *_args, **_opts: [])
     return pipeline, graph, units_path, rows, versions
 

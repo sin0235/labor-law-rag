@@ -337,7 +337,7 @@ def build_source_coverage(
     )
     phapdien_record = records.get(phapdien_artifact["artifact_key"]) if phapdien_artifact else None
     support, topic_stats = {}, []
-    if phapdien_record is not None:
+    if phapdien_artifact is not None and phapdien_record is not None:
         support, topic_stats = _phapdien_support(
             Path(phapdien_record["storage_path"]), phapdien_artifact, phapdien_record
         )

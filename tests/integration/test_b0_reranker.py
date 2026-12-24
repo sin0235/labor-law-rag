@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 import torch
@@ -523,7 +524,8 @@ def test_context_empty_budget_exhausted_and_invalid_budget():
     assert result["generator_context"] == {"evidence": [], "text": ""}
     for invalid in (0, -1, True, 1.5):
         with pytest.raises(reranker.B0RerankerError, match="token_budget"):
-            reranker.select_b0_context([], tokenizer, token_budget=invalid)
+            # Cố tình truyền sai kiểu để kiểm tra xác thực runtime.
+            reranker.select_b0_context([], tokenizer, token_budget=cast(Any, invalid))
 
 
 def test_context_rejects_extra_metadata_and_nonfinite_scores():

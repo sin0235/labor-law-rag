@@ -234,8 +234,9 @@ def _derive(args, question_edges, previous_exclusions):
 
 def _code_hashes():
     return {
-        Path(m.__file__).name: digest(Path(m.__file__).read_bytes())
+        Path(path).name: digest(Path(path).read_bytes())
         for m in (cohort, cohort_sources, dataset, source_families, source_text)
+        if (path := m.__file__) is not None
     }
 
 

@@ -10,7 +10,7 @@ import argparse
 import json
 from pathlib import Path
 
-from labor_law_rag.official.combined import paired_diff
+from labor_law_rag.official.retrieval.combined import paired_diff
 
 METRICS = ("R@1", "R@5", "R@10", "MRR@10")
 

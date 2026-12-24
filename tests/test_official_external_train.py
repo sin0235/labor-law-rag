@@ -1,4 +1,4 @@
-from labor_law_rag.official.external_train import is_trivial
+from labor_law_rag.official.dataset.external_train import is_trivial
 
 
 def test_keeps_only_questions_with_at_least_18_words():

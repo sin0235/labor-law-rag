@@ -24,15 +24,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.append(str(Path(__file__).resolve().parents[1] / "retrieval"))
 import score_rankings as sr
 
-from labor_law_rag.official.context_eval import evaluate_contexts, score_context
-from labor_law_rag.official.context_expand import ArticleIndex
-from labor_law_rag.official.evidence import (
+from labor_law_rag.official.evaluation.context_eval import evaluate_contexts, score_context
+from labor_law_rag.official.evidence_selection.context_expand import ArticleIndex
+from labor_law_rag.official.evidence_selection.evidence import (
     ANSWERING,
     OFFICIAL,
     SelectorConfig,
     select_evidence,
 )
-from labor_law_rag.official.selection import (
+from labor_law_rag.official.evidence_selection.selection import (
     equivalence_map,
     pack_greedy,
     pack_prefix,

@@ -20,7 +20,7 @@ for _parent in Path(__file__).resolve().parents:
     if (_parent / "src" / "labor_law_rag").is_dir():
         sys.path.insert(0, str(_parent / "src"))
         break
-from labor_law_rag.official.evaluate import bootstrap_ci, metrics, rrf
+from labor_law_rag.official.evaluation.evaluate import bootstrap_ci, metrics, rrf
 
 TOKENIZER = {"lower": True, "token_pattern": r"(?u)\b\w+\b", "stopwords": None}
 INSTRUCT = "Instruct: Given a Vietnamese legal question, retrieve the legal articles that answer it\nQuery: "
@@ -97,18 +97,22 @@ def main() -> None:
     plans = {"bm25": None} | {m: MODELS[m] for m in args.models}
     for name, plan in plans.items():
         dense, info = {}, {}
+        model = None
+        qprefix = ""
+        load_model = None
         if plan:
             from sentence_transformers import SentenceTransformer  # chỉ import khi cần
 
             model_id, qprefix, dprefix = plan
             sha = "local" if model_id.startswith("local:") else revision(model_id)
             info = {"model": model_id, "revision": sha, "max_len": args.max_len}
-            model = None  # nạp khi thật sự cần mã hóa (đã có cache thì không nạp)
 
-            def get_model(model_id=model_id, sha=sha):
+            def _load_model(model_id=model_id, sha=sha):
                 m = SentenceTransformer(model_id, revision=sha, device=args.device)
                 m.max_seq_length = args.max_len
                 return m
+
+            load_model = _load_model
 
             for year, units in corpus.items():
                 if canon[year] != year:
@@ -117,7 +121,7 @@ def main() -> None:
                 if cache.exists():
                     matrix = np.load(cache)
                 else:
-                    model = model or get_model()
+                    model = model or load_model()
                     matrix = model.encode(
                         [dprefix + u["text"] for u in units],
                         batch_size=16,
@@ -136,7 +140,9 @@ def main() -> None:
                 if qcache.exists():
                     qv = np.load(qcache)
                 else:
-                    model = model or get_model()
+                    if load_model is None:
+                        raise RuntimeError("Thiếu hàm nạp model cho chế độ dense")
+                    model = model or load_model()
                     qv = model.encode(
                         [qprefix + q["query"] for q in qs], batch_size=32, normalize_embeddings=True
                     )

@@ -42,7 +42,10 @@ def test_family_job_preserves_frozen_bytes_and_uses_private_cpu_transport(tmp_pa
     config = next(
         n.value.value
         for n in tree.body
-        if isinstance(n, ast.Assign) and n.targets[0].id == "FAMILY_AUDIT_CONFIG"
+        if isinstance(n, ast.Assign)
+        and isinstance(n.targets[0], ast.Name)
+        and n.targets[0].id == "FAMILY_AUDIT_CONFIG"
+        and isinstance(n.value, ast.Constant)
     )
     assert config == "configs/evaluation/family_audit_job.json"
     with zipfile.ZipFile(output / "dataset/cohort_payload.bin") as archive:
@@ -794,7 +797,10 @@ def test_source_assertions_job_runs_cpu_worker_and_archives_both_outputs(tmp_pat
     config = next(
         node.value.value
         for node in tree.body
-        if isinstance(node, ast.Assign) and node.targets[0].id == "SOURCE_GOLD_ASSERTIONS_CONFIG"
+        if isinstance(node, ast.Assign)
+        and isinstance(node.targets[0], ast.Name)
+        and node.targets[0].id == "SOURCE_GOLD_ASSERTIONS_CONFIG"
+        and isinstance(node.value, ast.Constant)
     )
     assert config == "configs/evaluation/source_gold_assertions_job.json"
     with zipfile.ZipFile(output / "dataset/cohort_payload.bin") as archive:

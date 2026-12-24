@@ -28,7 +28,7 @@ import judge_topk_llm as jt
 import score_rankings as sr
 import score_rerank as rr
 
-from labor_law_rag.official.exact_reference import ExactReference
+from labor_law_rag.official.retrieval.exact_reference import ExactReference
 
 
 def _rows(path: Path) -> list[dict]:
@@ -136,6 +136,8 @@ def cmd_run(args) -> None:
     spec = importlib.util.spec_from_file_location(
         "sq", Path(__file__).resolve().parents[2] / "synthetic" / "synthetic_queries_v2.py"
     )
+    if spec is None or spec.loader is None:
+        raise RuntimeError("Không thể nạp module synthetic_queries_v2")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     call = module.make_call(

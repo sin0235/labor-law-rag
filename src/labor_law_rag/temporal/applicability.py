@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 import re
 from datetime import datetime
+from typing import NoReturn
 
 from labor_law_rag.temporal import eligibility as _eligibility
 
@@ -40,7 +41,7 @@ class ApplicabilityError(_eligibility.QueryEligibilityError):
     """Lỗi schema hoặc liên kết hash/provenance của policy Applicability."""
 
 
-def _fail(message: str) -> None:
+def _fail(message: str) -> NoReturn:
     raise ApplicabilityError(message)
 
 
@@ -669,11 +670,12 @@ def _evaluate_policy(
                 reason = valid_to_or_reason or "UNKNOWN_EFFECTIVITY_BOUND"
         else:
             interval = issue.get("legal_interval")
-            overlaps = valid_from <= interval["end"] and (
-                valid_to_or_reason is None or valid_to_or_reason > interval["start"]
-            )
-            status = "TRUE" if overlaps else "FALSE"
-            reason = "HISTORY_INTERVAL_OVERLAP" if overlaps else "NO_HISTORICAL_OVERLAP"
+            if isinstance(interval, dict):
+                overlaps = valid_from <= interval["end"] and (
+                    valid_to_or_reason is None or valid_to_or_reason > interval["start"]
+                )
+                status = "TRUE" if overlaps else "FALSE"
+                reason = "HISTORY_INTERVAL_OVERLAP" if overlaps else "NO_HISTORICAL_OVERLAP"
 
     if basis == "TRANSITION" and status == "TRUE":
         valid_from, bound_or_reason = _eligibility._effectivity(target, snapshot_cutoff)
@@ -727,6 +729,8 @@ def _automatic_decision(
             "reason_code": reason,
         }
 
+    query_start = ""
+    query_end = ""
     if issue.get("time_basis") == "UNRESOLVED":
         return _unknown(issue, unit, "MISSING_LEGAL_TIME", basis=basis)
     if basis == "ORDINARY":
@@ -794,7 +798,9 @@ def _automatic_decision(
         return _unknown(
             issue,
             unit,
-            metadata_reason if basis == "ORDINARY" else valid_to_or_reason,
+            metadata_reason
+            if basis == "ORDINARY"
+            else (valid_to_or_reason or "UNKNOWN_EFFECTIVITY_BOUND"),
             basis=basis,
         )
     if unit.get("normative_retrieval_eligible") is False:

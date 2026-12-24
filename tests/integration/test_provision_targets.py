@@ -61,6 +61,7 @@ def test_attached_instrument_target_keeps_body_identity_separate_and_replays_sco
         [body, attached], title, [marker], "12/CP"
     )
     assert nodes == [attached]
+    assert proof is not None
     assert not provision_targets._attached_instrument_matches(
         [body, attached], title, [marker], "99/CP"
     )[0]
@@ -148,7 +149,9 @@ def test_article_before_anchor_preserves_explicit_chapter():
     assert complete
     assert refs == [{"reference_raw": raw, "structure_key": ["ARTICLE:101a"]}]
     assert provision_targets._addition_anchor(refs[0]) == ("ARTICLE:102",)
-    assert provision_targets._ARTICLE_INSERTION.fullmatch(raw)["chapter"] == "IX"
+    match = provision_targets._ARTICLE_INSERTION.fullmatch(raw)
+    assert match is not None
+    assert match["chapter"] == "IX"
 
 
 def test_article_list_uses_explicit_after_anchor_only():

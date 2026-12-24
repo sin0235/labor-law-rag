@@ -38,7 +38,10 @@ def read_evaluation_plan(path):
             ]
             if len(members) != 1:
                 raise ValueError(f"{path}: evaluation_plan_v30.json không duy nhất")
-            raw = archive.extractfile(members[0]).read()
+            extracted = archive.extractfile(members[0])
+            if extracted is None:
+                raise ValueError(f"{path}: không thể đọc evaluation_plan_v30.json")
+            raw = extracted.read()
     else:
         raw = path.read_bytes()
     return json.loads(raw), hashlib.sha256(raw).hexdigest()

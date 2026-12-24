@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from datetime import date
 
 _ROLES = (
@@ -242,7 +243,7 @@ def review_schema(issues: list[dict]) -> dict:
 
 def structured_prefix(
     tokenizer_data, schemas: list[dict], prompt_length: int, eos_token_id: int
-) -> callable:
+) -> Callable:
     """Tạo prefix decoder độc lập cho mỗi phần tử trong batch."""
     import llguidance
     import numpy as np

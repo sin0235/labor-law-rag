@@ -37,7 +37,7 @@ class _DiskActionRows:
             prefix="labor-law-rag-actions-", dir=directory
         )
         self._path = Path(self._directory.name) / "actions.sqlite3"
-        self._writer = sqlite3.connect(self._path)
+        self._writer: sqlite3.Connection | None = sqlite3.connect(self._path)
         self._writer.execute("PRAGMA journal_mode = OFF")
         self._writer.execute("PRAGMA synchronous = OFF")
         self._writer.execute("PRAGMA temp_store = FILE")
@@ -51,6 +51,8 @@ class _DiskActionRows:
         self._count = 0
 
     def append(self, item: str, decision: str) -> None:
+        if self._writer is None:
+            raise ReconstructionError("action rows writer is closed")
         self._writer.execute("INSERT INTO actions(item, decision) VALUES (?, ?)", (item, decision))
         self._count += 1
 
@@ -137,7 +139,9 @@ def _load_adjudicated_candidates(adjudication_dir: Path) -> tuple[dict, _DiskAct
                 indexed = decisions.execute(
                     "SELECT payload FROM records WHERE key = ?", (item["subject_id"],)
                 ).fetchone()
-                decision = json.loads(indexed[0]) if indexed is not None else None
+                if indexed is None:
+                    raise ReconstructionError(f"missing adjudication: {item['subject_id']}")
+                decision = json.loads(indexed[0])
                 if decision is None:
                     raise ReconstructionError(f"missing adjudication: {item['subject_id']}")
                 if item["subject_type"] == "EFFECTIVITY_CANDIDATE":
@@ -284,6 +288,13 @@ def _metadata_effectivity(
         return None
     start_locator = "$.data.effFrom"
     status_locator = "$.data.effStatus.name"
+    status_eligibility = {
+        "Còn hiệu lực": "ELIGIBLE_BY_OFFICIAL_STATUS",
+        "Hết hiệu lực một phần": "PARTIAL_BY_OFFICIAL_STATUS",
+        "Hết hiệu lực toàn bộ": "INELIGIBLE_BY_OFFICIAL_STATUS",
+        "Ngưng hiệu lực": "INELIGIBLE_BY_OFFICIAL_STATUS",
+        "Không còn phù hợp": "INELIGIBLE_BY_OFFICIAL_STATUS",
+    }
     result = {
         "valid_from": valid_from,
         "start_bound_state": "KNOWN",
@@ -293,13 +304,9 @@ def _metadata_effectivity(
         "start_bound_artifact_locator": start_locator,
         "end_bound_state": "UNKNOWN",
         "verification_status": "PARTIAL_START_VERIFIED_END_UNKNOWN",
-        "snapshot_eligibility": {
-            "Còn hiệu lực": "ELIGIBLE_BY_OFFICIAL_STATUS",
-            "Hết hiệu lực một phần": "PARTIAL_BY_OFFICIAL_STATUS",
-            "Hết hiệu lực toàn bộ": "INELIGIBLE_BY_OFFICIAL_STATUS",
-            "Ngưng hiệu lực": "INELIGIBLE_BY_OFFICIAL_STATUS",
-            "Không còn phù hợp": "INELIGIBLE_BY_OFFICIAL_STATUS",
-        }.get(status, "UNKNOWN"),
+        "snapshot_eligibility": (
+            status_eligibility.get(status, "UNKNOWN") if isinstance(status, str) else "UNKNOWN"
+        ),
     }
     if not isinstance(valid_to, str) or valid_to <= valid_from:
         return result | {"valid_to": None}
@@ -699,6 +706,8 @@ def _write_structure_snapshot(
                 raise ReconstructionError(f"duplicate structure node: {node_id}")
             seen.add(node_id)
             provision_id = _provision_id(node["node_candidate_id"])
+            if provision_id is None:
+                raise ReconstructionError(f"missing structure node id: {node_id}")
             context_only = node_id in (context_only_node_ids or ())
             parent_candidate_id = node.get("parent_node_candidate_id")
             parent_id = _provision_id(parent_candidate_id)
@@ -980,7 +989,7 @@ def reconstruct(
         if processing_scope is not None
         else None
     )
-    if processing_scope is not None:
+    if processing_scope is not None and evidence_pairs is not None:
         for item, _ in actions:
             if any(
                 (item["subject_id"], target["document_id"]) in evidence_pairs
@@ -999,7 +1008,7 @@ def reconstruct(
             if metadata
             else None
         )
-        if evidence is not None:
+        if evidence is not None and metadata is not None:
             effectivity_summary[document_id] = (summary or {}) | {
                 "reconciliation_status": "VERIFIED_OFFICIAL_METADATA_DATE",
                 "verified_dates": [metadata["valid_from"]],
@@ -1062,6 +1071,7 @@ def reconstruct(
             for target in item["candidate_target_documents"]:
                 if (
                     processing_scope is not None
+                    and evidence_pairs is not None
                     and (item["subject_id"], target["document_id"]) not in evidence_pairs
                 ):
                     counts["action_targets_outside_processing_scope"] += 1

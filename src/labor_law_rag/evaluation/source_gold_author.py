@@ -294,7 +294,7 @@ def _discovery(clauses):
 
 def _candidates(question, label, clauses, discovery):
     inverted, articles, documents = discovery
-    scores = Counter()
+    scores: dict[str, float] = defaultdict(float)
     query_tokens = _tokens(question)
     weights = {}
     for token in query_tokens:

@@ -12,6 +12,7 @@ import tempfile
 import zipfile
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
+from typing import Any
 from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -682,7 +683,7 @@ def collect_bundle(
             expected_sha256=digest,
         )
         config["verifier_policy_path"] = policy.as_posix()
-    if runtime_selected and c1_only and remote_generator is None:
+    if pointer is not None and runtime_selected and c1_only and remote_generator is None:
         receipt_path = _pointer_path(
             pointer,
             "verification_receipt_path",
@@ -1638,7 +1639,7 @@ def build_package(
     serve_seconds: int | None = None,
     secrets_dataset: str | None = None,
 ) -> Path:
-    bundle_options = {
+    bundle_options: dict[str, Any] = {
         key: value
         for key, value in (
             ("remote_generator", remote_generator),

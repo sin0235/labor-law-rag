@@ -27,8 +27,10 @@ import dataclasses
 import gzip
 import json
 from pathlib import Path
+from typing import cast
 
-from labor_law_rag.official.combined import (
+from labor_law_rag.official.evaluation.evaluate import rrf
+from labor_law_rag.official.retrieval.combined import (
     GRAPH_SEED_K,
     KS,
     amend_candidates,
@@ -42,11 +44,10 @@ from labor_law_rag.official.combined import (
     score_ranking,
     summarize,
 )
-from labor_law_rag.official.evaluate import rrf
-from labor_law_rag.official.exact_reference import ExactReference
-from labor_law_rag.official.graph import DocGraph
-from labor_law_rag.official.ranking import live_articles
-from labor_law_rag.official.sparse import load, query_tokens
+from labor_law_rag.official.retrieval.exact_reference import ExactReference
+from labor_law_rag.official.retrieval.graph import DocGraph
+from labor_law_rag.official.retrieval.ranking import live_articles
+from labor_law_rag.official.retrieval.sparse import load, query_tokens
 
 
 def read_rankings(path: Path) -> dict[str, list[str]]:
@@ -173,12 +174,14 @@ class GraphContext:
 
     def candidates(self, row: dict, ranked: list[str], graph_docs: int, mask) -> list[str]:
         near = list(self.graph.expand(graph_seeds(ranked, GRAPH_SEED_K), limit=graph_docs))
-        if self._scores_for != row["query_id"]:  # điểm BM25 của mọi unit, tính một lần mỗi câu
-            tokens = query_tokens(self.retriever, [row["query"]])[0]
+        if (
+            self._scores is None or self._scores_for != row["query_id"]
+        ):  # điểm BM25 của mọi unit, tính một lần mỗi câu
+            tokens = cast(list[str], query_tokens(self.retriever, [row["query"]])[0])
             self._scores, self._scores_for = self.retriever.get_scores(tokens), row["query_id"]
-        rows = sorted(
-            (i for d in near for i in self.doc_rows.get(d, [])), key=lambda i: -self._scores[i]
-        )
+        scores = self._scores
+        assert scores is not None
+        rows = sorted((i for d in near for i in self.doc_rows.get(d, [])), key=lambda i: -scores[i])
         return live_articles(
             (self.ids[i] for i in rows), self.article_of, self.validity_of, row["query_time"], mask
         )
@@ -195,10 +198,14 @@ def make_runs(r, bm25, dense, q1: Q1 | None = None) -> dict[str, list[str]]:
         if bm25 is not None and not tag.endswith("_nofilter"):
             runs[f"{tag}+bm25"] = hybrid(runs["bm25"], runs[tag])
     if q1 and q1.b0:
+        if q1.bm25_nofilter is None:
+            raise ValueError("Thiếu bm25_nofilter cho hệ B0")
         runs["b0"] = hybrid(
             drop_masked(q1.bm25_nofilter[r["query_id"]], mask), runs[f"{q1.b0}_nofilter"]
         )
     if q1 and q1.c1:
+        if q1.graph is None:
+            raise ValueError("Thiếu graph cho hệ C1")
         base = runs[f"{q1.c1}+bm25"]
         for d in q1.graph_docs:
             near = q1.graph.candidates(r, base, d, mask)
@@ -207,6 +214,8 @@ def make_runs(r, bm25, dense, q1: Q1 | None = None) -> dict[str, list[str]]:
     if q1 and q1.exact is not None:
         for label, (w_exact, w_dense, w_bm25) in q1.fusions.items():
             if q1.b0:  # B0: phiên bản mới nhất, không lọc hiệu lực
+                if q1.bm25_nofilter is None:
+                    raise ValueError("Thiếu bm25_nofilter cho hệ B0+x")
                 exact = (
                     q1.exact.refs(r["query"], r["query_time"], temporal=False, mask=mask)
                     if w_exact
@@ -221,6 +230,8 @@ def make_runs(r, bm25, dense, q1: Q1 | None = None) -> dict[str, list[str]]:
                     weights=(w_exact, w_dense, w_bm25),
                 )
             if q1.c1:  # C1 rút gọn: phiên bản theo ngày hỏi, lọc hiệu lực, rồi mở rộng văn bản
+                if q1.graph is None:
+                    raise ValueError("Thiếu graph cho hệ C1+x")
                 exact = (
                     q1.exact.refs(r["query"], r["query_time"], temporal=True, mask=mask)
                     if w_exact
@@ -233,10 +244,15 @@ def make_runs(r, bm25, dense, q1: Q1 | None = None) -> dict[str, list[str]]:
                     for e in q1.graph_extras:
                         runs[f"c1lite-d{d}-e{e}+x[{label}]"] = graph_extend(fused, near, e)
     if q1 and q1.q2:  # Q2: cùng exact, lọc hiệu lực, fusion và mở rộng văn bản, chỉ đổi khe dense
+        if q1.graph is None:
+            raise ValueError("Thiếu graph cho hệ Q2")
         w_exact, w_dense, w_bm25 = q1.q2_fusion
-        exact = (
-            q1.exact.refs(r["query"], r["query_time"], temporal=True, mask=mask) if w_exact else []
-        )
+        if w_exact:
+            if q1.exact is None:
+                raise ValueError("Thiếu exact cho hệ Q2")
+            exact = q1.exact.refs(r["query"], r["query_time"], temporal=True, mask=mask)
+        else:
+            exact = []
         for tag in q1.q2:
             if tag == "bm25":
                 fused = rrf([exact, runs["bm25"]], weights=(w_exact, w_bm25))
@@ -245,6 +261,8 @@ def make_runs(r, bm25, dense, q1: Q1 | None = None) -> dict[str, list[str]]:
             near = q1.graph.candidates(r, fused, q1.q2_graph[0], mask)
             runs[f"c1x[{tag}]"] = graph_extend(fused, near, q1.q2_graph[1])
             if q1.amend_links is not None and q1.amend_extras:
+                if q1.exact is None:
+                    raise ValueError("Thiếu exact cho mở rộng theo cạnh sửa đổi")
                 linked = amend_candidates(fused, q1.amend_links, q1.amend_seed_k)
                 units = [u for a in linked for u in q1.exact.units_of.get(a, ())]
                 live = live_articles(
@@ -255,11 +273,12 @@ def make_runs(r, bm25, dense, q1: Q1 | None = None) -> dict[str, list[str]]:
                         fused, [(live, extra), (near, q1.q2_graph[1])]
                     )
         for tag, (w_exact, w_dense, w_bm25) in q1.q2_tuned.items():
-            exact_t = (
-                q1.exact.refs(r["query"], r["query_time"], temporal=True, mask=mask)
-                if w_exact
-                else []
-            )
+            if w_exact:
+                if q1.exact is None:
+                    raise ValueError("Thiếu exact cho hệ Q2 tuned")
+                exact_t = q1.exact.refs(r["query"], r["query_time"], temporal=True, mask=mask)
+            else:
+                exact_t = []
             fused = rrf([exact_t, runs[tag], runs["bm25"]], weights=(w_exact, w_dense, w_bm25))
             near = q1.graph.candidates(r, fused, q1.q2_graph[0], mask)
             runs[f"c1xt[{tag}]"] = graph_extend(fused, near, q1.q2_graph[1])

@@ -9,6 +9,7 @@ import pytest
 
 _PATH = Path(__file__).resolve().parents[1] / "scripts/kaggle/dense_training/build_kernels.py"
 _spec = importlib.util.spec_from_file_location("build_kernels", _PATH)
+assert _spec is not None and _spec.loader is not None
 build_kernels = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(build_kernels)
 

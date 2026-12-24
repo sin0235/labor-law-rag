@@ -34,6 +34,7 @@ def test_b0_window_scores_collapse_to_article_max_before_rrf():
             "best_window_unit_id": "article-2-window-0",
         },
     ]
+    assert isinstance(dense, list)
     assert dense[0] == {
         "source_entity_id": "article-1",
         "score": 0.95,

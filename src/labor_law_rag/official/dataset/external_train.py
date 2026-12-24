@@ -14,7 +14,8 @@ import re
 import sys
 from pathlib import Path
 
-from .sparse import load, query_tokens, rank_by_query
+from labor_law_rag.official.retrieval.sparse import load, query_tokens, rank_by_query
+
 from .split import NEAR_DUP, shingles
 
 MIN_WORDS = 18  # chỉ giữ câu ngoài từ 18 từ trở lên (Toàn, 18/11/2026): câu ngắn kiểu "A là gì" lệch xa câu hỏi thật

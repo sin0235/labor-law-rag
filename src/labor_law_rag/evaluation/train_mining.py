@@ -188,7 +188,10 @@ def expand_article_groups(
     view: CorpusView, positive_groups: list[list[str]], article_keys: set[str]
 ) -> set[str]:
     """Bảo vệ trọn nhóm Điều cùng positive, kể cả các nhóm nối gián tiếp."""
-    groups = [{view.article[u] for u in positives} - {None} for positives in positive_groups]
+    groups = [
+        {a for u in positives if (a := view.article[u]) is not None}
+        for positives in positive_groups
+    ]
     protected = set(article_keys)
     while True:
         expanded = protected | {a for group in groups if group & protected for a in group}

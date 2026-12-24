@@ -11,7 +11,7 @@ import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
-from .validity import in_force
+from labor_law_rag.official.corpus.validity import in_force
 
 SOURCES = ("reference", "definition", "transition")
 MAX_RANGE = 20

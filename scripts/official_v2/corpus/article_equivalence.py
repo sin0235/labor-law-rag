@@ -9,7 +9,7 @@ import argparse
 import json
 from pathlib import Path
 
-from labor_law_rag.official.near_dup import near_duplicate_pairs
+from labor_law_rag.official.retrieval.near_dup import near_duplicate_pairs
 
 
 def main() -> None:

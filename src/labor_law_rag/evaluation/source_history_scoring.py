@@ -58,8 +58,11 @@ def _action_groups(action, clauses):
 
 
 def _coverage(groups, prompt_contexts, clauses, bindings=None):
+    covered_fn = None
     if bindings is not None:
         from .source_history_binding import covered_history_clause
+
+        covered_fn = covered_history_clause
 
     missing_by_group = {name: list(ids) for name, ids in groups.items()}
     for context_sha256, contexts in prompt_contexts.items():
@@ -68,8 +71,8 @@ def _coverage(groups, prompt_contexts, clauses, bindings=None):
                 clause_id
                 for clause_id in ids
                 if not (
-                    covered_history_clause(clauses[clause_id], contexts, bindings[clause_id])
-                    if bindings is not None
+                    covered_fn(clauses[clause_id], contexts, bindings[clause_id])
+                    if bindings is not None and covered_fn is not None
                     else _span_covered(clauses[clause_id], contexts)
                 )
             ]

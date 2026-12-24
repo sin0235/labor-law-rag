@@ -9,7 +9,7 @@ import json
 import time
 from pathlib import Path
 
-from labor_law_rag.official.near_dup import groups, near_duplicate_pairs
+from labor_law_rag.official.retrieval.near_dup import groups, near_duplicate_pairs
 
 
 def main() -> None:

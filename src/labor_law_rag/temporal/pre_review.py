@@ -12,6 +12,7 @@ import tempfile
 import unicodedata
 from collections import Counter
 from pathlib import Path
+from typing import Any
 from urllib.parse import quote, unquote, urlsplit
 
 from labor_law_rag.cross_document.action_targets import _normalized_number
@@ -86,7 +87,7 @@ def _official_url(value: str) -> bool:
     )
 
 
-def _json_field(row: dict, field: str, expected_type: type) -> tuple[object, str]:
+def _json_field(row: dict, field: str, expected_type: type) -> tuple[Any, str]:
     try:
         value = json.loads(row.get(field) or ("[]" if expected_type is list else "{}"))
     except json.JSONDecodeError:

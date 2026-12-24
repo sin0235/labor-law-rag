@@ -12,7 +12,7 @@ import collections
 import json
 from pathlib import Path
 
-from labor_law_rag.official.validity import in_force
+from labor_law_rag.official.corpus.validity import in_force
 
 
 def _rows(path: Path):

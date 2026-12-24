@@ -46,14 +46,16 @@ def parse_articles(content: str) -> list[dict]:
     chapter = section = None
     article: dict | None = None
     clause: dict | None = None
-    pending_title = None  # "Điều 5" hoặc "Chương II" mà tiêu đề nằm ở đoạn kế
+    pending_title: tuple[str, dict] | None = (
+        None  # "Điều 5" hoặc "Chương II" mà tiêu đề nằm ở đoạn kế
+    )
     for para in paragraphs(content):
         quoted = para.startswith(QUOTE_START)
         if pending_title is not None and not quoted:
             kind, node = pending_title
             pending_title = None
             if kind == "chapter":
-                chapter["title"] = para
+                node["title"] = para
                 continue
             if kind == "article" and not CLAUSE.match(para) and not POINT.match(para):
                 node["heading"] = para

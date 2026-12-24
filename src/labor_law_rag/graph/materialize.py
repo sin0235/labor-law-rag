@@ -294,7 +294,12 @@ def _build_nodes(
 
     identity_documents = _read_jsonl(identity_dir / "documents.jsonl", required=True)
     for row in identity_documents:
-        manifest_row = (artifact_records or {}).get(row.get("artifact_id"), {})
+        doc_artifact_id = row.get("artifact_id")
+        manifest_row = (
+            (artifact_records or {}).get(doc_artifact_id, {})
+            if isinstance(doc_artifact_id, str)
+            else {}
+        )
         artifact = _artifact_node({**manifest_row, **row}, snapshot_id)
         if artifact:
             _add_node(nodes, artifact, snapshot_id=snapshot_id)
@@ -437,9 +442,9 @@ def _eligible(row: dict[str, Any], *, input_ready: bool, relation: bool = False)
 
 def _edge(
     edge_type: str,
-    source_type: str,
+    source_type: object,
     source_id: object,
-    target_type: str,
+    target_type: object,
     target_id: object,
     *,
     snapshot_id: str,
@@ -448,7 +453,9 @@ def _edge(
 ) -> dict[str, Any] | None:
     if (
         edge_type not in _EDGE_TYPES
+        or not isinstance(source_type, str)
         or source_type not in _NODE_TYPES
+        or not isinstance(target_type, str)
         or target_type not in _NODE_TYPES
         or not isinstance(source_id, str)
         or not isinstance(target_id, str)
@@ -735,7 +742,7 @@ def _build_edges(
 
     for row in _read_jsonl(relation_dir / "normative_domain_relations.jsonl", required=True):
         raw_type = row.get("relation_type")
-        edge_type = _RELATION_TYPES.get(raw_type)
+        edge_type = _RELATION_TYPES.get(raw_type) if isinstance(raw_type, str) else None
         if raw_type in _ACTION_RELATION_TYPES:
             ledger.append({"reason": "ACTION_RELATION_REQUIRES_ACTION_NODE", "record": row})
             continue
@@ -1104,7 +1111,9 @@ def _content_action_edges(
 
     by_provision: dict[str, list[dict]] = {}
     for version in versions.values():
-        by_provision.setdefault(version.get("provision_id"), []).append(version)
+        prov_id = version.get("provision_id")
+        if isinstance(prov_id, str):
+            by_provision.setdefault(prov_id, []).append(version)
     edges: dict[str, dict] = {}
     ledger: list[dict] = []
     for action in actions:
@@ -1125,16 +1134,24 @@ def _content_action_edges(
             ledger.append({"reason": "ACTION_SOURCE_OR_TIME_PROOF_MISSING", "action_id": action_id})
             continue
         candidates = []
-        for version in by_provision.get(action.get("asserted_by_provision_id"), []):
+        asserted_prov_id = action.get("asserted_by_provision_id")
+        action_artifact_id = action.get("artifact_id")
+        for version in (
+            by_provision.get(asserted_prov_id, []) if isinstance(asserted_prov_id, str) else []
+        ):
             bound_action = _bind_action_version_span(
-                action, version, (source_nodes or {}).get(action.get("asserted_by_provision_id"))
+                action,
+                version,
+                (source_nodes or {}).get(asserted_prov_id)
+                if isinstance(asserted_prov_id, str)
+                else None,
             )
             if bound_action is None:
                 continue
             proof = version.get("source_content_verification")
             if not isinstance(proof, dict):
                 continue
-            if proof.get("artifact_id") != action.get("artifact_id") or not _locator_in_proof(
+            if proof.get("artifact_id") != action_artifact_id or not _locator_in_proof(
                 action.get("artifact_locator"), proof
             ):
                 continue
@@ -1158,7 +1175,11 @@ def _content_action_edges(
                 or proof.get("status") != "SOURCE_CONTENT_VERIFIED"
                 or proof.get("version_content_sha256") != hashlib.sha256(text.encode()).hexdigest()
                 or proof.get("artifact_sha256")
-                != artifacts.get(action.get("artifact_id"), {}).get("sha256")
+                != (
+                    artifacts.get(action_artifact_id, {})
+                    if isinstance(action_artifact_id, str)
+                    else {}
+                ).get("sha256")
                 or type(start) is not int
                 or type(end) is not int
                 or not 0 <= start < end <= len(text)
@@ -1180,7 +1201,7 @@ def _content_action_edges(
         source_version_id = version["version_id"]
         source_key = ("PROVISION_VERSION", source_version_id)
         if source_key not in nodes:
-            nodes[source_key] = _node(
+            source_node = _node(
                 "PROVISION_VERSION",
                 source_version_id,
                 snapshot_id=snapshot_id,
@@ -1196,6 +1217,8 @@ def _content_action_edges(
                 source_content_verification=proof,
                 content_origin="SOURCE_CONTEXT",
             )
+            if source_node is not None:
+                nodes[source_key] = source_node
             assertion = _content_edge(
                 "ASSERTED_BY",
                 "PROVISION_VERSION",
@@ -1235,7 +1258,7 @@ def _content_action_edges(
                 )
             },
         )
-        if action_node is None:
+        if action_node is None or not isinstance(action_id, str):
             ledger.append({"reason": "ACTION_ID_MISSING", "action_id": action_id})
             continue
         # Các dòng transition cùng Action bổ sung endpoint, không ghi đè một cặp version duy nhất.
@@ -1302,13 +1325,19 @@ def _content_action_edges(
                 if resolved is not None:
                     text = resolved.get("text_raw") or resolved.get("text_normalized")
                     endpoint_proof = resolved.get("source_content_verification")
+                    endpoint_artifact_id = (
+                        endpoint_proof.get("artifact_id")
+                        if isinstance(endpoint_proof, dict)
+                        else None
+                    )
                     direct_content = (
                         isinstance(endpoint_proof, dict)
                         and endpoint_proof.get("status") == "SOURCE_CONTENT_VERIFIED"
                         and endpoint_proof.get("version_content_sha256")
                         == resolved.get("content_hash")
+                        and isinstance(endpoint_artifact_id, str)
                         and endpoint_proof.get("artifact_sha256")
-                        == artifacts.get(endpoint_proof.get("artifact_id"), {}).get("sha256")
+                        == artifacts.get(endpoint_artifact_id, {}).get("sha256")
                     )
                     transition_content = resolved.get(
                         "verification_status"
@@ -1320,7 +1349,7 @@ def _content_action_edges(
                         == resolved.get("content_hash")
                         and ("PROVISION_IDENTITY", resolved.get("provision_id")) in nodes
                     ):
-                        nodes[endpoint] = _node(
+                        endpoint_node = _node(
                             "PROVISION_VERSION",
                             version_id,
                             snapshot_id=snapshot_id,
@@ -1334,6 +1363,8 @@ def _content_action_edges(
                             source_verification_status=resolved.get("verification_status"),
                             content_origin="RECONSTRUCTED",
                         )
+                        if endpoint_node is not None:
+                            nodes[endpoint] = endpoint_node
             if endpoint in nodes:
                 pairs.append((edge_type, "LEGISLATIVE_ACTION", action_id, *endpoint))
             else:
@@ -1444,7 +1475,11 @@ def _content_added_identity_edges(
             identity_basis="VERIFIED_ADDITION_ACTION",
             addition_binding=binding,
         )
-        if identity is None or not _added_identity_binding_ok(binding, identity, nodes, by_edge):
+        if (
+            identity is None
+            or not isinstance(provision_id, str)
+            or not _added_identity_binding_ok(binding, identity, nodes, by_edge)
+        ):
             ledger.append(
                 {
                     "reason": "ADDED_IDENTITY_BINDING_UNRESOLVED",
@@ -1516,16 +1551,21 @@ def _content_relation_edges(
         if row.get("source_span_start") is None:
             from labor_law_rag.cross_document.domain_relations import _bind_version_span
 
-            source_unit = unit_by_entity.get(row.get("source_version_id"))
+            raw_source_version_id = row.get("source_version_id")
+            source_unit = (
+                unit_by_entity.get(raw_source_version_id)
+                if isinstance(raw_source_version_id, str)
+                else None
+            )
             if source_unit is not None:
                 row = _bind_version_span(row, source_unit)
         raw_type = row.get("relation_type")
-        edge_type = _RELATION_TYPES.get(raw_type)
+        edge_type = _RELATION_TYPES.get(raw_type) if isinstance(raw_type, str) else None
         relation_id = row.get("relation_id")
         version_id = row.get("source_version_id")
-        version_unit = unit_by_entity.get(version_id)
+        version_unit = unit_by_entity.get(version_id) if isinstance(version_id, str) else None
         if version_unit is None:
-            version = (versions or {}).get(version_id)
+            version = (versions or {}).get(version_id) if isinstance(version_id, str) else None
             proof = version.get("source_content_verification") if version else None
             blockers = row.get("blocking_transition_candidate_ids")
             if (
@@ -1600,12 +1640,19 @@ def _content_relation_edges(
             )
         except (ValueError, TypeError):
             time_bound = False
+        start_bound_state = row.get("start_bound_state")
+        end_bound_state = row.get("end_bound_state")
         if (
             edge_type is None
+            or not isinstance(version_id, str)
+            or version_unit is None
+            or not isinstance(proof, dict)
             or row.get("source_verification_status", "").startswith("SOURCE_SPAN_VERIFIED") is False
             or row.get("temporal_verification_status") != "VERIFIED_SOURCE_VERSION_INTERVAL"
-            or row.get("start_bound_state") != "KNOWN"
-            or row.get("end_bound_state") not in {"KNOWN", "OPEN_ENDED_VERIFIED"}
+            or start_bound_state != "KNOWN"
+            or end_bound_state not in {"KNOWN", "OPEN_ENDED_VERIFIED"}
+            or not isinstance(start_bound_state, str)
+            or not isinstance(end_bound_state, str)
             or not bound
             or not time_bound
         ):
@@ -1630,9 +1677,9 @@ def _content_relation_edges(
         else:
             source_binding_status = "BOUND"
         allowed_source_types, allowed_target_types = EDGE_ENDPOINTS[edge_type]
-        if target_type not in allowed_target_types:
+        if not isinstance(target_type, str) or target_type not in allowed_target_types:
             target_binding_status = "TARGET_TYPE_OUTSIDE_SCHEMA"
-        elif (target_type, target_id) not in nodes:
+        elif not isinstance(target_id, str) or (target_type, target_id) not in nodes:
             target_binding_status = "TARGET_NODE_MISSING"
         else:
             target_binding_status = "BOUND"
@@ -1640,6 +1687,8 @@ def _content_relation_edges(
             "PROVISION_VERSION" not in allowed_source_types
             or source_binding_status != "BOUND"
             or target_binding_status != "BOUND"
+            or not isinstance(target_type, str)
+            or not isinstance(target_id, str)
             or row.get("source_version_binding_status")
             not in {"DIRECT_PROVISION_VERSION", "EXACT_UNIQUE_SOURCE_ELEMENT", "BOUND"}
         ):
@@ -1681,8 +1730,8 @@ def _content_relation_edges(
             source_content_hash=proof["source_content_sha256"],
             valid_from=row.get("valid_from"),
             valid_to=row.get("valid_to"),
-            start_bound_state=row.get("start_bound_state"),
-            end_bound_state=row.get("end_bound_state"),
+            start_bound_state=start_bound_state,
+            end_bound_state=end_bound_state,
             relation_id=relation_id,
             relation_source_verification_status=row.get("source_verification_status"),
             relation_temporal_verification_status=row.get("temporal_verification_status"),
@@ -1828,8 +1877,10 @@ def _content_transition_assertion_pass(
         version = versions.get(version_id, {})
         node = nodes.get(("PROVISION_VERSION", version_id))
         action = nodes.get(("LEGISLATIVE_ACTION", creator["source_entity_id"]), {})
-        parent_source = source_nodes.get(action.get("asserted_by_provision_id"), {})
-        source_version = versions.get(creator.get("source_version_id"), {})
+        asserted_pid = action.get("asserted_by_provision_id")
+        parent_source = source_nodes.get(asserted_pid, {}) if isinstance(asserted_pid, str) else {}
+        src_vid = creator.get("source_version_id")
+        source_version = versions.get(src_vid, {}) if isinstance(src_vid, str) else {}
         source_proof = source_version.get("source_content_verification") or {}
         text = version.get("text_normalized")
         evidence_rows = version.get("evidence") or []
@@ -1926,15 +1977,24 @@ def _content_transition_assertion_pass(
             continue
 
         # Parser bỏ nhãn khoản/điểm; chỉ chấp nhận nhãn đúng identity target đã khóa.
-        target = nodes.get(("PROVISION_IDENTITY", version.get("provision_id")), {})
+        version_pid = version.get("provision_id")
+        target = (
+            nodes.get(("PROVISION_IDENTITY", version_pid), {})
+            if isinstance(version_pid, str)
+            else {}
+        )
         if offset:
             prefix = fragment[:offset]
-            label_pattern = {"CLAUSE": _CLAUSE_LABEL, "POINT": _POINT_LABEL}.get(
-                target.get("structural_type")
+            structural_type = target.get("structural_type")
+            label_pattern = (
+                {"CLAUSE": _CLAUSE_LABEL, "POINT": _POINT_LABEL}.get(structural_type)
+                if isinstance(structural_type, str)
+                else None
             )
             label = label_pattern.fullmatch(prefix) if label_pattern else None
             if (
                 label is None
+                and label_pattern is not None
                 and target.get("structural_type") == "CLAUSE"
                 and prefix.endswith(("-", "–", "—"))
             ):
@@ -1968,7 +2028,9 @@ def _content_transition_assertion_pass(
         span_mapping_basis = "VERIFIED_DIRECT_CONTENT_SEGMENT"
         if bound is None:
             source_text = source_version.get("text_raw") or source_version.get("text_normalized")
-            source_start = source_text.find(bound_text) if isinstance(source_text, str) else -1
+            if not isinstance(source_text, str):
+                continue
+            source_start = source_text.find(bound_text)
             if (
                 source_start < 0
                 or source_text.find(bound_text, source_start + 1) >= 0
@@ -2302,7 +2364,11 @@ def materialize_content_query_graph(
     }
     if (scope_receipt_path is None) == (corpus_manifest_path is None):
         raise GraphMaterializationError("cần đúng một receipt scope hoặc manifest corpus")
-    receipt_path = Path(corpus_manifest_path or scope_receipt_path).resolve()
+    raw_receipt_path = (
+        corpus_manifest_path if corpus_manifest_path is not None else scope_receipt_path
+    )
+    assert raw_receipt_path is not None
+    receipt_path = Path(raw_receipt_path).resolve()
     receipt = _read_run(receipt_path)
     input_hashes[str(receipt_path)] = _sha256(receipt_path)
     if corpus_manifest_path is not None:
@@ -2448,16 +2514,17 @@ def materialize_content_query_graph(
             raise GraphMaterializationError(f"logical units source input mismatch: {name}")
         input_hashes[str(path)] = expected
 
-    artifact_records = {
-        row.get("artifact_id"): row
+    artifact_records: dict[str, dict[str, Any]] = {
+        aid: row
         for row in source_manifest.get("artifacts", [])
-        if isinstance(row, dict) and isinstance(row.get("artifact_id"), str)
+        if isinstance(row, dict) and isinstance((aid := row.get("artifact_id")), str)
     }
     units = _read_jsonl(units_path, required=True)
     unit_by_entity: dict[str, dict] = {}
     for unit in units:
         if unit.get("source_entity_type") == "PROVISION_VERSION":
-            current = unit_by_entity.get(unit.get("source_entity_id"))
+            se_id = unit.get("source_entity_id")
+            current = unit_by_entity.get(se_id) if isinstance(se_id, str) else None
             if current is not None and current != unit:
                 raise GraphMaterializationError("multiple units for a provision version")
             unit_by_entity[unit["source_entity_id"]] = unit
@@ -2472,7 +2539,8 @@ def materialize_content_query_graph(
 
     documents_path = stage_dirs["identity"].resolve() / "documents.jsonl"
     for row in _read_jsonl(documents_path, required=True):
-        manifest_row = artifact_records.get(row.get("artifact_id"), {})
+        doc_aid = row.get("artifact_id")
+        manifest_row = artifact_records.get(doc_aid, {}) if isinstance(doc_aid, str) else {}
         artifact = _artifact_node({**manifest_row, **row}, snapshot_id)
         if artifact:
             _add_node(nodes, artifact, snapshot_id=snapshot_id)
@@ -2518,7 +2586,7 @@ def materialize_content_query_graph(
             ledger.append({"reason": "STRUCTURE_CANDIDATE_MISSING", "record": row})
             continue
         artifact_id = candidate.get("artifact_id")
-        artifact = artifact_records.get(artifact_id, {})
+        artifact = artifact_records.get(artifact_id, {}) if isinstance(artifact_id, str) else {}
         if (
             candidate.get("document_id") != row.get("document_id")
             or candidate.get("node_type") != row.get("node_type")
@@ -2563,12 +2631,12 @@ def materialize_content_query_graph(
             structure_binding_by_identity[row["provision_id"]] = binding
             identity_rows[row["provision_id"]] = row
 
-    version_rows = {
-        row.get("version_id"): row
+    version_rows: dict[str, dict[str, Any]] = {
+        vid: row
         for row in _read_jsonl(
             stage_dirs["reconstruction"].resolve() / "provision_versions.jsonl", required=True
         )
-        if isinstance(row.get("version_id"), str)
+        if isinstance((vid := row.get("version_id")), str)
     }
     version_mapping_stage = {version_id: "reconstruction" for version_id in version_rows}
     promoted_versions = _read_jsonl(
@@ -2615,11 +2683,14 @@ def materialize_content_query_graph(
 
     for entity_id, unit in unit_by_entity.items():
         version = version_rows.get(entity_id, {})
-        provenance = unit.get("provenance") if isinstance(unit.get("provenance"), dict) else {}
+        raw_provenance = unit.get("provenance")
+        provenance = raw_provenance if isinstance(raw_provenance, dict) else {}
         proof = unit.get("source_content_verification")
         proof = proof if isinstance(proof, dict) else None
         artifact_id = proof.get("artifact_id") if proof else provenance.get("artifact_id")
-        artifact_record = artifact_records.get(artifact_id, {})
+        artifact_record = (
+            artifact_records.get(artifact_id, {}) if isinstance(artifact_id, str) else {}
+        )
         if artifact_id and artifact_record:
             artifact_node = _artifact_node(artifact_record, snapshot_id)
             if artifact_node:
@@ -2667,8 +2738,10 @@ def materialize_content_query_graph(
     for unit in units:
         if unit.get("source_entity_type") != "LEGISLATIVE_ACTION":
             continue
-        temporal = unit.get("temporal") if isinstance(unit.get("temporal"), dict) else {}
-        provenance = unit.get("provenance") if isinstance(unit.get("provenance"), dict) else {}
+        raw_temporal = unit.get("temporal")
+        temporal = raw_temporal if isinstance(raw_temporal, dict) else {}
+        raw_provenance = unit.get("provenance")
+        provenance = raw_provenance if isinstance(raw_provenance, dict) else {}
         action = _node(
             "LEGISLATIVE_ACTION",
             unit.get("source_entity_id"),
@@ -2790,10 +2863,13 @@ def materialize_content_query_graph(
             )
             continue
         artifact_id = proof.get("artifact_id")
-        artifact = nodes.get(("SOURCE_ARTIFACT", artifact_id))
+        artifact = (
+            nodes.get(("SOURCE_ARTIFACT", artifact_id)) if isinstance(artifact_id, str) else None
+        )
         provenance = unit.get("provenance") or {}
         if (
-            artifact is None
+            not isinstance(artifact_id, str)
+            or artifact is None
             or artifact.get("sha256") != proof.get("artifact_sha256")
             or provenance.get("artifact_id") != artifact_id
             or provenance.get("artifact_sha256") != proof.get("artifact_sha256")
@@ -3102,10 +3178,10 @@ def materialize_graph(
             "normative graph input gate is blocked: " + ", ".join(blocked)
         )
 
-    artifact_records = {
-        row.get("artifact_id"): row
+    artifact_records: dict[str, dict[str, Any]] = {
+        aid: row
         for row in manifest.get("artifacts", [])
-        if isinstance(row, dict) and isinstance(row.get("artifact_id"), str)
+        if isinstance(row, dict) and isinstance((aid := row.get("artifact_id")), str)
     }
     nodes_by_key = _build_nodes(input_root, snapshot_cutoff, snapshot_id, artifact_records)
     edges, ledger = _build_edges(

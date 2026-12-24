@@ -61,10 +61,13 @@ def _read_jsonl(path: Path) -> list[tuple[dict, bytes]]:
 
 
 def _row_key(row: dict, source: Path) -> tuple[str, str, str]:
-    values = tuple(row.get(field) for field in _ROW_KEY_FIELDS)
-    if not all(isinstance(value, str) and value for value in values):
+    f0, f1, f2 = _ROW_KEY_FIELDS
+    v0, v1, v2 = row.get(f0), row.get(f1), row.get(f2)
+    if not (
+        isinstance(v0, str) and v0 and isinstance(v1, str) and v1 and isinstance(v2, str) and v2
+    ):
         raise StructureParsingError(f"thiếu khóa document row: {source}")
-    return values
+    return v0, v1, v2
 
 
 def _write_json(path: Path, value: dict) -> None:

@@ -10,6 +10,7 @@ import unicodedata
 from dataclasses import dataclass
 from datetime import date, timedelta
 from itertools import pairwise
+from typing import Any
 
 from labor_law_rag.generation.calibration import scaled_scores
 from labor_law_rag.generation.context import source_quote_text
@@ -30,6 +31,8 @@ _THRESHOLD_POLICY = {
 
 class VerificationError(ValueError):
     """Lỗi khi input không đủ căn cứ provenance hoặc claim không được hỗ trợ."""
+
+    relevant_segment_ids: list[str] | None = None
 
 
 class NLIUnavailable(RuntimeError):
@@ -55,11 +58,11 @@ class TransformersNLI:
             from labor_law_rag.generation.calibration import load_calibration
 
             self.threshold_policy, self.calibration_sha256 = load_calibration(calibration_path)
-        self._torch = None
-        self._tokenizer = None
-        self._model = None
-        self._label_ids = None
-        self._max_length = None
+        self._torch: Any = None
+        self._tokenizer: Any = None
+        self._model: Any = None
+        self._label_ids: dict[str, int] | None = None
+        self._max_length: int | None = None
         self._lock = threading.Lock()
 
     @property
@@ -136,28 +139,41 @@ class TransformersNLI:
 
     def _score_locked(self, premise: str, hypothesis: str, *, context: str = "") -> NLIVerdict:
         self._load()
+        tokenizer = self._tokenizer
+        model = self._model
+        torch_mod = self._torch
+        label_ids = self._label_ids
+        max_length = self._max_length
+        if (
+            tokenizer is None
+            or model is None
+            or torch_mod is None
+            or label_ids is None
+            or max_length is None
+        ):
+            raise NLIUnavailable("mô hình NLI chưa được nạp đầy đủ")
         # Chuẩn hóa Unicode NFC để tránh chữ tiếng Việt tổ hợp NFD (copy từ PDF/Word) làm gãy offset SentencePiece.
         premise = unicodedata.normalize("NFC", premise)
         hypothesis = unicodedata.normalize("NFC", hypothesis)
         context = unicodedata.normalize("NFC", context) if context else ""
         try:
-            hypothesis_ids = self._tokenizer.encode(
+            hypothesis_ids = tokenizer.encode(
                 hypothesis, add_special_tokens=False, truncation=False, verbose=False
             )
             context_header = "\n\nTình tiết caller:\n" if context else ""
             context_header_ids = (
-                self._tokenizer.encode(
+                tokenizer.encode(
                     context_header, add_special_tokens=False, truncation=False, verbose=False
                 )
                 if context_header
                 else []
             )
-            context_ids = self._tokenizer.encode(
+            context_ids = tokenizer.encode(
                 context, add_special_tokens=False, truncation=False, verbose=False
             )
-            special_count = self._tokenizer.num_special_tokens_to_add(pair=True)
+            special_count = tokenizer.num_special_tokens_to_add(pair=True)
             evidence_budget = (
-                self._max_length
+                max_length
                 - len(hypothesis_ids)
                 - len(context_header_ids)
                 - len(context_ids)
@@ -166,17 +182,13 @@ class TransformersNLI:
             # Nếu tình tiết caller quá dài làm ngân sách đọc đoạn trích < 64 token thì rút gọn phần context an toàn.
             if context and evidence_budget < 64:
                 max_ctx_tokens = (
-                    self._max_length
-                    - len(hypothesis_ids)
-                    - len(context_header_ids)
-                    - special_count
-                    - 64
+                    max_length - len(hypothesis_ids) - len(context_header_ids) - special_count - 64
                 )
                 if max_ctx_tokens > 16:
-                    context = self._tokenizer.decode(
+                    context = tokenizer.decode(
                         context_ids[:max_ctx_tokens], skip_special_tokens=True
                     ).strip()
-                    context_ids = self._tokenizer.encode(
+                    context_ids = tokenizer.encode(
                         context, add_special_tokens=False, truncation=False, verbose=False
                     )
                 else:
@@ -184,7 +196,7 @@ class TransformersNLI:
                     context_header_ids = []
                     context_ids = []
                 evidence_budget = (
-                    self._max_length
+                    max_length
                     - len(hypothesis_ids)
                     - len(context_header_ids)
                     - len(context_ids)
@@ -192,7 +204,7 @@ class TransformersNLI:
                 )
             if evidence_budget <= 0:
                 raise NLIUnavailable("facts/hypothesis tự vượt giới hạn token NLI")
-            tokenized_premise = self._tokenizer(
+            tokenized_premise = tokenizer(
                 premise,
                 add_special_tokens=False,
                 truncation=False,
@@ -222,6 +234,9 @@ class TransformersNLI:
             windows = []
             while token_start < len(premise_token_ids):
                 token_end = min(token_start + evidence_budget, len(premise_token_ids))
+                char_start = 0
+                char_end = 0
+                encoded: Any = None
                 while token_end > token_start:
                     char_start = premise_offsets[token_start][0]
                     char_end = premise_offsets[token_end - 1][1]
@@ -229,26 +244,24 @@ class TransformersNLI:
                     full_premise = window_text
                     if context:
                         full_premise += "\n\nTình tiết caller:\n" + context
-                    encoded = self._tokenizer(
+                    encoded = tokenizer(
                         full_premise,
                         hypothesis,
                         add_special_tokens=True,
                         truncation=False,
                         return_tensors="pt",
                     )
-                    if encoded["input_ids"].shape[-1] <= self._max_length:
+                    if encoded["input_ids"].shape[-1] <= max_length:
                         break
                     token_end -= 1
-                if token_end <= token_start:
+                if token_end <= token_start or encoded is None:
                     raise NLIUnavailable("một cửa sổ NLI không vừa giới hạn model")
-                model_device = next(self._model.parameters()).device
+                model_device = next(model.parameters()).device
                 encoded = {key: value.to(model_device) for key, value in encoded.items()}
-                with self._torch.inference_mode():
-                    logits = self._model(**encoded).logits[0].float()
-                    probabilities = self._torch.softmax(logits, dim=-1).tolist()
-                scores = {
-                    label: float(probabilities[index]) for label, index in self._label_ids.items()
-                }
+                with torch_mod.inference_mode():
+                    logits = model(**encoded).logits[0].float()
+                    probabilities = torch_mod.softmax(logits, dim=-1).tolist()
+                scores = {label: float(probabilities[index]) for label, index in label_ids.items()}
                 if self.threshold_policy.get("temperature", 1.0) != 1.0:
                     scores = scaled_scores(scores, self.threshold_policy["temperature"])
                 if (
@@ -265,7 +278,7 @@ class TransformersNLI:
                         "token_end": token_end,
                         "char_start": char_start,
                         "char_end": char_end,
-                        "label": max(scores, key=scores.get),
+                        "label": max(scores, key=lambda key: scores[key]),
                         "scores": scores,
                     }
                 )
@@ -283,9 +296,9 @@ class TransformersNLI:
                 raise NLIUnavailable("NLI windows có khoảng trống giữa các đoạn")
         scores = {
             label: sum(window["scores"][label] for window in windows) / len(windows)
-            for label in self._label_ids
+            for label in label_ids
         }
-        label = max(scores, key=scores.get)
+        label = max(scores, key=lambda key: scores[key])
         return NLIVerdict(
             label=label,
             scores=scores,
@@ -345,6 +358,10 @@ def validate_bound_context(context: dict, audit_packet: dict) -> None:
             for node in audit_rows:
                 issue_id = node["issue_id"]
                 issue = issue_by_id.get(issue_id)
+                if issue is None:
+                    raise VerificationError(
+                        f"evidence {evidence_id} gắn issue không có trong context: {issue_id}"
+                    )
                 segments = node.get("applicable_segments", [])
                 if issue.get("legal_interval") is None:
                     if segments:
@@ -916,6 +933,7 @@ def verify_claim_support(
                     and claim["claim_type"] == "RULE"
                     and len(claim["evidence_ids"]) == 1
                     and not claim["case_fact_ids"]
+                    and isinstance(original_claim_text, str)
                     and original_claim_text == source_text
                     and claim["text"] == original_claim_text.strip()
                 ):

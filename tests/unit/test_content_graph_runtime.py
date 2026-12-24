@@ -465,8 +465,11 @@ def test_point_date_eligibility_is_rechecked_per_issue():
     new_a = _content_unit(graph, "version-a")
     new_b = _content_unit(graph, "version-b")
 
-    old_scope, old_issue = _content_query_scope(query, graph, context, "old-date")
-    new_scope, new_issue = _content_query_scope(query, graph, context, "new-date")
+    old_pair = _content_query_scope(query, graph, context, "old-date")
+    new_pair = _content_query_scope(query, graph, context, "new-date")
+    assert old_pair is not None and new_pair is not None
+    old_scope, old_issue = old_pair
+    new_scope, new_issue = new_pair
 
     assert old_scope["legal_as_of"] == old_issue["legal_as_of"] == "2021-01-01"
     assert new_scope["legal_as_of"] == new_issue["legal_as_of"] == "2023-01-01"

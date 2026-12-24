@@ -16,14 +16,15 @@ import collections
 import json
 import sys
 from pathlib import Path
+from typing import cast
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.append(str(Path(__file__).resolve().parents[1] / "retrieval"))
 import score_rankings as sr
 
-from labor_law_rag.official.exact_reference import ExactReference
-from labor_law_rag.official.sparse import query_tokens
-from labor_law_rag.official.validity import in_force
+from labor_law_rag.official.corpus.validity import in_force
+from labor_law_rag.official.retrieval.exact_reference import ExactReference
+from labor_law_rag.official.retrieval.sparse import query_tokens
 
 
 def main() -> None:
@@ -58,17 +59,18 @@ def main() -> None:
 
     dense_paths = dict(e.partition("=")[::2] for e in args.dense)
     dense = {t: sr.read_rankings(Path(p)) for t, p in dense_paths.items()}
+    graph = sr.GraphContext(args.root)
+    exact = ExactReference(args.root)
     q1 = sr.Q1(
         b0=args.b0,
         bm25_nofilter=sr.read_rankings(args.bm25_nofilter),
-        graph=sr.GraphContext(args.root),
-        exact=ExactReference(args.root),
+        graph=graph,
+        exact=exact,
         fusions={"3:2:1": (3, 2, 1)},
         q2=tuple(args.q2),
         q2_tuned={t: sr.parse_fusion(w) for t, _, w in (e.partition("=") for e in args.q2_tuned)},
     )
     bm25 = sr.read_rankings(args.bm25)
-    graph, exact = q1.graph, q1.exact
     index_of = {uid: i for i, uid in enumerate(graph.ids)}
     rows = [
         json.loads(x)
@@ -85,7 +87,7 @@ def main() -> None:
                 raise SystemExit(f"thiếu hệ {missing}; có {sorted(runs)}")
             pools[r["query_id"]] = {s: runs[s][: args.depth] for s in args.systems}
             union = list(dict.fromkeys(a for s in args.systems for a in pools[r["query_id"]][s]))
-            tokens = query_tokens(graph.retriever, [r["query"]])[0]
+            tokens = cast(list[str], query_tokens(graph.retriever, [r["query"]])[0])
             scores = graph.retriever.get_scores(tokens)
             for art in union:
                 units = exact.units_of.get(art, [])

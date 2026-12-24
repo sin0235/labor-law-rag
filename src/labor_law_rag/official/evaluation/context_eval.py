@@ -10,7 +10,7 @@ from __future__ import annotations
 import collections
 from collections.abc import Iterable, Mapping, Sequence
 
-from .combined import paired_diff, summarize
+from labor_law_rag.official.retrieval.combined import paired_diff, summarize
 
 
 def score_context(

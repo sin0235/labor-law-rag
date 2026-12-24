@@ -9,6 +9,7 @@ import json
 import random
 import sys
 from pathlib import Path
+from typing import cast
 
 import numpy as np
 
@@ -17,10 +18,10 @@ for _parent in Path(__file__).resolve().parents:
     if (_parent / "src" / "labor_law_rag").is_dir():
         sys.path.insert(0, str(_parent / "src"))
         break
-from labor_law_rag.official.evaluate import bootstrap_ci, rrf
-from labor_law_rag.official.graph import DocGraph
-from labor_law_rag.official.ranking import live_articles
-from labor_law_rag.official.sparse import load, query_tokens
+from labor_law_rag.official.evaluation.evaluate import bootstrap_ci, rrf
+from labor_law_rag.official.retrieval.graph import DocGraph
+from labor_law_rag.official.retrieval.ranking import live_articles
+from labor_law_rag.official.retrieval.sparse import load, query_tokens
 
 # độ sâu unit lấy trước khi lọc hiệu lực, mask và gộp Điều (23/11/2026: trước đây 500; đo trên pool dense P1 dev_b, 43%
 # slot top-100 là unit hết hiệu lực tại ngày hỏi, nên 500 unit có thể còn dưới 100 Điều sau lọc)
@@ -118,11 +119,16 @@ def main() -> None:
                             seeds.get(art.split(":")[0], 0), 1.0 / (1 + len(seeds))
                         )
                     near = list(graph.expand(seeds, limit=args.graph_docs))
-                    if scores_for != r["query_id"]:  # điểm BM25 của mọi unit, tính một lần mỗi câu
-                        scores = retriever.get_scores(query_tokens(retriever, [r["query"]])[0])
+                    if (
+                        scores is None or scores_for != r["query_id"]
+                    ):  # điểm BM25 của mọi unit, tính một lần mỗi câu
+                        tokens = cast(list[str], query_tokens(retriever, [r["query"]])[0])
+                        scores = retriever.get_scores(tokens)
                         scores_for = r["query_id"]
+                    cur_scores = scores
+                    assert cur_scores is not None
                     cand = sorted(
-                        (i for d in near for i in doc_rows.get(d, [])), key=lambda i: -scores[i]
+                        (i for d in near for i in doc_rows.get(d, [])), key=lambda i: -cur_scores[i]
                     )
                     taken = set(ranked[:100])
                     extra = [a for a in articles([ids[i] for i in cand]) if a not in taken]

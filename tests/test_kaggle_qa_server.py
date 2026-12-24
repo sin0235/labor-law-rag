@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 from urllib.parse import urlsplit
 
 import pytest
@@ -21,8 +22,8 @@ def test_overlays_cover_generation_modules_imported_by_overlaid_code():
     # Gói web QA chép OVERLAYS đè lên snapshot cũ: module generation mới mà thiếu trong danh sách thì
     # import lỗi trên Kaggle. citations.py đã có từ trước và lấy theo snapshot.
     from_snapshot = {"src/labor_law_rag/generation/citations.py"}
-    pending = list(server.OVERLAYS)
-    seen = set(pending)
+    pending: list[str] = list(server.OVERLAYS)
+    seen: set[str] = set(pending)
     while pending:
         tree = ast.parse((server.ROOT / pending.pop()).read_text(encoding="utf-8"))
         for node in ast.walk(tree):
@@ -284,10 +285,10 @@ def test_active_c1_runtime_requires_bound_receipt_and_policy(tmp_path, monkeypat
 def test_notebook_c1_only_health_and_smoke_follow_runtime_config():
     tree = ast.parse(server._notebook_source("a" * 64, ["/home/example/Projects/TLCN"]))
     names = {"configured_systems", "health_ready", "smoke_questions_for"}
-    functions = [
+    functions: list[ast.stmt] = [
         node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in names
     ]
-    namespace = {"SMOKE_QUESTION_CATALOG": {"b0": "Câu hỏi B0", "c1": "Câu hỏi C1"}}
+    namespace: dict[str, Any] = {"SMOKE_QUESTION_CATALOG": {"b0": "Câu hỏi B0", "c1": "Câu hỏi C1"}}
     exec(  # noqa: S102
         compile(ast.Module(body=functions, type_ignores=[]), "notebook_systems", "exec"), namespace
     )
@@ -313,7 +314,7 @@ def test_notebook_installs_safe_source_project_alias_without_changing_payload(tm
     source_root = tmp_path / "home" / "sin235" / "Projects" / "TLCN"
     source_roots = [source_root.as_posix()]
     tree = ast.parse(server._notebook_source("a" * 64, source_roots))
-    functions = [
+    functions: list[ast.stmt] = [
         node
         for node in tree.body
         if isinstance(node, ast.FunctionDef)
@@ -343,7 +344,7 @@ def test_notebook_installs_safe_source_project_alias_without_changing_payload(tm
 def test_notebook_rejects_invalid_or_unexpected_source_project_roots(tmp_path, source_roots):
     expected_roots = [(tmp_path / "allowed" / "TLCN").as_posix()]
     tree = ast.parse(server._notebook_source("a" * 64, expected_roots))
-    functions = [
+    functions: list[ast.stmt] = [
         node
         for node in tree.body
         if isinstance(node, ast.FunctionDef)
@@ -373,7 +374,7 @@ def test_notebook_does_not_replace_existing_source_alias_to_other_path(tmp_path)
     sentinel.write_bytes(b"existing path")
     source_roots = [source_root.as_posix()]
     tree = ast.parse(server._notebook_source("a" * 64, source_roots))
-    functions = [
+    functions: list[ast.stmt] = [
         node
         for node in tree.body
         if isinstance(node, ast.FunctionDef)
@@ -508,7 +509,7 @@ def test_runtime_receipt_binds_full_debug_log_hash(tmp_path):
     debug_path.write_text('{"stage":"RESPONSE"}\n')
     receipt_path = tmp_path / "receipt.json"
     tree = ast.parse(server.NOTEBOOK_CELL)
-    functions = [
+    functions: list[ast.stmt] = [
         node
         for node in tree.body
         if isinstance(node, ast.FunctionDef)
@@ -764,7 +765,7 @@ def test_bootstrap_checks_pins_in_an_isolated_interpreter(tmp_path):
         return SimpleNamespace(stdout="")
 
     tree = ast.parse(server._notebook_source("b" * 64, ["/home/example/Projects/TLCN"]))
-    functions = [
+    functions: list[ast.stmt] = [
         node
         for node in tree.body
         if isinstance(node, ast.FunctionDef) and node.name in {"install_dependencies", "run_pip"}
@@ -823,10 +824,11 @@ def test_smoke_accepts_query_abstention_but_rejects_broken_contract(tmp_path, ca
         "evidence_path": [],
     }
 
+    class _FakeResponse(BytesIO):
+        status: int = 200
+
     def open_response(*args, **kwargs):
-        response = BytesIO(json.dumps(result).encode())
-        response.status = 200
-        return response
+        return _FakeResponse(json.dumps(result).encode())
 
     tree = ast.parse(server.NOTEBOOK_CELL)
     node = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "ask_local")

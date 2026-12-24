@@ -194,7 +194,14 @@ def test_merge_shards_checks_coverage_and_aggregates_main_scores(tmp_path):
     )
 
     merged = merge_shards(
-        tmp_path / "a", tmp_path / "b", *selections, full_plan_path, tmp_path / "merged", *plans
+        tmp_path / "a",
+        tmp_path / "b",
+        selections[0],
+        selections[1],
+        full_plan_path,
+        tmp_path / "merged",
+        plans[0],
+        plans[1],
     )
 
     rows = [
@@ -220,9 +227,9 @@ def test_merge_shards_checks_coverage_and_aggregates_main_scores(tmp_path):
 
 
 def test_merge_rejects_duplicate_selection_ids(tmp_path):
-    with pytest.raises(ValueError, match="trùng"):
-        from scripts.evaluation.merge_retrieval_only_shards import validate_selection_coverage
+    from scripts.evaluation.merge_retrieval_only_shards import validate_selection_coverage
 
+    with pytest.raises(ValueError, match="trùng"):
         validate_selection_coverage({"main": ["q", "q"]}, {"main": []}, {"main": 1})
     with pytest.raises(ValueError, match="thiếu"):
         validate_selection_coverage({"main": ["q"]}, {"main": []}, {"main": 2})

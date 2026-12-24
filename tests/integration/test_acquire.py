@@ -4,6 +4,7 @@ import json
 import threading
 import time
 from datetime import UTC, datetime
+from email.message import Message
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request
@@ -385,11 +386,13 @@ def test_open_checked_rejects_unapproved_redirect_before_following(tmp_path, mon
 
     def redirecting_urlopen(current, **kwargs):
         calls.append(current.full_url)
+        headers = Message()
+        headers["Location"] = "https://evil.test/document.pdf"
         raise HTTPError(
             current.full_url,
             302,
             "redirect",
-            {"Location": "https://evil.test/document.pdf"},
+            headers,
             io.BytesIO(),
         )
 

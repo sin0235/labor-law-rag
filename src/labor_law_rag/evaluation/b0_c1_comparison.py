@@ -1790,6 +1790,8 @@ def run_paired_retrieval(
         raise ComparisonError("COVERAGE_JOIN_QUERY_SET_MISMATCH", join_path.as_posix())
     records = []
     budget = manifest.get("context_token_budget")
+    if not isinstance(budget, int) or isinstance(budget, bool):
+        raise ComparisonError("FROZEN_MANIFEST_INVALID", "context_token_budget")
     applicability_policy, applicability_rules = _load_frozen_applicability_policy(manifest, binding)
     shared_aliases = _validate_shared_alias_binding(binding)
     if manifest.get("query_compiler", {}).get("source_sha256") != binding.get(
@@ -1988,6 +1990,8 @@ def _run_cli(
     if binding.get("c1_graph_binding", {}).get("status") != "VERIFIED_CONTENT_QUERY_GRAPH":
         raise ComparisonError("C1_GRAPH_BINDING_NOT_READY", "run cần graph binding hiện hành")
     context_budget = manifest.get("context_token_budget")
+    if not isinstance(context_budget, int) or isinstance(context_budget, bool):
+        raise ComparisonError("FROZEN_MANIFEST_INVALID", "context_token_budget")
     graph_binding = binding["c1_graph_binding"]
     graph_config_path = Path(graph_binding["config"]["path"])
     graph_config = _read_json(graph_config_path, "C1 full retrieval config")

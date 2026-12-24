@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.append(str(Path(__file__).resolve().parents[1] / "retrieval"))
 import score_rankings as sr
 
-from labor_law_rag.official.combined import paired_diff, score_ranking, summarize
+from labor_law_rag.official.retrieval.combined import paired_diff, score_ranking, summarize
 
 KS = (5, 10, 20, 50, 100)
 

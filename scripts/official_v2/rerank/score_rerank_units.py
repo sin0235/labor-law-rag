@@ -18,7 +18,7 @@ sys.path.append(str(Path(__file__).resolve().parents[1] / "retrieval"))
 import score_rankings as sr
 import score_rerank as rr
 
-from labor_law_rag.official.combined import paired_diff, score_ranking, summarize
+from labor_law_rag.official.retrieval.combined import paired_diff, score_ranking, summarize
 
 METRICS = ("R@10 credited", "R@20 credited", "R@50 credited", "MRR@10")
 

@@ -1,4 +1,4 @@
-from labor_law_rag.official.eval_b import classify
+from labor_law_rag.official.dataset.eval_b import classify
 
 A_DEV, A_TEST = {"d:1", "d:2"}, {"t:1", "t:2"}
 

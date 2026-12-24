@@ -202,7 +202,18 @@ def test_later_action_keeps_prior_blocker_or_already_closed_document_scope(
     for name, records in payloads.items():
         (tmp_path / name).write_text("".join(json.dumps(row) + "\n" for row in records))
     output = tmp_path / "output"
-    transitions.build_transition_candidates(*([tmp_path] * 9), output)
+    transitions.build_transition_candidates(
+        tmp_path,
+        tmp_path,
+        tmp_path,
+        tmp_path,
+        tmp_path,
+        tmp_path,
+        tmp_path,
+        tmp_path,
+        tmp_path,
+        output,
+    )
     events = {
         row["source_action_candidate_id"]: row
         for row in [

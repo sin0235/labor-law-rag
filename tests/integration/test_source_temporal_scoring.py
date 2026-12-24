@@ -1,5 +1,6 @@
 from copy import deepcopy
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -154,7 +155,9 @@ def _fixture():
             },
         },
     ]
-    predictions = [{"system": "C1", "query_id": "q1", "run_status": "COMPLETED"}]
+    predictions: list[dict[str, Any]] = [
+        {"system": "C1", "query_id": "q1", "run_status": "COMPLETED"}
+    ]
     return labels, predictions, {("C1", "q1"): events}, alignment
 
 

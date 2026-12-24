@@ -261,7 +261,7 @@ def _reference_identity_date_matches(text: str, start: int, end: int, target: di
     """Không bind văn bản trùng số khác ngày; chỉ dung sai ngày cùng năm có toàn tiêu đề."""
     source_date = _source_issue_date(text, end)
     target_date = (target or {}).get("issue_date")
-    if not source_date or not target_date or source_date == target_date:
+    if target is None or not source_date or not target_date or source_date == target_date:
         return True
     if source_date[:4] != target_date[:4]:
         return False
@@ -358,10 +358,12 @@ def _matches(
             anchored, basis = _identity_anchor_matches(
                 direct_context, number_match.start(), number_match.end(), conflicting_ids, documents
             )
+            anchored_date = issue_dates.get(anchored[0]) if len(anchored) == 1 else None
             if (
                 basis == "EXACT_NUMBER_AND_SOURCE_TITLE"
-                and len(anchored) == 1
-                and (issue_dates[anchored[0]][:4] == source_issue_date[:4])
+                and anchored_date
+                and source_issue_date
+                and anchored_date[:4] == source_issue_date[:4]
             ):
                 # Giữ mâu thuẫn ngày trích dẫn, nhưng số/năm và toàn tiêu đề xác định đúng đích.
                 conflicting_ids = [
@@ -428,7 +430,7 @@ def _asserting_title_matches(
     if action.get("action_type") not in {"ADD", "AMEND"}:
         return [], None
     asserting_id = action.get("asserting_document_id")
-    asserting = documents.get(asserting_id, {})
+    asserting = documents.get(asserting_id, {}) if isinstance(asserting_id, str) else {}
     title = asserting.get("title")
     if not isinstance(title, str) or not re.search(
         r"\b(?:sửa\s+đổi|bổ\s+sung|thay\s+thế|bãi\s+bỏ|đính\s+chính)\b",

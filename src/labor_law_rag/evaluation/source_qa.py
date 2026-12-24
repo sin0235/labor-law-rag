@@ -86,7 +86,7 @@ def extract_official_qa(raw: bytes, source_url: str) -> dict:
         raise ValueError("Host QA chưa có adapter đã kiểm")
     if not question.strip() or not answer.strip() or question == answer:
         raise ValueError("Ranh giới question/answer rỗng hoặc trùng")
-    result = {
+    result: dict[str, object] = {
         "question": question,
         "reference_answer": answer,
         "question_locator": question_locator,

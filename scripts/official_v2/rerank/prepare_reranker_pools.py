@@ -8,8 +8,8 @@ import argparse
 import json
 from pathlib import Path
 
-from labor_law_rag.official.ranking import live_units
-from labor_law_rag.official.sparse import load, query_tokens
+from labor_law_rag.official.retrieval.ranking import live_units
+from labor_law_rag.official.retrieval.sparse import load, query_tokens
 
 ROOT = Path("data/processed/official_v2/2026-11-18")
 

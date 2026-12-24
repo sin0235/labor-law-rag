@@ -86,6 +86,7 @@ def test_sends_schema_in_prompt_and_response_format(monkeypatch, context):
         )
         in body["messages"][0]["content"]
     )
+    assert generator.last_call is not None
     assert generator.last_call["fence_stripped"] is False
     assert "secret-test-key" not in json.dumps(generator.model_info)
 
@@ -104,6 +105,7 @@ def test_strips_only_markdown_fence(monkeypatch, context):
         '{"sources":{},"coverage":"INSUFFICIENT"}'
     )
     assert streamed == ['{"sources":{},"coverage":"INSUFFICIENT"}']
+    assert generator.last_call is not None
     assert generator.last_call["fence_stripped"] is True
 
 

@@ -9,8 +9,8 @@ import collections
 import json
 from pathlib import Path
 
-from labor_law_rag.official.amendments import amendment_edges
-from labor_law_rag.official.citations import CitationIndex
+from labor_law_rag.official.legal_relations.amendments import amendment_edges
+from labor_law_rag.official.legal_relations.citations import CitationIndex
 
 
 def main() -> None:

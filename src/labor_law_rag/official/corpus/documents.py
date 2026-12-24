@@ -12,7 +12,8 @@ import json
 import re
 from pathlib import Path
 
-from .relations import document_relations
+from labor_law_rag.official.legal_relations.relations import document_relations
+
 from .validity import document_validity
 
 MIN_TEXT_CHARS = 500

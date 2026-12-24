@@ -67,10 +67,9 @@ def amendment_edges(
     lead = clean(body)[:LEAD_WINDOW]
     if not LEAD_VERBS.search(lead):
         return []
-    mentions = [m for m in index.doc_mentions(lead, pub) if m[1] is not None]
-    if not mentions:
+    target = next((doc for _, doc, *_ in index.doc_mentions(lead, pub) if doc is not None), None)
+    if target is None:
         return []
-    target = mentions[0][1]
     if target["id"] == own_doc_id:
         return []
     labels = index.labels.get(target["id"], set())

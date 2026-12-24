@@ -313,7 +313,18 @@ def test_document_scope_emits_end_only_and_aggregate_is_not_applied_twice(
             rows[0].update(end_bound_state="KNOWN", valid_to="2024-01-01")
         _write(tmp_path / name, rows)
     output = tmp_path / "output"
-    run = transitions.build_transition_candidates(*([tmp_path] * 9), output)
+    run = transitions.build_transition_candidates(
+        tmp_path,
+        tmp_path,
+        tmp_path,
+        tmp_path,
+        tmp_path,
+        tmp_path,
+        tmp_path,
+        tmp_path,
+        tmp_path,
+        output,
+    )
     events = [
         json.loads(line)
         for line in (output / "provision_transition_candidates.jsonl").read_text().splitlines()
@@ -442,7 +453,18 @@ def test_document_anchor_builds_new_article_without_predecessor_or_end_interval(
     }.items():
         _write(tmp_path / name, rows)
     output = tmp_path / "output"
-    transitions.build_transition_candidates(*([tmp_path] * 9), output)
+    transitions.build_transition_candidates(
+        tmp_path,
+        tmp_path,
+        tmp_path,
+        tmp_path,
+        tmp_path,
+        tmp_path,
+        tmp_path,
+        tmp_path,
+        tmp_path,
+        output,
+    )
     event = json.loads((output / "provision_transition_candidates.jsonl").read_text())
     assert event["chain_status"] == "CHAIN_READY_ADDITION"
     assert event["target_resolution_status"] == "EXACT_DOCUMENT_ANCHOR"

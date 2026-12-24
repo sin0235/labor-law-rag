@@ -6,7 +6,10 @@ import pytest
 
 from labor_law_rag.generation.answer_layer import answer_output_schema
 from labor_law_rag.generation.context import validate_generator_context
-from labor_law_rag.official.generator_context import build_generator_context, source_url
+from labor_law_rag.official.evidence_selection.generator_context import (
+    build_generator_context,
+    source_url,
+)
 
 DOC = {"id": "139264", "number": "45/2019/QH14", "title": "Bộ luật Lao động số 45/2019/QH14"}
 

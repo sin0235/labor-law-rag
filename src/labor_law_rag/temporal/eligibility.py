@@ -11,6 +11,7 @@ import json
 import math
 import re
 from datetime import date, datetime, timedelta
+from typing import NoReturn
 
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 _STATUSES = {"TRUE", "FALSE", "UNKNOWN"}
@@ -77,7 +78,7 @@ class QueryEligibilityError(ValueError):
     """Lỗi schema hoặc binding giữa QueryPlan, unit và quyết định applicability."""
 
 
-def _fail(message: str) -> None:
+def _fail(message: str) -> NoReturn:
     raise QueryEligibilityError(message)
 
 
@@ -495,7 +496,9 @@ def _decisions(
 
 def _effectivity(unit: dict, snapshot_cutoff: str) -> tuple[str | None, str | None]:
     temporal = unit.get("temporal")
-    interval = temporal.get("legal_interval") if isinstance(temporal, dict) else None
+    if not isinstance(temporal, dict):
+        return None, "UNKNOWN_EFFECTIVITY_BOUND"
+    interval = temporal.get("legal_interval")
     if not isinstance(interval, dict):
         return None, "UNKNOWN_EFFECTIVITY_BOUND"
     start_state = interval.get("start_bound_state")
@@ -653,7 +656,7 @@ def query_applicable_segments(
     query_end_exclusive = (date.fromisoformat(query_end) + timedelta(days=1)).isoformat()
 
     coverage = raw_decision.get("reviewed_coverage")
-    if _reviewed_window_applies(unit, issue, coverage):
+    if isinstance(coverage, dict) and _reviewed_window_applies(unit, issue, coverage):
         effective_start = _iso_date(coverage.get("start"), "reviewed_coverage.start")
         effective_end = (
             date.fromisoformat(_iso_date(coverage.get("end"), "reviewed_coverage.end"))
@@ -833,6 +836,8 @@ def _evaluate(
         return _unknown(row_id, unit, issue, "MISSING_APPLICABILITY_DECISION")
     if issue["time_basis"] == "UNRESOLVED":
         return _unknown(row_id, unit, issue, "MISSING_LEGAL_TIME", decision)
+    query_start = ""
+    query_end = ""
     legal_as_of = issue.get("legal_as_of")
     legal_interval = issue.get("legal_interval")
     if decision["basis"] == "HISTORY":
@@ -842,7 +847,7 @@ def _evaluate(
         if query_end > snapshot_cutoff:
             return _unknown(row_id, unit, issue, "SNAPSHOT_CUTOFF_IN_FUTURE", decision)
     else:
-        if legal_as_of is None:
+        if not isinstance(legal_as_of, str):
             return _unknown(row_id, unit, issue, "MISSING_LEGAL_TIME", decision)
         if legal_as_of > snapshot_cutoff:
             return _unknown(row_id, unit, issue, "SNAPSHOT_CUTOFF_IN_FUTURE", decision)
@@ -956,7 +961,11 @@ def _evaluate(
         reason = "HISTORY_INTERVAL_OVERLAP"
     elif decision["basis"] == "TRANSITION":
         reason = "ELIGIBLE_TRANSITION"
-    elif valid_from <= legal_as_of and (valid_to is None or legal_as_of < valid_to):
+    elif (
+        isinstance(legal_as_of, str)
+        and valid_from <= legal_as_of
+        and (valid_to is None or legal_as_of < valid_to)
+    ):
         reason = "ELIGIBLE_ORDINARY"
     else:
         return _unknown(row_id, unit, issue, "DECISION_CONTRADICTS_EFFECTIVITY", decision)

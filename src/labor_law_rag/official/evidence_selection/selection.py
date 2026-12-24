@@ -58,7 +58,7 @@ def rank_candidates(
         if unit not in tokens_of:
             raise ValueError(f"thiếu số token cho unit {unit}")
         out.append(Candidate(article, unit, scores[article], tokens_of[unit]))
-    return sorted(out, key=lambda c: -c.score)
+    return sorted(out, key=lambda c: -scores[c.article])
 
 
 def equivalence_map(rows: Iterable[Mapping[str, str]]) -> dict[str, set[str]]:

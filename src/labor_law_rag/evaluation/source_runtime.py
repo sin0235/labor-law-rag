@@ -453,6 +453,7 @@ def run_source_queries(
         "responsible_person": "Trần Phúc Toàn",
     }
     if selected_ids is not None:
+        assert selection_raw is not None
         receipt.update(
             execution_query_ids=selected_ids,
             executed_query_count=len(execution_queries),

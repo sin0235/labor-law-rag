@@ -130,7 +130,7 @@ def cmd_apply(args):
     import sys
 
     sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "src"))
-    from labor_law_rag.official.validity import in_force
+    from labor_law_rag.official.corpus.validity import in_force
 
     new_units, units_of, valid = set(), collections.defaultdict(list), {}
     for u in rows(new / "units.jsonl"):
@@ -286,7 +286,7 @@ def cmd_apply(args):
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("plan")
     p.add_argument("--root", type=Path, required=True)

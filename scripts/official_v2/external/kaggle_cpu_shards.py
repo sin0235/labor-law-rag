@@ -47,7 +47,9 @@ PROFILES = {
         "slug": "tlcn-vmteb",
     },
 }
-DATA = EVAL = WORK = None  # gán theo --dataset trong main()
+DATA: Path | None = None
+EVAL: Path | None = None
+WORK: Path | None = None  # gán theo --dataset trong main()
 CORPUS_FILES: dict = {}
 SLUG_PREFIX = ""
 OWNERS = [
@@ -158,10 +160,17 @@ def kaggle(owner: str, *args: str, timeout: int = 300) -> str:
     return (done.stdout + done.stderr).strip()
 
 
+def _require_path(value: Path | None, name: str) -> Path:
+    if value is None:
+        raise RuntimeError(f"Chưa khởi tạo đường dẫn {name} theo --dataset")
+    return value
+
+
 def corpus_rows() -> tuple[list, dict]:
     """Văn bản đã khử trùng (2023 và 2024 cùng nội dung) và kích thước từng corpus, theo dạng (năm, chỉ số, văn bản)."""
+    data_dir = _require_path(DATA, "DATA")
     corpora = {
-        y: [json.loads(x) for x in (DATA / name).read_text("utf-8").splitlines()]
+        y: [json.loads(x) for x in (data_dir / name).read_text("utf-8").splitlines()]
         for y, name in CORPUS_FILES.items()
     }
     signature = {y: tuple((u["key"], u["text"]) for u in c) for y, c in corpora.items()}
@@ -172,6 +181,8 @@ def corpus_rows() -> tuple[list, dict]:
 
 
 def make(args: argparse.Namespace) -> None:
+    data_dir = _require_path(DATA, "DATA")
+    work_dir = _require_path(WORK, "WORK")
     model_id, revision, dprefix, qprefix = MODELS[args.model]
     docs, _ = corpus_rows()
     jobs = {}
@@ -182,14 +193,15 @@ def make(args: argparse.Namespace) -> None:
     queries = []
     for name in SETS:
         qs = [
-            json.loads(x) for x in (DATA / f"queries_{name}.jsonl").read_text("utf-8").splitlines()
+            json.loads(x)
+            for x in (data_dir / f"queries_{name}.jsonl").read_text("utf-8").splitlines()
         ]
         queries += [(f"q:{name}", i, qprefix + q["query"]) for i, q in enumerate(qs)]
     for i in range(args.query_shards):
         jobs[f"{SLUG_PREFIX}-{args.model}-q{i:02d}".replace(".", "").replace("_", "-")] = queries[
             i :: args.query_shards
         ]
-    folder_root = WORK / args.model / "kernels"
+    folder_root = work_dir / args.model / "kernels"
     spec = KERNEL_MODELS.get(args.model, {})
     owners = spec.get("owners", OWNERS)
     for k, (slug, rows) in enumerate(jobs.items()):
@@ -221,7 +233,7 @@ def make(args: argparse.Namespace) -> None:
 
 
 def drive(args: argparse.Namespace) -> None:
-    base = WORK / args.model
+    base = _require_path(WORK, "WORK") / args.model
     kernels, outs, state_file = base / "kernels", base / "outs", base / "state.json"
     state = json.loads(state_file.read_text()) if state_file.exists() else {}
     for slug in sorted(p.name for p in kernels.iterdir()):
@@ -264,10 +276,15 @@ def drive(args: argparse.Namespace) -> None:
 
 
 def merge(args: argparse.Namespace) -> None:
+    data_dir = _require_path(DATA, "DATA")
+    eval_dir = _require_path(EVAL, "EVAL")
+    work_dir = _require_path(WORK, "WORK")
     _, sizes = corpus_rows()
-    qsizes = {s: len((DATA / f"queries_{s}.jsonl").read_text("utf-8").splitlines()) for s in SETS}
+    qsizes = {
+        s: len((data_dir / f"queries_{s}.jsonl").read_text("utf-8").splitlines()) for s in SETS
+    }
     docs, queries, seen = {}, {}, collections.Counter()
-    for folder in sorted((WORK / args.model / "outs").iterdir()):
+    for folder in sorted((work_dir / args.model / "outs").iterdir()):
         emb_files, id_files = list(folder.rglob("emb.npy")), list(folder.rglob("ids.json"))
         if not emb_files or not id_files:
             continue
@@ -285,11 +302,11 @@ def merge(args: argparse.Namespace) -> None:
     for year, matrix in docs.items():
         print(f"corpus {year}: {seen[year]}/{sizes[year]}")
         if seen[year] == sizes[year]:
-            np.save(EVAL / f"emb_{args.model}_{year}.npy", matrix)
+            np.save(eval_dir / f"emb_{args.model}_{year}.npy", matrix)
     for name, matrix in queries.items():
         print(f"câu hỏi {name}: {seen['q:' + name]}/{qsizes[name]}")
         if seen["q:" + name] == qsizes[name]:
-            np.save(EVAL / f"qemb_{args.model}_{name}.npy", matrix)
+            np.save(eval_dir / f"qemb_{args.model}_{name}.npy", matrix)
 
 
 def main() -> None:
@@ -310,7 +327,7 @@ def main() -> None:
     profile = PROFILES[args.dataset]
     DATA, EVAL, WORK = profile["data"], profile["eval"], profile["work"]
     SETS, CORPUS_FILES, SLUG_PREFIX = profile["sets"], profile["corpus"], profile["slug"]
-    EVAL.mkdir(parents=True, exist_ok=True)
+    _require_path(EVAL, "EVAL").mkdir(parents=True, exist_ok=True)
     args.fn(args)
 
 

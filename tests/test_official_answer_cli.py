@@ -15,6 +15,7 @@ SCRIPT = (
     / "answer_context.py"
 )
 spec = importlib.util.spec_from_file_location("answer_context", SCRIPT)
+assert spec is not None and spec.loader is not None
 answer_context = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(answer_context)
 
@@ -210,7 +211,10 @@ def test_insufficient_answer_states_it_without_citation(tmp_path, monkeypatch):
 
 
 def test_direct_prompt_requires_partial_answers_and_polite_style(tmp_path):
-    from labor_law_rag.official.direct_answer import PROMPT_VERSION, direct_messages
+    from labor_law_rag.official.evidence_selection.direct_answer import (
+        PROMPT_VERSION,
+        direct_messages,
+    )
 
     context = {"question": "Q?", "evidence": []}
     system = direct_messages(context)[0]["content"]

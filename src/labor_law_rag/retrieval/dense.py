@@ -6,6 +6,7 @@ import json
 import re
 from functools import lru_cache
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
@@ -102,6 +103,8 @@ class DenseRetriever:
         mapping_path = index_dir / "row_id_to_unit_id.json"
         legacy_mapping_path = index_dir / "row_id_to_unit_id.jsonl"
         legacy_mapping = legacy_mapping_path.is_file() and not mapping_path.exists()
+        mapping: dict[str, Any] = {}
+        mapping_rows: list[dict[str, Any]] = []
         if legacy_mapping:
             bundle_names = set(inputs).difference(
                 {
@@ -216,7 +219,10 @@ class DenseRetriever:
                 mapping.get("vector_row_ids"), list
             ):
                 raise DenseRetrievalError("dense row mapping chưa hợp lệ")
-            expected_unit_ids = mapping.get("unit_ids")
+            raw_unit_ids = mapping.get("unit_ids")
+            if not isinstance(raw_unit_ids, list):
+                raise DenseRetrievalError("dense row mapping chưa hợp lệ")
+            expected_unit_ids = raw_unit_ids
         else:
             raise DenseRetrievalError("dense index thiếu hoặc trùng schema row mapping")
 
@@ -269,9 +275,9 @@ class DenseRetriever:
 
         model_spec = manifest.get("model") or {}
         revision = model_spec.get("revision")
-        self.encoding = manifest.get("encoding")
+        encoding = manifest.get("encoding")
         if legacy_mapping:
-            self.encoding = {
+            encoding = {
                 "dimension": model_spec.get("embedding_dimension"),
                 "max_seq_length": model_spec.get("max_length"),
                 "normalize_embeddings": model_spec.get("normalization") == "L2",
@@ -283,10 +289,11 @@ class DenseRetriever:
             or (legacy_mapping and model_name != "BAAI/bge-m3")
             or not isinstance(revision, str)
             or not _REVISION.fullmatch(revision)
-            or not isinstance(self.encoding, dict)
-            or self.encoding.get("normalize_embeddings") is not True
+            or not isinstance(encoding, dict)
+            or encoding.get("normalize_embeddings") is not True
         ):
             raise DenseRetrievalError("dense index thiếu model revision hoặc encoding config")
+        self.encoding: dict[str, Any] = encoding
         self.vector_row_ids = np.asarray(vector_row_ids, dtype=np.int64)
         try:
             self.embeddings = np.load(

@@ -5,6 +5,7 @@ import hashlib
 import json
 import logging
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -143,6 +144,7 @@ def test_repair_uses_the_same_evidence_once_and_preserves_abstention(failure, ca
     )
     generation_calls = []
     nli_calls = []
+    packet: dict[str, Any] | None = None
     if system == "C1":
         context, packet = build_b0_context(retrieval, retriever)
         issue = {
@@ -233,7 +235,7 @@ def test_repair_uses_the_same_evidence_once_and_preserves_abstention(failure, ca
             else [],
             "depends_on": [],
         }
-        output = {"claims": [claim]}
+        output: dict[str, Any] = {"claims": [claim]}
         if failure in {"partial", "persistent", "invalid_receipt"}:
             output["coverage"] = "PARTIAL"
         if failure == "identity_dependency":
@@ -440,6 +442,7 @@ def test_repair_uses_the_same_evidence_once_and_preserves_abstention(failure, ca
         verification = result["trace"]["verification"]
         assert verification["nli_pair_count"] == 0
         assert verification["proof_method_counts"] == {"SOURCE_TEXT_IDENTITY": 1, "NLI": 0}
+        assert packet is not None
         assert packet["eligibility_receipt"]["decisions"] == [
             {"issue_id": "I1", "source_entity_id": "v1", "status": "TRUE"}
         ]

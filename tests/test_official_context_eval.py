@@ -2,7 +2,7 @@
 
 import pytest
 
-from labor_law_rag.official.context_eval import evaluate_contexts, score_context
+from labor_law_rag.official.evaluation.context_eval import evaluate_contexts, score_context
 
 
 def test_score_exact_partial():

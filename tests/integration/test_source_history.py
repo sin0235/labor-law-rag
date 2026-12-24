@@ -251,6 +251,7 @@ def test_history_runner_commits_before_inference_and_never_reads_labels(
         assert dataset == gold / "cohort" and bound == binding and destination == output
         assert output.with_name("run.history_commitment.json").is_file()
         if aligned:
+            assert alignment_path is not None
             commitment = json.loads(output.with_name("run.history_commitment.json").read_bytes())
             assert commitment["source_alignment_sha256"] == digest(alignment_path.read_bytes())
             assert (

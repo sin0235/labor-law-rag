@@ -318,6 +318,7 @@ def test_runtime_bootstrap_imports_provision_from_verified_src_in_clean_python(t
     ]
     assert len(bootstrap_nodes) == 1
     bootstrap_source = ast.get_source_segment(cell_source, bootstrap_nodes[0])
+    assert bootstrap_source is not None
     child_source = "\n".join(
         (
             "import importlib",

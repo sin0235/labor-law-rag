@@ -16,6 +16,7 @@ def preparation():
         / "artifacts/runs/expand/corpus_primary_rebuild_2026-11-14/prepare_data.py"
     )
     spec = importlib.util.spec_from_file_location("rebuild_preparation", path)
+    assert spec is not None and spec.loader is not None
     preparation = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(preparation)
     return preparation

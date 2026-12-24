@@ -358,6 +358,7 @@ def _span_queue(tmp_path, pdf_lines=None):
     node = nodes[0]
     text = node["direct_content"]
     match = _EFFECTIVITY_PATTERN.search(text)
+    assert match is not None
     item = _source(node, match.start(), match.end(), text, 0, len(text), [])
     structure = tmp_path / "structure"
     structure.mkdir()

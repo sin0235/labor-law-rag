@@ -19,6 +19,7 @@ def fix_v5():
         / "artifacts/runs/expand/external_real_qa_2026-11-12/fix_external_labels_v5.py"
     )
     spec = importlib.util.spec_from_file_location("fix_external_labels_v5", path)
+    assert spec is not None and spec.loader is not None
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod

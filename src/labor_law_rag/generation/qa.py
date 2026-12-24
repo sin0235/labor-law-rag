@@ -10,6 +10,7 @@ from contextvars import ContextVar
 from datetime import UTC, datetime
 from pathlib import Path
 from time import perf_counter
+from typing import Any
 from uuid import uuid4
 
 from labor_law_rag.generation.answer_layer import (
@@ -71,7 +72,7 @@ _EXECUTION_FAILURE_REASONS = {
     "GENERATOR_OUTPUT_TRUNCATED",
 }
 _DEBUG_LOGGER = logging.getLogger("labor_law_rag.qa_debug")
-_DEBUG_REQUEST = ContextVar("qa_debug_request", default=None)
+_DEBUG_REQUEST: ContextVar[dict[str, str] | None] = ContextVar("qa_debug_request", default=None)
 
 
 _SEGMENT_ID_IN_RELEVANT_RE = re.compile(r'"E\d+\.\d+"')
@@ -177,11 +178,11 @@ class Qwen3AWQGenerator:
             raise ValueError("device_map phải là chuỗi không rỗng")
         self.max_new_tokens = max_new_tokens
         self.device_map = device_map
-        self._torch = None
-        self._tokenizer = None
-        self._config = None
-        self._model = None
-        self._format_tokenizer_data = None
+        self._torch: Any = None
+        self._tokenizer: Any = None
+        self._config: Any = None
+        self._model: Any = None
+        self._format_tokenizer_data: Any = None
 
     @property
     def model_info(self) -> dict:
@@ -230,6 +231,10 @@ class Qwen3AWQGenerator:
 
     def _encode_prompt(self, context: dict, repair_feedback: dict | None = None):
         self._load_tokenizer_and_config()
+        tokenizer = self._tokenizer
+        config = self._config
+        if tokenizer is None or config is None:
+            raise GenerationError("tokenizer/config Qwen chưa được nạp")
         value = validate_generator_context(context)
         try:
             messages = prompt_messages(
@@ -237,7 +242,7 @@ class Qwen3AWQGenerator:
                 repair_feedback=repair_feedback,
                 output_token_budget=self.max_new_tokens,
             )
-            encoded = self._tokenizer.apply_chat_template(
+            encoded = tokenizer.apply_chat_template(
                 messages,
                 tokenize=True,
                 add_generation_prompt=True,
@@ -251,7 +256,7 @@ class Qwen3AWQGenerator:
         if input_ids is None or len(input_ids.shape) != 2 or input_ids.shape[0] != 1:
             raise GenerationError("chat template trả input_ids sai shape")
         prompt_tokens = int(input_ids.shape[-1])
-        limit = int(self._config.max_position_embeddings)
+        limit = int(config.max_position_embeddings)
         _debug_event(
             "MODEL_INPUT",
             messages=messages,
@@ -311,6 +316,11 @@ class Qwen3AWQGenerator:
         encoded = self._encode_prompt(context, repair_feedback)
         prefix_function = self._structured_prefix(context)
         self._load_model()
+        tokenizer = self._tokenizer
+        model = self._model
+        torch_mod = self._torch
+        if tokenizer is None or model is None or torch_mod is None:
+            raise GenerationError("mô hình Qwen3-AWQ chưa được nạp đầy đủ")
         try:
             stream_options = {}
             if on_text is not None:
@@ -322,16 +332,16 @@ class Qwen3AWQGenerator:
                             on_text(text)
 
                 stream_options["streamer"] = CallbackStreamer(
-                    self._tokenizer, skip_prompt=True, skip_special_tokens=True
+                    tokenizer, skip_prompt=True, skip_special_tokens=True
                 )
-            input_device = self._model.get_input_embeddings().weight.device
+            input_device = model.get_input_embeddings().weight.device
             encoded = {key: value.to(input_device) for key, value in encoded.items()}
             with (
-                self._torch.random.fork_rng(devices=list(range(self._torch.cuda.device_count()))),
-                self._torch.inference_mode(),
+                torch_mod.random.fork_rng(devices=list(range(torch_mod.cuda.device_count()))),
+                torch_mod.inference_mode(),
             ):
-                self._torch.manual_seed(_SAMPLING_SEED)
-                generated = self._model.generate(
+                torch_mod.manual_seed(_SAMPLING_SEED)
+                generated = model.generate(
                     **encoded,
                     **stream_options,
                     max_new_tokens=self.max_new_tokens,
@@ -339,20 +349,18 @@ class Qwen3AWQGenerator:
                     repetition_penalty=_REPETITION_PENALTY,
                     use_cache=True,
                     prefix_allowed_tokens_fn=prefix_function,
-                    pad_token_id=self._tokenizer.pad_token_id
-                    if self._tokenizer.pad_token_id is not None
-                    else self._tokenizer.eos_token_id,
+                    pad_token_id=tokenizer.pad_token_id
+                    if tokenizer.pad_token_id is not None
+                    else tokenizer.eos_token_id,
                 )
         except (RuntimeError, TypeError, ValueError, AttributeError) as error:
             raise GenerationError("lỗi khi chạy Qwen3-AWQ") from error
         prompt_length = int(encoded["input_ids"].shape[-1])
         if generated.ndim != 2 or generated.shape[0] != 1 or generated.shape[1] <= prompt_length:
             raise GenerationError("Qwen không trả token sinh hợp lệ")
-        output = self._tokenizer.decode(
-            generated[0, prompt_length:], skip_special_tokens=True
-        ).strip()
+        output = tokenizer.decode(generated[0, prompt_length:], skip_special_tokens=True).strip()
         output_tokens = int(generated.shape[1] - prompt_length)
-        eos = getattr(self._model.generation_config, "eos_token_id", None)
+        eos = getattr(model.generation_config, "eos_token_id", None)
         eos_ids = eos if isinstance(eos, (list, tuple)) else [eos]
         ended = int(generated[0, -1]) in eos_ids
         limited = output_tokens >= self.max_new_tokens and not ended
@@ -377,6 +385,8 @@ class Qwen3AWQGenerator:
             from llguidance.hf import from_tokenizer
 
             if self._format_tokenizer_data is None:
+                if self._tokenizer is None or self._config is None:
+                    raise GenerationError("tokenizer/config Qwen chưa được nạp")
                 self._format_tokenizer_data = from_tokenizer(
                     self._tokenizer, n_vocab=self._config.vocab_size
                 )
@@ -443,13 +453,12 @@ def _should_skip_redundant_repair(
     kept_ids: set[str] = set()
     for claim in claims:
         cid = claim.get("claim_id")
-        if verdicts_by_id.get(cid) != "SUPPORTED":
+        if not isinstance(cid, str) or verdicts_by_id.get(cid) != "SUPPORTED":
             continue
         deps = claim.get("depends_on") or []
         if all(dep in kept_ids for dep in deps):
             kept.append(claim)
-            if isinstance(cid, str):
-                kept_ids.add(cid)
+            kept_ids.add(cid)
 
     if not kept or (len(kept) / len(claims)) < min_supported_ratio:
         return False
@@ -642,6 +651,8 @@ class QAPipeline:
             return {"response": response, "trace": trace}
 
         try:
+            if not isinstance(context, dict):
+                raise GeneratorContextError("GeneratorContext phải là object")
             context = validate_generator_context(context)
             validate_bound_context(context, audit_packet)
         except (GeneratorContextError, VerificationError, TypeError, ValueError):
@@ -697,8 +708,11 @@ class QAPipeline:
         answer_layer = (
             isinstance(model_info, dict) and model_info.get("output_format") == ANSWER_LAYER_FORMAT
         )
-        segment_selection = None
+        segment_selection: dict[str, Any] | None = None
         fallback_segment_ids = None
+        reported_coverage: str | None = None
+        original_claim_texts: dict[str, str] = {}
+        verification: dict[str, Any] | None = None
         for attempt in range(1 if self.system == "B0" else 2):
             stage_name = "REPAIR" if attempt else "GENERATION"
             emit({"stage": stage_name})
@@ -956,13 +970,17 @@ class QAPipeline:
                     }
                 )
             try:
+                if self.semantic_verifier is None:
+                    raise NLIUnavailable("thiếu semantic_verifier cho hệ thống C1/P1")
                 verification = verify_claim_support(
                     claims,
                     context,
                     self.semantic_verifier,
                     original_claim_texts=original_claim_texts,
                     premise_overrides=(
-                        claim_premises(claims, segment_selection, context) if answer_layer else None
+                        claim_premises(claims, segment_selection, context)
+                        if answer_layer and segment_selection is not None
+                        else None
                     ),
                 )
             except NLIUnavailable:
@@ -1116,7 +1134,7 @@ class QAPipeline:
                     context,
                 )
             }
-            if answer_layer
+            if answer_layer and segment_selection is not None
             else {}
         )
         # Tầng trả lời (v2.3, C1 th-09 của replay v2.2): evidence chỉ được thêm qua evidence_path, không câu nào
@@ -1129,7 +1147,10 @@ class QAPipeline:
             self.system in {"C1", "P1"}
             and quoted_answer
             and (
-                query_plan.get("requires_case_application") is True
+                (
+                    isinstance(query_plan, dict)
+                    and query_plan.get("requires_case_application") is True
+                )
                 or any(issue.get("case_fact_ids") for issue in context["issues"])
             )
         )
@@ -1184,6 +1205,8 @@ class QAPipeline:
         }
         if self.system == "C1" and not case_application_excerpts:
             receipt = audit_packet.get("eligibility_receipt", audit_packet.get("eligibility"))
+            if not isinstance(receipt, dict) or verification is None:
+                raise VerificationError("thiếu chứng nhận eligibility hoặc verification cho C1")
             certification = {
                 "scope": "QUERY_EVIDENCE",
                 "status": "VERIFIED",

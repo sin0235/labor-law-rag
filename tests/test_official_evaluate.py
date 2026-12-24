@@ -1,6 +1,6 @@
 import random
 
-from labor_law_rag.official.evaluate import bootstrap_ci, metrics, rrf
+from labor_law_rag.official.evaluation.evaluate import bootstrap_ci, metrics, rrf
 
 
 def test_rrf_prefers_items_ranked_high_in_both_lists():
