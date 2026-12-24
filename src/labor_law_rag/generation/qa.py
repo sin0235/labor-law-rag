@@ -385,8 +385,6 @@ class Qwen3AWQGenerator:
             from llguidance.hf import from_tokenizer
 
             if self._format_tokenizer_data is None:
-                if self._tokenizer is None or self._config is None:
-                    raise GenerationError("tokenizer/config Qwen chưa được nạp")
                 self._format_tokenizer_data = from_tokenizer(
                     self._tokenizer, n_vocab=self._config.vocab_size
                 )
