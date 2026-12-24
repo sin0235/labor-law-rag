@@ -2,6 +2,7 @@
 
 import gzip
 import json
+from email.message import Message
 from urllib.error import HTTPError
 
 from scripts.acquisition import crawl_chinhphu_qa as qa
@@ -63,7 +64,7 @@ def test_qa_crawl_stops_at_empty_page_and_downloads_every_question(tmp_path):
         if url.endswith("trang-2.htm"):
             return b"<html><p>het</p></html>"
         if url.endswith("trang-3.htm"):
-            raise HTTPError(url, 404, "nf", {}, None)
+            raise HTTPError(url, 404, "nf", Message(), None)
         return f"<html>{url}</html>".encode()
 
     result = qa.crawl(tmp_path, {"1": "slug"}, max_pages=5, workers=2, delay=0, fetcher=fetcher)

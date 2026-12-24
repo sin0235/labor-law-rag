@@ -311,7 +311,7 @@ def build_temporal_alignment(
             )
         ]
     bindings = _align_rows(selected_clauses, rows_by_system, source_texts, source_meta)
-    counts = {
+    counts: dict[str, object] = {
         "clauses": len(selected_ids),
         "gold_temporal_assertions": temporal_assertions,
         "selected_candidate_clauses": len(selected_ids),

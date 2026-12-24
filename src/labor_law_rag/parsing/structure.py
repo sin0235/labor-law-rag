@@ -494,7 +494,12 @@ def _replacement_continuation_indexes(elements: list[dict]) -> set[int]:
                 label = _heading("CLAUSE", elements[end]["text"])[0]
                 outer_action = next_action.match(elements[end]["text"]) and (
                     not nested_actions
-                    or (label and label.isdecimal() and int(label) > int(owner_label))
+                    or (
+                        label
+                        and label.isdecimal()
+                        and owner_label is not None
+                        and int(label) > int(owner_label)
+                    )
                 )
                 if (end > first and outer_action) or _heading("ARTICLE", elements[end]["text"])[0]:
                     break
@@ -773,15 +778,18 @@ def _parse_html(document: dict, content: str) -> tuple[list[dict], dict]:
                 previous = next((n for n in reversed(stack) if n["node_type"] == candidate), None)
                 following = parser.elements[element["index"] + 1 : element["index"] + 3]
                 child = "POINT" if candidate == "CLAUSE" else "CLAUSE"
+                candidate_order = _pdf_label_order(candidate_label) if candidate_label else None
+                previous_order = (
+                    _pdf_label_order(previous["label_raw"])
+                    if previous and previous["label_raw"]
+                    else None
+                )
                 if (
                     (
                         previous
-                        and candidate_label
-                        and previous["label_raw"]
-                        and _pdf_label_order(candidate_label) is not None
-                        and _pdf_label_order(previous["label_raw"]) is not None
-                        and _pdf_label_order(candidate_label)
-                        > _pdf_label_order(previous["label_raw"])
+                        and candidate_order is not None
+                        and previous_order is not None
+                        and candidate_order > previous_order
                         and any(_heading(child, e["text"])[0] for e in following)
                     )
                     or (
@@ -909,6 +917,7 @@ def _parse_html(document: dict, content: str) -> tuple[list[dict], dict]:
             )
         elif element["index"] in form_indexes:
             form = _FORM_HEADING.fullmatch(heading_text)
+            assert form is not None
             appendix_index = next(
                 (
                     i
@@ -946,6 +955,7 @@ def _parse_html(document: dict, content: str) -> tuple[list[dict], dict]:
             ):
                 kind, source = "LIST_ITEM", "EXPLICIT_NUMBERED_LIST"
         table = element.get("table_index")
+        table_key: tuple[str, int] | None = None
         if (
             table
             and element["index"] not in form_indexes
@@ -984,6 +994,7 @@ def _parse_html(document: dict, content: str) -> tuple[list[dict], dict]:
                 and stack
                 and stack[-1]["node_type"] == "APPENDIX"
                 and stack[-1]["label_raw"] == label
+                and isinstance(stack[-1]["heading_text"], str)
                 and stack[-1]["heading_text"].casefold() == text.casefold()
             ):
                 stack[-1]["source_element_indexes"].append(element["index"])
@@ -1046,7 +1057,7 @@ def _parse_html(document: dict, content: str) -> tuple[list[dict], dict]:
                 _append_content(node, trailing, element["index"])
             nodes.append(node)
             stack.append(node)
-            if kind == "TABLE":
+            if kind == "TABLE" and table_key is not None:
                 table_nodes[table_key] = node
             continue
 
@@ -1761,6 +1772,7 @@ def parse_structure(
             if (
                 document.get("content_identity_status") == "MULTIPLE_SOURCE_CONTENTS_UNRESOLVED"
                 and nodes
+                and detail is not None
                 and detail.get("source_artifact_id") != document["artifact_id"]
                 and companion_key
             ):

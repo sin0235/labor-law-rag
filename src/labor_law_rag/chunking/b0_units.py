@@ -258,12 +258,16 @@ def _addition_anchor_identity(
     return parent
 
 
+def _lookup(mapping: dict[str, dict], key: object) -> dict | None:
+    return mapping.get(key) if isinstance(key, str) else None
+
+
 def _article_reference(
     version: dict,
     identities: dict[str, dict],
-    paths: dict[tuple[str, tuple[str, ...]], dict],
+    paths: dict[tuple[str, tuple[str, ...]], dict | None],
 ) -> tuple[dict | None, list[str], str | None]:
-    provision = identities.get(version.get("provision_id"))
+    provision = _lookup(identities, version.get("provision_id"))
     if provision is not None:
         structure_path = provision["path_raw"]
         document_id = provision["document_id"]
@@ -350,16 +354,14 @@ def _article_reference(
 
     article_key = (document_id, tuple(article_path))
     article = paths.get(article_key)
-    if article is None and article_key in paths:
+    if article is None or article.get("node_type") != "ARTICLE":
         return None, article_path, "ARTICLE_ANCESTOR_UNRESOLVED"
-    added_version_id = (article or {}).get("article_add_version_id")
+    added_version_id = article.get("article_add_version_id")
     if (
         added_version_id is not None
         and structure_path == article.get("path_raw")
         and version.get("version_id") != added_version_id
     ):
-        return None, article_path, "ARTICLE_ANCESTOR_UNRESOLVED"
-    if article is None or article.get("node_type") != "ARTICLE":
         return None, article_path, "ARTICLE_ANCESTOR_UNRESOLVED"
     return article, article_path, None
 
@@ -396,7 +398,7 @@ def _article_version_id(article: dict, source: dict, text: str, action_ids: list
 
 
 def _version_structure_path(version: dict, identities: dict[str, dict]) -> list[str]:
-    provision = identities.get(version.get("provision_id"))
+    provision = _lookup(identities, version.get("provision_id"))
     structure_path = provision.get("path_raw") if provision else version.get("structure_key")
     return structure_path if isinstance(structure_path, list) else []
 
@@ -455,7 +457,7 @@ def _with_source_provenance(version: dict, fallback: dict | None = None) -> dict
 
 def _version_provenance(version_id: str, version: dict, identities: dict[str, dict]) -> dict:
     version = _with_source_provenance(version)
-    provision = identities.get(version.get("provision_id"))
+    provision = _lookup(identities, version.get("provision_id"))
     structure_key = _version_structure_path(version, identities)
     node_type, _, label = structure_key[-1].partition(":") if structure_key else (None, None, None)
     source_element_indexes = version.get("source_element_indexes")
@@ -510,7 +512,8 @@ def _article_citation_provenance(
         parent_id = derivation.get("source_artifact_id") if isinstance(derivation, dict) else None
         parent = artifacts.get(parent_id) if isinstance(parent_id, str) else None
         if (
-            not isinstance(parent, dict)
+            not isinstance(parent_id, str)
+            or not isinstance(parent, dict)
             or parent.get("derivation") is not None
             or not derivation.get("source_sha256")
             or derivation["source_sha256"] != parent.get("sha256")
@@ -533,7 +536,7 @@ def _article_citation_provenance(
             if artifact.get("derivation") is not None
             else artifact_key
         )
-        catalog_artifact = catalog_artifacts.get(catalog_key)
+        catalog_artifact = _lookup(catalog_artifacts, catalog_key)
         source = artifact.get("source")
         source_spec = catalog_sources.get(source) if isinstance(catalog_sources, dict) else None
         if (
@@ -717,7 +720,7 @@ def _has_article_composition_provenance(article_version: dict, version: dict) ->
 
 def _article_row(
     article: dict,
-    document: dict,
+    document: dict | None,
     source: dict,
     text: str,
     source_version_ids: set[str],
@@ -837,7 +840,7 @@ def _article_row(
         ):
             continue
         node_type, _, label = structure_path[-1].partition(":")
-        provision = identities.get(version.get("provision_id")) or {
+        provision = _lookup(identities, version.get("provision_id")) or {
             "node_type": node_type,
             "label_raw": label,
         }
@@ -1093,7 +1096,7 @@ def _register_verified_article_additions(
             or not structure_path[-1].startswith("ARTICLE:")
         ):
             continue
-        provision = identities.get(version.get("provision_id"))
+        provision = _lookup(identities, version.get("provision_id"))
         document_ids = {
             value
             for value in (
@@ -1176,7 +1179,7 @@ def _sibling_identities(
     article: dict,
     addition_version: dict,
     identities: dict[str, dict],
-    paths: dict[tuple[str, tuple[str, ...]], dict],
+    paths: dict[tuple[str, tuple[str, ...]], dict | None],
 ) -> tuple[dict, list[dict], list[dict]]:
     structure_key = addition_version.get("structure_key")
     anchor = addition_version.get("addition_anchor")
@@ -1243,25 +1246,25 @@ def _apply_action_to_state(
     action: dict,
     versions: dict[str, dict],
     identities: dict[str, dict],
-    paths: dict[tuple[str, tuple[str, ...]], dict],
+    paths: dict[tuple[str, tuple[str, ...]], dict | None],
     article: dict,
 ) -> str:
     action_type = action.get("action_type")
     predecessor_id = action.get("ends_version_id")
     successor_id = action.get("creates_version_id")
-    predecessor = versions.get(predecessor_id)
-    successor = versions.get(successor_id)
+    predecessor = _lookup(versions, predecessor_id)
+    successor = _lookup(versions, successor_id)
     if action_type in {"AMEND", "REPLACE", "CORRECT", "REPEAL"}:
         if predecessor is None:
             raise B0ArticleError("Action thiếu predecessor version")
-        provision = identities.get(predecessor.get("provision_id"))
+        provision = _lookup(identities, predecessor.get("provision_id"))
         if provision is None or provision.get("node_type") not in {"CLAUSE", "POINT"}:
             raise B0ArticleError("predecessor không phải Khoản/Điểm có identity nguồn")
         return _apply_article_action(state["text_raw"], action, predecessor, successor, provision)
     if action_type == "ADD":
         if successor is None:
             raise B0ArticleError("Action bổ sung thiếu successor version")
-        provision = identities.get(successor.get("provision_id"))
+        provision = _lookup(identities, successor.get("provision_id"))
         if provision is None:
             structure_key = successor.get("structure_key")
             if not isinstance(structure_key, list) or not structure_key:
@@ -1294,11 +1297,11 @@ def _apply_action_to_state(
 def _main_article_source_bounds(
     source_versions: dict[str, dict], identities: dict[str, dict]
 ) -> tuple[set[str], dict[tuple[str, str], int]]:
-    article_documents = {
-        identity.get("document_id")
+    article_documents: set[str] = {
+        doc_id
         for identity in identities.values()
         if identity.get("node_type") == "ARTICLE"
-        and isinstance(identity.get("document_id"), str)
+        and isinstance((doc_id := identity.get("document_id")), str)
         and not any(
             part.startswith("APPENDIX:")
             for part in (identity.get("path_raw") or [])
@@ -1307,7 +1310,7 @@ def _main_article_source_bounds(
     }
     starts_by_source = defaultdict(list)
     for version in source_versions.values():
-        identity = identities.get(version.get("provision_id"))
+        identity = _lookup(identities, version.get("provision_id"))
         artifact_id = version.get("artifact_id")
         if (
             identity is None
@@ -1354,7 +1357,11 @@ def _outside_article_scope_reason(
     if document_id not in article_documents:
         return "DOCUMENT_HAS_NO_MAIN_ARTICLE_STRUCTURE"
     artifact_id = version.get("artifact_id")
-    first_article_index = first_article_indexes.get((document_id, artifact_id))
+    first_article_index = (
+        first_article_indexes.get((document_id, artifact_id))
+        if isinstance(artifact_id, str)
+        else None
+    )
     if first_article_index is None:
         return None
     indexes = version.get("source_element_indexes")
@@ -1377,7 +1384,7 @@ def _make_source_coverage(
     source_ids: list[str],
     source_versions: dict[str, dict],
     identities: dict[str, dict],
-    paths: dict[tuple[str, tuple[str, ...]], dict],
+    paths: dict[tuple[str, tuple[str, ...]], dict | None],
     articles: list[dict],
     blockers: list[dict],
 ) -> list[dict]:
@@ -1404,7 +1411,7 @@ def _make_source_coverage(
                 }
             )
         elif article is None:
-            identity = identities.get((version or {}).get("provision_id"))
+            identity = _lookup(identities, (version or {}).get("provision_id"))
             outside_reason = _outside_article_scope_reason(
                 version or {}, identity, structure_path, article_documents, first_article_indexes
             )
@@ -1798,7 +1805,7 @@ def build_b0_articles(
     direct_action_versions: dict[str, list[tuple[dict, dict]]] = defaultdict(list)
     for action in eligible_actions:
         endpoint_id = action.get("creates_version_id") or action.get("ends_version_id")
-        endpoint = versions.get(endpoint_id)
+        endpoint = _lookup(versions, endpoint_id)
         if endpoint is None:
             _add_blocker(
                 blockers,
@@ -1924,7 +1931,7 @@ def build_b0_articles(
             for source_id in source_versions_by_article[article_id]:
                 selected_version = versions.get(source_id)
                 structure_path = _version_structure_path(selected_version or {}, identities)
-                provision = identities.get((selected_version or {}).get("provision_id"))
+                provision = _lookup(identities, (selected_version or {}).get("provision_id"))
                 if (
                     selected_version
                     and source_article_ids.get(source_id) == article_id

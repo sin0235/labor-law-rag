@@ -22,7 +22,7 @@ def collapse_b0_window_hits(hits: Iterable[dict]) -> list[dict]:
             raise ValueError("B0 hit is missing unit_id")
         if not isinstance(version_id, str) or not version_id:
             raise ValueError("B0 hit is missing source_entity_id")
-        if isinstance(raw_score, (bool, str, bytes)):
+        if raw_score is None or isinstance(raw_score, (bool, str, bytes)):
             raise TypeError("B0 score must be numeric")
         try:
             score = float(raw_score)

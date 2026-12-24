@@ -63,6 +63,7 @@ def _docs(**changes):
 
 def test_patch_rewrites_header_hash_and_closure_fields():
     patched = patch_unit(_unit(), _docs(), "m" * 64, CUTOFF)
+    assert patched is not None
     assert patched["temporal"]["closure_basis"] == BASIS
     assert "[VALID_TO] OPEN_ENDED_VERIFIED" in patched["retrieval_text"]
     assert patched["retrieval_text"].endswith("Điều 1")

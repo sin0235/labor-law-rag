@@ -48,18 +48,23 @@ def listing_candidates(raw: bytes, url: str) -> list[dict]:
     result = []
     for index, anchor in enumerate(soup.select("a.question-title")):
         parent = anchor.find_parent("div", class_="content")
-        if parent is None or not parent.select_one(".question-sapo"):
+        sapo = parent.select_one(".question-sapo") if parent is not None else None
+        if parent is None or sapo is None:
             raise ValueError("Listing đổi layout question-title/question-sapo")
-        target = urljoin(url, anchor.get("href", ""))
+        href = anchor.get("href", "")
+        if not isinstance(href, str):
+            raise TypeError("Listing có link không hợp lệ")
+        target = urljoin(url, href)
         if urlsplit(target).hostname != "chinhsachonline.chinhphu.vn":
             raise ValueError("Listing có link ngoài host")
+        time_node = parent.select_one(".time")
         result.append(
             {
                 "source_url": target,
                 "title": anchor.get_text(" ", strip=True),
-                "preview": parent.select_one(".question-sapo").get_text(" ", strip=True),
-                "publication_text": parent.select_one(".time").get_text(" ", strip=True)
-                if parent.select_one(".time")
+                "preview": sapo.get_text(" ", strip=True),
+                "publication_text": time_node.get_text(" ", strip=True)
+                if time_node is not None
                 else None,
                 "listing_locator": f"a.question-title[{index}]",
             }

@@ -192,14 +192,16 @@ def evaluate_ranked_retrieval(
         )
     )
     raw_sets = gold.get("complete_article_sets")
+    alternatives: list[set[str]] | None
     if raw_sets is not None:
         if not isinstance(raw_sets, list):
             raise ValueError("complete_article_sets must be a list")
-        alternatives = [
-            _gold_articles(option, "complete_article_sets option") for option in raw_sets
-        ]
-        if any(not option for option in alternatives):
-            raise ValueError("complete_article_sets cannot contain an empty alternative")
+        alternatives = []
+        for option in raw_sets:
+            parsed = _gold_articles(option, "complete_article_sets option")
+            if not parsed:
+                raise ValueError("complete_article_sets cannot contain an empty alternative")
+            alternatives.append(parsed)
     else:
         alternatives = None
     for k in cutoffs:

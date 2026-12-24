@@ -29,6 +29,38 @@ def _public(row: dict, keys: tuple[str, ...]) -> dict:
 class CorpusBrowser:
     """Chiếu dữ liệu public theo ID, giữ riêng từng layer xác minh."""
 
+    _root: Path
+    _sources: dict[str, dict[str, dict]]
+    snapshot_cutoff: str
+    input_hashes: dict[str, str]
+    _documents: dict[str, dict]
+    _provisions: dict[str, dict]
+    _versions: dict[str, dict]
+    _document_provisions: dict[str, list[dict]]
+    _provision_versions: dict[str, list[dict]]
+    _intervals: dict[str, list[dict]]
+    _relations: dict[str, list[dict]]
+    _urls: dict[str, set[str]]
+    _search: dict[str, str]
+    _relation_count: int
+
+    def __init__(self) -> None:
+        """Khởi tạo các kho chiếu dữ liệu rỗng cho một thực thể trình duyệt corpus."""
+        self._root = Path.cwd()
+        self._sources = defaultdict(dict)
+        self.snapshot_cutoff = ""
+        self.input_hashes = {}
+        self._documents = {}
+        self._provisions = {}
+        self._versions = {}
+        self._document_provisions = defaultdict(list)
+        self._provision_versions = defaultdict(list)
+        self._intervals = defaultdict(list)
+        self._relations = defaultdict(list)
+        self._urls = defaultdict(set)
+        self._search = defaultdict(str)
+        self._relation_count = 0
+
     @classmethod
     def from_pointer(cls, pointer_path: str | Path) -> CorpusBrowser:
         pointer_path = Path(pointer_path).resolve()

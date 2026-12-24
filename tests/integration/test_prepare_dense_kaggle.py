@@ -72,6 +72,7 @@ def test_kaggle_notebook_finds_manifest_in_nested_dataset_mount(tmp_path):
             for target in node.targets
         )
     )
+    assert isinstance(assignment.value, ast.Call)
     discovery = assignment.value.args[0]
     assert isinstance(discovery, ast.Call)
     assert isinstance(discovery.func, ast.Attribute)

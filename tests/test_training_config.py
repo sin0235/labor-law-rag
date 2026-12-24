@@ -524,6 +524,7 @@ def test_luna_cell_is_article_devx_cell_with_replaced_pairs():
     ignored = {"output_dir": True, "data": {"pairs_extra": True, "pairs_extra_sha256": True}}
     assert luna.model_dump(exclude=ignored) == devx.model_dump(exclude=ignored)
     assert luna.data.pairs_extra == "pairs_luna.jsonl"
+    assert luna.data.pairs_extra_sha256 is not None
     assert len(luna.data.pairs_extra_sha256) == 64
 
 

@@ -29,6 +29,7 @@ def test_scoped_coverage_keeps_unresolved_addition_on_its_known_ancestor():
     }
     provision = {"provision_id": "untouched", "path_raw": ["CHAPTER:II", "ARTICLE:8", "CLAUSE:2"]}
     result = scoped_action_coverage(coverage, provision, [parent, add], "targets-hash")
+    assert result is not None
     assert result["coverage_status"] == "COMPLETE"
     assert coverage["coverage_status"] == "INCOMPLETE"
     assert result["closure_scope_proof"]["unresolved_action_scope_paths"] == {
@@ -75,9 +76,9 @@ def test_scoped_coverage_keeps_missing_structure_on_explicit_target_paths():
         "parsed_references": [{"structure_key": ["ARTICLE:7a"]}],
     }
     version = {"provision_id": "other", "path_raw": ["ARTICLE:45", "CLAUSE:3"]}
-    assert (
-        scoped_action_coverage(coverage, version, [action], "hash")["coverage_status"] == "COMPLETE"
-    )
+    scoped = scoped_action_coverage(coverage, version, [action], "hash")
+    assert scoped is not None
+    assert scoped["coverage_status"] == "COMPLETE"
     assert (
         scoped_action_coverage(coverage, version | {"path_raw": ["ARTICLE:7a"]}, [action], "hash")
         is None
@@ -373,6 +374,7 @@ def test_unmaterialized_action_with_exact_disjoint_scope_does_not_block_core_ver
         "parsed_references": [{"structure_key": scope}],
     }
     certificate = scoped_action_coverage(coverage, provision, [mapping], "targets-hash")
+    assert certificate is not None
     assert certificate["coverage_status"] == "COMPLETE"
     assert certificate["closure_scope_proof"]["unresolved_action_scope_paths"] == {
         "outside": [scope]

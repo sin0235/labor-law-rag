@@ -166,6 +166,7 @@ def masked_infonce(
     elif positive_pooling == "article":
         # mỗi Điều gold là một bag riêng (logsumexp trên unit của Điều đó), loss trung bình trên các Điều: mọi Điều
         # được dẫn đều phải xếp trên negative (22/11/2026; bag chung cho cả câu chỉ cần một Điều điểm cao)
+        assert positive_group is not None
         group = positive_group.to(logits.device)
         total = torch.zeros_like(lse)
         count = torch.zeros_like(lse)

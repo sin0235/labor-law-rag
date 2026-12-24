@@ -176,3 +176,7 @@ exclude = [
 "artifacts/runs/expand/dev_pipeline_2026-11-13/validate_existing/validate.py" = ["I001"]
 "artifacts/runs/expand/eval_b0_aligned_2026-11-13/kaggle_b0_aligned.py" = ["PLW1510"]
 "artifacts/runs/expand/eval_b0_aligned_2026-11-13/run_b0_aligned.py" = ["ISC004", "BLE001"]
+# Script rrf_large_grid đã chạy trên Kaggle; giữ nguyên để không lệch lineage.
+"artifacts/runs/expand/rrf_large_grid_2026-12-01/build_pack.py" = ["I001"]
+"artifacts/runs/expand/rrf_large_grid_2026-12-01/eval_k60_n240.py" = ["I001"]
+"artifacts/runs/expand/rrf_large_grid_2026-12-01/merge_and_eval_testb.py" = ["I001"]

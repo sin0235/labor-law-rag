@@ -1,4 +1,4 @@
-from labor_law_rag.official.text_relations import Index, norm_number, text_relations
+from labor_law_rag.official.legal_relations.text_relations import Index, norm_number, text_relations
 
 DOCS = [
     {

@@ -147,7 +147,7 @@ def derive_family_closure(groups, exclusions, labels, clauses, inventory, query_
     for sha, spans in sorted(fragments.items()):
         frontier, right = None, -1
         for start, end, rid in sorted(spans):
-            if start < right and union.find(rid) != union.find(frontier):
+            if frontier is not None and start < right and union.find(rid) != union.find(frontier):
                 edges.append(
                     {
                         "left": frontier,

@@ -39,7 +39,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections import OrderedDict
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any
@@ -1367,7 +1367,7 @@ def evaluate_input_guardrails(
     question: str,
     *,
     use_llm_classifier: bool = True,
-    llm_classifier=None,
+    llm_classifier: Callable[..., tuple[str, str] | None] | None = None,
     case_facts: list[dict] | None = None,
     recent_questions: Sequence[str] | None = None,
 ) -> GuardrailDecision:

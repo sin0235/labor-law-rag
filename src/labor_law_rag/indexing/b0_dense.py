@@ -206,7 +206,7 @@ def _build_dense_index(
                 continue
 
             vectors = encoded.get("dense_vecs") if isinstance(encoded, dict) else None
-            if hasattr(vectors, "detach"):
+            if vectors is not None and hasattr(vectors, "detach"):
                 vectors = vectors.detach().cpu().numpy()
             vectors = np.asarray(vectors, dtype=np.float32)
             if vectors.shape != (len(batch_texts), _EMBEDDING_DIMENSION):
@@ -539,7 +539,7 @@ def verify_main(argv: list[str] | None = None) -> None:
                 return_colbert_vecs=False,
             )
             query_vectors = encoded.get("dense_vecs") if isinstance(encoded, dict) else None
-            if hasattr(query_vectors, "detach"):
+            if query_vectors is not None and hasattr(query_vectors, "detach"):
                 query_vectors = query_vectors.detach().cpu().numpy()
             if query_vectors is None:
                 raise DenseIndexError("BGE-M3 không trả dense vector cho smoke query")

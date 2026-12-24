@@ -385,7 +385,13 @@ def build_dependency_verification(
             verified
             and source_core
             and kind in _LEGAL_CONTEXT
-            and (node_id is not None or selected.get("source_evidence_kind") == "DOCUMENT_PREAMBLE")
+            and (
+                node_id is not None
+                or (
+                    selected is not None
+                    and selected.get("source_evidence_kind") == "DOCUMENT_PREAMBLE"
+                )
+            )
         )
         if legal_dependency:
             boundary.add(target_id)

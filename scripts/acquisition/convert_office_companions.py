@@ -354,7 +354,8 @@ def convert_tcvn3_fodt(path: Path) -> None:
         for namespace in (fo_ns, "urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0"):
             if re.match(r"['\"]?\.?Vn", node.getAttributeNS(namespace, "font-family")):
                 attribute = node.getAttributeNodeNS(namespace, "font-family")
-                attribute.value = "Liberation Serif"
+                if attribute is not None:
+                    attribute.value = "Liberation Serif"
     path.write_text(document.toxml(), encoding="utf-8")
 
 

@@ -1,4 +1,4 @@
-from labor_law_rag.official.near_dup import groups, near_duplicate_pairs
+from labor_law_rag.official.retrieval.near_dup import groups, near_duplicate_pairs
 
 BASE = "Người lao động có quyền đơn phương chấm dứt hợp đồng lao động không cần báo trước trong các trường hợp sau đây"
 

@@ -15,7 +15,16 @@ import unicodedata
 from collections import OrderedDict
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any, Literal, TypedDict, cast
 from urllib.parse import urlsplit
+
+
+class _RetrievalMeta(TypedDict):
+    documents: list[str]
+    evidence_count: int
+    intro_narration: str
+    post_narration: str
+
 
 _MESSAGES = {
     "RUN_FAILURE": "Chưa xử lý được câu hỏi do lỗi hệ thống. Vui lòng thử lại sau.",
@@ -52,21 +61,22 @@ _FAILURE_MESSAGES = {
 
 
 def _source_url(value: object) -> str | None:
+    if not isinstance(value, str):
+        return None
     try:
-        parsed = urlsplit(value) if isinstance(value, str) else None
-        return (
-            value
-            if (
-                parsed
-                and parsed.scheme in {"https", "http"}
-                and parsed.netloc
-                and parsed.username is None
-                and parsed.password is None
-            )
-            else None
-        )
+        parsed = urlsplit(value)
     except ValueError:
         return None
+    return (
+        value
+        if (
+            parsed.scheme in {"https", "http"}
+            and parsed.netloc
+            and parsed.username is None
+            and parsed.password is None
+        )
+        else None
+    )
 
 
 def _corpus_documents(retriever) -> list[dict]:
@@ -760,6 +770,8 @@ def _remote_generators(value: object, *, max_new_tokens: int):
     from labor_law_rag.generation.openai_compat import OpenAICompatGenerator
 
     base_url = _resolve_base_url(value)
+    if not isinstance(base_url, str) or not base_url.strip():
+        raise ValueError("generator.base_url phải là chuỗi không rỗng")
     options = {
         key: value[key]
         for key in ("api_key_env", "timeout_seconds", "answer_mode", "prompt_cache_key")
@@ -772,9 +784,12 @@ def _remote_generators(value: object, *, max_new_tokens: int):
 
     raw_profiles = value.get("profiles")
     if raw_profiles is None:
+        model_name = value.get("model")
+        if not isinstance(model_name, str) or not model_name.strip():
+            raise ValueError("generator.model phải là chuỗi không rỗng")
         generator = OpenAICompatGenerator(
             base_url=base_url,
-            model=value.get("model"),
+            model=model_name,
             max_new_tokens=max_new_tokens,
             **options,
         )
@@ -892,6 +907,7 @@ class QAService:
         self.enable_guardrails = bool(enable_guardrails)
         self._guardrail_llm_classifier = guardrail_llm_classifier
         self.local_helper = local_helper
+        self._gpu_compute: Any = None
         if catalog is not None:
             retrievers = {key: pipeline.retriever for key, pipeline in pipelines.items()}
             c1 = retrievers.get("c1")
@@ -1010,6 +1026,7 @@ class QAService:
             if planner_mode not in {"luna", "rules"}:
                 raise ValueError("LEXI_QUERY_PLANNER phải là 'luna' hoặc 'rules'")
             planner = None
+            planner_model: str | None = None
             if planner_mode == "luna":
                 if generator_config is None:
                     raise ValueError("Chế độ Luna cần cấu hình generator OpenAI-compatible")
@@ -1071,7 +1088,7 @@ class QAService:
                 for alt_gen in model_generators.values():
                     if alt_gen is not generator and getattr(alt_gen, "_tokenizer", None) is None:
                         alt_gen._tokenizer = shared_tokenizer
-            if gpu_compute is None:
+            if gpu_compute is None and isinstance(verifier, TransformersNLI):
                 verifier._load()
             r9_models = r9_retriever._models_info()
             narration_gen = None
@@ -1197,16 +1214,17 @@ class QAService:
         elif config.get("p1_dense_dir") and config.get("p1_checkpoint_dir"):
             from labor_law_rag.retrieval.dense import LocalDenseRetriever
 
-            c1.dense = LocalDenseRetriever(
+            local_dense = LocalDenseRetriever(
                 input_path("p1_dense_dir"),
                 c1.metadata_dir,
                 input_path("p1_checkpoint_dir"),
                 device=device,
             )
+            c1.dense = cast(Any, local_dense)
             p1_dense_info = {
-                "name": c1.dense.model_name,
+                "name": local_dense.model_name,
                 "mode": "P1_FINETUNED",
-                **c1.dense.p1_info,
+                **local_dense.p1_info,
             }
         else:
             from labor_law_rag.retrieval.dense import DenseRetriever
@@ -1229,7 +1247,8 @@ class QAService:
             for alt_gen in model_generators.values():
                 if alt_gen is not generator and getattr(alt_gen, "_tokenizer", None) is None:
                     alt_gen._tokenizer = shared_tokenizer
-        verifier._load()
+        if isinstance(verifier, TransformersNLI):
+            verifier._load()
         catalog = None
         if "catalog_pointer_path" in config:
             from labor_law_rag.api.catalog import CorpusBrowser
@@ -1410,7 +1429,7 @@ class QAService:
             and narrator is not None
             and callable(getattr(narrator, "stream_narration", None))
         )
-        retrieval_meta: dict[str, object] = {
+        retrieval_meta: _RetrievalMeta = {
             "documents": [],
             "evidence_count": 0,
             "intro_narration": "",
@@ -1432,7 +1451,7 @@ class QAService:
             max_tokens: int,
             temperature: float,
             fallback_text: str = "",
-            meta_key: str | None = None,
+            meta_key: Literal["intro_narration", "post_narration"] | None = None,
         ):
             stop_ev = threading.Event()
             done_ev = threading.Event()
@@ -1464,7 +1483,7 @@ class QAService:
                             }
                         )
 
-            if not can_stream_narration:
+            if not can_stream_narration or narrator is None:
                 if fallback_text and on_event is not None:
                     state["text"] = fallback_text
                     state["finished_sent"] = True
@@ -1483,6 +1502,8 @@ class QAService:
                 done_ev.set()
                 thread = None
                 return finish
+
+            active_narrator = narrator
 
             def worker() -> None:
                 pieces: list[str] = []
@@ -1519,11 +1540,11 @@ class QAService:
                         "stop_event": stop_ev,
                     }
                     try:
-                        full_text = narrator.stream_narration(
+                        full_text = active_narrator.stream_narration(
                             messages, temperature=temperature, **kwargs
                         )
                     except TypeError:
-                        full_text = narrator.stream_narration(messages, **kwargs)
+                        full_text = active_narrator.stream_narration(messages, **kwargs)
                     cleaned = _finalize_narration_text(
                         full_text or "".join(pieces), fallback_text=fallback_text
                     )
@@ -1631,7 +1652,8 @@ class QAService:
                     finish_repair(0.15)
             safe_emit(event)
             if event.get("substage") == "EVIDENCE_SELECTED":
-                meta = event.get("meta") if isinstance(event.get("meta"), dict) else {}
+                raw_meta = event.get("meta")
+                meta = raw_meta if isinstance(raw_meta, dict) else {}
                 docs = [
                     str(item).strip()
                     for item in (meta.get("documents") or [])
@@ -1745,9 +1767,11 @@ class QAService:
             logging.getLogger(__name__).warning(
                 "QA %s: %s; trace=%s", system, response.get("reason_code"), result.get("trace")
             )
+            reason_code = response.get("reason_code")
             response["answer"] = (
-                _FAILURE_MESSAGES.get(response.get("reason_code"), _MESSAGES[status])
+                _FAILURE_MESSAGES.get(reason_code, _MESSAGES[status])
                 if status in {"INSUFFICIENT_EVIDENCE", "RUN_FAILURE"}
+                and isinstance(reason_code, str)
                 else _MESSAGES[status]
             )
         catalog = getattr(self, "catalog", None)

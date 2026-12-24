@@ -8,6 +8,7 @@ import re
 from collections.abc import Callable
 from datetime import date, timedelta
 from itertools import pairwise
+from typing import Any, NoReturn
 from urllib.parse import urlsplit
 
 from labor_law_rag.indexing.metadata import _parse_header
@@ -58,7 +59,7 @@ _BENEFIT_REGIMES = re.compile(
 _MAX_SELECTION_STATES = 256
 
 
-def _fail(message: str) -> None:
+def _fail(message: str) -> NoReturn:
     raise C1EvidenceError(message)
 
 
@@ -139,9 +140,12 @@ def build_source_role_assignments(
                             }
                         )
                     continue
-                if not isinstance(source_text, str) or hashlib.sha256(
-                    source_text.encode("utf-8")
-                ).hexdigest() != source_proof.get("version_content_sha256"):
+                if (
+                    not isinstance(source_proof, dict)
+                    or not isinstance(source_text, str)
+                    or hashlib.sha256(source_text.encode("utf-8")).hexdigest()
+                    != source_proof.get("version_content_sha256")
+                ):
                     continue
                 source_benefits = _benefit_regimes(source_text)
                 if (
@@ -332,7 +336,7 @@ def _resolved_seed_reference(issue: dict, unit: dict) -> dict | None | object:
         return _UNMATCHED_REFERENCE
     matches.sort(
         key=lambda reference: (
-            _reference_span(reference)["start"] if _reference_span(reference) is not None else -1
+            ref_span["start"] if (ref_span := _reference_span(reference)) is not None else -1
         )
     )
     span = _reference_span(matches[0])
@@ -391,7 +395,7 @@ def _citation(node: dict, metadata: dict) -> dict | None:
     return {
         "document_number": number,
         "title": title,
-        "locator": " > ".join(path),
+        "locator": " > ".join(str(item) for item in path),
         "version_id": version_id,
         "url": url,
         **(
@@ -494,7 +498,7 @@ def _validated_packets(
     unsupported = {}
     for packet in issue_packets:
         issue_id = packet.get("issue_id") if isinstance(packet, dict) else None
-        if issue_id not in issues or issue_id in packet_issues:
+        if not isinstance(issue_id, str) or issue_id not in issues or issue_id in packet_issues:
             _fail("graph packet có issue_id thiếu, ngoài QueryPlan hoặc trùng")
         packet_issues.add(issue_id)
         if packet.get("status") == "UNSUPPORTED":
@@ -866,7 +870,7 @@ def select_c1_evidence(
             continue
         metadata = metadata_by_unit_id.get(node["unit_id"])
         citation = _citation(node, metadata) if isinstance(metadata, dict) else None
-        if citation is None:
+        if not isinstance(metadata, dict) or citation is None:
             diagnostics.append(
                 {
                     "issue_id": issue_id,
@@ -1075,11 +1079,11 @@ def select_c1_evidence(
     def coverage_progress(roles: set, intervals: dict) -> float:
         return sum(slot_progress(slot, roles, intervals) for slot in required_slot_order)
 
-    best_partial = None
+    best_partial: dict[str, Any] | None = None
     best_progress = -1.0
     search_states_examined = 0
     search_limit_hit = False
-    solution = None
+    solution: dict[str, Any] | None = None
 
     def search(
         current: list[tuple[str, str]],

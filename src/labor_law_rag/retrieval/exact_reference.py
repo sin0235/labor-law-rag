@@ -66,6 +66,8 @@ def _load_exact_reference_index(
         raise ExactReferenceError("không đọc được metadata.jsonl") from error
 
     snapshot_cutoff = manifest.get("snapshot_cutoff")
+    if not isinstance(snapshot_cutoff, str) or not snapshot_cutoff:
+        raise ExactReferenceError("metadata index thiếu snapshot_cutoff hợp lệ")
     rows: list[dict] = []
     seen_unit_ids: set[str] = set()
     for line_number, line in enumerate(lines, start=1):

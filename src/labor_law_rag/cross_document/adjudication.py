@@ -806,8 +806,9 @@ def _relative_anchor_evidence(
         if not isinstance(document_key, str) or not isinstance(record, dict):
             continue
         canonical_number = document_key.upper()
-        issue_dates = expected_dates_by_artifact.get(
-            record.get("artifact_id")
+        artifact_id = record.get("artifact_id")
+        issue_dates = (
+            expected_dates_by_artifact.get(artifact_id) if isinstance(artifact_id, str) else None
         ) or expected_dates.get(canonical_number, set())
         if len(issue_dates) != 1:
             continue
@@ -1265,6 +1266,7 @@ def build_review_queue(
                 "w", encoding="utf-8", dir=output_dir, delete=False
             )
             buckets[priority] = (file, Path(file.name))
+        exclusions = None
         if scope_documents is not None:
             exclusions = tempfile.NamedTemporaryFile(  # noqa: SIM115 - đóng cùng các bucket
                 "w", encoding="utf-8", dir=output_dir, delete=False
@@ -1282,6 +1284,7 @@ def build_review_queue(
                 if item["subject_type"] == "EFFECTIVITY_CANDIDATE":
                     required |= item.get("asserting_document_id") in retained_action_documents
                 if not required:
+                    assert exclusions is not None
                     _write_line(
                         exclusions,
                         item
@@ -2363,21 +2366,20 @@ def _verify_review_queue(queue_path: Path) -> dict:
     manifest_name = structure_run.get("manifest_path")
     if not isinstance(manifest_name, str) or not manifest_name:
         raise AdjudicationError("structure source manifest is required; rebuild the structure")
-    if manifest_name:
-        manifest_path = Path(manifest_name)
-        if not manifest_path.is_file() or _sha256(manifest_path) != structure_run.get(
-            "manifest_sha256"
-        ):
-            raise AdjudicationError("structure source manifest checksum mismatch")
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        records = {record["artifact_id"]: record for record in manifest.get("artifacts", [])}
-        for artifact_id in {node.get("artifact_id") for node in nodes.values()}:
-            record = records.get(artifact_id)
-            if not record or record.get("quality_status") != "PASSED":
-                raise AdjudicationError(f"source artifact is not verified: {artifact_id}")
-            raw_path = Path(record.get("storage_path") or "")
-            if not raw_path.is_file() or _sha256(raw_path) != record.get("sha256"):
-                raise AdjudicationError(f"source artifact checksum mismatch: {artifact_id}")
+    manifest_path = Path(manifest_name)
+    if not manifest_path.is_file() or _sha256(manifest_path) != structure_run.get(
+        "manifest_sha256"
+    ):
+        raise AdjudicationError("structure source manifest checksum mismatch")
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    records = {record["artifact_id"]: record for record in manifest.get("artifacts", [])}
+    for artifact_id in {node.get("artifact_id") for node in nodes.values()}:
+        record = records.get(artifact_id)
+        if not record or record.get("quality_status") != "PASSED":
+            raise AdjudicationError(f"source artifact is not verified: {artifact_id}")
+        raw_path = Path(record.get("storage_path") or "")
+        if not raw_path.is_file() or _sha256(raw_path) != record.get("sha256"):
+            raise AdjudicationError(f"source artifact checksum mismatch: {artifact_id}")
     source_cache = {}
     from labor_law_rag.cross_document.legal_candidates import (
         _document_list_children,

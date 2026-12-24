@@ -88,6 +88,7 @@ def _patch(unit, rule=RULE):
 def test_unknown_end_is_closed_with_evidence_and_header_rewritten():
     patched, change = _patch(_unit())
     assert change == "UNKNOWN_END_CLOSED"
+    assert patched is not None
     interval = patched["temporal"]["legal_interval"]
     assert (interval["valid_to"], interval["end_bound_state"]) == (CUTOFF, "KNOWN")
     assert interval["verification_status"] == "VERIFIED_BOUNDED"
@@ -106,12 +107,14 @@ def test_bounded_end_after_cutoff_is_shortened_and_earlier_end_is_kept():
     late = _unit(valid_to="2022-01-01", status="VERIFIED_BOUNDED")
     patched, change = _patch(late)
     assert change == "BOUNDED_END_SHORTENED"
+    assert patched is not None
     assert patched["temporal"]["legal_interval"]["valid_to"] == CUTOFF
     assert patched["normative_retrieval_eligible"] is True
     blocked = _unit(valid_to="2022-01-01", status="VERIFIED_BOUNDED")
     blocked["normative_retrieval_eligible"] = False
     blocked["temporal"]["normative_temporal_query_eligible"] = False
     patched, _ = _patch(blocked)
+    assert patched is not None
     assert patched["normative_retrieval_eligible"] is False
     assert patched["temporal"]["normative_temporal_query_eligible"] is False
     early = _unit(valid_to="2018-12-15", status="VERIFIED_BOUNDED")
@@ -172,6 +175,7 @@ def test_non_vbpl_raw_records_missing_status_instead_of_conflict(tmp_path):
     record = vbpl_record(_unit(provenance=provenance), tmp_path, {})
     assert record["vbpl_status_available"] is False
     patched, _ = patch_unit(_unit(), RULE, EVIDENCE, record, BASIS, "d" * 64)
+    assert patched is not None
     assert patched["temporal"]["closure_evidence"]["source_conflict"] is None
 
 

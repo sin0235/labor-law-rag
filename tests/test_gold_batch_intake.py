@@ -18,6 +18,7 @@ if not IMPORTER_PATH.is_file():
         allow_module_level=True,
     )
 SPEC = importlib.util.spec_from_file_location("gold_batch_intake_importer", IMPORTER_PATH)
+assert SPEC is not None and SPEC.loader is not None
 IMPORTER = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(IMPORTER)
 BACKEND_ENVIRONMENT = {

@@ -44,6 +44,7 @@ def test_author_bank_freezes_only_primary_spans_and_rejects_invented_ids(tmp_pat
         dataset,
         tmp_path,
     )
+    assert derived is not None
     assert derived["cases"] == [case]
     value["issues"][0]["alternative_evidence_sets"][0][0]["clause_id"] = "invented"
     with pytest.raises(KeyError):

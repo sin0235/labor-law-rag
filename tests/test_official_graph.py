@@ -1,4 +1,4 @@
-from labor_law_rag.official.graph import DocGraph
+from labor_law_rag.official.retrieval.graph import DocGraph
 
 
 def test_expand_is_bidirectional_weighted_and_skips_seeds():

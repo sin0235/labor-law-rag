@@ -34,7 +34,8 @@ def load_docx_source(spec, project_root):
     if b"<!DOCTYPE" in xml.upper() or b"<!ENTITY" in xml.upper():
         raise ValueError("DOCX không nhận DTD hoặc entity")
     root = ET.fromstring(xml)
-    if root.tag != _W + "document" or len(root.findall(_W + "body")) != 1:
+    body = root.find(_W + "body")
+    if root.tag != _W + "document" or len(root.findall(_W + "body")) != 1 or body is None:
         raise ValueError("DOCX thiếu body duy nhất")
     if any(
         root.find(".//" + _W + tag) is not None
@@ -42,7 +43,7 @@ def load_docx_source(spec, project_root):
     ):
         raise ValueError("DOCX có sửa đổi chưa nhận, field hoặc nội dung ngoài XML tĩnh")
     values = []
-    for paragraph in root.find(_W + "body").iter(_W + "p"):
+    for paragraph in body.iter(_W + "p"):
         pieces = []
         for node in paragraph.iter():
             if node.tag == _W + "t":

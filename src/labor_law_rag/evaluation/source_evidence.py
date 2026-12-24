@@ -329,7 +329,7 @@ def derive_source_label(case: dict, documents: list[dict]) -> dict:
         "query_id": case["query_id"],
         "case_checksum": case["case_checksum"],
         "family_id": case["family_id"],
-        "question_instrument_ids": sorted(input_instruments - {None}),
+        "question_instrument_ids": sorted(item for item in input_instruments if item is not None),
         "label_origin": "AUTO_SOURCE_DERIVED",
         "references": [answer],
         "source_article_keys": article_keys,

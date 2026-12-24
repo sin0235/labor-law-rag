@@ -4,6 +4,7 @@ import hashlib
 import json
 from copy import deepcopy
 from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 
@@ -22,6 +23,10 @@ from labor_law_rag.generation.verifier import (
     verify_claim_support,
 )
 from labor_law_rag.temporal.eligibility import query_plan_sha256
+
+
+def _fake_nli(score: Any) -> TransformersNLI:
+    return cast(TransformersNLI, SimpleNamespace(score=score, model_info={}))
 
 
 def _context(system):
@@ -439,7 +444,7 @@ def test_unsupported_rule_invalidates_all_dependents_and_is_excluded_from_fact_c
             coverage={"all_tokens_covered": True, "token_count": 3, "window_count": 1},
         )
 
-    result = verify_claim_support(claims, context, SimpleNamespace(score=score, model_info={}))
+    result = verify_claim_support(claims, context, _fake_nli(score))
     assert result["verdict"] == ("PASS" if rule_supported else "FAIL")
     assert [row["claim_id"] for row in result["claims"]] == ["conclude", "apply", "rule"]
     expected = "SUPPORTED" if rule_supported else "UNSUPPORTED"
@@ -522,7 +527,7 @@ def test_exact_rule_quote_with_case_fact_still_uses_nli(system):
     result = verify_claim_support(
         claims,
         context,
-        SimpleNamespace(score=score, model_info={}),
+        _fake_nli(score),
         original_claim_texts={"rule": source_text},
     )
 
@@ -554,7 +559,7 @@ def test_exact_rule_identity_compares_original_untrimmed_claim_text():
     result = verify_claim_support(
         claims,
         context,
-        SimpleNamespace(score=score, model_info={}),
+        _fake_nli(score),
         original_claim_texts={"rule": claim["text"]},
     )
 
@@ -584,7 +589,7 @@ def test_exact_rule_identity_rejects_mismatched_canonical_claim_text():
     result = verify_claim_support(
         claims,
         context,
-        SimpleNamespace(score=score, model_info={}),
+        _fake_nli(score),
         original_claim_texts={"rule": source_text},
     )
 
@@ -618,7 +623,7 @@ def test_exact_source_substring_with_dropped_header_still_uses_nli():
     result = verify_claim_support(
         claims,
         context,
-        SimpleNamespace(score=score, model_info={}),
+        _fake_nli(score),
         original_claim_texts={"rule": claim_text},
     )
 
@@ -653,7 +658,7 @@ def test_application_exactly_matching_source_still_uses_nli():
     result = verify_claim_support(
         claims,
         context,
-        SimpleNamespace(score=score, model_info={}),
+        _fake_nli(score),
         original_claim_texts={"application": source_text, "rule": source_text},
     )
 
@@ -690,9 +695,7 @@ def test_exact_rule_cannot_bypass_missing_history_segments():
         verify_claim_support(
             [claim],
             context,
-            SimpleNamespace(
-                score=lambda *_args, **_kwargs: pytest.fail("không được gọi NLI"), model_info={}
-            ),
+            _fake_nli(lambda *_args, **_kwargs: pytest.fail("không được gọi NLI")),
         )
 
 
@@ -719,7 +722,7 @@ def test_identity_rule_proof_is_marked_unsupported_when_dependency_fails():
     result = verify_claim_support(
         claims,
         context,
-        SimpleNamespace(score=score, model_info={}),
+        _fake_nli(score),
         original_claim_texts={"identity-rule": identity["text"], "weak-rule": weak["text"]},
     )
 
@@ -832,10 +835,7 @@ def test_partial_quote_uses_exact_source_identity_without_nli(system):
     _make_partial_history_incomplete(context)
     claim = _quote_claim(context)
     claims = validate_claims([claim], context, coverage="PARTIAL")
-    nli = SimpleNamespace(
-        score=lambda *_args, **_kwargs: pytest.fail("QUOTE nguyên văn không được gọi NLI"),
-        model_info={},
-    )
+    nli = _fake_nli(lambda *_args, **_kwargs: pytest.fail("QUOTE nguyên văn không được gọi NLI"))
 
     result = verify_claim_support(claims, context, nli)
 

@@ -1,6 +1,7 @@
 """Tín hiệu Khoản/Điểm chỉ hội tụ vào Điều sở hữu thật có proof cùng nguồn."""
 
 from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 
@@ -61,7 +62,8 @@ def test_channels_join_child_signals_on_actual_owner_and_keep_the_raw_graph_tail
     monkeypatch.setattr(c1_content, "retrieve_exact_reference_seeds", lambda *args, **kwargs: [])
     owners = {"a": "article", "b": "article", "other": "other"}
     channels, complete = c1_content._retrieve_channels(engine, "Đọc nguồn", {}, {1, 2, 3}, owners)
-    fused = c1_content.weighted_rrf(
+    # Giữ nguyên lời gọi thuộc tính cho các test xfail sau rollback C1 v48.
+    fused = cast(Any, c1_content).weighted_rrf(
         *(channels[name] for name in ("exact_reference", "dense", "bm25"))
     )
     assert [row["source_entity_id"] for row in fused] == ["article", "other"]
@@ -102,14 +104,14 @@ def test_only_proved_containing_owner_within_the_resolved_locator_can_be_used(mo
         "content_unit_chain",
         lambda g, u, sid, v: [u["article"], u[sid]] if sid in {"a", "b"} else [u[sid]],
     )
-    assert c1_content.source_owner_projection(engine, graph, units, {0, 1, 2, 3}) == {
+    assert cast(Any, c1_content).source_owner_projection(engine, graph, units, {0, 1, 2, 3}) == {
         "article": "article",
         "a": "article",
         "b": "article",
         "other": "other",
     }
     # Hỏi đích Khoản cụ thể không được thay bằng Điều nằm ngoài locator.
-    assert c1_content.source_owner_projection(engine, graph, units, {1}) == {"a": "a"}
+    assert cast(Any, c1_content).source_owner_projection(engine, graph, units, {1}) == {"a": "a"}
 
 
 @pytest.mark.parametrize(
@@ -139,9 +141,9 @@ def test_source_owner_matches_the_existing_physical_source_groups(
         "content_unit_chain",
         lambda g, u, sid, v: [u["article"], u[sid]] if sid == "a" else [u[sid]],
     )
-    owners = c1_content.source_owner_projection(engine, graph, units, {0, 1})
+    owners = cast(Any, c1_content).source_owner_projection(engine, graph, units, {0, 1})
     assert owners == {"article": "article", "a": "article"}
-    assert c1_content.source_owner_projection(engine, graph, units, {1}) == {"a": "a"}
+    assert cast(Any, c1_content).source_owner_projection(engine, graph, units, {1}) == {"a": "a"}
     windows, contexts, _sources = c1_content.content_reranker_windows(graph, units, [owners["a"]])
     frames = c1_content.canonical_content_windows(
         windows[0], contexts["article"], engine.metadata_by_unit_id
@@ -160,7 +162,7 @@ def test_form_fields_cannot_borrow_a_different_forms_source_owner(monkeypatch):
         "content_unit_chain",
         lambda g, u, sid, v: [u["article"], u[sid]] if sid == "a" else [u[sid]],
     )
-    assert c1_content.source_owner_projection(engine, graph, units, {0, 1})["a"] == "a"
+    assert cast(Any, c1_content).source_owner_projection(engine, graph, units, {0, 1})["a"] == "a"
 
 
 def test_selected_article_is_scored_under_its_own_text_and_id():
@@ -268,4 +270,4 @@ def test_missing_source_ownership_proof_never_lends_the_parent_signal(monkeypatc
             [u["article"], u[sid]] if sid == "a" and broken != "unproved" else [u[sid]]
         ),
     )
-    assert c1_content.source_owner_projection(engine, graph, units, {0, 1})["a"] == "a"
+    assert cast(Any, c1_content).source_owner_projection(engine, graph, units, {0, 1})["a"] == "a"

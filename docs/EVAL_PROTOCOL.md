@@ -10,8 +10,8 @@ Báo cáo dùng `data/processed/official_v2/2026-11-18_r9/`. Dùng `dev_b` để
 
 ## Xếp hạng và chấm
 
-- Dùng [`official/ranking.py`](../src/labor_law_rag/official/ranking.py) để lọc đơn vị hết hiệu lực tại ngày hỏi và bỏ Điều bị `mask`. Độ sâu `k` đếm theo Điều phân biệt. Cấu hình B0 truyền `filter_validity=False` tường minh.
-- Chấm ranking của Q1 và Q2 bằng [`score_rankings.py`](../scripts/official_v2/score_rankings.py) với lệnh trong receipt tương ứng. Khi chấm sau rerank, dùng đúng pool, điểm và cách xử lý hòa điểm của lượt ghi trong receipt. [Mã chấm rerank](../scripts/official_v2/score_rerank.py)
+- Dùng [`official/ranking.py`](../src/labor_law_rag/official/retrieval/ranking.py) để lọc đơn vị hết hiệu lực tại ngày hỏi và bỏ Điều bị `mask`. Độ sâu `k` đếm theo Điều phân biệt. Cấu hình B0 truyền `filter_validity=False` tường minh.
+- Chấm ranking của Q1 và Q2 bằng [`score_rankings.py`](../scripts/official_v2/retrieval/score_rankings.py) với lệnh trong receipt tương ứng. Khi chấm sau rerank, dùng đúng pool, điểm và cách xử lý hòa điểm của lượt ghi trong receipt. [Mã chấm rerank](../scripts/official_v2/rerank/score_rerank.py)
 - Ghi tiến độ và heartbeat. Giữ lượt lỗi là `RUN_FAILURE`. Khi ghép, kiểm đủ khóa `(panel, system, query_id)`, phát hiện khóa trùng và kiểm các shard dùng cùng đầu vào.
 - Lưu kết quả và receipt dưới `artifacts/runs/expand/<lượt>/`. Kết quả dùng trong bảng báo cáo kèm `SHA256SUMS` ở bước đóng gói. Khi báo chênh lệch, giữ khoảng tin cậy và ghi rõ lựa chọn được đưa ra sau khi xem kết quả.
 

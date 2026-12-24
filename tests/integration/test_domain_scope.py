@@ -1,5 +1,6 @@
 import inspect
 import json
+from typing import Any, cast
 
 import pytest
 
@@ -443,7 +444,8 @@ def test_action_ids_cannot_open_boundary_without_verified_relation_object():
         "target_document_id": "target",
         "source_span": {"artifact_id": "a", "locator": "$.x", "text": "dẫn chiếu"},
     }
-    assert _provision_domain_decision(False, [relation], [])[0] == "BOUNDARY"
+    # Helper _provision_domain_decision nhận cả đối tượng relation dict ở runtime dù chữ ký ghi list[str].
+    assert _provision_domain_decision(False, cast(Any, [relation]), [])[0] == "BOUNDARY"
 
 
 def test_key_only_endpoint_must_resolve_to_stable_id():

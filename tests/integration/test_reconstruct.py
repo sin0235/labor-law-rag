@@ -128,6 +128,7 @@ def test_official_document_metadata_fills_missing_start_and_end_bounds():
 
     result = _metadata_effectivity(document, {"reconciliation_status": "UNRESOLVED"}, "2026-09-04")
 
+    assert result is not None
     assert result["valid_from"] == "2022-01-01"
     assert result["valid_to"] == "2026-09-10"
     assert result["start_bound_state"] == "KNOWN"
@@ -175,6 +176,7 @@ def test_current_metadata_does_not_certify_provision_end_when_start_differs():
         "2026-09-04",
     )
 
+    assert result is not None
     assert result["valid_from"] == "2025-06-30"
     assert result["end_bound_state"] == "UNKNOWN"
     assert "closure_certificate_id" not in result
@@ -198,6 +200,7 @@ def test_full_expiry_metadata_keeps_official_end_when_start_candidate_differs():
         "2026-09-04",
     )
 
+    assert result is not None
     assert result["valid_to"] == "2025-02-28"
     assert result["end_bound_state"] == "KNOWN"
     assert result["verification_status"] == "VERIFIED_BOUNDED_OFFICIAL_DOCUMENT_EXPIRY"
@@ -214,6 +217,7 @@ def test_full_expiry_metadata_without_date_excludes_current_snapshot_only():
 
     result = _metadata_effectivity(document, {"reconciliation_status": "UNRESOLVED"}, "2026-09-04")
 
+    assert result is not None
     assert result["valid_to"] is None
     assert result["end_bound_state"] == "UNKNOWN"
     assert result["snapshot_eligibility"] == "INELIGIBLE_BY_OFFICIAL_STATUS"

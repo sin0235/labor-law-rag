@@ -13,6 +13,7 @@ from collections.abc import Mapping
 from datetime import date, timedelta
 from pathlib import Path
 from time import perf_counter
+from typing import SupportsFloat, SupportsIndex
 
 from labor_law_rag.indexing.metadata import (
     MetadataIndexError,
@@ -142,7 +143,9 @@ class C1PipelineError(ValueError):
 
 
 def _number(value: object, label: str) -> float:
-    if isinstance(value, (bool, str, bytes)):
+    if isinstance(value, (bool, str, bytes)) or not isinstance(
+        value, (SupportsFloat, SupportsIndex)
+    ):
         raise C1PipelineError(f"{label} phải là số hữu hạn")
     try:
         score = float(value)
@@ -860,15 +863,19 @@ class C1Pipeline:
             context.source_proof_by_entity,
             seed_ids_by_issue,
         )
+        graph_config = self.graph_config
+        if graph_config is None:
+            raise C1PipelineError("full mode cần graph_config tường minh")
+        clarifications = issue_clarifications or {}
         packets = []
         for issue in query_plan["issues"]:
             issue_id = issue["issue_id"]
-            if issue_id in (issue_clarifications or {}):
+            if issue_id in clarifications:
                 packets.append(
                     {
                         "issue_id": issue_id,
                         "status": "UNSUPPORTED",
-                        "reason_code": issue_clarifications[issue_id][1],
+                        "reason_code": clarifications[issue_id][1],
                         "evidence_nodes": [],
                         "paths": [],
                         "discovery_paths": [],
@@ -891,8 +898,8 @@ class C1Pipeline:
             role_proofs = proofs_by_issue[issue_id]
             # Mỗi issue có lượt duyệt riêng; issue trước không được tiêu hết lượt của issue sau.
             work_budget = GraphTraversalBudget(
-                max_nodes_examined=self.graph_config.get("max_nodes_examined", 2000),
-                max_edges_examined=self.graph_config.get("max_edges_examined", 10000),
+                max_nodes_examined=graph_config.get("max_nodes_examined", 2000),
+                max_edges_examined=graph_config.get("max_edges_examined", 10000),
             )
             try:
                 expansion = expand_from_seeds(
@@ -900,7 +907,7 @@ class C1Pipeline:
                     self.units_by_id,
                     query_plan,
                     seeds,
-                    self.graph_config,
+                    graph_config,
                     eligibility_context=context,
                     issue_id=issue_id,
                     role_assignments=role_assignments,
@@ -1271,6 +1278,8 @@ class C1Pipeline:
             render_evidence_body,
         )
 
+        if self.context_token_budget is None:
+            raise C1PipelineError("full mode cần context_token_budget tường minh")
         try:
             selected = select_c1_evidence(
                 query_plan,
@@ -1425,7 +1434,10 @@ class C1Pipeline:
         if mode == "full":
             stages.append("QUERY_COMPILER")
         if not query_plan.get("issues"):
-            clarification = _query_clarification(query_plan)
+            clarification = _query_clarification(query_plan) or (
+                "INSUFFICIENT_EVIDENCE",
+                "UNSUPPORTED_ISSUE_DECOMPOSITION",
+            )
             return {
                 "early_response": self._response(
                     query_plan,
@@ -1445,12 +1457,13 @@ class C1Pipeline:
         clarification = _query_clarification(query_plan)
         issue_clarifications = _issue_clarifications(query_plan) if mode == "full" else {}
         if mode == "full" and len(issue_clarifications) == len(query_plan["issues"]):
+            early_clarification = clarification or next(iter(issue_clarifications.values()))
             return {
                 "early_response": self._response(
                     query_plan,
                     None,
-                    status=clarification[0],
-                    reason_code=clarification[1],
+                    status=early_clarification[0],
+                    reason_code=early_clarification[1],
                     end_stage="QUERY_COMPILER",
                     applicability=self._applicability_input(
                         applicability_decisions, applicability_rules
@@ -1486,21 +1499,22 @@ class C1Pipeline:
                 snapshot_cutoff=self.snapshot_cutoff,
                 units_sha256=self.index_input_hashes["logical_retrieval_units_sha256"],
             )
-            applicability_decisions = produced["receipt"]
+            decisions_receipt: dict = produced["receipt"]
             applicability = {
                 "source": "AUTO_ORDINARY" if applicability_rules is None else "RULES",
                 "rules_sha256": produced["rules_sha256"],
                 "evaluations": produced["evaluations"],
             }
         else:
+            decisions_receipt = applicability_decisions
             applicability = {
                 "source": "REVIEWED_DECISIONS",
                 "rules_sha256": None,
                 "evaluations": [],
             }
         if issue_clarifications:
-            applicability_decisions = copy.deepcopy(applicability_decisions)
-            for row in applicability_decisions["decisions"]:
+            decisions_receipt = copy.deepcopy(decisions_receipt)
+            for row in decisions_receipt["decisions"]:
                 if row["issue_id"] in issue_clarifications and row["status"] == "TRUE":
                     row.update(
                         status="UNKNOWN",
@@ -1509,13 +1523,13 @@ class C1Pipeline:
         eligibility = materialize_eligibility(
             query_plan,
             self.units,
-            applicability_decisions,
+            decisions_receipt,
             snapshot_cutoff=self.snapshot_cutoff,
             units_sha256=self.index_input_hashes["logical_retrieval_units_sha256"],
         )
         support_rows = [
             row
-            for row in applicability_decisions["decisions"]
+            for row in decisions_receipt["decisions"]
             if row["status"] == "TRUE"
             and self.units_by_entity[row["source_entity_id"]].get("unit_type") in SUPPORT_TYPES
         ]
@@ -1523,12 +1537,12 @@ class C1Pipeline:
             context = prepare_query_eligibility_context(
                 query_plan,
                 self.units,
-                applicability_decisions,
+                decisions_receipt,
                 snapshot_cutoff=self.snapshot_cutoff,
                 units_sha256=self.index_input_hashes["logical_retrieval_units_sha256"],
             )
-            applicability_decisions = copy.deepcopy(applicability_decisions)
-            for row in applicability_decisions["decisions"]:
+            decisions_receipt = copy.deepcopy(decisions_receipt)
+            for row in decisions_receipt["decisions"]:
                 unit = self.units_by_entity[row["source_entity_id"]]
                 if row["status"] == "TRUE" and unit.get("unit_type") in SUPPORT_TYPES:
                     reason = (
@@ -1541,10 +1555,11 @@ class C1Pipeline:
             eligibility = materialize_eligibility(
                 query_plan,
                 self.units,
-                applicability_decisions,
+                decisions_receipt,
                 snapshot_cutoff=self.snapshot_cutoff,
                 units_sha256=self.index_input_hashes["logical_retrieval_units_sha256"],
             )
+        applicability_decisions = decisions_receipt
         if not self.temporal_gate:
             eligibility = self._ungated_eligibility(query_plan, eligibility)
         if mode == "full":

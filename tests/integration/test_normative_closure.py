@@ -1,7 +1,9 @@
 import csv
 import hashlib
 import json
+from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -26,7 +28,7 @@ def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def _write_csv(path: Path, fieldnames: list[str], rows: list[dict]) -> None:
+def _write_csv(path: Path, fieldnames: Sequence[str], rows: list[dict]) -> None:
     with path.open("w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=fieldnames)
         writer.writeheader()
@@ -108,7 +110,7 @@ def _review_packet(
         ),
         encoding="utf-8",
     )
-    common = {
+    common: dict[str, Any] = {
         "review_batch_id": "BATCH-1",
         "master_sha256": master_hash,
         "snapshot_cutoff": "2026-09-04",

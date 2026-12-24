@@ -1511,6 +1511,7 @@ def test_text_replacement_gate_replays_source_and_predecessor(tmp_path, tamper):
 
     source_text = 'Thay thế cụm từ "cũ" bằng cụm từ "mới".'
     instruction = _text_replacement_instruction(source_text)
+    assert instruction is not None
     previous = {
         "version_id": "previous",
         "provision_id": "p",

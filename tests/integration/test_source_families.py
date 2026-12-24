@@ -3,6 +3,7 @@
 import copy
 import json
 import shutil
+from typing import Any
 
 import pytest
 
@@ -71,8 +72,15 @@ def _io_fixture(tmp_path):
     return dataset, gold
 
 
-def _fixture():
-    exclusions = [
+def _fixture() -> tuple[
+    list[dict[str, Any]],
+    list[dict[str, Any]],
+    list[dict[str, Any]],
+    dict[str, dict[str, Any]],
+    dict[str, Any],
+    list[str],
+]:
+    exclusions: list[dict[str, Any]] = [
         {
             "query_id": q,
             "family_id": "old-" + q,
@@ -100,7 +108,7 @@ def _fixture():
         }
         for row in exclusions
     ]
-    clauses = {
+    clauses: dict[str, dict[str, Any]] = {
         key: {
             "article_key": article,
             "source": {"source_url": "https://vbpl.vn/shared-law", "sha256": "f" * 64},
@@ -110,7 +118,7 @@ def _fixture():
             [("target", "LAW::article:2"), ("proof_only", "LAW::article:3")]
         )
     }
-    labels = [
+    labels: list[dict[str, Any]] = [
         {
             "query_id": "a",
             "case_checksum": "a" * 64,
@@ -125,7 +133,10 @@ def _fixture():
             ],
         }
     ]
-    inventory = {"complete": False, "records": [{"role": "DEV", "question": "Đã dùng phát triển"}]}
+    inventory: dict[str, Any] = {
+        "complete": False,
+        "records": [{"role": "DEV", "question": "Đã dùng phát triển"}],
+    }
     return groups, exclusions, labels, clauses, inventory, ["a", "b", "c"]
 
 
@@ -273,10 +284,10 @@ def test_target_article_joins_families_and_propagates_exposure_without_using_pro
 
 
 def test_new_target_matches_inventory_even_without_a_matching_base_record():
-    args = list(_fixture())
-    args[4]["records"].append({"role": "MINING", "article_keys": ["NEW::article:9"]})
-    args[3]["target"]["article_key"] = "NEW::article:9"
-    result = derive_family_closure(*args)
+    groups, exclusions, labels, clauses, inventory, queries = _fixture()
+    inventory["records"].append({"role": "MINING", "article_keys": ["NEW::article:9"]})
+    clauses["target"]["article_key"] = "NEW::article:9"
+    result = derive_family_closure(groups, exclusions, labels, clauses, inventory, queries)
     row = next(r for r in result["query_roles.jsonl"] if r["query_id"] == "a")
     assert row["evaluation_role"] == "DEVELOPMENT_EXPOSED"
     assert any(
@@ -290,37 +301,37 @@ def test_new_target_matches_inventory_even_without_a_matching_base_record():
     "mutation", ["checksum", "missing_member", "duplicate_group", "unknown_query"]
 )
 def test_invalid_parent_or_gold_cannot_remove_or_reassign_records(mutation):
-    args = list(copy.deepcopy(_fixture()))
+    groups, exclusions, labels, clauses, inventory, queries = copy.deepcopy(_fixture())
     if mutation == "checksum":
-        args[2][0]["case_checksum"] = "0" * 64
+        labels[0]["case_checksum"] = "0" * 64
     if mutation == "missing_member":
-        args[0].pop()
+        groups.pop()
     if mutation == "duplicate_group":
-        args[0].append(args[0][0])
+        groups.append(groups[0])
     if mutation == "unknown_query":
-        args[5].append("absent")
+        queries.append("absent")
     with pytest.raises(ValueError):
-        derive_family_closure(*args)
+        derive_family_closure(groups, exclusions, labels, clauses, inventory, queries)
 
 
 def test_no_gold_target_change_preserves_the_existing_partition():
-    args = list(_fixture())
-    args[3]["target"]["article_key"] = "LAW::article:1"
-    result = derive_family_closure(*args)
+    groups, exclusions, labels, clauses, inventory, queries = _fixture()
+    clauses["target"]["article_key"] = "LAW::article:1"
+    result = derive_family_closure(groups, exclusions, labels, clauses, inventory, queries)
     assert len(result["groups.jsonl"]) == 3
     assert {tuple(g["record_ids"]) for g in result["groups.jsonl"]} == {("a",), ("b",), ("c",)}
 
 
 def test_unarticled_targets_group_by_overlapping_source_span_and_keep_training_protection():
-    args = list(copy.deepcopy(_fixture()))
-    args[3]["target"]["article_key"] = None
-    args[3]["overlap"] = {**args[3]["target"], "source_span": {"start": 4, "end": 9}}
-    second = copy.deepcopy(args[2][0])
+    groups, exclusions, labels, clauses, inventory, queries = copy.deepcopy(_fixture())
+    clauses["target"]["article_key"] = None
+    clauses["overlap"] = {**clauses["target"], "source_span": {"start": 4, "end": 9}}
+    second = copy.deepcopy(labels[0])
     second.update(query_id="c", case_checksum="c" * 64)
     second["issues"][0]["alternative_evidence_sets"][0][0]["clause_id"] = "overlap"
     second["issues"][0]["temporal_applicability_gold"] = []
-    args[2].append(second)
-    result = derive_family_closure(*args)
+    labels.append(second)
+    result = derive_family_closure(groups, exclusions, labels, clauses, inventory, queries)
     roles = {r["query_id"]: r for r in result["query_roles.jsonl"]}
     assert roles["a"]["family_id"] == roles["c"]["family_id"]
     assert roles["a"]["family_id"] != roles["b"]["family_id"]
@@ -333,13 +344,13 @@ def test_unarticled_targets_group_by_overlapping_source_span_and_keep_training_p
 
 @pytest.mark.parametrize("overlap", [False, True])
 def test_source_span_inventory_match_checks_overlap_not_whole_source_url(overlap):
-    args = list(copy.deepcopy(_fixture()))
-    args[3]["target"]["article_key"] = None
+    groups, exclusions, labels, clauses, inventory, queries = copy.deepcopy(_fixture())
+    clauses["target"]["article_key"] = None
     start, end = (3, 8) if overlap else (5, 8)
-    args[4]["records"].append(
+    inventory["records"].append(
         {"role": "TRAIN", "context_ids": [f"gold-span:{'f' * 64}:{start}:{end}"]}
     )
-    result = derive_family_closure(*args)
+    result = derive_family_closure(groups, exclusions, labels, clauses, inventory, queries)
     row = next(r for r in result["query_roles.jsonl"] if r["query_id"] == "a")
     assert (row["evaluation_role"] == "DEVELOPMENT_EXPOSED") is overlap
 

@@ -595,6 +595,7 @@ def _action_reference_paths(item: dict) -> tuple[list[dict], bool]:
         if all(matches):
             added = {}
             for raw, match in zip(values, matches, strict=True):
+                assert match is not None
                 for clause in _labels(match["clauses"], "khoản", _LABEL):
                     key = (f"ARTICLE:{_normalize_label(match['article'])}", f"CLAUSE:{clause}")
                     added[key] = {"reference_raw": raw, "structure_key": list(key)}
@@ -619,6 +620,7 @@ def _action_reference_paths(item: dict) -> tuple[list[dict], bool]:
                 article = next(iter(articles)).split(":", 1)[1]
                 added = {}
                 for raw, match in zip(values, matches, strict=True):
+                    assert match is not None
                     for clause in _labels(match["clauses"], "khoản", _LABEL):
                         key = (f"ARTICLE:{article}", f"CLAUSE:{clause}")
                         added[key] = {"reference_raw": raw, "structure_key": list(key)}
@@ -1063,7 +1065,9 @@ def resolve_provision_targets(
                     else []
                 )
                 if status == "EXACT_DOCUMENT_SCOPE":
-                    provision_ids = sorted(_provision_id(nid) for nid in scope_node_ids)
+                    provision_ids = sorted(
+                        pid for nid in scope_node_ids if (pid := _provision_id(nid)) is not None
+                    )
                 anchors = []
                 if item["action_type"] == "ADD" and direct_target and complete and references:
                     for reference in references:

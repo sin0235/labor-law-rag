@@ -239,7 +239,10 @@ def _evidence_context(
 ) -> dict[str, dict]:
     context = {}
     for row, _, _ in selected:
-        temporal = temporal_queue.get(row.get("source_version_id"), {})
+        source_version_id = row.get("source_version_id")
+        temporal = (
+            temporal_queue.get(source_version_id, {}) if isinstance(source_version_id, str) else {}
+        )
         target_document_ids = [
             value for value in row.get("target_document_id", "").split(" | ") if value
         ]
@@ -248,6 +251,7 @@ def _evidence_context(
         target_candidates = []
         for document_id in (value for value in target_document_ids if isinstance(value, str)):
             for document in documents.get(document_id, []):
+                doc_artifact_id = document.get("artifact_id")
                 target_candidates.append(
                     {
                         "document_id": document_id,
@@ -260,7 +264,11 @@ def _evidence_context(
                         "effective_from": document.get("effective_from"),
                         "effective_to": document.get("effective_to"),
                         "effectivity_status": document.get("effectivity_status_raw"),
-                        "artifact": _artifact_context(artifacts.get(document.get("artifact_id"))),
+                        "artifact": _artifact_context(
+                            artifacts.get(doc_artifact_id)
+                            if isinstance(doc_artifact_id, str)
+                            else None
+                        ),
                     }
                 )
         target_candidates.sort(key=_canonical_json)
@@ -285,6 +293,7 @@ def _evidence_context(
             action = actions.get(action_id)
             if action is None:
                 raise ValueError(f"không tìm thấy counter-evidence action: {action_id}")
+            action_artifact_id = action.get("artifact_id")
             action_context.append(
                 {
                     "action_id": action_id,
@@ -295,7 +304,11 @@ def _evidence_context(
                     "artifact_locator": action.get("artifact_locator"),
                     "source_span_start": action.get("source_span_start"),
                     "source_span_end": action.get("source_span_end"),
-                    "artifact": _artifact_context(artifacts.get(action.get("artifact_id"))),
+                    "artifact": _artifact_context(
+                        artifacts.get(action_artifact_id)
+                        if isinstance(action_artifact_id, str)
+                        else None
+                    ),
                 }
             )
         action_context.sort(key=lambda item: item["action_id"])

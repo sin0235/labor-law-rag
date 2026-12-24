@@ -245,7 +245,7 @@ class B0Reranker:
                     }
                     output = self.model(**model_inputs)
                     logits = getattr(output, "logits", None)
-                    if not self.torch.is_tensor(logits):
+                    if logits is None or not self.torch.is_tensor(logits):
                         raise B0RerankerError("reranker không trả logits tensor")
                     batch_count = len(feature_batch)
                     if tuple(logits.shape) == (batch_count, 1):

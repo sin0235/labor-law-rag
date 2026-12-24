@@ -705,10 +705,17 @@ class OpenAICompatGenerator:
                 f"generator trả HTTP {response.status_code} không phải JSON"
             ) from error
         choices = payload.get("choices") if isinstance(payload, dict) else None
-        if response.status_code != 200 or not isinstance(choices, list) or not choices:
+        if (
+            response.status_code != 200
+            or not isinstance(payload, dict)
+            or not isinstance(choices, list)
+            or not choices
+        ):
             raise GenerationError(f"generator lỗi HTTP {response.status_code}")
-        choice = choices[0] if isinstance(choices[0], dict) else {}
-        message = choice.get("message") if isinstance(choice.get("message"), dict) else {}
+        raw_choice = choices[0]
+        choice = raw_choice if isinstance(raw_choice, dict) else {}
+        raw_message = choice.get("message")
+        message = raw_message if isinstance(raw_message, dict) else {}
         raw = message.get("content") or ""
         if not isinstance(raw, str):
             raise GenerationError("generator trả content không phải chuỗi")

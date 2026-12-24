@@ -615,11 +615,14 @@ def _load_relation_queue(
         if not isinstance(relation.get("required_for_domain"), bool):
             raise CatalogBuildError(f"relations[{index}].required_for_domain must be a boolean")
         span = relation.get("source_span")
-        if span is not None and not isinstance(span, dict):
-            raise CatalogBuildError(f"relations[{index}].source_span must be an object")
-        for field in ("artifact_id", "locator", "text") if span is not None else ():
-            if not isinstance(span.get(field), str):
-                raise CatalogBuildError(f"relations[{index}].source_span.{field} must be a string")
+        if span is not None:
+            if not isinstance(span, dict):
+                raise CatalogBuildError(f"relations[{index}].source_span must be an object")
+            for field in ("artifact_id", "locator", "text"):
+                if not isinstance(span.get(field), str):
+                    raise CatalogBuildError(
+                        f"relations[{index}].source_span.{field} must be a string"
+                    )
     return queue, resolved
 
 

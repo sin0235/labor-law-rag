@@ -20,40 +20,52 @@ def test_segments_drop_heading_lead_in_and_list_items():
 
 
 def test_number_change_skips_dates_and_keeps_thousand_separators():
-    out, detail = cand.number_change(
+    res = cand.number_change(
         "Từ ngày 01 tháng 7 năm 2021, người lao động được nghỉ 12 ngày mỗi năm."
     )
+    assert res is not None
+    out, detail = res
     assert out.endswith("nghỉ 18 ngày mỗi năm.") and "ngày 01 tháng 7" in out
     assert detail == {"from": "12 ngày", "to": "18 ngày"}
-    out, _ = cand.number_change(
-        "Phạt tiền từ 2.000.000 đồng đến 5.000.000 đồng đối với hành vi này."
-    )
+    res2 = cand.number_change("Phạt tiền từ 2.000.000 đồng đến 5.000.000 đồng đối với hành vi này.")
+    assert res2 is not None
+    out, _ = res2
     assert out.startswith("Phạt tiền từ 3.000.000 đồng")
     assert cand.number_change("Theo quy định tại Điều 36 của Bộ luật này.") is None
 
 
 def test_negation_skips_negated_and_procedural_modals():
-    out, _ = cand.negation(
+    res = cand.negation(
         "Việc này được quy định tại Điều 3, người lao động không được nghỉ và phải báo."
     )
+    assert res is not None
+    out, _ = res
     assert out.endswith("và không phải báo.")
-    out, _ = cand.negation("Được hưởng trợ cấp thôi việc theo quy định.")
+    res2 = cand.negation("Được hưởng trợ cấp thôi việc theo quy định.")
+    assert res2 is not None
+    out, _ = res2
     assert out == "Không được hưởng trợ cấp thôi việc theo quy định."
     assert cand.negation("Người lao động không được tự ý bỏ việc.") is None
 
 
 def test_actor_swap_and_omit_exception():
-    out, _ = cand.actor_swap("Người sử dụng lao động phải trả lương cho người lao động.")
+    res = cand.actor_swap("Người sử dụng lao động phải trả lương cho người lao động.")
+    assert res is not None
+    out, _ = res
     assert out == "Người lao động phải trả lương cho người sử dụng lao động."
     assert cand.actor_swap("Cơ quan bảo hiểm xã hội giải quyết hồ sơ.") is None
-    out, detail = cand.omit_exception(
+    res2 = cand.omit_exception(
         "Thời gian thương lượng không được quá 90 ngày, trừ trường hợp các bên có thỏa thuận khác."
     )
+    assert res2 is not None
+    out, detail = res2
     assert out == "Thời gian thương lượng không được quá 90 ngày."
     assert detail == {"removed": "trừ trường hợp các bên có thỏa thuận khác"}
-    out, _ = cand.omit_exception(
+    res3 = cand.omit_exception(
         "Trừ trường hợp luật có quy định khác, người lao động được nghỉ việc riêng có hưởng lương."
     )
+    assert res3 is not None
+    out, _ = res3
     assert out == "Người lao động được nghỉ việc riêng có hưởng lương."
 
 
@@ -136,7 +148,7 @@ def test_load_units_filters_eligible_core_and_dedups(tmp_path):
         encoding="utf-8",
     )
 
-    def meta(uid, key, eligible=True, number="58/2014/QH13"):
+    def meta(uid, key, eligible=True, number: str | None = "58/2014/QH13"):
         return {
             "unit_id": uid,
             "unit_type": "PROVISION_VERSION",

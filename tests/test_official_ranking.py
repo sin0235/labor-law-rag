@@ -1,4 +1,4 @@
-from labor_law_rag.official.ranking import live_articles, live_units
+from labor_law_rag.official.retrieval.ranking import live_articles, live_units
 
 ARTICLE = {"a#0": "A", "a#1": "A", "b#0": "B", "c#0": "C", "d#0": "D"}
 OPEN = {"valid_from": None, "valid_to": None}

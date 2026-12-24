@@ -220,7 +220,10 @@ class PacketInputAdapter:
             packet = json.loads(Path(path).read_text(encoding="utf-8"))
             if not isinstance(packet, dict):
                 raise GraphInputError("INVALID_PACKET_SCHEMA", "packet must be an object")
-            validate_query(packet.get("query_context"))
+            query_context = packet.get("query_context")
+            if not isinstance(query_context, dict):
+                raise TypeError("packet query_context must be an object")
+            validate_query(query_context)
             registry = _registry(units, graph.manifest["snapshot_cutoff"])
             validate_packet(packet, graph, registry)
         except GraphInputError:

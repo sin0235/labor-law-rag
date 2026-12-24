@@ -268,7 +268,18 @@ def test_multi_provision_chain_keeps_temporal_and_normative_guards(
     for filename, rows in payloads.items():
         (tmp_path / filename).write_text("".join(json.dumps(r) + "\n" for r in rows))
     output = tmp_path / "output"
-    transitions.build_transition_candidates(*([tmp_path] * 9), output)
+    transitions.build_transition_candidates(
+        tmp_path,
+        tmp_path,
+        tmp_path,
+        tmp_path,
+        tmp_path,
+        tmp_path,
+        tmp_path,
+        tmp_path,
+        tmp_path,
+        output,
+    )
     events = [
         json.loads(line)
         for line in (output / "provision_transition_candidates.jsonl").read_text().splitlines()
@@ -372,7 +383,9 @@ def test_child_replacement_requires_same_target_date_and_unique_verified_mapping
     }
     args = (node, [child], "p", ["ARTICLE:5", "CLAUSE:2"], row, "2020-01-01")
     choices = {"child": [(row, "2020-01-01")]}
-    assert _unique_child_replacement(*args, choices)[1]["text_normalized"] == "Nội dung mới."
+    replacement = _unique_child_replacement(*args, choices)
+    assert replacement is not None
+    assert replacement[1]["text_normalized"] == "Nội dung mới."
     for changed, date in [
         (row | {"target_document_id": "other"}, "2020-01-01"),
         (row | {"resolution_status": "PARTIAL_EXACT_MATCH"}, "2020-01-01"),
@@ -905,6 +918,7 @@ def test_text_replacement_reconstructs_only_one_exact_occurrence_and_preserves_s
 
     source = "Sửa đổi, bổ sung khoản 3 Điều 14 như sau: Thay thế cụm từ ''Thanh tra viên lao động về an toàn lao động, vệ sinh lao động'' bằng cụm từ ''Thanh tra viên lao động''."
     instruction = _text_replacement_instruction(source)
+    assert instruction is not None
     assert source[instruction["source_span_start"] : instruction["source_span_end"]].startswith(
         "Thay thế cụm từ"
     )
@@ -919,7 +933,7 @@ def test_text_replacement_reconstructs_only_one_exact_occurrence_and_preserves_s
     assert _text_replacement_instruction(source.replace("bằng cụm từ", "và cụm từ")) is None
     first = _text_replacement_instruction('Thay thế cụm từ "A" bằng cụm từ "B".')
     second = _text_replacement_instruction('Thay thế cụm từ "B" bằng cụm từ "C".')
-    assert (
-        _apply_text_replacement(_apply_text_replacement("Nội dung A.", first), second)
-        == "Nội dung C."
-    )
+    assert first is not None and second is not None
+    applied_first = _apply_text_replacement("Nội dung A.", first)
+    assert applied_first is not None
+    assert _apply_text_replacement(applied_first, second) == "Nội dung C."

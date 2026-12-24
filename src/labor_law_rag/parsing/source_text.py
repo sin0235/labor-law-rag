@@ -1009,8 +1009,22 @@ def _refine_heading_regions(
             kind = _heading_candidate_kind(line["text"])
             if kind is None:
                 continue
-            geometry = (line.get("left"), line.get("top"), line.get("width"), line.get("height"))
-            if any(type(value) not in {int, float} for value in geometry):
+            left, top, width, height = (
+                line.get("left"),
+                line.get("top"),
+                line.get("width"),
+                line.get("height"),
+            )
+            if (
+                not isinstance(left, (int, float))
+                or isinstance(left, bool)
+                or not isinstance(top, (int, float))
+                or isinstance(top, bool)
+                or not isinstance(width, (int, float))
+                or isinstance(width, bool)
+                or not isinstance(height, (int, float))
+                or isinstance(height, bool)
+            ):
                 updates.append(
                     {
                         "line_index": line_index,
@@ -1024,7 +1038,6 @@ def _refine_heading_regions(
                     }
                 )
                 continue
-            left, top, width, height = geometry
             x = max(0, round(left * scale) - _OCR_HEADING_REGION_PADDING_PX)
             y = max(0, round(top * scale) - _OCR_HEADING_REGION_PADDING_PX)
             crop_width = max(1, round(width * scale) + 2 * _OCR_HEADING_REGION_PADDING_PX)

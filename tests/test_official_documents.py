@@ -1,7 +1,7 @@
 import gzip
 import json
 
-from labor_law_rag.official.documents import build
+from labor_law_rag.official.corpus.documents import build
 
 
 def _shard(tmp, name, rows, docs):
@@ -43,7 +43,7 @@ def test_build_merges_shards_prefers_non_failed_and_reports_missing(tmp_path):
 
 
 def test_has_text_falls_back_to_html_when_flag_is_wrong():
-    from labor_law_rag.official.documents import has_text
+    from labor_law_rag.official.corpus.documents import has_text
 
     body = "<html><body><p>" + "Điều 1. Nội dung quy định. " * 40 + "</p></body></html>"
     assert has_text({"hasContent": True})

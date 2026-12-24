@@ -2,9 +2,14 @@
 
 import pytest
 
-from labor_law_rag.official.context_expand import ArticleIndex
-from labor_law_rag.official.evidence import ANSWERING, OFFICIAL, SelectorConfig, select_evidence
-from labor_law_rag.official.selection import Candidate
+from labor_law_rag.official.evidence_selection.context_expand import ArticleIndex
+from labor_law_rag.official.evidence_selection.evidence import (
+    ANSWERING,
+    OFFICIAL,
+    SelectorConfig,
+    select_evidence,
+)
+from labor_law_rag.official.evidence_selection.selection import Candidate
 
 
 def _unit(article, raw="", valid_to=None):

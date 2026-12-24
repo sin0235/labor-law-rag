@@ -1,4 +1,4 @@
-from labor_law_rag.official.relations import document_relations
+from labor_law_rag.official.legal_relations.relations import document_relations
 
 
 def test_relations_keep_type_target_and_unknown_codes():

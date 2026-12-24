@@ -82,7 +82,7 @@ def _sample_jsonl(
 
 
 def _artifact(artifacts: dict[str, dict], artifact_id: str | None) -> dict:
-    item = artifacts.get(artifact_id)
+    item = artifacts.get(artifact_id) if artifact_id is not None else None
     if item is None:
         raise ValueError(f"artifact không thuộc manifest: {artifact_id}")
     return {

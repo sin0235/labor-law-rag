@@ -17,6 +17,7 @@ def curated_mod():
         / "artifacts/runs/expand/external_real_qa_2026-11-12/build_curated_v5_subset.py"
     )
     spec = importlib.util.spec_from_file_location("build_curated_v5_subset", path)
+    assert spec is not None and spec.loader is not None
     mod = importlib.util.module_from_spec(spec)
     sys.modules["build_curated_v5_subset"] = mod
     spec.loader.exec_module(mod)
@@ -30,6 +31,7 @@ def fix_v5_mod():
         / "artifacts/runs/expand/external_real_qa_2026-11-12/fix_external_labels_v5.py"
     )
     spec = importlib.util.spec_from_file_location("fix_external_labels_v5", path)
+    assert spec is not None and spec.loader is not None
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod

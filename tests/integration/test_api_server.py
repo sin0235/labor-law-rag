@@ -3,6 +3,7 @@ import logging
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Event
+from typing import NoReturn
 
 import pytest
 from fastapi.testclient import TestClient
@@ -259,7 +260,7 @@ def test_streaming_ask_preserves_result_errors_and_gpu_lock(tmp_path: Path, monk
         assert response.headers["content-type"].startswith("application/x-ndjson")
         assert events == [{"status": "PROCESSING"}, {"result": {"answer": "đầu tiên"}}]
 
-        def fail(*args: object, **kwargs: object) -> None:
+        def fail(*args: object, **kwargs: object) -> NoReturn:
             raise RuntimeError("private model path")
 
         service.ask = fail

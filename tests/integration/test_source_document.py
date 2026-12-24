@@ -55,9 +55,9 @@ def source_fixture(tmp_path):
 def test_source_reader_preserves_structure_and_rejects_active_html():
     content = '<p style="text-align:center;position:fixed" onclick="bad()"><b>Điều 1</b><br>Văn bản</p><table><tr><td rowspan="2">Điểm a</td></tr></table><a href="javascript:bad()">Chữ liên kết</a><script>bad()</script><svg onload="bad()"></svg><img src="https://tracker.example">'
     soup = BeautifulSoup(sanitize_source(content), "html.parser")
-    assert soup.p["class"] == ["source-align-center"]
-    assert soup.b.get_text() == "Điều 1"
-    assert soup.td["rowspan"] == "2"
+    assert soup.p is not None and soup.p["class"] == ["source-align-center"]
+    assert soup.b is not None and soup.b.get_text() == "Điều 1"
+    assert soup.td is not None and soup.td["rowspan"] == "2"
     assert "Chữ liên kết" in soup.get_text()
     assert not soup.find(["script", "svg", "img", "a"])
     assert all(set(node.attrs) <= {"class", "rowspan", "colspan"} for node in soup.find_all(True))

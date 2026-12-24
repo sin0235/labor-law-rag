@@ -129,7 +129,7 @@ def bootstrap_ci(rows: list[dict], *, n: int = 10000, seed: int = 7) -> dict:
         metrics = support_metrics(picked)
         for key, values in samples.items():
             values.append(metrics[key])
-    result = {"n_resamples": n, "seed": seed, "clusters": len(groups)}
+    result: dict[str, object] = {"n_resamples": n, "seed": seed, "clusters": len(groups)}
     for key, values in samples.items():
         values.sort()
         result[key] = [values[int(0.025 * n)], values[min(n - 1, int(0.975 * n))]]
@@ -140,7 +140,7 @@ def replay(rows: list[dict], policy: dict, rule: str) -> list[dict]:
     """Áp policy và quy tắc lên từng dòng; dòng lỗi (không có cửa sổ) bị loại và đếm riêng."""
     for key in ("entailment_min", "contradiction_max"):
         value = policy.get(key)
-        if type(value) not in (int, float) or not 0 <= value <= 1:
+        if not isinstance(value, (int, float)) or isinstance(value, bool) or not 0 <= value <= 1:
             raise NLIRulesError(f"policy thiếu {key} hợp lệ")
     decided = []
     for row in rows:

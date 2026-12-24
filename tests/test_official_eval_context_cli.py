@@ -1,4 +1,4 @@
-"""CLI chọn và chấm context trên đầu ra rerank (`scripts/official_v2/eval_context.py`)."""
+"""CLI chọn và chấm context trên đầu ra rerank (`scripts/official_v2/answers/eval_context.py`)."""
 
 import importlib.util
 import json
@@ -6,8 +6,11 @@ from pathlib import Path
 
 import pytest
 
-SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "official_v2" / "eval_context.py"
+SCRIPT = (
+    Path(__file__).resolve().parents[1] / "scripts" / "official_v2" / "answers" / "eval_context.py"
+)
 spec = importlib.util.spec_from_file_location("eval_context", SCRIPT)
+assert spec is not None and spec.loader is not None
 eval_context = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(eval_context)
 

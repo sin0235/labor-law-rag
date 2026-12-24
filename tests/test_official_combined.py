@@ -7,7 +7,8 @@ from pathlib import Path
 import pytest
 import torch
 
-from labor_law_rag.official.combined import (
+from labor_law_rag.official.evaluation.evaluate import rrf
+from labor_law_rag.official.retrieval.combined import (
     article_key,
     drop_masked,
     fine_tuned_on_full,
@@ -20,10 +21,11 @@ from labor_law_rag.official.combined import (
     summarize,
     unit_set_sha256,
 )
-from labor_law_rag.official.evaluate import rrf
-from labor_law_rag.official.ranking import live_articles
+from labor_law_rag.official.retrieval.ranking import live_articles
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts" / "official_v2"))
+sys.path.insert(
+    0, str(Path(__file__).resolve().parents[1] / "scripts" / "official_v2" / "retrieval")
+)
 
 
 def test_article_key_matches_gold_format():
@@ -59,7 +61,7 @@ def test_masking_after_grouping_equals_masking_before_grouping():
 
 
 def _original_scores(ranked, gold, neighbors):
-    """Bản chép nguyên cách tính trong scripts/official_v2/eval_retrieval.py."""
+    """Bản chép nguyên cách tính trong scripts/official_v2/retrieval/eval_retrieval.py."""
     out = {}
     for k in (10, 100, 150):
         top = set(ranked[:k])
@@ -394,7 +396,7 @@ def test_graph_extend_replaces_low_seeds_within_budget_and_keeps_top10():
 
 
 def _q1_fixture(tmp_path: Path):
-    from labor_law_rag.official import sparse
+    from labor_law_rag.official.retrieval import sparse
 
     root = tmp_path / "root"
     (root / "datasets").mkdir(parents=True)

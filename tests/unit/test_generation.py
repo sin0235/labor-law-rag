@@ -3,6 +3,7 @@ from __future__ import annotations
 import copy
 import hashlib
 from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 
@@ -220,7 +221,7 @@ def test_history_segments_are_prompted_and_bound_to_eligible_source():
                 },
             )
 
-    assert verify_claim_support(validated_claim, context, NLI())["verdict"] == "PASS"
+    assert verify_claim_support(validated_claim, context, cast(Any, NLI()))["verdict"] == "PASS"
 
     partial = copy.deepcopy(context)
     partial["evidence"][0]["applicable_segments"][0]["end_exclusive"] = "2020-12-31"
@@ -652,6 +653,6 @@ def test_nli_windows_require_full_coverage_and_reject_any_contradiction(
 
     if fails_closed:
         with pytest.raises(NLIUnavailable, match="coverage"):
-            verify_claim_support(claims, context, NLI())
+            verify_claim_support(claims, context, cast(Any, NLI()))
     else:
-        assert verify_claim_support(claims, context, NLI())["verdict"] == expected
+        assert verify_claim_support(claims, context, cast(Any, NLI()))["verdict"] == expected

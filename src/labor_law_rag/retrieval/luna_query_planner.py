@@ -199,9 +199,9 @@ def merge_luna_issues(plan: dict, raw: str, *, max_issues: int) -> dict:
 
     source_issues = plan["issues"]
     oos_spans = [
-        item["source_span"]
+        oos_span
         for item in out_of_scope_parts
-        if isinstance(item.get("source_span"), dict)
+        if isinstance((oos_span := item.get("source_span")), dict)
     ]
     covered_by_oos = {
         issue["issue_id"]

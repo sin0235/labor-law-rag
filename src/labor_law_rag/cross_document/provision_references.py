@@ -149,7 +149,10 @@ def resolve_provision_references(
         if not references:
             continue
         proof = unit.get("source_content_verification") or {}
-        source_identity = identities.get(versions.get(version_id, {}).get("provision_id"), {})
+        source_provision_id = versions.get(version_id, {}).get("provision_id")
+        source_identity = (
+            identities.get(source_provision_id, {}) if isinstance(source_provision_id, str) else {}
+        )
         source_ok = (
             _verified_provenance(unit)
             and _verified_version_content(unit)

@@ -52,6 +52,7 @@ def test_named_preamble_selects_local_law_in_multi_law_amendment():
         ],
     }
     evidence = _named_preamble_target(action, documents, preamble)
+    assert evidence is not None
     assert evidence["target_document_id"] == "road"
     assert evidence["scope_context_kind"] == "ANCESTOR_HEADING"
     assert _named_preamble_target(action | {"ancestor_context": []}, documents, preamble) is None
@@ -87,6 +88,7 @@ def test_named_preamble_resolves_unnumbered_code_by_source_date():
         "ancestor_context": [],
     }
     evidence = _named_preamble_target(action, documents, preamble)
+    assert evidence is not None
     assert evidence["target_document_id"] == "old"
     assert evidence["binding_basis"] == "EXACT_NAME_AND_SOURCE_ISSUE_DATE"
     assert (
@@ -146,7 +148,7 @@ def test_named_preamble_cannot_override_explicit_other_law_or_passive_history():
 
 def test_action_target_identity_anchor_requires_one_exact_title_or_type():
     numbers = {"03/2007/QH12": ["document:law", "document:resolution"]}
-    issue_dates = {"document:law": None, "document:resolution": None}
+    issue_dates: dict[str, str | None] = {"document:law": None, "document:resolution": None}
     documents = {
         "document:law": {
             "title": "Luật Phòng, chống bệnh truyền nhiễm số 03/2007/QH12",
@@ -564,7 +566,10 @@ def test_matches_explicit_historical_document_number_aliases():
         "198-CP": ["document:198"],
         "06/TT-LĐTBXH": ["document:06"],
     }
-    issue_dates = {"document:198": "1994-12-31", "document:06": "1995-04-04"}
+    issue_dates: dict[str, str | None] = {
+        "document:198": "1994-12-31",
+        "document:06": "1995-04-04",
+    }
     documents = {
         "document:198": {"number_normalized": "198-CP"},
         "document:06": {"number_normalized": "06/TT-LĐTBXH"},
@@ -590,7 +595,7 @@ def test_matches_explicit_historical_document_number_aliases():
 
 def test_matches_legacy_labor_document_number_alias():
     numbers = {"12/2001/TT-BLĐTBXH": ["document:12"]}
-    issue_dates = {"document:12": "2001-12-19"}
+    issue_dates: dict[str, str | None] = {"document:12": "2001-12-19"}
     documents = {
         "document:12": {"number_normalized": "12/2001/TT-BLĐTBXH"},
     }
@@ -627,7 +632,9 @@ def test_matches_covers_legacy_and_inter_ministerial_formats():
         "200/NQ-TVQH": ["document:200"],
         "14-LĐ/TT": ["document:14"],
     }
-    issue_dates = {doc_id: None for ids in numbers.values() for doc_id in ids}
+    issue_dates: dict[str, str | None] = {
+        doc_id: None for ids in numbers.values() for doc_id in ids
+    }
     documents = {doc_id: {} for ids in numbers.values() for doc_id in ids}
 
     samples = [
@@ -695,7 +702,7 @@ def test_repeal_ignores_document_numbers_embedded_in_target_title():
         "47/2015/TT-BLĐTXH": [],
         "05/2015/NĐ-CP": ["document:decree"],
     }
-    issue_dates = {"document:decree": "2015-01-12"}
+    issue_dates: dict[str, str | None] = {"document:decree": "2015-01-12"}
     documents = {"document:decree": {"number_normalized": "05/2015/NĐ-CP"}}
 
     matches = _matches(
@@ -715,7 +722,7 @@ def test_repeal_ignores_document_numbers_embedded_in_target_title():
 
 def test_matches_known_typo_alias_for_official_circular_number():
     numbers = {"47/2015/TT-BLĐTBXH": ["document:circular"]}
-    issue_dates = {"document:circular": "2015-11-16"}
+    issue_dates: dict[str, str | None] = {"document:circular": "2015-11-16"}
     documents = {"document:circular": {"number_normalized": "47/2015/TT-BLĐTBXH"}}
 
     matches = _matches(
@@ -829,6 +836,7 @@ def test_named_target_accepts_si_sy_variant_without_changing_source():
         ],
     }
     evidence = _named_preamble_target(action, documents, [{"text": text}])
+    assert evidence is not None
     assert evidence["target_document_id"] == "law" and evidence["text"] == text
 
 
@@ -883,6 +891,7 @@ def test_named_preamble_uses_bound_pdf_companion_when_html_is_empty(tmp_path, mo
     }
     spans = _action_preamble(action, documents, records, {})
     evidence = _named_preamble_target(action, documents, spans)
+    assert evidence is not None
     assert evidence["target_document_id"] == "law"
     assert evidence["artifact_id"] == "pdf" and len(evidence["source_segments"]) == 2
     assert evidence["artifact_locator"] == "pdf.pages[1].lines[2]"
@@ -916,7 +925,7 @@ def test_text_replacement_resolves_each_semicolon_scope_without_historical_law()
 def test_same_number_with_conflicting_source_issue_date_cannot_bind():
     text = "Thay thế Nghị định số 58/CP ngày 03 tháng 10 năm 1996."
     numbers = {"58/CP": ["wrong-year"]}
-    dates = {"wrong-year": "1997-06-03"}
+    dates: dict[str, str | None] = {"wrong-year": "1997-06-03"}
     documents = {"wrong-year": {"number_normalized": "58/CP"}}
     match = _matches(text, numbers, dates, documents, "REPLACE")[0]
     assert match["candidate_document_ids"] == []
@@ -941,7 +950,7 @@ def test_number_and_full_local_title_bind_despite_same_year_citation_day_typo():
         + "; Nghị định số 58/CP."
     )
     numbers = {"44/2013/NĐ-CP": ["target"], "58/CP": ["other"]}
-    dates = {"target": "2013-05-10", "other": "1997-05-31"}
+    dates: dict[str, str | None] = {"target": "2013-05-10", "other": "1997-05-31"}
     documents = {
         "target": {
             "number_normalized": "44/2013/NĐ-CP",

@@ -125,6 +125,7 @@ def run_queries(pipelines, queries, output, contexts, history_window, metadata):
                     options["mode"] = "full"
                     if query["query_id"] in contexts:
                         options["query_time_context"] = contexts[query["query_id"]]
+                result = None
                 try:
                     result = pipeline.retrieve(query["question"], **options)
                     row = {**key, "run_status": "COMPLETED", "result": result}

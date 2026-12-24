@@ -12,6 +12,7 @@ import tempfile
 from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlsplit
 
 from labor_law_rag.cross_document.domain_relations import _elements_and_preamble
@@ -540,7 +541,7 @@ def _sdk_requests(requests: list[dict]) -> list[object]:
     ]
 
 
-def _client(client: object | None) -> tuple[object, str]:
+def _client(client: Any = None) -> tuple[Any, str]:
     if client is not None:
         return client, "test-double"
     try:
@@ -571,7 +572,7 @@ def submit_advisory_batch(
     project_root: str | Path = ".",
     *,
     model: str = "claude-opus-5",
-    client: object | None = None,
+    client: Any = None,
     limit: int | None = None,
 ) -> dict:
     """Submit một batch duy nhất; resume không tạo batch trùng."""
@@ -642,7 +643,7 @@ def collect_advisory_batch(
     output_dir: str | Path,
     project_root: str | Path = ".",
     *,
-    client: object | None = None,
+    client: Any = None,
 ) -> dict:
     """Collect batch results, validate từng case và ghi artifact fail-closed."""
 

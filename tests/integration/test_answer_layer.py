@@ -543,7 +543,7 @@ def test_json_decoder_ignores_trailing_closing_brackets_only():
         _decode_generator_json('{"coverage":"PARTIAL"} thêm chữ', allow_trailing_brackets=True)
     # Qua pipeline: B0 nhận đầu ra có `]}` thừa vẫn ra câu trả lời.
     pipeline, _calls = _pipeline([_output(issue_ids=())], nli_fail=False, system="B0")
-    pipeline.generator.generate = lambda _context, **_kwargs: (
+    pipeline.generator.generate = lambda context, **_kwargs: (
         json.dumps(_output(issue_ids=())) + "]}"
     )
     assert pipeline.run("Câu hỏi fixture")["response"]["status"] == "ANSWERED"
@@ -580,7 +580,7 @@ def test_c1_salvages_validation_quirks_and_truncated_json_before_falling_back_to
     )
     pipeline_trunc, calls_trunc = _pipeline([_output()], nli_fail=False, system="C1")
 
-    def truncated_generate(_context, *, repair_feedback=None):
+    def truncated_generate(context, *, repair_feedback=None, on_text=None):
         calls_trunc["generate"].append(repair_feedback)
         raise OutputTruncatedError(truncated_raw)
 

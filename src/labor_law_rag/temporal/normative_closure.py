@@ -1515,7 +1515,11 @@ def _verify_resolution_evidence(
         evidence = row.get("review_evidence")
         source = evidence.get("input") if isinstance(evidence, dict) else None
         checks = evidence.get("checks") if isinstance(evidence, dict) else None
-        if not isinstance(source, dict) or not isinstance(checks, dict):
+        if (
+            not isinstance(evidence, dict)
+            or not isinstance(source, dict)
+            or not isinstance(checks, dict)
+        ):
             raise NormativeClosureError(
                 f"review decision thiếu source evidence: {row.get('review_case_id')}"
             )
@@ -1746,7 +1750,8 @@ def seal_normative_snapshot(
     pre_gate = _read_json(pre_path, "pre-review gate")
     post_gate = _read_json(post_path, "post-review gate")
     pre_gate_hash = _sha256(pre_path)
-    resolution_path = None
+    resolution_run_path: Path | None = None
+    resolution_path: Path | None = None
     expected_resolution_hash = None
     resolution_rows = []
     resolution_run = {}
@@ -1776,7 +1781,9 @@ def seal_normative_snapshot(
     snapshot = pre_gate.get("snapshot_cutoff")
     catalog_sha256 = pre_gate.get("catalog_sha256")
     if (
-        pre_gate.get("status")
+        not isinstance(snapshot, str)
+        or not isinstance(catalog_sha256, str)
+        or pre_gate.get("status")
         not in (
             {"CONTENT_VALIDATED", "READY_FOR_MANUAL_REVIEW"}
             if corpus_only
@@ -1811,6 +1818,8 @@ def seal_normative_snapshot(
     input_hashes = {}
     required_ids = set()
     if not corpus_only:
+        if resolution_path is None or resolution_run_path is None:
+            raise NormativeClosureError("thiếu đường dẫn review resolution")
         resolution_rows = _read_jsonl(resolution_path, "review resolution")
         input_hashes = dict(resolution_run.get("input_hashes") or {})
         required_ids = _verify_review_resolution(
@@ -1888,21 +1897,20 @@ def seal_normative_snapshot(
     if not isinstance(unresolved_ledger, list):
         raise NormativeClosureError("closure assessment thiếu unresolved ledger")
     ledger_ids = [row.get("review_case_id") for row in unresolved_ledger if isinstance(row, dict)]
-    if (
-        len(ledger_ids) != len(unresolved_ledger)
-        or any(not isinstance(case_id, str) or not case_id for case_id in ledger_ids)
-        or sorted(ledger_ids) != deferred_ids
+    if len(ledger_ids) != len(unresolved_ledger) or any(
+        not isinstance(case_id, str) or not case_id for case_id in ledger_ids
+    ):
+        raise NormativeClosureError("unresolved ledger không giải thích đủ các case UNKNOWN")
+    verified_ledger_ids = [case_id for case_id in ledger_ids if isinstance(case_id, str)]
+    if sorted(verified_ledger_ids) != deferred_ids or any(
+        not isinstance(row.get("impact_scope"), str)
+        or not row["impact_scope"].strip()
+        or row.get("normative_path_excluded") is not True
+        or not isinstance(row.get("blocker_codes", []), list)
         or any(
-            not isinstance(row.get("impact_scope"), str)
-            or not row["impact_scope"].strip()
-            or row.get("normative_path_excluded") is not True
-            or not isinstance(row.get("blocker_codes", []), list)
-            or any(
-                not isinstance(code, str) or not code.strip()
-                for code in row.get("blocker_codes", [])
-            )
-            for row in unresolved_ledger
+            not isinstance(code, str) or not code.strip() for code in row.get("blocker_codes", [])
         )
+        for row in unresolved_ledger
     ):
         raise NormativeClosureError("unresolved ledger không giải thích đủ các case UNKNOWN")
     coverage_gaps = assessment.get("coverage_gaps")
@@ -1948,12 +1956,16 @@ def seal_normative_snapshot(
     for item in unresolved_ledger:
         for code in set(item.get("blocker_codes", [])):
             ledger_blocker_counts[code] = ledger_blocker_counts.get(code, 0) + 1
-    uncovered_blockers = [
-        item.get("code")
-        for item in unresolved_blockers
-        if type(item.get("count")) is not int
-        or ledger_blocker_counts.get(item.get("code"), 0) < item["count"]
-    ]
+    uncovered_blockers: list[str] = []
+    for item in unresolved_blockers:
+        code = item.get("code")
+        count = item.get("count")
+        if (
+            not isinstance(code, str)
+            or type(count) is not int
+            or ledger_blocker_counts.get(code, 0) < count
+        ):
+            uncovered_blockers.append(str(code))
     if uncovered_blockers:
         raise NormativeClosureError(
             "post-review gate còn case chưa áp dụng: " + ", ".join(sorted(uncovered_blockers))

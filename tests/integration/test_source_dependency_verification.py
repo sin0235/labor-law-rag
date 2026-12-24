@@ -100,6 +100,7 @@ def test_metadata_amendment_does_not_promote_a_bare_reference(tmp_path):
         [],
     )
     assert verified and status == "VERIFIED_SOURCE_SPAN_TYPE_CORRECTED"
+    assert selected is not None
     assert selected["context_relation_type"] == "REFERENCES"
 
 

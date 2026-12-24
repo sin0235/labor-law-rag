@@ -1,5 +1,6 @@
 import hashlib
 import json
+from typing import Any, cast
 
 import numpy as np
 import pytest
@@ -226,8 +227,8 @@ def _rules_envelope(units_path, policies):
 
 
 class _TrackingReranker:
-    seen_question = None
-    seen_windows = None
+    seen_question: str | None = None
+    seen_windows: list[dict[str, Any]] | None = None
 
     def __init__(self, *, device=None, max_length=1024, batch_size=4):
         self.model_info = {
@@ -588,6 +589,7 @@ def test_c1_retrieves_issue_union_with_real_channels_and_keeps_clause_units(tmp_
         row["source_entity_id"]: row["eligible_issue_ids"] for row in result["reranked_candidates"]
     } == {"provision-version-a": ["issue-2"], "provision-version-z": ["issue-1"]}
     assert _TrackingReranker.seen_question == _QUESTION
+    assert _TrackingReranker.seen_windows is not None
     assert {row["source_entity_id"] for row in _TrackingReranker.seen_windows} == expected_sources
     assert loaded_revisions == ["5617a9f61b028005a4858fdac845db406aefb181"]
     assert result["models"]["reranker"]["revision"] == "953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e"
@@ -657,7 +659,8 @@ def test_c1_bm25_tier_skips_dense_channel_and_records_it(tmp_path, monkeypatch):
 
 def test_c1_rejects_non_bool_dense_enabled(tmp_path):
     with pytest.raises(C1PipelineError, match="dense_enabled"):
-        C1Pipeline(tmp_path, dense_enabled="no")
+        # Cố tình truyền sai kiểu để kiểm tra xác thực runtime.
+        C1Pipeline(tmp_path, dense_enabled=cast(Any, "no"))
 
 
 def test_c1_without_temporal_gate_retrieves_every_provision_version(tmp_path, monkeypatch):
@@ -740,7 +743,9 @@ def test_non_temporal_clarification_keeps_alias_blocker_behind_unresolved_time()
         ],
     }
     # Có cả hai blocker thì _query_clarification trả blocker thời gian trước và che bí danh mơ hồ.
-    assert c1_pipeline._query_clarification(plan)[0] == "NEED_TIME_CLARIFICATION"
+    clarification = c1_pipeline._query_clarification(plan)
+    assert clarification is not None
+    assert clarification[0] == "NEED_TIME_CLARIFICATION"
     assert c1_pipeline._non_temporal_clarification(plan) == (
         "INSUFFICIENT_EVIDENCE",
         "AMBIGUOUS_DOCUMENT_ALIAS",
@@ -755,7 +760,8 @@ def test_non_temporal_clarification_keeps_alias_blocker_behind_unresolved_time()
 
 def test_c1_rejects_non_bool_temporal_gate(tmp_path):
     with pytest.raises(C1PipelineError, match="temporal_gate"):
-        C1Pipeline(tmp_path, temporal_gate="no")
+        # Cố tình truyền sai kiểu để kiểm tra xác thực runtime.
+        C1Pipeline(tmp_path, temporal_gate=cast(Any, "no"))
 
 
 def test_c1_rejects_full_mode_without_temporal_gate(tmp_path, monkeypatch):
@@ -765,10 +771,13 @@ def test_c1_rejects_full_mode_without_temporal_gate(tmp_path, monkeypatch):
         pipeline.retrieve(_QUESTION, mode="full")
 
 
-class _ShortEncoder(_FakeSentenceTransformer):
+class _ShortEncoder:
     """Encoder ngắn kiểu PhoBERT: 256 token, 768 chiều."""
 
     max_seq_length = 256
+
+    def __init__(self):
+        self.tokenizer = _FakeSentenceTransformer().tokenizer
 
     def encode(self, texts, **kwargs):
         vectors = np.zeros((len(texts), 768), dtype=np.float32)
@@ -926,6 +935,7 @@ def test_c1_limits_reranker_to_one_hundred_seed_candidates(tmp_path, monkeypatch
     assert result["status"] == "RETRIEVAL_COMPLETE"
     assert len(result["fused_candidates"]) == 100
     assert len(result["reranked_candidates"]) == 100
+    assert _TrackingReranker.seen_windows is not None
     assert len(_TrackingReranker.seen_windows) == 100
     assert all(len(hits) <= 100 for hits in result["channels"].values())
 

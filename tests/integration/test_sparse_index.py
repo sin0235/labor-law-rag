@@ -1,7 +1,9 @@
 import json
+from typing import Any, cast
 
 import bm25s
 import pytest
+from bm25s.tokenization import Tokenized
 
 from labor_law_rag.indexing.metadata import build_metadata_index
 from labor_law_rag.indexing.sparse import SparseIndexError, build_sparse_index
@@ -32,9 +34,11 @@ def test_build_sparse_index_persists_bm25_and_unit_mapping(tmp_path):
         corpus,
         lower=True,
         token_pattern=r"(?u)\b\w+\b",
-        stopwords=None,
+        # Stub bm25s thiếu Optional cho stopwords dù runtime chấp nhận None.
+        stopwords=cast(Any, None),
         show_progress=False,
     )
+    assert isinstance(tokenized, Tokenized)
     assert result["document_statistics"]["total_tokens"] == sum(
         len(document) for document in tokenized.ids
     )
@@ -100,6 +104,7 @@ def test_sparse_publisher_preserves_input_on_invalid_output(tmp_path, target):
     if target == "symlink":
         output = metadata_dir.parent / "linked"
         output.symlink_to(metadata_dir, target_is_directory=True)
+    assert output is not None
     with pytest.raises(SparseIndexError, match="input|symlink"):
         build_sparse_index(units_path, metadata_dir, output, "expand")
     assert all(path.read_bytes() == value for path, value in before.items())

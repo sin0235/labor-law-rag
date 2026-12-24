@@ -2,6 +2,7 @@
 
 import hashlib
 import re
+from typing import Any, cast
 
 import pytest
 
@@ -53,7 +54,8 @@ def test_refresh_preserves_vectors_and_source_while_rebuilding_multiword_paths(
         dense_index, "_load_model", lambda *args: pytest.fail("Refresh không được mã hóa lại")
     )
     new_index = old_index.with_name("metadata-repaired")
-    result = provision.refresh_metadata_channel(old_index, new_index)
+    # Giữ nguyên lời gọi thuộc tính cho test xfail sau rollback C1 v48.
+    result = cast(Any, provision).refresh_metadata_channel(old_index, new_index)
     rows, _ = _load_exact_reference_index(new_index / "metadata", "expand")
     assert result["status"] == "SUCCEEDED"
     assert result["metadata_refresh"]["changed_rows"] == 2
@@ -70,4 +72,4 @@ def test_refresh_preserves_vectors_and_source_while_rebuilding_multiword_paths(
         if name.startswith(("dense/", "sparse/")) and not name.endswith("manifest.json"):
             assert (new_index / name).read_bytes() == raw
     with pytest.raises(provision.ProvisionIndexError):
-        provision.refresh_metadata_channel(old_index, old_index)
+        cast(Any, provision).refresh_metadata_channel(old_index, old_index)

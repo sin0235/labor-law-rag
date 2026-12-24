@@ -1,0 +1,29 @@
+{
+  "include": [
+    "src",
+    "scripts",
+    "tests"
+  ],
+  "exclude": [
+    "**/__pycache__",
+    ".venv",
+    "admin_dashboard",
+    "artifacts",
+    "build",
+    "data",
+    "outputs",
+    "result"
+  ],
+  "extraPaths": [
+    "src",
+    "scripts/official_v2/retrieval",
+    "scripts/official_v2/rerank",
+    "scripts/evaluation"
+  ],
+  "stubPath": "typings",
+  "venvPath": ".",
+  "venv": ".venv",
+  "pythonVersion": "3.11",
+  "typeCheckingMode": "standard",
+  "reportMissingModuleSource": "none"
+}

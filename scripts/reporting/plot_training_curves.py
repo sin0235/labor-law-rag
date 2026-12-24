@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
+from typing import Any, cast
 
 import matplotlib
 import pandas as pd
@@ -56,7 +57,7 @@ def _legend_outside(ax) -> None:
 
 
 def _pick(data: pd.DataFrame, split: str, names) -> pd.DataFrame:
-    return data[(data["split"] == split) & data["name"].isin(names)]
+    return cast(pd.DataFrame, data[(data["split"] == split) & data["name"].isin(names)])
 
 
 def figure_loss(data: pd.DataFrame, window: int):
@@ -88,10 +89,13 @@ def figure_scores(data: pd.DataFrame, window: int):
 def figure_mass(data: pd.DataFrame, window: int):
     runs = list(dict.fromkeys(data["run"]))
     fig, axes = plt.subplots(1, len(runs), figsize=(6 * len(runs), 4.5), squeeze=False)
-    colors = dict(zip(NEG_TYPES, sns.color_palette("deep", len(NEG_TYPES)), strict=True))
+    colors: dict[str, Any] = dict(
+        zip(NEG_TYPES, sns.color_palette("deep", len(NEG_TYPES)), strict=True)
+    )
     for ax, run in zip(axes[0], runs, strict=True):
         names = [f"neg_mass/{k}" for k in NEG_TYPES]
-        mass = smooth(_pick(data[data["run"] == run], "train", names), window)
+        run_df = cast(pd.DataFrame, data[data["run"] == run])
+        mass = smooth(_pick(run_df, "train", names), window)
         if not mass.empty:
             wide = mass.pivot_table(index="step", columns="name", values="value")
             kinds = [k for k in NEG_TYPES if f"neg_mass/{k}" in wide]

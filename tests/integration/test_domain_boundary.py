@@ -444,6 +444,7 @@ def test_document_expiry_requires_matching_official_assertions():
     bound, reason = _document_expiry_decision(document, assertions, "2025-01-01")
 
     assert reason is None
+    assert bound is not None
     assert bound["valid_to"] == "2026-03-01"
     assert bound["end_bound_artifact_locator"] == "$.data.effTo"
     assert bound["verification_status"] == "VERIFIED_BOUNDED_OFFICIAL_DOCUMENT_EXPIRY"
@@ -532,6 +533,7 @@ def test_current_document_metadata_accepts_future_effective_to():
     bound, reason = _document_expiry_decision(document, assertions, "2022-01-01", "2026-09-04")
 
     assert reason is None
+    assert bound is not None
     assert bound["valid_to"] == "2026-09-10"
     assert bound["verification_status"] == "VERIFIED_BOUNDED_OFFICIAL_DOCUMENT_EXPIRY"
 

@@ -28,12 +28,14 @@ def _fixture(tmp_path):
         "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
     }
     metadata = _metadata_effectivity(document, None, "2026-09-04")
+    assert metadata is not None
     return document, record, metadata
 
 
 def test_official_date_has_source_attribute_evidence_without_fake_provision(tmp_path):
     document, record, metadata = _fixture(tmp_path)
     evidence = _official_metadata_date_evidence(document, metadata, {"raw": record}, {})
+    assert evidence is not None
     assert evidence["normalized_value"] == "2025-08-03"
     assert evidence["artifact_locator"] == "$.data.effFrom"
     assert evidence["source_value"] == "2025-08-03T00:00:00"

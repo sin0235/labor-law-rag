@@ -463,6 +463,7 @@ def test_dense_publisher_preserves_input_on_invalid_output(tmp_path, monkeypatch
     if target == "symlink":
         output = metadata_dir.parent / "linked"
         output.symlink_to(metadata_dir, target_is_directory=True)
+    assert output is not None
     with pytest.raises(dense_index.DenseIndexError, match="input|symlink"):
         dense_index.build_dense_index(
             units_path, metadata_dir, output, "expand", model_revision="a" * 40

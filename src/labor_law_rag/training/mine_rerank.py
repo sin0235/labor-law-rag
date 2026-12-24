@@ -10,7 +10,8 @@ trong một luồng để GPU train không phải chờ; kết quả lấy ra b�
 from __future__ import annotations
 
 import threading
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
+from typing import Any
 
 INSTRUCTION = (
     "Given a Vietnamese legal question, retrieve the legal provision that answers the question"
@@ -40,14 +41,15 @@ def yuanbao_scorer(name: str, revision: str, device: str, token_budget: int = 32
         dtype = torch.bfloat16 if major >= 8 and torch.cuda.is_bf16_supported() else torch.float16
     else:
         dtype = torch.float32
-    load_kwargs: dict[str, object] = {"revision": revision, "torch_dtype": dtype}
+    load_kwargs: dict[str, Any] = {"revision": revision, "torch_dtype": dtype}
     if use_cuda:
         load_kwargs["attn_implementation"] = "sdpa"
     try:
-        model = AutoModelForCausalLM.from_pretrained(name, **load_kwargs).to(device).eval()
+        model: Any = AutoModelForCausalLM.from_pretrained(name, **load_kwargs)
     except (TypeError, ValueError):
         load_kwargs.pop("attn_implementation", None)
-        model = AutoModelForCausalLM.from_pretrained(name, **load_kwargs).to(device).eval()
+        model = AutoModelForCausalLM.from_pretrained(name, **load_kwargs)
+    model = model.to(device).eval()
     yes, no = tok.convert_tokens_to_ids("yes"), tok.convert_tokens_to_ids("no")
     suffix = tok(SUFFIX, add_special_tokens=False)["input_ids"]
 
@@ -112,14 +114,14 @@ class MineReranker:
         self._lock = threading.Lock()
 
     def filter(
-        self, pools: dict[str, Iterable[dict]], keep: int | None
+        self, pools: Mapping[str, Iterable[dict]], keep: int | None
     ) -> tuple[dict, dict[str, float]]:
         """Khóa model: lọc negative tĩnh và lọc N_DENSE có thể chạy ở hai luồng, dùng chung một model."""
         with self._lock:
             return self._filter(pools, keep)
 
     def _filter(
-        self, pools: dict[str, Iterable[dict]], keep: int | None
+        self, pools: Mapping[str, Iterable[dict]], keep: int | None
     ) -> tuple[dict, dict[str, float]]:
         """`pools[qid]`: ứng viên theo thứ tự đào ({"unit_id", "type"}). Trả N_DENSE đã lọc và thống kê."""
         pools = {q: list(items) for q, items in pools.items()}
@@ -203,11 +205,11 @@ class AsyncFilter:
             with self._lock:
                 self._static = result
 
-        self._static: tuple | None = None
+        self._static: tuple[dict, dict[str, float]] | None = None
         self._static_thread = threading.Thread(target=run, daemon=True)
         self._static_thread.start()
 
-    def poll_static(self) -> tuple | None:
+    def poll_static(self) -> tuple[dict, dict[str, float]] | None:
         """(negative tĩnh đã lọc theo query_id, thống kê) nếu đã xong, rồi xóa."""
         with self._lock:
             if self._error is not None:

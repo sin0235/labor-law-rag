@@ -242,7 +242,7 @@ def _import_verified_provision_module(repo_dir: Path):
     sys.path.insert(0, str(src_dir))
     importlib.invalidate_caches()
     module = importlib.import_module("labor_law_rag.indexing.provision")
-    if Path(module.__file__).resolve() != provision_path.resolve():
+    if module.__file__ is None or Path(module.__file__).resolve() != provision_path.resolve():
         raise TransferError("provision module được nạp từ ngoài verified code snapshot")
     return module
 
@@ -306,6 +306,7 @@ def _clone_exact_commit(
         ["git", "-C", str(repo_dir), "rev-parse", "HEAD"],
     )
     try:
+        result = None
         for command in commands:
             try:
                 result = run(
@@ -318,7 +319,7 @@ def _clone_exact_commit(
                 )
             except (subprocess.CalledProcessError, OSError):
                 raise TransferError("clone/fetch/checkout GitHub thất bại") from None
-        if result.stdout.strip() != base_git_sha:
+        if result is None or result.stdout.strip() != base_git_sha:
             raise TransferError("HEAD sau clone không khớp commit đã khóa")
     finally:
         environment.pop("TLCN_GH_TOKEN", None)

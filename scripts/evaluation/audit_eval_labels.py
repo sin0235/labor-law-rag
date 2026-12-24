@@ -77,7 +77,7 @@ def status_on(versions: list[tuple[str | None, str | None]] | None, day: str) ->
         return "COVERS"
     if any(start is None for start, _ in versions):
         return "UNKNOWN_START"
-    if all(start > day for start, _ in versions):
+    if all(start is not None and start > day for start, _ in versions):
         return "NOT_YET"
     return "ENDED"
 

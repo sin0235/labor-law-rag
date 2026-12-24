@@ -693,17 +693,26 @@ def _action_target_domain(
     decisions = []
     for version_id in ids:
         version = versions_by_id[version_id]
+        provision_id = version.get("provision_id")
         if domain_decisions is not None and version.get("version_kind") in {
             "SOURCE_SNAPSHOT_CANDIDATE",
             "SOURCE_COMPOSED_FROM_DESCENDANTS_CANDIDATE",
         }:
-            decisions.append(domain_decisions.get(version.get("provision_id"), "UNKNOWN"))
+            decisions.append(
+                domain_decisions.get(provision_id, "UNKNOWN")
+                if isinstance(provision_id, str)
+                else "UNKNOWN"
+            )
             continue
         decision = _classify_source_domain(
             version.get("text_normalized") or version.get("text") or "",
             ancestors=[
                 {
-                    "direct_content": (contexts or {}).get(version.get("provision_id"), ""),
+                    "direct_content": (
+                        (contexts or {}).get(provision_id, "")
+                        if isinstance(provision_id, str)
+                        else ""
+                    ),
                     "node_type": "CLAUSE",
                 }
             ],
@@ -714,7 +723,9 @@ def _action_target_domain(
                 else None
             ),
         )["domain_decision"]
-        inherited = (domain_decisions or {}).get(version.get("provision_id"))
+        inherited = (
+            (domain_decisions or {}).get(provision_id) if isinstance(provision_id, str) else None
+        )
         if (
             decision == "UNKNOWN"
             and version.get("verification_status") == "VERIFIED_LEGISLATIVE_TRANSITION"
@@ -1017,9 +1028,9 @@ def build_provision_domain_scope(
             text = node.get("direct_content") or ""
             for match in _DOCUMENT_NUMBER.finditer(text):
                 number = _normalized_number(match.group())
-                targets = sorted(numbers.get(number, set()))
+                targets = sorted(numbers.get(number, set())) if number is not None else []
                 target_id = targets[0] if len(targets) == 1 else None
-                target = documents.get(target_id, {})
+                target = documents.get(target_id, {}) if target_id is not None else {}
                 yield {
                     "relation_candidate_id": _stable_id(
                         "source-dependency", node["node_candidate_id"], match.start(), number
@@ -1138,7 +1149,10 @@ def load_provision_domain_scope(
             raise ValueError("provision scope producer classifier mismatch")
     elif run.get("code_sha256") != _sha256(Path(__file__)):
         raise ValueError("provision scope code/stage mismatch")
-    _stage_check(directory, catalog_sha256, run.get("scope_config_sha256"))
+    scope_config_sha256 = run.get("scope_config_sha256")
+    if not isinstance(scope_config_sha256, str) or not scope_config_sha256:
+        raise ValueError("provision scope scope_config_sha256 mismatch")
+    _stage_check(directory, catalog_sha256, scope_config_sha256)
     if set(run.get("inputs", {})) != {
         "catalog",
         "scope_config",
@@ -1228,7 +1242,7 @@ def scope_processing_documents(directory: str | Path) -> dict[str, dict]:
 def domain_processing_required(item: dict, documents: dict[str, dict]) -> bool:
     """Chỉ loại việc đã rõ ngoài domain; không xác minh Action hay hiệu lực."""
     source_id = item.get("asserting_document_id")
-    source = documents.get(source_id, {})
+    source = documents.get(source_id, {}) if isinstance(source_id, str) else {}
     source_required = source.get("processing_required") is not False
     if item.get("subject_type") == "LEGISLATIVE_ACTION_CANDIDATE":
         # Giữ toàn Điều B0; dependency của tài liệu ngoài core vẫn cần xử lý riêng.
@@ -1534,7 +1548,7 @@ def build_domain_scope(
             ancestors = []
             parent_id = provision.get("parent_id")
             seen = {provision_id}
-            while parent_id in provision_by_id:
+            while isinstance(parent_id, str) and parent_id in provision_by_id:
                 if parent_id in seen:
                     raise ValueError("domain scope source ancestry cycle")
                 seen.add(parent_id)
@@ -1550,6 +1564,7 @@ def build_domain_scope(
             blocked = status_by_provision.get(provision_id, set()) & {"UNKNOWN", "CONFLICT"}
             if provision.get("verification_status") in {"UNKNOWN", "CONFLICT"}:
                 blocked = True
+            doc_number = document.get("number_normalized")
             domain = _classify_source_domain(
                 "\n".join(text_by_provision.get(provision_id, [])),
                 heading_text=provision.get("heading_text") or "",
@@ -1557,7 +1572,9 @@ def build_domain_scope(
                 ancestors=list(reversed(ancestors)),
                 document_title=document.get("title", ""),
                 issuer=document.get("issuer_name_raw", ""),
-                configured_domains=registry_domains.get(document.get("number_normalized"), []),
+                configured_domains=(
+                    registry_domains.get(doc_number, []) if isinstance(doc_number, str) else []
+                ),
                 blocked_reason="SOURCE_VERIFICATION_UNRESOLVED" if blocked else None,
             )
             row = provision | domain
@@ -1924,7 +1941,7 @@ def build_domain_scope(
         "output_sha256": output_sha256,
         "generated_at": datetime.now(UTC).isoformat(),
     }
-    if provision_scope_run is not None:
+    if provision_scope_run is not None and provision_scope_dir is not None:
         run["provision_scope_dir"] = str(Path(provision_scope_dir).resolve())
         run["inputs"]["provision_scope_run_sha256"] = _sha256(
             Path(provision_scope_dir) / "run.json"

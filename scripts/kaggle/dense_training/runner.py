@@ -49,6 +49,7 @@ import threading
 import time
 import traceback
 from pathlib import Path
+from typing import Any
 
 RUN = json.loads(r"""__RUN__""")
 # Ô khởi tạo từ checkpoint của kernel train khác (huấn luyện hai giai đoạn): model chỉ có trên HF private,
@@ -71,7 +72,7 @@ PACKAGES = [
 ]
 # Đường dẫn mount đổi theo phiên Kaggle (v1 không thấy ở /kaggle/input/datasets/phctontrn/...),
 # nên tìm gói bằng FREEZE.json + train/pairs.jsonl; trainer nhận qua --data-root.
-DATA_ROOT = None
+DATA_ROOT: Path | None = None
 CODE = Path("/kaggle/temp/code")
 OUT = Path("/kaggle/working/out")
 STAGE = Path("/kaggle/temp/run")  # nơi trainer ghi checkpoint
@@ -355,6 +356,12 @@ def encode_cost(model, units, pairs, max_len):
     }
 
 
+def _data_root() -> Path:
+    if DATA_ROOT is None:
+        raise RuntimeError("DATA_ROOT chưa được thiết lập trước khi chạy")
+    return DATA_ROOT
+
+
 def run_check():
     import torch
     from sentence_transformers import SentenceTransformer
@@ -363,16 +370,17 @@ def run_check():
 
     if not torch.cuda.is_available():
         raise RuntimeError("MODE=check cần GPU")
+    data_root = _data_root()
     report = {"run": RUN, "environment": environment(), "models": {}}
     log("env", **report["environment"])
-    freeze = json.loads((DATA_ROOT / "FREEZE.json").read_text(encoding="utf-8"))["files"]
+    freeze = json.loads((data_root / "FREEZE.json").read_text(encoding="utf-8"))["files"]
     units_rel = RUN["units"]
     pairs_rel = "train/pairs.jsonl"
     for rel in (units_rel, pairs_rel):
-        if _sha256(DATA_ROOT / rel) != freeze[rel]["sha256"]:
+        if _sha256(data_root / rel) != freeze[rel]["sha256"]:
             raise ValueError(f"lệch sha256 so với FREEZE.json: {rel}")
-    units = _read_jsonl(DATA_ROOT / units_rel)
-    pairs = _read_jsonl(DATA_ROOT / pairs_rel)
+    units = _read_jsonl(data_root / units_rel)
+    pairs = _read_jsonl(data_root / pairs_rel)
     report["inputs"] = {
         units_rel: freeze[units_rel]["sha256"],
         pairs_rel: freeze[pairs_rel]["sha256"],
@@ -488,7 +496,7 @@ def run_memprobe():
         run = resolve_cell(cell)
         D._seed_all(run.seed)
         prep = D.prepare_run(run, D.verified_inputs(run), device)
-        model = prep.model
+        model: Any = prep.model
         size = run.config.train.batch_queries
         entry = {
             "model": run.config.model.name,
@@ -631,7 +639,7 @@ def run_vramdiag():
         torch.cuda.empty_cache()
         D._seed_all(run.seed)
         prep = D.prepare_run(run, D.verified_inputs(run), device)
-        model = prep.model
+        model: Any = prep.model
         backbone = model[0].auto_model
         if not variant["compile"]:
             backbone.config.reference_compile = False
@@ -919,17 +927,18 @@ def run_mine():
 
     if not torch.cuda.is_available():
         raise RuntimeError("MODE=mine cần GPU")
+    data_root = _data_root()
     STATE["phase"] = "MINE"
     info = environment()
     log("env", **info)
-    freeze_sha = _sha256(DATA_ROOT / "FREEZE.json")
+    freeze_sha = _sha256(data_root / "FREEZE.json")
     if freeze_sha != RUN["freeze_sha256"]:
         raise ValueError(f"FREEZE.json lệch: {freeze_sha} khác {RUN['freeze_sha256']}")
-    freeze = json.loads((DATA_ROOT / "FREEZE.json").read_text(encoding="utf-8"))["files"]
+    freeze = json.loads((data_root / "FREEZE.json").read_text(encoding="utf-8"))["files"]
     for rel in ("train/pairs.jsonl", "corpus/logical_retrieval_units.jsonl"):
-        if _sha256(DATA_ROOT / rel) != freeze[rel]["sha256"]:
+        if _sha256(data_root / rel) != freeze[rel]["sha256"]:
             raise ValueError(f"lệch sha256 so với FREEZE.json: {rel}")
-    result = mine(DATA_ROOT, Path("/kaggle/working/mine"), RUN["dense_k"], RUN["budget"], log)
+    result = mine(data_root, Path("/kaggle/working/mine"), RUN["dense_k"], RUN["budget"], log)
     write_json(
         "mine_receipt.json",
         {

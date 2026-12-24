@@ -179,14 +179,14 @@ class LocalHelperLLM:
                         "attn_implementation": "sdpa",
                     }
                     try:
-                        mdl = AutoModelForCausalLM.from_pretrained(chosen_name, **load_kwargs).to(
-                            self.device
+                        raw_mdl: Any = AutoModelForCausalLM.from_pretrained(
+                            chosen_name, **load_kwargs
                         )
+                        mdl = raw_mdl.to(self.device)
                     except (TypeError, ValueError):
                         load_kwargs.pop("attn_implementation", None)
-                        mdl = AutoModelForCausalLM.from_pretrained(chosen_name, **load_kwargs).to(
-                            self.device
-                        )
+                        raw_mdl = AutoModelForCausalLM.from_pretrained(chosen_name, **load_kwargs)
+                        mdl = raw_mdl.to(self.device)
                     mode_label = str(compute_dtype).replace("torch.", "")
 
                 mdl.eval()

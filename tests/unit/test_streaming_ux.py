@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from contextlib import contextmanager
 from types import ModuleType, SimpleNamespace
+from typing import Any, cast
 
 from labor_law_rag.generation import openai_compat
 from labor_law_rag.generation.answer_layer import ANSWER_LAYER_FORMAT
@@ -147,13 +148,15 @@ def test_openai_compat_sse_streams_tokens_and_reasoning_events(monkeypatch):
         def stream(self, method, url, json=None):
             assert method == "POST"
             assert url == "http://router.test/v1/chat/completions"
+            assert json is not None
             captured_bodies.append(json)
             yield FakeResponse(sse_lines)
 
-    fake_httpx.HTTPError = FakeHTTPError
-    fake_httpx.Client = FakeClient
-    fake_httpx.BaseTransport = object
-    fake_httpx.Response = FakeResponse
+    fake_httpx_any: Any = fake_httpx
+    fake_httpx_any.HTTPError = FakeHTTPError
+    fake_httpx_any.Client = FakeClient
+    fake_httpx_any.BaseTransport = object
+    fake_httpx_any.Response = FakeResponse
     monkeypatch.setattr(openai_compat, "httpx", fake_httpx)
 
     from labor_law_rag.generation.openai_compat import OpenAICompatGenerator
@@ -193,6 +196,7 @@ def test_openai_compat_sse_streams_tokens_and_reasoning_events(monkeypatch):
     assert captured_bodies[0]["stream"] is True
     assert pieces == ['{"sources":{"E1":true},', '"coverage":"SUFFICIENT"}']
     assert output == '{"sources":{"E1":true},"coverage":"SUFFICIENT"}'
+    assert generator.last_call is not None
     assert generator.last_call["streamed"] is True
     assert generator.last_call["finish_reason"] == "stop"
     assert progress_events == [
@@ -258,6 +262,7 @@ def test_9router_two_models_and_auto_fallback_without_leaking_secrets(monkeypatc
             pass
 
         def post(self, _url, json=None):
+            assert json is not None
             model = json["model"]
             calls_seen.append(model)
             if model == "cx/gpt-6.2-sol":
@@ -277,10 +282,11 @@ def test_9router_two_models_and_auto_fallback_without_leaking_secrets(monkeypatc
                 },
             )
 
-    fake_httpx.HTTPError = FakeHTTPError
-    fake_httpx.Client = FakeClient
-    fake_httpx.BaseTransport = object
-    fake_httpx.Response = FakeResponse
+    fake_httpx_any: Any = fake_httpx
+    fake_httpx_any.HTTPError = FakeHTTPError
+    fake_httpx_any.Client = FakeClient
+    fake_httpx_any.BaseTransport = object
+    fake_httpx_any.Response = FakeResponse
     monkeypatch.setattr(openai_compat, "httpx", fake_httpx)
     monkeypatch.setenv("9ROUTER_API_KEY", "super-secret-do-not-leak")
 
@@ -322,6 +328,7 @@ def test_9router_two_models_and_auto_fallback_without_leaking_secrets(monkeypatc
         output = default_gen.generate(context)
     assert output == '{"sources":{"E1":true},"coverage":"SUFFICIENT"}'
     assert calls_seen == ["cx/gpt-6.2-sol", "cx/gpt-6-luna"]
+    assert default_gen.last_call is not None
     assert default_gen.last_call["fallback_used"] is True
     assert default_gen.last_call["model"] == "cx/gpt-6-luna"
     assert any(event.get("substage") == "MODEL_FALLBACK" for event in fallback_events)
@@ -544,6 +551,7 @@ def test_openai_compat_prompt_cache_key_and_narration_stream(monkeypatch):
 
         @contextmanager
         def stream(self, _method, _url, json=None):
+            assert json is not None
             captured_bodies.append(json)
             if json.get("messages", [{}])[-1].get("content") == "trigger-error":
                 raise FakeHTTPError("timeout")
@@ -556,10 +564,11 @@ def test_openai_compat_prompt_cache_key_and_narration_stream(monkeypatch):
                 ],
             )
 
-    fake_httpx.HTTPError = FakeHTTPError
-    fake_httpx.Client = FakeClient
-    fake_httpx.BaseTransport = object
-    fake_httpx.Response = FakeResponse
+    fake_httpx_any: Any = fake_httpx
+    fake_httpx_any.HTTPError = FakeHTTPError
+    fake_httpx_any.Client = FakeClient
+    fake_httpx_any.BaseTransport = object
+    fake_httpx_any.Response = FakeResponse
     monkeypatch.setattr(openai_compat, "httpx", fake_httpx)
     monkeypatch.setenv("TEST_CACHE_KEY", "k")
 
@@ -611,6 +620,7 @@ def test_citation_target_and_service_attaches_internal_document_url():
         "document_url": "/documents/doc-45?provision=prov-25&version=ver-25-v1",
     }
     fallback = browser.citation_target("missing", document_number="45/2019/qh14")
+    assert fallback is not None
     assert fallback["document_url"] == "/documents/doc-45"
 
     class FakePipeline:
@@ -939,10 +949,11 @@ def test_real_model_thinking_streams_sanitized_and_collector_dedups_segments(mon
         def stream(self, _method, _url, json=None, **_kwargs):
             yield FakeResponse(sse_lines)
 
-    fake_httpx.HTTPError = FakeHTTPError
-    fake_httpx.Client = FakeClient
-    fake_httpx.BaseTransport = object
-    fake_httpx.Response = FakeResponse
+    fake_httpx_any: Any = fake_httpx
+    fake_httpx_any.HTTPError = FakeHTTPError
+    fake_httpx_any.Client = FakeClient
+    fake_httpx_any.BaseTransport = object
+    fake_httpx_any.Response = FakeResponse
     monkeypatch.setattr(openai_compat, "httpx", fake_httpx)
     monkeypatch.setenv("TEST_THINK_KEY", "k")
 
@@ -1148,6 +1159,7 @@ def test_compact_prompt_schema_and_flash_transient_retry(monkeypatch) -> None:
             pass
 
         def post(self, _url, json=None):
+            assert json is not None
             attempts["count"] += 1
             if attempts["count"] == 1:
                 return FakeResponse(503, {"error": {"message": "service_unavailable"}})
@@ -1166,10 +1178,11 @@ def test_compact_prompt_schema_and_flash_transient_retry(monkeypatch) -> None:
                 },
             )
 
-    fake_httpx.HTTPError = FakeHTTPError
-    fake_httpx.Client = FakeClient
-    fake_httpx.BaseTransport = object
-    fake_httpx.Response = FakeResponse
+    fake_httpx_any: Any = fake_httpx
+    fake_httpx_any.HTTPError = FakeHTTPError
+    fake_httpx_any.Client = FakeClient
+    fake_httpx_any.BaseTransport = object
+    fake_httpx_any.Response = FakeResponse
     monkeypatch.setattr(openai_compat, "httpx", fake_httpx)
     monkeypatch.setenv("LLM_API_KEY", "test-key")
 
@@ -1179,7 +1192,7 @@ def test_compact_prompt_schema_and_flash_transient_retry(monkeypatch) -> None:
     )
 
     big_enum = [f"E1.{i}" for i in range(1, 35)]
-    schema = {
+    schema: dict[str, Any] = {
         "type": "object",
         "properties": {
             "relevant_segment_ids": {
@@ -1188,7 +1201,7 @@ def test_compact_prompt_schema_and_flash_transient_retry(monkeypatch) -> None:
             }
         },
     }
-    compacted = _compact_prompt_schema(schema)
+    compacted = cast(dict[str, Any], _compact_prompt_schema(schema))
     assert "enum" not in compacted["properties"]["relevant_segment_ids"]["items"]
     assert (
         compacted["properties"]["relevant_segment_ids"]["items"]["pattern"] == r"^E[0-9]+\.[0-9]+$"

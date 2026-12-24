@@ -29,11 +29,11 @@ import numpy as np
 from labor_law_rag.cross_document.provision_references import provision_reference_spans
 from labor_law_rag.generation.context import validate_generator_context
 from labor_law_rag.generation.verifier import validate_bound_context
-from labor_law_rag.official.combined import article_key
-from labor_law_rag.official.ranking import live_units
-from labor_law_rag.official.sparse import load as load_bm25_r9
-from labor_law_rag.official.sparse import query_tokens as bm25_query_tokens
-from labor_law_rag.official.validity import in_force
+from labor_law_rag.official.corpus.validity import in_force
+from labor_law_rag.official.retrieval.combined import article_key
+from labor_law_rag.official.retrieval.ranking import live_units
+from labor_law_rag.official.retrieval.sparse import load as load_bm25_r9
+from labor_law_rag.official.retrieval.sparse import query_tokens as bm25_query_tokens
 from labor_law_rag.retrieval.luna_query_planner import merge_luna_issues
 from labor_law_rag.retrieval.query_compiler import (
     QueryCompilationError,
@@ -1464,7 +1464,7 @@ class R9RetrievalPipeline:
         for issue in plan["issues"]:
             # r9 chỉ dùng provision làm căn cứ, chưa có nguồn gán role chi tiết như C1 v1.
             issue.update(evidence_role=_NORMATIVE_ROLE, required_evidence_roles=[_NORMATIVE_ROLE])
-        issues = [
+        issues: list[dict[str, Any]] = [
             {
                 key: issue.get(key)
                 for key in (
@@ -1660,7 +1660,8 @@ class R9RetrievalPipeline:
         references = [(iid, uid) for iid, uids in issue_references.items() for uid in uids]
         for round_items in [*rounds[:2], references, *rounds[2:]]:
             for iid, uid in round_items:
-                art_key = (iid, self.article_of.get(uid, uid))
+                art_id = self.article_of.get(uid)
+                art_key = (iid, art_id if art_id is not None else uid)
                 if uid in selected[iid] or article_counts[art_key] >= 2:
                     continue
                 cost = _estimate_tokens(loaded_units[uid]["text_raw"])

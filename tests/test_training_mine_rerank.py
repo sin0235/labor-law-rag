@@ -53,9 +53,13 @@ def test_async_filter_returns_latest_job_and_propagates_errors():
     job.submit(20, {"q1": _pool("b")}, keep=1)  # việc cũ đang chạy: chỉ giữ việc mới nhất
     assert job.poll() is None
     gate.set()
-    step, kept, _ = job.wait() or (None, None, None)
+    result = job.wait()
+    assert result is not None
+    step, kept, _ = result
     if step == 10:  # luồng nền đã bắt đầu việc bước 10 trước khi việc bước 20 tới
-        step, kept, _ = job.wait()
+        result = job.wait()
+        assert result is not None
+        step, kept, _ = result
     assert step == 20 and [x["unit_id"] for x in kept["q1"]] == ["b"]
 
     def boom(pairs):
@@ -94,8 +98,12 @@ def test_static_and_dense_filters_serialize_scoring_and_keep_separate_results():
         release_static.set()
         job._static_thread.join(5)
 
-    kept_static, _ = job.poll_static()
-    step, kept_dense, _ = job.wait()
+    static_result = job.poll_static()
+    assert static_result is not None
+    kept_static, _ = static_result
+    dense_result = job.wait()
+    assert dense_result is not None
+    step, kept_dense, _ = dense_result
     assert [row["unit_id"] for row in kept_static["q1"]] == ["b", "c"]
     assert step == 10 and [row["unit_id"] for row in kept_dense["q2"]] == ["b"]
     assert job.poll_static() is None

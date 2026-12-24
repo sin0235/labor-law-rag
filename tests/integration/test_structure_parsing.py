@@ -382,6 +382,7 @@ def _fixture(tmp_path: Path, *, with_companion: bool = False) -> tuple[Path, Pat
         ],
     }
     if with_companion:
+        assert companion_path is not None
         manifest["artifacts"].append(
             {
                 "artifact_id": "artifact-pdf",

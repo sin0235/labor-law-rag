@@ -1,4 +1,4 @@
-"""Chấm câu trả lời so đáp án chính thức bằng model (`scripts/official_v2/judge_answers.py`)."""
+"""Chấm câu trả lời so đáp án chính thức bằng model (`scripts/official_v2/answers/judge_answers.py`)."""
 
 import importlib.util
 import json
@@ -7,8 +7,11 @@ from pathlib import Path
 import httpx
 import pytest
 
-SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "official_v2" / "judge_answers.py"
+SCRIPT = (
+    Path(__file__).resolve().parents[1] / "scripts" / "official_v2" / "answers" / "judge_answers.py"
+)
 spec = importlib.util.spec_from_file_location("judge_answers", SCRIPT)
+assert spec is not None and spec.loader is not None
 judge = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(judge)
 

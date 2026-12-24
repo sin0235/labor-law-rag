@@ -1,6 +1,7 @@
 """LR thực sự giảm qua bước optimizer và không mất bộ đếm khi resume."""
 
 import copy
+from typing import Any
 
 import pytest
 import torch
@@ -22,7 +23,7 @@ def _optimizers():
 def test_halves_after_two_bad_evals_and_survives_optimizer_step_and_resume():
     parameter, optimizer, scheduler = _optimizers()
     moments = optimizer.state[parameter]["exp_avg"].clone()
-    state = {"step": 962}
+    state: dict[str, Any] = {"step": 962}
     configure_lr_control(state, optimizer, scheduler, enabled=True, resume_lr=5e-6)
     assert torch.equal(moments, optimizer.state[parameter]["exp_avg"])
     assert optimizer.param_groups[0]["lr"] == 5e-6
@@ -38,18 +39,20 @@ def test_halves_after_two_bad_evals_and_survives_optimizer_step_and_resume():
     configure_lr_control(state, resumed_optimizer, resumed_scheduler)
     assert state["lr_control"]["bad_evals"] == 1
     event = step_lr_control(state, resumed_optimizer, resumed_scheduler, improved=False)
+    assert event is not None
     assert event["to"] == 2.5e-6
     resumed_optimizer.step()
     resumed_scheduler.step()
     assert resumed_optimizer.param_groups[0]["lr"] == 2.5e-6
     assert step_lr_control(state, resumed_optimizer, resumed_scheduler, improved=False) is None
     event = step_lr_control(state, resumed_optimizer, resumed_scheduler, improved=False)
+    assert event is not None
     assert event["to"] == 1.25e-6
 
 
 def test_improvement_resets_only_lr_bad_counter():
     _, optimizer, scheduler = _optimizers()
-    state = {"step": 962, "evals_since_improvement": 3}
+    state: dict[str, Any] = {"step": 962, "evals_since_improvement": 3}
     configure_lr_control(state, optimizer, scheduler, enabled=True)
     step_lr_control(state, optimizer, scheduler, improved=False)
     step_lr_control(state, optimizer, scheduler, improved=True)
@@ -79,17 +82,19 @@ def test_refuses_override_during_warmup():
 def test_patience_one_halves_after_every_bad_eval_and_resets_counter():
     """train.lr_halve_patience = 1: cứ một lần dev không cải thiện là giảm lr một nửa; cải thiện thì không giảm."""
     _, optimizer, scheduler = _optimizers()
-    state = {"step": 100}
+    state: dict[str, Any] = {"step": 100}
     configure_lr_control(state, optimizer, scheduler, enabled=True, patience=1)
     assert step_lr_control(state, optimizer, scheduler, improved=True) is None
     assert optimizer.param_groups[0]["lr"] == 1e-5
     first = step_lr_control(state, optimizer, scheduler, improved=False)
+    assert first is not None
     assert (
         first["from"] == 1e-5
         and first["to"] == 5e-6
         and first["reason"] == "ONE_DEV_EVAL_WITHOUT_IMPROVEMENT"
     )
     second = step_lr_control(state, optimizer, scheduler, improved=False)
+    assert second is not None
     assert second["to"] == 2.5e-6 and optimizer.param_groups[0]["lr"] == 2.5e-6
     assert step_lr_control(state, optimizer, scheduler, improved=True) is None
     assert [e["to"] for e in state["lr_control"]["reductions"]] == [5e-6, 2.5e-6]

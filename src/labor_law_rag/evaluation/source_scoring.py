@@ -181,7 +181,10 @@ def score_query_time_bindings(labels, predictions, trace_by_key):
                 for c in issue.get("temporal_applicability_gold", [])
             }
             for check in anchors.values():
-                gold_start, gold_end = _content_span(issue["question_span"])
+                gold_bounds = _content_span(issue["question_span"])
+                if gold_bounds is None:
+                    raise ValueError("Issue gold thiếu question_span hợp lệ")
+                gold_start, gold_end = gold_bounds
                 candidates = []
                 for native in (plan or {}).get("issues", []):
                     source_span = native.get("source_span")
@@ -199,7 +202,7 @@ def score_query_time_bindings(labels, predictions, trace_by_key):
                     reason = "RUN_FAILURE_OR_MISSING_OUTPUT"
                 elif plan is not None and bound is None:
                     reason = "UNBOUND_OR_AMBIGUOUS_GOLD_ISSUE"
-                elif plan is not None:
+                elif plan is not None and bound is not None:
                     interval = bound.get("legal_interval")
                     interval = (
                         {k: interval.get(k) for k in ("start", "end")}
@@ -350,7 +353,7 @@ def score_gold_obligations(labels: list[dict], clauses: dict, predictions: list[
         for query_id, label in by_id.items():
             row = outputs.get((system, query_id))
             completed = row is not None and row["run_status"] == "COMPLETED"
-            contexts = row.get("contexts", []) if completed else []
+            contexts = row.get("contexts", []) if completed and row is not None else []
             prompts = defaultdict(list)
             for index, value in enumerate(contexts):
                 prompts[value.get("context_sha256") or ("UNBOUND_CHUNK", index)].append(value)
@@ -373,7 +376,11 @@ def score_gold_obligations(labels: list[dict], clauses: dict, predictions: list[
             expected_warning = _missing_fact_expected(label)
             positive = expected_warning is True
             negative = expected_warning is False
-            warned = bool(completed and row.get("status") == "NEED_CASE_FACT_CLARIFICATION")
+            warned = bool(
+                completed
+                and row is not None
+                and row.get("status") == "NEED_CASE_FACT_CLARIFICATION"
+            )
             positives += positive
             negatives += negative
             completed_negatives += negative and completed
@@ -542,16 +549,22 @@ def score_source_records(queries: list[dict], labels: list[dict], predictions: l
         for query_id in query_ids:
             label, prediction = by_id[query_id], outputs.get((system, query_id))
             completed = prediction is not None and prediction["run_status"] == "COMPLETED"
-            answer = prediction["answer"] if completed else ""
-            abstained = not completed or prediction["abstained"]
-            metrics = _answer_scores(answer, label["references"], abstained)
+            answer = prediction["answer"] if completed and prediction is not None else ""
+            abstained = not completed or prediction is None or prediction["abstained"]
+            metrics: dict[str, float | None] = dict(
+                _answer_scores(answer, label["references"], abstained)
+            )
             metrics.update(score_source_label(label, prediction))
             metrics["failure_rate"] = float(not completed)
             metrics["answer_coverage"] = float(completed and not abstained and bool(answer.strip()))
             gold = _gold_articles(label["source_article_keys"], None)
             if gold:
                 for stage in ("pre_rerank", "post_rerank"):
-                    ranked = prediction["retrieval"][stage] if completed else []
+                    ranked = (
+                        prediction["retrieval"][stage]
+                        if completed and prediction is not None
+                        else []
+                    )
                     recall, mrr = _retrieval_scores(ranked, gold)
                     metrics[f"article_recall_{stage}@10"] = recall
                     metrics[f"mrr_{stage}@10"] = mrr
@@ -707,6 +720,7 @@ def score_source_run(
             raise ValueError("Run failure không được tính hit context/retrieval")
     commitment = receipt.get("evaluation_label_commitment")
     gold, audit = None, None
+    by_query: dict[str, dict] = {}
     if gold_dir is not None or family_audit_dir is not None or commitment is not None:
         from .source_families import verify_family_audit
         from .source_gold import verify_source_gold
@@ -760,7 +774,7 @@ def score_source_run(
         **receipt["output_sha256"],
     }
     result["code_sha256"] = digest(Path(__file__).read_bytes())
-    if gold is not None:
+    if gold is not None and audit is not None:
         gold_labels = [
             {
                 **label,

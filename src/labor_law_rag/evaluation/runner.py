@@ -80,7 +80,14 @@ def run_fixture(
     run_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ") + "-" + uuid.uuid4().hex[:8]
     run_dir = output_root / run_id
     run_dir.mkdir(parents=True, exist_ok=False)
-    adapter = FixtureInputAdapter() if packet_dir is None else PacketInputAdapter()
+    if packet_dir is None:
+        fixture_adapter: FixtureInputAdapter | None = FixtureInputAdapter()
+        packet_adapter: PacketInputAdapter | None = None
+        adapter_name = fixture_adapter.name
+    else:
+        fixture_adapter = None
+        packet_adapter = PacketInputAdapter()
+        adapter_name = packet_adapter.name
     packet_hashes = {}
     records = []
     packets: dict[int, dict] = {}
@@ -92,13 +99,14 @@ def run_fixture(
         case_id = case.get("case_id")
         if not isinstance(case_id, str) or not case_id:
             case_id = f"invalid-case-{index:03d}"
-        query_input = case.get("query") if isinstance(case.get("query"), dict) else {}
+        raw_query = case.get("query")
+        query_input = raw_query if isinstance(raw_query, dict) else {}
         record = {
             "schema_version": "graph-evidence.m1",
             "run_id": run_id,
             "case_id": case_id,
             "evaluation_mode": graph.manifest.get("evaluation_mode"),
-            "adapter_name": adapter.name,
+            "adapter_name": adapter_name,
             "query_id": query_input.get("query_id"),
             "intent": query_input.get("intent"),
             "snapshot_cutoff": graph.manifest["snapshot_cutoff"],
@@ -140,8 +148,8 @@ def run_fixture(
             record["policy_version"] = case["config"].get("policy_version", "m1")
             stage = "ADAPTER"
             stage_started = time.perf_counter()
-            if packet_dir is None:
-                query, seeds, registry = adapter.adapt_case(case, units, graph.manifest)
+            if fixture_adapter is not None:
+                query, seeds, registry = fixture_adapter.adapt_case(case, units, graph.manifest)
                 record["stage_latency_ms"]["adapter"] = round(
                     (time.perf_counter() - stage_started) * 1000, 3
                 )
@@ -159,10 +167,11 @@ def run_fixture(
                     (time.perf_counter() - stage_started) * 1000, 3
                 )
             else:
+                assert packet_adapter is not None and packet_dir is not None
                 path = packet_dir / f"case_{index:03d}.json"
                 packet_hashes[path.name] = sha256(path)
                 record["input_hashes"]["packet"] = packet_hashes[path.name]
-                packet = adapter.adapt(path, units, graph)
+                packet = packet_adapter.adapt(path, units, graph)
                 if packet["query_context"] != case["query"]:
                     raise GraphInputError("PACKET_QUERY_MISMATCH", case_id)
                 if packet["status"] != "UNSUPPORTED" and any(
@@ -233,8 +242,8 @@ def run_fixture(
                     record["check_results"] = {"error_reason_code": matched}
                     record["outcome"] = "PASS" if matched else "FAIL"
                 continue
+            stage_started = time.perf_counter()
             try:
-                stage_started = time.perf_counter()
                 packet = packets[index]
                 actual, checks, outcome = evaluate(packet, oracle)
                 record["actual_checks"] = actual
@@ -307,7 +316,7 @@ def run_fixture(
     )
     report = (
         f"# Tổng kết chạy fixture\n\nRun ID: `{run_id}`. Trạng thái: `{run_status}`.\n\n"
-        f"## Thành phần đã chạy trong run này\n\nAdapter `{adapter.name}`; GraphStore, kiểm tra evidence packet và evaluation runner. "
+        f"## Thành phần đã chạy trong run này\n\nAdapter `{adapter_name}`; GraphStore, kiểm tra evidence packet và evaluation runner. "
         "Profile được thực thi: `LEGAL_STATE` tại một ngày.\n\n"
         "## Căn cứ và quyết định thiết kế\n\nĐối chiếu endpoint theo proposal A.6 và gọi "
         "validator snapshot độc lập; dùng interval từ logical unit và roles tường minh. "
@@ -331,7 +340,7 @@ def run_fixture(
         "status": run_status,
         "evaluation_mode": graph.manifest.get("evaluation_mode"),
         "graph_role": graph.manifest["graph_role"],
-        "adapter_name": adapter.name,
+        "adapter_name": adapter_name,
         "packet_input_hashes": packet_hashes,
         "graph_snapshot_id": graph.manifest["graph_snapshot_id"],
         "input_hashes": {name: sha256(fixtures / name) for name in (*files, "manifest.json")},

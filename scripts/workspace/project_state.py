@@ -35,6 +35,7 @@ import secrets
 import sys
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 SCHEMA = 1
 TZ = dt.timezone(dt.timedelta(hours=7))  # giờ máy của Toàn (UTC+7); không phụ thuộc tzdata
@@ -183,6 +184,9 @@ def check_state(state: dict, at: dt.datetime | None = None) -> tuple[list[str], 
                         errors.append(f"{where}: {key} không phải thời điểm ISO")
             if item.get("status") in LIVE_STATUSES:
                 stamp = item.get("verified_at") or item.get("updated_at")
+                if not isinstance(stamp, str):
+                    warnings.append(f"{where}: {item['status']} nhưng chưa có thời điểm kiểm")
+                    continue
                 try:
                     age = at - dt.datetime.fromisoformat(stamp)
                 except (TypeError, ValueError):
@@ -213,7 +217,7 @@ def append_log(
     if not text.strip():
         raise SystemExit("nội dung nhật ký rỗng")
     stamp = dt.datetime.fromisoformat(ts) if ts else dt.datetime.now(TZ).replace(microsecond=0)
-    entry = {
+    entry: dict[str, Any] = {
         "id": f"{stamp:%Y%m%dT%H%M%S}-{secrets.token_hex(4)}",
         "ts": stamp.isoformat(),
         "by": by or os.environ.get("STATE_BY", "main"),

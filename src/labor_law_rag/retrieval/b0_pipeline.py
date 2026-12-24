@@ -240,7 +240,9 @@ def _validate_b0_units(
         if (
             type(window_index) is not int
             or window_index < 0
-            or any(type(value) is not int for value in (word_start, word_end, total_words))
+            or type(word_start) is not int
+            or type(word_end) is not int
+            or type(total_words) is not int
             or word_start < 0
             or word_end <= word_start
             or total_words < word_end
@@ -556,7 +558,7 @@ class B0Pipeline:
             ):
                 raise B0PipelineError("reranker trả window sai row mapping B0")
             score = row.get("reranker_score")
-            if isinstance(score, (bool, str, bytes)):
+            if score is None or isinstance(score, (bool, str, bytes)):
                 raise B0PipelineError("reranker_score phải là số hữu hạn")
             try:
                 score = float(score)

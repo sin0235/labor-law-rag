@@ -92,7 +92,7 @@ def build_packet(
     content_mode = graph.manifest.get("graph_role") == "CONTENT_QUERY_SCOPED"
     if content_mode:
         scoped = _content_query_scope(query, graph, eligibility_context, issue_id)
-        if scoped is None:
+        if scoped is None or eligibility_context is None or issue_id is None:
             raise GraphInputError("QUERY_ELIGIBILITY_CONTEXT_REQUIRED", "content packet")
         scoped_query, issue = scoped
     else:
@@ -115,7 +115,12 @@ def build_packet(
         "missing_roles": [],
         "warnings": [],
     }
-    if content_mode:
+    if (
+        content_mode
+        and eligibility_context is not None
+        and issue is not None
+        and issue_id is not None
+    ):
         expected_scope = {
             "issue_id": issue_id,
             "query_plan_sha256": eligibility_context.query_plan_sha256,
@@ -167,18 +172,24 @@ def build_packet(
                     {"stage": "PACKET", "reason_code": "MISSING_TEXT", "unit_id": unit_id}
                 )
                 continue
-            reason = (
-                _content_unit_reason(unit, graph, eligibility_context, issue_id)
-                if content_mode and eligibility_context is not None and issue_id is not None
-                else _unit_interval_reason(unit, legal_as_of, cutoff, graph)
-            )
+            if content_mode and eligibility_context is not None and issue_id is not None:
+                reason = _content_unit_reason(unit, graph, eligibility_context, issue_id)
+            else:
+                if legal_as_of is None:
+                    raise GraphInputError("MISSING_LEGAL_AS_OF", unit_id)
+                reason = _unit_interval_reason(unit, legal_as_of, cutoff, graph)
             if reason:
                 base["diagnostics"].append(
                     {"stage": "PACKET", "reason_code": reason, "unit_id": unit_id}
                 )
                 continue
             applicable_segments = None
-            if content_mode and is_interval_query:
+            if (
+                content_mode
+                and is_interval_query
+                and eligibility_context is not None
+                and issue_id is not None
+            ):
                 raw_segments = eligibility_context.applicable_segments_by_issue_entity.get(
                     (issue_id, candidate["entity_id"]), ()
                 )
@@ -277,7 +288,7 @@ def validate_packet(
             raise GraphInputError("QUERY_SCOPE_MISMATCH", "missing query_scope")
         issue_id = scope_data.get("issue_id")
         scoped = _content_query_scope(query, graph, eligibility_context, issue_id)
-        if scoped is None:
+        if scoped is None or eligibility_context is None or not isinstance(issue_id, str):
             raise GraphInputError("QUERY_ELIGIBILITY_CONTEXT_REQUIRED", "packet replay")
         scoped_query, issue = scoped
         expected_scope = {
@@ -379,8 +390,10 @@ def validate_packet(
     }
     units_by_entity: dict[tuple[str, str], list[dict]] = {}
     for unit in units.values():
-        key = (unit.get("source_entity_type"), unit.get("source_entity_id"))
-        units_by_entity.setdefault(key, []).append(unit)
+        entity_type = unit.get("source_entity_type")
+        entity_id = unit.get("source_entity_id")
+        if isinstance(entity_type, str) and isinstance(entity_id, str):
+            units_by_entity.setdefault((entity_type, entity_id), []).append(unit)
     if len(by_candidate) != len(candidates):
         raise GraphInputError("INVALID_PACKET_CANDIDATES", "duplicate/entity")
     if any(
@@ -439,14 +452,15 @@ def validate_packet(
             or row.get("content_hash") != unit.get("content_hash")
         ):
             raise GraphInputError("EVIDENCE_METADATA_MISMATCH", row["evidence_id"])
-        reason = (
-            _content_unit_reason(unit, graph, eligibility_context, issue_id)
-            if content_mode and eligibility_context is not None and issue_id is not None
-            else _unit_interval_reason(unit, legal_as_of, cutoff, graph)
-        )
+        if content_mode and eligibility_context is not None and isinstance(issue_id, str):
+            reason = _content_unit_reason(unit, graph, eligibility_context, issue_id)
+        else:
+            if legal_as_of is None:
+                raise GraphInputError("MISSING_LEGAL_AS_OF", row["evidence_id"])
+            reason = _unit_interval_reason(unit, legal_as_of, cutoff, graph)
         if reason:
             raise GraphInputError(reason, row["evidence_id"])
-        if is_interval_query:
+        if is_interval_query and eligibility_context is not None and isinstance(issue_id, str):
             expected_segments = [
                 {"issue_id": issue_id, **segment}
                 for segment in eligibility_context.applicable_segments_by_issue_entity.get(
@@ -573,7 +587,7 @@ def validate_packet(
         if path.get("path_id") != expected_path_id:
             raise GraphInputError("BROKEN_PATH", path["path_id"])
         active_window = None
-        if is_interval_query:
+        if is_interval_query and eligibility_context is not None and isinstance(issue_id, str):
             active_window = _content_history_window(
                 None,
                 graph,
@@ -621,7 +635,7 @@ def validate_packet(
                 raise GraphInputError(reason, path["path_id"])
             if edge["edge_type"] in SEMANTIC_EDGES:
                 semantic_prefix = (*semantic_prefix, edge["edge_type"])
-            if is_interval_query:
+            if is_interval_query and eligibility_context is not None and isinstance(issue_id, str):
                 active_window = _content_history_window(
                     edge,
                     graph,
@@ -641,8 +655,14 @@ def validate_packet(
                     ]
                     if not endpoint_units or all(
                         _content_unit_reason(unit, graph, eligibility_context, issue_id)
-                        if content_mode and eligibility_context is not None and issue_id is not None
-                        else _unit_interval_reason(unit, legal_as_of, cutoff, graph)
+                        if content_mode
+                        and eligibility_context is not None
+                        and isinstance(issue_id, str)
+                        else (
+                            "MISSING_LEGAL_AS_OF"
+                            if legal_as_of is None
+                            else _unit_interval_reason(unit, legal_as_of, cutoff, graph)
+                        )
                         for unit in endpoint_units
                     ):
                         raise GraphInputError("ENDPOINT_NOT_ELIGIBLE", path["path_id"])
@@ -672,6 +692,8 @@ def validate_packet(
                 if step.get(field) != edge.get(field):
                     raise GraphInputError("PATH_METADATA_MISMATCH", path["path_id"])
         if is_interval_query:
+            if active_window is None:
+                raise GraphInputError("NO_COMMON_TEMPORAL_INTERSECTION", path["path_id"])
             expected_interval = {
                 "start_inclusive": active_window[0],
                 "end_exclusive": active_window[1],

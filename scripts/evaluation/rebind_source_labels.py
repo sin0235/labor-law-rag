@@ -62,10 +62,11 @@ def law_catalog(metadata_rows: list[dict]) -> dict[str, list[tuple[str, str]]]:
         document = row.get("document") or {}
         number = document.get("number")
         start = ((row.get("temporal") or {}).get("legal_interval") or {}).get("valid_from")
-        if not number or not start:
+        if not isinstance(number, str) or not number or not isinstance(start, str) or not start:
             continue
         titles[number] = normalized(document.get("title", ""))
-        starts[number] = min(start, starts.get(number, start))
+        prev = starts.get(number)
+        starts[number] = start if prev is None else min(start, prev)
     catalog = defaultdict(list)
     for number, title in titles.items():
         if not number.split("/")[-1].startswith("QH") or "sửa đổi" in title:

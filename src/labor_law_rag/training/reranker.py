@@ -3,7 +3,7 @@
 Mỗi mẫu là một nhóm: câu hỏi, một positive (một unit của Điều gold, chọn lại mỗi epoch) và `group_size - 1` negative.
 Loss listwise: softmax cross-entropy trên điểm cả nhóm, nhãn là vị trí positive. Negative lấy từ `negatives` của dòng
 train (N_LEX, N_STRUCT, thêm N_DENSE nếu file được đào bằng dense), tùy chọn thêm từ file negative ngoài. Dev là các
-pool ứng viên có sẵn (`dev_pools.jsonl`, dựng bằng `scripts/official_v2/prepare_reranker_pools.py`); checkpoint chọn
+pool ứng viên có sẵn (`dev_pools.jsonl`, dựng bằng `scripts/official_v2/rerank/prepare_reranker_pools.py`); checkpoint chọn
 theo Recall@10 cấp Điều SAU rerank của chính reranker trên pool dev, không theo pipeline.
 
 Mô hình, revision và siêu tham số đến từ tham số dòng lệnh; mô-đun này không mặc định revision nào.
