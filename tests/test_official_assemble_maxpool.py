@@ -1,4 +1,4 @@
-"""Ghép điểm max-pool theo Điều (`scripts/official_v2/assemble_maxpool_scores.py`)."""
+"""Ghép điểm max-pool theo Điều (`scripts/official_v2/rerank/assemble_maxpool_scores.py`)."""
 
 import importlib.util
 import json
@@ -7,7 +7,11 @@ from pathlib import Path
 import pytest
 
 SCRIPT = (
-    Path(__file__).resolve().parents[1] / "scripts" / "official_v2" / "assemble_maxpool_scores.py"
+    Path(__file__).resolve().parents[1]
+    / "scripts"
+    / "official_v2"
+    / "rerank"
+    / "assemble_maxpool_scores.py"
 )
 spec = importlib.util.spec_from_file_location("assemble_maxpool", SCRIPT)
 maxpool = importlib.util.module_from_spec(spec)

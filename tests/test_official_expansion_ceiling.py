@@ -1,4 +1,4 @@
-"""Trần của nguồn bổ sung cùng văn bản (`scripts/official_v2/expansion_ceiling.py`)."""
+"""Trần của nguồn bổ sung cùng văn bản (`scripts/official_v2/retrieval/expansion_ceiling.py`)."""
 
 import importlib.util
 import json
@@ -6,7 +6,13 @@ from pathlib import Path
 
 import pytest
 
-SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "official_v2" / "expansion_ceiling.py"
+SCRIPT = (
+    Path(__file__).resolve().parents[1]
+    / "scripts"
+    / "official_v2"
+    / "retrieval"
+    / "expansion_ceiling.py"
+)
 spec = importlib.util.spec_from_file_location("expansion_ceiling", SCRIPT)
 ceiling = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ceiling)

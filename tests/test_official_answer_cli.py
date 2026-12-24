@@ -1,4 +1,4 @@
-"""CLI sinh câu trả lời từ selected evidence (`scripts/official_v2/answer_context.py`)."""
+"""CLI sinh câu trả lời từ selected evidence (`scripts/official_v2/answers/answer_context.py`)."""
 
 import importlib.util
 import json
@@ -7,7 +7,13 @@ from pathlib import Path
 import httpx
 import pytest
 
-SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "official_v2" / "answer_context.py"
+SCRIPT = (
+    Path(__file__).resolve().parents[1]
+    / "scripts"
+    / "official_v2"
+    / "answers"
+    / "answer_context.py"
+)
 spec = importlib.util.spec_from_file_location("answer_context", SCRIPT)
 answer_context = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(answer_context)

@@ -4,9 +4,9 @@ Báo cáo dùng corpus v2 r9 ở `data/processed/official_v2/2026-11-18_r9/`. T�
 
 | Công đoạn | Điểm vào |
 | --- | --- |
-| Dữ liệu | [Dựng corpus v2](../scripts/official_v2/build.sh), [đóng gói train](../scripts/official_v2/make_train_package.py). Để chấm lại báo cáo, dùng corpus và split đã chốt trên Drive. |
+| Dữ liệu | [Dựng corpus v2](../scripts/official_v2/corpus/build.sh), [đóng gói train](../scripts/official_v2/dataset/make_train_package.py). Để chấm lại báo cáo, dùng corpus và split đã chốt trên Drive. |
 | Train | [Dựng kernel Kaggle](../scripts/kaggle/dense_training/build_kernels.py) từ [cấu hình P1 r9ab](../configs/training/dense/p1_bge_m3_v2_r9ab_10ep.yaml) hoặc [C1-mmBERT r9ab](../configs/training/dense/c1_mmbert_v2_r9ab_10ep.yaml). Hệ được báo cáo dùng P1 bước 360 và mmBERT bước 450. |
-| Truy hồi và chấm | [Chuẩn bị ranking](../scripts/official_v2/prepare_combined.py), [xếp hạng dense](../scripts/official_v2/rank_dense.py), [chấm theo Điều](../scripts/official_v2/score_rankings.py), [chấm rerank](../scripts/official_v2/score_rerank.py). Xem [đường dẫn receipt và kết quả](../result/README.md#nguồn-thực-nghiệm-của-báo-cáo). |
+| Truy hồi và chấm | [Chuẩn bị ranking](../scripts/official_v2/retrieval/prepare_combined.py), [xếp hạng dense](../scripts/official_v2/retrieval/rank_dense.py), [chấm theo Điều](../scripts/official_v2/retrieval/score_rankings.py), [chấm rerank](../scripts/official_v2/rerank/score_rerank.py). Xem [đường dẫn receipt và kết quả](../result/README.md#nguồn-thực-nghiệm-của-báo-cáo). |
 | Kiểm thử | [Test trong repo](../tests/) chạy qua pytest. Trình dựng kernel hỗ trợ `check`, `memprobe` và `vramdiag` khi cần kiểm môi trường GPU của gói cụ thể. |
 | Lexi | [Vận hành web và cấu hình GPU](serving/). |
 

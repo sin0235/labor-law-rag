@@ -5,9 +5,9 @@ Chạy các lệnh dưới đây từ gốc repo. Với công cụ Python import
 | Công việc | Điểm vào |
 | --- | --- |
 | Thu thập và chuẩn hóa nguồn | [`acquisition/`](acquisition/) chứa crawler VBPL, crawler Q&A và bộ chuyển tài liệu Office giữ provenance. |
-| Dựng corpus r9 và các tập train/dev/test | [`official_v2/`](official_v2/) chứa [lệnh dựng từ nguồn](official_v2/build.sh), [ánh xạ unit](official_v2/remap_units.py), [tạo dữ liệu nhiều Điều](official_v2/mix_multi_syn.py) và [đóng gói train](official_v2/make_train_package.py). |
+| Dựng corpus r9 và các tập train/dev/test | [`official_v2/`](official_v2/README.md) chứa [lệnh dựng từ nguồn](official_v2/corpus/build.sh), [ánh xạ unit](official_v2/corpus/remap_units.py), [tạo dữ liệu nhiều Điều](official_v2/dataset/mix_multi_syn.py) và [đóng gói train](official_v2/dataset/make_train_package.py). |
 | Train và tạo index trên Kaggle | [`kaggle/`](kaggle/) chứa [trình dựng kernel train](kaggle/dense_training/build_kernels.py) và [trình đóng gói dense index B0](kaggle/prepare_dense_kaggle.py). |
-| Đánh giá r9 | [Chuẩn bị ranking](official_v2/prepare_combined.py), [chấm truy hồi](official_v2/score_rankings.py), [chấm rerank](official_v2/score_rerank.py) và [đánh giá ngoài miền](official_v2/eval_external.py) đi cùng [quy trình đánh giá](../docs/EVAL_PROTOCOL.md). |
+| Đánh giá r9 | [Chuẩn bị ranking](official_v2/retrieval/prepare_combined.py), [chấm truy hồi](official_v2/retrieval/score_rankings.py), [chấm rerank](official_v2/rerank/score_rerank.py) và [đánh giá ngoài miền](official_v2/external/eval_external.py) đi cùng [quy trình đánh giá](../docs/EVAL_PROTOCOL.md). |
 | Chẩn đoán nhãn và điều kiện truy xuất | [`diagnostics/`](diagnostics/) chứa hai CLI chỉ đọc để phân biệt thiếu Điều, thiếu unit và bị chặn ở điều kiện truy xuất. |
 | Vận hành Lexi và sinh CSS | [Backend local](serving/run_local_demo.py), [CLI sinh theme](frontend/build_theme.py), [hướng dẫn GPU và web](../notebooks/serving/). |
 | Đọc kết quả, vẽ đường huấn luyện | [`reporting/plot_training_curves.py`](reporting/plot_training_curves.py); đầu ra đã chọn cho báo cáo ở [`result/`](../result/). |

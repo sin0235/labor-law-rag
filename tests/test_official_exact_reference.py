@@ -80,7 +80,7 @@ def test_weighted_rrf_default_equals_unweighted_and_weight_changes_order():
 
 
 def test_split_pair_ignores_colon_inside_brackets():
-    import score_rankings
+    from scripts.official_v2.retrieval import score_rankings
 
     assert score_rankings.split_pair("c1lite-d10-e10+x[3:2:1]:b0+x[3:2:1]") == (
         "c1lite-d10-e10+x[3:2:1]",
